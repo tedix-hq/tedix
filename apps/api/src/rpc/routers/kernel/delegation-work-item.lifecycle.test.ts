@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	cancelWorkItem: vi.fn(),
 	readChildRunResultAndLiveness: vi.fn(),
 	readSavedCloudPush: vi.fn(),
+	hasRefusedCloudPush: vi.fn(),
 	readOrgDispatchPolicyLayer: vi.fn(),
 	findWorkItemsBlockedBy: vi.fn(),
 	completeWorkItem: vi.fn(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tedix/db/queries/work-items/cloud-push-handoff", () => ({
 	readSavedCloudPush: mocks.readSavedCloudPush,
+	hasRefusedCloudPush: mocks.hasRefusedCloudPush,
 }));
 vi.mock("./tedi-delegation-policy", async (real) => ({
 	...(await real<object>()),
@@ -252,6 +254,17 @@ describe("Home delegation evidence lifecycle", () => {
 				cloudPushHandoff: handoff,
 			}),
 		);
+		expect(mocks.completeWorkItem).not.toHaveBeenCalled();
+	});
+
+	it("leaves the Work open when no runner took the refused commit", async () => {
+		mocks.hasRefusedCloudPush.mockResolvedValue(true);
+		withAttempts(succeededAttempt);
+		expect(await dispose({})).toMatchObject({
+			outcome: "failed",
+			workItemDisposition: "accepted",
+			retryable: false,
+		});
 		expect(mocks.completeWorkItem).not.toHaveBeenCalled();
 	});
 

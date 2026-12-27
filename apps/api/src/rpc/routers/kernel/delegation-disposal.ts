@@ -1,5 +1,11 @@
-import { CloudPushHandoffSchema } from "@tedix/api-contract/utils/cloud-push";
-import { readSavedCloudPush } from "@tedix/db/queries/work-items/cloud-push-handoff";
+import {
+	CloudPushHandoffSchema,
+	runnerHandoffStep,
+} from "@tedix/api-contract/utils/cloud-push";
+import {
+	hasRefusedCloudPush,
+	readSavedCloudPush,
+} from "@tedix/db/queries/work-items/cloud-push-handoff";
 import { readOrgDispatchPolicyLayer } from "./tedi-delegation-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
@@ -183,9 +189,16 @@ export async function disposeDelegationWorkItem(
 		taskTitle,
 	});
 	if (!disposition) return null;
-	const { outcome, feedOutcome, blocker } = disposition;
-	let { body, releaseReason, failureReason, retryable, recoveryHints } =
-		disposition;
+	const { blocker } = disposition;
+	let {
+		outcome,
+		feedOutcome,
+		body,
+		releaseReason,
+		failureReason,
+		retryable,
+		recoveryHints,
+	} = disposition;
 	const result: DelegationAttemptResult = {
 		outcome,
 		workItemDisposition: disposition.workItemDisposition,
@@ -354,6 +367,21 @@ export async function disposeDelegationWorkItem(
 					handedToRunner: true,
 				};
 			}
+		}
+
+		// A refused push that no runner took over is not a delivered result.
+		if (
+			outcome === "succeeded" &&
+			delegationAttempt &&
+			(await hasRefusedCloudPush(context.db, delegationAttempt))
+		) {
+			outcome = result.outcome = "failed";
+			feedOutcome = "partial";
+			releaseReason = "delegation_commit_unpublished";
+			failureReason = result.failureReason = "partial_result";
+			retryable = result.retryable = false;
+			recoveryHints = result.recoveryHints = ["reroute_to_home"];
+			body = `The commit is saved on this Work Item but is not on main, so the Work stays open. ${runnerHandoffStep(input.workItemId)}`;
 		}
 
 		if (attempt) {

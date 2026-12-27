@@ -275,6 +275,62 @@ function attemptRow(
 		...overrides,
 	};
 }
+it("does not hand in Work whose commit is only saved", async () => {
+	const { db, engine } = await fixture();
+	await addTedi(engine, "checker");
+	const workItemId = "saved-only-work";
+	await db.insert(workItems).values(
+		workRow(workItemId, {
+			workKind: "coding",
+			executorType: "tedi",
+			executorId: "tedi",
+		}),
+	);
+	await db.insert(workAdmissions).values({
+		...lease,
+		workItemId,
+		id: "saved-only-admission",
+		workItemVersion: 1,
+		admissionSpecRevision: `${workItemId}-revision`,
+		executorType: "tedi",
+		executorId: "checker",
+		decision: "admitted",
+		decidedAt: start,
+		createdAt: start,
+	});
+	await db.insert(workAttempts).values(
+		attemptRow("saved-only", workItemId, {
+			admissionId: "saved-only-admission",
+		}),
+	);
+	await db.insert(workItemComments).values({
+		orgId: "org",
+		workItemId,
+		authorType: "tedi",
+		authorId: "checker",
+		body: "Saved bundle",
+		createdAt: at,
+		id: "saved-only-part",
+		metadata: {
+			source: "refused-cloud-push",
+			cloudHandoff: { attemptId: "saved-only" },
+		},
+	});
+	const settled = await settleWorkItemAttempt(db, {
+		orgId: "org",
+		workItemId,
+		attemptId: "saved-only",
+		executor: { type: "tedi", id: "checker" },
+		outcome: "succeeded",
+		settledAt: at,
+	});
+	expect(settled.workItem).toMatchObject({
+		disposition: "accepted",
+		handedInAt: null,
+		completedAt: null,
+	});
+});
+
 it("queues a complete cloud bundle only as the cloud Attempt releases the Work", async () => {
 	const { db, engine } = await fixture();
 	await addTedi(engine, "checker");
@@ -349,6 +405,9 @@ it("queues a complete cloud bundle only as the cloud Attempt releases the Work",
 	expect(
 		await readSavedCloudPush(db, { ...item, executorId: "other" }, attempt!),
 	).toBeUndefined();
+	expect(
+		await readSavedCloudPush(db, { ...item, executorId: "tedi" }, attempt!),
+	).toEqual(handoff);
 	const settle = {
 		orgId: "org",
 		workItemId,

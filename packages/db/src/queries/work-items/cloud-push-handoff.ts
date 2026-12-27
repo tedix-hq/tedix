@@ -25,6 +25,40 @@ function runnerQueued(item: WorkItem): boolean {
 	return item.executorType === "external_agent" && Boolean(item.executorId);
 }
 
+/** The id `tedi` leaves the choice of tedi open, so any tedi's Attempt holds it. */
+function heldByTedi(item: WorkItem, attempt: WorkAttempt): boolean {
+	return (
+		item.executorType === "tedi" &&
+		(item.executorId === "tedi" || item.executorId === attempt.executorId)
+	);
+}
+
+/** Commit comments a cloud computer saved when this Attempt's push was refused. */
+function savedPush(attempt: WorkAttempt) {
+	const comments = workItemComments;
+	return and(
+		eq(comments.orgId, attempt.orgId),
+		eq(comments.workItemId, attempt.workItemId),
+		eq(comments.authorType, "tedi"),
+		eq(comments.authorId, attempt.executorId),
+		eq(jsonRead(comments.metadata, ["source"]), "refused-cloud-push"),
+		eq(jsonRead(comments.metadata, ["cloudHandoff", "attemptId"]), attempt.id),
+	);
+}
+
+/** True when the Attempt left a commit that only a runner can put on main. */
+export async function hasRefusedCloudPush(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+): Promise<boolean> {
+	const [saved] = await db
+		.select({ id: workItemComments.id })
+		.from(workItemComments)
+		.where(savedPush(attempt))
+		.limit(1);
+	return Boolean(saved);
+}
+
 export async function readSavedCloudPush(
 	db: DbQueryClient,
 	item: WorkItem,
@@ -35,10 +69,7 @@ export async function readSavedCloudPush(
 		item.workKind !== "coding" ||
 		item.handedInAt ||
 		item.riskLevel === "critical" ||
-		!(
-			runnerQueued(item) ||
-			(item.executorType === "tedi" && item.executorId === attempt.executorId)
-		) ||
+		!(runnerQueued(item) || heldByTedi(item, attempt)) ||
 		item.metadata?.onlyExecutor === true ||
 		item.metadata?.needsOwner ||
 		item.dispatchState === "held" ||
@@ -70,15 +101,7 @@ export async function readSavedCloudPush(
 		.from(comments)
 		.where(
 			and(
-				eq(comments.orgId, item.orgId),
-				eq(comments.workItemId, item.id),
-				eq(comments.authorType, "tedi"),
-				eq(comments.authorId, attempt.executorId),
-				eq(jsonRead(comments.metadata, ["source"]), "refused-cloud-push"),
-				eq(
-					jsonRead(comments.metadata, ["cloudHandoff", "attemptId"]),
-					attempt.id,
-				),
+				savedPush(attempt),
 				sql`${jsonRead(comments.metadata, ["part"])} = ${jsonRead(comments.metadata, ["parts"])}`,
 			),
 		)
@@ -127,10 +150,7 @@ export function buildCloudPushHandoffStatement(
 		eq(workItems.executorId, item.executorId!),
 		sql`${workItems.dispatchState} IS DISTINCT FROM 'held'`,
 		sql`NOT (${otherRepository(pinnedRepository)} OR ${otherRepository(provenanceRepository)})`,
-		keepsRunner ||
-			(item.executorType === "tedi" && item.executorId === attempt.executorId)
-			? undefined
-			: sql`false`,
+		keepsRunner || heldByTedi(item, attempt) ? undefined : sql`false`,
 	)!;
 	const executor = {
 		type: "external_agent" as const,

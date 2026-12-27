@@ -34,7 +34,10 @@ import {
 	validateSettlementOutcome,
 	validateSettlementTaskResult,
 } from "./attempt-settlement-state";
-import { buildCloudPushHandoffStatement } from "./cloud-push-handoff";
+import {
+	buildCloudPushHandoffStatement,
+	hasRefusedCloudPush,
+} from "./cloud-push-handoff";
 import { childReportStatements } from "./child-delegation-report";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
@@ -209,8 +212,16 @@ export async function settleWorkItemAttempt(
 				type: prior.executorType === "human" ? "user" : prior.executorType,
 			});
 		}
+		// A commit that is only saved on the Work Item has delivered nothing yet.
+		const unpublished =
+			prior.executorType === "tedi" &&
+			params.tediCommit?.state !== "published" &&
+			(params.outcome === "succeeded" ||
+				params.outcome === "landed_unverified") &&
+			(await hasRefusedCloudPush(db, prior));
+		const withholdsHandIn = recordsEarlierResultOnly || unpublished;
 		const handsIn =
-			!recordsEarlierResultOnly &&
+			!withholdsHandIn &&
 			(params.outcome === "succeeded" ||
 				params.outcome === "landed_unverified") &&
 			!currentWork.handedInAt &&
@@ -284,7 +295,7 @@ export async function settleWorkItemAttempt(
 		const ownerCompletionAuthorized = completion?.actor.type === "user";
 		const closesWork =
 			completion &&
-			!recordsEarlierResultOnly &&
+			!withholdsHandIn &&
 			(ownerCompletionAuthorized ||
 				!ownerOnlyCompletionProblem(currentWork, checks)) &&
 			workReviewPolicy(handInItem) === "none";
@@ -295,7 +306,7 @@ export async function settleWorkItemAttempt(
 			passParent,
 			checkId,
 			fence,
-		} = recordsEarlierResultOnly
+		} = withholdsHandIn
 			? { statements: [] }
 			: await buildHandInStatements(db, {
 					item: handInItem,
@@ -316,6 +327,7 @@ export async function settleWorkItemAttempt(
 		// original does not wait for yet gets the Check of its answer here too.
 		const answersFault =
 			fix &&
+			!unpublished &&
 			!checkId &&
 			!handInCheck.passedById &&
 			(params.outcome === "succeeded" ||
