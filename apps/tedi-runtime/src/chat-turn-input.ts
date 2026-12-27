@@ -113,6 +113,11 @@ export interface ChatTurnParams {
 	 */
 	actingUserId?: string;
 	/**
+	 * Sign-in subject of the member who wrote the schedule that fired this
+	 * turn. Set only by `onCronFire` from the stored schedule.
+	 */
+	scheduledBy?: string;
+	/**
 	 * Original client request id from the inbound `chat.send` frame / MCP send.
 	 * It is the turnKey source for `runId`, and is also echoed on broadcast
 	 * deltas so clients can correlate. Required for a stable runId.

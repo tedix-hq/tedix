@@ -62,14 +62,44 @@ export interface GuestToolCatalog {
 export const GUEST_READ_SKILL_TOOL = "read_skill";
 export const GUEST_BROWSER_TOOL = "browser_execute";
 export const GUEST_BROWSER_SCRAPE_TOOL = "browser_scrape";
+export const GUEST_SIGNED_IN_SITE_TOOL = "use_signed_in_site";
 export const GUEST_BROWSER_TOOLS: readonly string[] = [
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_SCRAPE_TOOL,
+	GUEST_SIGNED_IN_SITE_TOOL,
 	"browser_open",
 	"request_browser_takeover",
 	"get_browser_takeover_status",
 ];
 export const GUEST_CRON_TOOL = "cron";
+
+const signedInSite = z.string().trim().min(1).max(253);
+const signedInSelector = z.string().min(1).max(1_000);
+export const SignedInSiteInputSchema = z.discriminatedUnion("action", [
+	z.object({ action: z.literal("list") }),
+	z.object({
+		action: z.literal("open"),
+		url: z.url({ protocol: /^https$/ }).max(2_000),
+	}),
+	z.object({
+		action: z.literal("read"),
+		site: signedInSite,
+		from: z.number().int().min(0).max(1_000_000).optional(),
+	}),
+	z.object({
+		action: z.literal("click"),
+		site: signedInSite,
+		selector: signedInSelector,
+	}),
+	z.object({
+		action: z.literal("type"),
+		site: signedInSite,
+		selector: signedInSelector,
+		text: z.string().min(1).max(10_000),
+	}),
+	z.object({ action: z.literal("close"), site: signedInSite }),
+]);
+export type SignedInSiteInput = z.infer<typeof SignedInSiteInputSchema>;
 
 export const GuestBrowserViewSchema = z.object({
 	url: z

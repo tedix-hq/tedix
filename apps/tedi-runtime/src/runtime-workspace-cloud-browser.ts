@@ -21,6 +21,12 @@ import { workspaceBrowserSession } from "./runtime-browser-session";
 import { browserTakeoverGateKey } from "./runtime-browser-takeover";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import {
+	browserSignInOffer,
+	keepWorkspaceBrowserSignIn,
+	renewWorkspaceBrowserSignIn,
+	restoreWorkspaceBrowserSignIn,
+} from "./workspace-browser-sign-in";
+import {
 	cloudBrowserStateKey,
 	type WorkspaceCloudBrowser,
 	workspaceCloudBrowserKey,
@@ -57,6 +63,7 @@ async function startCloudBrowser(
 	key: string,
 	session: TediBrowserSession,
 	url: string,
+	scope: GuestTurnScope,
 ): Promise<WorkspaceCloudBrowser> {
 	const address = new URL(url);
 	if (
@@ -103,7 +110,15 @@ async function startCloudBrowser(
 			signature: launch.signature,
 			revision: crypto.randomUUID(),
 			owner: "person",
+			tediHeld: false,
 		};
+		const signedInSite = await restoreWorkspaceBrowserSignIn(
+			host,
+			scope,
+			sessionId,
+			url,
+		);
+		if (signedInSite) stored.signedInSite = signedInSite;
 		await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 		return stored;
 	} catch (error) {
@@ -140,7 +155,13 @@ export async function workspaceCloudBrowser(
 			if (!stored) {
 				if (command.type !== "open") return { state: "closed" };
 				try {
-					stored = await startCloudBrowser(host, key, session, command.url);
+					stored = await startCloudBrowser(
+						host,
+						key,
+						session,
+						command.url,
+						scope,
+					);
 				} catch (error) {
 					return {
 						state: "error",
@@ -169,6 +190,10 @@ export async function workspaceCloudBrowser(
 				if (decision.action === "wait") approvalId = gate.approvalRequestId;
 			}
 
+			let signIn: Extract<
+				WorkspaceCloudBrowserStatus,
+				{ state: "person" | "tedi" }
+			>["signIn"];
 			if ("revision" in command) {
 				if (command.revision !== stored.revision)
 					return {
@@ -176,6 +201,12 @@ export async function workspaceCloudBrowser(
 						message: "Browser control changed. Try again.",
 					};
 				if (command.type === "close") {
+					await renewWorkspaceBrowserSignIn(host, scope, stored).catch(
+						(error: unknown) =>
+							console.warn("[cloud-browser] kept sign-in not refreshed", {
+								exception: exceptionTopology(error),
+							}),
+					);
 					await session.close("operator_end");
 					await host.ctx.storage.delete([cloudBrowserStateKey(key), gateKey]);
 					return { state: "closed" };
@@ -185,11 +216,34 @@ export async function workspaceCloudBrowser(
 						state: "error",
 						message: "Approve the browser handoff before returning control.",
 					};
-				stored = {
-					...stored,
-					revision: crypto.randomUUID(),
-					owner: command.type === "take" ? "person" : "tedi",
-				};
+				if (command.type === "give" && stored.signedInSite)
+					return {
+						state: "error",
+						message: `This browser holds your sign-in to ${stored.signedInSite}, so a Tedi cannot take it over. Ask the Tedi in the chat to open ${stored.signedInSite} instead.`,
+					};
+				if (command.type === "sign_in") {
+					const offer = await browserSignInOffer(host, scope, stored);
+					if ("error" in offer) return { state: "error", message: offer.error };
+					signIn = offer;
+				} else if (command.type === "keep") {
+					const kept = await keepWorkspaceBrowserSignIn(
+						host,
+						scope,
+						stored,
+						command,
+					);
+					if ("error" in kept) return { state: "error", message: kept.error };
+					signIn = kept;
+					stored = { ...stored, signedInSite: kept.site };
+				} else {
+					const owner = command.type === "take" ? "person" : "tedi";
+					stored = {
+						...stored,
+						revision: crypto.randomUUID(),
+						owner,
+						tediHeld: owner === "tedi" || stored.tediHeld,
+					};
+				}
 				await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 			}
 
@@ -197,6 +251,8 @@ export async function workspaceCloudBrowser(
 				state: stored.owner,
 				revision: stored.revision,
 				...(approvalId && { approvalId }),
+				...(stored.signedInSite && { signedInSite: stored.signedInSite }),
+				...(signIn && { signIn }),
 			};
 			if (
 				command.type !== "status" ||

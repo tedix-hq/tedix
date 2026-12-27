@@ -800,6 +800,8 @@
 		"./schemas/site-versions": "./src/schemas/site-versions.ts",
 		"./schemas/cms-template": "./src/schemas/cms-template.ts",
 		"./schemas/cms-template-upstream": "./src/schemas/cms-template-upstream.ts",
+		"./contracts/browser-sign-ins": "./src/contracts/browser-sign-ins.ts",
+		"./schemas/browser-sign-ins": "./src/schemas/browser-sign-ins.ts",
 		"./contracts/personal-resource-delegations": "./src/contracts/personal-resource-delegations.ts",
 		"./schemas/personal-resource-delegations": "./src/schemas/personal-resource-delegations.ts",
 		"./contracts/calendar-coordinator": "./src/contracts/calendar-coordinator.ts",

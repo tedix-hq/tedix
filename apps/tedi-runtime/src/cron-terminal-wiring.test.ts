@@ -908,6 +908,8 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 					schedule: { kind: "cron", expr: "0 9 * * 1-5", tz: "Europe/Berlin" },
 				},
 			}),
+			undefined,
+			"person-example",
 		);
 		assert.equal(added.ok, true, added.error);
 		const id = added.job.id;
@@ -936,6 +938,10 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 			(dispatched[0]![1] as { sessionKey: string }).sessionKey,
 			"night-shadow",
 		);
+		// The job's runs act for the person who wrote it, until anyone else edits it.
+		const scheduledBy = (run: number) =>
+			(dispatched[run]![1] as { scheduledBy?: string }).scheduledBy;
+		assert.equal(scheduledBy(0), "person-example");
 		assert.match(
 			(dispatched[1]![1] as { userText: string }).userText,
 			/Europe\/Berlin/,
@@ -978,6 +984,7 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		const last = dispatched[2]![1] as { sessionKey: string; userText: string };
 		assert.equal(last.sessionKey, "night-shadow-edited");
 		assert.match(last.userText, /Review the new queue/);
+		assert.equal(scheduledBy(2), undefined);
 	} finally {
 		Date.now = clock;
 	}

@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
+import { CloudBrowserSignIn } from "@/components/workspace-cloud-browser-sign-in";
 import { osApi } from "@/lib/api";
 import { createCloudBrowserPageInput } from "@/lib/cloud-browser-page-input";
 import { TEDIX_DESKTOP_DOWNLOAD_URL } from "@/lib/public-links-config";
@@ -321,22 +322,26 @@ export function WorkspaceCloudBrowserApp({
 				)}
 				{active ? (
 					<>
-						<Button
-							size="sm"
-							variant={active.state === "person" ? "secondary" : "default"}
-							disabled={pending}
-							onClick={() =>
-								void change(
-									{
-										type: active.state === "person" ? "give" : "take",
-										revision: active.revision,
-									},
-									active.approvalId,
-								)
-							}
-						>
-							{active.state === "person" ? "Let Tedi continue" : "Take control"}
-						</Button>
+						{active.signedInSite ? null : (
+							<Button
+								size="sm"
+								variant={active.state === "person" ? "secondary" : "default"}
+								disabled={pending}
+								onClick={() =>
+									void change(
+										{
+											type: active.state === "person" ? "give" : "take",
+											revision: active.revision,
+										},
+										active.approvalId,
+									)
+								}
+							>
+								{active.state === "person"
+									? "Let Tedi continue"
+									: "Take control"}
+							</Button>
+						)}
 						<DropdownMenu>
 							<DropdownMenuTrigger
 								render={
@@ -373,6 +378,20 @@ export function WorkspaceCloudBrowserApp({
 					</>
 				) : null}
 			</div>
+			{active?.state === "person" && !pending ? (
+				<CloudBrowserSignIn
+					key={active.revision}
+					browser={active}
+					request={request}
+					onKept={({ site }) =>
+						setStatus((previous) =>
+							previous && previous.state !== "closed"
+								? { ...previous, signedInSite: site }
+								: previous,
+						)
+					}
+				/>
+			) : null}
 			<div ref={viewArea} className="relative min-h-0 flex-1">
 				{active?.view && !pending ? (
 					<iframe
@@ -427,8 +446,9 @@ export function WorkspaceCloudBrowserApp({
 						)}
 						{active ? null : (
 							<Text role="caption" tone="secondary" className="max-w-xs">
-								This browser runs in the cloud, so sign-ins last only while it
-								stays open and some sites block it. For those sites use{" "}
+								This browser runs in the cloud. A sign-in ends when it closes,
+								unless you choose Keep me signed in. Some sites block it; for
+								those use{" "}
 								<Link
 									href={TEDIX_DESKTOP_DOWNLOAD_URL}
 									target="_blank"

@@ -16,6 +16,12 @@ export interface CronFirePayload {
 	source?: "tool" | "template";
 	/** Stamped by the trusted workspace guest turn, never by cron tool input. */
 	guestReminder?: { userId: string; text: string };
+	/**
+	 * Sign-in subject of the member who last wrote this job, so its runs may
+	 * use the site sign-ins they saved for this tedi. Every edit by anyone else
+	 * replaces or clears it. Stamped from a verified sign-in, never tool input.
+	 */
+	scheduledBy?: string;
 	/** Recurrence survives schedule replacement and lookup outages. */
 	pacing?: CronPacingSchedule;
 }

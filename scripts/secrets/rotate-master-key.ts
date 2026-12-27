@@ -22,10 +22,12 @@
 
 import {
 	decryptAppSecret,
+	decryptBrowserSignIn,
 	decryptCatalogAppSecret,
 	decryptSecret,
 	decryptTediSecret,
 	encryptAppSecret,
+	encryptBrowserSignIn,
 	encryptCatalogAppSecret,
 	encryptSecret,
 	encryptTediSecret,
@@ -53,6 +55,7 @@ type Codec = {
 
 export type EncryptedTable = {
 	readonly table: string;
+	/** A column, or an SQL expression over the row's columns. */
 	readonly saltColumn: string;
 	readonly valueColumn: string;
 	readonly codec: Codec;
@@ -93,6 +96,13 @@ export const ENCRYPTED_TABLES: readonly EncryptedTable[] = [
 		saltColumn: "organization_id",
 		valueColumn: "signing_secret_ciphertext",
 		codec: { decrypt: decryptSecret, encrypt: encryptSecret },
+	},
+	{
+		// Site sign-ins people kept from the cloud browser.
+		table: "browser_sign_ins",
+		saltColumn: "organization_id || ':' || user_id || ':' || site",
+		valueColumn: "encrypted_state",
+		codec: { decrypt: decryptBrowserSignIn, encrypt: encryptBrowserSignIn },
 	},
 ];
 

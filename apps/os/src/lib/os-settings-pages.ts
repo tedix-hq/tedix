@@ -3,7 +3,8 @@ export const ACCOUNT_SETTINGS_PATH = "/account/settings";
 export const SETTINGS_PAGES = {
 	preferences: {
 		label: "Preferences",
-		description: "Manage your profile, appearance, language, and time zone.",
+		description:
+			"Manage your profile, appearance, language, time zone, and saved sign-ins.",
 	},
 	notifications: {
 		label: "Notifications",

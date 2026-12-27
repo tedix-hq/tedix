@@ -30,6 +30,8 @@ export interface McpFacetTurnInput {
 	homeConversationId?: string;
 	/** The member the API dispatched this turn for, when it named one. */
 	actingUserId?: string;
+	/** The member who wrote the schedule that fired this turn. */
+	scheduledBy?: string;
 	/** Set by the API when this turn is a work order Home wrote. */
 	homeWorkOrder?: boolean;
 	/** Tasks a picked tedi's message names; context beside the message. */

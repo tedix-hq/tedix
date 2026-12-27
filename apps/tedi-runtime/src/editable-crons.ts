@@ -76,6 +76,7 @@ export async function changeEditableCron(
 	action: "edit" | "pause" | "resume",
 	patch: CronJobPatch | undefined,
 	boundSessionKey?: string,
+	scheduledBy?: string,
 ) {
 	if (
 		(action === "pause" && previous.paused) ||
@@ -125,6 +126,8 @@ export async function changeEditableCron(
 			: resolveCronSessionKey(sessionTarget, boundSessionKey);
 	const payload: CronFirePayload = {
 		...previous.payload,
+		// Whoever changes what the job does or when answers for its runs.
+		scheduledBy: action === "edit" ? scheduledBy : previous.payload.scheduledBy,
 		message,
 		name,
 		sessionKey,

@@ -1156,6 +1156,7 @@
 		"./queries/provider-executions": "./src/queries/provider-executions.ts",
 		"./schema/provider-executions": "./src/schema/provider-executions.ts",
 		"./schema/personal-resource-delegations": "./src/schema/personal-resource-delegations.ts",
+		"./queries/browser-sign-ins": "./src/queries/browser-sign-ins.ts",
 		"./queries/personal-resource-delegations": "./src/queries/personal-resource-delegations.ts",
 		"./queries/calendar-coordinator": "./src/queries/calendar-coordinator.ts",
 		"./queries/decision-instrumentation": "./src/queries/decision-instrumentation.ts",

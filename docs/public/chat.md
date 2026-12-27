@@ -265,6 +265,38 @@ If the Work Item has already finished or already needs you, the agent says so
 at once. Ask it to stop following at any time. If the chat can no longer open
 the Work Item, the message says only that.
 
+## Let a tedi use a site you signed in to
+
+A tedi can open a site with your sign-in while your computer is off. You sign
+in yourself, in a browser that runs in the cloud:
+
+1. In a private chat with the tedi, open **Browser** from the side panel and go
+   to the site.
+2. Sign in on the page. Your password and codes go to the site, not to the tedi.
+3. Choose **Keep me signed in** below the address. Check the site's name.
+4. Turn on **Let this Tedi use it** if the tedi may open the site as you, then
+   confirm. It is off until you turn it on.
+
+After that, ask in a private chat with that tedi, for example "Open
+shop.example and tell me what I ordered last". It also works from a schedule you
+wrote. The tedi can read the page, click and fill in forms on that one site. It
+cannot see your password or your cookies, open another site with them, or
+download files. The chat shows a step each time it opens the site.
+
+- **Only you.** Another person's chats and schedules never use your sign-in,
+  even with the same tedi. Neither does a chat that other people can open. If
+  someone else edits your schedule, it stops using your sign-in.
+- **What the tedi reads can appear in its answers** and in what it remembers.
+  Allow only a tedi you trust with that site.
+- **Remove it** under **Settings**, **Preferences**, **Saved sign-ins**. The
+  stored sign-in is deleted and no tedi can use it again. **Stop** there ends it
+  for one tedi. The site may still count you as signed in, so sign out on the
+  site too if you want that session to end.
+
+A saved sign-in lasts up to 90 days. The site can end it sooner; the tedi then
+asks you to sign in again. Some sites sign you in on a different address, or ask
+again when the browser changes. Those need you each time.
+
 ## Stop, steer or retry a run
 
 While an agent is working, the send button becomes a **Stop** button. Select it

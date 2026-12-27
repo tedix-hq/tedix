@@ -34,6 +34,8 @@ export const SETTINGS_AUDIT_ACTIONS = {
 		"organization.personal_resource_delegation.created",
 	personalResourceDelegationRevoked:
 		"organization.personal_resource_delegation.revoked",
+	browserSignInTediStopped: "organization.browser_sign_in.tedi_stopped",
+	browserSignInRemoved: "organization.browser_sign_in.removed",
 	routingModeSet: "organization.routing_mode.set",
 	routingProfileSet: "organization.routing_profile.set",
 } as const;

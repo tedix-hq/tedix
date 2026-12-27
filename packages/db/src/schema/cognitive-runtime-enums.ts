@@ -61,6 +61,7 @@ export const TEDI_RUNTIME_EVENT_KIND_VALUES = [
 	"browser.session.reused",
 	"browser.session.restarted",
 	"browser.session.closed",
+	"browser.sign_in.used",
 	"browser.login.recorded",
 	"browser.login.ended",
 ] as const;

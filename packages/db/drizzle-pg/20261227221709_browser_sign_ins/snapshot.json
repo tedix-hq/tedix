@@ -1,0 +1,492 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "1f64aefc-d351-4b18-92c7-158f2b0fd132",
+	"prevIds": ["601d8f82-06dd-425a-adbd-e50306831b79"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "browser_sign_in_tedis"],
+			"writes": [
+				"s|tbl|public.browser_sign_in_tedis",
+				"n|tbl|public.browser_sign_in_tedis",
+				"e|tbl|public.browser_sign_in_tedis",
+				"n|rel|public.browser_sign_in_tedis",
+				"n|type|public.browser_sign_in_tedis",
+				"n|rel|public.browser_sign_in_tedis_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "browser_sign_ins"],
+			"writes": [
+				"s|tbl|public.browser_sign_ins",
+				"n|tbl|public.browser_sign_ins",
+				"e|tbl|public.browser_sign_ins",
+				"n|rel|public.browser_sign_ins",
+				"n|type|public.browser_sign_ins",
+				"n|rel|public.browser_sign_ins_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"browser_sign_in_tedis",
+				"idx_browser_sign_in_tedis_tedi"
+			],
+			"writes": [
+				"s|idx|public.idx_browser_sign_in_tedis_tedi",
+				"n|idx|public.idx_browser_sign_in_tedis_tedi",
+				"e|idx|public.idx_browser_sign_in_tedis_tedi",
+				"n|rel|public.idx_browser_sign_in_tedis_tedi"
+			],
+			"reads": [
+				"n|tbl|public.browser_sign_in_tedis",
+				"n|sch|public",
+				"n|col|public.browser_sign_in_tedis.tedi_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"browser_sign_ins",
+				"uq_browser_sign_ins_person_site"
+			],
+			"writes": [
+				"s|idx|public.uq_browser_sign_ins_person_site",
+				"n|idx|public.uq_browser_sign_ins_person_site",
+				"e|idx|public.uq_browser_sign_ins_person_site",
+				"n|rel|public.uq_browser_sign_ins_person_site"
+			],
+			"reads": [
+				"n|tbl|public.browser_sign_ins",
+				"n|sch|public",
+				"n|col|public.browser_sign_ins.organization_id",
+				"n|col|public.browser_sign_ins.user_id",
+				"n|col|public.browser_sign_ins.site"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "browser_sign_in_tedis"],
+			"writes": [
+				"s|fk|public.browser_sign_in_tedis.browser_sign_in_tedis_sign_in_id_browser_sign_ins_id_fk",
+				"n|fk|public.browser_sign_in_tedis.browser_sign_in_tedis_sign_in_id_browser_sign_ins_id_fk",
+				"e|fk|public.browser_sign_in_tedis.browser_sign_in_tedis_sign_in_id_browser_sign_ins_id_fk",
+				"n|con|public.browser_sign_in_tedis.browser_sign_in_tedis_sign_in_id_browser_sign_ins_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.browser_sign_in_tedis",
+				"n|sch|public",
+				"n|tbl|public.browser_sign_ins",
+				"n|sch|public",
+				"n|col|public.browser_sign_in_tedis.sign_in_id",
+				"n|col|public.browser_sign_ins.id",
+				"e|uniqueness|public.browser_sign_ins.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "browser_sign_in_tedis"],
+			"writes": [
+				"s|fk|public.browser_sign_in_tedis.browser_sign_in_tedis_tedi_id_tedis_id_fk",
+				"n|fk|public.browser_sign_in_tedis.browser_sign_in_tedis_tedi_id_tedis_id_fk",
+				"e|fk|public.browser_sign_in_tedis.browser_sign_in_tedis_tedi_id_tedis_id_fk",
+				"n|con|public.browser_sign_in_tedis.browser_sign_in_tedis_tedi_id_tedis_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.browser_sign_in_tedis",
+				"n|sch|public",
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|col|public.browser_sign_in_tedis.tedi_id",
+				"n|col|public.tedis.id",
+				"e|uniqueness|public.tedis.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "browser_sign_ins"],
+			"writes": [
+				"s|fk|public.browser_sign_ins.browser_sign_ins_organization_id_organizations_id_fk",
+				"n|fk|public.browser_sign_ins.browser_sign_ins_organization_id_organizations_id_fk",
+				"e|fk|public.browser_sign_ins.browser_sign_ins_organization_id_organizations_id_fk",
+				"n|con|public.browser_sign_ins.browser_sign_ins_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.browser_sign_ins",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.browser_sign_ins.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "browser_sign_in_tedis",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "browser_sign_ins",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "sign_in_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "tedi_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "site",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "encrypted_state",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "kept_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "expires_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "last_used_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "last_used_tedi_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "idx_browser_sign_in_tedis_tedi",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "uq_browser_sign_ins_person_site",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "user_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "site",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "browser_sign_in_tedis_sign_in_id_browser_sign_ins_id_fk",
+				"nameExplicit": true,
+				"columns": ["sign_in_id"],
+				"schemaTo": "public",
+				"tableTo": "browser_sign_ins",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "browser_sign_in_tedis_tedi_id_tedis_id_fk",
+				"nameExplicit": true,
+				"columns": ["tedi_id"],
+				"schemaTo": "public",
+				"tableTo": "tedis",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "browser_sign_ins_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_in_tedis",
+				"name": "browser_sign_in_tedis_pkey",
+				"columns": ["sign_in_id", "tedi_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "browser_sign_ins",
+				"name": "browser_sign_ins_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

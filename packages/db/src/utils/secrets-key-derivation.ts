@@ -4,6 +4,7 @@ const ORG_INFO = new TextEncoder().encode("org-secrets");
 const APP_INFO = new TextEncoder().encode("app-secrets");
 const TEDI_INFO = new TextEncoder().encode("tedi-secrets");
 const CATALOG_APP_INFO = new TextEncoder().encode("catalog-app-secrets");
+const BROWSER_SIGN_IN_INFO = new TextEncoder().encode("browser-sign-in");
 const MASTER_KEY_BYTES = 32;
 const MASTER_KEY_FINGERPRINT_HEX_CHARS = 12;
 
@@ -116,6 +117,14 @@ export function deriveCatalogAppKey(
 	catalogAppId: string,
 ): Promise<CryptoKey> {
 	return deriveScopedKey(masterKeyBase64, catalogAppId, CATALOG_APP_INFO);
+}
+
+/** `scopeId` is the kept sign-in's `organization:person:site`. */
+export function deriveBrowserSignInKey(
+	masterKeyBase64: string,
+	scopeId: string,
+): Promise<CryptoKey> {
+	return deriveScopedKey(masterKeyBase64, scopeId, BROWSER_SIGN_IN_INFO);
 }
 
 /** Generate a new base64 master key to store in Cloudflare Secrets Store. */

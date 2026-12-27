@@ -1,5 +1,6 @@
 import {
 	GUEST_BROWSER_TOOL,
+	GUEST_SIGNED_IN_SITE_TOOL,
 	type GuestBrowserViewer,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
@@ -29,6 +30,7 @@ import { activeWorkspaceCloudBrowser } from "./runtime-workspace-cloud-browser";
 import { workspaceCloudBrowserKey } from "./workspace-cloud-browser-state";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
+import { guestSignInPerson, signedInSiteTool } from "./signed-in-site-tool";
 
 /** Name the budget that ran out; the tool itself returns a result, not an error. */
 function logBrowserBudgetExhausted(
@@ -49,6 +51,26 @@ function logBrowserBudgetExhausted(
 		used: usage.used,
 		...(typeof tediId === "string" ? { tediId } : {}),
 		...(binding?.runId ? { runId: binding.runId } : {}),
+	});
+}
+
+/** Name the site in the run's own history. A chat records its own step. */
+async function recordSignInUse(
+	host: RuntimeToolAuthorityHost,
+	site: string,
+	binding: ActiveTurnBinding | null,
+): Promise<void> {
+	const turn = binding && (await host.resolveTurnTelemetry({ binding }));
+	if (!turn) return;
+	await host.eventOutbox.publish({
+		id: `${turn.runId}:browser-sign-in:${crypto.randomUUID()}`,
+		tediId: turn.tediId,
+		kind: "browser.sign_in.used",
+		conversationId: turn.conversationId,
+		runId: turn.runId,
+		payload: { site },
+		runtime: { backend: "cloudflare-agents" },
+		createdAt: new Date().toISOString(),
 	});
 }
 
@@ -198,7 +220,34 @@ export const runtimeBrowserAuthority = {
 				},
 			} as ToolSet[string];
 		}
-		return tools;
+		const person = chat
+			? guestSignInPerson(chat.scope)
+			: binding?.signInUserId
+				? {
+						userId: binding.signInUserId,
+						conversation: binding.sessionKey ?? binding.conversationId,
+					}
+				: null;
+		if (!person) return tools;
+		return {
+			...tools,
+			...signedInSiteTool(this, person, {
+				limit,
+				approvalRequired,
+				enforceTakeover: () =>
+					chat
+						? checkChatTakeover()
+						: this.enforceBrowserTakeoverGate(GUEST_SIGNED_IN_SITE_TOOL),
+				onBudgetExhausted: (usage) =>
+					logBrowserBudgetExhausted(
+						GUEST_SIGNED_IN_SITE_TOOL,
+						usage,
+						this.state.tediId,
+						binding,
+					),
+				onOpened: (site) => recordSignInUse(this, site, binding),
+			}),
+		};
 	},
 	async recordBrowserEgressDenial(
 		this: RuntimeToolAuthorityHost,

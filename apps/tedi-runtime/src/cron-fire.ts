@@ -429,6 +429,9 @@ export async function onCronFire(
 					// This message was loaded from the authenticated persisted schedule,
 					// not supplied by the current MCP caller.
 					trustedInstructionOrigin: "cron",
+					...(payload.scheduledBy && payload.source === "tool"
+						? { scheduledBy: payload.scheduledBy }
+						: {}),
 				},
 				{ id: workflowInstanceId, agentBinding: "TEDI_AGENT" },
 			);

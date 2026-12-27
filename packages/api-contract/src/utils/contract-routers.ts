@@ -79,6 +79,7 @@ import { osWorkspacesContract } from "../contracts/os-workspaces";
 import { osGadgetStateContract } from "../contracts/os-gadget-state";
 import { osAppRuntimeContract } from "../contracts/os-app-runtime";
 import { providerEventsContract } from "../contracts/provider-events";
+import { browserSignInsContract } from "../contracts/browser-sign-ins";
 import { personalResourceDelegationsContract } from "../contracts/personal-resource-delegations";
 import { calendarCoordinatorContract } from "../contracts/calendar-coordinator";
 import { modelCatalogContract } from "../contracts/model-catalog";
@@ -191,6 +192,7 @@ export const ROUTERS = {
 	workspaceUnread: workspaceUnreadContract,
 	tediConsole: tediConsoleContract,
 	providerEvents: providerEventsContract,
+	browserSignIns: browserSignInsContract,
 	personalResourceDelegations: personalResourceDelegationsContract,
 	calendarCoordinator: calendarCoordinatorContract,
 	modelCatalog: modelCatalogContract,

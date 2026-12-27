@@ -1,3 +1,4 @@
+import { GUEST_SIGNED_IN_SITE_TOOL } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { isWorkspaceFileAction } from "./file-actions";
 import { tediSchedulerAction } from "./approval-modes";
 import { fileVerb } from "./step-file";
@@ -92,6 +93,34 @@ function readOnlyCommandSummary(input: unknown, value: unknown) {
 			return `${where} did not pick up a read-only command`;
 		default:
 			return `Sent a read-only command to ${where}`;
+	}
+}
+
+/** Every use of a saved site sign-in is named in the chat. */
+function signedInSiteStep(input: unknown): {
+	label: string;
+	kind: "read" | "write";
+} {
+	const args = (input as { args?: Record<string, unknown> } | null)?.args ?? {};
+	const address = String(args.url ?? args.site ?? "");
+	const url = /^https?:/.test(address) ? address : `https://${address}`;
+	const site = URL.canParse(url)
+		? new URL(url).hostname.replace(/^www\./, "").slice(0, 80)
+		: "a site";
+	const saved = `${site} with your saved sign-in`;
+	switch (args.action) {
+		case "list":
+			return { label: "Checking which sign-ins you saved", kind: "read" };
+		case "click":
+			return { label: `Clicking on ${saved}`, kind: "write" };
+		case "type":
+			return { label: `Filling in a field on ${saved}`, kind: "write" };
+		case "read":
+			return { label: `Reading ${saved}`, kind: "read" };
+		case "close":
+			return { label: `Closing ${saved}`, kind: "read" };
+		default:
+			return { label: `Opening ${saved}`, kind: "read" };
 	}
 }
 
@@ -288,6 +317,8 @@ export function stepLabel(
 				return { label: "Listing reminders in this chat", kind: "read" };
 		}
 	}
+	if (tediTool === tediToolName({ tool: GUEST_SIGNED_IN_SITE_TOOL }))
+		return signedInSiteStep(input);
 	return {
 		label: created
 			? `Creating ${created}`

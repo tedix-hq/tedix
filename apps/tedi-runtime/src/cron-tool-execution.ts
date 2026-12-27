@@ -33,7 +33,10 @@ export async function executeCronTool(
 	input: CronToolInput,
 	boundSessionKey?: string,
 	canRemove?: (row: ScheduleLike | null | undefined) => boolean,
-	guestReminder?: CronFirePayload["guestReminder"],
+	{
+		guestReminder,
+		scheduledBy,
+	}: Pick<CronFirePayload, "guestReminder" | "scheduledBy"> = {},
 ): Promise<unknown> {
 	switch (input.action) {
 		case "list":
@@ -122,6 +125,7 @@ export async function executeCronTool(
 				expiresAtMs: expiry.expiresAtMs,
 				source: "tool",
 				...(guestReminder ? { guestReminder } : {}),
+				...(scheduledBy ? { scheduledBy } : {}),
 				pacing:
 					sched.kind === "every" && sched.everyMs
 						? { everyMs: Math.max(1, Math.round(sched.everyMs / 1000)) * 1000 }
@@ -323,6 +327,7 @@ export async function executeCronTool(
 					action,
 					action === "edit" ? input.job : undefined,
 					boundSessionKey,
+					scheduledBy,
 				);
 				return { ok: true, job: editableCronReceipt(job) };
 			} catch (error) {

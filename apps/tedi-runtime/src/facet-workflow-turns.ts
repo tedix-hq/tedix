@@ -215,6 +215,7 @@ export const facetWorkflowTurns = {
 			personChatConversationId: input.personChatConversationId,
 			homeConversationId: input.homeConversationId,
 			actingUserId: input.actingUserId,
+			scheduledBy: input.scheduledBy,
 			homeWorkOrder: input.homeWorkOrder,
 			taskReference: input.taskReference,
 			trustedInstructionOrigin: input.trustedInstructionOrigin,

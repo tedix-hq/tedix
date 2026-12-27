@@ -3093,6 +3093,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:settings.admin",
 	},
+	"browserSignIns/list": { hidden: true },
+	"browserSignIns/stopTedi": { hidden: true },
+	"browserSignIns/remove": { hidden: true },
 	"personalResourceDelegations/create": {
 		tool: "create_personal_resource_delegation",
 		kind: "destructive",

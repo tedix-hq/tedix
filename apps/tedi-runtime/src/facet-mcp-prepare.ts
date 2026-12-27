@@ -20,6 +20,7 @@ import { facetTurnBudgetClass } from "./inference-guardrails";
 import { noFundsTurnTools } from "./no-funds-turn";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import type { ActiveTurnBinding } from "./runtime-state";
+import { turnSignInUserId } from "./turn-trigger";
 import { captureWorkstationTurnContext } from "./workstation-turn-context";
 
 export const facetMcpPrepare = {
@@ -82,7 +83,12 @@ export const facetMcpPrepare = {
 			return client;
 		});
 		platformPromise.catch(() => undefined);
-		const cronTool = this.cronAiTool(input.sessionKey);
+		const signInUserId = turnSignInUserId(input);
+		const cronTool = this.cronAiTool(
+			input.sessionKey,
+			// A schedule a schedule writes belongs to nobody.
+			input.trustedInstructionOrigin ? undefined : signInUserId,
+		);
 		const preflightRequired = Boolean(
 			supervised && input.capabilityPlan && !input.executionRestriction,
 		);
@@ -105,6 +111,7 @@ export const facetMcpPrepare = {
 						traceId: input.traceId ?? input.runId,
 						...(input.workItemId ? { workItemId: input.workItemId } : {}),
 						...(input.homeRunId ? { homeRunId: input.homeRunId } : {}),
+						...(signInUserId ? { signInUserId } : {}),
 					}
 				: null;
 		// Memory and skill recall need only the platform client and the turn's

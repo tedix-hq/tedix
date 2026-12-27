@@ -4,7 +4,9 @@ import { guestToolCatalog } from "./guest-tool-catalog";
 import { guestToolRun, guestTurnLearn } from "./guest-turn";
 import type { GuestTurnHost } from "./guest-turn-host";
 import {
+	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_BROWSER_TOOLS,
+	GUEST_SIGNED_IN_SITE_TOOL,
 	GuestToolRunInputSchema,
 	type GuestTurnScope,
 	type GuestToolRunResult,
@@ -100,7 +102,9 @@ export function runWorkspaceGuestTool(
 	if (
 		!parsed.success ||
 		!GUEST_BROWSER_TOOLS.includes(parsed.data.tool) ||
-		parsed.data.tool === "browser_scrape"
+		parsed.data.tool === GUEST_BROWSER_SCRAPE_TOOL ||
+		// It has its own browser, and its own one-at-a-time rule.
+		parsed.data.tool === GUEST_SIGNED_IN_SITE_TOOL
 	)
 		return runtimeGuestTurns.guestToolRun.call(
 			guestTurnHost(parent),

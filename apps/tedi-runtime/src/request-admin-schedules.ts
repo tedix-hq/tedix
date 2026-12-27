@@ -96,7 +96,12 @@ export async function manageSchedules(
 				return Response.json({ ok: false }, { status: 404 });
 		}
 		const result = host.unknownRecord(
-			await host.cronTool(parsed.data, session),
+			await host.cronTool(
+				parsed.data,
+				session,
+				// The signed-in member, as the API verified them.
+				typeof body?.scheduledBy === "string" ? body.scheduledBy : undefined,
+			),
 		);
 		if (result?.protected) return Response.json(result, { status: 409 });
 		return Response.json(

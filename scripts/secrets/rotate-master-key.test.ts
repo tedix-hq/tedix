@@ -29,13 +29,20 @@ afterAll(async () => {
 	stopPostgres?.();
 });
 
+const saltOf = (column: string) =>
+	column === "id"
+		? "row"
+		: column.includes("||")
+			? "salt:person:shop.example"
+			: "salt";
+
 /** One row per encrypted table, every value under `key`. */
 beforeEach(async () => {
 	await query("SET session_replication_role = replica");
 	for (const { table } of ENCRYPTED_TABLES) await query(`DELETE FROM ${table}`);
-	const [org, app, tedi, catalog, channel] = await Promise.all(
+	const [org, app, tedi, catalog, channel, signIn] = await Promise.all(
 		ENCRYPTED_TABLES.map(({ codec, saltColumn }) =>
-			codec.encrypt(oldKey, saltColumn === "id" ? "row" : "salt", "hunter2"),
+			codec.encrypt(oldKey, saltOf(saltColumn), "hunter2"),
 		),
 	);
 	const now = "2026-01-01T00:00:00.000Z";
@@ -55,6 +62,10 @@ beforeEach(async () => {
 	await query(
 		"INSERT INTO provider_event_channels (id, subscription_id, organization_id, token_hash, signing_secret_ciphertext, status, expires_at, created_at) VALUES ('row', 'sub', 'salt', 'hash', $1, 'active', $2, $2)",
 		[channel!, now],
+	);
+	await query(
+		"INSERT INTO browser_sign_ins (id, organization_id, user_id, site, encrypted_state, created_at, kept_at, expires_at) VALUES ('row', 'salt', 'person', 'shop.example', $1, $2, $2, $2)",
+		[signIn!, now],
 	);
 });
 
@@ -83,13 +94,9 @@ test("a rotation re-encrypts every table under the new key, and only with --appl
 	);
 	const after = await values();
 	for (const [index, { codec, saltColumn }] of ENCRYPTED_TABLES.entries())
-		expect(
-			await codec.decrypt(
-				newKey,
-				saltColumn === "id" ? "row" : "salt",
-				after[index]!,
-			),
-		).toBe("hunter2");
+		expect(await codec.decrypt(newKey, saltOf(saltColumn), after[index]!)).toBe(
+			"hunter2",
+		);
 });
 
 test("an unreadable row and a row changed meanwhile are left untouched", async () => {

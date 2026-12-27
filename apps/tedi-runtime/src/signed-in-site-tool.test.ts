@@ -1,0 +1,346 @@
+import assert from "node:assert/strict";
+import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	listBrowserSignIns,
+	removeBrowserSignIn,
+} from "@tedix/db/queries/browser-sign-ins";
+import {
+	browserSignIns,
+	organizationMembers,
+	organizations,
+	runtimeProfiles,
+	tedis,
+} from "@tedix/db/schema-pg/core";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
+import { runtimeCorePostgres } from "../test/core-postgres";
+import { memoryStorage, tediDo } from "../test/tedi-do";
+import { signInSite } from "./signed-in-site";
+import { turnSignInUserId } from "./turn-trigger";
+
+const TOKEN = "session-token-of-the-person";
+const COOKIE = {
+	name: "session",
+	value: TOKEN,
+	domain: "shop.example",
+	path: "/",
+	expires: -1,
+	session: true,
+	httpOnly: true,
+	secure: true,
+};
+
+/** Browser Run with one tab per browser: enough CDP for these programs. */
+function fakeBrowserRun() {
+	const browsers = new Map<string, { url: string; cookies: unknown[] }>();
+	const closed: string[] = [];
+	const reply = (id: string, method: string, params: any) => {
+		const browser = browsers.get(id)!;
+		switch (method) {
+			case "Target.getTargets":
+				return {
+					targetInfos: [{ type: "page", targetId: "tab", url: browser.url }],
+				};
+			case "Target.attachToTarget":
+				return { sessionId: "attached" };
+			case "Page.getFrameTree":
+				return { frameTree: { frame: { id: "main" } } };
+			case "Page.navigate":
+				browser.url = params.url;
+				return { frameId: "main" };
+			case "Storage.getCookies":
+				return { cookies: browser.cookies };
+			case "Storage.setCookies":
+				browser.cookies = params.cookies.map((cookie: object) => ({
+					...COOKIE,
+					...cookie,
+				}));
+				return {};
+			case "DOMStorage.getDOMStorageItems":
+				return { entries: [] };
+			case "Runtime.evaluate":
+				return {
+					result: {
+						value: params.expression.includes("summary()")
+							? JSON.stringify({
+									url: browser.url,
+									text: `Signed in: ${browser.cookies.length === 1}. ${TOKEN}`,
+								})
+							: params.expression.includes("readyState")
+								? "complete"
+								: browser.url,
+					},
+				};
+			default:
+				return {};
+		}
+	};
+	return {
+		browsers,
+		closed,
+		binding: {
+			acquire: async () => {
+				const sessionId = `browser-${browsers.size + 1}`;
+				browsers.set(sessionId, { url: "about:blank", cookies: [] });
+				return { sessionId };
+			},
+			closeSession: async (id: string) => void closed.push(id),
+			quickAction: async () => new Response(),
+			devtools: {
+				listTargets: async (id: string) => [
+					{ type: "page", id: "tab", url: browsers.get(id)!.url },
+				],
+			},
+			fetch: async (url: string) => {
+				const id = /browser\/([\w-]+)/.exec(url)![1]!;
+				if (url.endsWith("/json/list"))
+					return Response.json([
+						{ type: "page", id: "tab", url: browsers.get(id)!.url },
+					]);
+				const socket = new EventTarget() as any;
+				socket.accept = () => {};
+				socket.close = () => {};
+				socket.send = (text: string) => {
+					const { id: call, method, params } = JSON.parse(text);
+					queueMicrotask(() =>
+						socket.dispatchEvent(
+							new MessageEvent("message", {
+								data: JSON.stringify({
+									id: call,
+									result: reply(id, method, params),
+								}),
+							}),
+						),
+					);
+				};
+				return { webSocket: socket, status: 101 };
+			},
+		},
+	};
+}
+
+// A person keeps a sign-in; a later run opens it; nobody else's does; Remove ends it.
+{
+	await using postgres = await runtimeCorePostgres();
+	const { db } = postgres;
+	const now = new Date().toISOString();
+	const [organizationId, tediId] = ["org-example", "tedi-example"];
+	await db
+		.insert(organizations)
+		.values({ id: organizationId, name: "Example", slug: "example" });
+	await db.insert(organizationMembers).values(
+		["person", "colleague"].map((id) => ({
+			id: `member-${id}`,
+			organizationId,
+			descopeUserId: id,
+			email: `${id}@example.com`,
+			role: "member" as const,
+			status: "active" as const,
+			createdAt: now,
+			updatedAt: now,
+		})),
+	);
+	await db.insert(runtimeProfiles).values({
+		id: "profile",
+		name: "Example",
+		slug: "example",
+		publishedAt: now,
+		config: {},
+	});
+	await db.insert(tedis).values({
+		id: tediId,
+		organizationId,
+		name: "Example",
+		slug: "example",
+		runtimeProfileId: "profile",
+		createdAt: now,
+		updatedAt: now,
+	});
+	const run = fakeBrowserRun();
+	const events: Array<{ kind: string; payload: unknown }> = [];
+	const agent = tediDo({
+		state: {
+			orgId: organizationId,
+			tediId,
+			toolPolicy: {
+				browserSession: {
+					mode: "persistent",
+					name: "own",
+					keepAliveMs: 60_000,
+				},
+			},
+		},
+		ensureIdentity: async () => {},
+		computerWorkspace: () => ({ workspace: {} }),
+		getBrowserSession: () => ({ tools: {} }),
+		enforceBrowserTakeoverGate: async () => {},
+		resolveTurnTelemetry: async () => ({
+			tediId,
+			runId: "run",
+			conversationId: "conversation",
+		}),
+		eventOutbox: { publish: async (event: any) => void events.push(event) },
+		getBrowserBudgetStore: () => ({
+			status: () => ({ limit: 50 }),
+			consume: () => {},
+			observePersistentWindow: () => {},
+			endPersistentWindow: () => {},
+		}),
+		ctx: { storage: memoryStorage(), waitUntil: () => {} },
+		env: {
+			...postgres.env,
+			SECRETS_MASTER_KEY: generateMasterKey(),
+			BROWSER: run.binding,
+			LOADER: {
+				load: () => ({
+					getEntrypoint: () => ({
+						evaluate: async () => {
+							// The page the person opened, after they signed in there.
+							const [, opened] = [...run.browsers].at(-1)!;
+							opened.url = "https://www.shop.example/account";
+							if (!opened.cookies.length)
+								opened.cookies = [
+									COOKIE,
+									{ ...COOKIE, name: "other", domain: "elsewhere.example" },
+								];
+							return { logs: [], result: { tabId: "tab", page: "{}" } };
+						},
+					}),
+				}),
+			},
+		},
+	});
+	const scope = (
+		senderUserId: string,
+		conversationId: string,
+	): GuestTurnScope => ({
+		tediId,
+		organizationId,
+		trust: "trusted",
+		senderUserId,
+		tediOwnerUserId: null,
+		workspaceId: "workspace",
+		conversationId,
+		othersCanOpen: false,
+	});
+	const mine = scope("person", "first-chat");
+	const panel = (type: string, params = {}) =>
+		agent.workspaceCloudBrowser(mine, { type, ...params });
+	const use = (where: GuestTurnScope, args: Record<string, unknown>) =>
+		agent.guestToolRun({ ...where, tool: "use_signed_in_site", args });
+	const open = { action: "open", url: "https://shop.example/account" };
+
+	const opened = await panel("open", { url: "https://shop.example/" });
+	assert.equal(opened.state, "person");
+	const { revision } = opened;
+	const offer = await panel("sign_in", { revision });
+	assert.deepEqual(offer.signIn, {
+		site: "shop.example",
+		saved: false,
+		tediAllowed: false,
+	});
+	// Another page than the one the person confirmed.
+	assert.equal(
+		(await panel("keep", { revision, site: "bank.example", allowTedi: true }))
+			.state,
+		"error",
+	);
+	const kept = await panel("keep", {
+		revision,
+		site: "shop.example",
+		allowTedi: true,
+	});
+	assert.equal(kept.signedInSite, "shop.example");
+	const [row] = await db.select().from(browserSignIns);
+	assert.doesNotMatch(JSON.stringify(row), new RegExp(TOKEN));
+	// A tedi's free browser tools could read the cookies in this browser.
+	assert.equal((await panel("give", { revision })).state, "error");
+
+	// A colleague of the same tedi, and a chat others can open, get nothing.
+	const later = scope("person", "later-chat");
+	for (const where of [
+		scope("colleague", "later-chat"),
+		{ ...later, othersCanOpen: true },
+	])
+		assert.equal((await use(where, open)).status, "refused");
+	assert.equal(run.browsers.size, 1);
+
+	const used = await use(later, open);
+	assert.equal(used.status, "ok", JSON.stringify(used));
+	assert.match(used.result.page, /Signed in: true\. \[hidden\]/);
+	assert.doesNotMatch(JSON.stringify(used), new RegExp(TOKEN));
+	assert.equal(run.browsers.size, 2);
+
+	// The tedi's own runs: only one a person's request or schedule started.
+	const binding = { conversationId: "c", runId: "run", platform: {} };
+	const tools = (signInUserId?: string) =>
+		agent.browserAiTools(null, { ...binding, signInUserId });
+	assert.equal(tools().use_signed_in_site, undefined);
+	const runTool = (signInUserId: string) =>
+		withCoreStore(postgres.env as never, () =>
+			tools(signInUserId).use_signed_in_site.execute(open, {
+				toolCallId: "t",
+				messages: [],
+			}),
+		);
+	assert.match((await runTool("person")).page, /Signed in: true/);
+	assert.deepEqual(
+		events.map(({ kind, payload }) => [kind, payload]),
+		[["browser.sign_in.used", { site: "shop.example" }]],
+	);
+	await assert.rejects(runTool("colleague"), /no saved sign-in/);
+
+	// Removing it stops a browser that is already open.
+	const person = { organizationId, userId: "person" };
+	const [listed] = await listBrowserSignIns(db, { ...person, now });
+	assert.equal(
+		await removeBrowserSignIn(db, { ...person, id: listed!.id }),
+		true,
+	);
+	assert.deepEqual(run.closed, []);
+	const read = { action: "read", site: "shop.example" };
+	assert.equal((await use(later, read)).status, "refused");
+	assert.deepEqual(run.closed, ["browser-2"]);
+	assert.equal((await use(later, open)).status, "refused");
+
+	// A sign-in is never kept from a browser a tedi has controlled.
+	await panel("close", { revision });
+	const shared = await panel("open", { url: "https://shop.example/" });
+	const given = await panel("give", { revision: shared.revision });
+	const taken = await panel("take", { revision: given.revision });
+	assert.equal(taken.state, "person");
+	assert.equal(
+		(
+			await panel("keep", {
+				revision: taken.revision,
+				site: "shop.example",
+				allowTedi: true,
+			})
+		).state,
+		"error",
+	);
+}
+
+// Tedix's own pages, plain HTTP and addresses that are not a site are refused.
+for (const url of [
+	"https://os.tedix.dev/home",
+	"http://shop.example/",
+	"https://127.0.0.1/",
+	"https://localhost/",
+	"https://shop.example:8443/",
+])
+	assert.equal(signInSite(url, {}), null, url);
+
+// Whose sign-ins a tedi's own turn may use.
+const turn = { sessionKey: "agent:main:main", scheduledBy: "scheduler" };
+const cron = { ...turn, trustedInstructionOrigin: "cron" as const };
+assert.equal(turnSignInUserId({ ...turn, actingUserId: "person" }), "person");
+assert.equal(turnSignInUserId(cron), "scheduler");
+for (const input of [
+	turn,
+	{ ...turn, actingUserId: "person", trust: "untrusted" as const },
+	{ ...turn, actingUserId: "person", workItemId: "w", homeRunId: "h" },
+	{ ...cron, workItemId: "w" },
+	{ ...turn, trustedInstructionOrigin: "computer_execution" as const },
+])
+	assert.equal(turnSignInUserId(input), undefined, JSON.stringify(input));

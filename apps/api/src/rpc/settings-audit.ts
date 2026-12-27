@@ -196,6 +196,17 @@ export const PERSONAL_RESOURCE_DELEGATIONS_AUDIT: OsAuditRegistry = {
 		outputId,
 	),
 };
+export const BROWSER_SIGN_INS_AUDIT: OsAuditRegistry = {
+	stopTedi: {
+		...entry(
+			actions.browserSignInTediStopped,
+			"browser_sign_in",
+			inputId("id"),
+		),
+		metadata: ({ input }) => ({ tediId: text(input.tediId) }),
+	},
+	remove: entry(actions.browserSignInRemoved, "browser_sign_in", inputId("id")),
+};
 export const ROUTING_MODE_AUDIT: OsAuditRegistry = {
 	setProfile: entry(
 		actions.routingProfileSet,

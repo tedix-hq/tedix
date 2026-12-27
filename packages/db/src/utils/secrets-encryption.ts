@@ -1,6 +1,7 @@
 import { decryptEnvelope, encryptEnvelope } from "./secrets-envelope";
 import {
 	deriveAppKey,
+	deriveBrowserSignInKey,
 	deriveCatalogAppKey,
 	deriveOrgKey,
 	deriveTediKey,
@@ -113,6 +114,31 @@ export async function decryptCatalogAppSecret(
 		deriveCatalogAppKey,
 		masterKeyBase64,
 		catalogAppId,
+		encryptedValue,
+	);
+}
+
+/** Encrypt a kept browser sign-in for one `organization:person:site`. */
+export async function encryptBrowserSignIn(
+	masterKeyBase64: string,
+	scopeId: string,
+	plaintext: string,
+): Promise<string> {
+	return encryptEnvelope(
+		await deriveBrowserSignInKey(masterKeyBase64, scopeId),
+		plaintext,
+	);
+}
+
+export async function decryptBrowserSignIn(
+	masterKeyBase64: string,
+	scopeId: string,
+	encryptedValue: string,
+): Promise<string> {
+	return decryptScopedSecret(
+		deriveBrowserSignInKey,
+		masterKeyBase64,
+		scopeId,
 		encryptedValue,
 	);
 }

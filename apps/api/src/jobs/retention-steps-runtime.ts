@@ -80,6 +80,19 @@ export function runtimeRetentionSteps({
 	};
 	const runtimeHistory: RetentionStep[] = [
 		{
+			id: "browser-sign-ins",
+			run: async () => {
+				const { pruneBrowserSignIns } =
+					await import("@tedix/db/queries/browser-sign-ins");
+				return {
+					browserSignInsDeleted: await pruneBrowserSignIns(
+						db,
+						scheduledDate.toISOString(),
+					),
+				};
+			},
+		},
+		{
 			id: "tedi-snapshots",
 			run: async () => {
 				const { cleanupOldSnapshots } =

@@ -501,6 +501,7 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 
 	// --- launcher / apps ---
 	// Fixture mode never provisions a real browser subscription.
+	"browserSignIns/list": () => [],
 	"webPush/getStatus": () => ({
 		enabled: false,
 		publicKey: null,

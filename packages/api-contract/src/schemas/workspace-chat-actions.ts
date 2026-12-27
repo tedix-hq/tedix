@@ -26,6 +26,15 @@ export const WorkspaceCloudBrowserActionSchema = z.object({
 		z.object({ type: z.literal("give"), revision: browserRevision }),
 		z.object({ type: z.literal("take"), revision: browserRevision }),
 		z.object({ type: z.literal("close"), revision: browserRevision }),
+		/** Which site the open page's sign-in could be kept for. */
+		z.object({ type: z.literal("sign_in"), revision: browserRevision }),
+		z.object({
+			type: z.literal("keep"),
+			revision: browserRevision,
+			/** The site the person confirmed; another open page is refused. */
+			site: z.string().min(1).max(253),
+			allowTedi: z.boolean(),
+		}),
 	]),
 });
 
@@ -41,6 +50,10 @@ export type WorkspaceCloudBrowserStatus =
 			revision: string;
 			approvalId?: string;
 			view?: GuestBrowserView;
+			/** This browser holds a kept sign-in, so no tedi may control it. */
+			signedInSite?: string;
+			/** The answer to `sign_in`. */
+			signIn?: { site: string; saved: boolean; tediAllowed: boolean };
 	  };
 
 export const WorkspaceChatActionSchema = z.discriminatedUnion("type", [

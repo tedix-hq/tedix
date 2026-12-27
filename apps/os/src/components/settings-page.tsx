@@ -27,6 +27,7 @@ import {
 import { PersonalAgentEnrollments } from "@/components/personal-agent-enrollments";
 import { PersonalAgentValue } from "@/components/personal-agent-value";
 import { PersonalPreferences } from "@/components/personal-preferences";
+import { SavedSignInsSection } from "@/components/saved-sign-ins-section";
 import { desktopShell } from "@/lib/desktop-shell";
 import { useOsFormattingPreferences } from "@/lib/format";
 import {
@@ -74,11 +75,14 @@ export function SettingsPage({
 			announceDescription
 		>
 			{section === "preferences" && (
-				<PersonalPreferences
-					key={JSON.stringify(preferences.query.data?.scope)}
-					localEvaluation={localEvaluation}
-					preferences={preferences}
-				/>
+				<>
+					<PersonalPreferences
+						key={JSON.stringify(preferences.query.data?.scope)}
+						localEvaluation={localEvaluation}
+						preferences={preferences}
+					/>
+					{localEvaluation ? null : <SavedSignInsSection />}
+				</>
 			)}
 			{section === "notifications" &&
 				(localEvaluation ? (

@@ -32,7 +32,7 @@ export async function guestReminderCron(
 	};
 	switch (input.action) {
 		case "add":
-			return cronTool(host, input, sessionKey, reminder);
+			return cronTool(host, input, sessionKey, { guestReminder: reminder });
 		case "list": {
 			const { native, editable } = await cronInventory(host);
 			return {
@@ -61,7 +61,7 @@ export async function cronTool(
 	host: RuntimeCronHost,
 	input: CronToolInput,
 	boundSessionKey?: string,
-	guestReminder?: CronFirePayload["guestReminder"],
+	stamp: Pick<CronFirePayload, "guestReminder" | "scheduledBy"> = {},
 ): Promise<unknown> {
 	if (
 		input.action === "run" ||
@@ -71,6 +71,6 @@ export async function cronTool(
 		return executeCronTool(host, input, boundSessionKey);
 	}
 	return serializeCronChange(host.ctx.storage, () =>
-		executeCronTool(host, input, boundSessionKey, undefined, guestReminder),
+		executeCronTool(host, input, boundSessionKey, undefined, stamp),
 	);
 }

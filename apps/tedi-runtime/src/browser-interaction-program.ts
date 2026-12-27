@@ -30,7 +30,7 @@ export type BrowserInteractionAction =
  * discover the DOM; `prepare` checks the element a click or text entry
  * targets and reports how the caller should carry it out.
  */
-const PAGE_SOURCE = String.raw`
+export const BROWSER_PAGE_SOURCE = String.raw`
 const visible = (e) => e.getClientRects().length > 0;
 const unique = (s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
 const attribute = (tag, name, value) => tag + "[" + name + '="' + CSS.escape(value) + '"]';
@@ -237,7 +237,7 @@ export function browserInteractionProgram(
 	action: BrowserInteractionAction,
 ): string {
 	const { call, attach, promote } = CONNECTORS[mode];
-	return `async () => { const call = ${call}; const attach = ${attach}; const promote = ${promote}; const action = ${JSON.stringify(action)}; const pageSource = ${JSON.stringify(PAGE_SOURCE)}; ${PROGRAM} }`;
+	return `async () => { const call = ${call}; const attach = ${attach}; const promote = ${promote}; const action = ${JSON.stringify(action)}; const pageSource = ${JSON.stringify(BROWSER_PAGE_SOURCE)}; ${PROGRAM} }`;
 }
 
 export function browserScreenshotModelOutput({ output }: { output: unknown }) {

@@ -22,6 +22,13 @@ export interface WorkspaceCloudBrowser {
 	signature: string;
 	revision: string;
 	owner: "person" | "tedi";
+	/**
+	 * False only while no tedi has ever controlled this browser. A tedi could
+	 * have left something behind, so a sign-in is kept only from such a one.
+	 */
+	tediHeld?: boolean;
+	/** The site whose kept sign-in this browser holds. No tedi may control it. */
+	signedInSite?: string;
 }
 
 export function cloudBrowserStateKey(key: string) {

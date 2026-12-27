@@ -18592,3 +18592,68 @@ export const withheldRecords = pgTable(
 			.onUpdate("no action"),
 	],
 );
+
+/**
+ * A site sign-in a person kept from the cloud browser. `encrypted_state` holds
+ * its cookies and local storage; only the tedi runtime opens it, and only for
+ * a request from this person.
+ */
+export const browserSignIns = pgTable(
+	"browser_sign_ins",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		/** The person's sign-in subject, as `organization_members.descope_user_id`. */
+		userId: text("user_id").notNull(),
+		/** One exact host, without a leading `www.`. */
+		site: text("site").notNull(),
+		encryptedState: text("encrypted_state").notNull(),
+		createdAt: text("created_at").notNull(),
+		keptAt: text("kept_at").notNull(),
+		expiresAt: text("expires_at").notNull(),
+		lastUsedAt: text("last_used_at"),
+		lastUsedTediId: text("last_used_tedi_id"),
+	},
+	(t) => [
+		uniqueIndex("uq_browser_sign_ins_person_site").on(
+			t.organizationId,
+			t.userId,
+			t.site,
+		),
+		foreignKey({
+			name: "browser_sign_ins_organization_id_organizations_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+
+/** The tedis a person lets use one kept sign-in. */
+export const browserSignInTedis = pgTable(
+	"browser_sign_in_tedis",
+	{
+		signInId: text("sign_in_id").notNull(),
+		tediId: text("tedi_id").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.signInId, t.tediId] }),
+		index("idx_browser_sign_in_tedis_tedi").on(t.tediId),
+		foreignKey({
+			name: "browser_sign_in_tedis_sign_in_id_browser_sign_ins_id_fk",
+			columns: [t.signInId],
+			foreignColumns: [browserSignIns.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "browser_sign_in_tedis_tedi_id_tedis_id_fk",
+			columns: [t.tediId],
+			foreignColumns: [tedis.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);

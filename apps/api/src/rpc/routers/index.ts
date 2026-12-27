@@ -297,6 +297,9 @@ export const apiRouter = {
 			(m) => m.calendarCoordinatorContractRouter,
 		),
 	),
+	browserSignIns: lazyRouter(() =>
+		import("./browser-sign-ins").then((m) => m.browserSignInsRouter),
+	),
 	personalResourceDelegations: lazyRouter(() =>
 		import("./personal-resource-delegations").then(
 			(m) => m.personalResourceDelegationsRouter,

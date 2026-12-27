@@ -49,12 +49,13 @@ export abstract class AgentTediDOToolGroups extends AgentTediDOTurns {
 	 * aggregated PLATFORM cron tools via Code Mode instead of this tedi's own
 	 * scheduler state.
 	 */
-	private cronAiTool(boundSessionKey?: string): ToolSet {
+	private cronAiTool(boundSessionKey?: string, scheduledBy?: string): ToolSet {
 		return {
 			cron: tool({
 				description: CRON_TOOL_DESCRIPTION,
 				inputSchema: cronToolInput,
-				execute: async (input) => this.cronTool(input, boundSessionKey),
+				execute: async (input) =>
+					this.cronTool(input, boundSessionKey, scheduledBy),
 			}),
 		};
 	}

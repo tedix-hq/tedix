@@ -139,6 +139,11 @@ export interface ActiveTurnBinding {
 	toolNamespacePrefix?: string;
 	toolAllowedCallables?: readonly string[];
 	embeddedSessionToken?: string;
+	/**
+	 * The person whose own request this turn is, so it may use the site
+	 * sign-ins they saved for this tedi. See `turnSignInUserId`.
+	 */
+	signInUserId?: string;
 	platform: HttpPlatformClient;
 }
 

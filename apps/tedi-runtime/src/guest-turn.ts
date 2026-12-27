@@ -46,6 +46,7 @@ import {
 	POPPY_CALL_TOOL_NAME,
 	POPPY_DISCOVER_TOOL_NAME,
 } from "./poppy-agent-tools";
+import { SignedInSiteRefused } from "./signed-in-site-tool";
 import { createSkillReadTool } from "./skill-read";
 
 const PERSONAL_ACCOUNT_IN_WORKSPACE =
@@ -238,6 +239,8 @@ export async function guestToolRun(
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
 		return done(approvalNeeded(text, input.tool) ?? { status: "ok", result });
 	} catch (error) {
+		if (error instanceof SignedInSiteRefused)
+			return done({ status: "refused", reason: error.message });
 		const message = error instanceof Error ? error.message : String(error);
 		if (message.includes(PERSONAL_ACCOUNT_HOME_CHAT_ONLY))
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });

@@ -1,6 +1,7 @@
 import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/facet-turn-analytics";
 import { isStateChangeSession } from "./cognitive-addenda";
 import type { TrustedInstructionOrigin } from "./inference-guardrails";
+import type { SurfaceTrust } from "./turn-trust";
 
 /** What started a durable tedi turn, as far as its trusted inputs show. */
 export type TurnTriggerKind =
@@ -46,6 +47,35 @@ export function turnTriggerKind(input: {
 	if (input.actingUserId) return "person";
 	if (isStateChangeSession(input.sessionKey)) return "source_wake";
 	return "caller";
+}
+
+/**
+ * The person whose saved site sign-ins this turn may use: the member who sent
+ * it, or the one who wrote the schedule that fired it. Nobody for delegated
+ * Work, email, another agent, or anything untrusted, whoever is named on it.
+ */
+export function turnSignInUserId(
+	input: Parameters<typeof turnTriggerKind>[0] & {
+		trust?: SurfaceTrust;
+		executionRestriction?: unknown;
+		scheduledBy?: string;
+	},
+): string | undefined {
+	if (
+		(input.trust ?? "trusted") !== "trusted" ||
+		input.executionRestriction ||
+		input.workItemId ||
+		input.homeRunId
+	)
+		return undefined;
+	switch (turnTriggerKind(input)) {
+		case "person":
+			return input.actingUserId;
+		case "schedule":
+			return input.scheduledBy;
+		default:
+			return undefined;
+	}
 }
 
 /** A stable log reference for a tedi that does not reveal its id. */

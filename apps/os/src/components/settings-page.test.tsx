@@ -40,6 +40,7 @@ vi.mock("@/lib/api", () => ({
 		userSettings: userSettingsApi,
 		analytics: analyticsApi,
 		webPush: webPushApi,
+		browserSignIns: { list: async () => ({ data: [] }) },
 		osWorkspaces: {
 			workspaces: {
 				list: listWorkspaces,

@@ -217,9 +217,14 @@ async function saveTediSchedule(
 		organizationId,
 	);
 	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+	// Its runs may use site sign-ins this person saved for the tedi, so only a
+	// signed-in person is named; an agent's or the tedi's own edit names nobody.
+	const actor = context.ownerHostSessionId
+		? null
+		: await signedInActor(context, organizationId);
 	const result = await agentAdminFetch(context, tedi, path, {
 		method: "POST",
-		body,
+		body: { ...body, ...(actor ? { scheduledBy: actor.userId } : {}) },
 		timeoutMs: RUNTIME_TIMEOUT_MS,
 	});
 	if ("status" in result && result.status === 404)
