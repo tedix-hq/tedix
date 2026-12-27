@@ -184,6 +184,10 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   and `get_native_tool_schema` use, and loads the schemas a result page asks
   for one at a time. It ranks names and descriptions, not parameter names; a
   search with a `namespace` keeps full rows and matches both.
+- A direct aggregate call (`tedix__list_work_items`) on an organization gateway
+  reads those compact rows too and loads the one definition it runs. If that
+  definition is missing or changed, it falls back to the full snapshot.
+  `home__*` composites run other loaded tools and keep full rows.
 - After an activation epoch rolls, Connect asks for the remaining mounts'
   current shards together once the first is missing, then reads previous shards
   two at a time as before.

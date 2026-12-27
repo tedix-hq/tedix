@@ -109,23 +109,36 @@ export async function hydrateRequestAggregateApps({
 		cachedData.tools.some(
 			(tool) => tool.toolId === requestedToolName && isNativeCatalogTool(tool),
 		);
+	// A direct aggregate call (`tedix__list_work_items`) runs one tool, so it
+	// reads the compact rows too and loads that tool's definition. The full rows
+	// are about five times larger; parsing them for one call held the isolate for
+	// up to 1.5 s and made its neighbours miss the pre-tool deadline (27 Dec
+	// 2026). `home__*` composites run other loaded tools and keep the full rows.
+	const directAggregateCall =
+		requestedToolName !== undefined &&
+		requestedToolName.indexOf("__") > 0 &&
+		!/^(?:home|kernel)__/.test(requestedToolName) &&
+		!!aggregateNamespaces?.size;
 	const useGatewayIndex =
 		!multiOrgResource &&
-		(requestedToolName === "code" || nativeCatalogRead) &&
+		(requestedToolName === "code" ||
+			nativeCatalogRead ||
+			directAggregateCall) &&
 		cachedData.metadata?.mcpConfig?.codeMode === true &&
 		aggregateNamespaces?.size !== 0 &&
 		aggregateApps.length > 0;
-	const filteredAggregateApps = filterAggregateAppsForCodeNamespaces(
+	const selectedAggregateApps = filterAggregateAppsForCodeNamespaces(
 		aggregateApps,
 		aggregateNamespaces,
 		cachedData?.metadata?.mcpConfig?.codeModeNamespaces as
 			| Record<string, string>
 			| undefined,
-	).map((entry) =>
-		// Native catalog reads share the compact registry and load selected
-		// definitions through the same revision check as Code Mode.
+	);
+	const filteredAggregateApps = selectedAggregateApps.map((entry) =>
+		// Native catalog reads and direct calls share the compact registry and
+		// load selected definitions through the same revision check as Code Mode.
 		requestedToolName === "get_info" ||
-		(useGatewayIndex && (!nativeCatalogRead || !entry.organizationId))
+		(useGatewayIndex && (requestedToolName === "code" || !entry.organizationId))
 			? { ...entry, projection: "contract" as const }
 			: entry,
 	);
@@ -354,16 +367,37 @@ export async function hydrateRequestAggregateApps({
 		}
 	}
 
+	const loadGatewayTool = async (tool: InternalAppTool) => {
+		try {
+			return await loadGatewayToolDefinition(tool, env, ctx, activation!);
+		} catch (error) {
+			if (!directAggregateCall) throw error;
+			// A direct caller cannot search again for a changed row, and used to be
+			// served from the full snapshot. Keep that when one definition is
+			// unavailable or newer than the compact row.
+			const { tools } = await aggregateAndPrefixTools(
+				selectedAggregateApps,
+				env,
+				new Set(),
+				ctx,
+				resolvedApp.app.slug,
+				activation,
+			);
+			const full = withRetiredToolAliases(tools).find(
+				(row) => row.toolId === tool.toolId,
+			);
+			if (!full) throw error;
+			return full;
+		}
+	};
+
 	return {
 		cachedData,
 		aggregateApps,
 		filteredAggregateApps,
 		shardDiscovery: shardDiscovery !== null,
 		loadGatewayTool:
-			useGatewayIndex && activation
-				? (tool: InternalAppTool) =>
-						loadGatewayToolDefinition(tool, env, ctx, activation)
-				: undefined,
+			useGatewayIndex && activation ? loadGatewayTool : undefined,
 		codeModeCatalogComplete,
 	};
 }

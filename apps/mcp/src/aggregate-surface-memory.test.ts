@@ -558,42 +558,63 @@ describe("aggregate snapshot memory", () => {
 		);
 	});
 
-	it.each([
-		[null, true],
-		[new Set(["source"]), false],
-	])(
-		"reads compact rows for a native search only without a namespace (%s)",
-		async (aggregateNamespaces, compact) => {
-			const result = await hydrateRequestAggregateApps({
-				cachedData: {
-					tools: [...NATIVE_CATALOG_TOOLS],
-					metadata: {
-						mcpConfig: { codeMode: true, aggregateApps: [sourceMount] },
-					},
+	const hydrateGateway = async (
+		requestedToolName: string,
+		aggregateNamespaces: Set<string> | null,
+	) => {
+		const result = await hydrateRequestAggregateApps({
+			cachedData: {
+				tools: [...NATIVE_CATALOG_TOOLS],
+				metadata: {
+					mcpConfig: { codeMode: true, aggregateApps: [sourceMount] },
 				},
-				resolvedApp: { app: { slug: "gateway", organizationId: "org-test" } },
-				env,
-				ctx,
-				multiOrgResource: false,
-				requestedToolName: "search_native_tools",
-				connectTaskRequest: false,
-				readBody: async () => null,
-				requestedCodeModeNamespaces: null,
-				aggregateNamespaces,
-				directHomeKernelCall: false,
-			} as unknown as Parameters<typeof hydrateRequestAggregateApps>[0]);
-			if (result instanceof Response) throw new Error("no catalog");
-			const row = result.cachedData.tools.find(
-				(tool) => tool.toolId === "source__read_item",
-			)!;
+			},
+			resolvedApp: { app: { slug: "gateway", organizationId: "org-test" } },
+			env,
+			ctx,
+			multiOrgResource: false,
+			requestedToolName,
+			connectTaskRequest: false,
+			readBody: async () => null,
+			requestedCodeModeNamespaces: null,
+			aggregateNamespaces,
+			directHomeKernelCall: false,
+		} as unknown as Parameters<typeof hydrateRequestAggregateApps>[0]);
+		if (result instanceof Response) throw new Error("no catalog");
+		const row = result.cachedData.tools.find(
+			(tool) => tool.toolId === "source__read_item",
+		)!;
+		return { row, load: () => result.loadGatewayTool!(row as never) };
+	};
+
+	it.each([
+		["search_native_tools", null, true],
+		["search_native_tools", new Set(["source"]), false],
+		["source__read_item", new Set(["source"]), true],
+		// Runs other loaded tools, which need their full definitions.
+		["home__read_work_boundary", new Set(["home", "source"]), false],
+	])(
+		"reads compact rows only for calls that load definitions one by one (%s, %s)",
+		async (toolName, aggregateNamespaces, compact) => {
+			const { row, load } = await hydrateGateway(toolName, aggregateNamespaces);
 			expect(row.config?._discoveryShard === true).toBe(compact);
-			// A search that asks for parameters loads them per result row.
 			if (compact)
-				expect(
-					(await result.loadGatewayTool!(row as never)).inputSchema,
-				).toHaveProperty("properties.id");
+				expect((await load()).inputSchema).toHaveProperty("properties.id");
 		},
 	);
+
+	it("still runs a direct call when its definition changed after the compact row", async () => {
+		const { load } = await hydrateGateway(
+			"source__read_item",
+			new Set(["source"]),
+		);
+		// The single-definition read fails; the full catalog still has the tool.
+		resolveUpstreamToolsInternally.mockResolvedValueOnce(sourceApp([]));
+		const tool = await load();
+		expect(tool.toolId).toBe("source__read_item");
+		expect(tool.inputSchema).toHaveProperty("properties.id");
+		expect(tool.config?._discoveryShard).toBeUndefined();
+	});
 
 	it("promotes the gzip R2 snapshot into L2 so the next cold isolate reads it there", async () => {
 		resolveUpstreamToolsInternally.mockImplementation(async () =>
