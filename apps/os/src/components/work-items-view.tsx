@@ -1,6 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { WorkItemDispositionSchema } from "@tedix/api-contract/schemas/work-item-fields";
-import { MagnifyingGlass } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/kumo/button";
@@ -23,7 +22,7 @@ import {
 } from "@/components/work-items-filters";
 import { WorkTable } from "@/components/work-items-table";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
-import { ListEmpty, ListState } from "@/components/list-state";
+import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
 import {
 	workItemPagesQueryOptions,
 	workTriageQueryOptions,
@@ -268,15 +267,10 @@ export function WorkItemsView({
 				isEmpty={!items.length}
 				empty={
 					filtered ? (
-						<ListEmpty
-							icon={<MagnifyingGlass size={20} />}
+						<ListNoMatches
 							title={OS_COPY.work.noMatch}
 							description="Try another title, project or kind."
-							action={
-								<Button variant="outline" onClick={() => onFiltersChange({})}>
-									Clear filters
-								</Button>
-							}
+							onClear={() => onFiltersChange({})}
 						/>
 					) : (
 						<ListEmpty

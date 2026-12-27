@@ -1,3 +1,5 @@
+import { MagnifyingGlass } from "@phosphor-icons/react";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import type { ReactNode } from "react";
@@ -47,6 +49,31 @@ export function ListEmpty({
 		>
 			{action}
 		</Empty>
+	);
+}
+
+export function ListNoMatches({
+	title,
+	description,
+	onClear,
+	clearLabel = "Clear filters",
+}: {
+	title: string;
+	description: string;
+	onClear: () => void;
+	clearLabel?: "Clear filters" | "Clear search";
+}) {
+	return (
+		<ListEmpty
+			icon={<MagnifyingGlass size={20} />}
+			title={title}
+			description={description}
+			action={
+				<Button type="button" variant="outline" onClick={onClear}>
+					{clearLabel}
+				</Button>
+			}
+		/>
 	);
 }
 

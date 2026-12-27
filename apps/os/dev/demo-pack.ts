@@ -987,7 +987,26 @@ export function applyDemoPack(
 	});
 	h["workApprovals/listInbox"] = empty;
 	h["tediApprovals/list"] = () => page([]);
-	h["members/listMembers"] = () => page(members);
+	h["members/listMembers"] = (input?: {
+		search?: string;
+		role?: string;
+		status?: string;
+	}) => {
+		const query = input?.search?.trim().toLowerCase();
+		return page(
+			members.filter(
+				(member: Row) =>
+					(!input?.role || member.role === input.role) &&
+					(!input?.status || member.status === input.status) &&
+					(!query ||
+						[member.name, member.email].some(
+							(value) =>
+								typeof value === "string" &&
+								value.toLowerCase().includes(query),
+						)),
+			),
+		);
+	};
 	h["members/getMember"] = (input: { memberId: string }) => {
 		const member = members.find((row) => row.id === input.memberId);
 		if (!member) throw new Error("Member not found");

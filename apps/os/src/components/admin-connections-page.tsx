@@ -51,7 +51,7 @@ import {
 	DisconnectConnectionDialog,
 	type DisconnectConnectionTarget,
 } from "@/components/connections-disconnect-dialog";
-import { ListEmpty, ListState } from "@/components/list-state";
+import { ListNoMatches, ListEmpty, ListState } from "@/components/list-state";
 import type { AdminConnectionsSearch } from "@/lib/admin-connections-search";
 import {
 	startOauthConnect,
@@ -532,17 +532,10 @@ export function AdminConnectionsPage({
 						}
 						isEmpty={totalFiltered === 0}
 						empty={
-							<ListEmpty
-								title="No accounts match your filters"
-								description="Try another search, or clear the filters to see every account."
-								action={
-									<Button
-										variant="outline"
-										onClick={() => onSearchChange({ q: "", status: "all" })}
-									>
-										Clear filters
-									</Button>
-								}
+							<ListNoMatches
+								title="No accounts match these filters"
+								description="Try another search or account status."
+								onClear={() => onSearchChange({ q: "", status: "all" })}
 							/>
 						}
 					>

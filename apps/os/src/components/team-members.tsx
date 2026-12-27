@@ -52,7 +52,7 @@ import {
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
 import { ListLayout } from "@/components/kumo/page-shell";
-import { ListEmpty } from "@/components/list-state";
+import { ListNoMatches, ListEmpty } from "@/components/list-state";
 import { Loader } from "@/components/kumo/loader";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { errorMessage } from "@/lib/orpc-error";
@@ -418,29 +418,26 @@ function TeamMembersPanelBody({
 					) : null}
 
 					{members.length === 0 ? (
-						<ListEmpty
-							title={
-								filtered ? "No members match these filters" : "No members yet"
-							}
-							description={
-								filtered
-									? "Try another name, role or status."
-									: "New members will appear here."
-							}
-							action={
-								filtered ? (
-									<Button
-										variant="outline"
-										onClick={() => {
-											setSearch("");
-											onFiltersChange({ role: undefined, status: undefined });
-										}}
-									>
-										Clear filters
-									</Button>
-								) : undefined
-							}
-						/>
+						filtered ? (
+							<ListNoMatches
+								title="No members match these filters"
+								description="Try another name, role or status."
+								onClear={() => {
+									setSearch("");
+									setSearched("");
+									onFiltersChange({
+										q: undefined,
+										role: undefined,
+										status: undefined,
+									});
+								}}
+							/>
+						) : (
+							<ListEmpty
+								title="No members yet"
+								description="New members will appear here."
+							/>
+						)
 					) : (
 						<TeamMemberList
 							members={members}

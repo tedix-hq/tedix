@@ -16,7 +16,7 @@ import { Text } from "@/components/kumo/text";
 import { errorMessage } from "@/lib/orpc-error";
 import { getOsSurface } from "@/lib/os-surfaces";
 import { ArchivedApps } from "./archived-apps";
-import { ListEmpty, ListState } from "./list-state";
+import { ListNoMatches, ListEmpty, ListState } from "./list-state";
 import { SharedWorkspacesList } from "./shared-workspaces-list";
 import { useWorkspaceLibrary } from "./use-workspace-library";
 import { ArchivedWorkspaces } from "./workspace-library-archive";
@@ -202,18 +202,11 @@ export function WorkspaceLibraryPage({
 											getWorkspacePin={getWorkspacePin}
 										/>
 									) : workspaces.isSuccess && searchSettled ? (
-										<ListEmpty
+										<ListNoMatches
 											title="No matching workspaces"
-											description={`No workspaces match “${normalizedSearch ?? search.trim()}”. Try another name, or clear the search.`}
-											action={
-												<Button
-													variant="outline"
-													size="sm"
-													onClick={() => changeSearch("")}
-												>
-													Clear search
-												</Button>
-											}
+											description="Try another workspace name."
+											clearLabel="Clear search"
+											onClear={() => changeSearch("")}
 										/>
 									) : null}
 									{workspaces.data.truncated ? (

@@ -7,7 +7,7 @@ import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-sch
 import { useState } from "react";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Empty } from "@/components/kumo/empty";
+import { ListNoMatches, ListEmpty } from "@/components/list-state";
 import { Link } from "@/components/kumo/link";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
@@ -215,34 +215,26 @@ export function SchedulesApp() {
 					}}
 				/>
 			) : list.isSuccess && !list.hasNextPage ? (
-				<Empty
-					appearance="quiet"
-					title={
-						filtered ? "No schedules match these filters" : "No schedules yet"
-					}
-					description={
-						filtered
-							? "Clear the filters to see every schedule."
-							: "To run a skill every morning, open it and add a schedule under Settings."
-					}
-					contents={
-						filtered ? (
-							<Button
-								variant="secondary"
-								onClick={() => {
-									setKindFilter("all");
-									setStatusFilter("all");
-								}}
-							>
-								Clear filters
-							</Button>
-						) : (
+				filtered ? (
+					<ListNoMatches
+						title="No schedules match these filters"
+						description="Try another schedule type or status."
+						onClear={() => {
+							setKindFilter("all");
+							setStatusFilter("all");
+						}}
+					/>
+				) : (
+					<ListEmpty
+						title="No schedules yet"
+						description="To run a skill every morning, open it and add a schedule under Settings."
+						action={
 							<Button render={<Link href="/skills" variant="plain" />}>
 								Open Skills
 							</Button>
-						)
-					}
-				/>
+						}
+					/>
+				)
 			) : null}
 			{list.hasNextPage ? (
 				<div>
