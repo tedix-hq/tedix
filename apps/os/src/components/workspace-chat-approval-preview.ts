@@ -52,6 +52,11 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 		typeof input.body === "string"
 	)
 		return input.body;
+	// A person's current priorities (`person.savePriorities`).
+	if (typeof input.replace === "boolean" && typeof input.text === "string") {
+		if (!input.text) return "Remove all saved priorities";
+		return `${input.replace ? "Replace all saved priorities with" : "Add to saved priorities"}:\n${input.text}`;
+	}
 	if (Array.isArray(input.cells))
 		return `Edit cells at row ${Number(input.startRow ?? 0) + 1}, column ${Number(input.startColumn ?? 0) + 1}:\n${input.cells
 			.slice(0, 6)
