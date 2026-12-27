@@ -2939,8 +2939,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osAppRuntime/readOutput": { scope: "mcp:apps.read" },
 	"osAppRuntime/reportClientErrors": { scope: "mcp:apps.write" },
 	"osAppRuntime/clientErrorStatus": {
+		hidden: true,
+		retired: true,
 		tool: "get_app_client_error_status",
-		renameFrom: "client_error_status",
 		scope: "mcp:apps.read",
 	},
 	"osAppRuntime/open": {
@@ -2960,6 +2961,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	},
 	"osAppRuntime/call": { scope: "mcp:apps.write" },
 	"osAppRuntime/listStorage": {
+		hidden: true,
+		retired: true,
 		tool: "list_os_app_storage",
 		kind: "read",
 		scope: "mcp:apps.read",

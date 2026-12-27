@@ -8,10 +8,6 @@ export const RETIRED_OS_TOOL_ALIASES = {
 		current: "read_app_browser_client",
 		endpoint: "osAppRuntime/client",
 	},
-	client_error_status: {
-		current: "get_app_client_error_status",
-		endpoint: "osAppRuntime/clientErrorStatus",
-	},
 	// Collaborators
 	access_os_collaborators: {
 		current: "get_workspace_access",

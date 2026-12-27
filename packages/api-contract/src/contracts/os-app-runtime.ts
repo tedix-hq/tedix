@@ -115,8 +115,9 @@ export const osAppRuntimeContract = oc
 				path: "/client-error-status",
 				summary: "Whether the app's current revision has browser errors",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "get_app_client_error_status",
-					renameFrom: "client_error_status",
 					scope: "mcp:apps.read",
 				},
 			})
@@ -200,6 +201,8 @@ export const osAppRuntimeContract = oc
 				description:
 					"A signed-in person with the build role (or the workspace owner) lists the key-value records the published app keeps with ctx.storage.kv, in key order. The app host reads the storage itself and never runs the app's code for it.",
 				mcp: {
+					hidden: true,
+					retired: true,
 					tool: "list_os_app_storage",
 					kind: "read",
 					scope: "mcp:apps.read",
