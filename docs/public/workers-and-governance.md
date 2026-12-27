@@ -110,8 +110,9 @@ commands in the tedi's own cloud computer run without a card. When a tedi's
 cloud computer commits a change to a repository it cannot publish to, the
 refused push saves the commit on the Work Item and a Mac runner publishes it
 without a person. The Work Item then shows both Attempts: the tedi's, closed
-as handed over, and the runner's. Every other action the tedi takes is rated
-on its own:
+as handed over, and the runner's. When several runners on that Mac could take
+the Work, only the first one prepares it. Every other action the tedi takes
+is rated on its own:
 work with critical or unknown risk, permanent deletion and the critical
 actions listed below still ask a person.
 High-risk Work that a tedi runs is approved the same way. Its approval record names the
