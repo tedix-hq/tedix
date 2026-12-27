@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { reconcileWorkstation } from "./workstation";
 import { runtimeWorkstationLease } from "./runtime-workstation-lease";
+import { workstationProvisioningBaseKey } from "./workstation-provisioning-attempt";
 import type { RuntimeWorkstationLeaseHost } from "./runtime-workstation-host";
 import { ComputerEnvironmentController } from "./computer-environment";
 import type { ComputerEnvironmentActions } from "./computer-environment-types";
@@ -777,7 +778,10 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 						status: "blocked",
 						setupError: null,
 						workstation: { status: "blocked" },
-						workstationLease: { status: "blocked" },
+						workstationLease: {
+							id: `no-checkout-${provisions}`,
+							status: "blocked",
+						},
 						workstationPersistence: { status: "persisted" },
 						bootstrap: { nextAction: "open_computer" },
 						readiness: { toolsReady, repoReady: false },
@@ -794,7 +798,16 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	} as unknown as RuntimeWorkstationLeaseHost;
 	const started: Receipt[] = [];
 	const controller = computer(scope, {
-		open: async () => ({ ok: true, leaseId: `no-checkout-${++provisions}` }),
+		open: async () => {
+			const leaseId = `no-checkout-${++provisions}`;
+			// The first setup already ended by the time its status is read.
+			fibers.set(workstationProvisioningBaseKey(leaseId), {
+				fiberId: "first-setup",
+				status: "completed",
+				createdAt: 1,
+			});
+			return { ok: true, leaseId };
+		},
 		status: (selected, timeoutMs, refreshNative) =>
 			runtimeWorkstationLease.readWorkstationStatusTool.call(
 				host,

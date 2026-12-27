@@ -1,4 +1,4 @@
-import { record } from "./computer-environment-receipts";
+import { DEAD_LEASE_STATUSES, record } from "./computer-environment-receipts";
 import type {
 	AcquisitionWorkAuthority,
 	ComputerEnvironment,
@@ -49,6 +49,16 @@ export function validatePersistedLeaseStatus(
 		return;
 
 	const repoSync = record(status.repoSync);
+	// Setup ends normally when a clone fails. The caller reports that failure
+	// and offers the shell, which still works on this live lease.
+	if (
+		preparation === "repository" &&
+		readiness.toolsReady === true &&
+		repoSync.status === "failed" &&
+		repoSync.executionState === "terminal" &&
+		!DEAD_LEASE_STATUSES.has(String(lease.status))
+	)
+		return;
 	const missingRepository =
 		fiber.status === "completed" &&
 		readiness.toolsReady === true &&
