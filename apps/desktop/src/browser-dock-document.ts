@@ -3,6 +3,7 @@ type PersonTab = {
 	title: string;
 	origin: string;
 	loading: boolean;
+	recording: boolean;
 };
 type DockRectangle = {
 	x: number;
@@ -20,6 +21,8 @@ type DockRectangle = {
  */
 export function readBrowserDock(
 	live: boolean,
+	/** A tab that a tedi opened is being recorded. */
+	recording: boolean,
 	selected: number | null,
 	tabs: PersonTab[],
 	cramped: boolean,
@@ -58,7 +61,11 @@ export function readBrowserDock(
 		);
 	}
 	const root = document.documentElement;
-	root.toggleAttribute("data-tedix-desktop-browser", live);
+	const agentTab = live ? (recording ? "recording" : "") : null;
+	if (root.getAttribute("data-tedix-desktop-browser") !== agentTab) {
+		root.toggleAttribute("data-tedix-desktop-browser", live);
+		if (live) root.setAttribute("data-tedix-desktop-browser", agentTab!);
+	}
 	const snapshot = JSON.stringify({ selected, tabs, cramped, floating });
 	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
 		root.setAttribute("data-tedix-person-browser", snapshot);

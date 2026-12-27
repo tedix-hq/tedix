@@ -145,10 +145,10 @@ asks once for each site and names the tedi and the site.
 
 The tedi can then use the page on that site and from that chat only. It can
 read the visible text, click, type, scroll, point at things, press keys, choose
-from lists, drag, wait for something to appear and take a picture of the page.
-It cannot read password fields, copy or paste, or run scripts in the page. In
-pictures, password, code and card fields and pages embedded from elsewhere are
-blacked out.
+from lists, drag, wait for something to appear, take a picture of the page and
+record a video of it. It cannot read password fields, copy or paste, or run
+scripts in the page. In its pictures and videos, password, code and card fields
+and pages embedded from elsewhere are blacked out.
 
 Another tedi, or the same tedi in another chat, cannot reach the tab. The Mac
 must be linked, with file changes and commands turned on.
@@ -166,12 +166,27 @@ the page; the tedi never chooses one.
 
 Tedix's own pages cannot be shared, so a tedi cannot approve its own requests.
 
+A tedi's video is saved in your Downloads folder, and the tedi learns where it
+is. While it records, the tab shows a red dot and a **Stop** button. The
+recording pauses while you have control and ends when the tedi's access ends.
+
 A new chat can take a tab once you have sent its first message.
 
 A tedi can also ask to open a tab itself. Tedix Desktop then asks you on the
 Mac, and shows the site and the name the request gives. It cannot verify that
 name, so allow the tab only if you expect the request. Tedix's own pages are
 refused here too, also when another site redirects to them.
+
+## Record a browser tab
+
+In the Tedix Desktop app, open the tab's **⋯** menu and choose **Record this
+tab**. A red dot marks the tab while it is recorded. Choose **● Stop** next to the
+address, or **Stop recording** in the menu, and the video is saved in your
+Downloads folder.
+
+The video has no sound and shows the page as you see it, without the toolbar.
+Unlike a tedi's recording, nothing is blacked out. It continues when you go to
+another site, and ends when you close the tab or quit Tedix, and after 30 minutes.
 
 ## Check a site you are building
 

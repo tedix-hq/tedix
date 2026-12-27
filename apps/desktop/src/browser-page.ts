@@ -2,17 +2,20 @@ import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inp
 
 export type PagePoint = { x: number; y: number };
 export type PageArea = PagePoint & { width: number; height: number };
+/** The page as a picture of it must match. */
+export type PageLook = {
+	document: string;
+	width: number;
+	height: number;
+	/** Password, code and card fields, and pages embedded in this one. */
+	hidden: PageArea[];
+};
 /** What the page found, for a step that needs real input or a picture. */
 export type PageAnswer =
 	| string
 	| { point: PagePoint }
 	| { focus: "ready" }
-	| {
-			document: string;
-			width: number;
-			/** Password, code and card fields, and pages embedded in this one. */
-			hidden: PageArea[];
-	  };
+	| PageLook;
 
 // Runs in an isolated Chromium world. Keep references here so a page change
 // cannot turn a stale target number into a click on a different element.
@@ -320,6 +323,7 @@ export function operatePage(
 		return {
 			document: (state.documentId ??= crypto.randomUUID()),
 			width: innerWidth,
+			height: innerHeight,
 			hidden,
 		};
 	}

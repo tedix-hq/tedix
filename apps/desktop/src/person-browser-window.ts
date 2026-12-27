@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type BrowserWindow, dialog, Menu } from "electron";
 import type { BrowserChat } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { controlPage } from "./browser-control";
+import { tabRecorder } from "./browser-recording";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
@@ -30,7 +31,7 @@ input{width:100%;min-width:0;font:inherit;color:inherit;background:#8882;border:
 #share-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#share a{white-space:nowrap}
 #offer{min-width:0;overflow:hidden;text-overflow:ellipsis}#share a{border:1px solid #8886}#share.on a{border-color:#fff8}
 #status{height:28px;padding:4px 8px} [hidden]{display:none!important}
-small{white-space:nowrap}body.docked .floating{display:none}
+small,#recording{white-space:nowrap}#recording{color:#fff;background:#c62828}body.docked .floating{display:none}
 @media(prefers-color-scheme:dark){body{--bar:#222224;color:#f3f3f4}body.device{background:#0e0e10}}
 </style>
 <header>
@@ -41,6 +42,7 @@ small{white-space:nowrap}body.docked .floating{display:none}
 <input id="address" name="url" aria-label="Address" placeholder="Enter an address" autocomplete="off" spellcheck="false">
 </form>
 ${privateTab ? "<small>Private</small>" : ""}
+<a id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
 <a href="${controls}/menu" aria-label="Browser menu" title="Browser menu">⋯</a>
 <a class="floating" href="${controls}/close" aria-label="Close browser" title="Close browser">✕</a>
 </header>
@@ -127,6 +129,16 @@ export function openPersonBrowser(
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
 	let asking = false;
+	/** For the person's own recordings and those of the tedi it is shared with. */
+	const recorder = tabRecorder(page, (saved) => {
+		if (win.isDestroyed()) return;
+		updateChrome(
+			`document.querySelector("#recording").hidden = ${!recorder.current};`,
+		);
+		if (saved)
+			showStatus(`Saved in Downloads: ${saved.path.split("/").at(-1)}`);
+		else if (saved === null) showStatus("No recording was saved.");
+	});
 	// The person is asked once for each site and chat while the tab is open.
 	const approved = new Set<string>();
 	let shareRow = false;
@@ -283,7 +295,7 @@ export function openPersonBrowser(
 		const answer = await dialog.showMessageBox(win, {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${name} can see this page and use it on ${origin} as you: read, click, type, scroll, drag and choose options. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			detail: `${name} can see this page and use it on ${origin} as you: read, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: ["Cancel", "Let it use this tab"],
 			defaultId: 0,
 			cancelId: 0,
@@ -328,6 +340,7 @@ export function openPersonBrowser(
 				);
 			},
 			onInput: takeControl,
+			recorder,
 		});
 		share = {
 			id: randomUUID(),
@@ -470,6 +483,11 @@ export function openPersonBrowser(
 					if (takeControl()) page.reloadIgnoringCache();
 				},
 			},
+			{
+				label: recorder.current ? "Stop recording" : "Record this tab",
+				enabled: loaded,
+				click: () => void (recorder.stop() ?? recorder.start()),
+			},
 			{ label: "Toggle DevTools", ...personTool, click: toggleDevTools },
 			{
 				label: device ? "Hide device toolbar" : "Show device toolbar",
@@ -546,6 +564,9 @@ export function openPersonBrowser(
 				break;
 			case "/stop":
 				endShare(`${share?.chat.tedi.name} can no longer use this tab.`);
+				break;
+			case "/stop-recording":
+				void recorder.stop();
 				break;
 			case "/device":
 				showDevices();
@@ -635,6 +656,7 @@ export function openPersonBrowser(
 				title: page.getTitle().trim().slice(0, 160),
 				origin: personBrowserUrl(page.getURL())?.origin ?? "",
 				loading: page.isLoadingMainFrame(),
+				recording: Boolean(recorder.current),
 			};
 		},
 		/** Returns whether the window just appeared, in front of the others. */

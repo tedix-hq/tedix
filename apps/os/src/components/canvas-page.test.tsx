@@ -834,6 +834,7 @@ it("docks the selected personal browser beside an open workspace file", async ()
 			title: "Second site",
 			origin: "https://example.org",
 			loading: false,
+			recording: true,
 		},
 	];
 	const announce = async (selected: number | null) => {
@@ -850,6 +851,10 @@ it("docks the selected personal browser beside an open workspace file", async ()
 	expect(slot()?.getAttribute("data-tedix-person-browser-slot")).toBe("2");
 	expect(
 		container.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+	).toContain("Second site");
+	expect(
+		container.querySelector('[aria-label="Recording"]')?.closest('[role="tab"]')
+			?.textContent,
 	).toContain("Second site");
 
 	click(container.querySelector(".canvas-workpiece-tab [role=tab]")!);

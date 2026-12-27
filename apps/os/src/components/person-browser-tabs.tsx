@@ -1,4 +1,4 @@
-import { CircleNotch, Monitor, X } from "@phosphor-icons/react";
+import { CircleNotch, Monitor, Record, X } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
@@ -15,6 +15,8 @@ type BrowserTab = {
 	title: string;
 	origin: string;
 	loading: boolean;
+	/** Older desktop apps cannot record a tab. */
+	recording?: boolean;
 };
 
 const attribute = "data-tedix-person-browser";
@@ -96,6 +98,17 @@ function tabLabel(tab: BrowserTab) {
 	return tab.title || tab.origin || "New tab";
 }
 
+/** Stands in for the tab's icon while Tedix Desktop records the tab. */
+export function RecordingIcon() {
+	return (
+		<Record
+			aria-label="Recording"
+			weight="fill"
+			className="animate-pulse text-kumo-danger motion-reduce:animate-none"
+		/>
+	);
+}
+
 export function PersonBrowserTab({
 	tab,
 	active,
@@ -125,7 +138,9 @@ export function PersonBrowserTab({
 				data-tedix-person-browser-action={`select:${tab.key}`}
 				onClick={onSelect}
 			>
-				{tab.loading ? (
+				{tab.recording ? (
+					<RecordingIcon />
+				) : tab.loading ? (
 					<CircleNotch aria-label="Loading" className="animate-spin" />
 				) : (
 					<Monitor aria-hidden />

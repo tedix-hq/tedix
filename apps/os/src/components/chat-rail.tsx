@@ -106,6 +106,7 @@ export function useChatRail({
 	);
 	const [cloudLive, setBrowserLive] = useState(false);
 	const [macLive, setMacLive] = useState(false);
+	const [macRecording, setMacRecording] = useState(false);
 	const { browserDocked, setBrowserDocked, saveBrowserDocked } =
 		useBrowserDock();
 	const [open, setOpenState] = useState(() => stored(OPEN_KEY) === "open");
@@ -117,8 +118,11 @@ export function useChatRail({
 	useEffect(() => {
 		if (!desktop || !navigator.userAgent.includes("TedixDesktop/")) return;
 		const root = document.documentElement;
-		const update = () =>
-			setMacLive(root.hasAttribute("data-tedix-desktop-browser"));
+		const update = () => {
+			const browser = root.getAttribute("data-tedix-desktop-browser");
+			setMacLive(browser !== null);
+			setMacRecording(browser === "recording");
+		};
 		update();
 		const observer = new MutationObserver(update);
 		observer.observe(root, { attributeFilter: ["data-tedix-desktop-browser"] });
@@ -258,6 +262,7 @@ export function useChatRail({
 					browser={showsBrowser}
 					browserLive={browserLive}
 					macBrowser={macLive}
+					browserRecording={macRecording}
 					sideChats={sideChat?.tabs ?? []}
 					closedSideChats={sideChat?.closed ?? []}
 					shown={shown}

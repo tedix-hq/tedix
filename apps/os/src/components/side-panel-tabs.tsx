@@ -14,6 +14,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
+import { RecordingIcon } from "./person-browser-tabs";
 
 export type SideChatTab = { id: string; title?: string | null };
 
@@ -22,6 +23,7 @@ export function SidePanelTabs({
 	browser,
 	browserLive,
 	macBrowser = false,
+	browserRecording = false,
 	sideChats,
 	closedSideChats,
 	shown,
@@ -41,6 +43,8 @@ export function SidePanelTabs({
 	browserLive: boolean;
 	/** The browser is a window of Tedix Desktop, so its tab floats, not closes. */
 	macBrowser?: boolean;
+	/** Tedix Desktop records the browser's page as a video. */
+	browserRecording?: boolean;
 	sideChats: readonly SideChatTab[];
 	closedSideChats: readonly SideChatTab[];
 	/** "browser", the id of a side chat, or nothing of these. */
@@ -71,7 +75,9 @@ export function SidePanelTabs({
 				{browser ? (
 					<PanelTab
 						active={shown === "browser"}
-						icon={<Monitor aria-hidden />}
+						icon={
+							browserRecording ? <RecordingIcon /> : <Monitor aria-hidden />
+						}
 						iconOnly={compact && shown !== "browser"}
 						label="Browser"
 						live={browserLive}

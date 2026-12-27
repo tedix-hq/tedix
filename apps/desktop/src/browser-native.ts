@@ -85,7 +85,9 @@ type Node = {
 	shadowRoots?: Node[];
 };
 /** Fields in closed shadow roots, which the page's own script world cannot see. */
-export async function closedFields({ send }: NativePage): Promise<PageArea[]> {
+export async function closedFields({
+	send,
+}: Pick<NativePage, "send">): Promise<PageArea[]> {
 	const { root } = (await send("DOM.getDocument", {
 		depth: -1,
 		pierce: true,

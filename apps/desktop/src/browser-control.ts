@@ -9,6 +9,8 @@ import {
 	pressKey,
 } from "./browser-native";
 import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
+import type { SavedRecording, TabRecorder } from "./browser-recording";
+import { holdDebugger, releaseDebugger } from "./page-debugger";
 
 type Action<Name extends BrowserAction["action"]> = Extract<
 	BrowserAction,
@@ -45,6 +47,7 @@ export function controlPage(
 		onInput?: () => void;
 		/** Asks the person for files; null when the tab could not be shown. */
 		pickFiles: (multiple: boolean) => Promise<string[] | null>;
+		recorder: TabRecorder;
 	},
 ) {
 	let human = false;
@@ -52,6 +55,8 @@ export function controlPage(
 	let picking = false;
 	let ended = false;
 	let epoch = ++epochs;
+	/** The tedi's latest recording; the person's own never shows up here. */
+	let recording: { saved: Promise<SavedRecording | null> } | null = null;
 	/** The tedi's own mouse step on its way to the page. */
 	let expected: (PagePoint & { type: string }) | null = null;
 	const native = nativeAccess(page);
@@ -209,15 +214,17 @@ export function controlPage(
 		return `Not there after ${seconds} seconds. Take a snapshot to see the page.`;
 	}
 
+	/** The page's size and what a picture for the tedi must leave out. */
+	async function lookWith(access: Pick<NativePage, "send">, tab: string) {
+		const look = await inPage({ action: "screenshot", tab });
+		if (typeof look === "string" || !("hidden" in look)) return String(look);
+		look.hidden.push(...(await closedFields(access)));
+		return look;
+	}
+
 	const screenshot = (action: Action<"screenshot">, started: number) =>
 		native(async (access) => {
-			const look = async () => {
-				const page = await inPage(action);
-				if (typeof page === "string" || !("hidden" in page))
-					return String(page);
-				page.hidden.push(...(await closedFields(access)));
-				return page;
-			};
+			const look = () => lookWith(access, action.tab);
 			await painted();
 			for (let attempt = 0; attempt < 4; attempt++) {
 				const before = await look();
@@ -289,6 +296,44 @@ export function controlPage(
 		]);
 	}
 
+	async function startRecording(tab: string) {
+		if (host.recorder.current)
+			return "This tab is being recorded already. One recording runs at a time.";
+		// Beside the tedi's steps, which hold the connection one at a time.
+		const user = {};
+		const send: NativePage["send"] = (method, params) =>
+			page.debugger.sendCommand(method, params);
+		const next = await host.recorder.start(async () => {
+			const started = epoch;
+			// Nothing is recorded while the person has control or after the share.
+			if (human || interrupted(started)) return null;
+			holdDebugger(page, user);
+			const look = await lookWith({ send }, tab);
+			return typeof look === "string" || human || interrupted(started)
+				? null
+				: look;
+		});
+		if (!next) {
+			releaseDebugger(page, user);
+			return "This page could not be recorded now. Try again when it stands still.";
+		}
+		recording = next;
+		if (ended) void next.stop();
+		void next.saved.then(() => releaseDebugger(page, user));
+		return "Recording this tab. Call stop_recording when done; it also ends with your access, and after 30 minutes. It pauses while the person has control.";
+	}
+	async function stopRecording() {
+		if (!recording) return "You are not recording this tab.";
+		// The result of the last step is still on its way into the video.
+		await delay(700);
+		const { saved } = recording;
+		if (recording === host.recorder.current) void host.recorder.stop();
+		const video = await saved;
+		return video
+			? `Saved ${video.seconds} seconds of video on this Mac as ${video.path}`
+			: "The recording could not be saved.";
+	}
+
 	function perform(action: BrowserAction, started: number) {
 		switch (action.action) {
 			case "hover":
@@ -303,6 +348,10 @@ export function controlPage(
 				return screenshot(action, started);
 			case "upload":
 				return upload(action, started);
+			case "start_recording":
+				return startRecording(action.tab);
+			case "stop_recording":
+				return stopRecording();
 			default:
 				return inPage(action);
 		}
@@ -317,6 +366,8 @@ export function controlPage(
 		/** Ends the tedi's use for good, also of an answer still on its way. */
 		end() {
 			ended = true;
+			if (recording && recording === host.recorder.current)
+				void host.recorder.stop();
 			if (page.isDestroyed()) return;
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);

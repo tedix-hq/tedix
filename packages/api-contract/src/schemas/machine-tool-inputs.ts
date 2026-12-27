@@ -217,6 +217,9 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 			"Give either text or control",
 		),
 	z.strictObject({ action: z.literal("screenshot"), tab }),
+	/** A video of the tab, saved in the person's Downloads folder. */
+	z.strictObject({ action: z.literal("start_recording"), tab }),
+	z.strictObject({ action: z.literal("stop_recording"), tab }),
 	/** The person picks the file on their Mac; no path is given or returned. */
 	z.strictObject({ action: z.literal("upload"), tab, target }),
 ]);
