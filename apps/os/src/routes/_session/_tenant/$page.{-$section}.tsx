@@ -51,10 +51,11 @@ function SidebarAppRoute() {
 			page={page}
 			section={params.section}
 			search={search}
-			onNavigate={(section, next) =>
+			onNavigate={(section, next, replace) =>
 				void navigate({
 					params: { page: params.page, section },
 					search: next,
+					replace,
 				})
 			}
 		/>

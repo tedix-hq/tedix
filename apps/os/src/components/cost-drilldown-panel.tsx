@@ -40,11 +40,18 @@ const DATA_QUALITY_LABELS: Record<
 	critical: "Serious problems",
 };
 
+const COST_ISSUE_LABELS = {
+	unknown_model: "Some calls have no identified model.",
+	unpriced_tokens: "Some calls have no verified price.",
+	ingestion_quarantined: "Some calls were flagged during ingestion.",
+};
+
 interface CostRow {
 	key: string;
 	label: string;
 	totalCostUsd: number | null;
 	knownSubtotalUsd: number;
+	costCompleteness: CostDrilldownOutput["totals"]["costCompleteness"];
 	totalTokens: number;
 }
 
@@ -80,7 +87,7 @@ export function RankedTable({
 				{rows.length === 0 ? (
 					<TableRow>
 						<TableCell colSpan={3} className="text-kumo-subtle">
-							No model cost in this period
+							No recorded calls in this period
 						</TableCell>
 					</TableRow>
 				) : (
@@ -88,8 +95,10 @@ export function RankedTable({
 						<TableRow key={row.key}>
 							<TableCell>{row.label}</TableCell>
 							<TableCell>
-								{usd(rowCost(row))}
-								{row.totalCostUsd === null ? " (partial)" : ""}
+								{row.costCompleteness === "unknown"
+									? "Unavailable"
+									: usd(rowCost(row))}
+								{row.costCompleteness === "partial" ? " (partial)" : ""}
 							</TableCell>
 							<TableCell>{formatCount(row.totalTokens)}</TableCell>
 						</TableRow>
@@ -118,7 +127,7 @@ export function CostDrilldownPanel({
 			title="Where the money went"
 			description={
 				ledgerOrganizationId === undefined
-					? "Model cost by tedi, source and model, and the newest calls."
+					? "Recorded model calls and their costs by tedi, source and model."
 					: undefined
 			}
 			bodyClassName="space-y-4"
@@ -161,24 +170,35 @@ export function CostDrilldownPanel({
 					<Skeleton className="h-32" />
 					<Skeleton className="h-32" />
 				</div>
+			) : data.dataQuality.rowCount === 0 ? (
+				<p>
+					No model calls were recorded in this period. There is no cost data to
+					assess.
+				</p>
 			) : (
 				<>
 					<p>
-						Total:{" "}
+						{data.totals.costCompleteness === "partial"
+							? "Known subtotal: "
+							: "Total: "}
 						<strong>
-							{usd(
-								data.totals.estimatedCostUsd ?? data.totals.knownSubtotalUsd,
-							)}
+							{data.totals.costCompleteness === "unknown"
+								? "Unavailable"
+								: usd(
+										data.totals.estimatedCostUsd ??
+											data.totals.knownSubtotalUsd,
+									)}
 						</strong>
-						{data.totals.estimatedCostUsd === null
-							? " (known part only; some calls have no price yet)"
-							: ""}
 					</p>
 					<p>
 						Data quality: {DATA_QUALITY_LABELS[data.dataQuality.level]}.{" "}
-						{data.dataQuality.issueRowCount > 0
-							? `${formatCount(data.dataQuality.issueRowCount)} of ${formatCount(data.dataQuality.rowCount)} rows have cost problems.`
-							: "No cost problems found."}
+						{data.dataQuality.level === "ok"
+							? "No cost problems found in the recorded calls."
+							: data.dataQuality.issues
+									.flatMap(({ code }) =>
+										code === "empty_ledger" ? [] : [COST_ISSUE_LABELS[code]],
+									)
+									.join(" ")}
 					</p>
 					<RankedTable
 						title="Cost by tedi"

@@ -27,7 +27,11 @@ const SIDEBAR_PAGES: Record<
 		width: "full",
 		failureTitle: "Computers unavailable",
 	},
-	usage: { sections: [], width: "xl", failureTitle: "Usage unavailable" },
+	usage: {
+		sections: ["budgets"],
+		width: "xl",
+		failureTitle: "Usage unavailable",
+	},
 };
 
 /** The sidebar page an address names, or null when it names none. */
@@ -62,7 +66,11 @@ export function SidebarApp({
 	page: OsSidebarPage;
 	section?: string;
 	search: SidebarAppSearch;
-	onNavigate: (section: string | undefined, search: SidebarAppSearch) => void;
+	onNavigate: (
+		section: string | undefined,
+		search: SidebarAppSearch,
+		replace?: boolean,
+	) => void;
 }) {
 	const { app, pending, failed, retry } = useSidebarApp(page);
 	const { width, failureTitle } = SIDEBAR_PAGES[page];
@@ -77,6 +85,15 @@ export function SidebarApp({
 			}}
 			fallback={defaultSidebarApps[page]}
 			failureTitle={failureTitle}
+			budgets={
+				page === "usage"
+					? {
+							selected: section === "budgets",
+							onSelect: (selected, replace) =>
+								onNavigate(selected ? "budgets" : undefined, search, replace),
+						}
+					: undefined
+			}
 			computers={{
 				section: (section ?? "computers") as ComputersSection,
 				fullOnly: search.full,

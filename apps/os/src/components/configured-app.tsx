@@ -35,6 +35,7 @@ export function ConfiguredApp({
 	failureTitle,
 	pageWidth,
 	computers,
+	budgets,
 	plannedWork,
 }: {
 	lookup: AppLookup;
@@ -42,6 +43,7 @@ export function ConfiguredApp({
 	failureTitle: string;
 	pageWidth?: ComponentProps<typeof Page>["width"];
 	computers?: ComputersNavigation;
+	budgets?: ComponentProps<typeof WorkspaceAppRenderer>["budgets"];
 	plannedWork?: ComponentProps<typeof WorkspaceAppRenderer>["plannedWork"];
 }) {
 	const { installed, complete, pending, retry } = lookup;
@@ -56,6 +58,7 @@ export function ConfiguredApp({
 			workspaceId={installed?.gadget.workspaceId}
 			pageWidth={width}
 			computers={computers}
+			budgets={budgets}
 			plannedWork={plannedWork}
 		/>
 	);

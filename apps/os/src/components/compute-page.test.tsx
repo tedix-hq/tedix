@@ -15,13 +15,29 @@ import {
 } from "@/lib/query-options/billing";
 import { osQuery } from "@/lib/os-query-options";
 import { OsIdentityContext, type OsIdentity } from "@/lib/os-identity-context";
+import * as billingQueries from "@/lib/query-options/billing";
+import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
+import {
+	workCaseListQueryOptions,
+	workItemListQueryOptions,
+} from "@/lib/query-options/work";
+import * as workQueries from "@/lib/query-options/work-operations";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { AdminBillingPage } from "./admin-billing-page";
 import { ComputePage } from "./compute-page";
+import { sidebarPageAt } from "./sidebar-app";
 
-const authority = vi.hoisted(() => ({ permissions: [] as string[] }));
+const authority = vi.hoisted(() => ({
+	permissions: [] as string[],
+	role: "member",
+}));
+const authorityRead = vi.hoisted(() => ({
+	isPending: false,
+	isFetching: false,
+}));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
+		...authorityRead,
 		data: {
 			authority,
 			panelAccess: { myCredits: true },
@@ -195,9 +211,133 @@ describe("Usage costs", () => {
 		expect(body.textContent).toContain("70 credits left");
 		expect(body.textContent).toContain("Renews");
 		expect(body.textContent).not.toMatch(
-			/Providers|Models|Billing and invoices|Usage metric/,
+			/Budgets|Providers|Models|Billing and invoices|Usage metric/,
 		);
 	});
+
+	it("guards the Budgets deep link and clears it when billing access is revoked", async () => {
+		expect(sidebarPageAt("usage", "budgets")).toBe("usage");
+		const client = new QueryClient({
+			defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+		});
+		const budgetOptions = workQueries.workBudgetEnvelopesQueryOptions();
+		const readBudgets = vi.fn(async () => ({
+			data: [],
+			nextCursor: null,
+			observedAt: usage.to,
+		}));
+		const budgetQuery = vi
+			.spyOn(workQueries, "workBudgetEnvelopesQueryOptions")
+			.mockReturnValue({ ...budgetOptions, queryFn: readBudgets });
+		const usageOptions = billingQueries.agentUsageQueryOptions("7d");
+		const readUsage = vi.fn(async () => usage);
+		const usageQuery = vi
+			.spyOn(billingQueries, "agentUsageQueryOptions")
+			.mockReturnValue({ ...usageOptions, queryFn: readUsage });
+		for (const { queryKey } of [
+			projectPortfolioQueryOptions(),
+			workCaseListQueryOptions(),
+			workItemListQueryOptions({ limit: 20 }),
+		])
+			client.setQueryData(queryKey, { data: [] });
+		client.setQueryData(usageOptions.queryKey, usage);
+		client.setQueryData(myCreditsQueryOptions().queryKey, {
+			periodStart: "2099-01-01T00:00:00Z",
+			periodEnd: "2099-02-01T00:00:00Z",
+			usedCredits: 0,
+			remainingCredits: 100,
+			capCredits: 100,
+		});
+		const onSelect = vi.fn();
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		const render = (selected: boolean) =>
+			act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<ComputePage budgets={{ selected, onSelect }} />
+					</QueryClientProvider>,
+				),
+			);
+		const tab = (name: string) =>
+			[...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+				(button) => button.textContent === name,
+			);
+		try {
+			authority.permissions = ["billing:read"];
+			authorityRead.isFetching = true;
+			await render(true);
+			expect(
+				container.querySelector('[aria-label="Loading usage"]'),
+			).toBeTruthy();
+			expect(tab("Budgets")).toBeUndefined();
+			expect(onSelect).not.toHaveBeenCalled();
+
+			authorityRead.isFetching = false;
+			authority.permissions = [];
+			for (const role of ["member", "viewer"]) {
+				authority.role = role;
+				await render(true);
+				expect(tab("Budgets")).toBeUndefined();
+				expect(tab("Overview")?.getAttribute("aria-selected")).toBe("true");
+				expect(onSelect).toHaveBeenLastCalledWith(false, true);
+			}
+			expect(readBudgets).not.toHaveBeenCalled();
+			expect(readUsage).not.toHaveBeenCalled();
+
+			authority.role = "member";
+			authority.permissions = ["billing:read"];
+			await render(false);
+			await act(async () => tab("Budgets")!.click());
+			expect(onSelect).toHaveBeenLastCalledWith(true);
+			await render(true);
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain("No budgets"),
+			);
+			expect(tab("Budgets")?.getAttribute("aria-selected")).toBe("true");
+			expect(readBudgets).toHaveBeenCalledTimes(1);
+
+			authority.permissions = [];
+			await render(true);
+			expect(tab("Budgets")).toBeUndefined();
+			expect(container.textContent).not.toContain("No budgets");
+			expect(tab("Overview")?.getAttribute("aria-selected")).toBe("true");
+			expect(onSelect).toHaveBeenLastCalledWith(false, true);
+			await client.invalidateQueries({ queryKey: budgetOptions.queryKey });
+			expect(readBudgets).toHaveBeenCalledTimes(1);
+			expect(readUsage).not.toHaveBeenCalled();
+			await render(false);
+			authority.permissions = ["billing:read"];
+			await render(false);
+			expect(tab("Overview")?.getAttribute("aria-selected")).toBe("true");
+		} finally {
+			await act(async () => root.unmount());
+			authorityRead.isFetching = false;
+			authority.role = "member";
+			client.clear();
+			budgetQuery.mockRestore();
+			usageQuery.mockRestore();
+		}
+	});
+
+	it("explains an empty finished-run report while a managed Attempt can still be running", () => {
+		const body = renderUsage({
+			groups: [],
+			projects: [],
+			credits: [],
+			modelOutcomes: [],
+		});
+		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
+		expect(overview?.textContent).toContain(
+			"No finished managed runs were recorded",
+		);
+		expect(overview?.textContent).toContain(
+			"Running attempts can appear after they finish",
+		);
+		expect(overview?.textContent).toContain("No cost estimate available");
+		expect(overview?.textContent).not.toContain("$0.00");
+	});
+
 	it("opens account limits without inferring a dollar difference from missing plan prices", async () => {
 		const client = new QueryClient({
 			defaultOptions: { queries: { staleTime: Infinity } },

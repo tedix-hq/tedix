@@ -3,7 +3,7 @@ import {
 	type AgentUsagePeriod,
 } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { PlanLimits } from "@/components/compute/plan-limits";
 import { UsageMetrics } from "@/components/compute/usage-metrics";
 import { LoadError } from "@/components/kumo/alert";
@@ -48,21 +48,43 @@ const PERIOD_NAMES: Record<AgentUsagePeriod, string> = {
 
 export function ComputePage({
 	defaultPeriod = "7d",
+	budgets,
 }: {
 	defaultPeriod?: AgentUsagePeriod;
+	budgets?: {
+		selected: boolean;
+		onSelect: (selected: boolean, replace?: boolean) => void;
+	};
 }) {
 	useOsFormattingPreferences();
 	const [section, setSection] = useState<Section>("Overview");
 	const [mode, setMode] = useState<Mode>("Cost");
 	const [period, setPeriod] = useState(defaultPeriod);
 	const context = useOsOperationalContext();
-	const permissions = context.data?.authority.permissions ?? [];
 	// A verified agent session has no member permissions here; the gateway
-	// checks its own billing read grant instead.
+	// checks its own billing read grant for usage. Work budgets require a member.
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
-	const canRead = agent || permissions.includes("billing:read");
-	const usageSections = canRead ? sections : (["Overview", "Budgets"] as const);
-	const activeSection = canRead || section === "Budgets" ? section : "Overview";
+	const checkingAccess = context.isPending || context.isFetching;
+	const permissions =
+		!checkingAccess && !context.isError
+			? context.data?.authority.permissions
+			: undefined;
+	const canReadBudgets =
+		!agent && permissions?.includes("billing:read") === true;
+	const canRead = agent || canReadBudgets;
+	const usageSections = canRead
+		? sections.filter((value) => value !== "Budgets" || canReadBudgets)
+		: (["Overview"] as const);
+	const selectedSection = budgets?.selected ? "Budgets" : section;
+	const activeSection = usageSections.some((value) => value === selectedSection)
+		? selectedSection
+		: "Overview";
+	useEffect(() => {
+		if (!agent && !permissions) return;
+		if (!canRead || (section === "Budgets" && !canReadBudgets))
+			setSection("Overview");
+		if (budgets?.selected && !canReadBudgets) budgets.onSelect(false, true);
+	}, [agent, budgets, canRead, canReadBudgets, permissions, section]);
 	const showPeriod =
 		canRead && activeSection !== "Limits" && activeSection !== "Budgets";
 	const usage = useQuery({
@@ -80,17 +102,27 @@ export function ComputePage({
 	return (
 		<Tabs
 			value={activeSection}
-			onValueChange={(value) => setSection(value as Section)}
+			onValueChange={(value) => {
+				const next = usageSections.find((section) => section === value);
+				if (!next) return;
+				if (budgets) {
+					setSection(next === "Budgets" ? "Overview" : next);
+					if (budgets.selected !== (next === "Budgets"))
+						budgets.onSelect(next === "Budgets");
+				} else {
+					setSection(next);
+				}
+			}}
 		>
 			<PageShell
 				title="Usage"
 				description={
 					canRead
 						? "Tedix-managed runs, estimated costs and shared account usage."
-						: "Your monthly credits and work budgets."
+						: "Your monthly credits."
 				}
 				actions={
-					permissions.includes("billing:manage") && (
+					permissions?.includes("billing:manage") && (
 						<Button
 							render={<a href="/admin/billing" />}
 							size="sm"
@@ -141,10 +173,11 @@ export function ComputePage({
 						}
 					/>
 				)}
-				<TabsContent value="Budgets">
-					<UsageBudgets />
-				</TabsContent>
-				{activeSection === "Budgets" ? null : !agent && context.isPending ? (
+				{activeSection === "Budgets" ? (
+					<TabsContent value="Budgets">
+						<UsageBudgets />
+					</TabsContent>
+				) : !agent && checkingAccess ? (
 					<TabsContent value={activeSection}>
 						<div role="status" aria-busy="true" aria-label="Loading usage">
 							<ListSkeleton />
@@ -188,7 +221,7 @@ export function ComputePage({
 						mode={mode}
 						hourly={period === "24h"}
 						onSectionChange={setSection}
-						canManageRouting={permissions.includes("settings:manage")}
+						canManageRouting={permissions?.includes("settings:manage") === true}
 					/>
 				)}
 			</PageShell>

@@ -16,6 +16,7 @@ import { listRoutingCalibrationAttempts } from "../routing-calibration";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
 import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt } from "./attempt-settlement";
+import { findRecordedSettlement } from "./attempt-settlement-replay";
 import { startWorkItemAttempt } from "./attempts";
 import {
 	recordExpiredAttemptCost,
@@ -409,6 +410,7 @@ describe("attempt outcome records", () => {
 
 	it("groups settled Attempt metrics without turning unpriced runs into free runs or reading another tenant", async () => {
 		const { db, seedWork } = await postgresFixture();
+		expect((await usage(db)).groups).toEqual([]);
 		for (const [id, orgId, costBasis, estimatedCostUsd] of [
 			["priced", "org", "metered_rate", 0],
 			["unpriced", "org", "unknown", 40],
@@ -422,9 +424,17 @@ describe("attempt outcome records", () => {
 					? {}
 					: { projectId: orgId === "org" ? "alpha" : "foreign-alpha" }),
 			});
-			await run(db, id, {
+			const work = {
 				orgId,
+				workItemId: id,
 				executor: { type: "tedi", id: executorId },
+			} as const;
+			const { attempt } = await start(db, id, work);
+			if (id === "priced") expect((await usage(db)).groups).toEqual([]);
+			const settlement = {
+				...work,
+				attemptId: attempt.id,
+				outcome: "succeeded",
 				settledAt: "2026-10-01T12:15:00.000Z",
 				metadata: {
 					runnerMetrics: {
@@ -436,7 +446,16 @@ describe("attempt outcome records", () => {
 						usage: { input: 8, cached: 3, output: 2, reasoning: 1 },
 					},
 				},
-			});
+			} as const;
+			await settleWorkItemAttempt(db, settlement);
+			if (id === "priced") {
+				const report = await usage(db);
+				expect(report.groups).toMatchObject([{ runs: 1, costUsd: 0 }]);
+				expect(await findRecordedSettlement(db, settlement)).toMatchObject({
+					id: attempt.id,
+				});
+				expect(await usage(db)).toEqual(report);
+			}
 		}
 		const { groups, unpriced, projects, cacheBreakdown, coverage } =
 			await usage(db);

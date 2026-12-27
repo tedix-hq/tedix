@@ -296,6 +296,7 @@ export function WorkspaceAppRenderer({
 	gadgetId,
 	activityFeed,
 	computers,
+	budgets,
 	plannedWork,
 	onSelectChat,
 	pageWidth,
@@ -308,6 +309,7 @@ export function WorkspaceAppRenderer({
 	gadgetId?: string;
 	activityFeed?: ActivityFeedNavigation;
 	computers?: ComputersNavigation;
+	budgets?: ComponentProps<typeof UsageApp>["budgets"];
 	plannedWork?: PlannedWorkNavigation;
 	onSelectChat?: (conversationId: string) => void;
 	pageWidth?: ComponentProps<typeof Page>["width"];
@@ -374,6 +376,7 @@ export function WorkspaceAppRenderer({
 				}
 			>
 				<UsageApp
+					budgets={budgets}
 					defaultPeriod={
 						AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
 					}

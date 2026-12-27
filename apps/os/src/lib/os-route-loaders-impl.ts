@@ -326,11 +326,16 @@ export async function prefetchSidebarAppRoute(
 		void queryClient.prefetchQuery(workRunningAttemptsQueryOptions());
 	}
 	// The page's own code and figures load beside the lookup.
+	const authority = queryClient.getQueryState(
+		operationalContextQueryOptions().queryKey,
+	);
 	if (
 		view.page === "usage" &&
-		queryClient
-			.getQueryData(operationalContextQueryOptions().queryKey)
-			?.authority.permissions.includes("billing:read")
+		view.section === undefined &&
+		authority?.status === "success" &&
+		authority.fetchStatus === "idle" &&
+		!authority.isInvalidated &&
+		authority.data?.authority.permissions.includes("billing:read")
 	)
 		void queryClient.prefetchQuery(
 			agentUsageQueryOptions(defaultSidebarApps.usage.config.period),

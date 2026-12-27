@@ -93,7 +93,7 @@ export function UsageMetrics({
 						emphasis="dialog"
 						label={
 							showCost
-								? partial
+								? partial && totalCost !== null
 									? "Partial estimate"
 									: "Estimated cost"
 								: "Measured tokens"
@@ -103,7 +103,9 @@ export function UsageMetrics({
 						}
 						description={
 							showCost
-								? `Run estimates before credits: ${formatUsd(summary.cost)}`
+								? totalCost === null
+									? "No cost estimate available"
+									: `Run estimates before credits: ${formatUsd(summary.cost)}`
 								: undefined
 						}
 					/>
@@ -145,9 +147,13 @@ export function UsageMetrics({
 				</MetricGrid>
 				<div className="grid gap-1 type-tedix-body text-kumo-subtle">
 					<p>
-						Overview covers Tedix-managed runs and metered Tedix credits. Shared
-						account bills are separate.
+						Run counts and tokens cover finished Tedix-managed Work attempts.
+						Running attempts can appear after they finish and usage is recorded.
+						Tedix credits show metered use. Shared account bills are separate.
 					</p>
+					{summary.runs === 0 && (
+						<p>No finished managed runs were recorded in this period.</p>
+					)}
 					{showCost && (
 						<p>
 							{missingCreditRate
