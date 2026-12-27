@@ -1,5 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
+import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	configureLogArchives,
 	configureLogStore,
@@ -47,4 +48,18 @@ export function configureApiLogArchive(db: DbClient, env: CloudflareEnv): void {
 	];
 	if (stores) configureLogArchives(db, archives);
 	else configureLogStore(db, env, archives, postgresClientView(db));
+}
+
+/**
+ * Wrap the body of a cron, queue, workflow or kernel core store scope, so work
+ * outside a request reads the same archived history as a request does.
+ */
+export function withLogArchive<A extends unknown[], T>(
+	env: CloudflareEnv,
+	fn: (...args: A) => T,
+): (...args: A) => T {
+	return (...args) => {
+		configureApiLogArchive(coreDb(env), env);
+		return fn(...args);
+	};
 }

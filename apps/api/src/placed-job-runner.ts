@@ -14,10 +14,12 @@ export async function runScheduled(
 		{ default: handlers },
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
+		{ withLogArchive },
 	] = await Promise.all([
 		loadApp(),
 		import("@tedix/db/d1-ledger"),
 		import("@tedix/db/core-store/scope"),
+		import("./services/api-log-archive"),
 	]);
 	// D1 allows six simultaneous connections; all job clients share this budget.
 	await withD1Ledger(
@@ -25,8 +27,9 @@ export async function runScheduled(
 		() =>
 			withCoreStore(
 				env,
-				() =>
+				withLogArchive(env, () =>
 					handlers.scheduled(controller, env, tracked(ctx, trackCoreStoreWork)),
+				),
 				(promise) => ctx.waitUntil(promise),
 				TRACKED_CLOSE_DELAY_MS,
 			),
@@ -47,17 +50,21 @@ export async function runQueue(
 		{ default: handlers },
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
+		{ withLogArchive },
 	] = await Promise.all([
 		loadApp(),
 		import("@tedix/db/d1-ledger"),
 		import("@tedix/db/core-store/scope"),
+		import("./services/api-log-archive"),
 	]);
 	await withD1Ledger(
 		`queue ${batch.queue}`,
 		() =>
 			withCoreStore(
 				env,
-				() => handlers.queue(batch, env, tracked(ctx, trackCoreStoreWork)),
+				withLogArchive(env, () =>
+					handlers.queue(batch, env, tracked(ctx, trackCoreStoreWork)),
+				),
 				(promise) => ctx.waitUntil(promise),
 				TRACKED_CLOSE_DELAY_MS,
 			),

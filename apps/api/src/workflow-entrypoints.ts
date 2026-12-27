@@ -24,13 +24,16 @@ abstract class LazyWorkflow extends WorkflowEntrypoint<CloudflareEnv> {
 		event: Readonly<WorkflowEvent<unknown>>,
 		step: WorkflowStep,
 	): Promise<unknown> {
-		const { withCoreStore } = await import("@tedix/db/core-store/scope");
+		const [{ withCoreStore }, { withLogArchive }] = await Promise.all([
+			import("@tedix/db/core-store/scope"),
+			import("./services/api-log-archive"),
+		]);
 		return withCoreStore(
 			this.env,
-			async () => {
+			withLogArchive(this.env, async () => {
 				const Impl = await this.loadImpl();
 				return new Impl(this.ctx, this.env).run(event as never, step);
-			},
+			}),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}

@@ -1,10 +1,10 @@
 import type { WorkflowStep } from "cloudflare:workers";
-import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { withLogArchive } from "../services/api-log-archive";
 
 /** Workflow callbacks cross an RPC boundary that drops run()'s async context. */
 export function withCoreStoreSteps(
-	env: CoreStoreEnv,
+	env: CloudflareEnv,
 	step: WorkflowStep,
 ): WorkflowStep {
 	const doStep = (...args: unknown[]) => {
@@ -13,7 +13,10 @@ export function withCoreStoreSteps(
 			...args: unknown[]
 		) => Promise<unknown>;
 		args[callbackIndex] = (...callbackArgs: unknown[]) =>
-			withCoreStore(env, () => callback(...callbackArgs));
+			withCoreStore(
+				env,
+				withLogArchive(env, () => callback(...callbackArgs)),
+			);
 		return Reflect.apply(step.do, step, args);
 	};
 	return new Proxy(step, {

@@ -53,7 +53,8 @@ export async function drainAuditDeliveryOutbox(
 	db: DbClient,
 	bindings: object,
 ): Promise<number> {
-	configureLogStore(db, bindings, [], postgresClientView(db));
+	// Undefined keeps the archives that later reads in this scope use.
+	configureLogStore(db, bindings, undefined, postgresClientView(db));
 	const logs = getLogStores(db)?.logs;
 	const runtime = (bindings as { WORKSPACE_RUNTIME?: OrganizationAuditRuntime })
 		.WORKSPACE_RUNTIME;

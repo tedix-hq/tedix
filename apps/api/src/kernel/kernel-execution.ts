@@ -40,7 +40,12 @@ export function withStore<T>(
 	ctx: Pick<DurableObjectState, "waitUntil">,
 	fn: () => T | Promise<T>,
 ): Promise<T> {
-	return import("@tedix/db/core-store/scope").then(({ withCoreStore }) =>
-		withCoreStore(env, fn, (promise) => ctx.waitUntil(promise)),
+	return Promise.all([
+		import("@tedix/db/core-store/scope"),
+		import("../services/api-log-archive"),
+	]).then(([{ withCoreStore }, { withLogArchive }]) =>
+		withCoreStore(env, withLogArchive(env, fn), (promise) =>
+			ctx.waitUntil(promise),
+		),
 	);
 }

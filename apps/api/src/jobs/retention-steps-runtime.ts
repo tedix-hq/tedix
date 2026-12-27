@@ -181,11 +181,8 @@ export function runtimeRetentionSteps({
 	const auditExport: RetentionStep = {
 		id: "audit-daily-export",
 		run: async ({ deadlineMs }) => {
-			const { configureApiLogArchive } =
-				await import("../services/api-log-archive");
 			const { runAuditDailyExport } =
 				await import("../services/audit-daily-export");
-			configureApiLogArchive(db, env);
 			const auditExport = await runAuditDailyExport({
 				db,
 				bucket: env.R2_BUCKET,
