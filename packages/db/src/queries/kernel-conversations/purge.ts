@@ -219,7 +219,6 @@ function buildKernelConversationTombstoneStatement(
 				title: null,
 				titleSource: null,
 				channel: null,
-				origin: null,
 				workspaceId: null,
 				workpieceKind: null,
 				workpieceId: null,
