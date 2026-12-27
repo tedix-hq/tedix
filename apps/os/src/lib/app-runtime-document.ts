@@ -181,12 +181,8 @@ const APP_RUNTIME_TRANSLATION_SCRIPT = `(function(){
  */
 export function buildAppRuntimeDocument(
 	files: AppRuntimeFiles | Record<string, string>,
-	bundleOptions?: Parameters<typeof prepareGadgetUiBundle>[1],
 ): string {
-	const { entryCode, importMapJson } = prepareGadgetUiBundle(
-		files,
-		bundleOptions,
-	);
+	const { entryCode, importMapJson } = prepareGadgetUiBundle(files);
 	const before = appRuntimeDocumentStart(importMapJson);
 	const marker = before.indexOf(CLIENT_LINE_MARKER);
 	const linesToClient = before.slice(marker).split("\n").length - 1;

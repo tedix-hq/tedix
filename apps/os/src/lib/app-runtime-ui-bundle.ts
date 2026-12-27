@@ -9,7 +9,7 @@ import { BUILTIN_GADGET_MODULES } from "./app-runtime-sdk";
 const FILE_MODULE_PREFIX = "tedix-file:";
 
 /** Encode an ES module string as a base64 `data:` URL with `//# sourceURL=` for stack traces. */
-export function encodeGadgetModuleDataUrl(path: string, code: string): string {
+function encodeGadgetModuleDataUrl(path: string, code: string): string {
 	const bytes = new TextEncoder().encode(`${code}\n//# sourceURL=${path}`);
 	let binary = "";
 	for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -48,7 +48,6 @@ export interface PreparedGadgetUiBundle {
 function resolveCandidateModule(
 	files: Record<string, string>,
 	requested: string,
-	transformModule?: (path: string, source: string) => string,
 ): { key: string; code: string } | null {
 	const candidates = [requested];
 	if (requested.endsWith(".js")) {
@@ -78,7 +77,7 @@ function resolveCandidateModule(
 				code: `export default ${JSON.stringify(raw)};`,
 			};
 		}
-		const compiled = transformModule ? transformModule(candidate, raw) : raw;
+		const compiled = transpileAppModule(candidate, raw);
 		return {
 			key: `${FILE_MODULE_PREFIX}${requested}`,
 			code: compiled,
@@ -95,28 +94,18 @@ function resolveCandidateModule(
  */
 export function prepareGadgetUiBundle(
 	files: AppRuntimeFiles | Record<string, string>,
-	options: {
-		entryPath?: string;
-		extraBuiltinModules?: Readonly<Record<string, string>>;
-		transformModule?: (path: string, source: string) => string;
-	} = {},
 ): PreparedGadgetUiBundle {
 	const entryPath =
-		options.entryPath ??
-		(Object.hasOwn(files, "client.tsx") && !files[APP_RUNTIME_CLIENT_MODULE]
+		Object.hasOwn(files, "client.tsx") && !files[APP_RUNTIME_CLIENT_MODULE]
 			? "client.tsx"
 			: Object.hasOwn(files, "client.ts") && !files[APP_RUNTIME_CLIENT_MODULE]
 				? "client.ts"
-				: APP_RUNTIME_CLIENT_MODULE);
-	const transform = options.transformModule ?? transpileAppModule;
-	const rawEntry = files[entryPath] ?? "";
-	const transformedEntry = transform(entryPath, rawEntry);
-
-	const builtins: Record<string, string> = {
-		...BUILTIN_GADGET_MODULES,
-		...(options.extraBuiltinModules ?? {}),
-	};
-
+				: APP_RUNTIME_CLIENT_MODULE;
+	const transformedEntry = transpileAppModule(
+		entryPath,
+		files[entryPath] ?? "",
+	);
+	const builtins = BUILTIN_GADGET_MODULES;
 	const usesImportKeyword = /\b(?:import|export)\b/.test(transformedEntry);
 	if (!usesImportKeyword) {
 		return { entryCode: transformedEntry, importMapJson: null };
@@ -146,7 +135,7 @@ export function prepareGadgetUiBundle(
 			(full, prefix: string, quote: string, spec: string) => {
 				const target = normalizeRelativeFile(spec);
 				if (!target) return full;
-				const resolved = resolveCandidateModule(files, target, transform);
+				const resolved = resolveCandidateModule(files, target);
 				if (!resolved) return full;
 				if (!visited.has(resolved.key)) {
 					visited.add(resolved.key);
