@@ -27,7 +27,7 @@ import {
 	deterministicAuditEventId,
 	logDescopeFailure,
 	mapDescopeEvent,
-	verifyDescopeSignature,
+	readSignedDescopeBody,
 } from "./descope-audit-event";
 
 /**
@@ -56,13 +56,6 @@ async function resolveOrganizationId(
 }
 
 /**
- * Maximum buffered body accepted before HMAC and JSON parsing. Content-Length
- * permits an early rejection; undeclared bodies are fully read before checking
- * their UTF-8 byte length. This does not bound allocation while reading them.
- */
-const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
-
-/**
  * Handle incoming Descope audit webhook events.
  *
  * Security:
@@ -86,51 +79,8 @@ export async function handleDescopeAuditWebhook(
 	const isDev = c.env.ENVIRONMENT === "development";
 
 	try {
-		// Step 0: Reject a declared oversize body before reading. Content-Length is a
-		// cheap early reject; it is also attacker-controlled and absent under
-		// chunked encoding, so the byte length of what we actually read is the
-		// authority. Both are checked.
-		const declaredLength = Number(c.req.header("content-length"));
-		if (
-			Number.isFinite(declaredLength) &&
-			declaredLength > MAX_WEBHOOK_BODY_BYTES
-		) {
-			console.error(
-				`[Descope Webhook] Rejected oversized body: content-length ${declaredLength} > ${MAX_WEBHOOK_BODY_BYTES}`,
-			);
-			return new Response("Payload Too Large", { status: 413 });
-		}
-
-		// Step 1: Read raw body for HMAC verification
-		const rawBody = await c.req.text();
-		const actualLength = new TextEncoder().encode(rawBody).byteLength;
-		if (actualLength > MAX_WEBHOOK_BODY_BYTES) {
-			console.error(
-				`[Descope Webhook] Rejected oversized body: ${actualLength} bytes > ${MAX_WEBHOOK_BODY_BYTES}`,
-			);
-			return new Response("Payload Too Large", { status: 413 });
-		}
-		const signature = c.req.header("x-descope-webhook-s256");
-
-		if (isDev) {
-			console.log(
-				`[Descope Webhook] Received event, signature present: ${!!signature}`,
-			);
-		}
-
-		// Step 2: Verify HMAC — secret must be configured
-		const secret = c.env.DESCOPE_WEBHOOK_SECRET;
-		if (!secret) {
-			console.error(
-				"[Descope Webhook] DESCOPE_WEBHOOK_SECRET not configured — rejecting request",
-			);
-			return new Response("Internal Server Error", { status: 500 });
-		}
-		const isValid = await verifyDescopeSignature(signature, rawBody, secret);
-		if (!isValid) {
-			console.error("[Descope Webhook] Invalid HMAC signature");
-			return new Response("Unauthorized", { status: 401 });
-		}
+		const rawBody = await readSignedDescopeBody(c);
+		if (rawBody instanceof Response) return rawBody;
 
 		// Validate the complete signed provider batch before any database writes.
 		let payload: unknown;

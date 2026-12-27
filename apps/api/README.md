@@ -45,32 +45,32 @@ HTTP modules in `src/http` register routes and middleware;
 [src/worker-app.ts](src/worker-app.ts) composes them in order. Authentication
 and authorization are specific to each procedure or endpoint.
 
-| Path                                                                   | Purpose                                                |
-| ---------------------------------------------------------------------- | ------------------------------------------------------ |
-| `/rpc/*`                                                               | oRPC procedures used by Tedix clients and Workers      |
-| `/v1/*`                                                                | Explicitly published REST operations, a subset of RPC  |
-| `/openapi.json`, `/docs`                                               | Public REST specification and API reference UI         |
-| `/health`                                                              | Worker health and revision metadata                    |
-| `/health/workspace-do`                                                 | Workspace worker health and its own deployed commit    |
-| `/health/skill-runtime`                                                | Skill runtime version visible through the API binding  |
-| `/kernel/ws-token`                                                     | Scoped token issuance for kernel voice                 |
-| `/kernel/voice/*`                                                      | Home voice transport and transcription                 |
-| `/webhooks/descope/audit`, `/webhooks/stripe`, `/webhooks/stripe/test` | Provider callbacks with endpoint-specific verification |
-| `/webhooks/repository-observer/:orgId/:projectId`                      | Repository observer callbacks from GitHub Actions      |
-| `/webhooks/provider-events/:adapter/:channelId`                        | Provider event callbacks for subscribed channels       |
-| `/webhooks/app-triggers/:orgId/:gadgetId/:triggerId`                   | Workspace app trigger deliveries                       |
+| Path                                                                                                      | Purpose                                                |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `/rpc/*`                                                                                                  | oRPC procedures used by Tedix clients and Workers      |
+| `/v1/*`                                                                                                   | Explicitly published REST operations, a subset of RPC  |
+| `/openapi.json`, `/docs`                                                                                  | Public REST specification and API reference UI         |
+| `/health`                                                                                                 | Worker health and revision metadata                    |
+| `/health/workspace-do`                                                                                    | Workspace worker health and its own deployed commit    |
+| `/health/skill-runtime`                                                                                   | Skill runtime version visible through the API binding  |
+| `/kernel/ws-token`                                                                                        | Scoped token issuance for kernel voice                 |
+| `/kernel/voice/*`                                                                                         | Home voice transport and transcription                 |
+| `/webhooks/descope/audit`, `/webhooks/descope/signup-status`, `/webhooks/stripe`, `/webhooks/stripe/test` | Provider callbacks with endpoint-specific verification |
+| `/webhooks/repository-observer/:orgId/:projectId`                                                         | Repository observer callbacks from GitHub Actions      |
+| `/webhooks/provider-events/:adapter/:channelId`                                                           | Provider event callbacks for subscribed channels       |
+| `/webhooks/app-triggers/:orgId/:gadgetId/:triggerId`                                                      | Workspace app trigger deliveries                       |
 
 Health routes are public and return only liveness and release metadata, with no
 tenant state. Each webhook is unauthenticated at the HTTP layer and verifies the
 caller in its handler:
 
-| Webhook                                              | Verification                                                                                                |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `/webhooks/descope/audit`                            | HMAC-SHA256 signature in `x-descope-webhook-s256`                                                           |
-| `/webhooks/stripe`, `/webhooks/stripe/test`          | Stripe signature, for live and test mode respectively                                                       |
-| `/webhooks/repository-observer/:orgId/:projectId`    | GitHub OIDC signature, audience, repository, ref, workflow and payload SHA, checked against tenant settings |
-| `/webhooks/provider-events/:adapter/:channelId`      | Per-channel hashed capability, provider resource identity and an active subscription                        |
-| `/webhooks/app-triggers/:orgId/:gadgetId/:triggerId` | Per-trigger HMAC signature and timestamp, then the app, workspace and trigger                               |
+| Webhook                                                      | Verification                                                                                                |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `/webhooks/descope/audit`, `/webhooks/descope/signup-status` | HMAC-SHA256 signature in `x-descope-webhook-s256`                                                           |
+| `/webhooks/stripe`, `/webhooks/stripe/test`                  | Stripe signature, for live and test mode respectively                                                       |
+| `/webhooks/repository-observer/:orgId/:projectId`            | GitHub OIDC signature, audience, repository, ref, workflow and payload SHA, checked against tenant settings |
+| `/webhooks/provider-events/:adapter/:channelId`              | Per-channel hashed capability, provider resource identity and an active subscription                        |
+| `/webhooks/app-triggers/:orgId/:gadgetId/:triggerId`         | Per-trigger HMAC signature and timestamp, then the app, workspace and trigger                               |
 
 Media, artifact, export, sharing, and branding endpoints also live in
 `src/http`. The REST operation inventory is

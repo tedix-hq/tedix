@@ -1,10 +1,12 @@
 import type { DescopeAuditEvent } from "@tedix/api-contract/schemas/descope-webhook";
 import { timingSafeEqual } from "@tedix/worker-kit/crypto";
+import type { Context } from "hono";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 
 type DescopeFailureEvent =
 	| "descope_audit.signature_verification_failed"
-	| "descope_audit.ingestion_failed";
+	| "descope_audit.ingestion_failed"
+	| "descope_signup.confirmation_failed";
 
 export async function logDescopeFailure(
 	event: DescopeFailureEvent,
@@ -178,6 +180,57 @@ export async function verifyDescopeSignature(
 		);
 		return false;
 	}
+}
+
+/**
+ * Maximum buffered body accepted before HMAC and JSON parsing. Content-Length
+ * permits an early rejection; undeclared bodies are fully read before checking
+ * their UTF-8 byte length. This does not bound allocation while reading them.
+ */
+const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
+
+/**
+ * Read a request signed by a Descope connector. Returns the raw body once its
+ * signature is verified, or the refusal to send back.
+ */
+export async function readSignedDescopeBody(
+	c: Context<{ Bindings: CloudflareEnv }>,
+): Promise<string | Response> {
+	// Content-Length is a cheap early reject; it is also attacker-controlled and
+	// absent under chunked encoding, so the byte length of what we actually read
+	// is the authority. Both are checked.
+	const declaredLength = Number(c.req.header("content-length"));
+	if (
+		Number.isFinite(declaredLength) &&
+		declaredLength > MAX_WEBHOOK_BODY_BYTES
+	) {
+		console.error(
+			`[Descope Webhook] Rejected oversized body: content-length ${declaredLength} > ${MAX_WEBHOOK_BODY_BYTES}`,
+		);
+		return new Response("Payload Too Large", { status: 413 });
+	}
+	const rawBody = await c.req.text();
+	const actualLength = new TextEncoder().encode(rawBody).byteLength;
+	if (actualLength > MAX_WEBHOOK_BODY_BYTES) {
+		console.error(
+			`[Descope Webhook] Rejected oversized body: ${actualLength} bytes > ${MAX_WEBHOOK_BODY_BYTES}`,
+		);
+		return new Response("Payload Too Large", { status: 413 });
+	}
+
+	const secret = c.env.DESCOPE_WEBHOOK_SECRET;
+	if (!secret) {
+		console.error(
+			"[Descope Webhook] DESCOPE_WEBHOOK_SECRET not configured — rejecting request",
+		);
+		return new Response("Internal Server Error", { status: 500 });
+	}
+	const signature = c.req.header("x-descope-webhook-s256");
+	if (!(await verifyDescopeSignature(signature, rawBody, secret))) {
+		console.error("[Descope Webhook] Invalid HMAC signature");
+		return new Response("Unauthorized", { status: 401 });
+	}
+	return rawBody;
 }
 
 /**

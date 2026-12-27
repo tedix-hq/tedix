@@ -3,10 +3,11 @@ import { getDescopeManagement } from "../../lib/descope-management";
  * oRPC Waitlist Router
  *
  * Tedix-native admin surface for the onboarding waitlist gate. The gate is
- * owned by the Descope `sign-up-or-in` flow + the `waitlistStatus` custom user
- * attribute (see `docs/engineering/platform/auth.md`). These handlers read and write that
- * attribute through the Descope management SDK so operators can run onboarding
- * from the Tedix admin surface instead of the raw Descope passthrough.
+ * owned by the Descope `sign-up-or-in` flow, the `signupSubmission` attribute it
+ * saves and the `waitlistStatus` decision (see `docs/engineering/platform/auth.md`).
+ * These handlers read both and write only the decision through the Descope
+ * management SDK, so operators can run onboarding from the Tedix admin surface
+ * instead of the raw Descope passthrough.
  *
  * All procedures are platform-admin only (`isPlatformPrincipal`) — the waitlist
  * is a cross-org, pre-onboarding concern (a waitlisted user belongs to no org
@@ -15,12 +16,15 @@ import { getDescopeManagement } from "../../lib/descope-management";
 
 import { implement } from "@orpc/server";
 import { waitlistContract } from "@tedix/api-contract/contracts/waitlist";
-import type {
-	WaitlistStatusState,
-	WaitlistUser,
-} from "@tedix/api-contract/schemas/waitlist";
+import type { WaitlistUser } from "@tedix/api-contract/schemas/waitlist";
 import type { getManagementClient } from "@tedix/auth/client";
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import {
+	type DescopeUser,
+	readSignupQueue,
+	WAITLIST_ATTR,
+	waitlistStatusOf,
+} from "../../services/signup-queue";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import {
@@ -30,24 +34,6 @@ import {
 	withFleetAuthority,
 } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-
-/** Descope custom attribute key backing the waitlist gate. */
-const WAITLIST_ATTR = "waitlistStatus";
-
-/**
- * Minimal shape of the Descope user record we consume. The SDK returns more,
- * but these are the fields the waitlist view projects.
- */
-type DescopeUserLike = {
-	userId: string;
-	loginIds?: string[];
-	email?: string;
-	name?: string;
-	status?: string;
-	customAttributes?: Record<string, unknown> | null;
-	createdTime?: number;
-	userTenants?: unknown[];
-};
 
 const waitlistOs = implement(waitlistContract).$context<BaseContext>();
 const authedWaitlistOs = waitlistOs.use(withAuth).use(withFleetAuthority);
@@ -81,28 +67,14 @@ function requirePlatformAdmin(context: BaseContext): void {
 	}
 }
 
-/**
- * Normalize the raw attribute to the read surface. An unset status alone
- * provides no evidence that the user applied.
- */
-function normalizeWaitlistStatus(
-	attrs: Record<string, unknown> | null | undefined,
-): WaitlistStatusState {
-	const raw = attrs?.[WAITLIST_ATTR];
-	if (raw === "pending" || raw === "approved" || raw === "rejected") {
-		return raw;
-	}
-	return "unset";
-}
-
-function mapUserToWaitlistRow(user: DescopeUserLike): WaitlistUser {
+function mapUserToWaitlistRow(user: DescopeUser): WaitlistUser {
 	return {
 		userId: user.userId,
 		loginId: user.loginIds?.[0] ?? null,
 		email: user.email ?? null,
 		name: user.name ?? null,
 		status: user.status ?? "unknown",
-		waitlistStatus: normalizeWaitlistStatus(user.customAttributes),
+		waitlistStatus: waitlistStatusOf(user),
 		tenantCount: Array.isArray(user.userTenants) ? user.userTenants.length : 0,
 		createdAt:
 			typeof user.createdTime === "number" && user.createdTime > 0
@@ -115,7 +87,7 @@ function mapUserToWaitlistRow(user: DescopeUserLike): WaitlistUser {
 async function resolveUser(
 	mgmt: ReturnType<typeof getManagementClient>,
 	ref: { userId?: string; loginId?: string },
-): Promise<DescopeUserLike> {
+): Promise<DescopeUser> {
 	if (!ref.userId && !ref.loginId) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
@@ -131,7 +103,7 @@ async function resolveUser(
 			`Descope user not found for ${ref.loginId ?? ref.userId}`,
 		);
 	}
-	return resp.data as unknown as DescopeUserLike;
+	return resp.data;
 }
 
 // =============================================================================
@@ -144,6 +116,19 @@ export const listWaitlistContract = authedWaitlistOs.list
 		requirePlatformAdmin(context);
 		const mgmt = requireManagement(context);
 
+		if (input.status === "pending") {
+			const queue = await readSignupQueue(mgmt);
+			const start = input.page * input.limit;
+			return {
+				users: queue
+					.slice(start, start + input.limit)
+					.map(mapUserToWaitlistRow),
+				total: queue.length,
+				page: input.page,
+				limit: input.limit,
+			};
+		}
+
 		const resp = await mgmt.management.user.search({
 			limit: input.limit,
 			page: input.page,
@@ -154,7 +139,7 @@ export const listWaitlistContract = authedWaitlistOs.list
 			// particular, where the in-app filter below only ever sees one page.
 			sort: [{ field: "createdTime", desc: true }],
 			// `unset` cannot be expressed as a Descope attribute filter (empty
-			// value), so we only push the three concrete values server-side and
+			// value), so we only push the stored decisions server-side and
 			// filter `unset` in-app below.
 			...(input.status && input.status !== "unset"
 				? { customAttributes: { [WAITLIST_ATTR]: input.status } }
@@ -168,30 +153,12 @@ export const listWaitlistContract = authedWaitlistOs.list
 		}
 
 		const data = resp.data as unknown as {
-			users?: DescopeUserLike[];
+			users?: DescopeUser[];
 			total?: number;
 		};
 		let rows = (Array.isArray(data.users) ? data.users : []).map(
 			mapUserToWaitlistRow,
 		);
-		if (
-			input.status === "pending" &&
-			((data.users !== undefined && !Array.isArray(data.users)) ||
-				typeof data.total !== "number" ||
-				!Number.isSafeInteger(data.total) ||
-				data.total < 0 ||
-				rows.length !==
-					Math.max(
-						0,
-						Math.min(input.limit, data.total - input.page * input.limit),
-					) ||
-				rows.some((row) => row.waitlistStatus !== "pending"))
-		) {
-			throw createError(
-				ErrorCodes.BAD_GATEWAY,
-				"Descope returned an invalid pending waitlist page",
-			);
-		}
 		if (input.status === "unset") {
 			rows = rows.filter((row) => row.waitlistStatus === "unset");
 		}
@@ -222,7 +189,7 @@ export const updateWaitlistStatusContract =
 			const mgmt = requireManagement(context);
 
 			const user = await resolveUser(mgmt, input);
-			const previousStatus = normalizeWaitlistStatus(user.customAttributes);
+			const previousStatus = waitlistStatusOf(user);
 			if (input.status === "pending") {
 				// Only the signup flow can establish completed application intent.
 				// A pending retry returns a snapshot without racing a reviewer by writing.
@@ -233,6 +200,21 @@ export const updateWaitlistStatusContract =
 					);
 				}
 				return { user: mapUserToWaitlistRow(user), previousStatus };
+			}
+
+			// Approval ends the signup flow at once, so it would skip a phone step
+			// the applicant has not finished. A person who already belongs to an
+			// organization was invited, and invitations need no phone.
+			if (
+				input.status === "approved" &&
+				previousStatus !== "approved" &&
+				user.verifiedPhone !== true &&
+				!user.userTenants?.length
+			) {
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"This person has not verified a phone number. They must finish signup before you can approve them",
+				);
 			}
 
 			const loginId = user.loginIds?.[0];
@@ -281,7 +263,7 @@ export const updateWaitlistStatusContract =
 			}
 
 			// Reflect the new value without a second round-trip to Descope.
-			const updatedUser: DescopeUserLike = {
+			const updatedUser: DescopeUser = {
 				...user,
 				customAttributes: {
 					...user.customAttributes,

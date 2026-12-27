@@ -1,14 +1,15 @@
 /**
  * Waitlist Schemas for oRPC
  *
- * The waitlist gate lives entirely in the Descope `sign-up-or-in` flow and the
- * `waitlistStatus` custom user attribute (see `docs/engineering/platform/auth.md`). These
- * schemas back the Tedix admin tools that let operators read and set that
- * attribute without dropping to the raw Descope management passthrough.
+ * The waitlist gate lives entirely in the Descope `sign-up-or-in` flow and two
+ * custom user attributes (see `docs/engineering/platform/auth.md`): the flow saves
+ * a finished application in `signupSubmission`, and `waitlistStatus` holds the
+ * decision. These schemas back the Tedix admin tools that let operators read
+ * applications and set decisions without the raw Descope management passthrough.
  *
  * Descope defines `waitlistStatus` with the concrete options
  * `pending | approved | rejected` (default `""`). An empty or absent value
- * is surfaced as `unset` and does not establish application intent.
+ * without a finished application is surfaced as `unset`.
  */
 
 import * as z from "zod";
@@ -26,8 +27,8 @@ export const WaitlistStatusSchema = z.enum(WAITLIST_STATUS_VALUES);
 export type WaitlistStatus = z.infer<typeof WaitlistStatusSchema>;
 
 /**
- * The read surface — includes `unset` for users whose attribute was never
- * written (empty string / absent). `unset` is a diagnostic state.
+ * The read surface. `pending` also covers a finished application whose stored
+ * status is blank. `unset` is a diagnostic state: no decision and no application.
  */
 export const WaitlistStatusStateSchema = z.enum([
 	"pending",
@@ -81,7 +82,7 @@ export type WaitlistUserRef = z.infer<typeof WaitlistUserRefSchema>;
  */
 export const ListWaitlistInputSchema = z.strictObject({
 	status: WaitlistStatusStateSchema.optional().describe(
-		"Filter by waitlist status. Omit for all users. `unset` is filtered in-app since Descope cannot query an empty attribute.",
+		"Filter by waitlist status. Omit for all users. `pending` returns every finished application without a decision, never agents. `unset` checks one page of users at a time.",
 	),
 	limit: z.coerce.number().int().min(1).max(100).default(50),
 	page: z.coerce.number().int().min(0).default(0),
@@ -106,7 +107,7 @@ export type ListWaitlistResponse = z.infer<typeof ListWaitlistResponseSchema>;
  */
 export const UpdateWaitlistStatusInputSchema = WaitlistUserRefSchema.extend({
 	status: WaitlistStatusSchema.describe(
-		"Set a review decision with `approved` or `rejected`. A `pending` request only confirms a user whose stored status is already pending.",
+		"Set a review decision with `approved` or `rejected`. `approved` is refused while a signup applicant has no verified phone number. A `pending` request only confirms an application that is already pending.",
 	),
 	reason: z
 		.string()

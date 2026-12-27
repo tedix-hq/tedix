@@ -47,6 +47,13 @@ export function registerWebhookRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		return handleDescopeAuditWebhook(c);
 	});
 
+	// authz: public The signup flow's Descope HTTP connector signs the body; the lazy handler verifies the HMAC before it reads one user's application state.
+	app.post("/webhooks/descope/signup-status", async (c) => {
+		const { handleDescopeSignupStatus } =
+			await import("../webhooks/descope-signup-status");
+		return handleDescopeSignupStatus(c);
+	});
+
 	/**
 	 * Stripe webhook endpoint
 	 * Processes subscription lifecycle events (checkout, updates, cancellation, payment failures)

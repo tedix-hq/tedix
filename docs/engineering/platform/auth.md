@@ -262,33 +262,57 @@ with the human.
 
 ## Waitlist gate
 
-Signup is gated in the Descope sign-up-or-in flow on the `waitlistStatus` user
-attribute; there is no D1 copy. `user.invite` leaves the attribute unset, so
-member invitation must also mark the invitee approved or a valid invite is
-bounced at login.
+Signup is gated in the Descope sign-up-or-in flow. Two user attributes hold its
+state, and there is no D1 copy:
 
-The reviewer queue uses `waitlist.list` with `status: "pending"` and zero-based
-pages. Descope filters by the stored status before paginating. The `unset`
-filter inspects a page of user records for diagnostics. A blank status, an
-active account, or an email verification alone does not establish intent.
+| Attribute          | Written by                        | Meaning                                                         |
+| ------------------ | --------------------------------- | --------------------------------------------------------------- |
+| `signupSubmission` | The signup flow, as its last step | `submitted`: the application is finished                        |
+| `waitlistStatus`   | Reviewers and member invitations  | `approved` or `rejected`: the decision. Blank means no decision |
 
-The Descope flow owns returning signup. It must load a trusted signup record
-bound to the authenticated user and send an applicant back to the first
-unfinished required step, including phone verification. Invited Tedis and
-other accounts without that record must follow their own sign-in path.
-Existing decisions take precedence. Show Pending only when the completed
-application is durably stored and visible in the filtered reviewer queue.
-On a failed or uncertain save, show a retry or recovery screen and recheck
-the stored state before advancing.
+Each attribute has one kind of writer, so a signup retry cannot erase a
+decision. Older records can also hold a stored `waitlistStatus: "pending"`.
 
-Keep the flow's submission and reviewer decisions safe to run concurrently.
-A read of a blank status followed by an unconditional write of `pending`
-can erase a decision. A flow that writes the same attribute needs an atomic
-conditional transition. If the provider cannot supply one, use a separate
-durable submission record and update both the queue and the flow to read it.
-The Tedix admin API only confirms an existing pending state and never writes
-it. The provider flow must be validated in an isolated test project before
-releasing a change to returning signup.
+`user.invite` leaves `waitlistStatus` unset, so member invitation must also mark
+the invitee approved or a valid invite is bounced at login.
+
+**Reviewer queue.** `waitlist.list` with `status: "pending"` returns every
+person who has no decision and either submitted an application with a verified
+phone or has a stored `pending`. Pages are zero-based. The query
+(`apps/api/src/services/signup-queue.ts`) reads all matching users from Descope
+and drops decided people before it takes a page, so rows and `total` agree. If
+Descope returns an incomplete list, the call fails instead of showing part of
+the queue. A blank status, a verified email or an agent (`entityType: "tedi"`)
+is never an application. The `unset` filter inspects one page of user records
+for diagnostics.
+
+**Confirmation route.** Before the flow shows Pending, its Generic HTTP
+connector posts `{"userId": "..."}` to `/webhooks/descope/signup-status`. The
+connector signs the body with the `DESCOPE_WEBHOOK_SECRET` value. The answer is
+`{"status": "..."}` with one of:
+
+- `in_queue`: reviewers can see the application now.
+- `approved` or `rejected`: a decision exists, even one made a moment ago.
+- `not_visible`: none of these. Agents without a decision, blank records and
+  unknown IDs get this answer.
+
+The route runs the reviewer query for that one person and never writes. A bad
+signature gets 401, a missing secret 500 and a provider failure 503. The flow
+must show a retry screen for `not_visible` and for every response other than
+200, and Pending only for `in_queue`.
+
+**Approval and the phone step.** Approval ends the flow at once, so
+`waitlist.updateWaitlistStatus` refuses to approve a person who has no verified
+phone. They finish signup first. Rejecting them is allowed. People who already
+belong to an organization were invited and can be approved without a phone;
+member invitation writes its approval directly and is not affected. The admin
+API never writes `pending`; it only confirms an application that is waiting.
+
+The Descope flow owns returning signup. It must send an applicant back to the
+first unfinished required step, including phone verification. Invited Tedis and
+other accounts without an application follow their own sign-in path. Release
+this API before a flow that writes `signupSubmission`, and validate the flow in
+an isolated test project first.
 
 ## RBAC
 

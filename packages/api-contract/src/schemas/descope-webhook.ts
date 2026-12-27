@@ -67,3 +67,24 @@ export type DescopeAuditEvent = z.infer<typeof DescopeAuditEventSchema>;
 export const DescopeAuditBatchSchema = z
 	.array(DescopeAuditEventSchema)
 	.max(100);
+
+// =============================================================================
+// SIGNUP CONFIRMATION
+// =============================================================================
+
+/** What the signup flow's HTTP connector posts to ask about one application. */
+export const DescopeSignupStatusRequestSchema = z.object({
+	userId: z.string().min(1).max(128).describe("Descope user ID"),
+});
+
+/**
+ * `in_queue` means reviewers can see the application now. `not_visible` is
+ * every other undecided account, including one whose save has not reached search.
+ */
+export const DescopeSignupStatusSchema = z.enum([
+	"in_queue",
+	"approved",
+	"rejected",
+	"not_visible",
+]);
+export type DescopeSignupStatus = z.infer<typeof DescopeSignupStatusSchema>;
