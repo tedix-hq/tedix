@@ -166,6 +166,7 @@ test("without sign-in, a version older than 14 days shows a reminder and asks no
 		showRestarting,
 		hideRestarting: () => {},
 		waitForPage: asyncNoop,
+		pageToReopen: () => undefined,
 	});
 	const shownAt = async (time: string) => {
 		setSystemTime(new Date(time));
@@ -211,6 +212,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 			showRestarting,
 			hideRestarting: noop,
 			waitForPage: asyncNoop,
+			pageToReopen: () => undefined,
 		});
 		return updates;
 	};

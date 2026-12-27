@@ -169,6 +169,8 @@ commands. The shared shell CLI and background runners are managed by Tedix.
     so only a quick swap happens with no window open. The new start
     reopens the page that was open, and "Updated to <version>" shows once
     in the entry and fades out.
+    A folder workspace on this Mac, without a sign-in, also reopens the page
+    that was open once the workspace has started again.
   - If a download, a check you asked for or an update fails, the entry and
     the menus say "Update failed · Try again"; a click tries again, and
     Settings › This Mac says why.

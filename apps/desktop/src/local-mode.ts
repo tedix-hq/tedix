@@ -69,6 +69,8 @@ let accounts: CloudflareAccount[] = [];
 let returnToSetup: (() => void) | undefined;
 /** The open folder's workspace page, once it is ready. */
 let workspacePath: string | undefined;
+/** The page that was open before an update, until the workspace shows it again. */
+let pageBeforeUpdate: string | undefined;
 let memoryCheck: NodeJS.Timeout | undefined;
 const MEMORY_CHECK_MS = 30_000;
 /** The bar above the open workspace: what it says about chat, and its page. */
@@ -205,6 +207,7 @@ export async function pickLocalFolder(
 	if (folder !== current) {
 		stopFolderTasks();
 		workspacePath = undefined;
+		pageBeforeUpdate = undefined;
 		saveSettings({ localFolder: folder });
 	}
 	return "chosen";
@@ -527,7 +530,21 @@ function loadWorkspace() {
 		);
 	});
 	const page = bundled ? (workspacePath ?? "/workspaces") : "/chat";
-	void contents.loadURL(origin + page).catch(() => {});
+	const before = bundled ? pageBeforeUpdate : undefined;
+	pageBeforeUpdate = undefined;
+	void contents.loadURL(before ?? origin + page).catch(() => {});
+}
+
+/** The page open in the workspace on this Mac, to show again after an update. */
+export function openLocalPage(): string | undefined {
+	const page = bundled ? workspace?.webContents.getURL() : undefined;
+	return page && localPageAllowed(page, origin) ? page : undefined;
+}
+
+/** Shows this page, instead of the folder's Tasks, when the workspace opens. */
+export function reopenLocalPage(page: string | undefined): void {
+	if (page && localPageAllowed(page, defaultLocalOrigin))
+		pageBeforeUpdate = page;
 }
 
 export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {

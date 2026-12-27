@@ -15,7 +15,6 @@ import { createDesktopQuestion } from "./desktop-question";
 import { createUpdateEntry } from "./desktop-update-entry";
 import { tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
-import { isOsPage } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
 import { refreshSetup, setupState } from "./setup-state";
 import {
@@ -41,6 +40,7 @@ export function createDesktopUpdates({
 	showRestarting,
 	hideRestarting,
 	waitForPage,
+	pageToReopen,
 }: {
 	root: string;
 	localPage: WebPreferences;
@@ -55,6 +55,8 @@ export function createDesktopUpdates({
 	showRestarting: (dark: boolean) => Promise<void>;
 	hideRestarting: () => void;
 	waitForPage: () => Promise<void>;
+	/** The page open now, for the start after an update. */
+	pageToReopen: () => string | undefined;
 }) {
 	const entry = createUpdateEntry({
 		updateView,
@@ -248,14 +250,14 @@ export function createDesktopUpdates({
 			const target = readyVersion();
 			if (target) {
 				// The next start reopens this page and looks the same until it has.
-				const page = windowState.os?.webContents.getURL();
+				const page = pageToReopen();
 				const before = quit.source;
 				rememberUpdate({
 					version: target,
 					reason: "Tedix reopened without installing this version. Try again.",
 				});
 				try {
-					noteUpdateClick(page && isOsPage(page) ? page : undefined, pageDark);
+					noteUpdateClick(page, pageDark);
 					await showRestarting(pageDark);
 					quit.source = "an update";
 					await restartToUpdate();

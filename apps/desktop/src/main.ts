@@ -17,9 +17,15 @@ import { createDesktopUpdates } from "./desktop-updates";
 import { fromLocalPage, localPagePreferences } from "./desktop-window-preload";
 import { windowState } from "./desktop-window-state";
 import { createDesktopWindows } from "./desktop-windows";
-import { openLocalTedix, showLocalUpdate } from "./local-mode";
+import {
+	openLocalPage,
+	openLocalTedix,
+	reopenLocalPage,
+	showLocalUpdate,
+} from "./local-mode";
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
+import { isOsPage } from "./navigation";
 import { onRunnersChange, whileStarting } from "./runner-state";
 import { onSetupChange, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
@@ -117,6 +123,11 @@ const desktopUpdates = createDesktopUpdates({
 	showRestarting: (dark): Promise<void> => showRestarting(dark),
 	hideRestarting: (): void => hideRestarting(),
 	waitForPage: (): Promise<void> => pageBack,
+	pageToReopen: () => {
+		if (cloudWaits()) return openLocalPage();
+		const page = windowState.os?.webContents.getURL();
+		return page && isOsPage(page) ? page : undefined;
+	},
 });
 
 const {
@@ -260,6 +271,7 @@ else {
 		const clicked = takeUpdateClick();
 		// An update click authorizes finishing the update, not opening Tedix OS.
 		windowState.restoring = cloudWaits() ? undefined : clicked;
+		if (cloudWaits()) reopenLocalPage(clicked?.page);
 		// A wait for tasks does not outlive the app that chose it.
 		rmSync(desktopUpdates.updateWaitingFile(), { force: true });
 		setMenu();
