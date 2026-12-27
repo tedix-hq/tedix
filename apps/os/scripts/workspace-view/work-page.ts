@@ -16,6 +16,8 @@ export async function checkWorkView(
 	const listUrl = new URL("/work?tab=planned", osUrl);
 	const itemUrl = new URL(`/work/items/${workItemId}`, osUrl);
 	const statusPath = "/auth/session-broker/status";
+	// Planned looks up the organization's own Planned app before it lists Work.
+	const plannedAppPath = "/api/rpc/osWorkspaces/gadgets/workApps";
 	const listPath = "/api/rpc/workItems/list";
 	const detailPath = "/api/rpc/workItems/getById";
 	const executionIds = new Map<string, string>();
@@ -33,7 +35,9 @@ export async function checkWorkView(
 			url.origin === listUrl.origin &&
 			(url.href === listUrl.href ||
 				url.href === itemUrl.href ||
-				[statusPath, listPath, detailPath].includes(url.pathname)),
+				[statusPath, plannedAppPath, listPath, detailPath].includes(
+					url.pathname,
+				)),
 		async (route) => {
 			const request = route.request();
 			const path = new URL(request.url()).pathname;
@@ -71,9 +75,11 @@ export async function checkWorkView(
 				`OS ${url.pathname} document refused (HTTP ${document?.status()}).`,
 			);
 		const data = await dataPromise;
-		if (!data?.ok())
+		if (!data)
+			throw new Error(`OS ${url.pathname} never requested ${apiPath}.`);
+		if (!data.ok())
 			throw new Error(
-				`OS ${url.pathname} read did not succeed (HTTP ${data?.status() ?? "unknown"}).`,
+				`OS ${url.pathname} read ${apiPath} did not succeed (HTTP ${data.status()}).`,
 			);
 		const payload: unknown = await data.json();
 		if (apiPath === listPath) {
@@ -120,7 +126,7 @@ export async function checkWorkView(
 		workItemUrl: itemUrl.href,
 		agentSessionId,
 		gatewayExecutionIds: Object.fromEntries(
-			[statusPath, listPath, detailPath].map((path) => [
+			[statusPath, plannedAppPath, listPath, detailPath].map((path) => [
 				path,
 				z.uuid().parse(executionIds.get(path)),
 			]),

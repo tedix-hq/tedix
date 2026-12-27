@@ -547,7 +547,9 @@ kinds. It cannot open documents, run installed apps, or change anything.
 
 A runner can also open the **Work** page (Planned tab) and a specific Work Item in a fresh
 browser using the same environment. Its unified gateway must grant
-`work.list_work_items` and `work.get_work_items_by_id`.
+`os.list_work_apps`, `work.list_work_items` and `work.get_work_items_by_id`.
+The Planned tab uses `os.list_work_apps` to look up the organization's own
+Planned app before it lists Work.
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --work <work-item-id>
@@ -556,8 +558,9 @@ bun apps/os/scripts/check-workspace-view.ts --work <work-item-id>
 The command opens `/work?tab=planned` and `/work/items/<work-item-id>`, checks
 that a Work write is refused, and prints the agent session ID and the gateway
 execution IDs. The browser does not need a saved profile or sign-in cookie.
-The credential is sent only to the Work reads and the session check, plus the
-explicit write-refusal check.
+The credential is sent only to that app lookup, the Work reads and the session
+check, plus the explicit write-refusal check. Other parts of the Work page,
+such as the **In progress** count, are not loaded in this mode.
 
 ### Check Work as the signed-in test account
 
@@ -1078,8 +1081,9 @@ organization-visible test workspace. In `organizations.update`, set
 reserved for tests.
 
 Run the check inside a fresh Check session with the same runner
-environment as the Workspace check above. The session needs the two Work read
-tools above and the gateway's Apps read and write scopes for Test Chat.
+environment as the Workspace check above. The session needs the three read
+tools of the Work check above and the gateway's Apps read and write scopes for
+Test Chat.
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --chat-and-work <work-item-id>
