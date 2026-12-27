@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BrowserWindow, WebContentsView } from "electron";
+import { BrowserWindow, screen, WebContentsView } from "electron";
 
 const guests = new WeakSet<Electron.WebContents>();
 const restrictedSessions = new WeakSet<Electron.Session>();
@@ -87,9 +87,11 @@ export function createBrowserSurface(
 				.catch(close);
 			if (!slot) {
 				const area = parent.getContentBounds();
+				// A short parent near the top must not push the controls off screen.
+				const { workArea } = screen.getDisplayMatching(area);
 				win.setBounds({
-					x: area.x + area.width - width - 10,
-					y: area.y + area.height - height - 10,
+					x: Math.max(workArea.x, area.x + area.width - width - 10),
+					y: Math.max(workArea.y, area.y + area.height - height - 10),
 					width,
 					height,
 				});

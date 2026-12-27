@@ -27,7 +27,9 @@ const WIDTH_KEY = "tedix-chat-rail-width";
 const DOCK_KEY = "tedix-chat-browser-docked";
 const OPEN_KEY = "tedix-chat-rail-open";
 const DEFAULT_WIDTH = 480;
-const MIN_WIDTH = 360;
+const MIN_WIDTH = 320;
+/** Below this a chat beside the panel is too narrow to read. */
+const CHAT_MIN_WIDTH = 280;
 
 export type RailCloudBrowser = { workspaceId: string; conversationId: string };
 
@@ -75,15 +77,20 @@ export function useBrowserDock() {
 
 /**
  * The tabbed panel beside a chat on a wide screen. It holds the live browser
- * when the person docks it and the side chat when one is open.
+ * when the person docks it and the side chat when one is open. Where the chat
+ * and the panel cannot both fit, the panel covers the chat until it closes. A
+ * narrow screen has the panel only for the person's own browser tabs.
  */
 export function useChatRail({
 	desktop,
+	room,
 	cloudBrowser,
 	sideChat,
 	onNewSideChat,
 }: {
 	desktop: boolean;
+	/** Width the chat and this panel share; null until it is measured. */
+	room: number | null;
 	cloudBrowser?: RailCloudBrowser | null;
 	sideChat?: RailSideChat | null;
 	onNewSideChat?: () => void;
@@ -91,6 +98,8 @@ export function useChatRail({
 	controls: ChatRailControls | null;
 	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
 	panel: ReactNode;
+	/** The panel lies over the chat. */
+	covers: boolean;
 } {
 	const [browserTarget, setBrowserTarget] = useState<HTMLDivElement | null>(
 		null,
@@ -130,6 +139,8 @@ export function useChatRail({
 	const [width, setWidth] = useState(
 		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
 	);
+	const maxWidth = Math.max(MIN_WIDTH, (room ?? Infinity) - CHAT_MIN_WIDTH);
+	const shownWidth = Math.min(width, maxWidth);
 	const drag = useRef<{ id: number; x: number; width: number } | null>(null);
 	const sideShown = sideChat?.active;
 	// A side chat that opens, or a docked browser that starts, comes forward.
@@ -143,9 +154,10 @@ export function useChatRail({
 		setOpen(true);
 		setActive("browser");
 	}, [browserDocked, browserLive]);
+	const hasPanel = desktop || personBrowser.selected !== null;
 	// Option-Command-B (Ctrl-Alt-B elsewhere) shows or hides the panel.
 	useEffect(() => {
-		if (!desktop) return;
+		if (!hasPanel) return;
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (
 				event.defaultPrevented ||
@@ -163,7 +175,7 @@ export function useChatRail({
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [desktop]);
+	}, [hasPanel]);
 	const dockBrowser = (docked: boolean) => {
 		saveBrowserDocked(docked);
 		if (docked) {
@@ -171,16 +183,22 @@ export function useChatRail({
 			setActive("browser");
 		} else if (sideShown) setActive("side");
 	};
-	if (!desktop) return { controls: null, sidePanel: null, panel: null };
+	if (!hasPanel)
+		return { controls: null, sidePanel: null, panel: null, covers: false };
+	const covers =
+		open && (!desktop || (room !== null && room < MIN_WIDTH + CHAT_MIN_WIDTH));
+	// A narrow screen floats the live browser and shows a side chat as a sheet.
+	const showsBrowser = desktop && browserDocked;
 	const tabs = [
-		...(browserDocked ? (["browser"] as const) : []),
+		...(showsBrowser ? (["browser"] as const) : []),
 		...(sideChat?.tabs.map((tab) => tab.id) ?? []),
 	];
-	const personShown = active === "person" ? personBrowser.selected : null;
+	const personShown =
+		active === "person" || !desktop ? personBrowser.selected : null;
 	const shown =
 		personShown !== null
 			? undefined
-			: active === "browser" && browserDocked
+			: active === "browser" && showsBrowser
 				? "browser"
 				: (sideShown ?? tabs[0]);
 	const controls: ChatRailControls = {
@@ -198,7 +216,7 @@ export function useChatRail({
 			Math.round(
 				Math.min(
 					Math.max(MIN_WIDTH, start.width + start.x - event.clientX),
-					Math.max(MIN_WIDTH, window.innerWidth * 0.6),
+					maxWidth,
 				),
 			),
 		);
@@ -207,18 +225,23 @@ export function useChatRail({
 		<aside
 			aria-label="Side panel"
 			hidden={!open}
-			className="relative flex min-h-0 shrink-0 flex-col border-kumo-line border-s"
-			style={{ width }}
+			className={`${covers ? "absolute inset-0 z-20 bg-kumo-base" : "relative shrink-0 border-s"} flex min-h-0 flex-col border-kumo-line`}
+			style={covers ? undefined : { width: shownWidth }}
 		>
 			<div
 				role="separator"
 				aria-orientation="vertical"
 				aria-label="Resize side panel"
 				className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none"
+				hidden={covers}
 				onPointerDown={(event) => {
 					if (event.button !== 0) return;
 					event.currentTarget.setPointerCapture(event.pointerId);
-					drag.current = { id: event.pointerId, x: event.clientX, width };
+					drag.current = {
+						id: event.pointerId,
+						x: event.clientX,
+						width: shownWidth,
+					};
 				}}
 				onPointerMove={resize}
 				onLostPointerCapture={() => {
@@ -232,7 +255,7 @@ export function useChatRail({
 			/>
 			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2">
 				<SidePanelTabs
-					browser={browserDocked}
+					browser={showsBrowser}
 					browserLive={browserLive}
 					macBrowser={macLive}
 					sideChats={sideChat?.tabs ?? []}
@@ -292,7 +315,10 @@ export function useChatRail({
 				targetRef={setBrowserTarget}
 			/>
 			{personShown !== null && open ? (
-				<PersonBrowserSlot selected={personShown} />
+				<PersonBrowserSlot
+					selected={personShown}
+					cramped={personBrowser.cramped}
+				/>
 			) : null}
 			{sideChat?.active ? (
 				<div
@@ -335,5 +361,10 @@ export function useChatRail({
 			) : null}
 		</aside>
 	);
-	return { controls, sidePanel: { open, setOpen }, panel };
+	return {
+		controls: desktop ? controls : null,
+		sidePanel: { open, setOpen },
+		panel,
+		covers,
+	};
 }

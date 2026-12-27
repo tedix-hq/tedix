@@ -68,6 +68,10 @@ export function openPersonBrowser(
 	const chrome = win.webContents;
 	let floating = false;
 	let ready = false;
+	// A click does not reorder windows that share a parent.
+	win.on("focus", () => {
+		if (floating) win.moveTop();
+	});
 	let focusAddress = true;
 	let finding = false;
 	let status = "";
@@ -121,6 +125,16 @@ export function openPersonBrowser(
 		);
 	});
 
+	function changeDock() {
+		floating = !floating;
+		if (floating) {
+			place(null);
+			win.show();
+		} else {
+			win.hide();
+		}
+		onDockChange();
+	}
 	async function clear(kind: "cookies" | "cache") {
 		if (kind === "cookies") {
 			const answer = await dialog.showMessageBox(win, {
@@ -144,16 +158,6 @@ export function openPersonBrowser(
 	function showMenu() {
 		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 		const current = page.getZoomFactor();
-		const changeDock = () => {
-			floating = !floating;
-			if (floating) {
-				place(null);
-				win.show();
-			} else {
-				win.hide();
-			}
-			onDockChange();
-		};
 		const clearProfile = (kind: "cookies" | "cache") =>
 			void clear(kind).catch(() => {
 				if (!win.isDestroyed())
@@ -243,6 +247,13 @@ export function openPersonBrowser(
 		get floating() {
 			return floating;
 		},
+		float() {
+			if (ready && !floating) changeDock();
+		},
+		/** Keeps a separate window in front of a docked one that just appeared. */
+		raise() {
+			if (floating && win.isVisible() && !win.isMinimized()) win.moveTop();
+		},
 		metadata() {
 			return {
 				title: page.getTitle().trim().slice(0, 160),
@@ -250,14 +261,15 @@ export function openPersonBrowser(
 				loading: page.isLoadingMainFrame(),
 			};
 		},
+		/** Returns whether the window just appeared, in front of the others. */
 		place(slot: Electron.Rectangle | null) {
-			if (!ready || floating || win.isDestroyed()) return;
+			if (!ready || floating || win.isDestroyed()) return false;
 			if (!slot) {
 				if (win.isVisible()) win.hide();
-				return;
+				return false;
 			}
 			place(slot);
-			if (win.isVisible()) return;
+			if (win.isVisible()) return false;
 			if (focusAddress) {
 				focusAddress = false;
 				win.show();
@@ -265,6 +277,7 @@ export function openPersonBrowser(
 			} else {
 				win.showInactive();
 			}
+			return true;
 		},
 	};
 }

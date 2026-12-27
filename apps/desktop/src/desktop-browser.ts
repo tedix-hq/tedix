@@ -65,8 +65,12 @@ export function startDesktopBrowser(
 		if (!tab || tab.floating) return;
 		if (command === "select") updateSelection(key);
 		if (command === "close") tab.close();
+		if (command === "float") tab.float();
 	}
 	let stopped = false;
+	// Checks in a row without room, so an opening panel does not flash a notice.
+	let crampedChecks = 0;
+	let agentInFront: unknown = null;
 	let timer: ReturnType<typeof setTimeout>;
 	async function layout() {
 		const parent = state.mainWindow;
@@ -74,6 +78,7 @@ export function startDesktopBrowser(
 		const contents = view?.webContents;
 		let agentSlot: Electron.Rectangle | null = null;
 		let personSlot: Electron.Rectangle | null = null;
+		let cramped = false;
 		if (
 			parent &&
 			!parent.isDestroyed() &&
@@ -92,7 +97,7 @@ export function startDesktopBrowser(
 			const data = (await contents
 				.executeJavaScriptInIsolatedWorld(102, [
 					{
-						code: `(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)})`,
+						code: `(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2})`,
 					},
 				])
 				.catch(() => null)) as ReturnType<typeof readBrowserDock> | null;
@@ -109,8 +114,7 @@ export function startDesktopBrowser(
 				for (const action of data.actions) personAction(parent, action);
 				const area = view.getBounds();
 				const screen = parent.getContentBounds();
-				const position = (rect: Electron.Rectangle | null) => {
-					if (!rect) return null;
+				const position = (rect: Electron.Rectangle & { covered: boolean }) => {
 					const x = Math.round(rect.x * zoom);
 					const y = Math.round(rect.y * zoom);
 					const width = Math.round(rect.width * zoom);
@@ -131,15 +135,25 @@ export function startDesktopBrowser(
 						height,
 					};
 				};
-				agentSlot = position(data.agentSlot);
-				if (selected === keyBefore) personSlot = position(data.personSlot);
+				if (data.agentSlot && !data.agentSlot.covered)
+					agentSlot = position(data.agentSlot);
+				if (selected === keyBefore && data.personSlot) {
+					const docked = position(data.personSlot);
+					cramped = !docked;
+					if (!data.personSlot.covered) personSlot = docked;
+				}
 			}
 		}
+		crampedChecks = cramped ? crampedChecks + 1 : 0;
 		const latest = Array.from(tabs.values()).at(-1);
 		for (const tab of tabs.values())
 			tab.browser.place(tab === latest ? agentSlot : null);
+		const agentShown = agentSlot ? latest : null;
+		let appeared = Boolean(agentShown) && agentShown !== agentInFront;
+		agentInFront = agentShown;
 		for (const [key, tab] of personTabs)
-			tab.place(key === selected ? personSlot : null);
+			if (tab.place(key === selected ? personSlot : null)) appeared = true;
+		if (appeared) for (const tab of personTabs.values()) tab.raise();
 		if (!stopped)
 			timer = setTimeout(
 				tick,

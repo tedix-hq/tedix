@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { app, BrowserWindow, dialog, WebContentsView } from "electron";
+import { app, BrowserWindow, dialog, screen, WebContentsView } from "electron";
 import {
 	desktopBrowser,
 	desktopBrowserAvailable,
@@ -272,6 +272,20 @@ async function test() {
 			await assert.rejects(call({ action, tab: String(person.key) }));
 	}
 	assert(!privateWindow.isDestroyed());
+	// A panel that runs past the window says so and still offers the page.
+	await evaluate(`
+		document.querySelector("#person-slot").style.width = "400px";
+		document.body.insertAdjacentHTML("afterbegin", '<button data-tedix-person-browser-action="float:2">Open</button>');
+	`);
+	await waitFor(async () => JSON.parse(await metadata()).cramped === true);
+	assert(!privateWindow.isVisible());
+	parent.setBounds({ y: 0, height: 200 });
+	await clickProfile("float:2");
+	await waitFor(() => privateWindow.isVisible() && privateWindow.isResizable());
+	assert(
+		privateWindow.getBounds().y >=
+			screen.getDisplayMatching(parent.getBounds()).workArea.y,
+	);
 	console.log("Browser integration passed");
 }
 app

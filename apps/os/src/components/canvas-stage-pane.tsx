@@ -435,7 +435,10 @@ export function CanvasStagePane({
 					targetRef={panel.setBrowserTarget}
 				/>
 				{personShown !== null && stageOpen && !closeStagedPreview ? (
-					<PersonBrowserSlot selected={personShown} />
+					<PersonBrowserSlot
+						selected={personShown}
+						cramped={personBrowser.cramped}
+					/>
 				) : null}
 				{rail &&
 				side.session &&

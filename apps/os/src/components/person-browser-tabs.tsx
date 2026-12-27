@@ -6,6 +6,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuLabel,
 } from "@/components/kumo/dropdown-menu";
+import { Text } from "@/components/kumo/text";
 
 type BrowserTab = {
 	key: number;
@@ -15,7 +16,12 @@ type BrowserTab = {
 };
 
 const attribute = "data-tedix-person-browser";
-type Snapshot = { selected: number | null; tabs: BrowserTab[] };
+type Snapshot = {
+	selected: number | null;
+	tabs: BrowserTab[];
+	/** The panel has no room for the page. Older desktop apps never say so. */
+	cramped?: boolean;
+};
 
 export function usePersonBrowserTabs() {
 	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -34,6 +40,7 @@ export function usePersonBrowserTabs() {
 		available: snapshot !== null,
 		tabs: snapshot?.tabs ?? [],
 		selected: snapshot?.selected ?? null,
+		cramped: snapshot?.cramped ?? false,
 	};
 }
 
@@ -109,7 +116,14 @@ export function PersonBrowserTab({
 	);
 }
 
-export function PersonBrowserSlot({ selected }: { selected: number }) {
+/** Tedix Desktop lays the page's own window over this element. */
+export function PersonBrowserSlot({
+	selected,
+	cramped,
+}: {
+	selected: number;
+	cramped: boolean;
+}) {
 	return (
 		<div
 			role="tabpanel"
@@ -120,6 +134,21 @@ export function PersonBrowserSlot({ selected }: { selected: number }) {
 				className="absolute inset-0"
 				data-tedix-person-browser-slot={selected}
 			/>
+			{cramped ? (
+				<div className="absolute inset-0 grid content-center justify-items-center gap-3 overflow-auto p-4 text-center">
+					<Text role="caption" tone="secondary">
+						There is not enough room to show this page here. Make the window
+						larger, or open the page in its own window.
+					</Text>
+					<Button
+						size="sm"
+						variant="secondary"
+						data-tedix-person-browser-action={`float:${selected}`}
+					>
+						Open in separate window
+					</Button>
+				</div>
+			) : null}
 		</div>
 	);
 }

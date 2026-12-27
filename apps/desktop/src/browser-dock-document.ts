@@ -4,7 +4,14 @@ type PersonTab = {
 	origin: string;
 	loading: boolean;
 };
-type DockRectangle = { x: number; y: number; width: number; height: number };
+type DockRectangle = {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	/** Something in the page, such as a dialog, lies over it. */
+	covered: boolean;
+};
 
 /**
  * Runs in an isolated world of the OS document. There is no preload, IPC API
@@ -15,6 +22,7 @@ export function readBrowserDock(
 	live: boolean,
 	selected: number | null,
 	tabs: PersonTab[],
+	cramped: boolean,
 ) {
 	const world = globalThis as typeof globalThis & {
 		browserDockActions?: string[];
@@ -49,7 +57,7 @@ export function readBrowserDock(
 	}
 	const root = document.documentElement;
 	root.toggleAttribute("data-tedix-desktop-browser", live);
-	const snapshot = JSON.stringify({ selected, tabs });
+	const snapshot = JSON.stringify({ selected, tabs, cramped });
 	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
 		root.setAttribute("data-tedix-person-browser", snapshot);
 
@@ -58,12 +66,10 @@ export function readBrowserDock(
 		if (!el?.checkVisibility() || document.visibilityState !== "visible")
 			return null;
 		const { x, y, width, height } = el.getBoundingClientRect();
-		if (
+		const covered =
 			!el.contains(document.elementFromPoint(x + width / 2, y + height / 2)) ||
-			!el.contains(document.elementFromPoint(x + width / 2, y + 8))
-		)
-			return null;
-		return { x, y, width, height };
+			!el.contains(document.elementFromPoint(x + width / 2, y + 8));
+		return { x, y, width, height, covered };
 	}
 	return {
 		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,

@@ -1,5 +1,11 @@
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
 	type RailCloudBrowser,
@@ -52,8 +58,28 @@ export function ChatReadingLayout({
 		}
 	});
 	const frame = useRef<HTMLDivElement>(null);
+	const area = useRef<HTMLDivElement>(null);
+	const [room, setRoom] = useState<number | null>(null);
+	useLayoutEffect(() => {
+		const node = area.current;
+		if (!node || !frame.current || typeof ResizeObserver === "undefined")
+			return;
+		const measure = () => {
+			// Hidden behind the chat list on a phone: keep the last answer.
+			if (!node.clientWidth) return;
+			const details = detailsTarget?.firstElementChild?.clientWidth ?? 0;
+			setRoom(node.clientWidth - details);
+		};
+		measure();
+		// The chat resizes when the details open or close beside it.
+		const sizes = new ResizeObserver(measure);
+		sizes.observe(node);
+		sizes.observe(frame.current);
+		return () => sizes.disconnect();
+	}, [detailsTarget]);
 	const rail = useChatRail({
 		desktop: detailsDesktop,
+		room,
 		cloudBrowser,
 		sideChat,
 		onNewSideChat,
@@ -117,15 +143,20 @@ export function ChatReadingLayout({
 			}}
 		>
 			<ChatRailContext.Provider value={rail.controls}>
-				<div className="flex min-h-0 min-w-0 flex-1">
+				<div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
 					<div
 						ref={frame}
+						inert={rail.covers}
 						data-chat-width={wide ? "wide" : "standard"}
 						className="flex min-h-0 min-w-0 flex-1 flex-col"
 					>
 						{children}
 					</div>
-					<div ref={setDetailsTarget} className="contents" />
+					<div
+						ref={setDetailsTarget}
+						inert={rail.covers}
+						className="contents"
+					/>
 					{rail.panel}
 				</div>
 			</ChatRailContext.Provider>

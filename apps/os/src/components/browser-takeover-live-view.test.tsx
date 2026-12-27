@@ -210,6 +210,7 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	function Rail() {
 		return useChatRail({
 			desktop: true,
+			room: null,
 			cloudBrowser: {
 				workspaceId: "workspace-1",
 				conversationId: "conversation-1",

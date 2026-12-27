@@ -28,7 +28,7 @@ export const ChatReadingContext = createContext<{
 	detailsTarget: HTMLDivElement | null;
 	detailsTrigger: RefObject<HTMLButtonElement | null>;
 	onResumeSideChat?: () => void;
-	/** Absent on a narrow screen. */
+	/** On a narrow screen only while the person has a browser tab open. */
 	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
 } | null>(null);
 
