@@ -850,6 +850,7 @@ describe("owner-granted external-agent Work management", () => {
 		"failed",
 		"expired",
 		"succeeded",
+		"cancelled",
 		"aliased",
 		"aliased wrong session",
 		"other Work",
@@ -880,6 +881,9 @@ describe("owner-granted external-agent Work management", () => {
 			await codingWork();
 			// Foreign Work and organizations are seeded past their parent keys.
 			const foreign = state === "other Work" || state === "other org";
+			const cancelled = ["cancelled", "other Work", "wrong session"].includes(
+				state,
+			);
 			if (foreign) await sql.exec("SET session_replication_role = replica");
 			await insertAttempt(db, {
 				id: "original",
@@ -889,9 +893,13 @@ describe("owner-granted external-agent Work management", () => {
 				executorId: "earlier-bot",
 				executorSessionId: "earlier-session",
 				externalSessionKey: "codex:earlier",
-				runtimeState: "finished",
+				runtimeState: cancelled ? "cancelled" : "finished",
 				outcome:
-					state === "failed" || state === "expired" ? state : "succeeded",
+					state === "failed" || state === "expired"
+						? state
+						: cancelled
+							? "cancelled"
+							: "succeeded",
 				startedAt: new Date(now - 60000).toISOString(),
 				finishedAt: new Date(now - 30000).toISOString(),
 			});
@@ -977,7 +985,11 @@ describe("owner-granted external-agent Work management", () => {
 				).resolves.toMatchObject({ disposition: "completed" });
 				return;
 			}
-			if (!["failed", "expired", "succeeded", "aliased"].includes(state)) {
+			if (
+				!["failed", "expired", "succeeded", "cancelled", "aliased"].includes(
+					state,
+				)
+			) {
 				await refuse(settle());
 				// A retained or older server receipt must not bypass the completion check.
 				await sql.query(

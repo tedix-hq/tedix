@@ -57,7 +57,9 @@ export async function hasRecoveredCommitCustody(
 			original.externalSessionKey !== row.session ||
 			!(Date.parse(original.startedAt) <= Date.parse(attempt.startedAt)) ||
 			(original.id !== attempt.id &&
-				!["failed", "expired", "succeeded"].includes(original.outcome ?? ""))
+				!["failed", "expired", "succeeded", "cancelled"].includes(
+					original.outcome ?? "",
+				))
 		)
 			return false;
 	}
