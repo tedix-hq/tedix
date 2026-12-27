@@ -279,6 +279,49 @@ shasum -a 256 Tedix-X.Y.Z-darwin-*.zip dist/Tedix-X.Y.Z-darwin-*.dmg
 An installed app replaces itself only when it runs from a folder it can write
 to, such as Applications. The first install is still by hand.
 
+## Check the app on a throwaway Mac
+
+`scripts/test-mac.ts` starts a clean virtual Mac and lets an agent see, click
+and type in it. It works while the host Mac is locked, because it uses the
+virtual Mac's own screen. It needs an Apple silicon Mac with
+[Tart](https://tart.run), [uv](https://docs.astral.sh/uv/) and the image named
+in the script. Run it from the repository root:
+
+```sh
+bun apps/desktop/scripts/test-mac.ts create                  # prints the name
+bun apps/desktop/scripts/test-mac.ts shot <name> screen.png  # look at it
+bun apps/desktop/scripts/test-mac.ts click <name> 512 400    # point in the last screenshot
+bun apps/desktop/scripts/test-mac.ts type <name> "hello"
+bun apps/desktop/scripts/test-mac.ts key <name> enter
+bun apps/desktop/scripts/test-mac.ts delete <name>
+```
+
+The script cannot drag, so install the app from the Terminal window that is
+open when the virtual Mac starts. Type these lines one at a time, each followed
+by `key <name> enter`:
+
+```sh
+curl -fL -o t.dmg https://downloads.tedix.dev/desktop/latest/Tedix-darwin-arm64.dmg
+hdiutil attach -nobrowse t.dmg
+cp -R /Volumes/Tedix*/Tedix.app /Applications/
+open /Applications/Tedix.app
+```
+
+For a nightly or an older version, use that release's DMG link and app name.
+For steps without an account, choose **Try on this Mac**.
+
+- Take a screenshot after every step. A click or a typed letter can be missed.
+- Shortcuts with the Command key do not arrive. Use the menus.
+- macOS runs two virtual Macs at a time. If both are taken, wait; never stop
+  one you did not create. Delete yours when you finish. It deletes itself
+  after two hours.
+- The script refuses any Mac it did not create. Do not work around that, and
+  do not use it to see the host's own screen.
+- Do not sign in or accept permissions there. If a check needs that, say so in
+  its result and name who can do the step.
+- The image has its own security settings, so it does not show how macOS
+  treats a downloaded app on a normal Mac.
+
 ## Package a nightly
 
 From `apps/desktop`, run the following with a release version such as
@@ -332,6 +375,7 @@ are available, publish `{"version":"<version>"}` to
 | `ui.css`                    | Colours, buttons, switches and cards of both windows  |
 | `src/icons.ts`              | The small drawings both windows use                   |
 | `scripts/fetch-cli.ts`      | Fetches the command-line tool for a build             |
+| `scripts/test-mac.ts`       | Runs a throwaway Mac for checking the app             |
 | `src/update.ts`             | Finds, checks and installs a newer app                |
 | `update.html`               | The update entry (`src/update-button.ts`)             |
 | `src/log.ts`                | Writes the log file                                   |
