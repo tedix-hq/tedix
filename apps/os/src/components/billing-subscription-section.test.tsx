@@ -2,9 +2,11 @@ import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { CREDIT_PLANS } from "../../dev/local-fixtures/billing";
+import { BillingCreditUsage } from "./billing-credit-usage";
 import { SubscriptionSection } from "./billing-subscription-section";
 
 const { createCheckout, createPortal, listPlans } = vi.hoisted(() => ({
@@ -35,6 +37,72 @@ function overview(): BillingOverview {
 }
 
 describe("the current billing plan", () => {
+	it.each([
+		{
+			status: "trial",
+			creditEnd: "2027-01-19T00:00:00Z",
+			usageLabel: "Trial ends January 10",
+			planLabel: "Trial ends January 10",
+		},
+		{
+			status: "active",
+			creditEnd: "2027-01-10T00:00:00Z",
+			usageLabel: "Renews January 10, 2027",
+			planLabel: "Renews January 10",
+		},
+		{
+			status: "cancelled",
+			creditEnd: "2027-01-19T00:00:00Z",
+			usageLabel: "Period ends January 10, 2027",
+			planLabel: "Period ends January 10",
+		},
+		{
+			status: "active",
+			creditEnd: "2026-12-10T00:00:00Z",
+			usageLabel: "Period ended December 10, 2026",
+			planLabel: "Renews January 10",
+		},
+	] as const)(
+		"shows $usageLabel in Overview and $planLabel in Plan",
+		({ status, creditEnd, usageLabel, planLabel }) => {
+			const now = vi
+				.spyOn(Date, "now")
+				.mockReturnValue(Date.parse("2026-12-27T00:00:00Z"));
+			const client = new QueryClient();
+			try {
+				const value = overview();
+				value.account = {
+					...value.account,
+					status,
+					billingMode: status === "trial" ? "trial" : "stripe",
+					hasPaidPlan: status === "active",
+					hasStripeCustomer: false,
+					periodEnd: "2027-01-10T00:00:00Z",
+				};
+				value.credits = { ...value.credits, periodEnd: creditEnd };
+				const usage = document.createElement("div");
+				usage.innerHTML = renderToStaticMarkup(
+					<BillingCreditUsage overview={value} />,
+				);
+				const balance = [...usage.querySelectorAll("dt")].find(
+					(label) => label.textContent === "Left from plan",
+				);
+				expect(balance?.parentElement?.lastElementChild?.textContent).toBe(
+					usageLabel,
+				);
+				const plan = renderToStaticMarkup(
+					<QueryClientProvider client={client}>
+						<SubscriptionSection overview={value} />
+					</QueryClientProvider>,
+				);
+				expect(plan).toContain(planLabel);
+			} finally {
+				client.clear();
+				now.mockRestore();
+			}
+		},
+	);
+
 	it("displays the subscribe hint when opening the portal conflicts", async () => {
 		const hint = "No active subscription. Subscribe first.";
 		createPortal.mockRejectedValue(

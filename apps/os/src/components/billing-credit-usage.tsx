@@ -66,10 +66,15 @@ export function formatResetDate(periodEnd: string, year = false): string {
 	});
 }
 
-export function creditPeriodLabel(end: string): string {
-	return Date.parse(end) <= Date.now()
-		? `Period ended ${formatResetDate(end, true)}`
-		: `Renews ${formatResetDate(end, true)}`;
+export function creditPeriodLabel(
+	end: string,
+	status?: BillingOverview["account"]["status"],
+): string {
+	if (Date.parse(end) <= Date.now())
+		return `Period ended ${formatResetDate(end, true)}`;
+	if (status === "trial") return `Trial ends ${formatResetDate(end)}`;
+	const label = status === "cancelled" ? "Period ends" : "Renews";
+	return `${label} ${formatResetDate(end, true)}`;
 }
 
 const BILLING_STATUS = {
@@ -85,10 +90,14 @@ export function BillingCreditUsage({
 }: {
 	overview: BillingOverview;
 }) {
-	const { credits } = overview;
+	const { account, credits } = overview;
+	const periodEnd =
+		account.status === "trial" || account.status === "cancelled"
+			? account.periodEnd
+			: credits.periodEnd;
 	const usage = allowanceUsage(credits);
 	const status =
-		BILLING_STATUS[overview.account.status] ??
+		BILLING_STATUS[account.status] ??
 		(creditsPaused(credits) ? "Limit reached" : null);
 	const used = formatCount(credits.usedCredits);
 	const allowance = formatCredits(monthlyAllowanceCredits(credits));
@@ -97,7 +106,7 @@ export function BillingCreditUsage({
 			{status && (
 				<Badge
 					className="justify-self-start"
-					variant={overview.account.status === "trial" ? "secondary" : "error"}
+					variant={account.status === "trial" ? "secondary" : "error"}
 				>
 					{status}
 				</Badge>
@@ -113,7 +122,7 @@ export function BillingCreditUsage({
 					emphasis="dialog"
 					label="Left from plan"
 					value={formatCredits(credits.remainingIncludedCredits)}
-					description={creditPeriodLabel(credits.periodEnd)}
+					description={creditPeriodLabel(periodEnd, account.status)}
 				/>
 				<MetricItem
 					emphasis="dialog"
