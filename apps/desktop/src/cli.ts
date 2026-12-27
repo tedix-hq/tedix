@@ -26,7 +26,11 @@ import {
 	versionOf,
 } from "./cli-install";
 import { log } from "./log";
-import { runnersRunning, supervisorWatchesUpdates } from "./runner-state";
+import {
+	RESUME_WORK_STEP,
+	runnersRunning,
+	supervisorWatchesUpdates,
+} from "./runner-state";
 import { restartRunners } from "./runners";
 import { configDir, run } from "./shell";
 import { newerTool } from "./version";
@@ -286,18 +290,17 @@ async function reload(
 		);
 		if (now && now.running >= now.enabled) break;
 	}
-	const why = !restart.ok
-		? "Check that Tedix is open."
-		: !(await supervisorLoaded())
-			? "Check that Tedix is open."
+	const why =
+		!restart.ok || !(await supervisorLoaded())
+			? `To try again, ${RESUME_WORK_STEP}.`
 			: !now || (now.enabled > 0 && now.running === 0)
-				? "Nothing started within three minutes."
+				? "Nothing started within three minutes. Choose Check this Mac in the Tedix menu to see what to fix."
 				: "";
 	if (!why)
 		return {
 			runners: ` ${now?.running} of ${now?.enabled} apps are ready.`,
 		};
-	const down = `Apps on this Mac couldn’t reconnect. ${why} Open Settings → This Mac and choose Retry.`;
+	const down = `Apps on this Mac couldn’t reconnect. ${why}`;
 	lastUpdate = { ok: false, down: true, text: down, at: Date.now() };
 	log(`cli: ${down}`);
 	if (Notification.isSupported())

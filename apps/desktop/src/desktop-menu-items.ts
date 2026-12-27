@@ -151,6 +151,18 @@ export function bindViewMenu(menu: Menu): void {
 		});
 }
 
+/** macOS cuts the middle out of a long menu line, so a message takes several. */
+function menuLines(message: string): string[] {
+	const lines: string[] = [];
+	for (const word of message.split(/\s+/).filter(Boolean)) {
+		const line = lines.at(-1);
+		if (line !== undefined && line.length + word.length < 50)
+			lines[lines.length - 1] = `${line} ${word}`;
+		else lines.push(word);
+	}
+	return lines;
+}
+
 export function trayMenuItems({
 	status,
 	menuLabel,
@@ -193,7 +205,7 @@ export function trayMenuItems({
 		newChatItem(openInputBar),
 		{ type: "separator" },
 		// Keep the outcome visible even if Settings cannot load.
-		...(runnerMessage ? [{ label: runnerMessage, enabled: false }] : []),
+		...menuLines(runnerMessage).map((label) => ({ label, enabled: false })),
 		runnerItem,
 		...(status?.servingIndex === undefined
 			? []

@@ -22,6 +22,7 @@ import { RUNNER_STARTUP_GRACE_MS } from "./runner-readiness";
 import {
 	notifyRunnersChange,
 	pausedFile,
+	RESUME_WORK_STEP,
 	runnerState,
 	runnersPaused,
 	runnersRunning,
@@ -232,7 +233,7 @@ export async function startRunners({
 	const other = otherSupervisor();
 	if (other)
 		return fail(
-			`Tedix is already receiving work on this Mac outside this app (tedix supervise, process ${other}). Stop that process, then choose Retry in Settings → This Mac.`,
+			`Tedix is already receiving work on this Mac outside this app (tedix supervise, process ${other}). Stop that process, then ${RESUME_WORK_STEP}.`,
 		);
 	const tedix = findTedix();
 	if (!tedix) return fail("The Tedix command-line tool was not found.");
@@ -295,7 +296,7 @@ function onExit(ended: ChildProcess, code: number | null): void {
 		`Tedix stopped receiving work (tedix supervise, exit ${code}). Details are in ~/.tedix/supervisor.app.log.`;
 	runnerState.lastFailure = lastFailure;
 	if (quickExits > MAX_QUICK_EXITS) {
-		runnerState.problem = `${lastFailure} This happened ${quickExits} times in a row, so Tedix stopped trying. Fix the cause, then choose Retry in Settings → This Mac.`;
+		runnerState.problem = `${lastFailure} This happened ${quickExits} times in a row, so Tedix stopped trying. Fix the cause, then ${RESUME_WORK_STEP}.`;
 		log(`runners: ${runnerState.problem}`);
 		return notifyRunnersChange();
 	}

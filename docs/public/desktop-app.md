@@ -165,7 +165,7 @@ If you install or open an app now, Tedix checks again when you return.
 
 If something stops working, choose **Check this Mac** in the menu bar menu,
 the Tedix menu or **Settings → This Mac**. Tedix checks its command-line tool,
-your sign-in, each agent's connection and hooks, session reporting, tasks
+your sign-in, each app's connection and plugin, session reporting, tasks
 and your project folder, then names the first thing to fix with a button
 that fixes it.
 
@@ -179,7 +179,8 @@ provider, Tedix uses the Mac app when its coding tool is ready.
 
 - **Codex in ChatGPT and Claude Code.** Settings → Agents has a section for
   each app. Choose **Connect** to install the Tedix plugin supplied with the
-  Mac app. For Codex, review the hooks in **Settings → Hooks** in ChatGPT. In
+  Mac app. For Codex, go to **Settings → Hooks** in ChatGPT and allow Tedix to
+  add team instructions and task details to chats. In
   Claude Desktop, open the **Code** tab once. Tedix looks for agents again
   when you come back to it; the round arrow next to **Agents** looks at once.
 - **Chat and Cowork in Claude.** Choose **Connect Claude** on the Claude
@@ -187,7 +188,8 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   in: choose **Add**, then sign in to Tedix when Claude asks. There is
   nothing to copy or paste. If your Claude plan has no custom connectors,
   choose **Save the plugin file** and use **Add → Upload plugin** instead.
-  For local hooks, use the **Claude Code** connection. Once the connector is
+  To add team instructions to coding sessions on this Mac, connect
+  **Claude Code** too. Once the connector is
   signed in, the row shows **Connected**.
 - **Chat in ChatGPT.** The ChatGPT (Chat) row lists three numbered steps.
   Choose **Open Plugins** and look for Tedix in your ChatGPT workspace.
@@ -273,6 +275,10 @@ agent under **Who should do this task?**.
   again**, or **Cancel** and start over.
 - **The agent is on and nothing happens.** Choose **Check this Mac** in the
   Tedix menu. It names the first thing to fix.
+- **The menu says Tedix is already receiving work outside this app.** Another
+  copy, such as `tedix supervise` in a terminal, does this Mac's work. Stop it,
+  then right-click the Tedix icon in the menu bar and choose
+  **Resume Work on This Mac**.
 - **Something else holds the task back.** The task page gives the reason. See
   [Waiting and paused](./computers.md#waiting-and-paused).
 

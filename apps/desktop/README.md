@@ -50,7 +50,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   Tedix Settings page in the Tedix window. Before sign-in, during setup, in
   Tedix on this Mac, or after its start failed, it opens a small Settings
   window instead: appearance, Open at login and task notifications under
-  General, your folder and models under Tedix on this Mac, the pages that
+  General, your folder, models and work on this Mac under This Mac, the pages that
   need an account under Account, and diagnostics folded under Advanced.
   Press / to search. Escape clears a search. Press Escape again or choose
   **Close** to return to the window you were using.
@@ -195,7 +195,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   app never goes back by itself. If `tedix supervise` or every runner stays
   down after a restart, the app says that it
   couldn’t resume work on this Mac, shows one notification, and points to
-  **Retry** in Settings → This Mac.
+  **Resume Work on This Mac** or **Check this Mac** in the menu bar menu.
   If some sessions could not be reopened because macOS does not let Tedix
   read their folder, the app says which folder; it does not treat that as
   runners being down. Keep checkouts outside Documents, Desktop and

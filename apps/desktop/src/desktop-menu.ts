@@ -24,7 +24,7 @@ import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
-import { runnersPaused, runnersRunning } from "./runner-state";
+import { RESUME_WORK, runnersPaused, runnersRunning } from "./runner-state";
 import { settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import type { Status } from "./status";
@@ -298,7 +298,7 @@ export function createDesktopMenu({
 			return { label: "Connecting This Mac…", enabled: false };
 		return runnersPaused() || !runnersRunning()
 			? {
-					label: "Resume Work on This Mac",
+					label: RESUME_WORK,
 					click: () => {
 						// A menu item built before a successful Resume may still fire.
 						if (runnersPaused() || !runnersRunning()) void restartRunners();

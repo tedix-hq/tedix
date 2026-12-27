@@ -22,6 +22,14 @@ export const runnerState: {
 	lastFailure?: string;
 } = { startedAt: 0 };
 
+/**
+ * The menu bar item that starts receiving work. It shows whenever this Mac
+ * is not receiving any, signed in or not, so recovery messages point to it:
+ * Settings shows Retry only in some states.
+ */
+export const RESUME_WORK = "Resume Work on This Mac";
+export const RESUME_WORK_STEP = `right-click the Tedix icon in the menu bar and choose ${RESUME_WORK}`;
+
 let changed: () => void = () => {};
 
 /** Sets what is called when the runners start, stop or fail. */

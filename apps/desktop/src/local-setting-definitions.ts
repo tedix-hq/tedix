@@ -127,6 +127,25 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 				),
 			],
 		},
+		// Check this Mac opens this section, so what stopped work comes first.
+		...(now.status.runners.length || app.problem
+			? [
+					{
+						section: "this-mac" as const,
+						title: "Work on this Mac",
+						note: app.problem ?? "Reconnect the apps that do work here.",
+						control: [
+							button(
+								app.problem ? "Retry" : "Restart",
+								"plain",
+								() => tedixShell.action("restart"),
+								false,
+								{ pending: "Restarting…" },
+							),
+						],
+					},
+				]
+			: []),
 		{
 			section: "this-mac",
 			title: "Folder",
@@ -239,23 +258,5 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 				),
 			],
 		},
-		...(now.status.runners.length
-			? [
-					{
-						section: "advanced" as const,
-						title: "Work on this Mac",
-						note: app.problem ?? "Reconnect the apps that do work here.",
-						control: [
-							button(
-								app.problem ? "Retry" : "Restart",
-								"plain",
-								() => tedixShell.action("restart"),
-								false,
-								{ pending: "Restarting…" },
-							),
-						],
-					},
-				]
-			: []),
 	];
 }

@@ -8,7 +8,7 @@ import { setMachineToolsPaused } from "./machine-tools-activity";
 import { runnersPaused, runnersRunning } from "./runner-state";
 import { pauseRunners, removeLoginService, startRunners } from "./runners";
 import { readRunners } from "./runners-file";
-import { refreshSetup } from "./setup-state";
+import { refreshSetup, setupState } from "./setup-state";
 import { resumeTaskEnrollments } from "./setup-tasks";
 import { configDir, findTedix, lastLine, run } from "./shell";
 
@@ -130,7 +130,10 @@ export function createDesktopRunners({
 			log(`runners: ${lastLine(result.output)}`);
 			notes.lastOutput = "";
 		} catch (error) {
-			notes.lastOutput = `Could not restart ${runner.executor}: ${error instanceof Error ? error.message : String(error)}`;
+			const name =
+				setupState().tools.find((tool) => tool.executor === runner.executor)
+					?.name ?? "the app";
+			notes.lastOutput = `Could not restart ${name}: ${error instanceof Error ? error.message : String(error)}`;
 		}
 		await refresh();
 	}
