@@ -316,6 +316,39 @@ describe("workspace unread API", () => {
 		]);
 	});
 
+	it("stops counting a chat the workspace no longer has", async () => {
+		const { client, event, seedMarker } = await setup();
+		await seedMarker();
+		for (const conversationId of ["chat-1", "chat-gone"]) {
+			await client().setChatNotifications({
+				workspaceId: WS,
+				conversationId,
+				on: true,
+			});
+			await event(WS, {
+				kind: "run",
+				actorId: "tedi-1",
+				actorKind: "tedi",
+				operation: "turn.finished",
+				conversationId,
+			});
+		}
+		const workerBindings = env as unknown as { WORKSPACE_RUNTIME?: unknown };
+		const previous = workerBindings.WORKSPACE_RUNTIME;
+		onTestFinished(() => {
+			workerBindings.WORKSPACE_RUNTIME = previous;
+		});
+		workerBindings.WORKSPACE_RUNTIME = {
+			existingConversations: async () => ["chat-1"],
+		};
+		const caller = client();
+		expect((await caller.summary({})).total).toBe(1);
+		const state = await caller.workspace({ workspaceId: WS });
+		expect(state.conversations.map((chat) => chat.conversationId)).toEqual([
+			"chat-1",
+		]);
+	});
+
 	it("counts only requests for a decision while a workspace is muted, and everything again once the mute ends", async () => {
 		const { client, db, event, follow, seedMarker } = await setup();
 		await seedMarker();

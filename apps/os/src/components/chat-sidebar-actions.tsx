@@ -22,6 +22,7 @@ import {
 } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
+import { refreshUnread } from "@/lib/workspace-unread";
 import {
 	Archive,
 	ArrowCounterClockwise,
@@ -116,12 +117,15 @@ export function useConversationActions({
 			setDeleteTarget(null);
 			if (variables.conversationId === activeConversationId) onSelect(null);
 			const address = parseTediChatConversationId(variables.conversationId);
-			if (address)
+			if (address) {
 				removeRecentWorkspaceChat(
 					queryClient,
 					address.workspaceId,
 					address.conversationId,
 				);
+				// Its unread replies stop counting.
+				refreshUnread(queryClient);
+			}
 		},
 		onSettled: (output, error, variables) =>
 			parseTediChatConversationId(variables.conversationId) && !error

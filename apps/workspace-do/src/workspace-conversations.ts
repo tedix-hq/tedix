@@ -29,6 +29,7 @@ export function createWorkspaceConversations(host: Host) {
 	const {
 		listConversations,
 		hasConversation,
+		existingConversations,
 		listConversationTurnIds,
 		conversationRecipientTurn,
 		conversationTediId,
@@ -325,6 +326,7 @@ export function createWorkspaceConversations(host: Host) {
 	return {
 		listConversations,
 		hasConversation,
+		existingConversations,
 		listConversationTurnIds,
 		assertConversationWritable,
 		conversationRow,

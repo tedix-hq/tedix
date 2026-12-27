@@ -309,6 +309,15 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 			conversationId,
 		);
 	}
+	existingConversations(
+		scope: WorkspaceScope,
+		conversationIds: readonly string[],
+	) {
+		return workspaceStub(this.env, scope).existingConversations(
+			scope,
+			conversationIds,
+		);
+	}
 	findChatImports(scope: WorkspaceScope, userId: string, threadId: string) {
 		return workspaceStub(this.env, scope).findChatImports(
 			scope,

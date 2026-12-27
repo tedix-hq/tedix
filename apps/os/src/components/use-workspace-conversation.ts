@@ -5,6 +5,7 @@ import {
 	publishPendingAppEdits,
 } from "@/lib/app-edit-approval";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { refreshUnread } from "@/lib/workspace-unread";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import {
 	isConversationListLoading,
@@ -143,9 +144,14 @@ export function useWorkspaceConversation({
 	const changeConversation = useMemo(
 		() =>
 			client && connected && !viewOnly
-				? (change: ConversationChange) => client.changeConversation(change)
+				? (change: ConversationChange) => {
+						client.changeConversation(change);
+						// A deleted chat's unread replies stop counting.
+						if (change.type === "delete_conversation")
+							refreshUnread(queryClient);
+					}
 				: null,
-		[client, connected, viewOnly],
+		[client, connected, queryClient, viewOnly],
 	);
 	// The open conversation was deleted, here or by someone else.
 	const deleted = state.lastError?.code === "conversation_deleted";

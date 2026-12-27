@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { env } from "cloudflare:workers";
 import type {
 	WorkspaceUnreadAnchor,
 	WorkspaceUnreadItem,
@@ -9,6 +10,7 @@ import {
 	WebPushPreferencesSchema,
 } from "@tedix/api-contract/schemas/web-push";
 import { listPushConfigs } from "@tedix/db/queries/web-push";
+import { createLogger } from "@tedix/worker-kit/logger";
 import { getWorkspaceOutputIndexCurrent } from "@tedix/db/queries/workspace-feed/read";
 import {
 	listWorkspaceFeedPositions,
@@ -37,11 +39,60 @@ import { requireOrgId } from "../org-scope";
 import { queryDb } from "./workspace-request-context";
 import { requireWorkspace } from "./workspace-guards";
 
+const log = createLogger<{ workspaceId: string }>({
+	component: "workspace-unread",
+});
 const UNREAD_BATCH_SIZE = 10;
 /** Most nonempty groups returned by either cross-workspace read. */
 const UNREAD_GROUP_LIMIT = 20;
 /** Most file titles one Unread list checks access for. */
 const LIST_FILE_LIMIT = 30;
+
+/** The workspace runtime's chat lookup (apps/workspace-do). */
+interface WorkspaceChatsRuntime {
+	existingConversations(
+		scope: { organizationId: string; workspaceId: string },
+		conversationIds: readonly string[],
+	): Promise<string[]>;
+}
+
+/**
+ * A chat that was deleted, or moved away, leaves its activity in the feed,
+ * where nobody can open it to mark it read. Count only the chats the workspace
+ * still has. If the workspace cannot say, everything keeps counting.
+ */
+async function withoutGoneChats(
+	organizationId: string,
+	workspaceId: string,
+	unread: WorkspaceUnread,
+): Promise<WorkspaceUnread> {
+	const ids = [
+		...new Set(unread.chat.flatMap((item) => item.conversationId ?? [])),
+	];
+	const runtime = (
+		env as unknown as { WORKSPACE_RUNTIME?: WorkspaceChatsRuntime }
+	).WORKSPACE_RUNTIME;
+	if (ids.length === 0 || !runtime) return unread;
+	let existing: Set<string>;
+	try {
+		existing = new Set(
+			await runtime.existingConversations({ organizationId, workspaceId }, ids),
+		);
+	} catch (error) {
+		log.warn("Unread chats could not be checked against the workspace", {
+			event: "workspace.unread_chat_check_failed",
+			workspaceId,
+			error,
+		});
+		return unread;
+	}
+	return {
+		...unread,
+		chat: unread.chat.filter(
+			(item) => !item.conversationId || existing.has(item.conversationId),
+		),
+	};
+}
 
 /** Unread state belongs to a person signed in to Tedix OS, never to an agent or key. */
 export function reader(context: BaseContext) {
@@ -172,14 +223,23 @@ export async function unreadByWorkspace(
 				batch.map(([id]) => id),
 			),
 		]);
-		for (const [index, [workspaceId, marker]] of batch.entries()) {
+		const unreadInBatch = await Promise.all(
+			batch.map(([workspaceId, marker], index) => {
+				const all = unreadFromFeed(
+					results[index] ?? [],
+					marker,
+					follows.get(workspaceId) ?? new Map(),
+				);
+				return withoutGoneChats(
+					scope.organizationId,
+					workspaceId,
+					muted.has(workspaceId) ? unreadWhileMuted(all) : all,
+				);
+			}),
+		);
+		for (const [index, [workspaceId]] of batch.entries()) {
 			const rows = results[index] ?? [];
-			const all = unreadFromFeed(
-				rows,
-				marker,
-				follows.get(workspaceId) ?? new Map(),
-			);
-			const found = muted.has(workspaceId) ? unreadWhileMuted(all) : all;
+			const found = unreadInBatch[index] ?? { chat: [], files: [] };
 			const rowLimitReached = rows.length === WORKSPACE_UNREAD_ROW_LIMIT;
 			if (!rowLimitReached && found.chat.length + found.files.length === 0)
 				continue;
@@ -226,18 +286,19 @@ export async function workspaceState(
 			workspaceId,
 		) ?? new Map();
 	if (!marker) return state(workspaceId, { chat: [], files: [] }, follows);
+	const unread = unreadFromFeed(
+		await listWorkspaceUnreadFeed(db, {
+			organizationId: scope.organizationId,
+			workspaceId,
+			afterSeq: marker.floor,
+			readerIds,
+		}),
+		marker,
+		follows,
+	);
 	return state(
 		workspaceId,
-		unreadFromFeed(
-			await listWorkspaceUnreadFeed(db, {
-				organizationId: scope.organizationId,
-				workspaceId,
-				afterSeq: marker.floor,
-				readerIds,
-			}),
-			marker,
-			follows,
-		),
+		await withoutGoneChats(scope.organizationId, workspaceId, unread),
 		follows,
 	);
 }

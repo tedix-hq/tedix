@@ -41,6 +41,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		finishConversationImport: true,
 		forgetPersonChatWorkspace: true,
 		hasConversation: true,
+		existingConversations: true,
 		importConversationPage: true,
 		importDocumentTransfer: true,
 		importExternalConversation: true,

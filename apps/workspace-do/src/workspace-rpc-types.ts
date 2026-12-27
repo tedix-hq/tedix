@@ -220,6 +220,10 @@ export interface WorkspaceRpc
 		userId: string,
 		id: string,
 	): Promise<{ removed: boolean }>;
+	existingConversations(
+		scope: WorkspaceScope,
+		conversationIds: readonly string[],
+	): Promise<string[]>;
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,
