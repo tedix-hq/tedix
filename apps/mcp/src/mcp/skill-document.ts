@@ -1,3 +1,4 @@
+import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { McpSkillEntry } from "@tedix/mcp-shared/skills";
@@ -17,12 +18,32 @@ export interface SkillDocumentEntry {
 	revision: number;
 	appId: string | null;
 	audience: string[] | null;
-	r2Path: string | null;
 	updatedAt: string | null;
 	createdAt: string | null;
 	source: "d1";
 	/** Guidance skills from aggregated apps override the serving app slug. */
 	appSlugOverride?: string | null;
+}
+
+export function toSkillDocumentEntry(skill: SkillEntry): SkillDocumentEntry {
+	return {
+		id: skill.id,
+		title: skill.title,
+		slug: skill.slug ?? null,
+		summary: skill.summary ?? null,
+		description: skill.description ?? null,
+		content: skill.content,
+		files: skill.files ?? null,
+		tags: skill.tags ?? null,
+		toolIds: skill.toolIds ?? null,
+		successCount: skill.successCount,
+		revision: skill.revision,
+		appId: skill.appId ?? null,
+		audience: skill.audience ?? null,
+		updatedAt: skill.updatedAt ?? null,
+		createdAt: skill.createdAt ?? null,
+		source: "d1",
+	};
 }
 
 const LEGACY_TOOL_METADATA_KEY = "io.modelcontextprotocol/tools";

@@ -1,5 +1,8 @@
 import type { ServerContext } from "./server-context";
-import { type SkillDocumentEntry } from "./skill-document";
+import {
+	type SkillDocumentEntry,
+	toSkillDocumentEntry,
+} from "./skill-document";
 import { StepBudgetExceededError } from "../lib/step-budget";
 import { fetchSkillListWithBudget } from "./skill-cache";
 import {
@@ -57,27 +60,8 @@ async function populateSkillIndexFromD1(
 				break;
 			}
 
-			for (const skill of d1Result.skills ?? []) {
-				skillIndex.set(skill.id, {
-					id: skill.id,
-					title: skill.title,
-					slug: skill.slug ?? null,
-					summary: skill.summary ?? null,
-					description: skill.description ?? null,
-					content: skill.content,
-					files:
-						(skill as { files?: Record<string, string> | null }).files ?? null,
-					tags: skill.tags ?? null,
-					toolIds: skill.toolIds ?? null,
-					successCount: skill.successCount,
-					revision: skill.revision,
-					appId: skill.appId ?? null,
-					audience: skill.audience ?? null,
-					r2Path: skill.r2Path ?? null,
-					updatedAt: skill.updatedAt ?? null,
-					createdAt: skill.createdAt ?? null,
-					source: "d1",
-				});
+			for (const skill of d1Result.skills) {
+				skillIndex.set(skill.id, toSkillDocumentEntry(skill));
 			}
 			break; // Success — exit retry loop
 		} catch (error) {
@@ -162,28 +146,10 @@ async function populateSkillIndexFromD1(
 						loadFailed = true;
 						return;
 					}
-					for (const skill of result.skills ?? []) {
+					for (const skill of result.skills) {
 						if (skillIndex.has(skill.id)) continue;
 						skillIndex.set(skill.id, {
-							id: skill.id,
-							title: skill.title,
-							slug: skill.slug ?? null,
-							summary: skill.summary ?? null,
-							description: skill.description ?? null,
-							content: skill.content,
-							files:
-								(skill as { files?: Record<string, string> | null }).files ??
-								null,
-							tags: skill.tags ?? null,
-							toolIds: skill.toolIds ?? null,
-							successCount: skill.successCount,
-							revision: skill.revision,
-							appId: skill.appId ?? null,
-							audience: skill.audience ?? null,
-							r2Path: skill.r2Path ?? null,
-							updatedAt: skill.updatedAt ?? null,
-							createdAt: skill.createdAt ?? null,
-							source: "d1",
+							...toSkillDocumentEntry(skill),
 							appSlugOverride: slug,
 						});
 						guidanceCount++;
@@ -230,29 +196,9 @@ async function populateSkillIndexFromD1(
 		let orgCount = 0;
 		for (const skill of orgResult?.entries ?? []) {
 			if (skillIndex.has(skill.id)) continue;
-			const lifecycle = (skill as { lifecycleState?: string | null })
-				.lifecycleState;
+			const lifecycle = skill.lifecycleState;
 			if (lifecycle && ORG_SKILL_HIDDEN_LIFECYCLES.has(lifecycle)) continue;
-			skillIndex.set(skill.id, {
-				id: skill.id,
-				title: skill.title,
-				slug: skill.slug ?? null,
-				summary: skill.summary ?? null,
-				description: skill.description ?? null,
-				content: skill.content,
-				files:
-					(skill as { files?: Record<string, string> | null }).files ?? null,
-				tags: skill.tags ?? null,
-				toolIds: skill.toolIds ?? null,
-				successCount: skill.successCount,
-				revision: skill.revision,
-				appId: null,
-				audience: skill.audience ?? null,
-				r2Path: skill.r2Path ?? null,
-				updatedAt: skill.updatedAt ?? null,
-				createdAt: skill.createdAt ?? null,
-				source: "d1",
-			});
+			skillIndex.set(skill.id, { ...toSkillDocumentEntry(skill), appId: null });
 			orgCount++;
 		}
 		if (orgCount > 0) {

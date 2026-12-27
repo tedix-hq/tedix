@@ -4,7 +4,7 @@ import { createMcpLogger } from "./log";
 import {
 	renderSkillIndexEntry,
 	renderSkillMarkdown,
-	type SkillDocumentEntry,
+	toSkillDocumentEntry,
 } from "./mcp/skill-document";
 import { mcpPlatformHosts } from "./platform-hosts";
 import {
@@ -14,28 +14,6 @@ import {
 import { resolveAppMcpConfig } from "./well-known-app";
 
 const log = createMcpLogger("mcp.well_known");
-
-function toSkillDocumentEntry(skill: SkillEntry): SkillDocumentEntry {
-	return {
-		id: skill.id,
-		title: skill.title,
-		slug: skill.slug ?? null,
-		summary: skill.summary ?? null,
-		description: skill.description ?? null,
-		content: skill.content,
-		files: skill.files ?? null,
-		tags: skill.tags ?? null,
-		toolIds: skill.toolIds ?? null,
-		successCount: skill.successCount,
-		revision: skill.revision,
-		appId: skill.appId ?? null,
-		audience: skill.audience ?? null,
-		r2Path: skill.r2Path ?? null,
-		updatedAt: skill.updatedAt ?? null,
-		createdAt: skill.createdAt ?? null,
-		source: "d1",
-	};
-}
 
 export async function handlePublicSkillIndex(
 	hostname: string,
