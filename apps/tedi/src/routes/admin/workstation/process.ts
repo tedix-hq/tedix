@@ -25,6 +25,7 @@ import {
 	workstationKill,
 	workstationExecutionStatus,
 } from "../../../workstation/computer-body";
+import { refusedPushReceipts } from "./refused-push";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	workstationProcessAccessForRequest,
@@ -114,6 +115,11 @@ export async function workstationProcessStatus(c: Context<AppEnv>) {
 						]),
 					)
 				: ["", ""];
+		const refusedPushes = await refusedPushReceipts(c, {
+			stdout: persistedStdoutTail,
+			workItemId: persistedEvidence.workItemId,
+			computerOpen: false,
+		});
 		const localPaths = persistedEvidence.localLogPaths ?? {
 			logDir: "",
 			stdoutPath: "",
@@ -169,6 +175,7 @@ export async function workstationProcessStatus(c: Context<AppEnv>) {
 			...(commandMayPush(persistedEvidence.command ?? "")
 				? { publicationProof: pushPublicationProof(persistedStdoutTail) }
 				: {}),
+			...(refusedPushes.length ? { refusedPushes } : {}),
 			artifactRefs: persistedEvidence.artifactRefs,
 			evidence: persistedEvidence,
 			artifactWriteStatus: persistedEvidence.artifactWriteStatus ?? {

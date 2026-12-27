@@ -61,6 +61,7 @@ import {
 	markWorkstationBodyStatus,
 } from "./envelope";
 import { errorMessage } from "@tedix/worker-kit/error-message";
+import { refusedPushReceipts } from "./refused-push";
 
 const workstationSessionQueues = new Map<string, Promise<void>>();
 
@@ -287,6 +288,7 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 		allowPush: hasGitPush,
 		bypassReason: pushSafetyBypassReason,
 		protectedPathExemptRemote,
+		workItemId: session.leaseBundle?.workstationLease.workItemId,
 	});
 	const executionCommand = operationLock
 		? workstationOperationLockedInvocation(
@@ -346,11 +348,18 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 		);
 	const executionSucceeded =
 		result.exitCode === 0 && !result.timedOut && publicationVerified;
-	if (executionSucceeded) {
+	const refusedPushes = await refusedPushReceipts(c, {
+		stdout: result.stdout,
+		workItemId: session.leaseBundle?.workstationLease.workItemId,
+		computerOpen: true,
+	});
+	if (executionSucceeded || refusedPushes.length) {
 		recoveryCheckpoint = await persistRecoveryCheckpoint(
 			c,
 			state.repoSync,
-			"after-successful-workstation-exec",
+			executionSucceeded
+				? "after-successful-workstation-exec"
+				: "after-refused-push",
 		);
 	}
 	const bootstrap = await readBootstrapReadiness(c, state, body, session);
@@ -384,6 +393,7 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 		operationLock: operationLock?.kind ?? null,
 		operationLockSource: operationLock?.source ?? null,
 		publicationProof,
+		...(refusedPushes.length ? { refusedPushes } : {}),
 		pushSafety: hasGitPush
 			? {
 					guardViolation: pushGuardViolation(result.stdout),

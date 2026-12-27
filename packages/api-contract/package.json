@@ -79,6 +79,7 @@
 		"./utils/workspace-file-text": "./src/utils/workspace-file-text.ts",
 		"./utils/image-renditions": "./src/utils/image-renditions.ts",
 		"./utils/os-screens-prompt": "./src/utils/os-screens-prompt.ts",
+		"./utils/cloud-push": "./src/utils/cloud-push.ts",
 		"./assets/slides-blueprint": "./src/blueprints/slides/blueprint.ts",
 		"./utils/presentation-patch": "./src/utils/presentation-patch.ts",
 		"./assets/doc-blueprint": "./src/blueprints/docs/blueprint.ts",

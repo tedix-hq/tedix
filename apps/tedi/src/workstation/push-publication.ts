@@ -1,5 +1,13 @@
+import {
+	CLOUD_PUSH_REASON,
+	RUNNER_ONLY_REMOTE_PATTERN,
+	runnerHandoffStep,
+} from "@tedix/api-contract/utils/cloud-push";
+
 const BEGIN = "TEDIX_PUBLICATION_BEGIN";
 const END = "TEDIX_PUBLICATION_END";
+const REFUSED_BEGIN = "TEDIX_REFUSED_PUSH_BEGIN";
+const REFUSED_END = "TEDIX_REFUSED_PUSH_END";
 export const PUSH_GUARD_MARKER = "TEDIX_PUSH_GUARD=";
 export function scopedArtifactsPublicationRemote(input: {
 	preparation: "shell" | "repository";
@@ -57,6 +65,7 @@ export interface PushPublicationProof {
  * and chains the repository hook with byte-identical stdin. It is installed for
  * one process through Git environment configuration, never repository config. */
 function observerHook(
+	directory: string,
 	bypass: boolean,
 	protectedPathExemptRemote: string | null,
 ): string {
@@ -66,6 +75,14 @@ records="$TEDIX_PUSH_RECORDS"
 input="$(mktemp "$records/input.XXXXXX")" || exit 76
 cat > "$input" || exit 76
 printf '%s\\n' "$2" > "$input.remote"
+if [ "\${TEDIX_PUSH_DRY_RUN:-false}" = false ]; then
+  pushed=()
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in ''|0000000000000000000000000000000000000000) continue ;; esac
+    pushed+=("$local_sha")
+  done < "$input"
+  ${quote(`${directory}/runner-only`)} hook "$TEDIX_REAL_GIT" "$2" \${pushed[@]+"\${pushed[@]}"} || exit 64
+fi
 if [ "${bypass ? "true" : "false"}" != true ] && [ "$2" != ${quote(protectedPathExemptRemote ?? "")} ]; then
   while read -r local_ref local_sha remote_ref remote_sha; do
     case "$local_sha" in ''|0000000000000000000000000000000000000000) continue ;; esac
@@ -95,6 +112,105 @@ if [ -n "$TEDIX_PUSH_ORIGINAL_HOOK" ]; then
   "$TEDIX_PUSH_ORIGINAL_HOOK" "$@" < "$input"
   exit $?
 fi
+`;
+}
+
+/**
+ * Refuses a push to a repository only a verified runner can publish to. It
+ * decides on the push URL Git resolves, before Git contacts the remote, and
+ * bundles the refused commits outside the per-command directory so the caller
+ * can hand them to a runner. The pre-push hook repeats the check on the exact
+ * URL, for a remote this script could not resolve.
+ */
+function runnerOnlyScript(
+	directory: string,
+	workItemId: string | null | undefined,
+): string {
+	return `#!/usr/bin/env bash
+pattern=${quote(RUNNER_ONLY_REMOTE_PATTERN)}
+runner_only() { shopt -s nocasematch; [[ "$1" =~ $pattern ]]; }
+refuse() {
+  repository="$1"; shift
+  case "$repository" in *://*) repository="\${repository%%://*}://\${repository##*@}" ;; esac
+  encoded="$(printf '%s' "$repository" | base64 | tr -d '\\n')"
+  for sha in "$@"; do
+    base=""; commits=0; bytes=0
+    # The prepared start or the main branch, whichever leaves fewer commits.
+    for start in "$(run_git config --local --get tedix.preparedStartSha)" "$(run_git merge-base "$sha" refs/remotes/origin/main 2>/dev/null)"; do
+      [ -n "$start" ] && run_git merge-base --is-ancestor "$start" "$sha" 2>/dev/null || continue
+      count="$(run_git rev-list --count "$start..$sha")" || continue
+      if [ -z "$base" ] || [ "$count" -lt "$commits" ]; then base="$start"; commits="$count"; fi
+    done
+    if [ -n "$base" ] && [ "$commits" -gt 0 ]; then
+      ref="refs/tedix/refused-push/$sha"; file="/tmp/tedix-refused-push-$sha"
+      if run_git update-ref "$ref" "$sha" && run_git bundle create "$file.bundle" "$base..$ref" >/dev/null 2>&1 && base64 < "$file.bundle" | tr -d '\\n' > "$file.base64"; then
+        bytes="$(wc -c < "$file.base64" | tr -d ' ')"
+      fi
+      rm -f "$file.bundle"; run_git update-ref -d "$ref"
+    fi
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$encoded" "$sha" "\${base:--}" "$commits" "$bytes" >> ${quote(`${directory}/refused`)}
+    # The observer records what the pre-push hook refuses.
+    [ "$mode" = hook ] || printf '%s\\t-\\t%s\\t-\\t%s\\t64\\tfailed\\n' "$encoded" "$sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ${quote(`${directory}/observations`)}
+  done
+  printf '${PUSH_GUARD_MARKER}runner_required\\n%s\\n' ${quote(`${CLOUD_PUSH_REASON} The push was refused and your commit is kept. ${runnerHandoffStep(workItemId ?? undefined)}`)}
+  exit 64
+}
+globals=()
+run_git() { "$git_bin" "\${globals[@]}" "$@"; }
+mode="$1"; git_bin="$2"; shift 2
+if [ "$mode" = hook ]; then
+  runner_only "$1" || exit 0
+  refuse "$@"
+fi
+while [ "$1" != push ]; do
+  globals+=("$1")
+  case "$1" in -C|-c|--git-dir|--work-tree|--namespace|--config-env) shift; globals+=("$1") ;; esac
+  shift
+done
+shift
+options=true; take=""; repository=""; dry_run=false; words=()
+for arg in "$@"; do
+  if [ -n "$take" ]; then
+    if [ "$take" = repository ]; then repository="$arg"; fi
+    take=""; continue
+  fi
+  if [ "$options" = true ]; then
+    case "$arg" in
+      --) options=false; continue ;;
+      --repo=*) repository="\${arg#--repo=}"; continue ;;
+      --repo) take=repository; continue ;;
+      --receive-pack|--exec|--push-option|-o) take=value; continue ;;
+      --dry-run|--dry-ru|--dry-r|--dry|--dr) dry_run=true; continue ;;
+      --no-dry-run) dry_run=false; continue ;;
+      --*) continue ;;
+      -*)
+        short="\${arg#-}"
+        case "\${short%%o*}" in *n*) dry_run=true ;; esac
+        case "$short" in *o) take=value ;; esac
+        continue ;;
+    esac
+  fi
+  words+=("$arg")
+done
+[ "$dry_run" = false ] || exit 0
+if [ "\${#words[@]}" -gt 0 ]; then repository="\${words[0]}"; fi
+if [ -z "$repository" ]; then
+  branch="$(run_git symbolic-ref --quiet --short HEAD)"
+  repository="$(run_git config --get "branch.$branch.pushRemote" || run_git config --get remote.pushDefault || run_git config --get "branch.$branch.remote" || printf origin)"
+fi
+matched=""
+while IFS= read -r url; do
+  if runner_only "$url"; then matched="$url"; break; fi
+done <<< "$(run_git remote get-url --push --all "$repository" 2>/dev/null || run_git ls-remote --get-url "$repository" 2>/dev/null)"
+[ -n "$matched" ] || exit 0
+shas=()
+for refspec in "\${words[@]:1}"; do
+  source="\${refspec#+}"; source="\${source%%:*}"
+  sha="$([ -n "$source" ] && run_git rev-parse --verify --quiet "$source^{commit}")" || continue
+  shas+=("$sha")
+done
+if [ "\${#shas[@]}" -eq 0 ]; then shas=("$(run_git rev-parse --verify HEAD)") || exit 64; fi
+refuse "$matched" "\${shas[@]}"
 `;
 }
 
@@ -154,6 +270,7 @@ for arg in "$@"; do
       ;;
   esac
 done
+export TEDIX_PUSH_DRY_RUN="$dry_run"
 "$git_bin" "\${globals[@]}" push --porcelain "$@" > "$invocation/stdout"
 push_status=$?
 cat "$invocation/stdout"
@@ -224,6 +341,7 @@ index=0
 while [ "$index" -lt "$#" ]; do
   arg="${"${args[$index]}"}"
   if [ "$arg" = push ]; then
+    ${quote(`${directory}/runner-only`)} check "$git_bin" "$@" || exit 64
     [ "${allowPush ? "true" : "false"}" = true ] || { printf '${PUSH_GUARD_MARKER}undeclared_push\\nThe push must be visible in the command submitted to the computer. Declare git push or bun run push directly in that command.\\n'; exit 64; }
     exec ${quote(`${directory}/observe`)} "$git_bin" "$@"
   fi
@@ -253,6 +371,8 @@ export async function workstationCommandWithPushPublication(
 		bypassReason?: string | null;
 		/** Trusted, profile-scoped Artifacts Git URL; never supplied by the command. */
 		protectedPathExemptRemote?: string | null;
+		/** Named in the runner handoff a refused push prints. */
+		workItemId?: string | null;
 	} = {},
 ): Promise<string> {
 	const directory = `/tmp/tedix-publication-${crypto.randomUUID()}`;
@@ -267,8 +387,9 @@ export async function workstationCommandWithPushPublication(
 		// Encoding prevents quoting growth through the existing nested job/session shells.
 		`printf %s ${quote(btoa(observerScript(directory)))} | base64 -d > ${quote(observer)} || exit 76`,
 		`printf %s ${quote(btoa(gitWrapperScript(directory, allowPush)))} | base64 -d > ${quote(gitWrapper)} || exit 76`,
-		`printf %s ${quote(btoa(observerHook(Boolean(bypass), options.protectedPathExemptRemote ?? null)))} | base64 -d > ${quote(`${directory}/pre-push`)} || exit 76`,
-		`chmod 700 ${quote(observer)} ${quote(gitWrapper)} ${quote(`${directory}/pre-push`)} || exit 76`,
+		`printf %s ${quote(btoa(observerHook(directory, Boolean(bypass), options.protectedPathExemptRemote ?? null)))} | base64 -d > ${quote(`${directory}/pre-push`)} || exit 76`,
+		`printf %s ${quote(btoa(runnerOnlyScript(directory, options.workItemId)))} | base64 -d > ${quote(`${directory}/runner-only`)} || exit 76`,
+		`chmod 700 ${quote(`${directory}/runner-only`)} ${quote(observer)} ${quote(gitWrapper)} ${quote(`${directory}/pre-push`)} || exit 76`,
 		`touch ${quote(`${directory}/observations`)}`,
 		`export TEDIX_REAL_GIT="$(command -v git)" PATH=${quote(directory)}:"$PATH"`,
 		...(bypass
@@ -278,11 +399,54 @@ export async function workstationCommandWithPushPublication(
 			: []),
 		`bash -c ${quote(command)}`,
 		"tedix_command_status=$?",
+		`if [ -s ${quote(`${directory}/refused`)} ]; then printf '\\n${REFUSED_BEGIN}\\n'; cat ${quote(`${directory}/refused`)}; printf '${REFUSED_END}\\n'; fi`,
 		`printf '\\n${BEGIN}\\n'`,
 		`cat ${quote(`${directory}/observations`)}`,
 		`printf '${END}\\n'`,
 		'exit "$tedix_command_status"',
 	].join("\n");
+}
+
+export interface RefusedPushCommit {
+	repository: string;
+	sha: string;
+	/** The commit the bundle starts from, or null when none could be found. */
+	baseSha: string | null;
+	commits: number;
+	/** Length of the saved bundle text; 0 when nothing was saved. */
+	bundleLength: number;
+}
+
+/** Where a refused push leaves its commits, as a base64 Git bundle. */
+export function refusedPushBundlePath(sha: string): string {
+	return `/tmp/tedix-refused-push-${sha}.base64`;
+}
+
+/** The commits of each push refused because only a runner may publish them. */
+export function refusedPushCommits(
+	stdout: string | undefined,
+): RefusedPushCommit[] {
+	const start = stdout?.lastIndexOf(`\n${REFUSED_BEGIN}\n`) ?? -1;
+	if (!stdout || start < 0) return [];
+	const block = stdout.slice(start + REFUSED_BEGIN.length + 2);
+	const end = block.indexOf(`${REFUSED_END}\n`);
+	if (end < 0) return [];
+	const commits = new Map<string, RefusedPushCommit>();
+	for (const line of block.slice(0, end).split("\n")) {
+		const match =
+			/^([A-Za-z0-9+/=]+)\t([a-f0-9]{40})\t([a-f0-9]{40}|-)\t(\d+)\t(\d+)$/.exec(
+				line,
+			);
+		if (!match) continue;
+		commits.set(match[2]!, {
+			repository: atob(match[1]!),
+			sha: match[2]!,
+			baseSha: match[3] === "-" ? null : match[3]!,
+			commits: Number(match[4]),
+			bundleLength: Number(match[5]),
+		});
+	}
+	return [...commits.values()];
 }
 
 /** Absence/truncation is unknown, never an empty successful publication. */

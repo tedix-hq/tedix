@@ -117,15 +117,6 @@ describe("compact route generation", () => {
 		});
 	});
 
-	it("preserves the planner's repository publication requirement", async () => {
-		const decision = await generate({
-			routeKind: "delegate_tedi",
-			confidence: 0.9,
-			details: { ...details, repositoryPublication: "git_push" },
-		});
-		expect(decision.repositoryPublication).toBe("git_push");
-	});
-
 	it.each([false, true])(
 		"accepts omitted nullable action fields (compact=%s)",
 		async (compact) => {

@@ -178,39 +178,49 @@ describe("kernel runtime router: core", () => {
 		expect(await db.read(pgTables.kernelRuntimeEvents)).toHaveLength(0);
 	});
 
-	it.each([
-		"Fix the bug in tedix-hq/tedix and run bun run push.",
-		"Run no tool and change no files, reply OK only. Push the changes to GitHub. Repository: tedix-hq/tedix.",
-	])(
-		"refuses a directed cloud push before Work or child delivery: %s",
-		async (content) => {
-			const db = await createKernelRuntimeDb();
-			const client = createKernelRuntimeClient(
-				createContext(db, { userSub: "operator-1" }),
-			);
-			const delegateRunner = vi.fn();
-			kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-			await expect(
-				client.enqueueMessage({
-					content,
-					delegateToTediId: "tedi-cpo",
-					idempotencyKey: "cloud-push-refusal",
-				}),
-			).rejects.toThrow(/verified runner.*work handoff/);
-			expect(delegateRunner).not.toHaveBeenCalled();
-			expect(await db.read(pgTables.workItems)).toHaveLength(0);
-			expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
-		},
-	);
-
-	it.each([
-		"Change no files. In two sentences, explain what git push does in tedix-hq/tedix.",
-		"Get the logs on main. Change no files, run no tool, reply OK only. Repository: tedix-hq/tedix.",
-	])("delivers a person's message as written: %s", async (content) => {
+	/** A tedi whose cloud computer opens the Tedix repository. */
+	async function createTedixRepositoryDb() {
 		const db = await createKernelRuntimeDb();
+		await db
+			.update(pgTables.tedis)
+			.set({ repoConfig: { repoUrl: "https://github.com/tedix-hq/tedix.git" } })
+			.where(eq(pgTables.tedis.id, "tedi-cpo"));
+		return db;
+	}
+
+	it("refuses a declared cloud push before Work or child delivery", async () => {
+		const db = await createTedixRepositoryDb();
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
 		);
+		const delegateRunner = vi.fn();
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
+		await expect(
+			client.enqueueMessage({
+				content: "Fix the login bug.",
+				delegateToTediId: "tedi-cpo",
+				idempotencyKey: "declared-cloud-push",
+				metadata: { repositoryPublication: "git_push" },
+			}),
+		).rejects.toThrow(/verified runner.*work handoff/);
+		expect(delegateRunner).not.toHaveBeenCalled();
+		expect(await db.read(pgTables.workItems)).toHaveLength(0);
+		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
+	});
+
+	it.each([
+		"Change no files. In two sentences, explain what git push does in tedix-hq/tedix.",
+		"Send a push to my phone when the tests finish.",
+		"Write the release note and publish it.",
+		"Fix the bug in tedix-hq/tedix, then git push to main.",
+	])("delivers a person's message as written: %s", async (content) => {
+		const db = await createTedixRepositoryDb();
+		const client = createKernelRuntimeClient({
+			...createContext(db, { userSub: "operator-1" }),
+			apiKey: undefined,
+			authType: "user",
+			userRole: "owner",
+		});
 		const delegateRunner = vi.fn(async (input: { childRunId: string }) => ({
 			childConversationId: "agent:main:main",
 			childRunId: input.childRunId,
@@ -220,7 +230,7 @@ describe("kernel runtime router: core", () => {
 		await client.enqueueMessage({
 			content,
 			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "cloud-push-question",
+			idempotencyKey: "undeclared-cloud-push",
 		});
 		expect(delegateRunner).toHaveBeenCalledOnce();
 		expect(delegateRunner).toHaveBeenCalledWith(

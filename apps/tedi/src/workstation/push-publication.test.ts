@@ -8,6 +8,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,9 +19,14 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
+import { refusedPushComments } from "../routes/admin/workstation/refused-push";
 import {
+	type RefusedPushCommit,
 	commandMayPush,
 	pushPublicationProof,
+	refusedPushBundlePath,
+	refusedPushCommits,
 	scopedArtifactsPublicationRemote,
 	workstationCommandWithPushPublication,
 } from "./push-publication";
@@ -105,6 +111,8 @@ function fixture() {
 		});
 		return { ...result, proof: pushPublicationProof(result.stdout) };
 	};
+	const shell = (cwd: string, script: string) =>
+		spawnSync("bash", ["-ec", script], { cwd, env, encoding: "utf8" });
 	const installHook = (body: string) => {
 		mkdirSync(join(repo, ".githooks"));
 		writeFileSync(join(repo, ".githooks/pre-push"), `#!/bin/sh\n${body}\n`, {
@@ -113,7 +121,17 @@ function fixture() {
 		git("config", "tedix.workstationCheckout", "true");
 		git("config", "core.hooksPath", ".githooks");
 	};
-	return { directory, repo, remote, git, head, commit, run, installHook };
+	return {
+		directory,
+		repo,
+		remote,
+		git,
+		head,
+		commit,
+		run,
+		shell,
+		installHook,
+	};
 }
 describe("actual Git publication observation", () => {
 	it("derives an exempt remote only from admitted shell scope and an exact Artifacts path", () => {
@@ -318,6 +336,129 @@ describe("actual Git publication observation", () => {
 			status: "pushed",
 			observations: [{ sourceSha: sha, observedSha: sha }],
 		});
+	});
+});
+describe("a repository only a runner may publish to", () => {
+	function runnerOnlyFixture() {
+		const f = fixture();
+		const remote = join(f.directory, "tedix-hq/tedix.git");
+		mkdirSync(join(f.directory, "tedix-hq"));
+		cpSync(f.remote, remote, { recursive: true });
+		f.git("remote", "set-url", "origin", remote);
+		f.git("fetch", "origin");
+		return { ...f, remote };
+	}
+	/** Runs the saved comments in a second clone, as a runner would. */
+	function restore(
+		f: ReturnType<typeof runnerOnlyFixture>,
+		push: RefusedPushCommit,
+	) {
+		const path = refusedPushBundlePath(push.sha);
+		const comments = refusedPushComments(
+			push,
+			readFileSync(path, "utf8"),
+			"work-1",
+		);
+		rmSync(path);
+		const clone = join(f.directory, "runner");
+		f.git("clone", "-q", "-b", "main", f.remote, clone);
+		const inClone = (...args: string[]) => f.git("-C", clone, ...args);
+		const script = comments
+			// What a runner reads has billing figures taken out of it.
+			.map((body) => /```sh\n([\s\S]*)```/.exec(publicWorkText(body))![1])
+			.join("");
+		const restored = f.shell(clone, script);
+		for (const suffix of ["base64", "bundle"])
+			rmSync(path.replace(/base64$/, suffix), { force: true });
+		expect(restored.status, restored.stderr).toBe(0);
+		return {
+			comments,
+			log: inClone("log", "--format=%H", "origin/main..FETCH_HEAD").split("\n"),
+			sameFiles:
+				f.git("rev-parse", `${push.sha}^{tree}`) ===
+				inClone("rev-parse", "HEAD^{tree}"),
+		};
+	}
+
+	it.each([
+		["git push origin HEAD:main", true],
+		["git push", true],
+		["git push -q --repo origin 2>/dev/null >/dev/null; true", true],
+		["bash ./publish.sh", false],
+	])(
+		"refuses the push, keeps the commits and names the runner: %s",
+		async (command, visible) => {
+			const f = runnerOnlyFixture();
+			const before = f.git("ls-remote", "origin");
+			writeFileSync(join(f.repo, "publish.sh"), "git push origin HEAD:main\n");
+			const first = f.commit("first");
+			const sha = f.commit("second");
+			const result = await f.run(command, {
+				...(visible ? {} : { allowPush: false }),
+				workItemId: "work-1",
+			});
+			if (!command.includes("true")) {
+				expect(result.status).toBe(64);
+				expect(result.stdout).toContain("TEDIX_PUSH_GUARD=runner_required");
+				expect(result.stdout).toContain("work handoff work-1");
+			}
+			expect(f.git("ls-remote", "origin")).toBe(before);
+			expect(result.proof.status).toBe("failed");
+			const refused = refusedPushCommits(result.stdout);
+			expect(refused).toEqual([
+				{
+					repository: f.remote,
+					sha,
+					baseSha: f.git("rev-parse", "origin/main"),
+					commits: 2,
+					bundleLength: readFileSync(refusedPushBundlePath(sha)).length,
+				},
+			]);
+			expect(restore(f, refused[0]!)).toMatchObject({
+				log: [sha, first],
+				sameFiles: true,
+			});
+			expect(f.git("for-each-ref", "refs/tedix")).toBe("");
+		},
+	);
+	it("stops in the pre-push hook when only Git resolves the push URL", async () => {
+		const f = runnerOnlyFixture();
+		const before = f.git("ls-remote", "origin");
+		f.git("config", `url.${f.remote}.pushInsteadOf`, "published:");
+		const sha = f.commit();
+		const result = await f.run("git push published: HEAD:main");
+		expect(result.stdout).toContain("TEDIX_PUSH_GUARD=runner_required");
+		expect(f.git("ls-remote", "origin")).toBe(before);
+		const refused = refusedPushCommits(result.stdout);
+		expect(refused).toMatchObject([{ sha }]);
+		expect(restore(f, refused[0]!)).toMatchObject({
+			log: [sha],
+			sameFiles: true,
+		});
+	});
+	it("splits a large commit into comments a runner can read whole", async () => {
+		const f = runnerOnlyFixture();
+		f.commit("large", randomBytes(12_000).toString("hex"));
+		const result = await f.run("git push origin HEAD:main");
+		const { comments, sameFiles } = restore(
+			f,
+			refusedPushCommits(result.stdout)[0]!,
+		);
+		expect(comments.length).toBeGreaterThan(1);
+		expect(Math.max(...comments.map((body) => body.length))).toBeLessThan(
+			11_000,
+		);
+		expect(sameFiles).toBe(true);
+	});
+	it("leaves a dry run and a push to another repository alone", async () => {
+		const f = runnerOnlyFixture();
+		const other = join(f.directory, "remote.git");
+		f.commit();
+		const dry = await f.run("git push --dry-run origin HEAD:refs/heads/dry");
+		expect(dry.proof.status).toBe("dry_run");
+		const pushed = await f.run(`git push ${quote(other)} HEAD:refs/heads/ok`);
+		expect(pushed.proof.status, pushed.stdout + pushed.stderr).toBe("pushed");
+		expect(refusedPushCommits(pushed.stdout)).toEqual([]);
 	});
 });
 describe("receipt parsing", () => {

@@ -41,33 +41,19 @@ export function routeDetailsSchema(choice: RouteChoice) {
 					plan: RoutePlanSchema,
 				});
 			case "delegate_tedi":
-				return common
-					.extend(
-						KernelRouteDecisionSchema.pick({
-							targetActivityId: true,
-							plannedToolIds: true,
-						}).shape,
-					)
-					.extend({
-						repositoryPublication:
-							KernelRouteDecisionSchema.shape.repositoryPublication.unwrap(),
-					});
+				return common.extend(
+					KernelRouteDecisionSchema.pick({
+						targetActivityId: true,
+						plannedToolIds: true,
+					}).shape,
+				);
 		}
 	})();
 	return jsonSchema<
 		KernelRouteDecision & { details?: Partial<KernelRouteDecision> | null }
 	>(zodSchema(shape).jsonSchema, {
 		validate: (value) => {
-			// JSON-mode writers can omit the nullable field. The provider schema
-			// still requires it for strict structured output.
-			const parsed = shape.safeParse(
-				choice.routeKind === "delegate_tedi" &&
-					value !== null &&
-					typeof value === "object" &&
-					!Array.isArray(value)
-					? { repositoryPublication: null, ...value }
-					: value,
-			);
+			const parsed = shape.safeParse(value);
 			if (!parsed.success) return { success: false, error: parsed.error };
 			const route = KernelRouteDecisionSchema.safeParse({
 				answer: null,

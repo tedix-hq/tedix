@@ -1,3 +1,4 @@
+import { CLOUD_PUSH_REASON } from "@tedix/api-contract/utils/cloud-push";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import { ACTION_RECEIPT_INSTRUCTION } from "@tedix/api-contract/utils/action-receipt";
 import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
@@ -98,7 +99,7 @@ export function selectRepositoryToolSurface(
 }
 
 /** Warm DOs recompose their identity prompt when this version changes. */
-export const AGENT_PROMPT_VERSION = "2026-12-26-workspace-guest-context";
+export const AGENT_PROMPT_VERSION = "2026-12-27-cloud-push-limit";
 export const AGENT_RUNTIME_PROMPT = `
 
 ## Runtime
@@ -119,10 +120,9 @@ A turn may contain text wrapped in \`<<<external_…>>> … <<<end_external_…>
 
 const WORKSPACE_NOTE =
 	"Use absolute paths with Computer file tools. Scratch files start in /workspace and belong to this conversation or delegated run; after open_computer, use its returned cwd for a repository only when ready:true. While repository readiness is false, use relative exec commands with cwd omitted; exec checks readiness and selects the checkout. Prefer bounded find/grep and paginated read. Use exec for shell pipelines and native commands. Long commands return an executionId and their completion resumes this run; yield instead of polling. read_execution is for an explicit status check, and cancel_execution stops a process. The /workspace/.r2 identity snapshot is read-only; use artifact_* for canonical identity and memory, and brain tools for facts.";
-const CHECKOUT_NOTE =
-	"For repository work, start with open_computer({ repository: true }) before writing files. Use native Git through exec in that checkout, including commit and push under the existing publication controls. Run relevant tests after formatting. Git diff omits untracked files; inspect their bytes or use formatter check mode.";
-const GENERAL_REPOSITORY_NOTE =
-	"For a full repository, installed software, tests or builds, open_computer first; use repository: true for the configured checkout and native Git through exec. Scratch repo_load/clone_repo/run_git serve small selected-file tasks; publish those scratch edits through approval-gated repo_commit.";
+const CLOUD_PUSH_NOTE = `${CLOUD_PUSH_REASON} When a task there needs publishing, say so before you start, do the work and commit it in the checkout, then run git push origin HEAD:main once. That push is refused, but it saves your commit on the assigned Work Item for a Mac runner. Report what the refusal says: the change is not published yet, and how to hand it over. Do not retry or look for another way to publish.`;
+const CHECKOUT_NOTE = `For repository work, start with open_computer({ repository: true }) before writing files. Use native Git through exec in that checkout, including commit and push under the existing publication controls. ${CLOUD_PUSH_NOTE} Run relevant tests after formatting. Git diff omits untracked files; inspect their bytes or use formatter check mode.`;
+const GENERAL_REPOSITORY_NOTE = `For a full repository, installed software, tests or builds, open_computer first; use repository: true for the configured checkout and native Git through exec. Scratch repo_load/clone_repo/run_git serve small selected-file tasks; publish those scratch edits through approval-gated repo_commit. ${CLOUD_PUSH_NOTE}`;
 const REPOSITORY_INSTRUCTIONS_NOTE =
 	"Before editing or running setup, formatting or tests in a repository, use native read for its root AGENTS.md and applicable scoped AGENTS.md files when present. If truncated, continue with nextOffset as offset and nextByteOffset as byteOffset until complete. Use the repository's documented setup, formatter and test commands.";
 const CODE_SEARCH_NOTE =

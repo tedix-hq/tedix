@@ -75,8 +75,7 @@ const route: KernelRouteDecision = {
 const request = "Fix the failing checkout test and open a pull request";
 
 describe("answerEmbodiedMismatch", () => {
-	it("leaves cloud publication to the dispatch gate and its runner handoff", () => {
-		const decision = { ...route, repositoryPublication: "git_push" } as const;
+	it("leaves a declared push to the dispatch gate and its runner handoff", () => {
 		expect(
 			answerEmbodiedMismatch({
 				content: "Make the revised implementation available to everyone.",
@@ -85,9 +84,10 @@ describe("answerEmbodiedMismatch", () => {
 						repositoryUrl: "https://github.com/tedix-hq/tedix.git",
 					}),
 				]),
-				decision,
+				decision: route,
+				pushDeclared: true,
 			}),
-		).toBe(decision);
+		).toBe(route);
 	});
 
 	it("says which tedi has a workstation instead of moving the work", () => {

@@ -15,6 +15,7 @@ import type {
 	EnqueueMessageOutput,
 } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
+import { declaredCloudPushRefusal } from "@tedix/api-contract/utils/cloud-push";
 import {
 	type VoiceSttEnv,
 	resolveVoiceMessageContent,
@@ -27,7 +28,6 @@ import {
 	upsertChatDispatchIdempotency,
 } from "@tedix/db/queries/chat-dispatch";
 import { isPostgresDisconnect } from "@tedix/db/utils/query-failure";
-import { cloudPushRefusal } from "../kernel/delegation-request-classifiers";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import {
 	recordTediSubmissionStarted,
@@ -124,18 +124,12 @@ export async function dispatchEnqueueMessage(
 		!(context.authType === "service-binding" && metadata.agentRunEnded === true)
 	) {
 		const order = nonNullRecord(metadata.delegationWorkOrder);
-		const request =
-			typeof order?.sourceContent === "string"
-				? order.sourceContent
-				: (dispatchContent.split("\n\nCurrent request:\n").at(-1) ??
-					dispatchContent);
 		const requirement = ExecutionRequirementSchema.safeParse(
 			order?.executionRequirement,
 		);
-		const pushRefusal = cloudPushRefusal(
-			request,
-			tedi.repoConfig?.repoUrl,
+		const pushRefusal = declaredCloudPushRefusal(
 			requirement.data,
+			tedi.repoConfig?.repoUrl,
 		);
 		if (pushRefusal) {
 			return {

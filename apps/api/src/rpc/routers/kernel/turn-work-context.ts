@@ -39,6 +39,9 @@ export function buildKernelTurnContext(
 					),
 				}
 			: {}),
+		...(runtimeMetadata.repositoryPublication === "git_push"
+			? { repositoryPublication: "git_push" as const }
+			: {}),
 		holdDecisionWork: deps.holdAfterSettle,
 		attachments: input.attachments,
 		...(deps.previousHistoryCheckpoint

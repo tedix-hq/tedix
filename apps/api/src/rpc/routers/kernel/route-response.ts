@@ -5,7 +5,7 @@ import {
 	type ResolvedDelegationApprover,
 	renderHeldDelegationLine,
 } from "./delegation-approver";
-import { CLOUD_PUSH_REFUSAL } from "./delegation-request-classifiers";
+import { CLOUD_PUSH_REFUSAL } from "@tedix/api-contract/utils/cloud-push";
 import { guardKernelRouteDecision } from "./delegation-intent";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelWriteProposalDeclined } from "./write-proposal";

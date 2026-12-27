@@ -108,7 +108,7 @@ Other routeKind values need a details object and are only for requests that clea
 - suggest_handoff: suggest an extended session with a tedi.
 - run_workflow: run a listed workflow; details.workflowHint = its exact slug.
 - ask_human: details.clarifyingQuestion = one question when the request is ambiguous.
-details fields: rationale, risk (low|medium|high), effortClass (single_read|multi_hop_read|fan_out|embodied), targetTediId, targetTediLabel, targetActivityId, plannedToolIds, repositoryPublication, toolIntent, workflowHint, clarifyingQuestion, evidenceExpectation, plan. Set repositoryPublication to "git_push" when the delegated task requires sending source changes to a remote Git repository. Use null for fields that do not apply.
+details fields: rationale, risk (low|medium|high), effortClass (single_read|multi_hop_read|fan_out|embodied), targetTediId, targetTediLabel, targetActivityId, plannedToolIds, toolIntent, workflowHint, clarifyingQuestion, evidenceExpectation, plan. Use null for fields that do not apply.
 
 Writes and dispatches are medium or high risk; reads are low.`;
 

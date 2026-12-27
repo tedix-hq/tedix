@@ -3,7 +3,8 @@ import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-iden
 import { ErrorCodes, createError } from "../../orpc";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { PLATFORM_DEFAULT_AUTONOMY } from "@tedix/api-contract/utils/kernel-write-approval";
-import { cloudPushRefusal } from "../kernel/delegation-request-classifiers";
+import { declaredCloudPushRefusal } from "@tedix/api-contract/utils/cloud-push";
+import { workDeclaresPush } from "../kernel/delegation-execution-requirement";
 import { directDelegationRisk } from "./direct-delegation-risk";
 import {
 	authorizeVerifiedAgentBrief,
@@ -101,21 +102,15 @@ export async function applyMessageGovernance(
 		delegateTarget &&
 		!(context.authType === "service-binding" && metadata.agentRunEnded === true)
 	) {
-		const repositoryUrl = delegateTarget.repoConfig?.repoUrl;
-		const pushRefusal =
-			cloudPushRefusal(turnContent, repositoryUrl) ??
-			(requestedWorkItem &&
-				cloudPushRefusal(
-					[
-						requestedWorkItem.title,
-						requestedWorkItem.description,
-						requestedWorkItem.acceptanceContract?.doneLooksLike,
-					]
-						.filter(Boolean)
-						.join("\n"),
-					repositoryUrl,
-					requestedExecutionRequirement.data,
-				));
+		// Only a declaration on this request or its Work Item counts; the
+		// wording of the message is never read for it.
+		const pushRefusal = declaredCloudPushRefusal(
+			metadata.repositoryPublication === "git_push" ||
+				workDeclaresPush(requestedWorkItem)
+				? { requiredCapabilities: ["git_push"] }
+				: undefined,
+			delegateTarget.repoConfig?.repoUrl,
+		);
 		if (pushRefusal) throw createError(ErrorCodes.FORBIDDEN, pushRefusal);
 	}
 	// A message a signed-in person types to a tedi they picked does not

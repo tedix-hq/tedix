@@ -282,6 +282,7 @@ export async function startWorkstationProcess(c: Context<AppEnv>) {
 		{
 			allowPush: hasGitPush,
 			protectedPathExemptRemote,
+			workItemId: session.leaseBundle?.workstationLease.workItemId,
 		},
 	);
 	let { paths, wrappedCommand, metadata } = buildJobCommand(

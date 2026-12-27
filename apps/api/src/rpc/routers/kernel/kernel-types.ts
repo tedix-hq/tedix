@@ -103,6 +103,8 @@ export interface KernelTurnInput {
 	/** Gateway-verified external agent principal admitted at Home ingress. */
 	externalAgentPrincipalId?: string;
 	stewardCloseoutTargets?: StewardCloseoutTargets;
+	/** The caller declared that the delegated tedi must publish with `git push`. */
+	repositoryPublication?: "git_push";
 	content: string;
 	/** A request that passed Home ingress catalog admission. */
 	modelRef?: string;

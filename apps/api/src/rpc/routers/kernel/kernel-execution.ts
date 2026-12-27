@@ -8,7 +8,10 @@ import { chunkAnswerForDelivery } from "./answer-delivery";
 import type { KernelContext } from "./context-types";
 import { resolveDelegationApprover } from "./delegation-approver";
 import { decideDelegationDispatch } from "./delegation-dispatch";
-import { deriveExecutionRequirement } from "./delegation-execution-requirement";
+import {
+	deriveExecutionRequirement,
+	workDeclaresPush,
+} from "./delegation-execution-requirement";
 import {
 	DELEGATION_LOAD_WINDOW_MS,
 	delegationCapacity,
@@ -97,10 +100,18 @@ export async function executeKernelRoute(
 	// Workstation work for a tedi without a workstation or coding environment
 	// cannot be approved into existence: answer in Home with who carries one
 	// or what to connect.
+	const pushDeclared =
+		route.routeKind === "delegate_tedi" &&
+		(args.repositoryPublication === "git_push" ||
+			(workItemId !== undefined &&
+				workDeclaresPush(
+					await getWorkItemById(db, workItemId, organizationId),
+				)));
 	route = answerEmbodiedMismatch({
 		content: inputContent,
 		context,
 		decision: route,
+		pushDeclared,
 	});
 
 	// Live delegated load: hold a target already at its concurrency limit.
@@ -157,7 +168,11 @@ export async function executeKernelRoute(
 				conversationId,
 				targetTediId: route.targetTediId,
 			}));
-		const executionRequirement = deriveExecutionRequirement(content, route);
+		const executionRequirement = deriveExecutionRequirement(
+			content,
+			route,
+			pushDeclared,
+		);
 		const executionEnvironment =
 			(env as unknown as { ENVIRONMENT?: string }).ENVIRONMENT ?? "development";
 		const earnedDelegationEnforcement = resolveEarnedDelegationEnforcement({

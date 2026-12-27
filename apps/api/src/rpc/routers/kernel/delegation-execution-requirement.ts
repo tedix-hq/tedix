@@ -1,6 +1,7 @@
-import type {
-	ExecutionCapability,
-	ExecutionRequirement,
+import {
+	type ExecutionCapability,
+	type ExecutionRequirement,
+	ExecutionRequirementSchema,
 } from "@tedix/api-contract/schemas/execution-requirement";
 import {
 	INTERACTIVE_WORKSTATION_EXECUTION_CAPABILITIES,
@@ -10,7 +11,6 @@ import {
 	delegationRequestContent,
 	isOwnMachineRequest,
 	isWorkspaceAppRequest,
-	requestsRepositoryPush,
 } from "./delegation-request-classifiers";
 import type { KernelRouteDecision } from "./route-schema";
 
@@ -68,7 +68,7 @@ const CAPABILITY_SIGNALS: ReadonlyArray<{
 	{
 		capability: "git_network",
 		pattern:
-			/\b(?:git (?:push|pull|fetch)|rebase|bisect|merge conflict|origin\/main)\b/i,
+			/\b(?:git (?:pull|fetch)|rebase|bisect|merge conflict|origin\/main)\b/i,
 	},
 	{
 		capability: "process",
@@ -99,6 +99,7 @@ const CAPABILITY_SIGNALS: ReadonlyArray<{
 function classifyCapabilities(
 	content: string,
 	route: KernelRouteDecision,
+	pushDeclared: boolean,
 ): ExecutionCapability[] {
 	const capabilities = new Set<ExecutionCapability>();
 	const requestedContent = content
@@ -109,11 +110,7 @@ function classifyCapabilities(
 			content,
 		);
 	const appEdit = isWorkspaceAppRequest(content, route);
-	if (
-		route.repositoryPublication === "git_push" ||
-		requestsRepositoryPush(content)
-	)
-		capabilities.add("git_push");
+	if (pushDeclared) capabilities.add("git_push");
 	for (const signal of CAPABILITY_SIGNALS) {
 		// Supplied source excerpts do not require a checkout when lookup is excluded.
 		if (signal.capability === "repository_read" && noRepositoryResearch)
@@ -147,9 +144,15 @@ function classifyCapabilities(
 export function deriveExecutionRequirement(
 	content: string,
 	route: KernelRouteDecision,
+	/** Set from the caller's or the Work Item's declaration, never from wording. */
+	pushDeclared = false,
 ): ExecutionRequirement {
 	const requestContent = delegationRequestContent(content);
-	const requiredCapabilities = classifyCapabilities(requestContent, route);
+	const requiredCapabilities = classifyCapabilities(
+		requestContent,
+		route,
+		pushDeclared,
+	);
 	const nativeOnly = NATIVE_ONLY_SIGNAL.test(requestContent);
 	const prohibitedSurfaces: ExecutionRequirement["prohibitedSurfaces"] =
 		nativeOnly ? ["managed_job", "workstation"] : [];
@@ -250,4 +253,16 @@ export function requiresWorkstationLease(
 	// A managed job has its own bounded execution receipt; only the interactive
 	// workstation surface needs a workstation lease on the target tedi.
 	return requirement.surface === "workstation";
+}
+
+/** A Work Item declares a push in its execution requirement, not in its text. */
+export function workDeclaresPush(
+	workItem: { metadata?: Record<string, unknown> | null } | null,
+): boolean {
+	const declared = ExecutionRequirementSchema.safeParse(
+		workItem?.metadata?.executionRequirement,
+	);
+	return (
+		declared.success && declared.data.requiredCapabilities.includes("git_push")
+	);
 }

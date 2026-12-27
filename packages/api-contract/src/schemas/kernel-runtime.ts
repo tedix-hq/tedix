@@ -211,6 +211,12 @@ export const EnqueueHomeMessageInputSchema = z.object({
 				.describe(
 					"To continue existing Work through Home or an explicit delegation, pass its Work Item ID here. Prose references do not select Work. Existing admission, executor and approval checks still apply; this does not rebind a Computer lease.",
 				),
+			repositoryPublication: z
+				.literal("git_push")
+				.optional()
+				.describe(
+					"Declare this only when the delegated tedi itself must publish its commit with git push from its cloud computer. Where the cloud computer cannot publish, the delegation is refused before it starts and names the runner handoff. Omit it otherwise: the message text is never read for this.",
+				),
 		})
 		.catchall(z.unknown())
 		.optional(),

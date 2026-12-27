@@ -54,7 +54,7 @@ const ASK_HOME_SCHEMA: ToolInputJsonSchema = {
 			type: "object",
 			additionalProperties: true,
 			description:
-				"Optional caller metadata to attach to the Home turn. Set correctionOf to a prior homeRunId when this turn explicitly corrects or re-routes that run.",
+				"Optional caller metadata to attach to the Home turn. Set correctionOf to a prior homeRunId when this turn explicitly corrects or re-routes that run. Set repositoryPublication to 'git_push' only when the delegated tedi itself must publish its commit with git push from its cloud computer; where it cannot, the request is refused before it starts and names the runner handoff.",
 		},
 		attachments: {
 			type: "array",

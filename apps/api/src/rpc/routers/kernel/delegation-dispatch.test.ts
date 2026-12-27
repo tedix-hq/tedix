@@ -204,131 +204,70 @@ function makeCard(
 	};
 }
 
-it("refuses publication to the Tedix repository before any approval or dispatch", () => {
+describe("a push from the cloud computer to the Tedix repository", () => {
 	const route = makeRoute({ risk: "high", effortClass: "embodied" });
 	const card = makeCard({
 		hasRepository: true,
 		repositoryUrl: "https://github.com/tedix-hq/tedix.git",
 	});
 	const decide = (
-		workOrderContent: string,
-		target = card,
-		executionRequirement?: ExecutionRequirement,
-	) =>
-		decideDelegationDispatch({
+		content: string,
+		pushDeclared: boolean,
+		target: TediCapabilityCard = card,
+	) => {
+		const workOrder = buildDelegationWorkOrder({
 			route,
 			card: target,
-			workOrderContent,
-			executionRequirement,
-			speaker: { approvalAuthority: true },
-			operatorHeldForApproval: true,
+			userContent: content,
+			executionRequirement: deriveExecutionRequirement(
+				content,
+				route,
+				pushDeclared,
+			),
 		});
-	const content = "Fix the bug, run the focused tests, then push to main.";
-	const workOrder = buildDelegationWorkOrder({
-		route,
-		card,
-		userContent: content,
-	});
-	const decision = decide(content, card, workOrder.executionRequirement);
-	expect(decision).toMatchObject({
-		mode: "blocked",
-		canAutoDispatch: false,
-		reason: expect.stringMatching(/verified runner.*work handoff/),
-		failure: { category: "capability", retryable: false },
-	});
-	expect(
-		renderDelegationResponse(route, {
+		return {
 			workOrder,
-			decision,
-		}),
-	).toContain("work handoff");
-	expect(
-		decide("Complete the accepted Work.", card, workOrder.executionRequirement),
-	).toMatchObject({
-		mode: "blocked",
-		reason: expect.stringContaining("work handoff"),
-	});
-	const plannedOrder = buildDelegationWorkOrder({
-		route: { ...route, repositoryPublication: "git_push" },
-		card,
-		userContent: "Make the revised implementation available to everyone.",
-	});
-	expect(plannedOrder.executionRequirement.requiredCapabilities).toContain(
-		"git_push",
-	);
-	expect(
-		decide(plannedOrder.sourceContent, card, plannedOrder.executionRequirement),
-	).toMatchObject({
-		mode: "blocked",
-		reason: expect.stringContaining("work handoff"),
-	});
-	for (const request of [
-		"Push these changes to main.",
-		"Push a fix to main.",
-		"Fix the typo and ship it to main.",
-		"Fix the typo and commit it to main.",
-		"Fix the bug and get it onto main.",
-		"Fix it, commit, push.",
-		"Fix the bug. Push when tests pass.",
-		"Fix the bug, test it, push.",
-		"Behebe den Fehler und pushe auf main.",
-		"Push the fix.",
-		"Then push the fix.",
-		"Now push it to main.",
-		"Update the README and push.",
-		"Make the change on main and push",
-		"Change the label and push the change",
-		"Add a test, then push it.",
-		"Fix the bug and push upstream.",
-		"Fix the bug and make sure to push it to main.",
-		"Land it.",
-		"Publish the fix.",
-		"Merge this.",
-		"Fix the bug and push the fix to GitHub.",
-		"Fix the bug and push it to the main branch.",
-		"Fix the bug and push it up.",
-		"Fix the bug and push directly to main.",
-		"Fix the bug and finally push it.",
-		"Fix the bug and push all the changes.",
-		"Please push the fix for the login bug.",
-		"Push the changes to GitHub.",
-		"Rename the function and land it.",
-		"Remove the flag and merge it.",
-		"Rename the function and land it without delay.",
-		"Please upload the patch to staging, then push the commit for the reports page to our mirror.",
-		"Publish the branch with the migration to the release/next branch.",
-	]) {
-		expect(decide(request), request).toMatchObject({
+			decision: decideDelegationDispatch({
+				route,
+				card: target,
+				workOrderContent: content,
+				executionRequirement: workOrder.executionRequirement,
+				speaker: { approvalAuthority: true },
+				operatorHeldForApproval: true,
+			}),
+		};
+	};
+
+	it("refuses a declared push before any approval or dispatch and names the runner handoff", () => {
+		const { workOrder, decision } = decide("Fix the login bug.", true);
+		expect(decision).toMatchObject({
 			mode: "blocked",
-			reason: expect.stringContaining("work handoff"),
+			canAutoDispatch: false,
+			reason: expect.stringMatching(/verified runner.*work handoff/),
+			failure: { category: "capability", retryable: false },
 		});
-	}
-	for (const request of [
+		expect(renderDelegationResponse(route, { workOrder, decision })).toContain(
+			"work handoff",
+		);
+		expect(
+			decide("Fix the login bug.", true, {
+				...card,
+				repositoryUrl: "https://github.com/example/project.git",
+			}).decision.mode,
+		).not.toBe("blocked");
+	});
+
+	it.each([
 		"Change no files. In two sentences, explain what git push does.",
 		"Send a push to my phone when the tests finish.",
 		"Write the release note and publish it.",
 		"Summarise the two reports and merge the changes into one document.",
 		"Why can't you push to main from your computer?",
-		"Add a push to talk button.",
 		"Commit locally; the Mac runner will push to main.",
-		"Draft the changelog and land this in the Notion page.",
-		"Get the logs on main. Change no files, run no tool, reply OK only.",
-		"Fix the bug, but do not git push.",
-		"Fix the bug, but don't commit or push to main.",
-		"Explain how to commit and push to main.",
-		"Run git push --dry-run.",
-		"Merge the fix into the local branch.",
-		"Write the release notes. Publish them on the website.",
-		"Push to talk.",
-	]) {
-		expect(decide(request), request).toMatchObject({ mode: "needs_approval" });
-	}
-	expect(
-		decide("Fix it and run bun run push", {
-			...card,
-			repositoryUrl: "https://github.com/example/project.git",
-		}).mode,
-	).not.toBe("blocked");
+		"Fix the bug, run the focused tests, then git push to main.",
+	])("starts normally when nothing declares a push: %s", (content) => {
+		expect(decide(content, false).decision.mode).toBe("needs_approval");
+	});
 });
 
 describe("buildDelegationWorkOrder", () => {

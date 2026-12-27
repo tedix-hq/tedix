@@ -1,3 +1,4 @@
+import { declaredCloudPushRefusal } from "@tedix/api-contract/utils/cloud-push";
 import { earnedHoldApprovalRoute } from "./delegation-approval-routing";
 import { hasMatchingDelegationEntrustment } from "./delegation-authority-envelope";
 import { computeDispatchVerdict } from "./delegation-dispatch-decision";
@@ -5,7 +6,6 @@ import type {
 	DelegationDispatchInput,
 	DispatchDecision,
 } from "./delegation-dispatch-types";
-import { cloudPushRefusal } from "./delegation-request-classifiers";
 import { classifyDelegationFailure } from "./delegation-failure";
 
 /** Cross-agent error compounds past roughly 8–10 handoffs; widen the plan instead. */
@@ -36,10 +36,9 @@ function decideDelegationDispatchWithinCapacity(
 	input: DelegationDispatchInput,
 ): DispatchDecision {
 	const { route, card } = input;
-	const pushRefusal = cloudPushRefusal(
-		input.workOrderContent,
-		card?.repositoryUrl,
+	const pushRefusal = declaredCloudPushRefusal(
 		input.executionRequirement,
+		card?.repositoryUrl,
 	);
 	if (pushRefusal) {
 		return {

@@ -332,9 +332,9 @@ describe("execution surface", () => {
 		});
 	});
 
-	it("uses a workstation for a Git push even when appended metadata says no workstation", () => {
+	it("uses a workstation for a Git pull even when appended metadata says no workstation", () => {
 		const result = order(
-			"Fix the repository and git push the change\n\nLocal terminal context:\n- cwd: /workspace/no workstation",
+			"Fix the repository after a git pull\n\nLocal terminal context:\n- cwd: /workspace/no workstation",
 		);
 		expect(result.executionRequirement.surface).toBe("workstation");
 		expect(result.capabilityPlan?.allowedToolIds).toContain("open_computer");

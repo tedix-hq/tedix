@@ -47,6 +47,7 @@ import { workstationRequestPhases } from "./timings";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
 import { parseWorkstationProcessContext } from "./process-context";
+import { refusedPushReceipts } from "./refused-push";
 
 export async function parseJsonBody(c: Context<AppEnv>) {
 	try {
@@ -119,6 +120,26 @@ export async function readJobStatus(
 		: [empty, empty];
 	const stdout = logs[0]!,
 		stderr = logs[1]!;
+	const context = metadata
+		? parseWorkstationProcessContext(JSON.stringify(metadata.context))
+		: null;
+	const refusedPushes = observed?.terminal
+		? await phases.time("refusedPushes", async () =>
+				refusedPushReceipts(c, {
+					// The refusal is at the end of the log, whatever tail was asked for.
+					stdout:
+						stdout.truncated && tailBytes < DEFAULT_PROCESS_TAIL_BYTES
+							? (
+									await sandbox
+										.readFileTail(paths.stdoutPath, DEFAULT_PROCESS_TAIL_BYTES)
+										.catch(() => stdout)
+								).text
+							: stdout.text,
+					workItemId: context?.workItemId,
+					computerOpen: true,
+				}),
+			)
+		: [];
 	if (options.diagnostics)
 		options.diagnostics.nativeRegistry = observed?.observation ?? "not_found";
 	return {
@@ -134,9 +155,7 @@ export async function readJobStatus(
 			: {}),
 		command: metadata?.command ?? null,
 		cwd: metadata?.cwd ?? null,
-		context: metadata
-			? parseWorkstationProcessContext(JSON.stringify(metadata.context))
-			: null,
+		context,
 		process: null,
 		running: observed?.running ?? false,
 		terminal: observed?.terminal ?? false,
@@ -162,6 +181,7 @@ export async function readJobStatus(
 		...(observed?.terminal && commandMayPush(metadata?.command ?? "")
 			? { publicationProof: pushPublicationProof(stdout.text) }
 			: {}),
+		...(refusedPushes.length ? { refusedPushes } : {}),
 	};
 }
 

@@ -9,6 +9,7 @@ import { type RepoSyncResult } from "../../../workstation/repo-sync";
 import { workstationExec } from "../../../workstation/computer-body";
 import type { AppEnv } from "../../../types";
 import { type PushPublicationProof } from "../../../workstation/push-publication";
+import type { RefusedPushReceipt } from "./refused-push";
 import { type WorkstationLeaseBundle } from "../../../workstation/persistence";
 
 export type ToolProbe = {
@@ -113,6 +114,8 @@ export type WorkstationOperationLockSelection = {
 
 export type WorkstationJobStatus = {
 	publicationProof?: PushPublicationProof;
+	/** Pushes only a runner may make, and where their commits were saved. */
+	refusedPushes?: RefusedPushReceipt[];
 	id: string;
 	processId: string;
 	observation?: "unavailable" | "generation_replaced";

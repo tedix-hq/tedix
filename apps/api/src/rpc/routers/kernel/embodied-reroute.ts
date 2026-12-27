@@ -1,6 +1,6 @@
+import { declaredCloudPushRefusal } from "@tedix/api-contract/utils/cloud-push";
 import type { KernelContext } from "./context-types";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";
-import { cloudPushRefusal } from "./delegation-request-classifiers";
 import type { KernelRouteDecision } from "./route-schema";
 
 /** A standby body wakes on the dispatched message, so it counts as ready. */
@@ -44,8 +44,9 @@ export function answerEmbodiedMismatch<T extends KernelRouteDecision>(input: {
 	content: string;
 	context: Pick<KernelContext, "tedis">;
 	decision: T;
+	pushDeclared?: boolean;
 }): T {
-	const { content, context, decision } = input;
+	const { content, context, decision, pushDeclared } = input;
 	if (decision.routeKind !== "delegate_tedi" || !decision.targetTediId)
 		return decision;
 	const target = context.tedis.find(
@@ -53,10 +54,14 @@ export function answerEmbodiedMismatch<T extends KernelRouteDecision>(input: {
 	);
 	const card = target?.capability;
 	if (!target || !card || card.embodied !== false) return decision;
-	const requirement = deriveExecutionRequirement(content, decision);
+	const requirement = deriveExecutionRequirement(
+		content,
+		decision,
+		pushDeclared,
+	);
 	if (requirement.surface !== "workstation") return decision;
-	// Let the dispatch gate explain the runner handoff for repository publication.
-	if (cloudPushRefusal(content, card.repositoryUrl, requirement))
+	// Let the dispatch gate explain the runner handoff for a declared push.
+	if (declaredCloudPushRefusal(requirement, card.repositoryUrl))
 		return decision;
 
 	const candidates = context.tedis

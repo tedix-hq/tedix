@@ -119,13 +119,6 @@ export const KernelRouteDecisionSchema = z.object({
 		.describe(
 			"for delegate_tedi: derive the minimal exact tools from the request; native URL reads need browser_markdown and browser_read_result, a Tedix workspace app (gadget) edit needs get_os_gadget_code and propose_os_app_edit (never open_computer), repository execution needs open_computer/exec/files; MCP namespace.tool callables must be selected from the chosen activity's tools; empty only for other routes or genuinely tool-free work",
 		),
-	repositoryPublication: z
-		.literal("git_push")
-		.nullable()
-		.describe(
-			"For delegate_tedi, set git_push when the delegated outcome requires publishing source changes to a remote Git repository, even if the request does not say 'git push'. Use null for discussion, local-only work, publication by a separate runner, non-Git publishing, or other routes.",
-		)
-		.optional(),
 	toolIntent: z
 		.object({
 			appSlug: z
