@@ -337,8 +337,9 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			.update(JSON.stringify([sessionKey, brief]))
 			.digest("hex");
 	const text = [
-		`Use only machine workspace ${JSON.stringify(values.get("--workspace"))} on machine ${JSON.stringify(values.get("--machine"))} for local work.`,
-		"Use your own machine tools and pass the workspace ID on every file or command call. Do not open or close workspaces or use Code Mode for machine calls. Commit as the brief says.",
+		`On linked machines, use only machine workspace ${JSON.stringify(values.get("--workspace"))} on machine ${JSON.stringify(values.get("--machine"))}.`,
+		"Use your own machine tools and pass the workspace ID on every file or command call. Do not open or close machine workspaces or use Code Mode for machine calls. Commit as the brief says.",
+		"These machine rules do not cover your own cloud Computer. When the Work asks for one, open it with open_computer, do that part there, and close it with close_computer before your final reply. Do everything else, including repository changes, in the machine workspace. This adds no permission.",
 		"Keep the prose in your final reply under 1,500 characters and end it with the complete result line the brief asks for.",
 		"",
 		brief,
