@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
+	projects,
 	externalAgentPrincipals,
 	externalAgentSessions,
 	organizationMembers,
@@ -326,6 +327,12 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		});
 		const [check] = await steps(id, "check");
 		expect(check!.description).toContain("Nobody reviewed this change");
+		// The Work has no project, so the Check lands where a runner takes it.
+		const [inbox] = await db
+			.select({ id: projects.id })
+			.from(projects)
+			.where(eq(projects.key, "INBOX"));
+		expect(check!.projectId).toBe(inbox!.id);
 		expect(check!.description).toContain(sha("d"));
 		expect(await refusal(check!.id, "ada")).toContain("cannot review it");
 		expect(await refusal(check!.id, "reviewer")).toBeUndefined();

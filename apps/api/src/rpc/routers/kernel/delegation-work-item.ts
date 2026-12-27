@@ -315,7 +315,8 @@ export async function createDelegationWorkItem(
 		},
 		actor: { type: "system", id: "home" },
 		acceptedAt: input.createdAt,
-		allowMissingProject: !projectId,
+		// Work with no project lands in the Inbox area.
+		applyHumanAcceptanceDefaults: true,
 	});
 	await recordRiskApproval(acceptedWorkItem);
 	try {

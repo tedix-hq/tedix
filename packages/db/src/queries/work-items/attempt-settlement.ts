@@ -1,3 +1,4 @@
+import { reviewProjectStatements } from "./review-steps";
 import { sameOutcome } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
 	WorkRunBlockSchema,
@@ -491,6 +492,10 @@ export async function settleWorkItemAttempt(
 			settleMutation,
 			settleEvent,
 			...(queuedHandoff?.statements ?? []),
+			// Ahead of any step this settlement opens.
+			...(handIn.length || published.length
+				? reviewProjectStatements(db, original, settledAt)
+				: []),
 			...runBlock,
 			...handIn,
 			// Last write to the Work: the hand-in above replaces its metadata.

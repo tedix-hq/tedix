@@ -196,7 +196,9 @@ describe("Home delegation agent review over the Work approval plane", () => {
 		expect(review.status).toBe("pending");
 		expect(await getWorkItemById(context.db, review.workItemId!)).toMatchObject(
 			{
-				projectId: null,
+				projectId: (
+					await engine.query("SELECT id FROM projects WHERE key='INBOX'")
+				).rows[0]!.id,
 				metadata: { needsProject: true },
 			},
 		);

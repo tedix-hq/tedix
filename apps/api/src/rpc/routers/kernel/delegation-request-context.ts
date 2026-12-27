@@ -60,4 +60,4 @@ export const NEEDS_PROJECT_METADATA = { needsProject: true } as const;
 
 /** The note Home leaves on a task it started without a project. */
 export const NEEDS_PROJECT_NOTE =
-	"Home started this without a project because the request pointed at none. Move it to a project to sort it.";
+	"Home started this in the Inbox area because the request pointed at no project. Move it to a project to sort it.";

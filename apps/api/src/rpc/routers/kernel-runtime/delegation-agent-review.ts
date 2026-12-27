@@ -160,7 +160,8 @@ export async function requestHomeDelegationAgentReview(
 			},
 			actor: { type: "system", id: "home" },
 			acceptedAt: input.requestedAt,
-			allowMissingProject: !projectId,
+			// Work with no project lands in the Inbox area.
+			applyHumanAcceptanceDefaults: true,
 		});
 	}
 	if (item.disposition !== "accepted") {

@@ -13,6 +13,7 @@ import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
 import {
 	noOpenCheck,
 	createReviewStep,
+	reviewProjectStatements,
 } from "@tedix/db/queries/work-items/review-steps";
 import { reviewEvent } from "./review-event";
 import {
@@ -214,6 +215,7 @@ export async function changePendingWorkReviewPolicy(
 		}),
 		...(replacementId
 			? [
+					...reviewProjectStatements(db, item, at),
 					createReviewStep(
 						db,
 						{ ...item, reviewPolicy: policy },

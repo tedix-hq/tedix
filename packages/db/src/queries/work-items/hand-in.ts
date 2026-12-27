@@ -37,6 +37,7 @@ import { reviewEvent } from "./review-event";
 import {
 	noOpenCheck,
 	createReviewStep,
+	reviewProjectStatements,
 	latestReviewDelivery,
 } from "@tedix/db/queries/work-items/review-steps";
 import { textOf } from "./review-verification";
@@ -191,6 +192,7 @@ export async function decideEscalatedWorkReview(
 		}),
 		...(checkId && delivery
 			? [
+					...reviewProjectStatements(db, item, at),
 					createReviewStep(db, item, {
 						checks,
 						id: checkId,
@@ -294,6 +296,8 @@ export async function openHistoricalWorkCheck(
 		);
 
 	const id = crypto.randomUUID();
+	const [project] = reviewProjectStatements(db, parent, at);
+	if (project) await db.batch([project]);
 	const [opened] = await db.batch([
 		createReviewStep(db, parent, {
 			checks,

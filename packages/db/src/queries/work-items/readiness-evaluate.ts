@@ -147,6 +147,10 @@ export function evaluateWorkItemReadiness(
 						: "run_blocked"
 				: "deferred";
 		}
+	} else if (item.executorType === "external_agent" && !item.projectId) {
+		// The runners skip it, so it must not read as Ready.
+		state = "evaluation_required";
+		detail = "No runner takes Work without a project. Move it to a project.";
 	} else if (item.executorId === "any-local" && facts.reassignmentWait) {
 		state = "evaluation_required";
 		detail = facts.reassignmentWait;

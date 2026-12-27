@@ -76,7 +76,9 @@ describe("Home delegation and the project a request points at", () => {
 		expect(await f.work()).toEqual([
 			{
 				disposition: "accepted",
-				project_id: null,
+				project_id: (
+					await f.engine.query("SELECT id FROM projects WHERE key='INBOX'")
+				).rows[0]!.id,
 				accountable_owner_type: "tedi",
 				accountable_owner_id: "tedi-cfo",
 				needsProject: true,
@@ -88,7 +90,9 @@ describe("Home delegation and the project a request points at", () => {
 				(row) => String(row.body),
 			),
 		).toEqual(
-			expect.arrayContaining([expect.stringContaining("without a project")]),
+			expect.arrayContaining([
+				expect.stringContaining("pointed at no project"),
+			]),
 		);
 	});
 

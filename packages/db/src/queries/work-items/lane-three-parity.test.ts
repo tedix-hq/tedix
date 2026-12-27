@@ -962,7 +962,6 @@ describe("Work lifecycle and cases on Postgres", () => {
 		const detail = "Waiting for an executor with orchard inventory access";
 		await db.insert(workItems).values({
 			...maintenanceWork(workItemId),
-			projectId: null,
 			executorType: "external_agent",
 			executorId: "any-local",
 			dispatchState: "ready",

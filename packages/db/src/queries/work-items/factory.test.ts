@@ -875,7 +875,9 @@ describe("artifact-neutral work factory", () => {
 			"executor-wait",
 		]);
 		await engine.exec(`
-			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready';
+			INSERT INTO projects (id, org_id, key, name, created_at)
+				VALUES ('area', 'org', 'AREA', 'Area', '2026-08-20T09:00:00.000Z');
+			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready', project_id='area', admission_spec_revision='filed-' || id, version=version+1;
 			UPDATE work_items SET start_at='2026-08-21T09:00:00.000Z' WHERE id='dated';
 			UPDATE work_items SET dispatch_state='held' WHERE id='held';
 			UPDATE work_items SET metadata = jsonb_build_object('runBlock', jsonb_build_object(

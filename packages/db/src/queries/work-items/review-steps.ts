@@ -1,5 +1,6 @@
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import { workAttempts, workItems } from "../../schema-pg/core";
+import { buildInboxProjectStatements } from "../projects/crud";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { and, desc, eq, getColumns, inArray, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -23,6 +24,20 @@ import {
 } from "@tedix/db/queries/work-items/review-findings";
 
 type ReviewStep = "check" | "fix";
+
+/**
+ * A check of Work with no project lands in the Inbox area, so a runner can take
+ * it. Put these ahead of the step in its batch.
+ */
+export function reviewProjectStatements(
+	db: DbQueryClient,
+	work: { orgId: string; projectId: string | null },
+	at: string,
+) {
+	return work.projectId
+		? []
+		: [buildInboxProjectStatements(db, work.orgId, at).insert];
+}
 
 /**
  * True when the original has no open check step. A Check of a published change
@@ -354,7 +369,13 @@ export function insertReviewWork(
 					objectiveId: items.objectiveId,
 					workClass: items.workClass,
 					purposeExceptionExpiresAt: items.purposeExceptionExpiresAt,
-					projectId: items.projectId,
+					projectId: parent.projectId
+						? items.projectId
+						: buildInboxProjectStatements(
+								db,
+								parent.orgId,
+								row.at,
+							).projectId.as("project_id"),
 					parentWorkItemId: items.id,
 					executorType: sql<WorkItem["executorType"]>`${row.executorType}`.as(
 						"executor_type",

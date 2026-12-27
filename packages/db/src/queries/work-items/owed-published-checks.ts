@@ -19,7 +19,11 @@ import {
 } from "./published-without-review";
 import { reviewEvent } from "./review-event";
 import { postedReviewFindings, reviewDue } from "./review-findings";
-import { createReviewStep, latestReviewDelivery } from "./review-steps";
+import {
+	createReviewStep,
+	reviewProjectStatements,
+	latestReviewDelivery,
+} from "./review-steps";
 import { textOf } from "./review-verification";
 import { workReviewPolicy } from "./work-review-policy";
 
@@ -227,6 +231,7 @@ async function openOwedCheck(
 			.returning({ id: items.id }),
 		...(checkId
 			? [
+					...reviewProjectStatements(db, original, at),
 					replacementCheck(db, original, {
 						id: checkId,
 						commits: owed,

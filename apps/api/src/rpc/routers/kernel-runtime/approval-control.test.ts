@@ -728,7 +728,7 @@ describe("Home plan Work promotion", () => {
 			{
 				id: first.assignments[0]?.workItemId,
 				disposition: "accepted",
-				project_id: null,
+				project_id: expect.any(String),
 				needsProject: true,
 			},
 		]);

@@ -143,7 +143,8 @@ export async function promoteHomePlanAssignments(
 				},
 				actor: { type: "system", id: "home" },
 				acceptedAt: approvedAt,
-				allowMissingProject: !projectId,
+				// Work with no project lands in the Inbox area.
+				applyHumanAcceptanceDefaults: true,
 			});
 		await addWorkItemComment(context.db, {
 			id: crypto.randomUUID(),
