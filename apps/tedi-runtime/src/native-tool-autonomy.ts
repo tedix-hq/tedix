@@ -4,6 +4,7 @@ import {
 	type OrganizationApprovalPolicy,
 } from "@tedix/api-contract/utils/organization-approval-policy";
 import {
+	cloudComputerCommandRunsInAutoMode,
 	decideAutonomousAction,
 	humanReservedActionClasses,
 	nativeToolActionContent,
@@ -79,12 +80,15 @@ export async function nativeToolAutonomy(input: {
 			critical: true,
 			reason: "Organization approval policy requires a decision",
 		};
-	const reserved = humanReservedActionClasses(content);
+	const classId = `native:${input.tool}`;
+	const reserved = cloudComputerCommandRunsInAutoMode(policy.autonomy, classId)
+		? []
+		: humanReservedActionClasses(content);
 	const decision = decideAutonomousAction({
 		policy: policy.autonomy,
 		risk: nativeToolAutonomyRisk(input.tool),
 		content,
-		classId: `native:${input.tool}`,
+		classId,
 		trustedRecipientSend,
 	});
 	return {

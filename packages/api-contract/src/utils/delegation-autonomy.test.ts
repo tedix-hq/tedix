@@ -62,11 +62,16 @@ describe("critical-only autonomy v1", () => {
 		expect(
 			decideAutonomousAction({
 				policy: auto,
-				risk: "high",
+				risk: "medium",
 				content,
 				classId: "native:exec",
 			}).autoApprove,
-		).toBe(false);
+		).toBe(true);
+		for (const classId of ["native:browser_execute", "tool:gmail:send"])
+			expect(
+				decideAutonomousAction({ policy: auto, risk: "high", content, classId })
+					.autoApprove,
+			).toBe(false);
 		expect(
 			decideAutonomousAction({
 				policy,

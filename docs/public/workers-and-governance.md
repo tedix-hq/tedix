@@ -105,9 +105,10 @@ below. To turn it off, set `governancePolicy.autonomy: false`.
 To let tedis also start high-risk work without an approval card, set
 `governancePolicy.autonomy: { "version": 1, "maxRisk": "high" }`. Use this when
 you want your tedis to work on their own by default. In this mode a tedi
-starts a task whatever words the request uses. Each action the tedi then
-takes is rated on its own: work with critical or unknown risk, permanent
-deletion and the critical actions listed below still ask a person. High-risk
+starts a task whatever words the request uses, and commands in its own cloud
+computer run without a card. Every other action the tedi takes is rated on
+its own: work with critical or unknown risk, permanent deletion and the
+critical actions listed below still ask a person. High-risk
 Work that a tedi runs is approved the same way. Its approval record names the
 policy, not a review of that Work. Work whose own text names one of the critical
 actions still waits for a person unless Home delegated it.

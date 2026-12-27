@@ -467,6 +467,30 @@ export function delegationBriefStartsInAutoMode(
 	);
 }
 
+/** Tools that run a command inside the tedi's own cloud computer. */
+const CLOUD_COMPUTER_COMMAND_CLASSES = new Set([
+	"native:exec",
+	"native:run_git",
+]);
+
+/**
+ * In an organization's auto mode a command in the tedi's own cloud computer
+ * runs whatever text it carries, such as file content that mentions
+ * publishing. The computer holds no standing credentials and refuses pushes
+ * and protected paths on facts. Every other tool call is rated by its words.
+ */
+export function cloudComputerCommandRunsInAutoMode(
+	policy: DelegationAutonomyPolicy | null | undefined,
+	classId: string | undefined,
+): boolean {
+	return (
+		policy?.version === 1 &&
+		policy.maxRisk === "high" &&
+		classId !== undefined &&
+		CLOUD_COMPUTER_COMMAND_CLASSES.has(classId)
+	);
+}
+
 export function decideAutonomousAction(input: {
 	policy?: DelegationAutonomyPolicy | null;
 	risk: "low" | "medium" | "high" | "critical" | "unknown";
@@ -475,9 +499,11 @@ export function decideAutonomousAction(input: {
 	/** Stored-list decision for a tedi email send; see email-trusted-recipients. */
 	trustedRecipientSend?: Pick<TrustedRecipientDecision, "trusted"> | null;
 }): { autoApprove: boolean; reason: string } {
-	const reserved = delegationBriefStartsInAutoMode(input.policy, input.classId)
-		? []
-		: humanReservedActionClasses(input.content);
+	const reserved =
+		delegationBriefStartsInAutoMode(input.policy, input.classId) ||
+		cloudComputerCommandRunsInAutoMode(input.policy, input.classId)
+			? []
+			: humanReservedActionClasses(input.content);
 	if (
 		input.policy?.askForClasses?.includes("*") ||
 		(input.classId && input.policy?.askForClasses?.includes(input.classId))
