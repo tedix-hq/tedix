@@ -106,10 +106,10 @@ it("shows the permission save error inside the access dialog", async () => {
 	);
 });
 
-async function retryLoad(container: Element) {
+async function retryLoad(container: Element, label = "Try again") {
 	const retry = await vi.waitFor(() => {
 		const button = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Try again",
+			(button) => button.textContent === label,
 		);
 		assert(button);
 		return button;
@@ -142,7 +142,7 @@ it("shows granted scopes after retrying a failed load", async () => {
 	await withAccessDialog(client, null, async () => {
 		const scopes = await vi.waitFor(() => {
 			const section = document.querySelector(
-				'[aria-label="Capability scopes"]',
+				'[aria-label="Access for connected apps and agents"]',
 			);
 			assert(section);
 			return section;
@@ -150,7 +150,7 @@ it("shows granted scopes after retrying a failed load", async () => {
 		expect(scopes.querySelector('[role="status"]')).not.toBeNull();
 
 		await act(async () => initialLoad.resolve());
-		await retryLoad(scopes);
+		await retryLoad(scopes, "Try again");
 		await vi.waitFor(() => {
 			expect(scopes.textContent).toContain(grant.scope);
 		});

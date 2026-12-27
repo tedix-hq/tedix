@@ -123,7 +123,7 @@ export function EarnedAuthorityPanel({
 								render={<li />}
 							>
 								<span className="flex flex-wrap items-center gap-1.5">
-									<Badge variant="info">Granted by owner</Badge>
+									<Badge variant="info">Turned on by owner</Badge>
 									<Badge variant="outline">
 										{ENTRUSTMENT_LEVEL_LABELS[grant.level]}
 									</Badge>

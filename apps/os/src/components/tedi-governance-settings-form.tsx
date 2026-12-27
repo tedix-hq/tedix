@@ -40,7 +40,7 @@ export function GovernanceSettingsForm({
 		>
 			{(
 				[
-					["learningPolicyJson", "Learning policy"],
+					["learningPolicyJson", "Learning rules"],
 					["budgetsJson", "Budgets"],
 					["quietHoursJson", "Quiet hours"],
 				] as const
@@ -51,7 +51,7 @@ export function GovernanceSettingsForm({
 							field={field}
 							{...meta}
 							rows={4}
-							aria-label={`${label} JSON`}
+							aria-label={`${label} as JSON`}
 						/>
 					)}
 				</FormField>

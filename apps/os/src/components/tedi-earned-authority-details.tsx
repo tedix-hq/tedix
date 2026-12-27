@@ -60,7 +60,7 @@ export function ValidatedExperienceMeter({
 					{formatCount(experience.points)}
 					<span className="font-normal text-kumo-subtle">
 						{" / "}
-						{formatCount(experience.maxPoints)} validated experience
+						{formatCount(experience.maxPoints)} points from checked work
 					</span>
 				</Text>
 				<Badge variant={standingVariant(experience.standing)}>
@@ -69,12 +69,12 @@ export function ValidatedExperienceMeter({
 			</span>
 			<Progress
 				value={filled}
-				aria-label="Validated experience"
+				aria-label="Points from checked work"
 				data-filled={filled}
 			/>
 			<Text as="span" role="label" tone="secondary">
-				Points show how much checked work there is. They never grant a
-				permission by themselves.
+				Points show how much checked work there is. They never give a permission
+				by themselves.
 				{experience.truncated ? " Only the most recent work is counted." : ""}
 			</Text>
 		</Surface>
@@ -119,7 +119,7 @@ export function EntrustmentRow({ entrustment }: { entrustment: Entrustment }) {
 			<Text as="span" role="label" tone="secondary">
 				{activity.taskFamily} · {humanize(activity.riskLevel)} risk ·{" "}
 				{formatCount(scope.actions.length)}{" "}
-				{scope.actions.length === 1 ? "scoped action" : "scoped actions"} ·{" "}
+				{scope.actions.length === 1 ? "action allowed" : "actions allowed"} ·{" "}
 				{scope.environments.join(", ")}
 			</Text>
 			<Text as="span" role="label" tone="secondary">
@@ -131,20 +131,20 @@ export function EntrustmentRow({ entrustment }: { entrustment: Entrustment }) {
 						</time>
 					</>
 				) : (
-					"No expiry recorded"
+					"No end date"
 				)}
 				{" · next review "}
 				<time dateTime={entrustment.nextReviewAt}>
 					{absoluteTime(entrustment.nextReviewAt)}
 				</time>
-				{" · spend "}
+				{" · "}
 				{scope.spendPermission === "policy_bound"
-					? `policy-bound (${scope.budgetPolicyId})`
-					: "none"}
+					? "may spend within its budget"
+					: "may not spend money"}
 			</Text>
 			<Collapsible>
 				<CollapsibleDefaultTrigger>
-					Exact authority scope
+					Advanced: exactly what is allowed
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent keepMounted>
 					<dl className="m-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -170,7 +170,7 @@ export function EntrustmentRow({ entrustment }: { entrustment: Entrustment }) {
 						</dd>
 						<dt>
 							<Text as="span" role="label" tone="secondary">
-								Environments
+								Where
 							</Text>
 						</dt>
 						<dd className="m-0">
@@ -178,9 +178,23 @@ export function EntrustmentRow({ entrustment }: { entrustment: Entrustment }) {
 								{scope.environments.join(", ")}
 							</Text>
 						</dd>
+						{scope.spendPermission === "policy_bound" && (
+							<>
+								<dt>
+									<Text as="span" role="label" tone="secondary">
+										Budget
+									</Text>
+								</dt>
+								<dd className="m-0 break-all">
+									<Text as="span" role="label" tone="secondary">
+										{scope.budgetPolicyId}
+									</Text>
+								</dd>
+							</>
+						)}
 						<dt>
 							<Text as="span" role="label" tone="secondary">
-								Constraints
+								Limits
 							</Text>
 						</dt>
 						<dd className="m-0 break-all">
@@ -204,8 +218,8 @@ export function PromotionGaps({ gaps }: { gaps: readonly string[] }) {
 			<Alert variant="info">
 				<AlertTitle>Nothing missing that we can see</AlertTitle>
 				<AlertDescription>
-					Each new permission is still checked task by task before it is
-					granted. This page never grants one by itself.
+					Each new permission is still checked task by task before it is given.
+					This page never gives one by itself.
 				</AlertDescription>
 			</Alert>
 		);

@@ -284,7 +284,7 @@ it("requires settings access and confirmation to restore the selected revision",
 	expect(controlPlaneApi.rollbackPolicyPackRevision).not.toHaveBeenCalled();
 
 	const dialog = document.querySelector('[role="alertdialog"]');
-	await act(async () => buttonNamed(dialog, "Restore")?.click());
+	await act(async () => buttonNamed(dialog, "Restore these rules")?.click());
 	expect(
 		controlPlaneApi.rollbackPolicyPackRevision,
 	).toHaveBeenCalledExactlyOnceWith(

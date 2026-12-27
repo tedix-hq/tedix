@@ -25,27 +25,29 @@ export function MemberCapabilityScopes({
 	);
 
 	return (
-		<section aria-label="Capability scopes">
+		<section aria-label="Access for connected apps and agents">
 			<Text className="mb-2" role="label" tone="secondary">
-				The MCP scopes these permissions grant in Tedix OS. An app or agent this
-				member connects gets only the scopes they approve for it.
+				What this person can let a connected app or agent do. Each app or agent
+				gets only the access this person approves for it. The name in grey is
+				the one developers use.
 			</Text>
 			{scopesQuery.isPending ? (
 				<Skeleton
-					aria-label="Loading capability scopes"
+					aria-label="Loading the access list"
 					className="h-16"
 					role="status"
 				/>
 			) : scopesQuery.isError ? (
 				<LoadError
-					title="Capability scopes could not be loaded."
+					title="The access list could not be loaded."
 					error={scopesQuery.error}
+					retryLabel="Try again"
 					onRetry={() => scopesQuery.refetch()}
 					retrying={scopesQuery.isFetching}
 				/>
 			) : scopes.length === 0 ? (
 				<Text role="body" tone="secondary">
-					These permissions grant no capability scopes.
+					These permissions give connected apps and agents no access.
 				</Text>
 			) : (
 				<Surface className="p-3">

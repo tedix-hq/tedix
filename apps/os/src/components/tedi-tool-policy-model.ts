@@ -206,7 +206,8 @@ export const toolPolicyJsonSchema = z.object({
 		} catch {
 			context.addIssue({
 				code: "custom",
-				message: "Tool policy must be valid JSON.",
+				message:
+					"This is not valid JSON. Check for a missing comma, quote or bracket.",
 			});
 			return z.NEVER;
 		}
@@ -214,7 +215,7 @@ export const toolPolicyJsonSchema = z.object({
 		if (!parsed.success) {
 			context.addIssue({
 				code: "custom",
-				message: `Tool policy is not valid: ${toolPolicyIssues(parsed.error)}`,
+				message: `These tool rules cannot be saved: ${toolPolicyIssues(parsed.error)}`,
 			});
 			return z.NEVER;
 		}

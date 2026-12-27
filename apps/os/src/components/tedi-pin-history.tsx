@@ -25,17 +25,15 @@ import { tediPinHistoryQueryOptions } from "@/lib/query-options/tedis";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 const KIND_LABELS: Record<TediControlPlaneBindingHistory["kind"], string> = {
-	runtime_profile: "Agent settings profile",
-	policy_pack: "Policy pack",
-	workspace_template_set: "Workspace template set",
+	runtime_profile: "Settings",
+	policy_pack: "Rules",
+	workspace_template_set: "Workspace templates",
 };
 
 /** One plain sentence for a pin change. */
 export function describePinChange(entry: TediControlPlaneBindingHistory) {
 	const label = KIND_LABELS[entry.kind];
-	return entry.previousRevisionId
-		? `${label} updated to a new version`
-		: `${label} selected`;
+	return entry.previousRevisionId ? `${label} updated` : `${label} chosen`;
 }
 
 /**
@@ -58,6 +56,7 @@ export function TediPinHistory({ tediId }: { tediId: string }) {
 			<LoadError
 				title="Settings history could not be loaded"
 				error={history.error}
+				retryLabel="Try again"
 				onRetry={() => void history.refetch()}
 				retrying={history.isFetching}
 			/>
@@ -71,8 +70,8 @@ export function TediPinHistory({ tediId }: { tediId: string }) {
 					</EmptyMedia>
 					<EmptyTitle>No settings changes yet</EmptyTitle>
 					<EmptyDescription>
-						This tedi doesn’t use an agent settings profile, policy pack, or
-						workspace template set yet.
+						Nobody has chosen settings, rules or workspace templates for this
+						tedi yet.
 					</EmptyDescription>
 				</EmptyHeader>
 			</Empty>
@@ -111,8 +110,8 @@ export function TediPinHistory({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Settings history</SectionTitle>
 					<SectionDescription>
-						See when this tedi started using each version of its settings,
-						policies and workspace templates.
+						When this tedi's settings, rules and workspace templates were chosen
+						or updated.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

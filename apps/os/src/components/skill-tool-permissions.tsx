@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
 	PageSection,
@@ -18,14 +19,14 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const states = {
 	allowed: "Allowed",
-	ended: "Ended",
-	not_allowed: "Not allowed",
+	ended: "Permission ended",
+	not_allowed: "Asks each time",
 };
 
 const stateNotes = {
 	allowed: "This tedi can use it in this skill without asking each time.",
 	ended:
-		"The earlier permission no longer applies, for example because the skill was edited, someone withdrew it or its time ran out.",
+		"The earlier permission has ended, for example because the skill was edited, someone withdrew it or the 30 days ran out. A person must approve each use again.",
 	not_allowed: "A person must approve each use.",
 };
 
@@ -39,16 +40,16 @@ export function SkillToolPermissions({ skill }: { skill: SkillEntry }) {
 	return (
 		<PageSection aria-labelledby="tool-permissions">
 			<SectionTitle id="tool-permissions">
-				Destructive tool permissions
+				Tools that can change or delete things
 			</SectionTitle>
 			<SectionDescription>
-				These are the permissions recorded for this revision. Allow a tool for
-				30 days without asking on each run. Editing the skill or withdrawing
-				permission ends it sooner.
+				A person approves each use of these tools. An owner or admin can allow
+				one for 30 days instead. Editing the skill or withdrawing the permission
+				ends it sooner.
 			</SectionDescription>
 			{skill.tediId ? (
 				<Text role="body" className="m-0">
-					Tedi: {names[skill.tediId] ?? skill.tediId}
+					Tedi: {names[skill.tediId] ?? "Name not available"}
 				</Text>
 			) : (
 				<KumoSelect<string>
@@ -152,7 +153,7 @@ function PermissionRows({
 	if (query.isError || !tools)
 		return (
 			<LoadError
-				title="Could not read these permissions"
+				title="Could not load these permissions"
 				error={query.error}
 				onRetry={() => query.refetch()}
 				retrying={query.isFetching}
@@ -162,7 +163,7 @@ function PermissionRows({
 	if (!tools.length)
 		return (
 			<Text role="body" tone="secondary" className="m-0">
-				No destructive tools found for this revision.
+				This skill uses no tools that can change or delete things.
 			</Text>
 		);
 	return (
@@ -175,8 +176,17 @@ function PermissionRows({
 						<li
 							key={`${tool.namespace}.${tool.method}:${review?.toolId ?? ""}`}
 						>
-							<strong>{review?.title || inputLabel(tool.method)}</strong> in{" "}
-							{inputLabel(tool.namespace)} · {states[tool.status]}
+							<span className="flex flex-wrap items-center gap-2">
+								<span>
+									<strong>{review?.title || inputLabel(tool.method)}</strong> in{" "}
+									{inputLabel(tool.namespace)}
+								</span>
+								<Badge
+									variant={tool.status === "allowed" ? "success" : "outline"}
+								>
+									{states[tool.status]}
+								</Badge>
+							</span>
 							<p className="m-0">
 								It can change or delete information in{" "}
 								{inputLabel(tool.namespace)}. {stateNotes[tool.status]}
@@ -190,7 +200,7 @@ function PermissionRows({
 								<div className="flex flex-wrap items-center gap-3">
 									<span>
 										{review.account ??
-											"No verified account for this permission."}
+											"No connected account was found for this tool."}
 									</span>
 									{review.account &&
 										!review.consentId &&
@@ -207,7 +217,9 @@ function PermissionRows({
 											disabled={change.isPending || query.isFetching}
 											onClick={() => change.mutate(review)}
 										>
-											{review.consentId ? "Withdraw" : "Allow for 30 days"}
+											{review.consentId
+												? "Withdraw permission"
+												: "Allow for 30 days"}
 										</Button>
 									)}
 								</div>

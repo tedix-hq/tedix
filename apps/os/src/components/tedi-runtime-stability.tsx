@@ -40,10 +40,12 @@ function Group({ title, value }: { title: string; value: unknown }) {
 	const rows = facts(value);
 	return (
 		<div className="grid gap-1">
-			<h3 className="type-tedix-body font-semibold">{title}</h3>
+			<Text as="h3" role="label">
+				{title}
+			</Text>
 			{rows.length === 0 ? (
 				<Text role="body" tone="secondary">
-					This runtime did not report {title.toLowerCase()} details.
+					Nothing was reported for {title.toLowerCase()}.
 				</Text>
 			) : (
 				<dl className="flex flex-wrap gap-x-8 gap-y-2">
@@ -70,9 +72,8 @@ export function TediRuntimeStability({ tediId }: { tediId: string }) {
 	const stability = query.data?.stability;
 	const eventLoop = stability?.eventLoop
 		? {
-				"Slowest delay (ms)": stability.eventLoop.delayMaxMs,
-				"Typical worst delay, 99th percentile (ms)":
-					stability.eventLoop.delayP99Ms,
+				"Longest pause (ms)": stability.eventLoop.delayMaxMs,
+				"Pause that 99 in 100 stay under (ms)": stability.eventLoop.delayP99Ms,
 				"Share of time busy":
 					stability.eventLoop.elu === undefined
 						? undefined
@@ -82,11 +83,15 @@ export function TediRuntimeStability({ tediId }: { tediId: string }) {
 
 	return (
 		<PageSection aria-labelledby="tedi-runtime-title">
-			<SectionTitle id="tedi-runtime-title">Runtime</SectionTitle>
+			<SectionTitle id="tedi-runtime-title">How it is running</SectionTitle>
+			<SectionDescription>
+				Technical checks on the program that runs this tedi. They help when it
+				is slow or stops answering.
+			</SectionDescription>
 			{query.isPending && (
 				<div
 					role="status"
-					aria-label="Loading runtime checks"
+					aria-label="Loading the checks"
 					className="grid gap-3"
 				>
 					<Skeleton className="h-4 w-48 max-w-full" aria-hidden="true" />
@@ -96,24 +101,25 @@ export function TediRuntimeStability({ tediId }: { tediId: string }) {
 			)}
 			{query.isError && (
 				<LoadError
-					title="Runtime checks could not be loaded"
+					title="The checks could not be loaded"
 					error={query.error}
+					retryLabel="Try again"
 					onRetry={() => void query.refetch()}
 					retrying={query.isFetching}
 				/>
 			)}
 			{stability && (
 				<>
-					<SectionDescription>
-						Checked{" "}
+					<Text role="caption" tone="secondary">
+						Last checked{" "}
 						<time dateTime={stability.checkedAt}>
 							{formatDateTime(stability.checkedAt)}
 						</time>
-					</SectionDescription>
-					<Group title="Event loop" value={eventLoop} />
-					<Group title="Plugin hooks" value={stability.pluginHooks} />
+					</Text>
+					<Group title="Speed of response" value={eventLoop} />
+					<Group title="Add-ons" value={stability.pluginHooks} />
 					<Group title="Startup" value={stability.startup} />
-					<Group title="Tasks" value={stability.tasks} />
+					<Group title="Background jobs" value={stability.tasks} />
 				</>
 			)}
 		</PageSection>

@@ -14,36 +14,30 @@ export function deriveObservedPromotionGaps(
 ): string[] {
 	const blockers: string[] = [];
 	if (!profile.activeRole) {
-		blockers.push(
-			"Assign a role track before considering career-stage movement.",
-		);
+		blockers.push("Give this tedi a role first.");
 	}
 	if (profile.validatedExperience.creditedOpportunities === 0) {
-		blockers.push(
-			"No independently verified, non-trivial held-out work has earned experience yet.",
-		);
+		blockers.push("None of its work has been checked by someone else yet.");
 	}
 	if (profile.validatedExperience.standing === "contested") {
 		blockers.push(
-			"Resolve the negative records through independently verified remediation.",
+			"Some of its work had problems. Fix them and have the fix checked by someone else.",
 		);
 	}
 	if (profile.validatedExperience.standing === "blocked") {
 		blockers.push(
-			"A policy violation blocks promotion until an owner resolves and recertifies it.",
+			"It broke a rule. An owner has to settle that before it can earn more.",
 		);
 	}
 	if (profile.validatedExperience.truncated) {
 		blockers.push(
-			"Only part of the record is shown; review all of it before promotion.",
+			"Only the most recent work is counted here. Look at all of it before giving more permissions.",
 		);
 	}
 	if (
 		profile.entrustments.every((entry) => entry.effectiveStatus !== "active")
 	) {
-		blockers.push(
-			"No active task-specific entrustment demonstrates earned operating scope.",
-		);
+		blockers.push("It has no earned permission in use right now.");
 	}
 	return blockers;
 }
@@ -68,12 +62,12 @@ export function sortEntrustments(
 }
 
 export const ENTRUSTMENT_LEVEL_LABELS: Record<Entrustment["level"], string> = {
-	observe: "Observe",
-	recommend: "Recommend",
-	execute_preapproved: "Execute pre-approved",
-	execute_reviewed: "Execute with review",
-	autonomous: "Autonomous",
-	delegate: "May delegate",
+	observe: "Observes only",
+	recommend: "Makes recommendations",
+	execute_preapproved: "Acts with prior approval",
+	execute_reviewed: "Acts, then is reviewed",
+	autonomous: "Acts independently",
+	delegate: "May hand work to others",
 };
 
 export const ENTRUSTMENT_STATUS_VARIANTS: Record<

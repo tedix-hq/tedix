@@ -27,12 +27,14 @@ export function MemberRolePermissions({
 }) {
 	return (
 		<Collapsible>
-			<CollapsibleDefaultTrigger>Role permissions</CollapsibleDefaultTrigger>
+			<CollapsibleDefaultTrigger>
+				What this role can do
+			</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
 				<Surface className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
 					{permissions.length === 0 ? (
 						<Text role="body" tone="secondary">
-							This role grants no permissions.
+							This role has no permissions.
 						</Text>
 					) : (
 						PERMISSION_GROUPS.map((group) => {

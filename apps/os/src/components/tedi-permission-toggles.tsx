@@ -35,11 +35,12 @@ export const PERMISSION_LEVEL_LABELS: Record<
 /** Why a permission is on or off, in the words the Team page shows. */
 export function permissionStateLabel(permission: TediPermission): string {
 	if (permission.source === "earned") return "Earned";
-	if (permission.source === "granted") return "Granted by owner";
+	if (permission.source === "granted") return "Turned on by owner";
 	if (permission.ownerSetting?.setting === "removed") {
 		return "Earned, turned off by owner";
 	}
-	if (permission.earned) return `Off, earned grant ${permission.earned.status}`;
+	if (permission.earned)
+		return `Off, earned permission ${permission.earned.status}`;
 	return "Off, not earned yet";
 }
 
@@ -171,6 +172,7 @@ export function TediPermissionToggles({
 				<LoadError
 					title="Permissions are unavailable"
 					error={permissions.error}
+					retryLabel="Try again"
 					onRetry={() => void permissions.refetch()}
 					retrying={permissions.isFetching}
 				/>

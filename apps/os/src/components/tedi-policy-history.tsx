@@ -76,12 +76,12 @@ export function restoreUnavailableReason({
 	current: PolicyPack;
 	newest: PolicyPack | undefined;
 }): string | null {
-	if (!canManage) return "Only an owner or admin can restore an older version.";
+	if (!canManage) return "Only an owner or admin can restore earlier rules.";
 	if (current.scope !== "organization") {
-		return "This tedi uses a policy pack shared by Tedix. You can review its history here, but only Tedix can change it.";
+		return "These rules are shared by Tedix. You can see how they changed here, but only Tedix can change them.";
 	}
 	if (newest && newest.id !== current.id) {
-		return `This tedi is on version ${formatCount(current.version)}, but version ${formatCount(newest.version)} is newer. A restore starts from the newest version, so it is not offered here.`;
+		return `This tedi does not follow the newest rules, which were saved ${absoluteTime(newest.publishedAt)}. Restoring starts from the newest rules, so it is not offered here.`;
 	}
 	return null;
 }
@@ -137,7 +137,7 @@ export function TediPolicyHistory({
 				targetRevisionId: input.target.id,
 				tediId,
 				expectedVersion: input.current.version,
-				changeSummary: `Restored version ${input.target.version} for ${tediName}`,
+				changeSummary: `Restored the rules saved ${absoluteTime(input.target.publishedAt)} for ${tediName}`,
 			}),
 		onSuccess: (revision) => {
 			setRestoreTarget(null);
@@ -157,15 +157,16 @@ export function TediPolicyHistory({
 	let body: ReactNode;
 	if (tedi.isPending || (policyPackId !== null && revisions.isPending)) {
 		body = (
-			<div role="status" aria-label="Loading policy history">
+			<div role="status" aria-label="Loading rules history">
 				<ListSkeleton rows={2} />
 			</div>
 		);
 	} else if (tedi.isError) {
 		body = (
 			<LoadError
-				title="The policy history could not be loaded"
+				title="The rules history could not be loaded"
 				error={tedi.error}
+				retryLabel="Try again"
 				onRetry={() => void tedi.refetch()}
 				retrying={tedi.isFetching}
 			/>
@@ -173,8 +174,8 @@ export function TediPolicyHistory({
 	} else if (policyPackId === null) {
 		body = (
 			<PolicyHistoryEmpty
-				title="No policy pack"
-				description="This tedi has no policy pack, so there is no history to show."
+				title="No rules chosen yet"
+				description="Nobody has chosen a set of rules for this tedi, so there is no history to show."
 			/>
 		);
 	} else if (revisions.isError) {
@@ -182,10 +183,11 @@ export function TediPolicyHistory({
 			<LoadError
 				title={
 					isAuthorizationError(revisions.error)
-						? "Only an owner or admin can see this tedi's policy history"
-						: "The policy history could not be loaded"
+						? "Only an owner or admin can see this tedi's rules history"
+						: "The rules history could not be loaded"
 				}
 				error={revisions.error}
+				retryLabel="Try again"
 				onRetry={() => void revisions.refetch()}
 				retrying={revisions.isFetching}
 			/>
@@ -193,21 +195,21 @@ export function TediPolicyHistory({
 	} else if (!current) {
 		body = (
 			<PolicyHistoryEmpty
-				title="Policy pack not found"
-				description="This tedi points to a policy pack version that could not be found."
+				title="These rules could not be found"
+				description="The rules this tedi follows are missing from the history. Reload the page to check again."
 			/>
 		);
 	} else {
 		body = (
 			<>
 				<Text as="span" role="label" tone="secondary">
-					{current.name} · {formatCount(list.length)}{" "}
-					{list.length === 1 ? "version" : "versions"}. Tick two to see what
-					changed between them.
+					{current.name} · saved {formatCount(list.length)}{" "}
+					{list.length === 1 ? "time" : "times"}, newest first. Tick two to see
+					what changed between them.
 				</Text>
 				<ul
 					className="m-0 grid list-none gap-1.5 p-0"
-					aria-label="Policy versions"
+					aria-label="Saved rules, newest first"
 				>
 					{list.map((revision) => {
 						const source = revision.rollbackOfRevisionId
@@ -223,7 +225,7 @@ export function TediPolicyHistory({
 							>
 								<Checkbox
 									className="mt-0.5"
-									aria-label={`Compare version ${revision.version}`}
+									aria-label={`Compare the rules saved ${absoluteTime(time)}`}
 									checked={compared.includes(revision.id)}
 									onCheckedChange={(checked) =>
 										setCompared((prev) =>
@@ -234,7 +236,7 @@ export function TediPolicyHistory({
 								<span className="grid min-w-0 flex-1 gap-0.5">
 									<span className="flex min-w-0 flex-wrap items-center gap-1.5">
 										<Text as="strong" role="body" tone="strong" weight="medium">
-											Version {formatCount(revision.version)}
+											Saved <time dateTime={time}>{absoluteTime(time)}</time>
 										</Text>
 										{revision.id === current.id && (
 											<Badge variant="success">In use by {tediName}</Badge>
@@ -242,21 +244,15 @@ export function TediPolicyHistory({
 										{revision.rollbackOfRevisionId && (
 											<Badge variant="outline">
 												{source
-													? `Restored from version ${formatCount(source.version)}`
+													? `Restored from ${absoluteTime(source.publishedAt)}`
 													: "Restored"}
 											</Badge>
 										)}
 									</span>
 									<Text as="span" role="label" tone="secondary">
-										{revision.changeSummary ?? "No change summary"}
-										{time ? (
-											<>
-												{" · "}
-												<time dateTime={time} title={absoluteTime(time)}>
-													{relativeTime(time)}
-												</time>
-											</>
-										) : null}
+										{revision.changeSummary ?? "No note about what changed"}
+										{" · "}
+										{relativeTime(time)}
 									</Text>
 								</span>
 								{unavailable === null && revision.version < current.version && (
@@ -284,8 +280,7 @@ export function TediPolicyHistory({
 				{restored && (
 					<p role="status" className="m-0">
 						<Text as="span" role="label" tone="secondary">
-							Restored as version {formatCount(restored.version)}. {tediName}{" "}
-							now uses it.
+							Rules restored. {tediName} follows them now.
 						</Text>
 					</p>
 				)}
@@ -294,7 +289,7 @@ export function TediPolicyHistory({
 						<PolicyDiff
 							from={comparedPair[0]}
 							to={comparedPair[1]}
-							label={`Changes from version ${formatCount(comparedPair[0].version)} to version ${formatCount(comparedPair[1].version)}`}
+							label={`What changed between ${absoluteTime(comparedPair[0].publishedAt)} and ${absoluteTime(comparedPair[1].publishedAt)}`}
 						/>
 					</Surface>
 				)}
@@ -303,9 +298,9 @@ export function TediPolicyHistory({
 					onOpenChange={(open) => {
 						if (!open) setRestoreTarget(null);
 					}}
-					title={`Restore version ${restoreTarget?.version ?? ""} for ${tediName}?`}
-					description={`The rules from version ${restoreTarget?.version ?? ""} are published as a new version ${current.version + 1}, and ${tediName} moves to it. Other tedis keep the version they use now. These are the changes from what ${tediName} uses today:`}
-					confirmLabel="Restore"
+					title={`Restore earlier rules for ${tediName}?`}
+					description={`The rules saved ${restoreTarget ? absoluteTime(restoreTarget.publishedAt) : ""} are saved again as the newest rules, and ${tediName} follows them. Other tedis keep the rules they follow now. This is what changes for ${tediName}:`}
+					confirmLabel="Restore these rules"
 					pendingLabel="Restoring…"
 					retryLabel="Try again"
 					isPending={restore.isPending}
@@ -319,7 +314,7 @@ export function TediPolicyHistory({
 						<PolicyDiff
 							from={current}
 							to={restoreTarget}
-							label={`Changes from version ${formatCount(current.version)} to version ${formatCount(restoreTarget.version)}`}
+							label="Compared with the rules in use today"
 						/>
 					)}
 				</ConfirmDialog>
@@ -331,10 +326,10 @@ export function TediPolicyHistory({
 		<PageSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Policy history</SectionTitle>
+					<SectionTitle>Rules history</SectionTitle>
 					<SectionDescription>
-						Each saved version of the policy rules this tedi follows. Compare
-						two versions, or restore an older one for this tedi.
+						Every time the rules this tedi follows were saved. Compare two of
+						them, or restore earlier rules for this tedi.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

@@ -60,29 +60,29 @@ export function describeTediChange(event: TrailEvent): string {
 				: `Turned a permission ${verb}`;
 		}
 		case "tedi.policy_pack.pinned": {
-			const version =
-				typeof meta.version === "number" ? ` version ${meta.version}` : "";
 			const reason = text(meta.changeReason);
-			const verb = text(meta.restoredFromRevisionId) ? "Restored" : "Pinned";
-			return `${verb} policy pack${version}${reason ? ` — ${reason}` : ""}`;
+			const change = text(meta.restoredFromRevisionId)
+				? "Restored earlier rules"
+				: "Changed the rules this tedi follows";
+			return `${change}${reason ? ` — ${reason}` : ""}`;
 		}
 		case "tedi.governance.updated":
 			if (meta.autonomy === "gated")
-				return "Changed governance: actions need approval";
+				return "Changed approvals: it now asks before it acts";
 			if (meta.autonomy === "autonomous")
-				return "Changed governance: acts without approval";
-			return "Changed governance settings";
+				return "Changed approvals: it now acts without asking";
+			return "Changed the approval settings";
 		default:
 			return "Changed this tedi's settings";
 	}
 }
 
 const ACTOR_KINDS: Partial<Record<TrailEvent["actorType"], string>> = {
-	user: "Member",
-	tedi: "Tedi",
-	api_key: "API key",
-	m2m: "App",
-	external_agent: "Agent",
+	user: "A member",
+	tedi: "A tedi",
+	api_key: "An API key",
+	m2m: "An app",
+	external_agent: "An agent",
 };
 
 /** Who made the change, by name when the directory knows them. */
@@ -97,8 +97,7 @@ export function tediChangeActor(
 		return tediNames[event.actorId]!;
 	if (event.actorType === "service" || event.actorType === "kernel")
 		return "Tedix";
-	const kind = ACTOR_KINDS[event.actorType] ?? "Someone";
-	return `${kind} ${event.actorId.slice(0, 8)}`;
+	return ACTOR_KINDS[event.actorType] ?? "Someone";
 }
 
 function TrailEmpty() {
@@ -108,9 +107,9 @@ function TrailEmpty() {
 				<EmptyMedia variant="icon">
 					<ClockCounterClockwise size={20} />
 				</EmptyMedia>
-				<EmptyTitle>No changes recorded</EmptyTitle>
+				<EmptyTitle>No changes yet</EmptyTitle>
 				<EmptyDescription>
-					Nobody has changed this tedi's permissions, policy pack, or governance
+					Nobody has changed this tedi's permissions, rules or approval settings
 					yet.
 				</EmptyDescription>
 			</EmptyHeader>
@@ -139,10 +138,10 @@ export function TediChangeTrail({ tediId }: { tediId: string }) {
 	} else if (trail.isError && isAuthorizationError(trail.error)) {
 		body = (
 			<Alert variant="info" data-access-note="">
-				<AlertTitle>Recent changes are in the audit log</AlertTitle>
+				<AlertTitle>You cannot see who changed this tedi</AlertTitle>
 				<AlertDescription>
-					You need permission to read the audit log to see who changed this
-					tedi. Ask an owner or admin if you need it.
+					This list comes from the audit log, and you do not have access to it.
+					Ask an owner or admin if you need it.
 				</AlertDescription>
 			</Alert>
 		);
@@ -151,6 +150,7 @@ export function TediChangeTrail({ tediId }: { tediId: string }) {
 			<LoadError
 				title="Recent changes could not be loaded"
 				error={trail.error}
+				retryLabel="Try again"
 				onRetry={() => void trail.refetch()}
 				retrying={trail.isFetching}
 			/>
@@ -191,7 +191,7 @@ export function TediChangeTrail({ tediId }: { tediId: string }) {
 				<SectionHeading>
 					<SectionTitle>Recent changes</SectionTitle>
 					<SectionDescription>
-						Who changed this tedi's permissions, policy pack, or governance, and
+						Who changed this tedi's permissions, rules or approval settings, and
 						when.
 					</SectionDescription>
 				</SectionHeading>

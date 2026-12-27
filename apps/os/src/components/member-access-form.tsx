@@ -107,7 +107,7 @@ export function MemberAccessForm({
 
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						Additional permissions
+						Extra permissions for this person
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<Text className="mb-2" role="label" tone="secondary">
@@ -116,7 +116,7 @@ export function MemberAccessForm({
 						</Text>
 						{overrides.length === 0 && !canManage ? (
 							<Text role="body" tone="secondary">
-								No additional permissions.
+								This person has no extra permissions.
 							</Text>
 						) : (
 							<Surface className="grid grid-cols-1 gap-1.5 p-3 sm:grid-cols-2">
@@ -159,7 +159,7 @@ export function MemberAccessForm({
 
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
-						Capability scopes
+						Access for connected apps and agents
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent keepMounted>
 						<MemberCapabilityScopes

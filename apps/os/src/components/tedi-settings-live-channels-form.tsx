@@ -26,18 +26,18 @@ const DM_POLICY_OPTIONS: ReadonlyArray<{
 }> = [
 	{
 		value: "allowlist",
-		label: "Allowlist",
-		help: "Only listed users get the tedi's full tool set. Everyone else gets a short reply only: no tools, nothing is learned.",
+		label: "Only people I list",
+		help: "Only the people you list can use everything this tedi can do. Everyone else gets a short reply: the tedi uses no tools and remembers nothing.",
 	},
 	{
 		value: "open",
-		label: "Open",
-		help: "Anyone can message. Unverified senders get a short reply only: no tools, nothing is learned.",
+		label: "Anyone",
+		help: "Anyone can message. People the tedi cannot verify get a short reply: it uses no tools and remembers nothing.",
 	},
 	{
 		value: "disabled",
-		label: "Disabled",
-		help: "Direct messages are dropped without a reply.",
+		label: "Off",
+		help: "The tedi does not answer direct messages.",
 	},
 ];
 
@@ -48,23 +48,23 @@ const GROUP_POLICY_OPTIONS: ReadonlyArray<{
 }> = [
 	{
 		value: "allowlist",
-		label: "Allowlist",
-		help: "Only listed group members get the tedi's full tool set. Everyone else gets a short reply only: no tools, nothing is learned.",
+		label: "Only people I list",
+		help: "Only the group members you list can use everything this tedi can do. Everyone else gets a short reply: the tedi uses no tools and remembers nothing.",
 	},
 	{
 		value: "open",
-		label: "Open",
-		help: "Anyone in a group can message. Unverified senders get a short reply only: no tools, nothing is learned.",
+		label: "Anyone",
+		help: "Anyone in a group can message. People the tedi cannot verify get a short reply: it uses no tools and remembers nothing.",
 	},
 	{
 		value: "disabled",
-		label: "Disabled",
-		help: "Group messages are dropped without a reply.",
+		label: "Off",
+		help: "The tedi does not answer in groups.",
 	},
 ];
 
 const ALLOW_FROM_HELP =
-	"Enter one numeric Telegram user ID per line. Replace any saved @usernames with user IDs to grant trust.";
+	"Enter one Telegram user ID per line. It is a number, not an @username: replace any saved @usernames with user IDs.";
 
 function policyHelp<T extends string>(
 	options: ReadonlyArray<{ value: T; help: string }>,
@@ -133,8 +133,8 @@ export function LiveChannelsForm({
 						label="Bot token"
 						description={
 							canReadSecrets
-								? "Leave blank to preserve the current credential."
-								: "Credential presence is unknown."
+								? "Leave blank to keep the token that is already saved."
+								: "You do not have access to see whether a token is saved."
 						}
 					>
 						{(field, meta) => (
@@ -147,9 +147,7 @@ export function LiveChannelsForm({
 										aria-describedby={meta.descriptionId}
 										aria-errormessage={meta.errorId}
 										placeholder={
-											canReadSecrets
-												? "Enter a replacement token"
-												: "Credential presence unknown"
+											canReadSecrets ? "Paste a new token" : "Hidden"
 										}
 										disabled={!canManageSecrets}
 										value={field.state.value}
@@ -200,7 +198,7 @@ export function LiveChannelsForm({
 								<FormField
 									form={form}
 									name={`${channel}.allowFrom`}
-									label="Trusted direct-message senders"
+									label="People it trusts in direct messages"
 									description={ALLOW_FROM_HELP}
 								>
 									{(field, meta) => (
@@ -236,7 +234,7 @@ export function LiveChannelsForm({
 								<FormField
 									form={form}
 									name={`${channel}.groupAllowFrom`}
-									label="Trusted group members"
+									label="People it trusts in groups"
 									description={ALLOW_FROM_HELP}
 								>
 									{(field, meta) => (
@@ -252,7 +250,7 @@ export function LiveChannelsForm({
 									form={form}
 									name={`${channel}.requireMention`}
 									label="Reply in groups only when mentioned"
-									description="On: group messages that do not mention the bot are dropped. Off: the tedi reads every group message."
+									description="On: the tedi ignores group messages that do not mention it. Off: the tedi reads every group message."
 									orientation="horizontal"
 								>
 									{(field, meta) => (

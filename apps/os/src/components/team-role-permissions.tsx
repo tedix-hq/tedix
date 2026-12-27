@@ -74,7 +74,7 @@ function PermissionBadges({
 	if (described.length === 0) {
 		return (
 			<Text role="label" tone="secondary">
-				This role grants no permissions.
+				This role has no permissions.
 			</Text>
 		);
 	}
@@ -88,7 +88,7 @@ function PermissionBadges({
 						{inGroup.map((entry) => (
 							<Badge
 								key={entry.permission}
-								title={`${entry.permission} — ${entry.description}`}
+								title={entry.description}
 								variant="outline"
 							>
 								{entry.label}
@@ -133,8 +133,8 @@ export function RolePermissionsMatrix() {
 			<div className="max-lg:hidden">
 				<Table
 					className="min-w-[920px]"
-					scrollLabel="Organization role permissions"
-					aria-label="Organization role permissions"
+					scrollLabel="What each role can do"
+					aria-label="What each role can do"
 				>
 					<TableHeader>
 						<TableRow>
@@ -142,7 +142,7 @@ export function RolePermissionsMatrix() {
 								Role
 							</TableHead>
 							<TableHead className="min-w-44">Responsibility</TableHead>
-							<TableHead className="min-w-96">Granted permissions</TableHead>
+							<TableHead className="min-w-96">What they can do</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -184,10 +184,7 @@ export function RolePermissionsMatrix() {
 					</TableBody>
 				</Table>
 			</div>
-			<div
-				className="grid gap-4 lg:hidden"
-				aria-label="Organization role summaries"
-			>
+			<div className="grid gap-4 lg:hidden" aria-label="What each role can do">
 				{ASSIGNABLE_ROLES.map((role) => {
 					const details = ROLE_METADATA[role];
 					return (
@@ -219,16 +216,16 @@ export function CapabilityScopeReference() {
 		<>
 			<div className="max-lg:hidden">
 				<Table
-					scrollLabel="MCP capability scopes"
-					aria-label="MCP capability scopes"
+					scrollLabel="Access for connected apps and agents"
+					aria-label="Access for connected apps and agents"
 				>
 					<TableHeader>
 						<TableRow>
 							<TableHead sticky="left" className="min-w-56">
-								Scope
+								Access
 							</TableHead>
-							<TableHead>Permits</TableHead>
-							<TableHead className="min-w-32">Granted to</TableHead>
+							<TableHead>What it allows</TableHead>
+							<TableHead className="min-w-32">Who can have it</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -263,7 +260,7 @@ export function CapabilityScopeReference() {
 			</div>
 			<div
 				className="grid gap-4 lg:hidden"
-				aria-label="MCP capability scope summaries"
+				aria-label="Access for connected apps and agents"
 			>
 				{CAPABILITY_SCOPES.map((scope) => {
 					const meta = CAPABILITY_SCOPE_METADATA[scope];
@@ -271,7 +268,7 @@ export function CapabilityScopeReference() {
 						<Surface
 							key={scope}
 							render={<section />}
-							aria-label={scope}
+							aria-label={meta.label}
 							className="grid min-w-0 gap-2 p-4"
 						>
 							<Text weight="medium">{meta.label}</Text>

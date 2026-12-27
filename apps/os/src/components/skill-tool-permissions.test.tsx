@@ -95,10 +95,10 @@ it("uses the reviewed account and revision, refreshes after a decision, and swit
 		await waitForText("Withdraw");
 		await act(async () => button()?.click());
 		expect(api.revokeSkillToolConsent).toHaveBeenCalledWith({ id: "receipt" });
-		await waitForText("Not allowed");
+		await waitForText("Asks each time");
 		api.role = "member";
 		render();
-		await waitForText("Ended");
+		await waitForText("Permission ended");
 		expect(button()).toBeNull();
 		expect(node.textContent).toContain(
 			"It can change or delete information in Files.",

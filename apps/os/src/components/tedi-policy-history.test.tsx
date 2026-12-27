@@ -18,11 +18,11 @@ it("shows added, removed, and changed values in the comparison", () => {
 		/>,
 	);
 
-	expect(markup).toContain('aria-label="Policy changes"');
-	expect(markup).toContain(">tools.allow<");
-	expect(markup).toContain("Now []");
+	expect(markup).toContain('aria-label="What changed"');
+	expect(markup).toContain(">Tools › allow<");
+	expect(markup).toContain("Now none");
 	expect(markup).toContain("Was 5");
-	expect(markup).toContain("false → true");
+	expect(markup).toContain("no → yes");
 });
 
 it("shows the caller's message for an empty comparison", () => {

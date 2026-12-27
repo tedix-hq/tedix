@@ -19,11 +19,10 @@ export function TeamRolesPanel() {
 		<div className="grid gap-8">
 			<Alert>
 				<LockKey aria-hidden />
-				<AlertTitle>Roles are fixed security boundaries</AlertTitle>
+				<AlertTitle>Tedix has four roles, and they cannot be edited</AlertTitle>
 				<AlertDescription>
-					Tedix exposes four organization roles so authorization stays
-					consistent across the product and identity provider. Assign a role to
-					each person on the Members tab.
+					A role decides what a person can see and change. Choose each person's
+					role on the Members tab.
 				</AlertDescription>
 			</Alert>
 
@@ -31,11 +30,11 @@ export function TeamRolesPanel() {
 				<CardHeader className="grid-cols-1">
 					<CardTitle className="flex items-center gap-2">
 						<ShieldCheck aria-hidden className="size-5" />
-						Organization roles
+						What each role can do
 					</CardTitle>
 					<CardDescription>
-						Capabilities come from the canonical Tedix role contract. They are
-						not customized per organization.
+						These are the same in every organization. To give one person
+						something extra, open them on the Members tab and add a permission.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
@@ -47,11 +46,12 @@ export function TeamRolesPanel() {
 				<CardHeader className="grid-cols-1">
 					<CardTitle className="flex items-center gap-2">
 						<Key aria-hidden className="size-5" />
-						MCP capability scopes
+						Access for connected apps and agents
 					</CardTitle>
 					<CardDescription>
-						What each scope permits when it is granted to an API key, an OAuth
-						client, or a tedi. Enforced on every MCP request.
+						What an API key, a connected app or a tedi can do with each kind of
+						access. Tedix checks it on every request. The name in grey is the
+						one developers use.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
@@ -60,9 +60,8 @@ export function TeamRolesPanel() {
 			</Card>
 
 			<Text className="leading-relaxed" role="label" tone="secondary">
-				Organization roles don’t grant permission to manage the organization
-				with the identity provider or to administer the Tedix platform. You
-				can’t grant those permissions here.
+				No role lets a person manage your sign-in provider or run Tedix itself.
+				That access cannot be given here.
 			</Text>
 		</div>
 	);

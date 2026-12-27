@@ -26,13 +26,18 @@ export function ToolPolicyJsonForm({
 	useEffect(() => form.reset({ json }), [form, json]);
 	return (
 		<SettingsForm
-			aria-label="Tool policy JSON"
+			aria-label="Tool rules as JSON"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
 		>
-			<FormField form={form} name="json" label="Tool policy JSON">
+			<FormField
+				form={form}
+				name="json"
+				label="Tool rules as JSON"
+				description="For developers. Saving here replaces the choices made with the controls."
+			>
 				{(field, meta) => (
 					<FormTextarea
 						field={field}
@@ -44,7 +49,7 @@ export function ToolPolicyJsonForm({
 				)}
 			</FormField>
 			<Button type="submit" disabled={disabled}>
-				Save tool policy
+				Save tool rules
 			</Button>
 		</SettingsForm>
 	);

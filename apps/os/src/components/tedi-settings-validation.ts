@@ -39,7 +39,7 @@ function jsonDocument(label: string) {
 }
 
 export const governanceSettingsSchema = z.object({
-	learningPolicyJson: jsonDocument("Learning policy"),
+	learningPolicyJson: jsonDocument("Learning rules"),
 	budgetsJson: jsonDocument("Budgets"),
 	quietHoursJson: jsonDocument("Quiet hours"),
 });

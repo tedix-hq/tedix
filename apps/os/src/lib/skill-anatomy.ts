@@ -76,34 +76,36 @@ export function deriveSkillAnatomy(
 	if (typeof source === "string" && source.trim().length > 0) {
 		const { steps, foundDynamic } = workflowSteps(source, WORKFLOW_SOURCE_PATH);
 		const notes: string[] = [
-			"Read from the saved source — steps run in the order the code reaches them, which is not always top to bottom.",
+			"Steps run in the order the code reaches them, which is not always top to bottom.",
 		];
 		if (steps.length === 0)
 			notes.push(
-				"No step calls were found in the saved source. The run still decides its own shape — recorded runs show what it actually did.",
+				"No steps were found in the saved code. Each run decides what to do; open a run to see what it did.",
 			);
 		if (foundDynamic)
 			notes.push(
-				"Steps tagged “named at run time” are named when the run executes, so one row can stand for many recorded steps. Where the code spells part of the name, … marks the part that changes; otherwise the row says what the step does.",
+				"A step tagged “named during the run” gets its name while the skill runs, so one row can stand for many steps in a run. Where the code spells part of the name, … marks the part that changes; otherwise the row says what the step does.",
 			);
 		if (steps.some((step) => step.repeated))
-			notes.push("Steps inside a loop can run once per iteration.");
+			notes.push("Steps tagged “repeats” can run more than once.");
 		if (steps.some((step) => step.conditional))
-			notes.push("Steps inside a branch only run when that branch is taken.");
+			notes.push(
+				"Steps tagged “only sometimes” run only when the code decides they are needed.",
+			);
 		if (steps.some((step) => step.parallel))
-			notes.push("Steps grouped under Promise.all can run at the same time.");
+			notes.push("Steps tagged “at the same time” can run together.");
 		notes.push(
-			"A step declared inside a helper runs each time that helper is called.",
+			"A step written inside a helper runs each time the code uses that helper.",
 		);
 		return { mode: "workflow", inputs, steps, notes };
 	}
 	const steps = instructionSteps(skill.content ?? "");
 	const notes: string[] = [
-		"This skill has no executable workflow — an assistant reads the instructions and follows them.",
+		"This skill has no code to run. An assistant reads the instructions and follows them.",
 	];
 	if (steps.length === 0)
 		notes.push(
-			"The instructions declare no numbered steps or sections; the assistant decides its own sequence.",
+			"The instructions list no numbered steps or sections, so the assistant decides its own order.",
 		);
 	return { mode: "instructions", inputs, steps, notes };
 }

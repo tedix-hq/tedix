@@ -63,7 +63,7 @@ describe("deriveSkillAnatomy", () => {
 			},
 		]);
 		expect(anatomy.notes).toContain(
-			"Steps inside a branch only run when that branch is taken.",
+			"Steps tagged “only sometimes” run only when the code decides they are needed.",
 		);
 	});
 

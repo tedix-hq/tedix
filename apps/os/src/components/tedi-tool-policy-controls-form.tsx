@@ -74,7 +74,7 @@ export function ToolPolicyControlsForm({
 
 	return (
 		<SettingsForm
-			aria-label="Tool policy"
+			aria-label="Tool rules"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();

@@ -30,20 +30,20 @@ const TERMINAL = new Set(["completed", "failed", "canceled"]);
 
 const KIND_LABEL: Record<SkillAnatomyStep["kind"], string> = {
 	action: "Step",
-	sleep: "Sleep",
-	sleep_until: "Sleep until",
-	wait: "Wait",
-	operation: "Call",
+	sleep: "Pause",
+	sleep_until: "Pause until a time",
+	wait: "Waits",
+	operation: "Helper",
 	instruction: "Instruction",
 };
 
 const KIND_SENTENCE: Record<SkillAnatomyStep["kind"], string> = {
 	action:
-		"A durable unit of work. The engine retries it on failure and keeps its result.",
-	sleep: "A durable pause; the run resumes after the delay.",
-	sleep_until: "A durable pause until a set time.",
-	wait: "Waits for an event — an approval, a signal, a reply — before continuing.",
-	operation: "A call on the workflow's step object.",
+		"One piece of work. If it fails, Tedix tries it again, and its result is kept.",
+	sleep: "A pause. The run continues after the delay.",
+	sleep_until: "A pause until a set time.",
+	wait: "Waits for something to happen, such as an approval or a reply, before continuing.",
+	operation: "A built-in helper the code uses between steps.",
 	instruction: "A written step the assistant follows.",
 };
 
@@ -62,16 +62,18 @@ function evidenceRun(runs: readonly SkillRunSummary[]) {
 
 function StepFacts({ step }: { step: SkillAnatomyStep }) {
 	const facts: string[] = [];
-	facts.push(`${step.sourcePath}:${step.line}`);
-	if (step.timeout) facts.push(`timeout ${step.timeout}`);
+	facts.push(`${step.sourcePath}, line ${step.line}`);
+	if (step.timeout) facts.push(`stops after ${step.timeout}`);
 	if (step.retryLimit != null)
 		facts.push(
-			step.retryLimit <= 0 ? "no retries" : `retries up to ${step.retryLimit}×`,
+			step.retryLimit <= 0
+				? "not tried again"
+				: `tried again up to ${step.retryLimit} times`,
 		);
-	if (step.eventType) facts.push(`event "${step.eventType}"`);
+	if (step.eventType) facts.push(`waits for “${step.eventType}”`);
 	if (step.sleepDuration) facts.push(`for ${step.sleepDuration}`);
-	if (step.hasRollback) facts.push("rollback handler");
-	if (step.sensitiveOutput) facts.push("output marked sensitive");
+	if (step.hasRollback) facts.push("can undo its work if the run fails");
+	if (step.sensitiveOutput) facts.push("its result is kept private");
 	if (step.nameExpression) facts.push(`name from ${step.nameExpression}`);
 	return (
 		<Text role="label" tone="mono-secondary" className="m-0 wrap-anywhere">
@@ -94,12 +96,12 @@ function StepEvidence({
 	if (step.dynamicName)
 		return (
 			<Text role="label" tone="secondary" className="m-0">
-				Named when the run executes — matched runs list it under its recorded
-				name.{" "}
+				This step gets its name while the skill runs, so a run lists it under
+				that name.{" "}
 				{run ? (
-					<Link href={runHref(run.id)}>See the latest run</Link>
+					<Link href={runHref(run.id)}>Open the latest run</Link>
 				) : (
-					"No runs recorded yet."
+					"This skill has not run yet."
 				)}
 			</Text>
 		);
@@ -112,29 +114,30 @@ function StepEvidence({
 	if (recorded && run)
 		return (
 			<Text role="label" tone="secondary" className="m-0">
-				Recorded {recorded.records > 1 ? `${recorded.records}× ` : ""}in the
+				Ran {recorded.records > 1 ? `${recorded.records} times ` : ""}in the
 				latest run
 				{recorded.durationMs
-					? `, ${formatDurationMs(recorded.durationMs)}`
+					? `, took ${formatDurationMs(recorded.durationMs)}`
 					: ""}
 				{recorded.outcome === "failure"
-					? ", ended in failure"
+					? ", and failed"
 					: recorded.outcome === "pending"
-						? ", still in progress"
+						? ", and is still running"
 						: ""}
-				. <Link href={runHref(run.id)}>See the run</Link>
+				. <Link href={runHref(run.id)}>Open the run</Link>
 			</Text>
 		);
 	if (run)
 		return (
 			<Text role="label" tone="secondary" className="m-0">
-				Not recorded in the latest run — it may be skipped by a branch or named
-				differently at run time. <Link href={runHref(run.id)}>See the run</Link>
+				Did not run in the latest run. It may have been skipped, or it got a
+				different name while the skill ran.{" "}
+				<Link href={runHref(run.id)}>Open the run</Link>
 			</Text>
 		);
 	return (
 		<Text role="label" tone="secondary" className="m-0">
-			No runs recorded yet.
+			This skill has not run yet.
 		</Text>
 	);
 }
@@ -181,13 +184,15 @@ function AnatomyStepRow({
 						</Text>
 						<Badge variant="secondary">{KIND_LABEL[step.kind]}</Badge>
 						{step.dynamicName ? (
-							<Badge variant="outline">named at run time</Badge>
+							<Badge variant="outline">named during the run</Badge>
 						) : null}
-						{step.repeated ? <Badge variant="outline">in a loop</Badge> : null}
+						{step.repeated ? <Badge variant="outline">repeats</Badge> : null}
 						{step.conditional ? (
-							<Badge variant="outline">in a branch</Badge>
+							<Badge variant="outline">only sometimes</Badge>
 						) : null}
-						{step.parallel ? <Badge variant="outline">parallel</Badge> : null}
+						{step.parallel ? (
+							<Badge variant="outline">at the same time</Badge>
+						) : null}
 					</span>
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent keepMounted>
@@ -198,17 +203,17 @@ function AnatomyStepRow({
 						<StepFacts step={step} />
 						{step.toolCalls.length > 0 ? (
 							<Text role="label" tone="secondary" className="m-0">
-								Calls {step.toolCalls.join(", ")}.
+								Uses these tools: {step.toolCalls.join(", ")}.
 							</Text>
 						) : null}
 						{step.usesModel ? (
 							<Text role="label" tone="secondary" className="m-0">
-								Asks a model to reason inside this step.
+								Asks an AI model to think in this step.
 							</Text>
 						) : null}
 						{step.usesNetwork ? (
 							<Text role="label" tone="secondary" className="m-0">
-								Makes a network request.
+								Contacts a website or an outside service.
 							</Text>
 						) : null}
 						<StepEvidence
@@ -257,17 +262,19 @@ export function SkillAnatomySection({
 		<PageSection aria-labelledby="skill-anatomy-title">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle id="skill-anatomy-title">Workflow anatomy</SectionTitle>
+					<SectionTitle id="skill-anatomy-title">
+						What this skill does, step by step
+					</SectionTitle>
 					<SectionDescription>
 						{anatomy.mode === "workflow"
-							? "What a run does, step by step — read from the saved source. Select a step for details."
-							: "What this skill asks an assistant to do — read from the saved instructions. Select a step for details."}
+							? "Read from the skill's saved code. Select a step to see its details."
+							: "Read from the skill's saved instructions. Select a step to see its details."}
 					</SectionDescription>
 				</SectionHeading>
 				<Badge variant="secondary" className="self-start">
 					{anatomy.mode === "workflow"
-						? "Executable workflow"
-						: "Instructions only"}
+						? "Runs as code"
+						: "Written instructions"}
 				</Badge>
 			</SectionHeader>
 			{anatomy.steps.length > 0 ? (
@@ -285,20 +292,20 @@ export function SkillAnatomySection({
 				</ol>
 			) : (
 				<Text role="body" tone="secondary" className="m-0">
-					No steps are declared — the run decides its own sequence.
+					This skill lists no steps. Each run decides its own order.
 				</Text>
 			)}
 			<div className="grid min-w-0 gap-1">
-				<Text role="label" tone="secondary" className="m-0">
-					Output
+				<Text as="h3" role="label" className="m-0">
+					Result
 				</Text>
 				<Text role="body" tone="secondary" className="m-0">
 					{anatomy.mode === "workflow"
-						? "Whatever the run's code returns is kept as the run result."
-						: "The assistant reports what it produced; nothing is declared."}{" "}
+						? "Whatever the code returns is saved as the result of the run."
+						: "The assistant reports what it made. The skill does not say what the result must be."}{" "}
 					{evidence?.hasResult ? (
 						<Link href={runHref(evidence.id)}>
-							The latest run recorded a result
+							See the result of the latest run
 						</Link>
 					) : null}
 				</Text>
@@ -314,8 +321,8 @@ export function SkillAnatomySection({
 				{evidenceUnavailable ? (
 					<li>
 						<Text role="label" tone="secondary" className="m-0">
-							Could not read the run records. The outline above comes from the
-							skill instructions.
+							Could not read the latest run. The steps above come from the skill
+							itself.
 						</Text>
 					</li>
 				) : null}
@@ -323,11 +330,11 @@ export function SkillAnatomySection({
 			<div className="-ms-2 flex flex-wrap items-center gap-1">
 				{evidence ? (
 					<Link variant="navigation" href={runHref(evidence.id)}>
-						Latest recorded run
+						Open the latest run
 					</Link>
 				) : null}
 				<Link variant="navigation" href={`/skills/${skill.id}/runs`}>
-					{runs.length > 0 ? "All recorded runs" : "Runs"}
+					{runs.length > 0 ? "See all runs" : "Runs"}
 				</Link>
 			</div>
 		</PageSection>
