@@ -56,7 +56,7 @@ const BATCH_REVISIONS = 12;
 /** Uncompressed bytes one batch may hold; a larger body goes alone. */
 const BATCH_BYTES = 8 * 1024 * 1024;
 /** Time one batch may take before the page has to end. */
-const BATCH_RESERVE_MS = 3_000;
+const BATCH_RESERVE_MS = 1_500;
 const LISTED_FAILURES = 40;
 
 function parseBody(body: string): Record<string, unknown> | null {
@@ -79,8 +79,11 @@ export function outputBodyShape(body: string): BodyShape {
 			? "current"
 			: "sheet_without_workbook";
 	if (value.kind === "video") return "current";
-	const { content } = canonicalizeStoredOutputContent(value);
-	const canonical = JSON.stringify(content) === JSON.stringify(value);
+	const rebuilt = canonicalizeStoredOutputContent(value);
+	// An empty document is rebuilt every time, to the same text.
+	const canonical =
+		!rebuilt.canonical ||
+		JSON.stringify(rebuilt.content) === JSON.stringify(value);
 	switch (value.kind) {
 		case "sheet":
 			if (value.workbook) return "inline_sheet";
@@ -106,18 +109,42 @@ const isOld = (shape: BodyShape): shape is OldShape =>
 const authoredSheet = ({ columns: _c, rows: _r, ...authored }: Sheet) =>
 	JSON.stringify(authored);
 
-/** Whether the flat copy stored beside a workbook shows other cells than it. */
-function flatCopyDiffers(value: Record<string, unknown> | null): boolean {
-	const sheet = value as Sheet | null;
-	try {
-		const { columns, rows } = projectSheet(sheet!.workbook);
-		return (
-			JSON.stringify([columns, rows]) !==
-			JSON.stringify([sheet!.columns, sheet!.rows])
-		);
-	} catch {
-		return true;
+/**
+ * Cells whose flat copy shows something else than the workbook beside it. An
+ * empty cell and one the flat copy leaves out are the same to a reader.
+ */
+function flatCopyCells(sheet: Sheet) {
+	const { columns, rows } = projectSheet(sheet.workbook);
+	const active =
+		sheet.workbook.sheets.find(
+			(one) => one.id === sheet.workbook.activeSheetId,
+		) ?? sheet.workbook.sheets[0]!;
+	const shown = (value: unknown) => (value === "" ? null : (value ?? null));
+	const cells = {
+		differ: 0,
+		formulas: 0,
+		/** The same text, stored once as text and once as a number or boolean. */
+		sameText: 0,
+		/** Only one of the two copies holds a value. */
+		emptyInFlat: 0,
+		emptyInWorkbook: 0,
+		labels: JSON.stringify(columns) === JSON.stringify(sheet.columns) ? 0 : 1,
+	};
+	for (let y = 0; y < Math.max(rows.length, sheet.rows.length); y++) {
+		const mine = rows[y] ?? [];
+		const flat = sheet.rows[y] ?? [];
+		for (let x = 0; x < Math.max(mine.length, flat.length); x++) {
+			const [a, b] = [shown(flat[x]), shown(mine[x])];
+			if (a === b) continue;
+			cells.differ++;
+			if (String(active.rows[y]?.[x]?.input ?? "").startsWith("="))
+				cells.formulas++;
+			if (a === null) cells.emptyInFlat++;
+			else if (b === null) cells.emptyInWorkbook++;
+			else if (String(a) === String(b)) cells.sameText++;
+		}
 	}
+	return cells;
 }
 
 /**
@@ -317,8 +344,8 @@ interface SweepResult {
 	/** The index names another body than the workspace store does. */
 	indexDiffers?: boolean;
 	notIndexed?: boolean;
-	/** The flat copy older readers show is not what the workbook holds. */
-	flatCopyDiffers?: boolean;
+	/** Of an inline sheet; null when its workbook cannot be read. */
+	flatCopy?: ReturnType<typeof flatCopyCells> | null;
 	failed?: boolean;
 }
 
@@ -362,10 +389,13 @@ async function sweepRevision(
 			? value.kind.slice(0, 40)
 			: "unknown";
 	const shape = outputBodyShape(body);
-	const shown = {
-		...found,
-		flatCopyDiffers: shape === "inline_sheet" && flatCopyDiffers(value),
-	};
+	const shown: Omit<SweepResult, "result"> = { ...found };
+	if (shape === "inline_sheet")
+		try {
+			shown.flatCopy = flatCopyCells(value as unknown as Sheet);
+		} catch {
+			shown.flatCopy = null;
+		}
 	if (!rewrite) return { ...shown, result: shape };
 	try {
 		let address = {
@@ -454,7 +484,17 @@ export async function runOutputBodySweep(
 		failed: 0,
 		indexNamesAnotherBody: 0,
 		notInIndex: 0,
-		flatCopyDiffers: 0,
+	};
+	/** Inline sheets whose flat copy shows other cells than their workbook. */
+	const flat = {
+		sheets: 0,
+		cells: 0,
+		formulas: 0,
+		sameText: 0,
+		emptyInFlat: 0,
+		emptyInWorkbook: 0,
+		otherLabels: 0,
+		unreadableWorkbooks: 0,
 	};
 	let cursor = input.cursor ?? null;
 	let done = false;
@@ -500,7 +540,17 @@ export async function runOutputBodySweep(
 				if (isOld(result.result as BodyShape)) page.oldShapes++;
 				if (result.indexDiffers) page.indexNamesAnotherBody++;
 				if (result.notIndexed) page.notInIndex++;
-				if (result.flatCopyDiffers) page.flatCopyDiffers++;
+				const copy = result.flatCopy;
+				if (copy === null) flat.unreadableWorkbooks++;
+				else if (copy && (copy.differ || copy.labels)) {
+					flat.sheets++;
+					flat.cells += copy.differ;
+					flat.formulas += copy.formulas;
+					flat.sameText += copy.sameText;
+					flat.emptyInFlat += copy.emptyInFlat;
+					flat.emptyInWorkbook += copy.emptyInWorkbook;
+					flat.otherLabels += copy.labels;
+				}
 				if (!result.failed) continue;
 				page.failed++;
 				if (failures.length < LISTED_FAILURES)
@@ -531,6 +581,9 @@ export async function runOutputBodySweep(
 					]
 				: []),
 			{ check: "page", ...page },
+			...(flat.sheets || flat.unreadableWorkbooks
+				? [{ check: "flat_copy_differs", ...flat }]
+				: []),
 			...[...totals]
 				.sort(([a], [b]) => a.localeCompare(b))
 				.map(([key, total]) => ({

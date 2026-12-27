@@ -143,6 +143,14 @@ it("stores every old body in the current shape and leaves one it cannot keep int
 		name: "Second",
 	});
 	const inline = { ...flat, workbook };
+	// The flat copy left out an empty row, and shows an older formula result.
+	workbook.sheets[0]!.rows.push([
+		{ input: "", value: null },
+		{ input: "", value: null },
+	]);
+	const stale = structuredClone(inline);
+	stale.workbook.sheets[0]!.rows[0]![0] = { input: "=1+1", value: 2 };
+	await f.storeAsBefore(await f.save("stale", "sheet"), JSON.stringify(stale));
 
 	const sheetId = await f.save("sheet", "sheet");
 	const previousSha256 = await f.storeAsBefore(sheetId, JSON.stringify(inline));
@@ -201,14 +209,26 @@ it("stores every old body in the current shape and leaves one it cannot keep int
 	const brokenSha256 = await f.storeAsBefore(brokenId, JSON.stringify(broken));
 
 	const before = {
-		"sheet: inline_sheet": 2,
+		"sheet: inline_sheet": 3,
 		"sheet: sheet_without_workbook": 1,
 		"sheet: row_block_sheet": 1,
 		"document: document_without_rich_text": 1,
 		"document: current": 1,
 		"presentation: presentation_without_deck": 1,
 	};
-	expect(await f.run(false)).toMatchObject({ results: before, complete: true });
+	const counted = await f.run(false);
+	expect(counted).toMatchObject({ results: before, complete: true });
+	expect(
+		counted.rows.filter((row) => row.check === "flat_copy_differs"),
+	).toEqual([
+		expect.objectContaining({
+			sheets: 1,
+			cells: 1,
+			formulas: 1,
+			emptyInFlat: 0,
+			otherLabels: 0,
+		}),
+	]);
 	// Counting changes nothing.
 	expect((await f.run(false)).results).toEqual(before);
 
@@ -222,7 +242,7 @@ it("stores every old body in the current shape and leaves one it cannot keep int
 	});
 	expect((await f.run(false)).results).toEqual({
 		"sheet: inline_sheet": 1,
-		"sheet: current": 3,
+		"sheet: current": 4,
 		"document: current": 2,
 		"presentation: current": 1,
 	});
@@ -243,7 +263,21 @@ it("stores every old body in the current shape and leaves one it cannot keep int
 			revisionId: textId,
 		}))!.contentSha256,
 	});
-	expect(await f.read(sheetId)).toEqual(inline);
+	// The workbook stays as it was; the flat copy now follows it.
+	expect(await f.read(sheetId)).toEqual({
+		...inline,
+		rows: [
+			[1, "x"],
+			[null, null],
+		],
+	});
+	expect(await f.read("stale-1")).toMatchObject({
+		workbook: stale.workbook,
+		rows: [
+			[2, "x"],
+			[null, null],
+		],
+	});
 	expect(await f.read("blocks-1")).toMatchObject({
 		columns: ["A"],
 		rows: [[7]],
