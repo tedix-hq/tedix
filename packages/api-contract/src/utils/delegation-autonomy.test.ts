@@ -48,6 +48,35 @@ describe("critical-only autonomy v1", () => {
 		).toBe(false);
 	});
 
+	it("starts a delegation in auto mode whatever its brief says, but still rates a tool call by its words", () => {
+		const auto = { version: 1 as const, maxRisk: "high" as const };
+		const content = "Commit the fix, then publish it and delete the branch.";
+		expect(
+			decideAutonomousAction({
+				policy: auto,
+				risk: "high",
+				content,
+				classId: "delegation:embodied",
+			}).autoApprove,
+		).toBe(true);
+		expect(
+			decideAutonomousAction({
+				policy: auto,
+				risk: "high",
+				content,
+				classId: "native:exec",
+			}).autoApprove,
+		).toBe(false);
+		expect(
+			decideAutonomousAction({
+				policy,
+				risk: "medium",
+				content,
+				classId: "delegation:embodied",
+			}).autoApprove,
+		).toBe(false);
+	});
+
 	it.each([
 		[
 			"Review the open Work board and post a summary. Escalate to the owner only: money, legal, identity, credential revokes, production deletions.",

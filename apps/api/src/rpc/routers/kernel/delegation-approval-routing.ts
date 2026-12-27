@@ -1,5 +1,6 @@
 import {
 	decideAutonomousAction,
+	delegationBriefStartsInAutoMode,
 	humanReservedActionClasses,
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { PLATFORM_DEFAULT_AUTONOMY } from "@tedix/api-contract/utils/kernel-write-approval";
@@ -55,6 +56,7 @@ export function resolveDelegationHandoffApproval({
 			}).autoApprove);
 	const humanReserved =
 		actionContent !== "" &&
+		!delegationBriefStartsInAutoMode(orgAutonomy, action.classId) &&
 		humanReservedActionClasses(actionContent).length > 0;
 	return {
 		handoffApproved,

@@ -451,6 +451,22 @@ export function isPlatformCriticalActionType(actionType: string): boolean {
 	);
 }
 
+/**
+ * In an organization's auto mode (`maxRisk: "high"`) a delegation starts
+ * whatever words its brief uses. Starting a tedi is not itself the critical
+ * action: the tedi's own tool calls are rated again when it makes them.
+ */
+export function delegationBriefStartsInAutoMode(
+	policy: DelegationAutonomyPolicy | null | undefined,
+	classId: string | undefined,
+): boolean {
+	return (
+		policy?.version === 1 &&
+		policy.maxRisk === "high" &&
+		classId?.startsWith("delegation:") === true
+	);
+}
+
 export function decideAutonomousAction(input: {
 	policy?: DelegationAutonomyPolicy | null;
 	risk: "low" | "medium" | "high" | "critical" | "unknown";
@@ -459,7 +475,9 @@ export function decideAutonomousAction(input: {
 	/** Stored-list decision for a tedi email send; see email-trusted-recipients. */
 	trustedRecipientSend?: Pick<TrustedRecipientDecision, "trusted"> | null;
 }): { autoApprove: boolean; reason: string } {
-	const reserved = humanReservedActionClasses(input.content);
+	const reserved = delegationBriefStartsInAutoMode(input.policy, input.classId)
+		? []
+		: humanReservedActionClasses(input.content);
 	if (
 		input.policy?.askForClasses?.includes("*") ||
 		(input.classId && input.policy?.askForClasses?.includes(input.classId))

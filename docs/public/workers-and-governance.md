@@ -104,9 +104,10 @@ below. To turn it off, set `governancePolicy.autonomy: false`.
 
 To let tedis also start high-risk work without an approval card, set
 `governancePolicy.autonomy: { "version": 1, "maxRisk": "high" }`. Use this when
-you want your tedis to work on their own by default. Work with critical or
-unknown risk, permanent deletion and the critical actions listed below still
-ask a person.
+you want your tedis to work on their own by default. In this mode a tedi
+starts a task whatever words the request uses. Each action the tedi then
+takes is rated on its own: work with critical or unknown risk, permanent
+deletion and the critical actions listed below still ask a person.
 
 For tool writes, enable `governancePolicy.writeTier.autoApproveLowRisk` and
 set `governancePolicy.writeTier.trustedTools` to the permitted tool patterns.
