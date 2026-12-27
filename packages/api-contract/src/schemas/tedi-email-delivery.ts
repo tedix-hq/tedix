@@ -35,6 +35,13 @@ export const InboundEmailInputSchema = z.object({
 	messageId: z.string().optional(),
 	inReplyTo: z.string().optional(),
 	references: z.array(z.string()).optional(),
+	deliveryKey: z
+		.string()
+		.regex(/^[0-9a-f]{64}$/)
+		.optional()
+		.describe(
+			"Digest of the parts of a message that stay the same when the sender retries. One mailbox row is stored per key.",
+		),
 });
 
 export const InboundEmailOutputSchema = z.object({
@@ -45,6 +52,12 @@ export const InboundEmailOutputSchema = z.object({
 		),
 	threadId: z.string().optional(),
 	messageId: z.string().optional(),
+	alreadyHandled: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when an earlier delivery of this message already finished its runtime dispatch; do not dispatch again.",
+		),
 	senderTrust: EmailSenderTrustSchema.optional().describe(
 		"Sender verdict for a persisted message: trusted only for an allowlisted, member or same-organization tedi address that passed DKIM or DMARC for its domain.",
 	),

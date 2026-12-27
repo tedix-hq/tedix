@@ -110,3 +110,34 @@ describe("inbound thread timestamps", () => {
 		]);
 	});
 });
+
+describe("inbound delivery retries", () => {
+	it("leaves nothing behind after a failed write and stores the retry once", async () => {
+		const { db } = await createMailboxFixture();
+		const delivery = {
+			...mail("trusted", "ana@acme.example"),
+			messageIdHeader: ROOT,
+			deliveryKey: "a".repeat(64),
+		};
+		// A size the column rejects fails the write after the thread and message.
+		await expect(
+			ingestInboundTediEmail(db, {
+				...delivery,
+				attachments: [{ size: Number.MAX_VALUE }],
+			}),
+		).rejects.toThrow();
+		const stored = await ingestInboundTediEmail(db, delivery);
+		const again = await ingestInboundTediEmail(db, delivery);
+
+		expect(again).toMatchObject({
+			duplicate: true,
+			message: { id: stored.message.id },
+		});
+		const read = await getTediEmailThread(db, {
+			...SCOPE,
+			threadId: stored.thread.id,
+		});
+		expect(read?.messages).toHaveLength(1);
+		expect(read?.thread.unreadCount).toBe(1);
+	});
+});

@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	tediEmailAttachments,
@@ -7,8 +7,12 @@ import {
 } from "../../schema-pg/core";
 import type { TediEmailSenderTrust } from "../../schema/tedi-email";
 import { toJsonRecord } from "../../utils/json";
-import { createThread, findThreadForInbound } from "./delivery-threads";
-import { recordTediEmailEvent } from "./events";
+import {
+	createThread,
+	findThreadForInbound,
+	insertThread,
+} from "./delivery-threads";
+import { insertTediEmailEvent, recordTediEmailEvent } from "./events";
 import {
 	buildEmailPreview,
 	type NormalizedTediEmailMessage,
@@ -17,6 +21,7 @@ import {
 	normalizeEmailRecipients,
 	type TediEmailRecipientInput,
 } from "./recipients";
+import { emailThreadMatch } from "./search-and-mark";
 import {
 	mergeParticipants,
 	normalizeStoredMessage,
@@ -54,11 +59,22 @@ export async function ingestInboundTediEmail(
 		inReplyTo?: string | null;
 		references?: string[] | null;
 		receivedAt?: string;
+		/** Same value on every retry of one delivery; stores it once. */
+		deliveryKey?: string;
 	},
 ): Promise<{
 	thread: NormalizedTediEmailThread;
 	message: NormalizedTediEmailMessage;
+	/** An earlier delivery had already stored this message. */
+	duplicate: boolean;
 }> {
+	const messageId = input.deliveryKey
+		? await inboundMessageId(input, input.deliveryKey)
+		: crypto.randomUUID();
+	if (input.deliveryKey) {
+		const stored = await findStoredInbound(db, input, messageId);
+		if (stored) return { ...stored, duplicate: true };
+	}
 	const receivedAt = input.receivedAt ?? new Date().toISOString();
 	const from = normalizeEmailRecipient(input.from);
 	const to = normalizeEmailRecipient(input.to);
@@ -66,43 +82,42 @@ export async function ingestInboundTediEmail(
 	const bcc = normalizeEmailRecipients(input.bcc ?? []);
 	const replyTo = input.replyTo ? normalizeEmailRecipient(input.replyTo) : null;
 	const participants = uniqueRecipients([from, to, ...cc]);
-	let thread = await findThreadForInbound(db, input);
-	if (!thread) {
-		thread = await createThread(db, {
-			tediId: input.tediId,
-			organizationId: input.organizationId,
-			subject: input.subject,
-			participants,
-			lastMessageAt: receivedAt,
-			unreadCount: 1,
-			senderTrust: input.senderTrust,
-		});
-	} else {
-		const updated = await db
-			.update(tediEmailThreads)
-			.set({
-				participants: mergeParticipants(thread.participants, participants),
-				lastMessageAt: sql`CASE WHEN ${tediEmailThreads.lastMessageAt} < ${receivedAt} THEN ${receivedAt} ELSE ${tediEmailThreads.lastMessageAt} END`,
-				status: "open",
-				unreadCount: sql`${tediEmailThreads.unreadCount} + 1`,
-				updatedAt: sql`(CURRENT_TIMESTAMP)`,
-			})
-			.where(
-				and(
-					eq(tediEmailThreads.id, thread.id),
-					eq(tediEmailThreads.organizationId, input.organizationId),
-					eq(tediEmailThreads.tediId, input.tediId),
-				),
-			)
-			.returning();
-		thread = updated[0]!;
-	}
+	const existing = await findThreadForInbound(db, input);
+	const threadId = existing?.id ?? crypto.randomUUID();
+	const threadWrite = existing
+		? db
+				.update(tediEmailThreads)
+				.set({
+					participants: mergeParticipants(existing.participants, participants),
+					lastMessageAt: sql`CASE WHEN ${tediEmailThreads.lastMessageAt} < ${receivedAt} THEN ${receivedAt} ELSE ${tediEmailThreads.lastMessageAt} END`,
+					status: "open",
+					unreadCount: sql`${tediEmailThreads.unreadCount} + 1`,
+					updatedAt: sql`(CURRENT_TIMESTAMP)`,
+				})
+				.where(
+					and(
+						eq(tediEmailThreads.id, threadId),
+						eq(tediEmailThreads.organizationId, input.organizationId),
+						eq(tediEmailThreads.tediId, input.tediId),
+					),
+				)
+				.returning()
+		: insertThread(db, {
+				id: threadId,
+				tediId: input.tediId,
+				organizationId: input.organizationId,
+				subject: input.subject,
+				participants,
+				lastMessageAt: receivedAt,
+				unreadCount: 1,
+				senderTrust: input.senderTrust,
+			});
 
-	const rows = await db
+	const messageWrite = db
 		.insert(tediEmailMessages)
 		.values({
-			id: crypto.randomUUID(),
-			threadId: thread.id,
+			id: messageId,
+			threadId,
 			organizationId: input.organizationId,
 			tediId: input.tediId,
 			direction: "inbound",
@@ -125,48 +140,98 @@ export async function ingestInboundTediEmail(
 			status: "received",
 		})
 		.returning();
-	const message = rows[0]!;
 
-	for (const attachment of input.attachments ?? []) {
-		await db.insert(tediEmailAttachments).values({
-			id: crypto.randomUUID(),
-			messageId: message.id,
-			filename: attachment.filename ?? null,
-			contentType: attachment.contentType ?? null,
-			size: attachment.size ?? null,
-			r2Key: attachment.r2Key ?? null,
-			contentId: attachment.contentId ?? null,
-			disposition: attachment.disposition ?? null,
-		});
-	}
-
-	await recordTediEmailEvent(db, {
-		tediId: input.tediId,
-		organizationId: input.organizationId,
-		threadId: thread.id,
-		messageId: message.id,
-		eventType: "inbound_received",
-		provider: "cloudflare-email-routing",
-		payload: toJsonRecord({
-			from,
-			to,
-			cc,
-			bcc,
-			replyTo,
-			subject: input.subject,
-			messageIdHeader: input.messageIdHeader,
-			rawSize: input.rawSize,
-			spamScore: input.spamScore,
-			attachmentCount: input.attachments?.length ?? 0,
-			rawR2Key: input.rawR2Key,
-			htmlR2Key: input.htmlR2Key,
+	// One batch: a failure leaves no part of the message behind, so the
+	// sender's retry starts clean.
+	const [threadRows, messageRows] = await db.batch([
+		threadWrite,
+		messageWrite,
+		...(input.attachments ?? []).map((attachment) =>
+			db.insert(tediEmailAttachments).values({
+				id: crypto.randomUUID(),
+				messageId,
+				filename: attachment.filename ?? null,
+				contentType: attachment.contentType ?? null,
+				size: attachment.size ?? null,
+				r2Key: attachment.r2Key ?? null,
+				contentId: attachment.contentId ?? null,
+				disposition: attachment.disposition ?? null,
+			}),
+		),
+		insertTediEmailEvent(db, {
+			tediId: input.tediId,
+			organizationId: input.organizationId,
+			threadId,
+			messageId,
+			eventType: "inbound_received",
+			provider: "cloudflare-email-routing",
+			payload: toJsonRecord({
+				from,
+				to,
+				cc,
+				bcc,
+				replyTo,
+				subject: input.subject,
+				messageIdHeader: input.messageIdHeader,
+				rawSize: input.rawSize,
+				spamScore: input.spamScore,
+				attachmentCount: input.attachments?.length ?? 0,
+				rawR2Key: input.rawR2Key,
+				htmlR2Key: input.htmlR2Key,
+			}),
 		}),
-	});
+	]);
 
 	return {
-		thread: normalizeStoredThread(thread),
-		message: normalizeStoredMessage(message),
+		thread: normalizeStoredThread(threadRows[0]!),
+		message: normalizeStoredMessage(messageRows[0]!),
+		duplicate: false,
 	};
+}
+
+/** UUID-shaped, so the primary key also stops two concurrent deliveries. */
+async function inboundMessageId(
+	scope: { organizationId: string; tediId: string },
+	deliveryKey: string,
+): Promise<string> {
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(
+			JSON.stringify([scope.organizationId, scope.tediId, deliveryKey]),
+		),
+	);
+	const hex = Array.from(new Uint8Array(digest), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function findStoredInbound(
+	db: DbClient,
+	scope: { organizationId: string; tediId: string },
+	messageId: string,
+) {
+	const [row] = await db
+		.select({
+			message: getColumns(tediEmailMessages),
+			thread: getColumns(tediEmailThreads),
+		})
+		.from(tediEmailMessages)
+		.innerJoin(tediEmailThreads, emailThreadMatch())
+		.where(
+			and(
+				eq(tediEmailMessages.id, messageId),
+				eq(tediEmailMessages.organizationId, scope.organizationId),
+				eq(tediEmailMessages.tediId, scope.tediId),
+			),
+		)
+		.limit(1);
+	return row
+		? {
+				thread: normalizeStoredThread(row.thread),
+				message: normalizeStoredMessage(row.message),
+			}
+		: null;
 }
 
 export async function createOutboundTediEmailMessage(

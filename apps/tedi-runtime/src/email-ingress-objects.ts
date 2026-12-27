@@ -28,16 +28,14 @@ function safeObjectSegment(value: string): string {
 	);
 }
 
-function todayPrefix(): string {
-	return new Date().toISOString().slice(0, 10);
-}
-
 export async function storeInboundEmailObjects(
 	bucket: R2Bucket | undefined,
 	input: {
 		slug: string;
 		parsed: ParsedInboundEmail;
 		rawBytes: Uint8Array;
+		/** A retry of the same delivery writes over the same objects. */
+		deliveryKey: string;
 	},
 ): Promise<InboundEmailObjects> {
 	if (!bucket) {
@@ -48,8 +46,7 @@ export async function storeInboundEmailObjects(
 	const prefix = [
 		"email",
 		safeObjectSegment(input.slug),
-		todayPrefix(),
-		crypto.randomUUID(),
+		input.deliveryKey,
 	].join("/");
 	const rawR2Key = `${prefix}/raw.eml`;
 	await bucket.put(rawR2Key, input.rawBytes, {

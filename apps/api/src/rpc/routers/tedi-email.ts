@@ -12,7 +12,10 @@ import { tediEmailContract } from "@tedix/api-contract/contracts/tedi-email";
 import { getActiveMemberByEmail } from "@tedix/db/queries/member-reads";
 import { getActiveTediEmailAddressByAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { ingestInboundTediEmail } from "@tedix/db/queries/tedi-email/delivery";
-import { recordTediEmailOutcome } from "@tedix/db/queries/tedi-email/events";
+import {
+	hasTediEmailDispatchOutcome,
+	recordTediEmailOutcome,
+} from "@tedix/db/queries/tedi-email/events";
 import {
 	countRecentInboundTediEmailMessages,
 	findUniqueInboundTediEmailMessageIdentityByHeader,
@@ -141,7 +144,11 @@ const inboundEmail = serviceAuthed.inboundEmail.handler(
 			messageIdHeader: input.messageId,
 			inReplyTo: input.inReplyTo,
 			references: input.references,
+			deliveryKey: input.deliveryKey,
 		});
+		const alreadyHandled =
+			stored.duplicate &&
+			(await hasTediEmailDispatchOutcome(context.db, stored.message.id));
 		const supportIntake =
 			routedAddress.routingPolicy?.supportIntake === true
 				? await (
@@ -175,6 +182,7 @@ const inboundEmail = serviceAuthed.inboundEmail.handler(
 			messageId: stored.message.id,
 			senderTrust,
 			ingressDecision: effectiveDecision,
+			...(alreadyHandled ? { alreadyHandled } : {}),
 		};
 	},
 );

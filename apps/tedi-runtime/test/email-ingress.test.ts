@@ -370,4 +370,32 @@ describe("email() entrypoint", () => {
 		expect(bucket.delete).toHaveBeenCalledWith(putKeys);
 		expect(mocks.routeAgentEmail).not.toHaveBeenCalled();
 	});
+
+	it("reports a failed write as temporary and gives the retry the same identity", async () => {
+		const { env, bucket } = makeEnv();
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		mocks.callRpc.mockRejectedValueOnce(new Error("sender@example.com"));
+		const attempt = (hop: string) =>
+			makeMessage(
+				`Received: ${hop}\r\nMessage-ID: <retry@example.com>\r\nSubject: hi\r\n\r\nBody`,
+			);
+		const first = attempt("first");
+		try {
+			await expect(handleInboundEmail(first, env, ctx)).rejects.toThrow(
+				/^Inbound email was not saved; retry later$/,
+			);
+		} finally {
+			log.mockRestore();
+		}
+		expect(first.setReject).not.toHaveBeenCalled();
+		expect(bucket.delete).not.toHaveBeenCalled();
+
+		await handleInboundEmail(attempt("second"), env, ctx);
+
+		const sent = mocks.callRpc.mock.calls
+			.slice(0, 2)
+			.map((call) => call[1] as { deliveryKey: string; rawR2Key: string });
+		expect(sent[1]?.deliveryKey).toBe(sent[0]?.deliveryKey);
+		expect(sent[1]?.rawR2Key).toBe(sent[0]?.rawR2Key);
+	});
 });

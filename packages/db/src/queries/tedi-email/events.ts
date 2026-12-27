@@ -4,7 +4,7 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { tediEmailEvents } from "../../schema-pg/core";
 
@@ -20,7 +20,15 @@ export async function recordTediEmailEvent(
 		payload?: Record<string, JsonValue> | null;
 	},
 ): Promise<void> {
-	await db.insert(tediEmailEvents).values({
+	await insertTediEmailEvent(db, input);
+}
+
+/** The unexecuted insert, so a caller can put it in a batch. */
+export function insertTediEmailEvent(
+	db: DbClient,
+	input: Parameters<typeof recordTediEmailEvent>[1],
+) {
+	return db.insert(tediEmailEvents).values({
 		id: crypto.randomUUID(),
 		tediId: input.tediId,
 		organizationId: input.organizationId,
@@ -30,6 +38,23 @@ export async function recordTediEmailEvent(
 		provider: input.provider ?? null,
 		payload: input.payload ?? {},
 	});
+}
+
+export async function hasTediEmailDispatchOutcome(
+	db: DbClient,
+	messageId: string,
+): Promise<boolean> {
+	const rows = await db
+		.select({ id: tediEmailEvents.id })
+		.from(tediEmailEvents)
+		.where(
+			and(
+				eq(tediEmailEvents.messageId, messageId),
+				eq(tediEmailEvents.eventType, "worker_dispatch_outcome"),
+			),
+		)
+		.limit(1);
+	return rows.length > 0;
 }
 
 type EmailMessageIdentity = {

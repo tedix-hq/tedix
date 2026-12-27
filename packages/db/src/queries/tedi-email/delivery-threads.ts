@@ -77,22 +77,33 @@ export async function findThreadForInbound(
 	return rows[0] ?? null;
 }
 
+interface NewThread {
+	tediId: string;
+	organizationId: string;
+	subject: string;
+	participants: TediEmailRecipientInput[];
+	lastMessageAt: string;
+	unreadCount?: number;
+	senderTrust?: TediEmailSenderTrust;
+}
+
 export async function createThread(
 	db: DbQueryClient,
-	input: {
-		tediId: string;
-		organizationId: string;
-		subject: string;
-		participants: TediEmailRecipientInput[];
-		lastMessageAt: string;
-		unreadCount?: number;
-		senderTrust?: TediEmailSenderTrust;
-	},
+	input: NewThread,
 ): Promise<NormalizedTediEmailThread> {
-	const rows = await db
+	const rows = await insertThread(db, input);
+	return normalizeStoredThread(rows[0]!);
+}
+
+/** The unexecuted insert, so a caller can put it in a batch. */
+export function insertThread(
+	db: DbQueryClient,
+	input: NewThread & { id?: string },
+) {
+	return db
 		.insert(tediEmailThreads)
 		.values({
-			id: crypto.randomUUID(),
+			id: input.id ?? crypto.randomUUID(),
 			organizationId: input.organizationId,
 			tediId: input.tediId,
 			subjectNorm: normalizeEmailSubject(input.subject),
@@ -104,5 +115,4 @@ export async function createThread(
 			senderTrust: input.senderTrust ?? "trusted",
 		})
 		.returning();
-	return normalizeStoredThread(rows[0]!);
 }

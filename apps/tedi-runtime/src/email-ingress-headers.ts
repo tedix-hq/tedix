@@ -156,6 +156,32 @@ export function createEmailHeaderReader(
 	return (name: string) => headers?.get(name) ?? getHeader(rawHeaders, name);
 }
 
+/**
+ * Identifies one message across the sender's retries. Each attempt adds its own
+ * transport headers, so only what the sender wrote goes in.
+ */
+export async function inboundDeliveryKey(
+	recipient: string,
+	rawBody: string,
+): Promise<string> {
+	const { headers, body } = parseRawPart(rawBody);
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(
+			JSON.stringify([
+				normaliseEmail(recipient),
+				...["message-id", "date", "from", "subject"].map(
+					(name) => getHeader(headers, name) ?? null,
+				),
+				body,
+			]),
+		),
+	);
+	return Array.from(new Uint8Array(digest), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+}
+
 export function parseRawPart(value: string): {
 	headers: HeaderMap;
 	body: string;

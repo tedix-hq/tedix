@@ -21,6 +21,7 @@ import {
 	decodeMimeHeader,
 	extractEmailRecipient,
 	extractEmailRecipients,
+	inboundDeliveryKey,
 	normaliseEmail,
 	parseRawPart,
 	parseReferences,
@@ -206,12 +207,9 @@ export async function handleInboundEmail(
 	const authResults = parseAuthenticationResults(
 		rawHeaders.get("authentication-results") ?? [],
 	);
-	const storedObjects = await storeInboundEmailObjects(env.TEDI_STORAGE, {
-		slug: slug ?? recipient,
-		parsed,
-		rawBytes,
-	});
+	const deliveryKey = await inboundDeliveryKey(recipient, rawBody);
 
+	let storedObjects: Awaited<ReturnType<typeof storeInboundEmailObjects>>;
 	let result:
 		| {
 				delivered?: boolean;
@@ -219,9 +217,16 @@ export async function handleInboundEmail(
 				messageId?: string;
 				senderTrust?: InboundTrust;
 				ingressDecision?: "deliver" | "quarantine";
+				alreadyHandled?: boolean;
 		  }
 		| undefined;
 	try {
+		storedObjects = await storeInboundEmailObjects(env.TEDI_STORAGE, {
+			slug: slug ?? recipient,
+			parsed,
+			rawBytes,
+			deliveryKey,
+		});
 		result = await callRpc(
 			"tediEmail/inboundEmail",
 			{
@@ -244,6 +249,7 @@ export async function handleInboundEmail(
 				messageId: getMessageHeader("message-id") ?? undefined,
 				inReplyTo: getMessageHeader("in-reply-to") ?? undefined,
 				references: parseReferences(getMessageHeader("references")),
+				deliveryKey,
 			},
 			{
 				apiUrl: "http://api",
@@ -253,8 +259,10 @@ export async function handleInboundEmail(
 		);
 	} catch (error) {
 		logInboundEmailPersistenceFailure(error);
-		await deleteInboundEmailObjects(env.TEDI_STORAGE, storedObjects);
-		return;
+		// An uncaught error is a temporary failure to the sending server, which
+		// retries. The original can name addresses, so it is not passed on. The
+		// archive stays: the write may have landed, and a retry reuses its keys.
+		throw new Error("Inbound email was not saved; retry later");
 	}
 	if (result?.delivered === false) {
 		await deleteInboundEmailObjects(env.TEDI_STORAGE, storedObjects);
@@ -267,7 +275,7 @@ export async function handleInboundEmail(
 	// the Agents SDK `routeAgentEmail()` primitive. The SDK uses the DO
 	// namespace binding (`TEDI_AGENT`) and invokes `Agent.onEmail()` directly.
 	// No /hooks/email round-trip.
-	if (result?.messageId) {
+	if (result?.messageId && !result.alreadyHandled) {
 		// A quarantined or machine-generated message is persisted for triage but
 		// never wakes the model: tedi replies carry `Auto-Submitted`, so two
 		// mailboxes cannot answer each other in a loop.
