@@ -22,7 +22,7 @@ export const MachineNameSchema = z
 /** What a health report may list; names this server does not know are ignored on read. */
 export const ReportedMachineToolsSchema = z
 	.array(z.string().trim().min(1).max(64))
-	.max(32);
+	.max(64);
 
 /** A device key: handed out once when a Mac is linked, never shown again. */
 export const MACHINE_DEVICE_KEY_PREFIX = "tdxdev_";
