@@ -208,9 +208,7 @@ export function createWorkspaceOutputQuery(host: Host) {
 			};
 			const committed = outputId
 				? host.projection.commitOutput(scope, outputId, write)
-				: operation.op === "rebody" ||
-					  operation.op === "fillEnvelope" ||
-					  operation.op === "rejectProposal"
+				: operation.op === "rebody" || operation.op === "rejectProposal"
 					? host.projection.writeOutputs(write)
 					: write();
 			if (!excerptRevisionId) return committed;

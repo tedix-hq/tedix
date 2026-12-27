@@ -1,13 +1,4 @@
-import {
-	and,
-	desc,
-	eq,
-	getColumns,
-	isNull,
-	ne,
-	sql,
-	isNotNull,
-} from "drizzle-orm";
+import { and, desc, eq, getColumns, isNull, ne, sql } from "drizzle-orm";
 import {
 	type OsOutputRevisionRow,
 	type OsOutputRow,
@@ -121,30 +112,6 @@ export async function replaceOsOutputRevisionBody(
 				eq(osOutputRevisions.organizationId, params.organizationId),
 				eq(osOutputRevisions.id, params.revisionId),
 				eq(osOutputRevisions.contentSha256, params.previousSha256),
-			),
-		)
-		.returning({ id: osOutputRevisions.id });
-	return changed.length === 1;
-}
-
-/** Fill the envelope of a run-authored revision that stored none. */
-export async function fillOsOutputRevisionEnvelope(
-	db: TenantStoreDb,
-	params: {
-		organizationId: string;
-		revisionId: string;
-		accessEnvelope: string;
-	},
-): Promise<boolean> {
-	const changed = await db
-		.update(osOutputRevisions)
-		.set({ accessEnvelope: params.accessEnvelope })
-		.where(
-			and(
-				eq(osOutputRevisions.organizationId, params.organizationId),
-				eq(osOutputRevisions.id, params.revisionId),
-				isNull(osOutputRevisions.accessEnvelope),
-				isNotNull(osOutputRevisions.skillRunId),
 			),
 		)
 		.returning({ id: osOutputRevisions.id });
