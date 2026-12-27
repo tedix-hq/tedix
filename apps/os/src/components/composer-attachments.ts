@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import { getChatDraftItem, setChatDraftItem } from "@/lib/chat-draft-storage";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import {
 	CHAT_FILE_LIMIT,
@@ -8,14 +9,14 @@ import {
 	type WorkspaceChatComposerFile,
 } from "./workspace-chat-attach";
 
-// sessionStorage holds the attachment references, with local preview files
+// Draft storage holds the attachment references, with local preview files
 // retained in memory for the lifetime of the page.
 const attachmentDrafts = new Map<string, WorkspaceChatComposerFile[]>();
 
 export function readDraftAttachments(key: string): WorkspaceChatComposerFile[] {
 	const cached = attachmentDrafts.get(key) ?? [];
 	try {
-		const stored = sessionStorage.getItem(key);
+		const stored = getChatDraftItem(key);
 		if (!stored) return [];
 		const files = JSON.parse(stored) as WorkspaceChatComposerFile[];
 		if (!Array.isArray(files)) return [];
@@ -34,19 +35,19 @@ export function writeDraftAttachments(
 	if (files.length) attachmentDrafts.set(key, files);
 	else attachmentDrafts.delete(key);
 	try {
-		if (files.length) {
-			sessionStorage.setItem(
-				key,
-				JSON.stringify(
-					files.map(({ outputId, title, mimeType, chatOnly }) => ({
-						outputId,
-						title,
-						mimeType,
-						chatOnly,
-					})),
-				),
-			);
-		} else sessionStorage.removeItem(key);
+		setChatDraftItem(
+			key,
+			files.length
+				? JSON.stringify(
+						files.map(({ outputId, title, mimeType, chatOnly }) => ({
+							outputId,
+							title,
+							mimeType,
+							chatOnly,
+						})),
+					)
+				: "",
+		);
 	} catch {
 		// The draft remains available in this page's memory.
 	}

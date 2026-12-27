@@ -37,6 +37,10 @@ approvals you can use.
 To start again without losing older chats, choose **New** above the
 conversation list.
 
+Text you have typed but not sent stays in its chat while the browser tab is
+open. In the Mac app it also stays when you quit or restart to update. Signing
+out removes it.
+
 Each new chat is saved in your private workspace, so only you can see it
 unless you move it. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).

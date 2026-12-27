@@ -1,6 +1,9 @@
+import { getChatDraftItem, setChatDraftItem } from "./chat-draft-storage";
+
 /**
  * The unsent message of a workspace chat, kept per conversation for this
- * browser tab so it survives a reload and a switch to another conversation.
+ * window so it survives a reload, a switch to another conversation and, in
+ * the Mac app, a quit or an update.
  * `null` is the new conversation, before its first message.
  */
 function draftKey(workspaceId: string, conversationId: string | null) {
@@ -12,9 +15,7 @@ export function readWorkspaceChatDraft(
 	conversationId: string | null,
 ): string {
 	try {
-		return (
-			window.sessionStorage.getItem(draftKey(workspaceId, conversationId)) ?? ""
-		);
+		return getChatDraftItem(draftKey(workspaceId, conversationId)) ?? "";
 	} catch {
 		return "";
 	}
@@ -26,9 +27,7 @@ export function writeWorkspaceChatDraft(
 	text: string,
 ) {
 	try {
-		const key = draftKey(workspaceId, conversationId);
-		if (text) window.sessionStorage.setItem(key, text);
-		else window.sessionStorage.removeItem(key);
+		setChatDraftItem(draftKey(workspaceId, conversationId), text);
 	} catch {
 		// Storage can be unavailable; the draft still lives on this page.
 	}

@@ -36,7 +36,7 @@ import type {
 } from "@/components/os-command-palette-search";
 import type { useCommandPaletteSources } from "@/components/use-command-palette-sources";
 import { SHOW_LIST_SHORTCUTS_EVENT } from "@/components/use-list-shortcuts";
-import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
+import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
@@ -446,7 +446,7 @@ export function useCommandPaletteGroups({
 				target: "Account",
 				icon: SignOut,
 				run: () => {
-					void clearAppRuntimeCodeStore();
+					forgetSignedInDeviceData();
 					window.location.assign(OS_LOGOUT_PATH);
 				},
 			},

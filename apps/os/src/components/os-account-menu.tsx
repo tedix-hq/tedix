@@ -34,7 +34,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
-import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
+import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
 import { useSmallImage } from "@/shared/hosted-image";
 
 export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
@@ -196,9 +196,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 							closeOnClick
 							href={OS_LOGOUT_PATH}
 							icon={SignOut}
-							// App files kept on this device go with the session. The
-							// sign-in page clears them again in case this was cut short.
-							onClick={() => void clearAppRuntimeCodeStore()}
+							onClick={forgetSignedInDeviceData}
 						>
 							{OS_COPY.navigation.signOut}
 						</DropdownMenuLinkItem>

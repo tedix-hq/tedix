@@ -1,0 +1,84 @@
+/**
+ * Where a chat's unsent text and attached files are kept. Every window has its
+ * own copy in session storage, so two windows never change each other's text.
+ * Session storage ends when the Mac app quits, so the app also saves a copy in
+ * local storage, under the signed-in account, for its next start.
+ */
+const DRAFTS = [
+	"tedix.workspace-chat.draft.",
+	"tedix.workspace-chat.attachments.",
+];
+/** The account whose drafts this window holds. */
+const OWNER = "tedix.workspace-chat.owner";
+const SAVED = "tedix.workspace-chat.saved.";
+
+const savedPrefix = (owner: string) => `${SAVED}${encodeURIComponent(owner)}.`;
+
+/** The key of the copy that outlives the app; a browser tab has none. */
+function savedKey(key: string): string | null {
+	const account = sessionStorage.getItem(OWNER);
+	if (!account || !navigator.userAgent.includes("TedixDesktop/")) return null;
+	// A side chat not yet started cannot be opened again after a restart.
+	if (key.includes("side:")) return null;
+	return savedPrefix(account) + key;
+}
+
+function removeKeys(storage: Storage, matches: (key: string) => boolean) {
+	for (const key of Object.keys(storage))
+		if (matches(key)) storage.removeItem(key);
+}
+
+const isDraft = (key: string) =>
+	DRAFTS.some((prefix) => key.startsWith(prefix));
+
+/** Says whose drafts this window shows; drafts of anyone else are removed. */
+export function openChatDrafts(next: string) {
+	try {
+		const owner = sessionStorage.getItem(OWNER);
+		if (owner === next) return;
+		if (owner !== null) removeKeys(sessionStorage, isDraft);
+		sessionStorage.setItem(OWNER, next);
+		removeKeys(
+			localStorage,
+			(key) => key.startsWith(SAVED) && !key.startsWith(savedPrefix(next)),
+		);
+	} catch {
+		// Without storage there are no drafts to remove.
+	}
+}
+
+/** Throws when storage is unavailable, as do the calls below. */
+export function getChatDraftItem(key: string): string | null {
+	const own = sessionStorage.getItem(key);
+	// An empty entry was cleared in this window: do not bring it back.
+	if (own !== null) return own || null;
+	const saved = savedKey(key);
+	const text = saved && localStorage.getItem(saved);
+	if (text) sessionStorage.setItem(key, text);
+	return text || null;
+}
+
+export function setChatDraftItem(key: string, value: string) {
+	const saved = savedKey(key);
+	if (!saved) {
+		if (value) sessionStorage.setItem(key, value);
+		else sessionStorage.removeItem(key);
+		return;
+	}
+	const previous = sessionStorage.getItem(key);
+	sessionStorage.setItem(key, value);
+	if (value) localStorage.setItem(saved, value);
+	// Another window may have saved its own text for this chat since.
+	else if (localStorage.getItem(saved) === previous)
+		localStorage.removeItem(saved);
+}
+
+/** Removes every unsent message kept on this device. */
+export function clearChatDrafts() {
+	try {
+		removeKeys(sessionStorage, isDraft);
+		removeKeys(localStorage, (key) => key.startsWith(SAVED));
+	} catch {
+		// Without storage there is nothing to remove.
+	}
+}
