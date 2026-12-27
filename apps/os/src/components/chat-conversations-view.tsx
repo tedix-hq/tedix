@@ -6,7 +6,7 @@ import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ChatReadingLayout } from "@/components/chat-reading-layout";
 import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-button";
-import { ChatSideChat } from "@/components/chat-side-chat";
+import { ChatSideChat, SideChatBody } from "@/components/chat-side-chat";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
 import { ChatThread } from "@/components/chat-thread";
 import { LoadError } from "@/components/kumo/alert";
@@ -15,6 +15,8 @@ import { LoadingArea } from "@/components/loading-area";
 import { useChatListRows } from "@/components/use-chat-list-rows";
 import { useChatPersonalWorkspace } from "@/components/use-chat-personal-workspace";
 import { useChatSideChat } from "@/components/use-chat-side-chat";
+import { DETAILS_DESKTOP } from "@/components/chat-reading-context";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { useChatWebMcpTools } from "@/components/use-chat-webmcp";
 import { WORKSPACE_AGENT } from "@/components/composer-recipients";
 import { toast } from "@/components/kumo/toast";
@@ -82,6 +84,11 @@ export function ChatConversations() {
 			activeConversationId,
 			openPrivateWorkspace,
 		});
+	// On a wide screen the side chat is a tab in the side panel, not a sheet.
+	const wideChat = useMediaQuery(DETAILS_DESKTOP);
+	const returnSideChat = (text: string) =>
+		parentOfSideChat &&
+		Boolean(sideChat?.appendToParent?.(`Side chat conclusion:\n${text}`));
 	const tediWorkspaceId =
 		tediChat?.workspaceId ?? search.workspace ?? personalWorkspace?.id ?? null;
 	const { listRows, pending, setTediConversations, older, setIncludeArchived } =
@@ -292,6 +299,23 @@ export function ChatConversations() {
 						onResumeSideChat={
 							parentOfSideChat ? () => setSideOpen(true) : undefined
 						}
+						onNewSideChat={startSideChat ? () => startSideChat("") : undefined}
+						sideChat={
+							sideChat && parentOfSideChat && wideChat
+								? {
+										open: sideOpen,
+										onOpenChange: setSideOpen,
+										body: (
+											<SideChatBody
+												key={sideChat.id}
+												session={sideChat}
+												onOpenChange={setSideOpen}
+												onReturn={returnSideChat}
+											/>
+										),
+									}
+								: null
+						}
 					>
 						<ChatActiveHeader
 							showTediChat={showTediChat}
@@ -407,16 +431,13 @@ export function ChatConversations() {
 							/>
 						)}
 					</ChatReadingLayout>
-					{sideChat ? (
+					{sideChat && !wideChat ? (
 						<ChatSideChat
 							key={sideChat.id}
 							session={sideChat}
 							open={parentOfSideChat && sideOpen}
 							onOpenChange={setSideOpen}
-							onReturn={(text) =>
-								parentOfSideChat &&
-								sideChat.appendToParent(`Side chat conclusion:\n${text}`)
-							}
+							onReturn={returnSideChat}
 						/>
 					) : null}
 				</section>

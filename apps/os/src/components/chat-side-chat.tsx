@@ -16,7 +16,8 @@ export type SideChatSession = {
 	id: string;
 	parentId: string;
 	workspaceId: string;
-	appendToParent: (text: string) => boolean;
+	/** Absent for a side chat started from the side panel, not from a message. */
+	appendToParent?: (text: string) => boolean;
 	trigger: HTMLElement | null;
 };
 
@@ -31,9 +32,6 @@ export function ChatSideChat({
 	onOpenChange: (open: boolean) => void;
 	onReturn: (text: string) => boolean;
 }) {
-	const [conversationId, setConversationId] = useState<string | null>(null);
-	const [conclusion, setConclusion] = useState("");
-	const [returnFailed, setReturnFailed] = useState(false);
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent
@@ -50,25 +48,54 @@ export function ChatSideChat({
 						chat keeps running on its own.
 					</SheetDescription>
 				</SheetHeader>
-				<div className="flex h-[min(50dvh,26rem)] min-h-48 flex-col overflow-hidden">
-					<WorkspaceChat
-						workspaceId={session.workspaceId}
-						conversationId={conversationId}
-						listOpen={false}
-						onOpenList={() => onOpenChange(false)}
-						onSelectConversation={setConversationId}
-						onConversationCreated={setConversationId}
-						newDraftScope={session.id}
-						isolateNewDraftFiles
-						hideHeader
-						useWorkspaceAgent
-						composerLabel="Message side chat"
-						onUseReply={(reply) => {
-							setConclusion(reply);
-							setReturnFailed(false);
-						}}
-					/>
-				</div>
+				<SideChatBody
+					session={session}
+					onOpenChange={onOpenChange}
+					onReturn={onReturn}
+					chatClassName="h-[min(50dvh,26rem)] min-h-48"
+				/>
+			</SheetContent>
+		</Sheet>
+	);
+}
+
+/** The side chat and its conclusion box, for the sheet and for the side panel. */
+export function SideChatBody({
+	session,
+	onOpenChange,
+	onReturn,
+	chatClassName = "min-h-0 flex-1",
+}: {
+	session: SideChatSession;
+	onOpenChange: (open: boolean) => void;
+	onReturn: (text: string) => boolean;
+	chatClassName?: string;
+}) {
+	const [conversationId, setConversationId] = useState<string | null>(null);
+	const [conclusion, setConclusion] = useState("");
+	const [returnFailed, setReturnFailed] = useState(false);
+	return (
+		<>
+			<div className={`flex flex-col overflow-hidden ${chatClassName}`}>
+				<WorkspaceChat
+					workspaceId={session.workspaceId}
+					conversationId={conversationId}
+					listOpen={false}
+					onOpenList={() => onOpenChange(false)}
+					onSelectConversation={setConversationId}
+					onConversationCreated={setConversationId}
+					newDraftScope={session.id}
+					isolateNewDraftFiles
+					hideHeader
+					useWorkspaceAgent
+					composerLabel="Message side chat"
+					onUseReply={(reply) => {
+						setConclusion(reply);
+						setReturnFailed(false);
+					}}
+				/>
+			</div>
+			{session.appendToParent ? (
 				<div className="grid shrink-0 gap-2 border-kumo-line border-t p-4">
 					<Label htmlFor="side-chat-conclusion">
 						Conclusion for parent chat
@@ -104,7 +131,7 @@ export function ChatSideChat({
 						Add to parent draft
 					</Button>
 				</div>
-			</SheetContent>
-		</Sheet>
+			) : null}
+		</>
 	);
 }

@@ -7,8 +7,19 @@ import {
 	DotsSixVertical,
 	Minus,
 	Monitor,
+	PictureInPicture,
+	SidebarSimple,
 } from "@phosphor-icons/react";
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import {
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type PointerEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { ChatReadingContext } from "./chat-reading-context";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import {
@@ -27,7 +38,62 @@ const corners = {
 	southeast: "bottom-0 right-0 cursor-nwse-resize",
 } as const;
 
+/** The live browser of a chat: docked in the side panel or floating over the thread. */
 export function BrowserViewApp({ view }: { view: GuestBrowserView }) {
+	const rail = useContext(ChatReadingContext)?.rail ?? null;
+	const setLive = rail?.setBrowserLive;
+	useEffect(() => {
+		setLive?.(true);
+		return () => setLive?.(false);
+	}, [setLive]);
+	if (!rail?.browserTarget)
+		return (
+			<FloatingBrowser
+				view={view}
+				onDock={rail ? () => rail.dockBrowser(true) : undefined}
+			/>
+		);
+	return createPortal(
+		<section aria-label="Live browser" className="flex h-full flex-col">
+			<div className="flex h-9 shrink-0 items-center gap-1 px-2">
+				<span className="size-2 shrink-0 rounded-full bg-kumo-success" />
+				<Text
+					as="span"
+					role="caption"
+					className="min-w-0 flex-1 truncate"
+					title={view.host}
+				>
+					{view.host}
+				</Text>
+				<Button
+					size="xs"
+					variant="ghost"
+					aria-label="Float browser over chat"
+					title="Float browser over chat"
+					onClick={() => rail.dockBrowser(false)}
+				>
+					<PictureInPicture size={16} />
+				</Button>
+			</div>
+			<iframe
+				className="block min-h-0 w-full flex-1 border-0"
+				src={view.url}
+				title={`Live browser view of ${view.host}`}
+				referrerPolicy="no-referrer"
+				sandbox="allow-scripts allow-same-origin"
+			/>
+		</section>,
+		rail.browserTarget,
+	);
+}
+
+function FloatingBrowser({
+	view,
+	onDock,
+}: {
+	view: GuestBrowserView;
+	onDock?: () => void;
+}) {
 	const area = useRef<HTMLDivElement>(null);
 	const gesture = useRef<PlayerDrag | null>(null);
 	const [mode, setMode] = useState<"floating" | "expanded" | "hidden">(
@@ -135,6 +201,17 @@ export function BrowserViewApp({ view }: { view: GuestBrowserView }) {
 					>
 						<ArrowSquareOut size={16} />
 					</Link>
+					{onDock ? (
+						<Button
+							size="xs"
+							variant="ghost"
+							aria-label="Open browser in side panel"
+							title="Open browser in side panel"
+							onClick={onDock}
+						>
+							<SidebarSimple size={16} />
+						</Button>
+					) : null}
 					<Button
 						size="xs"
 						variant="ghost"

@@ -59,6 +59,13 @@ export function ChatActionsMenu({
 								<DropdownMenuRadioItemIndicator />
 							</DropdownMenuRadioItem>
 						</DropdownMenuRadioGroup>
+						{reading.rail ? (
+							<DropdownMenuItem
+								onClick={() => reading.rail?.setOpen(!reading.rail.open)}
+							>
+								{reading.rail.open ? "Close side panel" : "Side panel"}
+							</DropdownMenuItem>
+						) : null}
 						{reading.onResumeSideChat ? (
 							<DropdownMenuItem onClick={reading.onResumeSideChat}>
 								Resume side chat

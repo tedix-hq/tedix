@@ -24,9 +24,11 @@ export function useChatSideChat({
 			setSideOpen(false);
 		}
 	}, [parentOfSideChat, sideChat]);
-	const startSideChat: StartSideChat | undefined =
+	const startSideChat:
+		| ((...args: [string, Parameters<StartSideChat>[1]?]) => void)
+		| undefined =
 		activeConversationId && openPrivateWorkspace
-			? (text, appendToParent) => {
+			? (text, appendToParent?: (text: string) => boolean) => {
 					const trigger =
 						document.activeElement instanceof HTMLElement
 							? document.activeElement
@@ -35,11 +37,12 @@ export function useChatSideChat({
 						try {
 							const workspace = await openPrivateWorkspace();
 							const id = `side:${crypto.randomUUID()}`;
-							writeWorkspaceChatDraft(
-								id,
-								null,
-								`Discuss this message from my parent chat:\n\n${text}`,
-							);
+							if (text)
+								writeWorkspaceChatDraft(
+									id,
+									null,
+									`Discuss this message from my parent chat:\n\n${text}`,
+								);
 							setSideChat({
 								id,
 								parentId: activeConversationId,

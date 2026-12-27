@@ -1,6 +1,7 @@
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { type RailSideChat, useChatRail } from "./chat-rail";
 import { ChatReadingContext, DETAILS_DESKTOP } from "./chat-reading-context";
 
 const WIDTH_KEY = "tedix-chat-reading-width";
@@ -10,10 +11,14 @@ export function ChatReadingLayout({
 	children,
 	desktopSidebarOpen,
 	onResumeSideChat,
+	sideChat,
+	onNewSideChat,
 }: {
 	children: ReactNode;
 	desktopSidebarOpen: boolean;
 	onResumeSideChat?: () => void;
+	sideChat?: RailSideChat | null;
+	onNewSideChat?: () => void;
 }) {
 	const [findOpen, setFindOpen] = useState(false);
 	const [detailsTarget, setDetailsTarget] = useState<HTMLDivElement | null>(
@@ -37,6 +42,11 @@ export function ChatReadingLayout({
 		}
 	});
 	const frame = useRef<HTMLDivElement>(null);
+	const rail = useChatRail({
+		desktop: detailsDesktop,
+		sideChat,
+		onNewSideChat,
+	});
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			const root = frame.current;
@@ -92,6 +102,7 @@ export function ChatReadingLayout({
 				detailsTarget,
 				detailsTrigger,
 				onResumeSideChat,
+				rail: rail.controls,
 			}}
 		>
 			<div className="flex min-h-0 min-w-0 flex-1">
@@ -103,6 +114,7 @@ export function ChatReadingLayout({
 					{children}
 				</div>
 				<div ref={setDetailsTarget} className="contents" />
+				{rail.panel}
 			</div>
 		</ChatReadingContext.Provider>
 	);
