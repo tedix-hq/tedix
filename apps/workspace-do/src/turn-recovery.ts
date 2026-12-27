@@ -6,6 +6,51 @@ import {
 	priorConversation,
 } from "./prompt";
 
+export type Outcome = {
+	task: string;
+	status: "open" | "done" | "blocked" | "waiting";
+	evidence: string;
+};
+
+/** Keep earlier commitments visible even if an update omits one. A quote
+ * ties the claim to an observed result, not a judgment of its correctness. */
+export function updateOutcomes(
+	previous: Outcome[],
+	items: Outcome[],
+	messages: Message[],
+) {
+	if (previous.some((item, i) => items[i]?.task !== item.task))
+		return {
+			items: previous,
+			error:
+				"Keep every task in its original order. Mark cancelled tasks blocked with a reason.",
+		};
+	const results = messages.flatMap((m) =>
+		m.role === "toolResult" && m.toolName === RUN_CODE_TOOL && !m.isError
+			? m.content.flatMap((p) =>
+					p.type === "text" && !p.text.startsWith("Action result unknown.")
+						? [p.text]
+						: [],
+				)
+			: [],
+	);
+	let error: string | undefined;
+	const checked = items.map((item) => {
+		const quote = item.evidence.trim();
+		if (
+			item.status === "open" ||
+			(quote &&
+				(item.status !== "done" ||
+					results.some((text) => text.includes(quote))))
+		)
+			return item;
+		error =
+			"Missing evidence. Quote an existing successful result for completed work or explain a real blocker. Never repeat an action just for evidence.";
+		return { ...item, status: "open" as const, evidence: "" };
+	});
+	return { items: checked, error };
+}
+
 /** The raw reason a model reply had nothing to show; the chat words it plainly. */
 const NO_ANSWER_PREFIX = "model returned no answer";
 

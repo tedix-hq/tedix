@@ -9183,6 +9183,71 @@ describe("stopped, failed and interrupted turns", () => {
 		expect(ofType(events, "assistant.done")).toMatchObject([{ text: again }]);
 	});
 
+	test("an unsupported completion resumes only the outstanding work", async () => {
+		const own = await newWorkspaceScope();
+		const ws = workspace(own);
+		const first = { task: "First", status: "done", evidence: "first-proof" };
+		const second = { task: "Second", status: "done", evidence: "second-proof" };
+		await ws.scriptModel(own, [
+			{ code: "export default async()=> 'first-proof'" },
+			{ outcomes: [first, second] },
+			{ text: "All done." },
+			{ code: "export default async()=> 'second-proof'" },
+			{ outcomes: [first, second] },
+			{ text: "Both checked." },
+		]);
+		const turn = await sendUserTurn(ws, own, "Check both.", {
+			modelId: "faux",
+		});
+		await ws.awaitTurn(own, turn.turnId, 20000);
+		expect((await ws.readTurn(own, turn.turnId))?.text).toBe("Both checked.");
+		const events = await conversationEvents(ws, own, turn.conversationId);
+		expect(ofType(events, "assistant.done")).toMatchObject([
+			{ text: "Both checked." },
+		]);
+		expect(
+			ofType(events, "assistant.delta")
+				.map((e) => e.text)
+				.join(""),
+		).toBe("Both checked.");
+		const messages = await ws.readMessages(own, turn.conversationId);
+		expect(messages.filter((m) => m.role === "user")).toHaveLength(1);
+		expect(ofType(events, "step.finished")).toMatchObject([
+			{ status: "ok", result: expect.stringContaining("first-proof") },
+			{ status: "ok", result: expect.stringContaining("second-proof") },
+		]);
+	});
+	test.each([true, false])(
+		"a checklist respects a hold and cannot loop forever (waiting: %s)",
+		async (waiting) => {
+			const own = await newWorkspaceScope();
+			const ws = workspace(own);
+			await ws.scriptModel(own, [
+				{
+					outcomes: [
+						{
+							task: "Check delivery",
+							status: waiting ? "waiting" : "open",
+							evidence: waiting ? "Owner decision pending" : "",
+						},
+					],
+				},
+				{ text: "First reply." },
+				{ text: "Second reply." },
+				{ text: "Unexpected third reply." },
+			]);
+			const turn = await sendUserTurn(ws, own, "Check delivery.", {
+				modelId: "faux",
+			});
+			await ws.awaitTurn(own, turn.turnId, 20000);
+			const result = await ws.readTurn(own, turn.turnId);
+			expect(result?.text).toEqual(
+				waiting
+					? "First reply."
+					: expect.stringMatching(/Still open:.*Check delivery.*Second reply/s),
+			);
+		},
+	);
 	test.each([true, false])(
 		"a step-limited turn resumes after restart only with fresh progress (%s)",
 		async (progress) => {

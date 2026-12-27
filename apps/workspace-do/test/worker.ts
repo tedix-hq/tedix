@@ -67,6 +67,10 @@ export {
 } from "../src/index";
 
 export type ScriptStep =
+	| {
+			outcomes: { task: string; status: string; evidence: string }[];
+			tokensPerSecond?: number;
+	  }
 	| { code: string; tokensPerSecond?: number; pauseAfterToolStart?: boolean }
 	| { waitForApprovalId: string; reply: string; tokensPerSecond?: number }
 	| {
@@ -767,17 +771,22 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 								stopReason: "toolUse",
 							},
 						)
-					: "waitForApprovalId" in step
+					: "outcomes" in step
 						? fauxAssistantMessage(
-								fauxToolCall(CONTINUE_AFTER_REVIEW_TOOL, {
-									approvalId: step.waitForApprovalId,
-									reply: step.reply,
-								}),
+								fauxToolCall("track_outcomes", { items: step.outcomes }),
 								{ stopReason: "toolUse" },
 							)
-						: fauxAssistantMessage(fauxText(step.text), {
-								stopReason: step.stopReason,
-							}),
+						: "waitForApprovalId" in step
+							? fauxAssistantMessage(
+									fauxToolCall(CONTINUE_AFTER_REVIEW_TOOL, {
+										approvalId: step.waitForApprovalId,
+										reply: step.reply,
+									}),
+									{ stopReason: "toolUse" },
+								)
+							: fauxAssistantMessage(fauxText(step.text), {
+									stopReason: step.stopReason,
+								}),
 			),
 		);
 		const model = core.getModel();

@@ -1,12 +1,13 @@
 /** What a chat turn hands back, and the tools its model may call. */
 import type { Message, Tool, Usage } from "@earendil-works/pi-ai";
-import { obj, str } from "@earendil-works/pi-schema";
+import { arr, obj, oneOf, str } from "@earendil-works/pi-schema";
 import { BINDING_NAMES } from "./binding-names";
 import type { WorkspaceImageAttachment } from "./attachments";
 import {
 	CONTINUE_AFTER_REVIEW_TOOL,
 	DESCRIBE_BINDING_TOOL,
 	RUN_CODE_TOOL,
+	TRACK_OUTCOMES_TOOL,
 } from "./prompt";
 import type { TurnUsage } from "./wire-events";
 
@@ -74,6 +75,21 @@ export const TURN_TOOLS: Tool[] = [
 			reply: str({
 				description: "The visible reply, including what still needs to happen.",
 			}),
+		}),
+	},
+	{
+		name: TRACK_OUTCOMES_TOOL,
+		description:
+			"Save the full checklist for this request. Keep task names unchanged. Evidence is an exact short quote from run_code for done items, a reason for blocked or waiting items, or empty for open items.",
+		parameters: obj({
+			items: arr(
+				obj({
+					task: str({ minLength: 1, maxLength: 240 }),
+					status: oneOf(["open", "done", "blocked", "waiting"]),
+					evidence: str({ maxLength: 240 }),
+				}),
+				{ minItems: 1, maxItems: 20 },
+			),
 		}),
 	},
 ];

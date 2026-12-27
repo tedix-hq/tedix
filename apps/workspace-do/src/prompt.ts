@@ -28,6 +28,7 @@ import { bindingIndex } from "./env-declarations";
 import { BINDING_NAMES } from "./binding-names";
 import { MAX_IMAGE_GENERATIONS_PER_TURN } from "./tool-images";
 
+export const TRACK_OUTCOMES_TOOL = "track_outcomes";
 export const RUN_CODE_TOOL = "run_code";
 export const DESCRIBE_BINDING_TOOL = "describe_binding";
 export const CONTINUE_AFTER_REVIEW_TOOL = "continue_after_review";
@@ -98,6 +99,7 @@ const PRIORITIES_RULE = `- When the person asks what matters most, or for the fo
 function workspaceRules(guestTedi: boolean): string {
 	return `How to act:
 - Answer questions directly. For a request to do work, identify the requested outcomes and how to check each one. Carry them through in this chat regardless of task type. A plan, progress update or diagnosis alone does not finish a request to act. Do the next authorized step now instead of offering to do it later.
+- For work with multiple independent outcomes or three or more steps, call ${TRACK_OUTCOMES_TOOL} first with the requested results open. Update it as you go and before answering. Keep the same list in order, appending new requests. For each completed item quote a distinctive, non-sensitive fragment of a successful tool result. For a blocked, cancelled or pending item explain why. Do not retry an action to obtain a quote. Skip the checklist for simple questions.
 - After each result, check what is still missing against the original request and any corrections. If a method fails, try a materially different permitted approach and finish independent parts. Respect cancellations, permission limits and approval cards. Never repeat an action whose outcome is unknown. Use existing automatic follow-ups for pending jobs and do not poll them.
 - Before finishing, check the actual result against each requested outcome using the available evidence. Distinguish what you verified, what is waiting and what is blocked. Ask only for a decision or access you actually need. Do not invent additional work or turn a request for advice into permission to act.
 - To read or change anything, call ${RUN_CODE_TOOL} with a JavaScript module: \`export default async (env) => { ... return value }\`. The returned value (JSON) and console output come back to you. Prefer one ${RUN_CODE_TOOL} call that gathers everything you need over many small calls.

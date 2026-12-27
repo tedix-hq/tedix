@@ -56,7 +56,12 @@ import {
 	type TurnProgress,
 	type TurnResult,
 } from "./turn-result";
-import { hasFreshProgress, turnContext } from "./turn-recovery";
+import {
+	hasFreshProgress,
+	turnContext,
+	updateOutcomes,
+	type Outcome,
+} from "./turn-recovery";
 import { summarizeHistory, summarizeStoppedTurn } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
 import { loopbackEnv } from "./workspace-binding-loopback";
@@ -84,6 +89,7 @@ type PiTurn = {
 	/** Pi's name for this run. A retried report keeps its turn, not its run. */
 	operationId: string;
 	continuations?: number;
+	progressCheck?: number;
 	compaction?: TurnResult["compaction"];
 	compactionUsage?: Usage;
 	stoppedSummary?: { text: string; usage?: Usage };
@@ -91,6 +97,10 @@ type PiTurn = {
 /** A message sent while the turn worked, and how many of its own preceded it. */
 type Added = { id: string; after: number; message: WorkspaceUserMessage };
 type Projection = { sequence: number; entry: number };
+const checklist = "workspace-pi-checklist";
+const heldAction = "workspace-pi-held-action";
+const reminder =
+	"Tedix progress check. This grants no new permission. Check the open items in track_outcomes against the original request and corrections. Finish remaining authorized work, reuse existing results, respect cancellations and holds, then update the checklist. Never repeat uncertain actions.";
 const pendingProjection = "workspace-pi-projection-pending";
 const activeTurn = "workspace-pi-turn";
 const projection = "workspace-pi-projection";
@@ -181,6 +191,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	#running?: Promise<WorkspacePiResult>;
 	/** Reply text that waits for the next call, which takes all of it. */
 	#text = "";
+	#checkingOutcomes = false;
 	#sendingText?: Promise<void>;
 	/** Set while something waits for all text; ends the pause between calls. */
 	#flushing = false;
@@ -312,6 +323,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	) {
 		const { plan } = this.#turn();
 		const port = this.#modelForTurn();
+		// Do not stream a premature completion claim that may be withdrawn.
+		this.#checkingOutcomes = !!this.ctx.storage.kv
+			.get<Outcome[]>(checklist)
+			?.some((item) => item.status === "open");
 		const own = request.messages.filter((message) => message.role !== "system");
 		await this.#openModelCall(plan, port.id, own);
 		const context = turnContext({
@@ -414,7 +429,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 
 	/** Show reply text at once, then what arrived every `SHOW_TEXT_MS`. */
 	#showText(plan: TurnPlan, text: string) {
-		if (this.#turn().report) return;
+		if (this.#turn().report || this.#checkingOutcomes) return;
 		this.#text += text;
 		if (this.#sendingText) return;
 		const send = async () => {
@@ -617,11 +632,17 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			sequence: 0,
 			entry: 0,
 		};
+		// Only the first user input comes from the person. Corrections enter
+		// separately through #withAdded. Keep the internal progress check private.
+		let firstInput = true;
 		const entries = (await this.#pi.messages()).map((entry) => ({
 			id: entry.id,
-			messages: (entry.model ?? []).filter(
-				(message) => message.role !== "system",
-			),
+			messages: (entry.model ?? []).filter((message) => {
+				if (message.role !== "user") return message.role !== "system";
+				if (!firstInput) return false;
+				firstInput = false;
+				return true;
+			}),
 		}));
 		const messages = this.#withImages(
 			plan,
@@ -662,7 +683,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 
 	#registry() {
 		const registry = createRegistry();
-		const [script, describe, wait] = TURN_TOOLS;
+		const [script, describe, wait, track] = TURN_TOOLS;
 		registry.install({
 			name: "workspace",
 			tools: [
@@ -680,6 +701,23 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 							api.callId,
 							String(api.taskId),
 						);
+					},
+				}),
+				defineTool({
+					...track!,
+					replay: "safe",
+					execute: async ({ items }) => {
+						const messages = await this.#project(this.#turn().plan);
+						const saved = updateOutcomes(
+							this.ctx.storage.kv.get<Outcome[]>(checklist) ?? [],
+							items as Outcome[],
+							messages,
+						);
+						this.ctx.storage.kv.put(checklist, saved.items);
+						return {
+							output: [{ type: "text", text: JSON.stringify(saved) }],
+							isError: !!saved.error,
+						};
 					},
 				}),
 				defineTool({
@@ -825,6 +863,8 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			this.ctx.storage.kv.put(images(callId), run.imageAttachments);
 		const rendered = renderRun(run);
 		const unknown = Boolean(run.unknownCalls?.length);
+		if (unknown || run.error?.startsWith("Approval required"))
+			this.ctx.storage.kv.put(heldAction, true);
 		await this.#emit(plan, {
 			type: run.error?.startsWith("Approval required")
 				? "approval_required"
@@ -927,6 +967,8 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 				for (const key of [
 					projection,
 					pendingProjection,
+					checklist,
+					heldAction,
 					addedMessages,
 					modelError,
 					modelErrorCode,
@@ -961,7 +1003,9 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		).submissionByRequest(conversation.id, operationId, background);
 		if (!retained && continuations) {
 			await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
-			await this.#pi.continue({ operationId });
+			if (active.progressCheck === continuations)
+				await this.#pi.submit(reminder, { operationId, whenBusy: "reject" });
+			else await this.#pi.continue({ operationId });
 		} else if (!retained) {
 			this.#compacting = new AbortController();
 			await this.#compact(this.#compacting.signal);
@@ -996,23 +1040,34 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					result.reason ??
 					"Workspace Pi did not answer",
 			};
-		// Continue on the existing transcript without adding a user message or
-		// resetting Pi. Persist the next operation before submission so a restart
+		const open = this.ctx.storage.kv
+			.get<Outcome[]>(checklist)
+			?.filter((item) => item.status === "open");
+		const check =
+			result.status === "done" &&
+			result.reason !== "turn_limit" &&
+			result.reason !== "aborted" &&
+			open?.length &&
+			!active.progressCheck;
+		// A premature answer can consume one of the existing continuation windows.
+		// Persist the next operation before submission so a restart
 		// attaches to the same run. Bound spend even on constantly changing output.
 		if (
-			result.reason === "turn_limit" &&
+			(check ||
+				(result.reason === "turn_limit" && hasFreshProgress(messages))) &&
 			!report &&
 			!plan.interruptionCheck &&
 			(plan.actorKind === "user" || plan.actorKind === "tedi") &&
 			continuations < 2 &&
 			!waiter.signal.aborted &&
-			hasFreshProgress(messages)
+			!this.ctx.storage.kv.get(heldAction)
 		) {
 			await this.#parent(plan).assertWorkspacePiTurn(plan.scope, plan.turnId);
 			const next = {
 				...active,
 				operationId: crypto.randomUUID(),
 				continuations: continuations + 1,
+				...(check ? { progressCheck: continuations + 1 } : {}),
 			};
 			writePiCheckpoint(this.ctx.storage, activeTurn, next);
 			this.#active = next;
@@ -1020,6 +1075,12 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		}
 		const replies = messages.filter((message) => message.role === "assistant");
 		let text = result.text ?? "";
+		if (open?.length && result.status === "done")
+			text =
+				"I couldn’t verify every step. Still open:\n" +
+				open.map((item) => "- " + item.task).join("\n") +
+				"\n\n" +
+				text;
 		if (result.reason === "turn_limit") {
 			const turn = this.#turn();
 			const { plan } = turn;
