@@ -90,6 +90,14 @@ async function startCloudBrowser(
 		});
 		const sessionId = await launch.currentSessionId();
 		if (!sessionId) throw new Error("Browser session is unavailable");
+		// A new session already has an empty tab, and opening adds another.
+		// Live View can show the empty one, so only the opened page stays.
+		const { devtools } = host.env.BROWSER;
+		await Promise.all(
+			(await devtools.listTargets(sessionId))
+				.filter((tab) => tab.type === "page" && tab.url === "about:blank")
+				.map((tab) => devtools.closeTarget(sessionId, tab.id)),
+		);
 		const stored: WorkspaceCloudBrowser = {
 			sessionId,
 			signature: launch.signature,
