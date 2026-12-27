@@ -311,6 +311,7 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 					</Text>
 					{step.text ? (
 						<Text
+							role={step.kind === "command" ? "control" : undefined}
 							tone={step.kind === "command" ? "mono" : "default"}
 							className={
 								step.kind === "tool" ||

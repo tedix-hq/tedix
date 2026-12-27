@@ -54,7 +54,7 @@ export function ApprovalNotifications({
 								aria-label={`Activity and approvals: ${count === 0 ? "none" : needsYouLabel(count, needsYou.more)} need you${unread > 0 ? `, ${unread} unread notices` : ""}`}
 								className="relative"
 								size="icon-sm"
-								variant={count > 0 ? "secondary" : "ghost"}
+								variant="ghost"
 							>
 								<ShieldCheck
 									size={16}
