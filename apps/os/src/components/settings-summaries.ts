@@ -139,7 +139,7 @@ export function authoritySummary(authority: OsCallerAuthority): string {
 		return "This is an agent identity — its access comes from its granted capabilities.";
 	}
 	if (authority.machineScopes.length > 0) {
-		return "This is a machine sign-in; its access is set by the scopes under Technical details.";
+		return "This is a machine sign-in; its access is set by the permissions listed under Advanced.";
 	}
 	return "This sign-in has no permissions in this organization.";
 }

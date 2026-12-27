@@ -54,17 +54,21 @@ export function TenantToolPolicyRuleList({
 		<>
 			{(policies.data?.items.length ?? 0) > 0 ? (
 				<Text as="p" role="label" tone="secondary">
-					This list includes older records. A saved record may have been
-					replaced; its current status is not shown here.
+					This list also shows older rules. A saved rule may have been replaced
+					since; this list cannot tell.
 				</Text>
 			) : null}
 			{policies.isPending ? (
-				<div role="status" aria-label="Loading tool rules" aria-busy="true">
+				<div
+					role="status"
+					aria-label="Loading rules for connected apps"
+					aria-busy="true"
+				>
 					<ListSkeleton />
 				</div>
 			) : policies.isError ? (
 				<LoadError
-					title="Could not load tool rules"
+					title="Could not load the rules for connected apps"
 					error={policies.error}
 					onRetry={() => void policies.refetch()}
 					retrying={policies.isFetching}
@@ -87,23 +91,21 @@ export function TenantToolPolicyRuleList({
 							<span>
 								{mount.mountedToolId} ·{" "}
 								{rule.revokedAt
-									? "Revoked record"
-									: "Saved record · current status unknown"}
+									? "Revoked"
+									: "Saved · may have been replaced since"}
 							</span>
 							<Text as="span" role="label" tone="secondary">
-								{"providerId" in mount ? mount.providerId : "Internal action"} ·{" "}
+								{"providerId" in mount ? mount.providerId : "Inside Tedix"} ·{" "}
 								{`${rule.policySet.rules.length} ${rule.policySet.rules.length === 1 ? "rule" : "rules"}`}
 								{descriptor.kind === "profile"
 									? " · Person"
-									: ` · Agent${descriptor.subject.scope === "session" ? " · This session" : " · Verified sessions"}`}
+									: ` · Agent${descriptor.subject.scope === "session" ? " · One session only" : " · Every verified session"}`}
 							</Text>
 							<Collapsible>
-								<CollapsibleDefaultTrigger>
-									View conditions and connection
-								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent>
 									<Text as="p" role="label" tone="secondary">
-										Rule ID: {rule.id}. Reviewed identity:{" "}
+										Rule ID: {rule.id}. Reviewed for:{" "}
 										{descriptor.kind === "profile"
 											? descriptor.actorUserId
 											: descriptor.subject.principalId}
@@ -117,7 +119,7 @@ export function TenantToolPolicyRuleList({
 										. Connection:{" "}
 										{"connectionInstanceId" in mount
 											? (mount.connectionInstanceId ?? "verified account")
-											: "Internal RPC"}
+											: "none, it runs inside Tedix"}
 										.
 									</Text>
 									<CodeBlock
@@ -129,7 +131,7 @@ export function TenantToolPolicyRuleList({
 							{canChange ? (
 								<Button variant="ghost" size="sm" onClick={() => onEdit(rule)}>
 									{rule.revokedAt
-										? "Review new rule after revocation"
+										? "Review a new rule for this action"
 										: "Edit rule"}
 								</Button>
 							) : null}
@@ -147,7 +149,7 @@ export function TenantToolPolicyRuleList({
 											app:
 												(mount && "providerId" in mount
 													? mount.providerId
-													: null) ?? "Internal action",
+													: null) ?? "inside Tedix",
 										});
 										setRevokeOpen(true);
 									}}
@@ -165,7 +167,7 @@ export function TenantToolPolicyRuleList({
 				</div>
 			) : deletedPolicies.isError ? (
 				<LoadError
-					title="Could not load deleted rules"
+					title="Could not load the deleted rules"
 					error={deletedPolicies.error}
 					onRetry={() => void deletedPolicies.refetch()}
 					retrying={deletedPolicies.isFetching}
@@ -174,7 +176,8 @@ export function TenantToolPolicyRuleList({
 			{(deletedPolicies.data?.items ?? []).map((fence) => (
 				<div key={fence.revisionId}>
 					<Text as="p" role="label">
-						Deleted rule for {fence.mountedToolId}; no old approval is active.
+						A rule for {fence.mountedToolId} was deleted. Nothing it allowed is
+						allowed now.
 					</Text>
 					{canChange ? (
 						<Button
@@ -182,7 +185,7 @@ export function TenantToolPolicyRuleList({
 							size="sm"
 							onClick={() => onReviewDeleted(fence)}
 						>
-							Review a new rule for this tool
+							Review a new rule for this action
 						</Button>
 					) : null}
 				</div>

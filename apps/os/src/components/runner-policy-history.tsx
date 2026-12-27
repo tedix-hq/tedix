@@ -41,24 +41,25 @@ export function PolicyHistorySection({
 }) {
 	const revisions = query.data?.revisions ?? [];
 	return (
-		<SettingsSection aria-label="Policy history">
+		<SettingsSection aria-label="Earlier versions">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Policy history</SectionTitle>
+					<SectionTitle>Earlier versions</SectionTitle>
 					<SectionDescription>
-						See previous settings, review changes or restore an earlier version.
+						Each save is kept here with what changed. Restore a version to use
+						its settings again.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent>
 				<ListState
 					query={query}
-					label="policy history"
+					label="earlier versions"
 					rowClassName="h-24"
 					isEmpty={revisions.length === 0}
 					empty={
 						<Text as="p" tone="secondary">
-							No policy revisions saved yet.
+							Nothing has been saved yet, so there are no earlier versions.
 						</Text>
 					}
 				>
@@ -73,7 +74,8 @@ export function PolicyHistorySection({
 											workTitles,
 										)
 									: null;
-							const reason = readableReason(rev.reason, workTitles);
+							const reason = readableReason(rev.reason, workTitles, revisions);
+							const savedAt = absoluteTime(rev.updatedAt);
 							const isCurrent = rev.revision === currentRevisionNumber;
 							return (
 								<Surface
@@ -83,30 +85,28 @@ export function PolicyHistorySection({
 								>
 									<div className="flex flex-wrap items-center justify-between gap-2">
 										<div className="flex flex-wrap items-center gap-2">
-											<Badge variant={isCurrent ? "info" : "secondary"}>
-												Revision #{rev.revision}
-												{isCurrent ? " (current)" : ""}
-											</Badge>
-											<Text as="span" role="caption" tone="secondary">
+											<Text as="span" role="label">
 												<ClockCountdown
 													size={13}
 													className="mr-1 inline align-text-bottom"
 												/>
-												{absoluteTime(rev.updatedAt)}
+												{savedAt}
 												{editorName(rev.updatedBy)
 													? ` · ${editorName(rev.updatedBy)}`
 													: ""}
 											</Text>
+											{isCurrent && <Badge variant="info">In use now</Badge>}
 										</div>
 										{canEdit && !isCurrent && (
 											<Button
 												size="sm"
 												variant="outline"
 												disabled={busy}
+												aria-label={`Restore the version from ${savedAt}`}
 												onClick={() => onRevert(rev)}
 											>
 												<ArrowCounterClockwise size={14} />
-												Revert to #{rev.revision}
+												Restore this version
 											</Button>
 										)}
 									</div>
@@ -119,7 +119,8 @@ export function PolicyHistorySection({
 
 									{diff === null ? (
 										<Text as="p" role="caption" tone="secondary">
-											Earlier revisions are not loaded.
+											What changed here is not shown, because the version before
+											it is not loaded.
 										</Text>
 									) : (
 										<Collapsible defaultOpen={index < 2}>
@@ -154,14 +155,28 @@ export function PolicyHistorySection({
 /**
  * Stored reasons name Work by an 8-character id prefix so readers who cannot
  * see the Work learn nothing from it. Show the title when this reader has it,
- * and reword labels written by older saves.
+ * and reword labels written by older saves, which also named a restored
+ * version by its number instead of its date.
  */
 function readableReason(
 	reason: string | null | undefined,
 	workTitles: ReadonlyMap<string, string>,
+	revisions: readonly RunnerPolicyRevision[],
 ) {
 	return reason
-		?.replace(
+		?.replace(/\b(?:Reverted to|from) revision #(\d+)/g, (match, number) => {
+			const restored = revisions.find(
+				(revision) => revision.revision === Number(number),
+			);
+			const version = restored
+				? `the version from ${absoluteTime(restored.updatedAt)}`
+				: "an earlier version";
+			return match.startsWith("from")
+				? `from ${version}`
+				: `Restored ${version}`;
+		})
+		.replace("Restored routing rules from", "Restored the settings from")
+		.replace(
 			/\bWork ([\da-f]{8})(?= (?:to|pin on|from) )/gi,
 			(match, prefix) => {
 				for (const [id, title] of workTitles) {

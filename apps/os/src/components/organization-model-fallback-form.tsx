@@ -110,20 +110,20 @@ export function OrganizationModelFallbackForm({
 		<SettingsSection>
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Model fallback</SectionTitle>
+					<SectionTitle>Backup models</SectionTitle>
 					<SectionDescription>
-						When a provider runs out of credits, exhausts its quota or stays
-						unavailable after retries, try these models in order. Every switch
-						is recorded on the run. Fixed-model and residency requirements still
-						apply.
+						When a model cannot answer because its provider is out of credits,
+						over its limit or not responding, Tedix tries the backup models
+						below in order. Each switch is shown on the run. A tedi set to one
+						fixed model, or to a region, keeps to that.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent className="grid min-w-0 gap-4">
 				{catalog.isError && (
 					<LoadError
-						title="Model availability could not be loaded"
-						help="Try again before saving this policy."
+						title="Could not load the list of models"
+						help="Try again before you save."
 						error={catalog.error}
 						onRetry={() => {
 							void catalog.refetch();
@@ -132,12 +132,14 @@ export function OrganizationModelFallbackForm({
 					/>
 				)}
 				<Text role="label" tone="secondary">
-					{inherited ? "Using the platform default" : "Organization policy"}
+					{inherited
+						? "Using the Tedix default"
+						: "Using your organization’s own list"}
 				</Text>
 				<div className="grid min-w-0 gap-2">
 					<Label htmlFor={`${id}-cap`}>
 						<span id={`${id}-cap-label`}>
-							Maximum switches per model operation
+							How many times Tedix may switch model for one reply
 						</span>
 					</Label>
 					<Input
@@ -155,14 +157,14 @@ export function OrganizationModelFallbackForm({
 						}
 					/>
 					<Text role="label" tone="secondary">
-						Set to 0 to disable fallback. Provider errors after output begins
-						are never replayed.
+						Enter 0 to never switch. Once a reply has started, Tedix does not
+						switch.
 					</Text>
 				</div>
 				{maximumIsEmpty && (
 					<Alert variant="destructive">
 						<AlertDescription id={`${id}-cap-required`}>
-							Enter the maximum number of switches.
+							Enter how many times Tedix may switch, from 0 to 5.
 						</AlertDescription>
 					</Alert>
 				)}
@@ -170,13 +172,13 @@ export function OrganizationModelFallbackForm({
 					<Skeleton
 						className="h-9 w-full"
 						role="status"
-						aria-label="Loading model availability"
+						aria-label="Loading the list of models"
 					/>
 				)}
 				{catalog.data && models.length === 0 && (
 					<Alert>
 						<AlertDescription>
-							No models can be used for fallback in this organization.
+							This organization has no models that can be used as a backup.
 						</AlertDescription>
 					</Alert>
 				)}
@@ -207,7 +209,7 @@ export function OrganizationModelFallbackForm({
 									}}
 								>
 									<SelectTrigger
-										aria-label={`${primary.label} fallback ${index + 1}`}
+										aria-label={`${primary.label} backup ${index + 1}`}
 									>
 										<SelectValue>
 											{models.find((candidate) => candidate.ref === ref)
@@ -233,7 +235,7 @@ export function OrganizationModelFallbackForm({
 									aria-label={`Remove ${
 										models.find((candidate) => candidate.ref === ref)?.label ??
 										ref
-									} from ${primary.label} fallback ${index + 1}`}
+									} as ${primary.label} backup ${index + 1}`}
 									disabled={save.isPending}
 									onClick={() =>
 										edit({
@@ -274,7 +276,7 @@ export function OrganizationModelFallbackForm({
 									});
 							}}
 						>
-							Add fallback for {primary.label}
+							Add a backup for {primary.label}
 						</Button>
 					</div>
 				))}
@@ -288,11 +290,14 @@ export function OrganizationModelFallbackForm({
 				{save.isError && save.variables !== null && (
 					<Alert variant="destructive">
 						<AlertDescription>
-							{errorMessage(save.error, "Fallback policy could not be saved.")}
+							{errorMessage(
+								save.error,
+								"Could not save the backup models. Try again.",
+							)}
 						</AlertDescription>
 					</Alert>
 				)}
-				{save.isSuccess && <Text role="label">Fallback policy saved.</Text>}
+				{save.isSuccess && <Text role="label">Backup models saved.</Text>}
 				<div className="flex flex-wrap gap-2">
 					<Button
 						loading={savingPolicy}
@@ -306,7 +311,7 @@ export function OrganizationModelFallbackForm({
 							if (validation?.success) save.mutate(validation.data);
 						}}
 					>
-						Save fallback policy
+						Save backup models
 					</Button>
 					<Button
 						variant="secondary"
@@ -317,15 +322,15 @@ export function OrganizationModelFallbackForm({
 							setConfirmingDefault(true);
 						}}
 					>
-						Use platform default
+						Use the Tedix default
 					</Button>
 				</div>
 				<ConfirmDialog
 					open={confirmingDefault}
 					onOpenChange={setConfirmingDefault}
-					title="Use the platform default?"
-					description="This replaces your organization's fallback lists with the platform default. Nothing changes until you confirm."
-					confirmLabel="Use platform default"
+					title="Use the Tedix default?"
+					description="This replaces your organization’s backup models with the Tedix default. Nothing changes until you confirm."
+					confirmLabel="Use the Tedix default"
 					pendingLabel="Saving…"
 					retryLabel="Try again"
 					isPending={resettingToDefault}

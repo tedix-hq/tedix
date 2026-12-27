@@ -129,11 +129,12 @@ export function OutboundReviewCard({
 											<p role="status">Loading your Gmail connections…</p>
 										) : !accounts.length && !authorInbox ? (
 											<p>
-												Connect Gmail and grant compose consent to send here.
+												Connect Gmail and allow Tedix to write emails to send
+												from here.
 											</p>
 										) : null}
 										<Link href="/account/connections">
-											Manage Gmail connection and compose consent
+											Manage your Gmail connection
 										</Link>
 									</div>
 								),
@@ -231,24 +232,26 @@ export function OutboundReviewCard({
 							<p className="fd-recommendation">{presentation.recommendation}</p>
 						)}
 						{expired ? (
-							<p>This staged draft expired before it was sent.</p>
+							<p>This draft expired before it was sent.</p>
 						) : open && ready ? (
 							<p className="text-kumo-subtle">Ready for your review</p>
 						) : open ? (
 							<p className="text-kumo-subtle">
-								Your reviewer is checking this revision before approval.
+								{reviewerName} is checking this draft before you approve it.
 							</p>
 						) : null}
 						{open && state.stageExpiresAt && (
 							<p>
-								Staged in Decisions. Expires{" "}
-								{absoluteTime(state.stageExpiresAt)}.
+								Waiting in Decisions until {absoluteTime(state.stageExpiresAt)}.
 							</p>
 						)}
 						{state.status === "rejected" ? (
-							<p>Rejected. The draft was discarded for sending.</p>
+							<p>Rejected. This draft will not be sent.</p>
 						) : state.status === "approved_manual" ? (
-							<p>Approved for you to send. Delivery is unconfirmed.</p>
+							<p>
+								Approved for you to send yourself. Tedix cannot tell whether it
+								was sent.
+							</p>
 						) : state.status === "sent" ? (
 							<p>
 								{outcome.data?.status === "replied"
@@ -269,13 +272,13 @@ export function OutboundReviewCard({
 						{presentation && (
 							<ChatMarkdown content={state.draft.body} preserveLineBreaks />
 						)}
-						<p>Reasoning and sources</p>
+						<p>Why this draft, and where the facts came from</p>
 						<ChatMarkdown content={state.draft.reasoning} />
 						{state.review ? (
 							<>
 								<ChatMarkdown content={state.review.notes} />
-								<p>Voice: {state.review.voice}</p>
-								<p>Grounding: {state.review.grounding}</p>
+								<p>Tone: {state.review.voice}</p>
+								<p>Facts checked: {state.review.grounding}</p>
 								<p>Risks: {state.review.risks}</p>
 							</>
 						) : null}
@@ -290,7 +293,7 @@ export function OutboundReviewCard({
 						{state.providerReceipt ? (
 							<p>Message ID: {state.providerReceipt}</p>
 						) : null}
-						<Link href={`/work/items/${record.workItemId}`}>View Work</Link>
+						<Link href={`/work/items/${record.workItemId}`}>Open the task</Link>
 					</div>
 				}
 				actions={actions}
@@ -319,7 +322,8 @@ export function OutboundReviewCard({
 							onChange={(event) => setSubject(event.target.value)}
 						/>
 						<p className="text-kumo-subtle">
-							Save changes for a fresh review, then Send or approve.
+							Save your changes to have them checked again. Then send or
+							approve.
 						</p>
 					</>
 				}
@@ -346,8 +350,8 @@ export function OutboundReviewCard({
 			</div>
 			{state.draft.providerDraftUrl && state.draftRevision > 1 ? (
 				<Text as="p" role="body" tone="secondary">
-					The source draft opens the original wording. Copy the current reviewed
-					text and check the recipient and subject before sending there.
+					The linked draft still has the first wording. Copy the reviewed text
+					above, and check the recipient and subject before you send from there.
 				</Text>
 			) : null}
 		</div>

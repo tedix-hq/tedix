@@ -51,16 +51,14 @@ export function TierProviderGridSection({
 	onEditCell: (provider: ProviderSummary, tier: RoutingTier) => void;
 }) {
 	return (
-		<SettingsSection aria-label="Models by tier and provider">
+		<SettingsSection aria-label="Models by kind of task">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Models by tier</SectionTitle>
+					<SectionTitle>Models by kind of task</SectionTitle>
 					<SectionDescription>
-						Which model and effort each provider runs for mechanical, general,
-						and hard Work.{" "}
-						{canEdit
-							? "Click any cell to change its model or turn it off."
-							: ""}
+						Which model each provider uses for routine, everyday and hard tasks,
+						and how much effort it puts in.{" "}
+						{canEdit ? "Select a cell to change its model or turn it off." : ""}
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

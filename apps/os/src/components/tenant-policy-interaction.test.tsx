@@ -308,7 +308,8 @@ describe("policy owner interaction", () => {
 		const section = node.querySelector(
 			'[aria-label="Rules for connected apps"]',
 		)!;
-		const rulesLoading = '[role="status"][aria-label="Loading tool rules"]';
+		const rulesLoading =
+			'[role="status"][aria-label="Loading rules for connected apps"]';
 		const deletedLoading =
 			'[role="status"][aria-label="Loading deleted rules"]';
 
@@ -319,8 +320,10 @@ describe("policy owner interaction", () => {
 
 		expect(section.querySelector(rulesLoading)).toBeNull();
 		expect(section.querySelector(deletedLoading)).toBeNull();
-		expect(section.textContent).toContain("Saved record");
-		expect(section.textContent).toContain("Deleted rule");
+		expect(section.textContent).toContain(
+			"Saved · may have been replaced since",
+		);
+		expect(section.textContent).toContain("was deleted");
 	});
 
 	it("asks before revoking a rule and keeps it when cancelled", async () => {
@@ -365,7 +368,9 @@ describe("policy owner interaction", () => {
 		change(node.querySelector("#policy-mounted-tool")!, "write");
 		act(() =>
 			[...node.querySelectorAll("label")]
-				.find((label) => label.textContent?.includes("Enter request as JSON"))!
+				.find((label) =>
+					label.textContent?.includes("Advanced: write the request as JSON"),
+				)!
 				.querySelector("input")!
 				.click(),
 		);

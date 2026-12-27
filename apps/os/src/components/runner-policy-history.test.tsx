@@ -49,17 +49,17 @@ it.each([
 			expect(host.textContent).toContain(
 				"Share unassigned tasks across Macs: off → on",
 			);
-			expect(host.textContent).toContain(`Revision #${oldest}`);
+			expect(host.textContent).toContain("In use now");
 			if (oldest === 1) {
 				expect(buttons).toHaveLength(count);
 				expect(host.textContent).toContain(
-					"Created the organization’s routing rules.",
+					"Created the organization’s own settings.",
 				);
 			} else {
 				expect(buttons).toHaveLength(count - 1);
-				expect(host.textContent).toContain("Earlier revisions are not loaded.");
+				expect(host.textContent).toContain("What changed here is not shown");
 				expect(host.textContent).not.toContain(
-					"Created the organization’s routing rules.",
+					"Created the organization’s own settings.",
 				);
 			}
 		} finally {

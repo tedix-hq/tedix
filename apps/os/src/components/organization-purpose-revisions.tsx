@@ -129,12 +129,12 @@ export function ReviseCharterDialog({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>
-						{charter ? "Revise Purpose Charter" : "Write Purpose Charter"}
+						{charter ? "Change the purpose" : "Write the purpose"}
 					</DialogTitle>
 					<DialogDescription>
-						The charter governs which objectives and work this organization
-						takes on. Saving makes this the active version; the current one
-						moves to past revisions.
+						The purpose guides which goals and tasks this organization takes on.
+						Saving puts this text in use; the text it replaces is kept under
+						Earlier versions.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="max-h-[60vh] space-y-4 overflow-y-auto">
@@ -159,23 +159,23 @@ export function ReviseCharterDialog({
 						onChange={setPrinciples}
 					/>
 					<ListField
-						label="Strategic theses"
+						label="What we believe will work"
 						hint="One per line, up to 20."
 						value={theses}
 						onChange={setTheses}
 					/>
 					<ListField
-						label="Non-goals"
+						label="What we will not do"
 						hint="One per line, up to 20."
 						value={nonGoals}
 						onChange={setNonGoals}
 					/>
 					<label className="block space-y-1">
 						<Text role="body" weight="medium">
-							Review every (days)
+							Remind us to review it every (days)
 						</Text>
 						<Input
-							aria-label="Review every (days)"
+							aria-label="Remind us to review it every (days)"
 							type="number"
 							min={7}
 							max={365}
@@ -185,10 +185,10 @@ export function ReviseCharterDialog({
 					</label>
 					<label className="block space-y-1">
 						<Text role="body" weight="medium">
-							Reason for this revision
+							Why are you changing it?
 						</Text>
 						<Input
-							aria-label="Reason for this revision"
+							aria-label="Why are you changing it?"
 							value={reason}
 							onChange={(event) => setReason(event.target.value)}
 						/>
@@ -196,7 +196,10 @@ export function ReviseCharterDialog({
 					{mutation.isError ? (
 						<Alert variant="destructive">
 							<AlertDescription>
-								{errorMessage(mutation.error, "Could not save the charter.")}
+								{errorMessage(
+									mutation.error,
+									"Could not save the purpose. Try again.",
+								)}
 							</AlertDescription>
 						</Alert>
 					) : null}
@@ -209,7 +212,7 @@ export function ReviseCharterDialog({
 						disabled={invalid || mutation.isPending}
 						onClick={() => mutation.mutate()}
 					>
-						{mutation.isPending ? "Saving…" : "Save revision"}
+						{mutation.isPending ? "Saving…" : "Save purpose"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -221,7 +224,7 @@ export function PastRevisions({ activeId }: { activeId: string }) {
 	const revisions = useQuery(organizationPurposeRevisionsQueryOptions());
 	let body;
 	if (revisions.isPending) {
-		body = <LoadingArea className="h-16" label="Loading past revisions" />;
+		body = <LoadingArea className="h-16" label="Loading earlier versions" />;
 	} else if (revisions.isError || !revisions.data) {
 		body = (
 			<LoadError
@@ -239,26 +242,20 @@ export function PastRevisions({ activeId }: { activeId: string }) {
 		body =
 			past.length === 0 ? (
 				<Text role="label" tone="secondary">
-					No earlier revisions.
+					This is the first version.
 				</Text>
 			) : (
 				<SettingsRows>
-					<Collection appearance="inline" aria-label="Past revisions">
+					<Collection appearance="inline" aria-label="Earlier versions">
 						{past.map((revision) => (
 							<li key={revision.id}>
 								<SettingsRow
-									title={`Version ${revision.version}`}
-									description={
-										<>
-											<span className="block">{revision.revisionReason}</span>
-											<span className="block">
-												Active {formatCharterDate(revision.activatedAt)}
-												{revision.supersededAt
-													? ` to ${formatCharterDate(revision.supersededAt)}`
-													: ""}
-											</span>
-										</>
-									}
+									title={`In use from ${formatCharterDate(revision.activatedAt)}${
+										revision.supersededAt
+											? ` to ${formatCharterDate(revision.supersededAt)}`
+											: ""
+									}`}
+									description={revision.revisionReason}
 								/>
 							</li>
 						))}
@@ -269,7 +266,7 @@ export function PastRevisions({ activeId }: { activeId: string }) {
 	return (
 		<div className="space-y-2">
 			<Text as="h3" role="body" weight="medium">
-				Past revisions
+				Earlier versions
 			</Text>
 			{body}
 		</div>

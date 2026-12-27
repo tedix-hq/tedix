@@ -106,11 +106,13 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	try {
 		example = JSON.parse(exampleArgs);
 		if (!example || typeof example !== "object" || Array.isArray(example))
-			throw new Error("Enter an example object.");
+			throw new Error("Write the example request as a JSON object.");
 		rulePreview = buildExampleRule(example, fieldChoices);
 	} catch (error) {
 		rulePreviewError =
-			error instanceof Error ? error.message : "Enter valid example arguments.";
+			error instanceof Error
+				? error.message
+				: "The example request is not valid.";
 	}
 	const [advanced, setAdvanced] = useState(false);
 	const [schema, setSchema] = useState(
@@ -190,7 +192,9 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 					};
 		} catch (error) {
 			setError(
-				error instanceof Error ? error.message : "Enter valid rule JSON.",
+				error instanceof Error
+					? error.message
+					: "The rules are not valid JSON.",
 			);
 			return;
 		}
@@ -203,7 +207,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 		if (editingSubject) {
 			if (editedRuleSubject(prepare.data.descriptor) !== editingSubject) {
 				setError(
-					"Review the same account or machine subject as the revision being replaced.",
+					"Choose the same account or machine as the rule you are replacing.",
 				);
 				return;
 			}
@@ -212,7 +216,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			prepare.data.descriptor.kind === "machine" &&
 			(!machineConfirmationId || machineConfirmationId === machineProofId)
 		) {
-			setError("Choose a second fresh verification from the same machine.");
+			setError("Choose a second, new verification from the same machine.");
 			return;
 		}
 		create.mutate({
@@ -247,9 +251,9 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				Rules for connected apps
 			</Text>
 			<Text as="p" role="label" tone="secondary">
-				Rules apply to matching requests from the reviewed person or agent, for
-				one app, action and connection. Permissions and other safeguards still
-				apply.
+				A rule decides what happens when one person or agent uses one action of
+				a connected app: allow it, ask a person, or deny it. Permissions and
+				other safeguards still apply.
 			</Text>
 			<TenantToolPolicyRuleList
 				canChange={canChange}
@@ -341,8 +345,8 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 									{editingRevisionId ? "Review rule" : "Add a rule"}
 								</SheetTitle>
 								<SheetDescription>
-									Choose the action and account, then review exactly which calls
-									the rule covers.
+									Choose the action and account, then review exactly which
+									requests the rule covers.
 								</SheetDescription>
 							</SheetHeader>
 							<div className="grid gap-3 px-4 pb-6 sm:px-6">
@@ -350,10 +354,10 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 									<div>
 										<Text as="p" role="label">
 											{recoverDeleted
-												? "Choose the current account or agent, enter an example request and review it again. The deleted rule is not restored."
+												? "Choose the account or agent, enter an example request and review the action again. This makes a new rule; the deleted one does not come back."
 												: regrantRevoked
-													? "Enter an example request and review the action again. The revoked rule stays revoked; saving requires it to remain the latest rule."
-													: "Enter an example request and review the action again. Saving replaces the rule only if it is still current and not revoked."}
+													? "Enter an example request and review the action again. This makes a new rule; the revoked one stays revoked. Saving only works if nobody has changed the rule in the meantime."
+													: "Enter an example request and review the action again. Saving replaces the rule, unless someone has changed or revoked it in the meantime."}
 										</Text>
 										<Button
 											variant="ghost"
@@ -366,7 +370,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 												prepare.reset();
 											}}
 										>
-											Cancel edit
+											Start a new rule instead
 										</Button>
 									</div>
 								) : null}
@@ -495,7 +499,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										{error ||
 											errorMessage(
 												prepare.error ?? create.error,
-												"The change could not be saved.",
+												"Could not save the rule. Try again.",
 											)}
 									</Text>
 								) : null}

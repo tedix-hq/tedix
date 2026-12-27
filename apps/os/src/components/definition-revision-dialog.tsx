@@ -47,7 +47,11 @@ export function parseDefinitionJson(
 		return { ok: false, message: `Not valid JSON: ${errorMessage(error)}` };
 	}
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return { ok: false, message: "Must be a JSON object, like { }." };
+		return {
+			ok: false,
+			message:
+				"Write this as a JSON object, which starts with { and ends with }.",
+		};
 	}
 	return { ok: true, value: value as Record<string, unknown> };
 }
@@ -78,7 +82,7 @@ type Current = {
 };
 
 type DefinitionRevisionFormProps = {
-	noun: "policy pack" | "agent settings profile";
+	noun: "rule set" | "agent settings profile";
 	bodyLabel: string;
 	current?: Current;
 	submit: (draft: DefinitionDraft) => Promise<unknown>;
@@ -169,8 +173,8 @@ function DefinitionRevisionForm({
 				<DialogTitle>{title}</DialogTitle>
 				<DialogDescription>
 					{current
-						? `Edit what should change. Earlier versions stay as they are, and tedis keep the version they use until someone activates or restores another one. If someone else publishes first, Tedix refuses this one so nothing is overwritten.`
-						: `Enter a name and add the ${bodyLabel.toLowerCase()} in JSON format. Tedix suggests a short name you can edit.`}
+						? `Change what should be different. Earlier versions stay as they are, and each tedi keeps the version it uses until someone chooses another one for it. If someone else publishes a version first, Tedix refuses this one so nothing is overwritten.`
+						: `Enter a name and write the ${bodyLabel.toLowerCase()} as JSON. Tedix suggests a short name, which you can change.`}
 				</DialogDescription>
 			</DialogHeader>
 			<form

@@ -1,7 +1,7 @@
 /**
- * Admin › Policy packs
+ * Admin › Rules for tedis
  *
- * Lists the policy packs the organization can use and each pack's saved
+ * Lists the rule sets (policy packs) the organization can use and each pack's saved
  * versions. An admin can create a pack, publish an edited version of one,
  * and activate a version for one tedi: that tedi then
  * follows the version's rules. The API checks that the viewer may do this,
@@ -61,7 +61,7 @@ export function AdminPolicyPacksPage() {
 						setVersionsOpen(true);
 					}}
 				>
-					View versions
+					Show versions
 				</DropdownMenuItem>
 				{editable ? (
 					<DropdownMenuItem
@@ -87,18 +87,18 @@ export function AdminPolicyPacksPage() {
 	return (
 		<PageShell
 			width="bleed"
-			title="Policy packs"
-			description="The saved rules that decide what a tedi may do. Create a pack, publish a new version, and activate a version for a tedi."
+			title="Rules for tedis"
+			description="A rule set decides what a tedi may do. Create a rule set, publish a new version when the rules change, and choose which version each tedi follows."
 			actions={
 				<Button onClick={() => setRevision({ open: true, publishing: null })}>
-					New policy pack
+					Create a rule set
 				</Button>
 			}
 		>
 			<DefinitionRevisionDialog
 				open={revision.open}
-				noun="policy pack"
-				bodyLabel="Definition"
+				noun="rule set"
+				bodyLabel="Rules"
 				current={
 					publishing
 						? {
@@ -134,7 +134,7 @@ export function AdminPolicyPacksPage() {
 			<ArchiveDefinitionDialog
 				open={archiveOpen}
 				onOpenChange={setArchiveOpen}
-				noun="policy pack"
+				noun="rule set"
 				name={archivePack?.name ?? ""}
 				archive={(acknowledgeDependents) =>
 					osApi.controlPlane.deletePolicyPack({
@@ -150,7 +150,7 @@ export function AdminPolicyPacksPage() {
 							{versionsPack?.name}
 						</SheetTitle>
 						<SheetDescription>
-							Saved versions, newest first. Activate one for a tedi.
+							Saved versions, newest first. Choose one for a tedi to follow.
 						</SheetDescription>
 					</SheetHeader>
 					<div className="grid gap-3 px-4 py-4 sm:px-6 sm:py-5">
@@ -161,7 +161,7 @@ export function AdminPolicyPacksPage() {
 			<ListLayout
 				toolbar={
 					<SearchInput
-						aria-label="Search policy packs"
+						aria-label="Search rule sets"
 						placeholder="Search by name"
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
@@ -171,7 +171,7 @@ export function AdminPolicyPacksPage() {
 			>
 				{packs.isError && !packs.data ? (
 					<LoadError
-						title="The policy packs could not be loaded"
+						title="Could not load the rule sets"
 						error={packs.error}
 						onRetry={() => void packs.refetch()}
 						retrying={packs.isFetching}

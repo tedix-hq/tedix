@@ -123,7 +123,7 @@ function PresentedWorkGadget({
 		<div className="grid min-w-0 gap-3" data-work-presentation={role}>
 			<div
 				role="group"
-				aria-label="Work view actions"
+				aria-label="Choose a view"
 				className="flex flex-wrap items-center gap-2"
 			>
 				{showStandard ? (
@@ -144,7 +144,7 @@ function PresentedWorkGadget({
 					</Button>
 				)}
 				<Link variant="navigation" href={openGadgetHref}>
-					Open gadget
+					Open the app
 				</Link>
 			</div>
 			{showStandard ? (
@@ -160,8 +160,8 @@ function PresentedWorkGadget({
 			) : detail.isError ? (
 				<div role="alert">
 					<Text as="p" role="body">
-						This gadget is unavailable in the current workspace. Show the
-						standard view or open the gadget to check its access.
+						This custom view cannot be opened in this workspace. Show the
+						standard view, or open the app to check who can use it.
 					</Text>
 				</div>
 			) : !gadget ||
@@ -169,8 +169,8 @@ function PresentedWorkGadget({
 			  revision.manifest.entry !== APP_RUNTIME_ENTRY ? (
 				<div role="alert">
 					<Text as="p" role="body">
-						This presentation must be an available runtime gadget. Show the
-						standard view or open the gadget to check its setup.
+						This custom view cannot be shown here. Show the standard view, or
+						open the app to check how it is set up.
 					</Text>
 				</div>
 			) : (

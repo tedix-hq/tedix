@@ -41,7 +41,7 @@ export function TenantToolPolicyExampleRequest({
 			</Text>
 			{exampleJson ? (
 				<>
-					<Label htmlFor="policy-example">Request JSON</Label>
+					<Label htmlFor="policy-example">Example request as JSON</Label>
 					<Textarea
 						id="policy-example"
 						value={exampleArgs}
@@ -103,19 +103,19 @@ export function TenantToolPolicyExampleRequest({
 					</Button>
 					{!exampleFieldsValid ? (
 						<Text as="p" role="label" tone="error">
-							Give each field a different, non-empty name.
+							Give each field a name, and use each name once.
 						</Text>
 					) : null}
 				</div>
 			)}
 			<Checkbox
-				label="Enter request as JSON"
+				label="Advanced: write the request as JSON"
 				checked={exampleJson}
 				onCheckedChange={(checked) => {
 					if (checked === true) {
 						if (!exampleFieldsValid) {
 							setExampleModeError(
-								"Complete or remove the unfinished fields first.",
+								"Finish or remove the incomplete fields first.",
 							);
 							return;
 						}
@@ -142,7 +142,7 @@ export function TenantToolPolicyExampleRequest({
 						setExampleJson(false);
 					} catch {
 						setExampleModeError(
-							"This request contains non-text or nested values. Keep using JSON to preserve them.",
+							"This request has numbers, lists or nested values, which only JSON can hold. Keep using JSON so they are not lost.",
 						);
 					}
 				}}
@@ -153,12 +153,12 @@ export function TenantToolPolicyExampleRequest({
 				</Text>
 			) : null}
 			<Text as="p" role="label" tone="secondary">
-				Add field names and text values from the action. Use JSON for numbers,
-				lists, or nested values.
+				Add the field names the action expects, with an example value for each.
+				JSON is only needed for numbers, lists or nested values.
 			</Text>
 			<Text as="p" role="label" tone="secondary">
-				This example checks whether the selected connection can reach the
-				intended resource. It also helps define which requests match.
+				Tedix uses the example to check that the chosen connection can reach
+				what you mean, and to work out which requests the rule matches.
 			</Text>
 		</>
 	);

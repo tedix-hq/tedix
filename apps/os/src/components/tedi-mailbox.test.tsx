@@ -181,7 +181,7 @@ it("keeps restricted support intake when the sender policy saves", async () => {
 	email.updateAddress.mockResolvedValue({ address });
 
 	await render(<SenderPolicyCard tediId={tediId} address={address as never} />);
-	await act(async () => button("Save policy")!.click());
+	await act(async () => button("Save")!.click());
 	await waitFor(() =>
 		expect(email.updateAddress).toHaveBeenCalledExactlyOnceWith(
 			{

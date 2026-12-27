@@ -7,7 +7,6 @@ import {
 	type TableColumn,
 } from "@/components/kumo/data-table";
 import { Text } from "@/components/kumo/text";
-import { formatCount } from "@/lib/format";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 
 function PolicyPackIdentity({ pack }: { pack: PolicyPack }) {
@@ -63,7 +62,7 @@ function PolicyPackLastPublished({ pack }: { pack: PolicyPack }) {
 
 const policyPackColumns: TableColumn<PolicyPack>[] = [
 	{
-		header: "Policy pack",
+		header: "Rule set",
 		accessor: (pack) => <PolicyPackIdentity pack={pack} />,
 	},
 	{ header: "Status", accessor: (pack) => <PolicyPackStatus pack={pack} /> },
@@ -73,12 +72,7 @@ const policyPackColumns: TableColumn<PolicyPack>[] = [
 		accessor: (pack) => <PolicyPackOwner pack={pack} />,
 	},
 	{
-		header: "Version",
-		align: "right",
-		accessor: (pack) => formatCount(pack.version),
-	},
-	{
-		header: "Last published",
+		header: "Last changed",
 		align: "right",
 		cellClassName: "text-kumo-subtle",
 		accessor: (pack) => <PolicyPackLastPublished pack={pack} />,
@@ -101,13 +95,15 @@ export function PolicyPacksTable({
 			data={packs}
 			columns={policyPackColumns}
 			rowKey="id"
-			scrollLabel="Policy packs"
+			scrollLabel="Rule sets"
 			isLoading={isLoading}
-			emptyTitle={hasPacks ? "No matching policy packs" : "No policy packs yet"}
+			emptyTitle={
+				hasPacks ? "No rule set has that name." : "There are no rule sets yet."
+			}
 			emptyMessage={
 				hasPacks
 					? "Try another name."
-					: "Choose New policy pack to create the first one."
+					: "Choose Create a rule set to make the first one."
 			}
 			rowActions={rowActions}
 			rowActionsLabel={(pack) => `More actions for ${pack.name}`}
@@ -117,7 +113,6 @@ export function PolicyPacksTable({
 						<PolicyPackIdentity pack={pack} />
 						<div className="flex flex-wrap items-center gap-2 type-tedix-caption text-kumo-subtle">
 							<PolicyPackStatus pack={pack} />
-							<span>Version {formatCount(pack.version)}</span>
 							<span>
 								<PolicyPackOwner pack={pack} />
 							</span>

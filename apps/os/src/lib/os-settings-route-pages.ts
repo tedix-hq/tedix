@@ -51,7 +51,7 @@ export const ADMIN_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-policy-packs",
 		path: "/admin/policy-packs",
-		label: "Policy packs",
+		label: "Rules for tedis",
 		parentId: "admin",
 		palette: true,
 		settings: true,

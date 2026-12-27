@@ -35,12 +35,12 @@ function Header({ onRevise }: { onRevise?: () => void }) {
 				<SectionTitle>Purpose</SectionTitle>
 				<SectionDescription>
 					Why this organization exists and how it decides what to work on. New
-					objectives link to the active charter.
+					goals are linked to the purpose in use at the time.
 				</SectionDescription>
 			</SectionHeading>
 			{onRevise ? (
 				<Button variant="secondary" onClick={onRevise}>
-					Revise charter
+					Change the purpose
 				</Button>
 			) : null}
 		</SectionHeader>
@@ -118,7 +118,7 @@ export function OrganizationPurposeSection() {
 			<SettingsSectionContent className="space-y-6">
 				{charter === null ? (
 					<Text role="label" tone="secondary">
-						No Purpose Charter has been written for this organization yet.
+						No purpose has been written for this organization yet.
 					</Text>
 				) : (
 					<>
@@ -130,8 +130,8 @@ export function OrganizationPurposeSection() {
 								{charter.purpose}
 							</Text>
 							<Text role="label" tone="secondary">
-								Version {charter.version} · active since{" "}
-								{formatCharterDate(charter.activatedAt)} · reviewed every{" "}
+								In use since {formatCharterDate(charter.activatedAt)} · reviewed
+								every{" "}
 								{charter.reviewCadenceDays === 1
 									? "day"
 									: `${charter.reviewCadenceDays} days`}
@@ -139,10 +139,10 @@ export function OrganizationPurposeSection() {
 						</div>
 						<CharterList title="Principles" items={charter.principles} />
 						<CharterList
-							title="Strategic theses"
+							title="What we believe will work"
 							items={charter.strategicTheses}
 						/>
-						<CharterList title="Non-goals" items={charter.nonGoals} />
+						<CharterList title="What we will not do" items={charter.nonGoals} />
 						<PastRevisions activeId={charter.id} />
 					</>
 				)}

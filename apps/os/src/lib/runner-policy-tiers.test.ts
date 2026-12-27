@@ -88,7 +88,7 @@ it("reports both tier fallback reorders alongside a cell edit", () => {
 
 	expect(diffRunnerPolicies(previous, next)).toEqual([
 		"Codex · mechanical: gpt-6.2-sol → gpt-6.2-sol (low)",
-		"Updated mechanical fallback order: Codex · gpt-6.2-sol → Claude · claude-haiku-5-5 → Claude · claude-haiku-5-5 → Codex · gpt-6.2-sol",
-		"Updated general fallback order: Codex · gpt-6.2-sol → Claude · claude-haiku-5-5 → Claude · claude-haiku-5-5 → Codex · gpt-6.2-sol",
+		"Changed which model Tedix tries next for mechanical tasks: Codex · gpt-6.2-sol → Claude · claude-haiku-5-5 → Claude · claude-haiku-5-5 → Codex · gpt-6.2-sol",
+		"Changed which model Tedix tries next for general tasks: Codex · gpt-6.2-sol → Claude · claude-haiku-5-5 → Claude · claude-haiku-5-5 → Codex · gpt-6.2-sol",
 	]);
 });

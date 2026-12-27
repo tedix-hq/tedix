@@ -48,7 +48,7 @@ export function ClefAndFallbackSection({
 					<SectionDescription>
 						Tedix picks the available model with the best measured success rate.
 						Cost breaks ties. Until there are enough results, it uses the
-						routing profile&apos;s default.
+						default choice.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -56,10 +56,10 @@ export function ClefAndFallbackSection({
 				<div className="grid gap-2">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<Text as="h4" role="control" weight="medium" tone="strong">
-							Fallback order
+							What Tedix tries next, in order
 						</Text>
 						<SegmentedControl<RoutingTier>
-							ariaLabel="Fallback tier"
+							ariaLabel="Kind of task"
 							compact
 							value={selectedTier}
 							options={ROUTING_TIERS.map((tier) => ({
@@ -72,7 +72,7 @@ export function ClefAndFallbackSection({
 
 					{routes.length === 0 ? (
 						<Text as="p" role="caption" tone="secondary">
-							No routes configured for this tier.
+							No models are set up for this kind of task.
 						</Text>
 					) : (
 						<Table appearance="bounded">

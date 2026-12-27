@@ -246,9 +246,9 @@ describe("run recovery actions", () => {
 		});
 		const sentEvents = () =>
 			calls.filter((call) => call.path === "skills.runWorkflowSendEvent");
-		await click("Advanced: extra event details (JSON)");
+		await click("Advanced");
 		const details = document.body.querySelector<HTMLInputElement>(
-			'input[aria-label="Extra event details (JSON object)"]',
+			'input[aria-label="Extra details as JSON (optional)"]',
 		)!;
 		const setDetails = (value: string) => {
 			act(() => {
@@ -260,17 +260,17 @@ describe("run recovery actions", () => {
 			});
 		};
 		setDetails("{bad");
-		await click("Review event");
-		await click("Send event");
+		await click("Continue the run");
+		await click("Send and continue");
 		expect(
 			document.body.querySelector('[aria-live="polite"]')?.textContent,
-		).toBe("Enter the details as a JSON object.");
+		).toBe("Write the extra details as JSON, for example {} for none.");
 		expect(sentEvents()).toHaveLength(0);
 
 		setDetails("{}");
-		await click("Review event");
+		await click("Continue the run");
 		expect(sentEvents()).toHaveLength(0);
-		await click("Send event");
+		await click("Send and continue");
 		expect(sentEvents()).toMatchObject([
 			{ input: { runId: "run-1", type: "customer.confirmed", payload: {} } },
 		]);

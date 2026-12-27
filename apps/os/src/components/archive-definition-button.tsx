@@ -6,7 +6,7 @@ import { osQueryKeys } from "@/lib/os-query-options";
 import { rowInUseDependents } from "@/lib/orpc-error";
 
 type ArchiveNoun =
-	| "policy pack"
+	| "rule set"
 	| "agent settings profile"
 	| "workspace template set";
 

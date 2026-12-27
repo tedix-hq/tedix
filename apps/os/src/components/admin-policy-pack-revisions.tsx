@@ -144,7 +144,7 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 									)}
 								</span>
 								<Text as="span" role="label" tone="secondary">
-									{revision.changeSummary ?? "No change summary"}
+									{revision.changeSummary ?? "No note about what changed"}
 									{time ? (
 										<>
 											{" · "}
@@ -166,7 +166,7 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 										setActivateTarget(revision);
 									}}
 								>
-									Activate
+									Use for a tedi
 								</Button>
 							)}
 						</Surface>
@@ -185,10 +185,10 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 				onOpenChange={(open) => {
 					if (!open) setActivateTarget(null);
 				}}
-				title={`Activate version ${activateTarget?.version ?? ""}?`}
-				description="Pick the tedi that should follow this version's rules. Other tedis keep the version they use now."
-				confirmLabel="Activate"
-				pendingLabel="Activating…"
+				title={`Use version ${activateTarget?.version ?? ""} for a tedi?`}
+				description="Choose the tedi that should follow this version’s rules. Other tedis keep the version they use now."
+				confirmLabel="Use this version"
+				pendingLabel="Saving…"
 				retryLabel="Try again"
 				isPending={activate.isPending}
 				confirmDisabled={!chosen || !organizationId}
@@ -225,7 +225,7 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 				)}
 				{roster.isSuccess && !hasNextPage && tedis.length === 0 && (
 					<Text as="span" role="label" tone="secondary">
-						There are no tedis to activate this for.
+						There are no tedis yet, so no one can follow this version.
 					</Text>
 				)}
 				{tedis.length > 0 && (

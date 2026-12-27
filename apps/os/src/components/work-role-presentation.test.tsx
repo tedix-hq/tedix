@@ -144,7 +144,7 @@ it("keeps the built-in view for a role without a presentation gadget", async () 
 	try {
 		expect(host.querySelector('[data-testid="standard-view"]')).not.toBeNull();
 		expect(host.textContent).not.toContain("Show standard view");
-		expect(host.textContent).not.toContain("Open gadget");
+		expect(host.textContent).not.toContain("Open the app");
 	} finally {
 		await cleanup();
 	}

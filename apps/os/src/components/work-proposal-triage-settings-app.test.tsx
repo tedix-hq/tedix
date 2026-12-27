@@ -38,7 +38,7 @@ it("names the allowed range under an out-of-range input and links it", async () 
 	const { host, root } = await mount();
 	const input = await vi.waitFor(() => {
 		const found = [...host.querySelectorAll("input")].find((el) =>
-			el.closest("label")?.textContent?.includes("Minimum confidence"),
+			el.closest("label")?.textContent?.includes("How sure Tedix must be"),
 		);
 		expect(found).toBeTruthy();
 		return found!;
@@ -67,10 +67,14 @@ it("shows a labelled skeleton, not loading text, while settings load", async () 
 	);
 	const { host, root } = await mount();
 	const status = host.querySelector('[role="status"]');
-	expect(status?.getAttribute("aria-label")).toBe("Loading proposal settings");
-	expect(status?.textContent).toContain("Minimum confidence");
+	expect(status?.getAttribute("aria-label")).toBe(
+		"Loading settings for suggested tasks",
+	);
+	expect(status?.textContent).toContain("How sure Tedix must be");
 	expect(host.querySelector("input")).toBeNull();
-	expect(host.textContent).not.toContain("Loading proposal settings…");
+	expect(host.textContent).not.toContain(
+		"Loading settings for suggested tasks…",
+	);
 	await act(async () => root.unmount());
 	host.remove();
 });
@@ -91,7 +95,7 @@ it("offers Retry when settings fail to load", async () => {
 	});
 	await act(async () => retry.click());
 	await vi.waitFor(() =>
-		expect(host.textContent).toContain("Minimum confidence"),
+		expect(host.textContent).toContain("How sure Tedix must be"),
 	);
 	expect(osApi.organizations.get).toHaveBeenCalledTimes(2);
 	await act(async () => root.unmount());

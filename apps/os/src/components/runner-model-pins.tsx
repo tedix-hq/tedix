@@ -68,20 +68,20 @@ export function WorkModelPinsSection({
 		!busy;
 
 	return (
-		<SettingsSection aria-label="Pinned Work models">
+		<SettingsSection aria-label="Models for specific tasks">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>Pinned Work models</SectionTitle>
+					<SectionTitle>Models for specific tasks</SectionTitle>
 					<SectionDescription>
-						Choose a preferred tool and model for a task. Remove the pin to use
-						the usual selection rules.
+						Pin one task to a tool and model of your choice. Unpin it to let
+						Tedix choose again.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent className="grid gap-3">
 				{pins.length === 0 ? (
 					<Text as="p" tone="secondary">
-						No task has a model pin.
+						No task is pinned to a model.
 					</Text>
 				) : (
 					<Table appearance="bounded">

@@ -83,8 +83,8 @@ function ToolApprovalNotice({
 			<CardHeader>
 				<CardTitle>Waiting for an owner or admin</CardTitle>
 				<CardDescription>
-					The call to {approval.namespace}.{approval.method} has not run.
-					Earlier completed calls are kept. The run continues after the
+					This run wants to use {approval.namespace}.{approval.method} and needs
+					approval first. Nothing has been lost: the run continues after the
 					decision.
 				</CardDescription>
 			</CardHeader>
@@ -100,7 +100,7 @@ function ToolApprovalNotice({
 						/>
 					}
 				>
-					Review the call
+					Review the request
 				</Button>
 			</CardContent>
 		</Card>
@@ -121,8 +121,8 @@ function ConnectionRecoveryNotice({
 			<CardHeader>
 				<CardTitle>Reconnect the selected account</CardTitle>
 				<CardDescription>
-					This operation has not run. Earlier completed steps are preserved.
-					Reconnect the same account, then check it before continuing.
+					This step has not run yet, and the steps before it are kept. Reconnect
+					the same account, then check it to continue.
 				</CardDescription>
 			</CardHeader>
 			<CardContent>
@@ -172,19 +172,21 @@ function RunWaitingGate({
 	);
 	// The approval comes from the gate's own record; nobody types its id.
 	const approvalId = extractGateField(gate, "approvalId") ?? "";
-	const eventType = eventTypeInput ?? extractGateField(gate, "eventType") ?? "";
+	const expectedEventType = extractGateField(gate, "eventType");
+	const eventType = eventTypeInput ?? expectedEventType ?? "";
 
 	return (
 		<Card size="sm">
 			<CardHeader>
 				<CardTitle>
-					Waiting on {extractGateField(gate, "eventType") ?? "an event"} —{" "}
-					{gate.name}
+					{approvalId
+						? `Waiting for your answer: ${gate.name}`
+						: `Waiting before it continues: ${gate.name}`}
 				</CardTitle>
 				<CardDescription>
 					{approvalId
-						? "Approve or reject this request. The run continues or stops based on your answer."
-						: "Send the event this step is waiting for. Most events need no extra details."}
+						? "Approve or reject this request. The run continues if you approve and stops if you reject."
+						: "This step is waiting for a signal that the outside work is done. Continue the run when it is."}
 				</CardDescription>
 			</CardHeader>
 			<CardContent>
@@ -210,26 +212,33 @@ function RunWaitingGate({
 					</div>
 				) : (
 					<div className="grid max-w-xl gap-2">
-						<Input
-							aria-label="Event type"
-							placeholder="event type"
-							value={eventType}
-							onChange={(event) => setEventTypeInput(event.target.value)}
-						/>
-						<Collapsible>
-							<CollapsibleDefaultTrigger>
-								Advanced: extra event details (JSON)
-							</CollapsibleDefaultTrigger>
+						<Collapsible defaultOpen={!expectedEventType}>
+							<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
-								<Input
-									aria-label="Extra event details (JSON object)"
-									placeholder="{}"
-									value={eventPayloadInput}
-									onChange={(event) => {
-										setEventPayloadInput(event.target.value);
-										setEventPayloadError(null);
-									}}
-								/>
+								<div className="grid gap-2 pt-2">
+									<label className="grid gap-1">
+										<Text role="label">Signal name</Text>
+										<Input
+											aria-label="Signal name"
+											value={eventType}
+											onChange={(event) =>
+												setEventTypeInput(event.target.value)
+											}
+										/>
+									</label>
+									<label className="grid gap-1">
+										<Text role="label">Extra details as JSON (optional)</Text>
+										<Input
+											aria-label="Extra details as JSON (optional)"
+											placeholder="{}"
+											value={eventPayloadInput}
+											onChange={(event) => {
+												setEventPayloadInput(event.target.value);
+												setEventPayloadError(null);
+											}}
+										/>
+									</label>
+								</div>
 							</CollapsibleDefaultContent>
 						</Collapsible>
 						{eventPayloadError ? (
@@ -253,17 +262,23 @@ function RunWaitingGate({
 									/>
 								}
 							>
-								Review event
+								Continue the run
 							</AlertDialogTrigger>
 							<AlertDialogContent>
 								<AlertDialogHeader>
-									<AlertDialogTitle>
-										Send this event to the automation?
-									</AlertDialogTitle>
+									<AlertDialogTitle>Continue this run?</AlertDialogTitle>
 									<AlertDialogDescription>
-										The event is non-idempotent. Confirm type{" "}
-										<strong>{eventType}</strong> with details{" "}
-										<code>{eventPayloadInput}</code>.
+										This sends the signal <strong>{eventType}</strong> to the
+										waiting step
+										{eventPayloadInput.trim() === "{}" ? (
+											""
+										) : (
+											<>
+												{" "}
+												with the details <code>{eventPayloadInput}</code>
+											</>
+										)}
+										. Send it once: sending it again can repeat the step.
 									</AlertDialogDescription>
 								</AlertDialogHeader>
 								<AlertDialogFooter>
@@ -282,7 +297,7 @@ function RunWaitingGate({
 												Array.isArray(parsed)
 											) {
 												setEventPayloadError(
-													"Enter the details as a JSON object.",
+													"Write the extra details as JSON, for example {} for none.",
 												);
 												return;
 											}
@@ -293,7 +308,7 @@ function RunWaitingGate({
 											});
 										}}
 									>
-										Send event
+										Send and continue
 									</AlertDialogAction>
 								</AlertDialogFooter>
 							</AlertDialogContent>

@@ -324,14 +324,14 @@ it("counts and can activate a tedi beyond the first roster page", async () => {
 		expect(container.textContent).toContain("In use by 101 tedis");
 	});
 
-	await act(async () => buttonNamed(container, "Activate")?.click());
+	await act(async () => buttonNamed(container, "Use for a tedi")?.click());
 	const dialog = document.querySelector('[role="alertdialog"]');
 	const lastOption = Array.from(
 		dialog?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [],
 	).find((radio) => radio.closest("label")?.textContent === "Tedi 101");
 	expect(lastOption).toBeDefined();
 	await act(async () => lastOption?.click());
-	await act(async () => buttonNamed(dialog, "Activate")?.click());
+	await act(async () => buttonNamed(dialog, "Use this version")?.click());
 
 	expect(
 		controlPlaneApi.activatePolicyPackRevision,

@@ -248,7 +248,7 @@ export function WorkInsights({
 					<Button
 						variant="outline"
 						aria-pressed={watching}
-						title="Show the last 24 hours for this measure across Work on this device"
+						title="Keep the last 24 hours of this number in view across Work on this device"
 						onClick={() =>
 							follow(
 								watching
@@ -265,10 +265,10 @@ export function WorkInsights({
 						}
 					>
 						{watching
-							? "Unfollow"
+							? "Stop following"
 							: followed
-								? "Replace followed measure"
-								: "Follow measure"}
+								? "Follow this number instead"
+								: "Follow this number"}
 					</Button>
 				)}
 			</div>
@@ -288,14 +288,14 @@ export function WorkInsights({
 			)}
 			{search.actor && (
 				<Button variant="outline" onClick={() => update({ actor: undefined })}>
-					Clear actor · {search.actor}
+					Show everyone again
 				</Button>
 			)}
 			{!range ? (
 				<p>
 					{search.period === "visit"
-						? "No recent visit on this device. Open a different period first, then return within 32 days."
-						: "Choose up to 32 consecutive days."}
+						? "You have not opened Insights on this device recently. Choose another period first; “Since last visit” works when you come back within 32 days."
+						: "Choose a start and an end date, up to 32 days apart."}
 				</p>
 			) : query.isError ? (
 				<WorkReadFailure
@@ -304,17 +304,17 @@ export function WorkInsights({
 					onRetry={() => query.refetch()}
 				/>
 			) : query.isPending ? (
-				<p role="status">Reading Work history…</p>
+				<p role="status">Loading what happened in Work…</p>
 			) : !rows || !query.data?.insightTotals ? (
 				<div role="alert">
-					<Empty title="This server does not yet provide Insights." />
+					<Empty title="Insights are not available here yet." />
 				</div>
 			) : (
 				<>
 					<div>
 						<h2 className="type-tedix-section">
 							{totals.every((t) => !t.count)
-								? "No matching activity recorded."
+								? "Nothing happened in this period."
 								: totals
 										.filter((t) => t.count)
 										.slice(0, 3)
@@ -350,9 +350,9 @@ export function WorkInsights({
 										.join(" ")}
 						</h2>
 						<p className="type-tedix-caption text-kumo-subtle">
-							{absoluteTime(range.from)} – {absoluteTime(range.until)} · Event
-							counts cover the Work you can see and can include a task more than
-							once.
+							{absoluteTime(range.from)} – {absoluteTime(range.until)} · The
+							numbers cover the Work you can see. A task can be counted more
+							than once.
 						</p>
 					</div>
 					<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -377,14 +377,14 @@ export function WorkInsights({
 						<h3 className="type-tedix-label">{selected.label}</h3>
 						{selected.count === 0 ? (
 							<p className="text-kumo-subtle">
-								No records for this measure. Pick another card to explore.
+								Nothing to show for this number. Choose another one above.
 							</p>
 						) : (
 							<>
 								<div
 									className="mt-4 flex h-36 items-end gap-1 border-b border-kumo-line"
 									role="list"
-									aria-label="Events in twelve equal time intervals"
+									aria-label="Count in twelve equal parts of the period"
 								>
 									{selected.buckets.map((n, i) => {
 										const time = absoluteTime(
@@ -419,10 +419,12 @@ export function WorkInsights({
 									<span>{absoluteTime(range.until)}</span>
 								</div>
 								<details className="mt-4">
-									<summary className="cursor-pointer">Recent evidence</summary>
+									<summary className="cursor-pointer">
+										Show the latest tasks behind this number
+									</summary>
 									{evidence.isError ? (
 										<WorkReadFailure
-											title="Evidence unavailable"
+											title="Could not load these tasks"
 											error={evidence.error}
 											onRetry={() => evidence.refetch()}
 										/>
@@ -445,8 +447,8 @@ export function WorkInsights({
 															update({ actor: event.authorId ?? undefined })
 														}
 													>
-														Only this actor ·{" "}
-														{event.agentHarness ?? event.authorType}
+														Show only{" "}
+														{event.agentHarness ?? "this person or agent"}
 													</Button>
 												)}
 											</div>

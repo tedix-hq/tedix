@@ -22,42 +22,42 @@ import { errorMessage } from "@/lib/orpc-error";
 const numericFields = [
 	{
 		key: "confidence",
-		label: "Minimum confidence",
+		label: "How sure Tedix must be (0.5 to 1)",
 		min: 0.5,
 		max: 1,
 		step: 0.01,
 	},
 	{
 		key: "duplicateSimilarity",
-		label: "Minimum duplicate similarity",
+		label: "How alike two tasks must be to count as the same (0.8 to 1)",
 		min: 0.8,
 		max: 1,
 		step: 0.01,
 	},
 	{
 		key: "recentlyLandedDays",
-		label: "Look back for completed duplicates (days)",
+		label: "Compare with tasks finished in the last (days)",
 		min: 1,
 		max: 90,
 		step: 1,
 	},
 	{
 		key: "digestMinutes",
-		label: "Review digest interval (minutes)",
+		label: "Send a summary for review every (minutes)",
 		min: 2,
 		max: 1440,
 		step: 1,
 	},
 	{
 		key: "maxCostUsd",
-		label: "Maximum proposed cost (USD, optional)",
+		label: "Highest estimated cost (USD, optional)",
 		min: 0,
 		max: 100_000,
 		step: "any",
 	},
 	{
 		key: "maxTokens",
-		label: "Maximum proposed tokens (optional)",
+		label: "Highest estimated AI usage (tokens, optional)",
 		min: 0,
 		max: 100_000_000,
 		step: 1,
@@ -71,13 +71,13 @@ function SettingsFormSkeleton() {
 		<div
 			role="status"
 			aria-busy="true"
-			aria-label="Loading proposal settings"
+			aria-label="Loading settings for suggested tasks"
 			className="space-y-4"
 		>
 			<Skeleton className="h-5 w-64" />
 			<div className="space-y-2">
 				<span className={FIELD_LABEL_CLASS}>
-					Risk levels eligible for automatic acceptance
+					Accept automatically at these risk levels
 				</span>
 				<div className="flex gap-4">
 					<Skeleton className="h-5 w-20" />
@@ -86,7 +86,7 @@ function SettingsFormSkeleton() {
 			</div>
 			<div className="space-y-2">
 				<span className={FIELD_LABEL_CLASS}>
-					Work kinds eligible for automatic decisions
+					Decide automatically for these kinds of task
 				</span>
 				<div className="flex flex-wrap gap-4">
 					{WorkItemKindSchema.options.map((kind) => (
@@ -142,15 +142,15 @@ export function WorkProposalTriageSettingsApp({
 	);
 	return (
 		<SettingsSection
-			aria-label="Work proposal triage"
-			heading="Work proposal triage"
-			description="Tedix reviews proposals and accepts eligible work for agents. High and critical risk proposals go to the owner for a decision."
+			aria-label="Suggested tasks"
+			heading="Suggested tasks"
+			description="People and agents can suggest tasks. Tedix checks each suggestion and can accept the safe ones so agents start on them. Suggestions with high or critical risk always go to the owner to decide."
 		>
 			{organization.isPending ? (
 				<SettingsFormSkeleton />
 			) : organization.isError ? (
 				<LoadError
-					title="Proposal settings unavailable"
+					title="Could not load the settings for suggested tasks"
 					error={organization.error}
 					onRetry={() => void organization.refetch()}
 					retrying={organization.isFetching}
@@ -165,9 +165,9 @@ export function WorkProposalTriageSettingsApp({
 				>
 					<fieldset disabled={save.isPending} className="space-y-4">
 						<SettingsRows>
-							<SettingsRow title="Judge proposals automatically">
+							<SettingsRow title="Check suggested tasks automatically">
 								<Switch
-									aria-label="Judge proposals automatically"
+									aria-label="Check suggested tasks automatically"
 									disabled={save.isPending}
 									checked={policy.enabled}
 									onCheckedChange={(checked) => update({ enabled: checked })}
@@ -176,7 +176,7 @@ export function WorkProposalTriageSettingsApp({
 						</SettingsRows>
 						<fieldset>
 							<legend className={`mb-2 ${FIELD_LABEL_CLASS}`}>
-								Risk levels eligible for automatic acceptance
+								Accept automatically at these risk levels
 							</legend>
 							<div className="flex flex-wrap gap-x-4 gap-y-2">
 								{(["low", "medium"] as const).map((risk) => (
@@ -200,7 +200,7 @@ export function WorkProposalTriageSettingsApp({
 						</fieldset>
 						<fieldset>
 							<legend className={`mb-2 ${FIELD_LABEL_CLASS}`}>
-								Work kinds eligible for automatic decisions
+								Decide automatically for these kinds of task
 							</legend>
 							<div className="flex flex-wrap gap-x-4 gap-y-2">
 								{WorkItemKindSchema.options.map((kind) => (
@@ -267,7 +267,7 @@ export function WorkProposalTriageSettingsApp({
 							<AlertDescription>
 								{errorMessage(
 									save.error,
-									"Proposal settings could not be saved.",
+									"Could not save the settings. Try again.",
 								)}
 							</AlertDescription>
 						</Alert>
@@ -277,11 +277,11 @@ export function WorkProposalTriageSettingsApp({
 							type="submit"
 							disabled={!draft || !valid.success || save.isPending}
 						>
-							Save proposal settings
+							Save settings
 						</Button>
 						{save.isSuccess ? (
 							<p role="status" className="text-kumo-subtle type-tedix-body">
-								Proposal settings saved.
+								Settings saved.
 							</p>
 						) : null}
 					</div>

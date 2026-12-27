@@ -193,7 +193,7 @@ export function CellEditorDialog({
 						{modelSelection === CUSTOM_MODEL_SENTINEL && (
 							<label className="grid gap-1.5">
 								<Text role="label" weight="medium">
-									Custom model slug
+									Model ID
 								</Text>
 								<Input
 									size="sm"
@@ -295,7 +295,7 @@ export function CellEditorDialog({
 									loading={busy}
 								>
 									<CheckCircle size={14} />
-									Save revision
+									Save
 								</Button>
 							</div>
 						</DialogFooter>

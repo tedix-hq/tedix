@@ -57,7 +57,7 @@ it("keeps saving disabled while loading and when no models qualify", async () =>
 			);
 		});
 		const save = Array.from(host.querySelectorAll("button")).find(
-			(candidate) => candidate.textContent === "Save fallback policy",
+			(candidate) => candidate.textContent === "Save backup models",
 		)!;
 		const loadingStatus = '[role="status"][aria-label]';
 		expect(host.querySelector(loadingStatus)).not.toBeNull();
@@ -66,7 +66,7 @@ it("keeps saving disabled while loading and when no models qualify", async () =>
 		await vi.waitFor(() =>
 			expect(host.querySelector(loadingStatus)).toBeNull(),
 		);
-		expect(host.textContent).toMatch(/no models.*fallback/i);
+		expect(host.textContent).toMatch(/no models.*backup/i);
 		expect(save.disabled).toBe(true);
 	} finally {
 		await act(async () => root.unmount());
@@ -104,12 +104,12 @@ it("blocks a blank maximum and saves zero without losing the full fallback list"
 				</QueryClientProvider>,
 			);
 		});
-		const save = button("Save fallback policy");
+		const save = button("Save backup models");
 		await vi.waitFor(() => expect(save.disabled).toBe(false));
-		expect(button("Add fallback for Auto").disabled).toBe(true);
-		expect(button("Add fallback for Terra").disabled).toBe(false);
-		expect(button("Remove Terra from Auto fallback 1").disabled).toBe(false);
-		expect(button("Remove Small from Auto fallback 2").disabled).toBe(false);
+		expect(button("Add a backup for Auto").disabled).toBe(true);
+		expect(button("Add a backup for Terra").disabled).toBe(false);
+		expect(button("Remove Terra as Auto backup 1").disabled).toBe(false);
+		expect(button("Remove Small as Auto backup 2").disabled).toBe(false);
 
 		const input = host.querySelector<HTMLInputElement>('input[type="number"]')!;
 		const enter = (value: string) =>
@@ -142,7 +142,7 @@ it("blocks a blank maximum and saves zero without losing the full fallback list"
 			},
 		});
 		await vi.waitFor(() => expect(save.disabled).toBe(true));
-		expect(button("Use platform default").disabled).toBe(true);
+		expect(button("Use the Tedix default").disabled).toBe(true);
 		expect(pendingButtons(host)).toEqual([save]);
 	} finally {
 		await act(async () => root.unmount());
@@ -176,20 +176,20 @@ it("asks before replacing the organization's fallback lists with the platform de
 				</QueryClientProvider>,
 			);
 		});
-		const save = find(host, "Save fallback policy");
+		const save = find(host, "Save backup models");
 		await vi.waitFor(() => expect(save.disabled).toBe(false));
-		await act(async () => find(host, "Use platform default").click());
+		await act(async () => find(host, "Use the Tedix default").click());
 		expect(h.update).not.toHaveBeenCalled();
 		const dialog = document.body.querySelector<HTMLElement>(
 			'[role="alertdialog"]',
 		)!;
-		await act(async () => find(dialog, "Use platform default").click());
+		await act(async () => find(dialog, "Use the Tedix default").click());
 		expect(h.update).toHaveBeenCalledExactlyOnceWith({
 			organizationId: "example",
 			metadata: { modelFallback: null },
 		});
 		await vi.waitFor(() => expect(save.disabled).toBe(true));
-		expect(pendingButtons(host)).toEqual([find(host, "Use platform default")]);
+		expect(pendingButtons(host)).toEqual([find(host, "Use the Tedix default")]);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

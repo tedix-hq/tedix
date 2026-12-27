@@ -113,10 +113,10 @@ export function TenantToolPolicyReview({
 				Review the action and account
 			</Text>
 			<Text as="p" role="label" tone="secondary">
-				Review: {preparedMount.mountedToolId},{" "}
+				This rule covers the action {preparedMount.mountedToolId}
 				{"providerId" in preparedMount
-					? `provider ${preparedMount.providerId}, operation ${preparedMount.upstreamOperation}, connection ${preparedMount.connectionInstanceId ?? "verified account"}`
-					: `internal operation ${preparedMount.endpoint}`}
+					? ` in ${preparedMount.providerId}`
+					: ", which runs inside Tedix"}
 				.
 			</Text>
 			{prepared.descriptor.kind === "profile" ? (
@@ -125,29 +125,41 @@ export function TenantToolPolicyReview({
 						? prepared.credentialSummary.scope === "user"
 							? "The verified connection is your personal connection."
 							: "The verified connection belongs to the organization."
-						: "The connection scope could not be displayed."}{" "}
-					{"credentialSummary" in prepared &&
-					prepared.credentialSummary?.connectionInstanceId
-						? `Connection ID: ${prepared.credentialSummary.connectionInstanceId}.`
-						: ""}{" "}
-					The workspace name is not shown; verify the target workspace and
-					resource before saving.
+						: "Tedix could not tell whose connection this is."}{" "}
+					The workspace name is not shown here, so check that the example points
+					at the right workspace and item before you save.
 				</Text>
 			) : null}
 			{prepared.descriptor.kind === "native_rpc" ? (
 				<Text as="p" role="label" tone="secondary">
-					Machine principal: {prepared.descriptor.subject.principalId}. Future
-					verified sessions for this machine can use this rule when their own
-					permissions allow.
+					Later verified sessions of this machine can use this rule when their
+					own permissions allow.
 				</Text>
 			) : null}
+			<Collapsible>
+				<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<Text as="p" role="caption" tone="secondary">
+						{"providerId" in preparedMount
+							? `Operation: ${preparedMount.upstreamOperation}. Connection ID: ${preparedMount.connectionInstanceId ?? "the verified account"}.`
+							: `Internal operation: ${preparedMount.endpoint}.`}
+						{"credentialSummary" in prepared &&
+						prepared.credentialSummary?.connectionInstanceId
+							? ` Verified connection ID: ${prepared.credentialSummary.connectionInstanceId}.`
+							: ""}
+						{prepared.descriptor.kind === "native_rpc"
+							? ` Machine ID: ${prepared.descriptor.subject.principalId}.`
+							: ""}
+					</Text>
+				</CollapsibleDefaultContent>
+			</Collapsible>
 			<Label className="flex items-center gap-2">
-				<Switch checked={advanced} onCheckedChange={setAdvanced} /> Advanced
-				rule set
+				<Switch checked={advanced} onCheckedChange={setAdvanced} /> Advanced:
+				write the rules as JSON
 			</Label>
 			{advanced ? (
 				<>
-					<Label htmlFor="policy-schema">Ordered rules</Label>
+					<Label htmlFor="policy-schema">Rules as JSON, checked in order</Label>
 					<Textarea
 						id="policy-schema"
 						value={schema}
@@ -158,10 +170,10 @@ export function TenantToolPolicyReview({
 			) : (
 				<>
 					<Text as="p" role="label" tone="secondary">
-						Choose allowed and required fields from the example. Values match
-						exactly unless you allow non-blank text. Arrays have the example's
-						length and item choices. Unlisted fields are rejected at every
-						level.
+						Choose which fields from the example a request may or must have. A
+						value must match the example exactly unless you allow any text. A
+						list must be as long as the one in the example. A request with any
+						other field does not match.
 					</Text>
 					{rulePreviewError ? (
 						<Text as="p" role="label" tone="error">
@@ -176,7 +188,7 @@ export function TenantToolPolicyReview({
 							/>
 							<Collapsible>
 								<CollapsibleDefaultTrigger>
-									Review rule conditions
+									Advanced: show the conditions as JSON
 								</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent>
 									<CodeBlock
@@ -208,8 +220,9 @@ export function TenantToolPolicyReview({
 				</Select>
 			) : null}
 			<Text as="p" role="label" tone="secondary">
-				When several rules match, deny takes priority, then ask, then allow.
-				Calls with no match ask a person. Other safeguards still apply.
+				When several rules match a request, deny wins, then ask, then allow. A
+				request that matches no rule asks a person. Other safeguards still
+				apply.
 			</Text>
 			<Button size="sm" onClick={save} disabled={saving}>
 				Save rule

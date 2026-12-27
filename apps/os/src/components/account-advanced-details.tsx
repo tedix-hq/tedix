@@ -41,7 +41,7 @@ function connectionServiceSummary(
 		serviceHealth.status === "healthy" ? "MCP healthy" : "MCP service issue";
 	const inventory =
 		serviceHealth.toolCount == null
-			? "tool inventory unavailable"
+			? "tool list unavailable"
 			: `${formatCount(serviceHealth.toolCount)} live ${serviceHealth.toolCount === 1 ? "tool" : "tools"}`;
 	return `${status} · ${inventory}${serviceHealth.checkedAt ? ` · Checked ${formatDateTime(new Date(serviceHealth.checkedAt))}` : ""}`;
 }
@@ -125,7 +125,7 @@ export function MoreDetails({
 						<DetailRow term="Account name">{accountName(row)}</DetailRow>
 					)}
 					{provider.description && (
-						<DetailRow term="Provider note">{provider.description}</DetailRow>
+						<DetailRow term="About this app">{provider.description}</DetailRow>
 					)}
 					<DetailRow term="App">
 						<span title={provider.appId}>{friendlyProviderName(provider)}</span>
@@ -150,7 +150,7 @@ export function MoreDetails({
 							</div>
 						</DetailRow>
 					)}
-					<DetailRow term="Account policy">
+					<DetailRow term="Accounts allowed">
 						<div className="grid gap-1.5">
 							{props.owner === "organization" &&
 							props.onAccountModeChange &&
@@ -191,7 +191,7 @@ export function MoreDetails({
 					</DetailRow>
 					{slugs.length > 0 && (
 						<>
-							<DetailRow term="App identifiers">
+							<DetailRow term="App IDs">
 								<span
 									data-connection-app-identifiers
 									className="block min-w-0 wrap-anywhere"

@@ -107,7 +107,7 @@ export function SupervisionDefaultsSection({
 								type="submit"
 								variant="outline"
 							>
-								Save rules skill
+								Save
 							</Button>
 							{savedRules ? (
 								<Button
@@ -123,7 +123,7 @@ export function SupervisionDefaultsSection({
 						</form>
 					) : (
 						<Text as="p" role="label" tone="secondary">
-							{savedRules ? `Active skill: ${savedRules}` : "None configured"}
+							{savedRules ? `Skill in use: ${savedRules}` : "No skill chosen."}
 						</Text>
 					)}
 				</SettingsRow>

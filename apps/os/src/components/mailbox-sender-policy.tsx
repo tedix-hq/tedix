@@ -114,10 +114,12 @@ export function SenderPolicyCard({
 			await queryClient.invalidateQueries({
 				queryKey: osQueryKeys.tediEmail(),
 			});
-			toast.success("Sender policy saved");
+			toast.success("Trusted senders saved");
 		},
 		onError: (error) =>
-			toast.error(errorMessage(error, "Could not save the sender policy")),
+			toast.error(
+				errorMessage(error, "Could not save the trusted senders. Try again."),
+			),
 	});
 
 	const entries = parseSenderEntries(senders);
@@ -132,16 +134,16 @@ export function SenderPolicyCard({
 	return (
 		<Card>
 			<CardHeader>
-				<CardTitle>Sender policy</CardTitle>
+				<CardTitle>Who this tedi trusts by email</CardTitle>
 				<CardDescription>
-					Trusted senders get the tedi's full tool set; everyone else can only
-					receive a short reply.
+					A trusted sender can ask the tedi to do anything it is able to do.
+					Everyone else only gets a short reply.
 				</CardDescription>
 			</CardHeader>
 			<CardContent>
 				<form
 					className="space-y-4"
-					aria-label="Sender policy"
+					aria-label="Who this tedi trusts by email"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (invalid.length > 0 || thresholdInvalid) return;
@@ -180,8 +182,9 @@ export function SenderPolicyCard({
 							role="caption"
 							tone="secondary"
 						>
-							One per line: an email address or an @domain suffix. A sender is
-							trusted only when its mail passes DKIM and DMARC.
+							One per line: an email address, or @ and a domain to trust
+							everyone there. A sender is only trusted when the email is proven
+							to come from that address.
 						</Text>
 						{invalid.length > 0 && (
 							<Text
@@ -189,7 +192,7 @@ export function SenderPolicyCard({
 								role="caption"
 								tone="error"
 							>
-								Not an email or @domain: {invalid.join(", ")}
+								Not an email address or @domain: {invalid.join(", ")}
 							</Text>
 						)}
 					</div>
@@ -197,13 +200,13 @@ export function SenderPolicyCard({
 					<div className="grid gap-4 sm:grid-cols-2">
 						<div className="space-y-1">
 							<Label htmlFor="mailbox-untrusted-senders">
-								Untrusted senders
+								Email from everyone else
 							</Label>
 							<Select
 								value={untrusted}
 								items={{
-									deliver: "Deliver with reply-only tools",
-									quarantine: "Quarantine as spam",
+									deliver: "Let the tedi send a short reply",
+									quarantine: "Move to spam",
 								}}
 								onValueChange={(value) =>
 									setUntrusted(
@@ -214,24 +217,24 @@ export function SenderPolicyCard({
 								<SelectTrigger
 									id="mailbox-untrusted-senders"
 									className="w-full"
-									aria-label="Untrusted senders"
+									aria-label="Email from everyone else"
 								>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="deliver">
-										Deliver with reply-only tools
+										Let the tedi send a short reply
 									</SelectItem>
-									<SelectItem value="quarantine">Quarantine as spam</SelectItem>
+									<SelectItem value="quarantine">Move to spam</SelectItem>
 								</SelectContent>
 							</Select>
 							<Text role="caption" tone="secondary">
-								Deliver lets the tedi answer briefly; Quarantine files the mail
-								as spam without a turn.
+								With a short reply, the tedi answers but does nothing else.
+								Moved to spam, the tedi does not read the email at all.
 							</Text>
 						</div>
 						<div className="space-y-1">
-							<Label htmlFor="mailbox-spam-threshold">Spam threshold</Label>
+							<Label htmlFor="mailbox-spam-threshold">Spam score limit</Label>
 							<Input
 								id="mailbox-spam-threshold"
 								type="number"
@@ -246,8 +249,9 @@ export function SenderPolicyCard({
 								aria-invalid={thresholdInvalid || undefined}
 							/>
 							<Text role="caption" tone="secondary">
-								Mail scoring at or above this is spam. Default{" "}
-								{DEFAULT_SPAM_THRESHOLD}; lower is stricter.
+								Email with a spam score at or above this number is treated as
+								spam. The usual limit is {DEFAULT_SPAM_THRESHOLD}; a lower
+								number is stricter.
 							</Text>
 							{thresholdInvalid && (
 								<Text
@@ -255,7 +259,7 @@ export function SenderPolicyCard({
 									role="caption"
 									tone="error"
 								>
-									Enter a spam threshold from 0 to 20.
+									Enter a number from 0 to 20.
 								</Text>
 							)}
 						</div>
@@ -269,7 +273,7 @@ export function SenderPolicyCard({
 								save.isPending || invalid.length > 0 || thresholdInvalid
 							}
 						>
-							Save policy
+							Save
 						</Button>
 					</div>
 				</form>

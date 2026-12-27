@@ -206,11 +206,9 @@ export function RunnerPolicyPanel({
 			toolbar={
 				<>
 					<div className="flex flex-wrap items-center gap-2">
-						<Badge variant="secondary">
-							{currentRevision
-								? `Revision #${currentRevision.revision}`
-								: "Platform default"}
-						</Badge>
+						{!currentRevision && (
+							<Badge variant="secondary">Tedix default</Badge>
+						)}
 						{currentRevision ? (
 							<Text as="span" role="caption" tone="secondary">
 								Updated {absoluteTime(currentRevision.updatedAt)}
@@ -220,7 +218,8 @@ export function RunnerPolicyPanel({
 							</Text>
 						) : (
 							<Text as="span" role="caption" tone="secondary">
-								Not customized yet. Your first save creates revision #1.
+								Nothing changed yet. Your first save gives this organization its
+								own settings.
 							</Text>
 						)}
 					</div>
@@ -234,9 +233,7 @@ export function RunnerPolicyPanel({
 		>
 			{saveMutation.isSuccess && (
 				<Alert role="status">
-					<AlertTitle>
-						Saved as revision #{saveMutation.data.revision}
-					</AlertTitle>
+					<AlertTitle>Settings saved</AlertTitle>
 					<AlertDescription>
 						{saveMutation.variables.summary ??
 							diffRunnerPolicies(
@@ -252,12 +249,12 @@ export function RunnerPolicyPanel({
 				<Alert variant="destructive">
 					<AlertTitle>
 						{isRevisionConflict(saveMutation.error)
-							? "Someone else saved a newer policy revision"
+							? "Someone else changed these settings first"
 							: "Couldn’t save agent settings"}
 					</AlertTitle>
 					<AlertDescription>
 						{isRevisionConflict(saveMutation.error)
-							? "The latest revision has been reloaded. Review it and apply your change again."
+							? "The latest settings are now shown. Check them and make your change again."
 							: errorMessage(
 									saveMutation.error,
 									"The change could not be saved. Try again.",
@@ -301,7 +298,7 @@ export function RunnerPolicyPanel({
 								commitPolicy(
 									moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),
 									{
-										summary: `Reordered ${TIER_LABELS[tier].toLowerCase()} fallback order`,
+										summary: `Changed which model Tedix tries next for ${TIER_LABELS[tier].toLowerCase()} tasks`,
 									},
 								)
 							}
@@ -373,8 +370,8 @@ export function RunnerPolicyPanel({
 					busy={saveMutation.isPending}
 					onRevert={(target) =>
 						commitPolicy(target.policy, {
-							reason: `Reverted to revision #${target.revision}`,
-							summary: `Restored routing rules from revision #${target.revision}.`,
+							reason: `Restored the settings from ${absoluteTime(target.updatedAt)}`,
+							summary: `Restored the settings from ${absoluteTime(target.updatedAt)}.`,
 						})
 					}
 				/>

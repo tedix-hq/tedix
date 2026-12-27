@@ -1,7 +1,4 @@
-import type {
-	OsCallerAuthority,
-	OsPurposeStatus,
-} from "@tedix/api-contract/schemas/user-settings";
+import type { OsCallerAuthority } from "@tedix/api-contract/schemas/user-settings";
 import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -39,14 +36,6 @@ import { useStoredAccounts } from "@/lib/stored-accounts";
 import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
-const CHARTER_STATUS_LABELS: Record<
-	NonNullable<OsPurposeStatus["charter"]>["status"],
-	string
-> = {
-	active: "Current",
-	superseded: "Replaced",
-};
-
 /** Injectable-link seam for tests that render without a RouterProvider. */
 export type TeamMembersLinkProps = {
 	to:
@@ -64,7 +53,7 @@ const DefaultTeamMembersLink: ComponentType<TeamMembersLinkProps> =
 /**
  * The plain-English access summary is what a person reads first; the exact
  * role value, credential type, permission codes, and machine scopes stay
- * reachable under Technical details instead of fronting the row.
+ * reachable under Advanced instead of fronting the row.
  */
 function AuthorityDescription({ authority }: { authority: OsCallerAuthority }) {
 	const details: Array<[string, string]> = [];
@@ -73,14 +62,14 @@ function AuthorityDescription({ authority }: { authority: OsCallerAuthority }) {
 	if (authority.permissions.length > 0)
 		details.push(["Permissions", authority.permissions.join(" · ")]);
 	if (authority.machineScopes.length > 0)
-		details.push(["Machine scopes", authority.machineScopes.join(" · ")]);
+		details.push(["Machine permissions", authority.machineScopes.join(" · ")]);
 	return (
 		<div className="grid gap-1">
 			<span>{authoritySummary(authority)}</span>
 			{details.length > 0 && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger className="group/disclosure w-fit">
-						Technical details
+						Advanced
 					</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
 						<dl className="m-0 mt-1 grid gap-2">
@@ -152,7 +141,7 @@ export function OperationalContextSection({
 					<SectionTitle>Organization details</SectionTitle>
 					<SectionDescription>
 						{localEvaluation
-							? "Sample organization stored on this machine. It grants no production access."
+							? "A sample organization kept on this computer. It gives no access to real data."
 							: "Your organization, permissions and usage. Open each page to make changes."}
 					</SectionDescription>
 				</SectionHeading>
@@ -183,13 +172,15 @@ export function OperationalContextSection({
 						<Badge variant={context.data.authority.role ? "info" : "outline"}>
 							{context.data.authority.role
 								? sentenceCase(context.data.authority.role)
-								: "No membership role"}
+								: "No role"}
 						</Badge>
 					</SettingsRow>
 
 					<SettingsRow
 						title={
-							localEvaluation ? "Seeded local capabilities" : "What you can do"
+							localEvaluation
+								? "What you can do in this sample"
+								: "What you can do"
 						}
 						description={
 							<AuthorityDescription authority={context.data.authority} />
@@ -201,15 +192,15 @@ export function OperationalContextSection({
 					</SettingsRow>
 
 					<SettingsRow
-						title="Purpose charter"
+						title="Purpose"
 						description={
 							context.data.purpose.access === "restricted"
-								? "Your role cannot read the charter. This is a permission boundary, not an empty charter."
+								? "Your role is not allowed to read the purpose. One may still have been written."
 								: context.data.purpose.charter
-									? `Version ${context.data.purpose.charter.version} · ${CHARTER_STATUS_LABELS[context.data.purpose.charter.status]} · review due ${absoluteTime(
+									? `${context.data.purpose.charter.status === "superseded" ? "Replaced by a newer version · " : ""}Review due ${absoluteTime(
 											context.data.purpose.charter.reviewDueAt,
 										)}`
-									: "No charter written for this organization yet."
+									: "No purpose has been written for this organization yet."
 						}
 					>
 						<Button
@@ -236,7 +227,7 @@ export function OperationalContextSection({
 													localInferenceEnabled,
 												},
 											)} · ${modelPolicySummary(entitlement.data.modelPolicy)}`
-										: "No AI plan is set up — AI can't run in this organization."
+										: "No AI plan is set up, so AI cannot run in this organization."
 						}
 					>
 						{entitlement.isError && (
@@ -262,7 +253,7 @@ export function OperationalContextSection({
 						description={
 							failedAccountRead
 								? localEvaluation
-									? "Production OAuth connections and grants are intentionally not imported into the isolated local environment."
+									? "Real connections are not copied into this sample organization."
 									: `Connections could not be loaded. ${errorMessage(failedAccountRead.error, "Try again.")}`
 								: accountReads.some((read) => read.isPending)
 									? "Reading your connections…"

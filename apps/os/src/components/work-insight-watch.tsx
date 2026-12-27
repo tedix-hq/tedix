@@ -34,7 +34,7 @@ export function useInsightDevice() {
 			setStored(view ? { key, view } : undefined);
 			toast.success(
 				view
-					? "Following this measure across Work on this device"
+					? "Following this number across Work on this device"
 					: "Stopped following",
 			);
 		} catch {

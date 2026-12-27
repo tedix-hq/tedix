@@ -20,7 +20,7 @@ export function diffRunnerPolicies(
 	workTitles?: ReadonlyMap<string, string>,
 ): string[] {
 	if (!previous) {
-		return ["Created the organization’s routing rules."];
+		return ["Created the organization’s own settings."];
 	}
 	const lines: string[] = [];
 	const workLabel = (workItemId: string) =>
@@ -28,7 +28,7 @@ export function diffRunnerPolicies(
 
 	if (previous.backgroundModelRef !== next.backgroundModelRef)
 		lines.push(
-			`Background model: ${next.backgroundModelRef ?? "Platform default"}`,
+			`Background model: ${next.backgroundModelRef ?? "Tedix default"}`,
 		);
 
 	// 1. Compare tier x provider cells
@@ -149,7 +149,7 @@ export function diffRunnerPolicies(
 			.join(" → ");
 		if (prevOrder !== nextOrder) {
 			lines.push(
-				`Updated ${tier} fallback order: ${prevOrder || "none"} → ${nextOrder || "none"}`,
+				`Changed which model Tedix tries next for ${tier} tasks: ${prevOrder || "none"} → ${nextOrder || "none"}`,
 			);
 		}
 	}
@@ -172,7 +172,7 @@ export function diffRunnerPolicies(
 		lines.push("Changed the order of sources");
 
 	if (lines.length === 0) {
-		lines.push("Policy settings updated.");
+		lines.push("Settings updated.");
 	}
 	return lines;
 }
