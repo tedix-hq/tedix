@@ -1,7 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { defaultParseSearch } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useState } from "react";
-import { WORK_INSIGHT_METRICS } from "@tedix/api-contract/schemas/work-activity";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+	WORK_INSIGHT_METRICS,
+	type WorkActivityEvent,
+} from "@tedix/api-contract/schemas/work-activity";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 import { workHomeSearch, workHref } from "@/lib/work-home-search";
@@ -66,22 +69,46 @@ function datedReport(href: string) {
 
 type Report = NonNullable<ReturnType<typeof datedReport>>;
 
+const TASK_LINKS = 3;
+
+/** The newest event of each task, for the first three tasks. */
+function newestTasks(pages: { events: WorkActivityEvent[] }[]) {
+	const tasks = new Map<string, WorkActivityEvent>();
+	for (const event of pages.flatMap((page) => page.events))
+		if (!tasks.has(event.workItemId)) tasks.set(event.workItemId, event);
+	return [...tasks.values()].slice(0, TASK_LINKS);
+}
+
 function InsightPreview({ report }: { report: Report }) {
 	const { search, range } = report;
-	const query = useQuery({
-		...osQuery.workItems.listActivity.queryOptions({
-			input: {
+	const query = useInfiniteQuery({
+		...osQuery.workItems.listActivity.infiniteOptions({
+			input: (cursor: { at: string; id: string } | undefined) => ({
 				projectId: search.project,
 				objectiveId: search.goal,
 				insights: { ...range, actorId: search.actor },
-				limit: 3,
-			},
+				// Twenty events usually name three tasks; one busy task can fill them.
+				limit: cursor ? 300 : 20,
+				cursor,
+			}),
+			initialPageParam: undefined as { at: string; id: string } | undefined,
+			getNextPageParam: (page, pages) =>
+				newestTasks(pages).length < TASK_LINKS
+					? (page.nextCursor ?? undefined)
+					: undefined,
 		}),
 		meta: LIVE_QUERY_META,
 		retry: false,
 	});
+	const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } =
+		query;
+	useEffect(() => {
+		if (hasNextPage && !isFetching && !isFetchNextPageError)
+			void fetchNextPage();
+	}, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError]);
+	const data = query.data?.pages[0];
 	const confirmed =
-		query.data?.insightReportUrl && datedReport(query.data.insightReportUrl);
+		data?.insightReportUrl && datedReport(data.insightReportUrl);
 	// A link may name the actor; the report comes back with the resolved ID.
 	const requested =
 		confirmed && search.actor && confirmed.search.actor
@@ -92,8 +119,10 @@ function InsightPreview({ report }: { report: Report }) {
 				})
 			: report.scope;
 	const cards =
-		!query.isError && confirmed && confirmed.scope === requested
-			? query.data?.insightCards
+		(!query.isError || isFetchNextPageError) &&
+		confirmed &&
+		confirmed.scope === requested
+			? data?.insightCards
 			: undefined;
 	const max = Math.max(1, ...(cards ?? []).map((card) => card.count));
 	return (
@@ -127,13 +156,13 @@ function InsightPreview({ report }: { report: Report }) {
 							</li>
 						))}
 					</ul>
-					{query.data?.events.map((event) => {
+					{newestTasks(query.data?.pages ?? []).map((event) => {
 						const url = event.workItemUrl && URL.parse(event.workItemUrl);
 						return url &&
 							url.origin === window.location.origin &&
 							url.pathname === `/work/items/${event.workItemId}` ? (
 							<Link
-								key={event.id}
+								key={event.workItemId}
 								className="[overflow-wrap:anywhere]"
 								href={url.pathname}
 							>

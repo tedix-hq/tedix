@@ -17,9 +17,15 @@ try {
 	let available = true;
 	let named = false;
 	let reads = 0;
+	const tasks = [
+		"Check deployment",
+		"Update guide",
+		"Fix sign-in",
+		"Review plan",
+	];
 	await page.route("**/api/rpc/workItems/listActivity", (route) => {
 		const input = route.request().postDataJSON().json;
-		if (input.limit === 3) {
+		if (input.limit >= 20) {
 			reads++;
 			assert.equal(input.projectId, project);
 			assert.deepEqual(input.insights, {
@@ -31,14 +37,16 @@ try {
 		return route.fulfill({
 			json: {
 				json: {
-					events: [
-						{
-							id: "closed",
-							workItemId: project,
-							workItemTitle: "Check deployment",
-							workItemUrl: `${server.origin}/work/items/${project}`,
-						},
-					],
+					// One busy task fills the first page; the others are further back.
+					events: (input.cursor ? [1, 2, 2, 3, 4] : [1, 1, 1]).map(
+						(task, index) => ({
+							id: `${input.cursor ? "older" : "newer"}-${index}`,
+							workItemId: fid("42", task),
+							workItemTitle: tasks[task - 1],
+							workItemUrl: `${server.origin}/work/items/${fid("42", task)}`,
+						}),
+					),
+					nextCursor: { at, id: "more" },
 					insights: [],
 					insightTotals: [{ eventType: "work.completed", count: 7 }],
 					insightReportUrl: report,
@@ -115,6 +123,12 @@ try {
 		.waitFor();
 	assert.equal(await chart.count(), 1);
 	assert.equal(await chart.getByRole("listitem").count(), 6);
+	await chart.getByRole("link", { name: "Fix sign-in" }).waitFor();
+	assert.deepEqual(await chart.getByRole("link").allTextContents(), [
+		"Open Work Insights",
+		...tasks.slice(0, 3),
+	]);
+	assert.equal(reads, 2);
 	assert.equal(
 		await chart.evaluate(
 			(el) =>
