@@ -7,6 +7,7 @@ import type { DispatchItem, QueueReadiness } from "./lane-dispatch-projection";
 import type { Receipt } from "./lane-receipts";
 import {
 	LocalExecutorCapacityError,
+	LocalExecutorPaceError,
 	LocalExecutorPreflightError,
 } from "./lane-routing";
 import { isMissingAgentSession } from "./lease-renewer";
@@ -44,7 +45,10 @@ export async function checkRouteEligibility(
 			observeSkip(item, paused.message);
 			host.logSkipped(item, String(paused));
 		}
-		if (host.options.executor === "any-local")
+		if (
+			host.options.executor === "any-local" &&
+			!(paused instanceof LocalExecutorPaceError)
+		)
 			await host.placement.noteAllAtLimits(item);
 		else await host.failOver(item, paused);
 		return false;

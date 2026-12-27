@@ -548,6 +548,15 @@ describe("local capability routing", () => {
 			/lacks required capability computer-use/,
 		);
 		expect(route(controls, assigned).executor).toBe("claude-code");
+		// Moving a task cannot reuse the previous agent's grants.
+		const moving = offerWork({ ...assigned, metadata: {} }, "codex", {
+			ownerEnv: {},
+			machineWritesOff: false,
+			hasRepository: () => false,
+		});
+		expect(() => routeLocalWork(moving, policy, { codex: ready }, {})).toThrow(
+			/lacks required capability/,
+		);
 	});
 
 	it("learns a reported control for this revision without dropping earlier needs", () => {

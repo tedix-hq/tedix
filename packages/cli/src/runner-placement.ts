@@ -26,7 +26,11 @@ import {
 import { agentTraits } from "./agent-traits";
 import { routeOffer, t3RouteProvider } from "./lane-route-pool";
 import { type Receipt } from "./lane-receipts";
-import { assignedExecutor, dispatchPlan } from "./lane-dispatch-assignment";
+import {
+	assignedExecutor,
+	dispatchPlan,
+	keepsItsTool,
+} from "./lane-dispatch-assignment";
 import { failedRoutingAttempt } from "./lane-dispatch-attempts";
 import type { DispatchItem, PollWorkReads } from "./lane-dispatch-projection";
 import {
@@ -321,9 +325,9 @@ export class RunnerToolChoice {
 		const difficulty = taskDifficulty(labels);
 		const now = Date.now();
 		const load = this.host.offers.toolLoad(now);
-		const buildOffer = (offer: PlacementOffer) =>
+		const buildOffer = (offer: PlacementOffer, task = item) =>
 			buildPlacementOffer({
-				item,
+				item: task,
 				policy: this.host.policy,
 				offer,
 				eligible,
@@ -356,10 +360,36 @@ export class RunnerToolChoice {
 			const nativeRequirement = requirements?.includes("computer-use")
 				? ` Requires native computer-use${requirements.includes("demo-desktop") ? " and a prepared demo-desktop environment" : ""}.`
 				: "";
+			// Preview other tools only to explain a lock. Never send these choices
+			// to the picker or relax the real task’s assignment.
+			let restriction = "";
+			if (keepsItsTool(item)) {
+				const name = executorName(from, this.host.policy);
+				restriction = `Only ${name} can take this task. Automatic switching is off. `;
+				if (item.metadata?.onlyExecutor === true && !refusedMove) {
+					const preview = buildOffer(this.host.offers.liveOffer(), {
+						...item,
+						metadata: { ...item.metadata, onlyExecutor: false },
+					});
+					const alternatives = [
+						...new Set(
+							preview.candidates
+								.filter((choice) => choice.executor !== from)
+								.map((choice) =>
+									executorName(choice.executor, this.host.policy),
+								),
+						),
+					];
+					restriction += alternatives.length
+						? `Other options if the owner allows switching: ${alternatives.join(", ")}. Access is checked again before starting. `
+						: "No other option passed the current checks. ";
+				}
+			}
 			const reason =
+				restriction +
 				((!refusedMove && this.toolsUnavailable(item)?.text) ||
 					(live.paceHolds.length &&
-						`No plan has room for this Work yet: ${live.paceHolds.join("; ")}. It starts by itself when a plan opens.`) ||
+						`Waiting for available usage. ${live.paceHolds.join(". ")}. Tedix will check again automatically.`) ||
 					(item.workKind === "browser"
 						? "No browser-capable route with eligible model settings and available capacity was offered."
 						: "No route with eligible model settings and available capacity was offered.")) +

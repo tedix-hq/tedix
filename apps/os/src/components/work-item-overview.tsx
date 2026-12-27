@@ -163,7 +163,9 @@ export function WorkItemOverview({
 					<WorkItemDescription item={item} comments={checklistUpdates} />
 				</PageSection>
 			) : null}
-			{item.disposition !== "completed" && <WorkExecutorChoice item={item} />}
+			{item.disposition !== "completed" && (
+				<WorkExecutorChoice item={item} comments={detail.comments} />
+			)}
 			<WorkItemSpecificationEditor key={item.id} item={item} />
 			<WorkItemRulesSection itemId={item.id} />
 			{detail.canRequestCheck ? (

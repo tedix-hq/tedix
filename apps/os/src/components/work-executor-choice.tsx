@@ -3,12 +3,19 @@ import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	WorkExecutorSchema,
+	laneDispatchModelRequirement,
 	workExecutorReference,
 	type WorkExecutor,
 } from "@tedix/api-contract/schemas/work-execution";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
-import { LoadError } from "@/components/kumo/alert";
+import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
+import {
+	Alert,
+	AlertTitle,
+	AlertDescription,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
@@ -47,8 +54,10 @@ const isSessionHost = (value: unknown): value is SessionHost =>
 export function WorkExecutorChoice({
 	item,
 	choices,
+	comments,
 }: {
 	item: WorkItem;
+	comments?: readonly WorkItemComment[];
 	choices?: WorkDispatchConfig["choices"];
 }) {
 	const client = useQueryClient();
@@ -156,8 +165,77 @@ export function WorkExecutorChoice({
 			}),
 	});
 	const blocked = readiness.data && !readiness.data.ready;
+	const required = Boolean(
+		item.metadata?.requiredExecutor ||
+		item.metadata?.executorRequirement ||
+		laneDispatchModelRequirement(item.metadata?.laneDispatch) ||
+		(Array.isArray(item.metadata?.tags) &&
+			item.metadata.tags.some(
+				(tag) => typeof tag === "string" && tag.startsWith("requires:"),
+			)),
+	);
+	const locked =
+		localExecutor &&
+		executor &&
+		executor !== "any-local" &&
+		(item.metadata?.onlyExecutor === true || required);
+	const prefix = `Routing hold for revision ${item.version}. `;
+	const hold =
+		queued && comments?.findLast((comment) => comment.body.startsWith(prefix));
+	const otherTools =
+		locked && queued && health.data
+			? [
+					...new Set(
+						reporting(health.data.data, Date.now())
+							.filter(
+								(report) =>
+									report.running &&
+									!["supervisor", "any-local", executor].includes(
+										report.executor,
+									),
+							)
+							.map((report) => workExecutorAgents(report.executor)),
+					),
+				]
+			: [];
+	const canSwitch =
+		editable &&
+		(!choices || choices.some((choice) => choice.executor === "any-local")) &&
+		!required;
 	return (
 		<div className="grid gap-2">
+			{executor &&
+			(hold || (locked && (queued || item.disposition === "proposed"))) ? (
+				<Alert variant={hold || noComputer ? "warning" : "info"}>
+					<AlertTitle>
+						{locked
+							? `Only ${workExecutorLabel(executor)} can take this task`
+							: "Waiting for an available agent"}
+					</AlertTitle>
+					<AlertDescription>
+						{hold ? (
+							<p>
+								Task comment from {absoluteTime(hold.createdAt)} —{" "}
+								{hold.body.slice(prefix.length).split(" Routing will ")[0]}
+							</p>
+						) : null}
+						{locked ? (
+							<p>
+								Tedix can’t switch agents automatically.{" "}
+								{canSwitch
+									? "Choose “Any local agent” below to allow switching. Only do this if another agent may handle this task."
+									: "The owner can review the assignment."}
+							</p>
+						) : null}
+						{otherTools.length ? (
+							<p>
+								Other agents online: {otherTools.join(", ")}. Each still needs
+								the right access, tools and available usage.
+							</p>
+						) : null}
+					</AlertDescription>
+				</Alert>
+			) : null}
 			<WorkExecutorSelect
 				value={executor}
 				onChange={(value) => update.mutate(value)}

@@ -115,10 +115,10 @@ export function offerWork(
 		demoSurfaces: context.ownerEnv.TEDIX_QA_SURFACES?.split(",").map((s) =>
 			s.trim(),
 		),
-		// Before claiming Auto, match the route's declared capabilities.
-		// Already-assigned Work uses the principal's server-side grants.
+		// A move needs the new route’s capabilities, not the current agent’s grants.
 		requiredCapabilities:
-			assignedExecutor(item) === "any-local"
+			assignedExecutor(item) === "any-local" ||
+			assignedExecutor(item) !== executor
 				? item.requiredCapabilities
 				: undefined,
 		excludedExecutors,

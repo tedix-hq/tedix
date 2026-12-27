@@ -13,7 +13,11 @@ import { unavailableDetail } from "./lane-dispatch-routing";
 import { HELD_ITEM_RECHECK_MS } from "./lane-dispatch-skips";
 import { requestLocalDispatch } from "./lane-dispatch-wake";
 import type { Receipt } from "./lane-receipts";
-import { policyExecutors, type LocalExecutor } from "./lane-routing";
+import {
+	LocalExecutorPaceError,
+	policyExecutors,
+	type LocalExecutor,
+} from "./lane-routing";
 import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import type { routeLocalWork } from "./scheduler-placement";
 import type { WorkRunner } from "./work-runner";
@@ -121,20 +125,21 @@ export async function failOver(
 ) {
 	const from = String(assignedExecutor(item));
 	const identityApproval = paused instanceof RunnerIdentityApprovalError;
+	// Weekly limits are known immediately. Only transient failures need a grace period.
+	const paced = paused instanceof LocalExecutorPaceError;
 	if (
-		(runner.options.executor === "any-local" && !identityApproval) ||
+		(runner.options.executor === "any-local" && !identityApproval && !paced) ||
 		!policyExecutors(runner.policy).includes(from as LocalExecutor) ||
 		keepsItsTool(item) ||
 		laneDispatchModelRequirement(item.metadata?.laneDispatch)
 	)
 		return;
 	const now = Date.now();
-	const since = identityApproval
-		? now
-		: (runner.ownToolUnavailableSince ??= now);
-	const key = `${item.id}:${item.version}:${identityApproval ? "identity" : "capacity"}`;
+	const since =
+		identityApproval || paced ? now : (runner.ownToolUnavailableSince ??= now);
+	const key = `${item.id}:${item.version}:${identityApproval ? "identity" : paced ? "pace" : "capacity"}`;
 	if (
-		(!identityApproval && now - since < FAILOVER_WAIT_MS) ||
+		(!identityApproval && !paced && now - since < FAILOVER_WAIT_MS) ||
 		now < (runner.failoverRetryAt.get(key) ?? 0)
 	)
 		return;
@@ -160,7 +165,7 @@ export async function failOver(
 		} catch {}
 	}
 	const eligible = policyExecutors(runner.policy).filter(
-		(executor) => executor !== from,
+		(executor) => paced || executor !== from,
 	);
 	if (
 		(await runner.placement.chooseTool(item, undefined, eligible)) === false &&

@@ -163,13 +163,14 @@ export class RunnerOffers {
 		const load = options?.load ?? this.toolLoad(Date.now());
 		const sharedAccountCheck =
 			options?.sharedAccountCheck ?? this.sharedAccountCheck(item, policy);
-		const availability = options?.stick
-			? { ...this.host.availability }
-			: eligibleOfferExecutors(
-					policy,
-					this.host.availability,
-					this.host.identityApproval,
-				);
+		const availability =
+			options?.stick && executor === assignedExecutor(item)
+				? { ...this.host.availability }
+				: eligibleOfferExecutors(
+						policy,
+						this.host.availability,
+						this.host.identityApproval,
+					);
 		return routeLocalWork(
 			work,
 			routingPolicyForOwner(

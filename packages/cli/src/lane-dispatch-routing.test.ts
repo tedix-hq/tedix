@@ -24,7 +24,8 @@ import type { ServeOptions } from "./lane-serve-options";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import type { ExecutorBudgets } from "./scheduler-budget";
 import { unavailableBackoff } from "./scheduler-backoff";
-import type { LocalExecutor } from "./lane-routing";
+import { LocalExecutorPaceError, type LocalExecutor } from "./lane-routing";
+import { failOver } from "./runner-failover";
 import type { RunnerDuty } from "./supervise-runner-schema";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import type { AgentFailure } from "./agent-adapter";
@@ -805,6 +806,46 @@ it("keeps a newer handoff instead of sending expired Work back to the other runn
 	expect(
 		runner.placement.routeWithPick(f.item, runner.policy, previous).route,
 	).toBeUndefined();
+});
+it("switches immediately on weekly limits but only previews alternatives for a locked task", async () => {
+	for (const locked of [false, true]) {
+		const f = fixture();
+		f.item.executorId = "codex";
+		f.item.metadata = { onlyExecutor: locked };
+		const runner = f.create({ executor: "codex" });
+		await readGatewayState(tickGatewayHost(runner));
+		runner.identityApprovals.opencode = "Approval needed";
+		const paced = new LocalExecutorPaceError("limit", [
+			"Codex is over its weekly pace line",
+		]);
+		const route = runner.offers.route.bind(runner.offers);
+		const spy = spyOn(runner.offers, "route").mockImplementation(
+			(item, executor, policy, options) => {
+				if (executor === "codex") throw paced;
+				return route(item, executor, policy, options);
+			},
+		);
+		try {
+			f.control.clefPick = "claude-code";
+			if (locked) {
+				await runner.placement.chooseTool(f.item);
+				expect(f.control.toolChoices).toHaveLength(0);
+				expect(f.control.comments.join(" ")).toMatch(
+					/Automatic switching is off.*Claude Code.*weekly pace/,
+				);
+				expect(f.control.comments.join(" ")).not.toMatch(/opencode/i);
+				expect(f.item.executorId).toBe("codex");
+			} else {
+				await failOver(runner, f.item, paced);
+				expect(f.item.executorId).toBe("claude-code");
+				expect(
+					f.control.toolChoices.flatMap((c) => c.tools.map((t) => t.executor)),
+				).not.toContain("opencode");
+			}
+		} finally {
+			spy.mockRestore();
+		}
+	}
 });
 it("accepts a concurrent move to the chosen executor without repeating the edit", async () => {
 	const f = fixture();

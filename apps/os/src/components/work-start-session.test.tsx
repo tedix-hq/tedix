@@ -56,7 +56,11 @@ afterEach(async () => {
 	vi.resetAllMocks();
 });
 
-async function render({ seedStatus = true, noComputers = false } = {}) {
+async function render({
+	seedStatus = true,
+	noComputers = false,
+	locked = false,
+} = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, retryOnMount: false, staleTime: Infinity },
@@ -87,7 +91,11 @@ async function render({ seedStatus = true, noComputers = false } = {}) {
 		executorType: "external_agent",
 		executorId: "claude-code",
 		dispatchState: "ready",
-		metadata: { executor: "claude-code", laneDispatch: { state: "ready" } },
+		metadata: {
+			executor: "claude-code",
+			onlyExecutor: locked,
+			laneDispatch: { state: "ready" },
+		},
 	} as unknown as WorkItem;
 	const container = document.createElement("div");
 	document.body.append(container);
@@ -95,7 +103,17 @@ async function render({ seedStatus = true, noComputers = false } = {}) {
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<WorkExecutorChoice item={item} />
+				<WorkExecutorChoice
+					item={item}
+					comments={
+						locked
+							? ([3, 2].map((version) => ({
+									body: `Routing hold for revision ${version}. Limit ${version}`,
+									createdAt: "2026-12-27T12:00:00Z",
+								})) as never)
+							: undefined
+					}
+				/>
 			</QueryClientProvider>,
 		),
 	);
@@ -113,6 +131,12 @@ const button = (container: HTMLElement, label: string) =>
 	);
 
 describe("Set up task", () => {
+	it("shows the current hold without carrying over the previous assignment’s limit", async () => {
+		const container = await render({ locked: true, noComputers: true });
+		expect(container.textContent).toContain("Limit 3");
+		expect(container.textContent).not.toContain("Limit 2");
+		expect(container.textContent).toContain("Any local agent");
+	});
 	it("says that no computer can pick the task up instead of ready to start", async () => {
 		const container = await render({ noComputers: true });
 		const note = "This task is waiting for a computer with Claude Code";
