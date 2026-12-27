@@ -9,6 +9,30 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
 import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
+import { useChatRail } from "./chat-rail";
+import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
+
+vi.mock("./workspace-app-renderer", async () => {
+	const { WorkspaceCloudBrowserApp, WORKSPACE_CLOUD_BROWSER_ENTRY } =
+		await import("./workspace-cloud-browser-app");
+	return {
+		WorkspaceAppRenderer: ({
+			workspaceId,
+			manifest,
+		}: {
+			workspaceId: string;
+			manifest: { entry: string; config: { conversationId: string } };
+		}) => {
+			expect(manifest.entry).toBe(WORKSPACE_CLOUD_BROWSER_ENTRY);
+			return (
+				<WorkspaceCloudBrowserApp
+					workspaceId={workspaceId}
+					conversationId={manifest.config.conversationId}
+				/>
+			);
+		},
+	};
+});
 
 const listPending = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/query-options/approvals", () => ({
@@ -29,6 +53,8 @@ afterEach(async () => {
 	api.getBrowserTakeoverStatus.mockReset();
 	api.resolve.mockReset();
 	listPending.mockReset();
+	localStorage.removeItem("tedix-chat-rail-open");
+	localStorage.removeItem("tedix-chat-browser-docked");
 });
 
 async function mount(chat = false) {
@@ -143,4 +169,97 @@ it("offers the workspace handoff for the matching conversation without a link in
 	expect(host.querySelector("iframe")?.src).toBe(target.url);
 	expect(api.getBrowserTakeoverStatus).toHaveBeenCalledWith({ id: request.id });
 	expect(host.querySelector("button")?.textContent).toBe("Finish handoff");
+});
+
+it("opens a Browser tab on the web and replaces its authenticated view on each handoff", async () => {
+	let state: "closed" | "person" | "tedi" = "closed";
+	let revision = 0;
+	const commands: string[] = [];
+	const cloudUrl = (owner: string) =>
+		`https://live.browser.run/ui/view?mode=full&wss=${owner}-${revision}`;
+	const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+		expect(url).toBe("/workspace/workspace-1/chat");
+		expect(init.cache).toBe("no-store");
+		const action = JSON.parse(String(init.body)) as WorkspaceCloudBrowserAction;
+		expect(action.conversationId).toBe("conversation-1");
+		const command = action.command;
+		commands.push(command.type);
+		if (command.type === "open") {
+			expect(command.url).toBe("https://example.com/");
+			state = "person";
+			revision++;
+		}
+		if (command.type === "give" || command.type === "take") {
+			expect(command.revision).toBe(String(revision));
+			state = command.type === "give" ? "tedi" : "person";
+			revision++;
+		}
+		return Response.json(
+			state === "closed"
+				? { state }
+				: {
+						state,
+						revision: String(revision),
+						...(command.type === "status" && {
+							view: { url: cloudUrl(state), host: "example.com" },
+						}),
+					},
+		);
+	});
+	vi.spyOn(globalThis, "fetch").mockImplementation(fetchMock as typeof fetch);
+	function Rail() {
+		return useChatRail({
+			desktop: true,
+			cloudBrowser: {
+				workspaceId: "workspace-1",
+				conversationId: "conversation-1",
+			},
+		}).panel;
+	}
+	localStorage.setItem("tedix-chat-rail-open", "open");
+	root = createRoot(host);
+	await act(async () => root.render(<Rail />));
+	expect(fetchMock).not.toHaveBeenCalled();
+	await act(async () => {
+		Array.from(host.querySelectorAll("button"))
+			.find((button) => button.textContent === "Browser")!
+			.click();
+	});
+	expect(
+		host.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+	).toBe("Browser");
+	const input = host.querySelector("input")!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)!.set!.call(input, "example.com");
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await act(async () => {
+		host
+			.querySelector("form")!
+			.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+	});
+	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("person"));
+	const personFrame = host.querySelector("iframe");
+	await act(async () => {
+		Array.from(host.querySelectorAll("button"))
+			.find((button) => button.textContent === "Give to Tedi")!
+			.click();
+	});
+	expect(host.querySelector("iframe")).not.toBe(personFrame);
+	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("tedi"));
+	await act(async () => {
+		Array.from(host.querySelectorAll("button"))
+			.find((button) => button.textContent === "Take control")!
+			.click();
+	});
+	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("person"));
+	expect(commands.filter((command) => command !== "status")).toEqual([
+		"open",
+		"give",
+		"take",
+	]);
 });

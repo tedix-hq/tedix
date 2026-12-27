@@ -19,6 +19,7 @@ export function ChatBrowserHandoff({
 				(row) =>
 					row.actionType === "browser.live_view_takeover" &&
 					row.payload.conversationId === conversationId &&
+					row.payload.personStartedBrowser !== true &&
 					row.status === "pending" &&
 					!row.review.timeout.expired,
 			),

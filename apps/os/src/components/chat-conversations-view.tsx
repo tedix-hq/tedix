@@ -312,6 +312,7 @@ export function ChatConversations() {
 				>
 					<ChatReadingLayout
 						desktopSidebarOpen={desktopListOpen}
+						cloudBrowser={tediChat}
 						onResumeSideChat={
 							sessions.length
 								? () => show((sideChat ?? sessions[0]!).id)

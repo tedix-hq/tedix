@@ -3,6 +3,10 @@ import {
 	BrowserViewApp,
 	BROWSER_VIEW_ENTRY,
 } from "@/components/browser-view-app";
+import {
+	WorkspaceCloudBrowserApp,
+	WORKSPACE_CLOUD_BROWSER_ENTRY,
+} from "./workspace-cloud-browser-app";
 import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
@@ -309,6 +313,17 @@ export function WorkspaceAppRenderer({
 	pageWidth?: ComponentProps<typeof Page>["width"];
 	sessionControls?: boolean;
 }) {
+	if (
+		manifest.entry === WORKSPACE_CLOUD_BROWSER_ENTRY &&
+		workspaceId &&
+		typeof manifest.config?.conversationId === "string"
+	)
+		return (
+			<WorkspaceCloudBrowserApp
+				workspaceId={workspaceId}
+				conversationId={manifest.config.conversationId}
+			/>
+		);
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
 		return <BrowserViewApp view={browserView} />;
 	if (

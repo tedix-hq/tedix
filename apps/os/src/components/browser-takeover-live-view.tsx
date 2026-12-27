@@ -44,13 +44,13 @@ function OperatorView({
 		let targetId: string | undefined;
 		let timer: number | undefined;
 		let expiration: number | undefined;
-		function stop() {
+		function stop(
+			message = "Browser control is unavailable. Check the approval or request another handoff.",
+		) {
 			if (disposed) return;
 			setUrl(undefined);
 			setActive(false);
-			setNotice(
-				"Browser control is unavailable. Check the approval or request another handoff.",
-			);
+			setNotice(message);
 		}
 		async function refresh() {
 			try {
@@ -58,6 +58,10 @@ function OperatorView({
 					await osApi.tediApprovals.getBrowserTakeoverStatus({ id }),
 				);
 				if (disposed) return;
+				if (status.personStartedBrowser)
+					return stop(
+						"Open the Browser tab in the chat to use this cloud browser.",
+					);
 				const target = targetId
 					? status.targets.find((t) => t.targetId === targetId)
 					: status.targets[0];

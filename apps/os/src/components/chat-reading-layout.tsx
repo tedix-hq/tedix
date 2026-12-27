@@ -1,7 +1,11 @@
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { type RailSideChat, useChatRail } from "./chat-rail";
+import {
+	type RailCloudBrowser,
+	type RailSideChat,
+	useChatRail,
+} from "./chat-rail";
 import { ChatReadingContext, DETAILS_DESKTOP } from "./chat-reading-context";
 
 const WIDTH_KEY = "tedix-chat-reading-width";
@@ -11,12 +15,14 @@ export function ChatReadingLayout({
 	children,
 	desktopSidebarOpen,
 	onResumeSideChat,
+	cloudBrowser,
 	sideChat,
 	onNewSideChat,
 }: {
 	children: ReactNode;
 	desktopSidebarOpen: boolean;
 	onResumeSideChat?: () => void;
+	cloudBrowser?: RailCloudBrowser | null;
 	sideChat?: RailSideChat | null;
 	onNewSideChat?: () => void;
 }) {
@@ -44,6 +50,7 @@ export function ChatReadingLayout({
 	const frame = useRef<HTMLDivElement>(null);
 	const rail = useChatRail({
 		desktop: detailsDesktop,
+		cloudBrowser,
 		sideChat,
 		onNewSideChat,
 	});

@@ -20,6 +20,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
+import { WorkspaceAppRenderer } from "./workspace-app-renderer";
+import { WORKSPACE_CLOUD_BROWSER_ENTRY } from "./workspace-cloud-browser-app";
 import type { ChatRailControls } from "./chat-reading-context";
 import {
 	PersonBrowserMenu,
@@ -35,6 +37,8 @@ const DEFAULT_WIDTH = 480;
 const MIN_WIDTH = 360;
 
 type SideTab = { id: string; title?: string | null };
+
+export type RailCloudBrowser = { workspaceId: string; conversationId: string };
 
 /** A side chat the rail can show as a tab. */
 export type RailSideChat = {
@@ -68,10 +72,12 @@ function store(key: string, value: string) {
  */
 export function useChatRail({
 	desktop,
+	cloudBrowser,
 	sideChat,
 	onNewSideChat,
 }: {
 	desktop: boolean;
+	cloudBrowser?: RailCloudBrowser | null;
 	sideChat?: RailSideChat | null;
 	onNewSideChat?: () => void;
 }): { controls: ChatRailControls | null; panel: ReactNode } {
@@ -293,11 +299,14 @@ export function useChatRail({
 						<Plus aria-hidden />
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start">
-						<PersonBrowserMenu available={personBrowser.available} />
-						{browserLive && !browserDocked ? (
+						{personBrowser.available || !cloudBrowser ? (
+							<PersonBrowserMenu available={personBrowser.available} />
+						) : null}
+						{!browserDocked &&
+						(browserLive || (cloudBrowser && !personBrowser.available)) ? (
 							<DropdownMenuItem onClick={addBrowser}>
 								<Monitor aria-hidden />
-								Dock Tedi browser
+								{browserLive ? "Dock Tedi browser" : "Browser"}
 							</DropdownMenuItem>
 						) : null}
 						<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
@@ -332,12 +341,28 @@ export function useChatRail({
 			>
 				<div
 					ref={setBrowserTarget}
-					className="absolute inset-0"
+					className={
+						browserLive
+							? "absolute inset-0"
+							: "pointer-events-none absolute inset-0"
+					}
 					data-tedix-desktop-browser-slot={
 						macLive && open && shown === "browser" ? "" : undefined
 					}
 				/>
-				{browserLive ? null : (
+				{browserLive ? null : cloudBrowser ? (
+					open && shown === "browser" ? (
+						<WorkspaceAppRenderer
+							key={`${cloudBrowser.workspaceId}:${cloudBrowser.conversationId}`}
+							workspaceId={cloudBrowser.workspaceId}
+							manifest={{
+								entry: WORKSPACE_CLOUD_BROWSER_ENTRY,
+								capabilities: [],
+								config: { conversationId: cloudBrowser.conversationId },
+							}}
+						/>
+					) : null
+				) : (
 					<Text
 						className="absolute inset-0 grid place-items-center p-6 text-center"
 						role="caption"
@@ -368,6 +393,12 @@ export function useChatRail({
 						without interrupting this chat.
 					</Text>
 					<div className="flex gap-2">
+						{cloudBrowser && !personBrowser.available ? (
+							<Button size="sm" variant="secondary" onClick={addBrowser}>
+								<Monitor aria-hidden />
+								Browser
+							</Button>
+						) : null}
 						<Button
 							disabled={!onNewSideChat}
 							size="sm"
