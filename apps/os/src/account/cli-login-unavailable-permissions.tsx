@@ -4,6 +4,25 @@ import { offeredConnectionScopesQueryOptions } from "@/account/query-options";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 
+type SelectedOrganization = { organizationId: string; name: string };
+
+export function useCliLoginConnectionOffers(
+	organizations: readonly SelectedOrganization[],
+	scopes: readonly string[],
+	enabled: boolean,
+) {
+	const chosen = cliLoginSelectedPermissions(scopes).filter(({ name }) =>
+		name.startsWith("connections."),
+	);
+	const query = useQuery({
+		...offeredConnectionScopesQueryOptions(
+			organizations.map(({ organizationId }) => organizationId).sort(),
+		),
+		enabled: enabled && chosen.length > 0 && organizations.length > 0,
+	});
+	return { chosen, checking: query.isLoading, data: query.data };
+}
+
 /**
  * Names, for each selected organization, the chosen connected-app permissions
  * its sign-in goes on without. Says nothing for one that offers them all.
@@ -11,21 +30,15 @@ import { Text } from "@/components/kumo/text";
 export function CliLoginUnavailablePermissions({
 	organizations,
 	scopes,
+	offers,
 }: {
-	organizations: readonly { organizationId: string; name: string }[];
+	organizations: readonly SelectedOrganization[];
 	scopes: readonly string[];
+	offers: ReturnType<typeof useCliLoginConnectionOffers>;
 }) {
-	const chosen = cliLoginSelectedPermissions(scopes).filter(({ name }) =>
-		name.startsWith("connections."),
-	);
-	const offers = useQuery({
-		...offeredConnectionScopesQueryOptions(
-			organizations.map(({ organizationId }) => organizationId).sort(),
-		),
-		enabled: chosen.length > 0 && organizations.length > 0,
-	});
+	const { chosen, checking, data } = offers;
 	if (chosen.length === 0 || organizations.length === 0) return null;
-	if (offers.isPending)
+	if (checking)
 		return (
 			<Text role="label" tone="secondary">
 				Checking which connected-app permissions are available…
@@ -33,7 +46,7 @@ export function CliLoginUnavailablePermissions({
 		);
 
 	const offered = new Map(
-		offers.data?.data.map((row) => [row.organizationId, row.offered]),
+		data?.data.map((row) => [row.organizationId, row.offered]),
 	);
 	const unchecked = organizations.filter(
 		({ organizationId }) => !offered.get(organizationId),

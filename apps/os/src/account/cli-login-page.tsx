@@ -21,7 +21,10 @@ import {
 	cliLoginSelectedPermissions,
 	defaultCliLoginScopes,
 } from "@/account/cli-login-permissions";
-import { CliLoginUnavailablePermissions } from "@/account/cli-login-unavailable-permissions";
+import {
+	CliLoginUnavailablePermissions,
+	useCliLoginConnectionOffers,
+} from "@/account/cli-login-unavailable-permissions";
 import {
 	CliLoginMissingRequest,
 	CliLoginOnboardingFailed,
@@ -108,6 +111,27 @@ export function CliLoginPage() {
 	const items = useMemo(
 		() => organizations.data?.data ?? [],
 		[organizations.data],
+	);
+	const selectingMultiple = !requestedOrganization;
+	const selectableItems = items.filter(
+		(item) => item.org.provisionComplete && item.org.descopeTenantId,
+	);
+	const selectedOrganizations = selectedSlugs.flatMap((slug) => {
+		const item = selectableItems.find(({ org }) => org.slug === slug);
+		return item
+			? [
+					{
+						id: slug,
+						organizationId: item.org.organizationId,
+						name: item.org.name,
+					},
+				]
+			: [];
+	});
+	const connectionOffers = useCliLoginConnectionOffers(
+		selectedOrganizations,
+		scopes,
+		selectingMultiple && step !== "organizations",
 	);
 
 	useEffect(() => {
@@ -203,22 +227,6 @@ export function CliLoginPage() {
 	}
 
 	const redirecting = redirectingSlug !== null;
-	const selectingMultiple = !requestedOrganization;
-	const selectableItems = items.filter(
-		(item) => item.org.provisionComplete && item.org.descopeTenantId,
-	);
-	const selectedOrganizations = selectedSlugs.flatMap((slug) => {
-		const item = selectableItems.find(({ org }) => org.slug === slug);
-		return item
-			? [
-					{
-						id: slug,
-						organizationId: item.org.organizationId,
-						name: item.org.name,
-					},
-				]
-			: [];
-	});
 	const searchTerm = organizationSearch.trim().toLowerCase();
 	const visibleItems =
 		selectingMultiple && searchTerm
@@ -300,6 +308,7 @@ export function CliLoginPage() {
 					<CliLoginUnavailablePermissions
 						organizations={selectedOrganizations}
 						scopes={scopes}
+						offers={connectionOffers}
 					/>
 					<Button
 						disabled={scopes.length === 0 || redirecting}
@@ -322,6 +331,7 @@ export function CliLoginPage() {
 					<CliLoginUnavailablePermissions
 						organizations={selectedOrganizations}
 						scopes={scopes}
+						offers={connectionOffers}
 					/>
 					<ConsentReviewPermissions
 						permissions={cliLoginSelectedPermissions(scopes)}
@@ -350,6 +360,7 @@ export function CliLoginPage() {
 							onClick={chooseSelected}
 							disabled={
 								redirecting ||
+								connectionOffers.checking ||
 								selectedOrganizations.length !== selectedSlugs.length ||
 								selectedOrganizations.length === 0 ||
 								scopes.length === 0
