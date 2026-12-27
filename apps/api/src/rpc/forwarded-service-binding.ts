@@ -63,15 +63,16 @@ export function hasVerifiedForwardedMcpUser(context: BaseContext): boolean {
 
 export async function bindForwardedMcpUser(
 	context: BaseContext,
+	path: readonly string[],
 ): Promise<void> {
 	try {
-		await measureMiningPhase(context, "auth.forwarded", () =>
+		const reusable = await measureMiningPhase(context, "auth.forwarded", () =>
 			withIdentityRoutingSnapshot(context.db, () =>
-				authenticateForwardedMcpUserJwt(context),
+				authenticateForwardedMcpUserJwt(context, path),
 			),
 		);
 		await bindBrowserAgentSeat(context);
-		if (context.user)
+		if (reusable && context.user)
 			forwardedIdentities.set(context.user, forwardedIdentityBinding(context));
 	} catch (error) {
 		if (error instanceof ORPCError) throw error;

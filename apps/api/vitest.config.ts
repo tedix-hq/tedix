@@ -52,6 +52,7 @@ const postgresTests = [
 	"src/rpc/browser-agent-seat.test.ts",
 	"src/rpc/orpc-bootstrap-purpose.test.ts",
 	"src/rpc/personal-agent-session-audit.test.ts",
+	"src/rpc/platform-billing-target.test.ts",
 	"src/rpc/primary-user-identity.test.ts",
 	"src/rpc/routers/adapter-bindings.authz.test.ts",
 	"src/rpc/routers/agent-reply-drafts.test.ts",

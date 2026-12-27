@@ -3,7 +3,7 @@ import { organizationMembers, tedis } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { pgTextArray } from "../core-store/pg-sql";
-import { and, eq, sql, isNull } from "drizzle-orm";
+import { and, eq, or, sql, isNull } from "drizzle-orm";
 import type { OrganizationMember } from "../schema/organization-members";
 
 // ============================================================================
@@ -78,6 +78,29 @@ export async function getMemberAccessByUserId(
 		)
 		.limit(1);
 	return rows[0];
+}
+
+/** Whether a sign-in is an active human member of some organization and an agent seat in none. */
+export async function isActiveHumanMemberAnywhere(
+	db: DbQueryClient,
+	input: { descopeUserId: string; userId?: string },
+): Promise<boolean> {
+	const rows = await db
+		.select({
+			status: organizationMembers.status,
+			kind: organizationMembers.kind,
+		})
+		.from(organizationMembers)
+		.where(
+			or(
+				eq(organizationMembers.descopeUserId, input.descopeUserId),
+				input.userId ? eq(organizationMembers.userId, input.userId) : undefined,
+			),
+		);
+	return (
+		rows.some((row) => row.kind === "human" && row.status === "active") &&
+		!rows.some((row) => row.kind === "browser_agent")
+	);
 }
 
 /** A member's display name, when they have one. */

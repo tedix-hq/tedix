@@ -143,7 +143,7 @@ export const withAuth = base.middleware(async (options, input) => {
 				);
 			}
 			if (!hasVerifiedForwardedMcpUser(context)) {
-				await bindForwardedMcpUser(context);
+				await bindForwardedMcpUser(context, options.path);
 			}
 			return next({ context });
 		}

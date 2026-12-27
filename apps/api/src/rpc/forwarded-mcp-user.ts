@@ -6,8 +6,11 @@ import {
 import { PERSON_TERMINAL_HEADER } from "@tedix/api-contract/utils/billing-figure-tools";
 import { decodeTokenUnsafe, isUserToken } from "@tedix/auth/jwt";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
-import { extractJwtScopes } from "@tedix/auth/types";
-import { getMemberByUserId } from "@tedix/db/queries/member-reads";
+import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
+import {
+	getMemberByUserId,
+	isActiveHumanMemberAnywhere,
+} from "@tedix/db/queries/member-reads";
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,
@@ -52,6 +55,38 @@ export function isExternalAgentWorkloadExchangeCall(
 		headers.get("X-Tedix-Caller-Type") ===
 			EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER &&
 		EXTERNAL_AGENT_WORKLOAD_EXCHANGE_PATHS.has(url.pathname)
+	);
+}
+
+/**
+ * Platform billing tools that change the organization named in their input. A
+ * platform operator may call them for an organization they do not belong to.
+ * Every procedure here must call `requirePlatformBillingAuthority` and read its
+ * target from the input: the call carries no organization, role or membership.
+ */
+const PLATFORM_BILLING_TARGET_PROCEDURES = new Set([
+	"billing.assignInternalPlan",
+	"billing.endInternalPlan",
+	"billing.grantUsageReset",
+	"billing.setAccountCredits",
+	"billing.grantTopUpCredits",
+	"billing.correctBillingPeriod",
+]);
+
+async function mayBillWithoutMembership(
+	context: BaseContext,
+	subject: string,
+	path: readonly string[],
+): Promise<boolean> {
+	return (
+		PLATFORM_BILLING_TARGET_PROCEDURES.has(path.join(".")) &&
+		isPlatformPrincipal(context) &&
+		// Without a membership in the target, a browser agent seat would not be
+		// recognized later, so its own memberships decide here.
+		(await isActiveHumanMemberAnywhere(context.db, {
+			descopeUserId: subject,
+			userId: context.userId,
+		}))
 	);
 }
 
@@ -111,9 +146,11 @@ async function resolveForwardedMcpUserOrganization(
 	};
 }
 
+/** Returns whether nested calls in the same request may reuse this identity. */
 export async function authenticateForwardedMcpUserJwt(
 	context: BaseContext,
-): Promise<void> {
+	path: readonly string[],
+): Promise<boolean> {
 	const token = extractBearerToken(
 		context.headers.get(FORWARDED_AUTH_HEADER) ??
 			context.headers.get(FORWARDED_AUTH_HEADER.toLowerCase()),
@@ -207,7 +244,7 @@ export async function authenticateForwardedMcpUserJwt(
 				"An owner-host Agent-Session requires an organization-scoped call",
 			);
 		}
-		return;
+		return true;
 	}
 	if (!context.user.sub) {
 		throw createError(
@@ -227,6 +264,11 @@ export async function authenticateForwardedMcpUserJwt(
 		memberRole: member?.role,
 	});
 	if (!forwardedContext) {
+		if (await mayBillWithoutMembership(context, userSubject, path)) {
+			// A named owner-host session needs a membership, so it is refused here.
+			await bindForwardedOwnerHostSession(context, targetOrg.id, undefined);
+			return false;
+		}
 		// Platform scope lets the MCP edge address another organization, but a
 		// forwarded person still needs membership there. Say so plainly: agents
 		// sweeping every organization otherwise retry the whole sweep.
@@ -256,6 +298,7 @@ export async function authenticateForwardedMcpUserJwt(
 		context.user.dct = forwardedContext.activeTenantId;
 	}
 	await bindForwardedOwnerHostSession(context, targetOrg.id, member);
+	return true;
 }
 
 /**
