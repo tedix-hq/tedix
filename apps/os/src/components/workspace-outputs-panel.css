@@ -176,7 +176,9 @@
 	padding: 4px;
 }
 
+/* Kumo sizes Empty to 100% wide, which would add the margin outside the panel. */
 .workspace-outputs-empty {
+	width: auto;
 	margin: 8px;
 }
 
