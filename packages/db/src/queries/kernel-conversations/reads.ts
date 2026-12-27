@@ -61,9 +61,7 @@ export async function listKernelConversationPage(
 				eq(conversations.organizationId, input.organizationId),
 				isNull(conversations.deletedAt),
 				input.includeArchived ? undefined : isNull(conversations.archivedAt),
-				input.excludeAutomated
-					? or(isNull(conversations.origin), ne(conversations.origin, "agent"))
-					: undefined,
+				input.excludeAutomated ? ne(conversations.origin, "agent") : undefined,
 				input.workspaceId
 					? eq(conversations.workspaceId, input.workspaceId)
 					: undefined,

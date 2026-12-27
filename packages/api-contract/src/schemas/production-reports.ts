@@ -44,7 +44,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"close_ended_run_records",
 	"leftover_table_preflight",
 	"duplicate_indexes",
-	"conversation_origin_preflight",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

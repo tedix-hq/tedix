@@ -89,20 +89,6 @@ export type HomeConversationOrigin = z.infer<
 	typeof HomeConversationOriginSchema
 >;
 
-/**
- * Read a conversation's origin with the ONE safe default: absent means human.
- *
- * Absent is the normal case for every conversation that existed before the
- * stamp shipped (nothing was backfilled) and for the fail-soft legacy
- * event-window derivation. Consumers must route absent to `human` — treating
- * it as `agent` would hide the operator's entire existing history.
- */
-export function homeConversationOrigin(conversation: {
-	origin?: HomeConversationOrigin | null;
-}): HomeConversationOrigin {
-	return conversation.origin === "agent" ? "agent" : "human";
-}
-
 export const HomeConversationSchema = z.object({
 	match: z.string().optional(),
 	id: z.string(),
@@ -120,12 +106,8 @@ export const HomeConversationSchema = z.object({
 	 * each surface sorts pinned-first in its own read.
 	 */
 	pinnedAt: z.string().nullable().optional(),
-	/**
-	 * Conversation-origin stamp. Optional on purpose: absent/null is
-	 * "unstamped", which every pre-stamp row is, and it reads as `human`. Go
-	 * through {@link homeConversationOrigin} instead of testing this field.
-	 */
-	origin: HomeConversationOriginSchema.nullable().optional(),
+	/** Who started the conversation. Replies to a write may leave it out. */
+	origin: HomeConversationOriginSchema.optional(),
 	/** Durable Workspace association. Null/absent means an organization Home thread. */
 	workspaceId: z
 		.string()

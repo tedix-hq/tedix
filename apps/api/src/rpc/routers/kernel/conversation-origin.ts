@@ -15,7 +15,7 @@
  * consulted — a human is perfectly entitled to name a chat "ISOLATED_OK".
  *
  * Fail-safe direction is fixed and one-way: anything this module cannot place
- * is `human`. An unstamped row is human, an unauthenticated/synthetic context
+ * is `human`. An unauthenticated/synthetic context
  * is human, an unrecognised principal class is human. The cost of a false
  * `human` is one noisy sidebar row; the cost of a false `agent` is the
  * operator's own conversation disappearing.
@@ -208,55 +208,4 @@ export function kernelConversationOriginFromPayload(
 ): KernelConversationOrigin | null {
 	const value = payload?.[KERNEL_CONVERSATION_ORIGIN_PAYLOAD_KEY];
 	return value === "human" || value === "agent" ? value : null;
-}
-
-/** Recover only the classes the server recorded at ingress. A user identity
- * alone cannot distinguish the browser from a credential replayed by MCP. */
-export function recoverKernelConversationOrigin(turn: {
-	authorId: unknown;
-	authorType: unknown;
-	origin: unknown;
-}): KernelConversationOrigin | null {
-	if (typeof turn.authorId !== "string" || !turn.authorId) return null;
-	switch (turn.authorType) {
-		case "api_key":
-		case "external_agent":
-		case "m2m":
-		case "service":
-		case "tedi":
-			return "agent";
-		case "user":
-			return kernelConversationOriginFromPayload({ origin: turn.origin });
-		default:
-			return null;
-	}
-}
-
-export type KernelConversationOpeningVerdict =
-	| "proven_human"
-	| "proven_agent"
-	| "no_opening_turn"
-	| "several_turns"
-	| "unproven_author";
-
-/**
- * What one conversation's opening turns prove. `turns` are its earliest user
- * turns up to the row's creation time. Exactly one turn carrying that exact
- * time proves anything; an older or a second turn leaves the author unknown.
- */
-export function judgeKernelConversationOpening(
-	createdAt: string,
-	turns: readonly {
-		createdAt: string;
-		authorId: unknown;
-		authorType: unknown;
-		origin: unknown;
-	}[],
-): KernelConversationOpeningVerdict {
-	const [turn, second] = turns;
-	if (!turn) return "no_opening_turn";
-	if (second) return "several_turns";
-	if (turn.createdAt !== createdAt) return "no_opening_turn";
-	const origin = recoverKernelConversationOrigin(turn);
-	return origin ? `proven_${origin}` : "unproven_author";
 }

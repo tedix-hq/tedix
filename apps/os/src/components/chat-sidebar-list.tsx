@@ -21,7 +21,6 @@ import {
 import { workspaceChatSearchKey } from "@/lib/query-options/home";
 import { useTediProfiles } from "@/lib/use-tedi-names";
 import { ChatCircle } from "@phosphor-icons/react";
-import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-conversations";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
@@ -83,9 +82,7 @@ export function useConversationList({
 		? allConversations.data?.pages
 				.flatMap((page) => page.conversations ?? [])
 				.find(
-					(row) =>
-						row.id === activeConversationId &&
-						homeConversationOrigin(row) === "agent",
+					(row) => row.id === activeConversationId && row.origin === "agent",
 				)
 		: undefined;
 	const messageSearch = useQuery({
@@ -184,7 +181,7 @@ export function useConversationList({
 	}
 	const tediProfiles = useTediProfiles(tediIds.values());
 	const isAutomated = (conversation: HomeConversation) =>
-		homeConversationOrigin(conversation) === "agent";
+		conversation.origin === "agent";
 	const buildRows = (
 		menuActions: (conversation: HomeConversation) => ConversationAction[],
 		isConversationPending: (conversationId: string) => boolean,

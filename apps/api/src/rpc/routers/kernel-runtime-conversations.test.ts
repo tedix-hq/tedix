@@ -218,7 +218,7 @@ describe("kernel runtime router: conversations", () => {
 		).toEqual({ "home:probe": "agent", "home:operator": "human" });
 	});
 
-	it("filters automated conversations before the page limit and keeps unstamped rows", async () => {
+	it("filters automated conversations before the page limit and keeps default-origin rows", async () => {
 		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		await db.seed(pgTables.kernelConversations, [
@@ -239,87 +239,6 @@ describe("kernel runtime router: conversations", () => {
 		expect(page.conversations).toMatchObject([
 			{ id: "home:legacy", origin: "human" },
 		]);
-	});
-
-	it("backfills origins on the list from authenticated opening turns", async () => {
-		const db = await createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		const createdAt = "2026-11-18T08:00:00.000Z";
-		const later = "2026-12-02T08:00:00.000Z";
-		for (const [conversationId, title] of [
-			["home:probe", "Starting the Conversation"],
-			["home:person", "Automated smoke test"],
-			["home:unknown", "Automated smoke test"],
-			["home:missing", "Automated smoke test"],
-		]) {
-			await db.seed(pgTables.kernelConversations, [
-				conversationRow(conversationId, {
-					title,
-					createdAt,
-					lastMessageAt: later,
-					messageCount: 2,
-				}),
-			]);
-		}
-		const agent = { id: "agent-1", type: "external_agent" };
-		const person = { id: "person-1", type: "user" };
-		for (const event of [
-			{ conversationId: "home:probe", createdAt, payload: { author: agent } },
-			{
-				conversationId: "home:person",
-				createdAt,
-				payload: { author: person, origin: "human" },
-			},
-			{
-				conversationId: "home:unknown",
-				createdAt,
-				payload: { author: person },
-			},
-			{
-				conversationId: "home:unknown",
-				createdAt: later,
-				payload: { author: agent, origin: "agent" },
-			},
-			{
-				conversationId: "home:missing",
-				createdAt: later,
-				payload: { author: agent, origin: "agent" },
-			},
-		]) {
-			await db.seed(pgTables.kernelRuntimeEvents, [
-				normalizeKernelRuntimeEventInsert({
-					...event,
-					id: `${event.conversationId}:${event.createdAt}`,
-					organizationId: ORG_ID,
-					kind: "message.received",
-					payload: { ...event.payload, role: "user" },
-				}),
-			]);
-		}
-		const page = await client.listConversations({
-			limit: 10,
-			excludeAutomated: true,
-		});
-		expect(
-			Object.fromEntries(page.conversations.map((row) => [row.id, row.origin])),
-		).toEqual({
-			"home:person": "human",
-			"home:unknown": "human",
-			"home:missing": "human",
-		});
-		expect(
-			Object.fromEntries(
-				(await db.read(pgTables.kernelConversations)).map((row) => [
-					row.conversationId,
-					row.origin,
-				]),
-			),
-		).toEqual({
-			"home:probe": "agent",
-			"home:person": "human",
-			"home:unknown": null,
-			"home:missing": null,
-		});
 	});
 
 	it("deleteConversation purges only the target and keeps it hidden on retry", async () => {

@@ -654,54 +654,6 @@ describe("production reports", () => {
 		});
 	});
 
-	it("counts an origin as proven only from the row's single opening turn", async () => {
-		const { clientFor, db } = await fixture();
-		const createdAt = "2026-07-01T00:00:00.000Z";
-		const conversations = ["proven", "unproven", "later-turn"];
-		await db.insert(kernelConversations).values(
-			conversations.map((conversationId) => ({
-				id: `${ORG_ID}:${conversationId}`,
-				organizationId: ORG_ID,
-				conversationId,
-				messageCount: 1,
-				createdAt,
-				lastMessageAt: createdAt,
-			})),
-		);
-		await db.insert(kernelRuntimeEvents).values(
-			conversations.map((conversationId) => ({
-				id: conversationId,
-				organizationId: ORG_ID,
-				conversationId,
-				kind: "message.received" as const,
-				createdAt:
-					conversationId === "later-turn"
-						? "2026-06-30T00:00:00.000Z"
-						: createdAt,
-				payload: {
-					role: "user",
-					author: {
-						type: conversationId === "unproven" ? "user" : "api_key",
-						id: "author",
-					},
-				},
-			})),
-		);
-		const result = await clientFor({
-			...operatorEnv,
-			CORE_STORE: "postgres",
-		}).run(reportInput("conversation_origin_preflight"));
-		expect(result).toMatchObject({ complete: true, nextCursor: null });
-		expect(result.rows).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ check: "unstamped_rows", rows: 3 }),
-				expect.objectContaining({ verdict: "proven_agent", rows: 1 }),
-				expect.objectContaining({ verdict: "unproven_author", rows: 1 }),
-				expect.objectContaining({ verdict: "no_opening_turn", rows: 1 }),
-			]),
-		);
-	});
-
 	it("counts stored legacy Work shapes without a failed statement", async () => {
 		const { clientFor, db } = await fixture();
 		await db

@@ -357,7 +357,6 @@
 		"./queries/kernel-requests/transition-types": "./src/queries/kernel-requests/transition-types.ts",
 		"./queries/kernel-requests/transitions": "./src/queries/kernel-requests/transitions.ts",
 		"./queries/kernel-home-run-trace": "./src/queries/kernel-home-run-trace.ts",
-		"./queries/kernel-conversations/origins": "./src/queries/kernel-conversations/origins.ts",
 		"./queries/kernel-conversations/purge": "./src/queries/kernel-conversations/purge.ts",
 		"./queries/kernel-conversations/reads": "./src/queries/kernel-conversations/reads.ts",
 		"./queries/kernel-conversations/writes": "./src/queries/kernel-conversations/writes.ts",

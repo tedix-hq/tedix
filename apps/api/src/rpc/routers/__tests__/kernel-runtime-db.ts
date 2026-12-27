@@ -72,7 +72,7 @@ export function normalizeKernelConversationInsert(
 		title: input.title ?? null,
 		titleSource: input.titleSource ?? null,
 		channel: input.channel ?? null,
-		origin: input.origin ?? null,
+		origin: input.origin ?? "human",
 		workspaceId: input.workspaceId ?? null,
 		workpieceKind: input.workpieceKind ?? null,
 		workpieceId: input.workpieceId ?? null,

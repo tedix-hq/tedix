@@ -16,12 +16,10 @@ import {
 } from "../kernel/runtime-shared";
 import { isEphemeralHomeConversation } from "../kernel/conversation-ids";
 import {
-	backfillKernelConversationOrigins,
 	encodeKernelConversationCursor,
 	parseKernelConversationCursor,
 	selectKernelConversationIndexPage,
 } from "../kernel/conversation-index-reads";
-import { kernelConversationOriginOrHuman } from "@tedix/db/schema/kernel-conversations";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import {
 	isHomeMessageEvent,
@@ -148,16 +146,6 @@ export async function listKernelConversationsFromIndex(
 		}
 		authorizedWorkspaceConversations.add(row.conversationId);
 	}
-	const recoveredOrigins = await backfillKernelConversationOrigins(
-		context.db,
-		input.organizationId,
-		rows.filter(
-			(row) =>
-				!isEphemeralHomeConversation(row.conversationId) &&
-				(!row.workspaceId ||
-					authorizedWorkspaceConversations.has(row.conversationId)),
-		),
-	);
 	const matches = new Map<string, string>();
 	if (input.list.search) {
 		for (let start = 0; start < rows.length; start += 50) {
@@ -234,10 +222,7 @@ export async function listKernelConversationsFromIndex(
 			continue;
 		if (row.deletedAt || (row.archivedAt && !input.list.includeArchived))
 			continue;
-		const origin = kernelConversationOriginOrHuman(
-			row.origin ?? recoveredOrigins.get(row.conversationId),
-		);
-		if (input.list.excludeAutomated && origin === "agent") continue;
+		if (input.list.excludeAutomated && row.origin === "agent") continue;
 		// Ephemeral CI-smoke conversations are operational noise — never surface
 		// them in the operator sidebar / CLI list. They keep their event ledger.
 		if (isEphemeralHomeConversation(row.conversationId)) continue;
@@ -252,7 +237,7 @@ export async function listKernelConversationsFromIndex(
 			lastMessageAt: row.lastMessageAt,
 			messageCount: row.messageCount,
 			pinnedAt: row.pinnedAt ?? null,
-			origin,
+			origin: row.origin,
 			workspaceId: row.workspaceId ?? null,
 			workpiece:
 				row.workpieceKind && row.workpieceId

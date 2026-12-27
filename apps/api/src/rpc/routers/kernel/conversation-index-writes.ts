@@ -106,7 +106,7 @@ export function kernelConversationMessageParams(
 		createdAt: event.createdAt,
 		provisionalTitle,
 		// Only turn ingress supplies an origin. An absent stamp leaves the
-		// column unchanged; list reads can recover it from the opening turn.
+		// column unchanged.
 		origin: kernelConversationOriginFromPayload(payload),
 	};
 }

@@ -18,7 +18,6 @@ import {
 	runTediSessionStoreCensus,
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
-import { runConversationOriginPreflight } from "./production-reports-conversation-origin";
 import {
 	runCmsDocsPreflight,
 	runColumnFixPreflight,
@@ -169,7 +168,6 @@ const RUNNERS: Record<
 	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
-	conversation_origin_preflight: runConversationOriginPreflight,
 };
 
 export async function runProductionReport(

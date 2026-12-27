@@ -385,15 +385,4 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
-	conversation_origin_preflight: {
-		title: "What the conversation origin backfill would write",
-		description:
-			"For Work cb93bc79: the first page counts every conversation row without an origin, by deleted, with messages and Home channel. Every page reads the opening turns of the next live rows with messages and counts them by what those turns prove: proven_human, proven_agent, no_opening_turn, several_turns, unproven_author or unreadable. Sum the pages. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 12_000,
-		pages: true,
-		postgresOnly: true,
-	},
 });

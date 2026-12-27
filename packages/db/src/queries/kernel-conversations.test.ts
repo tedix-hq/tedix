@@ -89,12 +89,12 @@ describe("recordKernelConversationMessage origin", () => {
 		expect(await readOrigin(db)).toBe("human");
 	});
 
-	it("does not stamp agent onto a row that already has unstamped history", async () => {
+	it("does not reclassify a chat with history after an agent turn", async () => {
 		const db = await realDb();
 		await record(db, FIRST_MESSAGE);
-		expect(await readOrigin(db)).toBeNull();
+		expect(await readOrigin(db)).toBe("human");
 		await record(db, NEXT_MESSAGE, "agent");
-		expect(await readOrigin(db)).toBeNull();
+		expect(await readOrigin(db)).toBe("human");
 	});
 });
 

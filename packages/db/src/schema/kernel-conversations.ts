@@ -18,24 +18,11 @@ export const KERNEL_CONVERSATION_TITLE_SOURCE_VALUES = [
  * Who originated a Home conversation: a human operator at an interactive
  * surface (`human`) or machine traffic — an MCP probe, a smoke test, a
  * scheduled job, a tedi, an external coding agent (`agent`).
- *
- * NULL is NOT a third state: it means "unstamped", which every row written
- * before this column existed is, and it MUST read as `human`. Defaulting the
- * unknown case to `agent` would empty the operator's sidebar the moment a
- * consumer filters on origin. Read it through
- * `kernelConversationOriginOrHuman()` rather than testing the column directly.
  */
 export const KERNEL_CONVERSATION_ORIGIN_VALUES = ["human", "agent"] as const;
 
 export type KernelConversationOrigin =
 	(typeof KERNEL_CONVERSATION_ORIGIN_VALUES)[number];
-
-/** Absent (legacy/unstamped) origin reads as `human`. Never invert this. */
-export function kernelConversationOriginOrHuman(
-	origin: string | null | undefined,
-): KernelConversationOrigin {
-	return origin === "agent" ? "agent" : "human";
-}
 
 /**
  * Home conversation index — a durable projection over `kernel_runtime_events`.
@@ -78,11 +65,8 @@ export const kernelConversations = sqliteTable(
 		 * (`message.received` with `payload.origin`), derived from the request's
 		 * authenticated principal class, never from title text.
 		 *
-		 * Legacy rows can be backfilled from authenticated opening-turn authorship.
-		 * Rows with unknown origins stay NULL and read as `human`. Once a human
-		 * message lands the row is `human` forever, and an agent message into a
-		 * conversation that already has unstamped history leaves it NULL rather
-		 * than reclassifying an operator's chat as machine traffic.
+		 * NOT NULL in the core store with default `human`. Once a human message
+		 * lands the row is `human` forever.
 		 */
 		origin: text("origin", { enum: KERNEL_CONVERSATION_ORIGIN_VALUES }),
 		/** Canonical Workspace association; null keeps organization Home threads global. */

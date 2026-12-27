@@ -8,10 +8,6 @@ import { configureLogStore } from "../log-stores";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
-	listKernelConversationOpeningTurns,
-	stampUnstampedKernelConversationOrigins,
-} from "./kernel-conversations/origins";
-import {
 	acknowledgeKernelWake,
 	listPendingKernelWakes,
 } from "./kernel-do-storage";
@@ -605,40 +601,6 @@ describe("remaining kernel queries", () => {
 			{ id: "lease", workItemId: null, metadata: { proof: true } },
 		]);
 		expect(await leases("other")).toEqual([]);
-	});
-
-	it("reads opening authorship and backfills only the unstamped tenant row", async () => {
-		const conversationId = "home:old-origin";
-		const candidate = { conversationId, createdAt: now };
-		for (const org of ["org", "other"]) {
-			const row = { ...candidate, organizationId: org };
-			const at = { id: `${org}:c`, lastMessageAt: later };
-			await put(kernelConversations, { ...row, ...at });
-			const author = { type: "api_key", id: org };
-			await put(kernelRuntimeEvents, {
-				...row,
-				id: `opening:${org}`,
-				kind: "message.received",
-				payload: { role: "user", author },
-			});
-		}
-		expect(
-			await listKernelConversationOpeningTurns(db, "org", [candidate]),
-		).toEqual([
-			{
-				...candidate,
-				id: "opening:org",
-				origin: null,
-				authorType: "api_key",
-				authorId: "org",
-			},
-		]);
-		const stamp = (origin: "agent" | "human") =>
-			stampUnstampedKernelConversationOrigins(db, "org", [
-				{ ...candidate, origin },
-			]);
-		expect(await stamp("agent")).toEqual([{ conversationId, origin: "agent" }]);
-		expect(await stamp("human")).toEqual([]);
 	});
 
 	it("merges core and partition steering withdrawals without crossing conversation scope", async () => {

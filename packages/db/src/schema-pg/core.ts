@@ -6038,7 +6038,9 @@ export const kernelConversations = pgTable(
 			enum: ["rename", "autoTitle", "provisional"],
 		}),
 		channel: text("channel"),
-		origin: text("origin", { enum: ["human", "agent"] }),
+		origin: text("origin", { enum: ["human", "agent"] })
+			.notNull()
+			.default("human"),
 		workspaceId: text("workspace_id"),
 		workpieceKind: text("workpiece_kind", { enum: ["gadget", "output"] }),
 		workpieceId: text("workpiece_id"),

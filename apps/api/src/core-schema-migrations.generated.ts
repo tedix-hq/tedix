@@ -210,4 +210,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261227110050_archive-reflected-approval-receipts",
 	"20261227132716_inbox-projectless-checks",
 	"20261227181704_backfill-member-canonical-users",
+	"20261227191324_kernel-conversation-origin-required",
 ];

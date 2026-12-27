@@ -1,0 +1,33 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "601d8f82-06dd-425a-adbd-e50306831b79",
+	"prevIds": ["af1e408b-4349-465a-b130-c7a0e8ddc149"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "kernel_conversations", "origin"],
+			"writes": [
+				"s|colprop|public.kernel_conversations.origin.notNull",
+				"s|colprop|public.kernel_conversations.origin.default"
+			],
+			"reads": [
+				"n|tbl|public.kernel_conversations",
+				"n|sch|public",
+				"n|col|public.kernel_conversations.origin"
+			],
+			"sqlHash": "5ea95f4e1db14f64"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"kernel_conversations\",\"origin\"]",
+			"set": {
+				"notNull": true,
+				"default": "'human'"
+			}
+		}
+	]
+}

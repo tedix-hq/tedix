@@ -177,7 +177,7 @@ describe("conversation origin", () => {
 		expect((await page(db))[0]?.origin).toBe("human");
 	});
 
-	it("does not reclassify a chat with unstamped history after an agent reply", async () => {
+	it("does not reclassify a chat with history after an agent reply", async () => {
 		const { db } = await realDb();
 		await apply(
 			db,
@@ -187,7 +187,7 @@ describe("conversation origin", () => {
 				createdAt: FOLLOW_UP,
 			}),
 		);
-		expect((await page(db))[0]?.origin).toBeNull();
+		expect((await page(db))[0]?.origin).toBe("human");
 	});
 });
 

@@ -9,14 +9,12 @@ import { kernelConversationRowId } from "./row-id";
  *
  * - `human` always wins and is not conditional: the moment a human operator
  *   sends into a conversation it is theirs, whatever created it.
- * - `agent` is first-writer-only. It never overwrites an existing stamp, and
- *   it never stamps a row that already has messages but no stamp — those are
- *   pre-column rows that read as human, and reclassifying them would delete
- *   real chats from the operator's view.
+ * - `agent` is first-writer-only: it applies to a row with no messages yet
+ *   and never reclassifies a chat that already has history.
  */
 function originConflictValue(origin: KernelConversationOrigin) {
 	if (origin === "human") return sql`'human'`;
-	return sql`CASE WHEN ${conversations.origin} IS NOT NULL THEN ${conversations.origin} WHEN ${conversations.messageCount} = 0 THEN 'agent' ELSE NULL END`;
+	return sql`CASE WHEN ${conversations.messageCount} = 0 THEN 'agent' ELSE ${conversations.origin} END`;
 }
 
 export interface RecordKernelConversationMessageParams {
@@ -28,8 +26,8 @@ export interface RecordKernelConversationMessageParams {
 	/**
 	 * Origin of the turn that produced this event, or `null` when the event
 	 * carries no stamp (assistant completions and replayed events). A
-	 * `null` origin leaves the column exactly as it is — it never writes a
-	 * default, because an unstamped column already reads as human.
+	 * `null` origin leaves an existing row as it is; a new row takes the
+	 * column default, `human`.
 	 */
 	origin?: KernelConversationOrigin | null;
 	workpieceKind?: "gadget" | "output" | null;
