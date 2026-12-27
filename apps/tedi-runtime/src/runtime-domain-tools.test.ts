@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
+import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
+import { toJsonRecord } from "@tedix/db/utils/json";
 import { runtimeCorePostgres } from "../test/core-postgres";
 import { memoryStorage, tediDo } from "../test/tedi-do";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
@@ -389,4 +392,208 @@ const options = { toolCallId: "domain-test", messages: [] };
 		assert.deepEqual(await read(), over);
 		assert.deepEqual(closed, ["handed-off"]);
 	}
+
+	// The panel launches the guarded browser once. Its grants, the agent gate,
+	// and a resolved takeover all refer to that same browser.
+	const scope: GuestTurnScope = {
+		tediId: "tedi-example",
+		organizationId: "org-example",
+		trust: "trusted",
+		senderUserId: "person-example",
+		tediOwnerUserId: null,
+		workspaceId: "workspace",
+		conversationId: "person-browser",
+		othersCanOpen: false,
+	};
+	const storage = memoryStorage();
+	const target = {
+		type: "page",
+		id: "tab",
+		url: "https://example.com/",
+		devtoolsFrontendUrl: "https://live.browser.run/ui/view?wss=fixture-connect",
+	};
+	const grants: Array<{ sessionId: string; guardrails?: { mode: string } }> =
+		[];
+	let launches = 0;
+	let charged = 0;
+	let executed = 0;
+	const agent = tediDo({
+		state: {
+			orgId: scope.organizationId,
+			tediId: scope.tediId,
+			toolPolicy: {
+				browserEgress: {
+					allowedHostnames: ["example.com"],
+					deniedHostnames: [],
+				},
+			},
+		},
+		ensureIdentity: async () => {},
+		computerWorkspace: () => ({ workspace: {} }),
+		getBrowserBudgetStore: () => ({
+			status: () => ({ limit: 50 }),
+			consume: () => {
+				charged++;
+			},
+			observePersistentWindow: () => {},
+		}),
+		ctx: { storage, waitUntil: () => {} },
+		env: {
+			...postgres.env,
+			BROWSER: {
+				acquire: async (input: {
+					guardrails: { allowedDomains: string[] };
+				}) => {
+					assert.deepEqual(input.guardrails, {
+						allowedDomains: ["example.com"],
+					});
+					launches++;
+					return { sessionId: "same-browser" };
+				},
+				closeSession: async () => {
+					assert.fail("Handoff must keep the original browser");
+				},
+				fetch: async (url: string) => {
+					assert.match(url, /same-browser\/json\/list$/);
+					return Response.json([target]);
+				},
+				quickAction: async () => new Response(),
+				devtools: { listTargets: async () => [target] },
+				getLiveView: async (
+					sessionId: string,
+					options: { mode: string; guardrails?: { mode: string } },
+				) => {
+					assert.equal(options.mode, "full");
+					grants.push({ sessionId, guardrails: options.guardrails });
+					return { devtoolsFrontendUrl: target.devtoolsFrontendUrl, options };
+				},
+			},
+			LOADER: {
+				load: () => ({
+					getEntrypoint: () => ({
+						evaluate: async () => ({
+							logs: [],
+							result: { tabId: target.id, page: target.url, calls: ++executed },
+						}),
+					}),
+				}),
+			},
+			API_SERVICE: {
+				fetch: async (request: Request) => {
+					const { json } = (await request.json()) as {
+						json: { payload: Record<string, unknown> };
+					};
+					assert.doesNotMatch(JSON.stringify(json.payload), /fixture-connect/);
+					const id = crypto.randomUUID();
+					const expiresAt = new Date(Date.now() + 60_000).toISOString();
+					await postgres.db.insert(tediApprovalRequests).values({
+						id,
+						tediId: scope.tediId,
+						orgId: scope.organizationId,
+						actionType: "browser.live_view_takeover",
+						description: "Handoff",
+						payload: toJsonRecord(json.payload),
+						status: "pending",
+						createdAt: new Date().toISOString(),
+						expiresAt,
+					});
+					return Response.json({ json: { id, expiresAt, status: "pending" } });
+				},
+			},
+		},
+	});
+	const panel = (type: string, params = {}) =>
+		agent.workspaceCloudBrowser(scope, { type, ...params });
+	const tool = (toolName: string, args: Record<string, unknown>) =>
+		agent.guestToolRun({ ...scope, tool: toolName, args });
+	const browse = () =>
+		tool("browser_execute", { code: "async () => ({ used: true })" });
+
+	assert.equal(
+		(
+			await agent.workspaceCloudBrowser(
+				{ ...scope, othersCanOpen: true },
+				{ type: "open", url: target.url },
+			)
+		).state,
+		"error",
+	);
+	assert.equal(
+		(await panel("open", { url: "https://elsewhere.example/" })).state,
+		"error",
+	);
+	assert.equal(charged, 0);
+	const opened = await panel("open", { url: target.url });
+	assert.equal(opened.state, "person");
+	assert.equal((await browse()).status, "error");
+	assert.equal(executed, 1);
+	assert.equal(
+		(await panel("status", { connect: true })).view.url,
+		target.devtoolsFrontendUrl,
+	);
+	assert.equal(
+		(await panel("give", { revision: opened.revision })).state,
+		"tedi",
+	);
+	assert.equal((await panel("status", { connect: true })).state, "tedi");
+	assert.equal((await browse()).status, "ok");
+	assert.equal(executed, 2);
+
+	const requested = await tool("request_browser_takeover", {
+		reason: "operator_takeover",
+		note: "Please continue here.",
+	});
+	assert.equal(requested.status, "ok");
+	const approvalId = requested.result.approvalRequestId;
+	const handedOff = await panel("status", { connect: true });
+	assert.equal(handedOff.state, "person");
+	assert.equal(handedOff.approvalId, approvalId);
+	assert.equal(
+		(await panel("give", { revision: handedOff.revision })).state,
+		"error",
+	);
+	await postgres.db
+		.update(tediApprovalRequests)
+		.set({ status: "approved" })
+		.where(eq(tediApprovalRequests.id, approvalId));
+	assert.deepEqual(
+		await agent.guestBrowserTakeover({
+			tediId: scope.tediId,
+			organizationId: scope.organizationId,
+			approvalRequestId: approvalId,
+		}),
+		{
+			status: "approved",
+			sameSession: false,
+			personStartedBrowser: true,
+			targets: [],
+		},
+	);
+	assert.equal((await browse()).status, "error");
+	const returned = await panel("give", { revision: handedOff.revision });
+	assert.equal(returned.state, "tedi");
+	const status = await tool("get_browser_takeover_status", {
+		approvalRequestId: approvalId,
+	});
+	assert.equal(status.result.continuationReady, true);
+	assert.doesNotMatch(
+		JSON.stringify({ requested, status, storage: [...storage.data] }),
+		/fixture-connect/,
+	);
+	assert.equal(
+		(await panel("take", { revision: returned.revision })).state,
+		"person",
+	);
+	assert.equal(
+		(await panel("status", { connect: true })).view.url,
+		target.devtoolsFrontendUrl,
+	);
+	assert.deepEqual(grants, [
+		{ sessionId: "same-browser", guardrails: undefined },
+		{ sessionId: "same-browser", guardrails: { mode: "readonly" } },
+		{ sessionId: "same-browser", guardrails: undefined },
+		{ sessionId: "same-browser", guardrails: undefined },
+	]);
+	assert.equal(launches, 1);
+	assert.equal(charged, 2);
 }

@@ -8,7 +8,13 @@ import { recoverParentFiber, scheduleStartupRecovery } from "./do-recovery";
 import { createTurnSessionRepo } from "./do-turn-session";
 import { guardTurnEffectPort } from "./admitted-turn-effect-port";
 import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
-import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
+import {
+	catalogWorkspaceGuestTools,
+	guestTurnHost,
+	manageWorkspaceCloudBrowser,
+	runtimeGuestTurns,
+	runWorkspaceGuestTool,
+} from "./runtime-guest-turns";
 import { facetTurnsHost, parentTurnsHost } from "./runtime-hosts-turns";
 import {
 	repositoryHost,
@@ -27,7 +33,9 @@ import {
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
+	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import { type RuntimeCronHost } from "./runtime-cron";
 import { type RuntimeFacetTurnsHost } from "./runtime-facet-turns";
@@ -657,14 +665,16 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		return runtimeGuestTurns.guestProfile.call(this.guestTurnHost(), input);
 	}
 	async guestToolCatalog(input: GuestToolCatalogInput) {
-		return runtimeGuestTurns.guestToolCatalog.call(this.guestTurnHost(), input);
+		return catalogWorkspaceGuestTools(this, input);
 	}
 	async guestToolRun(input: GuestToolRunInput, viewer?: GuestBrowserViewer) {
-		return runtimeGuestTurns.guestToolRun.call(
-			this.guestTurnHost(),
-			input,
-			viewer,
-		);
+		return runWorkspaceGuestTool(this, input, viewer);
+	}
+	async workspaceCloudBrowser(
+		scope: GuestTurnScope,
+		command: WorkspaceCloudBrowserAction["command"],
+	) {
+		return manageWorkspaceCloudBrowser(this, scope, command);
 	}
 	async guestBrowserTakeover(input: GuestBrowserTakeoverInput) {
 		return runtimeGuestTurns.guestBrowserTakeover.call(

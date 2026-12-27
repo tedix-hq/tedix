@@ -1,5 +1,9 @@
 import { respondingTediId } from "./workspace-chat-rows";
-import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import type {
+	WorkspaceChatAction,
+	WorkspaceCloudBrowserAction,
+	WorkspaceCloudBrowserStatus,
+} from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { CommandRules } from "./command-rules";
 import type { WorkspaceScope } from "./env";
@@ -48,6 +52,63 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			host.personChats.flushPersonChats(),
 		);
 		return new Response(null, { status: 204 });
+	}
+
+	/** The authenticated chat endpoint is the only person-facing source of the Live View URL. */
+	async function cloudBrowser(
+		scope: WorkspaceScope,
+		actorId: string,
+		action: WorkspaceCloudBrowserAction,
+	) {
+		const reply = (result: WorkspaceCloudBrowserStatus, status = 200) =>
+			Response.json(result, {
+				status,
+				headers: { "Cache-Control": "private, no-store" },
+			});
+		host.bindScope(scope);
+		const recipient = host.conversationRecipientTurn(action.conversationId);
+		if (
+			!actorId ||
+			recipient?.actor_id !== actorId ||
+			recipient.actor_kind !== "user"
+		)
+			return reply(
+				{
+					state: "error",
+					message: "Open a private chat with a tedi to use a cloud browser.",
+				},
+				403,
+			);
+		const guest = await host.guestTurn(scope, recipient.turn_id);
+		if (
+			!guest ||
+			guest.scope.othersCanOpen ||
+			guest.scope.senderUserId !== actorId
+		)
+			return reply(
+				{
+					state: "error",
+					message:
+						"Cloud browser control requires your private chat with a tedi.",
+				},
+				403,
+			);
+		try {
+			const result = await guest.service.workspaceCloudBrowser?.(
+				guest.scope,
+				action.command,
+			);
+			if (result) return reply(result);
+		} catch {
+			// Provider errors can contain credential-bearing URLs. Return a fixed message.
+		}
+		return reply(
+			{
+				state: "error",
+				message: "The cloud browser is temporarily unavailable.",
+			},
+			503,
+		);
 	}
 
 	/** The list's next page after the rows a tab already shows. */
@@ -331,6 +392,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 
 	return {
 		changeChatConversation,
+		cloudBrowser,
 		searchConversations,
 		olderConversations,
 		sendTurn,

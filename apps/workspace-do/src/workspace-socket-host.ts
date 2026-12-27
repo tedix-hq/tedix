@@ -1,3 +1,4 @@
+import type { createWorkspaceGuestProfile } from "./workspace-guest-profile";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
@@ -59,6 +60,9 @@ export interface WorkspaceSocketHost {
 	readonly awaitTurn: WorkspaceDoHost["awaitTurn"];
 	readonly readChangeRecords: WorkspaceDoHost["readChangeRecords"];
 	readonly readEvents: WorkspaceDoHost["readEvents"];
+	readonly guestTurn: ReturnType<
+		typeof createWorkspaceGuestProfile
+	>["guestTurn"];
 	readonly conversationRecipientTurn: (
 		conversationId: string,
 	) => TurnRow | undefined;

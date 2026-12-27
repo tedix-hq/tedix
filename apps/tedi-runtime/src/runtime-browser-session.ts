@@ -10,6 +10,8 @@ import {
 	createTediBrowserSession,
 	type TediBrowserSession,
 } from "./browser-session";
+import { BROWSER_SESSION_KEEP_ALIVE_MAX_MS } from "@tedix/api-contract/schemas/tedi-browser-policy";
+import { isWorkspaceCloudBrowserKey } from "./workspace-cloud-browser-state";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
 import { identityValue } from "./facet-turn-context";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
@@ -79,11 +81,38 @@ export function workspaceBrowserSession(
 	browser = host.env.BROWSER as Parameters<
 		typeof createTediBrowserSession
 	>[0]["browser"],
+	allowPersonLaunch = false,
 ): TediBrowserSession {
+	const configured = host.state.toolPolicy?.browserSession;
+	const personStarted = isWorkspaceCloudBrowserKey(key);
+	const policy = personStarted
+		? {
+				mode: "persistent" as const,
+				name: "chat-browser",
+				keepAliveMs:
+					configured?.mode === "persistent"
+						? configured.keepAliveMs
+						: BROWSER_SESSION_KEEP_ALIVE_MAX_MS,
+			}
+		: configured;
+	// Losing a person's browser must never silently open a replacement for the tedi.
+	const binding =
+		personStarted && !allowPersonLaunch
+			? {
+					fetch: browser.fetch.bind(browser),
+					quickAction: browser.quickAction.bind(browser),
+					closeSession: browser.closeSession?.bind(browser),
+					acquire: async () => {
+						throw new Error(
+							"The shared browser closed. Ask the person to open it again in the Browser tab.",
+						);
+					},
+				}
+			: browser;
 	return createTediBrowserSession({
 		...browserRuntimeOptions(host),
-		browser,
-		policy: host.state.toolPolicy?.browserSession,
+		browser: binding,
+		policy,
 		hostnamePolicies: host.browserHostnamePolicies(),
 		chat: { key, control: host.env.BROWSER },
 	});

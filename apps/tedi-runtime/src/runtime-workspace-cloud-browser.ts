@@ -1,0 +1,220 @@
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { getTediRuntimeApproval } from "@tedix/db/queries/tedi-runtime-bootstrap";
+import {
+	GuestBrowserViewSchema,
+	type GuestTurnScope,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type {
+	WorkspaceCloudBrowserAction,
+	WorkspaceCloudBrowserStatus,
+} from "@tedix/api-contract/schemas/workspace-chat-actions";
+import { BrowserBudgetExceededError } from "./browser-budget-store-do";
+import { browserEgressDecision } from "./browser-egress-policy";
+import type { TediBrowserSession } from "./browser-session";
+import {
+	decideBrowserTakeoverGate,
+	type BrowserTakeoverGate,
+} from "./browser-takeover-gate";
+import { guestToolsRefusal } from "./guest-turn-refusals";
+import { workspaceBrowserSession } from "./runtime-browser-session";
+import { browserTakeoverGateKey } from "./runtime-browser-takeover";
+import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
+import {
+	cloudBrowserStateKey,
+	type WorkspaceCloudBrowser,
+	workspaceCloudBrowserKey,
+	withWorkspaceCloudBrowser,
+} from "./workspace-cloud-browser-state";
+
+const LIVE_VIEW_TTL_MS = 60_000;
+
+export async function activeWorkspaceCloudBrowser(
+	host: RuntimeToolAuthorityHost,
+	key: string,
+	session: TediBrowserSession,
+) {
+	const stored = await host.ctx.storage.get<WorkspaceCloudBrowser>(
+		cloudBrowserStateKey(key),
+	);
+	if (!stored) return;
+	if (
+		stored.signature !== session.signature ||
+		(await session.currentSessionId()) !== stored.sessionId
+	) {
+		await session.close("egress_changed");
+		await host.ctx.storage.delete([
+			cloudBrowserStateKey(key),
+			browserTakeoverGateKey(key),
+		]);
+		return;
+	}
+	return stored;
+}
+
+async function startCloudBrowser(
+	host: RuntimeToolAuthorityHost,
+	key: string,
+	session: TediBrowserSession,
+	url: string,
+): Promise<WorkspaceCloudBrowser> {
+	const address = new URL(url);
+	if (
+		address.username ||
+		address.password ||
+		browserEgressDecision(url, host.browserHostnamePolicies()).decision ===
+			"deny" ||
+		session.executeEgress
+	) {
+		throw new Error(
+			"The browser's hostname policy does not allow this session.",
+		);
+	}
+	try {
+		host
+			.getBrowserBudgetStore()
+			.consume(host.state.budgets?.browserBudgetDaily ?? 50);
+	} catch (error) {
+		if (error instanceof BrowserBudgetExceededError)
+			throw new Error("This tedi has no cloud browser calls left today.");
+		throw error;
+	}
+	const launch = workspaceBrowserSession(host, key, undefined, true);
+	try {
+		const open = launch.tools.browser_open?.execute;
+		if (!open) throw new Error("Browser launch is unavailable");
+		await open({ url } as never, {
+			toolCallId: "person-browser-open",
+			messages: [],
+			context: {},
+		});
+		const sessionId = await launch.currentSessionId();
+		if (!sessionId) throw new Error("Browser session is unavailable");
+		const stored: WorkspaceCloudBrowser = {
+			sessionId,
+			signature: launch.signature,
+			revision: crypto.randomUUID(),
+			owner: "person",
+		};
+		await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
+		return stored;
+	} catch {
+		await launch.close("operator_end");
+		throw new Error("The cloud browser could not open this address.");
+	}
+}
+
+export async function workspaceCloudBrowser(
+	host: RuntimeToolAuthorityHost,
+	scope: GuestTurnScope,
+	command: WorkspaceCloudBrowserAction["command"],
+): Promise<WorkspaceCloudBrowserStatus> {
+	if (scope.othersCanOpen || guestToolsRefusal(scope))
+		return {
+			state: "error",
+			message: "Cloud browser control requires your private chat with a tedi.",
+		};
+	const key = workspaceCloudBrowserKey(scope);
+	return withWorkspaceCloudBrowser<WorkspaceCloudBrowserStatus>(
+		host.ctx.storage,
+		key,
+		{ state: "busy" },
+		async () => {
+			await host.ensureIdentity({
+				tediId: scope.tediId,
+				orgId: scope.organizationId,
+			});
+			const session = workspaceBrowserSession(host, key);
+			let stored = await activeWorkspaceCloudBrowser(host, key, session);
+			if (!stored) {
+				if (command.type !== "open") return { state: "closed" };
+				try {
+					stored = await startCloudBrowser(host, key, session, command.url);
+				} catch (error) {
+					return {
+						state: "error",
+						message:
+							error instanceof Error
+								? error.message
+								: "The cloud browser could not open.",
+					};
+				}
+			}
+
+			const gateKey = browserTakeoverGateKey(key);
+			const gate = await host.ctx.storage.get<BrowserTakeoverGate>(gateKey);
+			let approvalId: string | undefined;
+			if (gate?.sessionId === stored.sessionId) {
+				const row = await getTediRuntimeApproval(
+					coreQueryDb(host.env),
+					gate.approvalRequestId,
+				);
+				const decision = decideBrowserTakeoverGate({
+					gate,
+					row,
+					tediId: scope.tediId,
+					orgId: scope.organizationId,
+				});
+				if (decision.action === "wait") approvalId = gate.approvalRequestId;
+			}
+
+			if ("revision" in command) {
+				if (command.revision !== stored.revision)
+					return {
+						state: "error",
+						message: "Browser control changed. Try again.",
+					};
+				if (command.type === "close") {
+					await session.close("operator_end");
+					await host.ctx.storage.delete([cloudBrowserStateKey(key), gateKey]);
+					return { state: "closed" };
+				}
+				if (command.type === "give" && approvalId)
+					return {
+						state: "error",
+						message: "Approve the browser handoff before returning control.",
+					};
+				stored = {
+					...stored,
+					revision: crypto.randomUUID(),
+					owner: command.type === "take" ? "person" : "tedi",
+				};
+				await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
+			}
+
+			const status = {
+				state: stored.owner,
+				revision: stored.revision,
+				...(approvalId && { approvalId }),
+			};
+			if (
+				command.type !== "status" ||
+				!command.connect ||
+				command.viewRevision === stored.revision
+			)
+				return status;
+			const browser = host.env.BROWSER;
+			const pages = (
+				await browser.devtools.listTargets(stored.sessionId)
+			).filter((target) => target.type === "page");
+			const tab =
+				pages.find((target) => /^https?:/.test(target.url)) ?? pages[0];
+			if (!tab) return status;
+			const readOnly = stored.owner === "tedi";
+			const view = await browser.getLiveView(stored.sessionId, {
+				targetId: tab.id,
+				mode: "full",
+				expiresInMs: LIVE_VIEW_TTL_MS,
+				...(readOnly && { guardrails: { mode: "readonly" } }),
+			});
+			if (readOnly && view.options.guardrails?.mode !== "readonly")
+				return status;
+			return {
+				...status,
+				view: GuestBrowserViewSchema.parse({
+					url: view.devtoolsFrontendUrl,
+					host: /^https?:/.test(tab.url) ? new URL(tab.url).hostname : "",
+				}),
+			};
+		},
+	);
+}

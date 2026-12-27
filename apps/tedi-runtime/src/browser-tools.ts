@@ -16,7 +16,7 @@ import {
 
 interface BrowserToolDependencies {
 	resultFiles: BrowserResultFiles;
-	workspaceHandoff: boolean;
+	workspaceHandoff: boolean | "shared";
 	session: TediBrowserSession;
 	getSession(): TediBrowserSession;
 	getSessionPolicy: Parameters<typeof browserSessionTools>[1];
@@ -52,9 +52,12 @@ export function createBrowserTools(deps: BrowserToolDependencies): ToolSet {
 		execute: async () => deps.budgetStatus(),
 	});
 	governed.request_browser_takeover = tool({
-		description: deps.workspaceHandoff
-			? "Hand the open browser tab to the person through this chat's browser handoff panel. Open the page with browser_open first and use reason operator_takeover. The session ends after handoff. Does not consume browser budget."
-			: "Request human control of the current browser session for login, MFA, CAPTCHA, consent, or another operator-only step. Open the page with browser_open first. This creates a Tedix OS approval with a short-lived interactive Live View. After the operator approves, call get_browser_takeover_status and continue in the same tab. Does not consume browser budget.",
+		description:
+			deps.workspaceHandoff === "shared"
+				? "Hand the current browser to the person in the Browser tab. Use reason operator_takeover. Continue after the person hands control back, using the same browser."
+				: deps.workspaceHandoff
+					? "Hand the open browser tab to the person through this chat's browser handoff panel. Open the page with browser_open first and use reason operator_takeover. The session ends after handoff. Does not consume browser budget."
+					: "Request human control of the current browser session for login, MFA, CAPTCHA, consent, or another operator-only step. Open the page with browser_open first. This creates a Tedix OS approval with a short-lived interactive Live View. After the operator approves, call get_browser_takeover_status and continue in the same tab. Does not consume browser budget.",
 		inputSchema: z.object({
 			reason: deps.workspaceHandoff
 				? z.literal("operator_takeover")
@@ -64,9 +67,12 @@ export function createBrowserTools(deps: BrowserToolDependencies): ToolSet {
 		execute: async (input) => deps.requestTakeover(input),
 	});
 	governed.get_browser_takeover_status = tool({
-		description: deps.workspaceHandoff
-			? "Check whether the browser handoff is waiting or has ended."
-			: "Read a Browser Live View approval status. Continue browser interaction only after status is approved. Rejection, cancellation, or expiry closes the continuation. Returns the shared session's tab origins while it still exists. Does not consume browser budget.",
+		description:
+			deps.workspaceHandoff === "shared"
+				? "Check whether the person handed control back. Continue in the same browser only when continuationReady is true."
+				: deps.workspaceHandoff
+					? "Check whether the browser handoff is waiting or has ended."
+					: "Read a Browser Live View approval status. Continue browser interaction only after status is approved. Rejection, cancellation, or expiry closes the continuation. Returns the shared session's tab origins while it still exists. Does not consume browser budget.",
 		inputSchema: z.object({ approvalRequestId: z.uuid() }),
 		execute: async ({ approvalRequestId }) =>
 			deps.takeoverStatus(approvalRequestId),

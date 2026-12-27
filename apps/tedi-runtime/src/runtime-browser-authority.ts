@@ -25,6 +25,8 @@ import {
 	runtimeBrowserTakeover,
 } from "./runtime-browser-takeover";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
+import { activeWorkspaceCloudBrowser } from "./runtime-workspace-cloud-browser";
+import { workspaceCloudBrowserKey } from "./workspace-cloud-browser-state";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 
@@ -55,7 +57,11 @@ export const runtimeBrowserAuthority = {
 		this: RuntimeToolAuthorityHost,
 		scope: ComputerWorkspaceScope | null,
 		binding: ActiveTurnBinding | null,
-		chat?: { scope: GuestTurnScope; viewer?: GuestBrowserViewer },
+		chat?: {
+			scope: GuestTurnScope;
+			viewer?: GuestBrowserViewer;
+			personStarted?: boolean;
+		},
 	): ToolSet {
 		const resultFiles = this.computerWorkspace(
 			scope ?? OPERATOR_COMPUTER_SCOPE,
@@ -65,17 +71,19 @@ export const runtimeBrowserAuthority = {
 			(this.state.toolPolicy?.browser ?? "always-allow") === "always-approve";
 		const policy = this.state.toolPolicy?.browserSession;
 		const observer =
-			chat?.viewer && policy?.mode !== "persistent"
+			chat?.viewer && !chat.personStarted && policy?.mode !== "persistent"
 				? observeChatBrowser(this.env.BROWSER, chat.viewer)
 				: undefined;
-		const chatKey = chat
-			? JSON.stringify([
-					"guest-chat",
-					chat.scope.workspaceId,
-					chat.scope.conversationId,
-					chat.scope.senderUserId,
-				])
-			: undefined;
+		const chatKey = chat?.personStarted
+			? workspaceCloudBrowserKey(chat.scope)
+			: chat
+				? JSON.stringify([
+						"guest-chat",
+						chat.scope.workspaceId,
+						chat.scope.conversationId,
+						chat.scope.senderUserId,
+					])
+				: undefined;
 		const session = chatKey
 			? workspaceBrowserSession(this, chatKey, observer?.binding)
 			: this.getBrowserSession();
@@ -96,11 +104,29 @@ export const runtimeBrowserAuthority = {
 					`The browser is paused. Use the handoff panel for approval ${gate.approvalRequestId}.`,
 				);
 		};
+		const checkChatControl = async () => {
+			if (chat?.personStarted && chatKey) {
+				const stored = await activeWorkspaceCloudBrowser(
+					this,
+					chatKey,
+					session,
+				);
+				if (!stored)
+					throw new Error(
+						"The shared browser closed. Ask the person to open it again in the Browser tab.",
+					);
+				if (stored.owner !== "tedi")
+					throw new Error(
+						"The person controls the cloud browser. Ask them to choose Give to Tedi in the Browser tab.",
+					);
+			}
+			await checkChatTakeover();
+		};
 		const tools = createBrowserTools({
 			resultFiles,
 			session,
 			getSession: () => session,
-			workspaceHandoff: Boolean(chat),
+			workspaceHandoff: chat?.personStarted ? "shared" : Boolean(chat),
 			getSessionPolicy: () => this.state.toolPolicy?.browserSession,
 			onClosed: async () => {
 				await this.ctx.storage.delete(BROWSER_TAKEOVER_GATE_KEY);
@@ -114,7 +140,7 @@ export const runtimeBrowserAuthority = {
 				enforceTakeover: async (name) => {
 					if (!chatKey) return this.enforceBrowserTakeoverGate(name);
 					if (name === GUEST_BROWSER_TOOL || isBrowserInteractionTool(name))
-						await checkChatTakeover();
+						await checkChatControl();
 				},
 				onEgressDenied: (name, egress) =>
 					this.recordBrowserEgressDenial(name, egress, binding),
@@ -135,7 +161,7 @@ export const runtimeBrowserAuthority = {
 			requestTakeover: async (input) => {
 				if (!chat || !chatKey)
 					return this.requestBrowserTakeover({ ...input, limit }, binding);
-				await checkChatTakeover();
+				await checkChatControl();
 				return runtimeBrowserTakeover.requestBrowserTakeover.call(
 					this,
 					{ ...input, limit },

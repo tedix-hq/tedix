@@ -4,6 +4,10 @@ import { guestToolCatalog } from "./guest-tool-catalog";
 import { guestToolRun, guestTurnLearn } from "./guest-turn";
 import type { GuestTurnHost } from "./guest-turn-host";
 import {
+	GUEST_BROWSER_TOOLS,
+	GuestToolRunInputSchema,
+	type GuestTurnScope,
+	type GuestToolRunResult,
 	type GuestBrowserTakeoverInput,
 	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
@@ -15,6 +19,13 @@ import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import { coreMemoryPromptBlock } from "./core-memory-prompt";
 import { type SurfaceTrust } from "./turn-trust";
+import type { WorkspaceCloudBrowserAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import { workspaceCloudBrowser } from "./runtime-workspace-cloud-browser";
+import {
+	cloudBrowserStateKey,
+	workspaceCloudBrowserKey,
+	withWorkspaceCloudBrowser,
+} from "./workspace-cloud-browser-state";
 import type { AgentTediDO } from "./do";
 
 interface RuntimeGuestHost extends GuestTurnHost {
@@ -32,7 +43,10 @@ interface RuntimeGuestHost extends GuestTurnHost {
  * Guest turns on the workspace chat loop: the tedi's own skills and
  * connected tools, and learning from the finished turn. See `guest-turn.ts`.
  */
-export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
+export function guestTurnHost(
+	parent: AgentTediDO,
+	personStarted = false,
+): RuntimeGuestHost {
 	return {
 		get env() {
 			return parent["env"];
@@ -53,7 +67,7 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 				parent["toolAuthorityHost"](),
 				null,
 				null,
-				chat,
+				{ ...chat, personStarted },
 			),
 		operatorTakeoverStatus: (approvalRequestId) =>
 			parent["browserTakeoverStatus"](
@@ -75,6 +89,72 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 		dispatchTurnMemoryEffects: (input) =>
 			parent["dispatchTurnMemoryEffects"](input),
 	};
+}
+
+export function runWorkspaceGuestTool(
+	parent: AgentTediDO,
+	input: GuestToolRunInput,
+	viewer?: GuestBrowserViewer,
+): Promise<GuestToolRunResult> {
+	const parsed = GuestToolRunInputSchema.safeParse(input);
+	if (
+		!parsed.success ||
+		!GUEST_BROWSER_TOOLS.includes(parsed.data.tool) ||
+		parsed.data.tool === "browser_scrape"
+	)
+		return runtimeGuestTurns.guestToolRun.call(
+			guestTurnHost(parent),
+			input,
+			viewer,
+		);
+	const key = workspaceCloudBrowserKey(parsed.data);
+	const storage = parent["ctx"].storage;
+	return withWorkspaceCloudBrowser<GuestToolRunResult>(
+		storage,
+		key,
+		{
+			status: "refused",
+			reason:
+				"The browser is in use. Try again when the current browser action finishes.",
+		},
+		async () => {
+			const personStarted =
+				(await storage.get(cloudBrowserStateKey(key))) !== undefined;
+			return runtimeGuestTurns.guestToolRun.call(
+				guestTurnHost(parent, personStarted),
+				input,
+				viewer,
+			);
+		},
+	);
+}
+
+export async function catalogWorkspaceGuestTools(
+	parent: AgentTediDO,
+	input: GuestToolCatalogInput,
+) {
+	const personStarted =
+		!input.othersCanOpen &&
+		!!input.senderUserId &&
+		(await parent["ctx"].storage.get(
+			cloudBrowserStateKey(workspaceCloudBrowserKey(input)),
+		)) !== undefined;
+	return runtimeGuestTurns.guestToolCatalog.call(
+		guestTurnHost(parent, personStarted),
+		input,
+	);
+}
+
+export function manageWorkspaceCloudBrowser(
+	parent: AgentTediDO,
+	scope: GuestTurnScope,
+	command: WorkspaceCloudBrowserAction["command"],
+) {
+	return withCoreStore(
+		parent["env"],
+		() => workspaceCloudBrowser(parent["toolAuthorityHost"](), scope, command),
+		(promise) => parent["ctx"].waitUntil(promise),
+	);
 }
 
 export const runtimeGuestTurns = {

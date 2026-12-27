@@ -1,4 +1,7 @@
-import { WorkspaceChatActionSchema } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import {
+	WorkspaceChatActionSchema,
+	WorkspaceCloudBrowserActionSchema,
+} from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { ActorKind, WorkspaceScope } from "./env";
@@ -25,6 +28,10 @@ import type {
 	WorkspaceSocketAttachment,
 	WorkspaceSocketHost,
 } from "./workspace-socket-host";
+
+const ChatHttpActionSchema = WorkspaceChatActionSchema.or(
+	WorkspaceCloudBrowserActionSchema,
+);
 
 export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 	const chat = createChatHandlers(host);
@@ -56,7 +63,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					const data: unknown = await readTextCapped(request, 4096)
 						.then((text): unknown => (text === null ? null : JSON.parse(text)))
 						.catch(() => null);
-					const action = WorkspaceChatActionSchema.safeParse(data);
+					const action = ChatHttpActionSchema.safeParse(data);
 					if (!action.success)
 						return new Response("Invalid conversation action", { status: 400 });
 					const access = await workspaceSessionAccess(host.env, session, true);
@@ -64,7 +71,9 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						return new Response(busyFrameText(undefined), { status: 503 });
 					if (access === "denied")
 						return new Response("Workspace access denied", { status: 403 });
-					return chat.changeChatConversation(scope, action.data);
+					return action.data.type === "cloud_browser"
+						? chat.cloudBrowser(scope, session.actorId, action.data)
+						: chat.changeChatConversation(scope, action.data);
 				}
 				const accessStartedAt = Date.now();
 				const access = await workspaceSessionAccess(host.env, session);

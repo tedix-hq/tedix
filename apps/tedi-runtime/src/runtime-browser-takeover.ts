@@ -16,6 +16,11 @@ import {
 	browserLogins,
 	workspaceBrowserSession,
 } from "./runtime-browser-session";
+import {
+	cloudBrowserStateKey,
+	isWorkspaceCloudBrowserKey,
+	type WorkspaceCloudBrowser,
+} from "./workspace-cloud-browser-state";
 import type { ActiveTurnBinding } from "./runtime-state";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 
@@ -58,6 +63,7 @@ export const runtimeBrowserTakeover = {
 	): Promise<unknown> {
 		if (!binding && !workspace)
 			throw new Error("browser_takeover_owner_missing");
+		const shared = workspace && isWorkspaceCloudBrowserKey(workspace.key);
 		if (workspace && input.reason !== "operator_takeover")
 			throw new Error(
 				"Use Home chat for sign-in and other steps that need the tedi to continue in the same browser.",
@@ -85,6 +91,7 @@ export const runtimeBrowserTakeover = {
 			sessionKey: binding?.sessionKey ?? workspace?.key,
 			...(workspace && {
 				workspaceBrowserKey: workspace.key,
+				...(shared && { personStartedBrowser: true }),
 				workspaceId: workspace.workspaceId,
 				conversationId: workspace.conversationId,
 			}),
@@ -140,6 +147,17 @@ export const runtimeBrowserTakeover = {
 			expiresAt: approval.expiresAt,
 			sessionId: liveView.sessionId,
 		});
+		if (shared && workspace) {
+			const key = cloudBrowserStateKey(workspace.key);
+			const stored = await this.ctx.storage.get<WorkspaceCloudBrowser>(key);
+			if (stored?.sessionId === liveView.sessionId) {
+				await this.ctx.storage.put<WorkspaceCloudBrowser>(key, {
+					...stored,
+					revision: crypto.randomUUID(),
+					owner: "person",
+				});
+			}
+		}
 		if (binding) {
 			try {
 				await binding.platform.recordRuntimeEvent({
@@ -172,9 +190,11 @@ export const runtimeBrowserTakeover = {
 			urlExpiresAt: payload.urlExpiresAt,
 			targets: payload.targets.map(({ url: _liveViewUrl, ...tab }) => tab),
 			budget: payload.budget,
-			instruction: workspace
-				? "Tell the person to use the browser handoff panel in this chat. The browser stays with the operator until the handoff ends."
-				: "Wait for the operator to complete the browser step and approve in Tedix OS, then call get_browser_takeover_status.",
+			instruction: shared
+				? "Tell the person to use the Browser tab. Keep the session open and wait for the person to hand it back."
+				: workspace
+					? "Tell the person to use the browser handoff panel in this chat. The browser stays with the operator until the handoff ends."
+					: "Wait for the operator to complete the browser step and approve in Tedix OS, then call get_browser_takeover_status.",
 		};
 	},
 	async browserTakeoverStatus(
@@ -232,6 +252,35 @@ export const runtimeBrowserTakeover = {
 			tediId,
 			orgId: identityValue(this.state.orgId),
 		});
+		if (chatKey && isWorkspaceCloudBrowserKey(chatKey)) {
+			// The panel is the only route for a person-started browser's links.
+			// A terminal approval ends the handoff, independently of browser lifetime.
+			if (viewer === "operator")
+				return {
+					status: gateDecision.reason,
+					sameSession: false,
+					personStartedBrowser: true,
+					targets: [],
+				};
+			const stored = await this.ctx.storage.get<WorkspaceCloudBrowser>(
+				cloudBrowserStateKey(chatKey),
+			);
+			const current = workspaceBrowserSession(this, chatKey);
+			const sameSession =
+				stored?.sessionId === gate.sessionId &&
+				stored.signature === current.signature &&
+				(await current.currentSessionId()) === gate.sessionId;
+			return {
+				approvalRequestId,
+				status: gateDecision.reason,
+				sameSession,
+				continuationReady:
+					gateDecision.action === "allow" &&
+					sameSession &&
+					stored?.owner === "tedi",
+				budget: this.getBrowserBudgetStore().status(limit),
+			};
+		}
 		const session = chatKey
 			? workspaceBrowserSession(this, chatKey)
 			: this.getBrowserSession();

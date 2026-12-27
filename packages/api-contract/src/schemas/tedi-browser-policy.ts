@@ -68,6 +68,7 @@ export function canManageBrowserEgress(
 export const BrowserTakeoverStatusSchema = z.object({
 	status: z.string(),
 	sameSession: z.boolean(),
+	personStartedBrowser: z.boolean().optional(),
 	urlExpiresAt: z.string().optional(),
 	targets: z
 		.array(
