@@ -11,6 +11,11 @@ import {
 	countBillingReads,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import { storeCensus } from "./organization-store-census";
+import {
+	type CopyCounts,
+	countCopies,
+	dropCopies,
+} from "./organization-store-copies";
 
 export interface InteractionStoreHost {
 	store(orgId: string): SqlStorage;
@@ -58,6 +63,18 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 	/** Counts only, without applying the schema or naming the organization. */
 	census() {
 		return storeCensus(this.ctx.storage.sql);
+	}
+
+	/** The recovery point of this moment and the copied rows it still covers. */
+	async copyInventory() {
+		return {
+			bookmark: await this.ctx.storage.getCurrentBookmark(),
+			tables: countCopies(this.ctx.storage.sql),
+		};
+	}
+
+	dropCopies(expected: CopyCounts) {
+		return dropCopies(this.ctx.storage, expected);
 	}
 
 	/** Counts only, for the inventory of saved billing answers. */

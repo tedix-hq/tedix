@@ -334,6 +334,17 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 12_000,
 		pages: false,
 	},
+	delete_work_copies: {
+		title: "Delete the unused second copies of Work data (writes)",
+		description:
+			"For Work 1a1807c8: saves every shared computer call and each organization store's recovery point to private storage, counts both again, and drops the copied tables inside the organization stores. Deletes nothing when a count differs from the approved one, a store cannot be read, or a recent call is missing from its store. The shared table itself is left to its migration. Returns counts and the backup's digest.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 60_000,
+		pages: false,
+		postgresOnly: true,
+		writes: true,
+	},
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
 		description:

@@ -23,6 +23,12 @@ const WriteGrantsSchema = z.record(
 				entries: z.int().nonnegative(),
 			})
 			.optional(),
+		copies: z
+			.strictObject({
+				sharedCalls: z.int().positive(),
+				tables: z.record(z.string(), z.int().nonnegative()),
+			})
+			.optional(),
 		envelopes: z
 			.strictObject({
 				noSources: z.int().nonnegative(),

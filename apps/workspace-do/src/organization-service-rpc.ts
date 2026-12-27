@@ -15,8 +15,10 @@ import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlit
 import { organizationLog } from "./organization-log-stub";
 import {
 	type CountedStore,
+	dropOrganizationStoreCopies,
 	readBillingReadCounts,
 	readOrganizationStoreCensus,
+	readOrganizationStoreCopies,
 } from "./organization-store-census";
 import type { OrganizationInteractionStore } from "./organization-interaction-store";
 
@@ -57,6 +59,17 @@ export abstract class OrganizationServiceRpc
 	/** Row counts of existing stores, by object ID; never creates one. */
 	organizationStoreCensus(objectIds: string[]) {
 		return readOrganizationStoreCensus(this.env, objectIds);
+	}
+
+	organizationStoreCopies(objectIds: string[]) {
+		return readOrganizationStoreCopies(this.env, objectIds);
+	}
+
+	dropOrganizationStoreCopies(
+		objectId: string,
+		expected: Record<string, number>,
+	) {
+		return dropOrganizationStoreCopies(this.env, objectId, expected);
 	}
 
 	/** Rows that name a billing read, per existing store and table. */

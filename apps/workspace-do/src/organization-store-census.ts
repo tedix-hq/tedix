@@ -10,6 +10,7 @@ import {
 	tableNames,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import type { WorkspaceEnv } from "./env";
+import type { CopyCounts } from "./organization-store-copies";
 
 type StoreCensus = ReturnType<typeof storeCensus>;
 
@@ -51,6 +52,36 @@ export function readOrganizationStoreCensus(
 	return readStores(env, "ORGANIZATION_INTERACTIONS", objectIds, (store) =>
 		(store as { census(): Promise<StoreCensus> }).census(),
 	);
+}
+
+interface CopyStore {
+	copyInventory(): Promise<{ bookmark: string; tables: CopyCounts }>;
+	dropCopies(expected: CopyCounts): Promise<number>;
+}
+
+/** Each named store's recovery point and copied rows; changes nothing. */
+export function readOrganizationStoreCopies(
+	env: WorkspaceEnv,
+	objectIds: string[],
+) {
+	return readStores(env, "ORGANIZATION_INTERACTIONS", objectIds, (store) =>
+		(store as CopyStore).copyInventory(),
+	);
+}
+
+/** Drops one store's copied tables when their counts still match. */
+export async function dropOrganizationStoreCopies(
+	env: WorkspaceEnv,
+	objectId: string,
+	expected: CopyCounts,
+) {
+	const [dropped] = await readStores(
+		env,
+		"ORGANIZATION_INTERACTIONS",
+		[objectId],
+		(store) => (store as CopyStore).dropCopies(expected),
+	);
+	return dropped ?? { error: "unavailable" as const };
 }
 
 export type CountedStore =

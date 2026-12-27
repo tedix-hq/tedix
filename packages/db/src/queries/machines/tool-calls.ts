@@ -1,4 +1,4 @@
-import { isNull, sql } from "drizzle-orm";
+import { asc, gt, isNull, sql } from "drizzle-orm";
 import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DbQueryClient } from "../../query-client";
 import { machineToolCalls, workstationLeases } from "../../schema-pg/core";
@@ -23,6 +23,19 @@ export async function readMachineHistoryPreflight(db: DbQueryClient) {
 		.from(workstationLeases)
 		.where(isNull(workstationLeases.payloadRevision));
 	return { calls, leases };
+}
+
+/** One page of whole rows by ID, for the backup taken before the table goes. */
+export function listSharedMachineToolCalls(
+	db: DbQueryClient,
+	page: { after: string; limit: number },
+) {
+	return db
+		.select()
+		.from(machineToolCalls)
+		.where(gt(machineToolCalls.id, page.after))
+		.orderBy(asc(machineToolCalls.id))
+		.limit(page.limit);
 }
 
 /** How many calls may wait for one machine before new ones are refused. */

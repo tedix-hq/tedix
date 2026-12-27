@@ -35,6 +35,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"graph_only_memory",
 	"machine_history_preflight",
 	"organization_store_census",
+	"delete_work_copies",
 	"billing_figure_stores",
 	"billing_figures_withheld",
 	"run_result_and_export_billing_matches",

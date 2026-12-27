@@ -525,22 +525,27 @@ interface OrganizationStoreCensus {
 
 const ORGANIZATION_LOG_CLASS = "OrganizationLogStore";
 
+/** Every organization store that holds data, by object ID. */
+export async function listOrganizationStoreIds(env: BaseContext["env"]) {
+	const credentials = cloudflareReportCredentials(env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	return listStoredObjectIds(
+		credentials,
+		await findNamespaceId(credentials, ORGANIZATION_STORE_CLASS),
+	);
+}
+
 /** Row counts per table over every organization store that holds data. */
 export async function runOrganizationStoreCensus(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
-	const credentials = cloudflareReportCredentials(input.context.env);
-	if (!credentials) throw new Error("Cloudflare report token unavailable");
 	const runtime = (
 		input.context.env as unknown as {
 			WORKSPACE_RUNTIME?: OrganizationStoreCensus;
 		}
 	).WORKSPACE_RUNTIME;
 	if (!runtime) throw new Error("Workspace runtime binding unavailable");
-	const ids = await listStoredObjectIds(
-		credentials,
-		await findNamespaceId(credentials, ORGANIZATION_STORE_CLASS),
-	);
+	const ids = await listOrganizationStoreIds(input.context.env);
 	const stores = await runtime.organizationStoreCensus(ids);
 	const tables = new Map<string, { stores: number; rows: number }>();
 	const closedSessionIds: string[] = [];
