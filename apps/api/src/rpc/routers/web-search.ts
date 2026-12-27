@@ -16,6 +16,7 @@ import type {
 	BillingServiceCreditSnapshot,
 } from "@tedix/db/queries/billing-service-credits/snapshot";
 import {
+	creditLimitDetail,
 	creditRenewalSentence,
 	runtimeInferenceDenialReason,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -59,7 +60,7 @@ export function webSearchCreditMessage(
 	const renews = creditRenewalSentence(snapshot?.periodEnd, snapshot);
 	switch (code) {
 		case "monthly_credit_limit_reached":
-			return `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`;
+			return `There aren't enough Tedix credits left for this search. ${creditLimitDetail(snapshot ?? {})}`;
 		case "tedi_monthly_credit_cap_reached":
 		case "member_monthly_credit_cap_reached":
 			return `${runtimeInferenceDenialReason(code)} ${renews}`;

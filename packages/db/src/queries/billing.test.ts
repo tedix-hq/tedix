@@ -557,6 +557,46 @@ describe("organization credit pool", () => {
 		]);
 	});
 
+	it("measures notices against the pay-as-you-go limit on a plan without credits", async () => {
+		const { db, engine, now } = await setup();
+		await engine.exec(
+			"UPDATE billing_accounts SET included_credits_override = 0",
+		);
+		const limit = (enabled: boolean, monthlyCapMicros: number | null) =>
+			setPayAsYouGo(db, {
+				organizationId: "org-1",
+				enabled,
+				monthlyCapMicros,
+				actor: { id: "admin-1", type: "user" },
+				now,
+			});
+		const thresholds = async () =>
+			(await listCreditNotices(db, ORG_PERIOD)).map((row) => row.threshold);
+		const stored = async () =>
+			(await engine.query("SELECT threshold FROM billing_credit_notices")).rows;
+
+		// Off: nothing to be a percentage of, so no notice and no email.
+		await spend(db, engine, "off", 15_000);
+		expect(await stored()).toEqual([]);
+
+		await limit(true, 1_000_000);
+		const spent = (await creditPool(db, now))!.payAsYouGo.spentMicros;
+		// USD 5,000 micros are 1 credit, EUR 0.01.
+		const upTo = (micros: number) => (micros - spent) / 2;
+		await spend(db, engine, "at-79", upTo(790_000));
+		expect(await stored()).toEqual([]);
+		await spend(db, engine, "at-80", 5_000);
+		expect(await thresholds()).toEqual([80]);
+		await spend(db, engine, "at-100", 100_000);
+		expect(await thresholds()).toEqual([80, 100]);
+
+		// A higher limit takes both back; so does switching it off.
+		await limit(true, 10_000_000);
+		expect(await thresholds()).toEqual([]);
+		await limit(false, null);
+		expect(await thresholds()).toEqual([]);
+	});
+
 	it("audits a tedi cap reset without refunding organization credits", async () => {
 		const { db, engine, now } = await setup();
 		await setCreditCaps(db, {

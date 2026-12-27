@@ -23,6 +23,6 @@ export function creditNoticeDeliveryId(input: {
 export interface PlanCreditNoticeDeliveriesResult {
 	notices: number;
 	queued: number;
-	/** Notices from a period that already ended; stamped, nothing queued. */
+	/** Notices of an ended period or without a limit to measure; stamped, nothing queued. */
 	stale: number;
 }

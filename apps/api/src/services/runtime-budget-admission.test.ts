@@ -366,6 +366,50 @@ describe("managed execution fence", () => {
 		);
 	});
 
+	// Production, 27 Dec 2026: a plan assigned until that day made the refusal
+	// name it as the renewal, and it offered to turn on what was already on.
+	it("names the reached pay-as-you-go limit, its next start and what the call was short of", async () => {
+		mocks.getInferenceAdmissionReads.mockResolvedValue({
+			...reads,
+			entitlement: {
+				...entitlement,
+				effectivePeriod: {
+					startsAt: "2026-08-02T00:00:00.000Z",
+					endsAt: "2026-08-02T23:00:00.000Z",
+				},
+				limits: { ...entitlement.limits, includedMonthlyCredits: 0 },
+			},
+		});
+		mocks.priceWithPlanFx.mockReturnValue({
+			credits: 40,
+			creditsFor: (_output: number, input?: number) => (input === 0 ? 2 : 19),
+		});
+		mocks.wallet.mockResolvedValue({
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			limit: {
+				periodEnd: "2026-09-02T00:00:00.000Z",
+				status: "active",
+				includedCredits: 0,
+				payAsYouGoLimitMicros: 1_000_000,
+				leftCredits: 15,
+			},
+		});
+		const decision = await admit({ userId: "user-1" }, { capsOutput: true });
+		expect(decision).toMatchObject({
+			allowed: false,
+			shortfall: { leftCredits: 15, neededCredits: 19, outputCredits: 2 },
+		});
+		expect(decision).not.toHaveProperty("limit");
+		const message = decision.allowed ? "" : decision.message;
+		expect(message).toContain(
+			"Only 15 credits are left under the monthly pay-as-you-go limit of €1, and this needs at least 19.",
+		);
+		expect(message).toContain("raise the limit or buy a credit pack");
+		expect(message).toContain("starts again on September 2, 2026 (UTC)");
+		expect(message).not.toMatch(/turn on pay-as-you-go|August/);
+	});
+
 	it("writes no second fence and releases nothing when a retry's fence exists", async () => {
 		mocks.wallet.mockResolvedValueOnce({
 			allowed: true,

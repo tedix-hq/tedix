@@ -54,6 +54,7 @@ function creditNoticeEmail(
 		| "organizationName"
 		| "accountStatus"
 		| "includedCredits"
+		| "payAsYouGoLimitMicros"
 		| "subjectKey"
 		| "memberLabel"
 		| "recipientIsSubject"
@@ -67,6 +68,7 @@ function creditNoticeEmail(
 					organizationName: delivery.organizationName,
 					status: delivery.accountStatus,
 					includedCredits: delivery.includedCredits,
+					payAsYouGoLimitMicros: delivery.payAsYouGoLimitMicros,
 				})
 			: memberCreditNoticeCopy({
 					threshold: delivery.threshold,

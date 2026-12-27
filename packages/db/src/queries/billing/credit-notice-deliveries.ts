@@ -24,6 +24,7 @@ import {
 	organizations,
 } from "../../schema-pg/core";
 import { pgTextArray } from "../../core-store/pg-sql";
+import { organizationNoticeMeasurable } from "./credit-notice-statements";
 import type { BillingAccountStatus } from "../../schema/billing";
 import { type BillingCreditNoticeDelivery } from "../../schema/billing-credits";
 
@@ -37,6 +38,8 @@ export interface ClaimedCreditNoticeDelivery extends BillingCreditNoticeDelivery
 	accountStatus: BillingAccountStatus;
 	/** Credits the plan (or the operator override) includes each month. */
 	includedCredits: number;
+	/** The monthly pay-as-you-go limit in EUR micros; null while it is off. */
+	payAsYouGoLimitMicros: number | null;
 	/** Member-cap notice: the capped member's display name. */
 	memberLabel: string | null;
 	/** Member-cap notice: the delivery goes to the capped member themself. */
@@ -61,7 +64,8 @@ function claimable(now: string) {
 }
 
 /**
- * Expire rows whose period ended, then lease up to `limit` due rows. Only a
+ * Expire rows whose period ended, or that measure credits the organization no
+ * longer has, then lease up to `limit` due rows. Only a
  * row whose organization is still in the notice's period is claimed.
  */
 export async function claimCreditNoticeDeliveries(
@@ -87,9 +91,11 @@ export async function claimCreditNoticeDeliveries(
 					),
 					sql`NOT EXISTS (
 					SELECT 1 FROM ${billingAccounts}
+					INNER JOIN ${billingPlanVersions} ON ${billingPlanVersions.id} = ${billingAccounts.planVersionId}
 					WHERE ${billingAccounts.organizationId} = ${billingCreditNoticeDeliveries.organizationId}
 						AND ${billingAccounts.periodStart} = ${billingCreditNoticeDeliveries.periodStart}
 						AND ${billingAccounts.periodEnd} > ${input.now}
+						AND (${billingCreditNoticeDeliveries.subjectKey} <> '' OR ${organizationNoticeMeasurable(billingAccounts, billingPlanVersions)})
 				)`,
 				),
 			)
@@ -137,6 +143,11 @@ export async function claimCreditNoticeDeliveries(
 					sql<number>`COALESCE(${billingAccounts.includedCreditsOverride}, ${billingPlanVersions.includedMonthlyCredits})`.as(
 						"included_credits",
 					),
+				payAsYouGoLimitMicros: sql<
+					number | null
+				>`CASE WHEN ${billingPlanVersions.allowOverage} AND ${billingAccounts.overageEnabled} THEN ${billingAccounts.hardSpendLimitMicros} END`.as(
+					"pay_as_you_go_limit_micros",
+				),
 			})
 			.from(billingAccounts)
 			.innerJoin(
@@ -200,6 +211,10 @@ export async function claimCreditNoticeDeliveries(
 			periodEnd: org.periodEnd,
 			accountStatus: org.accountStatus,
 			includedCredits: Number(org.includedCredits),
+			payAsYouGoLimitMicros:
+				org.payAsYouGoLimitMicros === null
+					? null
+					: Number(org.payAsYouGoLimitMicros),
 			memberLabel: member?.label ?? null,
 			recipientIsSubject:
 				row.subjectKey !== "" &&

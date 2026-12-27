@@ -19,6 +19,7 @@ import {
 import {
 	type AuthorizeRuntimeInferenceResponse,
 	AuthorizeRuntimeInferenceResponseSchema,
+	type CreditShortfall,
 	type AuthorizeWorkspaceInferenceInput,
 	type RecordGatewayUsageInput,
 	type RecordProviderKeyUsageInput,
@@ -74,11 +75,7 @@ export class InferenceRefusedError extends Error {
 	readonly code: RuntimeEntitlementDenialCode;
 
 	constructor(code: RuntimeEntitlementDenialCode, detail?: string) {
-		super(
-			detail
-				? `${runtimeInferenceDenialMessage(code)} ${detail}`
-				: runtimeInferenceDenialMessage(code),
-		);
+		super(runtimeInferenceDenialMessage(code, detail));
 		this.name = "InferenceRefusedError";
 		this.code = code;
 	}
@@ -147,6 +144,49 @@ function estimatedInputTokens(body: string, imageCount: number): number {
 		),
 	);
 }
+
+/**
+ * The request a new chat would send for the same prompt: the instructions and
+ * tools, and what follows the person's last message. Null when the body holds
+ * no earlier messages.
+ */
+function withoutEarlierMessages(body: string): string | null {
+	const parsed = JSON.parse(body) as Record<string, unknown>;
+	const field = ["messages", "input"].find((key) => Array.isArray(parsed[key]));
+	if (!field) return null;
+	const messages = parsed[field] as Array<{ role?: string }>;
+	const prompt = messages.findLastIndex(({ role }) => role === "user");
+	const kept = messages.filter(
+		({ role }, index) =>
+			index >= prompt || role === "system" || role === "developer",
+	);
+	return kept.length < messages.length
+		? JSON.stringify({ ...parsed, [field]: kept })
+		: null;
+}
+
+/**
+ * Whether only the conversation's length keeps a reply from starting: the
+ * credits left would cover the same prompt in a new chat.
+ */
+function newChatWouldFit(
+	body: string,
+	imageCount: number,
+	{ leftCredits, neededCredits, outputCredits }: CreditShortfall,
+): boolean {
+	const fresh = withoutEarlierMessages(body);
+	if (fresh === null) return false;
+	const share =
+		estimatedInputTokens(fresh, imageCount) /
+		estimatedInputTokens(body, imageCount);
+	return (
+		Math.ceil(outputCredits + (neededCredits - outputCredits) * share) <=
+		leftCredits
+	);
+}
+
+const LONG_CONVERSATION =
+	"This conversation is long, and a longer conversation needs more credits for each reply. Start a new chat to continue with the credits left.";
 
 /** Gateway metadata naming the admitted execution, so its log settles the hold. */
 export function admittedGatewayMetadata(
@@ -342,7 +382,15 @@ export async function admittedProviderFetch(input: {
 		idempotencyKey: `workspace-inference:${crypto.randomUUID()}`,
 	});
 	if (!decision.allowed) {
-		const refused = new InferenceRefusedError(decision.code, decision.message);
+		const tooLong =
+			decision.shortfall &&
+			newChatWouldFit(body, input.imageCount ?? 0, decision.shortfall);
+		const refused = new InferenceRefusedError(
+			decision.code,
+			tooLong
+				? [LONG_CONVERSATION, decision.message].filter(Boolean).join(" ")
+				: decision.message,
+		);
 		input.onRefused(refused);
 		throw refused;
 	}

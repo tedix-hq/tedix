@@ -22,8 +22,8 @@ interface PricedCall {
 	now: string;
 }
 
-/** USD micros of a call by its output tokens. */
-type CostByOutput = (outputTokens: number) => number;
+/** USD micros of a call by its output tokens, for its own input or a shorter one. */
+type CostByOutput = (outputTokens: number, inputTokens?: number) => number;
 
 /**
  * Estimated provider cost of one call in USD micros from the one governed
@@ -51,14 +51,14 @@ async function providerCostByOutput(
 	if (rates.length !== 1)
 		throw new Error("Provider pricing is unavailable or ambiguous");
 	const rate = rates[0]!;
-	return (outputTokens) => {
+	return (outputTokens, inputTokens = input.estimatedInputTokens) => {
 		const cost = computeCostMicros(rate, {
-			inputTokens: input.estimatedInputTokens,
+			inputTokens,
 			outputTokens,
 			cacheReadTokens: 0,
 			cacheWriteTokens:
 				rate.cacheWriteMicrousdPerMillion > rate.inputMicrousdPerMillion
-					? input.estimatedInputTokens
+					? inputTokens
 					: 0,
 		});
 		if (cost === null) throw new Error("Provider cost estimate is invalid");
@@ -126,8 +126,8 @@ export async function estimateAiCredits(
 export interface AiCreditQuote {
 	/** Credits for the whole estimate. */
 	credits: number;
-	/** Credits for the same input with at most this many output tokens. */
-	creditsFor(outputTokens: number): number;
+	/** Credits with at most this many output tokens, for the same input or a shorter one. */
+	creditsFor(outputTokens: number, inputTokens?: number): number;
 }
 
 /**
@@ -225,13 +225,13 @@ export async function prepareAiCreditEstimate(
 		if (!fx) return null;
 		const priced = holds.filter((hold) => hold !== null);
 		if (priced.length < holds.length) return null;
-		const creditsFor = (outputTokens: number) =>
+		const creditsFor = (outputTokens: number, inputTokens?: number) =>
 			Math.max(
 				...priced.map((hold) =>
 					"credits" in hold
 						? hold.credits
 						: aiCreditsForProviderCost(
-								hold.cost(outputTokens),
+								hold.cost(outputTokens, inputTokens),
 								fx.microUsdPerEur,
 							),
 				),

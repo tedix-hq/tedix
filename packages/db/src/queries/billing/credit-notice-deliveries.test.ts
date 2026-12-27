@@ -332,6 +332,39 @@ describe("credit notice deliveries", () => {
 		).toHaveLength(0);
 	});
 
+	it("names the pay-as-you-go limit on a plan without credits, and sends nothing while it is off", async () => {
+		const { notice, deliveries, cards } = h;
+		await db.update(billingAccounts).set({ includedCreditsOverride: 0 });
+		await notice(80);
+		expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
+			notices: 1,
+			queued: 0,
+			stale: 1,
+		});
+		expect(await deliveries()).toHaveLength(0);
+
+		await db
+			.update(billingAccounts)
+			.set({ overageEnabled: true, hardSpendLimitMicros: 1_000_000 });
+		await notice(100);
+		await planCreditNoticeDeliveries(db, { now: NOW });
+		const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
+		await deliverCreditNoticeDeckCard(db, {
+			delivery: claimed.find((row) => row.channel === "deck")!,
+			now: NOW,
+		});
+		expect((await cards())[0]!.subject).toBe(
+			"Willowbrook has used 100% of this month's pay-as-you-go limit of €1",
+		);
+
+		// Switched off before a retry: what is still queued is not sent.
+		await db.update(billingAccounts).set({ overageEnabled: false });
+		expect(await claimCreditNoticeDeliveries(db, lease(LATER))).toEqual({
+			claimed: [],
+			expired: 4,
+		});
+	});
+
 	it("sends nothing for a notice from an ended period", async () => {
 		const { notice, deliveries } = h;
 		await notice(80, "2026-10-01T00:00:00.000Z");

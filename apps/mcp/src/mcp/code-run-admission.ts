@@ -49,7 +49,7 @@ const REFUSAL_MESSAGES: Record<string, string> = {
 	billing_period_inactive:
 		"Tool runs are paused: the organization's billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up. These still run, each as one direct call such as `async () => billing.get_billing_overview({})` (tedix.* on Connect): billing.get_billing_overview, billing.list_usage_resets, billing.use_usage_reset, billing.create_top_up_checkout to buy a top-up, billing.set_pay_as_you_go to turn on pay-as-you-go, discover.search, discover.describe and codemode.__runtime.",
+		"This month's Tedix credits are used up. These still run, each as one direct call such as `async () => billing.get_billing_overview({})` (tedix.* on Connect): billing.get_billing_overview, billing.list_usage_resets, billing.use_usage_reset, billing.create_top_up_checkout to buy a top-up, billing.set_pay_as_you_go to turn on pay-as-you-go or raise its limit, discover.search, discover.describe and codemode.__runtime.",
 	credits_set_aside: runtimeInferenceDenialReason("credits_set_aside"),
 	tedi_monthly_credit_cap_reached: runtimeInferenceDenialReason(
 		"tedi_monthly_credit_cap_reached",

@@ -102,7 +102,10 @@ test("a failed reply keeps a reason already written for a person", () => {
 test.each(RuntimeEntitlementDenialCodeSchema.options)(
 	"a reply refused with %s says why, not that the model is busy",
 	(code) => {
-		const reason = `${runtimeInferenceDenialMessage(code)} An organization owner can add one on Settings > Providers.`;
+		const reason = runtimeInferenceDenialMessage(
+			code,
+			"An organization owner can add one on Settings > Providers.",
+		);
 		expect(turnFailure(reason)).toEqual({ error: reason, errorKind: "other" });
 	},
 );

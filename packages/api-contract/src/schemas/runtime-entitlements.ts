@@ -7,6 +7,7 @@ import {
 import { JsonValueSchema } from "./common";
 import { OwnKeyFallbackSchema } from "./model-fallback";
 import { RuntimeEntitlementSchema } from "./runtime-entitlement-grants";
+import { formatEuroMicros } from "../utils/credit-pricing";
 
 export const RuntimeEntitlementUsageSourceSchema = z.enum([
 	"operator",
@@ -112,7 +113,7 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	subscription_inactive: "Your subscription needs attention.",
 	billing_period_inactive: "Your billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a top-up or turn on pay-as-you-go.",
+		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a credit pack, or turn on pay-as-you-go or raise its limit.",
 	credits_set_aside:
 		"The credits left are set aside for replies in progress. Credits they don't use come back when they end. Try again shortly.",
 	tedi_monthly_credit_cap_reached:
@@ -149,11 +150,20 @@ export function monthlyCreditCapPath(code: RuntimeEntitlementDenialCode) {
 	return null;
 }
 
-/** Shared by turn notices and the billing console; the code identifies the exact gate. */
+/**
+ * Shared by turn notices and the billing console; the code identifies the exact
+ * gate. A detail about used-up credits already names the limit and what to do
+ * about it, so it replaces the general advice.
+ */
 export function runtimeInferenceDenialMessage(
 	code: RuntimeEntitlementDenialCode,
+	detail = "",
 ): string {
-	return `${runtimeInferenceDenialReason(code)} (${code})`;
+	const reason =
+		detail && code === "monthly_credit_limit_reached"
+			? "There aren't enough Tedix credits left for this reply."
+			: runtimeInferenceDenialReason(code);
+	return `${reason} (${code})${detail ? ` ${detail}` : ""}`;
 }
 
 /**
@@ -178,6 +188,29 @@ export interface CreditRenewalPlan {
 	includedCredits?: number;
 }
 
+/** What a refusal for lack of credits can say about the organization's limit. */
+export interface CreditLimitFacts extends CreditRenewalPlan {
+	/** When the billing period ends and monthly limits start again. */
+	periodEnd?: string | null;
+	/** The monthly pay-as-you-go limit in EUR micros; null while it is off. */
+	payAsYouGoLimitMicros?: number | null;
+	/** Credits not used yet; absent when unknown. */
+	leftCredits?: number;
+}
+
+/** "on January 1, 2027 (UTC)", or in words without a readable period end. */
+function renewalDate(periodEnd: string | null | undefined): string {
+	const ms = periodEnd ? Date.parse(periodEnd) : Number.NaN;
+	return Number.isFinite(ms)
+		? `on ${new Date(ms).toLocaleDateString("en-US", {
+				timeZone: "UTC",
+				year: "numeric",
+				month: "long",
+				day: "numeric",
+			})} (UTC)`
+		: "when the next billing period starts";
+}
+
 /**
  * When used-up monthly credits and caps come back: the billing period end,
  * e.g. "Credits and caps renew on January 1, 2027 (UTC)." Without a readable
@@ -188,21 +221,63 @@ export function creditRenewalSentence(
 	periodEnd: string | null | undefined,
 	plan?: CreditRenewalPlan | null,
 ): string {
-	const ms = periodEnd ? Date.parse(periodEnd) : Number.NaN;
-	const when = Number.isFinite(ms)
-		? `on ${new Date(ms).toLocaleDateString("en-US", {
-				timeZone: "UTC",
-				year: "numeric",
-				month: "long",
-				day: "numeric",
-			})} (UTC)`
-		: null;
+	const when = renewalDate(periodEnd);
 	if (plan?.status === "trial")
-		return `Trial credits do not renew.${when ? ` The trial ends ${when}.` : ""}`;
-	const renew = `renew ${when ?? "when the next billing period starts"}.`;
+		return `Trial credits do not renew.${when.startsWith("on ") ? ` The trial ends ${when}.` : ""}`;
 	return plan?.includedCredits === 0
-		? `The plan includes no monthly credits. Only caps ${renew}`
-		: `Credits and caps ${renew}`;
+		? `The plan includes no monthly credits. Monthly limits start again ${when}.`
+		: `Credits and caps renew ${when}.`;
+}
+
+const counted = (credits: number) =>
+	`${credits.toLocaleString("en-US")} ${credits === 1 ? "credit" : "credits"}`;
+
+/**
+ * Why the organization's credits do not cover some work, what an owner can do
+ * and when the limit starts again. With pay-as-you-go on, its monthly limit is
+ * what was reached, so the text names that limit instead of offering to turn
+ * pay-as-you-go on.
+ */
+export function creditLimitDetail(
+	facts: CreditLimitFacts,
+	options: {
+		/** The fewest credits the refused work needed. */
+		neededCredits?: number;
+		/** The organization's own API key would pay for this work instead. */
+		ownKeyPays?: boolean;
+	} = {},
+): string {
+	const { leftCredits: left, payAsYouGoLimitMicros } = facts;
+	const { neededCredits: needed } = options;
+	const limit =
+		payAsYouGoLimitMicros == null
+			? null
+			: `pay-as-you-go limit of ${formatEuroMicros(payAsYouGoLimitMicros)}`;
+	const short =
+		left !== undefined && left > 0
+			? `Only ${counted(left)} ${left === 1 ? "is" : "are"} left${limit ? ` under the monthly ${limit}` : ""}${needed === undefined ? "" : `, and this needs at least ${needed.toLocaleString("en-US")}`}.`
+			: null;
+	const reached = limit
+		? (short ??
+			`The monthly ${limit} is reached${left === undefined ? ", or too little of it is left" : ""}.`)
+		: short;
+	const billing =
+		facts.status === "trial"
+			? "buy a credit pack in Billing"
+			: limit
+				? "raise the limit or buy a credit pack in Billing"
+				: "buy a credit pack or turn on pay-as-you-go in Billing";
+	const next = `An organization owner can ${billing}.${
+		options.ownKeyPays
+			? " On Settings > Providers, they can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer."
+			: ""
+	}`;
+	const renews = limit
+		? `The ${facts.includedCredits ? "plan's credits and the " : ""}pay-as-you-go limit ${facts.includedCredits ? "start" : "starts"} again ${renewalDate(facts.periodEnd)}.`
+		: facts.status !== "trial" && facts.includedCredits === 0
+			? "The plan includes no monthly credits."
+			: creditRenewalSentence(facts.periodEnd, facts);
+	return [reached, next, renews].filter(Boolean).join(" ");
 }
 
 /** Denials that lift when the billing period renews. */
@@ -212,6 +287,17 @@ export function isMonthlyCreditDenial(code: string): boolean {
 		code === "tedi_monthly_credit_cap_reached" ||
 		code === "member_monthly_credit_cap_reached"
 	);
+}
+
+/** What a chat reply refused by the monthly credits or a monthly cap adds. */
+export function creditLimitMessage(
+	code: string,
+	facts: CreditLimitFacts,
+	neededCredits?: number,
+): string {
+	return code === "monthly_credit_limit_reached"
+		? creditLimitDetail(facts, { neededCredits, ownKeyPays: true })
+		: creditRenewalSentence(facts.periodEnd, facts);
 }
 
 /**
@@ -245,6 +331,17 @@ export const AdmittedProviderRateSchema = z.strictObject({
 	cacheWriteMicrousdPerMillion: microusdPerMillion,
 });
 export type AdmittedProviderRate = z.infer<typeof AdmittedProviderRateSchema>;
+
+const creditCount = z.number().int().nonnegative();
+
+export const CreditShortfallSchema = z.object({
+	leftCredits: creditCount,
+	/** The fewest credits this call needs. */
+	neededCredits: creditCount,
+	/** The part of `neededCredits` that does not depend on the input's length. */
+	outputCredits: creditCount,
+});
+export type CreditShortfall = z.infer<typeof CreditShortfallSchema>;
 
 export const AuthorizeRuntimeInferenceResponseSchema = z
 	.discriminatedUnion("allowed", [
@@ -308,6 +405,11 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			allowed: z.literal(false),
 			code: RuntimeEntitlementDenialCodeSchema,
 			message: z.string().optional(),
+			/**
+			 * Set when a few credits are left, but fewer than this call needs.
+			 * The sender can tell whether a shorter conversation would fit.
+			 */
+			shortfall: CreditShortfallSchema.optional(),
 			entitlement: RuntimeEntitlementSchema.nullable(),
 		}),
 	])

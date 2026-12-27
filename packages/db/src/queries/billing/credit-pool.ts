@@ -13,6 +13,7 @@
  */
 
 import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
+import type { CreditLimitFacts } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import {
 	type AnyColumn,
@@ -536,6 +537,15 @@ export function creditPeriodIsOpen(
 	);
 }
 
+/** The monthly pay-as-you-go limit in EUR micros; null while it is off. */
+function payAsYouGoLimitMicros({
+	allowed,
+	enabled,
+	monthlyCapMicros,
+}: CreditPoolSnapshot["payAsYouGo"]): number | null {
+	return allowed && enabled ? monthlyCapMicros : null;
+}
+
 /** Credits not used yet, including any set aside for work in progress. */
 export function unspentCredits(
 	snapshot: Pick<
@@ -543,20 +553,39 @@ export function unspentCredits(
 		"remainingIncludedCredits" | "topUpCredits" | "payAsYouGo"
 	>,
 ): number {
-	const { allowed, enabled, monthlyCapMicros, spentMicros } =
-		snapshot.payAsYouGo;
+	const limitMicros = payAsYouGoLimitMicros(snapshot.payAsYouGo);
 	return (
 		snapshot.remainingIncludedCredits +
 		snapshot.topUpCredits +
-		(allowed && enabled && monthlyCapMicros !== null
-			? Math.max(
+		(limitMicros === null
+			? 0
+			: Math.max(
 					Math.trunc(
-						(monthlyCapMicros - spentMicros) / CREDIT_VALUE_EUR_MICROS,
+						(limitMicros - snapshot.payAsYouGo.spentMicros) /
+							CREDIT_VALUE_EUR_MICROS,
 					),
 					0,
-				)
-			: 0)
+				))
 	);
+}
+
+/** What a refusal tells the person about the limit that was reached. */
+export function creditLimitFacts(
+	snapshot: Pick<
+		CreditPoolSnapshot,
+		"periodEnd" | "status" | "includedCredits" | "payAsYouGo"
+	>,
+	leftCredits?: number,
+): CreditLimitFacts {
+	return {
+		periodEnd: snapshot.periodEnd,
+		status: snapshot.status,
+		includedCredits: snapshot.includedCredits,
+		payAsYouGoLimitMicros: payAsYouGoLimitMicros(snapshot.payAsYouGo),
+		...(leftCredits === undefined
+			? {}
+			: { leftCredits: Math.max(leftCredits, 0) }),
+	};
 }
 
 /** Why `credits` more credits cannot be admitted now, or null when they can. */

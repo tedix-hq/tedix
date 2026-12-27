@@ -162,7 +162,7 @@ function partialReply(turn: ChatTurn): boolean {
 
 /** Remove retry advice when neither Retry nor Continue is available. */
 function withoutRetryAdvice(line: string): string {
-	const kept = (line.match(/[^.!?]+[.!?]+/g) ?? [line])
+	const kept = (line.match(/.+?[.!?]+(?=\s|$)/gs) ?? [line])
 		.map((sentence) => sentence.trim())
 		.filter((sentence) => !/\btry again\b/i.test(sentence));
 	return kept.join(" ") || "This reply stopped.";

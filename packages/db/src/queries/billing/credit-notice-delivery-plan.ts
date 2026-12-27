@@ -9,6 +9,7 @@ import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import {
 	billingAccounts,
+	billingPlanVersions,
 	billingCreditNoticeDeliveries,
 	billingCreditNotices,
 	billingMemberCreditNotices,
@@ -20,6 +21,7 @@ import {
 	type PlanCreditNoticeDeliveriesResult,
 	creditNoticeDeliveryId,
 } from "./credit-notice-delivery-id";
+import { organizationNoticeMeasurable } from "./credit-notice-statements";
 import {
 	type CreditNoticeRecipient,
 	adminMembersQuery,
@@ -51,11 +53,19 @@ export async function planCreditNoticeDeliveries(
 				accountPeriodEnd: sql<string | null>`${billingAccounts.periodEnd}`.as(
 					"account_period_end",
 				),
+				measurable: organizationNoticeMeasurable(
+					billingAccounts,
+					billingPlanVersions,
+				).as("measurable"),
 			})
 			.from(billingCreditNotices)
 			.leftJoin(
 				billingAccounts,
 				eq(billingAccounts.organizationId, billingCreditNotices.organizationId),
+			)
+			.leftJoin(
+				billingPlanVersions,
+				eq(billingPlanVersions.id, billingAccounts.planVersionId),
 			)
 			.where(isNull(billingCreditNotices.deliveriesPlannedAt))
 			.orderBy(asc(billingCreditNotices.reachedAt))
@@ -100,7 +110,10 @@ export async function planCreditNoticeDeliveries(
 		notice.accountPeriodStart === notice.periodStart &&
 		notice.accountPeriodEnd !== null &&
 		notice.accountPeriodEnd > input.now;
-	const currentNotices = notices.filter(isCurrent);
+	// Without credits or a pay-as-you-go limit there is nothing to be 80% of.
+	const currentNotices = notices.filter(
+		(notice) => notice.measurable && isCurrent(notice),
+	);
 	const currentMemberNotices = memberNotices.filter(isCurrent);
 	result.stale =
 		result.notices - currentNotices.length - currentMemberNotices.length;

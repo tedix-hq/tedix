@@ -4,6 +4,8 @@
  * over the `MCP_SERVICE` binding's `wallet` RPC.
  */
 
+import type { CreditLimitFacts } from "./runtime-entitlements";
+
 export type WalletRefusalCode =
 	| "billing_not_configured"
 	| "subscription_inactive"
@@ -57,7 +59,13 @@ export type WalletHoldResult =
 			/** An earlier admission with the same key already holds these credits. */
 			replayed: boolean;
 	  }
-	| { allowed: false; code: WalletRefusalCode; budget?: WalletBudgetScope };
+	| {
+			allowed: false;
+			code: WalletRefusalCode;
+			budget?: WalletBudgetScope;
+			/** The limit behind a used-up month or a monthly cap. */
+			limit?: CreditLimitFacts;
+	  };
 
 /** Ask whether a turn no person started can still pay for its model calls. */
 export interface WalletTurnCreditsInput {
@@ -67,13 +75,10 @@ export interface WalletTurnCreditsInput {
 
 export type WalletTurnCreditsResult =
 	| { allowed: true }
-	| {
+	| ({
 			allowed: false;
 			code: WalletRefusalCode;
-			periodEnd: string;
-			status: string;
-			includedCredits: number;
-	  };
+	  } & CreditLimitFacts);
 
 /**
  * What an ended call used, by its own usage report. The hold shrinks to this
@@ -136,6 +141,7 @@ export type WalletMemberKeyAdmissionResult =
 	| {
 			allowed: false;
 			code: WalletRefusalCode | "pricing_unavailable";
+			limit?: CreditLimitFacts;
 	  };
 
 /** The MCP worker's internal RPC, reached only through a service binding. */

@@ -7,7 +7,7 @@ import {
 	CREDIT_NOTICE_THRESHOLDS,
 	type CreditNoticeThreshold,
 } from "@tedix/api-contract/utils/credit-pricing";
-import { and, eq, exists, sql } from "drizzle-orm";
+import { type AnyColumn, and, eq, exists, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import {
@@ -27,6 +27,45 @@ export interface CreditNoticeInput {
 	organizationId: string;
 	periodStart: string;
 	now: string;
+}
+
+type Columns<K extends string> = Record<K, AnyColumn>;
+
+/** Whether the organization has monthly credits or a pay-as-you-go limit to measure. */
+export function organizationNoticeMeasurable(
+	account: Columns<
+		"includedCreditsOverride" | "overageEnabled" | "hardSpendLimitMicros"
+	>,
+	plan: Columns<"includedMonthlyCredits" | "allowOverage">,
+): SQL<boolean> {
+	return sql<boolean>`(COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits}) > 0
+		OR COALESCE(${plan.allowOverage} AND ${account.overageEnabled} AND ${account.hardSpendLimitMicros} > 0, FALSE))`;
+}
+
+/**
+ * Whether the period's use reaches `threshold` percent of the organization's
+ * monthly credits. A plan without included credits has no such amount: its
+ * pay-as-you-go spend is measured against the monthly limit, and with
+ * pay-as-you-go off no percentage is ever reached.
+ */
+export function organizationNoticeReached(
+	threshold: number | AnyColumn,
+	total: Columns<
+		"aiCredits" | "codeRunCredits" | "serviceCredits" | "paygChargeMicros"
+	>,
+	account: Columns<
+		"includedCreditsOverride" | "overageEnabled" | "hardSpendLimitMicros"
+	>,
+	plan: Columns<"includedMonthlyCredits" | "allowOverage">,
+): SQL<boolean> {
+	const included = sql`COALESCE(${account.includedCreditsOverride}, ${plan.includedMonthlyCredits})`;
+	return sql<boolean>`CASE WHEN ${included} > 0
+		THEN (${total.aiCredits} + ${total.codeRunCredits} + ${total.serviceCredits}) * 100
+			>= ${threshold} * ${included}
+		ELSE COALESCE(${plan.allowOverage} AND ${account.overageEnabled}
+			AND ${account.hardSpendLimitMicros} > 0
+			AND ${total.paygChargeMicros} * 100 >= ${threshold} * ${account.hardSpendLimitMicros}, FALSE)
+		END`;
 }
 
 /**
@@ -69,8 +108,12 @@ export function buildCreditNoticeStatements(
 									.from(billingCreditConsumptions)
 									.where(eq(billingCreditConsumptions.id, input.id)),
 							),
-							sql`(${total.aiCredits} + ${total.codeRunCredits} + ${total.serviceCredits}) * 100
-								>= ${threshold} * COALESCE(${noticeAccount.includedCreditsOverride}, ${noticePlan.includedMonthlyCredits})`,
+							organizationNoticeReached(
+								threshold,
+								total,
+								noticeAccount,
+								noticePlan,
+							),
 						),
 					),
 			)

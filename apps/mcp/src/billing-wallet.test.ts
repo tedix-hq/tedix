@@ -40,9 +40,15 @@ const getCreditPoolSnapshot = vi.fn(async () => snapshot);
 const postWalletFlush = vi.fn(async (_db: unknown, _input: unknown) => {});
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => {
-	const { creditPeriodIsOpen, creditRefusalReason, unspentCredits } =
+	const {
+		creditLimitFacts,
+		creditPeriodIsOpen,
+		creditRefusalReason,
+		unspentCredits,
+	} =
 		(await importOriginal()) as typeof import("@tedix/db/queries/billing/credit-pool");
 	return {
+		creditLimitFacts,
 		creditPeriodIsOpen,
 		creditRefusalReason,
 		getCreditPoolSnapshot,
@@ -144,7 +150,7 @@ describe("billing wallet", () => {
 		});
 		for (const eventId of ["run-1", "run-2"])
 			wallet.settle({ eventId, anonymousLoads: 1, namedLoads: 0 });
-		expect(await wallet.charge(member("run-3"))).toEqual({
+		expect(await wallet.charge(member("run-3"))).toMatchObject({
 			allowed: false,
 			code: "monthly_credit_limit_reached",
 		});
@@ -177,7 +183,7 @@ describe("billing wallet", () => {
 		});
 		// The Tedix call ended and used its credit: now the cap itself refuses.
 		wallet.reportHold({ holdId: "hold-tedix", providerCostMicros: 1_000 });
-		expect(await onOwnKey("three")).toEqual({
+		expect(await onOwnKey("three")).toMatchObject({
 			allowed: false,
 			code: "member_monthly_credit_cap_reached",
 		});
@@ -211,7 +217,7 @@ describe("billing wallet", () => {
 		const setAside = { allowed: false, code: "credits_set_aside" };
 		// Nothing is used, yet one credit too little refuses the call.
 		capped(44);
-		expect(await hold("above", 45, "tedi-1")).toEqual(refused);
+		expect(await hold("above", 45, "tedi-1")).toMatchObject(refused);
 		capped(45);
 		expect(await hold("equal", 45, "tedi-1")).toMatchObject({ allowed: true });
 		// A repeated request replays its hold; a second call has no room.
@@ -301,12 +307,12 @@ describe("billing wallet", () => {
 
 		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, ...left(0) });
 		wallet.refresh();
-		expect(await Promise.all([hold("spent-1", 1), hold("spent-2", 1)])).toEqual(
-			[
-				{ allowed: false, code: "monthly_credit_limit_reached" },
-				{ allowed: false, code: "monthly_credit_limit_reached" },
-			],
-		);
+		expect(
+			await Promise.all([hold("spent-1", 1), hold("spent-2", 1)]),
+		).toMatchObject([
+			{ allowed: false, code: "monthly_credit_limit_reached" },
+			{ allowed: false, code: "monthly_credit_limit_reached" },
+		]);
 	});
 
 	// Production, 27 Dec 2026: 18 of 100 trial credits were left and every
@@ -333,7 +339,11 @@ describe("billing wallet", () => {
 				periodStart: snapshot.periodStart,
 			});
 		const setAside = { allowed: false, code: "credits_set_aside" };
-		const used = { allowed: false, code: "monthly_credit_limit_reached" };
+		const used = {
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			limit: { periodEnd: snapshot.periodEnd, leftCredits: 1 },
+		};
 		expect(pending().replyCredits).toBeNull();
 
 		// Parallel replies share the 18 credits; only one of them fits.
@@ -350,7 +360,7 @@ describe("billing wallet", () => {
 		expect(await reply("two")).toMatchObject({ allowed: true, credits: 16 });
 		// It uses 15 (USD 0.081), so 1 credit is free: too few for any reply.
 		await wallet.settleHold({ holdId: "hold-two", providerCostMicros: 81_000 });
-		expect(await Promise.all([reply("three"), reply("four")])).toEqual([
+		expect(await Promise.all([reply("three"), reply("four")])).toMatchObject([
 			used,
 			used,
 		]);
@@ -440,6 +450,7 @@ describe("billing wallet", () => {
 			periodEnd: snapshot.periodEnd,
 			status: snapshot.status,
 			includedCredits: snapshot.includedCredits,
+			payAsYouGoLimitMicros: null,
 		};
 		// A member's costly call says nothing about background turns.
 		expect(await hold("person", 90, "member-1")).toMatchObject({

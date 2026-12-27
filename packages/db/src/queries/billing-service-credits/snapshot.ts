@@ -29,6 +29,8 @@ export interface BillingServiceCreditSnapshot {
 	periodEnd: string;
 	/** Credits the plan (or the operator override) includes each month. */
 	includedCredits: number;
+	/** The monthly pay-as-you-go limit in EUR micros; null while it is off. */
+	payAsYouGoLimitMicros: number | null;
 	/** Credits this service used this period. */
 	usedCredits: number;
 	reservedCredits: number;
@@ -174,6 +176,11 @@ export async function getBillingServiceCreditSnapshot(
 			periodStart: capacity.periodStart,
 			periodEnd: capacity.periodEnd,
 			includedCredits: capacity.includedCredits,
+			payAsYouGoLimitMicros: sql<
+				number | null
+			>`CASE WHEN ${capacity.paygEnabled} THEN ${capacity.paygCapMicros} END`.as(
+				"pay_as_you_go_limit_micros",
+			),
 			availableCredits: capacity.availableCredits,
 			enabled: service.enabled,
 			monthlyCreditLimit: service.monthlyCreditLimit,
@@ -197,6 +204,7 @@ export async function getBillingServiceCreditSnapshot(
 		periodStart: String(row.periodStart),
 		periodEnd: String(row.periodEnd),
 		includedCredits: Number(row.includedCredits),
+		payAsYouGoLimitMicros: nullable(row.payAsYouGoLimitMicros),
 		usedCredits: Number(row.serviceUsed ?? 0),
 		reservedCredits: Number(row.serviceReserved ?? 0),
 		availableCredits: Math.max(Number(row.availableCredits ?? 0), 0),

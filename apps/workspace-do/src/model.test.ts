@@ -883,6 +883,48 @@ test("a credit refusal is exposed to chat without retrying admission or contacti
 	);
 });
 
+test("a refusal names the conversation's length only when a new chat would fit", async () => {
+	captureRequests(completion);
+	const detail =
+		"Only 15 credits are left under the monthly pay-as-you-go limit of €1, and this needs at least 19. An organization owner can raise the limit or buy a credit pack in Billing. On Settings > Providers, they can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. The pay-as-you-go limit starts again on January 27, 2027 (UTC).";
+	const refusal = async (earlier: Context["messages"], leftCredits: number) => {
+		const admitted = admission(() => ({
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			message: detail,
+			shortfall: { leftCredits, neededCredits: 19, outputCredits: 2 },
+			entitlement: null,
+		}));
+		const model = createWorkspaceModel(workersEnv, attribution, admitted.port);
+		await model
+			.stream({
+				systemPrompt: "Be brief.",
+				messages: [
+					...earlier,
+					{ role: "user", content: "Hello", timestamp: 3 },
+				],
+			})
+			.result();
+		// What the chat shows, after its check for text written for a person.
+		return turnFailure(model.admissionRefusal?.() ?? "").error;
+	};
+	const earlier: Context["messages"] = [
+		{
+			role: "user",
+			content: "An earlier question. ".repeat(4_000),
+			timestamp: 1,
+		},
+	];
+	const long = await refusal(earlier, 15);
+	expect(long).toContain("This conversation is long");
+	expect(long).toContain("Start a new chat");
+	expect(long).toEndWith(detail);
+	const short = await refusal([], 15);
+	expect(short).not.toContain("conversation");
+	expect(short).toEndWith(detail);
+	expect(await refusal(earlier, 1)).not.toContain("conversation");
+});
+
 test("the default resolves a Workers AI catalog ref and falls back when the chosen model is unavailable", () => {
 	const offered = [
 		{ id: "azure-openai/gpt-6.1-sol", label: "Sol" },

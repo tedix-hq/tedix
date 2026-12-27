@@ -25,12 +25,12 @@ const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
  * markup or names of internal services. A credit or plan refusal ends with
  * its gate in brackets and counts.
  */
-function readsAsPlainText(error: string): boolean {
+function readsAsPlainText(error: string, maxChars = 300): boolean {
 	const text = error.replace(/\s*\([a-z_]+\)/g, "").trim();
 	return (
 		/^[A-Z]/.test(text) &&
 		/[.!?]$/.test(text) &&
-		text.length <= 300 &&
+		text.length <= maxChars &&
 		!/[{}<>_"]|^\d{3}\b|\b\w+Error\b|https?:\/\/|\bD1\b|\bDB\b|\bSQL\b|\bquery\b|Connection error|Durable Object|executor/i.test(
 			text,
 		)
@@ -71,6 +71,9 @@ function turnErrorKind(error: string): TurnErrorKind {
 	return "other";
 }
 
+/** A refusal names the limit, what to do about it and when it starts again. */
+const DENIAL_DETAIL_CHARS = 800;
+
 /**
  * Why a reply failed, as the chat shows it. A provider or database error
  * becomes one plain sentence by its kind; the recorded error stays on the
@@ -83,12 +86,17 @@ export function turnFailure(error: string): {
 } {
 	const denial = readRuntimeInferenceDenial(error);
 	if (denial) {
-		const message = runtimeInferenceDenialMessage(denial.code);
+		const plain =
+			denial.detail &&
+			readsAsPlainText(
+				denial.detail.replaceAll(" > ", " "),
+				DENIAL_DETAIL_CHARS,
+			);
 		return {
-			error:
-				denial.detail && readsAsPlainText(denial.detail.replaceAll(" > ", " "))
-					? `${message} ${denial.detail}`
-					: message,
+			error: runtimeInferenceDenialMessage(
+				denial.code,
+				plain ? denial.detail : "",
+			),
 			errorKind: "other",
 		};
 	}

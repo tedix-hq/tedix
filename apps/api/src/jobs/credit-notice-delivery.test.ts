@@ -128,10 +128,13 @@ describe("credit notice delivery", () => {
 		}
 	});
 
-	it("never says credits come back on a plan that includes none", async () => {
+	it("on a plan without credits, sends the pay-as-you-go notice and nothing while that is off", async () => {
 		const { engine, db, env, sent } = await seed();
 		await engine.exec(
 			"UPDATE billing_plan_versions SET included_monthly_credits=0 WHERE id='test-plan'",
+		);
+		await engine.exec(
+			"UPDATE billing_accounts SET overage_enabled=true, hard_spend_limit_micros=1000000",
 		);
 		await deliverCreditNotices(env, db, NOW);
 		const { rows } = await engine.query<{ card: string }>(
@@ -143,9 +146,20 @@ describe("credit notice delivery", () => {
 		];
 		expect(messages).toHaveLength(4);
 		for (const message of messages) {
-			expect(message).toContain("plan without monthly credits");
-			expect(message).not.toMatch(/month resets|renew/);
+			expect(message).toContain(
+				"80% of this month's pay-as-you-go limit of €1",
+			);
+			expect(message).toContain("Raise the limit or buy a credit pack");
+			expect(message).not.toMatch(/turn on|month resets|renew/);
 		}
+
+		const off = await seed();
+		await off.engine.exec(
+			"UPDATE billing_plan_versions SET included_monthly_credits=0 WHERE id='test-plan'",
+		);
+		await deliverCreditNotices(off.env, off.db, NOW);
+		expect(off.sent).toEqual([]);
+		expect(await off.cards()).toEqual([]);
 	});
 
 	it("does not schedule a resend when only the sent mark fails", async () => {

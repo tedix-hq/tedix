@@ -3,7 +3,7 @@
  * 100%: the same words on the Deck card and in the email.
  */
 
-import type { CreditNoticeThreshold } from "./credit-pricing";
+import { type CreditNoticeThreshold, formatEuroMicros } from "./credit-pricing";
 
 /** Settings › Billing › Usage in Tedix OS. */
 export const CREDIT_NOTICE_PATH = "/admin/billing";
@@ -25,13 +25,16 @@ export interface OrganizationCreditNoticeCopy extends CreditNoticeCopy {
 
 /**
  * Only a paid plan with included credits gets them back when the month resets.
- * Trial credits are given once, and a trial cannot turn on pay-as-you-go.
+ * Trial credits are given once, and a trial cannot turn on pay-as-you-go. On a
+ * plan without included credits the percentage is of the pay-as-you-go limit.
  */
 export function creditNoticeCopy(input: {
 	threshold: CreditNoticeThreshold;
 	organizationName?: string | null;
 	status: string;
 	includedCredits: number;
+	/** The monthly pay-as-you-go limit in EUR micros; null while it is off. */
+	payAsYouGoLimitMicros: number | null;
 }): OrganizationCreditNoticeCopy {
 	const who = input.organizationName?.trim() || "Your organization";
 	const trial = input.status === "trial";
@@ -39,15 +42,19 @@ export function creditNoticeCopy(input: {
 		? "buy a credit pack"
 		: "buy a credit pack or turn on pay-as-you-go";
 	const next = `${nextStep.charAt(0).toUpperCase()}${nextStep.slice(1)} to keep working.`;
-	if (input.includedCredits === 0) {
-		const subject = `${who} is on a plan without monthly credits`;
-		const costOfWaiting =
-			"Tedis and tool runs pause when no pack credits or pay-as-you-go room is left.";
+	if (input.includedCredits === 0 && input.payAsYouGoLimitMicros !== null) {
+		const subject = `${who} has used ${input.threshold}% of this month's pay-as-you-go limit of ${formatEuroMicros(input.payAsYouGoLimitMicros)}`;
+		const raise = "raise the pay-as-you-go limit or buy a credit pack";
+		const until = "until the limit starts again next month";
+		const pause =
+			input.threshold === 100
+				? `Tedis and tool runs now pause ${until}, unless a credit pack covers them.`
+				: `At 100%, tedis and tool runs pause ${until}, unless a credit pack covers them.`;
 		return {
 			subject,
-			story: `${subject}. ${costOfWaiting} ${next}`,
-			nextStep,
-			costOfWaiting,
+			story: `${subject}. ${pause} Raise the limit or buy a credit pack to keep working.`,
+			nextStep: raise,
+			costOfWaiting: pause,
 		};
 	}
 	const subject = `${who} has used ${input.threshold}% of ${trial ? "its trial" : "this month's"} credits`;

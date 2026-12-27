@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import type { WalletTurnCreditsResult } from "@tedix/api-contract/schemas/billing-wallet";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
-	creditRenewalSentence,
+	creditLimitMessage,
 	type CheckTurnCreditsInput,
 	type CheckTurnCreditsResponse,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -38,7 +38,7 @@ export async function checkTurnCredits(input: {
 		}) as Promise<WalletTurnCreditsResult>,
 	]);
 	if (tedixCreditsOff(policy) || wallet.allowed) return { allowed: true };
-	const { code, periodEnd } = wallet;
+	const { code } = wallet;
 	if (
 		code !== "monthly_credit_limit_reached" &&
 		code !== "tedi_monthly_credit_cap_reached"
@@ -47,6 +47,6 @@ export async function checkTurnCredits(input: {
 	return {
 		allowed: false,
 		code,
-		message: creditRenewalSentence(periodEnd, wallet),
+		message: creditLimitMessage(code, wallet),
 	};
 }

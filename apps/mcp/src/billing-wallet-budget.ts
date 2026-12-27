@@ -5,7 +5,12 @@ import type {
 	WalletRefusalCode,
 } from "@tedix/api-contract/schemas/billing-wallet";
 import {
+	type CreditLimitFacts,
+	isMonthlyCreditDenial,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
 	type CreditPoolSnapshot,
+	creditLimitFacts,
 	creditRefusalReason,
 	unspentCredits,
 } from "@tedix/db/queries/billing/credit-pool";
@@ -24,6 +29,8 @@ export type WalletRefusal = {
 	code: WalletRefusalCode;
 	budget?: CreditBudget;
 	spentMicros?: number;
+	/** The limit behind a used-up month or a monthly cap. */
+	limit?: CreditLimitFacts;
 };
 
 export function walletMemberUsedCredits(
@@ -81,13 +88,16 @@ export function walletRefusal(
 	nowMs: number,
 	budgets: CreditBudget[],
 ): WalletRefusal | null {
-	const poolRefusal = (usedOnly: boolean) =>
-		creditRefusalReason(livePool(db, snapshot, subject, nowMs, usedOnly), {
-			now: new Date(nowMs).toISOString(),
-			credits,
-		});
-	if (poolRefusal(false))
-		return { code: poolRefusal(true) ?? "credits_set_aside" };
+	const call = { now: new Date(nowMs).toISOString(), credits };
+	const pool = (usedOnly: boolean) =>
+		livePool(db, snapshot, subject, nowMs, usedOnly);
+	if (creditRefusalReason(pool(false), call)) {
+		const unspent = pool(true);
+		const code = creditRefusalReason(unspent, call) ?? "credits_set_aside";
+		return isMonthlyCreditDenial(code)
+			? { code, limit: creditLimitFacts(snapshot, unspent.availableCredits) }
+			: { code };
+	}
 	for (const budget of budgets) {
 		// An alert-only budget never refuses; it is only told about.
 		if (budget.mode !== "stop") continue;

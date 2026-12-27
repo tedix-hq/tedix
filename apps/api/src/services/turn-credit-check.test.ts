@@ -60,3 +60,19 @@ it("lets the turn reach admission while Tedix credits are switched off", async (
 	mocks.policy.mockResolvedValue({ tedixCredits: "off" });
 	expect(await check()).toEqual({ allowed: true });
 });
+
+it("names the reached pay-as-you-go limit and the next billing period", async () => {
+	mocks.wallet.mockResolvedValue({
+		allowed: false,
+		code: "monthly_credit_limit_reached",
+		periodEnd: "2027-01-27T00:00:00.000Z",
+		status: "active",
+		includedCredits: 0,
+		payAsYouGoLimitMicros: 1_000_000,
+	});
+	const result = await check();
+	const message = result.allowed ? "" : result.message;
+	expect(message).toContain("pay-as-you-go limit of €1");
+	expect(message).toContain("starts again on January 27, 2027 (UTC)");
+	expect(message).not.toContain("turn on pay-as-you-go");
+});

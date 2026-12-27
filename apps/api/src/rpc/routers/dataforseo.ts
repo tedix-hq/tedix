@@ -1,5 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
+	creditLimitDetail,
 	creditRenewalSentence,
 	runtimeInferenceDenialReason,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -162,7 +163,7 @@ function mapCreditDenial(
 			"SEO research is unavailable because the tenant subscription is inactive.",
 		billing_period_inactive:
 			"SEO research is unavailable outside the active billing period.",
-		monthly_credit_limit_reached: `This month's Tedix credits are used up. ${renews} An organization owner can buy a top-up or turn on pay-as-you-go in Billing.`,
+		monthly_credit_limit_reached: `There aren't enough Tedix credits left for this SEO request. ${creditLimitDetail(snapshot ?? {})}`,
 		tedi_monthly_credit_cap_reached: `${runtimeInferenceDenialReason("tedi_monthly_credit_cap_reached")} ${renews}`,
 		member_monthly_credit_cap_reached: `${runtimeInferenceDenialReason("member_monthly_credit_cap_reached")} ${renews}`,
 		service_disabled: "SEO research is disabled for this tenant.",

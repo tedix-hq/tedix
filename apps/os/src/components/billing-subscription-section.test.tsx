@@ -92,6 +92,24 @@ describe("a plan out of credits", () => {
 		expect(usage!.text).not.toContain("Renews");
 	});
 
+	it("names a reached pay-as-you-go limit and when it starts again, and its 80% notice", () => {
+		const payAsYouGo = { enabled: true, monthlyCapMicros: 1_000_000 };
+		for (const { alert } of outOfCredits("active", 0, {
+			periodEnd: "2099-01-27T00:00:00.000Z",
+			payAsYouGo: { ...payAsYouGo, spentMicros: 1_000_000 },
+		})) {
+			expect(alert).toContain("pay-as-you-go limit of €1 is reached");
+			expect(alert).toContain("starts again on January 27, 2099");
+			expect(alert).not.toContain("turn on pay-as-you-go");
+		}
+		const [usage] = outOfCredits("active", 0, {
+			notices: [{ threshold: 80, reachedAt: "2026-12-27T00:00:00.000Z" }],
+			payAsYouGo: { ...payAsYouGo, spentMicros: 800_000 },
+			replyCredits: null,
+		});
+		expect(usage!.alert).toBe("80% of the €1 pay-as-you-go limit is used");
+	});
+
 	it("stays quiet on such a plan while pack credits are left", () => {
 		for (const { alert } of outOfCredits("active", 0, { topUpCredits: 400 }))
 			expect(alert).toBeNull();

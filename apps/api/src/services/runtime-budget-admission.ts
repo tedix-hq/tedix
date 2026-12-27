@@ -2,10 +2,12 @@ import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 import { walletRpc } from "../lib/wallet-rpc";
 import {
-	creditRenewalSentence,
+	type CreditLimitFacts,
+	creditLimitMessage,
 	isMonthlyCreditDenial,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
+	creditLimitFacts,
 	creditRefusalReason,
 	getCreditPoolSnapshot,
 } from "@tedix/db/queries/billing/credit-pool";
@@ -51,25 +53,35 @@ const MIN_OUTPUT_TOKENS = 1_024;
 /** Chat replies ask for at least this much output; titles and labels ask for less. */
 const REPLY_OUTPUT_TOKENS = 4_096;
 
+/** A refusal, with what the wallet or the pool knows about the limit it met. */
+type BudgetDecision =
+	| Extract<RuntimeBudgetDecision, { allowed: true }>
+	| (Extract<RuntimeBudgetDecision, { allowed: false }> & {
+			limit?: CreditLimitFacts;
+			neededCredits?: number;
+	  });
+
 /**
- * {@link decideRuntimeBudget}, with a credit or cap refusal saying what the
- * next billing period renews, and when.
+ * {@link decideRuntimeBudget}, with a credit or cap refusal saying which limit
+ * was reached, what to do and when it starts again.
  */
 export async function authorizeRuntimeBudget(
 	input: Parameters<typeof decideRuntimeBudget>[0],
 ): Promise<RuntimeBudgetDecision> {
 	const decision = await decideRuntimeBudget(input);
-	if (decision.allowed || !isMonthlyCreditDenial(decision.code))
-		return decision;
+	if (decision.allowed) return decision;
+	const { limit, neededCredits, ...refusal } = decision;
+	if (!isMonthlyCreditDenial(refusal.code)) return refusal;
+	// A plan assigned until a date ends the entitlement before the billing
+	// period, so the wallet's period end is the renewal date.
+	const facts = limit ?? {
+		periodEnd: refusal.entitlement?.effectivePeriod.endsAt,
+		status: refusal.entitlement?.status,
+		includedCredits: refusal.entitlement?.limits.includedMonthlyCredits,
+	};
 	return {
-		...decision,
-		message: creditRenewalSentence(
-			decision.entitlement?.effectivePeriod.endsAt,
-			decision.entitlement && {
-				status: decision.entitlement.status,
-				includedCredits: decision.entitlement.limits.includedMonthlyCredits,
-			},
-		),
+		...refusal,
+		message: creditLimitMessage(refusal.code, facts, neededCredits),
 	};
 }
 
@@ -105,7 +117,7 @@ async function decideRuntimeBudget(input: {
 	preflightOnly?: boolean;
 	/** Reads already started for this organization, tedi and settlement mode. */
 	reads?: InferenceReads;
-}): Promise<RuntimeBudgetDecision> {
+}): Promise<BudgetDecision> {
 	const mode = resolveBillingSettlementMode(input.env);
 	if (mode !== input.request.settlementMode) {
 		throw new Error(
@@ -280,7 +292,14 @@ async function decideRuntimeBudget(input: {
 		}
 		const refusal = creditRefusalReason(snapshot, { now, credits });
 		done(refusal ?? "allowed_preflight");
-		if (refusal) return { allowed: false, code: refusal, entitlement };
+		if (refusal)
+			return {
+				allowed: false,
+				code: refusal,
+				entitlement,
+				limit: creditLimitFacts(snapshot, snapshot.availableCredits),
+				neededCredits: credits,
+			};
 		return {
 			allowed: true,
 			settlementMode: mode,
@@ -333,7 +352,12 @@ async function decideRuntimeBudget(input: {
 			holdMs = Date.now() - holdAt;
 			if (!member.allowed) {
 				done(member.code);
-				return { allowed: false, code: member.code, entitlement };
+				return {
+					allowed: false,
+					code: member.code,
+					entitlement,
+					limit: member.limit,
+				};
 			}
 		}
 		reserveMs = Date.now() - reserveAt;
@@ -363,6 +387,7 @@ async function decideRuntimeBudget(input: {
 	const holdAt = Date.now();
 	const { estimatedOutputTokens } = input.request;
 	const spendsLastCredits = Boolean(input.capsOutput && input.request.userId);
+	const leastOutputTokens = Math.min(MIN_OUTPUT_TOKENS, estimatedOutputTokens);
 	const requestHold = async (acceptSetAside: boolean) =>
 		(await wallet.wallet(input.request.organizationId, "hold", {
 			organizationId: input.request.organizationId,
@@ -373,9 +398,7 @@ async function decideRuntimeBudget(input: {
 			credits: quote.credits,
 			...(spendsLastCredits
 				? {
-						minCredits: quote.creditsFor(
-							Math.min(MIN_OUTPUT_TOKENS, estimatedOutputTokens),
-						),
+						minCredits: quote.creditsFor(leastOutputTokens),
 						acceptSetAside,
 						reply: estimatedOutputTokens >= REPLY_OUTPUT_TOKENS,
 					}
@@ -418,7 +441,29 @@ async function decideRuntimeBudget(input: {
 	if (!hold.allowed) {
 		reserveMs = Date.now() - reserveAt;
 		done(hold.code);
-		return { allowed: false, code: hold.code, entitlement };
+		const neededCredits = spendsLastCredits
+			? quote.creditsFor(leastOutputTokens)
+			: quote.credits;
+		const leftCredits = hold.limit?.leftCredits;
+		return {
+			allowed: false,
+			code: hold.code,
+			entitlement,
+			limit: hold.limit,
+			neededCredits,
+			...(hold.code === "monthly_credit_limit_reached" && leftCredits
+				? {
+						shortfall: {
+							leftCredits,
+							neededCredits,
+							outputCredits: quote.creditsFor(
+								spendsLastCredits ? leastOutputTokens : estimatedOutputTokens,
+								0,
+							),
+						},
+					}
+				: {}),
+		};
 	}
 	const maxOutputTokens =
 		spendsLastCredits && hold.credits < quote.credits

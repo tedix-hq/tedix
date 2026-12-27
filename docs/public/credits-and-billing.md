@@ -126,8 +126,10 @@ expire soonest.
 
 Tedix tells you once each month when your organization has used 80% of its
 included credits, and again at 100%. The notice appears under **This month**
-at the top of **Billing**. If your plan includes no credits, the message says so
-and tells you how to add some.
+at the top of **Billing**. If your plan includes no credits, the notices measure
+your [pay-as-you-go limit](#pay-as-you-go-with-a-monthly-cap) instead. With
+pay-as-you-go off there is nothing to measure, so no notice is sent, and
+**Billing** shows **Add credits to use AI**.
 
 ## Credits set aside for replies in progress
 
@@ -150,7 +152,8 @@ limits the length of the answer to that. A long answer can then stop early.
 A reply starts only when the credits left cover your message and a short
 answer. When they do not, chat says so, and **Billing** shows **Too few credits
 left to start a reply** with the same ways to continue. Long chats need more
-credits to start, so a new chat can still work when a long one does not.
+credits to start, so a new chat can still work when a long one does not. The
+chat tells you when that is the case.
 
 ## What happens when credits run out
 
@@ -158,8 +161,9 @@ When any included credits and pack credits are used up, new work that uses
 credits stops. Work starts again when:
 
 - an owner buys a credit pack,
-- an owner turns on pay-as-you-go, or
-- the next billing month starts, only if your plan includes monthly credits.
+- an owner turns on pay-as-you-go or raises its monthly cap, or
+- the next billing month starts, if your plan includes monthly credits or
+  pay-as-you-go is on. The message gives the date.
 
 During a trial, buy a credit pack to continue. Pay-as-you-go needs a plan, and
 trial credits do not renew.

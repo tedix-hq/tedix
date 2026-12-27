@@ -321,7 +321,7 @@ do not use come back when they end, and after ten minutes at the latest.
 
 **Verify:** **Set aside** in **Billing** goes down, and the reply runs.
 
-### `This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached)`
+### `There aren't enough Tedix credits left for this reply. (monthly_credit_limit_reached)`
 
 **Cause:** Your organization has no credits left from its plan or from credit
 packs, or too few for the reply, and pay-as-you-go is off or has reached its
@@ -334,8 +334,11 @@ message. A program that is only one literal tool call, such as
 `discover.search({ query: "gmail" })`, skips that sandbox, so it can still
 return results unless the tool itself uses credits. Tedi turns stop at
 their next model call. In chat, the tedi shows a longer notice that starts with
-"I couldn't complete that turn. This month's Tedix credits are used up." and
-says whether credits renew, and when. Retrying does not help until credits are available
+"I couldn't complete that turn. There aren't enough Tedix credits left for this
+reply." It names the pay-as-you-go limit if that was reached, and says when it or
+your plan's credits start again. If only the length of the conversation is in the
+way, it says to start a new chat. Tool runs say "This month's Tedix credits are
+used up." instead. Retrying does not help until credits are available
 again.
 
 **What still works:** Everyone in the organization can still sign in and open
@@ -355,8 +358,9 @@ someone with that permission can:
   with a monthly cap, or raise the cap if it was reached.
 
 If your plan includes monthly credits, they renew at the start of the next
-billing month. Solo, Startup, Agency, Enterprise and Group include none, and
-trial credits do not renew, so waiting does not help there.
+billing month, and so does a pay-as-you-go cap. Solo, Startup, Agency, Enterprise and Group include none, and
+trial credits do not renew, so without pay-as-you-go waiting does not help
+there.
 A message that names `tedi_monthly_credit_cap_reached` or
 `member_monthly_credit_cap_reached` is a different limit: an admin set a cap
 for that tedi or member. Ask an organization owner or admin to change it in

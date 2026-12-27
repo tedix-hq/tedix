@@ -13,13 +13,19 @@ import {
 	billingCreditNotices,
 	billingMemberCreditTopUps,
 	billingCreditUsageTotals,
+	billingPlanVersions,
 } from "../../schema-pg/core";
+import { organizationNoticeReached } from "./credit-notice-statements";
 
 export interface CreditNoticeRow {
 	threshold: CreditNoticeThreshold;
 	reachedAt: string;
 }
 
+/**
+ * The period's notices that its use still reaches: raising the pay-as-you-go
+ * limit takes one back.
+ */
 export async function listCreditNotices(
 	db: DbClient,
 	input: { organizationId: string; periodStart: string },
@@ -30,10 +36,39 @@ export async function listCreditNotices(
 			reachedAt: billingCreditNotices.reachedAt,
 		})
 		.from(billingCreditNotices)
+		.innerJoin(
+			billingCreditUsageTotals,
+			and(
+				eq(
+					billingCreditUsageTotals.organizationId,
+					billingCreditNotices.organizationId,
+				),
+				eq(
+					billingCreditUsageTotals.periodStart,
+					billingCreditNotices.periodStart,
+				),
+				eq(billingCreditUsageTotals.subjectKind, "organization"),
+				eq(billingCreditUsageTotals.subjectKey, "organization"),
+			),
+		)
+		.innerJoin(
+			billingAccounts,
+			eq(billingAccounts.organizationId, billingCreditNotices.organizationId),
+		)
+		.innerJoin(
+			billingPlanVersions,
+			eq(billingPlanVersions.id, billingAccounts.planVersionId),
+		)
 		.where(
 			and(
 				eq(billingCreditNotices.organizationId, input.organizationId),
 				eq(billingCreditNotices.periodStart, input.periodStart),
+				organizationNoticeReached(
+					billingCreditNotices.threshold,
+					billingCreditUsageTotals,
+					billingAccounts,
+					billingPlanVersions,
+				),
 			),
 		)
 		.orderBy(asc(billingCreditNotices.threshold));

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	AuthorizeRuntimeInferenceInputSchema,
+	creditLimitDetail,
 	creditRenewalSentence,
 } from "./runtime-entitlements";
 const request = {
@@ -43,11 +44,34 @@ it("promises renewed credits only where the plan includes them", () => {
 	expect(
 		creditRenewalSentence(end, { status: "active", includedCredits: 0 }),
 	).toBe(
-		"The plan includes no monthly credits. Only caps renew on January 10, 2027 (UTC).",
+		"The plan includes no monthly credits. Monthly limits start again on January 10, 2027 (UTC).",
 	);
 	expect(
 		creditRenewalSentence(end, { status: "trial", includedCredits: 100 }),
 	).toBe(
 		"Trial credits do not renew. The trial ends on January 10, 2027 (UTC).",
 	);
+});
+
+it("names the reached pay-as-you-go limit and its next start instead of offering to turn it on", () => {
+	const facts = {
+		periodEnd: "2027-01-27T00:00:00.000Z",
+		status: "active",
+		includedCredits: 0,
+		payAsYouGoLimitMicros: 1_000_000,
+	};
+	expect(creditLimitDetail({ ...facts, leftCredits: 0 })).toBe(
+		"The monthly pay-as-you-go limit of €1 is reached. An organization owner can raise the limit or buy a credit pack in Billing. The pay-as-you-go limit starts again on January 27, 2027 (UTC).",
+	);
+	expect(
+		creditLimitDetail(
+			{ ...facts, payAsYouGoLimitMicros: 12_500_000, leftCredits: 15 },
+			{ neededCredits: 19 },
+		),
+	).toContain(
+		"Only 15 credits are left under the monthly pay-as-you-go limit of €12.50, and this needs at least 19.",
+	);
+	const off = creditLimitDetail({ ...facts, payAsYouGoLimitMicros: null });
+	expect(off).toContain("turn on pay-as-you-go");
+	expect(off).not.toContain("2027");
 });

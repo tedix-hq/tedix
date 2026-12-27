@@ -78,6 +78,7 @@ export async function deliverCreditNoticeDeckCard(
 					organizationName: delivery.organizationName,
 					status: delivery.accountStatus,
 					includedCredits: delivery.includedCredits,
+					payAsYouGoLimitMicros: delivery.payAsYouGoLimitMicros,
 				})
 			: null;
 	const copy =

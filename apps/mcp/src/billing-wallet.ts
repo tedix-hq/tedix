@@ -18,9 +18,13 @@ import {
 	DYNAMIC_WORKER_COST_USD_MICROS,
 	aiCreditsForProviderCost,
 } from "@tedix/api-contract/utils/credit-pricing";
+import type { CreditLimitFacts } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { creditPeriodIsOpen } from "@tedix/db/queries/billing/credit-pool";
+import {
+	creditLimitFacts,
+	creditPeriodIsOpen,
+} from "@tedix/db/queries/billing/credit-pool";
 import { postWalletFlush } from "@tedix/db/queries/billing/wallet-flush";
 import { deliverCreditBudgetAlert } from "@tedix/db/queries/work-items/credit-budget-alerts";
 import {
@@ -370,9 +374,7 @@ export class BillingWallet {
 			? {
 					allowed: false,
 					code: denied.code,
-					periodEnd: snapshot.periodEnd,
-					status: snapshot.status,
-					includedCredits: snapshot.includedCredits,
+					...creditLimitFacts(snapshot),
 				}
 			: { allowed: true };
 	}
@@ -419,12 +421,13 @@ export class BillingWallet {
 					(credits ?? 1) >
 				memberCap;
 			if (overCap(false))
-				return {
-					allowed: false,
-					code: overCap(true)
-						? "member_monthly_credit_cap_reached"
-						: "credits_set_aside",
-				};
+				return overCap(true)
+					? {
+							allowed: false,
+							code: "member_monthly_credit_cap_reached",
+							limit: creditLimitFacts(snapshot),
+						}
+					: { allowed: false, code: "credits_set_aside" };
 			if (credits === null)
 				return { allowed: false, code: "pricing_unavailable" };
 		}
@@ -554,9 +557,15 @@ export class BillingWallet {
 		allowed: false;
 		code: WalletRefusalCode;
 		budget?: WalletBudgetScope;
+		limit?: CreditLimitFacts;
 	}> {
-		const { budget, spentMicros } = refusal;
-		if (!budget) return { allowed: false, code: refusal.code };
+		const { budget, spentMicros, limit } = refusal;
+		if (!budget)
+			return {
+				allowed: false,
+				code: refusal.code,
+				...(limit ? { limit } : {}),
+			};
 		if (
 			budget.limitMicros > 0 &&
 			budget.alertedPercent < 100 &&

@@ -49,10 +49,15 @@ export function CreditsPausedAlert({
 	const left = availableCredits(credits);
 	const trial = account.status === "trial";
 	const noneIncluded = credits.includedCredits === 0;
+	const { enabled, monthlyCapMicros } = credits.payAsYouGo;
+	const limit =
+		enabled && monthlyCapMicros !== null
+			? formatBillingAmount(monthlyCapMicros, "eur")
+			: null;
 	// Without an active plan, buying credits is refused and would not help.
 	if (noneIncluded && !trial && account.status !== "active") return null;
 	const payAsYouGo = credits.payAsYouGo.enabled
-		? "raise your pay-as-you-go cap"
+		? "raise your pay-as-you-go limit"
 		: "turn on pay-as-you-go";
 	return (
 		<Alert
@@ -82,19 +87,23 @@ export function CreditsPausedAlert({
 				{tooLow
 					? "Too few credits left to start a reply"
 					: noneIncluded
-						? "Add credits to use AI"
+						? limit
+							? "Pay-as-you-go limit reached"
+							: "Add credits to use AI"
 						: trial
 							? "Your trial credits are used up"
 							: "Your organization is out of credits"}
 			</AlertTitle>
 			<AlertDescription>
 				{tooLow
-					? `The latest chat reply needed at least ${formatCredits(credits.replyCredits ?? 0)} to start, and ${formatCredits(left)} ${left === 1 ? "is" : "are"} left. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers, or turn Tedix credits off there so chat uses Claude Code on your own computer.`
-					: noneIncluded
-						? `The ${plan.name} plan includes no AI credits, so AI chat and other work that uses credits is stopped. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers.`
-						: trial
-							? "New work that uses credits has stopped. Trial credits do not renew. To continue, buy a credit pack."
-							: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, buy a credit pack or ${payAsYouGo}.`}
+					? `The latest chat reply needed at least ${formatCredits(credits.replyCredits ?? 0)} to start, and ${formatCredits(left)} ${left === 1 ? "is" : "are"} left. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers, or turn Tedix credits off there so chat uses Claude Code on your own computer. A new chat can need fewer credits than a long one.`
+					: noneIncluded && limit
+						? `The monthly pay-as-you-go limit of ${limit} is reached, so AI chat and other work that uses credits is stopped. The limit starts again on ${formatResetDate(credits.periodEnd, true)}. To continue now, ${payAsYouGo} or buy a credit pack. You can also add your organization's own API key on Settings > Providers.`
+						: noneIncluded
+							? `The ${plan.name} plan includes no AI credits, so AI chat and other work that uses credits is stopped. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers.`
+							: trial
+								? "New work that uses credits has stopped. Trial credits do not renew. To continue, buy a credit pack."
+								: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, buy a credit pack or ${payAsYouGo}.`}
 			</AlertDescription>
 		</Alert>
 	);
@@ -114,13 +123,21 @@ function CreditNoticeAlert({
 			<CreditsPausedAlert overview={overview} onAddCredits={onAddCredits} />
 		);
 	const notice = latestCreditNotice(credits);
-	// A plan without included credits has none to use up.
-	if (
-		!notice ||
-		credits.includedCredits === 0 ||
-		Date.parse(credits.periodEnd) <= Date.now()
-	)
-		return null;
+	if (!notice || Date.parse(credits.periodEnd) <= Date.now()) return null;
+	// A plan without included credits is measured against its pay-as-you-go limit.
+	if (credits.includedCredits === 0) {
+		const { enabled, monthlyCapMicros } = credits.payAsYouGo;
+		if (!enabled || monthlyCapMicros === null) return null;
+		return (
+			<Alert variant="warning" data-credit-notice={notice.threshold}>
+				<AlertTitle>
+					{notice.threshold}% of the{" "}
+					{formatBillingAmount(monthlyCapMicros, "eur")} pay-as-you-go limit is
+					used
+				</AlertTitle>
+			</Alert>
+		);
+	}
 	if (notice.threshold === 100) {
 		return (
 			<Alert variant="warning" data-credit-notice="100">
