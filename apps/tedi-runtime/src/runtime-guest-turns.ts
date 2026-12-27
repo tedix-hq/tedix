@@ -4,6 +4,7 @@ import { guestToolCatalog } from "./guest-tool-catalog";
 import { guestToolRun, guestTurnLearn } from "./guest-turn";
 import type { GuestTurnHost } from "./guest-turn-host";
 import {
+	type GuestBrowserTakeoverInput,
 	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
@@ -23,6 +24,8 @@ interface RuntimeGuestHost extends GuestTurnHost {
 	getSystemPrompt: AgentTediDO["getSystemPrompt"];
 	getGuestSystemPrompt?: () => string | undefined;
 	cognitiveAddenda: AgentTediDO["cognitiveAddenda"];
+	/** Carries control links: for the person's panel, never for the model. */
+	operatorTakeoverStatus(approvalRequestId: string): Promise<unknown>;
 }
 
 /**
@@ -51,6 +54,12 @@ export function guestTurnHost(parent: AgentTediDO): RuntimeGuestHost {
 				null,
 				null,
 				chat,
+			),
+		operatorTakeoverStatus: (approvalRequestId) =>
+			parent["browserTakeoverStatus"](
+				approvalRequestId,
+				parent.state.budgets?.browserBudgetDaily ?? 50,
+				"operator",
 			),
 		scheduleGuestReminder: (input, sessionKey, reminder) =>
 			guestReminderCron(parent["cronHost"](), input, sessionKey, reminder),
@@ -152,6 +161,24 @@ export const runtimeGuestTurns = {
 		return withCoreStore(
 			this.env,
 			() => guestToolRun.call(this, input, viewer),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	},
+
+	/** Read here because the handoff lives in the object that ran the turn. */
+	async guestBrowserTakeover(
+		this: RuntimeGuestHost,
+		input: GuestBrowserTakeoverInput,
+	) {
+		return withCoreStore(
+			this.env,
+			async () => {
+				await this.ensureIdentity({
+					tediId: input.tediId,
+					orgId: input.organizationId,
+				});
+				return this.operatorTakeoverStatus(input.approvalRequestId);
+			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	},

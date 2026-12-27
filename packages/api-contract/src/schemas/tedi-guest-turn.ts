@@ -156,3 +156,10 @@ export type GuestTurnLearnInput = z.input<typeof GuestTurnLearnInputSchema>;
 export type GuestTurnLearnResult =
 	| { accepted: true }
 	| { accepted: false; reason: string };
+
+/** The person's own view of a browser handoff that a workspace chat started. */
+export interface GuestBrowserTakeoverInput {
+	tediId: string;
+	organizationId: string;
+	approvalRequestId: string;
+}

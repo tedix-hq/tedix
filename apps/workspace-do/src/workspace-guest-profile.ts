@@ -5,20 +5,15 @@ import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborator
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { guestMayUseMemory } from "./guest-memory";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { TediGuestService } from "./tedi";
+import { type GuestProfile, tediStub } from "./tedi-stub";
 import type { TurnRow } from "./workspace-chat-rows";
 
 const SLOW_GUEST_PROFILE_MS = 4_000;
-
-export interface GuestProfile {
-	systemPrompt: string;
-	addenda: string;
-}
 
 export class GuestProfileError extends Error {}
 
@@ -26,20 +21,6 @@ export class GuestProfileError extends Error {}
 function fallback(reason: string) {
 	return { note: `Answered by the workspace agent: ${reason}` };
 }
-
-/** A tedi's own object as a guest turn calls it. */
-type TediObject = TediGuestService & {
-	guestProfile(input: {
-		tediId: string;
-		organizationId: string;
-		sessionKey: string;
-		userText: string;
-		trust: "trusted" | "untrusted";
-		personaOnly?: true;
-		compact?: true;
-		turnId?: string;
-	}): Promise<GuestProfile>;
-};
 
 interface GuestProfileHost {
 	readonly env: WorkspaceEnv;
@@ -163,7 +144,10 @@ export function createWorkspaceGuestProfile(
 				});
 			const rpcStartedAt = Date.now();
 			stage = "profile_rpc";
-			const profile = await tediService(tedi.isolateAgentId).guestProfile({
+			const profile = await tediStub(
+				host.env,
+				tedi.isolateAgentId,
+			).guestProfile({
 				tediId,
 				organizationId: scope.organizationId,
 				sessionKey: `workspace:${scope.workspaceId}`,
@@ -199,15 +183,6 @@ export function createWorkspaceGuestProfile(
 				{ cause: error },
 			);
 		}
-	}
-
-	/** The guest calls on a tedi's own object. */
-	function tediService(isolateAgentId: string): TediObject {
-		return durableObjectStubByName(
-			host.env.TEDI_AGENT,
-			host.env,
-			isolateAgentId,
-		) as unknown as TediObject;
 	}
 
 	/**
@@ -265,7 +240,7 @@ export function createWorkspaceGuestProfile(
 				conversationId: turn.conversation_id,
 				othersCanOpen: !onlySender,
 			},
-			service: tediService(tedi.isolateAgentId),
+			service: tediStub(host.env, tedi.isolateAgentId),
 		};
 	}
 

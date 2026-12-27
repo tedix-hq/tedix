@@ -21,6 +21,7 @@ import type {
 	OutputQuery,
 	OutputQueryResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { MemoryOwnerScope } from "@tedix/api-contract/schemas/memory-graph";
 import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
 import type {
@@ -42,6 +43,7 @@ import { OrganizationServiceRpc } from "./organization-service-rpc";
 import { fetchInternalWorkspace } from "./workspace-http";
 import { outputQuery } from "./workspace-output-rpc";
 import { rehearseStorageRecovery } from "./workspace-recovery-rpc";
+import { tediStub } from "./tedi-stub";
 import { personChatsStub, workspaceStub } from "./workspace-service-stubs";
 
 /** Loaded with the first memory call: it brings the whole database schema. */
@@ -428,6 +430,16 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 		},
 	) {
 		return workspaceStub(this.env, scope).decideApproval(scope, input);
+	}
+	/**
+	 * A browser handoff a workspace chat started, for the person taking over.
+	 * The API authorizes that person; the answer can carry control links.
+	 */
+	readBrowserTakeover(
+		isolateAgentId: string,
+		input: GuestBrowserTakeoverInput,
+	): Promise<unknown> {
+		return tediStub(this.env, isolateAgentId).guestBrowserTakeover(input);
 	}
 	/** WebSocket subscribe and MCP: forwarded with the scope headers set by the caller. */
 	override fetch(request: Request): Promise<Response> {

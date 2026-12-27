@@ -22,6 +22,7 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { dailyLogHasWork } from "./runtime-memory-daily-log";
 import { PageToolBroker } from "@tedix/chat-transport/page-tool-broker";
 import {
+	type GuestBrowserTakeoverInput,
 	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
@@ -663,6 +664,12 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			this.guestTurnHost(),
 			input,
 			viewer,
+		);
+	}
+	async guestBrowserTakeover(input: GuestBrowserTakeoverInput) {
+		return runtimeGuestTurns.guestBrowserTakeover.call(
+			this.guestTurnHost(),
+			input,
 		);
 	}
 	async guestTurnLearn(input: GuestTurnLearnInput) {

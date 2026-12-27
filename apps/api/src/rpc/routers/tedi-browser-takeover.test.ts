@@ -1,4 +1,4 @@
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, ORPCError } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi-browser-policy";
@@ -13,6 +13,13 @@ const mocks = vi.hoisted(() => ({
 	login: vi.fn(),
 	audit: vi.fn(),
 	update: vi.fn(),
+	access: vi.fn(),
+}));
+vi.mock("../../services/workspace-collaborator-access", async (original) => ({
+	...(await original<
+		typeof import("../../services/workspace-collaborator-access")
+	>()),
+	requireWorkspaceCollaboratorAccess: mocks.access,
 }));
 vi.mock("@tedix/db/queries/approval-reads", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/approval-reads")>()),
@@ -122,6 +129,63 @@ describe("fresh takeover links", () => {
 			tediId,
 			orgId,
 		);
+	});
+	it("reads a workspace chat's handoff where the chat ran, for people who may open that workspace", async () => {
+		mocks.get.mockResolvedValue({
+			...row,
+			payload: {
+				...payload,
+				workspaceBrowserKey: "chat-key",
+				workspaceId: "workspace-1",
+			},
+		});
+		mocks.getTedi.mockResolvedValue({
+			id: tediId,
+			organizationId: orgId,
+			slug: "example-worker",
+			isolateAgentId: "example-object",
+		});
+		const readBrowserTakeover = vi.fn(async () => ({
+			status: "pending",
+			sameSession: true,
+			targets: [
+				{ targetId: "tab-1", url: "https://live.browser.run/ui/view?fresh=1" },
+			],
+		}));
+		const scoped = context();
+		Object.assign(scoped.env, { WORKSPACE_RUNTIME: { readBrowserTakeover } });
+		const client = createRouterClient(tediApprovalsContractRouter, {
+			context: scoped,
+		});
+		mocks.access.mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
+		await expect(client.getBrowserTakeoverStatus({ id })).rejects.toMatchObject(
+			{ code: "NOT_FOUND" },
+		);
+		mocks.access.mockResolvedValueOnce({
+			workspace: { id: "workspace-1", organizationId: "another-org" },
+		});
+		await expect(client.getBrowserTakeoverStatus({ id })).rejects.toMatchObject(
+			{ code: "NOT_FOUND" },
+		);
+		expect(readBrowserTakeover).not.toHaveBeenCalled();
+
+		mocks.access.mockResolvedValue({
+			workspace: { id: "workspace-1", organizationId: orgId },
+		});
+		await expect(
+			client.getBrowserTakeoverStatus({ id }),
+		).resolves.toMatchObject({ sameSession: true });
+		expect(mocks.access).toHaveBeenLastCalledWith(
+			expect.anything(),
+			"workspace-1",
+			"app.chat",
+		);
+		expect(readBrowserTakeover).toHaveBeenCalledWith("example-object", {
+			tediId,
+			organizationId: orgId,
+			approvalRequestId: id,
+		});
+		expect(mocks.status).not.toHaveBeenCalled();
 	});
 	it("does not touch the runtime for a cross-org request", async () => {
 		mocks.get.mockResolvedValue({ ...row, orgId: "another-org" });
