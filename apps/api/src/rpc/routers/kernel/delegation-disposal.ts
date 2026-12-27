@@ -20,6 +20,7 @@ import type { BaseContext } from "../../orpc";
 import type { DelegatedStopClassification } from "./delegated-stop";
 import type { DeclaredDelegationOutcome } from "./delegation-outcome";
 import { HOME_DELEGATION_REVIEW_SOURCE } from "./delegation-approver";
+import { wakeRunnerForHandedOverWork } from "./delegation-runner-wake";
 import {
 	classifyTerminalDelegation,
 	type DelegationAttemptResult,
@@ -325,6 +326,11 @@ export async function disposeDelegationWorkItem(
 					)
 						throw error;
 				}
+				await wakeRunnerForHandedOverWork(context, {
+					organizationId: input.organizationId,
+					tediId: input.delegatedTediId,
+					workItemId: item.id,
+				});
 				return {
 					...result,
 					outcome: "cancelled",
