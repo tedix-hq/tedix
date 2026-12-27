@@ -37,10 +37,60 @@ function readVisit(key: string): Visit | null {
 	}
 }
 
+const seenKey = (viewerId: string, workspaceId: string) =>
+	`tedix.chat.seen.v1:${JSON.stringify([viewerId, workspaceId])}`;
+
+function readSeen(key: string): string[] {
+	try {
+		const value = JSON.parse(localStorage.getItem(key) ?? "null");
+		return Array.isArray(value) ? value : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Remembers the replies that finished in the chat on screen, so a later visit
+ * does not count them as new. The visit position alone is older than they are.
+ * `shown` must not turn true before the Brief's visit starts, or a reply from
+ * while the person was away would count as watched.
+ */
+export function useRememberSeenReplies(
+	workspaceId: string,
+	state: WorkspaceChatState,
+	shown: boolean,
+) {
+	const { conversationId, turns, viewerId } = state;
+	const ready = shown && state.conversationsLoaded;
+	useEffect(() => {
+		if (!ready || !viewerId || document.hidden) return;
+		const key = seenKey(viewerId, workspaceId);
+		const seen = readSeen(key);
+		const added = turns.filter(
+			(turn) =>
+				turn.conversationId === conversationId &&
+				turn.replyDone &&
+				!seen.includes(turn.turnId),
+		);
+		if (!added.length) return;
+		try {
+			localStorage.setItem(
+				key,
+				JSON.stringify(
+					[...seen, ...added.map((turn) => turn.turnId)].slice(-200),
+				),
+			);
+		} catch {
+			// Without storage the reply is only counted again.
+		}
+	}, [conversationId, ready, turns, viewerId, workspaceId]);
+}
+
 async function changedActivity(
 	workspaceId: string,
 	previous: Visit | null,
 	viewerIds: ReadonlySet<string>,
+	seen: ReadonlySet<string>,
 ) {
 	const files = new Map<string, Change>();
 	const chats = new Map<string, number>();
@@ -67,7 +117,11 @@ async function changedActivity(
 					label: `Updated · ${item.title || "File"}`,
 					href: `/outputs/${encodeURIComponent(item.entityId)}`,
 				});
-			} else if (item.conversationId && previous.at) {
+			} else if (
+				item.conversationId &&
+				previous.at &&
+				!seen.has(item.entityId)
+			) {
 				chats.set(
 					item.conversationId,
 					(chats.get(item.conversationId) ?? 0) + 1,
@@ -178,10 +232,11 @@ async function loadVisit(
 	state: WorkspaceChatState,
 	previous: Visit | null,
 	viewerIds: ReadonlySet<string>,
+	seen: ReadonlySet<string>,
 ) {
 	const at = new Date().toISOString();
 	const [{ seq, files, chats }, { work, changes }] = await Promise.all([
-		changedActivity(workspaceId, previous, viewerIds),
+		changedActivity(workspaceId, previous, viewerIds, seen),
 		changedWork(state, previous, viewerIds),
 	]);
 	const decisions = state.waiting.map((request) => request.approvalId);
@@ -238,6 +293,10 @@ export function useWorkspaceChatReturn(
 			if (!key || document.hidden) return;
 			const previous = readVisit(key);
 			const state = currentState();
+			// Read now: the chat adds what this load shows right afterwards.
+			const seen = new Set(
+				readSeen(seenKey(state.viewerId ?? "", workspaceId)),
+			);
 			void queryClient
 				.fetchQuery(userProfileQueryOptions())
 				.then(({ id }) =>
@@ -246,6 +305,7 @@ export function useWorkspaceChatReturn(
 						state,
 						previous,
 						new Set([id, state.viewerId ?? id]),
+						seen,
 					),
 				)
 				.then(({ visit, changes }) => {

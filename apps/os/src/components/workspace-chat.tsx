@@ -32,6 +32,7 @@ import type { FillComposer } from "./composer-input-controls";
 import { Composer } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
+import { useRememberSeenReplies } from "./workspace-chat-return";
 import { WorkspaceModelPicker } from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
@@ -279,6 +280,14 @@ export function WorkspaceChat({
 		placeholder,
 		label: composerLabel,
 	};
+	useRememberSeenReplies(
+		workspaceId,
+		state,
+		!listOpen &&
+			connected &&
+			!catchingUp &&
+			state.conversationId === conversationId,
+	);
 	const brief = (
 		<WorkspaceChatBrief
 			key={JSON.stringify([workspaceId, state.viewerId, conversationId])}

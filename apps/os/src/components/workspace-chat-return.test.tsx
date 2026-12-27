@@ -6,6 +6,7 @@ import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
+import { useRememberSeenReplies } from "./workspace-chat-return";
 
 const api = vi.hoisted(() => ({
 	readBrief: async () => new Promise<never>(() => {}),
@@ -41,6 +42,12 @@ function Brief({
 	viewerId: string;
 	state: typeof initial;
 }) {
+	// The chat owns this and renders the Brief, as here.
+	useRememberSeenReplies(
+		workspaceId,
+		{ ...state, viewerId, conversationsLoaded: true },
+		true,
+	);
 	return (
 		<QueryClientProvider client={client}>
 			<WorkspaceChatBrief
@@ -290,4 +297,66 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 	} finally {
 		hidden.mockRestore();
 	}
+});
+
+it("counts a reply from while the person was away, not one they watched", async () => {
+	const reply = (turnId: string, seq: number) => ({
+		workspaceId: "team",
+		kind: "run",
+		conversationId: "chat",
+		entityId: turnId,
+		seq,
+		actor: { kind: "service", id: "workspace_object" },
+	});
+	const answered = (turnId: string, seq: number) =>
+		[
+			{
+				type: "turn.started",
+				conversationId: "chat",
+				turnId,
+				seq,
+				at,
+				text: "Ask",
+				authorKind: "person",
+				authorId: "alex",
+			},
+			{
+				type: "assistant.done",
+				conversationId: "chat",
+				turnId,
+				seq: seq + 1,
+				at,
+				messageId: turnId,
+				text: "Done",
+			},
+		] as const;
+	const listed = {
+		...initialWorkspaceChatState("chat"),
+		conversations: [
+			{ id: "chat", title: "Planning", lastTurnAt: at, updatedAt: at },
+		],
+	};
+	api.activity.mockResolvedValue({ items: [], next: null });
+	await visit("alex", "team", listed);
+	const watched = applyWorkspaceChatEvents(listed, [...answered("seen", 1)]);
+	// The same visit stays open while the reply finishes.
+	await act(async () =>
+		root.render(
+			<Brief
+				key={visitNumber}
+				workspaceId="team"
+				viewerId="alex"
+				state={watched}
+			/>,
+		),
+	);
+	const away = applyWorkspaceChatEvents(watched, [...answered("away", 3)]);
+	api.activity.mockResolvedValue({
+		items: [reply("away", 2), reply("seen", 1)],
+		next: null,
+	});
+	await visit("alex", "team", away);
+	expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(
+		"1 new message",
+	);
 });
