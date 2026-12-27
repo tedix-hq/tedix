@@ -100,7 +100,10 @@ export interface SavedTurnPage {
 	next?: { objectId: string; after: string };
 }
 
-/** The same in each of these workspaces, one after the other. */
+/** Most of the time goes to waking a store, so several wake together. */
+const STORES_AT_ONCE = 25;
+
+/** The same in each of these workspaces, reported in the order given. */
 export async function countSavedTurns(
 	env: WorkspaceEnv,
 	objectIds: string[],
@@ -113,24 +116,36 @@ export async function countSavedTurns(
 		storesRead: 0,
 		storesUnavailable: 0,
 	};
-	for (const [index, objectId] of objectIds.entries()) {
-		let at: string | undefined = index === 0 ? after : "";
-		while (at !== undefined) {
-			if (Date.now() > deadline)
-				return { ...page, next: { objectId, after: at } };
-			try {
-				const store = namespace.get(
-					durableObjectIdFromString(env.WORKSPACE, env, objectId),
-				) as unknown as WorkspaceRpc;
-				const { counts, next } = await store.savedTurnCounts(at);
-				for (const key of Object.keys(counts) as (keyof SavedTurnCounts)[])
-					page.counts[key] += counts[key];
-				at = next;
-				if (at === undefined) page.storesRead++;
-			} catch {
-				page.storesUnavailable++;
-				at = undefined;
+	const read = async (objectId: string, from: string) => {
+		try {
+			const store = namespace.get(
+				durableObjectIdFromString(env.WORKSPACE, env, objectId),
+			) as unknown as WorkspaceRpc;
+			return await store.savedTurnCounts(from);
+		} catch {
+			return null;
+		}
+	};
+	for (let start = 0; start < objectIds.length; start += STORES_AT_ONCE) {
+		const group = objectIds.slice(start, start + STORES_AT_ONCE);
+		if (Date.now() > deadline)
+			return { ...page, next: { objectId: group[0]!, after: "" } };
+		const first = await Promise.all(
+			group.map((id, at) => read(id, start + at === 0 ? after : "")),
+		);
+		for (const [at, objectId] of group.entries()) {
+			let part = first[at] ?? null;
+			while (part) {
+				for (const key of Object.keys(part.counts) as (keyof SavedTurnCounts)[])
+					page.counts[key] += part.counts[key];
+				if (part.next === undefined) break;
+				// The stores behind this one are not counted yet; they are read again.
+				if (Date.now() > deadline)
+					return { ...page, next: { objectId, after: part.next } };
+				part = await read(objectId, part.next);
 			}
+			if (part) page.storesRead++;
+			else page.storesUnavailable++;
 		}
 	}
 	return page;

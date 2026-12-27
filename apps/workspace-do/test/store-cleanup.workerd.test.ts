@@ -299,17 +299,19 @@ test("a saved chat turn still parses after the clean-up, without the quoted answ
 			storage.sql.exec("SELECT source_key FROM withheld_records").toArray(),
 		).toEqual([{ source_key: `${quoting}:0` }, { source_key: `${quoting}:1` }]);
 	});
-	expect(await countSavedTurns(testEnv, [ws.id.toString()])).toEqual({
-		counts: {
-			chats: 0,
-			savedTurns: 2,
-			unreadable: 1,
-			unreadableRunning: 0,
-			unavailable: 0,
+	expect(await countSavedTurns(testEnv, ["invalid", ws.id.toString()])).toEqual(
+		{
+			counts: {
+				chats: 0,
+				savedTurns: 2,
+				unreadable: 1,
+				unreadableRunning: 0,
+				unavailable: 0,
+			},
+			storesRead: 1,
+			storesUnavailable: 1,
 		},
-		storesRead: 1,
-		storesUnavailable: 0,
-	});
+	);
 });
 
 test("a failed version write rolls back the schema upgrade", async () => {
