@@ -569,11 +569,22 @@ Bun.serve<Socket["data"]>({
 				{ status: url.pathname === "/health" ? 200 : 404 },
 			);
 		const workspaceId = decodeURIComponent(match[1]!);
+		const exists = url.searchParams.get("exists");
+		if (exists !== null)
+			return Response.json(
+				exists
+					.split(",")
+					.filter((id) => workspace(workspaceId).conversations.has(id)),
+			);
 		const parent = url.searchParams.get("sideChatParentId");
 		if (parent)
 			return Response.json(
 				[...workspace(workspaceId).conversations.values()]
-					.filter((row) => row.sideChatParentId === parent && !row.archivedAt)
+					.filter(
+						(row) =>
+							row.sideChatParentId === parent &&
+							(url.searchParams.get("archived") === "1" || !row.archivedAt),
+					)
 					.map(({ id, title }) => ({ id, title })),
 			);
 		const after = Number(url.searchParams.get("after"));

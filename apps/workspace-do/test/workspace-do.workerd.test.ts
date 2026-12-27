@@ -10569,6 +10569,20 @@ describe("managing conversations", () => {
 		expect(await siblings.json()).toEqual([
 			expect.objectContaining({ id: conversationId }),
 		]);
+		// The chat list shows a side chat only when its parent is not among these.
+		const existing = await ws.fetch(
+			new Request(
+				`https://workspace.test/conversations?exists=${conversationId},gone`,
+				{
+					headers: {
+						"X-Workspace-Org": privateScope.organizationId,
+						"X-Workspace-Id": privateScope.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				},
+			),
+		);
+		expect(await existing.json()).toEqual([conversationId]);
 		await send(reopened, conversationId, "After reload", {}, "tedi1");
 		await send(
 			reopened,

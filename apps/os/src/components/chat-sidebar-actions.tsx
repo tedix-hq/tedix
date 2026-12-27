@@ -13,6 +13,7 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
+import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
 import { Text } from "@/components/kumo/text";
 import { copyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
@@ -62,6 +63,7 @@ export function useConversationActions({
 	const [deleteTarget, setDeleteTarget] = useState<HomeConversation | null>(
 		null,
 	);
+	const sideChats = useSideChatsToDelete(deleteTarget?.id ?? null);
 	const [moveTarget, setMoveTarget] = useState<{
 		workspaceId: string;
 		conversationId: string;
@@ -109,10 +111,12 @@ export function useConversationActions({
 		onSettled: afterChange,
 	});
 	const remove = useMutation({
-		mutationFn: (input: { conversationId: string }) =>
-			changeConversation({ type: "delete", ...input }, () =>
+		mutationFn: async (input: { conversationId: string }) => {
+			await sideChats.deleteSideChats();
+			await changeConversation({ type: "delete", ...input }, () =>
 				osApi.kernelRuntime.deleteConversation(input),
-			),
+			);
+		},
 		onSuccess: (_output, variables) => {
 			setDeleteTarget(null);
 			if (variables.conversationId === activeConversationId) onSelect(null);
@@ -291,13 +295,15 @@ export function useConversationActions({
 				title="Delete conversation"
 				description={
 					deleteTarget
-						? `“${conversationTitle(deleteTarget)}” and its messages are permanently deleted. ${parseTediChatConversationId(deleteTarget.id) ? "Files saved in the workspace stay there." : "Anything still working is stopped first. Accepted Work stays on the board."} You can’t undo this.`
+						? `“${conversationTitle(deleteTarget)}” and its messages are permanently deleted. ${parseTediChatConversationId(deleteTarget.id) ? "Files saved in the workspace stay there." : "Anything still working is stopped first. Accepted Work stays on the board."} You can’t undo this.${sideChats.note}`
 						: null
 				}
 				confirmLabel="Delete"
 				pendingLabel="Deleting…"
 				destructive
 				isPending={remove.isPending}
+				confirmDisabled={sideChats.checking || sideChats.error !== null}
+				error={sideChats.error}
 				onConfirm={() => {
 					if (deleteTarget) remove.mutate({ conversationId: deleteTarget.id });
 				}}

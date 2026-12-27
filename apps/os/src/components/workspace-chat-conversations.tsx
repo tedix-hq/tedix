@@ -25,11 +25,13 @@ import {
 } from "@/components/kumo/tooltip";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { useOlderConversations } from "@/components/use-older-chats";
+import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
 import {
 	changeOlderConversation,
 	olderChatsQueryKey,
 } from "@/lib/recent-workspace-chats-cache";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { cn } from "@/lib/utils";
@@ -185,6 +187,9 @@ export function ConversationList({
 	const agentRuns = agentsListedElsewhere ? agentConversations(all) : [];
 	const [query, setQuery] = useState("");
 	const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
+	const sideChats = useSideChatsToDelete(
+		deleting ? tediChatConversationId(workspaceId, deleting.id) : null,
+	);
 	const archivedCount = conversations.filter((row) => row.archivedAt).length;
 	const viewingArchived = showArchived && archivedCount > 0;
 	const searched = query.trim().toLowerCase();
@@ -337,18 +342,26 @@ export function ConversationList({
 						confirmLabel="Delete"
 						description={
 							deleting
-								? `“${deleting.title ?? UNTITLED}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.`
+								? `“${deleting.title ?? UNTITLED}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.${sideChats.note}`
 								: null
 						}
 						destructive
-						isPending={false}
+						isPending={sideChats.deleting}
+						confirmDisabled={sideChats.checking || sideChats.error !== null}
+						error={sideChats.error ?? sideChats.deleteError}
 						onConfirm={() => {
-							if (deleting)
-								change?.({
-									type: "delete_conversation",
-									conversationId: deleting.id,
-								});
-							setDeleting(null);
+							void sideChats.deleteSideChats().then(
+								() => {
+									if (deleting)
+										change?.({
+											type: "delete_conversation",
+											conversationId: deleting.id,
+										});
+									setDeleting(null);
+								},
+								// The dialog shows why.
+								() => {},
+							);
 						}}
 						onOpenChange={(open) => {
 							if (!open) setDeleting(null);

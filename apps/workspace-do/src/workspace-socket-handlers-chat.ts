@@ -114,13 +114,31 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 	/** The list's next page after the rows a tab already shows. */
 	function olderConversations(scope: WorkspaceScope, url: URL): Response {
 		host.bindScope(scope);
+		// Which of these conversations still exist: a side chat whose parent is
+		// gone is listed on its own.
+		const asked = url.searchParams.get("exists");
+		if (asked !== null) {
+			const ids = asked.split(",");
+			if (ids.length > 100 || ids.some((id) => !id || id.length > 48))
+				return new Response("Invalid conversations", { status: 400 });
+			const rows = host.store.exec<{ id: string }>(
+				"SELECT id FROM conversations WHERE id IN (SELECT value FROM json_each(?))",
+				JSON.stringify(ids),
+			);
+			return Response.json(
+				rows.map((row) => row.id),
+				{ headers: { "Cache-Control": "private, no-store" } },
+			);
+		}
 		const parent = url.searchParams.get("sideChatParentId");
 		if (parent) {
 			const rows = host.store.exec<{ id: string; title: string | null }>(
 				`SELECT c.id, c.title FROM conversations c
                  JOIN events e ON e.seq = (SELECT MIN(t.first_seq) FROM turns t WHERE t.conversation_id = c.id)
-                 WHERE c.archived_at IS NULL AND json_extract(e.body, '$.sideChatParentId') = ?
+                 WHERE (? OR c.archived_at IS NULL) AND json_extract(e.body, '$.sideChatParentId') = ?
                  ORDER BY c.created_at, c.id`,
+				// Deleting the parent takes the archived side chats too.
+				url.searchParams.get("archived") === "1" ? 1 : 0,
 				parent,
 			);
 			return Response.json(rows, {

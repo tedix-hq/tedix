@@ -9,6 +9,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		kernelRuntime: { listConversations: vi.fn() },
 		workspaceUnread: { recentChats: vi.fn() },
+		osWorkspaces: { workspaces: { personal: vi.fn() } },
 	},
 }));
 

@@ -14,6 +14,7 @@ import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
 import { osApi } from "@/lib/api";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 import {
@@ -77,9 +78,14 @@ export function ChatConversationHeader({
 		onSuccess: () => setEditing(false),
 		onSettled: invalidate,
 	});
+	const sideChats = useSideChatsToDelete(
+		confirmingDelete ? conversationId : null,
+	);
 	const remove = useMutation({
-		mutationFn: (input: { conversationId: string }) =>
-			osApi.kernelRuntime.deleteConversation(input),
+		mutationFn: async (input: { conversationId: string }) => {
+			await sideChats.deleteSideChats();
+			return osApi.kernelRuntime.deleteConversation(input);
+		},
 		onSuccess: () => {
 			setConfirmingDelete(false);
 			onDeleted();
@@ -208,14 +214,15 @@ export function ChatConversationHeader({
 				description={
 					<>
 						"{title}" and its messages are permanently deleted. Anything still
-						working is stopped first. You can’t undo this.
+						working is stopped first. You can’t undo this.{sideChats.note}
 					</>
 				}
 				confirmLabel="Delete"
 				pendingLabel="Deleting…"
 				destructive
 				isPending={remove.isPending}
-				error={remove.error}
+				confirmDisabled={sideChats.checking || sideChats.error !== null}
+				error={sideChats.error ?? remove.error}
 				onConfirm={() => {
 					if (conversationId) remove.mutate({ conversationId });
 				}}

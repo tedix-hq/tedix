@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useOlderChats } from "@/components/use-older-chats";
+import { useGoneSideChatParents } from "@/components/use-gone-side-chat-parents";
 import {
 	recentWorkspaceChatRows,
 	tediChatListRows,
@@ -55,13 +56,17 @@ export function useChatListRows(
 		...newestRows,
 		...older.rows.filter((row) => !listed.has(row.id)),
 	];
+	// A side chat is reached from its parent; without one it is listed itself.
+	const goneParents = useGoneSideChatParents(listRows);
 	// An initial empty socket snapshot says nothing about saved conversations.
 	const pending =
 		recentWorkspaceChats.isPending ||
 		(personalWorkspace !== null && !tediConversations);
 	return {
 		tediConversations,
-		listRows: listRows.filter((row) => !row.sideChatParentId),
+		listRows: listRows.filter(
+			(row) => !row.sideChatParentId || goneParents.has(row.sideChatParentId),
+		),
 		pending,
 		setTediConversations,
 		older,

@@ -63,6 +63,20 @@ export const sideChatsQueryKey = (
 		{ workspaceId, sideChatParentId },
 	] as const;
 
+/** Which parents of listed side chats still exist. */
+export const sideChatParentsQueryKey = (workspaceId: string, ids: string[]) =>
+	[...homeConversationsQueryPrefix(), { workspaceId, parents: ids }] as const;
+
+/** The side chats a delete dialog is about to take with their parent. */
+export const sideChatsToDeleteQueryKey = (
+	workspaceId: string | undefined,
+	parentId: string | null,
+) =>
+	[
+		...homeConversationsQueryPrefix(),
+		{ workspaceId, deletingParentId: parentId },
+	] as const;
+
 export const workspaceChatSearchKey = (
 	organizationId?: string,
 	workspaceId?: string,

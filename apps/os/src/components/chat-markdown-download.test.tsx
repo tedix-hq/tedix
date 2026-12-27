@@ -11,7 +11,12 @@ const kernelRuntime = vi.hoisted(() => ({
 	listConversations: vi.fn(),
 	readMessages: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { kernelRuntime } }));
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		kernelRuntime,
+		osWorkspaces: { workspaces: { personal: vi.fn() } },
+	},
+}));
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

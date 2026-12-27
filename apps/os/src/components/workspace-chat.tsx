@@ -12,6 +12,8 @@ import "./workspace-chat.css";
 import { WarningCircle } from "@phosphor-icons/react";
 import { type ReactNode, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
@@ -246,6 +248,11 @@ export function WorkspaceChat({
 			onSendMessageReady,
 		});
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const sideChats = useSideChatsToDelete(
+		confirmingDelete && conversationId
+			? tediChatConversationId(workspaceId, conversationId)
+			: null,
+	);
 	const modelControl = state.models.length ? (
 		<WorkspaceModelPicker
 			offered={state.models}
@@ -399,16 +406,24 @@ export function WorkspaceChat({
 			<ConfirmDialog
 				key={`delete:${conversationId ?? "new"}`}
 				confirmLabel="Delete"
-				description={`“${title ?? "Conversation"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.`}
+				description={`“${title ?? "Conversation"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.${sideChats.note}`}
 				destructive
-				isPending={false}
+				isPending={sideChats.deleting}
+				confirmDisabled={sideChats.checking || sideChats.error !== null}
+				error={sideChats.error ?? sideChats.deleteError}
 				onConfirm={() => {
-					if (conversationId)
-						changeConversation?.({
-							type: "delete_conversation",
-							conversationId,
-						});
-					setConfirmingDelete(false);
+					void sideChats.deleteSideChats().then(
+						() => {
+							if (conversationId)
+								changeConversation?.({
+									type: "delete_conversation",
+									conversationId,
+								});
+							setConfirmingDelete(false);
+						},
+						// The dialog shows why.
+						() => {},
+					);
 				}}
 				onOpenChange={setConfirmingDelete}
 				open={confirmingDelete}
