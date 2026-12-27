@@ -63,6 +63,7 @@ export type WorkspaceChatClientMessage =
 	  }
 	| {
 			type: "send_turn";
+			sideChatParentId?: string;
 			clientTurnId: string;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
@@ -190,6 +191,7 @@ export type ConversationSummary = {
 	pinnedAt?: string;
 	/** An imported side conversation or a continuation of an import. */
 	importedSideChat?: true;
+	sideChatParentId?: string;
 	/** Absent until a reply in this conversation reports usage. */
 	usage?: UsageTotals;
 	/**
@@ -283,6 +285,7 @@ export type WorkspaceChatLedgerEvent =
 			/** Another agent, not a person, sent this imported prompt. */
 			importedSender?: "agent";
 			importedSideChat?: true;
+			sideChatParentId?: string;
 			/** On the first message of one part of a long imported conversation. */
 			importPart?: ChatImportPartLink;
 			/** On the last message of a part, when another part follows. */
@@ -581,6 +584,7 @@ export type WorkspaceChatLedgerEvent =
 			archivedAt?: string | null;
 			pinnedAt?: string | null;
 			importedSideChat?: true;
+			sideChatParentId?: string;
 			/** Set when the change is not activity: where the chat stays in lists. */
 			updatedAt?: string;
 			lastTurnAt?: string | null;

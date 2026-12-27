@@ -30,6 +30,7 @@ export type TediChatListRow = HomeConversation & {
 	workspaceId: string;
 	tediId?: string | null;
 	workspaceName?: string;
+	sideChatParentId?: string;
 	importedSideChat?: true;
 	/** A turn in it is still working. */
 	running?: boolean;
@@ -56,6 +57,7 @@ export function tediChatListRows(
 						title: conversation.title,
 						status: conversation.archivedAt ? "archived" : "active",
 						pinnedAt: conversation.pinnedAt,
+						sideChatParentId: conversation.sideChatParentId,
 						importedSideChat: conversation.importedSideChat,
 						createdAt: conversation.updatedAt,
 						updatedAt: conversation.lastTurnAt ?? conversation.updatedAt,

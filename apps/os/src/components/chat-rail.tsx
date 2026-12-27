@@ -28,13 +28,17 @@ const OPEN_KEY = "tedix-chat-rail-open";
 const DEFAULT_WIDTH = 480;
 const MIN_WIDTH = 360;
 
-type Tab = "browser" | "side";
+type SideTab = { id: string; title?: string | null };
 
 /** A side chat the rail can show as a tab. */
 export type RailSideChat = {
 	body: ReactNode;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
+	request: number;
+	tabs: SideTab[];
+	closed: SideTab[];
+	active?: string;
+	show: (id: string) => void;
+	close: (id: string) => void;
 };
 
 function stored(key: string) {
@@ -92,18 +96,18 @@ export function useChatRail({
 	useEffect(() => {
 		if (macLive && stored(DOCK_KEY) !== "floating") setBrowserDocked(true);
 	}, [macLive]);
-	const [active, setActive] = useState<Tab>("browser");
+	const [active, setActive] = useState<"browser" | "side">("browser");
 	const [width, setWidth] = useState(
 		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
 	);
 	const drag = useRef<{ id: number; x: number; width: number } | null>(null);
-	const sideShown = Boolean(sideChat?.open);
+	const sideShown = sideChat?.active;
 	// A side chat that opens, or a docked browser that starts, comes forward.
 	useEffect(() => {
 		if (!sideShown) return;
 		setOpen(true);
 		setActive("side");
-	}, [sideShown]);
+	}, [sideShown, sideChat?.request]);
 	useEffect(() => {
 		if (!browserDocked || !browserLive) return;
 		setOpen(true);
@@ -139,11 +143,12 @@ export function useChatRail({
 		} else if (sideShown) setActive("side");
 	};
 	if (!desktop) return { controls: null, panel: null };
-	const tabs: Tab[] = [
+	const tabs = [
 		...(browserDocked ? (["browser"] as const) : []),
-		...(sideShown ? (["side"] as const) : []),
+		...(sideChat?.tabs.map((tab) => tab.id) ?? []),
 	];
-	const shown = tabs.includes(active) ? active : tabs[0];
+	const shown =
+		active === "browser" && browserDocked ? "browser" : (sideShown ?? tabs[0]);
 	const controls: ChatRailControls = {
 		browserTarget: open && browserDocked && !macLive ? browserTarget : null,
 		browserDocked,
@@ -165,9 +170,6 @@ export function useChatRail({
 		);
 	};
 	const addBrowser = () => dockBrowser(true);
-	const canAddSideChat = Boolean(sideChat || onNewSideChat) && !sideShown;
-	const addSideChat = () =>
-		sideChat ? sideChat.onOpenChange(true) : onNewSideChat?.();
 	const panel = (
 		<aside
 			aria-label="Side panel"
@@ -199,26 +201,35 @@ export function useChatRail({
 				<div
 					role="tablist"
 					aria-label="Side panel tabs"
-					className="flex min-w-0 items-center gap-1"
+					className="flex min-w-0 items-center gap-1 overflow-x-auto"
 				>
 					{tabs.map((tab) => (
 						<span
 							key={tab}
-							className={`flex min-w-0 items-center rounded-md ${tab === shown ? "bg-kumo-tint" : ""}`}
+							className={`flex shrink-0 items-center rounded-md ${tab === shown ? "bg-kumo-tint" : ""}`}
 						>
 							<Button
 								role="tab"
 								aria-selected={tab === shown}
 								size="sm"
 								variant="ghost"
-								onClick={() => setActive(tab)}
+								className="min-w-0"
+								onClick={() => {
+									if (tab !== "browser") sideChat?.show(tab);
+									setActive(tab === "browser" ? "browser" : "side");
+								}}
 							>
 								{tab === "browser" ? (
 									<Monitor aria-hidden />
 								) : (
 									<ChatCircleDots aria-hidden />
 								)}
-								{tab === "browser" ? "Browser" : "Side chat"}
+								<span className="max-w-32 truncate">
+									{tab === "browser"
+										? "Browser"
+										: sideChat?.tabs.find((item) => item.id === tab)?.title ||
+											"Side chat"}
+								</span>
 								{tab === "browser" && browserLive ? (
 									<span className="size-2 shrink-0 rounded-full bg-kumo-success" />
 								) : null}
@@ -234,9 +245,7 @@ export function useChatRail({
 								size="icon-sm"
 								variant="ghost"
 								onClick={() =>
-									tab === "browser"
-										? dockBrowser(false)
-										: sideChat?.onOpenChange(false)
+									tab === "browser" ? dockBrowser(false) : sideChat?.close(tab)
 								}
 							>
 								{tab === "browser" && macLive ? (
@@ -261,10 +270,18 @@ export function useChatRail({
 							<Monitor aria-hidden />
 							Browser
 						</DropdownMenuItem>
-						<DropdownMenuItem disabled={!canAddSideChat} onClick={addSideChat}>
+						<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
 							<ChatCircleDots aria-hidden />
 							Side chat
 						</DropdownMenuItem>
+						{sideChat?.closed.map((tab) => (
+							<DropdownMenuItem
+								key={tab.id}
+								onClick={() => sideChat.show(tab.id)}
+							>
+								Reopen {tab.title || "Side chat"}
+							</DropdownMenuItem>
+						))}
 					</DropdownMenuContent>
 				</DropdownMenu>
 				<span className="flex-1" />
@@ -301,11 +318,11 @@ export function useChatRail({
 					</Text>
 				)}
 			</div>
-			{sideChat ? (
+			{sideChat?.active ? (
 				<div
 					role="tabpanel"
 					aria-label="Side chat"
-					hidden={shown !== "side"}
+					hidden={shown !== sideChat.active}
 					className="flex min-h-0 flex-1 flex-col"
 				>
 					{sideChat.body}
@@ -323,10 +340,10 @@ export function useChatRail({
 							Browser
 						</Button>
 						<Button
-							disabled={!canAddSideChat}
+							disabled={!onNewSideChat}
 							size="sm"
 							variant="secondary"
-							onClick={addSideChat}
+							onClick={onNewSideChat}
 						>
 							<ChatCircleDots aria-hidden />
 							Side chat

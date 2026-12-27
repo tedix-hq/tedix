@@ -12,6 +12,7 @@ export type ClientFrame =
 	| { type: "subscribe"; conversationId: string | null; cursor: number | null }
 	| {
 			type: "send_turn";
+			sideChatParentId?: string;
 			clientTurnId: string;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;

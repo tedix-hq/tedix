@@ -158,6 +158,7 @@ export interface ConversationSummary {
 	pinnedAt?: string;
 	/** An imported side conversation or a continuation of an import. */
 	importedSideChat?: true;
+	sideChatParentId?: string;
 	/** Absent until a reply in this conversation reports usage. */
 	usage?: UsageTotals;
 	/**

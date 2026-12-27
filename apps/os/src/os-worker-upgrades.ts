@@ -79,7 +79,8 @@ export async function handleWorkspaceChatUpgrade(
 	// and the pane says something different for each.
 	const url = new URL(request.url);
 	const search = url.searchParams.get("search");
-	const older = url.searchParams.has("before");
+	const older =
+		url.searchParams.has("before") || url.searchParams.has("sideChatParentId");
 	const changeChat = request.method === "POST";
 	if (changeChat) {
 		if (inspect || request.headers.get("Origin") !== url.origin)

@@ -123,6 +123,9 @@ export function sendTurn(
 	publish(core);
 	const message: Extract<WorkspaceChatClientMessage, { type: "send_turn" }> = {
 		type: "send_turn",
+		...(!core.conversationId && input.sideChatParentId
+			? { sideChatParentId: input.sideChatParentId }
+			: {}),
 		clientTurnId,
 		...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 		...(input.continueOfTurnId

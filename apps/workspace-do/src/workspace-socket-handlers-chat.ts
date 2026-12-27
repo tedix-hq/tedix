@@ -53,6 +53,19 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 	/** The list's next page after the rows a tab already shows. */
 	function olderConversations(scope: WorkspaceScope, url: URL): Response {
 		host.bindScope(scope);
+		const parent = url.searchParams.get("sideChatParentId");
+		if (parent) {
+			const rows = host.store.exec<{ id: string; title: string | null }>(
+				`SELECT c.id, c.title FROM conversations c
+                 JOIN events e ON e.seq = (SELECT MIN(t.first_seq) FROM turns t WHERE t.conversation_id = c.id)
+                 WHERE c.archived_at IS NULL AND json_extract(e.body, '$.sideChatParentId') = ?
+                 ORDER BY c.created_at, c.id`,
+				parent,
+			);
+			return Response.json(rows, {
+				headers: { "Cache-Control": "private, no-store" },
+			});
+		}
 		const at = url.searchParams.get("before");
 		const id = url.searchParams.get("beforeId");
 		if (!at || !id || at.length > 40 || id.length > 48)
@@ -155,6 +168,13 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		await assertWorkspaceGuestTedi(host.env, attachment, tediId ?? undefined);
 		const started = await host.sendTurn(scope, {
 			turnId: frame.clientTurnId,
+			...(attachment.actorKind === "user" &&
+			attachment.scopes === null &&
+			!frame.conversationId &&
+			typeof frame.sideChatParentId === "string" &&
+			/^(ws:|home:)[^\s]{1,240}$/.test(frame.sideChatParentId)
+				? { sideChatParentId: frame.sideChatParentId }
+				: {}),
 			...(typeof frame.retryOfTurnId === "string"
 				? { retryOfTurnId: frame.retryOfTurnId }
 				: {}),

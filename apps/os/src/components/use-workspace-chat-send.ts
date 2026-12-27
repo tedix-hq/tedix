@@ -41,6 +41,7 @@ function answererFields(
 }
 
 export function useWorkspaceChatSend({
+	sideChatParentId,
 	workspaceId,
 	conversationId,
 	turns,
@@ -56,6 +57,7 @@ export function useWorkspaceChatSend({
 }: {
 	workspaceId: string;
 	conversationId: string | null;
+	sideChatParentId?: string;
 	turns: WorkspaceChatState["turns"];
 	client: WorkspaceChatClient | null;
 	notePost: (text: string) => void;
@@ -94,6 +96,7 @@ export function useWorkspaceChatSend({
 			notePost(trimmed);
 			return client.sendTurn({
 				text: trimmed,
+				...(sideChatParentId ? { sideChatParentId } : {}),
 				...(backgroundTask
 					? { backgroundTask }
 					: {
@@ -106,7 +109,15 @@ export function useWorkspaceChatSend({
 				...(focus ? { focus } : {}),
 			});
 		},
-		[client, sentModelId, notePost, pinnedTediId, viewOnly, chatOff],
+		[
+			sideChatParentId,
+			client,
+			sentModelId,
+			notePost,
+			pinnedTediId,
+			viewOnly,
+			chatOff,
+		],
 	);
 	// A workspace app asks the agent for the person using it: sent at once as
 	// their own message, in a new conversation or the one shown here. Only the
@@ -170,6 +181,7 @@ export function useWorkspaceChatSend({
 		return client?.sendTurn({
 			text,
 			newConversation: true,
+			...(sideChatParentId ? { sideChatParentId } : {}),
 			...(backgroundTask
 				? { backgroundTask }
 				: {

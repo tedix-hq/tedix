@@ -40,6 +40,7 @@ export type WireEventBody =
 			/** Another agent, not a person, sent this imported prompt. */
 			importedSender?: "agent";
 			importedSideChat?: true;
+			sideChatParentId?: string;
 			/** On the first message of one part of a long imported conversation. */
 			importPart?: ChatImportPartLink;
 			/** On the last message of a part, when another part follows. */
@@ -366,6 +367,7 @@ export type WireEventBody =
 			archivedAt?: string | null;
 			pinnedAt?: string | null;
 			importedSideChat?: true;
+			sideChatParentId?: string;
 			/** Set when the change is not activity: where the chat stays in lists. */
 			updatedAt?: string;
 			lastTurnAt?: string | null;

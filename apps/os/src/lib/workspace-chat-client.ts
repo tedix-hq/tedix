@@ -109,6 +109,7 @@ export type WorkspaceChatClient = {
 	subscribe(listener: () => void): () => void;
 	/** Returns the client turn id; the object echoes it in `turn.accepted`. */
 	sendTurn(input: {
+		sideChatParentId?: string;
 		retryOfTurnId?: string;
 		continueOfTurnId?: string;
 		resumeWorkItemId?: string;

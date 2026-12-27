@@ -10503,7 +10503,12 @@ describe("managing conversations", () => {
 			open: Awaited<ReturnType<typeof chat>>,
 			conversationId: string | null,
 			text: string,
-			recipient: { tediId?: string; answerer?: "agent"; fromAppId?: string },
+			recipient: {
+				tediId?: string;
+				answerer?: "agent";
+				fromAppId?: string;
+				sideChatParentId?: string;
+			},
 			respondingTediId: string | null,
 		) => {
 			await ws.scriptModel(privateScope, [{ text: "An answer." }]);
@@ -10527,7 +10532,7 @@ describe("managing conversations", () => {
 				fresh,
 				null,
 				"First message",
-				{ tediId: "tedi1" },
+				{ tediId: "tedi1", sideChatParentId: "home:os:parent" },
 				"tedi1",
 			);
 			await send(fresh, conversationId, "Plain follow-up", {}, "tedi1");
@@ -10545,9 +10550,25 @@ describe("managing conversations", () => {
 		onTestFinished(() => reopened.close());
 		const row = expect.objectContaining({
 			id: conversationId,
+			sideChatParentId: "home:os:parent",
 			tediId: "tedi1",
 		});
 		expect((await reopened.hello()).conversations).toContainEqual(row);
+		const siblings = await ws.fetch(
+			new Request(
+				"https://workspace.test/conversations?sideChatParentId=home:os:parent",
+				{
+					headers: {
+						"X-Workspace-Org": privateScope.organizationId,
+						"X-Workspace-Id": privateScope.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				},
+			),
+		);
+		expect(await siblings.json()).toEqual([
+			expect.objectContaining({ id: conversationId }),
+		]);
 		await send(reopened, conversationId, "After reload", {}, "tedi1");
 		await send(
 			reopened,

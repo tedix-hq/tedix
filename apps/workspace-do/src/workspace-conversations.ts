@@ -61,6 +61,7 @@ export function createWorkspaceConversations(host: Host) {
 		now: string,
 		tediId: string | null = null,
 		newId?: string,
+		sideChatParentId?: string,
 	): string {
 		if (conversationId) {
 			const [row] = host.store.exec<{ id: string }>(
@@ -86,12 +87,14 @@ export function createWorkspaceConversations(host: Host) {
 			now,
 			now,
 		);
-		host.events.append(id, {
+		const created = host.events.append(id, {
+			...(sideChatParentId ? { sideChatParentId } : {}),
 			type: "conversation.updated",
 			conversationId: id,
 			title,
 			tediId,
 		});
+		if (sideChatParentId) announceConversation(created);
 		return id;
 	}
 

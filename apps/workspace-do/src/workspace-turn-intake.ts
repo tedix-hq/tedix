@@ -313,6 +313,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 				text,
 				now,
 				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
+				undefined,
+				input.sideChatParentId,
 			);
 			host.store.run(
 				"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind, tedi_id) VALUES (?, ?, ?, 'running', ?, ?, ?)",
@@ -340,6 +342,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 				respondingTediId:
 					input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
 				...(answererNote ? { answererNote } : {}),
+				...(!input.conversationId && input.sideChatParentId
+					? { sideChatParentId: input.sideChatParentId }
+					: {}),
 				...(input.handedFrom ? { handedFrom: input.handedFrom } : {}),
 				...(input.runReport ? { runReport: input.runReport } : {}),
 				...(input.commandReport ? { commandReport: input.commandReport } : {}),

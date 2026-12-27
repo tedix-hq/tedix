@@ -434,6 +434,7 @@ function handle(socket: Socket, raw: string | Buffer): void {
 				ws.conversations.set(conversationId, {
 					id: conversationId,
 					title: message.text.slice(0, 60),
+					sideChatParentId: message.sideChatParentId,
 					updatedAt: new Date().toISOString(),
 					lastTurnAt: null,
 				});
@@ -442,6 +443,7 @@ function handle(socket: Socket, raw: string | Buffer): void {
 					type: "conversation.updated",
 					conversationId,
 					title: message.text.slice(0, 60),
+					sideChatParentId: message.sideChatParentId,
 				});
 			}
 			const working = ws.working.get(conversationId);

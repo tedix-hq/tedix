@@ -106,6 +106,7 @@ export type WorkspaceChatProps = {
 	composerSlot?: (canChooseWorkspace: boolean) => ReactNode;
 	/** Storage namespace for both fresh and established drafts. */
 	draftScope?: string;
+	sideChatParentId?: string;
 	newDraftScope?: string;
 	initialDraft?: string;
 	isolateNewDraftFiles?: boolean;
@@ -159,6 +160,7 @@ export function WorkspaceChat({
 	modelDefault,
 	composerSlot,
 	draftScope,
+	sideChatParentId,
 	newDraftScope,
 	initialDraft,
 	isolateNewDraftFiles,
@@ -219,6 +221,7 @@ export function WorkspaceChat({
 		});
 	const { chatOff, send, sendNewConversation, continueTurn } =
 		useWorkspaceChatSend({
+			sideChatParentId,
 			workspaceId,
 			conversationId,
 			turns: state.turns,

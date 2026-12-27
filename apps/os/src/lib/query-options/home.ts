@@ -54,6 +54,15 @@ export const homeChildRunActivityQueryOptions = (
 export const homeConversationsQueryPrefix = () =>
 	osQuery.kernelRuntime.listConversations.key({ type: "query" });
 
+export const sideChatsQueryKey = (
+	workspaceId: string | undefined,
+	sideChatParentId: string | null,
+) =>
+	[
+		...homeConversationsQueryPrefix(),
+		{ workspaceId, sideChatParentId },
+	] as const;
+
 export const workspaceChatSearchKey = (
 	organizationId?: string,
 	workspaceId?: string,

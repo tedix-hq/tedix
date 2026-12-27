@@ -15,6 +15,8 @@ import { WorkspaceChat } from "./workspace-chat";
 export type SideChatSession = {
 	id: string;
 	parentId: string;
+	conversationId?: string;
+	title?: string | null;
 	workspaceId: string;
 	/** Absent for a side chat started from the side panel, not from a message. */
 	appendToParent?: (text: string) => boolean;
@@ -23,12 +25,18 @@ export type SideChatSession = {
 
 export function ChatSideChat({
 	session,
+	onCreated,
+	sessions,
+	show,
 	open,
 	onOpenChange,
 	onReturn,
 }: {
 	session: SideChatSession;
+	onCreated: (id: string, conversationId: string) => void;
 	open: boolean;
+	sessions: SideChatSession[];
+	show: (id: string) => void;
 	onOpenChange: (open: boolean) => void;
 	onReturn: (text: string) => boolean;
 }) {
@@ -42,7 +50,22 @@ export function ChatSideChat({
 				keepMounted
 			>
 				<SheetHeader>
-					<SheetTitle>Side chat</SheetTitle>
+					<SheetTitle>{session.title || "Side chat"}</SheetTitle>
+					{sessions.length > 1 ? (
+						<div className="flex gap-1 overflow-x-auto">
+							{sessions.map((tab, i) => (
+								<Button
+									key={tab.id}
+									size="sm"
+									variant="ghost"
+									aria-pressed={tab.id === session.id}
+									onClick={() => show(tab.id)}
+								>
+									{tab.title || `Side chat ${i + 1}`}
+								</Button>
+							))}
+						</div>
+					) : null}
 					<SheetDescription>
 						This conversation runs in your private Chats workspace. Your parent
 						chat keeps running on its own.
@@ -50,6 +73,7 @@ export function ChatSideChat({
 				</SheetHeader>
 				<SideChatBody
 					session={session}
+					onCreated={onCreated}
 					onOpenChange={onOpenChange}
 					onReturn={onReturn}
 					chatClassName="h-[min(50dvh,26rem)] min-h-48"
@@ -62,16 +86,20 @@ export function ChatSideChat({
 /** The side chat and its conclusion box, for the sheet and for the side panel. */
 export function SideChatBody({
 	session,
+	onCreated,
 	onOpenChange,
 	onReturn,
 	chatClassName = "min-h-0 flex-1",
 }: {
 	session: SideChatSession;
+	onCreated: (id: string, conversationId: string) => void;
 	onOpenChange: (open: boolean) => void;
 	onReturn: (text: string) => boolean;
 	chatClassName?: string;
 }) {
-	const [conversationId, setConversationId] = useState<string | null>(null);
+	const [conversationId, setConversationId] = useState(
+		session.conversationId ?? null,
+	);
 	const [conclusion, setConclusion] = useState("");
 	const [returnFailed, setReturnFailed] = useState(false);
 	return (
@@ -83,16 +111,24 @@ export function SideChatBody({
 					listOpen={false}
 					onOpenList={() => onOpenChange(false)}
 					onSelectConversation={setConversationId}
-					onConversationCreated={setConversationId}
+					sideChatParentId={session.parentId}
+					onConversationCreated={(id) => {
+						setConversationId(id);
+						onCreated(session.id, id);
+					}}
 					newDraftScope={session.id}
 					isolateNewDraftFiles
 					hideHeader
 					useWorkspaceAgent
 					composerLabel="Message side chat"
-					onUseReply={(reply) => {
-						setConclusion(reply);
-						setReturnFailed(false);
-					}}
+					onUseReply={
+						session.appendToParent
+							? (reply) => {
+									setConclusion(reply);
+									setReturnFailed(false);
+								}
+							: undefined
+					}
 				/>
 			</div>
 			{session.appendToParent ? (

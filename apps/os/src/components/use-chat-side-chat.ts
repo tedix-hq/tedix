@@ -1,63 +1,206 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import * as z from "zod";
 import type { SideChatSession } from "@/components/chat-side-chat";
-import type { StartSideChat } from "@/components/start-side-chat-button";
 import { toast } from "@/components/kumo/toast";
+import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
+import { sideChatsQueryKey } from "@/lib/query-options/home";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
+import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 
-/** The private side chat opened from a message of the active conversation. */
+function draftListKey(
+	workspaceId: string | undefined,
+	parentId: string | null,
+) {
+	return `tedix.side-chat-drafts.${workspaceId}.${parentId}`;
+}
+
+function drafts(key: string) {
+	try {
+		return z
+			.array(z.string().startsWith("side:"))
+			.parse(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+	} catch {
+		return [];
+	}
+}
+
 export function useChatSideChat({
-	activeConversationId,
+	activeConversationId: parentId,
 	openPrivateWorkspace,
+	workspaceId,
+	conversations = [],
 }: {
 	activeConversationId: string | null;
-	/** Absent while the private workspace is being created. */
 	openPrivateWorkspace: (() => Promise<{ id: string }>) | undefined;
+	workspaceId?: string;
+	conversations?: readonly ConversationSummary[];
 }) {
-	const [sideChat, setSideChat] = useState<SideChatSession | null>(null);
+	const key = draftListKey(workspaceId, parentId);
+	const [local, setLocal] = useState<SideChatSession[]>([]);
+	const [closed, setClosed] = useState<string[]>([]);
+	const [selected, select] = useState<string>();
 	const [sideOpen, setSideOpen] = useState(false);
-	const parentOfSideChat =
-		sideChat !== null && sideChat.parentId === activeConversationId;
+	const [request, setRequest] = useState(0);
+	const [scope, setScope] = useState(key);
+	if (scope !== key) {
+		setScope(key);
+		setLocal([]);
+		setClosed([]);
+		select(undefined);
+		setSideOpen(false);
+	}
+	// The socket only carries the newest page. Read older siblings directly
+	// without making the person scroll the main list to find them.
+	const older = useQuery({
+		queryKey: sideChatsQueryKey(workspaceId, parentId),
+		enabled: Boolean(parentId && workspaceId && conversations.length >= 150),
+		queryFn: async ({ signal }) => {
+			const response = await fetch(
+				`/workspace/${workspaceId}/chat?sideChatParentId=${encodeURIComponent(parentId!)}`,
+				{ signal, credentials: "include" },
+			);
+			if (!response.ok) throw new Error("Could not load side chats.");
+			return z
+				.array(z.object({ id: z.string(), title: z.string().nullable() }))
+				.parse(await response.json());
+		},
+	});
+	const saved = new Map(older.data?.map((row) => [row.id, row.title]));
+	for (const row of conversations) {
+		if (row.sideChatParentId === parentId && !row.archivedAt)
+			saved.set(row.id, row.title);
+		else if (row.archivedAt) saved.delete(row.id);
+	}
 	useEffect(() => {
-		if (sideChat && !parentOfSideChat) {
-			setSideChat(null);
-			setSideOpen(false);
+		if (!workspaceId || !parentId) return;
+		setLocal((current) => [
+			...current,
+			...drafts(key)
+				.filter((id) => !current.some((tab) => tab.id === id))
+				.map((id) => ({ id, parentId, workspaceId, trigger: null })),
+		]);
+	}, [key, parentId, workspaceId]);
+	const sessions: SideChatSession[] = local
+		.filter(
+			(tab) => tab.parentId === parentId && tab.workspaceId === workspaceId,
+		)
+		.map((tab) => ({
+			...tab,
+			title: tab.conversationId ? saved.get(tab.conversationId) : null,
+		}));
+	if (parentId && workspaceId)
+		for (const [conversationId, title] of saved) {
+			if (!local.some((tab) => tab.conversationId === conversationId))
+				sessions.push({
+					id: conversationId,
+					conversationId,
+					title,
+					parentId,
+					workspaceId,
+					trigger: null,
+				});
 		}
-	}, [parentOfSideChat, sideChat]);
-	const startSideChat:
-		| ((...args: [string, Parameters<StartSideChat>[1]?]) => void)
-		| undefined =
-		activeConversationId && openPrivateWorkspace
-			? (text, appendToParent?: (text: string) => boolean) => {
+	const tabs = sessions.filter((tab) => !closed.includes(tab.id));
+	const sideChat = tabs.find((tab) => tab.id === selected) ?? tabs[0];
+	useEffect(() => {
+		if (sideChat) select(sideChat.id);
+	}, [sideChat?.id]);
+	function show(id: string) {
+		setClosed((ids) => ids.filter((item) => item !== id));
+		select(id);
+		setRequest((value) => value + 1);
+		setSideOpen(true);
+	}
+	function forgetDraft(id: string) {
+		try {
+			sessionStorage.setItem(
+				key,
+				JSON.stringify(drafts(key).filter((item) => item !== id)),
+			);
+		} catch {
+			/* Drafts still work in memory. */
+		}
+	}
+	function close(id: string) {
+		const tab = tabs.find((item) => item.id === id);
+		if (!tab) return;
+		if (tab.conversationId) setClosed((ids) => [...ids, id]);
+		else {
+			forgetDraft(id);
+			writeWorkspaceChatDraft(id, null, "");
+			setLocal((items) => items.filter((item) => item.id !== id));
+		}
+		if (tabs.length === 1) setSideOpen(false);
+	}
+	function created(id: string, conversationId: string) {
+		forgetDraft(id);
+		setLocal((items) =>
+			items.map((item) =>
+				item.id === id ? { ...item, conversationId } : item,
+			),
+		);
+	}
+	const active = parseTediChatConversationId(parentId);
+	const nested =
+		active?.workspaceId === workspaceId &&
+		conversations.some(
+			(row) => row.id === active?.conversationId && row.sideChatParentId,
+		);
+	const startSideChat =
+		parentId && openPrivateWorkspace && !nested
+			? async (text: string, appendToParent?: (text: string) => boolean) => {
 					const trigger =
 						document.activeElement instanceof HTMLElement
 							? document.activeElement
 							: null;
-					void (async () => {
-						try {
-							const workspace = await openPrivateWorkspace();
-							const id = `side:${crypto.randomUUID()}`;
-							if (text)
-								writeWorkspaceChatDraft(
-									id,
-									null,
-									`Discuss this message from my parent chat:\n\n${text}`,
-								);
-							setSideChat({
+					try {
+						const workspace = await openPrivateWorkspace();
+						const id = `side:${crypto.randomUUID()}`;
+						if (text)
+							writeWorkspaceChatDraft(
 								id,
-								parentId: activeConversationId,
+								null,
+								`Discuss this message from my parent chat:\n\n${text}`,
+							);
+						const draftKey = draftListKey(workspace.id, parentId);
+						try {
+							sessionStorage.setItem(
+								draftKey,
+								JSON.stringify([...drafts(draftKey), id]),
+							);
+						} catch {
+							/* Storage is optional. */
+						}
+						setLocal((items) => [
+							...items,
+							{
+								id,
+								parentId,
 								workspaceId: workspace.id,
 								appendToParent,
 								trigger,
-							});
-							setSideOpen(true);
-						} catch (error) {
-							toast.error(
-								errorMessage(error, "Could not open your private side chat."),
-							);
-						}
-					})();
+							},
+						]);
+						show(id);
+					} catch (error) {
+						toast.error(
+							errorMessage(error, "Could not open your private side chat."),
+						);
+					}
 				}
 			: undefined;
-	return { sideChat, sideOpen, setSideOpen, parentOfSideChat, startSideChat };
+	return {
+		request,
+		sideChat,
+		tabs,
+		sessions,
+		sideOpen,
+		setSideOpen,
+		startSideChat,
+		show,
+		close,
+		created,
+	};
 }

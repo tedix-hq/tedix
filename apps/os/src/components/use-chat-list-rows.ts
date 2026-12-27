@@ -60,7 +60,8 @@ export function useChatListRows(
 		recentWorkspaceChats.isPending ||
 		(personalWorkspace !== null && !tediConversations);
 	return {
-		listRows,
+		tediConversations,
+		listRows: listRows.filter((row) => !row.sideChatParentId),
 		pending,
 		setTediConversations,
 		older,

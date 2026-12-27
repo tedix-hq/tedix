@@ -79,20 +79,36 @@ export function ChatConversations() {
 		useChatPersonalWorkspace({
 			needsFreshChat: activeConversationId === null && !search.workspace,
 		});
-	const { sideChat, sideOpen, setSideOpen, parentOfSideChat, startSideChat } =
-		useChatSideChat({
-			activeConversationId,
-			openPrivateWorkspace,
-		});
-	// On a wide screen the side chat is a tab in the side panel, not a sheet.
+	const {
+		listRows,
+		pending,
+		setTediConversations,
+		older,
+		setIncludeArchived,
+		tediConversations,
+	} = useChatListRows(personalWorkspace);
+	const {
+		sideChat,
+		tabs,
+		sessions,
+		show,
+		close,
+		created,
+		request,
+		sideOpen,
+		setSideOpen,
+		startSideChat,
+	} = useChatSideChat({
+		activeConversationId,
+		openPrivateWorkspace,
+		workspaceId: personalWorkspace?.id,
+		conversations: tediConversations,
+	});
 	const wideChat = useMediaQuery(DETAILS_DESKTOP);
 	const returnSideChat = (text: string) =>
-		parentOfSideChat &&
 		Boolean(sideChat?.appendToParent?.(`Side chat conclusion:\n${text}`));
 	const tediWorkspaceId =
 		tediChat?.workspaceId ?? search.workspace ?? personalWorkspace?.id ?? null;
-	const { listRows, pending, setTediConversations, older, setIncludeArchived } =
-		useChatListRows(personalWorkspace);
 	const conversationLookup = useQuery({
 		...osQuery.kernelRuntime.listConversations.queryOptions({
 			input: {
@@ -297,22 +313,31 @@ export function ChatConversations() {
 					<ChatReadingLayout
 						desktopSidebarOpen={desktopListOpen}
 						onResumeSideChat={
-							parentOfSideChat ? () => setSideOpen(true) : undefined
+							sessions.length
+								? () => show((sideChat ?? sessions[0]!).id)
+								: undefined
 						}
-						onNewSideChat={startSideChat ? () => startSideChat("") : undefined}
+						onNewSideChat={
+							startSideChat ? () => void startSideChat("") : undefined
+						}
 						sideChat={
-							sideChat && parentOfSideChat && wideChat
+							wideChat && sessions.length
 								? {
-										open: sideOpen,
-										onOpenChange: setSideOpen,
-										body: (
+										tabs,
+										closed: sessions.filter((item) => !tabs.includes(item)),
+										show,
+										close,
+										active: sideChat?.id,
+										body: sideChat ? (
 											<SideChatBody
 												key={sideChat.id}
 												session={sideChat}
+												onCreated={created}
 												onOpenChange={setSideOpen}
 												onReturn={returnSideChat}
 											/>
-										),
+										) : null,
+										request,
 									}
 								: null
 						}
@@ -435,7 +460,10 @@ export function ChatConversations() {
 						<ChatSideChat
 							key={sideChat.id}
 							session={sideChat}
-							open={parentOfSideChat && sideOpen}
+							sessions={sessions}
+							show={show}
+							onCreated={created}
+							open={sideOpen}
 							onOpenChange={setSideOpen}
 							onReturn={returnSideChat}
 						/>

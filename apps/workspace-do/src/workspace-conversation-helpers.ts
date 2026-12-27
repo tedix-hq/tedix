@@ -91,13 +91,15 @@ export function createWorkspaceConversationHelpers(
 				running: number;
 				pending_approvals: number;
 				recipient_tedi_id: string | null;
+				side_chat_parent_id: string | null;
 				imported_side_chat: number;
 			}>(
 				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at,
 				EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running,
 				(SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals,
 				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id,
-				(json_extract(first.body, '$.importedSideChat') = 1 OR
+				json_extract(first.body, '$.sideChatParentId') AS side_chat_parent_id,
+(json_extract(first.body, '$.importedSideChat') = 1 OR
 				 json_extract(first.body, '$.importPart.number') > 1 OR
 				 json_extract(first.body, '$.importedSender') = 'agent' OR
 				 (json_extract(first.body, '$.importedFrom') = '${T3_CHAT_PROVIDER}'
@@ -124,6 +126,9 @@ export function createWorkspaceConversationHelpers(
 					: {}),
 				...(row.archived_at ? { archivedAt: row.archived_at } : {}),
 				...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
+				...(row.side_chat_parent_id
+					? { sideChatParentId: row.side_chat_parent_id }
+					: {}),
 				...(row.imported_side_chat ? { importedSideChat: true as const } : {}),
 				...(usage.has(row.id) ? { usage: usage.get(row.id) } : {}),
 				...(starters.has(row.id) ? { startedBy: starters.get(row.id) } : {}),
