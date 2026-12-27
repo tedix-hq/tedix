@@ -1,7 +1,6 @@
 import {
 	record,
 	safeGitHubCredentialStatus,
-	DEAD_LEASE_STATUSES,
 	leaseWaitedMs,
 	failedLeaseFromStatus,
 } from "./computer-environment-receipts";
@@ -27,6 +26,7 @@ import type {
 	ComputerEnvironmentActions,
 } from "./computer-environment-types";
 import {
+	isCheckoutFailed,
 	isLeasePreparationReady,
 	preparedRepositoryStartSha,
 	validatePersistedLeaseStatus,
@@ -66,9 +66,6 @@ export class ComputerLeasePreparation {
 				ready: false,
 			};
 			await this.store.put(this.key, shell);
-			await this.store.delete(
-				computerEnvironmentKey(this.key, "repositoryFailed"),
-			);
 			return shell;
 		});
 	}
@@ -216,27 +213,12 @@ export class ComputerLeasePreparation {
 			// repeated opens cannot retry an external failure (such as GitHub 429)
 			// by allocating new containers. Historical bootstrap text alone is not
 			// evidence of failure, and shell-only work does not require a repo.
-			if (
-				preparation === "repository" &&
-				!DEAD_LEASE_STATUSES.has(
-					String(record(status.workstationLease).status ?? ""),
-				) &&
-				repoSync.status === "failed" &&
-				repoSync.executionState === "terminal"
-			) {
-				const { leaseId } = environment;
-				await withAcquisitionLock(this.store, this.key, async () => {
-					await assertOpenScope(this.store, this.key, context);
-					await this.store.put(
-						computerEnvironmentKey(this.key, "repositoryFailed"),
-						leaseId,
-					);
-				});
+			if (preparation === "repository" && isCheckoutFailed(status)) {
 				return {
 					ok: false,
 					ready: false,
 					environment: "linux",
-					leaseId,
+					leaseId: environment.leaseId,
 					...(credentials ? { credentials } : {}),
 					repoSync,
 					error:
@@ -348,9 +330,6 @@ export class ComputerLeasePreparation {
 				if (updated.ready) {
 					await this.store.delete(
 						computerEnvironmentKey(this.key, "recoveries"),
-					);
-					await this.store.delete(
-						computerEnvironmentKey(this.key, "repositoryFailed"),
 					);
 				}
 			});

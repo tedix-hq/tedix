@@ -54,9 +54,7 @@ export function validatePersistedLeaseStatus(
 	if (
 		preparation === "repository" &&
 		readiness.toolsReady === true &&
-		repoSync.status === "failed" &&
-		repoSync.executionState === "terminal" &&
-		!DEAD_LEASE_STATUSES.has(String(lease.status))
+		isCheckoutFailed(status)
 	)
 		return;
 	const missingRepository =
@@ -87,6 +85,16 @@ export function validatePersistedLeaseStatus(
 			? "No repository is connected for this tedi, so repository work cannot start. Tell the person in plain words, opening with `Blocked (missing_repository): no repository is connected for this worker yet.` The existing lease is retained; reopening cannot supply missing configuration."
 			: "Inspect the retained provisioning failure and resolve its dependency before continuing this acquisition. The existing lease is retained; this call will not replace it.",
 	};
+}
+
+/** The clone ended in failure on a lease that is still alive. */
+export function isCheckoutFailed(status: Record<string, unknown>): boolean {
+	const repoSync = record(status.repoSync);
+	return (
+		repoSync.status === "failed" &&
+		repoSync.executionState === "terminal" &&
+		!DEAD_LEASE_STATUSES.has(String(record(status.workstationLease).status))
+	);
 }
 
 export function isLeasePreparationReady(

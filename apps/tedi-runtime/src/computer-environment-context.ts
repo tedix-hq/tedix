@@ -22,11 +22,7 @@ export interface OpenContext {
 	work?: AcquisitionWorkAuthority | null;
 }
 
-type ComputerEnvironmentKey =
-	| "owner"
-	| "generation"
-	| "recoveries"
-	| "repositoryFailed";
+type ComputerEnvironmentKey = "owner" | "generation" | "recoveries";
 
 export const computerEnvironmentKey = (
 	scopeKey: string,

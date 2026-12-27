@@ -1,4 +1,5 @@
 import { ComputerLeasePreparation } from "./computer-lease-preparation";
+import { isCheckoutFailed } from "./computer-lease-preparation-validation";
 import {
 	computerEnvironmentKey,
 	type OpenContext,
@@ -215,12 +216,20 @@ export class ComputerEnvironmentController {
 							"Retain the original acquisition and lease. Resolve its Work and Attempt ownership before continuing; no new acquisition receipt or replacement was created.",
 					};
 			}
+			// Ask the computer itself: an earlier open may never have seen its
+			// checkout fail.
 			if (
 				environment?.preparation === "repository" &&
 				preparation === "shell" &&
-				(await this.store.get(
-					computerEnvironmentKey(this.key, "repositoryFailed"),
-				)) === environment.leaseId
+				isCheckoutFailed(
+					(context.initialStatus ??= record(
+						await this.actions.status(
+							{ ...environment },
+							context.deadline.remaining(),
+							false,
+						),
+					)),
+				)
 			)
 				environment =
 					await leasePreparation.useFailedCheckoutAsShell(environment);

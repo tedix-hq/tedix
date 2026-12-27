@@ -884,6 +884,14 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	await controller.exec({ command: "ls" });
 	assert.deepEqual(started, Array(3).fill({ leaseId: "no-checkout-1", cwd }));
 	assert.equal(provisions, 1);
+	// The switch reads the computer, not a note left by an earlier failed open.
+	await store.put(scope, {
+		...(await controller.selected()),
+		preparation: "repository",
+		ready: false,
+	});
+	expectReceipt(await rec(controller.open("shell")), { ready: true, cwd });
+	assert.equal(provisions, 1);
 	// Without its tools the computer cannot run anything, checkout or not.
 	toolsReady = false;
 	await age({ checkedAt: 0, openedAt: Date.now() });
