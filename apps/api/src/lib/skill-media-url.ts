@@ -27,6 +27,9 @@
 import { base64UrlEncode } from "@tedix/auth/utils";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 
+export const MAX_GADGET_EXPORT_ARTIFACT_BYTES = 35 * 1024 * 1024;
+export const MAX_GADGET_EXPORT_DECODED_BYTES = 25 * 1024 * 1024;
+
 // HKDF info label — bump the version suffix to rotate all media-URL signatures.
 const MEDIA_URL_KEY_INFO = "tedix-skill-media-url:v1";
 

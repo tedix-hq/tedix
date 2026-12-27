@@ -53,6 +53,7 @@ import type {
 } from "./production-reports-types";
 import { productionWriteGrant } from "./production-reports-write-grants";
 import { runRunRecords } from "./production-reports-run-records";
+import { runResultAndExportBillingMatches } from "./production-reports-run-billing-matches";
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
 function productionReportOperatorOrganizations(
@@ -148,6 +149,7 @@ const RUNNERS: Record<
 	organization_store_census: runOrganizationStoreCensus,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,
+	run_result_and_export_billing_matches: runResultAndExportBillingMatches,
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
 	cutover_loss_accounting: runCutoverLossAccounting,

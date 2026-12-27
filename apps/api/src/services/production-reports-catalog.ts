@@ -45,6 +45,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	run_result_and_export_billing_matches: {
+		title: "Billing figure matches in run results and declared app exports",
+		description:
+			"Counts stored run results and declared exports of completed app executions whose text the shared run reader would change. Counts each export declaration per execution. Returns only counts by storage location, including unreadable and non-text exports. Follow each cursor and sum the page counts.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 8_000,
+		pages: true,
+		postgresOnly: true,
+	},
 	close_ended_run_records: {
 		title: "Close run records whose run ended (writes)",
 		description:

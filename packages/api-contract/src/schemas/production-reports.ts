@@ -35,6 +35,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"organization_store_census",
 	"billing_figure_stores",
 	"billing_figures_withheld",
+	"run_result_and_export_billing_matches",
 	"gateway_tool_calls",
 	"stored_tool_references",
 	"cutover_loss_accounting",

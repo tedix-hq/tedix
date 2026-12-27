@@ -12,7 +12,12 @@ import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { SkillRunRuntimeEnvironment } from "@tedix/db/queries/skill-runs/shared";
 import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { extractMediaBytes, signMediaUrl } from "../../lib/skill-media-url";
+import {
+	extractMediaBytes,
+	MAX_GADGET_EXPORT_ARTIFACT_BYTES,
+	MAX_GADGET_EXPORT_DECODED_BYTES,
+	signMediaUrl,
+} from "../../lib/skill-media-url";
 import { untrustedContentBaseUrl } from "../../lib/untrusted-origin";
 import { readGadgetExecutionBody } from "../../services/os-gadget-execution-body-store";
 import { requireOrgId } from "../org-scope";
@@ -195,9 +200,6 @@ export async function archiveDetachedExecutionOutputs(
 	}
 	return { verifiedExecutionIds };
 }
-
-const MAX_GADGET_EXPORT_ARTIFACT_BYTES = 35 * 1024 * 1024;
-const MAX_GADGET_EXPORT_DECODED_BYTES = 25 * 1024 * 1024;
 
 function gadgetExportFileName(
 	gadgetName: string,
