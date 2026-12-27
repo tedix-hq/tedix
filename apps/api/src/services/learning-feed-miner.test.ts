@@ -31,6 +31,8 @@ vi.mock("@tedix/db/queries/memory-graph/fact-lifecycle", () => ({
 }));
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 	replaceUnreviewedFacts: vi.fn(async () => ({})),
+	closeUnreviewedFact: vi.fn(async () => true),
+	listWaitingCopies: vi.fn(async () => []),
 	findCurrentFactsByTopicKey: vi.fn(async () => []),
 	findFactBySourceHash: vi.fn(async () => undefined),
 	getFactsByIds: vi.fn(async () => []),

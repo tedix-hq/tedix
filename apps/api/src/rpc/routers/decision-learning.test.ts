@@ -21,6 +21,7 @@ import {
 	updateFact,
 } from "@tedix/db/queries/memory-graph/facts";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
+import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import { getTopPlatformFacts } from "@tedix/db/queries/memory-graph/platform-facts";
 import { lexicalRecall } from "@tedix/db/queries/memory-graph/lexical-recall";
 import { createCoreStore } from "@tedix/db/core-store/client";
@@ -1100,4 +1101,171 @@ it("keeps a person's approval and answers ahead of the background run", async ()
 		["confirmed", null],
 		["confirmed", null],
 	]);
+});
+
+describe("a nightly run that meets another change", () => {
+	const RULE = "Wait until Monday.";
+	async function setup() {
+		const f = await fixture();
+		await f.core.engine.query(
+			"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES('m1',$1,'river','river-id','river@example.test','owner','active','human')",
+			[ORG],
+		);
+		// A lesson is only routed where a shared tedi could own it.
+		await f.db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: "shared-tedi",
+			organizationId: ORG,
+			name: "Shared tedi",
+			slug: "shared-tedi",
+			scope: "organization",
+		});
+		// A run logs its failure instead of throwing.
+		const failures = vi.spyOn(console, "error");
+		onTestFinished(() => failures.mockRestore());
+		return {
+			failures,
+			rules: rulesClient(f.db),
+			agent: rulesClient(f.db, { externalAgentPrincipalId: "agent-1" }),
+			answers: async (topic: string, person: boolean, numbers = [1, 2]) => {
+				for (const n of numbers)
+					await recordLearningInteraction(f.db, {
+						organizationId: ORG,
+						clientEventId: `${topic}-${person}-${n}`,
+						eventKind: "answered",
+						actorType: "user",
+						actorId: "river",
+						scopeKind: "organization",
+						scopeId: ORG,
+						surface: "decision_capture",
+						targetType: "work_interaction",
+						targetId: `${topic}-${person}-${n}`,
+						occurredAt: new Date(Date.now() - n * 60_000).toISOString(),
+						metadata: {
+							scope: { repo: "harbor", harness: "codex", topic },
+							answer: `Answer ${n} for ${topic}: not before the weekend ends.`,
+							serverObserved: true,
+							answeredInTedixOs: person,
+						},
+					});
+			},
+			mine: (
+				rule: string | null,
+				at: {
+					distilling?: () => Promise<unknown>;
+					routing?: () => Promise<unknown>;
+				} = {},
+			) =>
+				mineLearningFeed(f.db, {
+					orgId: ORG,
+					route: async () => {
+						await at.routing?.();
+						throw new Error("No tedi owns this lesson");
+					},
+					distill: async ({ replies }) => {
+						await at.distilling?.();
+						if (rule === null) return [];
+						const sources = replies!.map((r) => ({ ...r, quote: r.text }));
+						return [{ rule, sources }];
+					},
+				}),
+			lessons: () => f.db.select().from(memoryFacts),
+		};
+	}
+
+	it("closes a waiting copy another run saved while the lesson was being routed", async () => {
+		const { answers, mine, lessons, failures } = await setup();
+		await answers("deploy", false);
+		// The other run read the answers before a person gave their own.
+		const reading = Promise.withResolvers<void>();
+		const saving = Promise.withResolvers<void>();
+		const other = mine(RULE, {
+			distilling: () => {
+				reading.resolve();
+				return saving.promise;
+			},
+		});
+		await reading.promise;
+		await answers("deploy", true);
+		await mine(RULE, {
+			routing: async () => {
+				saving.resolve();
+				expect(await other).toMatchObject({ factsWritten: 1 });
+			},
+		});
+
+		expect(failures).not.toHaveBeenCalled();
+		const saved = await lessons();
+		expect(new Set(saved.map((fact) => fact.content)).size).toBe(1);
+		expect(
+			saved.map((fact) => [fact.reviewStatus, fact.validTo !== null]).sort(),
+		).toEqual([
+			["confirmed", false],
+			["pending", true],
+		]);
+	});
+
+	it("goes on when an owner reviews a lesson before its first history entry", async () => {
+		const { answers, mine, lessons, rules, failures } = await setup();
+		await answers("deploy", true);
+		await answers("release", true);
+		const recordChange = OrganizationMemoryAdapter.prototype.recordChange;
+		const spy = vi
+			.spyOn(OrganizationMemoryAdapter.prototype, "recordChange")
+			.mockImplementationOnce(async function (
+				this: OrganizationMemoryAdapter,
+				fact,
+				provenance,
+			) {
+				const { revision } = await rules.get({ ruleId: fact.id });
+				await rules.retire({ ruleId: fact.id, expectedRevision: revision });
+				return recordChange.call(this, fact, provenance);
+			});
+		onTestFinished(() => spy.mockRestore());
+		const result = await mine(RULE);
+
+		expect(failures).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ factsWritten: 2 });
+		const saved = await lessons();
+		expect(saved).toHaveLength(2);
+		const reviewed = saved.find((fact) => fact.archivedAt !== null)!;
+		expect(reviewed.metadata).toMatchObject({
+			learningFeed: { retired: true },
+			// The saved words, then the owner's decision.
+			memoryAdapterRevisions: [
+				{ revision: 1, value: reviewed.content },
+				{ revision: 2, provenance: { actor: { id: "river" } } },
+			],
+		});
+	});
+
+	it("closes a lesson without a lasting rule and keeps the change an agent just proposed", async () => {
+		const { answers, mine, lessons, agent, failures } = await setup();
+		await answers("deploy", true);
+		await mine(RULE);
+		const ruleId = (await lessons())[0]!.id;
+		await answers("deploy", true, [3, 4]);
+		await mine(null, {
+			distilling: async () =>
+				agent.update({
+					ruleId,
+					expectedRevision: (await agent.get({ ruleId })).revision,
+					text: "Release at once.",
+				}),
+		});
+
+		expect(failures).not.toHaveBeenCalled();
+		expect(await lessons()).toMatchObject([
+			{
+				id: ruleId,
+				reviewStatus: "superseded",
+				validTo: expect.any(String),
+				metadata: {
+					invalidationReason: expect.stringContaining("No lasting rule"),
+					onlyWaited: false,
+					managedRule: { proposal: { text: "Release at once." } },
+				},
+			},
+		]);
+	});
 });

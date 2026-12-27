@@ -15,8 +15,10 @@ import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import { invalidateFact } from "@tedix/db/queries/memory-graph/fact-lifecycle";
 import {
+	closeUnreviewedFact,
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
+	listWaitingCopies,
 	replaceUnreviewedFacts,
 	updateFact,
 } from "@tedix/db/queries/memory-graph/facts";
@@ -213,25 +215,16 @@ export async function writeDecisionLessons(
 			: null;
 		if (rules && rules.length === 0) {
 			for (const old of replaced)
-				await updateFact(
+				await closeUnreviewedFact(
 					db,
 					{ organizationId: orgId },
-					old.id,
-					{
-						validTo: new Date().toISOString(),
-						reviewStatus: "superseded",
-						metadata: toJsonRecord({
-							...rec(old.metadata),
-							invalidationReason: `${NO_LASTING_RULE} ${topicKey}`,
-							onlyWaited: !active,
-						}),
-					},
+					old,
+					`${NO_LASTING_RULE} ${topicKey}`,
 					backgroundOrganizationMemoryRecorder(
 						db,
 						"learning-feed-miner",
 						"invalidate",
 					),
-					old,
 				);
 			continue;
 		}
@@ -294,7 +287,6 @@ export async function writeDecisionLessons(
 		const same = held
 			? undefined
 			: await findFactBySourceHash(db, { organizationId: orgId }, sourceHash);
-		let waitingCopy: typeof same;
 		// The same words that wait hold nothing back from a person's own answers.
 		// Replaced ones no one reviewed hold back no lesson: people may go back.
 		if (same && !wasReplacedUnreviewed(same)) {
@@ -309,8 +301,8 @@ export async function writeDecisionLessons(
 				);
 			if (settles(same) && decided) continue;
 			// Closing a waiting copy comes after: an agent may be editing it.
-			if (active && same.reviewStatus === "pending") waitingCopy = same;
-			else if (isReplaceableLesson(same)) replaced.push(same);
+			const waits = active && same.reviewStatus === "pending";
+			if (!waits && isReplaceableLesson(same)) replaced.push(same);
 		}
 
 		let routing: LessonRouting | undefined;
@@ -435,19 +427,23 @@ export async function writeDecisionLessons(
 		result.factsWritten++;
 		if (tediId) result.factsRoutedToTedi++;
 		const closed = new Set(replaced.map((old) => old.id));
-		if (
-			waitingCopy &&
-			isReplaceableLesson(waitingCopy) &&
-			(await invalidateFact(
-				db,
-				{ organizationId: orgId },
-				waitingCopy.id,
-				`Superseded by ${factId} for topic ${topicKey}`,
-				recorder("invalidate"),
-				waitingCopy,
-			))
-		)
-			closed.add(waitingCopy.id);
+		// Read only now: another run may have saved a waiting copy of these words
+		// while the models ran. Once this lesson is in use, none can be added.
+		const copies = active
+			? await listWaitingCopies(db, { organizationId: orgId }, fact)
+			: [];
+		for (const copy of copies.filter(isReplaceableLesson))
+			if (
+				await invalidateFact(
+					db,
+					{ organizationId: orgId },
+					copy.id,
+					`Superseded by ${factId} for topic ${topicKey}`,
+					recorder("invalidate"),
+					copy,
+				)
+			)
+				closed.add(copy.id);
 		for (const oldId of closed) {
 			await createEdge(
 				db,

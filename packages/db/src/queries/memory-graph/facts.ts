@@ -23,6 +23,7 @@ import {
 import type { DbClient } from "../../client";
 import { jsonParameter } from "../../core-store/pg-sql";
 
+import { OrganizationMemoryRevisionError } from "./fact-review";
 import { lessonPredicate, teamRuleDecisions } from "./rules";
 import type {
 	FactVisibility,
@@ -228,6 +229,73 @@ export function stillUnreviewed(read: UnreviewedFact): SQL {
 	)!;
 }
 
+/** Closes a fact and adds why to the metadata it has when this is written. */
+function supersededFields(reason: string, now: string) {
+	return {
+		validTo: now,
+		updatedAt: now,
+		reviewStatus: "superseded" as const,
+		metadata: sql`coalesce(${memoryFacts.metadata}, '{}'::jsonb) || jsonb_build_object('invalidationReason', ${reason}::text, 'onlyWaited', coalesce(${memoryFacts.reviewStatus} = 'pending', false) AND NOT ${wasRuleInUse(memoryFacts.metadata)})`,
+	};
+}
+
+/**
+ * Close a fact nothing takes the place of, unless a person reviewed or archived
+ * it since it was read. A change proposed meanwhile stays on its record.
+ */
+export async function closeUnreviewedFact(
+	db: DbClient,
+	tenantScope: TenantScope,
+	read: UnreviewedFact & { id: string },
+	reason: string,
+	recordChange: FactChangeRecorder,
+): Promise<boolean> {
+	const { organizationId } = normalizeTenantScope(tenantScope);
+	if (
+		recordChange.reserve &&
+		(await recordChange.reserve(organizationId, 1)) === 0
+	)
+		return false;
+	const [closed] = await db
+		.update(memoryFacts)
+		.set(supersededFields(reason, new Date().toISOString()))
+		.where(
+			and(
+				eq(memoryFacts.organizationId, organizationId),
+				eq(memoryFacts.id, read.id),
+				isNull(memoryFacts.validTo),
+				stillUnreviewed(read),
+			),
+		)
+		.returning();
+	if (!closed) return false;
+	await refreshConsolidatedForFact(db, tenantScope, closed.id);
+	await recordChange(closed);
+	return true;
+}
+
+/** Current facts with these words that wait and no one reviewed or reworded. */
+export async function listWaitingCopies(
+	db: DbClient,
+	tenantScope: TenantScope,
+	fact: { sourceHash: string; content: string },
+): Promise<MemoryFact[]> {
+	const { organizationId } = normalizeTenantScope(tenantScope);
+	return db
+		.select()
+		.from(memoryFacts)
+		.where(
+			and(
+				eq(memoryFacts.organizationId, organizationId),
+				eq(memoryFacts.sourceHash, fact.sourceHash),
+				sql`lower(${memoryFacts.content}) = lower(${fact.content}::text)`,
+				isNull(memoryFacts.validTo),
+				stillUnreviewed({ reviewStatus: "pending" }),
+			),
+		)
+		.orderBy(asc(memoryFacts.id));
+}
+
 /**
  * Publish a fact in place of others in one step, or not at all: null when a
  * person reviewed or archived any of them since they were read, or when what
@@ -342,12 +410,7 @@ export async function replaceUnreviewedFacts(
 		lock,
 		db
 			.update(memoryFacts)
-			.set({
-				validTo: now,
-				updatedAt: now,
-				reviewStatus: "superseded",
-				metadata: sql`coalesce(${memoryFacts.metadata}, '{}'::jsonb) || jsonb_build_object('invalidationReason', ${reason}::text, 'onlyWaited', coalesce(${memoryFacts.reviewStatus} = 'pending', false) AND NOT ${wasRuleInUse(memoryFacts.metadata)})`,
-			})
+			.set(supersededFields(reason, now))
 			.where(
 				and(
 					untouched,
@@ -377,7 +440,17 @@ export async function replaceUnreviewedFacts(
 	const [created] = inserted as MemoryFact[];
 	if (!created) return null;
 	await recordOwnerInstructionEdges(db, created);
-	await recordCreate?.(created);
+	try {
+		await recordCreate?.(created);
+	} catch (error) {
+		// Someone reviewed the fact as soon as it was saved. Their entry already
+		// starts its history with the saved words, and their decision stands.
+		if (
+			!(error instanceof OrganizationMemoryRevisionError) ||
+			error.code !== "CONFLICT"
+		)
+			throw error;
+	}
 	for (const row of closed as MemoryFact[]) {
 		await refreshConsolidatedForFact(db, tenantScope, row.id);
 		await recordInvalidate?.(row);
