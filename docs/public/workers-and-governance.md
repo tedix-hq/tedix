@@ -102,6 +102,12 @@ own tedis. Each one is still recorded as a policy approval in Activity.
 The default never covers permanent deletion or the critical actions listed
 below. To turn it off, set `governancePolicy.autonomy: false`.
 
+To let tedis also start high-risk work without an approval card, set
+`governancePolicy.autonomy: { "version": 1, "maxRisk": "high" }`. Use this when
+you want your tedis to work on their own by default. Work with critical or
+unknown risk, permanent deletion and the critical actions listed below still
+ask a person.
+
 For tool writes, enable `governancePolicy.writeTier.autoApproveLowRisk` and
 set `governancePolicy.writeTier.trustedTools` to the permitted tool patterns.
 An explicit `"*"` pattern provides standing consent within existing grants;

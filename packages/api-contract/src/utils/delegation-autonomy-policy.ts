@@ -35,7 +35,12 @@ export function reviewedConnectedEffect(input: {
 
 export interface DelegationAutonomyPolicy {
 	version: 1;
-	maxRisk: "medium";
+	/**
+	 * Highest risk that runs without a person's decision. "high" is the
+	 * organization's explicit auto mode; critical and unclassified work and the
+	 * human-reserved action classes still ask at either level.
+	 */
+	maxRisk: "medium" | "high";
 	askForClasses?: string[];
 	policyPack?: { id: string; version: number };
 }
@@ -45,10 +50,11 @@ export function parseDelegationAutonomyPolicy(
 ): DelegationAutonomyPolicy | undefined {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
 	const value = raw as Record<string, unknown>;
-	return value.version === 1 && value.maxRisk === "medium"
+	return value.version === 1 &&
+		(value.maxRisk === "medium" || value.maxRisk === "high")
 		? {
 				version: 1,
-				maxRisk: "medium",
+				maxRisk: value.maxRisk,
 				...(value.policyPack &&
 				typeof value.policyPack === "object" &&
 				"id" in value.policyPack &&
@@ -474,12 +480,18 @@ export function decideAutonomousAction(input: {
 			autoApprove: false,
 			reason: `human-reserved: ${reserved.join(", ")}`,
 		};
-	if (input.risk !== "low" && input.risk !== "medium")
+	const ceiling =
+		input.policy?.version === 1 ? input.policy.maxRisk : undefined;
+	const withinCeiling =
+		input.risk === "low" ||
+		input.risk === "medium" ||
+		(input.risk === "high" && ceiling === "high");
+	if (!withinCeiling)
 		return {
 			autoApprove: false,
 			reason: `${input.risk} risk requires human approval`,
 		};
-	return input.policy?.version === 1 && input.policy.maxRisk === "medium"
+	return ceiling === "medium" || ceiling === "high"
 		? { autoApprove: true, reason: `autonomy v1: ${input.risk} risk` }
 		: { autoApprove: false, reason: "no autonomy policy configured" };
 }

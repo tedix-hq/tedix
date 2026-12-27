@@ -130,7 +130,8 @@ A tedi follows the version activated for it. The rules in that version decide
 what the tedi may do without a person's decision. For example:
 
 - `governancePolicy.autonomy` sets whether low- and medium-risk work runs
-  without an approval card.
+  without an approval card. With `"maxRisk": "high"`, high-risk work also
+  starts without one; critical actions still ask a person.
 - `governancePolicy.writeTier` can let a tedi make low-risk tool writes
   without asking, for the tool patterns the pack lists in `trustedTools`.
 - `workItemConcurrency` sets how many delegated runs the tedi takes at once.

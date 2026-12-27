@@ -13,13 +13,38 @@ describe("critical-only autonomy v1", () => {
 		for (const autonomy of [
 			{},
 			{ version: 2, maxRisk: "medium" },
-			{ version: 1, maxRisk: "high" },
+			{ version: 1, maxRisk: "critical" },
 		])
 			expect(
 				parseKernelGovernancePolicy({ autonomy }).autonomy,
 			).toBeUndefined();
 		expect(
 			decideAutonomousAction({ risk: "low", content: "Research" }).autoApprove,
+		).toBe(false);
+	});
+
+	it("lets an organization's auto mode run high-risk work but not critical or reserved actions", () => {
+		const auto = parseKernelGovernancePolicy({
+			autonomy: { version: 1, maxRisk: "high" },
+		}).autonomy;
+		expect(
+			decideAutonomousAction({
+				policy: auto,
+				risk: "high",
+				content: "Research",
+			}).autoApprove,
+		).toBe(true);
+		for (const risk of ["critical", "unknown"] as const)
+			expect(
+				decideAutonomousAction({ policy: auto, risk, content: "Research" })
+					.autoApprove,
+			).toBe(false);
+		expect(
+			decideAutonomousAction({
+				policy: auto,
+				risk: "high",
+				content: "Delete the production database.",
+			}).autoApprove,
 		).toBe(false);
 	});
 

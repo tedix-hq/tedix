@@ -257,7 +257,7 @@ export const ResolveAgentTransportPolicyResponseSchema = z.object({
 	autonomy: z
 		.object({
 			version: z.literal(1),
-			maxRisk: z.literal("medium"),
+			maxRisk: z.enum(["medium", "high"]),
 			askForClasses: z.array(z.string()).optional(),
 			policyPack: z
 				.object({ id: z.string(), version: z.number().int().positive() })
