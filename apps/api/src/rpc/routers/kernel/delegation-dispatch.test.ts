@@ -1130,6 +1130,7 @@ describe("organization critical-only delegation autonomy", () => {
 			expect(decideDelegationDispatch(input)).toMatchObject({
 				mode: "auto",
 				canAutoDispatch: true,
+				reason: expect.stringContaining("auto mode"),
 			});
 		for (const input of [
 			{ ...push, workOrderContent: undefined },

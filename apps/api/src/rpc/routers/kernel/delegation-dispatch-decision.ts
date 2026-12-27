@@ -185,7 +185,8 @@ export function computeDispatchVerdict(
 	return {
 		canAutoDispatch: true,
 		mode: "auto",
-		reason:
-			"authorized operator delegating to an active in-scope target with no high-risk signal",
+		reason: startsInAutoMode
+			? "authorized delegation to an active in-scope target; the organization's auto mode starts it whatever its risk rating"
+			: "authorized operator delegating to an active in-scope target with no high-risk signal",
 	};
 }
