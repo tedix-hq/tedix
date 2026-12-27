@@ -133,6 +133,27 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
+	output_body_shapes: {
+		title: "Stored file bodies per shape",
+		description:
+			"Reads only. For Work 828f24dc: reads the stored body of every revision of every file in the output index, across organizations, and counts them per kind and shape: current, or one of the old shapes the read-time migration still converts (sheets in row blocks or inline, bodies without a workbook, rich text, blocks or deck). `flatCopyDiffers` counts inline sheets whose flat copy shows other cells than their workbook. Also counts revisions the index lacks or points elsewhere for, and lists revisions that could not be read by id. Returns counts; pages by revision; follow each cursor and sum the pages.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 10_000,
+		pages: true,
+		postgresOnly: true,
+	},
+	rewrite_output_bodies: {
+		title: "Store old file bodies in the current shape (writes)",
+		description:
+			"Writes. For Work 828f24dc: goes over the same revisions as output_body_shapes and stores each old body again in the current shape. A sheet is read back and compared before its revision points at the new body; a difference leaves the revision as it was and lists it. Creates no revision, sends no notice and deletes no stored body; each change is logged with the previous digest. Also points index rows at the body their workspace stores. Safe to repeat. Returns counts; pages by revision; follow each cursor.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 9_000,
+		pages: true,
+		postgresOnly: true,
+		writes: true,
+	},
 	durable_object_inventory: {
 		title: "Durable Object inventory",
 		description:

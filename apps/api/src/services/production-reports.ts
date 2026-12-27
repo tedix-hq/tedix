@@ -4,6 +4,7 @@ import {
 	type ProductionReportRow,
 } from "@tedix/api-contract/schemas/production-reports";
 import type { BaseContext } from "../rpc/context";
+import { runOutputBodySweep } from "./output-body-sweep";
 import {
 	runBillingFigureStores,
 	runBillingFiguresWithheld,
@@ -132,6 +133,9 @@ const RUNNERS: Record<
 	},
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
+	output_body_shapes: (input) => runOutputBodySweep(input, { rewrite: false }),
+	rewrite_output_bodies: (input) =>
+		runOutputBodySweep(input, { rewrite: true }),
 	agent_scorecard_query_plan: runScorecardQueryPlan,
 	page_read_plans: runPageReadPlans,
 	usage_page_timings: runUsagePageTimings,
