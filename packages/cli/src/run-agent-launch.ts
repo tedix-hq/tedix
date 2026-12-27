@@ -362,15 +362,19 @@ export async function launchRunAgent(
 		session: receipt.session,
 		principal: identity.principalKey,
 	};
-	// No Attempt and no turn before the checkout can run its checks.
+	// No Attempt and no turn before the checkout can run its checks: a new run
+	// waits for the install in `startAttempt`, beside its last reads.
 	const sessionReady = Date.now();
-	await laneState.dependencies;
-	if (laneState.dependencies && !adopted)
-		runner.log(
-			"session-prepared",
-			item.id,
-			`Session registered in ${((sessionReady - preparing) / 1000).toFixed(1)} s; dependencies ready ${((Date.now() - sessionReady) / 1000).toFixed(1)} s later`,
-		);
+	if (adopted) await laneState.dependencies;
+	const dependencies = adopted
+		? undefined
+		: laneState.dependencies?.then(() =>
+				runner.log(
+					"session-prepared",
+					item.id,
+					`Session registered in ${((sessionReady - preparing) / 1000).toFixed(1)} s; dependencies ready ${((Date.now() - sessionReady) / 1000).toFixed(1)} s later`,
+				),
+			);
 	if (adopted && receipt.executorKey !== adopted.executorKey)
 		throw new RestartResumeFallback(
 			`its session now verifies as ${receipt.executorKey}, not ${adopted.executorKey}`,
@@ -421,6 +425,7 @@ export async function launchRunAgent(
 			checkoutName,
 			thread,
 			rules,
+			dependencies,
 			onHold: () => {
 				laneState.preflightPaused = true;
 			},

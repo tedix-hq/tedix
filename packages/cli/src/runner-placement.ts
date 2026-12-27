@@ -193,6 +193,8 @@ export class RunnerToolChoice {
 		detail: string,
 		now: number,
 		pick?: RunnerRoutingPick,
+		/** The caller has just read that the Work is ready and may move. */
+		justRead = false,
 	): Promise<
 		| { item: DispatchItem; alreadyMoved?: true }
 		| { reason: string; refused?: true }
@@ -206,9 +208,14 @@ export class RunnerToolChoice {
 			};
 		this.pendingMoves.add(key);
 		try {
-			const { blocker, moveWait } = await this.readinessBlock(item);
-			const reason = blocker ?? moveWait;
-			if (reason) return { reason };
+			// The server checks readiness, open requests and live leases again in
+			// the move itself, so a fresh read needs no second one: on 27 Dec 2026
+			// that read added 5 s to a hand-over.
+			if (!justRead) {
+				const { blocker, moveWait } = await this.readinessBlock(item);
+				const reason = blocker ?? moveWait;
+				if (reason) return { reason };
+			}
 
 			const from = item.executorId ?? String(assignedExecutor(item));
 			try {
@@ -478,25 +485,17 @@ export class RunnerToolChoice {
 		const offered = [
 			...new Set(selectedCandidates.map(({ executor }) => executor)),
 		];
-		const comparison =
+		// A measurement only: it runs beside the move and never delays it.
+		const comparing =
 			!refusedMove && routeOffer(this.host.policy) === "shadow"
-				? await comparePlacementOffers(
+				? comparePlacementOffers(
 						buildOffer("all"),
 						selectedCandidates,
 						target,
 						ask,
 					)
 				: undefined;
-		if (comparison) {
-			const { hostedChoices, summary } = comparison;
-			this.host.log(
-				"tool-choice-shadow",
-				item.id,
-				hostedChoices.length
-					? `${summary}; hosted choices: ${hostedChoices.join(", ")}`
-					: summary,
-			);
-		}
+		comparing?.catch(() => {});
 		const decider =
 			answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
 		const { executor, settings } = target;
@@ -558,18 +557,6 @@ export class RunnerToolChoice {
 						(choice) => choice.key === answer.chosenKey,
 					)?.expectedCostUsd ?? 0,
 			});
-		const receipt = {
-			workVersion: item.version,
-			...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
-			at: new Date(now).toISOString(),
-			decider,
-			difficulty,
-			modelRecommendation: { executor, model: answer.model },
-			offered,
-			selected: pick,
-			reason,
-			...(comparison ? { shadow: comparison.shadow } : {}),
-		};
 		let updated: DispatchItem | undefined;
 		if (executor !== from) {
 			const move = await this.moveIdle(
@@ -578,6 +565,8 @@ export class RunnerToolChoice {
 				`${decider}'s pick is recorded in the routing note that follows.`,
 				now,
 				pick,
+				// A pass shares one read across its items, which can be older.
+				!reads,
 			);
 			if ("reason" in move) {
 				const assigned = eligible.find((candidate) => candidate === from);
@@ -594,6 +583,29 @@ export class RunnerToolChoice {
 			await this.host.wakeRunner(item, executor);
 		}
 
+		const comparison = await comparing;
+		if (comparison) {
+			const { hostedChoices, summary } = comparison;
+			this.host.log(
+				"tool-choice-shadow",
+				item.id,
+				hostedChoices.length
+					? `${summary}; hosted choices: ${hostedChoices.join(", ")}`
+					: summary,
+			);
+		}
+		const receipt = {
+			workVersion: item.version,
+			...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
+			at: new Date(now).toISOString(),
+			decider,
+			difficulty,
+			modelRecommendation: { executor, model: answer.model },
+			offered,
+			selected: pick,
+			reason,
+			...(comparison ? { shadow: comparison.shadow } : {}),
+		};
 		const note = `${detail} ${receiptLine}${refusedMove ? ` ${refusedMove.reason}` : ""}`;
 		const full = `${note}\nRunner choice: ${JSON.stringify({ ...answer, ...receipt })}`;
 		// Before admission there is no Attempt to preserve oversized comment text.

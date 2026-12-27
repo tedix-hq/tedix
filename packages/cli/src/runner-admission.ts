@@ -33,6 +33,9 @@ export {
 	WorkRevisedDuringPreparationError,
 } from "./runner-admission-guards";
 
+/** How long the last reads before admission may wait for the install. */
+const PREPARATION_READ_MS = 10_000;
+
 export class RunnerAdmission {
 	constructor(private readonly host: ReturnType<WorkRunner["admissionHost"]>) {}
 
@@ -233,6 +236,7 @@ export class RunnerAdmission {
 		checkoutName,
 		thread,
 		rules,
+		dependencies,
 		onHold,
 		onSent,
 	}: {
@@ -245,26 +249,40 @@ export class RunnerAdmission {
 		checkoutName?: string;
 		thread: Awaited<ReturnType<RunnerDeps["thread"]>>;
 		rules: Awaited<ReturnType<DispatcherRules["forRun"]>>;
+		/** The dependency install, when it still runs beside this step. */
+		dependencies?: Promise<void>;
 		onHold: () => void;
 		onSent: () => void;
 	}) {
 		// Preparation can take minutes. Admission fences the revision current
 		// at start, so an edit meanwhile would admit a revision this brief was
 		// not built from. Re-read and stop before any Attempt exists.
-		const [readiness, current] = await Promise.all([
-			this.host.call<QueueReadiness>(
-				["work", "readiness", item.id],
-				receipt.session,
-				receipt.executorKey,
-			),
-			this.host.call<{ workItem?: DispatchItem }>([
-				"work",
-				"get",
-				item.id,
-				"--input",
-				'{"detail":"full","view":"item"}',
-			]),
+		const read = () =>
+			Promise.all([
+				this.host.call<QueueReadiness>(
+					["work", "readiness", item.id],
+					receipt.session,
+					receipt.executorKey,
+				),
+				this.host.call<{ workItem?: DispatchItem }>([
+					"work",
+					"get",
+					item.id,
+					"--input",
+					'{"detail":"full","view":"item"}',
+				]),
+			]);
+		// No Attempt before the checkout can run its checks. The install usually
+		// ends while these reads run; after a much longer one, read again.
+		let readAt = 0;
+		let [[readiness, current]] = await Promise.all([
+			read().finally(() => {
+				readAt = Date.now();
+			}),
+			dependencies,
 		]);
+		if (Date.now() - readAt > PREPARATION_READ_MS)
+			[readiness, current] = await read();
 		if (readiness.ready !== true) {
 			this.rememberAttemptLimit(candidate, readiness);
 			receipt.sharedDeferral = readiness.reasons.some((reason) =>

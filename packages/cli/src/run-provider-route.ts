@@ -107,6 +107,20 @@ export async function selectProviderRoute(
 		if (!existsSync(adopted.repo!))
 			throw new RestartResumeFallback(`its checkout ${adopted.repo} is gone`);
 	}
+	// Read beside the item: one after another these took 6 s of a hand-over on
+	// 27 Dec 2026. Each is awaited, and its failure raised, where it is used.
+	const historyRead = runner.proof.admissionHistory(
+		candidate.id,
+		undefined,
+		undefined,
+		reads?.attempts,
+	);
+	historyRead.catch(() => {});
+	const readinessRead =
+		adopted || reads
+			? undefined
+			: runner.call<QueueReadiness>(["work", "readiness", candidate.id]);
+	readinessRead?.catch(() => {});
 	const detail = await runner.call<{
 		workItem: DispatchItem;
 		comments: WorkItemComment[];
@@ -159,12 +173,7 @@ export async function selectProviderRoute(
 	}
 	if (item.version !== candidate.version)
 		throw new Error("Work changed before admission");
-	const history = await runner.proof.admissionHistory(
-		item.id,
-		undefined,
-		undefined,
-		reads?.attempts,
-	);
+	const history = await historyRead;
 	const latest = history.data[0];
 	if (laneState.restoringSession) {
 		if (
@@ -420,7 +429,7 @@ export async function selectProviderRoute(
 	if (!adopted) {
 		const readiness = reads
 			? await reads.readiness(item)
-			: await runner.call<QueueReadiness>(["work", "readiness", item.id]);
+			: await readinessRead!;
 		if (runner.admission.rememberAttemptLimit(candidate, readiness)) {
 			laneState.preflightPaused = true;
 			return;
