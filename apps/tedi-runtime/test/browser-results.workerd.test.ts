@@ -181,3 +181,93 @@ it("reattaches to a named browser across turns and tells the model when expiry l
 		expect(modelText).not.toContain("provider-session-");
 	});
 });
+
+it.each([undefined, "persistent" as const])(
+	"refuses live view commands from a chat script and keeps the operator link (%s mode)",
+	async (mode) => {
+		const token = "fixture-operator-token";
+		const received: string[] = [];
+		const targetId = crypto.randomUUID();
+		const binding = {
+			async fetch(input: RequestInfo | URL, init?: RequestInit) {
+				const url = new URL(String(input));
+				if (init?.method === "POST")
+					return Response.json({ sessionId: "chat-session" });
+				if (new Headers(init?.headers).get("Upgrade") !== "websocket")
+					return Response.json(
+						url.pathname.endsWith("/json/list")
+							? [
+									{
+										id: targetId,
+										type: "page",
+										url: "https://example.com/",
+										title: "Example",
+										devtoolsFrontendUrl: `https://live.browser.run/ui/view?jwt=${token}`,
+									},
+								]
+							: { domains: [] },
+					);
+				const pair = new WebSocketPair();
+				pair[1].accept();
+				pair[1].addEventListener("message", (event) => {
+					const { id, method } = JSON.parse(String(event.data));
+					received.push(method);
+					const result =
+						method === "Cloudflare.getLiveView"
+							? {
+									devtoolsFrontendUrl: `https://live.browser.run/ui/view?jwt=${token}`,
+								}
+							: { targetInfos: [{ targetId, type: "page" }] };
+					pair[1].send(JSON.stringify({ id, result }));
+				});
+				return new Response(null, { status: 101, webSocket: pair[0] });
+			},
+			quickAction: async () => Response.json({ success: true, result: "" }),
+		};
+		const refused = [
+			"Cloudflare.getLiveView",
+			"Cloudflare.handoff",
+			"Target.sendMessageToTarget",
+			"Target.exposeDevToolsProtocol",
+		];
+		const stub = bindings.TEDI_COMPUTER_WORKSPACE.getByName(
+			`browser-chat-control-${mode}`,
+		);
+		await runInDurableObject(stub, async (_instance, state) => {
+			const session = createTediBrowserSession({
+				ctx: state,
+				browser: binding as never,
+				loader: bindings.LOADER,
+				policy: mode && { mode, name: "research", keepAliveMs: 300_000 },
+				chat: { key: "chat-control", control: binding as never },
+			});
+			const send = mode ? "browser.cdp" : "cdp.send";
+			const output = await session.tools.browser_execute!.execute!(
+				{
+					code: `async () => {
+						const errors = [];
+						for (const method of ${JSON.stringify(refused)})
+							await ${send}({ method, params: {} }).then(
+								(result) => errors.push(JSON.stringify(result)),
+								(error) => errors.push(String(error)),
+							);
+						await ${send}({ method: "Target.getTargets" });
+						${mode ? "" : "await cdp.startSession();"}
+						return errors;
+					}`,
+				} as never,
+				{} as never,
+			);
+			expect(output).toMatchObject({
+				status: "completed",
+				result: refused.map((method) =>
+					expect.stringContaining(`${method} is not available`),
+				),
+			});
+			expect(JSON.stringify(output)).not.toContain(token);
+			expect(received).toContain("Target.getTargets");
+			expect(received.filter((method) => refused.includes(method))).toEqual([]);
+			expect((await session.liveView())?.targets[0]?.url).toContain(token);
+		});
+	},
+);

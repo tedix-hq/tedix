@@ -27,7 +27,10 @@ import {
 	type PersistentBrowserEgress,
 	persistentBrowserEgress,
 } from "./browser-egress-policy";
-import { browserChatTransport } from "./browser-chat-transport";
+import {
+	browserChatTransport,
+	refuseBrowserControl,
+} from "./browser-chat-transport";
 import { browserInteractionTools } from "./browser-interaction-tools";
 import {
 	BROWSER_RESTARTED_NOTE,
@@ -257,10 +260,13 @@ export function createTediBrowserSession(
 		options.namedBrowser ??
 		new Browser({
 			name: options.chat?.key ?? `tedi-${policy.name}`,
-			provider: browserRun(options.browser, {
-				keepAliveMs: policy.keepAliveMs,
-				...(allowedDomains ? { guardrails: { allowedDomains } } : {}),
-			}),
+			provider: browserRun(
+				options.chat ? refuseBrowserControl(options.browser) : options.browser,
+				{
+					keepAliveMs: policy.keepAliveMs,
+					...(allowedDomains ? { guardrails: { allowedDomains } } : {}),
+				},
+			),
 			store:
 				options.store ?? new DurableBrowserSessionStore(options.ctx.storage),
 		});
