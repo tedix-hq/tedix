@@ -7,8 +7,8 @@ export type BillingReturnState =
 	| "topup-cancelled";
 
 /**
- * Default destination for billing flows: `/admin/billing` on the configured
- * Tedix OS origin.
+ * Default destination for billing flows: `/admin/billing` on the OS host of the
+ * organization that started them.
  *
  * The `state` param drives the OS return handshake
  * (`?checkout=success|cancelled|topup-success|topup-cancelled` — invalidate the billing reads, show a

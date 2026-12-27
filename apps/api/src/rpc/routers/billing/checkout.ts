@@ -27,7 +27,8 @@ import {
 	resolveStripeEnvironment,
 } from "../../../lib/stripe-environment";
 import { withAuthorization } from "../../orpc-authorization";
-import { withFleetAuthority } from "../../orpc";
+import { organizationOsOrigins } from "../../organization-os-origin";
+import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	requireManagedSettlement,
@@ -38,6 +39,21 @@ import {
 	requireStripePriceByLookupKey,
 	topUpCheckoutIdempotencyKey,
 } from "./checkout-stripe";
+
+/**
+ * The organization's own OS host, so Stripe never returns people to the shared
+ * launcher. Sessions are per host, so the host the request came from wins, but
+ * only when it is one of this organization's hosts.
+ */
+async function billingOsUrl(context: BaseContext): Promise<string> {
+	const origins = await organizationOsOrigins(context);
+	const requestOrigin = context.headers.get("Origin");
+	return (
+		origins.find((origin) => origin === requestOrigin) ??
+		origins[0] ??
+		context.env.OS_URL
+	);
+}
 
 export const createCheckoutContract = os.createCheckout
 	.use(withAuth)
@@ -100,7 +116,7 @@ export const createCheckoutContract = os.createCheckout
 			});
 		}
 
-		const osUrl = env.OS_URL;
+		const osUrl = await billingOsUrl(context);
 		const successUrl =
 			inputSuccessUrl ?? buildBillingSettingsUrl({ osUrl, state: "success" });
 		const cancelUrl =
@@ -281,12 +297,13 @@ export const createTopUpCheckoutContract = os.createTopUpCheckout
 			stripe,
 			pack.stripeLookupKey,
 		);
+		const osUrl = await billingOsUrl(context);
 		const successUrl =
 			inputSuccessUrl ??
-			buildBillingSettingsUrl({ osUrl: env.OS_URL, state: "topup-success" });
+			buildBillingSettingsUrl({ osUrl, state: "topup-success" });
 		const cancelUrl =
 			inputCancelUrl ??
-			buildBillingSettingsUrl({ osUrl: env.OS_URL, state: "topup-cancelled" });
+			buildBillingSettingsUrl({ osUrl, state: "topup-cancelled" });
 		const nowMs = now.getTime();
 		const bucket = Math.floor(nowMs / (30 * 60 * 1_000));
 		const customerParams: Record<string, unknown> = {};
@@ -378,7 +395,8 @@ export const createPortalContract = os.createPortal
 			customer: entitlement.account.stripeCustomerId,
 			configuration: stripeConfig.portalConfigurationId,
 			return_url:
-				inputReturnUrl ?? buildBillingSettingsUrl({ osUrl: env.OS_URL }),
+				inputReturnUrl ??
+				buildBillingSettingsUrl({ osUrl: await billingOsUrl(context) }),
 		});
 
 		return { portalUrl: portalSession.url, stripeEnvironment };

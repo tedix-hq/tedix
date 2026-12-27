@@ -20,6 +20,20 @@ const storage = vi.hoisted(() => ({
 	packs: vi.fn(),
 	builders: vi.fn(),
 	agents: vi.fn(),
+	organization: vi.fn(),
+	domain: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
+	getOrganizationProfile: storage.organization,
+}));
+vi.mock("@tedix/db/queries/organization-domains", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organization-domains")
+	>()),
+	getOrganizationDomain: storage.domain,
 }));
 vi.mock("@tedix/db/queries/member-seats", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/member-seats")>()),
@@ -51,11 +65,15 @@ vi.mock("@tedix/db/queries/billing/top-up-packs", async (importOriginal) => ({
 import { billingContractRouter } from "./billing";
 
 const organizationId = "5eed0026-0000-4000-8000-000000000026";
+const secondOrganizationId = "5eed0027-0000-4000-8000-000000000027";
 
-function context(mode: "test" | "live"): BaseContext {
+function context(
+	mode: "test" | "live",
+	request: { organizationId?: string; origin?: string } = {},
+): BaseContext {
 	return {
 		authType: "user",
-		organizationId,
+		organizationId: request.organizationId ?? organizationId,
 		userRole: "owner",
 		db: {},
 		env: {
@@ -73,7 +91,7 @@ function context(mode: "test" | "live"): BaseContext {
 			STRIPE_TEST_WEBHOOK_SECRET: "whsec_test",
 			STRIPE_TEST_BILLING_PORTAL_CONFIGURATION_ID: "bpc_test",
 		},
-		headers: new Headers(),
+		headers: new Headers(request.origin ? { Origin: request.origin } : {}),
 		url: new URL("https://api.example.test/rpc/billing"),
 		user: {
 			sub: "owner",
@@ -125,6 +143,11 @@ beforeEach(() => {
 	});
 	storage.plan.mockResolvedValue(planRow("growth", true));
 	storage.packs.mockResolvedValue([pack]);
+	storage.organization.mockImplementation(async (_db: unknown, id: string) => ({
+		id,
+		slug: id === secondOrganizationId ? "personal" : "acme",
+	}));
+	storage.domain.mockResolvedValue(null);
 	storage.entitlement.mockResolvedValue({
 		account: {
 			status: "active",
@@ -304,6 +327,86 @@ describe("Stripe billing portal", () => {
 			expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
 		},
 	);
+});
+
+describe("default Stripe return address", () => {
+	const customDomain = (status: string) => ({
+		hostname: "work.acme.example",
+		status,
+		providerHostnameId: "hostname_1",
+	});
+
+	it.each([
+		{
+			name: "the slug host",
+			origin: "https://acme.os.example.test",
+			host: "https://acme.os.example.test",
+		},
+		{
+			name: "the same person's second organization",
+			organizationId: secondOrganizationId,
+			origin: "https://personal.os.example.test",
+			host: "https://personal.os.example.test",
+		},
+		{
+			name: "the active custom domain",
+			domain: customDomain("active"),
+			host: "https://work.acme.example",
+		},
+		{
+			name: "the slug host the person is signed in on beside a custom domain",
+			domain: customDomain("active"),
+			origin: "https://acme.os.example.test",
+			host: "https://acme.os.example.test",
+		},
+		{
+			name: "the slug host while the custom domain is pending",
+			domain: customDomain("pending"),
+			origin: "https://work.acme.example",
+			host: "https://acme.os.example.test",
+		},
+		{
+			name: "its own host when the request names another organization's",
+			origin: "https://personal.os.example.test",
+			host: "https://acme.os.example.test",
+		},
+		{
+			name: "its own host when the request names a foreign site",
+			origin: "https://evil.example.com",
+			host: "https://acme.os.example.test",
+		},
+	])("is $name", async ({ host, domain, ...request }) => {
+		storage.domain.mockResolvedValue(domain ?? null);
+		storage.entitlement.mockResolvedValue({
+			account: {
+				status: "trial",
+				stripeEnvironment: "live",
+				stripeCustomerId: "cus_1",
+				stripeSubscriptionId: null,
+			},
+			plan: { allowOverage: false },
+		});
+		const api = createRouterClient(billingContractRouter, {
+			context: context("live", request),
+		});
+
+		await api.createCheckout({ tier: "growth" });
+		await api.createTopUpCheckout({ packKey: "credits-1000" });
+		await api.createPortal({});
+
+		const billing = `${host}/admin/billing`;
+		expect(checkoutParams(0)).toMatchObject({
+			success_url: `${billing}?checkout=success`,
+			cancel_url: `${billing}?checkout=cancelled`,
+		});
+		expect(checkoutParams(1)).toMatchObject({
+			success_url: `${billing}?checkout=topup-success`,
+			cancel_url: `${billing}?checkout=topup-cancelled`,
+		});
+		expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(
+			expect.objectContaining({ return_url: billing }),
+		);
+	});
 });
 
 describe("Stripe return URLs", () => {

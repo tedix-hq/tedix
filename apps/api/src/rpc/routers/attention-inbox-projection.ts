@@ -1,31 +1,6 @@
-import { getOrganizationDomain } from "@tedix/db/queries/organization-domains";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import type { ViewInput } from "../../services/attention-projection";
-import { requireOrgId } from "../org-scope";
+import { organizationOsOrigins } from "../organization-os-origin";
 import type { BaseContext } from "../orpc";
-
-async function attentionOsOrigin(
-	context: BaseContext,
-): Promise<string | undefined> {
-	const organizationId = requireOrgId(context);
-	const [organization, domain] = await Promise.all([
-		getOrganizationProfile(context.db, organizationId),
-		getOrganizationDomain(context.db, organizationId),
-	]);
-	if (domain?.status === "active" && domain.providerHostnameId)
-		return `https://${domain.hostname}`;
-	if (!organization || !/^[a-z0-9][a-z0-9-]*$/.test(organization.slug))
-		return undefined;
-	try {
-		const origin = new URL(context.env.OS_URL);
-		if (origin.protocol !== "https:" || origin.username || origin.password)
-			return undefined;
-		origin.hostname = `${organization.slug}.${origin.hostname}`;
-		return origin.origin;
-	} catch {
-		return undefined;
-	}
-}
 
 export async function showDeck(context: BaseContext, input: ViewInput) {
 	const { loadDeckProjection } =
@@ -42,7 +17,7 @@ export async function showDeck(context: BaseContext, input: ViewInput) {
 		projection.cards.slice(0, input.limit),
 		projection.model,
 	);
-	const osOrigin = await attentionOsOrigin(context);
+	const [osOrigin] = await organizationOsOrigins(context);
 	const cards = visible.map((card, index) =>
 		deckDisplayCard(
 			card,
@@ -78,7 +53,7 @@ export async function showFeed(context: BaseContext, input: ViewInput) {
 		import("@tedix/api-contract/utils/attention-markdown"),
 	]);
 	const projection = await loadForYouProjection(context, input);
-	const osOrigin = await attentionOsOrigin(context);
+	const [osOrigin] = await organizationOsOrigins(context);
 	const cards = projection.items.map((item) => feedDisplayCard(item, osOrigin));
 	return {
 		cards,
