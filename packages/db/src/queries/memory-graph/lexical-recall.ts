@@ -19,6 +19,7 @@ import {
 	eligible,
 	eligibleColumns,
 	notWaitingRule,
+	notHeld,
 	POSTGRES_RECALL_CANDIDATES,
 	POSTGRES_RECALL_POOL,
 	withinBudget,
@@ -31,6 +32,8 @@ import type { RecallCandidate, RecallScope } from "./recall-types";
  * best matches by content or name rank; the final limit of 40 is unchanged.
  */
 const LEXICAL_RECALL_ARM_CANDIDATES = 64;
+/** Confirmed team memories placed ahead of the other lexical matches. */
+const CONFIRMED_FIRST = 3;
 
 export async function lexicalRecall(
 	db: DbQueryClient,
@@ -52,6 +55,46 @@ export async function lexicalRecall(
 	const started = Date.now();
 	const left = () =>
 		budgetMs === undefined ? undefined : budgetMs - (Date.now() - started);
+	// Automatic notes outnumber the memories a person confirmed for the whole
+	// organization by far and fill the bounded reads below, so a full question
+	// missed the one that answers it. Read those few on their own, through
+	// idx_memory_facts_visibility_policy_updated, and put one first only when it
+	// holds one of the question's rarer words, and at least two and half of all.
+	const confirmedPool = db
+		.select({
+			factId: sql<string>`${memoryFacts.id}`.as("confirmed_fact_id"),
+			vector: sql`(${contentVector}) || ''::tsvector`.as("confirmed_vector"),
+		})
+		.from(memoryFacts)
+		.where(
+			and(
+				sql`${memoryFacts.visibility} IN ('org', 'shared') AND ${memoryFacts.reviewStatus} = 'confirmed'`,
+				eligibleColumns(db, scope),
+				notHeld(),
+			),
+		)
+		.limit(POSTGRES_RECALL_POOL)
+		.as("confirmed_pool");
+	const wordsHeld = sql<number>`(${sql.join(
+		parsed.map(
+			(term) => sql`(${confirmedPool.vector} @@ ${tsTerms([term])})::integer`,
+		),
+		sql` + `,
+	)})`;
+	const confirmedArm = (match: SQL) =>
+		db
+			.select({
+				factId: sql<string>`${confirmedPool.factId}`.as("fact_id"),
+				// ts_rank stays below 1, so these sort ahead of every other match.
+				rank: sql<number | null>`(1 + ${wordsHeld})::real`.as("arm_rank"),
+				name: sql<string | null>`NULL::text`.as("arm_name"),
+			})
+			.from(confirmedPool)
+			.where(
+				sql`${confirmedPool.vector} @@ ${match} AND ${wordsHeld} >= ${Math.max(2, Math.ceil(parsed.length / 2))}`,
+			)
+			.orderBy(desc(wordsHeld), confirmedPool.factId)
+			.limit(CONFIRMED_FIRST);
 	const search = async (
 		terms: string[],
 		remainingMs: number | undefined,
@@ -253,12 +296,14 @@ export async function lexicalRecall(
 				: sampledDense
 					? denseArm.unionAll(entityIds)
 					: sparseArm.unionAll(entityIds);
+		if (parsed.length > 1)
+			candidates = candidates.unionAll(confirmedArm(match));
 		// Group names once with the candidate IDs instead of joining back to
 		// ranked entities for each fact. string_agg keeps repeated mentions
 		// and ignores the content arms' nulls, so content-only hits reuse rank.
 		const score = sql<number>`CASE WHEN lexical_candidates.names IS NULL
 				THEN lexical_candidates.arm_rank
-				ELSE ts_rank(${contentVector} || setweight(to_tsvector('simple', lexical_candidates.names), 'A'), ${match}) END`;
+				ELSE greatest(lexical_candidates.arm_rank, ts_rank(${contentVector} || setweight(to_tsvector('simple', lexical_candidates.names), 'A'), ${match})) END`;
 		// Keep the bounded arms on the driver side of the join. With
 		// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
 		// index and checked candidates while walking tenant facts; distinct

@@ -91,13 +91,18 @@ export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 	)!;
 }
 
+/** A held rule waits for its evidence to be confirmed again. */
+export function notHeld(): SQL {
+	return sql`coalesce(${memoryFacts.metadata} #>> '{learningFeed,evidence,state}', '') != 'held'`;
+}
+
 /** Applied before each arm's LIMIT, and again when hydrating external IDs. */
 export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 	const now = scope.now ?? new Date().toISOString();
 	const f = memoryFacts;
 	return and(
 		eligibleColumns(db, scope),
-		sql`coalesce(${f.metadata} #>> '{learningFeed,evidence,state}', '') != 'held'`,
+		notHeld(),
 		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
 		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,
 		sql`(${f.metadata} #>> '{expiresAt}' IS NULL OR ${recallTime(db, sql`${f.metadata} #>> '{expiresAt}'`)} > ${recallInstant(db, now)})`,

@@ -326,6 +326,32 @@ describe("canonical hybrid recall queries", () => {
 			"alpha-current",
 		]);
 	});
+	it("puts a confirmed team memory first only when it clearly fits the question", async () => {
+		const { db, engine, add } = await fixture();
+		await engine.query(
+			`INSERT INTO memory_facts (id, organization_id, content, fact_type, confidence, visibility, review_status)
+			 SELECT 'note-' || i, 'fictional-a', 'harbour harbour vessel cobalt note ' || i, 'technical', 0.9, 'org', 'pending'
+				FROM generate_series(1, 1200) i`,
+		);
+		const rule = "Cobalt cargo leaves the harbour on Mondays, never a vessel";
+		await add("rule", rule);
+		await add("one-word", "The harbour cafe closes early");
+		await add("waiting", rule, undefined, { review_status: "pending" });
+		await add("held", rule, undefined, {
+			metadata: '{"learningFeed":{"evidence":{"state":"held"}}}',
+		});
+		await add("personal", rule, undefined, {
+			visibility: "private",
+			tedi_id: "other",
+		});
+		await add("foreign", rule, "fictional-b");
+		await engine.exec("ANALYZE memory_facts");
+		const ids = recallIds(
+			await lexicalRecall(db, liveScope, "When does cobalt leave the harbour?"),
+		);
+		expect(ids[0]).toBe("rule");
+		expect(ids.slice(1).every((id) => id.startsWith("note-"))).toBe(true);
+	});
 	it("filters ineligible lexical hits and hydrates replacement history", async () => {
 		const { engine, db, add } = await fixture();
 		await add("old", "cobalt obsolete");
