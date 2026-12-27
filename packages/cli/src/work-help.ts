@@ -183,6 +183,12 @@ Changes or clears the parent.
 Closes a proposed item as a duplicate of the other one.
 `,
 	cancel: `Usage: tedix work cancel <id> [--reason <why>]
+
+Existing cancellation permissions still apply. An agent can also take back its
+own proposal with --reason, only if it was never accepted or run, nobody else
+has commented and no accepted Work depends on it. Its creation must be recorded
+by the server. Own comments and system notes are allowed. Nothing is deleted;
+an organization owner or admin can restore a creator-withdrawn proposal.
 `,
 	recheck: `Usage: tedix work recheck <id> [--reason <why>]
 

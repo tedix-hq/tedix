@@ -1,3 +1,10 @@
+import { createProcedure } from "./work-item-create";
+import { setParentProcedure } from "./coordination-git";
+import {
+	addWorkItemComment,
+	deleteWorkItemComment,
+} from "@tedix/db/queries/work-items/comments";
+import { declineProcedure } from "./triage";
 import {
 	cmsSites,
 	externalAgentPrincipals,
@@ -30,7 +37,10 @@ import type { BaseContext } from "../../orpc";
 import { workItemStewardActor } from "./steward-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 import { acceptProcedure } from "./work-item-accept";
-import { cancelFactoryWorkItemProcedure } from "./work-item-review";
+import {
+	cancelFactoryWorkItemProcedure,
+	restoreWithdrawnProposalProcedure,
+} from "./work-item-review";
 import { completeProcedure } from "./work-item-complete";
 import { updateSpecificationProcedure } from "./work-item-update-specification";
 import {
@@ -1110,4 +1120,591 @@ describe("owner-granted external-agent Work management", () => {
 			await refuse(update({ id, description: "Changed" }), "UNAUTHORIZED");
 		},
 	);
+});
+
+describe("creator proposal withdrawal", () => {
+	async function proposal(creator = "bot") {
+		const f = await fixture({ actions: [] });
+		const item = await createWorkItem(f.db, {
+			id: projectId,
+			orgId: "org",
+			title: "Mistaken proposal",
+			createdBy: { type: "external_agent", id: creator },
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			createdAt: new Date().toISOString(),
+		});
+		const cancel = (reason: string | undefined = "Filed by mistake") =>
+			call(cancelFactoryWorkItemProcedure, f.context, { id: item.id, reason });
+		const comment = (
+			authorType: "user" | "external_agent" | "system",
+			authorId: string,
+		) =>
+			addWorkItemComment(f.db, {
+				id: crypto.randomUUID(),
+				orgId: "org",
+				workItemId: item.id,
+				authorType,
+				authorId,
+				body: "Note",
+				createdAt: new Date().toISOString(),
+				recordActivity: true,
+			});
+		const eventRows = () =>
+			f.sql.query(
+				"SELECT event_type,actor_type,actor_id,payload FROM work_events WHERE work_item_id=$1 ORDER BY sequence",
+				[item.id],
+			);
+		return { ...f, item, cancel, comment, eventRows };
+	}
+
+	async function ownerContext(f: Awaited<ReturnType<typeof proposal>>) {
+		await f.db
+			.insert(organizationMembers)
+			.values({
+				id: "membership",
+				organizationId: "org",
+				userId: "owner",
+				descopeUserId: "owner-subject",
+				email: "owner@example.test",
+				role: "owner",
+				status: "active",
+			});
+		return {
+			db: f.db,
+			organizationId: "org",
+			authType: "user",
+			user: { sub: "owner-subject" },
+			headers: new Headers(),
+		} as BaseContext;
+	}
+
+	it.each(["external_agent", "tedi"] as const)(
+		"records ordinary %s creation and allows its creator to withdraw",
+		async (type) => {
+			const f = await proposal();
+			await ownerContext(f);
+			await seedCoreTedi(f.db, "org", "tedi-filer");
+			const context =
+				type === "external_agent"
+					? f.context
+					: ({
+							...f.context,
+							authType: "tedi",
+							tediId: "tedi-filer",
+							externalAgentPrincipalId: undefined,
+							externalAgentSessionId: undefined,
+							externalAgentClientRecordId: undefined,
+						} as BaseContext);
+			const item = await call(createProcedure, context, {
+				title: "Mistaken new proposal",
+				workKind: "stewardship",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: later(),
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner",
+			});
+			expect(
+				(
+					await f.sql.query(
+						"SELECT actor_type,actor_id FROM work_events WHERE work_item_id=$1 AND event_type='work.created'",
+						[item.id],
+					)
+				).rows,
+			).toEqual([
+				{ actor_type: type, actor_id: type === "tedi" ? "tedi-filer" : "bot" },
+			]);
+			expect(
+				await call(cancelFactoryWorkItemProcedure, context, {
+					id: item.id,
+					reason: "Filed by mistake",
+				}),
+			).toMatchObject({ disposition: "cancelled" });
+		},
+	);
+
+	it("restores after an owner changes the cancelled proposal parent", async () => {
+		const f = await proposal();
+		const context = await ownerContext(f);
+		await f.cancel();
+		await call(setParentProcedure, context, {
+			id: f.item.id,
+			parentWorkItemId: id,
+			expectedWorkItemVersion: 2,
+		});
+		expect(await getWorkItemById(f.db, f.item.id)).toMatchObject({
+			disposition: "cancelled",
+			version: 3,
+		});
+		expect(
+			await call(restoreWithdrawnProposalProcedure, context, {
+				id: f.item.id,
+				expectedWorkItemVersion: 3,
+			}),
+		).toMatchObject({ disposition: "proposed", version: 4 });
+	});
+
+	it.each(["tedi owner", "tedi steward", "external grant"])(
+		"marks eligible creator withdrawal through existing %s rights and allows restoration",
+		async (right) => {
+			const f = await proposal();
+			const owner = await ownerContext(f);
+			let context = f.context;
+			let item = f.item;
+			if (right === "external grant") await f.grant(["cancellation"]);
+			else {
+				await seedCoreTedi(f.db, "org", "tedi-filer");
+				context = {
+					...f.context,
+					authType: "tedi",
+					tediId: "tedi-filer",
+					externalAgentPrincipalId: undefined,
+					externalAgentSessionId: undefined,
+					externalAgentClientRecordId: undefined,
+				} as BaseContext;
+				item = await call(createProcedure, context, {
+					title: "Tedi proposal",
+					workKind: "stewardship",
+					workClass: "maintenance",
+					purposeExceptionExpiresAt: later(),
+					...(right === "tedi steward"
+						? {
+								accountableOwnerType: "user",
+								accountableOwnerId: "owner",
+								stewardType: "tedi",
+								stewardId: "tedi-filer",
+							}
+						: {}),
+				});
+				if (right === "tedi owner")
+					expect(item).toMatchObject({
+						accountableOwnerType: "tedi",
+						accountableOwnerId: "tedi-filer",
+					});
+			}
+			await call(cancelFactoryWorkItemProcedure, context, {
+				id: item.id,
+				reason: "Mistake",
+			});
+			expect(
+				(
+					await f.sql.query(
+						"SELECT payload FROM work_events WHERE work_item_id=$1 AND event_type='work.cancelled'",
+						[item.id],
+					)
+				).rows,
+			).toEqual([
+				expect.objectContaining({
+					payload: expect.objectContaining({ withdrawnByCreator: true }),
+				}),
+			]);
+			expect(
+				await call(restoreWithdrawnProposalProcedure, owner, {
+					id: item.id,
+					expectedWorkItemVersion: 2,
+				}),
+			).toMatchObject({ disposition: "proposed" });
+		},
+	);
+
+	it.each(["", undefined, "comment"])(
+		"keeps granted cancellation without a withdrawal mark for %s",
+		async (reason) => {
+			const f = await proposal();
+			const owner = await ownerContext(f);
+			await f.grant(["cancellation"]);
+			if (reason === "comment") await f.comment("user", "owner");
+			await call(cancelFactoryWorkItemProcedure, f.context, {
+				id: f.item.id,
+				reason,
+			});
+			const event = (await f.eventRows()).rows.at(-1);
+			expect(event?.payload).not.toHaveProperty("withdrawnByCreator");
+			expect(event?.payload.reason).toBe(reason ?? null);
+			await expect(
+				call(restoreWithdrawnProposalProcedure, owner, {
+					id: f.item.id,
+					expectedWorkItemVersion: 2,
+				}),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+		},
+	);
+
+	it("does not restore an ordinary cancellation following a restored withdrawal", async () => {
+		const f = await proposal();
+		const context = await ownerContext(f);
+		await f.cancel();
+		await call(restoreWithdrawnProposalProcedure, context, {
+			id: f.item.id,
+			expectedWorkItemVersion: 2,
+		});
+		await call(cancelFactoryWorkItemProcedure, context, {
+			id: f.item.id,
+			reason: "Owner decision",
+		});
+		await expect(
+			call(restoreWithdrawnProposalProcedure, context, {
+				id: f.item.id,
+				expectedWorkItemVersion: 4,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
+	it.each(["external_agent", "tedi"] as const)(
+		"keeps the next step when refusing %s cancellation of someone elses accepted Work",
+		async (type) => {
+			const f = await proposal("other");
+			await f.sql.query(
+				"UPDATE work_items SET disposition='accepted' WHERE id=$1",
+				[f.item.id],
+			);
+			await seedCoreTedi(f.db, "org", "tedi-filer");
+			const context =
+				type === "external_agent"
+					? f.context
+					: ({
+							...f.context,
+							authType: "tedi",
+							tediId: "tedi-filer",
+							externalAgentPrincipalId: undefined,
+							externalAgentSessionId: undefined,
+							externalAgentClientRecordId: undefined,
+						} as BaseContext);
+			const result = call(cancelFactoryWorkItemProcedure, context, {
+				id: f.item.id,
+				reason: "Mistake",
+			});
+			await expect(result).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining(
+					"Ask them in a comment with add_work_item_comment and say why",
+				),
+			});
+			await expect(result).rejects.toMatchObject({
+				message: expect.stringContaining("take back your own untouched"),
+			});
+			if (type === "tedi")
+				await expect(result).rejects.toMatchObject({
+					message: expect.stringContaining("after seven days without a change"),
+				});
+		},
+	);
+
+	it("withdraws the creator's proposal with its own comments and system notes, preserving who, when and why", async () => {
+		const f = await proposal();
+		const ownComment = await f.comment("external_agent", "bot");
+		await deleteWorkItemComment(f.db, {
+			orgId: "org",
+			workItemId: f.item.id,
+			commentId: ownComment.id,
+			authorType: "external_agent",
+			authorId: "bot",
+		});
+		await f.comment("external_agent", "bot");
+		await f.comment("system", "tedix");
+		const cancelled = await f.cancel();
+		expect(cancelled).toMatchObject({ disposition: "cancelled", version: 2 });
+		expect(cancelled.cancelledAt).toBeTruthy();
+		expect(await getWorkItemById(f.db, f.item.id)).toMatchObject({
+			disposition: "cancelled",
+		});
+		const events = (await f.eventRows()).rows;
+		expect(events.at(-1)).toMatchObject({
+			event_type: "work.cancelled",
+			actor_type: "external_agent",
+			actor_id: "bot",
+			payload: {
+				withdrawnByCreator: true,
+				reason: "Filed by mistake",
+				workItemVersion: 2,
+			},
+		});
+	});
+
+	it("lets a verified tedi withdraw its own proposal without owning or stewarding it", async () => {
+		const f = await proposal();
+		await seedCoreTedi(f.db, "org", "tedi-filer");
+		const item = await createWorkItem(f.db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			title: "Tedi mistake",
+			createdBy: { type: "tedi", id: "tedi-filer" },
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			createdAt: new Date().toISOString(),
+		});
+		const context = {
+			db: f.db,
+			organizationId: "org",
+			authType: "tedi",
+			tediId: "tedi-filer",
+			headers: new Headers(),
+		} as BaseContext;
+		expect(
+			await call(cancelFactoryWorkItemProcedure, context, {
+				id: item.id,
+				reason: "Mistake",
+			}),
+		).toMatchObject({ disposition: "cancelled" });
+	});
+
+	it("refuses another agent's proposal instead of trusting provenance", async () => {
+		const f = await proposal("other-agent");
+		await f.sql.query(
+			"UPDATE work_items SET metadata=$1,provenance=$1 WHERE id=$2",
+			[{ agentSession: "session", createdBy: "bot" }, f.item.id],
+		);
+		await expect(f.cancel()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining(
+				"take back your own untouched, never-accepted proposal",
+			),
+		});
+	});
+
+	it("refuses a proposal with no creation event even when metadata names this actor", async () => {
+		const f = await fixture({ actions: [] });
+		await expect(
+			call(cancelFactoryWorkItemProcedure, f.context, {
+				id,
+				reason: "Mistake",
+			}),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("work.created"),
+		});
+	});
+
+	it.each([undefined, "", "   "])(
+		"requires a nonblank reason (%s)",
+		async (reason) => {
+			const f = await proposal();
+			await expect(
+				call(cancelFactoryWorkItemProcedure, f.context, {
+					id: f.item.id,
+					reason,
+				}),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: expect.stringContaining("requires a reason"),
+			});
+			expect((await getWorkItemById(f.db, f.item.id))?.disposition).toBe(
+				"proposed",
+			);
+		},
+	);
+
+	it("refuses currently accepted work", async () => {
+		const f = await proposal();
+		await f.sql.query(
+			"UPDATE work_items SET disposition='accepted',accepted_at=$1 WHERE id=$2",
+			[new Date().toISOString(), f.item.id],
+		);
+		await expect(f.cancel()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("never-accepted"),
+		});
+	});
+
+	it.each([
+		"acceptance timestamp",
+		"acceptance history",
+		"finished run",
+		"person comment",
+		"other agent comment",
+		"accepted child",
+		"accepted dependent",
+	])("refuses %s in the mutation", async (kind) => {
+		const f = await proposal();
+		if (kind === "acceptance timestamp")
+			await f.sql.query("UPDATE work_items SET accepted_at=$1 WHERE id=$2", [
+				new Date().toISOString(),
+				f.item.id,
+			]);
+		if (kind === "acceptance history")
+			await f.sql.query(
+				"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES($1,'org',$2,'work.accepted','user','owner','{}',$3)",
+				[crypto.randomUUID(), f.item.id, new Date().toISOString()],
+			);
+		if (kind === "finished run")
+			await insertAttempt(f.db, {
+				id: "old-run",
+				workItemId: f.item.id,
+				runtimeState: "finished",
+				outcome: "failed",
+				finishedAt: new Date().toISOString(),
+				expiresAt: "2026-01-01T00:00:00.000Z",
+			});
+		if (kind === "person comment") await f.comment("user", "owner");
+		if (kind === "other agent comment")
+			await f.comment("external_agent", "other");
+
+		if (kind === "accepted child" || kind === "accepted dependent") {
+			const child = await createWorkItem(f.db, {
+				id: crypto.randomUUID(),
+				orgId: "org",
+				title: "Accepted dependency",
+				createdAt: new Date().toISOString(),
+				parentWorkItemId: kind === "accepted child" ? f.item.id : undefined,
+			});
+			await f.sql.query(
+				"UPDATE work_items SET disposition='accepted' WHERE id=$1",
+				[child.id],
+			);
+			if (kind === "accepted dependent")
+				await f.sql.query(
+					"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,metadata,created_at) VALUES($1,'org',$2,$3,'blocks','{}',$4)",
+					[crypto.randomUUID(), f.item.id, child.id, new Date().toISOString()],
+				);
+		}
+		await expect(f.cancel()).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("Withdrawal refused"),
+		});
+		expect((await getWorkItemById(f.db, f.item.id))?.disposition).toBe(
+			"proposed",
+		);
+		expect(
+			(await f.eventRows()).rows.filter(
+				(e) => e.event_type === "work.cancelled",
+			),
+		).toEqual([]);
+	});
+
+	it("rejects a comment that arrives after the authorization read but before the batch", async () => {
+		const f = await proposal();
+		const batch = f.db.batch.bind(f.db);
+		let pending = true;
+		const spy = vi
+			.spyOn(f.db, "batch")
+			.mockImplementation(async (statements) => {
+				if (pending) {
+					pending = false;
+					await f.comment("user", "owner");
+				}
+				return batch(statements);
+			});
+		try {
+			await expect(f.cancel()).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: expect.stringContaining("Withdrawal refused"),
+			});
+		} finally {
+			spy.mockRestore();
+		}
+		expect((await getWorkItemById(f.db, f.item.id))?.disposition).toBe(
+			"proposed",
+		);
+	});
+
+	it("decline uses the same guarded creator withdrawal path", async () => {
+		const f = await proposal();
+		expect(
+			await call(declineProcedure, f.context, {
+				id: f.item.id,
+				reason: "Mistake",
+			}),
+		).toMatchObject({ disposition: "cancelled" });
+		expect((await f.eventRows()).rows.at(-1)?.payload).toMatchObject({
+			withdrawnByCreator: true,
+			triageExit: "declined",
+		});
+	});
+
+	it.each(["owner", "admin"])(
+		"allows %s restoration at the exact version and keeps the withdrawal history",
+		async (role) => {
+			const f = await proposal();
+			const cancelled = await f.cancel();
+			await f.db.insert(organizationMembers).values({
+				id: "membership",
+				organizationId: "org",
+				userId: "owner",
+				descopeUserId: "owner-subject",
+				email: "owner@example.test",
+				role: role as "owner" | "admin",
+				status: "active",
+			});
+			const context = {
+				db: f.db,
+				organizationId: "org",
+				authType: "user",
+				user: { sub: "owner-subject" },
+				headers: new Headers(),
+			} as BaseContext;
+			await expect(
+				call(restoreWithdrawnProposalProcedure, context, {
+					id: f.item.id,
+					expectedWorkItemVersion: cancelled.version - 1,
+				}),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(
+				await call(restoreWithdrawnProposalProcedure, context, {
+					id: f.item.id,
+					expectedWorkItemVersion: cancelled.version,
+				}),
+			).toMatchObject({
+				disposition: "proposed",
+				version: 3,
+				cancelledAt: null,
+			});
+			expect((await f.eventRows()).rows.at(-1)).toMatchObject({
+				event_type: "work.proposal_restored",
+				actor_type: "user",
+				actor_id: "owner",
+			});
+			expect(
+				(await f.eventRows()).rows.filter(
+					(e) => e.event_type === "work.cancelled",
+				),
+			).toHaveLength(1);
+			await expect(
+				call(restoreWithdrawnProposalProcedure, context, {
+					id: f.item.id,
+					expectedWorkItemVersion: 3,
+				}),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+		},
+	);
+
+	it("refuses agent restoration", async () => {
+		const f = await proposal();
+		await f.cancel();
+		await expect(
+			call(restoreWithdrawnProposalProcedure, f.context, {
+				id: f.item.id,
+				expectedWorkItemVersion: 2,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("refuses restoration of ordinary cancelled work even with forged metadata", async () => {
+		const f = await proposal();
+		await f.sql.query(
+			"UPDATE work_items SET disposition='cancelled',metadata=$1 WHERE id=$2",
+			[{ withdrawnByCreator: true }, f.item.id],
+		);
+		await f.db.insert(organizationMembers).values({
+			id: "membership",
+			organizationId: "org",
+			userId: "owner",
+			descopeUserId: "owner-subject",
+			email: "owner@example.test",
+			role: "owner",
+			status: "active",
+		});
+		const context = {
+			db: f.db,
+			organizationId: "org",
+			authType: "user",
+			user: { sub: "owner-subject" },
+			headers: new Headers(),
+		} as BaseContext;
+		await expect(
+			call(restoreWithdrawnProposalProcedure, context, {
+				id: f.item.id,
+				expectedWorkItemVersion: 1,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
 });

@@ -1,3 +1,4 @@
+import { restoreCreatorWithdrawnProposal } from "@tedix/db/queries/work-items/creator-withdrawal";
 import {
 	assertValidWorkItemProject,
 	requireOrgObjective,
@@ -181,7 +182,7 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 			workItem,
 			"cancellation",
 			input.reason,
-			{ allowOwnedProposal: true },
+			{ allowOwnedProposal: true, allowCreatorWithdrawal: true },
 		);
 		if (
 			input.hygiene &&
@@ -199,6 +200,8 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 				reason: input.reason,
 				expectedWorkItemVersion: workItem.version,
 				hygiene: input.hygiene,
+				creatorWithdrawal:
+					"creatorWithdrawal" in actor && actor.creatorWithdrawal === true,
 				cancelledAt: new Date().toISOString(),
 			});
 		} catch (error) {
@@ -206,3 +209,38 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 		}
 	},
 );
+
+export const restoreWithdrawnProposalProcedure = authOs.restoreWithdrawnProposal
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an organization owner or admin can restore a creator-withdrawn proposal",
+			},
+			"mcp:work.write",
+		),
+	)
+	.handler(async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const actor = await verifiedActiveWorkActor(context, item.orgId);
+		if (actor.type !== "user")
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only an organization owner or admin can restore a withdrawn proposal",
+			);
+		const userId = await requireOwnerAdminWorkItemAuthor(
+			context,
+			item.orgId,
+			"Restoring a withdrawn proposal",
+		);
+		try {
+			return await restoreCreatorWithdrawnProposal(context.db, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				actor: { type: "user", id: userId },
+				expectedWorkItemVersion: input.expectedWorkItemVersion,
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	});

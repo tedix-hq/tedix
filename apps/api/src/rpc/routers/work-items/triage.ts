@@ -142,9 +142,12 @@ export const declineProcedure = triageWriteOs.decline.handler(
 			workItem,
 			"cancellation",
 			input.reason,
+			{ allowCreatorWithdrawal: true },
 		);
 		try {
 			return await declineProposedWorkItem(context.db, {
+				creatorWithdrawal:
+					"creatorWithdrawal" in actor && actor.creatorWithdrawal === true,
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				actor,

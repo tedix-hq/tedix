@@ -100,7 +100,7 @@ export const workItemTriageProcedures = {
 			path: "/{id}/cancel",
 			summary: "Cancel Work Item",
 			description:
-				"Cancel a Work Item (task) that is no longer needed. Its owner or steward can do this.",
+				"Cancel Work that is no longer needed under existing owner, steward or granted authority. An agent may also withdraw its own proposal with a reason, only with a server-recorded work.created for that actor, never accepted or run, no other person's or agent's comment and no accepted Work depending on it as a blocker or parent. Own comments and system notes are allowed. The cancellation history records who withdrew it, when and why; an organization owner or admin may restore it as proposed.",
 		})
 		.input(
 			z.object({
@@ -117,6 +117,27 @@ export const workItemTriageProcedures = {
 					.describe(
 						"Atomically preserve recent human comments and, for idle cleanup, any Attempt history.",
 					),
+			}),
+		)
+		.output(WorkItemSchema),
+
+	restoreWithdrawnProposal: oc
+		.route({
+			method: "POST",
+			path: "/{id}/restore-withdrawn-proposal",
+			summary: "Restore a creator-withdrawn proposal",
+			description:
+				"Organization owner or admin only. Bring back only a proposal withdrawn by its creator, at its expected version. The withdrawal stays in its history.",
+			mcp: {
+				tool: "restore_withdrawn_work_proposal",
+				kind: "write",
+				scope: "mcp:work.write",
+			},
+		})
+		.input(
+			z.object({
+				id: z.uuid(),
+				expectedWorkItemVersion: z.number().int().positive(),
 			}),
 		)
 		.output(WorkItemSchema),

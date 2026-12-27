@@ -65,6 +65,7 @@ import {
 	decideEscalatedReviewProcedure,
 	openHistoricalCheckProcedure,
 	restoreFilingProcedure,
+	restoreWithdrawnProposalProcedure,
 } from "./work-items/work-item-review";
 import { completeProcedure } from "./work-items/work-item-complete";
 import {
@@ -195,6 +196,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	decideEscalatedReview: decideEscalatedReviewProcedure,
 	openHistoricalCheck: openHistoricalCheckProcedure,
 	restoreFiling: restoreFilingProcedure,
+	restoreWithdrawnProposal: restoreWithdrawnProposalProcedure,
 	replaceAdmissionSpecification: replaceAdmissionSpecificationProcedure,
 	grantLaneAttempt: grantLaneAttemptProcedure,
 	getAdmissionSpecification: getAdmissionSpecificationProcedure,

@@ -255,7 +255,14 @@ export const createProcedure = authOs.create.handler(
 			return await createWorkItem(context.db, {
 				id: crypto.randomUUID(),
 				orgId,
-				createdBy,
+				// Keep owner/reminder attribution unchanged; record verified agents in the ledger.
+				createdBy:
+					createdBy ??
+					(context.authType === "tedi" ||
+					(context.authType === "service-binding" &&
+						context.externalAgentPrincipalId)
+						? await verifiedActiveWorkActor(context, orgId)
+						: undefined),
 				title: input.title,
 				description: input.description,
 				workKind: input.workKind,

@@ -1035,6 +1035,7 @@
 		"./queries/work-items/work-item-accept": "./src/queries/work-items/work-item-accept.ts",
 		"./queries/work-items/work-item-complete": "./src/queries/work-items/work-item-complete.ts",
 		"./queries/work-items/work-item-cancel": "./src/queries/work-items/work-item-cancel.ts",
+		"./queries/work-items/creator-withdrawal": "./src/queries/work-items/creator-withdrawal.ts",
 		"./queries/work-items/work-item-list-filters": "./src/queries/work-items/work-item-list-filters.ts",
 		"./queries/work-items/work-item-lists": "./src/queries/work-items/work-item-lists.ts",
 		"./queries/work-items/capability-questions": "./src/queries/work-items/capability-questions.ts",

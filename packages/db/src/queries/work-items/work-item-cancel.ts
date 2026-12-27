@@ -1,3 +1,4 @@
+import { creatorWithdrawalGuard } from "./creator-withdrawal";
 import { jsonRead } from "../../core-store/pg-sql";
 import {
 	workAttempts,
@@ -7,7 +8,7 @@ import {
 } from "../../schema-pg/core";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
@@ -35,6 +36,8 @@ export async function cancelWorkItem(
 		actor: WorkActor;
 		reason?: string;
 		expectedWorkItemVersion?: number;
+		/** Only the verified creators narrow withdrawal path sets this. */
+		creatorWithdrawal?: boolean;
 		hygiene?: { humanQuietHours: number; noAttempts: boolean };
 		cancelledAt?: string;
 		proposalVerdict?: WorkProposalVerdict;
@@ -51,6 +54,18 @@ export async function cancelWorkItem(
 			  };
 	},
 ): Promise<WorkItem> {
+	if (
+		params.creatorWithdrawal &&
+		(!params.reason?.trim() ||
+			!["tedi", "external_agent"].includes(params.actor.type))
+	)
+		throw new WorkFactoryError(
+			"INVALID_INPUT",
+			"Withdrawing your proposal requires a verified agent and a reason",
+		);
+	const withdrawalGuard = params.creatorWithdrawal
+		? creatorWithdrawalGuard(params.orgId, params.workItemId, params.actor)
+		: undefined;
 	const storeWorkAttempts = workAttempts;
 	const storeWorkItemComments = workItemComments;
 	const storeWorkItemRelations = workItemRelations;
@@ -82,7 +97,8 @@ export async function cancelWorkItem(
 					storeWorkItems.version,
 					params.expectedWorkItemVersion ?? prior.version,
 				),
-				params.triage
+				withdrawalGuard,
+				params.triage || params.creatorWithdrawal
 					? eq(storeWorkItems.disposition, "proposed")
 					: inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
 				params.proposalVerdict && params.triage?.exit === "duplicate"
@@ -98,34 +114,62 @@ export async function cancelWorkItem(
 			),
 		)
 		.returning(selectedStoredColumns(workItems, workItemStoredColumns));
-	const cancelEvent = lifecycleEventInsert(db, {
-		orgId: params.orgId,
-		workItemId: params.workItemId,
-		disposition: "cancelled",
-		expectedVersion: prior.version + 1,
-		eventType: "work.cancelled",
-		proposalDecisionId: params.proposalVerdict?.id,
-		actor: params.actor,
-		occurredAt: cancelledAt,
-		payload: {
-			projectId: prior.projectId,
-			reviewPolicy: prior.reviewPolicy,
-			...settlementVerification(undefined),
-			reason: params.reason ?? null,
-			...(params.proposalVerdict
-				? { proposalVerdict: params.proposalVerdict }
-				: {}),
-			...(params.triage ? { triageExit: params.triage.exit } : {}),
-			...(params.triage?.exit === "duplicate"
-				? { duplicateOfWorkItemId: params.triage.duplicateOfWorkItemId }
-				: {}),
-		},
-	});
+	// Existing cancellation rights remain independent of withdrawal eligibility.
+	// Evaluate the mark inside the same batch, after the guarded UPDATE.
+	const markGuard =
+		prior.disposition === "proposed" &&
+		params.reason?.trim() &&
+		["tedi", "external_agent"].includes(params.actor.type)
+			? creatorWithdrawalGuard(
+					params.orgId,
+					params.workItemId,
+					params.actor,
+					"cancelled",
+				)
+			: undefined;
+	const eventId = crypto.randomUUID();
+	const cancelEvent = (withdrawnByCreator: boolean) =>
+		lifecycleEventInsert(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			disposition: "cancelled",
+			expectedVersion: prior.version + 1,
+			eventId,
+			eventType: "work.cancelled",
+			proposalDecisionId: params.proposalVerdict?.id,
+			actor: params.actor,
+			occurredAt: cancelledAt,
+			after: and(
+				eq(storeWorkItems.cancelledAt, cancelledAt),
+				markGuard
+					? withdrawnByCreator
+						? markGuard
+						: not(markGuard)
+					: undefined,
+			),
+			payload: {
+				projectId: prior.projectId,
+				reviewPolicy: prior.reviewPolicy,
+				...settlementVerification(undefined),
+				...(withdrawnByCreator ? { withdrawnByCreator: true } : {}),
+				reason: withdrawnByCreator
+					? params.reason!.trim()
+					: (params.reason ?? null),
+				...(params.proposalVerdict
+					? { proposalVerdict: params.proposalVerdict }
+					: {}),
+				...(params.triage ? { triageExit: params.triage.exit } : {}),
+				...(params.triage?.exit === "duplicate"
+					? { duplicateOfWorkItemId: params.triage.duplicateOfWorkItemId }
+					: {}),
+			},
+		});
 	const duplicate =
 		params.triage?.exit === "duplicate" ? params.triage : undefined;
 	const [cancelledRows] = await db.batch([
 		cancelMutation,
-		cancelEvent,
+		...(markGuard ? [cancelEvent(true)] : []),
+		cancelEvent(false),
 		buildRetireDecidedProposalDigestsStatement(db, {
 			orgId: params.orgId,
 			workItemId: params.workItemId,
@@ -175,16 +219,18 @@ export async function cancelWorkItem(
 	if (!item)
 		throw new WorkFactoryError(
 			"NOT_READY",
-			params.triage
-				? "Only proposed work can leave triage this way"
-				: await refusedWorkWriteReason(db, {
-						orgId: params.orgId,
-						workItemId: params.workItemId,
-						expectedVersion: params.expectedWorkItemVersion ?? prior.version,
-						at: cancelledAt,
-						terminal: "Terminal work cannot be cancelled",
-						action: "cancelled",
-					}),
+			params.creatorWithdrawal
+				? "Withdrawal refused: the proposal must have a work.created event for this actor, never have been accepted or run, have no other person or agent comment and no accepted Work depending on it; read its current version"
+				: params.triage
+					? "Only proposed work can leave triage this way"
+					: await refusedWorkWriteReason(db, {
+							orgId: params.orgId,
+							workItemId: params.workItemId,
+							expectedVersion: params.expectedWorkItemVersion ?? prior.version,
+							at: cancelledAt,
+							terminal: "Terminal work cannot be cancelled",
+							action: "cancelled",
+						}),
 		);
 	await retireDecisionReviews(db, {
 		orgId: params.orgId,

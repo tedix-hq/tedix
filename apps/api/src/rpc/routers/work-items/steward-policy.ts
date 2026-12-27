@@ -58,7 +58,7 @@ export async function workItemStewardActor(
 	item: WorkItem,
 	action: "specification" | "completion" | "cancellation",
 	reason?: string,
-	{ allowOwnedProposal = false } = {},
+	{ allowOwnedProposal = false, allowCreatorWithdrawal = false } = {},
 ) {
 	if (item.orgId !== requireOrgId(context))
 		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this Work Item");
@@ -175,6 +175,24 @@ export async function workItemStewardActor(
 		)
 			return actor;
 	}
+	if (action === "cancellation" && allowCreatorWithdrawal) {
+		if (
+			item.disposition === "proposed" &&
+			(await workItemCreatedByActor(context.db, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				actor,
+			}))
+		) {
+			if (!reason?.trim())
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Withdrawing your proposal requires a reason",
+				);
+			// The mutation repeats all eligibility checks in its UPDATE predicate.
+			return { ...actor, creatorWithdrawal: true };
+		}
+	}
 	throw createError(
 		ErrorCodes.FORBIDDEN,
 		action === "completion" && actor.type === "external_agent"
@@ -183,7 +201,7 @@ export async function workItemStewardActor(
 					action === "cancellation" && actor.type === "tedi"
 						? " A tedi can also cancel an item in a project it leads after seven days without a change, with a reason."
 						: ""
-				}`,
+				}${action === "cancellation" && allowCreatorWithdrawal ? " You may also take back your own untouched, never-accepted proposal with a reason, a work.created event for your identity, no run, no other person or agent comment and no accepted Work depending on it." : ""}`,
 	);
 }
 

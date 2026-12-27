@@ -55,13 +55,14 @@ export interface TriageExitParams {
 /** Decline: cancel a proposal, saying why. */
 export async function declineProposedWorkItem(
 	db: DbQueryClient,
-	params: TriageExitParams & { reason: string },
+	params: TriageExitParams & { reason: string; creatorWithdrawal?: boolean },
 ): Promise<WorkItem> {
 	return cancelWorkItem(db, {
 		orgId: params.orgId,
 		workItemId: params.workItemId,
 		actor: params.actor,
 		reason: requireReason(params.reason),
+		creatorWithdrawal: params.creatorWithdrawal,
 		expectedWorkItemVersion: params.expectedWorkItemVersion,
 		cancelledAt: params.at,
 		proposalVerdict: params.proposalVerdict,
