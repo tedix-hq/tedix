@@ -247,7 +247,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_memory_preflight: {
 		title: "Test memory rows before their clean-up",
 		description:
-			"For Work 964409bb: memory facts matching the orchard proof browse filter, split archived, suffixed, by key and creation date, with their entity mentions; and duplicate muscle-memory (tedi, name) groups. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+			"For Work 964409bb: memory facts matching the orchard proof browse filter, split archived, suffixed, by key and creation date, with their entity mentions; and duplicate muscle-memory (tedi, name) groups. For Work a91e43ad: names whose mentions of retired facts fill the search limits. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
