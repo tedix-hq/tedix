@@ -224,7 +224,7 @@ index=0
 while [ "$index" -lt "$#" ]; do
   arg="${"${args[$index]}"}"
   if [ "$arg" = push ]; then
-    [ "${allowPush ? "true" : "false"}" = true ] || { printf '${PUSH_GUARD_MARKER}undeclared_push\\n'; exit 64; }
+    [ "${allowPush ? "true" : "false"}" = true ] || { printf '${PUSH_GUARD_MARKER}undeclared_push\\nThe push must be visible in the command submitted to the computer. Declare git push or bun run push directly in that command.\\n'; exit 64; }
     exec ${quote(`${directory}/observe`)} "$git_bin" "$@"
   fi
   case "$arg" in

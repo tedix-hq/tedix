@@ -11,6 +11,7 @@ import {
 	decideDelegationDispatch,
 	MAX_DELEGATION_DEPTH,
 } from "./delegation-dispatch";
+import { renderDelegationResponse } from "./route-response";
 import { classifyDelegationFailure } from "./delegation-failure";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import { hasMatchingDelegationEntrustment } from "./delegation-authority-envelope";
@@ -201,6 +202,47 @@ function makeCard(
 		...overrides,
 	};
 }
+
+it("refuses publication to the Tedix repository before any approval or dispatch", () => {
+	const route = makeRoute({ risk: "high", effortClass: "embodied" });
+	const card = makeCard({
+		hasRepository: true,
+		repositoryUrl: "https://github.com/tedix-hq/tedix.git",
+	});
+	const decide = (workOrderContent: string, target = card) =>
+		decideDelegationDispatch({
+			route,
+			card: target,
+			workOrderContent,
+			speaker: { approvalAuthority: true },
+			operatorHeldForApproval: true,
+		});
+	const content = "Fix the bug, run the focused tests, then push to main.";
+	const decision = decide(content);
+	expect(decision).toMatchObject({
+		mode: "blocked",
+		canAutoDispatch: false,
+		reason: expect.stringMatching(/verified runner.*work handoff/),
+		failure: { category: "capability", retryable: false },
+	});
+	expect(
+		renderDelegationResponse(route, {
+			workOrder: buildDelegationWorkOrder({
+				route,
+				card,
+				userContent: content,
+			}),
+			decision,
+		}),
+	).toContain("work handoff");
+	expect(decide("Fix the bug, but do not git push.").mode).not.toBe("blocked");
+	expect(
+		decide("Fix it and run bun run push", {
+			...card,
+			repositoryUrl: "https://github.com/example/project.git",
+		}).mode,
+	).not.toBe("blocked");
+});
 
 describe("buildDelegationWorkOrder", () => {
 	it("prevents a request for the person’s Mac from running on a cloud computer", () => {

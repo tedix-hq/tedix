@@ -169,18 +169,27 @@ assert.equal(opens, 1, "concurrent opens reuse one lease");
 	const status = async () => ({
 		...(await actions.status()),
 		repoSync: { workdir: "/prepared/repo", treePreflight: { startSha: start } },
+		bootstrap: {
+			depsReady: start === startSha,
+			installProcessId: "bootstrap-install",
+			nextAction: start === startSha ? null : "wait_for_install_process",
+		},
 	});
 	const controller = computer("prepared-start", {
 		status,
 		start: async () => assert.fail("opening must not probe Git"),
 	});
-	assert.equal(
-		(await rec(controller.open("repository"))).preparedStartSha,
-		startSha,
-	);
+	const opened = await rec(controller.open("repository"));
+	assert.equal(opened.preparedStartSha, startSha);
+	assert.equal((opened.bootstrap as Record<string, unknown>).depsReady, true);
 	for (const value of [undefined, "not-a-commit"]) {
 		start = value;
-		assert.equal("preparedStartSha" in (await rec(controller.open())), false);
+		const reopened = await rec(controller.open());
+		assert.equal("preparedStartSha" in reopened, false);
+		const bootstrap = reopened.bootstrap as Record<string, unknown>;
+		assert.equal(bootstrap.depsReady, false);
+		assert.equal(bootstrap.installProcessId, "bootstrap-install");
+		assert.equal(bootstrap.nextAction, "wait_for_install_process");
 	}
 	start = startSha;
 	const shell = await rec(

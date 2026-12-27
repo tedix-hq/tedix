@@ -256,6 +256,34 @@ describe("Git checkpoint preservation", () => {
 				"later edit\n",
 			);
 		}));
+	it("restores a rebased checkout even when its publication alias is absent", async () =>
+		usingFixture(async (f) => {
+			run(f.source, "git checkout -qb work");
+			const beforeRebase = commit(f.source, "local work\n");
+			run(f.source, `git checkout --detach ${f.preparedStartSha}`);
+			writeFileSync(join(f.source, "upstream.txt"), "new upstream\n");
+			run(
+				f.source,
+				"git add upstream.txt; git commit -qm upstream; git rebase HEAD work",
+			);
+			const rebased = run(f.source, "git rev-parse HEAD").trim();
+			expect(rebased).not.toBe(beforeRebase);
+			writeFileSync(join(f.source, "file.txt"), "dirty work after rebase\n");
+			expect((await persist(f.capture)).status).toBe("persisted");
+
+			const restoreInput = {
+				...f.restore,
+				canonicalCommit: async (sha: string) =>
+					sha === rebased ? "e".repeat(40) : sha,
+			};
+			const restored = await restore(restoreInput);
+			expect(restored.status, restored.error).toBe("restored");
+			expect(run(f.target, "git rev-parse HEAD").trim()).toBe(rebased);
+			expect(readFileSync(join(f.target, "file.txt"), "utf8")).toBe(
+				"dirty work after rebase\n",
+			);
+			expect((await restore(restoreInput)).status).toBe("already_restored");
+		}));
 	it("reads existing version-one patch-only artifacts through the same parser", async () =>
 		usingFixture(async (f) => {
 			const patchKey = await savePatch(f, "old persisted patch\n");

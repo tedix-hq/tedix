@@ -407,5 +407,8 @@ describe("receipt parsing", () => {
 		});
 		expect(result.status).toBe(64);
 		expect(result.stdout).toContain("TEDIX_PUSH_GUARD=undeclared_push");
+		expect(result.stdout).toContain(
+			"The push must be visible in the command submitted to the computer.",
+		);
 	});
 });

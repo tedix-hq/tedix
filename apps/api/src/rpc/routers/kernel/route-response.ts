@@ -5,6 +5,7 @@ import {
 	type ResolvedDelegationApprover,
 	renderHeldDelegationLine,
 } from "./delegation-approver";
+import { CLOUD_PUSH_REFUSAL } from "./delegation-request-classifiers";
 import { guardKernelRouteDecision } from "./delegation-intent";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
@@ -89,6 +90,8 @@ export function renderDelegationResponse(
 			return `${owner} is busy with other delegated work right now. This is queued and starts automatically as soon as ${owner} has room; I'll bring the result back here.`;
 		case "blocked":
 		case "boot_unavailable":
+			if (delegation.decision.reason === CLOUD_PUSH_REFUSAL)
+				return CLOUD_PUSH_REFUSAL;
 			return `I couldn't start ${owner} on this request. Ask me to try another approach.`;
 		default:
 			return `This needs approval before ${owner} can start.`;

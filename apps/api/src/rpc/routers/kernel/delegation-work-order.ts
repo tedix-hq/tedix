@@ -280,7 +280,7 @@ export function buildDelegationWorkOrder(input: {
 	}
 	if (checkoutCodingTask)
 		guidanceSeeds.push(
-			"Start with open_computer({ repository: true }); use native files and exec for Git, validation, commit and push in its returned checkout.",
+			"Start with open_computer({ repository: true }); use native files and exec for editing, validation and local commits in the returned checkout.",
 		);
 	if (codingTask) guidanceSeeds.push(...CODING_TOOL_GUIDANCE);
 	if (card) {

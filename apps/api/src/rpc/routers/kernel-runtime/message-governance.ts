@@ -3,6 +3,7 @@ import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-iden
 import { ErrorCodes, createError } from "../../orpc";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { PLATFORM_DEFAULT_AUTONOMY } from "@tedix/api-contract/utils/kernel-write-approval";
+import { cloudPushRefusal } from "../kernel/delegation-request-classifiers";
 import { directDelegationRisk } from "./direct-delegation-risk";
 import {
 	authorizeVerifiedAgentBrief,
@@ -93,6 +94,26 @@ export async function applyMessageGovernance(
 				organizationId,
 			)
 		: null;
+	if (
+		delegateTarget &&
+		!(context.authType === "service-binding" && metadata.agentRunEnded === true)
+	) {
+		const repositoryUrl = delegateTarget.repoConfig?.repoUrl;
+		const pushRefusal =
+			cloudPushRefusal(turnContent, repositoryUrl) ??
+			(requestedWorkItem &&
+				cloudPushRefusal(
+					[
+						requestedWorkItem.title,
+						requestedWorkItem.description,
+						requestedWorkItem.acceptanceContract?.doneLooksLike,
+					]
+						.filter(Boolean)
+						.join("\n"),
+					repositoryUrl,
+				));
+		if (pushRefusal) throw createError(ErrorCodes.FORBIDDEN, pushRefusal);
+	}
 	// A message a signed-in person types to a tedi they picked is dispatched
 	// as written: its wording is never rated here. Each tool call the tedi
 	// then makes keeps its own approval gates. A delegation named by another

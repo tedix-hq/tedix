@@ -5,6 +5,7 @@ import type {
 	DelegationDispatchInput,
 	DispatchDecision,
 } from "./delegation-dispatch-types";
+import { cloudPushRefusal } from "./delegation-request-classifiers";
 import { classifyDelegationFailure } from "./delegation-failure";
 
 /** Cross-agent error compounds past roughly 8–10 handoffs; widen the plan instead. */
@@ -35,6 +36,18 @@ function decideDelegationDispatchWithinCapacity(
 	input: DelegationDispatchInput,
 ): DispatchDecision {
 	const { route, card } = input;
+	const pushRefusal = cloudPushRefusal(
+		input.workOrderContent,
+		card?.repositoryUrl,
+	);
+	if (pushRefusal) {
+		return {
+			canAutoDispatch: false,
+			mode: "blocked",
+			reason: pushRefusal,
+			failure: { category: "capability", retryable: false },
+		};
+	}
 	if (input.capabilityPlan?.missingCapabilities.length) {
 		return {
 			canAutoDispatch: false,

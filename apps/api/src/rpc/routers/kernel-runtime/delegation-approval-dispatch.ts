@@ -1,6 +1,7 @@
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
+import { cloudPushRefusal } from "../kernel/delegation-request-classifiers";
 import type { DelegationApprovalDecision } from "./delegation-approval-decide";
 import type { DelegationApprovalInput } from "./delegation-approval-load";
 import {
@@ -45,6 +46,11 @@ export async function prepareApprovedDelegationDispatch(
 	}
 	if (!target)
 		throw createError(ErrorCodes.NOT_FOUND, "Delegated tedi not found");
+	const pushRefusal = cloudPushRefusal(
+		sourceContent,
+		target.repoConfig?.repoUrl,
+	);
+	if (pushRefusal) throw createError(ErrorCodes.FORBIDDEN, pushRefusal);
 	return {
 		target,
 		sourceContent,

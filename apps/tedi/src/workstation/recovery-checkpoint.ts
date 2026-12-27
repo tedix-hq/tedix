@@ -252,15 +252,15 @@ export async function restoreWorkstationRecoveryCheckpoint(
 		const object = await input.storage.get(input.manifestKey);
 		if (!object) return { status: "missing" };
 		const storedManifest = parseCheckpointManifest(await object.text());
-		const manifest = input.canonicalCommit
-			? {
-					...storedManifest,
-					baseCommit: await input.canonicalCommit(storedManifest.baseCommit),
-					preparedStartSha: storedManifest.preparedStartSha
-						? await input.canonicalCommit(storedManifest.preparedStartSha)
-						: undefined,
-				}
-			: storedManifest;
+		// A modern checkpoint contains physical Git objects. A publication alias
+		// can name a different commit that the bundle did not carry.
+		const manifest =
+			!storedManifest.preparedStartSha && input.canonicalCommit
+				? {
+						...storedManifest,
+						baseCommit: await input.canonicalCommit(storedManifest.baseCommit),
+					}
+				: storedManifest;
 		if (
 			manifest.workdir !== input.workdir ||
 			(manifest.provenance &&

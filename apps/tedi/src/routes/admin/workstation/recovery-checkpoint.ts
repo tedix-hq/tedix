@@ -252,9 +252,7 @@ export async function recoveryCheckpointOperation(
 			? createCommitResolver(coreDb(c.env))
 			: undefined;
 		return await run({
-			preparedStartSha: resolver
-				? await resolver.canonicalCommit(original.startSha)
-				: original.startSha,
+			preparedStartSha: original.startSha,
 			canonicalCommit: resolver?.canonicalCommit,
 			provenance,
 			async withLockedCheckpoint(operation) {

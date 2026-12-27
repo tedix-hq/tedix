@@ -26,6 +26,7 @@ import {
 	upsertChatDispatchIdempotency,
 } from "@tedix/db/queries/chat-dispatch";
 import { isPostgresDisconnect } from "@tedix/db/utils/query-failure";
+import { cloudPushRefusal } from "../kernel/delegation-request-classifiers";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import {
 	recordTediSubmissionStarted,
@@ -116,6 +117,27 @@ export async function dispatchEnqueueMessage(
 						})
 					: undefined,
 			});
+	// Recheck at delivery for previously approved, planned, and retried Home work.
+	if (
+		typeof metadata.homeRunId === "string" &&
+		!(context.authType === "service-binding" && metadata.agentRunEnded === true)
+	) {
+		const order = nonNullRecord(metadata.delegationWorkOrder);
+		const request =
+			typeof order?.sourceContent === "string"
+				? order.sourceContent
+				: (dispatchContent.split("\n\nCurrent request:\n").at(-1) ??
+					dispatchContent);
+		const pushRefusal = cloudPushRefusal(request, tedi.repoConfig?.repoUrl);
+		if (pushRefusal) {
+			return {
+				idempotencyKey: input.idempotencyKey,
+				conversationId,
+				status: "failed",
+				error: pushRefusal,
+			};
+		}
+	}
 	const attachments = normalizeMessageAttachments(input.attachments);
 	const turnMetadata = voiceTranscript
 		? {

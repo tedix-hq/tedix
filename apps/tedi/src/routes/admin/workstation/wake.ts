@@ -1,8 +1,5 @@
-import { coreDb } from "@tedix/db/core-store/scope";
-import { canonicalCommit } from "@tedix/db/queries/git-commit-aliases";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import type { Context } from "hono";
-import { coreStoreReady } from "../../../core-store";
 import { workstationEgressPolicySummary } from "../../../runtime/workstation-egress";
 import type { AppEnv } from "../../../types";
 import { WorkstationDispatchUnknownError } from "../../../workstation/computer-body";
@@ -105,16 +102,10 @@ async function applyRepoTreePreflight(
 	const tediConfig = c.get("tediConfig");
 	let preflight: RepoTreePreflight | null;
 	try {
-		const original = immutableLeasePreflight(
+		// Native preparation proves the exact Git object recorded for this lease.
+		const originalPreflight = immutableLeasePreflight(
 			session?.leaseBundle?.workstationLease,
 		);
-		const originalPreflight =
-			original?.startSha && coreStoreReady(c.env)
-				? {
-						...original,
-						startSha: await canonicalCommit(coreDb(c.env), original.startSha),
-					}
-				: original;
 		preflight = await ensureCleanRepoTreeForTurn(c.get("sandbox"), tediConfig, {
 			...REPO_SYNC_OPTIONS,
 			turnKey,

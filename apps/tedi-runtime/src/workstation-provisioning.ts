@@ -291,7 +291,14 @@ function workstationRefreshReceipt(
 			"toolsReady",
 			"repoReady",
 		]),
-		bootstrap: pick(value.bootstrap, ["nextAction", "lastBootstrapError"]),
+		bootstrap: pick(value.bootstrap, [
+			"depsReady",
+			"installStatus",
+			"installProcessId",
+			"nextAction",
+			"nextCommand",
+			"lastBootstrapError",
+		]),
 		repoSync: {
 			...pick(repo, [
 				"configured",

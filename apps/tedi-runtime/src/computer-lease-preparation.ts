@@ -99,6 +99,7 @@ export class ComputerLeasePreparation {
 		context: OpenContext,
 	): Promise<unknown> {
 		let preparedStartSha: string | undefined;
+		let bootstrap: Record<string, unknown> | undefined;
 		let environment = await this.store.get<ComputerEnvironment>(this.key);
 		if (environment && environment.preparation !== preparation) {
 			return {
@@ -317,6 +318,16 @@ export class ComputerLeasePreparation {
 				delete environment.revalidationStartedAt;
 				delete environment.revalidationId;
 			}
+			const readiness = record(status.bootstrap);
+			if (typeof readiness.depsReady === "boolean") {
+				bootstrap = {
+					depsReady: readiness.depsReady,
+					installStatus: readiness.installStatus,
+					installProcessId: readiness.installProcessId,
+					nextAction: readiness.nextAction,
+					nextCommand: readiness.nextCommand,
+				};
+			}
 			preparedStartSha = preparedRepositoryStartSha(repoSync);
 			const workdir = record(status.repoSync).workdir;
 			if (preparation === "repository" && typeof workdir === "string")
@@ -340,6 +351,7 @@ export class ComputerLeasePreparation {
 		return {
 			ok: true,
 			ready: environment.ready,
+			...(bootstrap ? { bootstrap } : {}),
 			environment: "linux",
 			...(environment.ready || preparation === "shell"
 				? { cwd: environment.cwd }
