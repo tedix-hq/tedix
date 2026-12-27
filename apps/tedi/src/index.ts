@@ -70,6 +70,12 @@ type WorkstationRuntimeSelection = {
 	workstationId: string;
 };
 
+const PAUSED_TEDI_SCHEDULE_PATHS = new Set([
+	"/__admin/schedules",
+	"/__admin/schedules/cancel",
+	"/__admin/dequeue",
+]);
+
 const ACTIVE_WORKSTATION_PARTICIPANT_STATUSES = new Set([
 	"active",
 	"invited",
@@ -284,6 +290,12 @@ app.use("*", async (c, next) => {
 		}
 	}
 
+	const requestPath = new URL(c.req.url).pathname;
+	// A paused tedi's runtime keeps its schedules, so the calls that list and
+	// stop them must still reach it. The runtime also requires the admin token.
+	const reachPaused =
+		isServiceBindingRequest && PAUSED_TEDI_SCHEDULE_PATHS.has(requestPath);
+
 	// Resolve tedi from hostname (supports subdomains + custom domains)
 	const tediConfig = await resolveTedi(
 		c.env,
@@ -310,6 +322,7 @@ app.use("*", async (c, next) => {
 			TWILIO_ACCOUNT_SID: c.env.TWILIO_ACCOUNT_SID,
 			TWILIO_AUTH_TOKEN: c.env.TWILIO_AUTH_TOKEN,
 		},
+		reachPaused,
 	);
 	if (!tediConfig) {
 		return c.json(
@@ -319,7 +332,6 @@ app.use("*", async (c, next) => {
 			404,
 		);
 	}
-	const requestPath = new URL(c.req.url).pathname;
 	const isWorkstationProvisionRequest = requestPath.endsWith(
 		"/workstation/provision",
 	);

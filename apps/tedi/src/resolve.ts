@@ -411,13 +411,21 @@ export async function resolveTedi(
 		TWILIO_ACCOUNT_SID?: string;
 		TWILIO_AUTH_TOKEN?: string;
 	},
+	/** An operator's schedule call also reaches a paused tedi; see `index.ts`. */
+	reachPaused = false,
 ): Promise<TediConfig | null> {
 	const db = coreDb(env);
 	const platformDomain = getPlatformDomain(environment);
 
 	const tedi = await lookupTediByHostname(db, hostname, platformDomain);
 	if (!tedi) return null;
-	if (!tedi.runtimeProfileId || !isRoutableTediStatus(tedi.status)) {
+	if (
+		!tedi.runtimeProfileId ||
+		!(
+			isRoutableTediStatus(tedi.status) ||
+			(reachPaused && tedi.status === "paused")
+		)
+	) {
 		resolveCache.delete(hostname);
 		return null;
 	}

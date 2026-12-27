@@ -87,6 +87,26 @@ describe("resolveTedi", () => {
 		expect(await resolve()).toBeNull();
 	});
 
+	it("lets an operator's schedule call reach a paused tedi, and nothing else", async () => {
+		mocks.lookupTediByHostname.mockResolvedValue({ ...tedi, status: "paused" });
+		const reach = (reachPaused: boolean) =>
+			resolveTedi(
+				{},
+				"cto.tedi.tedix.dev",
+				"production",
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				reachPaused,
+			);
+
+		expect(await reach(true)).toMatchObject({ id: "tedi-1" });
+		expect(await reach(false)).toBeNull();
+		mocks.lookupTediByHostname.mockResolvedValue({ ...tedi, status: "error" });
+		expect(await reach(true)).toBeNull();
+	});
+
 	it("resolves tedi identity and refreshes egress policy when its profile changes", async () => {
 		const configuredTedi = { ...tedi, runtimeProfileId: "profile-original" };
 		mocks.lookupTediByHostname.mockResolvedValue(configuredTedi);
