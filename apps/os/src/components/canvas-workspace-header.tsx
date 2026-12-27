@@ -49,6 +49,9 @@ import type {
 } from "@/lib/canvas-search";
 import type { useWorkspaceUnread } from "@/lib/workspace-unread";
 import type { useCanvasWorkpieceEditor } from "./use-canvas-workpiece-editor";
+import type { useCanvasPanelViews } from "./use-canvas-panel-views";
+import { PersonBrowserMenu } from "./person-browser-tabs";
+import { SidePanelMenu } from "./side-panel-tabs";
 
 export function useCanvasWorkspaceMenu({
 	selectedOutput,
@@ -175,6 +178,7 @@ export function CanvasHeader({
 	breadcrumbItemKey,
 	selectedShareItem,
 	workspaceMenuItems,
+	panel,
 }: {
 	phone: boolean;
 	chatCollapsed: boolean;
@@ -204,6 +208,10 @@ export function CanvasHeader({
 		typeof useCanvasWorkpieceEditor
 	>["selectedShareItem"];
 	workspaceMenuItems: ReactNode;
+	panel: Pick<
+		ReturnType<typeof useCanvasPanelViews>,
+		"personBrowser" | "side"
+	> & { onSelect: (view: "person-browser") => void };
 }) {
 	const menuTrigger = useRef<HTMLButtonElement>(null);
 	const [openPanel, setOpenPanel] = useState<"activity" | "people" | null>(
@@ -296,6 +304,21 @@ export function CanvasHeader({
 						}
 						workspaceId={workspaceId}
 					/>
+					{/* An open side panel has this menu beside its tabs. */}
+					{!stageOpen && workspaceId && panel.personBrowser.available ? (
+						<SidePanelMenu
+							leadingItems={
+								<PersonBrowserMenu
+									available
+									openTabs={panel.personBrowser.tabs}
+									onShowTab={() => panel.onSelect("person-browser")}
+								/>
+							}
+							closedSideChats={[...panel.side.tabs, ...panel.side.closed]}
+							onNewSideChat={panel.side.newSideChat}
+							onShowSideChat={panel.side.show}
+						/>
+					) : null}
 					{/* Phones switch panes from the bottom switcher. */}
 					<Toolbar
 						aria-label="Workspace panes"

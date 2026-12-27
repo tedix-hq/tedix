@@ -77,7 +77,7 @@ export function CanvasPage({
 							className="canvas-surface"
 							{...surface}
 						>
-							<CanvasHeader {...header} />
+							<CanvasHeader {...header} panel={stage.panel} />
 							{workspaceId && openConversation ? (
 								<PersonBrowserChat
 									workspaceId={workspaceId}

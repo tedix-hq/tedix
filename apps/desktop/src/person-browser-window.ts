@@ -102,6 +102,8 @@ export function openPersonBrowser(
 
 	/** The chat open beside this tab, which it can be shared with. */
 	let chat: BrowserChat | null = null;
+	/** This app can take a tedi's calls at all. */
+	let shareable = false;
 	let share: {
 		id: string;
 		chat: BrowserChat;
@@ -316,6 +318,24 @@ export function openPersonBrowser(
 		if (!win.isDestroyed())
 			showStatus(kind === "cookies" ? "Cookies cleared." : "Cache cleared.");
 	}
+	/** Says why the toolbar offers no sharing. */
+	function shareItems(): Electron.MenuItemConstructorOptions[] {
+		const url = secureBrowserUrl(page.getURL());
+		if (!shareable || !url || share) return [];
+		const label = !siteOrigin()
+			? "Tedix pages cannot be shared with a tedi"
+			: chat
+				? `Let ${chat.tedi.name} use this tab`
+				: "To share this tab, open a chat with a tedi that can use this Mac";
+		return [
+			{ type: "separator" },
+			{
+				label,
+				enabled: Boolean(siteOrigin() && chat),
+				click: () => void offerTab().catch(() => {}),
+			},
+		];
+	}
 	function showMenu() {
 		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 		const current = page.getZoomFactor();
@@ -343,6 +363,7 @@ export function openPersonBrowser(
 				label: floating ? "Dock in side panel" : "Open in separate window",
 				click: changeDock,
 			},
+			...shareItems(),
 			{ type: "separator" },
 			{ label: "Clear cookies", click: () => clearProfile("cookies") },
 			{ label: "Clear cache", click: () => clearProfile("cache") },
@@ -419,7 +440,8 @@ export function openPersonBrowser(
 		/** The person signed out, or opened a chat without a tedi to share with. */
 		leaveChat,
 		/** Names the open chat. Opening another one ends a running share. */
-		setChat(next: BrowserChat | null) {
+		setChat(next: BrowserChat | null, canShare: boolean) {
+			shareable = canShare;
 			if (!ready || JSON.stringify(next) === JSON.stringify(chat)) return;
 			chat = next;
 			if (share && next && next.chat !== share.chat.chat) leaveChat();

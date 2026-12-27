@@ -49,7 +49,16 @@ export function usePersonBrowserTabs() {
 	};
 }
 
-export function PersonBrowserMenu({ available }: { available: boolean }) {
+export function PersonBrowserMenu({
+	available,
+	openTabs = [],
+	onShowTab,
+}: {
+	available: boolean;
+	/** Tabs that are open behind a closed panel. */
+	openTabs?: readonly BrowserTab[];
+	onShowTab?: () => void;
+}) {
 	if (!available) {
 		return (
 			<DropdownMenuItem disabled>
@@ -69,8 +78,22 @@ export function PersonBrowserMenu({ available }: { available: boolean }) {
 				<Monitor aria-hidden />
 				Private
 			</DropdownMenuItem>
+			{openTabs.map((tab) => (
+				<DropdownMenuItem
+					key={tab.key}
+					data-tedix-person-browser-action={`select:${tab.key}`}
+					onClick={onShowTab}
+				>
+					<Monitor aria-hidden />
+					<span className="max-w-56 truncate">Show {tabLabel(tab)}</span>
+				</DropdownMenuItem>
+			))}
 		</DropdownMenuGroup>
 	);
+}
+
+function tabLabel(tab: BrowserTab) {
+	return tab.title || tab.origin || "New tab";
 }
 
 export function PersonBrowserTab({
@@ -87,7 +110,7 @@ export function PersonBrowserTab({
 		if (active)
 			item.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
 	}, [active]);
-	const label = tab.title || tab.origin || "New tab";
+	const label = tabLabel(tab);
 	return (
 		<span
 			ref={item}

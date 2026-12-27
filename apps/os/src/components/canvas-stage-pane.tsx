@@ -303,7 +303,9 @@ export function CanvasStagePane({
 						className="canvas-workpiece-bar"
 						data-wraps={
 							canvasView === "doc" &&
-							(selectedFileEditorKind || (rail && panel.tabs.length > 0))
+							(selectedFileEditorKind ||
+								personBrowser.available ||
+								(rail && panel.tabs.length > 0))
 								? ""
 								: undefined
 						}

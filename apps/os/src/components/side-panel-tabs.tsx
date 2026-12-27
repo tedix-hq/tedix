@@ -99,37 +99,69 @@ export function SidePanelTabs({
 					/>
 				))}
 			</div>
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button aria-label="Add a tab" size="icon-sm" variant="ghost" />
-					}
-				>
-					<Plus aria-hidden />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="start">
-					{leadingItems}
-					{!browser && (browserLive || canOpenBrowser) ? (
-						<DropdownMenuItem onClick={onDockBrowser}>
-							<Monitor aria-hidden />
-							{browserLive ? "Dock Tedi browser" : "Browser"}
-						</DropdownMenuItem>
-					) : null}
-					<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
-						<ChatCircleDots aria-hidden />
-						Side chat
-					</DropdownMenuItem>
-					{closedSideChats.map((tab) => (
-						<DropdownMenuItem
-							key={tab.id}
-							onClick={() => onShowSideChat(tab.id)}
-						>
-							Reopen {tab.title || "Side chat"}
-						</DropdownMenuItem>
-					))}
-				</DropdownMenuContent>
-			</DropdownMenu>
+			<SidePanelMenu
+				leadingItems={leadingItems}
+				onDockBrowser={
+					!browser && (browserLive || canOpenBrowser)
+						? onDockBrowser
+						: undefined
+				}
+				browserLive={browserLive}
+				closedSideChats={closedSideChats}
+				onNewSideChat={onNewSideChat}
+				onShowSideChat={onShowSideChat}
+			/>
 		</>
+	);
+}
+
+/** The plus menu that opens a browser or a side chat in the panel. */
+export function SidePanelMenu({
+	leadingItems,
+	onDockBrowser,
+	browserLive = false,
+	closedSideChats,
+	onNewSideChat,
+	onShowSideChat,
+}: {
+	/** Menu items of the host, before these. */
+	leadingItems?: ReactNode;
+	/** Absent while there is no tedi browser to add. */
+	onDockBrowser?: () => void;
+	browserLive?: boolean;
+	closedSideChats: readonly SideChatTab[];
+	/** Absent when no side chat can start now. */
+	onNewSideChat: (() => void) | undefined;
+	onShowSideChat: (id: string) => void;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button aria-label="Add a tab" size="icon-sm" variant="ghost" />
+				}
+			>
+				<Plus aria-hidden />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start">
+				{leadingItems}
+				{onDockBrowser ? (
+					<DropdownMenuItem onClick={onDockBrowser}>
+						<Monitor aria-hidden />
+						{browserLive ? "Dock Tedi browser" : "Browser"}
+					</DropdownMenuItem>
+				) : null}
+				<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
+					<ChatCircleDots aria-hidden />
+					Side chat
+				</DropdownMenuItem>
+				{closedSideChats.map((tab) => (
+					<DropdownMenuItem key={tab.id} onClick={() => onShowSideChat(tab.id)}>
+						Reopen {tab.title || "Side chat"}
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
 

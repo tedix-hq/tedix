@@ -28,6 +28,8 @@ export function createBrowserSurface(
 		parent,
 		frame: false,
 		show: false,
+		// It is part of the Tedix window, so moving to it takes no extra click.
+		acceptFirstMouse: true,
 		width,
 		height,
 		minWidth: 380,

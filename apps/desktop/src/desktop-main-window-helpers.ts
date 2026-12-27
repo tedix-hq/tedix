@@ -14,6 +14,8 @@ export function createMainWindowShell(
 		minHeight: 520,
 		title: desktopName,
 		titleBarStyle: "hiddenInset",
+		// A docked browser tab is its own window; coming back takes no extra click.
+		acceptFirstMouse: true,
 		// Centres the buttons in the page's 56 px top bar.
 		trafficLightPosition: { x: 20, y: 20 },
 		backgroundColor:

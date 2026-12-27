@@ -95,7 +95,7 @@ export function startDesktopBrowser(
 		const chat = parseChat(marker);
 		for (const tab of personTabs.values()) {
 			if (marker === "none") tab.leaveChat();
-			tab.setChat(chat);
+			tab.setChat(chat, Boolean(server?.listening));
 		}
 	}
 	/** The chat on screen right now; the offer in a tab can be a moment old. */
