@@ -47,6 +47,7 @@ import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
 } from "./production-reports-tool-calls";
+import { runSealedLogArchiveReads } from "./production-reports-log-archive";
 import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
@@ -154,6 +155,7 @@ const RUNNERS: Record<
 	cutover_runtime_schedules: runCutoverRuntimeSchedules,
 	open_run_records: (input) => runRunRecords(input, { dryRun: true }),
 	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
+	sealed_log_archive_reads: runSealedLogArchiveReads,
 };
 
 export async function runProductionReport(

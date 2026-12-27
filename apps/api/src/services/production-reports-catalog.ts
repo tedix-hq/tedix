@@ -354,4 +354,14 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	sealed_log_archive_reads: {
+		title: "Old costs and quarantines read from the log archive",
+		description:
+			"For Work dbd42371: reads up to three ranges of old call costs and ten old usage quarantines of the caller's organization with the product's own readers, once as requests do and once from the archive alone. Returns row counts, days and whether both answers are equal; never a figure.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });
