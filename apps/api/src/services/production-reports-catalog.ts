@@ -357,7 +357,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	sealed_log_archive_reads: {
 		title: "Old costs and quarantines read from the log archive",
 		description:
-			"For Work dbd42371: reads up to three ranges of old call costs and ten old usage quarantines of the caller's organization with the product's own readers, once as requests do and once from the archive alone. Returns row counts, days and whether both answers are equal; never a figure.",
+			"For Work dbd42371: reads 200 old call costs in each of up to three archived months and ten old usage quarantines of the caller's organization with the product's own readers, once as requests do and once with the archive in place of the databases it was made from. Returns row counts, months and whether both answers are equal; never a figure.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,

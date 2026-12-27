@@ -14,8 +14,9 @@ const QUARANTINES = 10;
 /**
  * Old call costs and quarantines have no reader an agent may use, and the
  * archive is skipped while its database is attached. This reads both tables
- * with the product's own readers, once as requests do and once from the
- * archive alone, and returns counts and whether the answers are equal.
+ * with the product's own readers, once as requests do and once with the
+ * archive in place of the databases it was made from, and returns counts and
+ * whether the answers are equal.
  */
 export async function runSealedLogArchiveReads({
 	context,
@@ -26,7 +27,11 @@ export async function runSealedLogArchiveReads({
 	const archive = createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET);
 	const main = getLogStores(db)?.main ?? postgresClientView(db);
 	const detached = postgresClientView(main);
-	configureLogStore(detached, {}, [archive], main);
+	// Newer logs databases stay attached: they hold later calls of the same month.
+	const attached = Object.fromEntries(
+		Object.entries(env).filter(([name]) => !/^LOGS_DB_[12]$/.test(name)),
+	);
+	configureLogStore(detached, attached, [archive], main);
 	const clients = [db, detached] as const;
 	const rows: ProductionReportRun["rows"] = [];
 	let complete = true;
@@ -36,21 +41,30 @@ export async function runSealedLogArchiveReads({
 		ownerId: organizationId,
 	});
 	if (!costs.length) rows.push({ table: "tedi_call_costs", archivedParts: 0 });
-	const picked = new Set(
-		[0, Math.floor(costs.length / 2), costs.length - 1].filter((i) => costs[i]),
-	);
-	for (const index of picked) {
+	const months = new Map(costs.map(({ from, to }) => [from, to]));
+	for (const [from, to] of [...months].slice(-3)) {
 		if (Date.now() >= deadline) {
 			complete = false;
 			break;
 		}
-		const { from, to } = costs[index]!;
+		// Start at the newest archived call, or newer databases could fill the page.
+		const newest = await archive.readPage<{ id: string; snapshotAt: string }>({
+			table: "tedi_call_costs",
+			ownerId: organizationId,
+			from,
+			to,
+			order: "desc",
+			limit: 1,
+		});
+		const cursor = newest.rows[0];
+		if (!cursor) throw new Error("An archived month returned no call");
 		const [live, archived] = await Promise.all(
 			clients.map((client) =>
 				listOrgCallCostLedger(client, {
 					organizationId,
 					from,
 					to,
+					cursor: { id: cursor.id, snapshotAt: cursor.snapshotAt },
 					limit: ROWS_PER_READ,
 				}),
 			),
@@ -58,7 +72,7 @@ export async function runSealedLogArchiveReads({
 		rows.push({
 			table: "tedi_call_costs",
 			archivedParts: costs.length,
-			day: from.slice(0, 10),
+			month: from.slice(0, 7),
 			liveRows: live!.length,
 			archiveRows: archived!.length,
 			equal: JSON.stringify(live) === JSON.stringify(archived),
