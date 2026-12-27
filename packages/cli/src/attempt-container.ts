@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -126,7 +127,11 @@ type Program = [program: string, args: string[], env: NodeJS.ProcessEnv];
 /** Sends one program's output into another without holding it in memory. */
 async function pipe(from: Program, input: string, to: Program): Promise<void> {
 	const start = ([program, args, env]: Program) =>
-		spawn(program, args, { cwd: "/", env, stdio: "pipe" });
+		spawn(...heavyCommand(program, args, { cwd: "/", env }), {
+			cwd: "/",
+			env,
+			stdio: "pipe",
+		});
 	const source = start(from);
 	const sink = start(to);
 	const ended = (child: typeof source, other: typeof source) =>

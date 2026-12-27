@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -139,8 +140,7 @@ function runGitOnce(
 		const started = performance.now();
 		let timeoutError: PublishTimeout | undefined;
 		const child = execFile(
-			"git",
-			args,
+			...heavyCommand("git", args, rest),
 			{
 				maxBuffer: 16 * 1024 * 1024,
 				env: detachedGitEnv(),

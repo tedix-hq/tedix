@@ -1,3 +1,5 @@
+import { heavyCommand } from "./utility-clamp";
+
 const CREDENTIAL_PATTERN =
 	/-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|\b(?:sk_|ghp_|gho_|ghu_|ghs_|ghr_)[A-Za-z0-9_-]{24,}\b|\bBearer\s+[A-Za-z0-9._~+/-]{24,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:password|client_secret|api_key|access_token)\s*[:=]\s*[^\s]{8,}/i;
 
@@ -21,7 +23,7 @@ export async function runGit(
 		commandIndex += 2;
 	}
 	const command = args[commandIndex];
-	const child = Bun.spawn(["git", ...args], {
+	const child = Bun.spawn(heavyCommand("git", args, options).flat(), {
 		detached: true,
 		env: options.env ?? process.env,
 		stdin: options.stdin,
@@ -77,7 +79,13 @@ export function gitBearerEnv(
 /** Scan all objects in one batched Git read, including historical commits and tags. */
 export async function rejectCredentialHistory(repoDir: string): Promise<void> {
 	const child = Bun.spawn(
-		["git", "-C", repoDir, "cat-file", "--batch", "--batch-all-objects"],
+		heavyCommand("git", [
+			"-C",
+			repoDir,
+			"cat-file",
+			"--batch",
+			"--batch-all-objects",
+		]).flat(),
 		{ stdout: "pipe", stderr: "pipe" },
 	);
 	const errorText = new Response(child.stderr).text();

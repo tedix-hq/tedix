@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 
 const HELPER_TIMEOUT_MS = 5_000;
@@ -7,7 +8,7 @@ export function runInspectionProcess(
 	maxBytes: number,
 ): Promise<{ stdout: string; exitCode: number; timedOut: boolean }> {
 	return new Promise((resolve, reject) => {
-		const child = spawn(argv[0]!, argv.slice(1), {
+		const child = spawn(...heavyCommand(argv[0]!, argv.slice(1)), {
 			detached: true,
 			stdio: ["ignore", "pipe", "ignore"],
 		});

@@ -206,10 +206,12 @@ service you need on a machine; it also takes over runners that were installed
 as their own services earlier and removes those. `tedix host-agent runners`
 lists the runners with their project, state, process id, log file and any
 problem as a table in a terminal, or as JSON when piped or with `--json`.
-On macOS the host agent starts each runner under a utility QoS clamp
-(`taskpolicy -c utility`), which every process the runner starts inherits.
-Runners and their type-checks and test runs still use every core on an idle
-Mac, but system processes come first when it is busy.
+On macOS a runner that the host agent starts puts a utility QoS clamp
+(`taskpolicy -c utility`) on the heavy processes it starts: agents, checkout
+commands, dependency copies and Git writes, and everything those start. They
+still use every core on an idle Mac, but system processes come first when it
+is busy. The runner itself keeps normal priority, so it does not stall on a
+busy Mac.
 `tedix host-agent runners disable|enable|remove|restart <key>` changes one
 runner. Use the key from the list or a unique prefix. For a restart, the
 runner pauses new starts and waits up to four minutes for active runs.

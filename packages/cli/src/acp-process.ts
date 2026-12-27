@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { decodeAcpFrame, encodeAcpFrame } from "./acp-json-rpc";
@@ -38,7 +39,7 @@ export function acpProcess(
 				...args,
 			]
 		: [command, ...args];
-	const child = spawn(argv[0]!, argv.slice(1), {
+	const child = spawn(...heavyCommand(argv[0]!, argv.slice(1), { cwd, env }), {
 		cwd,
 		env,
 		stdio: ["pipe", "pipe", "pipe"],

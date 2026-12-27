@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { statSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -36,8 +37,13 @@ function sourceLockGit(repo: string, args: string[]): Promise<string> {
 	const fetchConfig = args[0] === "fetch" ? MAIN_FETCH_CONFIG : [];
 	return new Promise((resolve, reject) => {
 		const child = spawn(
-			"git",
-			["-C", repo, ...NO_AUTO_MAINTENANCE, ...fetchConfig, ...args],
+			...heavyCommand("git", [
+				"-C",
+				repo,
+				...NO_AUTO_MAINTENANCE,
+				...fetchConfig,
+				...args,
+			]),
 			{
 				detached: true,
 				stdio: ["ignore", "pipe", "pipe"],
@@ -96,8 +102,7 @@ async function startSourceMaintenance(repo: string): Promise<void> {
 		}
 		writeFileSync(stamp, `${new Date().toISOString()}\n`);
 		const child = spawn(
-			"git",
-			[
+			...heavyCommand("git", [
 				"-C",
 				repo,
 				"maintenance",
@@ -106,7 +111,7 @@ async function startSourceMaintenance(repo: string): Promise<void> {
 				"--task=pack-refs",
 				"--task=commit-graph",
 				"--task=loose-objects",
-			],
+			]),
 			{ detached: true, stdio: "ignore", env: detachedGitEnv() },
 		);
 		child.on("error", () => {

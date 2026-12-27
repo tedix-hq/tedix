@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
@@ -184,8 +185,11 @@ const openCodeOutput = z.object({
 
 async function openCodeLimits(executable: string, env: NodeJS.ProcessEnv) {
 	const child = spawn(
-		executable,
-		["serve", "--hostname", "127.0.0.1", "--port", "0"],
+		...heavyCommand(
+			executable,
+			["serve", "--hostname", "127.0.0.1", "--port", "0"],
+			{ env },
+		),
 		{
 			cwd: homedir(),
 			env: { ...env, OPENCODE_DISABLE_AUTOUPDATE: "true" },

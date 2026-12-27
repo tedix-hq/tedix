@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { selfCommand } from "./shared";
@@ -22,8 +23,7 @@ export async function runDependencySeedJob(
 ): Promise<number> {
 	const [command, prefix] = selfCommand();
 	const { stdout } = await promisify(execFile)(
-		command,
-		[...prefix, job, repo, configDir],
+		...heavyCommand(command, [...prefix, job, repo, configDir]),
 		{
 			env: { ...process.env, [SEED_JOB_ENV]: "1" },
 			encoding: "utf8",

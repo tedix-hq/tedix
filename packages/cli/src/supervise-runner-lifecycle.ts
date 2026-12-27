@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { readTail } from "./dispatcher-health-receipts";
 import { EVENT_LOOP_EVENT } from "./event-loop-delay";
 import { runnerSchema, type RunnerDuty } from "./supervise-runner-schema";
+import { CLAMP_CHILDREN_ENV, utilityCommand } from "./utility-clamp";
 
 const LOCK_WAIT_FILE = "lock-wait.state";
 export const RUN_HEARTBEAT_FILE = "run-heartbeat.state";
@@ -225,28 +226,21 @@ export type SpawnRunner = (
 	},
 ) => RunnerChild;
 
+/** Starts a process whole under the utility clamp. */
+export const spawnClamped: SpawnRunner = (command, args, options) =>
+	spawnAtOwnPriority(...utilityCommand(command, args), options);
+
 /**
- * On macOS a runner starts under a utility QoS clamp, which every process it
- * starts inherits (harnesses, type-checks, test runs). Many runners at full
- * priority once starved system daemons until the watchdog panicked the Mac.
- * Utility still uses every core when the Mac is otherwise idle, unlike
- * background, which keeps work on the efficiency cores. `taskpolicy` execs
- * the runner, so the pid stays the runner's.
+ * Starts a runner at its own priority, so a busy Mac does not stall it, and
+ * has it clamp the heavy processes it starts.
  */
-const TASKPOLICY = "/usr/sbin/taskpolicy";
-function lowPriorityCommand(
-	command: string,
-	args: string[],
-): [string, string[]] {
-	if (process.platform !== "darwin" || !existsSync(TASKPOLICY))
-		return [command, args];
-	return [TASKPOLICY, ["-c", "utility", command, ...args]];
-}
-
 export const spawnRunner: SpawnRunner = (command, args, options) =>
-	spawnAtOwnPriority(...lowPriorityCommand(command, args), options);
+	spawnAtOwnPriority(command, args, {
+		...options,
+		env: { ...options.env, [CLAMP_CHILDREN_ENV]: "1" },
+	});
 
-/** `spawnRunner` without the clamp, which can hold a start for a minute on a busy Mac. */
+/** Starts a process with no clamp of its own. */
 export const spawnAtOwnPriority: SpawnRunner = (
 	command,
 	args,

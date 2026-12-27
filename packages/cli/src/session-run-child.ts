@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { laneTurnOutput } from "./lane-output";
@@ -42,16 +43,19 @@ export function createSessionChild({
 				const argv = configured
 					? ["/bin/sh", "-c", '"$@"; exit "$?"', deps.sessionKey!, ...command]
 					: command;
-				const worker = (child = spawn(argv[0]!, argv.slice(1), {
-					env,
-					cwd: deps.cwd,
-					detached,
-					stdio: [
-						"pipe",
-						output?.stdout.fd ?? (pipeStdout ? "pipe" : "inherit"),
-						output?.stderr.fd ?? "pipe",
-					],
-				}));
+				const worker = (child = spawn(
+					...heavyCommand(argv[0]!, argv.slice(1), { cwd: deps.cwd, env }),
+					{
+						env,
+						cwd: deps.cwd,
+						detached,
+						stdio: [
+							"pipe",
+							output?.stdout.fd ?? (pipeStdout ? "pipe" : "inherit"),
+							output?.stderr.fd ?? "pipe",
+						],
+					},
+				));
 				onLaunch();
 				worker.once("error", reject);
 				worker.once("close", (code, sig) => resolve([code ?? 1, sig]));

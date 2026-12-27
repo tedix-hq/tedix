@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { AgentUnavailable } from "./agent-unavailable";
 import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { executionFlags } from "./lane-execution-settings";
@@ -25,18 +26,21 @@ export async function createClaudeLaneThread(
 		throw new Error("Claude session not found");
 	const began = Date.now();
 	const child = spawn(
-		executable,
-		[
-			...executionFlags("claude-code", settings),
-			"-p",
-			"--input-format",
-			"stream-json",
-			"--output-format",
-			"stream-json",
-			"--verbose",
-			...(model ? ["--model", model] : []),
-			...(resume ? ["--resume", resume] : []),
-		],
+		...heavyCommand(
+			executable,
+			[
+				...executionFlags("claude-code", settings),
+				"-p",
+				"--input-format",
+				"stream-json",
+				"--output-format",
+				"stream-json",
+				"--verbose",
+				...(model ? ["--model", model] : []),
+				...(resume ? ["--resume", resume] : []),
+			],
+			{ cwd, env },
+		),
 		{
 			cwd,
 			env: laneChildEnv(env),

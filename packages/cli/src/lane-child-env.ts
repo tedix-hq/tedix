@@ -1,3 +1,4 @@
+import { CLAMP_CHILDREN_ENV } from "./utility-clamp";
 import { TEST_SIGNIN_ENV } from "./lane-test-signin";
 import { AGENT_IDENTITY_ENV } from "./shared";
 
@@ -25,6 +26,8 @@ export function laneChildEnv(env = process.env): NodeJS.ProcessEnv {
 		"TEDIX_DEVIN_LANE_ROOT",
 		"TEDIX_DEVIN_HEADLESS",
 		"TEDIX_LANE_AGENT_STORE",
+		// A child started under the clamp keeps it without being told.
+		CLAMP_CHILDREN_ENV,
 		// Only an admitted lane gets these, through laneTestSignInEnv.
 		...Object.values(TEST_SIGNIN_ENV),
 	])

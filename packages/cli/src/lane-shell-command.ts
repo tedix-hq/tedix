@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { closeSync, writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -71,17 +72,20 @@ export function runShellCommand(
 ${command}`
 				: command;
 		const child = spawn(
-			isolation?.launcher ?? shell,
-			isolation
-				? [
-						...isolation.args,
-						"/bin/bash",
-						"--noprofile",
-						"--norc",
-						"-c",
-						script,
-					]
-				: ["-lc", script],
+			...heavyCommand(
+				isolation?.launcher ?? shell,
+				isolation
+					? [
+							...isolation.args,
+							"/bin/bash",
+							"--noprofile",
+							"--norc",
+							"-c",
+							script,
+						]
+					: ["-lc", script],
+				{ cwd: options.cwd, env: isolation?.env ?? options.env },
+			),
 			{
 				cwd: options.cwd,
 				env: isolation?.env ?? options.env,

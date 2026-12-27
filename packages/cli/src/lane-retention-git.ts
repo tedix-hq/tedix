@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { execFile } from "node:child_process";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runGit } from "./lane-git";
@@ -32,8 +33,7 @@ function gitWithInput(
 ): Promise<boolean> {
 	return new Promise((done) => {
 		const child = execFile(
-			"git",
-			["-C", repo, ...args],
+			...heavyCommand("git", ["-C", repo, ...args]),
 			{ timeout: GIT_TIMEOUT, env: detachedGitEnv() },
 			(error) => done(!error),
 		);

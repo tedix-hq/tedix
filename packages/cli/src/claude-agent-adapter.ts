@@ -1,3 +1,4 @@
+import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -363,20 +364,23 @@ function claudeSession(
 			let pid: number | undefined;
 			try {
 				const child = spawn(
-					context.executable,
-					[
-						...executionFlags(
-							"claude-code",
-							agentExecutionSettings(open.settings),
-						),
-						"-p",
-						started ? "--resume" : "--session-id",
-						sessionId,
-						"--output-format",
-						"stream-json",
-						"--verbose",
-						...(open.model ? ["--model", open.model] : []),
-					],
+					...heavyCommand(
+						context.executable,
+						[
+							...executionFlags(
+								"claude-code",
+								agentExecutionSettings(open.settings),
+							),
+							"-p",
+							started ? "--resume" : "--session-id",
+							sessionId,
+							"--output-format",
+							"stream-json",
+							"--verbose",
+							...(open.model ? ["--model", open.model] : []),
+						],
+						{ cwd: open.cwd, env: context.env },
+					),
 					{
 						cwd: open.cwd,
 						env: {

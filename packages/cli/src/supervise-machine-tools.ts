@@ -1,3 +1,4 @@
+import { spawnClamped } from "./supervise-runner-lifecycle";
 import {
 	mkdirSync,
 	readFileSync,
@@ -24,7 +25,6 @@ import {
 	capRunnerLog,
 	type RunnerChild,
 	runnerServeArgs,
-	spawnRunner,
 } from "./supervise-runner-process";
 import {
 	isPlannedRunnerRestart,
@@ -142,7 +142,7 @@ export class MachineToolsDuty {
 		const [command, prefix] = (this.deps.program ?? selfCommand)();
 		let child: RunnerChild | undefined;
 		try {
-			child = (this.deps.spawn ?? spawnRunner)(
+			child = (this.deps.spawn ?? spawnClamped)(
 				command,
 				[...prefix, ...runnerServeArgs(runner), "--machine-tools-only"],
 				{ cwd: homedir(), env: laneChildEnv(this.deps.env), log },
