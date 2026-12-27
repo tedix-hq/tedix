@@ -170,9 +170,13 @@ export async function recordHomeDelegationCompletionMessage(
 		validatedContent: synthesized ?? finalMessage ?? null,
 	});
 	// The receipt already shows status and preview. Keep replies with actual
-	// child output or a proof verdict visible as separate chat turns.
+	// child output, a proof verdict or a pending review visible as separate
+	// chat turns.
 	const statusOnlyNarration =
-		!synthesized && !finalMessage && !verdictMetadata.delegationProof;
+		!synthesized &&
+		!finalMessage &&
+		!verdictMetadata.delegationProof &&
+		!input.disposition?.pendingReview;
 	const completionRecorded = await persistHomeDelegationCompletionEvents(
 		context,
 		{
@@ -188,6 +192,9 @@ export async function recordHomeDelegationCompletionMessage(
 					? { ownKeyFallback: finalResult.ownKeyFallback }
 					: {}),
 				...verdictMetadata,
+				...(input.disposition?.pendingReview
+					? { pendingWorkReview: input.disposition.pendingReview }
+					: {}),
 				...(blocker ? { delegationBlocker: blocker } : {}),
 				...(recovery ? { delegationRecovery: recovery.decision } : {}),
 				...(technicalReport

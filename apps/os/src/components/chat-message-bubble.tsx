@@ -22,6 +22,10 @@ import {
 	OwnKeyFallbackNotice,
 	ownKeyFallbackOfMessage,
 } from "@/components/own-key-fallback-notice";
+import {
+	PendingWorkReviewNotice,
+	pendingWorkReviewOfMessage,
+} from "@/components/pending-work-review-notice";
 import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -139,6 +143,10 @@ export function ChatMessageBubble({
 		message.metadata?.ownKeyFallback ??
 			asRecord(message.metadata?.metadata)?.ownKeyFallback,
 	);
+	const pendingWorkReview = pendingWorkReviewOfMessage(
+		message.metadata?.pendingWorkReview ??
+			asRecord(message.metadata?.metadata)?.pendingWorkReview,
+	);
 	const emptyLabel = emptyMessageLabel(message, runActive);
 	// The server blanks Home prose that only restates its delegation card
 	// ("On it — delegating to …"). The card already shows that state, so an
@@ -223,6 +231,9 @@ export function ChatMessageBubble({
 				) : null}
 				{ownKeyFallback ? (
 					<OwnKeyFallbackNotice fallback={ownKeyFallback} />
+				) : null}
+				{pendingWorkReview ? (
+					<PendingWorkReviewNotice review={pendingWorkReview} />
 				) : null}
 				<Text
 					as="span"

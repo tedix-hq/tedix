@@ -9,6 +9,13 @@ export const WorkItemReviewPolicySchema = z.enum([
 ]);
 export type WorkItemReviewPolicy = z.infer<typeof WorkItemReviewPolicySchema>;
 
+/** What a delegated task waited for when its answer reached the chat. */
+export const PendingWorkReviewSchema = z.object({
+	kind: z.enum(["check", "approval"]),
+	workItemId: z.string().min(1),
+});
+export type PendingWorkReview = z.infer<typeof PendingWorkReviewSchema>;
+
 export const WorkVerificationMethodSchema = z.enum([
 	"none",
 	"self",

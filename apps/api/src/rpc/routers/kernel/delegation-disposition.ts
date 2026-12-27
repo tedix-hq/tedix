@@ -1,4 +1,5 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import type { PendingWorkReview } from "@tedix/api-contract/schemas/work-item-verification";
 import type { DelegatedStopClassification } from "./delegated-stop";
 import type { DelegationBlocker } from "./delegation-blocker";
 import type { DeclaredDelegationOutcome } from "./delegation-outcome";
@@ -41,6 +42,8 @@ export type DelegationAttemptResult = {
 	recoveryHints: DelegationRecoveryHint[];
 	/** What stopped a blocked child before it could do the work, as data. */
 	blocker: DelegationBlocker | null;
+	/** The result is handed in, and its Work stays open until this passes. */
+	pendingReview?: PendingWorkReview;
 };
 
 type DispatchFailureReason =

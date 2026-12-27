@@ -468,6 +468,19 @@ describe("Home delegation evidence lifecycle", () => {
 		).toBeLessThan(mocks.completeWorkItem.mock.invocationCallOrder[0]!);
 	});
 
+	it.each(["check", "approval"] as const)(
+		"leaves handed-in Work to its reviewer (%s)",
+		async (reviewPolicy) => {
+			withWorkItem({ handedInAt: NOW, reviewPolicy });
+			await expect(disposeSucceeded()).resolves.toMatchObject({
+				outcome: "succeeded",
+				workItemDisposition: "accepted",
+				pendingReview: { kind: reviewPolicy, workItemId: WORK_ITEM_ID },
+			});
+			expect(mocks.completeWorkItem).not.toHaveBeenCalled();
+		},
+	);
+
 	it("does not complete when fenced settlement rejects a stale Attempt", async () => {
 		mocks.settleWorkItemAttempt.mockRejectedValue(new Error("STALE_ATTEMPT"));
 		await expect(disposeSucceeded()).rejects.toThrow("STALE_ATTEMPT");

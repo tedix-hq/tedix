@@ -3,6 +3,7 @@ import { readSavedCloudPush } from "@tedix/db/queries/work-items/cloud-push-hand
 import { readOrgDispatchPolicyLayer } from "./tedi-delegation-policy";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
+import type { PendingWorkReview } from "@tedix/api-contract/schemas/work-item-verification";
 import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
 import {
 	recordDelegationFyi,
@@ -14,6 +15,8 @@ import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comment
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { workReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
@@ -57,6 +60,15 @@ export function delegationTerminalCommentId(
 ): string {
 	const base = `${workItemId}:terminal:${childRunStatus}`;
 	return retryCount > 0 ? `${base}:${retryCount}` : base;
+}
+
+/** The review that handed-in Work waits for; null when nothing holds it open. */
+function pendingReviewOf(item: WorkItem | null): PendingWorkReview | null {
+	if (item?.disposition !== "accepted" || !item.handedInAt) return null;
+	return {
+		kind: workReviewPolicy(item) === "approval" ? "approval" : "check",
+		workItemId: item.id,
+	};
 }
 
 /** Settle the exact tedi Attempt from the task/runtime outcome, then complete Home wrappers.
@@ -392,12 +404,19 @@ export async function disposeDelegationWorkItem(
 				}
 			}
 		}
-		if (outcome === "succeeded" && homeCreatedDelegationWrapper) {
-			// Settled means done: result references remain in Attempt metadata,
-			// and evidence storage does not stand between settlement and completion
+		if (outcome === "succeeded") {
+			// Settled means done unless settlement handed the Work in for a review.
+			// Then the reviewer completes it. Otherwise result references remain in
+			// Attempt metadata, and evidence storage does not stand between
+			// settlement and completion
 			// (decisions/minimal-gates-over-pre-proof.md).
 			const current = await getWorkItemById(context.db, input.workItemId);
-			if (current?.disposition === "accepted") {
+			const pendingReview = pendingReviewOf(current);
+			if (pendingReview) {
+				result.pendingReview = pendingReview;
+			} else if (!homeCreatedDelegationWrapper) {
+				// Reused Work keeps the disposition its own lifecycle gives it.
+			} else if (current?.disposition === "accepted") {
 				try {
 					await completeWorkItem(context.db, {
 						orgId: input.organizationId,
