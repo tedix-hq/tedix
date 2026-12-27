@@ -100,6 +100,9 @@ function SegmentedControl<Value extends string>({
 				"flex max-w-full min-w-0 items-stretch gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg bg-kumo-recessed ring ring-kumo-hairline/70 [scrollbar-gutter:stable] [scrollbar-width:thin]",
 				// 36px beside standard controls, 28px in a compact row.
 				compact ? "p-0.5" : "p-1",
+				// Touch segments are 44px already: padding would make the group
+				// taller than the fields beside it.
+				"max-sm:p-0 coarse:p-0",
 				fill ? "w-full" : "w-fit",
 				className,
 			)}
@@ -115,7 +118,7 @@ function SegmentedControl<Value extends string>({
 			{options.map((option) => {
 				const tone =
 					option.value === value
-						? "bg-kumo-tint text-kumo-default hover:bg-kumo-tint"
+						? "bg-kumo-fill text-kumo-default hover:bg-kumo-fill"
 						: "bg-transparent text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default";
 				return (
 					<Toggle

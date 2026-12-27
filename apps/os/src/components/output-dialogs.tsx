@@ -55,7 +55,7 @@ export function RenameDialog(props: {
 							Immutable revisions are unchanged.
 						</DialogDescription>
 					</DialogHeader>
-					<FormField form={form} name="title" label="Output title">
+					<FormField form={form} name="title" label="File title">
 						{(field, meta) => (
 							<FormInput field={field} {...meta} autoFocus maxLength={120} />
 						)}

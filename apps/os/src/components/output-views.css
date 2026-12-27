@@ -1550,6 +1550,8 @@
 	grid-auto-flow: column;
 	gap: 8px;
 	overflow-x: auto;
+	/* Room for the selected thumbnail's ring, which the scroller would clip. */
+	padding: 2px;
 }
 
 @media (min-width: 1024px) {

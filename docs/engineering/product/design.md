@@ -226,8 +226,9 @@ OS uses two tiers so a card reads as a layer above its controls:
   `sm:`/`md:` are for layout only. Under coarse pointers text inputs are floored
   to 16px so iOS Safari does not zoom (an `!important` exception, because the
   type roles are themselves important).
-- Selected tabs and segments use `bg-kumo-tint` inside one group boundary, with
-  no second ring or shadow. Navigation rails scroll horizontally; never wrap.
+- Selected tabs and segments use `bg-kumo-fill` inside one group boundary, with
+  no second ring or shadow (the tint is too close to the rail in light mode).
+  Navigation rails scroll horizontally; never wrap.
 - `100dvh` does not shrink for a software keyboard: full-height shells size from
   `--viewport-tedix-*` (`apps/os/src/lib/viewport-metrics.ts`). Dialogs become
   bottom sheets below 768px wide or 520px tall.

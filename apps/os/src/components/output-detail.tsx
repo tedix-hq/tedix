@@ -124,7 +124,7 @@ function OutputDetail({
 
 	const error = detail.isError ? (
 		<DetailUnavailable
-			resource="Output"
+			resource="File"
 			error={detail.error}
 			onRetry={() => detail.refetch()}
 			retrying={detail.isFetching}
@@ -142,7 +142,7 @@ function OutputDetail({
 				data ? null : isNotFoundError(detail.error) ? (
 					<Empty
 						appearance="quiet"
-						title="Output not found"
+						title="File not found"
 						description="Go to All files to find another file."
 					/>
 				) : (

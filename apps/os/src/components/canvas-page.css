@@ -423,8 +423,9 @@
 
 .canvas-workpiece-bar:has(> .canvas-panel-spacer)
 	+ :is(.canvas-resource-rail, .canvas-work-view)
-	.workspace-pane-header {
-	padding-inline-end: 52px;
+	.workspace-pane-header
+	> :first-child {
+	padding-inline-end: 36px;
 }
 
 /* Touch buttons are 44px: give every pane title that row, and centre Close on it. */
@@ -557,7 +558,23 @@
 }
 
 .canvas-workpiece-tab[data-selected] {
-	background: var(--color-kumo-tint);
+	background: var(--color-kumo-fill);
+}
+
+/* The tab with its Close is the one selected shape: the tab button inside
+   paints no second one, and on a mouse it is as tall as the icons beside it. */
+.canvas-workpiece-tabs [role="tablist"] > [role="presentation"] {
+	display: none;
+}
+
+.canvas-workpiece-tabs [role="tab"]:hover {
+	background: transparent;
+}
+
+@media (min-width: 820px) and (pointer: fine) {
+	.canvas-workpiece-tabs [role="tablist"] {
+		height: 28px;
+	}
 }
 
 /* Match the top bar’s 44px touch targets through tablet widths. */
