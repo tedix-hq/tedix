@@ -25,6 +25,7 @@ import type {
 	RetentionReport,
 } from "./lane-retention-report";
 import { runDirectories, RUN_CHECKOUT } from "./lane-retention-runs";
+import { pruneSessionTemp } from "./lane-retention-session-temp";
 import { sweepRunFolders } from "./lane-retention-sweep";
 import { pruneRestorePoints } from "./lane-restore-retention";
 
@@ -56,6 +57,8 @@ export async function runRetention({
 		compactedBytes: 0,
 		expiredRuns: 0,
 		expiredBytes: 0,
+		sessionTempFolders: 0,
+		sessionTempBytes: 0,
 		restorePoints: 0,
 		restorePointsPruned: 0,
 		rotatedFiles: 0,
@@ -110,6 +113,7 @@ export async function runRetention({
 					report.restorePointsBytes +
 					report.compactedBytes +
 					report.expiredBytes +
+					report.sessionTempBytes +
 					report.archivesBytes +
 					report.rotatedBytes;
 	}
@@ -232,6 +236,18 @@ export async function runRetention({
 		if (report.pressure && pressureFree() < report.pressure.target)
 			await cachePass("pressure-seeds");
 		if (outOfTime() || mode === "cache-only") return;
+		await pruneSessionTemp({
+			configDir,
+			env,
+			now,
+			quietMs: config.compactAfterMs,
+			deadline,
+			disk,
+			report,
+			outOfTime,
+			progress,
+			reportEntryError,
+		});
 		const countRotations = (rotations: Rotation[]) => {
 			for (const rotation of rotations) {
 				if (!rotation.rotated) continue;

@@ -21,7 +21,10 @@ Automatic cleanup runs at supervisor start, hourly and at settlement deadlines,
 at least 5 minutes apart; each pass stops starting new work after 20 minutes. While a pass runs, the
 supervisor log gets a progress line every 10 minutes. Regenerable folders
 (node_modules, dist, build, …) can be removed from quiet, clean worktrees
-after an hour. Ordinary runs and caches expire after 14 days; archived run
+after an hour; a settled checkout with uncommitted files loses only the
+node_modules its lockfile can reinstall. Claude Code temp folders
+(/tmp/claude-<uid>) of runner sessions are removed once their run folder is
+gone, unless they hold a Git checkout. Ordinary runs and caches expire after 14 days; archived run
 diagnostics after 7 days. Unique restore points, dirty worktrees, active
 processes and live Attempts are protected. Logs rotate at 10 MiB with 10 backups.
 

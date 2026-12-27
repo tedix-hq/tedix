@@ -84,6 +84,7 @@ export function reportLines(report: RetentionReport): string[] {
 	const lines = [
 		`compacted ${report.compactedDirs} regenerable folder${report.compactedDirs === 1 ? "" : "s"} (${formatBytes(report.compactedBytes)})`,
 		`expired ${report.expiredRuns} run folder${report.expiredRuns === 1 ? "" : "s"} (${formatBytes(report.expiredBytes)})`,
+		`removed ${report.sessionTempFolders} temp folder${report.sessionTempFolders === 1 ? "" : "s"} of finished runner sessions (${formatBytes(report.sessionTempBytes)})`,
 		`kept ${report.restorePoints} restore point${report.restorePoints === 1 ? "" : "s"} for unpushed work`,
 		`rotated ${report.rotatedFiles} log${report.rotatedFiles === 1 ? "" : "s"} (${formatBytes(report.rotatedBytes)} freed)`,
 		`deleted ${report.archivesDeleted} archive${report.archivesDeleted === 1 ? "" : "s"} older than the window (${formatBytes(report.archivesBytes)})`,
@@ -115,6 +116,7 @@ export function reclaimedBytes(report: RetentionReport): number {
 	return (
 		report.compactedBytes +
 		report.expiredBytes +
+		report.sessionTempBytes +
 		report.rotatedBytes +
 		report.archivesBytes +
 		report.restorePointsBytes +
@@ -123,5 +125,5 @@ export function reclaimedBytes(report: RetentionReport): number {
 }
 
 export function summaryLine(report: RetentionReport): string {
-	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restoreDependenciesCompacted} backup dependency folders compacted, ${report.restorePointsPruned} restore points pruned, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
+	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restoreDependenciesCompacted} backup dependency folders compacted, ${report.restorePointsPruned} restore points pruned, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.sessionTempFolders} session temp folders removed, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
 }

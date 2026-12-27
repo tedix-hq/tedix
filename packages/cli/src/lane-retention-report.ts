@@ -25,6 +25,9 @@ export interface RetentionReport {
 	compactedBytes: number;
 	expiredRuns: number;
 	expiredBytes: number;
+	/** Temp folders of runner sessions whose run folder is gone. */
+	sessionTempFolders: number;
+	sessionTempBytes: number;
 	restorePoints: number;
 	restorePointsPruned: number;
 	rotatedFiles: number;

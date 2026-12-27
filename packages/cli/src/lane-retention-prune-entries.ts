@@ -102,9 +102,14 @@ export function createRunEntryPruner(
 				!existsSync(join(checkout, ".git"))
 			)
 				continue;
-			if (await dirtyCheckout(checkout)) continue;
+			// Uncommitted files stay; only what a lockfile reinstalls goes.
+			const dependenciesOnly = await dirtyCheckout(checkout);
 			let charged = false;
-			for await (const path of regenerableDirs(checkout, deadline)) {
+			for await (const path of regenerableDirs(
+				checkout,
+				deadline,
+				dependenciesOnly,
+			)) {
 				if (!charged) {
 					if (!takeItem()) return plannedCompaction;
 					charged = true;

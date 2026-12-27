@@ -213,6 +213,7 @@ async function runRetentionQuietly(
 		if (
 			(report.compactedDirs ||
 				report.expiredRuns ||
+				report.sessionTempFolders ||
 				report.rotatedFiles ||
 				report.archivesDeleted ||
 				report.restoreDependenciesCompacted ||

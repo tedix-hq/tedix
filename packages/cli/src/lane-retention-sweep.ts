@@ -231,6 +231,16 @@ export async function sweepRunFolders({
 				if (bytes === undefined) continue;
 				if (typeof bytes !== "number") {
 					keep("protected", bytes.kept);
+					// A failed run waiting for a retry is not compacted anywhere else.
+					if (
+						runFolderSettled(runDir, true, endedTime) &&
+						!(await pathInUse(runDir))
+					)
+						await compactRun(
+							runDir,
+							runDirectories(runDir),
+							() => pressureFree() < pressure.target,
+						);
 					continue;
 				}
 				handledUnderPressure.add(runDir);

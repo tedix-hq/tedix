@@ -7,6 +7,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	realpathSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
@@ -492,7 +493,11 @@ describe("runRetention expiry", () => {
 		const deps = join(f.repo, "node_modules");
 		const dist = join(superseded, "dist");
 		const dirtyDeps = join(dirty, "node_modules");
-		for (const generated of [deps, dist, dirtyDeps]) {
+		// The dirty checkout's lockfile can reinstall its dependencies.
+		writeFileSync(join(dirty, "package.json"), "{}");
+		writeFileSync(join(dirty, "bun.lock"), "lock");
+		const dirtyDist = join(dirty, "dist");
+		for (const generated of [deps, dist, dirtyDeps, dirtyDist]) {
 			mkdirSync(generated);
 			writeFileSync(join(generated, "output"), "generated\n");
 		}
@@ -511,17 +516,18 @@ describe("runRetention expiry", () => {
 		});
 		expect(existsSync(deps)).toBe(true);
 		const preview = await runRetention({ ...options, apply: false });
-		expect(preview.compactedDirs).toBe(2);
+		expect(preview.compactedDirs).toBe(3);
 		expect([deps, dist].map(existsSync)).toEqual([true, true]);
 		const report = await runRetention(options);
 		expect(report).toMatchObject({
-			compactedDirs: 2,
+			compactedDirs: 3,
 			expiredRuns: 0,
 			freeBefore: 92_000_000_000,
 			freeAfter: 116_000_000_000,
 			errors: [],
 		});
-		expect([deps, dist, dirtyDeps].map(existsSync)).toEqual([
+		expect([deps, dist, dirtyDeps, dirtyDist].map(existsSync)).toEqual([
+			false,
 			false,
 			false,
 			true,
@@ -696,6 +702,59 @@ describe("runRetention expiry", () => {
 		expect(git(f.source, ["rev-parse", `refs/lane-evicted/${RUN}/repo`])).toBe(
 			commit,
 		);
+	});
+
+	test("disk pressure keeps a dirty retry checkout but reclaims its reinstallable dependencies", async () => {
+		const f = fixture();
+		writeFileSync(join(f.repo, "package.json"), "{}");
+		writeFileSync(join(f.repo, "bun.lock"), "lock");
+		const deps = join(f.repo, "node_modules");
+		mkdirSync(deps);
+		f.writeReceipt({
+			phase: "deferred",
+			outcome: "failed",
+			retentionSettledAt: Date.now(),
+		});
+		const report = await runRetention({
+			env: envOf(f),
+			freeDiskBytes: lowDisk,
+		});
+		expect(report).toMatchObject({ expiredRuns: 0, errors: [] });
+		expect(existsSync(deps)).toBe(false);
+		expect(existsSync(join(f.repo, "bun.lock"))).toBe(true);
+	});
+
+	test("removes only the quiet temp folders of runner sessions whose run folder is gone", async () => {
+		const f = fixture({ worktree: false });
+		mkdirSync(f.runDir);
+		const tmp = join(f.configDir, "tmp");
+		const root = join(tmp, `claude-${process.getuid?.()}`);
+		const session = (path: string) => {
+			const folder = join(root, path.replace(/[^a-zA-Z0-9]/g, "-"));
+			mkdirSync(join(folder, "scratchpad"), { recursive: true });
+			return folder;
+		};
+		const runs = join(realpathSync(f.configDir), "dispatchers/runner-key/runs");
+		const gone = session(join(runs, `${ITEM}-2`, "repo"));
+		const present = session(join(runs, RUN, "repo"));
+		const other = session(`/Users/someone/project/runs/${ITEM}-2/repo`);
+		const cloned = session(join(runs, `${ITEM}-3`, "repo"));
+		mkdirSync(join(cloned, "scratchpad", "clone", ".git"), { recursive: true });
+		const env = { ...envOf(f), CLAUDE_CODE_TMPDIR: tmp };
+		const options = { env, freeDiskBytes: ampleDisk };
+
+		expect((await runRetention(options)).sessionTempFolders).toBe(0);
+		const report = await runRetention({
+			...options,
+			now: Date.now() + 2 * HOUR,
+		});
+		expect(report).toMatchObject({ sessionTempFolders: 1, errors: [] });
+		expect([gone, present, other, cloned].map(existsSync)).toEqual([
+			false,
+			true,
+			true,
+			true,
+		]);
 	});
 
 	test("reports failed archive removals, preserves unknown restore files and rotates logs", async () => {
