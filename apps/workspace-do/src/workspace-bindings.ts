@@ -3,7 +3,7 @@ import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-f
 import {
 	agreedPriorities,
 	previousReply,
-	prioritiesText,
+	prioritiesInput,
 } from "./person-priorities";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import type { Actor, Source } from "@tedix/agent-governance/types";
@@ -52,13 +52,13 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 			host.store.get(`create-origins:${turn.turnId}`)
 		)
 			return false;
-		const text = prioritiesText(Array.isArray(args) ? args[0] : args);
+		const input = prioritiesInput(Array.isArray(args) ? args[0] : args);
 		return (
-			typeof text === "string" &&
+			!("error" in input) &&
 			agreedPriorities(
 				previousReply(host.store, turn.conversationId, turn.turnId),
 				started.text,
-				text,
+				input.text,
 			)
 		);
 	}

@@ -3334,8 +3334,8 @@ test("a person's priorities are saved only after they agree, and only their priv
 	const [mine, shared] = [workspace(own), workspace(team)];
 	await seedWorkspaceApprovalPreference(mine, "auto");
 	const LINES = "Ship the pilot\nHire two engineers";
-	const save = (text: string) =>
-		`export default async ({person}) => person.savePriorities({ text: ${JSON.stringify(text)} }).catch(e => e.message)`;
+	const save = (text: string, replace?: boolean) =>
+		`export default async ({person}) => person.savePriorities(${JSON.stringify({ text, replace })}).catch(e => e.message)`;
 	const cards = async (conversationId: string) =>
 		ofType(
 			await conversationEvents(mine, own, conversationId),
@@ -3401,6 +3401,33 @@ test("a person's priorities are saved only after they agree, and only their priv
 	const both = await prompt(mine, own);
 	expect(both).toContain("Hire two engineers");
 	expect(both).toContain("Fix billing");
+
+	// Saved again on its own, a line keeps the others; only replace drops them.
+	const again = await runFinishedTurn(mine, own, "Billing comes first.", [
+		{ text: "Save “Fix billing” as a priority?" },
+	]);
+	const answer = (code: string) =>
+		runFinishedTurn(mine, own, "Yes", [{ code }, { text: "Fix billing" }], {
+			conversationId: again.conversationId,
+		});
+	await answer(save("Fix billing"));
+	const kept = await prompt(mine, own);
+	expect(kept).toContain("Fix billing\nShip the pilot\nHire two engineers");
+	await answer(save("Fix billing", true));
+	const replaced = await prompt(mine, own);
+	expect(replaced).toContain("Fix billing");
+	expect(replaced).not.toContain("Ship the pilot");
+	expect(await cards(again.conversationId)).toEqual([]);
+	const back = await runFinishedTurn(mine, own, "Put them back.", [
+		{ text: LINES },
+	]);
+	await runFinishedTurn(
+		mine,
+		own,
+		"Yes",
+		[{ code: save(LINES, true) }, { text: "Saved." }],
+		{ conversationId: back.conversationId },
+	);
 
 	// Area goals: every area in the private chat, only linked ones elsewhere.
 	await fixtureSql(

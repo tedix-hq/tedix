@@ -180,7 +180,8 @@ replies and your pins don't change.
 
 Tell the tedi or the workspace agent what matters most to you now, such as
 "My priority this month is the pilot". It shows you the lines it would save
-and asks first. Nothing is saved until you agree. If you have saved nothing,
+and asks first. Nothing is saved until you agree. A new priority goes on top,
+and the ones you saved before stay. If you have saved nothing,
 ask "What's the focus and goals?" to get a short draft you can correct.
 
 Your priorities then come first when you ask about focus or goals in a new

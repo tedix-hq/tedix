@@ -33,7 +33,10 @@ import type {
 } from "../data-port";
 import { MACHINE_UNAVAILABLE, type workspaceMachine } from "../machine";
 import { PERSON_UNAVAILABLE } from "../person";
-import { PRIORITIES_UNAVAILABLE } from "../person-priorities";
+import {
+	type PrioritiesInput,
+	PRIORITIES_UNAVAILABLE,
+} from "../person-priorities";
 import { isReadOnlyCommand } from "../read-only-commands";
 import { TEDI_UNAVAILABLE } from "../tedi";
 import { USAGE_UNAVAILABLE } from "../usage-limits";
@@ -427,10 +430,10 @@ export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 			if (!deps.person) throw new CallNotApplied(PERSON_UNAVAILABLE);
 			return deps.person.memory(input);
 		},
-		savePriorities: (input: { text: string }) => {
+		savePriorities: (input: PrioritiesInput) => {
 			if (!deps.savePriorities)
 				throw new CallNotApplied(PRIORITIES_UNAVAILABLE);
-			return deps.savePriorities(input.text);
+			return deps.savePriorities(input);
 		},
 	};
 

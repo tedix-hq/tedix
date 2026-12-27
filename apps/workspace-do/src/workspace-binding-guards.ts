@@ -1,7 +1,7 @@
 import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { BINDING_NAMES, type BindingName } from "./binding-names";
 import { boundedEventInput } from "./event-ledger";
-import { prioritiesText } from "./person-priorities";
+import { prioritiesInput } from "./person-priorities";
 
 export function isBindingName(binding: string): binding is BindingName {
 	return (BINDING_NAMES as readonly string[]).includes(binding);
@@ -68,10 +68,10 @@ export function prepareBindingArguments(
 	args: unknown[],
 ): { ok: true; args: unknown[] } | { ok: false; error: string } {
 	if (binding === "person" && method === "savePriorities") {
-		const text = prioritiesText(args[0]);
-		return typeof text === "string"
-			? { ok: true, args: [{ text }] }
-			: { ok: false, error: text.error };
+		const input = prioritiesInput(args[0]);
+		return "error" in input
+			? { ok: false, error: input.error }
+			: { ok: true, args: [input] };
 	}
 	if (binding !== "work" || method !== "respondInteraction")
 		return { ok: true, args };

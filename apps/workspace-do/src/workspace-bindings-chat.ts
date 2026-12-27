@@ -135,10 +135,10 @@ export function workspaceChatBindingDeps(
 			}),
 		savePriorities:
 			accountActor && policy.personSent
-				? async (text) =>
+				? async (input) =>
 						savePriorities(host.env, scope, {
+							...input,
 							actorId: accountActor.id,
-							text,
 							// Read live: the workspace may have been shared since the turn began.
 							shared: !(await host.onlyOpenableBy(scope, accountActor.id)),
 						})

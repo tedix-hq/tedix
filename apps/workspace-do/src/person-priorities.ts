@@ -62,48 +62,69 @@ export async function readPriorities(
 		: { status: "none" };
 }
 
-/** The text to save, or why it cannot be saved, checked before anyone is asked. */
-export function prioritiesText(input: unknown): string | { error: string } {
-	const text = (input as { text?: unknown } | null | undefined)?.text;
+export interface PrioritiesInput {
+	text: string;
+	/** The text is the whole list; without it the lines join what is saved. */
+	replace: boolean;
+}
+
+/** What to save, or why it cannot be saved, checked before anyone is asked. */
+export function prioritiesInput(
+	input: unknown,
+): PrioritiesInput | { error: string } {
+	const given = input as
+		| { text?: unknown; replace?: unknown }
+		| null
+		| undefined;
+	const text = given?.text;
+	const replace = given?.replace === true;
 	if (typeof text !== "string")
 		return { error: "Give the priorities as text, one per line." };
 	const trimmed = text.trim();
+	if (!trimmed && !replace)
+		return { error: "Pass replace: true with empty text to remove them all." };
 	if (trimmed.length > CURRENT_PRIORITIES_MAX_CHARS)
 		return {
 			error: `Priorities hold at most ${CURRENT_PRIORITIES_MAX_CHARS} characters. Shorten them and show the person the new text.`,
 		};
 	if (containsCardSecret(trimmed))
 		return { error: "Priorities never hold a password, key or token." };
-	return trimmed;
+	return { text: trimmed, replace };
 }
 
 /**
- * Saves what the person confirmed. In a private chat the text replaces what
- * was saved, and empty text removes it. Where others can open the chat the
- * agent cannot see what is saved, so the text is added instead, and the
- * answer never repeats what was there.
+ * Saves what the person confirmed. New lines go first and what was saved
+ * stays, unless the text replaces the whole list; replacing with nothing
+ * removes it. Where others can open the chat the agent cannot see what is
+ * saved, so it only adds there, and the answer never repeats what was there.
  */
 export async function savePriorities(
 	env: WorkspaceEnv,
 	scope: WorkspaceScope,
-	input: { actorId: string; text: string; shared: boolean },
+	input: PrioritiesInput & { actorId: string; shared: boolean },
 ) {
-	const { text, shared } = input;
-	if (shared && !text)
+	const { text, replace, shared } = input;
+	if (shared && replace)
 		throw new CallNotApplied(
-			"Saved priorities can be removed only in a chat nobody else can open.",
+			"Saved priorities can be replaced or removed only in a chat nobody else can open.",
 		);
 	const key = await prioritiesKey(env, scope, input.actorId);
 	if (!key)
 		throw new CallNotApplied("An active organization membership is required.");
 	const db = coreDb(env);
+	const added = priorityLines(text);
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const row = await getUserConfig(db, key);
 		const before = CurrentPrioritiesSchema.safeParse(row?.value).data?.text;
-		const next = shared && before ? `${before}\n${text}` : text;
+		const kept = replace
+			? []
+			: (before?.split("\n") ?? []).filter(
+					(line) => !priorityLines(line).some((own) => added.includes(own)),
+				);
+		const next = [text, ...kept].join("\n");
 		if (next.length > CURRENT_PRIORITIES_MAX_CHARS)
 			throw new CallNotApplied(
-				"There is no room to add this. Ask the person to review their priorities in a private chat.",
+				"There is no room to add this. In a private chat, show the person a shorter list and replace it.",
 			);
 		const confirmedAt = new Date().toISOString();
 		const saved = await putUserConfig(db, {
