@@ -111,6 +111,7 @@ export async function resolveMcpTransportAuth(
 			headers,
 			ctx,
 			config,
+			mcpToolName,
 			managedTediHost,
 			callerTrustTier,
 		);

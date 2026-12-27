@@ -13,6 +13,7 @@ export function applyInternalTediHeaders(
 	headers: Record<string, string>,
 	ctx: ToolExecutionContext<ToolConfig>,
 	config: ToolConfig,
+	mcpToolName: string,
 	managedTediHost: string,
 	callerTrustTier: ReturnType<typeof resolveCallerTrustTier>,
 ): void {
@@ -31,14 +32,14 @@ export function applyInternalTediHeaders(
 			: ctx.toolId.includes(".")
 				? ctx.toolId.slice(ctx.toolId.lastIndexOf(".") + 1)
 				: null;
+	// Direct tools are authorized by the name sent on the wire. Only a
+	// code wrapper delegates to a separate operation inside the runtime.
 	const delegatedToolName =
-		typeof aggregateRemoteName === "string"
-			? aggregateRemoteName
-			: namespacedRemoteName
-				? namespacedRemoteName
-				: typeof config.mcpToolName === "string"
-					? config.mcpToolName
-					: ctx.toolId;
+		mcpToolName !== "code"
+			? mcpToolName
+			: typeof aggregateRemoteName === "string"
+				? aggregateRemoteName
+				: (namespacedRemoteName ?? mcpToolName);
 	headers["X-Tedix-Tedi-Scopes"] = requiredTediMcpToolScope(delegatedToolName);
 	headers["X-Tedix-Mcp-Delegated-Tool"] = delegatedToolName;
 	// Operator-consent attestation. When this tedi
