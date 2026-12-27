@@ -42,6 +42,11 @@ import { missingWorkpieceCopy } from "./canvas-connections";
 import { CanvasStageControls } from "./canvas-stage-controls";
 import { CanvasStageWorkpiece } from "./canvas-stage-workpiece";
 import { SideChatBody } from "./chat-side-chat";
+import {
+	PersonBrowserMenu,
+	PersonBrowserSlot,
+	PersonBrowserTab,
+} from "./person-browser-tabs";
 import { SidePanelBrowser, SidePanelTabs } from "./side-panel-tabs";
 import type { useCanvasPanelViews } from "./use-canvas-panel-views";
 import type { QueryClient } from "@tanstack/react-query";
@@ -254,14 +259,21 @@ export function CanvasStagePane({
 	workpieceViewControls: ReactNode;
 	panel: Pick<
 		ReturnType<typeof useCanvasPanelViews>,
-		"rail" | "closeSideChat" | "side" | "browserLive" | "setBrowserTarget"
+		| "rail"
+		| "closeSideChat"
+		| "side"
+		| "browserLive"
+		| "setBrowserTarget"
+		| "personBrowser"
 	> & {
 		tabs: readonly SidePanelView[];
 		onSelect: (view: SidePanelView) => void;
 	};
 }) {
-	const { rail, side } = panel;
+	const { rail, side, personBrowser } = panel;
 	const panelView = isSidePanelView(canvasView) ? canvasView : null;
+	const personShown =
+		panelView === "person-browser" ? personBrowser.selected : null;
 	const shareItem =
 		selectedWorkspace && (!phone || focusMode)
 			? () => setFocusShareOpen(true)
@@ -329,17 +341,28 @@ export function CanvasStagePane({
 							// The view below names itself; Close keeps its place.
 							<span aria-hidden className="canvas-panel-spacer" />
 						) : null}
-						{rail && (openedDocs.length > 0 || panel.tabs.length > 0) ? (
+						{rail || personBrowser.available ? (
 							<div className="flex min-w-0 max-w-full items-center gap-1">
 								<SidePanelTabs
-									browser={panel.tabs.includes("browser")}
-									browserLive={panel.browserLive}
-									sideChats={side.tabs}
+									browser={rail !== null && panel.tabs.includes("browser")}
+									browserLive={rail !== null && panel.browserLive}
+									sideChats={rail ? side.tabs : []}
 									closedSideChats={side.closed}
 									shown={panelView === "side" ? side.session?.id : panelView}
 									compact={openedDocs.length > 0}
-									onDockBrowser={() => rail.dockBrowser(true)}
-									onFloatBrowser={() => rail.dockBrowser(false)}
+									leadingTabs={personBrowser.tabs.map((tab) => (
+										<PersonBrowserTab
+											key={tab.key}
+											tab={tab}
+											active={tab.key === personShown}
+											onSelect={() => panel.onSelect("person-browser")}
+										/>
+									))}
+									leadingItems={
+										<PersonBrowserMenu available={personBrowser.available} />
+									}
+									onDockBrowser={() => rail?.dockBrowser(true)}
+									onFloatBrowser={() => rail?.dockBrowser(false)}
 									onShowBrowser={() => panel.onSelect("browser")}
 									onNewSideChat={side.newSideChat}
 									onShowSideChat={side.show}
@@ -411,6 +434,9 @@ export function CanvasStagePane({
 					live={panel.browserLive}
 					targetRef={panel.setBrowserTarget}
 				/>
+				{personShown !== null && stageOpen && !closeStagedPreview ? (
+					<PersonBrowserSlot selected={personShown} />
+				) : null}
 				{rail &&
 				side.session &&
 				// A saved side chat connects once it is looked at.

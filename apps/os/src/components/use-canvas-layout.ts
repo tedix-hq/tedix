@@ -86,7 +86,10 @@ export function useCanvasLayoutState({
 		setFocusMode,
 		// A narrow screen has no panel for them: the browser floats over the
 		// chat and a side chat is a sheet on it.
-		mobilePane: narrow && isSidePanelView(mobilePane) ? "chat" : mobilePane,
+		mobilePane:
+			narrow && isSidePanelView(mobilePane) && mobilePane !== "person-browser"
+				? "chat"
+				: mobilePane,
 		setMobilePane,
 		narrow,
 		phone,

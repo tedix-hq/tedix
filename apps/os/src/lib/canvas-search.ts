@@ -11,11 +11,11 @@ export type CanvasWorkpieceSelection =
 	| CanvasDocSelection
 	| { type: "repository"; id: string; attemptId: string };
 
-/** The live browser and the side chat, as tabs of the panel beside a chat. */
-export type SidePanelView = "browser" | "side";
+/** Views hosted by the panel beside a chat. */
+export type SidePanelView = "browser" | "person-browser" | "side";
 
 export function isSidePanelView(value: unknown): value is SidePanelView {
-	return value === "browser" || value === "side";
+	return value === "browser" || value === "person-browser" || value === "side";
 }
 
 /**
@@ -82,6 +82,7 @@ const CANVAS_MOBILE_PANES = new Set<CanvasMobilePane>([
 	"chat",
 	"workpiece",
 	"browser",
+	"person-browser",
 	"side",
 ]);
 

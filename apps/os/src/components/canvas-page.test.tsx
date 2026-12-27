@@ -811,6 +811,57 @@ it("keeps a docked live browser loaded behind a file and in a closed panel", asy
 	expect(page()).toBe(loaded);
 });
 
+it("docks the selected personal browser beside an open workspace file", async () => {
+	const attribute = "data-tedix-person-browser";
+	const root = document.documentElement;
+	cleanups.push(() => root.removeAttribute(attribute));
+	routing.search = { workpiece: `gadget:${GADGET_ID}` };
+	routing.navigate.mockImplementation(({ search }) => {
+		if (search) routing.search = search;
+	});
+	const container = renderPage();
+	await flush();
+
+	const tabs = [
+		{
+			key: 1,
+			title: "First site",
+			origin: "https://example.com",
+			loading: false,
+		},
+		{
+			key: 2,
+			title: "Second site",
+			origin: "https://example.org",
+			loading: false,
+		},
+	];
+	const announce = async (selected: number | null) => {
+		await act(async () => {
+			root.setAttribute(
+				attribute,
+				JSON.stringify({ selected, tabs: selected === null ? [] : tabs }),
+			);
+		});
+	};
+	const slot = () =>
+		container.querySelector("[data-tedix-person-browser-slot]");
+	await announce(2);
+	expect(slot()?.getAttribute("data-tedix-person-browser-slot")).toBe("2");
+	expect(
+		container.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+	).toContain("Second site");
+
+	click(container.querySelector(".canvas-workpiece-tab [role=tab]")!);
+	await flush();
+	expect(slot()).toBeNull();
+	await announce(1);
+	expect(slot()?.getAttribute("data-tedix-person-browser-slot")).toBe("1");
+	await announce(null);
+	expect(slot()).toBeNull();
+	expect(routing.search.pane).toBe("workpiece");
+});
+
 it("opens an older output from a shared link after its first detail read fails", async () => {
 	const archivedGadgetId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 	osWorkspacesApi.outputs.list.mockResolvedValue({

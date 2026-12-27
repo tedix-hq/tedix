@@ -247,9 +247,7 @@ export function useChatRail({
 						/>
 					))}
 					leadingItems={
-						personBrowser.available || !cloudBrowser ? (
-							<PersonBrowserMenu available={personBrowser.available} />
-						) : null
+						<PersonBrowserMenu available={personBrowser.available} />
 					}
 					canOpenBrowser={Boolean(cloudBrowser) && !personBrowser.available}
 					onDockBrowser={() => dockBrowser(true)}

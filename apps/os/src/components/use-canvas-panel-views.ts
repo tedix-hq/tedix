@@ -9,6 +9,7 @@ import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { canvasColumnView } from "./canvas-layout-state";
 import { useBrowserDock } from "./chat-rail";
 import type { ChatRailControls } from "./chat-reading-context";
+import { usePersonBrowserTabs } from "./person-browser-tabs";
 import { useWorkspaceSideChat } from "./use-workspace-side-chat";
 
 /** Which of the live browser and the side chats have a tab in the side panel. */
@@ -34,10 +35,12 @@ export function useCanvasPanelTabs({
 		conversationId: activeConversationId,
 		conversations,
 	});
+	const personBrowser = usePersonBrowserTabs();
 	const panelTabs: SidePanelView[] = [];
 	if (browserDocked && workspaceId !== null && browserTabIn === workspaceId)
 		panelTabs.push("browser");
 	if (side.session) panelTabs.push("side");
+	if (personBrowser.selected !== null) panelTabs.push("person-browser");
 	return {
 		browserDocked,
 		saveBrowserDocked,
@@ -47,6 +50,7 @@ export function useCanvasPanelTabs({
 		setBrowserTarget,
 		setBrowserTabIn,
 		side,
+		personBrowser,
 		panelTabs,
 	};
 }
@@ -87,13 +91,16 @@ export function useCanvasPanelViews({
 		setBrowserTarget,
 		setBrowserTabIn,
 		side,
+		personBrowser,
 		panelTabs,
 	} = tabs;
 
 	/** The tab that closed was in front: the open item or the other tab follows. */
 	const leaveView = (view: SidePanelView) => {
-		if (canvasView !== view) return;
-		const other = panelTabs.find((tab) => tab !== view);
+		if (canvasView !== view && canvasSearch.pane !== view) return;
+		const other = panelTabs.find(
+			(tab) => tab !== view && (!narrow || tab === "person-browser"),
+		);
 		if (selectedDoc) showPane("workpiece");
 		else if (other) showPane(other);
 		else {
@@ -117,8 +124,17 @@ export function useCanvasPanelViews({
 	};
 	const closePanelView = (view: SidePanelView) => {
 		if (view === "browser") dockBrowser(false);
-		else if (side.session) closeSideChat(side.session.id);
+		else if (view === "side" && side.session) closeSideChat(side.session.id);
+		else if (view === "person-browser") leaveView(view);
 	};
+
+	const onPersonBrowserChange = useEffectEvent((selected: number | null) => {
+		if (selected === null) leaveView("person-browser");
+		else if (canvasView !== "person-browser") showPane("person-browser");
+	});
+	useEffect(() => {
+		if (personBrowser.available) onPersonBrowserChange(personBrowser.selected);
+	}, [personBrowser.available, personBrowser.selected]);
 
 	// A docked browser that starts opens a closed panel. Beside something the
 	// person has open it only adds its tab.
@@ -149,6 +165,7 @@ export function useCanvasPanelViews({
 		closePanelView,
 		closeSideChat,
 		side,
+		personBrowser,
 		browserLive,
 		setBrowserTarget,
 	};
