@@ -19,6 +19,7 @@ import { getStripe } from "../../../lib/stripe";
 import {
 	planSellsPayAsYouGo,
 	STRIPE_CREDIT_PAYG_LOOKUP_KEY,
+	STRIPE_PAYG_CAP_METADATA_KEY,
 	stripeCheckoutIdempotencyKey,
 	stripePlanPriceLookupKey,
 } from "../../../lib/stripe-billing";
@@ -109,6 +110,13 @@ export const createCheckoutContract = os.createCheckout
 			});
 		}
 
+		const payAsYouGoMonthlyCapMicros = input.payAsYouGoMonthlyCapMicros ?? null;
+		if (payAsYouGoMonthlyCapMicros !== null && !planSellsPayAsYouGo(plan)) {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: `The ${plan.name} plan does not offer pay-as-you-go`,
+			});
+		}
+
 		const selfServe = SelfServeCheckoutPlanSchema.safeParse(input.tier).success;
 		if (selfServe && input.interval !== "month") {
 			throw baseErrorConstructors.BAD_REQUEST({
@@ -131,7 +139,8 @@ export const createCheckoutContract = os.createCheckout
 				: undefined;
 
 		// Base subscription, plus the metered pay-as-you-go credit price on a
-		// plan that offers it. Nothing is metered until an admin opts in.
+		// plan that offers it. Nothing is metered until an owner opts in, here
+		// with a monthly limit or later under Billing > Limits.
 		const priceId = await requireStripePriceByLookupKey(
 			stripe,
 			stripePlanPriceLookupKey(plan, input.interval),
@@ -201,10 +210,20 @@ export const createCheckoutContract = os.createCheckout
 			lineItems,
 			customerId,
 			interval: input.interval,
+			payAsYouGoMonthlyCapMicros,
 			successUrl,
 			cancelUrl,
 			nowMs: checkoutNowMs,
 		});
+		const metadata = {
+			organizationId,
+			tier: input.tier,
+			planVersionId: plan.id,
+			stripeEnvironment,
+			...(payAsYouGoMonthlyCapMicros !== null && {
+				[STRIPE_PAYG_CAP_METADATA_KEY]: payAsYouGoMonthlyCapMicros,
+			}),
+		};
 		const session = await stripe.checkout.sessions.create(
 			{
 				mode: "subscription",
@@ -217,20 +236,10 @@ export const createCheckoutContract = os.createCheckout
 				success_url: successUrl,
 				cancel_url: cancelUrl,
 				expires_at: expiresAt,
-				metadata: {
-					organizationId,
-					tier: input.tier,
-					planVersionId: plan.id,
-					stripeEnvironment,
-				},
-				subscription_data: {
-					metadata: {
-						organizationId,
-						tier: input.tier,
-						planVersionId: plan.id,
-						stripeEnvironment,
-					},
-				},
+				metadata,
+				// Every subscription event carries this copy, so whichever arrives
+				// first can apply the choice.
+				subscription_data: { metadata },
 			},
 			{ idempotencyKey },
 		);

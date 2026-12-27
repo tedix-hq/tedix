@@ -69,6 +69,7 @@ describe("Stripe billing helpers", () => {
 			],
 			customerId: undefined,
 			interval: "month" as const,
+			payAsYouGoMonthlyCapMicros: 50_000_000,
 			successUrl: "https://acme.os.tedix.dev/success",
 			cancelUrl: "https://acme.os.tedix.dev/cancel",
 			nowMs: 1_800_001,
@@ -86,7 +87,13 @@ describe("Stripe billing helpers", () => {
 				{ price: "price_payg" },
 			],
 		});
+		// Stripe refuses a reused key whose session details differ.
+		const differentLimit = await stripeCheckoutIdempotencyKey({
+			...input,
+			payAsYouGoMonthlyCapMicros: null,
+		});
 		expect(duplicate).toBe(first);
+		expect(differentLimit).not.toBe(first);
 		expect(nextBucket).not.toBe(first);
 		expect(differentQuantity).not.toBe(first);
 	});

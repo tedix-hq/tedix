@@ -91,7 +91,7 @@ export function CreditsPausedAlert({
 				{tooLow
 					? `The latest chat reply needed at least ${formatCredits(credits.replyCredits ?? 0)} to start, and ${formatCredits(left)} ${left === 1 ? "is" : "are"} left. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers, or turn Tedix credits off there so chat uses Claude Code on your own computer.`
 					: noneIncluded
-						? `The ${plan.name} plan includes no AI credits, so AI chat and other work that uses credits is stopped. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}.`
+						? `The ${plan.name} plan includes no AI credits, so AI chat and other work that uses credits is stopped. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers.`
 						: trial
 							? "New work that uses credits has stopped. Trial credits do not renew. To continue, buy a credit pack."
 							: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, buy a credit pack or ${payAsYouGo}.`}

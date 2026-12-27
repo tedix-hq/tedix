@@ -14,6 +14,9 @@ import type Stripe from "stripe";
 /** The metered pay-as-you-go credit price (EUR 0.01 per credit). */
 export const STRIPE_CREDIT_PAYG_LOOKUP_KEY = "tedix_credits_payg_eur_v1";
 
+/** Subscription metadata: the monthly AI limit the owner chose at checkout. */
+export const STRIPE_PAYG_CAP_METADATA_KEY = "payAsYouGoMonthlyCapMicros";
+
 /**
  * The catalog version is operator data carried on the plan row as
  * `metadata.stripeCatalogVersion`: the ops billing-catalog apply writes it
@@ -137,6 +140,7 @@ export async function stripeCheckoutIdempotencyKey(input: {
 	lineItems: ReadonlyArray<{ price: string; quantity?: number }>;
 	customerId: string | undefined;
 	interval: "month" | "year";
+	payAsYouGoMonthlyCapMicros: number | null;
 	successUrl: string;
 	cancelUrl: string;
 	nowMs?: number;
@@ -148,6 +152,7 @@ export async function stripeCheckoutIdempotencyKey(input: {
 		JSON.stringify(input.lineItems),
 		input.customerId ?? "",
 		input.interval,
+		String(input.payAsYouGoMonthlyCapMicros ?? ""),
 		input.successUrl,
 		input.cancelUrl,
 		String(bucket),

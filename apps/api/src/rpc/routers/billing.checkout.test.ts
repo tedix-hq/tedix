@@ -275,6 +275,17 @@ describe("subscription checkout", () => {
 		},
 	);
 
+	it("refuses an AI limit on a plan without pay-as-you-go", async () => {
+		storage.plan.mockResolvedValue(planRow("enterprise", false));
+		await expect(
+			client().createCheckout({
+				tier: "enterprise",
+				payAsYouGoMonthlyCapMicros: 50_000_000,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+	});
+
 	it("fails when the Stripe account has no price for the lookup key", async () => {
 		stripe.prices.list.mockResolvedValue({ data: [] });
 

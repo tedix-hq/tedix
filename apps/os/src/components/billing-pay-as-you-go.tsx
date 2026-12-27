@@ -32,6 +32,54 @@ function capEuros(micros: number | null): string {
 	return micros === null ? "" : String(micros / 1_000_000);
 }
 
+/** A monthly euro limit: the amount, and what it buys or why it is refused. */
+export function MonthlyCapField({
+	id,
+	label,
+	value,
+	onChange,
+	disabled,
+	describe,
+}: {
+	id: string;
+	label: string;
+	value: string;
+	onChange: (value: string) => void;
+	disabled: boolean;
+	/** The hint for a valid amount, given the credits it buys. */
+	describe: (credits: string) => string;
+}) {
+	const micros = parseEuroCapMicros(value);
+	return (
+		<div className="grid gap-2">
+			<Label htmlFor={id}>
+				<span id={`${id}-label`}>{label}</span>
+			</Label>
+			<Input
+				id={id}
+				aria-labelledby={`${id}-label`}
+				type="number"
+				inputMode="decimal"
+				min={0}
+				step="1"
+				value={value}
+				disabled={disabled}
+				aria-invalid={micros === null}
+				aria-describedby={`${id}-description`}
+				onChange={(event) => onChange(event.target.value)}
+			/>
+			<Text
+				id={`${id}-description`}
+				tone={micros === null ? "error" : "secondary"}
+			>
+				{micros === null
+					? `Enter an amount above €0 and at most €${formatCount(MAX_PAY_AS_YOU_GO_CAP_EUROS)}.`
+					: describe(formatCount(microsToCredits(micros)))}
+			</Text>
+		</div>
+	);
+}
+
 export function BillingPayAsYouGoSection({
 	payAsYouGo,
 }: {
@@ -112,34 +160,16 @@ function PayAsYouGoForm({
 				/>
 			</SettingsRow>
 			{enabled && (
-				<div className="grid gap-2">
-					<Label htmlFor="pay-as-you-go-cap">
-						<span id="pay-as-you-go-cap-label">Monthly cap (EUR)</span>
-					</Label>
-					<Input
-						id="pay-as-you-go-cap"
-						aria-labelledby="pay-as-you-go-cap-label"
-						type="number"
-						inputMode="decimal"
-						min={0}
-						step="1"
-						value={cap}
-						disabled={mutation.isPending}
-						aria-invalid={capInvalid}
-						aria-describedby="pay-as-you-go-cap-description"
-						onChange={(event) => setCap(event.target.value)}
-					/>
-					<Text
-						id="pay-as-you-go-cap-description"
-						tone={capInvalid ? "error" : "secondary"}
-					>
-						{capInvalid
-							? `Enter an amount above €0 and at most €${formatCount(MAX_PAY_AS_YOU_GO_CAP_EUROS)}.`
-							: capMicros !== null
-								? `Up to ${formatCount(microsToCredits(capMicros))} extra credits a month. You are never billed more than the cap.`
-								: "You are never billed more than the cap."}
-					</Text>
-				</div>
+				<MonthlyCapField
+					id="pay-as-you-go-cap"
+					label="Monthly cap (EUR)"
+					value={cap}
+					onChange={setCap}
+					disabled={mutation.isPending}
+					describe={(credits) =>
+						`Up to ${credits} extra credits a month. You are never billed more than the cap.`
+					}
+				/>
 			)}
 			<Text tone="secondary">
 				This month: {formatBillingAmount(settings.spentMicros, "eur")}{" "}

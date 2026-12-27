@@ -1,7 +1,7 @@
 import { billingAccounts, stripeWebhookEvents } from "../../schema-pg/core";
 /** Canonical billing stripe-webhooks queries. */
 
-import { and, eq, exists, gt, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type BillingAccount,
@@ -12,6 +12,7 @@ import {
 import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations/features";
 import { buildUpdateStripeBillingAccountStatement } from "./billing-accounts";
+import { buildSetPayAsYouGoStatements } from "./credit-top-ups";
 import { requireActiveBillingPlan } from "./plans";
 import {
 	buildMarkStripeWebhookEventProcessedStatement,
@@ -149,6 +150,11 @@ type StripeBillingWebhookProjection = Omit<
 	>;
 	/** The plan `account` is on before this event. */
 	currentPlan: PayAsYouGoPlan;
+	/**
+	 * The monthly limit chosen at checkout, when this event starts the
+	 * subscription. It never lowers a limit that is already on.
+	 */
+	startPayAsYouGoCapMicros?: number | null;
 	planKey: Parameters<typeof requireActiveBillingPlan>[1];
 	/** The plan version the subscription's price sells; defaults to the newest active one. */
 	planVersion?: BillingPlanVersion;
@@ -286,6 +292,34 @@ export async function applyStripeBillingWebhook(
 		},
 		admitted,
 	);
+	const startCapMicros = input.startPayAsYouGoCapMicros ?? null;
+	// Runs after the account update, so it reads the new plan and what the
+	// plan change left of an earlier opt-in.
+	const startPayAsYouGo =
+		startCapMicros === null
+			? null
+			: buildSetPayAsYouGoStatements(
+					db,
+					{
+						organizationId,
+						enabled: true,
+						monthlyCapMicros: startCapMicros,
+						actor: { id: "stripe-webhook", type: "system" },
+						auditDetails: {
+							reason: "chosen_at_checkout",
+							stripeEventId: receipt.eventId,
+						},
+						now: input.now,
+					},
+					and(
+						admitted,
+						or(
+							eq(billingAccounts.overageEnabled, false),
+							isNull(billingAccounts.hardSpendLimitMicros),
+							lt(billingAccounts.hardSpendLimitMicros, startCapMicros),
+						),
+					),
+				);
 	const finish = db
 		.update(stripeWebhookEvents)
 		.set({ outcome: "applied" })
@@ -305,6 +339,7 @@ export async function applyStripeBillingWebhook(
 			: []),
 		...(endPayAsYouGo ? [auditEndedPayAsYouGo] : []),
 		updateAccount,
+		...(startPayAsYouGo ? [startPayAsYouGo.audit, startPayAsYouGo.update] : []),
 		finish,
 	]);
 	if (!processed[0])

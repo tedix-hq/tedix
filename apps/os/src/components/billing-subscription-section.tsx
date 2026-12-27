@@ -1,5 +1,6 @@
 import { formatCredits } from "@/lib/format";
 import {
+	type BillingCatalogPlan,
 	type BillingOverview,
 	SelfServeCheckoutPlanSchema,
 } from "@tedix/api-contract/schemas/billing";
@@ -19,6 +20,7 @@ import {
 	PaymentDetails,
 	planPrice,
 } from "@/components/billing-subscription-details";
+import { PlanAiLimitDialog } from "@/components/billing-plan-ai-limit";
 import {
 	BILLING_PAGE_SIZE,
 	BillingDataTable,
@@ -44,6 +46,8 @@ const STATUSES = {
 	cancelled: "Cancelled",
 	suspended: "Suspended",
 };
+
+type SelfServeTier = (typeof SelfServeCheckoutPlanSchema.options)[number];
 
 export function SubscriptionSection({
 	overview,
@@ -74,13 +78,22 @@ export function SubscriptionSection({
 		...billingPlansQueryOptions(),
 		enabled: !hasContract,
 	});
+	const [choosing, setChoosing] = useState<{
+		tier: SelfServeTier;
+		plan: BillingCatalogPlan;
+	} | null>(null);
 	const checkout = useMutation({
-		mutationFn: (tier: (typeof SelfServeCheckoutPlanSchema.options)[number]) =>
-			osApi.billing.createCheckout({ tier }),
+		mutationFn: (input: {
+			tier: SelfServeTier;
+			payAsYouGoMonthlyCapMicros?: number | null;
+		}) => osApi.billing.createCheckout(input),
 		onSuccess: ({ checkoutUrl }) => {
 			window.location.href = checkoutUrl;
 		},
 	});
+	const checkoutError = checkout.isError
+		? errorMessage(checkout.error, "Could not open Stripe Checkout")
+		: null;
 	const portal = useMutation({
 		mutationFn: () => osApi.billing.createPortal({}),
 		onSuccess: ({ portalUrl }) => {
@@ -175,10 +188,17 @@ export function SubscriptionSection({
 														className="mt-auto self-start"
 														loading={
 															checkout.isPending &&
-															checkout.variables === tier.data
+															checkout.variables.tier === tier.data
 														}
 														disabled={checkout.isPending}
-														onClick={() => checkout.mutate(tier.data)}
+														onClick={() => {
+															if (!option.allowOverage) {
+																checkout.mutate({ tier: tier.data });
+																return;
+															}
+															checkout.reset();
+															setChoosing({ tier: tier.data, plan: option });
+														}}
 													>
 														Choose {option.name}
 													</Button>
@@ -187,15 +207,27 @@ export function SubscriptionSection({
 										);
 									})}
 								</div>
-								{checkout.isError && (
+								{checkoutError && !choosing && (
 									<div role="alert">
-										<Text tone="error">
-											{errorMessage(
-												checkout.error,
-												"Could not open Stripe Checkout",
-											)}
-										</Text>
+										<Text tone="error">{checkoutError}</Text>
 									</div>
+								)}
+								{choosing && (
+									<PlanAiLimitDialog
+										plan={choosing.plan}
+										pending={checkout.isPending}
+										error={checkoutError}
+										onContinue={(payAsYouGoMonthlyCapMicros) =>
+											checkout.mutate({
+												tier: choosing.tier,
+												payAsYouGoMonthlyCapMicros,
+											})
+										}
+										onClose={() => {
+											checkout.reset();
+											setChoosing(null);
+										}}
+									/>
 								)}
 								<Text tone="secondary">
 									{[

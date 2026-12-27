@@ -6,7 +6,7 @@
 
 import { readAuditEventById } from "../audit-delivery/read";
 import { coreAuditWriteTable } from "../audit-delivery/tables";
-import { and, eq, exists, ne, sql } from "drizzle-orm";
+import { and, eq, exists, ne, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	billingAccounts,
@@ -30,22 +30,24 @@ export class BillingAccountNotFoundError extends Error {
 	}
 }
 
+type SetPayAsYouGoInput = {
+	organizationId: string;
+	enabled: boolean;
+	monthlyCapMicros: number | null;
+	actor: { id: string; type: string };
+	now: string;
+};
+
 /**
- * Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap.
- * Writes an audit row naming the actor in the same batch. Returns false and
- * writes nothing when the plan no longer offers it, so an opt-in that races a
- * downgrade cannot outlive it.
+ * The pay-as-you-go write and its audit row, for one batch. Both apply only
+ * when the plan offers pay-as-you-go and `guard` holds. When `guard` reads the
+ * columns `update` changes, `audit` has to run first.
  */
-export async function setPayAsYouGo(
+export function buildSetPayAsYouGoStatements(
 	db: DbClient,
-	input: {
-		organizationId: string;
-		enabled: boolean;
-		monthlyCapMicros: number | null;
-		actor: { id: string; type: string };
-		now: string;
-	},
-): Promise<boolean> {
+	input: SetPayAsYouGoInput & { auditDetails?: Record<string, string> },
+	guard?: SQL,
+) {
 	if (input.enabled && input.monthlyCapMicros === null)
 		throw new Error("Pay-as-you-go requires a monthly cap");
 
@@ -55,9 +57,11 @@ export async function setPayAsYouGo(
 		enabled: input.enabled,
 		monthlyCapMicros: hardSpendLimitMicros,
 		actor: input.actor,
+		...input.auditDetails,
 	};
 	const target = and(
 		eq(billingAccounts.organizationId, input.organizationId),
+		guard,
 		input.enabled
 			? and(
 					ne(billingAccounts.status, "cancelled"),
@@ -75,8 +79,8 @@ export async function setPayAsYouGo(
 				)
 			: undefined,
 	);
-	const [rows] = await db.batch([
-		db
+	return {
+		update: db
 			.update(billingAccounts)
 			.set({
 				overageEnabled: input.enabled,
@@ -85,7 +89,7 @@ export async function setPayAsYouGo(
 			})
 			.where(target)
 			.returning({ organizationId: billingAccounts.organizationId }),
-		db.insert(auditEvents).select(
+		audit: db.insert(auditEvents).select(
 			db
 				.select({
 					id: sql<string>`${crypto.randomUUID()}`.as("id"),
@@ -110,7 +114,21 @@ export async function setPayAsYouGo(
 				.from(billingAccounts)
 				.where(target),
 		),
-	]);
+	};
+}
+
+/**
+ * Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap.
+ * Writes an audit row naming the actor in the same batch. Returns false and
+ * writes nothing when the plan no longer offers it, so an opt-in that races a
+ * downgrade cannot outlive it.
+ */
+export async function setPayAsYouGo(
+	db: DbClient,
+	input: SetPayAsYouGoInput,
+): Promise<boolean> {
+	const { update, audit } = buildSetPayAsYouGoStatements(db, input);
+	const [rows] = await db.batch([update, audit]);
 	return rows.length > 0;
 }
 

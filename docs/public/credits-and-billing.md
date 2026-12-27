@@ -86,11 +86,20 @@ A new organization starts with a 14-day trial that includes 100 credits. Trial
 credits are given once and do not renew. When a plan you choose starts, any
 unused trial credits end.
 
-To use AI on a plan without included credits, an owner
-[buys a credit pack](#buy-credit-packs) or
-[turns on pay-as-you-go](#pay-as-you-go-with-a-monthly-cap). Until then, AI
-chat and other work that uses credits is stopped, and **Billing** shows both
-choices. Tedix never turns pay-as-you-go on for you.
+When you choose a plan, Tedix asks how you want to pay for AI before the
+payment page opens:
+
+- **Charge AI use up to a monthly limit.** Enter the limit in euros; €50 is
+  filled in. AI is charged as you use it, at €0.01 per credit, and never above
+  the limit. [Pay-as-you-go](#pay-as-you-go-with-a-monthly-cap) turns on with
+  this limit when the plan starts, so AI keeps working.
+- **Do not charge AI use to this plan.** Pay-as-you-go stays off. Until you
+  [buy a credit pack](#buy-credit-packs), turn on pay-as-you-go or add your
+  [own API key](./providers.md#add-your-own-key), AI chat and other work that
+  uses credits is stopped, and **Billing** shows how to continue.
+
+If you cancel the payment, nothing changes. Tedix never turns pay-as-you-go on
+without a limit you chose.
 
 An organization on an earlier plan or a contract may still have included
 credits. **Billing → Plan** shows how many. They renew at the start of each
@@ -290,10 +299,11 @@ with no Tedix credits, and counts toward the gateway's monthly spend limit.
 
 ## Pay-as-you-go with a monthly cap
 
-Pay-as-you-go is off by default. When it is on, your tedis keep working after
+Pay-as-you-go is off unless you set a monthly limit when you
+[choose a plan](#what-each-plan-includes) or turn it on later. When it is on, your tedis keep working after
 your credits run out, and the extra credits cost €0.01 each.
 
-To turn it on:
+To turn it on or change the cap later:
 
 1. Open **Billing → Limits**.
 2. Under **Pay-as-you-go**, turn on **Keep working past my credits**.
@@ -306,7 +316,8 @@ new work stops until the next month, or until you raise the cap or buy a
 credit pack.
 
 Pay-as-you-go turns off when you move to a smaller plan or your subscription
-ends. If you move back up or subscribe again, turn it on again to use it.
+ends. If you move back up, turn it on again to use it. If you subscribe again,
+Tedix asks for a new limit.
 
 ## Caps for each tedi and member
 

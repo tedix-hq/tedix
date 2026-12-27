@@ -9,6 +9,7 @@ import {
 	BillingCreditsSchema,
 	CreditCountSchema,
 	CreditRefusalCodeSchema,
+	PayAsYouGoMonthlyCapMicrosSchema,
 } from "./billing-credits";
 
 // =============================================================================
@@ -55,6 +56,11 @@ export const CheckoutInputSchema = z.object({
 		...SelfServeCheckoutPlanSchema.options,
 	]),
 	interval: BillingIntervalSchema.default("month"),
+	payAsYouGoMonthlyCapMicros: PayAsYouGoMonthlyCapMicrosSchema.nullable()
+		.optional()
+		.describe(
+			"Monthly EUR limit, in micros, for AI use charged on top of the plan. Pay-as-you-go turns on with this limit when the subscription starts; an existing higher limit stays. Null or omitted leaves pay-as-you-go as it is, so a plan without included credits then needs a credit pack or the organization's own keys to use AI. Ask the owner; never choose an amount for them.",
+		),
 	successUrl: z
 		.string()
 		.url()
@@ -230,6 +236,8 @@ export const BillingPlanPricingMetadataSchema = z.strictObject({
 });
 
 export const BillingCatalogPlanSchema = BillingPlanSchema.extend({
+	/** Whether an owner can turn on pay-as-you-go on this plan. */
+	allowOverage: z.boolean(),
 	pricing: BillingPlanPricingMetadataSchema.extend({
 		organizationFeeMicros: PriceMicrosSchema,
 	}),

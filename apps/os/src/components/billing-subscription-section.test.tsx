@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { CREDIT_PLANS } from "../../dev/local-fixtures/billing";
 import { BillingCreditUsage } from "./billing-credit-usage";
+import { PlanAiLimitDialog } from "./billing-plan-ai-limit";
 import { SubscriptionSection } from "./billing-subscription-section";
 
 const { createCheckout, createPortal, listPlans } = vi.hoisted(() => ({
@@ -82,6 +83,7 @@ describe("a plan out of credits", () => {
 		for (const { alert } of outOfCredits("active", 0)) {
 			expect(alert).toContain("Startup plan includes no AI credits");
 			expect(alert).toContain("buy a credit pack or turn on pay-as-you-go");
+			expect(alert).toContain("your organization's own API key");
 			expect(alert).toContain("Buy credits");
 			expect(alert).not.toContain("renew");
 		}
@@ -252,9 +254,25 @@ describe("the current billing plan", () => {
 				"Choose Startup",
 				"Choose Agency",
 			]);
+			// One question comes before Stripe, prefilled with EUR 50.
 			await act(async () => planButtons[1]!.click());
-			expect(createCheckout).toHaveBeenCalledWith({
+			expect(createCheckout).not.toHaveBeenCalled();
+			const dialog = () =>
+				document.querySelector<HTMLElement>('[role="dialog"]')!;
+			const limit = () =>
+				dialog().querySelector<HTMLInputElement>("#plan-ai-limit");
+			const press = (label: string) =>
+				act(async () =>
+					[...dialog().querySelectorAll("button")]
+						.find((button) => button.textContent === label)!
+						.click(),
+				);
+			expect(limit()?.value).toBe("50");
+			expect(dialog().textContent).toContain("€0.01 per credit");
+			await press("Continue to payment");
+			expect(createCheckout).toHaveBeenLastCalledWith({
 				tier: "startup",
+				payAsYouGoMonthlyCapMicros: 50_000_000,
 			});
 			await vi.waitFor(async () => {
 				await act(async () => {});
@@ -263,6 +281,35 @@ describe("the current billing plan", () => {
 		} finally {
 			await act(async () => root.unmount());
 			client.clear();
+		}
+	});
+
+	it("sends an explicit no when the owner does not want AI charged to the plan", async () => {
+		const onContinue = vi.fn();
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		try {
+			await act(async () => {
+				root.render(
+					<PlanAiLimitDialog
+						plan={CREDIT_PLANS[1]!}
+						pending={false}
+						error={null}
+						onContinue={onContinue}
+						onClose={() => {}}
+					/>,
+				);
+			});
+			const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+			const choices = dialog.querySelectorAll<HTMLElement>('[role="radio"]');
+			await act(async () => choices[1]!.click());
+			expect(dialog.querySelector("#plan-ai-limit")).toBeNull();
+			await act(async () =>
+				dialog.querySelector<HTMLElement>('[type="submit"]')!.click(),
+			);
+			expect(onContinue).toHaveBeenCalledWith(null);
+		} finally {
+			await act(async () => root.unmount());
 		}
 	});
 });

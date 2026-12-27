@@ -209,7 +209,7 @@ const CHECKOUT_NOTICES: Record<
 	success: {
 		title: "Checkout complete",
 		description:
-			"Checkout confirmed. Your subscription refreshes once processing finishes, usually within a few seconds. If your new plan includes no AI credits, buy a credit pack or turn on pay-as-you-go to use AI.",
+			"Checkout confirmed. Your subscription refreshes once processing finishes, usually within a few seconds. A monthly AI limit you chose starts with it. If you chose none and the plan includes no AI credits, buy a credit pack, turn on pay-as-you-go or add your own API key to use AI.",
 	},
 	cancelled: {
 		title: "Checkout cancelled",

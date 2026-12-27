@@ -212,6 +212,7 @@ const catalogPlan = (
 	priceMicros: organizationFeeMicros,
 	currency: "eur",
 	includedCredits: 0,
+	allowOverage: true,
 	pricing: {
 		organizationFeeMicros,
 		perOrganizationMicros: null,

@@ -16,6 +16,11 @@ export const BillingAccountStatusSchema = z.enum([
 export const CreditCountSchema = z.number().int().nonnegative().safe();
 /** Ceiling for one pay-as-you-go monthly cap: EUR 1,000,000. */
 export const PAY_AS_YOU_GO_MONTHLY_CAP_MAX_MICROS = 1_000_000_000_000;
+export const PayAsYouGoMonthlyCapMicrosSchema = z
+	.number()
+	.int()
+	.positive()
+	.max(PAY_AS_YOU_GO_MONTHLY_CAP_MAX_MICROS);
 
 export const BillingTopUpPurchaseSchema = z.object({
 	id: z.string(),
@@ -331,15 +336,9 @@ export const UseUsageResetResponseSchema = z.object({
 export const SetPayAsYouGoInputSchema = z
 	.object({
 		enabled: z.boolean(),
-		monthlyCapMicros: z
-			.number()
-			.int()
-			.positive()
-			.max(PAY_AS_YOU_GO_MONTHLY_CAP_MAX_MICROS)
-			.nullable()
-			.describe(
-				"Monthly EUR cap for pay-as-you-go credits; required while enabled",
-			),
+		monthlyCapMicros: PayAsYouGoMonthlyCapMicrosSchema.nullable().describe(
+			"Monthly EUR cap for pay-as-you-go credits; required while enabled",
+		),
 	})
 	.strict()
 	.superRefine((value, ctx) => {

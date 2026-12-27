@@ -1,7 +1,7 @@
 /**
  * A scheduled cancellation ends paid access at its cutoff even when Stripe's
- * deletion event is late, and a downgrade ends the pay-as-you-go opt-in. Both
- * run through the real billing router and webhook handler on Postgres; Stripe
+ * deletion event is late, a downgrade ends the pay-as-you-go opt-in, and the
+ * AI limit chosen at checkout starts with the subscription. All run through the real billing router and webhook handler on Postgres; Stripe
  * reads are answered from fixtures and every other request throws.
  *
  * Out of scope and still open: cancelling does not restore an earlier trial.
@@ -52,16 +52,23 @@ const OK = { status: 200, body: { received: true } };
 const CATALOG = 9001;
 
 const stripeObjects = new Map<string, unknown>();
+/** The form fields of the last Checkout session created. */
+let checkoutForm = new URLSearchParams();
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"], now: new Date(START) });
 	stripeObjects.clear();
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-		const url = new URL(input instanceof Request ? input.url : String(input));
-		const object = stripeObjects.get(url.pathname.split("/").at(-1) ?? "");
-		if (url.hostname !== "api.stripe.com" || !object)
-			throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
-		return Response.json(object);
-	});
+	vi.stubGlobal(
+		"fetch",
+		async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			if (url.pathname === "/v1/checkout/sessions")
+				checkoutForm = new URLSearchParams(String(init?.body));
+			const object = stripeObjects.get(url.pathname.split("/").at(-1) ?? "");
+			if (url.hostname !== "api.stripe.com" || !object)
+				throw new Error(`Unexpected request to ${url.hostname}${url.pathname}`);
+			return Response.json(object);
+		},
+	);
 });
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -155,6 +162,7 @@ function subscription(
 		status?: string;
 		cancelAtPeriodEnd?: boolean;
 		cancelAt?: string;
+		metadata?: Record<string, string>;
 	} = {},
 ) {
 	const object = {
@@ -164,7 +172,7 @@ function subscription(
 		status: input.status ?? "active",
 		cancel_at_period_end: input.cancelAtPeriodEnd ?? false,
 		cancel_at: input.cancelAt ? seconds(input.cancelAt) : null,
-		metadata: { organizationId: f.orgId },
+		metadata: { organizationId: f.orgId, ...input.metadata },
 		items: {
 			object: "list",
 			data: [
@@ -797,4 +805,174 @@ describe("pay-as-you-go consent", () => {
 		).toBe(false);
 		expect(await state(f)).toMatchObject({ account: OFF, audit: [] });
 	});
+});
+
+describe("the AI limit chosen at checkout", () => {
+	const CAP = 50_000_000;
+	const pricing = {
+		perOrganizationMicros: null,
+		builderSeatMicros: 10_000_000,
+		includedBuilderSeats: 0,
+		maxBuilderSeats: null,
+		activeAgentMicros: 15_000_000,
+		activeAgentVolume: null,
+		maxActiveAgents: null,
+		freeRoles: ["approver", "viewer"],
+	};
+
+	/** A trial whose owner opened checkout for a plan without included credits. */
+	async function checkedOut(
+		payAsYouGoMonthlyCapMicros: number | null,
+		before?: (f: Fixture) => Promise<unknown>,
+	) {
+		const f = await organization({ pricing });
+		await f.engine.exec(
+			"UPDATE billing_plan_versions SET included_monthly_credits = 0 WHERE plan_key = 'startup'",
+		);
+		await before?.(f);
+		stripeObjects.set("prices", { object: "list", data: [{ id: "price_1" }] });
+		stripeObjects.set("sessions", {
+			id: "cs_1",
+			url: "https://checkout.stripe.com/c/cs_1",
+		});
+		const untouched = await state(f);
+		await owner(f).createCheckout({
+			tier: "startup",
+			payAsYouGoMonthlyCapMicros,
+		});
+		// What Stripe copies from the session onto the subscription.
+		const metadata: Record<string, string> = {};
+		for (const [field, value] of checkoutForm) {
+			const key = /^subscription_data\[metadata\]\[(.+)\]$/.exec(field)?.[1];
+			if (key) metadata[key] = value;
+		}
+		expect(metadata.organizationId).toBe(f.orgId);
+		return { f, metadata, untouched };
+	}
+	const created = (f: Fixture, object: unknown, id = "evt_created") =>
+		deliver(f, id, "customer.subscription.created", object);
+	const session = (metadata: Record<string, string>) => ({
+		id: "cs_1",
+		object: "checkout.session",
+		customer: "cus_1",
+		subscription: "sub_1",
+		metadata,
+	});
+
+	it("starts with the subscription, so the next AI call is admitted", async () => {
+		const { f, metadata } = await checkedOut(CAP);
+		expect(await created(f, subscription(f, { metadata }))).toEqual(OK);
+		const paid = await state(f);
+		expect(paid.account).toMatchObject({
+			plan_version_id: "startup-v1",
+			overage_enabled: true,
+			hard_spend_limit_micros: CAP,
+		});
+		expect(paid.pool.includedCredits).toBe(0);
+		expect(paid.audit).toEqual([
+			expect.objectContaining({
+				actor_type: "system",
+				metadata: expect.objectContaining({
+					enabled: true,
+					monthlyCapMicros: CAP,
+					reason: "chosen_at_checkout",
+				}),
+			}),
+		]);
+		expect((await owner(f).getOverview({})).admission.available).toBe(true);
+		await spend(f, 7);
+		expect((await state(f)).pool.payAsYouGo).toMatchObject({
+			usedCredits: 7,
+			spentMicros: 70_000,
+		});
+	});
+
+	it("applies once, whatever the owner changes before later events", async () => {
+		const { f, metadata } = await checkedOut(CAP);
+		// The subscription exists before its first payment goes through.
+		await created(f, subscription(f, { metadata, status: "incomplete" }));
+		expect((await state(f)).account.overage_enabled).toBe(false);
+		subscription(f, { metadata });
+		await deliver(
+			f,
+			"evt_checkout",
+			"checkout.session.completed",
+			session(metadata),
+		);
+		expect((await state(f)).account.hard_spend_limit_micros).toBe(CAP);
+
+		await owner(f).setPayAsYouGo({ enabled: false, monthlyCapMicros: null });
+		await updated(f, "evt_updated", subscription(f, { metadata }));
+		await deliver(f, "evt_paid", "invoice.paid", invoice("in_1"));
+		await updated(
+			f,
+			"evt_due",
+			subscription(f, { metadata, status: "unpaid" }),
+		);
+		await updated(f, "evt_recovered", subscription(f, { metadata }));
+		expect((await state(f)).account).toMatchObject({
+			status: "active",
+			overage_enabled: false,
+			hard_spend_limit_micros: null,
+		});
+	});
+
+	it("stays off when the owner chose not to be charged for AI", async () => {
+		const { f, metadata } = await checkedOut(null);
+		await created(f, subscription(f, { metadata }));
+		const paid = await state(f);
+		expect(paid.account).toMatchObject({
+			status: "active",
+			overage_enabled: false,
+			hard_spend_limit_micros: null,
+		});
+		expect(paid.audit).toEqual([]);
+		expect(await hold(f, 1)).toMatchObject({ allowed: false });
+	});
+
+	it("changes nothing when the checkout is cancelled", async () => {
+		const { f, metadata, untouched } = await checkedOut(CAP);
+		expect(
+			await deliver(f, "evt_expired", "checkout.session.expired", {
+				...session(metadata),
+				customer: null,
+				subscription: null,
+			}),
+		).toEqual(OK);
+		expect(await state(f)).toEqual(untouched);
+	});
+
+	it.each([
+		{ existing: 100_000_000, kept: 100_000_000 },
+		{ existing: 20_000_000, kept: CAP },
+	])(
+		"raises but never lowers a limit of $existing",
+		async ({ existing, kept }) => {
+			const { f, metadata } = await checkedOut(CAP, async (org) => {
+				await assignInternalPlan(
+					org.db,
+					{
+						organizationId: org.orgId,
+						planKey: "solo",
+						idempotencyKey: "try-solo-1",
+						reason: "Try Solo",
+					},
+					{ id: "operator", type: "user" },
+					now(),
+				);
+				// Assigning a plan without a charge still leaves pay-as-you-go off.
+				expect((await state(org)).account.overage_enabled).toBe(false);
+				await owner(org).setPayAsYouGo({
+					enabled: true,
+					monthlyCapMicros: existing,
+				});
+			});
+			await created(f, subscription(f, { metadata }));
+			expect((await state(f)).account).toMatchObject({
+				plan_version_id: "startup-v1",
+				overage_enabled: true,
+				hard_spend_limit_micros: kept,
+			});
+		},
+	);
 });

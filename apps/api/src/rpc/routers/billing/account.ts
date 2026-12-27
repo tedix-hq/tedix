@@ -298,6 +298,7 @@ export const listPlansContract = os.listPlans
 					priceMicros: plan.monthlyPriceMicros,
 					currency: "eur",
 					includedCredits: plan.includedMonthlyCredits,
+					allowOverage: plan.allowOverage,
 					pricing: {
 						...pricing.data,
 						organizationFeeMicros: plan.monthlyPriceMicros,

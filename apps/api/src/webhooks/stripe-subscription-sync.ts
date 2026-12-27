@@ -1,13 +1,20 @@
 import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
+import { PayAsYouGoMonthlyCapMicrosSchema } from "@tedix/api-contract/schemas/billing-credits";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getBillingEntitlement,
 	getBillingEntitlementByStripeCustomerId,
 } from "@tedix/db/queries/billing/entitlements";
 import { applyStripeBillingWebhook } from "@tedix/db/queries/billing/stripe-webhooks";
-import type { BillingPlanVersion } from "@tedix/db/schema/billing";
+import type {
+	BillingAccount,
+	BillingPlanVersion,
+} from "@tedix/db/schema/billing";
 import type Stripe from "stripe";
-import { stripeSubscriptionPeriod } from "../lib/stripe-billing";
+import {
+	STRIPE_PAYG_CAP_METADATA_KEY,
+	stripeSubscriptionPeriod,
+} from "../lib/stripe-billing";
 
 export type StripeBillingReceipt = Parameters<
 	typeof applyStripeBillingWebhook
@@ -29,6 +36,26 @@ export function stripeSubscriptionHasActiveEntitlement(
 	status: Stripe.Subscription.Status,
 ): boolean {
 	return status === "active" || status === "trialing";
+}
+
+/**
+ * The monthly AI limit the owner chose at checkout, only for the event that
+ * starts the subscription. Later events carry the same metadata, and by then
+ * the owner may have changed or turned off pay-as-you-go.
+ */
+function payAsYouGoCapToStart(
+	account: Pick<BillingAccount, "stripeSubscriptionId" | "metadata">,
+	subscription: Stripe.Subscription,
+): number | null {
+	const starts =
+		stripeSubscriptionHasActiveEntitlement(subscription.status) &&
+		(account.stripeSubscriptionId !== subscription.id ||
+			// Linked before its first payment went through.
+			account.metadata.stripeStatus === "incomplete");
+	const chosen = PayAsYouGoMonthlyCapMicrosSchema.safeParse(
+		Number(subscription.metadata[STRIPE_PAYG_CAP_METADATA_KEY]),
+	);
+	return starts && chosen.success ? chosen.data : null;
 }
 
 export async function syncSubscriptionState(
@@ -103,6 +130,10 @@ export async function syncSubscriptionState(
 	return applyStripeBillingWebhook(db, receipt, {
 		account: entitlement.account,
 		currentPlan: entitlement.plan,
+		startPayAsYouGoCapMicros: payAsYouGoCapToStart(
+			entitlement.account,
+			subscription,
+		),
 		applyPlanFeatures: true,
 		planKey: plan.planKey,
 		planVersion: plan,
