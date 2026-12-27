@@ -26,6 +26,20 @@ export function whichProject(candidates: Project[]) {
 		: `${WHICH_PROJECT} Ask the person; env.work.listProjects() lists the projects they may use.`;
 }
 
+export async function requireActiveWorkMember(
+	deps: Pick<TenantDataPortDeps, "core" | "organizationId">,
+	userId: string,
+	refusal: string,
+) {
+	const member = await getMemberAccessByUserId(
+		deps.core,
+		deps.organizationId,
+		userId,
+	);
+	if (member?.status !== "active") throw new CallNotApplied(refusal);
+	return member;
+}
+
 /**
  * The projects this turn's Work reaches: null for every project of the
  * organization. That needs a turn the person sent in a workspace only
@@ -44,20 +58,14 @@ export async function workReadScope(host: {
 	>;
 }) {
 	const { projectIds } = await host.workspace();
-	const {
-		actingUserId,
-		core,
-		excludedWorkProject,
-		organizationId,
-		personScope,
-	} = host.deps;
+	const { actingUserId, excludedWorkProject, personScope } = host.deps;
 	const member = actingUserId
-		? await getMemberAccessByUserId(core, organizationId, actingUserId)
+		? await requireActiveWorkMember(
+				host.deps,
+				actingUserId,
+				"Work reads require an active organization membership",
+			)
 		: undefined;
-	if (actingUserId && member?.status !== "active")
-		throw new CallNotApplied(
-			"Work reads require an active organization membership",
-		);
 	const privateViewerRole = personScope ? member?.role : undefined;
 	const excludeProjectId = await excludedWorkProject?.(
 		privateViewerRole ?? "member",

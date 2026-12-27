@@ -39,6 +39,7 @@ import type { TenantDataPortDeps } from "./data-port-tenant";
 import { runActor } from "./data-port-actor";
 import {
 	workReadScope,
+	requireActiveWorkMember,
 	operatesIn,
 	workProject,
 	ledProjects,
@@ -197,6 +198,11 @@ export async function startRun(
 	explicit = false,
 ) {
 	const { actor, sourceSessionKey, agentTurnId } = await runActor(host);
+	await requireActiveWorkMember(
+		host.deps,
+		actor.id,
+		"Starting a run requires an active organization membership",
+	);
 	const {
 		title,
 		brief,

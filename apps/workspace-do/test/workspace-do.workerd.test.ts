@@ -5652,6 +5652,32 @@ test.each(["cancel", "pass"])(
 	},
 );
 
+test("a workspace builder without organization membership cannot start a run", async () => {
+	const { ws, privateScope } = await sharedPrivateWorkspace();
+	await linkFixtureProject(privateScope);
+	await ws.scriptModel(privateScope, [
+		{
+			code: 'export default async (env) => env.work.startRun({ title: "Fix paging", brief: "Handle an empty page", doneWhen: "Paging tests pass", executor: "codex" })',
+		},
+		{ text: "Done." },
+	]);
+	const { turnId, conversationId } = await ws.sendTurn(privateScope, {
+		actorKind: "user",
+		actorId: "fictional-builder",
+		text: "Start the paging fix",
+	});
+	await expectFinished(ws, privateScope, turnId);
+	expect(await toolResults(ws, privateScope, conversationId)).toContain(
+		"Starting a run requires an active organization membership",
+	);
+	expect(
+		await fixtureSql(
+			"SELECT id FROM work_items WHERE source_session_key = ?",
+			`workspace:${privateScope.workspaceId}:${conversationId}`,
+		).first(),
+	).toBeNull();
+});
+
 test("a builder starts a run in the linked project and its result notice survives an overload", async () => {
 	const { ws, run, toolScript, finished } = workspaceChat(scope);
 	const start =
