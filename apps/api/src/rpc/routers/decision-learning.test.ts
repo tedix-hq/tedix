@@ -29,6 +29,7 @@ import { installOrganizationLogFixture } from "../../../test/organization-log-fi
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { mineLearningFeed } from "../../services/learning-feed-miner";
 import type { LessonRouter } from "../../services/learning-feed-routing";
+import type { LessonDistiller } from "../../services/lesson-distiller";
 import type { BaseContext } from "../orpc";
 import { rulesContractRouter } from "./rules";
 import { learningFeedbackContractRouter } from "./learning-feedback";
@@ -255,8 +256,8 @@ describe("decision learning authority and correction", () => {
 		).toEqual([{ id: "automatic" }]);
 	});
 
-	it.each(["finishes first", "saves at the same moment"])(
-		"saves one lesson when a second run starts during routing and %s",
+	it.each(["finishes while the first distils", "saves at the same moment"])(
+		"saves one lesson when a second run words the decisions differently and %s",
 		async (order) => {
 			const f = await fixture();
 			// The production client, so the two runs meet only in the database.
@@ -307,21 +308,38 @@ describe("decision learning authority and correction", () => {
 				choiceTediId: null,
 				model: CLEF_FLASH_MODEL,
 			};
+			// Both runs read the same two answers; each words and cites them its way.
+			const wording = (
+				rule: string,
+				cited: number,
+				{ replies }: Parameters<LessonDistiller>[0],
+			) => {
+				expect(replies).toHaveLength(2);
+				const reply = replies![cited]!;
+				return [{ rule, sources: [{ ...reply, quote: reply.text }] }];
+			};
 			let second: ReturnType<typeof mineLearningFeed> | undefined;
+			const runSecond = (routing?: () => void) =>
+				(second = mineLearningFeed(other.db, {
+					orgId: ORG,
+					distill: async (input) =>
+						wording("Hold deploys over the weekend.", 1, input),
+					route: async () => {
+						routing?.();
+						return noOwner;
+					},
+				}));
 			const first = await mineLearningFeed(f.db, {
 				orgId: ORG,
+				distill: async (input) => {
+					if (order !== "saves at the same moment") await runSecond();
+					return wording("Release on Mondays only.", 0, input);
+				},
 				route: async () => {
-					await new Promise<void>((routing, reject) => {
-						second = mineLearningFeed(other.db, {
-							orgId: ORG,
-							route: async () => {
-								routing();
-								return noOwner;
-							},
+					if (!second)
+						await new Promise<void>((routing, reject) => {
+							runSecond(routing).catch(reject);
 						});
-						second.catch(reject);
-					});
-					if (order === "finishes first") await second;
 					return noOwner;
 				},
 			});
@@ -988,8 +1006,10 @@ it("keeps a person's approval and answers ahead of the background run", async ()
 				...kept!,
 				id: `next-${ids.length}`,
 				sourceHash: kept!.sourceHash!,
+				topicKey: kept!.topicKey!,
 			},
 			ids.map((id) => ({ id, reviewStatus })),
+			[],
 			null,
 			`Superseded by next-${ids.length}`,
 		);

@@ -540,21 +540,25 @@ describe("Postgres facts", () => {
 		);
 		expect(await search()).toEqual(fallback);
 	});
-	it("publishes the same words once, except over ones it replaces or that wait", async () => {
+	it("publishes the same words or topic once, except over facts it read or that wait", async () => {
 		const once = (
 			id: string,
 			reviewStatus: "confirmed" | "pending",
 			replaced: { id: string; reviewStatus: string | null }[] = [],
 			scope = org,
+			// By default a topic of its own, so only the words can match.
+			{ content = "Once.", topicKey = id, seen = [] as string[] } = {},
 		) =>
 			replaceUnreviewedFacts(
 				db,
 				scope,
 				{
-					...factRow({ id, reviewStatus, content: "Once." }, scope),
-					sourceHash: "once",
+					...factRow({ id, reviewStatus, content }, scope),
+					sourceHash: content,
+					topicKey,
 				},
 				replaced,
+				seen,
 				null,
 				`replaced by ${id}`,
 			);
@@ -569,6 +573,18 @@ describe("Postgres facts", () => {
 		expect(await once("once-3", "confirmed", [first])).toMatchObject({
 			id: "once-3",
 		});
+		// Other words for a topic that got a fact its caller has not read.
+		const reworded = (
+			id: string,
+			reviewStatus: "confirmed" | "pending",
+			seen: string[] = [],
+		) =>
+			once(id, reviewStatus, [], org, { content: id, topicKey: "again", seen });
+		expect(await reworded("again-0", "pending")).not.toBeNull();
+		expect(await reworded("again-1", "pending")).toBeNull();
+		expect(await reworded("again-1", "confirmed")).not.toBeNull();
+		expect(await reworded("again-2", "confirmed", ["again-0"])).toBeNull();
+		expect(await reworded("again-2", "confirmed", ["again-1"])).not.toBeNull();
 	});
 	it("preserves tenant isolation, JSON rows and bounded confidence updates for large ID sets", async () => {
 		await addFact({ id: "foreign", ...other, confidence: 0.7 });

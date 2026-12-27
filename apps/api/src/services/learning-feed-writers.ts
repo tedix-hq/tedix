@@ -369,7 +369,7 @@ export async function writeDecisionLessons(
 		const now = new Date().toISOString();
 		const recorder = (action: "create" | "invalidate") =>
 			backgroundOrganizationMemoryRecorder(db, "learning-feed-miner", action);
-		const fact: NewMemoryFact & { sourceHash: string } = {
+		const fact: NewMemoryFact & { sourceHash: string; topicKey: string } = {
 			id: factId,
 			organizationId: orgId,
 			tediId,
@@ -407,12 +407,13 @@ export async function writeDecisionLessons(
 		};
 		try {
 			// A person may have reviewed a lesson while the models ran, or another
-			// run saved this one. That stands; the next run starts from it.
+			// run saved one for this topic. That stands; the next run starts from it.
 			const created = await replaceUnreviewedFacts(
 				db,
 				{ organizationId: orgId },
 				fact,
 				replaced,
+				current.map((f) => f.id),
 				decisions,
 				`Superseded by ${factId} for topic ${topicKey}`,
 				recorder("create"),

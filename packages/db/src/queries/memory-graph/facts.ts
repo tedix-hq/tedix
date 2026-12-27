@@ -301,14 +301,17 @@ export async function listWaitingCopies(
  * person reviewed or archived any of them since they were read, or when what
  * was decided on the team's rules is no longer `decisions`
  * (`readTeamRuleDecisions`; null for a personal lesson). Also null when
- * another current fact already says the same, so of two overlapping runs only
- * the first saves; one that waits does not stop a fact that is put to use.
+ * another current fact already says the same, or when the topic holds a current
+ * fact that is not in `seen`, the ids its caller read: of two overlapping runs
+ * only the first saves, however each words it. One that waits does not stop a
+ * fact that is put to use.
  */
 export async function replaceUnreviewedFacts(
 	db: DbClient,
 	tenantScope: TenantScope,
-	fact: NewMemoryFact & { sourceHash: string },
+	fact: NewMemoryFact & { sourceHash: string; topicKey: string },
 	replaced: Array<UnreviewedFact & { id: string }>,
+	seen: string[],
 	decisions: string | null,
 	reason: string,
 	recordCreate?: FactChangeRecorder,
@@ -359,28 +362,41 @@ export async function replaceUnreviewedFacts(
 			.select({ n: sql`count(*)`.as("n") })
 			.from(memoryFacts)
 			.where(where)})`;
-	const saidAlready = db
-		.select({ id: memoryFacts.id })
-		.from(memoryFacts)
-		.where(
-			and(
-				inOrganization,
-				eq(memoryFacts.sourceHash, fact.sourceHash),
-				// A reworded fact keeps the hash of its first words.
-				sql`lower(${memoryFacts.content}) = lower(${fact.content}::text)`,
-				isNull(memoryFacts.archivedAt),
-				isNull(memoryFacts.validTo),
-				sql`${memoryFacts.id} <> ALL(${sql.param(old.map((row) => row.id))}::text[])`,
-				fact.reviewStatus === "pending"
-					? undefined
-					: sql`${memoryFacts.reviewStatus} IS DISTINCT FROM 'pending'`,
-			),
-		);
-	const mayPublish = sql`${sameDecisions} AND ${notExists(saidAlready)}`;
+	const oldIds = old.map((row) => row.id);
+	const otherCurrent = (except: string[], where: SQL | undefined) =>
+		db
+			.select({ id: memoryFacts.id })
+			.from(memoryFacts)
+			.where(
+				and(
+					inOrganization,
+					where,
+					isNull(memoryFacts.archivedAt),
+					isNull(memoryFacts.validTo),
+					sql`${memoryFacts.id} <> ALL(${sql.param(except)}::text[])`,
+					fact.reviewStatus === "pending"
+						? undefined
+						: sql`${memoryFacts.reviewStatus} IS DISTINCT FROM 'pending'`,
+				),
+			);
+	const saidAlready = otherCurrent(
+		oldIds,
+		and(
+			eq(memoryFacts.sourceHash, fact.sourceHash),
+			// A reworded fact keeps the hash of its first words.
+			sql`lower(${memoryFacts.content}) = lower(${fact.content}::text)`,
+		),
+	);
+	const savedMeanwhile = otherCurrent(
+		[...oldIds, ...seen],
+		eq(memoryFacts.topicKey, fact.topicKey),
+	);
+	const mayPublish = sql`${sameDecisions} AND ${notExists(saidAlready)} AND ${notExists(savedMeanwhile)}`;
+	// A lesson names its topic, so runs with the same words share this lock too.
 	const lockKey = JSON.stringify([
-		"memory-fact-source-hash",
+		"memory-fact-topic",
 		organizationId,
-		fact.sourceHash,
+		fact.topicKey,
 	]);
 	// The row locks make a concurrent review wait for the whole batch, or make
 	// the batch see it.
@@ -428,7 +444,7 @@ export async function replaceUnreviewedFacts(
 						sql`${count(
 							and(
 								eq(memoryFacts.organizationId, organizationId),
-								sql`${memoryFacts.id} = ANY(${sql.param(old.map((row) => row.id))}::text[])`,
+								sql`${memoryFacts.id} = ANY(${sql.param(oldIds)}::text[])`,
 								eq(memoryFacts.validTo, now),
 								sql`${memoryFacts.metadata} ->> 'invalidationReason' = ${reason}`,
 							),
