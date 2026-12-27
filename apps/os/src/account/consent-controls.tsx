@@ -64,7 +64,8 @@ export function ConsentPresets({
 	disabled,
 }: {
 	options: readonly HumanConsentPreset[];
-	value: HumanConsentPreset;
+	/** Null until the person chooses, when no level can be preselected. */
+	value: HumanConsentPreset | null;
 	onChange: (preset: HumanConsentPreset) => void;
 	disabled?: boolean;
 }) {

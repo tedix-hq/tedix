@@ -25,7 +25,9 @@ import {
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
 import {
+	canApproveConsentScopes,
 	consentOrganizationLimit,
+	consentPresetOptions,
 	defaultConsentScopeNames,
 	isInferenceConsentRequest,
 	offeredConsentScopeNames,
@@ -142,7 +144,9 @@ export function GroupedConsentScreen({
 		platformEligible,
 		platformAdministration,
 	);
-	const [scopePreset, setScopePreset] = useState<HumanConsentPreset>("minimal");
+	const [scopePreset, setScopePreset] = useState<HumanConsentPreset | null>(
+		null,
+	);
 	const [permissionsExpanded, setPermissionsExpanded] = useState(false);
 	const [organizationSearch, setOrganizationSearch] = useState("");
 	const headingRef = useRef<HTMLHeadingElement>(null);
@@ -167,7 +171,13 @@ export function GroupedConsentScreen({
 					),
 				).filter((scope) => scope.name !== "platform:admin");
 				const stepUp = options.existingScopes.length > 0;
-				setScopePreset(stepUp ? "custom" : "minimal");
+				setScopePreset(
+					stepUp
+						? "custom"
+						: consentPresetOptions(offered).includes("minimal")
+							? "minimal"
+							: null,
+				);
 				setPermissionsExpanded(stepUp);
 				setSelectedScopes(
 					stepUp
@@ -219,6 +229,9 @@ export function GroupedConsentScreen({
 		tenant,
 		sessionTenant,
 	});
+	const permissionsChosen = canApproveConsentScopes(
+		approvedPermissions.map((permission) => permission.name),
+	);
 	const canAuthorize =
 		Boolean(consentOptions) &&
 		!optionsError &&
@@ -226,7 +239,7 @@ export function GroupedConsentScreen({
 		!directoryLoading &&
 		!organizationsError &&
 		!directoryError &&
-		approvedPermissions.length > 0 &&
+		permissionsChosen &&
 		selectedTenantIds.length > 0 &&
 		selectedTenantIds.length <= organizationLimit &&
 		JSON.stringify(selectedTenantIds).length <= 500 &&
@@ -296,6 +309,7 @@ export function GroupedConsentScreen({
 							<ConsentPermissionsActions
 								submitting={submitting}
 								consentOptionsLoaded={Boolean(consentOptions)}
+								permissionsChosen={permissionsChosen}
 								singleOrganization={organizationLimit === 1}
 								onCancel={cancel}
 								onChooseOrganizations={() => setStep("organizations")}

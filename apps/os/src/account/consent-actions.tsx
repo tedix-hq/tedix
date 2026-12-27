@@ -137,18 +137,25 @@ export function ConsentDecisionStatus({
 export function ConsentPermissionsActions({
 	submitting,
 	consentOptionsLoaded,
+	permissionsChosen,
 	singleOrganization,
 	onCancel,
 	onChooseOrganizations,
 }: {
 	submitting: "authorize" | "cancel" | null;
 	consentOptionsLoaded: boolean;
+	permissionsChosen: boolean;
 	singleOrganization: boolean;
 	onCancel: () => void;
 	onChooseOrganizations: () => void;
 }) {
 	return (
-		<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
+		<div className="flex flex-wrap items-center justify-end gap-2 border-kumo-line border-t pt-3">
+			{consentOptionsLoaded && !permissionsChosen ? (
+				<Text role="body" tone="secondary">
+					Choose at least one permission to continue.
+				</Text>
+			) : null}
 			<Button
 				variant="outline"
 				disabled={Boolean(submitting)}
@@ -158,7 +165,9 @@ export function ConsentPermissionsActions({
 				Cancel
 			</Button>
 			<Button
-				disabled={Boolean(submitting) || !consentOptionsLoaded}
+				disabled={
+					Boolean(submitting) || !consentOptionsLoaded || !permissionsChosen
+				}
 				onClick={onChooseOrganizations}
 			>
 				{singleOrganization ? "Choose organization" : "Choose organizations"}

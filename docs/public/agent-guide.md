@@ -98,9 +98,10 @@ and the published marketplace is
 
 #### Consent presets and added permissions
 
-New connections start on **Minimal**, without task access. Choose **Run tasks**
-to allow known read and write permissions, including connected-tool execution,
-but not administration, so an agent can carry out tasks and save results.
+New connections start on **Minimal**, without task access, when the agent's
+request makes Minimal possible. Otherwise the page starts with no access level
+and asks you to choose one. Choose **Run tasks** to allow known read and write
+permissions, including connected-tool execution, but not administration, so an agent can carry out tasks and save results.
 The consent page shows the
 permissions and selected organization before you press **Authorize**; nothing
 is approved until you do. It selects an eligible organization from the request
@@ -110,7 +111,7 @@ selection before authorizing.
 
 Signing in from the Tedix command-line tool or Mac app shows two access pages.
 The first asks what to request, and the second, the consent page, asks you to
-approve it and starts on **Minimal** the first time. Choose the same access on
+approve it. Your first choice isn't filled in there, so choose the same access on
 both. If you approve less than **Run tasks** for the Mac app, it tells you that
 this Mac can't do tasks yet; turn on tasks for an agent again to change it.
 
@@ -126,9 +127,11 @@ changes or run tools that change things. **All** selects every ordinary
 permission the agent requested, including write and administration. **Custom**
 lets the person choose individually. The page offers only the scopes in the
 agent's request that the resource supports, because the provider rejects
-consent to a scope the request did not name. Minimal therefore selects nothing
-when the request names none of its scopes. A request naming no supported
-permission, such as a CLI login whose discovery advertised none, offers the
+consent to a scope the request did not name. Minimal is therefore offered only
+when it would include `profile` or `email`. Organization gateways that don't
+list those two scopes, which the Mac app and OpenCode can connect to, start
+with no access level chosen. The page then asks for one before you can go on.
+A request naming no supported permission, such as a CLI login whose discovery advertised none, offers the
 resource's whole catalog. Platform administration is a separate, unchecked
 choice requiring the person's current platform role. Clients still support
 partial consent, including self-registered clients.
@@ -710,8 +713,8 @@ bun apps/os/scripts/check-workspace-view.ts --sign-in \
 
 Use the sign-in link that the application opens or prints, and keep the
 application running so that it receives the answer. Pick the lowest access level
-that your Work needs. The command chooses only Work store check (test), checks
-that on the review step, presses **Authorize**, and follows the browser back to
+that your Work needs; the command stops if the page does not offer it. The
+command chooses only Work store check (test), checks that on the review step, presses **Authorize**, and follows the browser back to
 the application. It refuses a link that does not ask for access to Tedix, and
 one from `tedix login`.
 

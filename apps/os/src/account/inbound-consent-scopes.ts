@@ -1,4 +1,5 @@
 import {
+	type HumanConsentPreset,
 	INFERENCE_CONSENT_SCOPE,
 	isInferenceConsentResource,
 	selectConsentPreset,
@@ -65,6 +66,24 @@ export function isInferenceConsentRequest(
 		isInferenceConsentResource(supported) &&
 		requested.includes(INFERENCE_CONSENT_SCOPE)
 	);
+}
+
+/**
+ * Tedix stores an approval only with a permission of the resource itself;
+ * identifying the account and staying signed in are not enough on their own.
+ */
+export function canApproveConsentScopes(scopes: readonly string[]): boolean {
+	return scopes.some((name) => !CONSENT_PROTOCOL_SCOPES.has(name));
+}
+
+/** The access levels a person can approve for this request. */
+export function consentPresetOptions(
+	offered: readonly { name: string }[],
+): HumanConsentPreset[] {
+	const larger: HumanConsentPreset[] = ["read", "tasks", "all", "custom"];
+	return canApproveConsentScopes(selectConsentPreset(offered, "minimal"))
+		? ["minimal", ...larger]
+		: larger;
 }
 
 /** What starts selected on a first consent. Nothing is granted until approval. */

@@ -342,10 +342,9 @@ export function CliLoginPage() {
 							{preset === "custom"
 								? "Choose Custom there and select the same permissions."
 								: `Choose ${consentPresetName(preset)} there.`}{" "}
-							A first sign-in starts on Minimal
 							{request.runTasks && preset === "tasks"
-								? ", and with Minimal this Mac can't do tasks."
-								: ", which doesn't include these permissions."}
+								? "Without Run tasks, this Mac can't do tasks."
+								: "Your choice here isn't filled in for you."}
 						</AlertDescription>
 					</Alert>
 					<div className="flex flex-col gap-2 border-kumo-line border-t pt-3 sm:flex-row sm:justify-between">

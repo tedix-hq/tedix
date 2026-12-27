@@ -237,7 +237,6 @@ it("authorizes only the chosen scopes and the hinted organization from a later w
 	});
 	// The SDK can remove the client and resource from the URL before approval.
 	window.history.replaceState({}, "", "/oauth/consent?tenant=org_tedix");
-	expect(button("Minimal").getAttribute("aria-pressed")).toBe("true");
 	await clickButton("Read only");
 	await clickButton("Choose organizations");
 	expect(
@@ -258,6 +257,43 @@ it("authorizes only the chosen scopes and the hinted organization from a later w
 		"form.tedixSelectedOrganizations": JSON.stringify(["org_tedix"]),
 		"form.tedixConsentRevision": consentRevision,
 	});
+});
+
+it("asks for an access level first when Minimal could not be approved", async () => {
+	apiMock.listMyWorkspaces.mockResolvedValue({
+		data: [workspace("org_tedix")],
+		pagination: { hasMore: false },
+	});
+	apiMock.stageMultiOrgMcpConsent.mockResolvedValue({
+		revision: consentRevision,
+	});
+	// Staying signed in is not a permission Tedix can store on its own.
+	const next = await showConsentScreen({
+		data: { inboundAppApproveScopes: ["mcp:apps.read", "offline_access"] },
+	});
+	expect(() => button("Minimal")).toThrow();
+	expect(container.querySelector('[aria-pressed="true"]')).toBeNull();
+	expect(container.textContent).toContain("needs more than signing you in");
+	expect(button("Choose organizations").disabled).toBe(true);
+	await clickButton("Read only");
+	await clickButton("Choose organizations");
+	await clickButton("Review access");
+	await clickButton("Authorize");
+	expect(next).toHaveBeenCalledWith(
+		INBOUND_CONSENT_AUTHORIZE_INTERACTION,
+		expect.objectContaining({
+			thirdPartyAppApproveScopes: ["mcp:apps.read", "offline_access"],
+		}),
+	);
+});
+
+it("starts on Minimal when the request includes the profile", async () => {
+	apiMock.supportedScopes = ["mcp:apps.read", "profile"];
+	await showConsentScreen({
+		data: { inboundAppApproveScopes: ["mcp:apps.read", "profile"] },
+	});
+	expect(button("Minimal").getAttribute("aria-pressed")).toBe("true");
+	expect(button("Choose organizations").disabled).toBe(false);
 });
 
 it("approves only model access for one organization on the inference resource", async () => {

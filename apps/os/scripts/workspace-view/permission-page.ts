@@ -26,7 +26,11 @@ export async function answerPermissionPage(
 		throw new Error("Only Tedix's own permission page can be answered.");
 	const button = (name: string | RegExp) =>
 		page.getByRole("button", { name, exact: true });
-	await button(new RegExp(`^${accessLevel}`)).click();
+	await button("Custom").waitFor();
+	const level = button(new RegExp(`^${accessLevel}`));
+	if (!(await level.count()))
+		throw new Error(`The page does not offer ${accessLevel} for this request.`);
+	await level.click();
 	await shot("access");
 	await button(/^Choose organizations?$/).click();
 

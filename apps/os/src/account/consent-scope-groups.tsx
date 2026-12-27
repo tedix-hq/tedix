@@ -21,6 +21,7 @@ import {
 	PlatformAdministrationWarning,
 } from "@/account/consent-controls";
 import type { ConsentPermission } from "@/shared/consent-permissions";
+import { consentPresetOptions } from "./inbound-consent-scopes";
 
 export type ConsentOptions = {
 	supportedScopes: string[];
@@ -100,7 +101,7 @@ export function ConsentScopeGroups({
 	selectableScopes: ConsentPermission[];
 	selectedScopes: string[];
 	setSelectedScopes: Dispatch<SetStateAction<string[]>>;
-	scopePreset: HumanConsentPreset;
+	scopePreset: HumanConsentPreset | null;
 	setScopePreset: (preset: HumanConsentPreset) => void;
 	permissionsExpanded: boolean;
 	setPermissionsExpanded: (expanded: boolean) => void;
@@ -118,6 +119,7 @@ export function ConsentScopeGroups({
 				submitting={submitting}
 			/>
 		);
+	const presetOptions = consentPresetOptions(selectableScopes);
 	return (
 		<>
 			{!consentOptions && !optionsError ? (
@@ -135,8 +137,15 @@ export function ConsentScopeGroups({
 			) : null}
 			{selectableScopes.length > 0 ? (
 				<div className="grid gap-2">
+					{presetOptions.includes("minimal") ||
+					consentOptions?.existingScopes.length ? null : (
+						<Text role="body">
+							This application needs more than signing you in. Choose what it
+							may do.
+						</Text>
+					)}
 					<ConsentPresets
-						options={["minimal", "read", "tasks", "all", "custom"]}
+						options={presetOptions}
 						value={scopePreset}
 						disabled={submitting}
 						onChange={(preset) => {
