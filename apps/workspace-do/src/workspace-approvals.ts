@@ -809,7 +809,7 @@ export function createWorkspaceApprovals(host: Host) {
 			if (dependents.length)
 				summary += ` Also rejected because they built on it: ${dependents.map((row) => row.title).join("; ")}.`;
 		} else {
-			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. ${approval.binding}.${approval.method} (approval ${approvalId}) did not run. Do not retry this action.`;
+			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. ${approval.binding}.${approval.method} (approval ${approvalId}) did not run. Do not retry this action unless the person asks again.`;
 		}
 		approvals.saveReceipt(approvalId, { applied });
 		notifyPiApproval(approval);

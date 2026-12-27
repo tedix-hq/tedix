@@ -30,6 +30,8 @@ export const READ_ONLY_REASON = "read_only_mode";
 
 /** What one turn's approval mode needs to decide a call. */
 export interface TurnHolds {
+	/** The turn making the calls: a denial counts only while it is answered. */
+	turnId: string;
 	mode: ApprovalMode;
 	/** Other people can open the workspace, so reading a computer asks. */
 	computerReadsHeld: boolean;
@@ -106,8 +108,30 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 	}
 
 	/**
+	 * Whether the turn still answers the message whose request asked for this
+	 * receipt: the asking turn itself, or a turn that reports a decision or
+	 * continues it. A later message from a person starts a new request.
+	 */
+	private answersRequest(turnId: string, requestId: string) {
+		const [asked] = this.storage.exec<{ turn_id: string }>(
+			"SELECT turn_id FROM approvals WHERE approval_id = ?",
+			requestId,
+		);
+		if (!asked) return false;
+		const origins = (id: string) =>
+			this.storage.get<string[]>(`create-origins:${id}`) ?? [id];
+		const current = origins(turnId);
+		return (
+			asked.turn_id === turnId ||
+			origins(asked.turn_id).some((id) => current.includes(id))
+		);
+	}
+
+	/**
 	 * A receipt covers exactly one call: same resource, operation and
-	 * argument hash as the held call, and not yet consumed by a run.
+	 * argument hash as the held call, and not yet consumed by a run. A denial
+	 * also covers only the request it answered, so asking again shows a new
+	 * card.
 	 */
 	private async receiptFor(call: CallDescription, holds?: TurnHolds) {
 		// A scheduler receipt belongs to the replay of this chat's saved call,
@@ -120,14 +144,20 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 		const requestId = scoped ? holds?.approvalRequestId : undefined;
 		if (scoped && !requestId) return undefined;
 		const argsHash = await hashValue(call.args);
-		const [row] = this.storage.exec<{ request_id: string; state: string }>(
-			`SELECT request_id, state FROM approval_receipts WHERE resource = ? AND operation = ? AND args_hash = ? AND consumed = 0 ${requestId ? "AND request_id = ?" : ""} ORDER BY decided_at DESC LIMIT 1`,
-			call.resource,
-			call.operation,
-			argsHash,
-			...(requestId ? [requestId] : []),
-		);
-		return row;
+		return this.storage
+			.exec<{ request_id: string; state: string }>(
+				`SELECT request_id, state FROM approval_receipts WHERE resource = ? AND operation = ? AND args_hash = ? AND consumed = 0 ${requestId ? "AND request_id = ?" : ""} ORDER BY decided_at DESC`,
+				call.resource,
+				call.operation,
+				argsHash,
+				...(requestId ? [requestId] : []),
+			)
+			.find(
+				(row) =>
+					row.state !== "denied" ||
+					!holds ||
+					this.answersRequest(holds.turnId, row.request_id),
+			);
 	}
 
 	private async approvalState(

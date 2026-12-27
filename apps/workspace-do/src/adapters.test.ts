@@ -125,6 +125,7 @@ describe("the gate stages a person's file and Work writes in the asking modes", 
 		storage = memoryStorage(),
 	) =>
 		new SqlComplianceAdapter(storage, { writesNeedApproval: true }).under({
+			turnId: "t1",
 			mode,
 			computerReadsHeld: false,
 			personSent,
@@ -241,4 +242,47 @@ describe("the gate stages a person's file and Work writes in the asking modes", 
 			reason: STAGED_REASON,
 		});
 	});
+});
+
+test("a denial holds for the request it answered, not for a later message", async () => {
+	const values = new Map<string, unknown>();
+	const storage: WorkspaceStorage = {
+		...memoryStorage(),
+		get: <T>(key: string) => values.get(key) as T | undefined,
+	};
+	const compliance = new SqlComplianceAdapter(storage, {
+		writesNeedApproval: true,
+	});
+	const save: CallDescription = {
+		resource: "person",
+		operation: "savePriorities",
+		args: [{ text: "Ship it" }],
+		actor: { id: "u1", kind: "user", organizationId: "org1" },
+		source: { surface: "workspace_object" },
+		riskTier: "bounded_write",
+		blastRadius: "single_resource",
+	};
+	storage.run("CREATE TABLE approvals (approval_id TEXT, turn_id TEXT)");
+	storage.run("INSERT INTO approvals VALUES ('a1', 'asked')");
+	compliance.recordApproval("a1", "denied", "u1", {
+		resource: save.resource,
+		operation: save.operation,
+		argsHash: await hashValue(save.args),
+	});
+	// The turn that reports the denial still answers the same message.
+	values.set("create-origins:report", ["asked"]);
+	const verdict = async (turnId: string) =>
+		(
+			await compliance
+				.under({
+					turnId,
+					mode: "ask_for_changes",
+					computerReadsHeld: false,
+					approvedAll: () => false,
+				})
+				.check(save)
+		).verdict;
+	expect(await verdict("asked")).toBe("deny");
+	expect(await verdict("report")).toBe("deny");
+	expect(await verdict("later")).toBe("needs_approval");
 });

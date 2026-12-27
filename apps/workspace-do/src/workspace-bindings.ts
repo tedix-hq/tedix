@@ -121,6 +121,7 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 			compliance: staging
 				? stagingCompliance
 				: host.compliance.under({
+						turnId: turn.turnId,
 						mode: policy.mode,
 						computerReadsHeld: policy.shared,
 						personSent: policy.personSent,
