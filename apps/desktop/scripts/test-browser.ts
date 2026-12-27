@@ -237,13 +237,17 @@ async function test() {
 			["tester", "studio", "b".repeat(64)],
 		];
 		assert.equal(await label("offer"), "");
-		await evaluate(`{
-			const marker = document.createElement("span");
-			marker.dataset.tedixPersonBrowserChat = JSON.stringify({
-				organization: "studio", chat: "a".repeat(64), tedi: { id: "tester", name: "Iris" },
-			});
-			document.body.append(marker);
-		}`);
+		const openChat = (chat: string) =>
+			evaluate(`{
+				document.querySelector("#chat")?.remove();
+				const marker = document.createElement("span");
+				marker.id = "chat";
+				marker.dataset.tedixPersonBrowserChat = JSON.stringify({
+					organization: "studio", chat: ${JSON.stringify(chat.repeat(64))}, tedi: { id: "tester", name: "Iris" },
+				});
+				document.body.append(marker);
+			}`);
+		await openChat("a");
 		await waitFor(
 			async () => (await label("offer")) === "Let Iris use this tab",
 		);
@@ -277,7 +281,25 @@ async function test() {
 		const seen = await call(snapshot);
 		assert.match(seen, /Shared page text/);
 		assert.doesNotMatch(seen, /fixture-password/);
-		const target = JSON.parse(seen).controls[0].target;
+		// Sites often leave out the hint that a field takes a code or password.
+		await page.executeJavaScript(`
+			document.querySelector("[type=password]").type = "text";
+			document.body.insertAdjacentHTML("beforeend", '<label>Enter the 6-digit code<input name="q1"></label>');
+		`);
+		for (const index of [2, 3]) {
+			const { controls } = JSON.parse(await call(snapshot));
+			assert.equal(controls.length, 4);
+			assert.match(
+				await call({
+					action: "type",
+					tab: shared.tab,
+					target: controls[index].target,
+					text: "123456",
+				}),
+				/Request human control/,
+			);
+		}
+		const target = JSON.parse(await call(snapshot)).controls[0].target;
 		// The tedi stays on the site; the person's own input pauses it.
 		await page.executeJavaScript(
 			'location.href = "https://elsewhere.fixture.invalid/"',
@@ -320,6 +342,14 @@ async function test() {
 		assert.match(await call({ action: "close", tab: again.tab }), /stays open/);
 		assert(!privateWindow.isDestroyed());
 		await assert.rejects(call({ action: "snapshot", tab: again.tab }));
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
+		await openChat("b");
+		await waitFor(async () => (await list()).length === 0);
+		assert.deepEqual(await list(...strangers[2]!), []);
+		// In Tedix itself a tedi could approve its own requests.
+		await enterAddress(privateWindow, "https://studio.os.tedix.dev/work");
+		await waitFor(async () => (await label("offer")) === "");
 	}
 	await clickProfile("default");
 	await waitFor(() =>

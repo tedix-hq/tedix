@@ -80,10 +80,25 @@ export function startDesktopBrowser(
 		if (marker && server?.listening)
 			try {
 				chat = BrowserChatSchema.parse(JSON.parse(marker));
+				// The name goes into a question, so it must not reshape it.
+				chat.tedi.name = chat.tedi.name
+					.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\s]+/gu, " ")
+					.trim()
+					.slice(0, 80);
+				if (!chat.tedi.name) chat = null;
 			} catch {
 				// An older or newer page: nothing to share with.
 			}
 		for (const tab of personTabs.values()) tab.setChat(chat);
+	}
+	// Signing out or opening another organization leaves the chats behind.
+	let osOrigin: string | undefined;
+	function followOsPage(contents: Electron.WebContents | undefined) {
+		if (!contents || contents.isDestroyed()) return;
+		const origin = URL.parse(contents.getURL())?.origin;
+		if (origin === osOrigin) return;
+		osOrigin = origin;
+		for (const tab of personTabs.values()) tab.leaveChat();
 	}
 	let stopped = false;
 	// Checks in a row without room, so an opening panel does not flash a notice.
@@ -97,6 +112,7 @@ export function startDesktopBrowser(
 		let agentSlot: Electron.Rectangle | null = null;
 		let personSlot: Electron.Rectangle | null = null;
 		let cramped = false;
+		followOsPage(contents);
 		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
 			offerChat(null);
 		if (
@@ -117,7 +133,7 @@ export function startDesktopBrowser(
 			const data = (await contents
 				.executeJavaScriptInIsolatedWorld(102, [
 					{
-						code: `(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2})`,
+						code: `(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2}, ${snapshot.length < personTabs.size})`,
 					},
 				])
 				.catch(() => null)) as ReturnType<typeof readBrowserDock> | null;

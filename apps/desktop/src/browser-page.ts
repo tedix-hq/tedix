@@ -11,7 +11,48 @@ export function operatePage(
 	const state = globalThis as typeof globalThis & {
 		targets?: Map<string, HTMLElement>;
 		epoch?: number;
+		/** Password fields seen so far: a page can show one as ordinary text. */
+		passwords?: WeakSet<Element>;
 	};
+	const passwords = (state.passwords ??= new WeakSet());
+	for (const node of document.querySelectorAll("input[type=password]"))
+		passwords.add(node);
+	/** Whether a field takes a password, a one-time code or card details. */
+	function secret(node: HTMLInputElement | HTMLTextAreaElement) {
+		const words = [
+			node.name,
+			node.id,
+			node.placeholder,
+			node.getAttribute("autocomplete"),
+			node.getAttribute("aria-label"),
+			...(node.getAttribute("aria-labelledby") ?? "")
+				.split(/\s+/)
+				.map((id) => id && document.getElementById(id)?.textContent),
+			...Array.from(node.labels ?? [], (label) => label.textContent),
+		]
+			.join(" ")
+			.replace(/([a-z])([A-Z])/g, "$1 $2")
+			.replace(/[\s_.:-]+/g, " ")
+			.toLowerCase();
+		const short = node.maxLength > 0 && node.maxLength <= 10;
+		return (
+			passwords.has(node) ||
+			node.maxLength === 1 ||
+			getComputedStyle(node).getPropertyValue("-webkit-text-security") !==
+				"none" ||
+			/passw|passphrase|passcode|kennwort|one ?time|einmal|\bt?otp|\bpin\b|\btan\b|\b[2m]fa\b|two ?factor|\bcc (number|csc|exp|name|type|given|family|additional)|card ?number|kartennummer|\bcv[cv]|\bcsc\b/.test(
+				words,
+			) ||
+			/(verif\w*|security|auth\w*|confirm\w*|log ?in|sign ?in|sms|access|backup|recovery|digit|enter( the| your)?) ?code|(sicherheits|bestätigungs|verifizierungs|anmelde|zugangs)-?code/.test(
+				words,
+			) ||
+			(/code\b/.test(words) &&
+				(short || node.inputMode === "numeric") &&
+				!/zip|post|promo|coupon|discount|voucher|gift|country|area|dial/.test(
+					words,
+				))
+		);
+	}
 	const visible = (node: HTMLElement) =>
 		node.isConnected &&
 		node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
@@ -79,7 +120,7 @@ export function operatePage(
 				["email", "text", "url", "search", "tel"].includes(node.type))
 		) ||
 		node.readOnly ||
-		/password|one-time-code|cc-/.test(node.autocomplete)
+		secret(node)
 	)
 		return "Request human control for this field";
 	node.value = action.text;

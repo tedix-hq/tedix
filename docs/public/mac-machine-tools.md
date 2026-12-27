@@ -151,7 +151,12 @@ file changes and commands turned on.
 - **Take control** pauses the tedi. So does clicking or typing in the page, or
   using the address bar. Choose **Hand back** when you are done.
 - **Stop** ends the tedi's access. The tab stays open for you.
-- Access also ends when you close the tab, or after 30 minutes.
+- Access also ends when you open another chat, sign out, close the tab or quit
+  Tedix, and after 30 minutes. It stays on while the Tedix window is hidden.
+
+The tedi can read the page but not fill in passwords, one-time codes or card
+details; it asks you to take control for those. Tedix's own pages cannot be
+shared, so a tedi cannot approve its own requests.
 
 A new chat can take a tab once you have sent its first message.
 

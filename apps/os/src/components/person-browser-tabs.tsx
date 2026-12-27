@@ -23,6 +23,8 @@ type Snapshot = {
 	tabs: BrowserTab[];
 	/** The panel has no room for the page. Older desktop apps never say so. */
 	cramped?: boolean;
+	/** A tab is open in its own window. Older desktop apps never say so. */
+	floating?: boolean;
 };
 
 export function usePersonBrowserTabs() {
@@ -43,6 +45,7 @@ export function usePersonBrowserTabs() {
 		tabs: snapshot?.tabs ?? [],
 		selected: snapshot?.selected ?? null,
 		cramped: snapshot?.cramped ?? false,
+		floating: snapshot?.floating ?? false,
 	};
 }
 
@@ -128,13 +131,14 @@ export function PersonBrowserChat(chat: {
 	/** Null when the workspace's default tedi answers. */
 	tediId: string | null;
 }) {
-	const { selected } = usePersonBrowserTabs();
+	const { selected, floating } = usePersonBrowserTabs();
+	const open = selected !== null || floating;
 	const read = useQuery({
 		...osQuery.machines.browserChat.queryOptions({ input: chat }),
-		enabled: selected !== null,
+		enabled: open,
 		staleTime: 60_000,
 	});
-	return read.data && selected !== null ? (
+	return read.data && open ? (
 		<span hidden data-tedix-person-browser-chat={JSON.stringify(read.data)} />
 	) : null;
 }

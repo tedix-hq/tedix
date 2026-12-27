@@ -23,6 +23,8 @@ export function readBrowserDock(
 	selected: number | null,
 	tabs: PersonTab[],
 	cramped: boolean,
+	/** Person tabs in their own window; the open chat matters to them too. */
+	floating: boolean,
 ) {
 	const world = globalThis as typeof globalThis & {
 		browserDockActions?: string[];
@@ -57,7 +59,7 @@ export function readBrowserDock(
 	}
 	const root = document.documentElement;
 	root.toggleAttribute("data-tedix-desktop-browser", live);
-	const snapshot = JSON.stringify({ selected, tabs, cramped });
+	const snapshot = JSON.stringify({ selected, tabs, cramped, floating });
 	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
 		root.setAttribute("data-tedix-person-browser", snapshot);
 
@@ -71,6 +73,8 @@ export function readBrowserDock(
 			!el.contains(document.elementFromPoint(x + width / 2, y + 8));
 		return { x, y, width, height, covered };
 	}
+	// Two names would leave open which chat the person means.
+	const chats = document.querySelectorAll("[data-tedix-person-browser-chat]");
 	return {
 		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,
 		personSlot:
@@ -83,9 +87,10 @@ export function readBrowserDock(
 		actions: world.browserDockActions.splice(0),
 		/** The open chat a tab can be shared with, as the page names it. */
 		chat:
-			document
-				.querySelector("[data-tedix-person-browser-chat]")
-				?.getAttribute("data-tedix-person-browser-chat")
-				?.slice(0, 2000) ?? null,
+			chats.length === 1
+				? chats[0]!
+						.getAttribute("data-tedix-person-browser-chat")!
+						.slice(0, 2000)
+				: null,
 	};
 }

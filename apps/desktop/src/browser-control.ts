@@ -43,7 +43,8 @@ export function controlPage(
 	page.on("before-input-event", onKey);
 	page.on("before-mouse-event", onMouse);
 	function transfer() {
-		if (busy || (human && !onSite())) return;
+		// Taking control never waits for the tedi's step in progress.
+		if (human && !onSite()) return;
 		human = !human;
 		epoch = ++epochs;
 		host.onTransfer();
@@ -72,12 +73,16 @@ export function controlPage(
 			}
 			if (!onSite()) return "Outside approved site";
 			busy = true;
+			const started = epoch;
 			try {
 				const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch})`;
 				const result = (await page.executeJavaScriptInIsolatedWorld(101, [
 					{ code },
 				])) as string;
-				return ended ? "The person ended your access to this tab." : result;
+				if (ended) return "The person ended your access to this tab.";
+				return started === epoch
+					? result
+					: "Paused for human control. Wait for handback.";
 			} finally {
 				busy = false;
 			}

@@ -1,6 +1,10 @@
 export const isOsHost = (host: string): boolean =>
 	/^([a-z0-9-]+\.)?os\.tedix\.dev$/.test(host);
 
+/** Tedix pages where a person is signed in and approves what agents may do. */
+export const isTedixSignInHost = (host: string): boolean =>
+	isOsHost(host.replace(/\.$/, "")) || /^auth\.tedix\.dev\.?$/.test(host);
+
 export function isOsPage(url: string): boolean {
 	const target = URL.parse(url);
 	return target?.protocol === "https:" && isOsHost(target.host);

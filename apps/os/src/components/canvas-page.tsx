@@ -59,6 +59,13 @@ export function CanvasPage({
 		sideChatSheet,
 	} = useCanvasPageState(requestedWorkspaceId);
 
+	// Until the list names the chat, its tedi is unknown, not the default one.
+	const openConversation = chat.conversationListOpen
+		? undefined
+		: stage.chatConversations.find(
+				({ id }) => id === header.activeConversationId,
+			);
+
 	return (
 		<AppRuntimeDraftProvider scope={workspaceId ?? "none"}>
 			<WorkspaceChatFocusProvider scope={workspaceId} activeAppId={activeAppId}>
@@ -71,17 +78,11 @@ export function CanvasPage({
 							{...surface}
 						>
 							<CanvasHeader {...header} />
-							{workspaceId &&
-							header.activeConversationId &&
-							!chat.conversationListOpen ? (
+							{workspaceId && openConversation ? (
 								<PersonBrowserChat
 									workspaceId={workspaceId}
-									conversationId={header.activeConversationId}
-									tediId={
-										stage.chatConversations.find(
-											({ id }) => id === header.activeConversationId,
-										)?.tediId ?? null
-									}
+									conversationId={openConversation.id}
+									tediId={openConversation.tediId ?? null}
 								/>
 							) : null}
 							<div

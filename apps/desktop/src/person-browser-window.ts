@@ -7,6 +7,7 @@ import {
 	guardBrowserNavigation,
 	secureBrowserUrl,
 } from "./browser-surface";
+import { isTedixSignInHost } from "./navigation";
 
 const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
@@ -108,7 +109,11 @@ export function openPersonBrowser(
 	// The person is asked once for each site and chat while the tab is open.
 	const approved = new Set<string>();
 	let shareRow = false;
-	const siteOrigin = () => secureBrowserUrl(page.getURL())?.origin;
+	/** The site a tedi may be given. In Tedix it could approve its own requests. */
+	function siteOrigin() {
+		const url = secureBrowserUrl(page.getURL());
+		return url && !isTedixSignInHost(url.hostname) ? url.origin : undefined;
+	}
 
 	function layoutToolbar() {
 		surface.setToolbarHeight(
@@ -154,6 +159,11 @@ export function openPersonBrowser(
 		showStatus(message);
 	}
 	win.once("closed", () => endShare());
+	function leaveChat() {
+		endShare(
+			`${share?.chat.tedi.name} can no longer use this tab: you left its chat.`,
+		);
+	}
 	/** Pauses the tedi before the person moves the page. */
 	function takeControl() {
 		if (share && !share.control.human) share.control.transfer();
@@ -170,8 +180,8 @@ export function openPersonBrowser(
 			const answer = await dialog
 				.showMessageBox(win, {
 					type: "question",
-					message: `Let ${name} use this tab on ${origin}?`,
-					detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop ends its access.`,
+					message: `Let “${name}” use this tab on ${origin}?`,
+					detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop, or opening another chat, ends its access.`,
 					buttons: ["Cancel", "Let it use this tab"],
 					defaultId: 0,
 					cancelId: 0,
@@ -184,6 +194,10 @@ export function openPersonBrowser(
 		}
 		if (siteOrigin() !== origin) {
 			showStatus("The page moved to another site. Share it again.");
+			return;
+		}
+		if (chat?.chat !== offered.chat) {
+			showStatus("Another chat is open now. Share the tab again.");
 			return;
 		}
 		const { name } = offered.tedi;
@@ -243,7 +257,11 @@ export function openPersonBrowser(
 		const url = secureBrowserUrl(value);
 		return Boolean(url && (!share || share.control.allows(url)));
 	});
-	page.on("did-navigate", updateAddress);
+	page.on("did-navigate", () => {
+		// A load that began before the share can still end on another site.
+		if (share && !share.control.onSite()) takeControl();
+		updateAddress();
+	});
 	page.on("did-navigate-in-page", updateAddress);
 	page.on("did-stop-loading", updateAddress);
 	page.on("did-fail-load", (_event, code, _description, _url, main) => {
@@ -387,10 +405,13 @@ export function openPersonBrowser(
 
 	return {
 		close,
-		/** Names the chat this tab can be shared with; a running share keeps its own. */
+		/** The person signed out or moved to another organization. */
+		leaveChat,
+		/** Names the open chat. Opening another one ends a running share. */
 		setChat(next: BrowserChat | null) {
 			if (!ready || JSON.stringify(next) === JSON.stringify(chat)) return;
 			chat = next;
+			if (share && next && next.chat !== share.chat.chat) leaveChat();
 			renderShare();
 		},
 		/** The tab as its tedi reaches it; null while it is shared with nobody. */
