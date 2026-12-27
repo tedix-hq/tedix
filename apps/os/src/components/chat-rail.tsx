@@ -18,6 +18,8 @@ import type { ChatRailControls } from "./chat-reading-context";
 
 const WIDTH_KEY = "tedix-chat-rail-width";
 const DOCK_KEY = "tedix-chat-browser-docked";
+const OPEN_KEY = "tedix-chat-rail-open";
+const DEFAULT_WIDTH = 480;
 const MIN_WIDTH = 360;
 
 type Tab = "browser" | "side";
@@ -64,9 +66,15 @@ export function useChatRail({
 	const [browserDocked, setBrowserDocked] = useState(
 		() => stored(DOCK_KEY) === "docked",
 	);
-	const [open, setOpen] = useState(false);
+	const [open, setOpenState] = useState(() => stored(OPEN_KEY) === "open");
+	const setOpen = (next: boolean) => {
+		setOpenState(next);
+		store(OPEN_KEY, next ? "open" : "closed");
+	};
 	const [active, setActive] = useState<Tab>("browser");
-	const [width, setWidth] = useState(() => Number(stored(WIDTH_KEY)) || 480);
+	const [width, setWidth] = useState(
+		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
+	);
 	const drag = useRef<{ id: number; x: number; width: number } | null>(null);
 	const sideShown = Boolean(sideChat?.open);
 	// A side chat that opens, or a docked browser that starts, comes forward.
@@ -80,6 +88,27 @@ export function useChatRail({
 		setOpen(true);
 		setActive("browser");
 	}, [browserDocked, browserLive]);
+	// Option-Command-B (Ctrl-Alt-B elsewhere) shows or hides the panel.
+	useEffect(() => {
+		if (!desktop) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (
+				event.defaultPrevented ||
+				!(event.metaKey || event.ctrlKey) ||
+				!event.altKey ||
+				event.shiftKey ||
+				event.code !== "KeyB"
+			)
+				return;
+			event.preventDefault();
+			setOpenState((current) => {
+				store(OPEN_KEY, current ? "closed" : "open");
+				return !current;
+			});
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [desktop]);
 	const dockBrowser = (docked: boolean) => {
 		setBrowserDocked(docked);
 		store(DOCK_KEY, docked ? "docked" : "floating");
@@ -114,6 +143,10 @@ export function useChatRail({
 			),
 		);
 	};
+	const addBrowser = () => dockBrowser(true);
+	const canAddSideChat = Boolean(sideChat || onNewSideChat) && !sideShown;
+	const addSideChat = () =>
+		sideChat ? sideChat.onOpenChange(true) : onNewSideChat?.();
 	const panel = (
 		<aside
 			aria-label="Side panel"
@@ -135,6 +168,10 @@ export function useChatRail({
 				onLostPointerCapture={() => {
 					drag.current = null;
 					store(WIDTH_KEY, String(width));
+				}}
+				onDoubleClick={() => {
+					setWidth(DEFAULT_WIDTH);
+					store(WIDTH_KEY, String(DEFAULT_WIDTH));
 				}}
 			/>
 			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2">
@@ -193,21 +230,11 @@ export function useChatRail({
 						<Plus aria-hidden />
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start">
-						<DropdownMenuItem
-							disabled={browserDocked}
-							onClick={() => dockBrowser(true)}
-						>
+						<DropdownMenuItem disabled={browserDocked} onClick={addBrowser}>
 							<Monitor aria-hidden />
 							Browser
 						</DropdownMenuItem>
-						<DropdownMenuItem
-							disabled={
-								sideShown || !(sideChat ? sideChat.onOpenChange : onNewSideChat)
-							}
-							onClick={() =>
-								sideChat ? sideChat.onOpenChange(true) : onNewSideChat?.()
-							}
-						>
+						<DropdownMenuItem disabled={!canAddSideChat} onClick={addSideChat}>
 							<ChatCircleDots aria-hidden />
 							Side chat
 						</DropdownMenuItem>
@@ -252,13 +279,27 @@ export function useChatRail({
 				</div>
 			) : null}
 			{tabs.length === 0 ? (
-				<Text
-					className="grid flex-1 place-items-center p-6 text-center"
-					role="caption"
-					tone="secondary"
-				>
-					Add a browser or a side chat with the plus button.
-				</Text>
+				<div className="grid flex-1 place-content-center justify-items-center gap-3 p-6 text-center">
+					<Text role="caption" tone="secondary">
+						Watch the browser while it works, or ask something on the side
+						without interrupting this chat.
+					</Text>
+					<div className="flex gap-2">
+						<Button size="sm" variant="secondary" onClick={addBrowser}>
+							<Monitor aria-hidden />
+							Browser
+						</Button>
+						<Button
+							disabled={!canAddSideChat}
+							size="sm"
+							variant="secondary"
+							onClick={addSideChat}
+						>
+							<ChatCircleDots aria-hidden />
+							Side chat
+						</Button>
+					</div>
+				</div>
 			) : null}
 		</aside>
 	);

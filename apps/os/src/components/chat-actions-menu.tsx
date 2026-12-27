@@ -1,4 +1,4 @@
-import { DotsThree, Info } from "@phosphor-icons/react";
+import { DotsThree, Info, SidebarSimple } from "@phosphor-icons/react";
 import { type ReactNode, useContext } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -22,60 +22,67 @@ export function ChatActionsMenu({
 }) {
 	const reading = useContext(ChatReadingContext);
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<Button
-						ref={showDetails ? reading?.detailsTrigger : undefined}
-						aria-label="Conversation actions"
-						size="icon-sm"
-						variant="ghost"
-					/>
-				}
-			>
-				<DotsThree aria-hidden />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
-				{reading ? (
-					<>
-						{showDetails ? (
-							<DropdownMenuItem
-								onClick={() => reading.setDetailsOpen(!reading.detailsOpen)}
+		<>
+			{reading?.rail ? (
+				<Button
+					aria-label="Side panel"
+					aria-pressed={reading.rail.open}
+					title="Side panel (⌥⌘B)"
+					onClick={() => reading.rail?.setOpen(!reading.rail.open)}
+					size="icon-sm"
+					variant="ghost"
+				>
+					<SidebarSimple aria-hidden mirrored />
+				</Button>
+			) : null}
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<Button
+							ref={showDetails ? reading?.detailsTrigger : undefined}
+							aria-label="Conversation actions"
+							size="icon-sm"
+							variant="ghost"
+						/>
+					}
+				>
+					<DotsThree aria-hidden />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					{reading ? (
+						<>
+							{showDetails ? (
+								<DropdownMenuItem
+									onClick={() => reading.setDetailsOpen(!reading.detailsOpen)}
+								>
+									<Info aria-hidden />
+									{reading.detailsOpen ? "Close chat details" : "Chat details"}
+								</DropdownMenuItem>
+							) : null}
+							<DropdownMenuRadioGroup
+								value={reading.wide ? "wide" : "standard"}
+								onValueChange={(value) => reading.setWide(value === "wide")}
 							>
-								<Info aria-hidden />
-								{reading.detailsOpen ? "Close chat details" : "Chat details"}
-							</DropdownMenuItem>
-						) : null}
-						<DropdownMenuRadioGroup
-							value={reading.wide ? "wide" : "standard"}
-							onValueChange={(value) => reading.setWide(value === "wide")}
-						>
-							<DropdownMenuRadioItem value="standard">
-								Standard reading width
-								<DropdownMenuRadioItemIndicator />
-							</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="wide">
-								Wide reading width
-								<DropdownMenuRadioItemIndicator />
-							</DropdownMenuRadioItem>
-						</DropdownMenuRadioGroup>
-						{reading.rail ? (
-							<DropdownMenuItem
-								onClick={() => reading.rail?.setOpen(!reading.rail.open)}
-							>
-								{reading.rail.open ? "Close side panel" : "Side panel"}
-							</DropdownMenuItem>
-						) : null}
-						{reading.onResumeSideChat ? (
-							<DropdownMenuItem onClick={reading.onResumeSideChat}>
-								Resume side chat
-							</DropdownMenuItem>
-						) : null}
-						{children ? <DropdownMenuSeparator /> : null}
-					</>
-				) : null}
-				{children}
-			</DropdownMenuContent>
-		</DropdownMenu>
+								<DropdownMenuRadioItem value="standard">
+									Standard reading width
+									<DropdownMenuRadioItemIndicator />
+								</DropdownMenuRadioItem>
+								<DropdownMenuRadioItem value="wide">
+									Wide reading width
+									<DropdownMenuRadioItemIndicator />
+								</DropdownMenuRadioItem>
+							</DropdownMenuRadioGroup>
+							{reading.onResumeSideChat ? (
+								<DropdownMenuItem onClick={reading.onResumeSideChat}>
+									Resume side chat
+								</DropdownMenuItem>
+							) : null}
+							{children ? <DropdownMenuSeparator /> : null}
+						</>
+					) : null}
+					{children}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</>
 	);
 }
