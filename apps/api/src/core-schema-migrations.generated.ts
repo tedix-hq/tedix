@@ -209,4 +209,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261226190000_memory-recallable-vector-gin",
 	"20261227110050_archive-reflected-approval-receipts",
 	"20261227132716_inbox-projectless-checks",
+	"20261227181704_backfill-member-canonical-users",
 ];
