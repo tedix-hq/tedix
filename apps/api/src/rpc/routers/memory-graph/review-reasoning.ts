@@ -10,10 +10,7 @@ import {
 	getFactById,
 	recordFactUsage,
 } from "@tedix/db/queries/memory-graph/facts";
-import {
-	searchFacts,
-	searchFactsWithVisibility,
-} from "@tedix/db/queries/memory-graph/fact-search";
+import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
@@ -122,12 +119,17 @@ const synthesize = authed.synthesize
 			{ organizationId: orgId },
 			input.domain,
 		);
-		const facts = await searchFacts(context.db, {
-			organizationId: orgId,
-			domainId: domain.id,
-			includeArchived: false,
-			limit: 200,
-		});
+		// The caller reads as itself: org and shared facts, plus a tedi's own
+		// private ones.
+		const { tediId } = context;
+		const facts = (
+			await searchFactsWithVisibility(context.db, {
+				organizationId: orgId,
+				visibilityTediId: tediId,
+				domainId: domain.id,
+				limit: 200,
+			})
+		).filter((fact) => isMemorySearchFactEligible(fact, { orgId, tediId }));
 
 		// Group by fact type
 		const grouped: Record<string, typeof facts> = {};

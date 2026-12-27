@@ -32,7 +32,7 @@ import {
 	listRecentRevisions,
 	rollbackRevision,
 } from "./memory-graph/revision-rollback";
-import { link, opine } from "./memory-graph/review-reasoning";
+import { link, opine, synthesize } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
 import { search } from "./memory-graph/memory-search";
 import { optimizeBacklog } from "./memory-graph/graph-optimize-backlog";
@@ -53,6 +53,77 @@ vi.mock("../../services/jev-memory-policy", () => ({
 vi.mock("../../services/jev-judgment", () => ({
 	executeJevJudgment: memoryJudgment.execute,
 }));
+
+it("summarizes a domain only from facts the caller may read", async () => {
+	const { db } = await migratedCoreFixture();
+	const organizationId = "00000000-0000-4000-8000-000000000502";
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "calling-tedi");
+	await seedCoreTedi(db, organizationId, "other-tedi");
+	await db
+		.insert(memoryDomains)
+		.values({ id: "harvest", organizationId, name: "harvest" });
+	const confirmed = {
+		organizationId,
+		domainId: "harvest",
+		factType: "decision",
+		reviewStatus: "confirmed",
+	} as const;
+	await db.insert(memoryFacts).values([
+		{
+			...confirmed,
+			id: "org-fact",
+			content: "Pick apples in September.",
+			visibility: "org",
+		},
+		{
+			...confirmed,
+			id: "own-fact",
+			tediId: "calling-tedi",
+			content: "Own private note.",
+			visibility: "private",
+		},
+		{
+			...confirmed,
+			id: "other-tedi-fact",
+			tediId: "other-tedi",
+			content: "Private note of another tedi.",
+			visibility: "private",
+		},
+		{
+			...confirmed,
+			id: "other-person-lesson",
+			content: "Private lesson of another person.",
+			visibility: "private",
+			metadata: { learningFeed: { ownerUserId: "another-person" } },
+		},
+	]);
+	const summarize = (tediId?: string) =>
+		createRouterClient(synthesize, {
+			context: {
+				db,
+				organizationId,
+				tediId,
+				authType: "user",
+				userId: "operator",
+				user: { sub: "operator", permissions: ["tedis:read"] },
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as CloudflareEnv,
+				url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+			} as BaseContext,
+			// Naming another tedi must not borrow its private facts.
+		})({ domain: "harvest", tediId: "other-tedi" });
+
+	const person = await summarize();
+	expect(person.factCount).toBe(1);
+	expect(person.narrative).toContain("Pick apples in September.");
+	expect(person.narrative).not.toContain("rivate");
+
+	const tedi = await summarize("calling-tedi");
+	expect(tedi.factCount).toBe(2);
+	expect(tedi.narrative).toContain("Own private note.");
+	expect(tedi.narrative).not.toContain("another");
+});
 
 it("only links facts visible to the calling tedi", async () => {
 	const sqlite = await migratedCoreFixture();
