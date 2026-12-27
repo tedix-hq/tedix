@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { BrowserWindow, WebContentsView } from "electron";
+import type { BrowserWindow } from "electron";
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { operatePage } from "./browser-page";
+import {
+	createBrowserSurface,
+	guardBrowserNavigation,
+	secureBrowserUrl,
+} from "./browser-surface";
 
 const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>body{margin:0;background:#19191c;color:white;font:13px system-ui;display:flex;align-items:center;gap:8px;padding:0 10px;height:48px;-webkit-app-region:drag}
@@ -17,118 +22,19 @@ export async function openBrowserWindow(
 	keepSignIns = false,
 ) {
 	const origin = new URL(url).origin;
-	const bounds = parent.getContentBounds();
-	const width = Math.min(560, bounds.width),
-		height = Math.min(420, bounds.height);
-	const prefs = {
-		sandbox: true,
-		contextIsolation: true,
-		nodeIntegration: false,
-		devTools: false,
-		disableDialogs: true,
-	};
-	const win = new BrowserWindow({
+	let human = false;
+	let busy = false;
+	let epoch = 0;
+	const { win, page, close, place } = createBrowserSurface(
 		parent,
-		frame: false,
-		show: false,
-		width,
-		height,
-		minWidth: 380,
-		minHeight: 220,
-		x: bounds.x + bounds.width - width - 10,
-		y: bounds.y + bounds.height - height - 10,
-		webPreferences: { ...prefs, partition: randomUUID() },
-	});
-	const view = new WebContentsView({
-		webPreferences: {
-			...prefs,
-			partition: keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
-		},
-	});
-	const page = view.webContents;
-	const session = page.session;
-	session.setPermissionCheckHandler(() => false);
-	session.setPermissionRequestHandler((_contents, _permission, callback) =>
-		callback(false),
+		keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
+		onClose,
 	);
-	session.on("will-download", (event) => event.preventDefault());
-	page.setWindowOpenHandler(() => ({ action: "deny" }));
-	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-	win.contentView.addChildView(view);
-	function layout() {
-		const [w, h] = win.getContentSize();
-		view.setBounds({ x: 0, y: 48, width: w!, height: h! - 48 });
-	}
-	layout();
-	win.on("resize", layout);
-	let docked = false;
-	function place(slot: Electron.Rectangle | null) {
-		if (win.isDestroyed() || parent.isDestroyed()) return;
-		if (docked !== Boolean(slot)) {
-			docked = Boolean(slot);
-			if (win.isMaximized()) win.unmaximize();
-			if (win.isMinimized()) win.restore();
-			win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
-			win.setResizable(!docked);
-			win.setMinimizable(!docked);
-			win.setMaximizable(!docked);
-			win.setHasShadow(!docked);
-			void win.webContents
-				.executeJavaScript(
-					`document.body.classList.toggle("docked", ${docked})`,
-				)
-				.catch(close);
-			if (!slot) {
-				const area = parent.getContentBounds();
-				win.setBounds({
-					x: area.x + area.width - width - 10,
-					y: area.y + area.height - height - 10,
-					width,
-					height,
-				});
-			}
-		}
-		if (!slot) return;
-		const current = win.getBounds();
-		if (
-			current.x !== slot.x ||
-			current.y !== slot.y ||
-			current.width !== slot.width ||
-			current.height !== slot.height
-		)
-			win.setBounds(slot);
-	}
-	let human = false,
-		busy = false,
-		epoch = 0;
-	const close = () => {
-		if (!win.isDestroyed()) win.destroy();
-	};
-	parent.once("closed", close);
 	const timer = setTimeout(close, 30 * 60_000);
-	win.once("closed", () => {
-		parent.off("closed", close);
-		clearTimeout(timer);
-		onClose();
-		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
-		if (!keepSignIns) void session.clearStorageData().catch(() => {});
-	});
-	page.once("render-process-gone", close);
-	page.once("destroyed", close);
-	const allowed = (value: string) => {
-		const next = URL.parse(value);
-		return (
-			next?.protocol === "https:" &&
-			!next.username &&
-			!next.password &&
-			(human || next.origin === origin)
-		);
-	};
-	page.on("will-navigate", (event, destination) => {
-		if (!allowed(destination)) event.preventDefault();
-	});
-	page.on("will-redirect", (event, destination, _inPlace, main) => {
-		if (main && !allowed(destination)) event.preventDefault();
+	win.once("closed", () => clearTimeout(timer));
+	guardBrowserNavigation(page, (value) => {
+		const next = secureBrowserUrl(value);
+		return Boolean(next && (human || next.origin === origin));
 	});
 	page.on("before-input-event", (event) => {
 		if (!human) event.preventDefault();
@@ -168,12 +74,12 @@ export async function openBrowserWindow(
 				transfer();
 				break;
 			case "https://controls.invalid/size":
-				if (docked) break;
+				if (!win.isResizable()) break;
 				if (win.isMaximized()) win.unmaximize();
 				else win.maximize();
 				break;
 			case "https://controls.invalid/min":
-				if (!docked) win.minimize();
+				if (win.isMinimizable()) win.minimize();
 				break;
 			case "https://controls.invalid/close":
 				close();

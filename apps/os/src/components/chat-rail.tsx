@@ -21,6 +21,12 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import type { ChatRailControls } from "./chat-reading-context";
+import {
+	PersonBrowserMenu,
+	PersonBrowserSlot,
+	PersonBrowserTab,
+	usePersonBrowserTabs,
+} from "./person-browser-tabs";
 
 const WIDTH_KEY = "tedix-chat-rail-width";
 const DOCK_KEY = "tedix-chat-browser-docked";
@@ -96,7 +102,15 @@ export function useChatRail({
 	useEffect(() => {
 		if (macLive && stored(DOCK_KEY) !== "floating") setBrowserDocked(true);
 	}, [macLive]);
-	const [active, setActive] = useState<"browser" | "side">("browser");
+	const [active, setActive] = useState<"browser" | "side" | "person">(
+		"browser",
+	);
+	const personBrowser = usePersonBrowserTabs();
+	useEffect(() => {
+		if (personBrowser.selected === null) return;
+		setOpen(true);
+		setActive("person");
+	}, [personBrowser.selected]);
 	const [width, setWidth] = useState(
 		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
 	);
@@ -147,8 +161,13 @@ export function useChatRail({
 		...(browserDocked ? (["browser"] as const) : []),
 		...(sideChat?.tabs.map((tab) => tab.id) ?? []),
 	];
+	const personShown = active === "person" ? personBrowser.selected : null;
 	const shown =
-		active === "browser" && browserDocked ? "browser" : (sideShown ?? tabs[0]);
+		personShown !== null
+			? undefined
+			: active === "browser" && browserDocked
+				? "browser"
+				: (sideShown ?? tabs[0]);
 	const controls: ChatRailControls = {
 		browserTarget: open && browserDocked && !macLive ? browserTarget : null,
 		browserDocked,
@@ -203,6 +222,14 @@ export function useChatRail({
 					aria-label="Side panel tabs"
 					className="flex min-w-0 items-center gap-1 overflow-x-auto"
 				>
+					{personBrowser.tabs.map((tab) => (
+						<PersonBrowserTab
+							key={tab.key}
+							tab={tab}
+							active={tab.key === personShown}
+							onSelect={() => setActive("person")}
+						/>
+					))}
 					{tabs.map((tab) => (
 						<span
 							key={tab}
@@ -266,10 +293,13 @@ export function useChatRail({
 						<Plus aria-hidden />
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start">
-						<DropdownMenuItem disabled={browserDocked} onClick={addBrowser}>
-							<Monitor aria-hidden />
-							Browser
-						</DropdownMenuItem>
+						<PersonBrowserMenu available={personBrowser.available} />
+						{browserLive && !browserDocked ? (
+							<DropdownMenuItem onClick={addBrowser}>
+								<Monitor aria-hidden />
+								Dock Tedi browser
+							</DropdownMenuItem>
+						) : null}
 						<DropdownMenuItem disabled={!onNewSideChat} onClick={onNewSideChat}>
 							<ChatCircleDots aria-hidden />
 							Side chat
@@ -318,6 +348,9 @@ export function useChatRail({
 					</Text>
 				)}
 			</div>
+			{personShown !== null && open ? (
+				<PersonBrowserSlot selected={personShown} />
+			) : null}
 			{sideChat?.active ? (
 				<div
 					role="tabpanel"
@@ -328,17 +361,13 @@ export function useChatRail({
 					{sideChat.body}
 				</div>
 			) : null}
-			{tabs.length === 0 ? (
+			{tabs.length === 0 && personBrowser.tabs.length === 0 ? (
 				<div className="grid flex-1 place-content-center justify-items-center gap-3 p-6 text-center">
 					<Text role="caption" tone="secondary">
 						Watch the browser while it works, or ask something on the side
 						without interrupting this chat.
 					</Text>
 					<div className="flex gap-2">
-						<Button size="sm" variant="secondary" onClick={addBrowser}>
-							<Monitor aria-hidden />
-							Browser
-						</Button>
 						<Button
 							disabled={!onNewSideChat}
 							size="sm"

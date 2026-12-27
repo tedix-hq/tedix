@@ -8,6 +8,8 @@ import {
 	BrowserCallSchema,
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { readBrowserDock } from "./browser-dock-document";
+import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow } from "./browser-window";
 import { isOsPage } from "./navigation";
 
@@ -18,6 +20,7 @@ export function startDesktopBrowser(
 		settingsView?: Electron.WebContentsView;
 	},
 	log: (message: string) => void,
+	{ enableAgentSocket = true, allowsPage = isOsPage } = {},
 ) {
 	const path = join(homedir(), browserSocketName);
 	const tabs = new Map<
@@ -29,68 +32,135 @@ export function startDesktopBrowser(
 			browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		}
 	>();
-	// Only the newest tab occupies the slot. The OS learns only whether any exist.
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Person tabs never enter the registry used by the agent socket.
+	const personTabs = new Map<number, ReturnType<typeof openPersonBrowser>>();
+	let nextKey = 0;
+	let selected: number | null = null;
+	function updateSelection(preferred?: number) {
+		const docked = [...personTabs].filter(([, tab]) => !tab.floating);
+		selected = preferred ?? docked.at(-1)?.[0] ?? null;
+	}
+	function personAction(parent: BrowserWindow, action: string) {
+		if (action === "default" || action === "private") {
+			const key = ++nextKey;
+			const tab = openPersonBrowser(
+				parent,
+				action === "private",
+				() => {
+					personTabs.delete(key);
+					if (selected === key) updateSelection();
+				},
+				() => {
+					if (!tab.floating) updateSelection(key);
+					else if (selected === key) updateSelection();
+				},
+			);
+			personTabs.set(key, tab);
+			updateSelection(key);
+			return;
+		}
+		const [command, keyText] = action.split(":");
+		const key = Number(keyText);
+		const tab = personTabs.get(key);
+		if (!tab || tab.floating) return;
+		if (command === "select") updateSelection(key);
+		if (command === "close") tab.close();
+	}
+	let stopped = false;
+	let timer: ReturnType<typeof setTimeout>;
 	async function layout() {
 		const parent = state.mainWindow;
 		const view = state.os;
 		const contents = view?.webContents;
-		const live = tabs.size > 0;
-		let slot: Electron.Rectangle | null = null;
+		let agentSlot: Electron.Rectangle | null = null;
+		let personSlot: Electron.Rectangle | null = null;
 		if (
 			parent &&
 			!parent.isDestroyed() &&
+			parent.isVisible() &&
 			view &&
 			contents &&
 			!contents.isDestroyed() &&
-			isOsPage(contents.getURL())
+			allowsPage(contents.getURL())
 		) {
 			const zoom = contents.getZoomFactor();
-			const rect = (await contents
-				.executeJavaScript(`(() => {
-				document.documentElement.toggleAttribute("data-tedix-desktop-browser", ${live});
-				const el = document.querySelector("[data-tedix-desktop-browser-slot]");
-				if (!el?.checkVisibility() || document.visibilityState !== "visible") return null;
-				const {x,y,width,height} = el.getBoundingClientRect();
-				if (!el.contains(document.elementFromPoint(x+width/2,y+height/2))) return null;
-				return {x,y,width,height};
-				})()`)
-				.catch(() => null)) as Electron.Rectangle | null;
+			const url = contents.getURL();
+			const snapshot = [...personTabs].flatMap(([key, tab]) =>
+				tab.floating ? [] : [{ key, ...tab.metadata() }],
+			);
+			const keyBefore = selected;
+			const data = (await contents
+				.executeJavaScriptInIsolatedWorld(102, [
+					{
+						code: `(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)})`,
+					},
+				])
+				.catch(() => null)) as ReturnType<typeof readBrowserDock> | null;
 			if (
-				rect &&
+				data &&
 				!parent.isDestroyed() &&
+				parent.isVisible() &&
 				!contents.isDestroyed() &&
+				contents.getURL() === url &&
 				view === state.os &&
 				!state.settingsView?.getVisible() &&
 				zoom === contents.getZoomFactor()
 			) {
+				for (const action of data.actions) personAction(parent, action);
 				const area = view.getBounds();
 				const screen = parent.getContentBounds();
-				const x = Math.round(rect.x * zoom),
-					y = Math.round(rect.y * zoom);
-				const width = Math.round(rect.width * zoom),
-					height = Math.round(rect.height * zoom);
-				if (
-					x >= 0 &&
-					y >= 0 &&
-					width >= 240 &&
-					height >= 120 &&
-					x + width <= area.width + 1 &&
-					y + height <= area.height + 1
-				)
-					slot = {
+				const position = (rect: Electron.Rectangle | null) => {
+					if (!rect) return null;
+					const x = Math.round(rect.x * zoom);
+					const y = Math.round(rect.y * zoom);
+					const width = Math.round(rect.width * zoom);
+					const height = Math.round(rect.height * zoom);
+					if (
+						x < 0 ||
+						y < 0 ||
+						width < 240 ||
+						height < 120 ||
+						x + width > area.width + 1 ||
+						y + height > area.height + 1
+					)
+						return null;
+					return {
 						x: screen.x + area.x + x,
 						y: screen.y + area.y + y,
 						width,
 						height,
 					};
+				};
+				agentSlot = position(data.agentSlot);
+				if (selected === keyBefore) personSlot = position(data.personSlot);
 			}
 		}
 		const latest = Array.from(tabs.values()).at(-1);
 		for (const tab of tabs.values())
-			tab.browser.place(tab === latest ? slot : null);
-		timer = tabs.size || live ? setTimeout(layout, 120) : undefined;
+			tab.browser.place(tab === latest ? agentSlot : null);
+		for (const [key, tab] of personTabs)
+			tab.place(key === selected ? personSlot : null);
+		if (!stopped)
+			timer = setTimeout(
+				tick,
+				parent?.isDestroyed() === false && parent.isVisible() ? 120 : 500,
+			);
 	}
+	function tick() {
+		void layout().catch(() => {
+			if (!stopped) timer = setTimeout(tick, 500);
+		});
+	}
+	timer = setTimeout(tick, 0);
+	function stopDock() {
+		stopped = true;
+		clearTimeout(timer);
+		app.off("will-quit", stopDock);
+		for (const tab of personTabs.values()) tab.close();
+	}
+	app.once("will-quit", stopDock);
+	if (!enableAgentSocket) return stopDock;
+
 	let opening = false;
 	async function handle(input: unknown, signal: AbortSignal) {
 		const {
@@ -139,7 +209,6 @@ export function startDesktopBrowser(
 				throw Error();
 			}
 			tabs.set(tab, { organization, chat, tedi, browser });
-			if (!timer) timer = setTimeout(layout, 0);
 			return JSON.stringify({ tab, origin });
 		} finally {
 			opening = false;

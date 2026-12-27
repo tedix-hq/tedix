@@ -1,0 +1,79 @@
+type PersonTab = {
+	key: number;
+	title: string;
+	origin: string;
+	loading: boolean;
+};
+type DockRectangle = { x: number; y: number; width: number; height: number };
+
+/**
+ * Runs in an isolated world of the OS document. There is no preload, IPC API
+ * or callable browser capability in the OS page. Only real input on the
+ * panel controls can queue a tab action. The guest is a different renderer.
+ */
+export function readBrowserDock(
+	live: boolean,
+	selected: number | null,
+	tabs: PersonTab[],
+) {
+	const world = globalThis as typeof globalThis & {
+		browserDockActions?: string[];
+	};
+	if (!world.browserDockActions) {
+		const actions: string[] = [];
+		world.browserDockActions = actions;
+		function collect(event: Event) {
+			if (!event.isTrusted || !(event.target instanceof Element)) return;
+			const control = event.target.closest(
+				"[data-tedix-person-browser-action]",
+			);
+			if (!control || control.matches(":disabled,[aria-disabled=true]")) return;
+			const action = control.getAttribute("data-tedix-person-browser-action");
+			if (action && actions.length < 16) actions.push(action);
+		}
+		window.addEventListener("click", collect, true);
+		window.addEventListener(
+			"keydown",
+			(event) => {
+				// Base UI menu items handle keyboard activation themselves.
+				if (
+					!event.repeat &&
+					(event.key === "Enter" || event.key === " ") &&
+					event.target instanceof Element &&
+					event.target.matches('[role="menuitem"]')
+				)
+					collect(event);
+			},
+			true,
+		);
+	}
+	const root = document.documentElement;
+	root.toggleAttribute("data-tedix-desktop-browser", live);
+	const snapshot = JSON.stringify({ selected, tabs });
+	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
+		root.setAttribute("data-tedix-person-browser", snapshot);
+
+	function rectangle(selector: string): DockRectangle | null {
+		const el = document.querySelector(selector);
+		if (!el?.checkVisibility() || document.visibilityState !== "visible")
+			return null;
+		const { x, y, width, height } = el.getBoundingClientRect();
+		if (
+			!el.contains(document.elementFromPoint(x + width / 2, y + height / 2)) ||
+			!el.contains(document.elementFromPoint(x + width / 2, y + 8))
+		)
+			return null;
+		return { x, y, width, height };
+	}
+	return {
+		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,
+		personSlot:
+			selected === null ||
+			document.querySelector(
+				'[role="menu"] [data-tedix-person-browser-action="default"]',
+			)
+				? null
+				: rectangle(`[data-tedix-person-browser-slot="${selected}"]`),
+		actions: world.browserDockActions.splice(0),
+	};
+}

@@ -6,6 +6,7 @@ import {
 	session,
 	WebContentsView,
 } from "electron";
+import { startDesktopBrowser } from "./desktop-browser";
 import { desktopUserAgent } from "./channel";
 import { windowState } from "./desktop-window-state";
 import {
@@ -505,7 +506,19 @@ function loadWorkspace() {
 		contents.setUserAgent(
 			desktopUserAgent(contents.getUserAgent(), app.getVersion()),
 		);
-	const inside = (url: string) => localPageAllowed(url, origin);
+	const workspaceOrigin = origin;
+	const inside = (url: string) => localPageAllowed(url, workspaceOrigin);
+	if (process.platform === "darwin") {
+		const stopDock = startDesktopBrowser(
+			{ mainWindow: window, os: view },
+			log,
+			{
+				enableAgentSocket: false,
+				allowsPage: inside,
+			},
+		);
+		if (stopDock) contents.once("destroyed", stopDock);
+	}
 	const guard = (event: Electron.Event, url: string) => {
 		if (!inside(url)) event.preventDefault();
 	};

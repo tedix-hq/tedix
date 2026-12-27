@@ -1,3 +1,4 @@
+import { isBrowserGuest } from "./browser-surface";
 import { startDesktopBrowser } from "./desktop-browser";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -234,7 +235,8 @@ else {
 	// waits on it: that would leave the app running without runners.
 	app.on("web-contents-created", (_event, contents) => {
 		contents.on("will-prevent-unload", (event) => {
-			if (windowState.quitting) return event.preventDefault();
+			if (windowState.quitting || isBrowserGuest(contents))
+				return event.preventDefault();
 			const options = {
 				type: "question" as const,
 				message: "Leave this page?",
@@ -256,8 +258,10 @@ else {
 		});
 	});
 	void app.whenReady().then(async () => {
-		if (app.isPackaged && !isolatedDesktop && process.platform === "darwin")
-			startDesktopBrowser(windowState, log);
+		if (process.platform === "darwin")
+			startDesktopBrowser(windowState, log, {
+				enableAgentSocket: app.isPackaged && !isolatedDesktop,
+			});
 		log(`start: version ${app.getVersion()}`);
 		applyAppearance(settings().appearance ?? "system");
 		const localLaunch = process.argv.some(

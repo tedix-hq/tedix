@@ -1,0 +1,152 @@
+import { randomUUID } from "node:crypto";
+import { BrowserWindow, WebContentsView } from "electron";
+
+const guests = new WeakSet<Electron.WebContents>();
+const restrictedSessions = new WeakSet<Electron.Session>();
+
+export function isBrowserGuest(contents: Electron.WebContents) {
+	return guests.has(contents);
+}
+
+/** Browser chrome and the untrusted guest never share a renderer or a session. */
+export function createBrowserSurface(
+	parent: BrowserWindow,
+	partition: string,
+	onClose: () => void,
+) {
+	const bounds = parent.getContentBounds();
+	const width = Math.min(560, bounds.width),
+		height = Math.min(420, bounds.height);
+	const prefs = {
+		sandbox: true,
+		contextIsolation: true,
+		nodeIntegration: false,
+		devTools: false,
+		disableDialogs: true,
+	};
+	const win = new BrowserWindow({
+		parent,
+		frame: false,
+		show: false,
+		width,
+		height,
+		minWidth: 380,
+		minHeight: 220,
+		x: bounds.x + bounds.width - width - 10,
+		y: bounds.y + bounds.height - height - 10,
+		webPreferences: { ...prefs, partition: randomUUID() },
+	});
+	const view = new WebContentsView({
+		webPreferences: {
+			...prefs,
+			partition,
+		},
+	});
+	const page = view.webContents;
+	guests.add(page);
+	const session = page.session;
+	if (!restrictedSessions.has(session)) {
+		restrictedSessions.add(session);
+		session.setPermissionCheckHandler(() => false);
+		session.setPermissionRequestHandler((_contents, _permission, callback) =>
+			callback(false),
+		);
+		session.on("will-download", (event) => event.preventDefault());
+	}
+	page.setWindowOpenHandler(() => ({ action: "deny" }));
+	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	win.contentView.addChildView(view);
+	let toolbarHeight = 48;
+	function layout() {
+		const [w, h] = win.getContentSize();
+		view.setBounds({
+			x: 0,
+			y: toolbarHeight,
+			width: w!,
+			height: Math.max(0, h! - toolbarHeight),
+		});
+	}
+	layout();
+	win.on("resize", layout);
+	let docked = false;
+	function place(slot: Electron.Rectangle | null) {
+		if (win.isDestroyed() || parent.isDestroyed()) return;
+		if (docked !== Boolean(slot)) {
+			docked = Boolean(slot);
+			if (win.isMaximized()) win.unmaximize();
+			if (win.isMinimized()) win.restore();
+			win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
+			win.setResizable(!docked);
+			win.setMinimizable(!docked);
+			win.setMaximizable(!docked);
+			win.setHasShadow(!docked);
+			void win.webContents
+				.executeJavaScript(
+					`document.body.classList.toggle("docked", ${docked})`,
+				)
+				.catch(close);
+			if (!slot) {
+				const area = parent.getContentBounds();
+				win.setBounds({
+					x: area.x + area.width - width - 10,
+					y: area.y + area.height - height - 10,
+					width,
+					height,
+				});
+			}
+		}
+		if (!slot) return;
+		const current = win.getBounds();
+		if (
+			current.x !== slot.x ||
+			current.y !== slot.y ||
+			current.width !== slot.width ||
+			current.height !== slot.height
+		)
+			win.setBounds(slot);
+	}
+	const close = () => {
+		if (!win.isDestroyed()) win.destroy();
+	};
+	parent.once("closed", close);
+	win.once("closed", () => {
+		parent.off("closed", close);
+		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
+		if (!session.isPersistent()) {
+			void session.clearStorageData().catch(() => {});
+			void session.clearCache().catch(() => {});
+		}
+		onClose();
+	});
+	page.once("render-process-gone", close);
+	page.once("destroyed", close);
+	return {
+		win,
+		page,
+		close,
+		place,
+		setToolbarHeight(height: number) {
+			toolbarHeight = height;
+			layout();
+		},
+	};
+}
+
+export function secureBrowserUrl(value: string) {
+	const url = URL.parse(value);
+	return url?.protocol === "https:" && !url.username && !url.password
+		? url
+		: null;
+}
+
+export function guardBrowserNavigation(
+	page: Electron.WebContents,
+	allowed: (url: string) => boolean,
+) {
+	page.on("will-navigate", (event, url) => {
+		if (!allowed(url)) event.preventDefault();
+	});
+	page.on("will-redirect", (event, url, _inPlace, main) => {
+		if (main && !allowed(url)) event.preventDefault();
+	});
+}
