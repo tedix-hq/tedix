@@ -67,7 +67,7 @@ function DecisionMenu({ view }: { view: DecisionCardView }) {
 	const trigger = {
 		variant: "ghost",
 		size: "icon",
-		className: "fd-action-more !size-11",
+		className: "fd-action-more !size-10 max-sm:!size-11 coarse:!size-11",
 		"aria-label": decisionText("More actions"),
 		disabled: busy && !disabled,
 	} as const;
