@@ -176,6 +176,7 @@ export function proposeRuleTriggers(
 ) {
 	const managed = ruleMetadataRecord(fact.metadata?.managedRule);
 	return saveRule(context, who, fact, {
+		updatedAt: fact.updatedAt,
 		metadata: {
 			...fact.metadata,
 			managedRule: {
@@ -286,8 +287,9 @@ async function change(
 		rule.state === "active" &&
 		(!who.admin || (current && rule.proposal))
 	)
-		// The text in use stays as it is; only the waiting proposal changes.
+		// Record the proposal revision without changing the delivered rule's rank.
 		return save({
+			updatedAt: fact.updatedAt,
 			metadata: {
 				...fact.metadata,
 				managedRule: {

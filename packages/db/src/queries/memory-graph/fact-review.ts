@@ -48,6 +48,11 @@ export type FactMutationUpdates = FactReviewUpdates &
 	Partial<
 		Pick<
 			MemoryFact,
-			"content" | "summary" | "validTo" | "promotedFrom" | "promotedAt"
+			| "content"
+			| "summary"
+			| "validTo"
+			| "promotedFrom"
+			| "promotedAt"
+			| "updatedAt"
 		>
 	>;

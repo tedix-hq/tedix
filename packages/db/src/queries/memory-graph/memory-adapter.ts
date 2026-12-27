@@ -166,9 +166,11 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 			...(rolledBackFrom ? { rolledBackFrom } : {}),
 		};
 		revisions.push(revision);
+		const { updatedAt = revision.writtenAt, ...factUpdates } =
+			factReview?.updates ?? {};
 		const updates = {
 			content: contentFor(snapshot.value),
-			...factReview?.updates,
+			...factUpdates,
 			reviewStatus: factReview
 				? (factReview.updates.reviewStatus ?? factReview.fact.reviewStatus)
 				: create
@@ -176,7 +178,7 @@ export class OrganizationMemoryAdapter implements MemoryAdapter {
 						? "pending"
 						: create.reviewStatus
 					: factStatus[revision.review],
-			updatedAt: revision.writtenAt,
+			updatedAt,
 		};
 		if (fact) await this.save(fact, revisions, updates);
 		else

@@ -8,7 +8,7 @@ import {
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { lexicalRecall } from "@tedix/db/queries/memory-graph/lexical-recall";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
@@ -51,7 +51,7 @@ async function fixture() {
 		}) as BaseContext;
 	const client = (sub = "owner-sub", extra: Partial<BaseContext> = {}) =>
 		createRouterClient(rulesContractRouter, { context: context(sub, extra) });
-	const delivered = async (viewerUserId = "owner") =>
+	const delivered = async (viewerUserId = "owner", budgetBytes = 12000) =>
 		selectSessionLessons(
 			await listApprovedAgentLessons(
 				db,
@@ -59,7 +59,7 @@ async function fixture() {
 				"learning-feed:",
 				{ viewerUserId },
 			),
-			{ harness: "codex", budgetBytes: 12000 },
+			{ harness: "codex", budgetBytes },
 		).lessons;
 	return { sqlite, db, context, client, delivered };
 }
@@ -196,6 +196,54 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 	expect((await f.delivered()).map((l) => l.text)).toEqual([
 		"Keep evidence with every release.",
 	]);
+});
+
+it("keeps approved rules in delivery order when an agent proposes new wording", async () => {
+	const f = await fixture();
+	const owner = f.client();
+	const agent = f.client("owner-sub", {
+		externalAgentPrincipalId: "agent-1",
+		externalAgentSessionId: "session-1",
+	});
+	vi.useFakeTimers({ toFake: ["Date"] });
+	try {
+		vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+		const older = await owner.create({
+			scope: "organization",
+			text: "Keep release notes.",
+		});
+		vi.setSystemTime(new Date("2026-12-01T11:00:00Z"));
+		const newer = await owner.create({
+			scope: "organization",
+			text: "Keep meeting notes.",
+		});
+		const deliveredIds = async (budgetBytes?: number) =>
+			(await f.delivered("member", budgetBytes)).map((rule) => rule.id);
+		const singleRuleBudget = 40;
+		expect(await deliveredIds()).toEqual([newer.id, older.id]);
+		expect(await deliveredIds(singleRuleBudget)).toEqual([newer.id]);
+
+		vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+		const proposed = await agent.update({
+			ruleId: older.id,
+			expectedRevision: older.revision,
+			text: "Keep release notes with each version.",
+		});
+		expect(proposed.proposal?.text).toBe(
+			"Keep release notes with each version.",
+		);
+		expect(await deliveredIds()).toEqual([newer.id, older.id]);
+		expect(await deliveredIds(singleRuleBudget)).toEqual([newer.id]);
+
+		vi.setSystemTime(new Date("2026-12-01T13:00:00Z"));
+		await owner.approve({
+			ruleId: older.id,
+			expectedRevision: proposed.revision,
+		});
+		expect(await deliveredIds()).toEqual([older.id, newer.id]);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("holds back a person's own lesson for an approved or retired team rule, not for one that waits", async () => {
