@@ -48,6 +48,11 @@ function retirable(row: {
 	);
 }
 
+function lessonOwner(metadata: unknown): string | null {
+	const owner = asRecord(asRecord(metadata)?.learningFeed)?.ownerUserId;
+	return typeof owner === "string" && owner ? owner : null;
+}
+
 /**
  * Nightly: decay, then archive, learned lessons that do not reduce
  * corrections on their subject. A strike requires a verdict with enough
@@ -72,8 +77,24 @@ export async function retireIneffectiveLessons(
 		});
 	const deliveries = await read(LESSON_DELIVERY_SURFACE, since);
 	if (deliveries.length === 0) return result;
-	const decisions = await read(DECISION_CAPTURE_LEARNING_SURFACE, since);
-	const report = summarizeLessonEffectiveness({ deliveries, decisions });
+	const [decisions, current] = await Promise.all([
+		read(DECISION_CAPTURE_LEARNING_SURFACE, since),
+		listCurrentLearningFeedLessons(
+			db,
+			{ organizationId: orgId },
+			AGENT_LESSON_TOPIC_PREFIX,
+		),
+	]);
+	const teamLessonTopics = new Set(
+		current.flatMap((row) =>
+			row.topicKey && lessonOwner(row.metadata) === null ? [row.topicKey] : [],
+		),
+	);
+	const report = summarizeLessonEffectiveness({
+		deliveries,
+		decisions,
+		teamLessonTopics,
+	});
 	const candidates = report.lessons.filter((lesson) => {
 		if (lesson.verdict === "insufficient") return false;
 		result.evaluated++;
@@ -84,11 +105,6 @@ export async function retireIneffectiveLessons(
 	});
 	if (candidates.length === 0) return result;
 
-	const current = await listCurrentLearningFeedLessons(
-		db,
-		{ organizationId: orgId },
-		AGENT_LESSON_TOPIC_PREFIX,
-	);
 	const strikeLog = await read(
 		LESSON_RETIREMENT_SURFACE,
 		new Date(now.getTime() - STRIKE_DAYS * DAY_MS).toISOString(),
@@ -108,9 +124,7 @@ export async function retireIneffectiveLessons(
 					.map((row) => weekStart(row.occurredAt)),
 			).size + 1;
 		const action = strikes >= ARCHIVE_STRIKES ? "archive" : "decay";
-		const owner = asRecord(
-			asRecord(facts[0]!.metadata)?.learningFeed,
-		)?.ownerUserId;
+		const owner = lessonOwner(facts[0]!.metadata);
 		const stats = {
 			delivered: lesson.delivered,
 			holdout: lesson.holdout,
@@ -128,9 +142,8 @@ export async function retireIneffectiveLessons(
 			),
 			signalClass: "lifecycle",
 			eventKind: "rejected",
-			scopeKind:
-				typeof owner === "string" && owner ? "personal" : "organization",
-			scopeId: typeof owner === "string" && owner ? owner : orgId,
+			scopeKind: owner ? "personal" : "organization",
+			scopeId: owner ?? orgId,
 			surface: LESSON_RETIREMENT_SURFACE,
 			targetType: "lesson_topic",
 			targetId: lesson.topicKey,

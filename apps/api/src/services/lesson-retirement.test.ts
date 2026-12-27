@@ -18,7 +18,7 @@ vi.mock("./organization-memory-binding", () => ({
 	backgroundOrganizationMemoryRecorder: () => undefined,
 }));
 
-it("scores only server observations and counts only Tedix strikes, preserving reviewed lessons", async () => {
+it("keeps team lessons active after three weeks of unmarked corrections while counting marked and personal corrections", async () => {
 	const { db } = await migratedCoreFixture();
 	const orgId = "retirement-org";
 	await seedCoreOrganizations(db, orgId);
@@ -44,6 +44,28 @@ it("scores only server observations and counts only Tedix strikes, preserving re
 			},
 		})
 		.returning();
+	const unmarkedTeamTopic = `${AGENT_LESSON_TOPIC_PREFIX}coding`;
+	const personalTopic = `${unmarkedTeamTopic}:user:person`;
+	const [unmarkedTeam, personal] = await db
+		.insert(memoryFacts)
+		.values([
+			{
+				...lesson,
+				id: "unmarked-team-lesson",
+				topicKey: unmarkedTeamTopic,
+				content: "Keep code simple.",
+			},
+			{
+				...lesson,
+				id: "personal-lesson",
+				topicKey: personalTopic,
+				content: "Keep code simple.",
+				metadata: {
+					learningFeed: { autoConfirmed: true, ownerUserId: "person" },
+				},
+			},
+		])
+		.returning();
 	await db.insert(memoryFacts).values(lesson);
 
 	const event = {
@@ -64,7 +86,15 @@ it("scores only server observations and counts only Tedix strikes, preserving re
 			metadata: {
 				serverObserved: index < 24,
 				holdout: index >= 20 && index < 24,
-				measured: [{ id: lesson.id, topicKey, subjects: ["communication"] }],
+				measured: [
+					{ id: lesson.id, topicKey, subjects: ["communication"] },
+					{
+						id: unmarkedTeam!.id,
+						topicKey: unmarkedTeamTopic,
+						subjects: ["coding"],
+					},
+					{ id: personal!.id, topicKey: personalTopic, subjects: ["coding"] },
+				],
 			},
 		})),
 		...Array.from({ length: 4 }, (_, index) => ({
@@ -74,7 +104,20 @@ it("scores only server observations and counts only Tedix strikes, preserving re
 			eventKind: "answered" as const,
 			surface: DECISION_CAPTURE_LEARNING_SURFACE,
 			occurredAt: "2026-12-10T11:00:00.000Z",
-			metadata: { serverObserved: index < 3, replyClass: "plain-english" },
+			metadata: {
+				serverObserved: index < 3,
+				answeredInTedixOs: true,
+				replyClass: "plain-english",
+			},
+		})),
+		...Array.from({ length: 3 }, (_, index) => ({
+			...event,
+			clientEventId: `unmarked-decision-${index}`,
+			threadId: `session-${index}`,
+			eventKind: "answered" as const,
+			surface: DECISION_CAPTURE_LEARNING_SURFACE,
+			occurredAt: "2026-12-10T11:00:00.000Z",
+			metadata: { serverObserved: true, replyClass: "simplify" },
 		})),
 		{
 			...event,
@@ -98,16 +141,17 @@ it("scores only server observations and counts only Tedix strikes, preserving re
 
 	const now = new Date("2026-12-14T10:00:00.000Z");
 	await expect(retireIneffectiveLessons(db, { orgId, now })).resolves.toEqual({
-		evaluated: 1,
-		decayed: 1,
+		evaluated: 3,
+		decayed: 2,
 		archived: 0,
 	});
-	const [strike] = await listLearningInteractionsForReflection(db, {
+	const strikes = await listLearningInteractionsForReflection(db, {
 		organizationId: orgId,
 		surfaces: ["lesson_retirement"],
 		since: now.toISOString(),
-		limit: 1,
+		limit: 3,
 	});
+	const strike = strikes.find((row) => row.targetId === topicKey);
 	expect(strike?.metadata).toMatchObject({
 		serverObserved: true,
 		strikes: 2,
@@ -115,7 +159,7 @@ it("scores only server observations and counts only Tedix strikes, preserving re
 		holdout: { sessions: 4, corrections: 0, rate: 0 },
 	});
 	await expect(retireIneffectiveLessons(db, { orgId, now })).resolves.toEqual({
-		evaluated: 1,
+		evaluated: 3,
 		decayed: 0,
 		archived: 0,
 	});
@@ -123,10 +167,24 @@ it("scores only server observations and counts only Tedix strikes, preserving re
 	await expect(
 		retireIneffectiveLessons(db, { orgId, now: nextWeek }),
 	).resolves.toEqual({
-		evaluated: 1,
-		decayed: 0,
+		evaluated: 3,
+		decayed: 1,
 		archived: 1,
 	});
+	const thirdWeek = new Date("2026-12-28T10:00:00.000Z");
+	await expect(
+		retireIneffectiveLessons(db, { orgId, now: thirdWeek }),
+	).resolves.toEqual({ evaluated: 3, decayed: 0, archived: 1 });
+	const [activeTeam] = await db
+		.select()
+		.from(memoryFacts)
+		.where(eq(memoryFacts.id, unmarkedTeam!.id));
+	expect(activeTeam).toEqual(unmarkedTeam);
+	const [archivedPersonal] = await db
+		.select()
+		.from(memoryFacts)
+		.where(eq(memoryFacts.id, personal!.id));
+	expect(archivedPersonal?.archivedAt).toBe(thirdWeek.toISOString());
 	const [unchanged] = await db
 		.select()
 		.from(memoryFacts)
