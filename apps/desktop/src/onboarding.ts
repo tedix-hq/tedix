@@ -56,11 +56,11 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			);
 		const signIn = {
 			icon: app.state === "in" ? ("plug" as const) : ("person" as const),
-			title: app.state === "in" ? "Connect apps" : "Sign in to your team",
+			title: app.state === "in" ? "Connect apps" : "Sign in to Tedix Cloud",
 			sub:
 				app.state === "in"
 					? "Choose the apps you want to use with your team."
-					: "Open your team’s workspace with an invitation.",
+					: "Use your account, on your own or with your team.",
 			click: () => {
 				go(app.state === "in" ? "tools" : "mac");
 				if (app.state !== "in") void act("app-sign-in");

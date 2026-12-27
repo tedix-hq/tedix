@@ -108,7 +108,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   cannot finish, the app says why and offers to start again. Once you are
   signed in, the menu shows who is signed in instead.
 - **First run.** Choose **Try on this Mac** to open the native folder picker
-  and start with no account, or **Sign in to your team** to use a Tedix
+  and start with no account, or **Sign in to Tedix Cloud** to use a Tedix
   account. Cancel in the picker returns to the welcome screen. The optional
   **AI options for this Mac** link lists the AI models found on this Mac
   (Ollama, LM Studio, another OpenAI-compatible server such as LLM Gateway),
