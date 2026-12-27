@@ -24,6 +24,7 @@ body{margin:0;height:3000px;font:14px system-ui}body>*{position:absolute}
 <div id="done" class="box" style="left:200px;top:60px">Done</div>
 <button id="knob" class="box" style="left:10px;top:120px">Knob</button>
 <div id="end" class="box" style="left:200px;top:120px">End</div>
+<div class="box" style="left:300px;top:120px">Under</div><div class="box" style="left:300px;top:120px;background:#fff"></div>
 <button id="attach" style="left:300px;top:60px">Attach</button><input id="file" type="file" hidden>
 <input id="shown" name="password" value="hunter2" style="left:10px;top:180px;width:120px;height:24px;border:0;background:#f00;color:#f00">
 <div id="vault" style="left:150px;top:180px;width:120px;height:24px"></div>
@@ -36,6 +37,7 @@ const root=vault.attachShadow({mode:"closed"});root.innerHTML='<input value="x" 
 card.ondragstart=e=>{e.dataTransfer.setData("text/plain","card");log.push("dragstart")};
 done.ondragover=e=>e.preventDefault();done.ondrop=e=>{e.preventDefault();log.push("drop "+e.dataTransfer.getData("text/plain"))};
 card.ondragend=()=>log.push("dragend");
+knob.onclick=()=>log.push("knob clicked");
 knob.onpointerdown=()=>{onpointerup=e=>log.push("knob on "+document.elementFromPoint(e.clientX,e.clientY).id)};
 size.onchange=()=>log.push("size "+size.value);
 document.querySelector("#name").onkeydown=e=>log.push("key "+(e.metaKey?"Meta+":"")+e.key);
@@ -136,6 +138,17 @@ async function test() {
 			/^Moved there/,
 		);
 		assert.equal(await logged(), "knob on end");
+		// A drag that is given up must not click what it started on.
+		for (const [toText, answer] of [
+			["Under", /covers that place/],
+			["Nowhere", /No visible place/],
+		] as const) {
+			assert.match(
+				await act("drag", { target: await target("Knob"), toText }),
+				answer,
+			);
+			assert.doesNotMatch(await logged(), /clicked/, toText);
+		}
 		assert.match(await act("scroll", { y: 400 }), /Now at 400 of/);
 		assert.match(await act("scroll", { y: -400 }), /Now at 0 of/);
 		// A long page is read from what is on screen, not from its start.
@@ -240,17 +253,22 @@ async function test() {
 		);
 		// The person's click in the page stops a drag that is under way.
 		await js("document.activeElement.blur();log.length=0");
-		const dragging = act("drag", {
-			target: await target("Card"),
-			toText: "Done",
-		});
-		await delay(200);
+		const takeOver = async (label: string, toText: string) => {
+			const dragging = act("drag", { target: await target(label), toText });
+			await delay(200);
+			await window.webContents.executeJavaScript(
+				"document.querySelector('#control').click()",
+			);
+			assert.match(await dragging, /Paused/);
+			await delay(100);
+			return logged();
+		};
+		assert.equal(await takeOver("Knob", "End"), "knob on knob");
 		await window.webContents.executeJavaScript(
 			"document.querySelector('#control').click()",
 		);
-		assert.match(await dragging, /Paused/);
 		await delay(100);
-		assert.doesNotMatch(await logged(), /drop /);
+		assert.doesNotMatch(await takeOver("Card", "Done"), /drop /);
 		for (const [action, input] of [
 			["scroll", { y: 1 }],
 			["hover", { text: "Products" }],

@@ -119,7 +119,9 @@ export function controlPage(
 					type,
 					...at,
 					...(held ? { button: "left", buttons: 1 } : {}),
-					...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }),
+					// Pressed zero times, so letting go never counts as a click: a drag
+					// that is given up lets go on the element it started on.
+					...(type === "mouseMoved" ? {} : { button: "left", clickCount: 0 }),
 				});
 			} finally {
 				expected = null;
