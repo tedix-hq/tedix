@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import * as auth from "./auth-resolve";
-import { runGatewayCommand } from "./cli-main";
+import { runGatewayCommand } from "./index";
 
 test.each([
 	["--limit", "101", "--limit must be 1 to 100"],

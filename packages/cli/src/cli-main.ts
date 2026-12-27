@@ -1,6 +1,6 @@
 import { parseEventWebhook } from "./events";
 import { runWhoCommand } from "./who";
-import { parseOptions } from "./options";
+import type { CliOptions } from "./shared";
 import { membersPaginationError } from "./members";
 import { resolveAuth } from "./auth-resolve";
 import { findCommand } from "./commands";
@@ -18,16 +18,14 @@ import { runPoppyCommand } from "./poppy";
 import { errorText } from "./format-trace-inspect";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
-import { resetTerminalModes } from "./interrupt";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
-import { CLI_VERSION } from "./shared";
 import { parseOutputShow } from "./output-show";
 import { reloadSupervisorAfterUpdate } from "./supervise-launch-agent";
 import { runUpdateCommand } from "./update";
 import { runRollbackCommand } from "./update-install";
 import { resolveCliTarget, resolveCliSelectors } from "./organization-target";
 import { outputUsage, parseOutputListRequest } from "./output";
-import { LOCAL_COMMANDS, rejectUnsupportedJson } from "./cli-entry-options";
+import { LOCAL_COMMANDS } from "./cli-entry-options";
 import {
 	listAccountOrganizations,
 	listWorkspaceProfiles,
@@ -42,29 +40,13 @@ import { dispatchGatewayCommand } from "./cli-gateway-commands";
 import { personTerminalHeaders } from "./person-terminal";
 import { requireCommitCheckout } from "./local-context";
 
-export async function runGatewayCommand() {
-	const { command, options } = parseOptions(process.argv.slice(2));
-	// P4 BONUS: reset terminal modes on startup and on exit so a crash never
-	// leaves the parent shell with mouse-tracking / bracketed-paste / alt-screen
-	// escape garbage. Only write to stdout if it's a real TTY.
-	if (process.stdout.isTTY && !options.json && command !== "output") {
-		const write = process.stdout.write.bind(process.stdout);
-		resetTerminalModes(write);
-		process.on("exit", () => resetTerminalModes(write));
-	}
-
+export async function dispatchParsedCommand(
+	command: string,
+	options: CliOptions,
+) {
 	const supervisorActivity =
 		findTopLevelCommand(command)?.name === "host-agent" &&
 		options.positionals?.[0] === "activity";
-	// Agent identities are kept per organization, and the store reads the
-	// target from the environment, so the flag wins over an inherited value.
-	if (options.organization)
-		process.env.TEDIX_ORGANIZATION = options.organization;
-	if (await rejectUnsupportedJson(command, options.json)) return;
-	if (options.version) {
-		console.log(options.json ? JSON.stringify(CLI_VERSION) : CLI_VERSION);
-		return;
-	}
 	if (options.help) {
 		console.log(
 			options.json

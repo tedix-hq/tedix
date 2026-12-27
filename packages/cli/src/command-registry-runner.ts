@@ -4,7 +4,12 @@ import { tediUsage, tedisUsage } from "./tedi";
 import { agentUsage, codeUsage } from "./usage";
 import { workVerbNames } from "./work";
 import { workUsage } from "./work-usage";
-import { laneUsage, runnerUsage, sessionUsage, schedulerUsage } from "./lane";
+import {
+	laneUsage,
+	runnerUsage,
+	sessionUsage,
+	schedulerUsage,
+} from "./lane-helpers";
 import type { TopLevelCommandSpec } from "./command-registry";
 
 const HUMAN_JSON = ["human", "json"] as const;

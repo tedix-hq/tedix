@@ -1,5 +1,5 @@
 import { unknownOptionError } from "./unknown-option";
-import { DEFAULT_TEDIX_MCP_URL, LOCAL_TEDIX_MCP_URL } from "./home-client";
+import { DEFAULT_TEDIX_MCP_URL, LOCAL_TEDIX_MCP_URL } from "./gateway-urls";
 import { INTERACTIVE_OAUTH_SCOPE_PROFILES } from "./oauth-scope-selection";
 import { type CliOptions, defaultConversationId } from "./shared";
 import {

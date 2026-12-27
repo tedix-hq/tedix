@@ -6,6 +6,7 @@ import {
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_IDENTITY_ENV, IS_STANDALONE_BUILD } from "./shared";
+import { hostAgentUsage } from "./host-usage";
 import { startRetention } from "./storage";
 import { HostAgent, HOST_AGENT_INTERVAL_MS, hostAgentRead } from "./host-agent";
 import { holdAwake } from "./supervise-awake";
@@ -51,56 +52,6 @@ export { startCliUpdates };
 const APP_RETURN_MS = 5 * 60_000;
 /** How soon a stopped runner's replacement is started once it has exited. */
 const REPLACEMENT_CHECK_MS = 2_000;
-
-export const hostAgentUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
-The previous command, tedix supervise, still works.
-
-  tedix host-agent             Check every 30 seconds until stopped
-  tedix host-agent --once      Run one check and exit
-  tedix host-agent install     Run it at login as a user LaunchAgent (macOS)
-  tedix host-agent uninstall   Stop it and remove the LaunchAgent
-
-On a Mac with the Tedix app, the app runs tedix host-agent itself while it is
-open and removes the LaunchAgent; install is for Macs without the app. Runners
-go on for up to five minutes while an update replaces the app.
-  tedix host-agent runners [--json]
-                              List the runners it keeps running (table in a terminal)
-  tedix host-agent runners disable|enable|remove <key>
-                               Change one runner; the host agent applies it at its next check
-  tedix host-agent runners restart <key> [--require-running]
-                               Ask one runner to restart; with the flag, fail if it cannot be verified as running
-  tedix host-agent activity [--json]
-                              Show today's live deployments and recent routing decisions
-
-A Codex session's await-input hook waits 90 seconds for a tedi auto reply. When
-one arrives later for a Codex chat still waiting on its question, the
-host agent queues it with codex queue (an open window acts on it) or, with no
-window open, resumes the session headless with codex exec resume. It sends only
-tedi drafts the server marked for automatic delivery, once per question and at
-most three in a row, the same rules as the hooks. Claude Code sessions keep
-their own await-input wake; a draft that arrives after it stopped waiting is
-only logged.
-
-It also delivers your own Tedix OS answers that no hook delivered: a closed
-Claude Code session is resumed headless with claude -p --resume in its
-directory (a session open in a terminal never is; its hooks deliver there), a
-Codex session gets codex queue or codex exec resume. Devin uses devin -p -r
-and OpenCode uses opencode run --session, preserving the native session ID.
-Working sessions are left to their hooks. Missing or unavailable
-sessions leave the answer undelivered for its originating chat. The host agent
-never creates a Work Item or chooses another chat; delegation remains explicit.
-Enable the optional Lead duty in ~/.tedix/supervisor-lead.json with document
-references and existing executor sessions in fallback order, including the T3 runner. It defaults to
-20 minutes; --once waits for a due pass. See the CLI guide for configuration.
-The host agent also runs every runner listed in
-~/.tedix/supervisor-runners.json (written by tedix runner serve --install) as a
-child it restarts and stops; tedix host-agent runners lists them.
-Requires decision capture for answer delivery. Log: ~/.tedix/supervisor.log.
-
-tedix host-agent logs [--app] [--follow|-f] [-n <lines>]
-  Print the last lines (default 50) of ~/.tedix/supervisor.log, or of
-  supervisor.app.log (the Desktop app's output) with --app. --follow keeps
-  printing new lines and survives the file being rotated or not yet created.`;
 
 export async function runHostAgentCommand(args: string[]): Promise<number> {
 	const [first] = args;

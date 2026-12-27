@@ -18,50 +18,7 @@ import {
 	summaryLine,
 } from "./storage-report";
 import { supervisorLog } from "./supervise-runtime";
-
-export const storageUsage = `Show what Tedix uses on disk, or reclaim it now
-
-  tedix storage              Disk use by area under ~/.tedix
-  tedix storage --full       Walk everything and count shared APFS extents once (slow)
-  tedix storage clean        Run compaction, expiry and log rotation now
-  tedix storage clean --dry-run   Report what clean would reclaim, change nothing
-  tedix storage clean --cache-only   Clean dependency caches and verified backup dependencies only
-
-Disk use counts allocated blocks. By default regenerable folders
-(node_modules, dist, build, …) are counted but not walked, APFS clones count
-once per copy, and measuring stops after 40 s. --full walks everything with
-no time limit and counts shared APFS extents once.
-Clean reports the observed change in filesystem-available bytes; --dry-run
-estimates it from private blocks and hardlinks. Shared extents and concurrent
-disk activity can make the actual change differ. Clean stops starting new work
-after 6 minutes and leaves the rest to the next pass. --json prints the same data
-as JSON.
-
-Automatic cleanup runs at supervisor start, hourly and at settlement deadlines,
-at least 5 minutes apart; each pass stops starting new work after 20 minutes. While a pass runs, the
-supervisor log gets a progress line every 10 minutes. Regenerable folders
-(node_modules, dist, build, …) can be removed from quiet, clean worktrees
-after an hour. Ordinary runs and caches expire after 14 days; archived run
-diagnostics after 7 days. Unique restore points, dirty worktrees, active
-processes and live Attempts are protected. Logs rotate at 10 MiB with 10 backups.
-
-Below the low free-space watermark (100 GB by default), cleanup works toward
-the high watermark (125 GiB by default). It removes cache entries and verified
-backup dependencies first, then regenerable files in quiet deferred runs
-and eligible settled checkouts (oldest first).
-Installed dependencies kept for the next run are not removed to reach a higher
-target of your own: spare copies go only below 100 GB free, and the base copy
-only below 50 GB. A bounded preflight can remove one cache entry; the supervisor repeats
-pressured passes every 10 minutes. A pass that cannot reach the target
-logs at most once an hour what the run folders it kept hold, by reason (live,
-protected, no settled receipt, error, not reached), with the largest of them;
-a pass that frees nothing and finds the same folders logs nothing new.
-
-Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
-idleDays, restoreKeepDays (landed Git refs only), logMaxMB, logKeepFiles,
-archiveDays, freeDiskLowGiB, freeDiskHighGiB, dependencySpareBudgetGiB
-(default 20 GiB across all keys, at most two spares per key), maxItemsPerPass
-(default 64).`;
+import { storageUsage } from "./host-usage";
 
 export async function cleanStorage(
 	env: NodeJS.ProcessEnv,

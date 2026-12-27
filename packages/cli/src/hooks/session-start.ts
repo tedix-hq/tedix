@@ -14,7 +14,6 @@ import {
 	workBoundaryLine,
 } from "./prompt-context-boundary";
 import { openRequestLines } from "./prompt-context-requests";
-import { needsYou } from "./needs-you";
 import { PROFILE, UUID } from "./hook-identifiers";
 import { type HookDeps, hostEvent, isoSeconds } from "./hook-io";
 import { type JsonObject, isObject } from "./hook-json";
@@ -498,7 +497,9 @@ async function sessionStart(deps: HookDeps): Promise<void> {
 		}
 	}
 	const needs = bound
-		? await needsYou(deps, binding, auth, command, session)
+		? await (
+				await import("./needs-you")
+			).needsYou(deps, binding, auth, command, session)
 		: undefined;
 	send([needs?.text, ...lines].filter(Boolean).join("\n"));
 	needs?.delivered();

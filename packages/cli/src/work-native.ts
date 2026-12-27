@@ -102,7 +102,8 @@ export async function boardCall(
 			WORK_NATIVE_ENDPOINTS[callable.slice(callable.indexOf(".") + 1)];
 		if (!expectedEndpoint) throw new Error("Unknown typed Work endpoint");
 		const projectionSchema = CLI_PROJECTION_SCHEMAS[expectedEndpoint];
-		const isWrite = workWriteSchemas(expectedEndpoint).length > 0;
+		const schemas = await workWriteSchemas(expectedEndpoint);
+		const isWrite = schemas.length > 0;
 		const projectionInput = projectionSchema?.input.safeParse(input);
 		if (
 			projectionInput &&
@@ -121,7 +122,7 @@ export async function boardCall(
 		if (!isRecord(detail.parameters))
 			throw new Error("Native Work schema is absent");
 		await boundedWorkWrite(
-			expectedEndpoint,
+			schemas,
 			input,
 			z.fromJSONSchema(detail.parameters),
 			async (fields) => {

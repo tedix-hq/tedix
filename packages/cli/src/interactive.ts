@@ -15,7 +15,8 @@ import { completeInput, expandFileMentions } from "./composer";
 import { dim } from "./format-colors";
 import { errorText } from "./format-trace-inspect";
 import type { ColorMode } from "./terminal";
-import { DEFAULT_TEDIX_MCP_URL, type TedixHomeClient } from "./home-client";
+import { DEFAULT_TEDIX_MCP_URL } from "./gateway-urls";
+import { type TedixHomeClient } from "./home-client";
 import {
 	type HomeRunSummary,
 	isSettledHomeStatus,

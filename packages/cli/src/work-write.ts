@@ -1,53 +1,75 @@
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
-import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
-import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
-import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
-import { workAgentSessionsContract } from "@tedix/api-contract/contracts/work-agent-sessions";
-import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
-import { decisionGraphContract } from "@tedix/api-contract/contracts/decision-graph";
-import { attentionContract } from "@tedix/api-contract/contracts/attention";
-import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
-import { machinesContract } from "@tedix/api-contract/contracts/machines";
-import { capabilitiesContract } from "@tedix/api-contract/contracts/capabilities";
-import { memoryGraphContract } from "@tedix/api-contract/contracts/memory-graph";
-import { workFleetContract } from "@tedix/api-contract/contracts/work-fleet";
-import { workSchedulerContract } from "@tedix/api-contract/contracts/work-scheduler";
-import { membersContract } from "@tedix/api-contract/contracts/members";
-import { projectsContract } from "@tedix/api-contract/contracts/projects";
-import { providerEventsContract } from "@tedix/api-contract/contracts/provider-events";
-import { rulesContract } from "@tedix/api-contract/contracts/rules";
-import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
-import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 
 const contracts = {
-	skills: skillsContract,
-	workItems: workItemsContract,
-	workInteractions: workInteractionsContract,
-	workApprovals: workApprovalsContract,
-	workAgentSessions: workAgentSessionsContract,
-	dispatcherHealth: dispatcherHealthContract,
-	decisionGraph: decisionGraphContract,
-	attention: attentionContract,
-	agentTurnTriage: agentTurnTriageContract,
-	machines: machinesContract,
-	capabilities: capabilitiesContract,
-	memoryGraph: {
-		listDomains: memoryGraphContract.listDomains,
-		healthFindings: memoryGraphContract.healthFindings,
-		"graph/similarDecisions": memoryGraphContract.graph.similarDecisions,
+	skills: async () =>
+		(await import("@tedix/api-contract/contracts/cognitive-skills"))
+			.skillsContract,
+	workItems: async () =>
+		(await import("@tedix/api-contract/contracts/work-items"))
+			.workItemsContract,
+	workInteractions: async () =>
+		(await import("@tedix/api-contract/contracts/work-interactions"))
+			.workInteractionsContract,
+	workApprovals: async () =>
+		(await import("@tedix/api-contract/contracts/work-approvals"))
+			.workApprovalsContract,
+	workAgentSessions: async () =>
+		(await import("@tedix/api-contract/contracts/work-agent-sessions"))
+			.workAgentSessionsContract,
+	dispatcherHealth: async () =>
+		(await import("@tedix/api-contract/contracts/dispatcher-health"))
+			.dispatcherHealthContract,
+	decisionGraph: async () =>
+		(await import("@tedix/api-contract/contracts/decision-graph"))
+			.decisionGraphContract,
+	attention: async () =>
+		(await import("@tedix/api-contract/contracts/attention")).attentionContract,
+	agentTurnTriage: async () =>
+		(await import("@tedix/api-contract/contracts/agent-turn-triage"))
+			.agentTurnTriageContract,
+	machines: async () =>
+		(await import("@tedix/api-contract/contracts/machines")).machinesContract,
+	capabilities: async () =>
+		(await import("@tedix/api-contract/contracts/capabilities"))
+			.capabilitiesContract,
+	memoryGraph: async () => {
+		const { memoryGraphContract } =
+			await import("@tedix/api-contract/contracts/memory-graph");
+		return {
+			listDomains: memoryGraphContract.listDomains,
+			healthFindings: memoryGraphContract.healthFindings,
+			"graph/similarDecisions": memoryGraphContract.graph.similarDecisions,
+		};
 	},
-	workFleet: workFleetContract,
-	workScheduler: workSchedulerContract,
-	providerEvents: providerEventsContract,
-	members: membersContract,
-	projects: { getPortfolio: projectsContract.getPortfolio },
-	rules: rulesContract,
-	roleTemplates: roleTemplatesContract,
-	osWorkspaces: {
-		"outputs/get": osWorkspacesContract.outputs.get,
-		"outputs/history": osWorkspacesContract.outputs.history,
+	workFleet: async () =>
+		(await import("@tedix/api-contract/contracts/work-fleet"))
+			.workFleetContract,
+	workScheduler: async () =>
+		(await import("@tedix/api-contract/contracts/work-scheduler"))
+			.workSchedulerContract,
+	providerEvents: async () =>
+		(await import("@tedix/api-contract/contracts/provider-events"))
+			.providerEventsContract,
+	members: async () =>
+		(await import("@tedix/api-contract/contracts/members")).membersContract,
+	projects: async () => {
+		const { projectsContract } =
+			await import("@tedix/api-contract/contracts/projects");
+		return { getPortfolio: projectsContract.getPortfolio };
+	},
+	rules: async () =>
+		(await import("@tedix/api-contract/contracts/rules")).rulesContract,
+	roleTemplates: async () =>
+		(await import("@tedix/api-contract/contracts/role-templates"))
+			.roleTemplatesContract,
+	osWorkspaces: async () => {
+		const { osWorkspacesContract } =
+			await import("@tedix/api-contract/contracts/os-workspaces");
+		return {
+			"outputs/get": osWorkspacesContract.outputs.get,
+			"outputs/history": osWorkspacesContract.outputs.history,
+		};
 	},
 };
 
@@ -61,12 +83,13 @@ export class WorkWriteClientBug extends Error {
 	}
 }
 
-export function workWriteSchemas(endpoint: string): z.ZodType[] {
+export async function workWriteSchemas(endpoint: string): Promise<z.ZodType[]> {
 	const [namespace, ...path] = endpoint.split("/");
 	const method = path.join("/");
-	const contract = Object.entries(contracts).find(
-		([key]) => key === namespace,
-	)?.[1];
+	const contract =
+		namespace && Object.hasOwn(contracts, namespace)
+			? await contracts[namespace as keyof typeof contracts]()
+			: undefined;
 	const procedure =
 		contract && Object.entries(contract).find(([key]) => key === method)?.[1];
 	if (!procedure)
@@ -118,12 +141,11 @@ function cut(text: string, maximum: number, link = ""): string {
 
 /** Bound the serialized wire input, preserving originals before any mutation. */
 export async function boundedWorkWrite(
-	endpoint: string,
+	schemas: readonly z.ZodType[],
 	input: Record<string, unknown>,
 	liveSchema: z.ZodType,
 	preserve: (fields: Record<string, string>) => Promise<string>,
 ): Promise<void> {
-	const schemas = workWriteSchemas(endpoint);
 	if (!schemas.length) return;
 	const originals = new Map<
 		string,

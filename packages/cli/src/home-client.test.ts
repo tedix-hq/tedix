@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { LOCAL_TEDIX_MCP_URL, TedixHomeClient } from "./home-client";
+import { LOCAL_TEDIX_MCP_URL } from "./gateway-urls";
+import { TedixHomeClient } from "./home-client";
 import { parseMcpResponsePayload } from "./home-client-request";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
 import { summarizeHomePayload } from "./home-payload";

@@ -11,7 +11,7 @@ import { decideUsage } from "./decide";
 import { agentContextUsage } from "./agent-context-command";
 import { hooksUsage } from "./hooks/command";
 import { learnUsage } from "./learn-command";
-import { hostAgentUsage } from "./supervise-command";
+import { hostAgentUsage } from "./host-usage";
 import { localInstallationUsage } from "./local-installation";
 import { captureCheckUsage } from "./capture-check-usage";
 import { authUsage, chatUsage, loginUsage } from "./usage";

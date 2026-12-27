@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { type CliOptions, LEASE_WORKER_ENV } from "./shared";
+import { type CliOptions, CLI_VERSION, LEASE_WORKER_ENV } from "./shared";
 import { SEED_JOB_ENV } from "./lane-dependency-seed-job";
 import {
 	LOCAL_COMMANDS,
@@ -175,8 +175,33 @@ async function main() {
 		process.exitCode = await runLearnCommand(argv.slice(1));
 		return;
 	}
-	const { runGatewayCommand } = await import("./cli-main");
 	await runGatewayCommand();
+}
+
+export async function runGatewayCommand() {
+	const { parseOptions } = await import("./options");
+	const { command, options } = parseOptions(process.argv.slice(2));
+	// Reset terminal modes on startup and on exit so a crash never
+	// leaves the parent shell with mouse-tracking / bracketed-paste / alt-screen
+	// escape garbage. Only write to stdout if it's a real TTY.
+	if (process.stdout.isTTY && !options.json && command !== "output") {
+		const { resetTerminalModes } = await import("./interrupt");
+		const write = process.stdout.write.bind(process.stdout);
+		resetTerminalModes(write);
+		process.on("exit", () => resetTerminalModes(write));
+	}
+
+	// Agent identities are kept per organization, and the store reads the
+	// target from the environment, so the flag wins over an inherited value.
+	if (options.organization)
+		process.env.TEDIX_ORGANIZATION = options.organization;
+	if (await rejectUnsupportedJson(command, options.json)) return;
+	if (options.version) {
+		console.log(options.json ? JSON.stringify(CLI_VERSION) : CLI_VERSION);
+		return;
+	}
+	const { dispatchParsedCommand } = await import("./cli-main");
+	await dispatchParsedCommand(command, options);
 }
 
 if (import.meta.main) {
