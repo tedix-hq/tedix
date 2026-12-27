@@ -231,3 +231,32 @@ export function recoverKernelConversationOrigin(turn: {
 			return null;
 	}
 }
+
+export type KernelConversationOpeningVerdict =
+	| "proven_human"
+	| "proven_agent"
+	| "no_opening_turn"
+	| "several_turns"
+	| "unproven_author";
+
+/**
+ * What one conversation's opening turns prove. `turns` are its earliest user
+ * turns up to the row's creation time. Exactly one turn carrying that exact
+ * time proves anything; an older or a second turn leaves the author unknown.
+ */
+export function judgeKernelConversationOpening(
+	createdAt: string,
+	turns: readonly {
+		createdAt: string;
+		authorId: unknown;
+		authorType: unknown;
+		origin: unknown;
+	}[],
+): KernelConversationOpeningVerdict {
+	const [turn, second] = turns;
+	if (!turn) return "no_opening_turn";
+	if (second) return "several_turns";
+	if (turn.createdAt !== createdAt) return "no_opening_turn";
+	const origin = recoverKernelConversationOrigin(turn);
+	return origin ? `proven_${origin}` : "unproven_author";
+}

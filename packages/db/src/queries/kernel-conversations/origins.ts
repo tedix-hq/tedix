@@ -1,6 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
@@ -163,4 +163,56 @@ export async function stampUnstampedKernelConversationOrigins(
 			});
 	const [first, ...rest] = conversations;
 	return (await db.batch([statement(first), ...rest.map(statement)])).flat();
+}
+
+/** Every row without an origin, counted by what a backfill has to decide. */
+export async function countUnstampedKernelConversations(db: DbClient) {
+	const deleted = sql<number>`CASE WHEN ${kernelConversations.deletedAt} IS NULL THEN 0 ELSE 1 END`;
+	const hasMessages = sql<number>`CASE WHEN ${kernelConversations.messageCount} > 0 THEN 1 ELSE 0 END`;
+	const homeChannel = sql<number>`CASE WHEN COALESCE(${kernelConversations.channel}, 'home') = 'home' THEN 1 ELSE 0 END`;
+	const rows = await db
+		.select({
+			deleted: deleted.as("deleted"),
+			hasMessages: hasMessages.as("has_messages"),
+			homeChannel: homeChannel.as("home_channel"),
+			total: sql<number>`COUNT(*)`.as("total"),
+		})
+		.from(kernelConversations)
+		.where(isNull(kernelConversations.origin))
+		.groupBy(deleted, hasMessages, homeChannel)
+		.orderBy(deleted, hasMessages, homeChannel);
+	return rows.map((row) => ({
+		deleted: Number(row.deleted) === 1,
+		hasMessages: Number(row.hasMessages) === 1,
+		homeChannel: Number(row.homeChannel) === 1,
+		rows: Number(row.total),
+	}));
+}
+
+/**
+ * Rows without an origin that still have a transcript to read it from, in id
+ * order across every organization.
+ */
+export async function listUnstampedKernelConversations(
+	db: DbClient,
+	input: { afterId: string | null; limit: number },
+) {
+	return db
+		.select({
+			id: kernelConversations.id,
+			organizationId: kernelConversations.organizationId,
+			conversationId: kernelConversations.conversationId,
+			createdAt: kernelConversations.createdAt,
+		})
+		.from(kernelConversations)
+		.where(
+			and(
+				isNull(kernelConversations.origin),
+				isNull(kernelConversations.deletedAt),
+				gt(kernelConversations.messageCount, 0),
+				input.afterId ? gt(kernelConversations.id, input.afterId) : undefined,
+			),
+		)
+		.orderBy(asc(kernelConversations.id))
+		.limit(input.limit);
 }

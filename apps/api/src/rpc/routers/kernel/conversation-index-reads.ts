@@ -11,7 +11,7 @@ import {
 import type { KernelConversationOrigin } from "@tedix/db/schema/kernel-conversations";
 import type { BaseContext } from "../../orpc";
 import { EPHEMERAL_HOME_CONVERSATION_PREFIXES } from "./conversation-ids";
-import { recoverKernelConversationOrigin } from "./conversation-origin";
+import { judgeKernelConversationOpening } from "./conversation-origin";
 import { errorMessage } from "./runtime-shared";
 
 /** Composite keyset cursor separator — never appears in an ISO timestamp. */
@@ -85,24 +85,21 @@ export async function backfillKernelConversationOrigins(
 				organizationId,
 				[first, ...rest],
 			);
-			const originByConversation = new Map<
-				string,
-				KernelConversationOrigin | null
-			>();
-			const creationTimes = new Map(
-				[first, ...rest].map((row) => [row.conversationId, row.createdAt]),
+			const turnsByConversation = Map.groupBy(
+				turns,
+				(turn) => turn.conversationId,
 			);
-			for (const turn of turns) {
-				originByConversation.set(
-					turn.conversationId,
-					originByConversation.has(turn.conversationId) ||
-						creationTimes.get(turn.conversationId) !== turn.createdAt
-						? null
-						: recoverKernelConversationOrigin(turn),
-				);
-			}
 			const [firstStamp, ...restStamps] = [first, ...rest].flatMap((row) => {
-				const origin = originByConversation.get(row.conversationId);
+				const verdict = judgeKernelConversationOpening(
+					row.createdAt,
+					turnsByConversation.get(row.conversationId) ?? [],
+				);
+				const origin: KernelConversationOrigin | null =
+					verdict === "proven_human"
+						? "human"
+						: verdict === "proven_agent"
+							? "agent"
+							: null;
 				return origin ? [{ ...row, origin }] : [];
 			});
 			if (!firstStamp) continue;
