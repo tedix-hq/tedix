@@ -634,12 +634,19 @@ describe("Postgres facts", () => {
 		});
 		expect(idsOf(approved).sort()).toEqual(["rule-org", "rule-river"]);
 		const rule = approved.find((r) => r.id === "rule-river")!;
-		expect(
-			await setAgentLessonTriggers(db, org, rule, { keywords: ["database"] }),
-		).toBe(true);
-		expect(
-			await setAgentLessonTriggers(db, org, rule, { keywords: ["stale"] }),
-		).toBe(false);
+		const setTriggers = (keyword: string) =>
+			setAgentLessonTriggers(
+				db,
+				org,
+				rule,
+				{ keywords: [keyword] },
+				{
+					actor: { id: "river", kind: "user", ...org },
+					source: { surface: "rules" },
+				},
+			);
+		expect(await setTriggers("database")).toBe(true);
+		expect(await setTriggers("stale")).toBe(false);
 		expect(idsOf(await listRuleMiningGuards(db, org, null))).toEqual([
 			"rule-org",
 		]);

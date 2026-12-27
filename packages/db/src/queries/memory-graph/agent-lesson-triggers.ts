@@ -1,44 +1,67 @@
+import type { MemoryProvenance } from "@tedix/agent-governance/types";
 import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { memoryFacts } from "../../schema-pg/core";
 
-import type { DbQueryClient } from "../../query-client";
+import type { DbClient } from "../../client";
 
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import type { TenantScope } from "../../tenant-scope";
 import type { ApprovedAgentLessonRow } from "./agent-lesson-statements";
+import {
+	factReviewState,
+	OrganizationMemoryRevisionError,
+} from "./fact-review";
+import { getFactById } from "./facts";
+import { OrganizationMemoryAdapter } from "./memory-adapter";
 
-/** Preserve peer edits and tenant ownership when replacing trigger metadata. */
+/**
+ * Replace a lesson's triggers as a new revision, so a decision based on the
+ * earlier one is refused. False when the lesson changed since `row` was read.
+ */
 export async function setAgentLessonTriggers(
-	db: DbQueryClient,
+	db: DbClient,
 	tenantScope: TenantScope,
 	row: ApprovedAgentLessonRow,
 	triggers: LessonTriggers,
+	provenance: MemoryProvenance,
 ): Promise<boolean> {
-	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
-	const feed = row.metadata?.learningFeed;
+	const fact = await getFactById(db, tenantScope, row.id);
+	if (
+		!fact ||
+		fact.content !== row.content ||
+		JSON.stringify(fact.metadata) !== JSON.stringify(row.metadata) ||
+		fact.status !== "active" ||
+		fact.reviewStatus !== "confirmed" ||
+		fact.archivedAt ||
+		fact.validTo
+	)
+		return false;
+	const feed = fact.metadata?.learningFeed;
 	const learningFeed =
 		feed && typeof feed === "object" && !Array.isArray(feed) ? feed : {};
-	const changed = await db
-		.update(memoryFacts)
-		.set({
-			metadata: {
-				...row.metadata,
-				learningFeed: { ...learningFeed, triggers },
+	try {
+		await new OrganizationMemoryAdapter(db, tenantScope).write(
+			{
+				key: fact.id,
+				value: fact.content,
+				provenance,
+				review: factReviewState(fact.reviewStatus),
 			},
-			updatedAt: new Date().toISOString(),
-		})
-		.where(
-			and(
-				eq(memoryFacts.id, row.id),
-				eq(memoryFacts.organizationId, orgId),
-				eq(memoryFacts.content, row.content),
-				sql`coalesce(${memoryFacts.metadata}, 'null') = ${JSON.stringify(row.metadata)}::text::jsonb`,
-				eq(memoryFacts.status, "active"),
-				eq(memoryFacts.reviewStatus, "confirmed"),
-				isNull(memoryFacts.archivedAt),
-				isNull(memoryFacts.validTo),
-			),
+			{
+				fact,
+				updates: {
+					metadata: {
+						...fact.metadata,
+						learningFeed: { ...learningFeed, triggers },
+					},
+				},
+			},
+		);
+	} catch (error) {
+		if (
+			error instanceof OrganizationMemoryRevisionError &&
+			error.code === "CONFLICT"
 		)
-		.returning({ id: memoryFacts.id });
-	return changed.length === 1;
+			return false;
+		throw error;
+	}
+	return true;
 }

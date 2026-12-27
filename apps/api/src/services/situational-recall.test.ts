@@ -118,6 +118,32 @@ it("keeps a team rule's triggers in use until an owner approves an agent's or me
 	});
 });
 
+it("refuses to approve waiting triggers read before an admin or a backfill changed the ones in use", async () => {
+	const { caller, context, inUse } = await fixture();
+	const owner = createRouterClient(rulesContractRouter, { context });
+	const waiting = { repos: ["example.test/none"] };
+	await updateTriggers(caller("member-user"), org, lesson, waiting);
+	const approveAfter = async (change: () => Promise<unknown>) => {
+		const read = await owner.get({ ruleId: lesson });
+		expect(read.proposal?.triggers).toEqual(waiting);
+		await change();
+		await expect(
+			owner.approve({ ruleId: lesson, expectedRevision: read.revision }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const now = await owner.get({ ruleId: lesson });
+		expect(now.revision).toBe(read.revision + 1);
+		return (await inUse()).triggers;
+	};
+	model.mockResolvedValue('{"keywords":["configuration"]}');
+	expect(await approveAfter(() => backfillTriggers(context, org, 10))).toEqual({
+		keywords: ["configuration"],
+	});
+	const newer = { commands: ["deploy"] };
+	expect(
+		await approveAfter(() => updateTriggers(context, org, lesson, newer)),
+	).toEqual(newer);
+});
+
 it("keeps waiting triggers and waiting text apart until both are approved", async () => {
 	const { caller, context, inUse } = await fixture();
 	const owner = createRouterClient(rulesContractRouter, { context });

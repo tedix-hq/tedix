@@ -21,6 +21,7 @@ import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
+import { auditActor } from "../rpc/audit-helpers";
 import type { BaseContext } from "../rpc/orpc";
 import { lessonFeed } from "../rpc/routers/agent-session-lesson-metadata";
 import {
@@ -44,6 +45,21 @@ async function recallRows(context: BaseContext, organizationId: string) {
 		{ organizationId: organizationId },
 		AGENT_LESSON_TOPIC_PREFIX,
 		{ viewerUserId: actor.actorType === "user" ? actor.actorId : null },
+	);
+}
+async function saveTriggers(
+	context: BaseContext,
+	organizationId: string,
+	row: ApprovedAgentLessonRow,
+	triggers: LessonTriggers,
+) {
+	const { ruleProvenance } = await import("../rpc/routers/rule-loaders");
+	return setAgentLessonTriggers(
+		context.db,
+		{ organizationId },
+		row,
+		triggers,
+		ruleProvenance(context, auditActor(context)),
 	);
 }
 export async function updateTriggers(
@@ -78,14 +94,7 @@ export async function updateTriggers(
 			return { updated: 0, remaining: 0, waitingForApproval: true };
 		}
 	}
-	if (
-		!(await setAgentLessonTriggers(
-			context.db,
-			{ organizationId: org },
-			row,
-			triggers,
-		))
-	)
+	if (!(await saveTriggers(context, org, row, triggers)))
 		throw new ORPCError("CONFLICT", {
 			message: "Lesson changed; re-read before editing triggers",
 		});
@@ -127,15 +136,7 @@ export async function backfillTriggers(
 				)
 			)
 				continue;
-			if (
-				await setAgentLessonTriggers(
-					context.db,
-					{ organizationId: org },
-					row,
-					triggers,
-				)
-			)
-				updated++;
+			if (await saveTriggers(context, org, row, triggers)) updated++;
 		} catch {
 			/* Leave missing triggers for a later bounded retry. */
 		}
