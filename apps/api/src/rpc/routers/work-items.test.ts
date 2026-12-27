@@ -1192,6 +1192,9 @@ describe("Work Item router collaboration ledgers", () => {
 				limit: 1,
 			});
 			expect(reply).toEqual(chart);
+			expect(reply.insightCountsScope).toBe(
+				"These counts cover the tasks you can see.",
+			);
 			expect(reply.insightCards).toEqual(report.insightCards);
 			expect(reply.insights).toEqual(report.insights);
 			expect(reply.insightCards?.map((card) => card.count).sort()).toEqual([
@@ -1480,6 +1483,7 @@ describe("Work Item router collaboration ledgers", () => {
 			],
 			events: [{ id: "comment" }],
 		});
+		expect(result.insightCountsScope).toBeUndefined();
 		const itemReport = await c.listActivity({ ...input, workItemId: ITEM });
 		expect(itemReport.insightReportUrl).toBeUndefined();
 	});

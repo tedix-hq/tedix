@@ -16,6 +16,8 @@ try {
 	let reply = `[Read report](${report.slice(server.origin.length)})`;
 	let available = true;
 	let named = false;
+	const countsScope = "These counts cover the tasks you can see.";
+	let viewerScoped = true;
 	let reads = 0;
 	const tasks = [
 		"Check deployment",
@@ -50,6 +52,7 @@ try {
 					insights: [],
 					insightTotals: [{ eventType: "work.completed", count: 7 }],
 					insightReportUrl: report,
+					insightCountsScope: viewerScoped ? countsScope : undefined,
 					insightCards: available
 						? Object.entries(WORK_INSIGHT_METRICS).map(
 								([eventType, label]) => ({
@@ -129,6 +132,7 @@ try {
 		...tasks.slice(0, 3),
 	]);
 	assert.equal(reads, 2);
+	await chart.locator("figcaption").getByText(countsScope).waitFor();
 	assert.equal(
 		await chart.evaluate(
 			(el) =>
@@ -152,8 +156,10 @@ try {
 	await page.getByText("7 tasks closed.", { exact: true }).waitFor();
 	reply = `[Read report](${report.slice(server.origin.length).replace("%22123%22", "cto")})`;
 	named = true;
+	viewerScoped = false;
 	await page.goto(chat);
 	await chart.getByRole("listitem").getByText("7").waitFor();
+	assert.equal(await chart.getByText(countsScope).count(), 0);
 	named = false;
 	reply = `[Read report](${report.slice(server.origin.length)})`;
 	available = false;

@@ -152,7 +152,7 @@ const InsightRangeSchema = z
 export const ListWorkActivityInputSchema = z
 	.object({
 		insights: InsightRangeSchema.optional().describe(
-			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. If insightReportNotice is returned, explain it and always include insightReportUrl as a link, so chat can show the person their own chart; do not state, estimate or add up counts. Link each example with its event workItemUrl, and a Work marked live example with its sourceRevision.url when present. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
+			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. If insightCountsScope is returned, include its wording when reporting counts and use insightReportUrl as a link when available. If insightReportNotice is returned, explain it and always include insightReportUrl as a link, so chat can show the person their own chart; do not state, estimate or add up counts. Link each example with its event workItemUrl, and a Work marked live example with its sourceRevision.url when present. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
 		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z
@@ -222,6 +222,10 @@ export const ListWorkActivityResultSchema = z.object({
 		.describe(
 			"Desktop Work Insights overview for the same whole UTC days, project, goal and actor. Omitted when Desktop cannot represent the range or Work Item scope. The overview shows all six cards.",
 		),
+	insightCountsScope: z
+		.literal("These counts cover the tasks you can see.")
+		.optional()
+		.describe("Include this wording in the reply when reporting the counts."),
 	insightReportNotice: z
 		.string()
 		.optional()

@@ -277,6 +277,13 @@ export const listActivityProcedure = authOs.listActivity.handler(
 							result.insightTotals,
 							input.eventTypes,
 						),
+						// Describe the filter even if every task happens to be visible.
+						...(input.projectId && visibility.viewerUserId
+							? {
+									insightCountsScope:
+										"These counts cover the tasks you can see." as const,
+								}
+							: {}),
 						insightReportUrl: origin
 							? insightReportUrl(origin, input)
 							: undefined,

@@ -133,6 +133,9 @@ function InsightPreview({ report }: { report: Report }) {
 			<figcaption>
 				<Link href={report.href}>Open Work Insights</Link> · {search.from}
 				{search.until !== search.from && ` – ${search.until}`} UTC
+				{cards?.length && data?.insightCountsScope ? (
+					<p>{data.insightCountsScope}</p>
+				) : null}
 			</figcaption>
 			{cards?.length ? (
 				<>
