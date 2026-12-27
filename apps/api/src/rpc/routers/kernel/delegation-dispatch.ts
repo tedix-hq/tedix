@@ -39,6 +39,7 @@ function decideDelegationDispatchWithinCapacity(
 	const pushRefusal = cloudPushRefusal(
 		input.workOrderContent,
 		card?.repositoryUrl,
+		input.executionRequirement,
 	);
 	if (pushRefusal) {
 		return {

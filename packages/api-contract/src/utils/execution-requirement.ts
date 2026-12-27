@@ -21,6 +21,7 @@ export const INTERACTIVE_WORKSTATION_EXECUTION_CAPABILITIES =
 		"browser_session",
 		"dev_server",
 		"git_network",
+		"git_push",
 		"process",
 	]);
 

@@ -94,6 +94,9 @@ export async function applyMessageGovernance(
 				organizationId,
 			)
 		: null;
+	const requestedExecutionRequirement = ExecutionRequirementSchema.safeParse(
+		requestedWorkItem?.metadata?.executionRequirement,
+	);
 	if (
 		delegateTarget &&
 		!(context.authType === "service-binding" && metadata.agentRunEnded === true)
@@ -111,12 +114,13 @@ export async function applyMessageGovernance(
 						.filter(Boolean)
 						.join("\n"),
 					repositoryUrl,
+					requestedExecutionRequirement.data,
 				));
 		if (pushRefusal) throw createError(ErrorCodes.FORBIDDEN, pushRefusal);
 	}
-	// A message a signed-in person types to a tedi they picked is dispatched
-	// as written: its wording is never rated here. Each tool call the tedi
-	// then makes keeps its own approval gates. A delegation named by another
+	// A message a signed-in person types to a tedi they picked does not
+	// require a delegation risk rating. Each tool call keeps its own approval
+	// gates. A delegation named by another
 	// caller (an agent, a job) is rated by its linked Work; without one,
 	// standing consent up to medium risk lets it run, while human-reserved
 	// actions and classes the organization asks for still stop here.
@@ -217,13 +221,8 @@ export async function applyMessageGovernance(
 			runtimeRunId: workstationIdentity.runtimeRunId,
 			now: createdAt,
 		});
-	const requestedExecutionRequirement = requestedWorkItem
-		? ExecutionRequirementSchema.safeParse(
-				requestedWorkItem.metadata?.executionRequirement,
-			)
-		: null;
 	const directExecutionRequirement: ExecutionRequirement = workstationAttach
-		? requestedExecutionRequirement?.success &&
+		? requestedExecutionRequirement.success &&
 			requestedExecutionRequirement.data.surface === "workstation"
 			? requestedExecutionRequirement.data
 			: {

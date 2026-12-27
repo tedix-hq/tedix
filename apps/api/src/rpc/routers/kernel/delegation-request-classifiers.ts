@@ -1,3 +1,4 @@
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 
@@ -19,10 +20,36 @@ export function isOwnMachineRequest(content: string): boolean {
 
 const TEDIX_SOURCE_REPOSITORY =
 	/\btedix-hq\/tedix(?:\.git)?(?![\w-]|\.[\w.-])/i;
-const PUBLISH_CHANGE =
-	/\b(?:git\s+push|bun\s+run\s+push|(?:and|then)\s+push|push\s+(?:it|(?:(?:the|your|this)\s+)?(?:fix|changes?|commits?|branch|patch)|(?:directly\s+)?to)|(?:land|merge|publish)\s+(?:it|this|the\s+(?:fix|changes?|commits?|branch|code|patch)|(?:to|into|on)\s+(?:main|origin\/main)))\b/i;
-const NO_PUBLISH =
-	/\b(?:do not|don't|don’t|never|without|no|must not|should not)\s+(?:\w+\s+){0,2}(?:push|publish|merge|land)\b[^.!?;\n]*?(?=,|\bbut\b|[.!?;\n]|$)/gi;
+const ACTION_BOUNDARY =
+	/[;,\n]|[.!?](?=\s|$)|\s+&&\s+|\s+(?:and|then|but|und)\s+/i;
+const REQUEST_PREFIX =
+	/^\s*(?:[-*]\s+)?(?:(?:please|then|also|next|bitte)\s+)*(?:(?:can|could|would|will) you\s+)?(?:please\s+)?`?/i;
+const CODING_ACTION =
+	/^(?:fix|refactor|implement|patch|commit|rebase|behebe)\b/i;
+const PUSH_COMMAND = /^(?:(?:run|execute)\s+`?)?(?:git|bun\s+run)\s+push\b/i;
+const PUBLICATION_ACTION =
+	/^(?:push|pushe|ship|commit|publish|merge|land|get)\b/i;
+const GIT_DESTINATION =
+	/\b(?:to|into|onto|on|auf|nach)\s+(?:the\s+)?`?(?:(?:origin\/)?main|origin|refs\/heads\/[^\s`]+|(?:remote\s+)?branch)\b/i;
+const PUSH_EXISTING_CODE =
+	/^push\s+(?:(?:the|these|those|this|your|my|a)\s+)?(?:fix|changes?|commits?|branch|patch)\b/i;
+const PUSH_AFTER_CODING = /^push(?:\s+(?:it|when|after)\b.*)?$/i;
+
+/** Free-text ingress and older orders have no declared Git push capability. */
+export function requestsRepositoryPush(content: string): boolean {
+	const actions = delegationRequestContent(content)
+		.split(ACTION_BOUNDARY)
+		.map((clause) => clause.replace(REQUEST_PREFIX, "").trim());
+	const codingRequest = actions.some((action) => CODING_ACTION.test(action));
+
+	return actions.some(
+		(action) =>
+			(PUSH_COMMAND.test(action) && !/\s(?:--dry-run|-n)\b/.test(action)) ||
+			(PUBLICATION_ACTION.test(action) && GIT_DESTINATION.test(action)) ||
+			(codingRequest &&
+				(PUSH_EXISTING_CODE.test(action) || PUSH_AFTER_CODING.test(action))),
+	);
+}
 
 export const CLOUD_PUSH_REFUSAL =
 	"The cloud computer cannot push to tedix-hq/tedix because publishing requires a verified runner with an active Work Attempt. Hand the coding Work Item to a Mac runner using `tedix -w connect work handoff <work-item-id> --host codex --launch`.";
@@ -31,20 +58,19 @@ export const CLOUD_PUSH_REFUSAL =
 export function cloudPushRefusal(
 	content: string | undefined,
 	repositoryUrl?: string | null,
+	requirement?: Pick<ExecutionRequirement, "requiredCapabilities">,
 ): string | undefined {
-	if (!content) return;
-	const request = delegationRequestContent(content);
+	const request = delegationRequestContent(content ?? "");
 	if (
 		!TEDIX_SOURCE_REPOSITORY.test(repositoryUrl ?? "") &&
 		!TEDIX_SOURCE_REPOSITORY.test(request)
 	)
 		return;
-	const requestedActions = request.replace(NO_PUBLISH, (clause) =>
-		/\b(?:until|unless|before)\b/i.test(clause) ? clause : " ",
-	);
-	if (!PUBLISH_CHANGE.test(requestedActions)) return;
-
-	return CLOUD_PUSH_REFUSAL;
+	if (
+		requirement?.requiredCapabilities.includes("git_push") ||
+		requestsRepositoryPush(request)
+	)
+		return CLOUD_PUSH_REFUSAL;
 }
 
 const WORKSPACE_APP_TOOL =

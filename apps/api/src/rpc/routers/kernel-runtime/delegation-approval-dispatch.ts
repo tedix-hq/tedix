@@ -49,6 +49,7 @@ export async function prepareApprovedDelegationDispatch(
 	const pushRefusal = cloudPushRefusal(
 		sourceContent,
 		target.repoConfig?.repoUrl,
+		approvedExecutionRequirement.data,
 	);
 	if (pushRefusal) throw createError(ErrorCodes.FORBIDDEN, pushRefusal);
 	return {

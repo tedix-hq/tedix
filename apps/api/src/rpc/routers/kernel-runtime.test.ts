@@ -197,6 +197,30 @@ describe("kernel runtime router: core", () => {
 		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
 	});
 
+	it("delivers a person's Git push question as written", async () => {
+		const db = await createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(
+			createContext(db, { userSub: "operator-1" }),
+		);
+		const delegateRunner = vi.fn(async (input: { childRunId: string }) => ({
+			childConversationId: "agent:main:main",
+			childRunId: input.childRunId,
+			status: "queued" as const,
+		}));
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
+		const content =
+			"Change no files. In two sentences, explain what git push does in tedix-hq/tedix.";
+		await client.enqueueMessage({
+			content,
+			delegateToTediId: "tedi-cpo",
+			idempotencyKey: "cloud-push-question",
+		});
+		expect(delegateRunner).toHaveBeenCalledOnce();
+		expect(delegateRunner).toHaveBeenCalledWith(
+			expect.objectContaining({ content: expect.stringContaining(content) }),
+		);
+	});
+
 	it("reads a delegated child's events and run tree through the authorized parent", async () => {
 		const db = await createKernelRuntimeDb();
 		const childRunId = "tedi-cto:mcp:home-child-stream-1_approved_tedi-cto";

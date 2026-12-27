@@ -4,6 +4,7 @@ import {
 	serializedFanOutChainEdges,
 	shouldSerializeFanOut,
 } from "./delegation-fan-out";
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import { deriveDelegationContract } from "./delegation-contract";
 import { renderDelegationWorkOrderMessage } from "./delegation-request";
 import { buildDelegationWorkOrder } from "./delegation-work-order";
@@ -209,16 +210,26 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 		hasRepository: true,
 		repositoryUrl: "https://github.com/tedix-hq/tedix.git",
 	});
-	const decide = (workOrderContent: string, target = card) =>
+	const decide = (
+		workOrderContent: string,
+		target = card,
+		executionRequirement?: ExecutionRequirement,
+	) =>
 		decideDelegationDispatch({
 			route,
 			card: target,
 			workOrderContent,
+			executionRequirement,
 			speaker: { approvalAuthority: true },
 			operatorHeldForApproval: true,
 		});
 	const content = "Fix the bug, run the focused tests, then push to main.";
-	const decision = decide(content);
+	const workOrder = buildDelegationWorkOrder({
+		route,
+		card,
+		userContent: content,
+	});
+	const decision = decide(content, card, workOrder.executionRequirement);
 	expect(decision).toMatchObject({
 		mode: "blocked",
 		canAutoDispatch: false,
@@ -227,15 +238,45 @@ it("refuses publication to the Tedix repository before any approval or dispatch"
 	});
 	expect(
 		renderDelegationResponse(route, {
-			workOrder: buildDelegationWorkOrder({
-				route,
-				card,
-				userContent: content,
-			}),
+			workOrder,
 			decision,
 		}),
 	).toContain("work handoff");
-	expect(decide("Fix the bug, but do not git push.").mode).not.toBe("blocked");
+	expect(
+		decide("Complete the accepted Work.", card, workOrder.executionRequirement),
+	).toMatchObject({
+		mode: "blocked",
+		reason: expect.stringContaining("work handoff"),
+	});
+	for (const request of [
+		"Push these changes to main.",
+		"Push a fix to main.",
+		"Fix the typo and ship it to main.",
+		"Fix the typo and commit it to main.",
+		"Fix the bug and get it onto main.",
+		"Fix it, commit, push.",
+		"Fix the bug. Push when tests pass.",
+		"Fix the bug, test it, push.",
+		"Behebe den Fehler und pushe auf main.",
+	]) {
+		expect(decide(request), request).toMatchObject({
+			mode: "blocked",
+			reason: expect.stringContaining("work handoff"),
+		});
+	}
+	for (const request of [
+		"Change no files. In two sentences, explain what git push does.",
+		"Send a push to my phone when the tests finish.",
+		"Write the release note and publish it.",
+		"Summarise the two reports and merge the changes into one document.",
+		"Why can't you push to main from your computer?",
+		"Add a push to talk button.",
+		"Commit locally; the Mac runner will push to main.",
+		"Draft the changelog and land this in the Notion page.",
+		"Fix the bug, but do not git push.",
+	]) {
+		expect(decide(request), request).toMatchObject({ mode: "needs_approval" });
+	}
 	expect(
 		decide("Fix it and run bun run push", {
 			...card,

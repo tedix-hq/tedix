@@ -10,6 +10,7 @@ export const ExecutionCapabilitySchema = z.enum([
 	"lint",
 	"build",
 	"git_network",
+	"git_push",
 	"process",
 	"dev_server",
 	"browser_session",

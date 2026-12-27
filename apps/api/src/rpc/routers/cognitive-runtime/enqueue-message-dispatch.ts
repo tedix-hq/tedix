@@ -14,6 +14,7 @@ import type {
 	EnqueueMessageInput,
 	EnqueueMessageOutput,
 } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
+import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import {
 	type VoiceSttEnv,
 	resolveVoiceMessageContent,
@@ -128,7 +129,14 @@ export async function dispatchEnqueueMessage(
 				? order.sourceContent
 				: (dispatchContent.split("\n\nCurrent request:\n").at(-1) ??
 					dispatchContent);
-		const pushRefusal = cloudPushRefusal(request, tedi.repoConfig?.repoUrl);
+		const requirement = ExecutionRequirementSchema.safeParse(
+			order?.executionRequirement,
+		);
+		const pushRefusal = cloudPushRefusal(
+			request,
+			tedi.repoConfig?.repoUrl,
+			requirement.data,
+		);
 		if (pushRefusal) {
 			return {
 				idempotencyKey: input.idempotencyKey,
