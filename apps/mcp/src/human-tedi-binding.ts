@@ -67,12 +67,6 @@ export async function bindHumanToAppTedi({
 		!request.headers.get("x-tedix-auth-tedi-id") &&
 		request.headers.get("x-tedix-auth-user-id")
 	) {
-		log.info("Human principal acts as themselves (bindHumanToTedi=false)", {
-			event: "router.human_principal",
-			userId: request.headers.get("x-tedix-auth-user-id")!,
-			organizationId: app.organizationId,
-			appSlug: app.slug,
-		});
 		logAuthAccessTiming();
 	}
 	return request;
