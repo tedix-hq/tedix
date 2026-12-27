@@ -42,6 +42,8 @@ export interface WorkersAiAuthorization {
 	beforeDispatch?: ProviderBeforeDispatch;
 	signal?: AbortSignal;
 	ownKey?: WorkersAiOwnKey;
+	/** The credits held pay for no more output than this; lower the limit to it. */
+	maxOutputTokens?: number;
 }
 
 /** Authorize one inference before it leaves the Worker. No attribution-only return. */

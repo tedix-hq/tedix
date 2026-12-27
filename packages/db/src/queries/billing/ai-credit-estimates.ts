@@ -14,6 +14,17 @@ import { computeCostMicros } from "../../utils/model-pricing";
 import { parseCreditFx } from "./credit-pool";
 import { createProviderModelRateLookup } from "./provider-usage-prices";
 
+interface PricedCall {
+	provider: string;
+	modelId: string;
+	deploymentScope: string;
+	estimatedInputTokens: number;
+	now: string;
+}
+
+/** USD micros of a call by its output tokens. */
+type CostByOutput = (outputTokens: number) => number;
+
 /**
  * Estimated provider cost of one call in USD micros from the one governed
  * rate that applies. Input tokens are priced at the dearer of uncached input
@@ -21,15 +32,15 @@ import { createProviderModelRateLookup } from "./provider-usage-prices";
  */
 export async function estimateProviderCostMicros(
 	db: DbClient,
-	input: {
-		provider: string;
-		modelId: string;
-		deploymentScope: string;
-		estimatedInputTokens: number;
-		estimatedOutputTokens: number;
-		now: string;
-	},
+	input: PricedCall & { estimatedOutputTokens: number },
 ): Promise<number> {
+	return (await providerCostByOutput(db, input))(input.estimatedOutputTokens);
+}
+
+async function providerCostByOutput(
+	db: DbClient,
+	input: PricedCall,
+): Promise<CostByOutput> {
 	const rates = await createProviderModelRateLookup(db)({
 		provider: input.provider,
 		modelId: input.modelId,
@@ -40,17 +51,19 @@ export async function estimateProviderCostMicros(
 	if (rates.length !== 1)
 		throw new Error("Provider pricing is unavailable or ambiguous");
 	const rate = rates[0]!;
-	const cost = computeCostMicros(rate, {
-		inputTokens: input.estimatedInputTokens,
-		outputTokens: input.estimatedOutputTokens,
-		cacheReadTokens: 0,
-		cacheWriteTokens:
-			rate.cacheWriteMicrousdPerMillion > rate.inputMicrousdPerMillion
-				? input.estimatedInputTokens
-				: 0,
-	});
-	if (cost === null) throw new Error("Provider cost estimate is invalid");
-	return Number(cost);
+	return (outputTokens) => {
+		const cost = computeCostMicros(rate, {
+			inputTokens: input.estimatedInputTokens,
+			outputTokens,
+			cacheReadTokens: 0,
+			cacheWriteTokens:
+				rate.cacheWriteMicrousdPerMillion > rate.inputMicrousdPerMillion
+					? input.estimatedInputTokens
+					: 0,
+		});
+		if (cost === null) throw new Error("Provider cost estimate is invalid");
+		return Number(cost);
+	};
 }
 
 /**
@@ -65,30 +78,25 @@ const WORKERS_AI = "workers-ai";
 const AUTO_ROUTER_MODEL = "cloudflare/auto";
 
 /**
- * Credits for one priced call, or null when no single governed rate applies
+ * The cost of one priced call, or null when no single governed rate applies
  * at `now` (none published yet, or ambiguous).
  */
-async function governedAiCostMicros(
+async function governedAiCost(
 	db: DbClient,
-	input: {
-		provider: string;
-		modelId: string;
+	input: Omit<PricedCall, "deploymentScope"> & {
 		deploymentScope: string | null | undefined;
-		estimatedInputTokens: number;
 		estimatedOutputTokens: number;
-		now: string;
 	},
-): Promise<number | null> {
+): Promise<CostByOutput | null> {
 	if (!input.deploymentScope) return null;
 	try {
-		return await estimateProviderCostMicros(db, {
-			provider: input.provider,
-			modelId: input.modelId,
+		const cost = await providerCostByOutput(db, {
+			...input,
 			deploymentScope: input.deploymentScope,
-			estimatedInputTokens: input.estimatedInputTokens,
-			estimatedOutputTokens: input.estimatedOutputTokens,
-			now: input.now,
 		});
+		// A call whose estimate cannot be priced has no usable rate.
+		cost(input.estimatedOutputTokens);
+		return cost;
 	} catch {
 		return null;
 	}
@@ -109,7 +117,36 @@ export async function estimateAiCredits(
 	db: DbClient,
 	input: AiCreditEstimateInput & { creditFx: unknown },
 ): Promise<number | null> {
-	return (await prepareAiCreditEstimate(db, input))(input.creditFx);
+	return (
+		(await prepareAiCreditEstimate(db, input))(input.creditFx)?.credits ?? null
+	);
+}
+
+/** What one call holds, and what it would hold with a lower output limit. */
+export interface AiCreditQuote {
+	/** Credits for the whole estimate. */
+	credits: number;
+	/** Credits for the same input with at most this many output tokens. */
+	creditsFor(outputTokens: number): number;
+}
+
+/**
+ * The most output tokens within `estimatedOutputTokens` that `credits` pay
+ * for together with the input; null when they do not even cover the input.
+ */
+export function outputTokensWithin(
+	quote: Pick<AiCreditQuote, "creditsFor">,
+	credits: number,
+	estimatedOutputTokens: number,
+): number | null {
+	let within = 0;
+	let above = estimatedOutputTokens + 1;
+	while (above - within > 1) {
+		const middle = Math.floor((within + above) / 2);
+		if (quote.creditsFor(middle) <= credits) within = middle;
+		else above = middle;
+	}
+	return within > 0 ? within : null;
 }
 
 export interface AiCreditEstimateInput {
@@ -125,18 +162,18 @@ export interface AiCreditEstimateInput {
 /**
  * Read the call's governed rates before the plan's FX rate is known, so an
  * admission can price it alongside its other reads. The returned function
- * applies the FX rate: credits to hold, or null when the call cannot be priced.
+ * applies the FX rate: the call's quote, or null when it cannot be priced.
  */
 export async function prepareAiCreditEstimate(
 	db: DbClient,
 	input: AiCreditEstimateInput,
-): Promise<(creditFx: unknown) => number | null> {
-	type Hold = { costMicros: number } | { credits: number } | null;
+): Promise<(creditFx: unknown) => AiCreditQuote | null> {
+	type Hold = { cost: CostByOutput } | { credits: number } | null;
 	const priced = (
 		modelId: string,
 		deploymentScope: string | null | undefined,
 	) =>
-		governedAiCostMicros(db, {
+		governedAiCost(db, {
 			provider: input.model === AUTO_ROUTER_MODEL ? WORKERS_AI : input.provider,
 			modelId,
 			deploymentScope,
@@ -167,7 +204,7 @@ export async function prepareAiCreditEstimate(
 								: null;
 							return cost === null
 								? { credits: UNPRICED_WORKERS_AI_HOLD_CREDITS }
-								: { costMicros: cost };
+								: { cost };
 						}),
 					);
 	} else {
@@ -177,7 +214,7 @@ export async function prepareAiCreditEstimate(
 		);
 		holds = [
 			cost !== null
-				? { costMicros: cost }
+				? { cost }
 				: input.provider === WORKERS_AI
 					? { credits: UNPRICED_WORKERS_AI_HOLD_CREDITS }
 					: null,
@@ -186,15 +223,19 @@ export async function prepareAiCreditEstimate(
 	return (creditFx) => {
 		const fx = parseCreditFx(creditFx);
 		if (!fx) return null;
-		let most: number | null = null;
-		for (const hold of holds) {
-			if (!hold) return null;
-			const credits =
-				"credits" in hold
-					? hold.credits
-					: aiCreditsForProviderCost(hold.costMicros, fx.microUsdPerEur);
-			most = most === null ? credits : Math.max(most, credits);
-		}
-		return most;
+		const priced = holds.filter((hold) => hold !== null);
+		if (priced.length < holds.length) return null;
+		const creditsFor = (outputTokens: number) =>
+			Math.max(
+				...priced.map((hold) =>
+					"credits" in hold
+						? hold.credits
+						: aiCreditsForProviderCost(
+								hold.cost(outputTokens),
+								fx.microUsdPerEur,
+							),
+				),
+			);
+		return { credits: creditsFor(input.estimatedOutputTokens), creditsFor };
 	};
 }

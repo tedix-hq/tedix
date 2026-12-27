@@ -117,7 +117,10 @@ vi.mock("@tedix/db/queries/billing/ai-credit-estimates", async (original) => ({
 		typeof import("@tedix/db/queries/billing/ai-credit-estimates")
 	>()),
 	estimateAiCredits: async () => 1,
-	prepareAiCreditEstimate: async () => () => 1,
+	prepareAiCreditEstimate: async () => () => ({
+		credits: 1,
+		creditsFor: () => 1,
+	}),
 }));
 vi.mock("./data-residency", async (original) => ({
 	...(await original<typeof import("./data-residency")>()),

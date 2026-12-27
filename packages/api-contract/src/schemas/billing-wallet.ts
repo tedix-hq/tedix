@@ -31,6 +31,15 @@ export interface WalletHoldInput {
 	tediId: string | null;
 	userId: string | null;
 	credits: number;
+	/**
+	 * The fewest credits the call can run on. With it, a call that `credits`
+	 * would refuse holds what is left instead, and must cap its output to that.
+	 */
+	minCredits?: number;
+	/** Take what is free now, although work in progress may still return more. */
+	acceptSetAside?: boolean;
+	/** A person's chat reply: Billing compares the balance with what it needed. */
+	reply?: boolean;
 	expiresAt: string;
 	/** Spend counts against this Work Item's credit budgets. */
 	workItemId?: string | null;
@@ -92,6 +101,8 @@ export interface WalletPendingCredits {
 	toolRunCredits: number;
 	/** Set aside for replies and tool runs in progress. */
 	setAsideCredits: number;
+	/** The fewest credits the latest chat reply needed to start, if known. */
+	replyCredits: number | null;
 }
 
 /** Turn a hold into a charge for the call's actual provider cost. */

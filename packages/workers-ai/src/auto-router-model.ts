@@ -1,5 +1,6 @@
 import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import { freezeProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import { capOutputTokens } from "@tedix/api-contract/utils/output-token-limit";
 import type { LanguageModel } from "ai";
 import {
 	captureCloudflareAutoRouting,
@@ -156,7 +157,10 @@ export function cloudflareAutoRouterModel(
 			client.env,
 			options.gatewayId,
 			{
-				body: serialized,
+				body:
+					authorization.maxOutputTokens === undefined
+						? serialized
+						: capOutputTokens(serialized, authorization.maxOutputTokens),
 				autoRouting,
 				attribution: authorization.attribution,
 				sessionId: options.sessionId,

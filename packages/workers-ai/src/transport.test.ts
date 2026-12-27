@@ -58,6 +58,29 @@ describe("authorization", () => {
 	});
 });
 
+it.each([
+	[500, 500],
+	[9_000, 4_000],
+])("sends at most %i output tokens as admitted", async (limit, sent) => {
+	const fetchSpy = vi.fn(async (_url: string, _init: RequestInit) =>
+		Response.json({ choices: [{ message: { content: "two" } }] }),
+	);
+	await callWorkersAi(
+		{
+			env: {
+				...BINDING_GATEWAY_ENV,
+				AI: { fetch: fetchSpy } as unknown as Ai,
+			},
+			authorize: async () => ({ maxOutputTokens: limit }),
+		},
+		"@cf/openai/gpt-oss-120b",
+		{ messages: [], max_tokens: 4_000 },
+	);
+	expect(JSON.parse(String(fetchSpy.mock.calls[0]![1].body))).toMatchObject({
+		max_tokens: sent,
+	});
+});
+
 describe("own key from Providers", () => {
 	// No Tedix `AI` binding, Workers AI gateway or Cloudflare account.
 	const NO_TEDIX_ROUTE: WorkersAiTransportEnv = {};

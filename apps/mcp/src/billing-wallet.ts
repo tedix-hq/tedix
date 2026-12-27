@@ -77,6 +77,7 @@ import {
 	type WalletRefusal,
 	noteBudgetCrossings,
 	queueBudgetAlert,
+	walletGrant,
 	walletMemberUsedCredits,
 	walletRefusal,
 } from "./billing-wallet-budget";
@@ -87,6 +88,8 @@ import { walletAdmissionTiming } from "./billing-wallet-timing";
 const ORG_KEY = "wallet:organization";
 /** The last model call no member started that the credit limit refused. */
 const REFUSED_BACKGROUND_KEY = "wallet:refused-background-call";
+/** What the latest chat reply needed to start. */
+const REPLY_NEED_KEY = "wallet:reply-need";
 const FLUSH_DELAY_MS = 5 * 60_000;
 /**
  * A settled model call reaches the pool this soon, so the billing overview
@@ -118,6 +121,11 @@ export interface WalletChargeInput {
 interface RefusedBackgroundCall {
 	credits: number;
 	periodStart: string;
+}
+
+interface ReplyNeed {
+	runId: string | null;
+	credits: number;
 }
 
 /** An 80% or 100% crossing is told within seconds, not at the next flush. */
@@ -234,7 +242,11 @@ export class BillingWallet {
 		return timing.done({ allowed: true, replayed: false, credits });
 	}
 
-	/** Hold a model call's estimated credits until its actual cost settles it. */
+	/**
+	 * Hold a model call's estimated credits until its actual cost settles it.
+	 * The result names the credits held: fewer than asked when the call can run
+	 * on what is left.
+	 */
 	async hold(input: WalletHoldInput): Promise<WalletHoldResult> {
 		const known = this.#heldFor(input);
 		if (known) return known;
@@ -253,15 +265,10 @@ export class BillingWallet {
 		// A concurrent retry may have held while the reads ran.
 		const raced = this.#heldFor(input);
 		if (raced) return raced;
-		const refusal = walletRefusal(
-			this.#db,
-			snapshot,
-			input,
-			input.credits,
-			nowMs,
-			budgets,
-		);
-		if (refusal) {
+		const grant = walletGrant(this.#db, snapshot, input, nowMs, budgets);
+		this.#noteReplyNeed(input, "refusal" in grant ? grant.refusal.code : null);
+		if ("refusal" in grant) {
+			const { refusal } = grant;
 			if (
 				refusal.code === "monthly_credit_limit_reached" &&
 				input.tediId &&
@@ -281,7 +288,7 @@ export class BillingWallet {
 			idempotencyKey: input.idempotencyKey,
 			tediId: input.tediId,
 			userId: input.userId,
-			credits: input.credits,
+			credits: grant.credits,
 			microUsdPerEur: snapshot.creditFx.microUsdPerEur,
 			periodStart: snapshot.periodStart,
 			periodEnd: snapshot.periodEnd,
@@ -300,10 +307,32 @@ export class BillingWallet {
 		return timing.done({
 			allowed: true,
 			holdId: input.holdId,
-			credits: input.credits,
+			credits: grant.credits,
 			expiresAt: input.expiresAt,
 			replayed: false,
 		});
+	}
+
+	/**
+	 * A reply's first call shows what a reply needs to start; its later calls
+	 * carry more. A refused call always counts: it is why the reply stopped.
+	 */
+	#noteReplyNeed(input: WalletHoldInput, refused: WalletRefusalCode | null) {
+		if (!input.reply) return;
+		const runId = input.runId ?? null;
+		const known = this.#storage.kv.get<ReplyNeed>(REPLY_NEED_KEY);
+		if (
+			known &&
+			known.runId === runId &&
+			refused !== "monthly_credit_limit_reached"
+		)
+			return;
+		const credits = input.minCredits ?? input.credits;
+		if (known?.runId !== runId || known.credits !== credits)
+			this.#storage.kv.put(REPLY_NEED_KEY, {
+				runId,
+				credits,
+			} satisfies ReplyNeed);
 	}
 
 	/**
@@ -491,6 +520,8 @@ export class BillingWallet {
 			toolRunCredits,
 			setAsideCredits:
 				pendingWalletCredits(this.#db, subject) - aiCredits - toolRunCredits,
+			replyCredits:
+				this.#storage.kv.get<ReplyNeed>(REPLY_NEED_KEY)?.credits ?? null,
 		};
 	}
 

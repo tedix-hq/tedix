@@ -36,7 +36,12 @@ vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
 	>()),
 	getCreditPoolSnapshot: mocks.getCreditPoolSnapshot,
 }));
-vi.mock("@tedix/db/queries/billing/ai-credit-estimates", () => ({
+vi.mock("@tedix/db/queries/billing/ai-credit-estimates", async (original) => ({
+	outputTokensWithin: (
+		await original<
+			typeof import("@tedix/db/queries/billing/ai-credit-estimates")
+		>()
+	).outputTokensWithin,
 	estimateAiCredits: mocks.estimateAiCredits,
 	estimateProviderCostMicros: mocks.estimateProviderCostMicros,
 	prepareAiCreditEstimate: async () => mocks.priceWithPlanFx,
@@ -122,7 +127,7 @@ beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
 	mocks.tedixCreditsOff.mockResolvedValue(false);
 	mocks.getInferenceAdmissionReads.mockResolvedValue(reads);
-	mocks.priceWithPlanFx.mockReturnValue(3);
+	mocks.priceWithPlanFx.mockReturnValue({ credits: 3, creditsFor: () => 3 });
 	mocks.insertExecution.mockResolvedValue({ meta: { changes: 1 } });
 	mocks.wallet.mockImplementation(
 		async (_org: string, route: string, body: WalletHoldInput) =>
@@ -274,6 +279,52 @@ describe("runtime entitlement inference admission", () => {
 		await expect(admit({ tediId: "missing" })).rejects.toThrow(
 			/does not resolve in D1/,
 		);
+	});
+});
+describe("the last credits", () => {
+	// 7 credits of input, then one per 1,000 output tokens.
+	const creditsFor = (output: number) => 7 + Math.ceil(output / 1_000);
+	const reply = { userId: "user-1", estimatedOutputTokens: 13_000 };
+	const grant = (credits: number) =>
+		mocks.wallet.mockImplementation(async (_org, _route, body) => ({
+			allowed: true,
+			holdId: body.holdId,
+			credits,
+			expiresAt: body.expiresAt,
+			replayed: false,
+		}));
+	beforeEach(() => {
+		mocks.priceWithPlanFx.mockReturnValue({ credits: 20, creditsFor });
+	});
+
+	it("limits a reply's output to what 18 left credits pay for", async () => {
+		grant(18);
+		expect(await admit(reply, { capsOutput: true })).toMatchObject({
+			allowed: true,
+			estimatedCredits: 18,
+			maxOutputTokens: 11_000,
+		});
+		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith(
+			"org-1",
+			"hold",
+			expect.objectContaining({ credits: 20, minCredits: 9, reply: true }),
+		);
+		grant(20);
+		expect(await admit(reply, { capsOutput: true })).not.toHaveProperty(
+			"maxOutputTokens",
+		);
+	});
+
+	it.each([
+		["the sender cannot lower its limit", reply, {}],
+		[
+			"no person started the call",
+			{ ...reply, userId: null },
+			{ capsOutput: true },
+		],
+	])("asks for the whole hold when %s", async (_label, request, options) => {
+		await admit(request, options);
+		expect(mocks.wallet.mock.calls[0]![2]).not.toHaveProperty("minCredits");
 	});
 });
 describe("managed execution fence", () => {

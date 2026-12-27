@@ -340,12 +340,18 @@ export async function authorizeRuntimeInference(
 		} = input.request as Omit<AuthorizeRuntimeInferenceInput, "originToken"> & {
 			originToken?: string;
 		};
-		const { embeddedAttribution: _embedded, ...budgetMetadata } =
-			metadata ?? {};
+		const {
+			embeddedAttribution: _embedded,
+			capsOutputTokens,
+			...budgetMetadata
+		} = metadata ?? {};
 		enterPhase("budget_admission");
 		const decision = await authorizeRuntimeBudget({
 			...input,
 			tenantPaid,
+			// Workspace chat always lowers its limit; a tedi runtime call says so.
+			capsOutput:
+				input.plane === "workspace_object" || capsOutputTokens === true,
 			request: {
 				...budget,
 				metadata: metadata ? budgetMetadata : undefined,

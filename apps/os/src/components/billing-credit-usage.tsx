@@ -9,8 +9,10 @@ import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Meter } from "@/components/kumo/meter";
 import {
 	allowanceUsage,
+	availableCredits,
 	creditsLeft,
 	creditsPaused,
+	creditsTooLowForReply,
 	latestCreditNotice,
 } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
@@ -27,7 +29,10 @@ export function includedCreditsLabel(credits: number): string {
 		: `${formatCredits(credits)} included each month`;
 }
 
-/** No credits left to spend: what stopped, what renews, and how to continue. */
+/**
+ * No credits left to spend, or too few to start a chat reply: what stopped,
+ * what renews, and how to continue.
+ */
 export function CreditsPausedAlert({
 	overview: { account, plan, credits },
 	onAddCredits,
@@ -35,8 +40,13 @@ export function CreditsPausedAlert({
 	overview: Pick<BillingOverview, "account" | "plan" | "credits">;
 	onAddCredits?: AddCredits;
 }) {
-	if (!creditsPaused(credits) || Date.parse(credits.periodEnd) <= Date.now())
+	const tooLow = creditsTooLowForReply(credits);
+	if (
+		(!creditsPaused(credits) && !tooLow) ||
+		Date.parse(credits.periodEnd) <= Date.now()
+	)
 		return null;
+	const left = availableCredits(credits);
 	const trial = account.status === "trial";
 	const noneIncluded = credits.includedCredits === 0;
 	// Without an active plan, buying credits is refused and would not help.
@@ -47,7 +57,7 @@ export function CreditsPausedAlert({
 	return (
 		<Alert
 			variant="destructive"
-			data-credit-notice="paused"
+			data-credit-notice={tooLow ? "too-low" : "paused"}
 			action={
 				onAddCredits && (
 					<>
@@ -69,18 +79,22 @@ export function CreditsPausedAlert({
 		>
 			<Warning aria-hidden />
 			<AlertTitle>
-				{noneIncluded
-					? "Add credits to use AI"
-					: trial
-						? "Your trial credits are used up"
-						: "Your organization is out of credits"}
+				{tooLow
+					? "Too few credits left to start a reply"
+					: noneIncluded
+						? "Add credits to use AI"
+						: trial
+							? "Your trial credits are used up"
+							: "Your organization is out of credits"}
 			</AlertTitle>
 			<AlertDescription>
-				{noneIncluded
-					? `The ${plan.name} plan includes no AI credits, so AI chat and other work that uses credits is stopped. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}.`
-					: trial
-						? "New work that uses credits has stopped. Trial credits do not renew. To continue, buy a credit pack."
-						: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, buy a credit pack or ${payAsYouGo}.`}
+				{tooLow
+					? `The latest chat reply needed at least ${formatCredits(credits.replyCredits ?? 0)} to start, and ${formatCredits(left)} ${left === 1 ? "is" : "are"} left. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}. You can also add your organization's own API key on Settings > Providers, or turn Tedix credits off there so chat uses Claude Code on your own computer.`
+					: noneIncluded
+						? `The ${plan.name} plan includes no AI credits, so AI chat and other work that uses credits is stopped. To continue, buy a credit pack${trial ? "" : ` or ${payAsYouGo}`}.`
+						: trial
+							? "New work that uses credits has stopped. Trial credits do not renew. To continue, buy a credit pack."
+							: `New work that uses credits has stopped until your included credits renew on ${formatResetDate(credits.periodEnd)}. To continue now, buy a credit pack or ${payAsYouGo}.`}
 			</AlertDescription>
 		</Alert>
 	);
@@ -95,7 +109,7 @@ function CreditNoticeAlert({
 	onAddCredits?: AddCredits;
 }) {
 	const { account, credits } = overview;
-	if (creditsPaused(credits))
+	if (creditsPaused(credits) || creditsTooLowForReply(credits))
 		return (
 			<CreditsPausedAlert overview={overview} onAddCredits={onAddCredits} />
 		);

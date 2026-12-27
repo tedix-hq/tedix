@@ -268,6 +268,11 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			expiresAt: z.string().nullable(),
 			estimatedCredits: z.number().int().nonnegative().nullable(),
 			/**
+			 * The most output tokens the held credits pay for, when they are fewer
+			 * than the request could cost. The sender must lower its limit to this.
+			 */
+			maxOutputTokens: z.number().int().positive().optional(),
+			/**
 			 * An organization-key hop: 0 credits, no rate lookup, no wallet
 			 * hold. The plan checks still ran. The call row records
 			 * `tenant_paid` as its cost reason.

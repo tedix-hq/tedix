@@ -39,7 +39,12 @@ async function readPendingCredits(
 	organizationId: string,
 	periodStart: string,
 ): Promise<WalletPendingCredits> {
-	const none = { aiCredits: 0, toolRunCredits: 0, setAsideCredits: 0 };
+	const none = {
+		aiCredits: 0,
+		toolRunCredits: 0,
+		setAsideCredits: 0,
+		replyCredits: null,
+	};
 	try {
 		const pending = await boundWalletRpc(context.env)?.wallet(
 			organizationId,
@@ -61,7 +66,7 @@ export function withPendingUse(
 		CreditPoolSnapshot,
 		"usedCredits" | "remainingIncludedCredits" | "topUpCredits" | "breakdown"
 	> & { payAsYouGo: { spentMicros: number } },
-	pending: WalletPendingCredits,
+	pending: Pick<WalletPendingCredits, "aiCredits" | "toolRunCredits">,
 ) {
 	const used = pending.aiCredits + pending.toolRunCredits;
 	const fromPlan = Math.min(used, snapshot.remainingIncludedCredits);
@@ -151,6 +156,7 @@ export async function readBillingCredits(
 		includedCredits: snapshot.includedCredits,
 		...current,
 		setAsideCredits: pending.setAsideCredits + snapshot.heldCredits,
+		replyCredits: pending.replyCredits ?? null,
 		meters: meterRollup.meters.map((meter) => ({
 			id: meter.id,
 			name: BILLING_METER_NAMES[meter.id],

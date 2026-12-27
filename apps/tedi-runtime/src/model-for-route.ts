@@ -55,6 +55,7 @@ export function modelForRoute(
 				metadata,
 				signal,
 				beforeDispatch: requestInferenceOriginGuard(beforeDispatch),
+				capsOutput: true,
 			});
 			if (admitted.restricted)
 				throw new Error(
@@ -64,6 +65,7 @@ export function modelForRoute(
 				metadata: aigMetadataHeader(admitted.attribution)!,
 				signal,
 				beforeDispatch: admitted.beforeDispatch,
+				maxOutputTokens: admitted.receipt.maxOutputTokens,
 				platformExecution: admitted.awsCredentials
 					? undefined
 					: admitted.receipt.providerExecution,

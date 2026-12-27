@@ -1,6 +1,9 @@
 /** Wallet refusals and budget crossings, computed against the wallet's DO SQLite. */
 
-import type { WalletRefusalCode } from "@tedix/api-contract/schemas/billing-wallet";
+import type {
+	WalletHoldInput,
+	WalletRefusalCode,
+} from "@tedix/api-contract/schemas/billing-wallet";
 import {
 	type CreditPoolSnapshot,
 	creditRefusalReason,
@@ -38,6 +41,31 @@ export function walletMemberUsedCredits(
 	);
 }
 
+/** The pool and caps minus what the wallet knows and the snapshot does not. */
+function livePool(
+	db: WalletStoreDb,
+	snapshot: CreditPoolSnapshot,
+	subject: { tediId: string | null; userId: string | null },
+	nowMs: number,
+	usedOnly: boolean,
+): CreditPoolSnapshot {
+	const pending = (filter: { tediId?: string } = {}) =>
+		pendingWalletCredits(db, { nowMs, usedOnly, ...filter });
+	return {
+		...snapshot,
+		availableCredits:
+			(usedOnly ? unspentCredits(snapshot) : snapshot.availableCredits) -
+			pending(),
+		tediUsedCredits:
+			snapshot.tediUsedCredits +
+			(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
+		memberUsedCredits:
+			subject.userId && snapshot.memberCap !== null
+				? walletMemberUsedCredits(db, snapshot, subject.userId, nowMs, usedOnly)
+				: snapshot.memberUsedCredits,
+	};
+}
+
 /**
  * Refusal for `credits` more against the pool minus unflushed charges and
  * live holds. Synchronous, so after the snapshot await no other request can
@@ -53,32 +81,11 @@ export function walletRefusal(
 	nowMs: number,
 	budgets: CreditBudget[],
 ): WalletRefusal | null {
-	const poolRefusal = (usedOnly: boolean) => {
-		const pending = (filter: { tediId?: string } = {}) =>
-			pendingWalletCredits(db, { nowMs, usedOnly, ...filter });
-		return creditRefusalReason(
-			{
-				...snapshot,
-				availableCredits:
-					(usedOnly ? unspentCredits(snapshot) : snapshot.availableCredits) -
-					pending(),
-				tediUsedCredits:
-					snapshot.tediUsedCredits +
-					(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
-				memberUsedCredits:
-					subject.userId && snapshot.memberCap !== null
-						? walletMemberUsedCredits(
-								db,
-								snapshot,
-								subject.userId,
-								nowMs,
-								usedOnly,
-							)
-						: snapshot.memberUsedCredits,
-			},
-			{ now: new Date(nowMs).toISOString(), credits },
-		);
-	};
+	const poolRefusal = (usedOnly: boolean) =>
+		creditRefusalReason(livePool(db, snapshot, subject, nowMs, usedOnly), {
+			now: new Date(nowMs).toISOString(),
+			credits,
+		});
 	if (poolRefusal(false))
 		return { code: poolRefusal(true) ?? "credits_set_aside" };
 	for (const budget of budgets) {
@@ -89,6 +96,53 @@ export function walletRefusal(
 			return { code: "work_budget_exhausted", budget, spentMicros };
 	}
 	return null;
+}
+
+/**
+ * The credits one model call may hold: all it asked for, or, when it named the
+ * fewest it can run on, what is left under every limit. While work in progress
+ * may still return credits it waits for them, unless it accepts what is free.
+ * Synchronous for the same reason as {@link walletRefusal}.
+ */
+export function walletGrant(
+	db: WalletStoreDb,
+	snapshot: CreditPoolSnapshot,
+	call: Pick<
+		WalletHoldInput,
+		"tediId" | "userId" | "credits" | "minCredits" | "acceptSetAside"
+	>,
+	nowMs: number,
+	budgets: CreditBudget[],
+): { credits: number } | { refusal: WalletRefusal } {
+	const least = Math.min(call.minCredits ?? call.credits, call.credits);
+	const refusal = walletRefusal(db, snapshot, call, least, nowMs, budgets);
+	if (refusal) return { refusal };
+	if (least === call.credits) return { credits: least };
+	const budgetRoom = budgets
+		.filter((budget) => budget.mode === "stop")
+		.map((budget) =>
+			Math.floor(
+				(budget.limitMicros -
+					walletBudgetSpent(db, { budgetId: budget.id, nowMs })) /
+					MICROS_PER_CREDIT,
+			),
+		);
+	const room = (usedOnly: boolean) => {
+		const pool = livePool(db, snapshot, call, nowMs, usedOnly);
+		return Math.min(
+			call.credits,
+			pool.availableCredits,
+			pool.tediCap === null ? Infinity : pool.tediCap - pool.tediUsedCredits,
+			pool.memberCap === null
+				? Infinity
+				: pool.memberCap - pool.memberUsedCredits,
+			...budgetRoom,
+		);
+	};
+	const free = room(false);
+	return free < room(true) && !call.acceptSetAside
+		? { refusal: { code: "credits_set_aside" } }
+		: { credits: free };
 }
 
 /** Queue the highest new 80% or 100% crossing of each budget; true if any. */

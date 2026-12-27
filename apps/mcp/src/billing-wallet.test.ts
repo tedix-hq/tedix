@@ -270,6 +270,7 @@ describe("billing wallet", () => {
 			aiCredits: 0,
 			toolRunCredits: 0,
 			setAsideCredits: 60,
+			replyCredits: null,
 		});
 
 		// USD 0.054 is 10 credits. A repeated report changes nothing.
@@ -306,6 +307,64 @@ describe("billing wallet", () => {
 				{ allowed: false, code: "monthly_credit_limit_reached" },
 			],
 		);
+	});
+
+	// Production, 27 Dec 2026: 18 of 100 trial credits were left and every
+	// prompt was refused, because its worst case was 20.
+	it("lets a person's reply hold the last credits, never more, and remembers what a reply needs", async () => {
+		getCreditPoolSnapshot.mockResolvedValue({ ...snapshot, ...left(18) });
+		const reply = (key: string, extra: { acceptSetAside?: boolean } = {}) =>
+			wallet.hold({
+				organizationId: "org-1",
+				holdId: `hold-${key}`,
+				idempotencyKey: key,
+				tediId: null,
+				userId: "member-1",
+				credits: 20,
+				minCredits: 8,
+				reply: true,
+				runId: `turn-${key}`,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+				...extra,
+			});
+		const pending = () =>
+			wallet.pendingCredits({
+				organizationId: "org-1",
+				periodStart: snapshot.periodStart,
+			});
+		const setAside = { allowed: false, code: "credits_set_aside" };
+		const used = { allowed: false, code: "monthly_credit_limit_reached" };
+		expect(pending().replyCredits).toBeNull();
+
+		// Parallel replies share the 18 credits; only one of them fits.
+		expect(await Promise.all([reply("one"), reply("two")])).toMatchObject([
+			{ allowed: true, credits: 18 },
+			setAside,
+		]);
+		expect(await reply("two", { acceptSetAside: true })).toEqual(setAside);
+		expect(await reply("one")).toMatchObject({ credits: 18, replayed: true });
+		expect(pending()).toMatchObject({ setAsideCredits: 18, replyCredits: 8 });
+
+		// USD 0.0108 is 2 credits: a one-word reply. The next one gets the rest.
+		await wallet.settleHold({ holdId: "hold-one", providerCostMicros: 10_800 });
+		expect(await reply("two")).toMatchObject({ allowed: true, credits: 16 });
+		// It uses 15 (USD 0.081), so 1 credit is free: too few for any reply.
+		await wallet.settleHold({ holdId: "hold-two", providerCostMicros: 81_000 });
+		expect(await Promise.all([reply("three"), reply("four")])).toEqual([
+			used,
+			used,
+		]);
+		expect(pending()).toMatchObject({ aiCredits: 17, setAsideCredits: 0 });
+
+		// Room that running work may give back is waited for, then used as it is.
+		getCreditPoolSnapshot.mockResolvedValue({ ...snapshot, ...left(17 + 30) });
+		wallet.refresh();
+		expect(await reply("five")).toMatchObject({ credits: 20 });
+		expect(await reply("six")).toEqual(setAside);
+		expect(await reply("six", { acceptSetAside: true })).toMatchObject({
+			credits: 10,
+		});
+		getCreditPoolSnapshot.mockResolvedValue(snapshot);
 	});
 
 	it("refuses an unpriced organization-key call for a member with cap room", async () => {

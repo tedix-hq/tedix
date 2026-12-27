@@ -10,6 +10,7 @@
  */
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
+import { capOutputTokens } from "@tedix/api-contract/utils/output-token-limit";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import {
 	workersAiKeyChatUrl,
@@ -138,7 +139,12 @@ function estimatedInputTokens(body: string, imageCount: number): number {
 		: body;
 	return Math.min(
 		10_000_000,
-		Math.max(1, Math.ceil(text.length / 3) + imageCount * 4_096),
+		Math.max(
+			1,
+			// Bytes, not characters: one Chinese character is about one token.
+			Math.ceil(new TextEncoder().encode(text).byteLength / 3) +
+				imageCount * 4_096,
+		),
 	);
 }
 
@@ -312,7 +318,7 @@ export async function admittedProviderFetch(input: {
 	send: (request: Request, admitted: AdmittedCall) => Promise<Response>;
 	onRefused: (error: InferenceRefusedError) => void;
 }): Promise<Response> {
-	const body = await input.request.clone().text();
+	let body = await input.request.clone().text();
 	const modality = input.classifyResidencyModality
 		? modelInputModality(body)
 		: undefined;
@@ -357,6 +363,15 @@ export async function admittedProviderFetch(input: {
 	if (Date.parse(decision.sendBefore) <= Date.now()) {
 		await release("provider_request_not_sent");
 		throw new Error("Model call admission expired before it was sent");
+	}
+	if (decision.maxOutputTokens !== undefined) {
+		// Fewer credits are left than this call could cost.
+		try {
+			body = capOutputTokens(body, decision.maxOutputTokens);
+		} catch (error) {
+			await release("provider_request_not_sent");
+			throw error;
+		}
 	}
 
 	if (

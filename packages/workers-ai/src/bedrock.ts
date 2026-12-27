@@ -1,3 +1,4 @@
+import { capOutputTokens } from "@tedix/api-contract/utils/output-token-limit";
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import {
@@ -188,6 +189,8 @@ export function bedrockGatewayModel(
 		ownKey?: BedrockOwnKey | null;
 		platformExecution?: ProviderExecutionIdentity;
 		record?: RecordBedrockUsage;
+		/** The credits held pay for no more output than this. */
+		maxOutputTokens?: number;
 	}>,
 ) {
 	const { messages, baseURL, execution, transport } = route;
@@ -225,6 +228,10 @@ export function bedrockGatewayModel(
 			body,
 			signal: init.signal,
 		});
+		const sent =
+			admitted.maxOutputTokens === undefined
+				? body
+				: capOutputTokens(body, admitted.maxOutputTokens);
 		const headers = new Headers(init.headers);
 		for (const name of [...headers.keys()]) {
 			if (name.startsWith("cf-aig-")) headers.delete(name);
@@ -255,7 +262,7 @@ export function bedrockGatewayModel(
 				providerRoot: transport?.providerRoot,
 				suffix: url.slice(baseURL.length),
 				messages,
-				body,
+				body: sent,
 				contentType: headers.get("content-type") ?? "application/json",
 				key: admitted.ownKey,
 			});
@@ -277,6 +284,7 @@ export function bedrockGatewayModel(
 			onDispatch?.(admitted.record, Date.now());
 		return (transport?.fetch ?? fetch)(target, {
 			...init,
+			body: sent,
 			headers,
 			signal,
 			// Workers rejects `redirect: "error"` with a TypeError before dispatch;

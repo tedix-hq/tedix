@@ -125,6 +125,14 @@ export function creditsPaused(credits: CreditUsage): boolean {
 	return availableCredits(credits) <= 0;
 }
 
+/** Credits are left, but fewer than the latest chat reply needed to start. */
+export function creditsTooLowForReply(credits: CreditUsage): boolean {
+	const left = availableCredits(credits);
+	return (
+		left > 0 && credits.replyCredits !== null && left < credits.replyCredits
+	);
+}
+
 /** The highest notice raised this month, if any. */
 export function latestCreditNotice(credits: CreditUsage): CreditNotice | null {
 	return credits.notices.reduce<CreditNotice | null>(

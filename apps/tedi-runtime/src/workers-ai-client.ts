@@ -93,6 +93,7 @@ export function workersAiClient(
 				body: input.body,
 				beforeDispatch: requestGuard,
 				signal: input.signal,
+				capsOutput: true,
 			});
 			const organizationId = reserved.attribution.orgId;
 			const ownKey =
@@ -104,6 +105,7 @@ export function workersAiClient(
 			return {
 				attribution: aigMetadataRecord(reserved.attribution) ?? undefined,
 				beforeDispatch: reserved.beforeDispatch,
+				maxOutputTokens: reserved.receipt.maxOutputTokens,
 				...(ownKey
 					? {
 							ownKey: {

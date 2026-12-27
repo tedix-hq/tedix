@@ -3,6 +3,7 @@ import {
 	availableCredits,
 	creditsLeft,
 	creditsPaused,
+	creditsTooLowForReply,
 	type CreditUsage,
 	parseEuroCapMicros,
 } from "./billing-credits";
@@ -15,6 +16,7 @@ function usage(overrides: Partial<CreditUsage> = {}): CreditUsage {
 		usedCredits: 500,
 		remainingIncludedCredits: 0,
 		setAsideCredits: 0,
+		replyCredits: null,
 		topUpCredits: 0,
 		defaultMemberCapCredits: null,
 		breakdown: { ai: 450, toolRuns: 30, services: 20 },
@@ -56,6 +58,16 @@ describe("Tedix credits", () => {
 			busy.usedCredits + busy.setAsideCredits + left.plan + left.packs,
 		).toBe(busy.includedCredits + busy.topUpCredits);
 		expect(creditsPaused(busy)).toBe(false);
+	});
+
+	it("says a balance is too low for a reply only while some credits are left", () => {
+		const tooLow = (remainingIncludedCredits: number, replyCredits = 8) =>
+			creditsTooLowForReply(usage({ remainingIncludedCredits, replyCredits }));
+		expect([0, 7, 8].map((left) => tooLow(left))).toEqual([false, true, false]);
+		// Before the first reply nothing is known.
+		expect(creditsTooLowForReply(usage({ remainingIncludedCredits: 1 }))).toBe(
+			false,
+		);
 	});
 
 	it("parses a positive euro cap into micros", () => {

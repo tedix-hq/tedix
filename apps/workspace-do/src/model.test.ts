@@ -196,6 +196,25 @@ test.each(["azure", "workers"] as const)(
 	},
 );
 
+test.each(["azure", "workers"] as const)(
+	"%s lowers its output limit to what the last credits pay for",
+	async (provider) => {
+		const requests = captureRequests(
+			provider === "workers" ? completion : azureResponse,
+		);
+		const model = createWorkspaceModel(
+			provider === "azure" ? configuredEnv : workersEnv,
+			attribution,
+			admission(() => allowed({ maxOutputTokens: 1_100 })).port,
+		);
+		await model.stream(context).result();
+		const body = (await requests[0]!.json()) as Record<string, unknown>;
+		expect(
+			body[provider === "azure" ? "max_output_tokens" : "max_tokens"],
+		).toBe(1_100);
+	},
+);
+
 test("Azure sends the screenshot as image input after image residency admission", async () => {
 	const requests = captureRequests(providerRejection);
 	const admitted = admission();

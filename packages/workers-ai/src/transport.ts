@@ -2,6 +2,7 @@ import {
 	ProviderExecutionIdentitySchema,
 	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { capOutputTokens } from "@tedix/api-contract/utils/output-token-limit";
 import { serializeException } from "@tedix/worker-kit/logger";
 /**
  * Workers AI transport.
@@ -140,6 +141,11 @@ export async function callWorkersAi(
 		throw new Error(
 			"Workers AI runs here only on the organization's own key, and admission did not hand one out",
 		);
+	const { maxOutputTokens } = authorization;
+	const sent =
+		maxOutputTokens === undefined
+			? serialized
+			: capOutputTokens(serialized, maxOutputTokens);
 	const startedAt = Date.now();
 	const result = ownKey
 		? await callViaOwnKey(
@@ -156,13 +162,15 @@ export async function callWorkersAi(
 					authorizedTransport,
 					modelId,
 					authorized,
-					serialized,
+					sent,
 				)
 			: await callViaBinding(
 					env,
 					modelId,
 					authorized,
-					body,
+					maxOutputTokens === undefined
+						? body
+						: (JSON.parse(sent) as typeof body),
 					dispatch.beforeDispatch,
 				);
 	if (ownKey && client.recordOwnKeyUsage)

@@ -1,5 +1,9 @@
 import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import {
+	outputTokensCanBeCapped,
+	requestedOutputTokens,
+} from "@tedix/api-contract/utils/output-token-limit";
+import {
 	signRuntimeInferenceOrigin,
 	type NativeInferenceRequestProjection,
 } from "@tedix/auth/runtime-inference-origin";
@@ -64,26 +68,17 @@ function parseBody(body: BodyInit | null | undefined): {
 	}
 	let outputTokens = 4_096;
 	try {
-		const parsed = JSON.parse(body) as Record<string, unknown> & {
-			inferenceConfig?: { maxTokens?: unknown };
-		};
-		const requested =
-			parsed.max_completion_tokens ??
-			parsed.max_tokens ??
-			parsed.max_output_tokens ??
-			parsed.inferenceConfig?.maxTokens;
-		if (
-			typeof requested === "number" &&
-			Number.isSafeInteger(requested) &&
-			requested > 0
-		) {
-			outputTokens = Math.min(requested, 2_000_000);
-		}
+		const requested = requestedOutputTokens(JSON.parse(body));
+		if (requested !== null) outputTokens = Math.min(requested, 2_000_000);
 	} catch {
 		// The byte estimate below is still a safe upper-bound input estimate.
 	}
 	return {
-		inputTokens: Math.max(1, Math.ceil(body.length / 3)),
+		// Bytes, not characters: one Chinese character is about one token.
+		inputTokens: Math.max(
+			1,
+			Math.ceil(new TextEncoder().encode(body).byteLength / 3),
+		),
 		outputTokens,
 	};
 }
@@ -177,6 +172,11 @@ export async function authorizeInferenceEntitlement(
 		body: BodyInit | null | undefined;
 		beforeDispatch: ProviderBeforeDispatch;
 		signal?: AbortSignal | null;
+		/**
+		 * The caller lowers its output limit to `receipt.maxOutputTokens`. Then a
+		 * person's call can run on the organization's last credits.
+		 */
+		capsOutput?: boolean;
 	},
 ): Promise<AuthorizedInferenceRequest> {
 	const requestGuard = requestInferenceOriginGuard(input.beforeDispatch);
@@ -241,6 +241,11 @@ export async function authorizeInferenceEntitlement(
 			residencyModality: modelInputModality(input.body),
 			...(input.execution.provider === "aws-bedrock"
 				? { resolveBedrockRoute: true }
+				: {}),
+			...(input.capsOutput &&
+			typeof input.body === "string" &&
+			outputTokensCanBeCapped(input.body)
+				? { capsOutputTokens: true }
 				: {}),
 			...(input.metadata?.embeddedAttribution
 				? { embeddedAttribution: input.metadata.embeddedAttribution }

@@ -56,6 +56,8 @@ import {
 } from "./billing/entitlements";
 import {
 	estimateAiCredits,
+	outputTokensWithin,
+	prepareAiCreditEstimate,
 	UNPRICED_WORKERS_AI_HOLD_CREDITS,
 } from "./billing/ai-credit-estimates";
 import {
@@ -847,6 +849,24 @@ describe("organization credit pool", () => {
 				UNPRICED_WORKERS_AI_HOLD_CREDITS,
 			);
 			expect(await estimate()).toBe(UNPRICED_WORKERS_AI_HOLD_CREDITS);
+
+			// Fewer credits buy fewer output tokens, at the dearest model's price.
+			const quote = (
+				await prepareAiCreditEstimate(db, {
+					provider: "workers-ai",
+					model: "cloudflare/auto",
+					execution: autoExecution([llama, kimi]),
+					estimatedInputTokens: 10_000,
+					estimatedOutputTokens: 16_000,
+					now,
+				})
+			)(PARITY_FX)!;
+			expect(quote.credits).toBe(21);
+			const within = outputTokensWithin(quote, 18, 16_000)!;
+			expect(within).toBe(12_500);
+			expect(quote.creditsFor(within)).toBe(18);
+			expect(quote.creditsFor(within + 1)).toBe(19);
+			expect(outputTokensWithin(quote, 1, 16_000)).toBeNull();
 		});
 	});
 });

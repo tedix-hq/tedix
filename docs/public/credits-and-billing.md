@@ -132,6 +132,17 @@ set aside and left add up to your credits for the month. If a new reply does
 not fit in what is left, it says that credits are set aside. Wait a moment and
 try again; you do not need to buy anything.
 
+## Use your last credits
+
+You can chat until almost all your credits are used. When fewer credits are
+left than the longest answer could cost, Tedix sets aside what is left and
+limits the length of the answer to that. A long answer can then stop early.
+
+A reply starts only when the credits left cover your message and a short
+answer. When they do not, chat says so, and **Billing** shows **Too few credits
+left to start a reply** with the same ways to continue. Long chats need more
+credits to start, so a new chat can still work when a long one does not.
+
 ## What happens when credits run out
 
 When any included credits and pack credits are used up, new work that uses

@@ -14,6 +14,7 @@ import {
 	assertAiRequestSize,
 	resolveAiRequestTimeoutMs,
 } from "./ai-request-guard";
+import { capOutputTokens } from "@tedix/api-contract/utils/output-token-limit";
 import { authorizeInferenceEntitlement } from "./billing-reservation-client";
 import { reportEndedCall } from "./billing-usage-client";
 import {
@@ -118,6 +119,7 @@ export function gatewayFetch(
 			body,
 			beforeDispatch: requestGuard,
 			signal,
+			capsOutput: true,
 		});
 		if (isDirectAzure(reservedMetadata.execution)) {
 			if (typeof body !== "string")
@@ -143,11 +145,20 @@ export function gatewayFetch(
 		applyAiGatewayCustomCost(headers, reservedMetadata.receipt.providerRate);
 		if (reservedMetadata.restricted) init = { ...init, redirect: "manual" };
 		signal.throwIfAborted();
+		const { maxOutputTokens } = reservedMetadata.receipt;
 		const response = await send(
 			typeof input === "string" || input instanceof URL
 				? providerUrl
 				: new Request(providerUrl, input),
-			{ ...init, headers, body, signal },
+			{
+				...init,
+				headers,
+				body:
+					maxOutputTokens === undefined
+						? body
+						: capOutputTokens(body as string, maxOutputTokens),
+				signal,
+			},
 		);
 		if (
 			reservedMetadata.restricted &&

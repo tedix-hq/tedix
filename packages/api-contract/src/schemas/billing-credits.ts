@@ -88,6 +88,11 @@ export const BillingCreditsSchema = z.object({
 	setAsideCredits: CreditCountSchema.default(0).describe(
 		"Credits set aside for replies and other work in progress. They are still counted in remainingIncludedCredits, topUpCredits or pay-as-you-go room; what the work does not use comes back when it ends.",
 	),
+	replyCredits: CreditCountSchema.nullable()
+		.default(null)
+		.describe(
+			"The fewest credits the latest chat reply needed to start; null before the first one. With fewer credits left, chat refuses new replies.",
+		),
 	/** Unexpired purchased or converted credits. */
 	topUpCredits: CreditCountSchema,
 	breakdown: z.object({

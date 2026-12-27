@@ -22,6 +22,7 @@ import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-provider-order
 import {
 	estimateAiCredits,
 	estimateProviderCostMicros,
+	outputTokensWithin,
 	prepareAiCreditEstimate,
 } from "@tedix/db/queries/billing/ai-credit-estimates";
 import { runtimeEntitlementIsActive } from "@tedix/db/queries/runtime-entitlements";
@@ -45,6 +46,10 @@ import {
 
 /** Longer than an ended call needs to report its use to the wallet. */
 const SET_ASIDE_RETRY_MS = 1_500;
+/** A reply that needs credits for fewer output tokens than this is not worth starting. */
+const MIN_OUTPUT_TOKENS = 1_024;
+/** Chat replies ask for at least this much output; titles and labels ask for less. */
+const REPLY_OUTPUT_TOKENS = 4_096;
 
 /**
  * {@link decideRuntimeBudget}, with a credit or cap refusal saying what the
@@ -91,6 +96,11 @@ async function decideRuntimeBudget(input: {
 	 * counts against their cap, without holding or charging Tedix credits.
 	 */
 	tenantPaid?: boolean;
+	/**
+	 * The sender lowers its output limit to the decision's `maxOutputTokens`, so
+	 * a person's call can run on the last credits instead of being refused.
+	 */
+	capsOutput?: boolean;
 	nowMs?: number;
 	preflightOnly?: boolean;
 	/** Reads already started for this organization, tedi and settlement mode. */
@@ -338,9 +348,10 @@ async function decideRuntimeBudget(input: {
 		};
 	}
 	const estimateAt = Date.now();
-	const credits = unwrap(await estimateRead!)(plan.creditFx);
+	const quote = unwrap(await estimateRead!)(plan.creditFx);
+	const credits = quote?.credits;
 	estimateMs = Date.now() - estimateAt;
-	if (credits === null || !Number.isSafeInteger(credits) || credits < 0) {
+	if (!quote || !Number.isSafeInteger(credits) || credits! < 0) {
 		done("pricing_unavailable");
 		return { allowed: false, code: "pricing_unavailable", entitlement };
 	}
@@ -350,14 +361,25 @@ async function decideRuntimeBudget(input: {
 	// together. A retry whose fence already exists writes no second one. A
 	// fence left behind by a credit refusal sends nothing; a retry reuses it.
 	const holdAt = Date.now();
-	const requestHold = async () =>
+	const { estimatedOutputTokens } = input.request;
+	const spendsLastCredits = Boolean(input.capsOutput && input.request.userId);
+	const requestHold = async (acceptSetAside: boolean) =>
 		(await wallet.wallet(input.request.organizationId, "hold", {
 			organizationId: input.request.organizationId,
 			holdId,
 			idempotencyKey: input.request.idempotencyKey,
 			tediId: input.request.tediId ?? null,
 			userId: input.request.userId ?? null,
-			credits,
+			credits: quote.credits,
+			...(spendsLastCredits
+				? {
+						minCredits: quote.creditsFor(
+							Math.min(MIN_OUTPUT_TOKENS, estimatedOutputTokens),
+						),
+						acceptSetAside,
+						reply: estimatedOutputTokens >= REPLY_OUTPUT_TOKENS,
+					}
+				: {}),
 			workItemId: input.workItemId ?? null,
 			runId: input.request.runId ?? null,
 			metadata:
@@ -368,13 +390,13 @@ async function decideRuntimeBudget(input: {
 				input.execution?.sendBefore ??
 				new Date(nowMs + 10 * 60 * 1_000).toISOString(),
 		} satisfies WalletHoldInput)) as WalletHoldResult;
-	const holdRequest = requestHold().then(async (first) => {
+	const holdRequest = requestHold(false).then(async (first) => {
 		let result = first;
 		// The next step of a reply can ask before the step that just ended has
 		// returned its unused credits, so one refusal is worth one short wait.
 		if (!first.allowed && first.code === "credits_set_aside") {
 			await new Promise((resolve) => setTimeout(resolve, SET_ASIDE_RETRY_MS));
-			result = await requestHold();
+			result = await requestHold(true);
 		}
 		holdMs = Date.now() - holdAt;
 		return result;
@@ -397,6 +419,16 @@ async function decideRuntimeBudget(input: {
 		reserveMs = Date.now() - reserveAt;
 		done(hold.code);
 		return { allowed: false, code: hold.code, entitlement };
+	}
+	const maxOutputTokens =
+		spendsLastCredits && hold.credits < quote.credits
+			? outputTokensWithin(quote, hold.credits, estimatedOutputTokens)
+			: undefined;
+	if (maxOutputTokens === null) {
+		// Only a replay of a call that already ended holds this little.
+		reserveMs = Date.now() - reserveAt;
+		done("credits_set_aside");
+		return { allowed: false, code: "credits_set_aside", entitlement };
 	}
 	if (fence && !(fence.ok && fence.value)) {
 		// Without its fence the held credits have no call to settle against.
@@ -423,6 +455,7 @@ async function decideRuntimeBudget(input: {
 		reservationId: hold.holdId,
 		expiresAt: hold.expiresAt,
 		estimatedCredits: hold.credits,
+		...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
 	};
 }
 
