@@ -1,5 +1,5 @@
 import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
-import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	auditDeliveryOutbox,
 	kernelConversationGrants,
@@ -25,7 +25,6 @@ import {
 	storeOutputRevisionBody,
 	outputRevisionBodyKey,
 } from "../../services/os-output-revision-body-store";
-import { runOutputEnvelopes } from "../../services/production-reports-output-envelopes";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
@@ -404,15 +403,14 @@ describe("outputs", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("re-derives a legacy null envelope from the run that authored the revision", async () => {
+	it("keeps a revision with no stored envelope closed, even when its run is known", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const knownRun = "3c4d5e6f-7081-4b9c-8d1e-2f3a4b5c6d7e";
-		const unknownRun = "4d5e6f70-8192-4cad-9e2f-3a4b5c6d7e8f";
 		await seedSkillRunWithoutGrants(knownRun);
 		const readable = await c.org1.outputs.create({
 			workspaceId,
 			kind: "document",
-			title: "Legacy readable",
+			title: "Readable",
 			content: {
 				kind: "document",
 				blocks: [{ type: "paragraph", text: "internal only" }],
@@ -421,28 +419,25 @@ describe("outputs", () => {
 		const closed = await c.org1.outputs.create({
 			workspaceId,
 			kind: "document",
-			title: "Legacy closed",
+			title: "No stored envelope",
 		});
-		const db = c.env.db;
-		// A legacy row predates envelopes in both the source table and the
-		// projection the library reads (the migration copies what the source has).
-		for (const [revisionId, skillRunId] of [
-			[readable.revision.id, knownRun],
-			[closed.revision.id, unknownRun],
-		] as const) {
-			await c.outputDb
-				.update(osOutputRevisions)
-				.set({ accessEnvelope: null, skillRunId, createdByKind: "tedi" })
-				.where(eq(osOutputRevisions.id, revisionId));
-			await db
-				.update(workspaceOutputIndex)
-				.set({
-					accessEnvelope: null,
-					skillRunId,
-					revisionCreatedByKind: "tedi",
-				})
-				.where(eq(workspaceOutputIndex.revisionId, revisionId));
-		}
+		// Both the source table and the projection the library reads.
+		await c.outputDb
+			.update(osOutputRevisions)
+			.set({
+				accessEnvelope: null,
+				skillRunId: knownRun,
+				createdByKind: "tedi",
+			})
+			.where(eq(osOutputRevisions.id, closed.revision.id));
+		await c.env.db
+			.update(workspaceOutputIndex)
+			.set({
+				accessEnvelope: null,
+				skillRunId: knownRun,
+				revisionCreatedByKind: "tedi",
+			})
+			.where(eq(workspaceOutputIndex.revisionId, closed.revision.id));
 
 		expect((await current(c.org1, readable.output.id)).content).toEqual(
 			readable.revision.content,
@@ -450,27 +445,6 @@ describe("outputs", () => {
 		await expect(
 			c.org1.outputs.get({ outputId: closed.output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-
-		// The approved backfill stores the known run's envelope and leaves the
-		// unknown one null; it never opens a revision whose run is gone.
-		const report = await withCoreStore(c.env, () =>
-			runOutputEnvelopes(
-				{
-					context: {
-						...userContext({ env: c.env, organizationId: "org-1" }),
-						db: coreDb(c.env),
-					},
-					organizationId: "org-1",
-					now: new Date(),
-					deadline: Date.now() + 10_000,
-				},
-				{ noSources: 1, withSources: 0 },
-			),
-		);
-		expect(report.rows.at(-1)).toEqual({
-			resolution: "left_after_write",
-			rows: 1,
-		});
 
 		const library = await c.org1.outputs.library({ limit: 20 });
 		const previews = Object.fromEntries(

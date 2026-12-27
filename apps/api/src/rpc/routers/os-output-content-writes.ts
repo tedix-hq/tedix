@@ -40,7 +40,6 @@ import { revisionConflict } from "./workspace-errors";
 import {
 	canReadDerivedRevision,
 	resolveAccessEnvelope,
-	resolveRevisionAccessEnvelope,
 } from "./os-output-access";
 import {
 	mergeStaleSave,
@@ -210,12 +209,8 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		const current = await requireCurrentOutputRevision(context, source);
 		// A copy is new bytes of the same sources: it needs what the revision
 		// it was made from needs, plus whatever its author adds.
-		const sourceEnvelope = await resolveRevisionAccessEnvelope(
-			context,
-			current,
-		);
 		const accessEnvelope = mergeOsOutputAccessEnvelopes(
-			sourceEnvelope ? JSON.stringify(sourceEnvelope) : null,
+			current.accessEnvelope,
 			await resolveAccessEnvelope(context),
 		);
 		// Stored images belong to one file. Embedding them here lets the copy

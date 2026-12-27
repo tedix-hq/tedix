@@ -38,7 +38,7 @@ const OUTPUT_NOT_SHARED_MESSAGE =
 	"This Output is not shared with you. Ask the workspace owner to grant access to its source resources or share an accessible copy. Retry only after access changes.";
 type RevisionAccess = Pick<
 	OsOutputRevisionRow,
-	"organizationId" | "accessEnvelope" | "skillRunId"
+	"organizationId" | "accessEnvelope"
 >;
 
 /**
@@ -55,7 +55,7 @@ type RevisionAccess = Pick<
  * producer: a run id this organization and environment do not know, or an
  * envelope that no longer parses.
  */
-export async function resolveRunAccessEnvelope(
+async function resolveRunAccessEnvelope(
 	context: BaseContext,
 	input: { organizationId: string; skillRunId: string },
 ): Promise<string | null> {
@@ -98,32 +98,11 @@ export async function resolveAccessEnvelope(
 	});
 }
 
-/**
- * The viewer requirements a stored revision carries. A revision written
- * before run-authored envelopes defaulted to empty holds null next to its
- * `skillRunId`; it is re-derived from the run exactly as a new write would be,
- * so a legacy row is readable precisely when the run it names admitted no
- * source the viewer must hold.
- */
-export async function resolveRevisionAccessEnvelope(
-	context: BaseContext,
-	revision: RevisionAccess,
-): Promise<OsDerivedAccessEnvelope | null> {
-	const stored = parseDerivedAccessEnvelope(revision.accessEnvelope);
-	if (stored || !revision.skillRunId) return stored;
-	return parseDerivedAccessEnvelope(
-		await resolveRunAccessEnvelope(context, {
-			organizationId: revision.organizationId,
-			skillRunId: revision.skillRunId,
-		}),
-	);
-}
-
 export async function canReadDerivedRevision(
 	context: BaseContext,
 	revision: RevisionAccess,
 ): Promise<boolean> {
-	const accessEnvelope = await resolveRevisionAccessEnvelope(context, revision);
+	const accessEnvelope = parseDerivedAccessEnvelope(revision.accessEnvelope);
 	return Boolean(
 		accessEnvelope &&
 		(await authorizeDerivedOutputSources(context, {
@@ -149,12 +128,10 @@ export async function requireDerivedRevisionsAccess(
 ): Promise<void> {
 	const distinct = new Map<string, RevisionAccess>();
 	for (const revision of revisions) {
-		const stored = parseDerivedAccessEnvelope(revision.accessEnvelope);
-		const key = JSON.stringify(
-			stored
-				? [revision.organizationId, stored]
-				: [revision.organizationId, null, revision.skillRunId],
-		);
+		const key = JSON.stringify([
+			revision.organizationId,
+			parseDerivedAccessEnvelope(revision.accessEnvelope),
+		]);
 		if (!distinct.has(key)) distinct.set(key, revision);
 	}
 	for (const revision of distinct.values()) {

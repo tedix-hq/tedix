@@ -23,12 +23,6 @@ const WriteGrantsSchema = z.record(
 				entries: z.int().nonnegative(),
 			})
 			.optional(),
-		envelopes: z
-			.strictObject({
-				noSources: z.int().nonnegative(),
-				withSources: z.int().nonnegative(),
-			})
-			.optional(),
 		inspection: z
 			.strictObject({
 				retired: z.int().nonnegative(),
