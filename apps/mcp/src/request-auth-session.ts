@@ -85,9 +85,9 @@ export async function authenticateExternalAgentSession({
 	try {
 		externalAgent = await phaseTimings.step("external_agent_session", () => {
 			let budgetMs = EXTERNAL_AGENT_SESSION_BUDGET_MS;
-			const resolve = (apiService: Fetcher) =>
+			const resolve = (authService: Fetcher) =>
 				resolveExternalAgentSessionAuth(
-					{ ...env, API_SERVICE: apiService },
+					{ ...env, GATEWAY_AUTH: authService },
 					externalAgentIdentity,
 					clientRecordId,
 					scopes,
@@ -116,17 +116,17 @@ export async function authenticateExternalAgentSession({
 							retryable: true,
 						});
 					}
-					// A live check can reach a new API isolate seconds late (5.8 s
-					// on 21 Dec), so a slow one also asks a fresh API request,
+					// A live check can reach a new isolate seconds late (5.8 s on
+					// 21 Dec, in the API), so a slow one also sends a fresh request,
 					// bypassing the coalesced read. Each answer is validated alike.
 					return hedgeSlowCheck(
 						resolve(
 							clientRecordId.startsWith("session:")
-								? env.API_SERVICE
-								: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
+								? env.GATEWAY_AUTH
+								: (gatewayReadBinding(env.GATEWAY_AUTH) as Fetcher),
 						),
 						Date.now() + Math.min(budgetMs, remaining ?? budgetMs),
-						() => resolve(env.API_SERVICE),
+						() => resolve(env.GATEWAY_AUTH),
 					);
 				},
 				(promise) => ctx.waitUntil(promise),

@@ -181,6 +181,12 @@ export default defineConfig(({ mode }) => {
 						: service("api", "public-installation-api"),
 					exportName: "McpEntrypoint",
 				}),
+				// Runs only this gateway's grant and session checks (apps/gateway-auth).
+				// Both stay on this binding: the API starts too slowly for their 4 s.
+				GATEWAY_AUTH: bindings.worker({
+					worker: service("gateway-auth", "public-installation-gateway-auth"),
+					exportName: "GatewayAuthEntrypoint",
+				}),
 				TEDI_SERVICE: bindings.worker({
 					worker: service("tedi", "public-installation-tedi"),
 					exportName: "InternalEntrypoint",

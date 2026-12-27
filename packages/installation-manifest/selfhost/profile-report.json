@@ -162,6 +162,17 @@
 			]
 		},
 		{
+			"id": "gateway-auth",
+			"service": "tedix-gateway-auth",
+			"requiredSecrets": [
+				"DESCOPE_BASE_URL",
+				"DESCOPE_MANAGEMENT_KEY",
+				"DESCOPE_PROJECT_ID"
+			],
+			"optionalSecrets": [],
+			"unsetVars": []
+		},
+		{
 			"id": "mcp",
 			"service": "tedix-mcp",
 			"requiredSecrets": [
@@ -195,7 +206,7 @@
 			"key": "services",
 			"binding": "TEDI_SERVICE",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -203,7 +214,7 @@
 			"key": "services",
 			"binding": "SKILL_RUNTIME",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-skill-runtime, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-skill-runtime, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -211,7 +222,7 @@
 			"key": "services",
 			"binding": "CMS",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-cms, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-cms, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -219,7 +230,7 @@
 			"key": "services",
 			"binding": "DOCS",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-docs, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-docs, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -299,7 +310,7 @@
 			"key": "services",
 			"binding": "OS_SESSION_BROKER",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-session-broker-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-session-broker-production, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -307,7 +318,7 @@
 			"key": "services",
 			"binding": "CLI_SESSION_BROKER",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-session-broker-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-session-broker-production, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -315,7 +326,7 @@
 			"key": "services",
 			"binding": "TEDI_SERVICE",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-tedi, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -363,7 +374,7 @@
 			"key": "services",
 			"binding": "TEDI_SERVICE",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-tedi-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-tedi-production, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -371,7 +382,7 @@
 			"key": "services",
 			"binding": "CMS",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-cms-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-cms-production, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -379,7 +390,7 @@
 			"key": "services",
 			"binding": "DOCS",
 			"category": "Service outside the core set",
-			"reason": "targets public-installation-docs-production, which is not one of api, os, workspace-do, tedi-runtime, mcp",
+			"reason": "targets public-installation-docs-production, which is not one of api, os, workspace-do, tedi-runtime, gateway-auth, mcp",
 			"followUp": "topology"
 		},
 		{
@@ -611,6 +622,30 @@
 		{
 			"app": "tedi-runtime",
 			"change": "setting dev not carried over"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "Hyperdrive CORE_HYPERDRIVE connects to the Postgres address the operator gives, without pooling or a query cache"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "setting logpush not carried over"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "setting observability not carried over"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "setting placement not carried over"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "setting workers_dev not carried over"
+		},
+		{
+			"app": "gateway-auth",
+			"change": "setting preview_urls not carried over"
 		},
 		{
 			"app": "mcp",

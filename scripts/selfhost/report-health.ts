@@ -25,6 +25,7 @@ const WORKERS = {
 	"workspace-do": 8789,
 	"tedi-runtime": 8790,
 	mcp: 8791,
+	"gateway-auth": 8792,
 };
 const FULL_PERCENT = 90;
 const INTERVAL_MS = 120_000;

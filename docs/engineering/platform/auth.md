@@ -351,7 +351,9 @@ Rules:
   `InternalEntrypoint` for bindings. Their public `fetch` strips the
   service-binding marker (`stripServiceBindingMarker`), so `isServiceBinding`
   (`packages/worker-kit/src/request-auth.ts`) is false for any internet request.
-  `apps/tedi-runtime` has no public ingress. Nothing is inferred from Host or IP.
+  `apps/tedi-runtime` has no public ingress. `apps/gateway-auth` has none either:
+  its `GatewayAuthEntrypoint` runs the API's grant and session checks for the MCP
+  edge and answers no other path. Nothing is inferred from Host or IP.
 - On the binding to `apps/api`, the MCP edge stamps `X-Tedix-Tedi-Id` and
   `X-Tedix-Tedi-Scopes` (resolved from `tedis.mcp_capability_profile`);
   `withAuth` hydrates `context.tediId` / `context.tediScopes` from them.
@@ -478,7 +480,7 @@ Consent-flow rules (`packages/auth/src/aih-mcp-server.ts`,
    `tenant` hint preselects that organization. Connect accepts one access token
    with 1–10 unique organization IDs in `tedixSelectedOrganizations`. On every
    request, `resolveHumanMcpSelection` checks the resource audience, client and
-   consent revision and calls `verifyMultiOrgMcpGrant` to re-verify the selected
+   consent revision and calls `verifyMultiOrgMcpGrant` (in `apps/gateway-auth`) to re-verify the selected
    organizations and granted scopes. The selection is not a tenant roles map.
    Single-organization resources require exactly one selection matching `dct`
    and the resource tenant; Connect enables `multiOrganization` explicitly.

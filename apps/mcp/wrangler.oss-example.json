@@ -113,6 +113,11 @@
 			"service": "acme-docs"
 		},
 		{
+			"binding": "GATEWAY_AUTH",
+			"service": "acme-gateway-auth",
+			"entrypoint": "GatewayAuthEntrypoint"
+		},
+		{
 			"binding": "TEDI_SERVICE",
 			"service": "acme-tedi",
 			"entrypoint": "InternalEntrypoint"

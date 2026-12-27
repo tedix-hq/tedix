@@ -44,6 +44,7 @@ runtime services behind it.
 | `apps/session-broker`                 | `auth.tedix.dev/tedix/session/*`                                     | Browser session handoff and refresh rotation                                              |
 | `apps/api`                            | `api.tedix.dev`                                                      | oRPC control plane, Workflows, kernel Durable Object; core Postgres through `packages/db` |
 | `apps/mcp`                            | `*.mcp.tedix.dev`                                                    | Stateless multi-tenant MCP edge; tools loaded from D1                                     |
+| `apps/gateway-auth`                   | internal                                                             | The MCP gateway's grant and session checks, apart from the API so they start quickly      |
 | `apps/tedi`                           | `*.tedi.tedix.dev`                                                   | Tedi edge/control Worker: routing, auth, MCP, admin APIs, status/wake, proxying           |
 | `apps/tedi-runtime`                   | internal                                                             | The Agent runtime (Cloudflare Agents/Pi Durable Durable Object)                           |
 | `apps/tedi-workstation-runtime`       | internal                                                             | Container workstation leases for coding and shell work                                    |
@@ -63,6 +64,7 @@ All Worker-to-Worker calls use Service Bindings. Each app's Worker config
 | Binding                    | Source → target                     | Carries                                                |
 | -------------------------- | ----------------------------------- | ------------------------------------------------------ |
 | `API_SERVICE`              | most Workers → API                  | Data reads, state reporting                            |
+| `GATEWAY_AUTH`             | MCP → Gateway Auth                  | The gateway's grant and session checks                 |
 | `TEDI_SERVICE`             | API, MCP, Tedi Runtime, Tedi → Tedi | Runtime operations, tedi-to-tedi mesh (`X-Tedix-Host`) |
 | `TEDI_RUNTIME_SERVICE`     | Tedi, Skill Runtime → Tedi Runtime  | Named entrypoints into the Agent runtime               |
 | `MCP_SERVICE`              | OS, API, Skill Runtime → MCP        | Tenant MCP, health checks, skill-workflow MCP bridge   |

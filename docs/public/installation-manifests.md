@@ -325,6 +325,15 @@ check them without writing. These use the expanded sanitized manifest at
 `@tedix/installation-manifest/workspace-example`; the smaller
 `developer-example` remains a resource-kind reference.
 
+### Gateway sign-in checks
+
+Deploy `apps/gateway-auth` as a separate Worker, before `apps/mcp`. It runs the
+MCP gateway's grant and session checks, so they do not wait for the API to
+start. The gateway reaches it through the `GATEWAY_AUTH` binding
+(`GatewayAuthEntrypoint`); without it every signed-in gateway call is refused.
+Give it the same core Postgres and the same three Descope settings as the API:
+`DESCOPE_PROJECT_ID`, `DESCOPE_BASE_URL` and `DESCOPE_MANAGEMENT_KEY`.
+
 ### Workspace storage
 
 Deploy `apps/workspace-do` as a separate Worker. It stores each workspace's

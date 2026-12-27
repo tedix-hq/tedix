@@ -86,6 +86,12 @@ export const workspaceInstallationManifest: InstallationManifest = {
 				},
 				{
 					kind: "service",
+					name: "GATEWAY_AUTH",
+					resource: "gateway-auth-service",
+					entrypoint: "GatewayAuthEntrypoint",
+				},
+				{
+					kind: "service",
 					name: "TEDI_SERVICE",
 					resource: "tedi-service",
 					entrypoint: "InternalEntrypoint",
@@ -214,6 +220,7 @@ export const workspaceInstallationManifest: InstallationManifest = {
 			[
 				["workspace-service", "acme-workspace-storage"],
 				["api-service", "acme-control-api"],
+				["gateway-auth-service", "acme-gateway-auth"],
 				["mcp-service", "acme-mcp"],
 				["tedi-service", "acme-tedi"],
 				["cms-service", "acme-cms"],

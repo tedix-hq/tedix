@@ -68,15 +68,15 @@ export async function resolveExternalAgentSessionAuth(
 			},
 			{
 				apiUrl: "https://api",
-				fetch: serviceBindingFetch(env.API_SERVICE),
-				// The API binds the credential, principal and session to the
+				fetch: serviceBindingFetch(env.GATEWAY_AUTH),
+				// The check binds the credential, principal and session to the
 				// organization in the input. A routing header would make generic
 				// service authentication resolve that same organization first.
 				headers: { "X-Service-Binding": "true" },
 			},
 		);
 	const resolved = await read().catch((error: unknown) => {
-		// A fast disconnect can recover on a fresh API pool. Do not repeat
+		// A fast disconnect can recover on a fresh database pool. Do not repeat
 		// several seconds of connect timeouts, or a definitive auth refusal.
 		if (
 			!(error instanceof RpcCallError) ||

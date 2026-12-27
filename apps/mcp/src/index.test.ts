@@ -516,7 +516,10 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 		callTool("https://fixture.mcp.tedix.dev/mcp", "heartbeat_work_attempt", {
 			Authorization: "Bearer fixture",
 		}),
-		productionEnv({ API_SERVICE: { fetch: apiFetch } }),
+		productionEnv({
+			API_SERVICE: { fetch: apiFetch },
+			GATEWAY_AUTH: { fetch: apiFetch },
+		}),
 		executionContext().ctx,
 	);
 	expect(response.status).toBe(503);
@@ -562,7 +565,7 @@ it.each([
 			});
 		const result = await grant.resolveHumanMcpSelection(
 			grantPayload,
-			createEnv({ API_SERVICE: { fetch } }),
+			createEnv({ GATEWAY_AUTH: { fetch } }),
 			grantConfig,
 		);
 		if (result.ok) throw new Error("Unavailable grant check allowed access");
@@ -596,7 +599,7 @@ it("refuses a stalled human grant within the tool deadline without a second API 
 	try {
 		const response = worker.fetch(
 			callTool(grantAudience, "code", { Authorization: "Bearer fixture" }),
-			productionEnv({ API_SERVICE: { fetch } }),
+			productionEnv({ GATEWAY_AUTH: { fetch } }),
 			executionContext().ctx,
 		);
 		await started.promise;
@@ -638,7 +641,7 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 			}),
 		);
 	const deferred: Promise<unknown>[] = [];
-	const env = createEnv({ API_SERVICE: { fetch } });
+	const env = createEnv({ GATEWAY_AUTH: { fetch } });
 	const resolve = (readOnly: boolean) =>
 		grant.resolveHumanMcpSelection(payload, env, {
 			...grantConfig,

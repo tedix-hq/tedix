@@ -283,15 +283,15 @@ fallback checks reuse that result for the same organization, avoiding a
 separate API invocation. A missing result still requires the standalone check.
 
 The human grant cache (`src/human-mcp-grant-cache.ts`) keeps up to 200 verified
-selections per API binding. A call to a known read-only tool can use the
+selections per `GATEWAY_AUTH` binding. A call to a known read-only tool can use the
 selection immediately while the gateway refreshes it with `waitUntil` after
 five seconds. Refresh failures keep the last verified selection for up to five
-minutes. A definitive grant denial or a 4xx from the API removes it. Writes and
+minutes. A definitive grant denial or a 4xx from the check removes it. Writes and
 tokens with platform administration scope wait for a live check. A cold check
 can finish after the gateway's deadline so a verified result can serve the
-client's next read. The API can use a recent verified Postgres ledger snapshot
+client's next read. `apps/gateway-auth` runs the API's check, which can use a recent verified Postgres ledger snapshot
 after a short wait, then still check the provider facts and finalize the exact
-active grant. The API's `mcp_grant_timing` event measures the ledger snapshot,
+active grant. Its `mcp_grant_timing` event measures the ledger snapshot,
 any broader multi-org fallback, and provider facts separately. On a timeout,
 `tedix.mcp.error` includes `grantPath` with the reason the edge waited for a live
 check.

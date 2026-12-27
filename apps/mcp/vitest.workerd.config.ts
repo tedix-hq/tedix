@@ -52,6 +52,7 @@ export default defineConfig({
 				},
 				serviceBindings: {
 					API_SERVICE: { name: "fixture-api" },
+					GATEWAY_AUTH: { name: "fixture-api" },
 				},
 				outboundService,
 				workers: [

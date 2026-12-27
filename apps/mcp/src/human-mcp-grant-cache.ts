@@ -193,10 +193,10 @@ export async function checkHumanMcpGrant(
 	const started = Date.now();
 	const waitUntil = config.waitUntil;
 	const grantKey = JSON.stringify([...cacheKeyParts, input]);
-	let cache = grantCache.get(env.API_SERVICE);
+	let cache = grantCache.get(env.GATEWAY_AUTH);
 	if (waitUntil && !cache) {
 		cache = new Map();
-		grantCache.set(env.API_SERVICE, cache);
+		grantCache.set(env.GATEWAY_AUTH, cache);
 	}
 	const platformAdmin = claims.scopes.includes("platform:admin");
 	const cacheable = waitUntil && !platformAdmin ? cache : undefined;
@@ -216,7 +216,7 @@ export async function checkHumanMcpGrant(
 		let decision: HumanMcpGrantDecision;
 		try {
 			decision = await getApiClient({
-				serviceFetch: env.API_SERVICE,
+				serviceFetch: env.GATEWAY_AUTH,
 				bypassReadCache: fresh,
 			}).organizations.verifyMultiOrgMcpGrant(input);
 		} catch (error) {

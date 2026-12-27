@@ -28,7 +28,10 @@ import { authenticateRequest } from "./request-auth-stage";
 import { decideM2mAudiencePolicy } from "./m2m-token-audience";
 
 function apiEnv(fetch: ReturnType<typeof vi.fn>) {
-	return { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+	return {
+		API_SERVICE: { fetch },
+		GATEWAY_AUTH: { fetch },
+	} as unknown as CloudflareEnv;
 }
 
 const encodeJwtSegment = (value: object) =>

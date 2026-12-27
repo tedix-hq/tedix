@@ -2,7 +2,7 @@
 
 Generates one [workerd](https://workerd.dev) configuration, `config.capnp`,
 that runs the core Workers (`api`, `os`, `workspace-do`, `tedi-runtime`,
-`mcp`) on one machine. It reads their checked-in Worker configs; nothing
+`gateway-auth`, `mcp`) on one machine. It reads their checked-in Worker configs; nothing
 checked in changes. This is for local proof: it is not a supported
 installation yet.
 
@@ -23,7 +23,7 @@ shasum -a 256 workerd-darwin-arm64.gz && gunzip workerd-darwin-arm64.gz && chmod
 ```
 
 Generate the configuration, [install the schema](#schema-install-and-upgrade),
-then start and check all five Workers:
+then start and check all six Workers:
 
 ```sh
 # Public values the OS build bakes in
@@ -79,6 +79,7 @@ variable of the same name when it starts (`requiredSecrets` in
 | `workspace-do` | `127.0.0.1:8789` |
 | `tedi-runtime` | `127.0.0.1:8790` |
 | `mcp`          | `127.0.0.1:8791` |
+| `gateway-auth` | `127.0.0.1:8792` |
 
 Tedix OS answers only for the host in `TEDIX_BUILD_OS_URL`, and asks the API
 about any other. A proxy in front of it must pass that host through.
@@ -362,7 +363,7 @@ outside it:
 | `AgentTediDO`, `TediComputerWorkspaceDO`, `WorkspaceAppHostDO`, `VoiceCallDO`, `VoiceInputDO` (`tedi-runtime`) | session entries, runtime admission, Poppy conversations, delegation state, Telegram secrets       | workerd Durable Object SQLite                             | Per-object state tied to the object's single-threaded execution.                                                                                                                      |
 | `KernelDOv4`, `KernelVoiceDO`, `KernelVoiceInputDO`, `MachineConnectionDO`, `PlacedJobRunner` (`api`)          | kernel and machine-connection state                                                               | workerd Durable Object SQLite                             | Per-object state.                                                                                                                                                                     |
 | `CollabRoom` (`os`)                                                                                            | draft room                                                                                        | workerd Durable Object SQLite                             | Per-object state.                                                                                                                                                                     |
-| session intent and rotation stores (`apps/session-broker`)                                                     | sign-in intents, refresh rotation                                                                 | workerd Durable Object SQLite when `session-broker` joins | Not in the five core Workers.                                                                                                                                                         |
+| session intent and rotation stores (`apps/session-broker`)                                                     | sign-in intents, refresh rotation                                                                 | workerd Durable Object SQLite when `session-broker` joins | Not in the six core Workers.                                                                                                                                                          |
 
 Durable object stores create and migrate their own tables when the object
 starts, so the install step does not touch them. The D1 log databases get
