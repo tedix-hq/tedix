@@ -6,8 +6,8 @@ import {
 import { createContext } from "react";
 
 /**
- * `errorShownInline`: the caller shows a failure itself, so the Deck adds no
- * toast while the card stays on screen. `untilSaved`: keep the card until the
+ * `errorShownInline`: the caller shows a failure itself, also after the card
+ * left the Deck and came back, so the Deck adds no toast. `untilSaved`: keep the card until the
  * write succeeds, for a confirmation sheet that shows progress and failures.
  */
 export const OptimisticDeckDecisionContext = createContext<

@@ -25,6 +25,7 @@ import {
 	type StaleDecision,
 	useDecisionSubmit,
 } from "@/components/use-decision-submit";
+import { useUnsavedAnswer } from "@/lib/unsaved-answers";
 import { useDecisionGestures } from "@/components/use-decision-gestures";
 import { useDecisionExposure } from "@/components/use-decision-exposure";
 
@@ -52,6 +53,7 @@ export function useDecisionCardActions(
 		suggestedAnswers = [],
 		initialAnswer = "",
 		revisionTarget: revision,
+		answerTarget,
 		rejectReasons,
 		pending = false,
 		disabled = false,
@@ -64,7 +66,6 @@ export function useDecisionCardActions(
 	rail: ContextType<typeof DecisionRailContext>,
 ) {
 	const { faceState, secureConnection, decideMode } = metadata;
-	const [stale, setStale] = useState<StaleDecision | null>(null);
 	const [changeRequest, setChangeRequest] = useState(0);
 	const attention = useContext(DecisionAttentionContext);
 	const motion = useDecisionMotion();
@@ -76,9 +77,29 @@ export function useDecisionCardActions(
 	const deckDraft = useContext(DeckDraftContext);
 	const deckDraftRef = useRef(deckDraft);
 	deckDraftRef.current = deckDraft;
+	const target = answerTarget ?? deckDraft?.target;
+	const [unsaved, setUnsaved] = useUnsavedAnswer(target);
+	// After an edit to the question, the refused answer no longer fits it.
+	const sameQuestion = unsaved?.target?.version === target?.version;
 	const savedDraft = useRef(
-		deckDraft ? deckDraft.read(deckDraft.key) : undefined,
+		(deckDraft ? deckDraft.read(deckDraft.key) : undefined) ??
+			(sameQuestion ? unsaved?.draft : undefined),
 	).current;
+	const refusedAction = [...actions, editAction, feedbackAction].find(
+		(action) => action && action.id === unsaved?.actionId,
+	);
+	const stale: StaleDecision | null = unsaved?.through
+		? {
+				through: sameQuestion ? unsaved.through : undefined,
+				note: unsaved.note,
+				action:
+					sameQuestion && (hasEdits || !unsaved.hasEdits)
+						? refusedAction
+						: undefined,
+				body: unsaved.body,
+				reason: unsaved.reason,
+			}
+		: null;
 	const [editing, setEditing] = useState(savedDraft?.editing ?? false);
 	const [whyOpen, setWhyOpen] = useState(false);
 	const [draft, setDraft] = useState(savedDraft?.draft ?? body);
@@ -151,6 +172,7 @@ export function useDecisionCardActions(
 	const autoAction =
 		decideMode === "auto" &&
 		!autoStopped &&
+		!unsaved &&
 		recommended &&
 		!recommended.confirm &&
 		!actions.some((action) => action.acts) &&
@@ -179,7 +201,9 @@ export function useDecisionCardActions(
 		askFace,
 		secureConnection,
 		busy,
-		staleThrough: stale?.through,
+		stale,
+		target,
+		setUnsaved,
 		reasons,
 		editAction,
 		feedbackAction,
@@ -193,9 +217,11 @@ export function useDecisionCardActions(
 		onDecision,
 		onNext,
 		onDecisionSettled,
-		setStale,
 		setConfirmation,
-		setError,
+		setError: (message) => {
+			setError(message);
+			if (unsaved?.message) setUnsaved(null);
+		},
 		setSaving,
 		setSaved,
 		setEditing,
@@ -352,7 +378,8 @@ export function useDecisionCardActions(
 		reasons,
 		confirmation,
 		setConfirmation,
-		error,
+		error: error || (unsaved?.message ?? ""),
+		refusedAt: unsaved?.at,
 		feedbackOpen,
 		setFeedbackOpen,
 		feedback,

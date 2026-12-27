@@ -66,6 +66,10 @@ const OsCommandPalette = lazy(() =>
 	})),
 );
 
+const UnsavedAnswerToasts = lazy(async () => ({
+	default: (await import("@/components/unsaved-answer-toasts"))
+		.UnsavedAnswerToasts,
+}));
 const WorkspaceToasts = lazy(async () => ({
 	default: (await import("@/components/workspace-toasts")).WorkspaceToasts,
 }));
@@ -226,6 +230,7 @@ export function OsShell({
 			<SharedDeckInboxProvider>
 				<Suspense fallback={null}>
 					<WorkspaceToasts />
+					<UnsavedAnswerToasts />
 					{getStartedOpen === "welcome" ? (
 						<FirstRunWelcome onDone={() => setGetStarted(null)} />
 					) : getStartedOpen === "checklist" ? (

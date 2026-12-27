@@ -5,7 +5,8 @@ import type { DbQueryClient } from "../../query-client";
 
 /**
  * Unclassified notes remain facts; exempt are the asking agent's declared
- * progress and the record of a person's own card answer.
+ * progress, the record of a person's own card answer, and what an agent or
+ * runner posted through a person's command-line login before the answer.
  */
 export function decisionRelevantWorkComment(
 	db: DbQueryClient,
@@ -13,12 +14,14 @@ export function decisionRelevantWorkComment(
 		creatorType?: string;
 		creatorId?: string;
 		createdAt?: string;
+		resolvedAt?: string | null;
 	},
 ) {
 	return decisionRelevantWorkCommentFields(db, {
 		createdAt: sql`CAST(${request.createdAt || null} AS TEXT)`,
 		creatorType: sql`CAST(${request.creatorType ?? null} AS TEXT)`,
 		creatorId: sql`CAST(${request.creatorId || null} AS TEXT)`,
+		resolvedAt: sql`CAST(${request.resolvedAt || null} AS TEXT)`,
 	});
 }
 
@@ -29,10 +32,22 @@ export function decisionRelevantWorkCommentFields(
 		createdAt: SQL;
 		creatorType: SQL;
 		creatorId: SQL;
+		/** Null while the question is open. */
+		resolvedAt: SQL;
 	},
 ) {
 	const answerRecord = sql`(${jsonRead(workItemComments.metadata, ["schema"])} = 'tedix.decision-answer.v1' AND ${workItemComments.createdAt} > ${request.createdAt})`;
-	return sql`(${request.createdAt} IS NULL OR NOT coalesce(${answerRecord} OR (
+	const metadata = (key: string) => jsonRead(workItemComments.metadata, [key]);
+	// The command line stamps the coding session, or its own runner, on a note
+	// stored under the person's name; a person at a terminal is stamped "cli".
+	// After the answer such a note can correct it, so it blocks the action.
+	const agentThroughLogin = sql`(${workItemComments.authorType} = 'user'
+		AND ((${metadata("agentSession")} IS NOT NULL AND ${metadata("agentHarness")} <> 'cli')
+			OR ${metadata("source")} = 'tedix-dispatcher')
+		AND coalesce(${metadata("decisionImpact")}, '') <> 'facts'
+		AND ${workItemComments.createdAt} > ${request.createdAt}
+		AND (${request.resolvedAt} IS NULL OR ${workItemComments.createdAt} <= ${request.resolvedAt}))`;
+	return sql`(${request.createdAt} IS NULL OR NOT coalesce(${answerRecord} OR ${agentThroughLogin} OR (
 		${request.creatorType} IN ('tedi', 'external_agent')
 		AND ${request.creatorId} IS NOT NULL
 		AND ${workItemComments.authorType} = ${request.creatorType}

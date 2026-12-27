@@ -3,6 +3,7 @@ import type {
 	WorkActorReference,
 	WorkContributionSource,
 } from "@tedix/api-contract/schemas/os-work-actor";
+import type { AnswerTarget } from "@/lib/unsaved-answers";
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 
 export type DecisionCardKind =
@@ -77,6 +78,8 @@ export interface WorkDecisionCardProps {
 	suggestedAnswers?: readonly string[];
 	initialAnswer?: string;
 	revisionTarget?: CardRevisionTarget;
+	/** Keeps a refused answer with its question after the card leaves the screen. */
+	answerTarget?: AnswerTarget;
 	connectionSettings?: boolean;
 	/** One-tap reasons a reject asks for; outbound cards always ask. */
 	rejectReasons?: readonly string[];

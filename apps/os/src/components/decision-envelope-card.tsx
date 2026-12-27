@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { renderCardDateText } from "@tedix/api-contract/utils/decision-card-dates";
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
+import type { AnswerTarget } from "@/lib/unsaved-answers";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { DecisionCardFeedback } from "@/components/decision-card-types";
 import { WorkDecisionCard } from "@/components/work-decision-card";
@@ -26,6 +27,7 @@ export function DecisionEnvelopeCard({
 	requestSources,
 	askedBy,
 	revisionTarget,
+	answerTarget,
 	disabled,
 	defaultLowStakesToDelegate = true,
 	onDecision,
@@ -39,6 +41,7 @@ export function DecisionEnvelopeCard({
 	requestSources?: unknown;
 	askedBy: string;
 	revisionTarget?: CardRevisionTarget;
+	answerTarget?: AnswerTarget;
 	disabled?: boolean;
 	defaultLowStakesToDelegate?: boolean;
 	onDecision: (
@@ -60,6 +63,7 @@ export function DecisionEnvelopeCard({
 	const [permission, excerpt] = scope.split(
 		/\n\s*Matched task sentences:\s*([\s\S]*)/i,
 	);
+	const scopeEdited = delegation && scope.trim() !== defaultScope.trim();
 	const reversibility = decisionText(
 		decision.reversibility === "two_way"
 			? "Easy to undo"
@@ -81,6 +85,8 @@ export function DecisionEnvelopeCard({
 			title={decision.proposal}
 			askedBy={askedBy}
 			revisionTarget={revisionTarget}
+			answerTarget={answerTarget}
+			hasEdits={scopeEdited}
 			body={decision.preview?.body ?? decision.recommendation}
 			agentDetails={question}
 			disabled={disabled}
@@ -236,7 +242,7 @@ export function DecisionEnvelopeCard({
 			}
 			onDecision={(feedback) =>
 				onDecision(
-					delegation && scope.trim() !== defaultScope.trim()
+					scopeEdited
 						? { ...feedback, originalBody: defaultScope, body: scope.trim() }
 						: feedback,
 					feedback.action === "change"

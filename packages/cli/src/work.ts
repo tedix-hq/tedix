@@ -199,6 +199,8 @@ export interface WorkOptions {
 	launch?: boolean;
 	/** Contradict the settled claim with an explicit comment observation. */
 	contradicts?: boolean;
+	/** A comment that must stop an answer to an open question on the task. */
+	changesQuestion?: boolean;
 	editComment?: string;
 	deleteComment?: string;
 	/** Evidence ref (`--evidence`) attached to an explicit comment observation. */
@@ -392,6 +394,7 @@ function verbBoundFlags(work: WorkOptions) {
 		flag("--renew-purpose", !!work.renewPurpose, "edit"),
 		flag("--task-deadline", work.taskDeadline !== undefined, "edit"),
 		flag("--contradicts", !!work.contradicts, "comment"),
+		flag("--changes-question", !!work.changesQuestion, "comment"),
 		flag(
 			"--expected-work-item-version",
 			work.expectedVersion !== undefined,

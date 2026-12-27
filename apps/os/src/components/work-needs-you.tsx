@@ -1,4 +1,5 @@
 import { DecisionToolbarSlots } from "./decision-toolbar-slots";
+import { UnsavedAnswerList } from "./unsaved-answer-list";
 import { WorkGroupSelect } from "./work-group-select";
 import { Button } from "./kumo/button";
 import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
@@ -385,6 +386,19 @@ export function WorkNeedsYou({
 				</>
 			}
 		>
+			<UnsavedAnswerList
+				isOpen={(id) =>
+					!list.ready ||
+					list.scoped ||
+					list.rows.some(
+						(row) =>
+							row.key ===
+							(id.includes(":")
+								? id.replace(/^work-approval:/, "proposal:")
+								: `request:${id}`),
+					)
+				}
+			/>
 			{scopedList ? (
 				<NeedsYouTable list={scopedList} sort={sort} />
 			) : type === "approvals" ? (

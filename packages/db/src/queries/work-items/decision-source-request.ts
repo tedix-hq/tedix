@@ -5,6 +5,7 @@ export type DecisionSourceRequest = {
 	creatorType?: string;
 	creatorId?: string;
 	createdAt?: string;
+	resolvedAt?: string | null;
 	status: string;
 	kind?: string;
 	targetType: string | null;

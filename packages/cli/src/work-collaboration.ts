@@ -134,7 +134,9 @@ export async function workComment(
 				: text.trim(),
 			...(process.env.TEDIX_CLI_COMPONENT === "dispatcher"
 				? { metadata: { source: "tedix-dispatcher" } }
-				: {}),
+				: ctx.work.changesQuestion
+					? { metadata: { decisionImpact: "facts" } }
+					: {}),
 			...(idempotencyKey ? { idempotencyKey } : {}),
 			...(evidenceRef && !asProgress
 				? {

@@ -94,8 +94,7 @@ export function useDeckDecision() {
 							);
 							onFailed();
 						}
-						// A removed card can no longer show its own error.
-						if (optimistic || !options?.errorShownInline)
+						if (!options?.errorShownInline)
 							toast.error(
 								errorMessage(
 									error,

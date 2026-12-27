@@ -1,5 +1,6 @@
 import { createContext, type ReactNode } from "react";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
+import type { AnswerTarget } from "@/lib/unsaved-answers";
 import type { DecisionCardPreferences } from "@tedix/api-contract/schemas/user-settings";
 
 /**
@@ -47,6 +48,8 @@ export interface DeckCardDraft {
 /** In-session unsaved card drafts so paging with Next/Previous never wipes typed input. */
 export const DeckDraftContext = createContext<{
 	key: string;
+	/** The question on this card, so a refused answer is still there on return. */
+	target?: AnswerTarget;
 	read: (key: string) => DeckCardDraft | undefined;
 	write: (key: string, value: DeckCardDraft | null) => void;
 	clear: (key: string) => void;

@@ -51,6 +51,14 @@ export function DecisionDeckDetail({
 									mode !== "history" && selectedCardKey
 										? {
 												key: selectedCardKey,
+												target:
+													mode === "decide"
+														? {
+																id: selected.id,
+																version: selected.row?.request.version ?? 0,
+																title: selected.label,
+															}
+														: undefined,
 												read: (key) => drafts.current.get(key),
 												write: (key, value) => {
 													if (value) drafts.current.set(key, value);

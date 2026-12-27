@@ -12,7 +12,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { OS_COPY } from "@/shared/os-copy";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
-import { createElement, useContext, type ReactNode } from "react";
+import { createElement, useContext, useEffect, type ReactNode } from "react";
 import { OutboundCard } from "@/components/outbound-card";
 import * as z from "zod";
 import {
@@ -38,6 +38,7 @@ import { Button } from "@/components/kumo/button";
 import type { DecisionCardFeedback } from "@/components/decision-card-types";
 import { WorkDecisionCard } from "@/components/work-decision-card";
 import { latestDraftOf } from "@/components/work-interaction-draft";
+import { setUnsavedAnswer } from "@/lib/unsaved-answers";
 import { rowReviewSpec } from "@tedix/api-contract/utils/row-review";
 import { WorkRowReviewCard } from "@/components/work-row-review-card";
 import {
@@ -86,6 +87,11 @@ export function WorkInteractionDecisionContent({
 	onCancel: () => void;
 }) {
 	const face = useContext(CardFaceContext);
+	const closed = detail.effectiveState !== "open";
+	const closedId = closed ? detail.request.id : undefined;
+	useEffect(() => {
+		if (closedId) setUnsavedAnswer(closedId, null);
+	}, [closedId]);
 	const {
 		request,
 		effectiveState,
@@ -236,6 +242,15 @@ export function WorkInteractionDecisionContent({
 						: undefined
 				}
 				key={`${request.id}:${effectiveState}`}
+				answerTarget={
+					closed
+						? undefined
+						: {
+								id: request.id,
+								version: request.version,
+								title: interactionSubject(request),
+							}
+				}
 				pageTitle={pageTitle}
 				kind={
 					approval

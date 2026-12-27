@@ -80,6 +80,7 @@ export function workOptionNames(): string[] {
 		"--operator-override",
 		"--launch",
 		"--contradicts",
+		"--changes-question",
 		"--renew-purpose",
 	];
 }
@@ -138,6 +139,10 @@ export function parseWorkOption(
 		// An explicit comment observation may contradict the settled claim.
 		case "--contradicts":
 			options.workContradicts = true;
+			break;
+		// A comment that must stop an answer to an open question.
+		case "--changes-question":
+			options.workChangesQuestion = true;
 			break;
 		// `work edit`: owner renewal of a lapsed purpose window.
 		case "--renew-purpose":

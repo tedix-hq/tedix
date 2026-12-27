@@ -124,7 +124,7 @@ export function staleDecisionError(changed: {
 }) {
 	return new ORPCError("CONFLICT", {
 		message: changed.reviewableThrough
-			? "There is a newer note on the linked task since this was asked. Read it, then save your answer again against the latest version."
+			? "Your answer was not saved, because the linked task got a newer note after this was asked. Read the note, then answer again."
 			: changed.requestId
 				? `${changed.change} Review the fresh card ${changed.requestId}.`
 				: changed.change,

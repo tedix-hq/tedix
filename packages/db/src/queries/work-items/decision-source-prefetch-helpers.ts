@@ -50,6 +50,7 @@ export async function prefetchChangedWorkComments(
 							createdAt: request.createdAt || null,
 							creatorType: request.creatorType ?? null,
 							creatorId: request.creatorId || null,
+							resolvedAt: request.resolvedAt || null,
 						},
 					]
 				: [],
@@ -77,6 +78,9 @@ export async function prefetchChangedWorkComments(
 				creatorId: sql<
 					string | null
 				>`${jsonRead(sql`value`, ["creatorId"])}`.as("creator_id"),
+				resolvedAt: sql<
+					string | null
+				>`${jsonRead(sql`value`, ["resolvedAt"])}`.as("resolved_at"),
 			})
 			.from(sql`jsonb_array_elements(${jsonParameter(pins)}) AS pins(value)`),
 	);
@@ -84,6 +88,7 @@ export async function prefetchChangedWorkComments(
 		createdAt: sql`${input.createdAt}`,
 		creatorType: sql`${input.creatorType}`,
 		creatorId: sql`${input.creatorId}`,
+		resolvedAt: sql`${input.resolvedAt}`,
 	});
 	const counts = db.$with("changed_work_counts").as(
 		db

@@ -295,6 +295,10 @@ When posting, use --evidence <ref> [--contradicts] to attach evidence or
 --idempotency-key <key> to post at most once per key on a Work Item. Epic
 comments take neither flag.
 
+A coding agent's note posted through a person's login counts as a status note
+and does not hold up an open question. Add --changes-question when the note
+changes what the question asks, so the person reads it before answering.
+
 Example:
   tedix work comment <id> "The focused checks passed."
 `,

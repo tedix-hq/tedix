@@ -422,7 +422,7 @@ export const workItemsContract = oc
 								"Send this comment from the Work owner to the running agent and ask it to acknowledge. Leave unset for progress reports and discussion.",
 							),
 						metadata: JsonRecordSchema.optional().describe(
-							'Set decisionImpact to "progress" only for routine notes that change no decision facts. Such notes do not stale cards created by the same agent; unmarked and fact-changing comments still do.',
+							'Set decisionImpact to "progress" only for routine notes that change no decision facts. Such notes do not stale cards created by the same agent; unmarked and fact-changing comments still do. A note an agent posts through a person\'s command-line login counts as routine: set "facts" when it changes what an open question asks.',
 						),
 						idempotencyKey: z
 							.string()

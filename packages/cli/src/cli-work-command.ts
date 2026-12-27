@@ -154,6 +154,7 @@ export async function runWorkCommand(
 			...(options.workDone ? { done: options.workDone } : {}),
 			...(options.workOperatorOverride ? { operatorOverride: true } : {}),
 			...(options.workContradicts ? { contradicts: true } : {}),
+			...(options.workChangesQuestion ? { changesQuestion: true } : {}),
 			editComment: options.workEditComment,
 			deleteComment: options.workDeleteComment,
 			...(options.limit ? { limit: options.limit } : {}),

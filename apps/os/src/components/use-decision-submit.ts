@@ -15,6 +15,7 @@ import { decisionLearningKey } from "@/lib/decision-deck";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { plainDecisionText } from "@/lib/plain-decision-text";
 import { toast } from "@/components/kumo/toast";
+import type { AnswerTarget, UnsavedAnswer } from "@/lib/unsaved-answers";
 import { decisionText } from "@/shared/os-copy-decisions";
 import {
 	decisionSubmissionBody,
@@ -107,10 +108,14 @@ export const SUBMIT_REFUSALS: Record<
 	failed: "The decision could not be saved; the card shows the error.",
 };
 
+/** A newer note stopped the answer; the card shows it above its answers. */
 export interface StaleDecision {
-	through: string;
+	/** Absent when the question itself changed: the old answer no longer fits. */
+	through?: string;
 	note?: string;
-	action: DecisionCardAction;
+	/** The refused answer, offered again only when all of it is still here. */
+	action?: DecisionCardAction;
+	body?: string;
 	reason?: string;
 }
 
@@ -126,7 +131,7 @@ export function useDecisionSubmit({
 	askFace,
 	secureConnection,
 	busy,
-	staleThrough,
+	stale,
 	reasons,
 	editAction,
 	feedbackAction,
@@ -140,7 +145,8 @@ export function useDecisionSubmit({
 	onDecision,
 	onNext,
 	onDecisionSettled,
-	setStale,
+	target,
+	setUnsaved,
 	setConfirmation,
 	setError,
 	setSaving,
@@ -159,7 +165,7 @@ export function useDecisionSubmit({
 	askFace: { title: string } | null;
 	secureConnection: boolean;
 	busy: boolean;
-	staleThrough?: string;
+	stale: StaleDecision | null;
 	reasons: readonly string[];
 	editAction?: DecisionCardAction;
 	feedbackAction?: DecisionCardAction;
@@ -173,9 +179,11 @@ export function useDecisionSubmit({
 	onDecision: (feedback: DecisionCardFeedback) => Promise<unknown>;
 	onNext?: () => void;
 	onDecisionSettled?: () => void;
-	setStale: Dispatch<SetStateAction<StaleDecision | null>>;
+	target?: AnswerTarget;
+	setUnsaved: (value: UnsavedAnswer | null) => void;
 	setConfirmation: (action: DecisionCardAction | null) => void;
-	setError: Dispatch<SetStateAction<string>>;
+	/** Also clears the reason an earlier answer was not saved. */
+	setError: (message: string) => void;
 	setSaving: Dispatch<SetStateAction<boolean>>;
 	setSaved: Dispatch<SetStateAction<boolean>>;
 	setEditing: Dispatch<SetStateAction<boolean>>;
@@ -192,7 +200,7 @@ export function useDecisionSubmit({
 	): Promise<SubmitStatus> => {
 		// The newer note is on screen: the next answer, from any control, is
 		// made against it. Anything newer than it still blocks the answer.
-		const reviewedChangesThrough = reviewedThrough ?? staleThrough;
+		const reviewedChangesThrough = reviewedThrough ?? stale?.through;
 		if (
 			busy ||
 			action.disabled ||
@@ -207,14 +215,15 @@ export function useDecisionSubmit({
 			setConfirmation(action);
 			return "confirming";
 		}
-		const finalBody = decisionSubmissionBody({
-			action,
-			kind,
-			yesNo,
-			askFace,
-			answer,
-			draft,
-		});
+		const finalBody =
+			decisionSubmissionBody({
+				action,
+				kind,
+				yesNo,
+				askFace,
+				answer,
+				draft,
+			}) || (reviewedThrough && stale?.body ? stale.body : "");
 		if (containsCardSecret([finalBody, feedback, reason])) {
 			setError(CARD_SECRET_MESSAGE);
 			return "invalid";
@@ -264,7 +273,11 @@ export function useDecisionSubmit({
 				);
 			};
 			const result = await (optimistic && !revisionEdit
-				? optimistic(write, { errorShownInline: true, untilSaved: confirmed })
+				? optimistic(write, {
+						// Without a target, a card that left the deck forgets the error.
+						errorShownInline: confirmed || Boolean(target),
+						untilSaved: confirmed,
+					})
 				: write());
 			if (revisionEdit) {
 				setEditing(false);
@@ -290,7 +303,7 @@ export function useDecisionSubmit({
 				detailsOpened: readDetails,
 			});
 			setConfirmation(null);
-			setStale(null);
+			setUnsaved(null);
 			deckDraftRef.current?.clear(deckDraftRef.current.key);
 			toast.success(decisionText("Decision saved"));
 			await departure;
@@ -301,14 +314,19 @@ export function useDecisionSubmit({
 			motion.cancelExit();
 			const change = staleDecisionChange(cause);
 			// The same refusal again means newer changes: show them, never loop.
-			if (change && change.through !== reviewedChangesThrough) {
-				setConfirmation(null);
-				setStale({ ...change, action, reason });
-				setError("");
-			} else {
-				setStale(null);
-				setError(decisionFailureText(cause));
-			}
+			const reviewable = change && change.through !== reviewedChangesThrough;
+			if (reviewable) setConfirmation(null);
+			// Kept outside the card, which may have left the screen by now.
+			setUnsaved({
+				target,
+				at: Date.now(),
+				...(reviewable ? change : { message: decisionFailureText(cause) }),
+				actionId: action.id,
+				body: finalBody,
+				reason,
+				hasEdits,
+				draft: { answer, draft, feedback },
+			});
 			return "failed";
 		} finally {
 			inFlight.current = false;

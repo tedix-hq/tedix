@@ -14,6 +14,7 @@ import { WorkReadNotice } from "@/components/work-read-region";
 import { Text } from "@/components/kumo/text";
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionText } from "@/shared/os-copy-decisions";
+import { UnsavedAnswerList } from "@/components/unsaved-answer-list";
 import { DeckWaitingList } from "./decision-deck-waiting";
 import type { DecisionDeck } from "./use-decision-deck";
 
@@ -72,6 +73,7 @@ export function DecisionDeckList({
 		factories,
 		optimisticDecision,
 		focusCard,
+		show,
 		focusedFactoryCard,
 		available,
 		practice,
@@ -80,6 +82,15 @@ export function DecisionDeckList({
 	const historyRead = mode === "history" ? history : undefined;
 	return (
 		<>
+			{mode === "decide" && (
+				<UnsavedAnswerList
+					shownId={selected?.id}
+					isOpen={(id) =>
+						[...rows, ...detailsOnly].some((row) => row.id === id)
+					}
+					onOpen={show}
+				/>
+			)}
 			{(counting ||
 				(!waitingMode && filtered.some((row) => row.id === selected?.id))) && (
 				<DeckProgress

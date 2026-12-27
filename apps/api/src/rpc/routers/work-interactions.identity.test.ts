@@ -470,7 +470,7 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await openIds(target)).toContain(request.id);
 		expect((await detail()).canRespond).toBe(true);
 		await expect(target.respond(keep)).rejects.toThrow(
-			"There is a newer note on the linked task since this was asked.",
+			"Your answer was not saved, because the linked task got a newer note",
 		);
 		expect((await detail()).effectiveState).toBe("open");
 		await target.respond({ ...keep, reviewedChangesThrough: through });

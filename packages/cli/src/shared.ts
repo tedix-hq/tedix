@@ -197,6 +197,8 @@ export interface CliOptions {
 	workOperatorOverride?: boolean;
 	/** `work confirm --contradicts`: assert the settled claim is false. */
 	workContradicts?: boolean;
+	/** `work comment --changes-question`: the note changes what an open question asks. */
+	workChangesQuestion?: boolean;
 	workEditComment?: string;
 	workDeleteComment?: string;
 	/** `tedix who --paths a,b`: limit the check to these paths. */

@@ -23,6 +23,7 @@ type Decision = {
 	id: string;
 	workItemId: string | null;
 	createdAt: string;
+	resolvedAt?: string | null;
 	status: string;
 	kind: string;
 	targetType: string | null;

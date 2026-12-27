@@ -111,7 +111,8 @@ const FACE = {
 };
 async function mountFace(
 	state: NonNullable<ContextType<typeof CardFaceContext>>,
-	props: Pick<Parameters<typeof WorkDecisionCard>[0], "kind" | "actions">,
+	props: Pick<Parameters<typeof WorkDecisionCard>[0], "kind" | "actions"> &
+		Partial<Parameters<typeof WorkDecisionCard>[0]>,
 	decide = vi.fn(async (_feedback: DecisionCardFeedback) => {}),
 ) {
 	host = document.createElement("div");
@@ -233,6 +234,103 @@ it("binds the next plain Answer to the newer note it showed", async () => {
 		}),
 	);
 	expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("keeps a refused answer after the person leaves, and saves it with one click", async () => {
+	const decide = vi
+		.fn(async (_feedback: DecisionCardFeedback) => {})
+		.mockRejectedValueOnce(
+			Object.assign(new Error("Refused"), {
+				code: "CONFLICT",
+				data: {
+					reason: "newer_comment",
+					reviewedChangesThrough: "2026-11-04T09:20:00.000Z",
+					note: "The room now seats twelve.",
+				},
+			}),
+		);
+	const open = (version: number) =>
+		mount({
+			kind: "question",
+			title: "Which room?",
+			body: "",
+			actions: [{ id: "answer", label: "Answer", intent: "approve" }],
+			answerTarget: { id: "fictional-room", version, title: "Which room?" },
+			onDecision: decide,
+		});
+	const leave = () => {
+		act(() => root.unmount());
+		host.remove();
+	};
+	const notice = () => host.querySelector('[role="alert"]')?.textContent ?? "";
+	await open(1);
+	await typeAnswer("The large room");
+	await click("Answer");
+	leave();
+
+	// The question was edited: the old answer is not offered for it.
+	await open(2);
+	expect(notice()).toContain("Your answer was not saved");
+	expect(notice()).not.toContain("Save my answer");
+	leave();
+
+	await open(1);
+	expect(notice()).toContain("The room now seats twelve.");
+	expect(host.querySelector("textarea")!.value).toBe("The large room");
+	expect(decide).toHaveBeenCalledTimes(1);
+	await click("Save my answer");
+	expect(decide).toHaveBeenCalledTimes(2);
+	expect(decide).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			body: "The large room",
+			reviewedChangesThrough: "2026-11-04T09:20:00.000Z",
+		}),
+	);
+	leave();
+	await open(1);
+	expect(notice()).toBe("");
+});
+
+it("saves a refused yes from the deck on the card's own page", async () => {
+	const decide = vi
+		.fn(async (_feedback: DecisionCardFeedback) => {})
+		.mockRejectedValueOnce(
+			Object.assign(new Error("Refused"), {
+				code: "CONFLICT",
+				data: {
+					reason: "newer_comment",
+					reviewedChangesThrough: "2026-11-04T09:20:00.000Z",
+				},
+			}),
+		);
+	const props = {
+		kind: "question" as const,
+		title: "Keep dark-factory private?",
+		actions: [
+			{ id: "answer", label: "Answer", intent: "approve" as const },
+			{ id: "no", label: "No / Not needed", intent: "reject" as const },
+		],
+		answerTarget: { id: "fictional-yes", version: 1, title: "Keep it?" },
+	};
+	await mountFace(
+		{
+			presentation: { ...FACE, title: "Keep dark-factory private?" },
+			confidence: null,
+		},
+		props,
+		decide,
+	);
+	await click("Keep dark-factory private");
+	act(() => root.unmount());
+	host.remove();
+	await mount({ ...props, onDecision: decide });
+	await click("Save my answer: Yes: Keep dark-factory private");
+	expect(decide).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			body: "Yes: Keep dark-factory private",
+			reviewedChangesThrough: "2026-11-04T09:20:00.000Z",
+		}),
+	);
 });
 
 it("preserves an unsaved answer draft across remounts and clears it after save", async () => {

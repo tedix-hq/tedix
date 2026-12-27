@@ -121,6 +121,46 @@ it.each([
 	},
 );
 
+it("lets an agent's status note under a person's login pass until the question is answered", async () => {
+	const { engine, request, detail, check } = await fixture();
+	const noted = (id: string, metadata: object, at: string) =>
+		engine.query(
+			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,metadata,created_at) VALUES ($1,$2,$3,'user','person',$1,$4,$5)",
+			[id, orgId, workId, metadata, at],
+		);
+	const agent = {
+		agentSession: "claude-code:session",
+		agentHarness: "claude-code",
+	};
+	await noted("status", agent, later);
+	await noted("runner", { source: "tedix-dispatcher" }, later);
+	expect(await detail()).toBeNull();
+	// The person's own words and a declared change still stop the answer.
+	const typed = "2026-10-21T11:00:00.000Z";
+	await noted(
+		"typed at a terminal",
+		{ agentSession: "cli:sh1", agentHarness: "cli" },
+		typed,
+	);
+	expect((await detail())?.note).toBe("typed at a terminal");
+	const changed = "2026-10-21T12:00:00.000Z";
+	await noted(
+		"changes the question",
+		{ ...agent, decisionImpact: "facts" },
+		changed,
+	);
+	expect((await detail(typed))?.note).toBe("changes the question");
+	expect(await detail(changed)).toBeNull();
+	// After the answer, the same kind of note may correct it: hold the action.
+	Object.assign(request, { resolvedAt: "2026-10-21T13:00:00.000Z" });
+	await engine.query(
+		"DELETE FROM work_item_comments WHERE id IN ('typed at a terminal','changes the question')",
+	);
+	expect(await check()).toBeNull();
+	await noted("correction", agent, "2026-10-21T14:00:00.000Z");
+	expect(await check()).toContain("correction");
+});
+
 it.each(["completed", "cancelled"])(
 	"blocks a delete approval after Work is %s",
 	async (disposition) => {

@@ -109,6 +109,8 @@ export interface DecisionCardView {
 	confirmation: DecisionCardAction | null;
 	setConfirmation: (action: DecisionCardAction | null) => void;
 	error: string;
+	/** When the last answer was refused. */
+	refusedAt?: number;
 	feedbackOpen: boolean;
 	setFeedbackOpen: Dispatch<SetStateAction<boolean>>;
 	feedback: string;

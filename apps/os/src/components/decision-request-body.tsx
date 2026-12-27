@@ -9,8 +9,7 @@ import {
 import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
-import { InlineMarkdown } from "@/components/decision-proposal-body";
-import { plainDecisionText } from "@/lib/plain-decision-text";
+import { UnsavedAnswerNotice } from "@/components/unsaved-answer-notice";
 import { decisionText } from "@/shared/os-copy-decisions";
 
 export function DecisionRequestBody({ view }: { view: DecisionCardView }) {
@@ -51,7 +50,6 @@ export function DecisionRequestBody({ view }: { view: DecisionCardView }) {
 		setFeedback,
 		feedbackAction,
 		staged,
-		stale,
 		setWhyTarget,
 		rail,
 		why,
@@ -226,39 +224,7 @@ export function DecisionRequestBody({ view }: { view: DecisionCardView }) {
 					) : null}
 				</>
 			)}
-			{stale && !saved ? (
-				<div role="alert" className="fd-stale grid gap-2">
-					<Text weight="semibold">
-						{decisionText("Something changed since this was asked")}
-					</Text>
-					<Text>
-						{decisionText(
-							`${asker} added a newer note to the linked task. Read it, then save your answer against the latest version.`,
-						)}
-					</Text>
-					{stale.note && (
-						<blockquote className="fd-stale-note">
-							<InlineMarkdown text={plainDecisionText(stale.note)} />
-						</blockquote>
-					)}
-					<Button
-						className="w-fit"
-						disabled={busy}
-						onClick={() =>
-							void submit(stale.action, stale.reason, true, stale.through)
-						}
-					>
-						{saving
-							? decisionText("Saving…")
-							: decisionText("Save with the latest version")}
-					</Button>
-				</div>
-			) : null}
-			{error ? (
-				<p role="alert" className="text-kumo-danger">
-					{error}
-				</p>
-			) : null}
+			{!saved && <UnsavedAnswerNotice view={view} />}
 			{!rail && (why || learnedWhy) && (
 				<div data-why-target ref={setWhyTarget} />
 			)}

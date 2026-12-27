@@ -797,6 +797,10 @@
 	font-family: var(--font-mono, ui-monospace, monospace);
 	font-size: 0.875em;
 }
+/* Clears the page header above it and a tall card's sticky answers below it. */
+.fd-unsaved {
+	scroll-margin-block: 5rem 9rem;
+}
 .fd-stale {
 	padding: 0.75rem;
 	border-radius: 0.75rem;

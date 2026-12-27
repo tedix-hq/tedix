@@ -203,6 +203,11 @@ export function DecisionEnvelopeAnswer({
 				requestSources={request.metadata?.decisionSources}
 				askedBy={source}
 				revisionTarget={{ requestId, version: request.version }}
+				answerTarget={{
+					id: request.id,
+					version: request.version,
+					title: interactionSubject(request),
+				}}
 				onNext={onNext}
 				onPrevious={onPrevious}
 				onDecision={async (feedback, choice, elapsedMs) => {
