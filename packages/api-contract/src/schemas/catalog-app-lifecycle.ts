@@ -157,6 +157,13 @@ export const CreateBaseAppFromCatalogOutputSchema = z.object({
 		.nullable()
 		.optional()
 		.describe("Catalog entry the adopted base app was linked to before"),
+	movedInstalls: z
+		.number()
+		.int()
+		.optional()
+		.describe(
+			"Installs and forks of the linked base app that move to the entry; on a dry run, how many would",
+		),
 	sync: SyncCatalogToolsToAppOutputSchema,
 });
 export type CreateBaseAppFromCatalogOutput = z.infer<

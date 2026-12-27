@@ -4,7 +4,7 @@
  */
 
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { apps } from "../../schema-pg/core";
 import type { FirstPartyRelease } from "./catalog-mcp-auth";
 import { generateSlug, getCatalogAppById } from "./get-app";
@@ -121,6 +121,7 @@ export async function createBaseAppFromCatalog(
 	let plannedNewBaseApp = false;
 	let adoptedOrphan = false;
 	let previousCatalogAppId: string | null = null;
+	let movedInstalls = 0;
 
 	if (!baseApp && options.adoptBaseAppId) {
 		const candidate = (
@@ -159,12 +160,7 @@ export async function createBaseAppFromCatalog(
 				);
 		}
 		adoptedOrphan = true;
-		if (!dryRun) {
-			await db
-				.update(apps)
-				.set({ catalogAppId, updatedAt: new Date().toISOString() })
-				.where(eq(apps.id, candidate.id));
-		}
+		movedInstalls = await linkBaseApp(db, candidate.id, catalogAppId, dryRun);
 		baseApp = { ...candidate, catalogAppId };
 	}
 
@@ -199,12 +195,7 @@ export async function createBaseAppFromCatalog(
 					"Choose an unused app slug for an endpoint-free catalog base",
 				);
 			adoptedOrphan = true;
-			if (!dryRun) {
-				await db
-					.update(apps)
-					.set({ catalogAppId, updatedAt: new Date().toISOString() })
-					.where(eq(apps.id, orphan.id));
-			}
+			movedInstalls = await linkBaseApp(db, orphan.id, catalogAppId, dryRun);
 			baseApp = { ...orphan, catalogAppId };
 		}
 	}
@@ -368,8 +359,35 @@ export async function createBaseAppFromCatalog(
 		created,
 		adoptedOrphan,
 		previousCatalogAppId,
+		movedInstalls,
 		sync,
 	};
+}
+
+/**
+ * Link a base app to a catalog entry and move its installs and forks along, in
+ * one statement: an install is found again by the entry id, so one left behind
+ * would be installed a second time. Returns how many move.
+ */
+async function linkBaseApp(
+	db: Database,
+	baseAppId: string,
+	catalogAppId: string,
+	dryRun: boolean,
+) {
+	const installs = and(
+		eq(apps.sourceAppId, baseAppId),
+		isNotNull(apps.catalogAppId),
+		ne(apps.catalogAppId, catalogAppId),
+	);
+	const moving = await db.select({ id: apps.id }).from(apps).where(installs);
+	if (!dryRun) {
+		await db
+			.update(apps)
+			.set({ catalogAppId, updatedAt: new Date().toISOString() })
+			.where(or(eq(apps.id, baseAppId), installs));
+	}
+	return moving.length;
 }
 
 function hasAggregateApps(app: { metadata?: unknown }): boolean {

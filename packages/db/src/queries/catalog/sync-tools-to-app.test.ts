@@ -355,19 +355,33 @@ describe("syncCatalogToolsToApp", () => {
 		] as const) {
 			await db.insert(apps).values(baseApp(id, { catalogAppId }));
 		}
-		const adopt = (adoptBaseAppId: string, organizationId = "platform-org") =>
+		await db.insert(apps).values(
+			baseApp("install-hidden", {
+				catalogAppId: "catalog-hidden",
+				sourceAppId: "app-hidden",
+			}),
+		);
+		const adopt = (
+			adoptBaseAppId: string,
+			organizationId = "platform-org",
+			dryRun = false,
+		) =>
 			createBaseAppFromCatalog(db, {
 				catalogAppId: "catalog-official",
 				organizationId,
 				adoptBaseAppId,
-				dryRun: false,
+				dryRun,
 			});
 
 		await expect(adopt("app-live")).rejects.toThrow(/still serves/);
 		await expect(adopt("app-hidden", "tenant-org")).rejects.toThrow(
 			/not a base app/,
 		);
+		expect(await adopt("app-hidden", "platform-org", true)).toMatchObject({
+			movedInstalls: 1,
+		});
 		expect(await adopt("app-hidden")).toMatchObject({
+			movedInstalls: 1,
 			app: { id: "app-hidden" },
 			created: false,
 			adoptedOrphan: true,
@@ -381,6 +395,7 @@ describe("syncCatalogToolsToApp", () => {
 		).toEqual({
 			"app-hidden": "catalog-official",
 			"app-live": "catalog-live",
+			"install-hidden": "catalog-official",
 		});
 	});
 

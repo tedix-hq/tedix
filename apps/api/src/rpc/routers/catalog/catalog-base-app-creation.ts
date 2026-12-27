@@ -43,6 +43,7 @@ export async function createCatalogBaseAppWithReview(
 		created: result.created,
 		adopted: result.adoptedOrphan,
 		previousCatalogAppId: result.previousCatalogAppId,
+		movedInstalls: result.movedInstalls,
 		sync: result.sync,
 	};
 }
