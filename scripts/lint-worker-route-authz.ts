@@ -212,6 +212,11 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 		guards: {},
 	},
 	{
+		app: "apps/gateway-auth",
+		pathnameFiles: ["apps/gateway-auth/src/index.ts"],
+		guards: {},
+	},
+	{
 		app: "apps/tedi-runtime",
 		pathnameFiles: [
 			"apps/tedi-runtime/src/index.ts",

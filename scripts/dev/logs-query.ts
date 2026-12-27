@@ -10,6 +10,7 @@ export const usage =
 const deployedServices: Record<string, string> = {
 	"tedi-runtime": "tedix-tedi-runtime",
 	"workspace-do": "tedix-workspace-do",
+	"gateway-auth": "tedix-gateway-auth",
 	api: "tedix-api",
 	mcp: "tedix-mcp",
 	os: "tedix-os",

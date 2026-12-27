@@ -104,6 +104,11 @@
 			"licenseClass": "agpl-product"
 		},
 		{
+			"path": "apps/gateway-auth",
+			"decision": "public-product",
+			"licenseClass": "agpl-product"
+		},
+		{
 			"path": "apps/mcp",
 			"decision": "public-product",
 			"licenseClass": "agpl-product"

@@ -272,6 +272,23 @@
         "vitest": "catalog:",
       },
     },
+    "apps/gateway-auth": {
+      "name": "@tedix/gateway-auth",
+      "version": "0.1.0",
+      "dependencies": {
+        "@tedix/deploy-values": "workspace:*",
+      },
+      "devDependencies": {
+        "@cloudflare/vite-plugin": "catalog:",
+        "@tedix/db": "workspace:*",
+        "@tedix/tsconfig": "workspace:*",
+        "cf": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "apps/mcp": {
       "name": "@tedix/mcp",
       "version": "0.1.2",
@@ -2577,6 +2594,8 @@
     "@tedix/docs": ["@tedix/docs@workspace:apps/docs"],
 
     "@tedix/docs-runtime": ["@tedix/docs-runtime@workspace:apps/docs-runtime"],
+
+    "@tedix/gateway-auth": ["@tedix/gateway-auth@workspace:apps/gateway-auth"],
 
     "@tedix/installation-manifest": ["@tedix/installation-manifest@workspace:packages/installation-manifest"],
 
