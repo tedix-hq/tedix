@@ -7,6 +7,7 @@ import {
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { agentTraits } from "./agent-traits";
+import { boundLaneResultMessage } from "./lane-result-parse";
 import localExecutorModels from "./local-executor-models.json";
 import { toolUsageLabel } from "./lane-run-devin";
 import type { AcpLaneState } from "./acp-lane-session";
@@ -169,9 +170,12 @@ export function createLaneObservation({
 		summary: activityOutcomeText(observed.finalMessage)
 			.replace(/\s+/g, " ")
 			.slice(0, 200),
-		telemetry: LaneTelemetryInputSchema.parse(observed),
+		telemetry: LaneTelemetryInputSchema.parse({
+			...observed,
+			finalMessage: boundLaneResultMessage(observed.finalMessage, true),
+		}),
 	});
-	const report = (key: string, observed: LaneObservation) =>
+	const report = async (key: string, observed: LaneObservation) =>
 		sendReport(observationInput(key, observed), scope);
 	return { telemetry, label, observationInput, report };
 }

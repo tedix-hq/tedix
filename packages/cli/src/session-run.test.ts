@@ -8,7 +8,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+	LaneTelemetryInputSchema,
+	MAX_LANE_FINAL_MESSAGE,
+} from "@tedix/api-contract/schemas/work-agent-sessions";
+import { agentTraits } from "./agent-traits";
+import { createLaneObservation } from "./lane-run-observations";
+import { parseLaneResult } from "./lane-result-parse";
 import { runSessionProcess } from "./session-run";
+import { createLaneRunHeartbeat } from "./session-run-heartbeat";
 import { codexTranscript } from "./lane-transcript-parsers";
 
 const dirs: string[] = [];
@@ -74,6 +82,64 @@ describe("lane launcher", () => {
 			}),
 		).rejects.toThrow("unavailable");
 		expect(existsSync(out)).toBe(false);
+	});
+	it("reports an oversized in-flight reply without losing the review findings", async () => {
+		const workItemId = "00000000-0000-4000-8000-000000000001";
+		const findings = [1, 2, 3, 4].map(
+			(index) => `Finding ${index}: ` + '"'.repeat(3_900),
+		);
+		const verdict = {
+			workItemId,
+			workVersion: 1,
+			outcomeText: "Check the change",
+			outcome: "review_verdict",
+			verdict: "fail",
+			findings,
+		};
+		const declaration = `TEDIX_LANE_RESULT ${JSON.stringify(verdict)}`;
+		let observed: Record<string, unknown> | undefined;
+		const { telemetry, report } = createLaneObservation({
+			executor: "devin",
+			options: new Map(),
+			deps: {},
+			traits: agentTraits("devin"),
+			nativeThread: undefined,
+			settings: {},
+			startedAt: new Date().toISOString(),
+			projectId: workItemId,
+			scope: [],
+			sendReport: async (input) => {
+				observed = input;
+				return {};
+			},
+		});
+		const reply = `${"x".repeat(MAX_LANE_FINAL_MESSAGE - declaration.length)}\n${declaration}`;
+		telemetry.finalMessage = reply;
+		const heartbeat = createLaneRunHeartbeat(
+			{ heartbeatMs: 1 },
+			report,
+			"session",
+		);
+		const tick = Promise.withResolvers<void>();
+		const timer = heartbeat.start(() => {
+			tick.resolve();
+			return telemetry;
+		});
+		try {
+			await tick.promise;
+			await heartbeat.pending();
+			expect(observed?.state).toBe("working");
+			const sent = LaneTelemetryInputSchema.parse(observed?.telemetry);
+			expect(parseLaneResult(sent.finalMessage)).toMatchObject(verdict);
+			expect(telemetry.finalMessage).toBe(reply);
+		} finally {
+			clearInterval(timer);
+		}
+
+		// A validation failure from any other field must reject the report promise.
+		await expect(
+			report("session", { ...telemetry, model: "x".repeat(1_000) }),
+		).rejects.toThrow("model");
 	});
 	it("retains a complete idempotent observation when settlement fails, then replays that same lane", async () => {
 		const { args, out } = fixture();
