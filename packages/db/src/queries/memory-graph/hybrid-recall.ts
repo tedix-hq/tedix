@@ -40,7 +40,11 @@ export async function graphRecall(
 	query: string,
 	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
-	scope = { ...scope, ...normalizeTenantScope(scope) };
+	scope = {
+		...scope,
+		...normalizeTenantScope(scope),
+		now: scope.now ?? new Date().toISOString(),
+	};
 	const terms = recallTerms(query);
 	if (!terms.length) return [];
 	// Resolve entities from the query, then traverse one fact edge from their
@@ -88,12 +92,19 @@ export async function graphRecall(
 			.orderBy(sql`mention.source_fact_id`)
 			.limit(40),
 	);
-	// Directional probes can stop on the source/target indexes. Bound each
-	// direction across all seeds before the union deduplicates neighbors.
+	const resultEligibility = eligible(db, scope);
+	// Follow the source/target index per seed, checking each opposite endpoint
+	// by primary key before it takes one of the available neighbor places.
 	const neighbors = (from: SQL, to: SQL) => sql`(
-			SELECT neighbor.fact_id FROM ${seeds}
+			SELECT neighbor.fact_id, neighbor.confidence FROM ${seeds}
 			CROSS JOIN LATERAL (
-				SELECT ${to} AS fact_id FROM memory_edges
+				SELECT ${to} AS fact_id, neighbor_fact.confidence
+				FROM memory_edges edge
+				CROSS JOIN LATERAL (
+					SELECT confidence FROM memory_facts
+					WHERE ${memoryFacts.id} = ${to} AND ${resultEligibility}
+					OFFSET 0
+				) AS neighbor_fact
 				WHERE ${from} = ${seeds.factId}
 				LIMIT ${POSTGRES_RECALL_CANDIDATES}
 			) AS neighbor
@@ -105,21 +116,21 @@ export async function graphRecall(
 			.with(seeds)
 			.select({
 				factId: sql<string>`matched.fact_id`.as("graph_fact_id"),
-				score: sql<number>`ranked_fact.confidence`
+				score: sql<number>`matched.confidence`
 					.mapWith(Number)
 					.as("graph_score"),
 			})
 			.from(sql`(
-					SELECT ${seeds.factId} FROM ${seeds}
-					UNION ${neighbors(sql`source_fact_id`, sql`target_fact_id`)}
-					UNION ${neighbors(sql`target_fact_id`, sql`source_fact_id`)}
+					SELECT ${seeds.factId}, seed_fact.confidence FROM ${seeds}
+					CROSS JOIN LATERAL (
+						SELECT confidence FROM memory_facts
+						WHERE ${memoryFacts.id} = ${seeds.factId} AND ${resultEligibility}
+						OFFSET 0
+					) AS seed_fact
+					UNION ${neighbors(sql`edge.source_fact_id`, sql`edge.target_fact_id`)}
+					UNION ${neighbors(sql`edge.target_fact_id`, sql`edge.source_fact_id`)}
 				) AS matched`)
-			.crossJoin(sql`LATERAL (
-					SELECT confidence FROM memory_facts
-					WHERE ${memoryFacts.id} = matched.fact_id AND ${eligible(db, scope)}
-					OFFSET 0
-				) AS ranked_fact`)
-			.orderBy(desc(sql`ranked_fact.confidence`), sql`matched.fact_id`)
+			.orderBy(desc(sql`matched.confidence`), sql`matched.fact_id`)
 			.limit(40),
 		budgetMs,
 	);

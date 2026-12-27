@@ -4,6 +4,7 @@ import {
 	listAutoLinkFacts,
 	createAutoLinkEdge,
 } from "./memory-graph/auto-linking";
+import { countEdgesForFact } from "./memory-graph/edges";
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
@@ -128,6 +129,24 @@ describe("canonical Jev graph storage boundaries", () => {
 			);
 		expect(await createAutoLinkEdge(db, { organizationId: "org" }, base)).toBe(
 			false,
+		);
+		await engine.exec(`
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+			SELECT 'target' || i, 'other' || i, 'b', 'related_to' FROM generate_series(0, 19) i;
+			UPDATE memory_facts SET archived_at = '2026-01-01' WHERE id = 'other0';
+			UPDATE memory_facts SET valid_to = '2026-01-01' WHERE id = 'other1';
+			UPDATE memory_facts SET topic_key = 'learning-feed:decision:pending', review_status = 'pending' WHERE id = 'other2';
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+			VALUES ('replacement', 'other4', 'other3', 'supersedes');
+		`);
+		expect(await createAutoLinkEdge(db, { organizationId: "org" }, base)).toBe(
+			true,
+		);
+		expect(await countEdgesForFact(db, { organizationId: "org" }, a.id)).toBe(
+			17,
+		);
+		expect(await countEdgesForFact(db, { organizationId: "org" }, b.id)).toBe(
+			17,
 		);
 		await engine.exec(
 			"DELETE FROM memory_edges; UPDATE memory_facts SET review_status='rejected' WHERE id='b'",

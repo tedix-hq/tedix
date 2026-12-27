@@ -342,7 +342,7 @@ describe("memory TenantStore RPC in workerd", () => {
 	});
 
 	it("keeps reviewed entity links, graph recall and FTS entity-name updates", async () => {
-		const { query } = fixture("entity");
+		const { query, owner } = fixture("entity");
 		const domain = await query({
 			operation: "domain",
 			input: { name: "migration" },
@@ -419,19 +419,38 @@ describe("memory TenantStore RPC in workerd", () => {
 			},
 		});
 		const selected = await query({ operation: "autoLinkFacts", input: {} });
-		await query({
-			operation: "createAutoLink",
-			input: {
-				selection: {},
-				edge: {
-					id: "edge",
-					source: selected.find((row) => row.id === "seed")!,
-					target: selected.find((row) => row.id === "hop")!,
-					relationType: "related_to",
-					context: "same topic",
-				},
-			},
+		const stub = durableObjectStubByName(
+			namespace,
+			env,
+			memoryStoreName(owner),
+		);
+		await runInDurableObject(stub, async (_instance, { storage }) => {
+			storage.sql.exec(
+				`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20)
+				INSERT INTO memory_facts (id, organization_id, content, fact_type, archived_at)
+				SELECT 'archived-' || i, ?, 'Old delivery note', 'technical', '2026-11-05' FROM n`,
+				owner.organizationId,
+			);
+			storage.sql.exec(
+				`INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+				SELECT id, id, 'seed', 'related_to' FROM memory_facts WHERE archived_at IS NOT NULL`,
+			);
 		});
+		expect(
+			await query({
+				operation: "createAutoLink",
+				input: {
+					selection: {},
+					edge: {
+						id: "edge",
+						source: selected.find((row) => row.id === "seed")!,
+						target: selected.find((row) => row.id === "hop")!,
+						relationType: "related_to",
+						context: "same topic",
+					},
+				},
+			}),
+		).toBe(true);
 		expect(
 			(
 				await query({

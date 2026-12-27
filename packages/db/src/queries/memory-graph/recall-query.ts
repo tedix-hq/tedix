@@ -62,6 +62,15 @@ export function factLookup(): SQL {
 	return sql`${facts}`;
 }
 
+function inUseColumns(): SQL {
+	const f = memoryFacts;
+	return and(
+		sql`${f.archivedAt} IS NULL`,
+		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
+		notWaitingRule(),
+	)!;
+}
+
 /**
  * The per-row column checks of eligible(), without time parsing, metadata or
  * edge lookups. Postgres candidate arms apply them before their LIMIT: most
@@ -72,11 +81,7 @@ export function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
 	const f = memoryFacts;
 	return and(
 		eq(f.organizationId, scope.organizationId),
-		sql`${f.archivedAt} IS NULL`,
-		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
-		// Never recalled, whatever the caller asks to include; it is read as a
-		// waiting rule instead.
-		notWaitingRule(),
+		inUseColumns(),
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
 		scope.includeGraphAnchors
@@ -98,10 +103,22 @@ export function notHeld(): SQL {
 
 /** Applied before each arm's LIMIT, and again when hydrating external IDs. */
 export function eligible(db: DbQueryClient, scope: RecallScope): SQL {
+	return and(eligibleColumns(db, scope), inUseLifecycle(db, scope))!;
+}
+
+/** Counts use the endpoint's lifecycle, independent of the caller's recall filters. */
+export function inUseFact(db: DbQueryClient, scope: RecallScope): SQL {
+	return and(
+		eq(memoryFacts.organizationId, scope.organizationId),
+		inUseColumns(),
+		inUseLifecycle(db, scope),
+	)!;
+}
+
+function inUseLifecycle(db: DbQueryClient, scope: RecallScope): SQL {
 	const now = scope.now ?? new Date().toISOString();
 	const f = memoryFacts;
 	return and(
-		eligibleColumns(db, scope),
 		notHeld(),
 		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
 		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,

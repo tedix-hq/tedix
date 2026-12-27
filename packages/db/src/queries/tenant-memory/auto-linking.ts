@@ -8,7 +8,7 @@ import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import type { DbClient } from "../../client";
 import { memoryEdges } from "../../schema/memory-edges";
 import { memoryFacts } from "../../schema/memory-facts";
-import { notWaitingRule } from "./recall-query";
+import { inUseFact, notWaitingRule } from "./recall-query";
 
 export interface AutoLinkScope extends TenantScope {
 	tediId?: string;
@@ -104,11 +104,21 @@ export async function createAutoLinkEdge(
 
 	const b = alias(memoryFacts, "b");
 	const e = alias(memoryEdges, "e");
+	const linkedFactInUse = inUseFact(db, scope);
 	const edgeCount = (fact: typeof a.id | typeof b.id) =>
 		db
 			.select({ count: sql<number>`COUNT(*)`.as("count") })
 			.from(e)
-			.where(sql`${e.sourceFactId}=${fact} OR ${e.targetFactId}=${fact}`);
+			.innerJoin(
+				memoryFacts,
+				sql`${memoryFacts.id} = CASE WHEN ${e.sourceFactId} = ${fact} THEN ${e.targetFactId} ELSE ${e.sourceFactId} END`,
+			)
+			.where(
+				and(
+					sql`(${e.sourceFactId} = ${fact} OR ${e.targetFactId} = ${fact})`,
+					linkedFactInUse,
+				),
+			);
 	const rows = await db
 		.insert(memoryEdges)
 		.select(

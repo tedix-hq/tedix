@@ -1,4 +1,4 @@
-import { memoryEdges } from "../../schema-pg/core";
+import { memoryEdges, memoryFacts } from "../../schema-pg/core";
 
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
@@ -11,6 +11,7 @@ import { type MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { refreshConsolidatedForFact } from "./consolidation";
 import { getFactsByIds } from "./facts";
+import { inUseFact } from "./recall-query";
 
 export type { RelationType };
 
@@ -96,9 +97,14 @@ export async function countEdgesForFact(
 				),
 		})
 		.from(memoryEdges)
+		.innerJoin(
+			memoryFacts,
+			sql`${memoryFacts.id} = CASE WHEN ${memoryEdges.sourceFactId} = ${factId} THEN ${memoryEdges.targetFactId} ELSE ${memoryEdges.sourceFactId} END`,
+		)
 		.where(
 			and(
-				sql`EXISTS (SELECT 1 FROM memory_facts owned WHERE owned.id = ${memoryEdges.sourceFactId} AND owned.organization_id = ${tenantScope.organizationId})`,
+				sql`EXISTS (SELECT 1 FROM memory_facts owned WHERE owned.id = ${factId} AND owned.organization_id = ${tenantScope.organizationId})`,
+				inUseFact(db, tenantScope),
 				or(
 					eq(memoryEdges.sourceFactId, factId),
 					eq(memoryEdges.targetFactId, factId),

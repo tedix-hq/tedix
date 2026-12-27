@@ -570,13 +570,34 @@ describe("canonical hybrid recall queries", () => {
 		expect(
 			recallIds(await graphRecall(db, scope, "Cobalt Foundry")).sort(),
 		).toEqual(["hop", "seed"]);
+		await add("incoming", "Inbound delivery note");
+		await engine.exec(`
+			DELETE FROM memory_edges WHERE id = 'hop';
+			INSERT INTO memory_facts
+				(id, organization_id, content, fact_type, visibility, created_at, valid_from, archived_at, valid_to, topic_key, review_status)
+			SELECT 'a-inactive-' || i, 'fictional-a', 'Old note', 'technical', 'org', '2026-10-17', '2026-10-17',
+				CASE WHEN i % 3 = 0 THEN '2026-10-17' END,
+				CASE WHEN i % 3 = 1 THEN '2026-10-17' END,
+				CASE WHEN i % 3 = 2 THEN 'learning-feed:decision:' || i END,
+				CASE WHEN i % 3 = 2 THEN 'pending' ELSE 'confirmed' END
+			FROM generate_series(1, 150) i;
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+			SELECT 'out-' || i, 'seed', 'a-inactive-' || i, 'related_to' FROM generate_series(1, 150) i
+			UNION ALL
+			SELECT 'in-' || i, 'a-inactive-' || i, 'seed', 'related_to' FROM generate_series(1, 150) i;
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+			VALUES ('incoming', 'incoming', 'seed', 'related_to'), ('hop', 'seed', 'hop', 'related_to');
+		`);
+		expect(
+			recallIds(await graphRecall(db, scope, "Cobalt Foundry")).sort(),
+		).toEqual(["hop", "incoming", "seed"]);
 		expect(await graphRecall(db, scope, "Cobalt Foundry2")).toEqual([]);
 		await engine.exec(
 			"UPDATE memory_facts SET memory_scope='graph',use_policy='do_not_inject_automatically' WHERE id='seed'",
 		);
-		expect(recallIds(await graphRecall(db, scope, "Cobalt Foundry"))).toEqual([
-			"hop",
-		]);
+		expect(
+			recallIds(await graphRecall(db, scope, "Cobalt Foundry")).sort(),
+		).toEqual(["hop", "incoming"]);
 		await engine.exec(
 			"UPDATE memory_facts SET memory_scope='org',use_policy='can_use_as_evidence',visibility='private',tedi_id='another-tedi' WHERE id='seed'",
 		);
