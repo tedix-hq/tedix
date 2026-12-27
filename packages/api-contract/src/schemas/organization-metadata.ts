@@ -103,6 +103,13 @@ export const OrganizationMetadataSchema = z.object({
 				.array(z.number().int().positive().safe())
 				.max(500)
 				.default([]),
+			directPushRepositoryIds: z
+				.array(z.number().int().positive().safe())
+				.max(100)
+				.default([])
+				.describe(
+					"Repositories that only a runner may publish to, where a tedi's cloud computer may push checked commits itself while the organization lets tedis work on their own. Empty: a runner publishes.",
+				),
 		})
 		.optional()
 		.describe(

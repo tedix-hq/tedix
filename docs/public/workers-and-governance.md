@@ -112,7 +112,13 @@ refused push saves the commit on the Work Item and a Mac runner publishes it
 without a person. The Work Item then shows both Attempts: the tedi's, closed
 as handed over, and the runner's. When several runners on that Mac could take
 the Work, only the first one prepares it. If no Mac runner is online, the Work
-waits until one is. Every other action the tedi takes is rated on its own:
+waits until one is. The platform operator can list such a repository in the
+organization's `githubWorkstationCredentials.directPushRepositoryIds`. The
+cloud computer then pushes to `main` itself when the repository's pre-push
+checks pass there and every commit names the tedi's own Work Item; the
+credential is issued only while that Work's Attempt is live. Changes to
+protected paths, to the check scripts, or that fail a check still go to a Mac
+runner. Every other action the tedi takes is rated on its own:
 work with critical or unknown risk, permanent deletion and the critical
 actions listed below still ask a person.
 High-risk Work that a tedi runs is approved the same way. Its approval record names the

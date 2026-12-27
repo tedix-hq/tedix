@@ -6,11 +6,15 @@ const mocks = vi.hoisted(() => ({
 	getAttempt: vi.fn(),
 	getLease: vi.fn(),
 	getOrganization: vi.fn(),
+	getPolicyPack: vi.fn(),
 	getTedi: vi.fn(),
 }));
 
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: () => mocks.fakeDb,
+}));
+vi.mock("@tedix/db/queries/kernel-runtime-support", () => ({
+	getActivePolicyPackDefinition: mocks.getPolicyPack,
 }));
 vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganization,
@@ -108,6 +112,61 @@ describe("GitHub credential authority", () => {
 			executor: { id: "tedi_test", type: "tedi" },
 			orgId: "org_test",
 			workItemId: "work_test",
+		});
+	});
+
+	describe("a push to the repository only a runner may publish to", () => {
+		const push = { ...BODY, intent: "push", repository: "tedix-hq/tedix" };
+		const authorize = async (directPushRepositoryIds: number[]) => {
+			mocks.getOrganization.mockResolvedValue({
+				id: "org_test",
+				metadata: {
+					githubWorkstationCredentials: {
+						enabled: true,
+						allowedInstallationIds: [987],
+						directPushRepositoryIds,
+					},
+				},
+			});
+			mocks.getTedi.mockResolvedValue({
+				id: "tedi_test",
+				repoConfig: {
+					branch: "main",
+					githubAppEnabled: true,
+					githubInstallationId: 987,
+					githubRepositoryId: 123,
+					repoUrl: "https://github.com/tedix-hq/tedix.git",
+				},
+				retiredAt: null,
+				status: "active",
+			});
+			const response = await githubCredentialAuthority.request(
+				request(push),
+				undefined,
+				{
+					CORE_DATABASE_URL: "postgres://unused/tedix",
+					ENVIRONMENT: "test",
+				} as never,
+			);
+			return (await response.json()) as { authorized: boolean };
+		};
+		const autoMode = {
+			governancePolicy: { autonomy: { version: 1, maxRisk: "high" } },
+		};
+
+		it("is refused unless the operator listed the repository and tedis work on their own", async () => {
+			mocks.getPolicyPack.mockReset().mockResolvedValue(autoMode);
+			expect(await authorize([])).toEqual({
+				authorized: false,
+				reason: "runner_required",
+			});
+			expect(await authorize([123])).toMatchObject({ authorized: true });
+			mocks.getPolicyPack.mockResolvedValue({
+				governancePolicy: { autonomy: { version: 1, maxRisk: "medium" } },
+			});
+			expect(await authorize([123])).toMatchObject({ authorized: false });
+			mocks.getPolicyPack.mockRejectedValue(new Error("unavailable"));
+			expect(await authorize([123])).toMatchObject({ authorized: false });
 		});
 	});
 

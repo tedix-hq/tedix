@@ -7,6 +7,8 @@ import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
 import { coreStoreReady } from "../core-store";
 import type { AppEnv } from "../types";
+import { isRunnerOnlyRepository } from "@tedix/api-contract/utils/cloud-push";
+import { organizationAllowsCloudDirectPush } from "../workstation/direct-push";
 
 const LIVE_LEASE_STATUSES = new Set([
 	"requested",
@@ -20,6 +22,7 @@ const LIVE_PARTICIPANT_STATUSES = new Set(["invited", "active", "paused"]);
 type AuthorityRequest = {
 	attemptId?: unknown;
 	installationId?: unknown;
+	intent?: unknown;
 	leaseId?: unknown;
 	organizationId?: unknown;
 	repository?: unknown;
@@ -193,6 +196,19 @@ githubCredentialAuthority.post(
 			);
 		if (controls.disabledRepositoryIds?.includes(repositoryId))
 			return c.json({ authorized: false, reason: "repository_disabled" }, 403);
+
+		// A repository only a runner may publish to: the cloud computer's own
+		// refusal is a script inside the container, so the push is decided here.
+		if (
+			input.intent !== "fetch" &&
+			input.intent !== "probe" &&
+			isRunnerOnlyRepository(repository) &&
+			!(await organizationAllowsCloudDirectPush(db, organization, {
+				name: repository,
+				id: repositoryId,
+			}))
+		)
+			return c.json({ authorized: false, reason: "runner_required" }, 403);
 
 		return c.json({
 			authorized: true,
