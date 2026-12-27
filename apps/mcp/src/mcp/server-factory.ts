@@ -341,11 +341,6 @@ export async function buildMcpServer(
 		orgId: cachedData.organizationId,
 	});
 
-	const serverName =
-		cachedData.metadata?.mcpConfig?.serverName ?? `${cachedData.app.name} MCP`;
-	const serverVersion =
-		cachedData.metadata?.mcpConfig?.serverVersion ?? "1.0.0";
-
 	// This call needs the filtered catalog and one native handler. It has no
 	// use for skill summaries or the outer Code Mode execution tools.
 	const nativeSchemaCall =
@@ -567,10 +562,6 @@ export async function buildMcpServer(
 			await registerAppPrompts(serverCtx);
 		}
 	}
-
-	console.log(
-		`[MCP] Built server "${serverName}" v${serverVersion} with ${serverCtx.registeredTools.size + Number(codeModeActive)} tools in ${Date.now() - startTime}ms`,
-	);
 
 	trackMcpEvent(env, {
 		timestamp: new Date().toISOString(),
