@@ -52,7 +52,10 @@ export function memberIdentityPreflightChecks(): PreflightCheck[] {
 							THEN 'duplicate target'
 						WHEN targets = 1 THEN 'link'
 						WHEN targets > 1 THEN 'ambiguous'
-						WHEN tedi THEN 'tedi'
+						WHEN tedi AND EXISTS (SELECT 1 FROM organization_members m JOIN tedis t
+							ON t.descope_user_id = m.descope_user_id
+							WHERE m.id = r.id AND t.retired_at IS NULL) THEN 'tedi'
+						WHEN tedi THEN 'retired tedi'
 						WHEN status = 'invited' THEN 'already invited'
 						WHEN status = 'active' AND kind = 'human' AND unused THEN 'return to invited'
 						ELSE 'unresolved' END AS outcome,
@@ -70,7 +73,8 @@ export function memberIdentityPreflightChecks(): PreflightCheck[] {
 						WHEN EXISTS (SELECT 1 FROM users u WHERE u.id = invited_by) THEN 'user'
 						WHEN (SELECT count(*) FROM (${subjectUsers(sql`rows.invited_by`)}) s) = 1 THEN 'subject of one user'
 						WHEN (SELECT count(*) FROM (${subjectUsers(sql`rows.invited_by`)}) s) > 1 THEN 'subject of several users'
-						WHEN EXISTS (SELECT 1 FROM tedis t WHERE t.id = invited_by OR t.descope_user_id = invited_by) THEN 'tedi'
+						WHEN EXISTS (SELECT 1 FROM tedis t WHERE t.id = invited_by) THEN 'tedi'
+						WHEN EXISTS (SELECT 1 FROM tedis t WHERE t.descope_user_id = invited_by) THEN 'tedi subject'
 						WHEN EXISTS (SELECT 1 FROM external_agent_principals p WHERE p.id = invited_by) THEN 'external agent'
 						ELSE 'unmapped' END AS inviter,
 					count(*)::int AS rows,
