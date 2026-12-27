@@ -124,7 +124,7 @@ function setCachedGeneration(
 }
 
 function isReusableGeneration(
-	row: GenerationRow | null,
+	row: GenerationRow | null | undefined,
 	now = new Date(),
 ): row is GenerationRow & {
 	bodyGenerationId: string;
@@ -158,11 +158,26 @@ function applyGenerationRow(
 	return generation;
 }
 
-async function readGenerationRow(
+// Database errors can include SQL and bound values. Log only the failed step.
+async function trackGeneration<T>(
+	operation: "read" | "arm" | "update_status" | "heartbeat" | "terminate",
+	query: () => Promise<T>,
+): Promise<T | undefined> {
+	try {
+		return await query();
+	} catch {
+		console.warn("[runtime-body] generation store operation failed", {
+			operation,
+			reason: "store_query_failed",
+		});
+	}
+}
+
+function readGenerationRow(
 	db: TediGenerationDb,
 	record: RuntimeBodyGenerationRecord,
-): Promise<GenerationRow | null> {
-	return readRuntimeBodyGeneration(db, record);
+) {
+	return trackGeneration("read", () => readRuntimeBodyGeneration(db, record));
 }
 
 async function armGenerationRecord(
@@ -171,53 +186,17 @@ async function armGenerationRecord(
 	generation: RuntimeBodyGeneration,
 	expectedGenerationId?: string | null,
 ): Promise<boolean> {
-	return armRuntimeBodyGeneration(
-		db,
-		record,
-		generation,
-		nowIso(),
-		expectedGenerationId,
+	return (
+		(await trackGeneration("arm", () =>
+			armRuntimeBodyGeneration(
+				db,
+				record,
+				generation,
+				nowIso(),
+				expectedGenerationId,
+			),
+		)) ?? false
 	);
-}
-
-async function updateGenerationStatus(
-	db: TediGenerationDb,
-	record: RuntimeBodyGenerationRecord,
-	input: {
-		generationId: string;
-		status: TediBodyGenerationStatus;
-		externalId: string;
-	},
-): Promise<boolean> {
-	return updateRuntimeBodyGenerationStatus(db, record, {
-		...input,
-		at: nowIso(),
-	});
-}
-
-async function touchGenerationHeartbeat(
-	db: TediGenerationDb,
-	record: RuntimeBodyGenerationRecord,
-	input: {
-		generationId: string;
-		externalId: string;
-	},
-): Promise<boolean> {
-	return touchRuntimeBodyGenerationHeartbeat(db, record, {
-		...input,
-		at: nowIso(),
-	});
-}
-
-async function clearGenerationRecord(
-	db: TediGenerationDb,
-	record: RuntimeBodyGenerationRecord,
-	input: { generationId: string },
-): Promise<void> {
-	await terminateRuntimeBodyGeneration(db, record, {
-		generationId: input.generationId,
-		at: nowIso(),
-	});
 }
 
 export async function verifyArmedBodyGeneration(
@@ -229,7 +208,7 @@ export async function verifyArmedBodyGeneration(
 		token: string | null | undefined;
 		now?: Date;
 	},
-): Promise<boolean> {
+): Promise<boolean | undefined> {
 	if (!input.generationId) return false;
 	const record =
 		input.record ??
@@ -238,6 +217,7 @@ export async function verifyArmedBodyGeneration(
 			: null);
 	if (!record) return false;
 	const row = await readGenerationRow(db, record);
+	if (row === undefined) return undefined;
 	if (!row || row.bodyGenerationId !== input.generationId) return false;
 	return verifyTediBodyGenerationToken({
 		expectedHash: row.bodyGenerationTokenHash,
@@ -251,7 +231,11 @@ export function attachBodyGenerationHeaders(
 	headers: Headers,
 	generation: RuntimeBodyGeneration | null,
 ): Headers {
-	if (generation?.token && isUnexpired(generation.tokenExpiresAt)) {
+	if (
+		generation?.trackingEnabled &&
+		generation.token &&
+		isUnexpired(generation.tokenExpiresAt)
+	) {
 		headers.set(BODY_GENERATION_ID_HEADER, generation.generationId);
 		headers.set(BODY_GENERATION_TOKEN_HEADER, generation.token);
 	} else {
@@ -264,7 +248,7 @@ export function attachBodyGenerationHeaders(
 export function attachBodyGenerationSecrets<
 	T extends { secrets: Record<string, string | undefined> },
 >(tediConfig: T, generation: RuntimeBodyGeneration): T {
-	if (!generation.token) return tediConfig;
+	if (!generation.trackingEnabled || !generation.token) return tediConfig;
 	tediConfig.secrets.TEDIX_BODY_GENERATION_ID = generation.generationId;
 	tediConfig.secrets.TEDIX_BODY_GENERATION_TOKEN = generation.token;
 	tediConfig.secrets.TEDIX_BODY_GENERATION_EXPIRES_AT =
@@ -337,8 +321,9 @@ export class RuntimeGeneration {
 
 	protected async refreshTrackingFromStore(
 		generation: RuntimeBodyGeneration,
-	): Promise<RuntimeBodyGeneration | null> {
+	): Promise<RuntimeBodyGeneration | null | undefined> {
 		const row = await readGenerationRow(this.params.db, this.params.record);
+		if (row === undefined) return undefined;
 		if (
 			!isReusableGeneration(row) ||
 			row.bodyGenerationId !== generation.generationId ||
@@ -357,6 +342,9 @@ export class RuntimeGeneration {
 		if (!isUnexpired(generation.tokenExpiresAt)) return null;
 		if (!options.requireToken) return generation;
 		const current = await this.refreshTrackingFromStore(generation);
+		if (current === undefined) {
+			return { ...generation, token: undefined, trackingEnabled: false };
+		}
 		if (!current) {
 			this.invalidateGeneration(generation);
 			return null;
@@ -377,18 +365,17 @@ export class RuntimeGeneration {
 	async arm(
 		options: { requireToken?: boolean } = {},
 	): Promise<RuntimeBodyGeneration> {
-		const cached = getCachedGeneration(this.cacheKey, options);
-		if (cached && (await this.validateGenerationForReuse(cached, options))) {
-			this.generation = cached;
-			return cached;
-		}
-		if (
-			this.generation &&
-			isUnexpired(this.generation.tokenExpiresAt) &&
-			(!options.requireToken || this.generation.token) &&
-			(await this.validateGenerationForReuse(this.generation, options))
-		) {
-			return this.generation;
+		const candidate =
+			getCachedGeneration(this.cacheKey, options) ?? this.generation;
+		if (candidate) {
+			const reusable = await this.validateGenerationForReuse(
+				candidate,
+				options,
+			);
+			if (reusable) {
+				if (reusable.trackingEnabled) this.generation = reusable;
+				return reusable;
+			}
 		}
 		if (!options.requireToken) {
 			const reusable = await this.readReusableGeneration();
@@ -404,31 +391,37 @@ export class RuntimeGeneration {
 			this.params.record,
 			generation,
 		);
-		this.generation = generation;
-		setCachedGeneration(this.cacheKey, generation);
+		if (generation.trackingEnabled) {
+			this.generation = generation;
+			setCachedGeneration(this.cacheKey, generation);
+		}
 		return generation;
 	}
 
 	protected async markStatus(
 		status: TediBodyGenerationStatus,
+		generation?: RuntimeBodyGeneration,
 	): Promise<RuntimeBodyStatus> {
-		const generation = await this.arm();
+		generation ??= await this.arm();
+		const { externalId, generationId } = generation;
 		const trackingEnabled =
 			generation.trackingEnabled &&
-			(await updateGenerationStatus(this.params.db, this.params.record, {
-				externalId: generation.externalId,
-				generationId: generation.generationId,
-				status,
-			}));
-		generation.status = status;
-		generation.trackingEnabled = trackingEnabled;
-		setCachedGeneration(this.cacheKey, generation);
-		return {
-			externalId: generation.externalId,
-			generationId: generation.generationId,
-			status,
-			trackingEnabled,
-		};
+			((await trackGeneration("update_status", () =>
+				updateRuntimeBodyGenerationStatus(this.params.db, this.params.record, {
+					externalId,
+					generationId,
+					status,
+					at: nowIso(),
+				}),
+			)) ??
+				false);
+		if (trackingEnabled) {
+			generation.status = status;
+			setCachedGeneration(this.cacheKey, generation);
+		} else {
+			this.invalidateGeneration(generation);
+		}
+		return { externalId, generationId, status, trackingEnabled };
 	}
 
 	async heartbeat(): Promise<RuntimeBodyStatus> {
@@ -443,10 +436,18 @@ export class RuntimeGeneration {
 		}
 		const trackingEnabled =
 			generation.trackingEnabled &&
-			(await touchGenerationHeartbeat(this.params.db, this.params.record, {
-				externalId: generation.externalId,
-				generationId: generation.generationId,
-			}));
+			((await trackGeneration("heartbeat", () =>
+				touchRuntimeBodyGenerationHeartbeat(
+					this.params.db,
+					this.params.record,
+					{
+						externalId: generation.externalId,
+						generationId: generation.generationId,
+						at: nowIso(),
+					},
+				),
+			)) ??
+				false);
 		return {
 			externalId: generation.externalId,
 			generationId: generation.generationId,
@@ -463,10 +464,15 @@ export class RuntimeGeneration {
 
 	async terminateGeneration(_reason?: string): Promise<void> {
 		const generation = await this.arm();
-		await clearGenerationRecord(this.params.db, this.params.record, {
-			generationId: generation.generationId,
-		});
-		generationCache.delete(this.cacheKey);
+		if (generation.trackingEnabled) {
+			await trackGeneration("terminate", () =>
+				terminateRuntimeBodyGeneration(this.params.db, this.params.record, {
+					generationId: generation.generationId,
+					at: nowIso(),
+				}),
+			);
+		}
+		this.invalidateGeneration(generation);
 	}
 }
 

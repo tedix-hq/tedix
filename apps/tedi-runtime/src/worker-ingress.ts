@@ -219,17 +219,21 @@ const worker = {
 			);
 		}
 		if (tedi.orgId) setD1LedgerOrganization(tedi.orgId);
+		// Generation tracking records body readiness. Continue to the route's
+		// own authorization even if the proof is unusable or the store fails.
 		const rejectionReason = await markIsolateGenerationReady(
 			env,
 			tedi,
 			request,
 		);
-		if (rejectionReason) {
-			// Generation credentials prove that a newly armed runtime body became
-			// ready; they are not caller authorization. Concurrent edge requests can
-			// briefly carry the previous proof while apps/tedi rotates the generation.
-			// Keep the readiness update fail-closed, but let the request continue to
-			// the path-specific JWT/API-key/service-binding authorization below.
+		if (
+			rejectionReason === "store_read_failed" ||
+			rejectionReason === "store_write_failed"
+		) {
+			console.warn("[tedi.body-generation] generation store operation failed", {
+				reason: rejectionReason,
+			});
+		} else if (rejectionReason) {
 			console.warn("[tedi.body-generation] rejected stale or invalid proof", {
 				tediId: tedi.id,
 				reason: rejectionReason,

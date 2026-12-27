@@ -30,7 +30,7 @@ function createMockD1(
 			bind: (...values: unknown[]) => ({
 				raw: vi.fn(async () => {
 					if (options.storeFails)
-						throw new Error("D1_ERROR: store unavailable");
+						throw new Error("D1_ERROR: private query parameters");
 					if (/^select/i.test(sql))
 						return firstRow
 							? [
@@ -251,15 +251,71 @@ describe("WorkstationGeneration", () => {
 		expect(db.runs.at(-1)?.sql).toContain("body_generation_heartbeat_at");
 	});
 
-	it("refuses to arm when the generation store fails", async () => {
-		const { launcher } = workstationFixture("tedi-store-failure", {
-			db: createMockD1({ storeFails: true }),
+	it("continues without a proof after an arm failure and retries when the store recovers", async () => {
+		const options = { storeFails: true };
+		const { launcher, getByName } = workstationFixture("tedi-store-failure", {
+			db: createMockD1(options),
 		});
-		await expect(launcher.arm({ requireToken: true })).rejects.toMatchObject({
-			cause: expect.objectContaining({
-				message: "D1_ERROR: store unavailable",
-			}),
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				launcher.writeBodyGenerationProof(),
+			).resolves.toBeUndefined();
+			expect(getByName).not.toHaveBeenCalled();
+			expect(warn.mock.calls).toEqual([
+				[
+					"[runtime-body] generation store operation failed",
+					{
+						operation: "arm",
+						reason: "store_query_failed",
+					},
+				],
+			]);
+			options.storeFails = false;
+			await expect(launcher.arm({ requireToken: true })).resolves.toMatchObject(
+				{
+					trackingEnabled: true,
+					token: expect.any(String),
+				},
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("reports readiness as untracked when the store cannot confirm the proof", async () => {
+		const options = { storeFails: false };
+		const { db, launcher, sandbox } = workstationFixture("tedi-read-failure", {
+			db: createMockD1(options),
 		});
+		const generation = await launcher.arm({ requireToken: true });
+		db.setFirstRow(generationRow(generation));
+		sandbox.nativeExec.mockImplementation(async () => {
+			options.storeFails = true;
+			return {
+				exitCode: 0,
+				stdout: `${generation.generationId}\n${generation.token}\n`,
+			};
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(launcher.status("ready")).resolves.toMatchObject({
+				status: "ready",
+				trackingEnabled: false,
+			});
+			expect(db.runs).toHaveLength(1);
+			expect(warn.mock.calls).toEqual([
+				[
+					"[runtime-body] generation store operation failed",
+					{
+						operation: "read",
+						reason: "store_query_failed",
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });
 

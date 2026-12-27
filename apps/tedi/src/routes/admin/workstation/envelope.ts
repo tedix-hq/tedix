@@ -385,9 +385,7 @@ export async function persistWorkstationBodyGeneration(
 			.get("runtimeBodyLauncher")
 			?.arm({ requireToken: true })
 			.catch(() => null)) ?? null;
-	const generationId =
-		generation?.generationId ?? tediConfig.secrets?.TEDIX_BODY_GENERATION_ID;
-	if (!(generationId && generation?.tokenHash)) return;
+	if (!generation?.trackingEnabled) return;
 	if (!coreStoreReady(c.env)) return;
 	const runtimeSelection = c.get("workstationRuntimeSelection") ?? null;
 	const leaseGenerationStatus =
@@ -395,13 +393,18 @@ export async function persistWorkstationBodyGeneration(
 	const now = new Date().toISOString();
 	await updateWorkstationLeaseBodyGeneration(coreDb(c.env), {
 		leaseId,
-		generationId,
+		generationId: generation.generationId,
 		status: leaseGenerationStatus,
 		tokenHash: generation.tokenHash,
 		tokenExpiresAt: generation.tokenExpiresAt,
 		externalId: runtimeSelection?.workstationId ?? tediConfig.id,
 		heartbeatAt: now,
 		updatedAt: now,
+	}).catch(() => {
+		console.warn("[runtime-body] generation store operation failed", {
+			operation: "persist_lease_generation",
+			reason: "store_query_failed",
+		});
 	});
 }
 

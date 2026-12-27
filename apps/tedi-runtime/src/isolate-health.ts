@@ -78,14 +78,23 @@ export async function markIsolateGenerationReady(
 	tedi: ResolvedTedi,
 	request: Request,
 ): Promise<
-	"incomplete_proof" | "generation_mismatch" | "invalid_token" | null
+	| "incomplete_proof"
+	| "generation_mismatch"
+	| "invalid_token"
+	| "store_read_failed"
+	| "store_write_failed"
+	| null
 > {
 	const generationId = request.headers.get(BODY_GENERATION_ID_HEADER);
 	const token = request.headers.get(BODY_GENERATION_TOKEN_HEADER);
 	if (!generationId && !token) return null;
 	if (!generationId || !token) return "incomplete_proof";
 
-	const row = await getTediRuntimeBodyGeneration(coreQueryDb(env), tedi.id);
+	const db = coreQueryDb(env);
+	const row = await getTediRuntimeBodyGeneration(db, tedi.id).catch(
+		() => undefined,
+	);
+	if (row === undefined) return "store_read_failed";
 
 	if (!row || row.bodyGenerationId !== generationId)
 		return "generation_mismatch";
@@ -96,14 +105,17 @@ export async function markIsolateGenerationReady(
 	});
 	if (!accepted) return "invalid_token";
 
-	const now = new Date().toISOString();
-	await markTediRuntimeBodyGenerationReady(coreQueryDb(env), {
-		tediId: tedi.id,
-		generationId,
-		externalId: tedi.isolateAgentId,
-		at: now,
-	});
-	return null;
+	try {
+		await markTediRuntimeBodyGenerationReady(db, {
+			tediId: tedi.id,
+			generationId,
+			externalId: tedi.isolateAgentId,
+			at: new Date().toISOString(),
+		});
+		return null;
+	} catch {
+		return "store_write_failed";
+	}
 }
 
 export async function resolveTedi(

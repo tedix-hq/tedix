@@ -126,7 +126,7 @@ export class WorkstationGeneration
 	/** Write the proof into the 0600 file the preparation command created. */
 	async writeBodyGenerationProof(): Promise<void> {
 		const generation = await this.arm({ requireToken: true });
-		if (!generation.token) return;
+		if (!generation.trackingEnabled || !generation.token) return;
 		const sandbox = await this.ensureBody();
 		const content = [
 			`export TEDIX_BODY_GENERATION_ID=${shellSingleQuote(generation.generationId)}`,
@@ -143,13 +143,13 @@ export class WorkstationGeneration
 		);
 	}
 
-	async verifyBodyProof(): Promise<boolean> {
-		let generation = await this.existingGeneration();
-		if (!generation) return true;
-		generation = await this.refreshTrackingFromStore(generation);
-		if (!generation?.trackingEnabled) return true;
-		// Proof is intentionally both body-presented and D1-current; the env file
-		// alone is not authority for marking a generation ready.
+	private async verifyBodyProof(
+		existing: RuntimeBodyGeneration,
+	): Promise<boolean | undefined> {
+		const generation = await this.refreshTrackingFromStore(existing);
+		if (!generation) return undefined;
+		// Read the proof from the body, then confirm it against the current
+		// store row before writing readiness.
 		const sandbox = await this.ensureBody();
 		const proof = await readBodyProof(sandbox, this.sandboxParams.proofEnvPath);
 		if (!proof.generationId || !proof.token) return false;
@@ -168,18 +168,22 @@ export class WorkstationGeneration
 		status: TediBodyGenerationStatus = "ready",
 	): Promise<RuntimeBodyStatus> {
 		const generation = await this.existingGeneration();
-		if (!generation) {
-			return {
-				externalId: this.params.externalId,
-				generationId: "",
-				status,
-				trackingEnabled: false,
-			};
+		if (generation) {
+			const verified =
+				status === "ready" ? await this.verifyBodyProof(generation) : true;
+			if (verified === false) {
+				await this.markStatus("failed", generation);
+				throw new Error(
+					"Runtime body generation credential verification failed",
+				);
+			}
+			if (verified) return this.markStatus(status, generation);
 		}
-		if (status === "ready" && !(await this.verifyBodyProof())) {
-			await this.markStatus("failed");
-			throw new Error("Runtime body generation credential verification failed");
-		}
-		return this.markStatus(status);
+		return {
+			externalId: generation?.externalId ?? this.params.externalId,
+			generationId: generation?.generationId ?? "",
+			status,
+			trackingEnabled: false,
+		};
 	}
 }

@@ -170,11 +170,9 @@ export function canWriteBodyGenerationProof(
 }
 
 /**
- * Arm the body generation and attach its secrets to this request.
- *
- * Deliberately does not write the proof into the container: arming is a
- * cached/D1 operation, while {@link writeWorkstationBodyGenerationProof} is a
- * container round trip that only has to happen once per body per generation.
+ * Attach generation secrets when the store confirms arming. Preparation can
+ * continue without a generation proof during a tracking outage.
+ * {@link writeWorkstationBodyGenerationProof} handles the container write.
  */
 export async function prepareWorkstationBodyGeneration(c: {
 	get: <K extends keyof AppEnv["Variables"]>(key: K) => AppEnv["Variables"][K];
