@@ -48,6 +48,11 @@ export type WorkspaceChatProps = {
 	/** The conversation list replaces the thread. */
 	listOpen: boolean;
 	onOpenList: () => void;
+	/**
+	 * The open conversation was deleted and the chat left it. A host whose
+	 * `onOpenList` toggles the list passes this; others get `onOpenList`.
+	 */
+	onLeftDeletedChat?: () => void;
 	hideHeader?: boolean;
 	onStartSideChat?: StartSideChat;
 	/** Opens the side chat of the open conversation, or an empty new one. */
@@ -135,6 +140,7 @@ export function WorkspaceChat({
 	conversationId,
 	listOpen,
 	onOpenList,
+	onLeftDeletedChat = onOpenList,
 	hideHeader = false,
 	onStartSideChat,
 	onOpenSideChat,
@@ -196,7 +202,7 @@ export function WorkspaceChat({
 		onConversations,
 		onConversationCreated,
 		onSelectConversation,
-		onOpenList,
+		onLeftDeletedChat,
 		onActivity,
 	});
 	const { onPreview, preview } = useWorkspaceChatPreview({

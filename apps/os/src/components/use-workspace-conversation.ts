@@ -34,7 +34,7 @@ export function useWorkspaceConversation({
 	onConversations,
 	onConversationCreated,
 	onSelectConversation,
-	onOpenList,
+	onLeftDeletedChat,
 	onActivity,
 }: {
 	workspaceId: string;
@@ -44,7 +44,7 @@ export function useWorkspaceConversation({
 	onConversations?: (conversations: readonly ConversationSummary[]) => void;
 	onConversationCreated?: (conversationId: string) => void;
 	onSelectConversation: (conversationId: string | null) => void;
-	onOpenList: () => void;
+	onLeftDeletedChat: () => void;
 	onActivity?: () => void;
 }) {
 	const queryClient = useQueryClient();
@@ -164,7 +164,7 @@ export function useWorkspaceConversation({
 		}
 		leftDeleted.current = client;
 		onSelectConversation(null);
-		onOpenList();
+		onLeftDeletedChat();
 	}, [
 		deleted,
 		client,
@@ -172,7 +172,7 @@ export function useWorkspaceConversation({
 		workspaceId,
 		queryClient,
 		onSelectConversation,
-		onOpenList,
+		onLeftDeletedChat,
 	]);
 
 	return {

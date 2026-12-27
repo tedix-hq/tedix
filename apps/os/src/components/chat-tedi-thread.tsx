@@ -54,6 +54,7 @@ export function ChatTediThread({
 	conversationId,
 	briefRecipient,
 	onOpenList,
+	onLeftDeletedChat,
 	onStartSideChat,
 	onCarryAnswer,
 	carried,
@@ -78,6 +79,7 @@ export function ChatTediThread({
 	conversationId: string | null;
 	briefRecipient?: { tediId: string | null | undefined };
 	onOpenList: () => void;
+	onLeftDeletedChat: () => void;
 	onStartSideChat?: StartSideChat;
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
 	/** This new chat's draft quotes an answer; it stays apart from other drafts. */
@@ -239,6 +241,7 @@ export function ChatTediThread({
 				conversationId={conversationId}
 				listOpen={false}
 				onOpenList={onOpenList}
+				onLeftDeletedChat={onLeftDeletedChat}
 				onStartSideChat={onStartSideChat}
 				onCarryAnswer={
 					onCarryAnswer &&

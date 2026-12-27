@@ -68,6 +68,11 @@ export function ChatConversations() {
 			setMobileListOpen(true);
 		}
 	};
+	// A wide screen keeps its list beside the chat, so only a phone has to open it.
+	const showPhoneList = () => {
+		if (!window.matchMedia("(min-width: 768px)").matches)
+			setMobileListOpen(true);
+	};
 	const [newConversationKey, setNewConversationKey] = useState(0);
 	const [briefDraft, setBriefDraft] = useState<{
 		workspaceId: string;
@@ -375,6 +380,7 @@ export function ChatConversations() {
 									visible={!mobileListOpen}
 									conversationId={tediChat?.conversationId ?? null}
 									onOpenList={toggleList}
+									onLeftDeletedChat={showPhoneList}
 									onStartSideChat={startSideChat}
 									onCarryAnswer={carryAnswer}
 									onFreshChat={(tediId) => selectConversation(null, { tediId })}
