@@ -1,6 +1,5 @@
 import {
 	type HomeRunDetail,
-	type HomeRunSet,
 	HomeRunSetSchema,
 	type HomeRunUsage,
 } from "@tedix/api-contract/schemas/kernel-runs";
@@ -69,26 +68,16 @@ export const HOME_MESSAGES_PAGE = 10;
 
 export const HOME_RUN_SET_PAGE = 20;
 
-/**
- * Validate a read_home_run_set payload against the canonical HomeRunSetSchema.
- * The MCP payload is either the run-set directly or wrapped as `{ runSet: {…} }`.
- * Returns the typed HomeRunSet on success, or null so callers fall back to the
- * defensive findRunArray digging — never throws (fail-open). This is the same
- * contract Tedix OS consumes typed; the CLI just validates the proxied MCP payload.
- */
-export function coerceHomeRunSet(payload: unknown): HomeRunSet | null {
-	const candidate =
-		isRecord(payload) && isRecord(payload.runSet) ? payload.runSet : payload;
-	const parsed = HomeRunSetSchema.safeParse(candidate);
-	if (!parsed.success && process.env.TEDIX_DEBUG) {
-		// Surface contract drift (the run-set no longer matches HomeRunSetSchema)
-		// without breaking — the caller falls back to defensive digging.
-		console.error(
-			"[coerceHomeRunSet] payload failed HomeRunSetSchema; using fallback:",
-			parsed.error.issues.slice(0, 3),
-		);
-	}
-	return parsed.success ? parsed.data : null;
+/** Only runSet.runs contains runs. Other arrays can hold approvals or unrelated IDs. */
+export function compactHomeRuns(payload: unknown): Record<string, unknown>[] {
+	if (!isRecord(payload) || !isRecord(payload.runSet)) return [];
+	const { runSet } = payload;
+	const parsed = HomeRunSetSchema.safeParse(runSet);
+	if (parsed.success) return parsed.data.runs;
+	if (process.env.TEDIX_DEBUG)
+		console.error("Invalid Home run set", parsed.error.issues.slice(0, 3));
+	// Keep usable rows from a partial response.
+	return Array.isArray(runSet.runs) ? runSet.runs.filter(isRecord) : [];
 }
 
 function runFromPayload(payload: unknown): Record<string, unknown> | null {
@@ -137,31 +126,6 @@ function routeFromRun(run: Record<string, unknown> | null) {
 	return isRecord(route) ? route : undefined;
 }
 
-/** Recursively find the first run-like array (elements with an id) in a payload. */
-function findRunArray(payload: unknown): unknown[] | null {
-	if (Array.isArray(payload)) {
-		return payload.some(
-			(e) =>
-				isRecord(e) &&
-				(typeof e.id === "string" ||
-					typeof e.homeRunId === "string" ||
-					typeof e.runId === "string"),
-		)
-			? payload
-			: null;
-	}
-	if (!isRecord(payload)) return null;
-	for (const key of ["runs", "data", "items", "results"]) {
-		const found = findRunArray(payload[key]);
-		if (found) return found;
-	}
-	for (const value of Object.values(payload)) {
-		const found = findRunArray(value);
-		if (found) return found;
-	}
-	return null;
-}
-
 /**
  * Best-effort recovery of the most recent run id + status from a
  * `read_home_run_set` payload, used when a blocking `ask` stalls but the
@@ -175,13 +139,9 @@ export function latestRunFromSet(
 	payload: unknown,
 	clientSubmissionId?: string,
 ): { homeRunId: string; status?: string } | null {
-	// Prefer the contract-validated run array; fall back to defensive digging.
-	const arr = coerceHomeRunSet(payload)?.runs ?? findRunArray(payload);
-	if (!arr || arr.length === 0) return null;
 	let latest: Record<string, unknown> | null = null;
 	let latestStamp = -Infinity;
-	for (const entry of arr) {
-		if (!isRecord(entry)) continue;
+	for (const entry of compactHomeRuns(payload)) {
 		if (clientSubmissionId) {
 			const metadata = isRecord(entry.metadata) ? entry.metadata : {};
 			if (metadata.clientSubmissionId !== clientSubmissionId) continue;
@@ -198,10 +158,7 @@ export function latestRunFromSet(
 		}
 	}
 	if (!latest) return null;
-	const id =
-		stringValue(latest.id) ??
-		stringValue(latest.homeRunId) ??
-		stringValue(latest.runId);
+	const id = stringValue(latest.id);
 	if (!id) return null;
 	return { homeRunId: id, status: stringValue(latest.status) };
 }

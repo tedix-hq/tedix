@@ -1,6 +1,4 @@
-import { HomeMessageSchema } from "@tedix/api-contract/schemas/kernel-conversations";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { normalizeCodeResult } from "./code-result";
 
 export interface PolledMessage {
 	id: string;
@@ -12,34 +10,11 @@ export interface PolledMessage {
 	createdAt?: string;
 }
 
-/**
- * Parse a `readHomeMessages` tool response into a flat array of PolledMessages.
- * Tolerant of the live envelope shape: `{ messages: [...] }` or `{ data: [...] }`
- * or a raw array at the root. Each element must have an `id` and a `role`.
- */
+/** readHomeMessages already unwraps Code Mode and requests the compact projection. */
 export function parseHomeMessagesPayload(payload: unknown): PolledMessage[] {
-	const arr = extractMessageArray(payload);
-	// Fast path: when the array validates against the contract, project the typed
-	// HomeMessages (same shape the API serves + Tedix OS consumes). Otherwise fall back
-	// to the tolerant per-field dig below — fail-open, never throws.
-	const parsed = HomeMessageSchema.array().safeParse(arr);
-	if (parsed.success) {
-		return parsed.data.map((m) => ({
-			id: m.id,
-			role: m.role,
-			content: m.content,
-			...(m.runId ? { runId: m.runId } : {}),
-			...(m.createdAt ? { createdAt: m.createdAt } : {}),
-		}));
-	}
-	if (process.env.TEDIX_DEBUG && arr.length > 0) {
-		console.error(
-			"[parseHomeMessagesPayload] payload failed HomeMessageSchema; using fallback:",
-			parsed.error.issues.slice(0, 3),
-		);
-	}
+	if (!isRecord(payload) || !Array.isArray(payload.messages)) return [];
 	const result: PolledMessage[] = [];
-	for (const entry of arr) {
+	for (const entry of payload.messages) {
 		if (!isRecord(entry)) continue;
 		const id = typeof entry.id === "string" ? entry.id.trim() : "";
 		const role = typeof entry.role === "string" ? entry.role.trim() : "";
@@ -51,21 +26,6 @@ export function parseHomeMessagesPayload(payload: unknown): PolledMessage[] {
 		result.push({ id, role, content, runId, createdAt });
 	}
 	return result;
-}
-
-function extractMessageArray(payload: unknown): unknown[] {
-	// Every CLI read runs as Code Mode, so what arrives here is the gateway
-	// envelope `{ executionId, result, logs }` and the messages live under
-	// `result`. Digging for `messages` at the ROOT of that envelope found nothing
-	// on every real payload, which is why a delegated tedi's async-completion
-	// answer never reached the REPL transcript.
-	const value = normalizeCodeResult(payload).value;
-	if (Array.isArray(value)) return value;
-	if (!isRecord(value)) return [];
-	for (const key of ["messages", "data", "items", "results"]) {
-		if (Array.isArray(value[key])) return value[key] as unknown[];
-	}
-	return [];
 }
 
 export interface ConversationPollerOptions {
@@ -85,7 +45,7 @@ export interface ConversationPollerOptions {
 	inflightGraceMs?: number;
 	/** Read messages for this conversation. */
 	conversationId: string;
-	/** Fetch function — takes conversationId, returns the raw MCP payload. */
+	/** Fetch the compact message page after the gateway result is unwrapped. */
 	readMessages: (conversationId: string) => Promise<unknown>;
 	/** REPL-start epoch ms; messages older than this never surface. Default: now. */
 	sinceTs?: number;

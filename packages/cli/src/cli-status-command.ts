@@ -28,7 +28,7 @@ function runsSource(conversationId: string, limit: number): string {
 	return `async () => {
   ${CLIP}
   const set = await home.read_home_run_set(${codeModeLiteral({ conversationId, limit, view: "compact" })});
-  const runs = (set.runSet ?? set).runs ?? [];
+  const runs = set.runSet.runs;
   return { runs: runs.map((r) => ["completed", "failed", "canceled"].includes(r.status)
     ? clip({ id: r.id, status: r.status, delegatedTediId: r.delegatedTediId, childRunId: r.childRunId, metadata: { childRunPreview: r.metadata?.childRunPreview } })
     : clip(r)) };
@@ -49,7 +49,7 @@ function delegationsSource(conversationId: string): string {
     metadata: { preview: n.metadata?.preview ?? n.metadata?.progress?.detail ?? n.metadata?.progress?.label },
     children: (n.children ?? []).map(node),
   });
-  return { tree: { nodes: ((result.tree ?? result).nodes ?? []).map(node) } };
+  return { tree: { nodes: result.tree.nodes.map(node) } };
 }`;
 }
 

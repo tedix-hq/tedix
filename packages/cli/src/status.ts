@@ -3,7 +3,6 @@ import { type HomeRunSummary, summarizeHomePayload } from "./home-payload";
 import { stringValue } from "./home-payload-string";
 import { isPendingHomeApproval } from "./home-run-approval";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { normalizeCodeResult } from "./code-result";
 import {
 	dutyProblemText,
 	RUNNER_DISABLED_PROBLEM,
@@ -68,41 +67,10 @@ function isActiveStatus(status: string | undefined): boolean {
 	);
 }
 
-/**
- * Recursively locate the run array inside a `read_home_run_set` payload. The
- * canonical shape is `{ runSet: { runs: [...], activeRunIds: [...] } }`, but we
- * tolerate a flatter `{ runs: [...] }` or common container keys, mirroring the
- * defensiveness of `latestRunFromSet`. Returns only record entries.
- */
-function findRunsArray(payload: unknown): Record<string, unknown>[] {
-	if (Array.isArray(payload)) {
-		const records = payload.filter(isRecord);
-		return records.some(
-			(entry) =>
-				"id" in entry ||
-				"homeRunId" in entry ||
-				"runId" in entry ||
-				"status" in entry,
-		)
-			? records
-			: [];
-	}
-	if (!isRecord(payload)) return [];
-	for (const key of ["runs", "data", "items", "results"]) {
-		const found = findRunsArray(payload[key]);
-		if (found.length > 0) return found;
-	}
-	for (const value of Object.values(payload)) {
-		const found = findRunsArray(value);
-		if (found.length > 0) return found;
-	}
-	return [];
-}
-
 /** Flatten a `read_child_run_tree` payload into a flat list of nodes. */
 function flattenTreeNodes(payload: unknown): Record<string, unknown>[] {
-	const root = isRecord(payload) ? payload : {};
-	const tree = isRecord(root.tree) ? root.tree : root;
+	if (!isRecord(payload) || !isRecord(payload.tree)) return [];
+	const tree = payload.tree;
 	const nodes = Array.isArray(tree.nodes) ? tree.nodes : [];
 	const out: Record<string, unknown>[] = [];
 	const walk = (list: unknown[]) => {
@@ -189,26 +157,11 @@ export function buildStatusReport(input: {
 		...(runnerProblems.length ? { runnerProblems } : {}),
 	};
 	try {
-		// Both reads run as Code Mode, so a payload may still be the gateway
-		// envelope `{ executionId, result }`, and an oversized result is a
-		// truncation preview. A preview holds no runs; treating it as an empty
-		// conversation is what made `tedix status` report nothing in flight while
-		// a delegated run was in progress, so it is an error, never silence.
-		const errors = [...(input.errors ?? [])];
-		const runSet = normalizeCodeResult(input.runSet);
-		if (runSet.truncated)
-			errors.push(
-				`Runs: ${runSet.truncationHint ?? "result truncated by the Code Mode gateway"}`,
-			);
-		const childTree = normalizeCodeResult(input.childTree);
-		if (childTree.truncated)
-			errors.push(
-				`Delegations: ${childTree.truncationHint ?? "result truncated by the Code Mode gateway"}`,
-			);
-
-		// Wrap each row in the run envelope expected by summarizeHomePayload.
+		// runStatusCommand unwraps both results and reports failed or truncated reads in errors.
+		const errors = input.errors ?? [];
 		const summaries: HomeRunSummary[] = [];
-		for (const row of findRunsArray(runSet.truncated ? null : runSet.value)) {
+		const runs = isRecord(input.runSet) ? input.runSet.runs : undefined;
+		for (const row of Array.isArray(runs) ? runs : []) {
 			const summary = summarizeHomePayload({ run: row });
 			if (summary) summaries.push(summary);
 		}
@@ -251,9 +204,7 @@ export function buildStatusReport(input: {
 		// delegatedTediId and a childRunId. A present-but-empty tree falls through
 		// so run-level delegations are not hidden.
 		const treeDelegations: StatusReport["recentDelegations"] = [];
-		for (const node of flattenTreeNodes(
-			childTree.truncated ? undefined : childTree.value,
-		)) {
+		for (const node of flattenTreeNodes(input.childTree)) {
 			const childRunId = stringValue(node.childRunId);
 			if (!childRunId) continue;
 			const preview = nodePreview(node);

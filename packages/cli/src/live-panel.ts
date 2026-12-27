@@ -10,7 +10,7 @@
  * TTY-only polling; non-TTY callers get a no-op panel (all methods safe to call).
  */
 
-import { coerceHomeRunSet, type HomeRunSummary } from "./home-payload";
+import { compactHomeRuns, type HomeRunSummary } from "./home-payload";
 import type { InFlightEntry } from "./inflight";
 import { renderPanel } from "./live-panel-render";
 import type { ChildPanelRow, RunState } from "./live-panel-types";
@@ -346,29 +346,9 @@ export function parseRunSetSummaries(
 	payload: unknown,
 ): Map<string, Partial<HomeRunSummary>> {
 	const map = new Map<string, Partial<HomeRunSummary>>();
-	if (typeof payload !== "object" || payload === null) return map;
-
-	// Prefer the contract-validated run array (HomeRunSetSchema); fall back to the
-	// tolerant { runSet?: { runs } } extraction so an unexpected shape still works.
-	const root = payload as Record<string, unknown>;
-	const runSet =
-		typeof root.runSet === "object" && root.runSet !== null
-			? (root.runSet as Record<string, unknown>)
-			: root;
-	const runs: ReadonlyArray<unknown> =
-		coerceHomeRunSet(payload)?.runs ??
-		(Array.isArray(runSet.runs) ? runSet.runs : []);
-
-	for (const run of runs) {
-		if (typeof run !== "object" || run === null) continue;
-		const r = run as Record<string, unknown>;
-		const id =
-			typeof r.id === "string"
-				? r.id
-				: typeof r.homeRunId === "string"
-					? r.homeRunId
-					: undefined;
-		if (!id) continue;
+	for (const r of compactHomeRuns(payload)) {
+		const id = r.id;
+		if (typeof id !== "string" || !id) continue;
 
 		const progress =
 			typeof r.progress === "object" && r.progress !== null

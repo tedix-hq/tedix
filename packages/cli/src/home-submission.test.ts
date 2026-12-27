@@ -1,6 +1,13 @@
 import { expect, mock, test } from "bun:test";
 import type { AskHomeInput } from "./home-client-home-api";
+import { latestRunFromSet } from "./home-payload";
 import { askHomeOnce } from "./home-submission";
+
+test("recovery never follows an unrelated record when the run list is empty", () => {
+	const metadata = { clientSubmissionId: "submission" };
+	const runSet = { runs: [], approvalMirrors: [{ id: "approval", metadata }] };
+	expect(latestRunFromSet({ runSet }, "submission")).toBeNull();
+});
 
 test("recovers the matching Home answer without resending the submission", async () => {
 	let metadata: AskHomeInput["metadata"];
@@ -14,14 +21,16 @@ test("recovers the matching Home answer without resending the submission", async
 		client: {
 			askHome,
 			readHomeRunSet: async () => ({
-				runs: [
-					{ id: "exact-run", status: "running", metadata },
-					{
-						id: "other-run",
-						status: "completed",
-						metadata: { clientSubmissionId: "other" },
-					},
-				],
+				runSet: {
+					runs: [
+						{ id: "exact-run", status: "running", metadata },
+						{
+							id: "other-run",
+							status: "completed",
+							metadata: { clientSubmissionId: "other" },
+						},
+					],
+				},
 			}),
 			readHomeRun: async (id) => ({
 				run: {
