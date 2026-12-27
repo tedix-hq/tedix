@@ -394,7 +394,7 @@ export async function runTediSessionStoreCensus(
 }
 
 /**
- * What each live tedi's workspace-chat store holds, beside its other store.
+ * What each live tedi's workspace-chat store holds, a page of tedis at a time.
  * The runtime counts; this adds the namespace inventory and the tedi names.
  */
 export async function runTediWorkspaceStoreCensus(
@@ -419,6 +419,7 @@ export async function runTediWorkspaceStoreCensus(
 				live: names.live,
 				other: [...names.retired, ...names.former],
 				owners: names.owners,
+				offset: Number(input.cursor ?? 0),
 			},
 			timeoutMs: Math.max(1, input.deadline - Date.now()),
 		},
@@ -433,12 +434,12 @@ export async function runTediWorkspaceStoreCensus(
 		{ store: "summary", ...body.summary },
 		...body.rows,
 	] as ProductionReportRow[];
+	const nextCursor =
+		typeof body.nextOffset === "number" ? String(body.nextOffset) : null;
 	return {
-		rows: rows.slice(0, PRODUCTION_REPORT_ROW_LIMIT),
-		complete:
-			body.summary.unavailable === 0 &&
-			rows.length <= PRODUCTION_REPORT_ROW_LIMIT,
-		nextCursor: null,
+		rows,
+		complete: body.summary.unavailable === 0 && !nextCursor,
+		nextCursor,
 		store: null,
 	};
 }

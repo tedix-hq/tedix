@@ -216,8 +216,7 @@ it("opens only workspace stores that exist and reports an unreadable one", async
 			opened.push(`${prefix}:${name}`);
 			return {
 				readStoreInventory: async () => {
-					if (prefix === "eu") throw new Error("unavailable");
-					return { pendingReminders: 0 };
+					throw new Error("unavailable");
 				},
 			};
 		},
@@ -242,16 +241,14 @@ it("opens only workspace stores that exist and reports an unreadable one", async
 		} as unknown as Cloudflare.Env,
 	);
 	expect(await response.json()).toMatchObject({
+		nextOffset: null,
 		summary: {
 			liveTedis: 2,
 			liveTedisWithWorkspaceStore: 1,
 			otherWorkspaceStores: 1,
 			unavailable: 1,
 		},
-		rows: [
-			{ tediId: "tedi-a", store: "workspace", readable: false },
-			{ tediId: "tedi-a", store: "other", readable: true },
-		],
+		rows: [{ tediId: "tedi-a", store: "workspace", readable: false }],
 	});
-	expect(opened.sort()).toStrictEqual(["eu:a", "plain:a"]);
+	expect(opened).toStrictEqual(["eu:a"]);
 });

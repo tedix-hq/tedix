@@ -1,8 +1,8 @@
 /**
- * Counts what each tedi's two stores hold. The workspace service opens a tedi
- * under its EU jurisdiction, which is a different object from the one of the
- * same name that everything else opens. Reads only; returns counts, never
- * record ids or content.
+ * Counts what each tedi's workspace-chat store holds. The workspace service
+ * opens a tedi under its EU jurisdiction, which is a different object from the
+ * one of the same name that everything else opens. Reads only; returns counts,
+ * never record ids or content.
  */
 import {
 	durableObjectIdFromName,
@@ -21,9 +21,13 @@ export const WORKSPACE_STORE_CENSUS_PATH =
 /** Where the workspace service's own setting puts the tedis it opens. */
 const WORKSPACE_STORE_ADDRESS = { DO_JURISDICTION: "eu" };
 
-const OPEN_CONCURRENCY = 10;
+// Objects of one Worker can share an isolate's memory, and listing keys loads
+// their values: few stores at a time and small key pages.
+const OPEN_CONCURRENCY = 4;
 const OPEN_TIMEOUT_MS = 6_000;
-const KEY_PAGE = 128;
+const KEY_PAGE = 8;
+/** Stores per call, so one call answers within a tool's 15 seconds. */
+const STORE_PAGE = 12;
 
 const LEARNED_TABLES = [
 	"brain_digest",
@@ -160,6 +164,7 @@ const WorkspaceCensusInput = z.object({
 	/** Current and earlier names of every other tedi. Never opened. */
 	other: z.array(z.string().min(1)).max(30_000),
 	owners: z.record(z.string(), z.object({ tediId: z.string() })),
+	offset: z.int().nonnegative().default(0),
 });
 
 export async function handleWorkspaceStoreCensus(
@@ -181,20 +186,18 @@ export async function handleWorkspaceStoreCensus(
 		stored.has(
 			durableObjectIdFromName(env.TEDI_AGENT, address, name).toString(),
 		);
-	const live = [...new Set(input.data.live)];
+	const live = [...new Set(input.data.live)].sort();
 	const liveNames = new Set(live);
 	// Opening an absent object would create it, so only stored ones are opened.
 	const withWorkspaceStore = live.filter((name) =>
 		has(WORKSPACE_STORE_ADDRESS, name),
 	);
-	const targets = withWorkspaceStore.flatMap((name) => [
-		{ name, store: "workspace", address: WORKSPACE_STORE_ADDRESS as unknown },
-		...(has(env, name)
-			? [{ name, store: "other", address: env as unknown }]
-			: []),
-	]);
-	const read = async ({ name, address }: (typeof targets)[number]) => {
-		const stub = durableObjectStubByName(env.TEDI_AGENT, address, name);
+	const read = async (name: string) => {
+		const stub = durableObjectStubByName(
+			env.TEDI_AGENT,
+			WORKSPACE_STORE_ADDRESS,
+			name,
+		);
 		using _stub = releaseOnExit(stub);
 		try {
 			return await Promise.race([
@@ -213,25 +216,29 @@ export async function handleWorkspaceStoreCensus(
 			return null;
 		}
 	};
+	const { offset } = input.data;
+	const targets = withWorkspaceStore.slice(offset, offset + STORE_PAGE);
 	const rows: Record<string, unknown>[] = [];
 	let unavailable = 0;
 	for (let at = 0; at < targets.length; at += OPEN_CONCURRENCY)
 		rows.push(
 			...(await Promise.all(
-				targets.slice(at, at + OPEN_CONCURRENCY).map(async (target) => {
-					const inventory = await read(target);
+				targets.slice(at, at + OPEN_CONCURRENCY).map(async (name) => {
+					const inventory = await read(name);
 					if (!inventory) unavailable++;
 					return {
-						tediId: input.data.owners[target.name]?.tediId ?? null,
-						store: target.store,
+						tediId: input.data.owners[name]?.tediId ?? null,
+						store: "workspace",
 						readable: !!inventory,
 						...inventory,
 					};
 				}),
 			)),
 		);
+	const next = offset + targets.length;
 	return Response.json({
 		ok: true,
+		nextOffset: next < withWorkspaceStore.length ? next : null,
 		summary: {
 			liveTedis: live.length,
 			liveTedisWithWorkspaceStore: withWorkspaceStore.length,

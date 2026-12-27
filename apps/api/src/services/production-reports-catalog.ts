@@ -127,11 +127,11 @@ export const PRODUCTION_REPORTS: Readonly<
 	tedi_workspace_store_census: {
 		title: "What each tedi's workspace-chat store holds",
 		description:
-			"Reads only. The workspace service opens a tedi under its EU jurisdiction, which is a second store for the same tedi. For each live tedi that has one, returns a row per store (workspace, and the other store it has): pending reminders, other schedules, learned notes, open handoffs and approvals, tool-call replay records, the row count of every table and the number of stored keys by their first segment. The summary row counts retired and former names' workspace stores, which are never opened. A store that cannot be read makes the report incomplete. Counts only.",
+			"Reads only. The workspace service opens a tedi under its EU jurisdiction, which is a second store for the same tedi. For each live tedi that has one, returns a row for it: pending reminders, other schedules, learned notes, open handoffs and approvals, tool-call replay records, the row count of every table and the number of stored keys by their first segment. The summary row counts retired and former names' workspace stores, which are never opened. A store that cannot be read makes the report incomplete. Counts only; pages by tedi.",
 		scope: "platform",
 		source: "cloudflare_api",
-		timeLimitMs: 25_000,
-		pages: false,
+		timeLimitMs: 14_000,
+		pages: true,
 	},
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema versions",
