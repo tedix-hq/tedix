@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import {
@@ -12,8 +12,10 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import { ChatOutputLinkContext } from "./chat-markdown-links";
 import { ChatRailContext } from "./chat-reading-context";
+import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { WorkspaceChat } from "./workspace-chat";
 
 /** Links in a side chat open their own page: its files are in another workspace. */
@@ -117,9 +119,33 @@ export function SideChatBody({
 	);
 	const [conclusion, setConclusion] = useState("");
 	const [returnFailed, setReturnFailed] = useState(false);
+	const chat = useRef<HTMLDivElement>(null);
+	// A closed sheet or panel and another tab keep the side chat mounted.
+	const [shown, setShown] = useState(false);
+	useEffect(() => {
+		if (!chat.current || typeof IntersectionObserver === "undefined") return;
+		const observer = new IntersectionObserver((entries) =>
+			setShown(!!entries.at(-1)?.isIntersecting),
+		);
+		observer.observe(chat.current);
+		return () => observer.disconnect();
+	}, []);
+	const [caughtUp, setCaughtUp] = useState<CaughtUpChat | null>(null);
+	useWorkspaceUnread(session.workspaceId, {
+		enabled: conversationId !== null,
+		viewing: {
+			conversationId: shown ? conversationId : null,
+			chatCaughtUp:
+				caughtUp?.workspaceId === session.workspaceId &&
+				caughtUp.conversationId === conversationId,
+		},
+	});
 	return (
 		<>
-			<div className={`flex flex-col overflow-hidden ${chatClassName}`}>
+			<div
+				className={`flex flex-col overflow-hidden ${chatClassName}`}
+				ref={chat}
+			>
 				{/* Its browser, links and app selection are not those of the parent chat. */}
 				<ChatRailContext.Provider value={null}>
 					<ChatOutputLinkContext.Provider value={OWN_LINKS}>
@@ -139,6 +165,7 @@ export function SideChatBody({
 								newDraftScope={session.id}
 								isolateNewDraftFiles
 								hideHeader
+								onCaughtUp={setCaughtUp}
 								useWorkspaceAgent
 								composerLabel="Message side chat"
 								onUseReply={
