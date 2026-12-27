@@ -73,7 +73,7 @@ export const waitlistContract = oc
 				path: "/status",
 				summary: "Set a user's waitlist status",
 				description:
-					"Set a Descope user's `waitlistStatus` custom attribute to pending, approved, or rejected. Setting `approved` lets the user complete the sign-up flow (reaches END → org auto-provisions). Identify by userId or loginId. Platform-admin only; audited.",
+					"Set a Descope user's waitlist decision to approved or rejected. A pending request confirms an existing pending status without writing. Setting approved lets the user finish the sign-up flow. Identify by userId or loginId. Platform-admin only. Decision writes are audited.",
 				mcp: { kind: "destructive", audience: "platform" },
 			})
 			.input(UpdateWaitlistStatusInputSchema)

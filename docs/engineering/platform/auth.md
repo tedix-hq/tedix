@@ -264,6 +264,29 @@ attribute; there is no D1 copy. `user.invite` leaves the attribute unset, so
 member invitation must also mark the invitee approved or a valid invite is
 bounced at login.
 
+The reviewer queue uses `waitlist.list` with `status: "pending"` and zero-based
+pages. Descope filters by the stored status before paginating. The `unset`
+filter inspects a page of user records for diagnostics. A blank status, an
+active account, or an email verification alone does not establish intent.
+
+The Descope flow owns returning signup. It must load a trusted signup record
+bound to the authenticated user and send an applicant back to the first
+unfinished required step, including phone verification. Invited Tedis and
+other accounts without that record must follow their own sign-in path.
+Existing decisions take precedence. Show Pending only when the completed
+application is durably stored and visible in the filtered reviewer queue.
+On a failed or uncertain save, show a retry or recovery screen and recheck
+the stored state before advancing.
+
+Keep the flow's submission and reviewer decisions safe to run concurrently.
+A read of a blank status followed by an unconditional write of `pending`
+can erase a decision. A flow that writes the same attribute needs an atomic
+conditional transition. If the provider cannot supply one, use a separate
+durable submission record and update both the queue and the flow to read it.
+The Tedix admin API only confirms an existing pending state and never writes
+it. The provider flow must be validated in an isolated test project before
+releasing a change to returning signup.
+
 ## RBAC
 
 Descope is the RBAC source of truth; `roles[]` and `permissions[]` arrive in the

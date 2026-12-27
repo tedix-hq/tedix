@@ -7,17 +7,14 @@
  * attribute without dropping to the raw Descope management passthrough.
  *
  * Descope defines `waitlistStatus` with the concrete options
- * `pending | approved | rejected` (default `""`). A brand-new signup that the
- * flow never stamped has an empty/absent value — the flow's `Else` branch
- * routes those users to the "Waitlist Pending" screen, so we surface that state
- * explicitly as `unset` rather than hiding it.
+ * `pending | approved | rejected` (default `""`). An empty or absent value
+ * is surfaced as `unset` and does not establish application intent.
  */
 
 import * as z from "zod";
 
 /**
  * The three concrete values Descope accepts for the `waitlistStatus` attribute.
- * This is the write surface — you can only *set* a user to one of these.
  */
 export const WAITLIST_STATUS_VALUES = [
 	"pending",
@@ -30,8 +27,7 @@ export type WaitlistStatus = z.infer<typeof WaitlistStatusSchema>;
 
 /**
  * The read surface — includes `unset` for users whose attribute was never
- * written (empty string / absent). `unset` is not a settable value; it is a
- * derived state that behaves like `pending` in the flow's `Else` branch.
+ * written (empty string / absent). `unset` is a diagnostic state.
  */
 export const WaitlistStatusStateSchema = z.enum([
 	"pending",
@@ -87,8 +83,8 @@ export const ListWaitlistInputSchema = z.strictObject({
 	status: WaitlistStatusStateSchema.optional().describe(
 		"Filter by waitlist status. Omit for all users. `unset` is filtered in-app since Descope cannot query an empty attribute.",
 	),
-	limit: z.coerce.number().min(1).max(100).default(50),
-	page: z.coerce.number().min(0).default(0),
+	limit: z.coerce.number().int().min(1).max(100).default(50),
+	page: z.coerce.number().int().min(0).default(0),
 });
 export type ListWaitlistInput = z.infer<typeof ListWaitlistInputSchema>;
 
@@ -110,7 +106,7 @@ export type ListWaitlistResponse = z.infer<typeof ListWaitlistResponseSchema>;
  */
 export const UpdateWaitlistStatusInputSchema = WaitlistUserRefSchema.extend({
 	status: WaitlistStatusSchema.describe(
-		"New waitlist status. `approved` lets the user through the sign-up flow to END.",
+		"Set a review decision with `approved` or `rejected`. A `pending` request only confirms a user whose stored status is already pending.",
 	),
 	reason: z
 		.string()

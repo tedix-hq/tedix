@@ -82,8 +82,8 @@ function requirePlatformAdmin(context: BaseContext): void {
 }
 
 /**
- * Normalize the raw attribute to the read surface. Empty string / absent maps
- * to `unset` — the state that falls into the flow's `Else` branch.
+ * Normalize the raw attribute to the read surface. An unset status alone
+ * provides no evidence that the user applied.
  */
 function normalizeWaitlistStatus(
 	attrs: Record<string, unknown> | null | undefined,
@@ -171,7 +171,27 @@ export const listWaitlistContract = authedWaitlistOs.list
 			users?: DescopeUserLike[];
 			total?: number;
 		};
-		let rows = (data.users ?? []).map(mapUserToWaitlistRow);
+		let rows = (Array.isArray(data.users) ? data.users : []).map(
+			mapUserToWaitlistRow,
+		);
+		if (
+			input.status === "pending" &&
+			((data.users !== undefined && !Array.isArray(data.users)) ||
+				typeof data.total !== "number" ||
+				!Number.isSafeInteger(data.total) ||
+				data.total < 0 ||
+				rows.length !==
+					Math.max(
+						0,
+						Math.min(input.limit, data.total - input.page * input.limit),
+					) ||
+				rows.some((row) => row.waitlistStatus !== "pending"))
+		) {
+			throw createError(
+				ErrorCodes.BAD_GATEWAY,
+				"Descope returned an invalid pending waitlist page",
+			);
+		}
 		if (input.status === "unset") {
 			rows = rows.filter((row) => row.waitlistStatus === "unset");
 		}
@@ -202,6 +222,19 @@ export const updateWaitlistStatusContract =
 			const mgmt = requireManagement(context);
 
 			const user = await resolveUser(mgmt, input);
+			const previousStatus = normalizeWaitlistStatus(user.customAttributes);
+			if (input.status === "pending") {
+				// Only the signup flow can establish completed application intent.
+				// A pending retry returns a snapshot without racing a reviewer by writing.
+				if (previousStatus !== "pending") {
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Only completed signup can place a user on the waitlist",
+					);
+				}
+				return { user: mapUserToWaitlistRow(user), previousStatus };
+			}
+
 			const loginId = user.loginIds?.[0];
 			if (!loginId) {
 				throw createError(
@@ -209,8 +242,6 @@ export const updateWaitlistStatusContract =
 					`Descope user ${user.userId} has no login ID to update`,
 				);
 			}
-
-			const previousStatus = normalizeWaitlistStatus(user.customAttributes);
 
 			const update = await mgmt.management.user.updateCustomAttribute(
 				loginId,
