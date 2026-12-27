@@ -1,4 +1,4 @@
-import { asc, gt, isNull, sql } from "drizzle-orm";
+import { asc, inArray, isNull, sql } from "drizzle-orm";
 import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DbQueryClient } from "../../query-client";
 import { machineToolCalls, workstationLeases } from "../../schema-pg/core";
@@ -25,17 +25,27 @@ export async function readMachineHistoryPreflight(db: DbQueryClient) {
 	return { calls, leases };
 }
 
-/** One page of whole rows by ID, for the backup taken before the table goes. */
-export function listSharedMachineToolCalls(
-	db: DbQueryClient,
-	page: { after: string; limit: number },
-) {
-	return db
-		.select()
+export async function listSharedMachineToolCallIds(db: DbQueryClient) {
+	const rows = await db
+		.select({ id: machineToolCalls.id })
 		.from(machineToolCalls)
-		.where(gt(machineToolCalls.id, page.after))
 		.orderBy(asc(machineToolCalls.id))
-		.limit(page.limit);
+		.limit(10_001);
+	if (rows.length > 10_000)
+		throw new Error("Machine history exceeds report limit");
+	return rows.map((row) => row.id);
+}
+
+/** Whole rows by ID, for the backup taken before the table goes. */
+export function listSharedMachineToolCalls(db: DbQueryClient, ids: string[]) {
+	return (
+		db
+			.select()
+			.from(machineToolCalls)
+			// bound-params: Postgres only; the one caller passes pages of 200
+			.where(inArray(machineToolCalls.id, ids))
+			.orderBy(asc(machineToolCalls.id))
+	);
 }
 
 /** How many calls may wait for one machine before new ones are refused. */

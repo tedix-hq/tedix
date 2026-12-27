@@ -337,10 +337,10 @@ export const PRODUCTION_REPORTS: Readonly<
 	delete_work_copies: {
 		title: "Delete the unused second copies of Work data (writes)",
 		description:
-			"For Work 1a1807c8: saves every shared computer call and each organization store's recovery point to private storage, counts both again, and drops the copied tables inside the organization stores. Deletes nothing when a count differs from the approved one, a store cannot be read, or a recent call is missing from its store. The shared table itself is left to its migration. Returns counts and the backup's digest.",
+			"For Work 1a1807c8, in two calls. The first saves every shared computer call and each organization store's recovery point to private storage and deletes nothing. The second counts both sides again and drops the copied tables inside the organization stores. Deletes nothing when a count differs from the approved one or the backup, a store cannot be read, or a recent call is missing from its store. The shared table itself is left to its migration. Returns counts and the backup's digest.",
 		scope: "platform",
 		source: "cloudflare_api",
-		timeLimitMs: 60_000,
+		timeLimitMs: 9_000,
 		pages: false,
 		postgresOnly: true,
 		writes: true,
