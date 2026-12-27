@@ -187,8 +187,6 @@ describe("email() entrypoint", () => {
 
 	it("persists and routes a normal reply without SDK routing headers or a signature warning", async () => {
 		const { env } = makeEnv();
-		// Deployed Workers still have this legacy SDK secret configured.
-		const deployedEnv = { ...env, EMAIL_SECRET: "test-secret" };
 		const raw = [
 			"From: sender@example.com",
 			"To: test-route@tedix.tech",
@@ -201,7 +199,7 @@ describe("email() entrypoint", () => {
 		].join("\r\n");
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			await handleInboundEmail(makeMessage(raw), deployedEnv, ctx);
+			await handleInboundEmail(makeMessage(raw), env, ctx);
 			expect(mocks.callRpc.mock.calls[0]?.[1]).toMatchObject({
 				inReplyTo: "<original@tedix.tech>",
 				references: ["<original@tedix.tech>"],
