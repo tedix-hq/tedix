@@ -240,7 +240,7 @@ export function connectAppsScreen(
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			"Choose an app to do work for your team, like fixing a bug. Once approved, it can start assigned work automatically on this Mac. To skip this step, choose Continue. You can set this up later in Settings → Agents.",
+			"This step is optional: Tedix works without these apps. If you use one of them, Tedix can hand it tasks on this Mac, such as drafting a document or fixing a bug. Once approved, it can start assigned work automatically. To skip, choose Continue. You can set this up later in Settings → Agents.",
 		),
 		rows,
 		primary: {
