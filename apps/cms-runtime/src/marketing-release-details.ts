@@ -70,11 +70,13 @@ export function downloadLinks(
 	release: NonNullable<Awaited<ReturnType<typeof desktopRelease>>>,
 ) {
 	return release.links
-		.map(({ label, filename }) => {
+		.map(({ label, filename }, index) => {
 			const extension = filename.endsWith(".dmg") ? "DMG" : "ZIP";
+			// Apple Silicon comes first and is the one most people need.
 			return renderDownloadLink(
 				`${downloads}/${release.prefix}${release.version}/${filename}`,
 				`${label} · ${extension} ↓`,
+				index === 0 ? "primary" : "secondary",
 			);
 		})
 		.join("");

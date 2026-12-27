@@ -92,7 +92,7 @@ export async function marketingReleasePage(
 					"section",
 					`<h2>${nightly ? "Tedix Nightly for macOS" : "Desktop for macOS"}</h2>
 		   ${detailLink(nightly ? "/download/" : "/download/?channel=nightly", nightly ? "Stable downloads" : "Nightly downloads")}
-		   <p>${desktop ? `Version ${desktop.version}. Choose the chip shown in About This Mac.` : nightly ? "No nightly build is available yet." : "Use the installation guide to get the latest Mac build."}</p>
+		   <p>${desktop ? `Version ${desktop.version}. Macs made since late 2020 use Apple Silicon. On an older Mac, choose Intel.` : nightly ? "No nightly build is available yet." : "Use the installation guide to get the latest Mac build."}</p>
 		   <div class="buttons">${desktop ? downloadLinks(desktop) : ""}</div>${detailLink(`${docs}/desktop-app/`, "Mac installation guide ↗")}`,
 				)}
 		   ${renderCard(
