@@ -1,10 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { McpPaymentListPoliciesOutputSchema } from "@tedix/api-contract/schemas/mcp-payments";
 import type { Page, Response } from "playwright";
 import * as z from "zod";
 import { fetchWithAgent } from "./agent-session";
-import { checkPaymentBudget } from "./payment-budget";
 
 const sidebarPages = [
 	{
@@ -24,35 +22,8 @@ const sidebarPages = [
 			"/api/rpc/workItems/listResourcePools",
 		],
 	},
-	{
-		path: "/usage",
-		heading: "Usage",
-		reads: [
-			"/api/rpc/osWorkspaces/gadgets/workApps",
-			"/api/rpc/billing/getAgentUsage",
-		],
-	},
-	{
-		// The document load reads one budget policy instead of a sidebar app.
-		path: "/admin/payments",
-		heading: "Agent payments",
-		reads: [
-			"/api/rpc/mcpPayments/listEvents",
-			"/api/rpc/mcpPayments/spendSummary",
-			"/api/rpc/mcpPayments/listPolicies",
-		],
-	},
 ] as const;
-const pageFailures = [
-	"Computers unavailable",
-	"Usage unavailable",
-	"Shared limits unavailable",
-	"Usage is unavailable",
-	"Usage could not be loaded",
-	"You don’t have access to usage",
-	"Payments are unavailable",
-	"The payment ledger could not be read",
-];
+const pageFailures = ["Computers unavailable", "Shared limits unavailable"];
 
 export async function checkSidebarPages(
 	page: Page,
@@ -60,19 +31,11 @@ export async function checkSidebarPages(
 	authorization: string,
 	agentSessionId: string,
 	screenshotDir: string,
-	verifyPayments = false,
 ) {
 	const statusPath = "/auth/session-broker/status";
 	const origin = new URL(osUrl).origin;
-	const checks = verifyPayments
-		? sidebarPages.filter(({ path }) => path === "/admin/payments")
-		: sidebarPages;
-	const documents = new Set<string>(checks.map(({ path }) => path));
-	const reads = new Set<string>(checks.flatMap(({ reads }) => reads));
-	if (verifyPayments) {
-		reads.add("/api/rpc/mcpPayments/setVerificationBudget");
-		reads.add("/api/rpc/mcpPayments/disableVerificationBudget");
-	}
+	const documents = new Set<string>(sidebarPages.map(({ path }) => path));
+	const reads = new Set<string>(sidebarPages.flatMap(({ reads }) => reads));
 	const timeout = 50_000;
 	await page.route(
 		(url) =>
@@ -94,8 +57,7 @@ export async function checkSidebarPages(
 	);
 	await mkdir(screenshotDir, { recursive: true });
 	const pages = [];
-	let paymentAmount = "0.37";
-	for (const { path, heading, reads: expected } of checks) {
+	for (const { path, heading, reads: expected } of sidebarPages) {
 		const url = new URL(path, osUrl);
 		const responses = new Map<string, Promise<Response | null>>(
 			expected.map((read) => [
@@ -127,19 +89,6 @@ export async function checkSidebarPages(
 			executionIds[read] = z
 				.uuid()
 				.parse(response.headers()["x-tedix-gateway-execution-id"]);
-			if (verifyPayments && read.endsWith("/listPolicies")) {
-				const result = McpPaymentListPoliciesOutputSchema.parse(
-					(await response.json()).json,
-				);
-				if (!result.verificationBudget)
-					throw new Error(
-						"This session has no access to the isolated Payments test budget.",
-					);
-				if (
-					result.policies.some((policy) => policy.maxAmount === paymentAmount)
-				)
-					paymentAmount = "0.38";
-			}
 		}
 		await page
 			.getByRole("heading", { name: heading, exact: true })
@@ -178,14 +127,5 @@ export async function checkSidebarPages(
 				`OS agent write ${write} was not refused (HTTP ${refusal.status()}).`,
 			);
 	}
-	if (!verifyPayments)
-		return { agentSessionId, pages, readOnly: true, writeRefused: true };
-	const verification = await checkPaymentBudget(
-		page,
-		origin,
-		screenshotDir,
-		timeout,
-		paymentAmount,
-	);
-	return { agentSessionId, pages, ordinaryWritesRefused: true, verification };
+	return { agentSessionId, pages, readOnly: true, writeRefused: true };
 }

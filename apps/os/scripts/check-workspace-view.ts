@@ -31,7 +31,8 @@ async function checkOsView() {
 	const acceptInvitation = signIn && process.argv[2] === "--accept-invitation";
 	const ask = signIn && process.argv[2] === "--ask";
 	const pagesCheck = process.argv[2] === "--computers";
-	const verifyPayments = process.argv[2] === "--payments-budget";
+	const paymentsBudget =
+		signIn && account === "admin" && process.argv[2] === "--payments-budget";
 	const billing = process.argv[2] === "--billing";
 	const team = process.argv[2] === "--team";
 	const providers = signIn && process.argv[2] === "--providers";
@@ -68,7 +69,7 @@ async function checkOsView() {
 	const id =
 		pagesCheck ||
 		billing ||
-		verifyPayments ||
+		paymentsBudget ||
 		team ||
 		providers ||
 		apps ||
@@ -95,22 +96,16 @@ async function checkOsView() {
 					.toLowerCase();
 	const { slug, osUrl, authorization, claims, agentSessionId } =
 		await resolveAgentSession();
-	if (
-		verifyPayments &&
-		z.uuid().parse(process.argv[3]) !== claims.organizationId
-	)
-		throw new Error(
-			"The runner session must belong to the specified Payments test organization.",
-		);
 	if (signIn) {
 		const usage =
-			"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --machine-answers\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.";
+			"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --machine-answers\n       check-workspace-view.ts --sign-in --payments-budget [screenshot-dir]\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.";
 		const [command, first, second, third] = process.argv.slice(2);
 		const known =
 			acceptInvitation ||
 			ask ||
 			openLink ||
 			(machineAnswers && !first) ||
+			paymentsBudget ||
 			apps ||
 			providers ||
 			(work && !chat);
@@ -127,6 +122,7 @@ async function checkOsView() {
 				signedIn.ask(id, z.string().trim().min(1).parse(second), dir(third)),
 			"--open": () => signedIn.open(first, dir(second)),
 			"--machine-answers": signedIn.machineAnswers,
+			"--payments-budget": () => signedIn.paymentsBudget(dir(first)),
 			"--apps": () => signedIn.apps(dir(first)),
 			"--providers": () => signedIn.providers(dir(second)),
 			"--work": () => signedIn.work(id, dir(second)),
@@ -213,10 +209,9 @@ async function checkOsView() {
 			);
 			return;
 		}
-		if (pagesCheck || billing || verifyPayments) {
+		if (pagesCheck || billing) {
 			const screenshotDir =
-				process.argv[verifyPayments ? 4 : 3] ??
-				join(tmpdir(), `tedix-os-check-${Date.now()}`);
+				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`);
 			const check = billing ? checkBilling : checkSidebarPages;
 			console.log(
 				JSON.stringify(
@@ -226,7 +221,6 @@ async function checkOsView() {
 						authorization,
 						agentSessionId,
 						screenshotDir,
-						verifyPayments,
 					),
 				),
 			);

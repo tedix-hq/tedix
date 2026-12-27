@@ -19,6 +19,7 @@ import { askWorkspace } from "./ask-workspace";
 import { readGateway } from "./gateway";
 import { checkMachineAnswers } from "./machine-answers";
 import { checkSignedInLink } from "./open-link";
+import { checkPaymentBudget } from "./payment-budget";
 import { checkSignedInProviders } from "./providers-page";
 import {
 	limitPage,
@@ -206,6 +207,19 @@ export async function testSignIn(
 					await readBrowserSession(page, new URL(testOsUrl).origin)
 				).subject,
 			})),
+		/** Set and disable one budget in Payments; test organization only. */
+		paymentsBudget: (screenshotDir: string) =>
+			check("/work", async (page) => {
+				const session = await readBrowserSession(
+					page,
+					new URL(testOsUrl).origin,
+				);
+				return {
+					...(await checkPaymentBudget(page, testOsUrl, screenshotDir)),
+					tenantId: session.tenantId,
+					signedInSubject: session.subject,
+				};
+			}),
 		/** Which computer answers Tedix confirms. */
 		machineAnswers: () =>
 			check("/work", async (page) => {
