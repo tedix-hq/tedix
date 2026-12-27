@@ -122,10 +122,10 @@ export const KernelRouteDecisionSchema = z.object({
 	repositoryPublication: z
 		.literal("git_push")
 		.nullable()
-		.optional()
 		.describe(
 			"For delegate_tedi, set git_push when the delegated outcome requires publishing source changes to a remote Git repository, even if the request does not say 'git push'. Use null for discussion, local-only work, publication by a separate runner, non-Git publishing, or other routes.",
-		),
+		)
+		.optional(),
 	toolIntent: z
 		.object({
 			appSlug: z
