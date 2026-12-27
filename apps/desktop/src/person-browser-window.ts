@@ -73,6 +73,8 @@ export function openPersonBrowser(
 	onDockChange: () => void,
 	/** The tedi handed control over; bring this docked tab forward. */
 	onHandoff: () => void,
+	/** Asks the OS page which chat is open. */
+	readOpenChat: () => Promise<BrowserChat | null>,
 ) {
 	const surface = createBrowserSurface(
 		parent,
@@ -87,6 +89,8 @@ export function openPersonBrowser(
 	win.on("focus", () => {
 		if (floating) win.moveTop();
 	});
+	// Text that changed while the window was hidden must not show as it was.
+	win.on("show", () => chrome.invalidate());
 	let focusAddress = true;
 	let finding = false;
 	let status = "";
@@ -169,35 +173,42 @@ export function openPersonBrowser(
 		if (share && !share.control.human) share.control.transfer();
 		return !share || share.control.human;
 	}
+	/** Whether the chat this tab offered is still the one on screen. */
+	async function stillOpen(offered: BrowserChat) {
+		const now = await readOpenChat();
+		if (win.isDestroyed()) return false;
+		if (now?.chat === offered.chat) return true;
+		showStatus("That chat is no longer open, so nothing was shared.");
+		return false;
+	}
+	async function mayShare(offered: BrowserChat, origin: string) {
+		if (!(await stillOpen(offered))) return false;
+		const key = JSON.stringify([offered.chat, origin]);
+		if (approved.has(key)) return true;
+		const { name } = offered.tedi;
+		const answer = await dialog.showMessageBox(win, {
+			type: "question",
+			message: `Let “${name}” use this tab on ${origin}?`,
+			detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop, or opening another chat, ends its access.`,
+			buttons: ["Cancel", "Let it use this tab"],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		if (answer.response !== 1 || win.isDestroyed()) return false;
+		approved.add(key);
+		return stillOpen(offered);
+	}
 	async function offerTab() {
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking) return;
-		const key = JSON.stringify([offered.chat, origin]);
-		if (!approved.has(key)) {
-			asking = true;
-			const { name } = offered.tedi;
-			const answer = await dialog
-				.showMessageBox(win, {
-					type: "question",
-					message: `Let “${name}” use this tab on ${origin}?`,
-					detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop, or opening another chat, ends its access.`,
-					buttons: ["Cancel", "Let it use this tab"],
-					defaultId: 0,
-					cancelId: 0,
-				})
-				.finally(() => {
-					asking = false;
-				});
-			if (answer.response !== 1 || win.isDestroyed()) return;
-			approved.add(key);
-		}
+		asking = true;
+		const allowed = await mayShare(offered, origin).finally(() => {
+			asking = false;
+		});
+		if (!allowed) return;
 		if (siteOrigin() !== origin) {
 			showStatus("The page moved to another site. Share it again.");
-			return;
-		}
-		if (chat?.chat !== offered.chat) {
-			showStatus("Another chat is open now. Share the tab again.");
 			return;
 		}
 		const { name } = offered.tedi;
@@ -405,7 +416,7 @@ export function openPersonBrowser(
 
 	return {
 		close,
-		/** The person signed out or moved to another organization. */
+		/** The person signed out, or opened a chat without a tedi to share with. */
 		leaveChat,
 		/** Names the open chat. Opening another one ends a running share. */
 		setChat(next: BrowserChat | null) {

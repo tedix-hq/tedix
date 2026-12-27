@@ -138,9 +138,19 @@ export function PersonBrowserChat(chat: {
 		enabled: open,
 		staleTime: 60_000,
 	});
-	return read.data && open ? (
-		<span hidden data-tedix-person-browser-chat={JSON.stringify(read.data)} />
+	return read.data !== undefined && open ? (
+		<span
+			hidden
+			data-tedix-person-browser-chat={
+				read.data ? JSON.stringify(read.data) : "none"
+			}
+		/>
 	) : null;
+}
+
+/** An open chat without a tedi to share with, so an earlier share ends. */
+export function NoPersonBrowserChat() {
+	return <span hidden data-tedix-person-browser-chat="none" />;
 }
 
 /** Tedix Desktop lays the page's own window over this element. */

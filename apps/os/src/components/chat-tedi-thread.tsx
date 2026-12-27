@@ -6,7 +6,10 @@ import { chatComposerPlaceholder } from "@/components/chat-composer-options";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ChatRecipientMenu } from "./chat-message-box";
-import { PersonBrowserChat } from "@/components/person-browser-tabs";
+import {
+	NoPersonBrowserChat,
+	PersonBrowserChat,
+} from "@/components/person-browser-tabs";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import { openChatImport } from "@/lib/chat-import-store";
@@ -222,6 +225,8 @@ export function ChatTediThread({
 					conversationId={conversationId}
 					tediId={displayedTediId}
 				/>
+			) : visible && (conversationId === null || !loadingRecipient) ? (
+				<NoPersonBrowserChat />
 			) : null}
 			{carried && (
 				<Alert

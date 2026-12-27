@@ -10,7 +10,7 @@ import {
 	BrowserChatSchema,
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import { readBrowserDock } from "./browser-dock-document";
+import { readBrowserChat, readBrowserDock } from "./browser-dock-document";
 import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow } from "./browser-window";
 import { isOsPage } from "./navigation";
@@ -61,6 +61,7 @@ export function startDesktopBrowser(
 					else if (selected === key) updateSelection();
 				},
 				() => updateSelection(key),
+				readOpenChat,
 			);
 			personTabs.set(key, tab);
 			updateSelection(key);
@@ -75,21 +76,41 @@ export function startDesktopBrowser(
 		if (command === "float") tab.float();
 	}
 	/** Tabs can be shared only where a tedi's calls arrive. */
+	function parseChat(marker: string | null): BrowserChat | null {
+		if (!marker || !server?.listening) return null;
+		try {
+			const chat = BrowserChatSchema.parse(JSON.parse(marker));
+			// The name goes into a question, so it must not reshape it.
+			chat.tedi.name = chat.tedi.name
+				.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\s]+/gu, " ")
+				.trim()
+				.slice(0, 80);
+			return chat.tedi.name ? chat : null;
+		} catch {
+			// No tedi here, or an older or newer page: nothing to share with.
+			return null;
+		}
+	}
 	function offerChat(marker: string | null) {
-		let chat: BrowserChat | null = null;
-		if (marker && server?.listening)
-			try {
-				chat = BrowserChatSchema.parse(JSON.parse(marker));
-				// The name goes into a question, so it must not reshape it.
-				chat.tedi.name = chat.tedi.name
-					.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\s]+/gu, " ")
-					.trim()
-					.slice(0, 80);
-				if (!chat.tedi.name) chat = null;
-			} catch {
-				// An older or newer page: nothing to share with.
-			}
-		for (const tab of personTabs.values()) tab.setChat(chat);
+		const chat = parseChat(marker);
+		for (const tab of personTabs.values()) {
+			if (marker === "none") tab.leaveChat();
+			tab.setChat(chat);
+		}
+	}
+	/** The chat on screen right now; the offer in a tab can be a moment old. */
+	async function readOpenChat() {
+		const contents = state.os?.webContents;
+		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
+			return null;
+		const marker = (await Promise.race([
+			contents.executeJavaScriptInIsolatedWorld(102, [
+				{ code: `(${readBrowserChat.toString()})()` },
+			]),
+			// A page too busy to answer names no chat.
+			new Promise((resolve) => setTimeout(resolve, 2000, null)),
+		]).catch(() => null)) as string | null;
+		return parseChat(marker);
 	}
 	// Signing out or opening another organization leaves the chats behind.
 	let osOrigin: string | undefined;
@@ -133,10 +154,14 @@ export function startDesktopBrowser(
 			const data = (await contents
 				.executeJavaScriptInIsolatedWorld(102, [
 					{
-						code: `(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2}, ${snapshot.length < personTabs.size})`,
+						code: `({chat: (${readBrowserChat.toString()})(), ...(${readBrowserDock.toString()})(${tabs.size > 0}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2}, ${snapshot.length < personTabs.size})})`,
 					},
 				])
-				.catch(() => null)) as ReturnType<typeof readBrowserDock> | null;
+				.catch(() => null)) as
+				| (ReturnType<typeof readBrowserDock> & {
+						chat: ReturnType<typeof readBrowserChat>;
+				  })
+				| null;
 			if (
 				data &&
 				!parent.isDestroyed() &&

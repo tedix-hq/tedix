@@ -73,8 +73,6 @@ export function readBrowserDock(
 			!el.contains(document.elementFromPoint(x + width / 2, y + 8));
 		return { x, y, width, height, covered };
 	}
-	// Two names would leave open which chat the person means.
-	const chats = document.querySelectorAll("[data-tedix-person-browser-chat]");
 	return {
 		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,
 		personSlot:
@@ -85,12 +83,17 @@ export function readBrowserDock(
 				? null
 				: rectangle(`[data-tedix-person-browser-slot="${selected}"]`),
 		actions: world.browserDockActions.splice(0),
-		/** The open chat a tab can be shared with, as the page names it. */
-		chat:
-			chats.length === 1
-				? chats[0]!
-						.getAttribute("data-tedix-person-browser-chat")!
-						.slice(0, 2000)
-				: null,
 	};
+}
+
+/**
+ * The open chat a tab can be shared with, as the OS page names it. "none" is an
+ * open chat without a tedi to share with; null names no chat.
+ */
+export function readBrowserChat() {
+	// Two names would leave open which chat the person means.
+	const chats = document.querySelectorAll("[data-tedix-person-browser-chat]");
+	return chats.length === 1
+		? chats[0]!.getAttribute("data-tedix-person-browser-chat")!.slice(0, 2000)
+		: null;
 }

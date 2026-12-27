@@ -344,6 +344,21 @@ async function test() {
 		await assert.rejects(call({ action: "snapshot", tab: again.tab }));
 		await press("offer");
 		await waitFor(async () => (await list()).length === 1);
+		// The offer in the tab can be older than the chat on screen.
+		await press("stop");
+		await waitFor(async () => (await label("offer")) !== "");
+		void evaluate(`{
+			document.querySelector("#chat").remove();
+			for (const start = Date.now(); Date.now() - start < 1000; );
+		}`);
+		await delay(20);
+		await press("offer");
+		await delay(1200);
+		assert.deepEqual(await list(), [], "An old offer shares nothing");
+		await openChat("a");
+		await waitFor(async () => (await label("offer")) !== "");
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
 		await openChat("b");
 		await waitFor(async () => (await list()).length === 0);
 		assert.deepEqual(await list(...strangers[2]!), []);
