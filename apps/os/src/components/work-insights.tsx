@@ -8,6 +8,7 @@ import { insightWindow } from "@/lib/work-insight-window";
 import type { WorkHomeSearch } from "@/lib/work-home-search";
 import { WorkViewControls } from "./work-view-controls";
 import { Button } from "./kumo/button";
+import { Empty } from "./kumo/empty";
 import { Input } from "./kumo/input";
 import { Link } from "./kumo/link";
 import {
@@ -218,10 +219,7 @@ export function WorkInsights({
 		goalOptions[g.id] = g.title;
 	if (goals.hasNextPage) goalOptions.more = "Load more goals";
 	return (
-		<section
-			aria-label="Work insights"
-			className="mx-auto grid w-full max-w-5xl min-w-0 gap-4"
-		>
+		<section aria-label="Work insights" className="grid w-full min-w-0 gap-4">
 			<div className="flex flex-wrap items-center gap-2">
 				<Picker
 					name="Period"
@@ -308,7 +306,9 @@ export function WorkInsights({
 			) : query.isPending ? (
 				<p role="status">Reading Work history…</p>
 			) : !rows || !query.data?.insightTotals ? (
-				<p role="alert">This server does not yet provide Insights.</p>
+				<div role="alert">
+					<Empty title="This server does not yet provide Insights." />
+				</div>
 			) : (
 				<>
 					<div>

@@ -127,9 +127,9 @@ function KumoTabs({
 						type="button"
 						data-kumo-part="overflow-control"
 						aria-label={labels?.scrollStart ?? `Scroll ${ariaLabel} left`}
-						className="absolute start-0 top-0 z-10 hidden bg-kumo-base group-has-[[role=tablist][data-overflow-start]]/routed-tabs:flex"
+						className="absolute start-0 top-0 z-10 hidden !rounded-none bg-gradient-to-r from-kumo-canvas from-60% to-transparent rtl:bg-gradient-to-l group-has-[[role=tablist][data-overflow-start]]/routed-tabs:flex"
 						size="icon-sm"
-						variant="outline"
+						variant="ghost"
 						onClick={() => scroll(-1)}
 					>
 						<CaretLeft aria-hidden size={14} className="rtl:-scale-x-100" />
@@ -138,9 +138,9 @@ function KumoTabs({
 						type="button"
 						data-kumo-part="overflow-control"
 						aria-label={labels?.scrollEnd ?? `Scroll ${ariaLabel} right`}
-						className="absolute end-0 top-0 z-10 hidden bg-kumo-base group-has-[[role=tablist][data-overflow-end]]/routed-tabs:flex"
+						className="absolute end-0 top-0 z-10 hidden !rounded-none bg-gradient-to-l from-kumo-canvas from-60% to-transparent rtl:bg-gradient-to-r group-has-[[role=tablist][data-overflow-end]]/routed-tabs:flex"
 						size="icon-sm"
-						variant="outline"
+						variant="ghost"
 						onClick={() => scroll(1)}
 					>
 						<CaretRight aria-hidden size={14} className="rtl:-scale-x-100" />
@@ -227,7 +227,7 @@ function TabsList({
 						aria-label={`Scroll ${accessibleName} left`}
 						className="pointer-events-auto bg-kumo-base"
 						size="icon-sm"
-						variant="outline"
+						variant="ghost"
 						onClick={() => scroll(-1)}
 					>
 						<CaretLeft aria-hidden size={14} />
@@ -241,7 +241,7 @@ function TabsList({
 						aria-label={`Scroll ${accessibleName} right`}
 						className="pointer-events-auto bg-kumo-base"
 						size="icon-sm"
-						variant="outline"
+						variant="ghost"
 						onClick={() => scroll(1)}
 					>
 						<CaretRight aria-hidden size={14} />

@@ -66,7 +66,7 @@ function PageShell({
 	isPending?: boolean;
 }) {
 	return (
-		<Page width={width} className={className} {...props}>
+		<Page width={width} className={cn("type-tedix-body", className)} {...props}>
 			{above}
 			{isPending ? (
 				<PageHeader divided={divided}>
@@ -234,7 +234,12 @@ function DetailLayout({
 	error?: ReactNode;
 }) {
 	return (
-		<Page width={width} data-layout="detail" {...props}>
+		<Page
+			width={width}
+			data-layout="detail"
+			{...props}
+			className={cn("type-tedix-body", props.className)}
+		>
 			{back}
 			<div className="grid min-w-0 gap-4">
 				{isPending ? (

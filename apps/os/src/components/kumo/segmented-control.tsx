@@ -97,7 +97,7 @@ function SegmentedControl<Value extends string>({
 			data-compact={compact || undefined}
 			data-tab-bar={tabBar || undefined}
 			className={cn(
-				"flex max-w-full min-w-0 items-stretch gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg bg-kumo-recessed p-1 ring ring-kumo-hairline/70 [scrollbar-gutter:stable] [scrollbar-width:thin]",
+				"flex max-w-full min-w-0 items-stretch gap-0.5 overflow-x-auto overscroll-x-contain rounded-lg bg-kumo-recessed p-1 ring ring-kumo-hairline/70 [scrollbar-gutter:stable] [scrollbar-width:thin] max-sm:p-0.5 coarse:p-0.5",
 				fill ? "w-full" : "w-fit",
 				className,
 			)}

@@ -82,7 +82,11 @@ function StandardWorkApp({
 		<>
 			{slots
 				? slots.filters && createPortal(customize, slots.filters)
-				: customize && <div className="flex justify-end">{customize}</div>}
+				: customize && (
+						<div className="mx-auto flex w-full max-w-[44rem] justify-end">
+							{customize}
+						</div>
+					)}
 			<ConfiguredApp
 				lookup={{ installed, complete, pending, retry }}
 				fallback={fallback}

@@ -207,9 +207,9 @@ export function WorkRightNow({
 			tier="panel"
 			role="region"
 			aria-label="Right now"
-			className="grid min-w-0 gap-2 p-2 sm:p-3"
+			className="grid min-w-0 gap-2 p-2"
 		>
-			<div className="flex min-w-0 items-center gap-2 px-2 sm:px-3">
+			<div className="flex min-w-0 items-center gap-2 px-2">
 				<Text as="h2" role="section" className="shrink-0">
 					Right now
 				</Text>
@@ -284,7 +284,7 @@ export function WorkRightNow({
 				/>
 			</div>
 			{rows?.length ? (
-				<div className="grid min-w-0 gap-1 px-2 sm:px-3">
+				<div className="grid min-w-0 gap-1 px-2">
 					<div
 						role="img"
 						aria-label={`Accepted tasks by state: ${SEGMENTS.map(({ view, label }) => `${label} ${countText(count(view)!)}`).join(", ")}`}
@@ -337,13 +337,13 @@ export function WorkRightNow({
 					</div>
 				</div>
 			) : rows ? (
-				<Text role="caption" tone="secondary" className="px-2 sm:px-3">
+				<Text role="caption" tone="secondary" className="px-2">
 					No accepted tasks{" "}
 					{progress.scoped ? "match these filters" : "are in progress"}.
 				</Text>
 			) : null}
 			{search.tab === "overview" && blockedRows.length > 0 && (
-				<div className="grid min-w-0 gap-2 border-t border-kumo-hairline px-2 pt-2 sm:px-3">
+				<div className="grid min-w-0 gap-2 border-t border-kumo-hairline px-2 pt-2">
 					<Text as="h3" role="label" weight="semibold">
 						What’s holding up work
 					</Text>
@@ -367,7 +367,7 @@ export function WorkRightNow({
 				</div>
 			)}
 			{search.tab === "overview" && narrowedBy.length > 0 ? (
-				<div className="flex min-w-0 flex-wrap items-center gap-2 px-2 sm:px-3">
+				<div className="flex min-w-0 flex-wrap items-center gap-2 px-2">
 					<Text as="span" role="caption" tone="secondary">
 						Counts are filtered by {narrowedBy.join(" and ")}.
 					</Text>
@@ -383,7 +383,7 @@ export function WorkRightNow({
 				</div>
 			) : null}
 			{notes.length > 0 ? (
-				<div role="status" className="grid px-2 sm:px-3">
+				<div role="status" className="grid px-2">
 					{notes.map((note, index) => (
 						<Text key={index} role="caption" tone="warning">
 							{note}
