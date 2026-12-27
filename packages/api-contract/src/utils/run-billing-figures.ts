@@ -146,12 +146,14 @@ export function runReadWithoutFigures(value: unknown, live: boolean): unknown {
 		return value;
 	const record = isEvent ? withoutHomeRunCosts(value) : value;
 	const next = Object.fromEntries(
-		Object.entries(record).map(([key, item]) => [
-			key,
-			RETURNED.has(key)
+		Object.entries(record).map(([key, item]) => {
+			// Run again reuses this input verbatim, including keys like "result".
+			if (key === "params") return [key, item];
+			const filtered = RETURNED.has(key)
 				? withoutRunFigures(item)
-				: runReadWithoutFigures(item, live),
-		]),
+				: runReadWithoutFigures(item, live);
+			return [key, filtered];
+		}),
 	);
 	// The digest proves the saved bytes, which this reader did not get.
 	if (typeof next.sha256 === "string" && next.content !== record.content)

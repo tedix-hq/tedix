@@ -954,6 +954,31 @@ describe("skill workflow history repair", () => {
 		]);
 	});
 
+	it("keeps Run again inputs intact while withholding billing figures from history summaries", async () => {
+		const note =
+			"Proof: run settled charge USD 0.4177 provider cost (4,177 credits).";
+		const params = { result: { note }, engine: { output: { note } } };
+		mocks.listSkillRunsForSkill.mockResolvedValue([
+			{
+				...RUN,
+				status: "completed",
+				hasResult: 1,
+				hasError: 0,
+				params,
+				resultSummary: note,
+			},
+		]);
+
+		const { runs } = await workflowClient().runWorkflowHistory({
+			skillId: RUN.skillId,
+		});
+		const [run] = runs;
+		// Run again copies these parameters into the next run's form.
+		expect(run?.params).toEqual(params);
+		expect(run?.resultSummary).toContain("[see /usage]");
+		expect(run?.resultSummary).not.toMatch(/0\.4177|4,177/);
+	});
+
 	it("keeps internal columns out of the filtered run log", async () => {
 		mocks.listSkillRunsForSkill.mockResolvedValue([
 			{
