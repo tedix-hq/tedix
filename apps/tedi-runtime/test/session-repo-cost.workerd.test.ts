@@ -240,12 +240,16 @@ it("counts a real object store's tables, keys and learned notes", async () => {
 		// A stored key also creates Cloudflare's own table, which must be skipped.
 		state.storage.kv.put("browser:takeover:gate", {});
 		await state.storage.put("action-receipts:run-1:event-1", []);
-		const inventory = await readStoreInventory({
-			ctx: state as unknown as DurableObjectState<{}>,
-			listSchedules: async () => [],
-		});
+		state.storage.sql.exec(
+			"CREATE TABLE IF NOT EXISTS cf_agents_schedules (id TEXT, callback TEXT, payload TEXT)",
+		);
+		state.storage.sql.exec(
+			"INSERT INTO cf_agents_schedules VALUES ('s1', 'onCronFire', '{\"name\":\"chat-reminder-a\"}')",
+		);
+		const inventory = readStoreInventory(state.storage);
 		expect(inventory).toMatchObject({
 			learnedNotes: 2,
+			pendingReminders: 1,
 			openHandoffs: 1,
 			toolReplayRecords: 1,
 		});

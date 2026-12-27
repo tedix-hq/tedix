@@ -24,7 +24,7 @@ export type EditableCronJob = {
 
 export type EditableCronWake = { id: string; revision: string; at: number };
 
-const prefix = "editable-cron:";
+export const EDITABLE_CRON_PREFIX = "editable-cron:";
 export const EDITABLE_CRON_CALLBACK = "onEditableCronWake";
 const queues = new WeakMap<DurableObjectStorage, Promise<unknown>>();
 
@@ -45,13 +45,13 @@ export function serializeCronChange<T>(
 }
 
 export function readEditableCron(host: RuntimeCronHost, id: string) {
-	return host.ctx.storage.get<EditableCronJob>(prefix + id);
+	return host.ctx.storage.get<EditableCronJob>(EDITABLE_CRON_PREFIX + id);
 }
 
 export function listEditableCrons(
 	storage: DurableObjectStorage,
 ): Promise<Map<string, EditableCronJob>> {
-	return storage.list<EditableCronJob>({ prefix });
+	return storage.list<EditableCronJob>({ prefix: EDITABLE_CRON_PREFIX });
 }
 
 export function editableScheduleRow(job: EditableCronJob): ScheduleLike {
@@ -135,7 +135,7 @@ export async function saveEditableCron(
 ) {
 	const wake = job.paused ? undefined : await armEditableCron(host, job, at);
 	const saved = { ...job, wake };
-	await host.ctx.storage.put(prefix + job.id, saved);
+	await host.ctx.storage.put(EDITABLE_CRON_PREFIX + job.id, saved);
 	if (previous?.wake) await cancelStaleWake(host, previous.wake.id);
 	return saved;
 }
@@ -155,7 +155,7 @@ export async function deleteEditableCron(
 	// If adoption could not retire the original SDK schedule, cancel it before
 	// dropping the record that fences its callbacks.
 	if (job.legacy) await host.cancelSchedule(job.id);
-	await host.ctx.storage.delete(prefix + job.id);
+	await host.ctx.storage.delete(EDITABLE_CRON_PREFIX + job.id);
 	if (job.wake) await cancelStaleWake(host, job.wake.id);
 }
 
@@ -170,7 +170,10 @@ export async function prepareEditableCronWake(
 	if (job.schedule.kind !== "at" && job.wake?.at === wake.at) {
 		const nextAt = nextEditableCronTime(job.schedule, Math.max(wake.at, now));
 		const nextWake = await armEditableCron(host, job, nextAt);
-		await host.ctx.storage.put(prefix + job.id, { ...job, wake: nextWake });
+		await host.ctx.storage.put(EDITABLE_CRON_PREFIX + job.id, {
+			...job,
+			wake: nextWake,
+		});
 	}
 	return job;
 }

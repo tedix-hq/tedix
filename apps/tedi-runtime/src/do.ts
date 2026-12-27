@@ -226,11 +226,8 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		return countChatBillingReads(this, conversationId, from, withhold);
 	}
 	/** Read-only operator RPC; see `workspace-store-census.ts`. */
-	readStoreInventory(): Promise<StoreInventory> {
-		return readStoreInventory({
-			ctx: this.ctx,
-			listSchedules: () => this.listSchedules(),
-		});
+	readStoreInventory(): StoreInventory {
+		return readStoreInventory(this.ctx.storage);
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
 	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {

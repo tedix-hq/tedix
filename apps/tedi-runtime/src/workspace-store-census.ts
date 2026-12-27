@@ -10,8 +10,12 @@ import {
 } from "@tedix/worker-kit/durable-objects";
 import * as z from "zod";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";
-import { readAdminSchedules } from "./request-admin-schedules";
-import type { RuntimeRequestHost } from "./runtime-request-host";
+import type { CronFirePayload } from "./cron-schedule";
+import {
+	EDITABLE_CRON_CALLBACK,
+	EDITABLE_CRON_PREFIX,
+	type EditableCronJob,
+} from "./editable-cron-jobs";
 import { releaseOnExit } from "./rpc-lifetime";
 import { refuseFleetOperatorRequest } from "./session-store-upgrade";
 
@@ -21,13 +25,9 @@ export const WORKSPACE_STORE_CENSUS_PATH =
 /** Where the workspace service's own setting puts the tedis it opens. */
 const WORKSPACE_STORE_ADDRESS = { DO_JURISDICTION: "eu" };
 
-// Objects of one Worker can share an isolate's memory, and listing keys loads
-// their values: few stores at a time and small key pages.
-const OPEN_CONCURRENCY = 4;
-const OPEN_TIMEOUT_MS = 6_000;
-const KEY_PAGE = 8;
-/** Stores per call, so one call answers within a tool's 15 seconds. */
-const STORE_PAGE = 12;
+const OPEN_TIMEOUT_MS = 9_000;
+/** Stores per call, read together, so one call answers within a tool's 15 s. */
+const STORE_PAGE = 8;
 
 const LEARNED_TABLES = [
 	"brain_digest",
@@ -61,10 +61,9 @@ function keyFamily(key: string): string {
 		: "other";
 }
 
-export async function readStoreInventory(
-	host: Pick<RuntimeRequestHost, "ctx" | "listSchedules">,
-): Promise<StoreInventory> {
-	const { storage } = host.ctx;
+export function readStoreInventory(
+	storage: Pick<DurableObjectStorage, "sql" | "kv">,
+): StoreInventory {
 	const tables = new Map<string, number>();
 	for (const { name } of storage.sql
 		.exec<{ name: string }>(
@@ -83,36 +82,64 @@ export async function readStoreInventory(
 			),
 		);
 
+	const schedules = {
+		pendingReminders: 0,
+		personSchedules: 0,
+		templateSchedules: 0,
+		maintenanceSchedules: 0,
+	};
+	const countSchedule = (callback: string, payload: unknown) => {
+		const job = (payload ?? {}) as Partial<CronFirePayload>;
+		if (callback !== "onCronFire") schedules.maintenanceSchedules++;
+		else if (
+			job.guestReminder ||
+			job.sessionKey?.startsWith("workspace-reminder:") ||
+			job.name?.startsWith("chat-reminder-")
+		)
+			schedules.pendingReminders++;
+		else if (job.source === "template") schedules.templateSchedules++;
+		else schedules.personSchedules++;
+	};
+
 	const keys = new Map<string, number>();
 	let openHandoffs = 0;
 	let openApprovals = 0;
 	let replayKeys = 0;
-	let startAfter: string | undefined;
-	for (;;) {
-		const page = await storage.list({
-			startAfter,
-			limit: KEY_PAGE,
-			noCache: true,
-		});
-		for (const [key, value] of page) {
-			startAfter = key;
-			const family = keyFamily(key);
-			keys.set(family, (keys.get(family) ?? 0) + 1);
-			if (key.startsWith(BROWSER_TAKEOVER_GATE_KEY)) openHandoffs++;
-			if (
-				key.startsWith("pi-tool-approval:") &&
-				(value as { status?: unknown } | null)?.status === "pending"
-			)
-				openApprovals++;
-			if (
-				family === "action-receipts" ||
-				family === "ledger-open-call" ||
-				family === "cm_execution_replay_grants"
-			)
-				replayKeys++;
+	const editable = new Set<string>();
+	// The synchronous cursor reads one value at a time, so memory stays flat
+	// however large the store is.
+	for (const [key, value] of storage.kv.list()) {
+		const family = keyFamily(key);
+		keys.set(family, (keys.get(family) ?? 0) + 1);
+		if (key.startsWith(BROWSER_TAKEOVER_GATE_KEY)) openHandoffs++;
+		if (
+			key.startsWith("pi-tool-approval:") &&
+			(value as { status?: unknown } | null)?.status === "pending"
+		)
+			openApprovals++;
+		if (
+			family === "action-receipts" ||
+			family === "ledger-open-call" ||
+			family === "cm_execution_replay_grants"
+		)
+			replayKeys++;
+		if (key.startsWith(EDITABLE_CRON_PREFIX)) {
+			const job = value as EditableCronJob;
+			editable.add(job.id);
+			countSchedule("onCronFire", job.payload);
 		}
-		if (page.size < KEY_PAGE) break;
 	}
+	if (tables.has("cf_agents_schedules"))
+		// Iterated, never collected: a runaway schedule table must not fill memory.
+		for (const row of storage.sql.exec<{
+			id: string;
+			callback: string;
+			payload: string | null;
+		}>("SELECT id, callback, payload FROM cf_agents_schedules")) {
+			if (row.callback === EDITABLE_CRON_CALLBACK || editable.has(row.id))
+				continue;
+			countSchedule(row.callback, row.payload && JSON.parse(row.payload));
+		}
 	if (tables.has("cm_executions"))
 		openApprovals += Number(
 			storage.sql
@@ -122,29 +149,10 @@ export async function readStoreInventory(
 				.one().n,
 		);
 
-	let pendingReminders = 0;
-	let personSchedules = 0;
-	let templateSchedules = 0;
-	let maintenanceSchedules = 0;
-	for (const schedule of await readAdminSchedules(host)) {
-		if (schedule.callback !== "onCronFire") maintenanceSchedules++;
-		else if (
-			schedule.guestReminder ||
-			schedule.sessionTarget?.startsWith("workspace-reminder:") ||
-			schedule.name?.startsWith("chat-reminder-")
-		)
-			pendingReminders++;
-		else if (schedule.source === "template") templateSchedules++;
-		else personSchedules++;
-	}
-
 	const listed = (counts: Map<string, number>) =>
 		[...counts].slice(0, 200).map(([name, n]) => `${name}=${n}`);
 	return {
-		pendingReminders,
-		personSchedules,
-		templateSchedules,
-		maintenanceSchedules,
+		...schedules,
 		learnedNotes: LEARNED_TABLES.reduce(
 			(total, table) => total + (tables.get(table) ?? 0),
 			0,
@@ -218,23 +226,19 @@ export async function handleWorkspaceStoreCensus(
 	};
 	const { offset } = input.data;
 	const targets = withWorkspaceStore.slice(offset, offset + STORE_PAGE);
-	const rows: Record<string, unknown>[] = [];
 	let unavailable = 0;
-	for (let at = 0; at < targets.length; at += OPEN_CONCURRENCY)
-		rows.push(
-			...(await Promise.all(
-				targets.slice(at, at + OPEN_CONCURRENCY).map(async (name) => {
-					const inventory = await read(name);
-					if (!inventory) unavailable++;
-					return {
-						tediId: input.data.owners[name]?.tediId ?? null,
-						store: "workspace",
-						readable: !!inventory,
-						...inventory,
-					};
-				}),
-			)),
-		);
+	const rows = await Promise.all(
+		targets.map(async (name) => {
+			const inventory = await read(name);
+			if (!inventory) unavailable++;
+			return {
+				tediId: input.data.owners[name]?.tediId ?? null,
+				store: "workspace",
+				readable: !!inventory,
+				...inventory,
+			};
+		}),
+	);
 	const next = offset + targets.length;
 	return Response.json({
 		ok: true,
