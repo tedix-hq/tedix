@@ -248,108 +248,6 @@ export async function recordWorkstationProcessArtifactRows(
 	};
 }
 
-export async function addWorkItemProcessComment(
-	c: Context<AppEnv>,
-	evidence: WorkstationProcessEvidence,
-	outputPreview: { stdoutTail: string; stderrTail: string } | null,
-): Promise<void> {
-	const workItemId = evidence.workItemId?.trim();
-	if (
-		!workItemId ||
-		!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-			workItemId,
-		)
-	)
-		return;
-	if (!evidence.terminal && !evidence.canceled && !evidence.timedOut) return;
-	if (!c.env.API_SERVICE) return;
-
-	const tediConfig = c.get("tediConfig");
-	const eventLabel = evidence.canceled
-		? "canceled"
-		: evidence.timedOut
-			? "timed_out"
-			: evidence.exitCode === 0
-				? "completed"
-				: "failed";
-
-	const artifactCount = evidence.artifactRefs.length;
-	const lines: string[] = [
-		`Command: ${(evidence.command ?? "").slice(0, 200)}`,
-		`Exit code: ${evidence.exitCode ?? "—"} (${eventLabel})`,
-	];
-	if (evidence.startedAt && evidence.endedAt) {
-		const ms =
-			new Date(evidence.endedAt).getTime() -
-			new Date(evidence.startedAt).getTime();
-		lines.push(`Duration: ${ms}ms`);
-	}
-
-	const stdoutPreview = outputPreview?.stdoutTail?.slice(-800) ?? "";
-	const stderrPreview = outputPreview?.stderrTail?.slice(-400) ?? "";
-	if (stdoutPreview) {
-		lines.push(`\nstdout (tail):\n${stdoutPreview}`);
-	}
-	if (stderrPreview) {
-		lines.push(`\nstderr (tail):\n${stderrPreview}`);
-	}
-
-	lines.push(`\nArtifacts: ${artifactCount}`);
-	for (const ref of evidence.artifactRefs.slice(0, 3)) {
-		lines.push(`  ${ref.slice(0, 300)}`);
-	}
-	if (artifactCount > 3)
-		lines.push(`  (${artifactCount - 3} more refs in metadata.artifactRefs)`);
-
-	const commentBody = lines.join("\n").slice(0, 5000);
-	const metadata: Record<string, unknown> = {
-		processId: evidence.processId,
-		eventType: evidence.eventType,
-		exitCode: evidence.exitCode,
-		artifactCount,
-		kernelRunId: evidence.kernelRunId,
-		leaseId: evidence.leaseId,
-		participantId: evidence.participantId,
-		participantTediId: evidence.participantTediId,
-		sessionId: evidence.sessionId,
-		workstationId: evidence.workstationId,
-	};
-	if (artifactCount > 0)
-		metadata.artifactRefs = evidence.artifactRefs.slice(0, 5);
-
-	const headers: Record<string, string> = {
-		"X-Service-Binding": "true",
-		"X-Tedix-Caller": "tedi-workstation-route",
-		"X-Tedix-Tedi-Id": tediConfig.id,
-	};
-	if (tediConfig.organizationId)
-		headers["X-Tedix-Org-Id"] = tediConfig.organizationId;
-
-	try {
-		await callRpc(
-			"workItems/addComment",
-			{
-				id: workItemId,
-				authorType: "tedi",
-				authorId: tediConfig.id,
-				body: commentBody,
-				eventType: `workstation.process.${eventLabel}`,
-				metadata,
-			},
-			{
-				apiUrl: "https://api",
-				fetch: serviceBindingFetch(c.env.API_SERVICE),
-				headers,
-			},
-		);
-	} catch (error) {
-		console.warn(
-			"[workstation] addWorkItemProcessComment error:",
-			error instanceof Error ? error.message : String(error),
-		);
-	}
-}
-
 export async function stageWorkstationSpool(
 	body: WorkstationRuntimeBody,
 	bucket: R2Bucket,
@@ -595,10 +493,6 @@ export async function promoteWorkstationJobEvidence(
 	}
 	await leaseWritten;
 	const persistence = await persistWorkstationProcessEvidence(c, evidence);
-	await addWorkItemProcessComment(c, evidence, {
-		stdoutTail: job.stdoutTail,
-		stderrTail: job.stderrTail,
-	});
 	return {
 		...job,
 		artifactRefs: evidence.artifactRefs,
