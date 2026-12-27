@@ -56,6 +56,12 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 		return sweepWorkspaceSchemaVersions(this.env, objectIds);
 	}
 
+	/** Counts only, over the same inventory pages. */
+	async savedTurnCounts(objectIds: string[], after?: string) {
+		const { countSavedTurns } = await import("./workspace-saved-turns");
+		return countSavedTurns(this.env, objectIds, after);
+	}
+
 	rehearseStorageRecovery(
 		organizationId: string,
 		agentId: string,

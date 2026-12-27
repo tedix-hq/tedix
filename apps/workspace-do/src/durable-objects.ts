@@ -82,6 +82,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		replayActivity: true,
 		reportAgentRun: true,
 		reviewBriefMemory: true,
+		savedTurnCounts: true,
 		saveTurnProgress: true,
 		scheduleWorkspacePiWake: true,
 		seedLocalDemo: true,
@@ -108,6 +109,7 @@ export class WorkspacePiFacet extends deferredObject<PiFacet>(
 		drive: true,
 		notifyApproval: true,
 		run: true,
+		savedTurnState: true,
 		stop: true,
 	},
 ) {}

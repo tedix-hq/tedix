@@ -27,6 +27,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { runWorkspaceRecoveryDrill } from "./workspace-recovery-drill";
+import type { countWorkspaceSavedTurns } from "./workspace-saved-turns";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 import type { Message } from "@earendil-works/pi-ai";
 import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/os-workspaces/skill-collaboration-rpc";
@@ -106,6 +107,7 @@ export interface WorkspaceRpc
 		appliedAt: string | null;
 		withheldTitles: { replaced: number; restored: number; kept: number };
 	};
+	savedTurnCounts(after?: string): ReturnType<typeof countWorkspaceSavedTurns>;
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,
 		phase: WorkspaceRecoveryDrillPhase,

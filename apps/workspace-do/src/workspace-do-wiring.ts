@@ -80,7 +80,11 @@ export function wireWorkspaceDo(
 	const waiters = new Map<string, Array<() => void>>();
 	const viewAppSlug = createViewAppSlug(env);
 
-	const alarmDeadlines = createWorkspaceAlarmDeadlines(ctx, env);
+	const alarmDeadlines = createWorkspaceAlarmDeadlines(
+		ctx,
+		env,
+		(conversationId) => alarm.endUnreadableTurn(conversationId),
+	);
 	const { scheduleAlarm } = alarmDeadlines;
 
 	function diagnostics(more?: () => Partial<WorkspaceLogFields>) {
@@ -626,7 +630,7 @@ export function wireWorkspaceDo(
 		forgetBrowserView,
 		forgetTurnConnections: dataPorts.forgetTurnConnections,
 		resumeInterruptedPiTurn: turnExecution.resumeInterruptedPiTurn,
-		piCheckpoint: turnExecution.piCheckpoint,
+		runningTurnIn,
 		showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 		scheduleAlarm,
 		turn: host.turn,

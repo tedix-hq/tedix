@@ -65,7 +65,14 @@ import {
 import { summarizeHistory, summarizeStoppedTurn } from "./turn-summary";
 import { renderRun, stepDetail } from "./turn-tool-results";
 import { loopbackEnv } from "./workspace-binding-loopback";
-import { readPiCheckpoint, writePiCheckpoint } from "./workspace-pi-checkpoint";
+import {
+	ACTIVE_PI_TURN as activeTurn,
+	deletePiCheckpoint,
+	piCheckpointState,
+	readPiCheckpoint,
+	UnreadablePiCheckpointError,
+	writePiCheckpoint,
+} from "./workspace-pi-checkpoint";
 import {
 	reportedUsage,
 	workspacePiModel,
@@ -102,7 +109,8 @@ const heldAction = "workspace-pi-held-action";
 const reminder =
 	"Tedix progress check. This grants no new permission. Check the open items in track_outcomes against the original request and corrections. Finish remaining authorized work, reuse existing results, respect cancellations and holds, then update the checklist. Never repeat uncertain actions.";
 const pendingProjection = "workspace-pi-projection-pending";
-const activeTurn = "workspace-pi-turn";
+/** Set when the saved turn was unreadable: its run in Pi may still be open. */
+const lostTurn = "workspace-pi-turn-lost";
 const projection = "workspace-pi-projection";
 const approvalDecision = defineSignal({
 	name: "workspace-approval-decision",
@@ -123,6 +131,16 @@ const modelErrorCode = "workspace-pi-error-code";
 const SHOW_TEXT_MS = 50;
 /** How long a turn waits for the one before it to end. */
 const SETTLE_MS = 3_000;
+/** The first use of a chat's Pi session creates it with these. */
+const rootSession = {
+	agent: {
+		model: {
+			provider: workspacePiModel.provider,
+			modelId: workspacePiModel.id,
+		},
+		maxTurns: 24,
+	},
+};
 const images = (callId: string) => `workspace-pi-images:${callId}`;
 
 /** Give the facet Lifecycle its SQLite and route its alarm operations to `wake`. */
@@ -251,11 +269,35 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		return countChatBillingReads(this.ctx.storage, from);
 	}
 
+	/** Counts only; see `workspace-saved-turns.ts`. */
+	savedTurnState() {
+		return piCheckpointState(this.ctx.storage, activeTurn);
+	}
+
+	/**
+	 * The turn as it was saved. One that no longer parses cannot go on, so it is
+	 * dropped here, and the workspace ends the turn in the chat.
+	 */
+	#savedTurn(): PiTurn | undefined {
+		const { storage } = this.ctx;
+		try {
+			return readPiCheckpoint<PiTurn>(storage, activeTurn);
+		} catch (error) {
+			if (!(error instanceof UnreadablePiCheckpointError)) throw error;
+			storage.transactionSync(() => {
+				deletePiCheckpoint(storage, activeTurn);
+				storage.kv.put(lostTurn, true);
+			});
+			workspaceLog.warn("Dropped a saved chat turn that cannot be read", {
+				event: "workspace.pi_turn_unreadable",
+				objectId: this.ctx.id.toString(),
+			});
+			return undefined;
+		}
+	}
+
 	#turn() {
-		const turn = (this.#active ??= readPiCheckpoint<PiTurn>(
-			this.ctx.storage,
-			activeTurn,
-		));
+		const turn = (this.#active ??= this.#savedTurn());
 		if (!turn) throw new Error("Workspace Pi facet has no admitted turn");
 		return turn;
 	}
@@ -884,7 +926,10 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		};
 	}
 
-	async drive() {
+	/** Answers "unreadable" when the turn it should go on with is lost. */
+	async drive(): Promise<"unreadable" | undefined> {
+		this.#active ??= this.#savedTurn();
+		if (!this.#active && this.ctx.storage.kv.get(lostTurn)) return "unreadable";
 		await this.#wake.fired();
 	}
 
@@ -901,7 +946,7 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 	}
 
 	async stop(turnId: string) {
-		const turn = readPiCheckpoint<PiTurn>(this.ctx.storage, activeTurn);
+		const turn = this.#active ?? this.#savedTurn();
 		if (turn?.plan.turnId !== turnId) return;
 		this.#compacting?.abort();
 		await this.#prepareModel();
@@ -951,7 +996,16 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			restart,
 		}: { onRunner: boolean; report: boolean; restart: boolean },
 	): Promise<WorkspacePiResult> {
-		const prior = readPiCheckpoint<PiTurn>(this.ctx.storage, activeTurn);
+		const prior = this.#active ?? this.#savedTurn();
+		if (this.ctx.storage.kv.get(lostTurn)) {
+			// Beginning the lost turn again would repeat what it already did.
+			if (!restart)
+				return {
+					stopReason: "failed",
+					error: new UnreadablePiCheckpointError().message,
+				};
+			await this.#closeLostRun(plan, onRunner);
+		}
 		if (prior && prior.plan.turnId !== plan.turnId)
 			await this.stop(prior.plan.turnId);
 		if (prior?.plan.turnId === plan.turnId && !restart) this.#active = prior;
@@ -983,20 +1037,35 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 		}
 		return this.#advance();
 	}
+
+	/**
+	 * Stop what a lost turn left open in Pi. Opening Pi can take that run up
+	 * again, so it gets a turn id the workspace refuses: under the new turn's id
+	 * an old script would run once more.
+	 */
+	async #closeLostRun(plan: TurnPlan, onRunner: boolean) {
+		this.#active = {
+			plan: { ...plan, turnId: `${plan.turnId}:lost` },
+			onRunner,
+			report: false,
+			operationId: crypto.randomUUID(),
+		};
+		try {
+			await this.#prepareModel();
+			await this.#pi.root(rootSession);
+			await this.#pi.abort();
+			this.ctx.storage.kv.delete(lostTurn);
+		} finally {
+			this.#active = undefined;
+		}
+	}
+
 	async #advance(): Promise<WorkspacePiResult> {
 		const active = this.#turn();
 		const { operationId, report, plan, continuations = 0 } = active;
 		const waiter = (this.#waiting = new AbortController());
 		await this.#prepareModel();
-		const session = await this.#pi.root({
-			agent: {
-				model: {
-					provider: workspacePiModel.provider,
-					modelId: workspacePiModel.id,
-				},
-				maxTurns: 24,
-			},
-		});
+		const session = await this.#pi.root(rootSession);
 		const conversation = await this.#pi.conversation(session.session.id);
 		const retained = await (
 			await this.#pi.storage()

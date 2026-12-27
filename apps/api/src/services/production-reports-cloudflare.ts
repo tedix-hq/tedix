@@ -555,6 +555,115 @@ export async function runWorkspaceStoreLegacyShapes(
 	}
 }
 
+interface SavedTurnCounter {
+	savedTurnCounts(
+		objectIds: string[],
+		after?: string,
+	): Promise<{
+		counts: {
+			chats: number;
+			savedTurns: number;
+			unreadable: number;
+			unreadableRunning: number;
+			unavailable: number;
+		};
+		storesRead: number;
+		storesUnavailable: number;
+		next?: { objectId: string; after: string };
+	}>;
+}
+
+/**
+ * Chats whose saved turn no longer parses, in every workspace store. The
+ * cursor holds the namespace, the listing page and, for a store left
+ * unfinished, its object with the chat to go on from.
+ */
+export async function runUnreadableSavedTurns(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const runtime = (
+		input.context.env as unknown as { WORKSPACE_RUNTIME?: SavedTurnCounter }
+	).WORKSPACE_RUNTIME;
+	if (!runtime) throw new Error("Workspace runtime binding unavailable");
+	const saved = (input.cursor ?? "").split("|").map(decodeURIComponent);
+	const namespace =
+		saved[0] || (await findNamespaceId(credentials, WORKSPACE_CLASS));
+	let [, cursor = "", open = "", after = ""] = saved;
+	const total = {
+		storesRead: 0,
+		storesUnavailable: 0,
+		chats: 0,
+		savedTurns: 0,
+		unreadable: 0,
+		unreadableRunning: 0,
+		unavailable: 0,
+	};
+	const page = (nextCursor: string | null) => ({
+		rows: [total],
+		complete:
+			nextCursor === null &&
+			total.storesUnavailable === 0 &&
+			total.unavailable === 0,
+		nextCursor,
+		store: null,
+	});
+	while (
+		Date.now() + CF_TIMEOUT_MS + COUNT_STORES_TIMEOUT_MS <
+		input.deadline
+	) {
+		const json = await cloudflareGet(
+			credentials,
+			`/workers/durable_objects/namespaces/${encodeURIComponent(namespace)}/objects`,
+			{ limit: String(WORKSPACE_OBJECT_PAGE), ...(cursor ? { cursor } : {}) },
+		);
+		if (!Array.isArray(json.result))
+			throw new Error("Cloudflare object listing is incomplete");
+		const ids = json.result.flatMap((entry) =>
+			isRecord(entry) &&
+			entry.hasStoredData === true &&
+			typeof entry.id === "string"
+				? [entry.id]
+				: [],
+		);
+		if (open) {
+			const first = ids.indexOf(open);
+			if (first < 0) throw new Error("The unfinished store is not listed");
+			ids.splice(0, first);
+		}
+		if (ids.length) {
+			const counted = await Promise.race([
+				runtime.savedTurnCounts(ids, after),
+				new Promise<null>((resolve) =>
+					setTimeout(() => resolve(null), COUNT_STORES_TIMEOUT_MS),
+				),
+			]);
+			// Nothing of this page is counted; the caller retries the same cursor.
+			if (!counted) throw new Error("Counting saved turns timed out");
+			total.storesRead += counted.storesRead;
+			total.storesUnavailable += counted.storesUnavailable;
+			for (const key of Object.keys(
+				counted.counts,
+			) as (keyof typeof counted.counts)[])
+				total[key] += counted.counts[key];
+			if (counted.next) {
+				open = counted.next.objectId;
+				after = counted.next.after;
+				continue;
+			}
+		}
+		open = "";
+		after = "";
+		const info = isRecord(json.result_info) ? json.result_info : null;
+		cursor = typeof info?.cursor === "string" ? info.cursor : "";
+		if (!cursor || json.result.length === 0) return page(null);
+	}
+	return page(
+		[namespace, cursor, open, after].map(encodeURIComponent).join("|"),
+	);
+}
+
 const ORGANIZATION_STORE_CLASS = "OrganizationInteractionStore";
 
 interface OrganizationStoreCensus {

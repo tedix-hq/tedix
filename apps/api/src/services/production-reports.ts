@@ -16,6 +16,7 @@ import {
 	runOrganizationStoreCensus,
 	runTediSessionStoreCensus,
 	runTediWorkspaceStoreCensus,
+	runUnreadableSavedTurns,
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
@@ -140,6 +141,7 @@ const RUNNERS: Record<
 	},
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
+	unreadable_saved_turns: runUnreadableSavedTurns,
 	agent_scorecard_query_plan: runScorecardQueryPlan,
 	page_read_plans: runPageReadPlans,
 	usage_page_timings: runUsagePageTimings,

@@ -142,6 +142,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
+	unreadable_saved_turns: {
+		title: "Chats whose saved turn cannot be read",
+		description:
+			"For Work 695bf22b: across every workspace store, the chats with a turn since 24 Dec 2026, how many of them hold a saved turn, how many of those no longer parse, and how many of these still show as running. A chat that did not answer counts as unavailable and makes the report incomplete. Read-only; returns counts only; pages by store and chat.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12_000,
+		pages: true,
+	},
 	durable_object_inventory: {
 		title: "Durable Object inventory",
 		description:

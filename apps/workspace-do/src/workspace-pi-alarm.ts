@@ -2,7 +2,7 @@ import type { WorkspaceEnv } from "./env";
 import type { WorkspacePiFacet } from "./workspace-pi-facet";
 
 const workspaceDeadline = "workspace-alarm-deadline";
-const facetDeadline = "workspace-pi-deadline:";
+export const facetDeadline = "workspace-pi-deadline:";
 export const piApprovalKey = (turnId: string) =>
 	`workspace-pi-approval:${turnId}`;
 export type PiApprovalWait = {
@@ -26,7 +26,12 @@ export function workspacePiFacet(
 		class: ctx.exports.WorkspacePiFacet,
 	})) as unknown as Pick<
 		WorkspacePiFacet,
-		"billingReadCounts" | "run" | "drive" | "stop" | "notifyApproval"
+		| "billingReadCounts"
+		| "savedTurnState"
+		| "run"
+		| "drive"
+		| "stop"
+		| "notifyApproval"
 	>;
 }
 
@@ -75,6 +80,8 @@ export function wakeParkedPiTurn(
 export function createWorkspaceAlarmDeadlines(
 	ctx: DurableObjectState,
 	env: WorkspaceEnv,
+	/** End the chat's running turn; its saved progress is lost. */
+	endUnreadableTurn: (conversationId: string) => Promise<void>,
 ) {
 	const pending = new Set<string>();
 
@@ -127,6 +134,9 @@ export function createWorkspaceAlarmDeadlines(
 			pending.add(id);
 			ctx.waitUntil(
 				Promise.resolve(workspacePiFacet(ctx, id).drive())
+					.then((state) =>
+						state === "unreadable" ? endUnreadableTurn(id) : undefined,
+					)
 					.catch((error: unknown) => {
 						console.warn("Workspace Pi wake will retry", error);
 					})

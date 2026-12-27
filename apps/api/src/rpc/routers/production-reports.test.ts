@@ -19,7 +19,10 @@ import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { runProductionReport } from "../../services/production-reports";
-import { runWorkspaceStoreLegacyShapes } from "../../services/production-reports-cloudflare";
+import {
+	runUnreadableSavedTurns,
+	runWorkspaceStoreLegacyShapes,
+} from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
 import * as admin from "./tedis/runtime-admin";
@@ -523,6 +526,55 @@ describe("production reports", () => {
 					chatTitlesKeptWithShare: 3,
 				},
 			],
+		});
+	});
+
+	it("goes on in the middle of a workspace store when it counts saved turns", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) =>
+			Response.json({
+				success: true,
+				result: new URL(String(request)).pathname.endsWith("/objects")
+					? ["a", "b", "c"].map((id) => ({ id, hasStoredData: true }))
+					: [{ id: "ns-workspace", class: "WorkspaceDO" }],
+				result_info: { page: 1, total_pages: 1 },
+			}),
+		);
+		const counts = {
+			chats: 20,
+			savedTurns: 5,
+			unreadable: 1,
+			unreadableRunning: 0,
+			unavailable: 0,
+		};
+		const savedTurnCounts = vi
+			.fn()
+			.mockResolvedValueOnce({
+				counts,
+				storesRead: 1,
+				storesUnavailable: 0,
+				next: { objectId: "b", after: "chat 20" },
+			})
+			.mockResolvedValueOnce({ counts, storesRead: 2, storesUnavailable: 0 });
+		const result = await runUnreadableSavedTurns({
+			context: {
+				env: {
+					PRODUCTION_REPORT_CF_API_TOKEN: "token",
+					CF_ACCOUNT_ID: "account",
+					WORKSPACE_RUNTIME: { savedTurnCounts },
+				},
+			} as unknown as BaseContext,
+			organizationId: ORG_ID,
+			deadline: Date.now() + 12_000,
+			now: new Date(),
+		});
+		expect(savedTurnCounts.mock.calls).toEqual([
+			[["a", "b", "c"], ""],
+			[["b", "c"], "chat 20"],
+		]);
+		expect(result).toMatchObject({
+			complete: true,
+			nextCursor: null,
+			rows: [{ storesRead: 3, chats: 40, savedTurns: 10, unreadable: 2 }],
 		});
 	});
 

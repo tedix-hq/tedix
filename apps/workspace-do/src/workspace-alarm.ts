@@ -1,13 +1,18 @@
 import type { SqlActivityRecords } from "./activity-records";
 import type { SqlAccountabilityAdapter } from "./accountability-adapter";
 import {
+	facetDeadline,
 	PI_WAKE_RETRY_MS,
 	piApprovalKey,
 	workspacePiFacet,
 	type PiApprovalRegistration,
 } from "./workspace-pi-alarm";
-import { deletePiCheckpoint, piCheckpointKey } from "./workspace-pi-checkpoint";
-import type { createWorkspaceTurnExecution } from "./workspace-turn-execute";
+import {
+	deletePiCheckpoint,
+	hasPiCheckpoint,
+	piCheckpointKey,
+	UnreadablePiCheckpointError,
+} from "./workspace-pi-checkpoint";
 import { withWorkspaceCoreStore } from "./core-store";
 import { type WorkspaceEnv, type WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -76,14 +81,28 @@ interface Host {
 	): Partial<WorkspaceLogFields>;
 	forgetBrowserView(conversationId: string, turnId: string): void;
 	forgetTurnConnections(turnId: string): void;
-	piCheckpoint: ReturnType<typeof createWorkspaceTurnExecution>["piCheckpoint"];
 	resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow): boolean;
+	runningTurnIn(conversationId: string): TurnRow | undefined;
 	showOpenAppDrafts(conversationId: string, turnId: string): void;
 	scheduleAlarm(due: number): Promise<void>;
 	turn(turnId: string): TurnRow | undefined;
 }
 
 export function createWorkspaceAlarm(host: Host) {
+	const hasSavedTurn = (turnId: string) =>
+		hasPiCheckpoint(host.ctx.storage, piCheckpointKey(turnId));
+
+	/** Whether the turn was seen to: it goes on, or its lost progress ended it. */
+	function resumed(scope: WorkspaceScope, turn: TurnRow): boolean {
+		try {
+			return host.resumeInterruptedPiTurn(scope, turn);
+		} catch (error) {
+			if (!(error instanceof UnreadablePiCheckpointError)) throw error;
+			stopTurn(turn, error.message, "failed");
+			return true;
+		}
+	}
+
 	/** Re-run or stop turns the object was holding when it went away. */
 	function wake(): void {
 		const scope = host.store.get<WorkspaceScope>("activity-scope");
@@ -92,8 +111,8 @@ export function createWorkspaceAlarm(host: Host) {
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
 			interrupted += 1;
-			if (scope && host.resumeInterruptedPiTurn(scope, row)) continue;
-			if (host.piCheckpoint(row.turn_id)) {
+			if (scope && resumed(scope, row)) continue;
+			if (hasSavedTurn(row.turn_id)) {
 				host.ctx.waitUntil(host.scheduleAlarm(Date.now()));
 				continue;
 			}
@@ -133,7 +152,7 @@ export function createWorkspaceAlarm(host: Host) {
 				"SELECT max(at) AS at FROM events WHERE turn_id = ?",
 				turn.turn_id,
 			);
-			const pi = host.piCheckpoint(turn.turn_id);
+			const pi = hasSavedTurn(turn.turn_id);
 			const pendingReview = host.store.get<PiApprovalRegistration>(
 				piApprovalKey(turn.turn_id),
 			)?.pending;
@@ -145,12 +164,7 @@ export function createWorkspaceAlarm(host: Host) {
 			const reason =
 				pi && idle ? "idle" : noExecutor ? "no_executor" : idle ? "idle" : null;
 			if (!reason) continue;
-			if (
-				reason === "no_executor" &&
-				scope &&
-				host.resumeInterruptedPiTurn(scope, turn)
-			)
-				continue;
+			if (reason === "no_executor" && scope && resumed(scope, turn)) continue;
 			workspaceLog.warn("Workspace alarm stopped a turn", {
 				event: "workspace.turn_stopped",
 				reason,
@@ -262,6 +276,22 @@ export function createWorkspaceAlarm(host: Host) {
 			);
 	}
 
+	/**
+	 * The chat's own object can no longer read the turn it worked on. That turn
+	 * ends here, unless it ended before; then only its wake was left. A turn that
+	 * is still being prepared has nothing saved yet and goes on.
+	 */
+	async function endUnreadableTurn(conversationId: string) {
+		const turn = host.runningTurnIn(conversationId);
+		if (turn && hasSavedTurn(turn.turn_id)) {
+			failTurn(turn.turn_id, new UnreadablePiCheckpointError());
+			// What the person sent meanwhile starts the next turn.
+			await host.scheduleAlarm(Date.now());
+		}
+		if (!host.runningTurnIn(conversationId))
+			host.ctx.storage.kv.delete(facetDeadline + conversationId);
+	}
+
 	function stopTurn(
 		turn: TurnRow,
 		reason: string,
@@ -270,8 +300,7 @@ export function createWorkspaceAlarm(host: Host) {
 		failure: unknown = reason,
 	) {
 		host.running.get(turn.turn_id)?.abort(new Error(reason));
-		const checkpoint = host.piCheckpoint(turn.turn_id);
-		if (checkpoint) {
+		if (hasSavedTurn(turn.turn_id)) {
 			deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turn.turn_id));
 			host.store.delete(piApprovalKey(turn.turn_id));
 			// A new turn aborts the former operation before reusing the facet.
@@ -335,5 +364,5 @@ export function createWorkspaceAlarm(host: Host) {
 		host.waiters.delete(turn.turn_id);
 	}
 
-	return { alarm, cancelTurn, failTurn, wake };
+	return { alarm, cancelTurn, endUnreadableTurn, failTurn, wake };
 }

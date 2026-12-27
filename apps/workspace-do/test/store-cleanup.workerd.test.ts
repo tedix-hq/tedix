@@ -10,6 +10,12 @@ import type { WorkspaceEnv } from "../src/env";
 import { readBillingReadCounts } from "../src/organization-store-census";
 import { sweepWorkspaceSchemaVersions } from "../src/schema-sweep";
 import {
+	piCheckpointKey,
+	readPiCheckpoint,
+	writePiCheckpoint,
+} from "../src/workspace-pi-checkpoint";
+import { countSavedTurns } from "../src/workspace-saved-turns";
+import {
 	migrateWorkspaceSchema,
 	WORKSPACE_SCHEMA_VERSION,
 } from "../src/workspace-schema";
@@ -247,6 +253,62 @@ test("takes quoted billing answers out as it counts, and keeps the originals", a
 			slices++;
 		} while (next);
 		expect({ slices, rows }).toEqual({ slices: 2, rows: 7 });
+	});
+});
+
+test("a saved chat turn still parses after the clean-up, without the quoted answer", async () => {
+	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
+		organizationId: "org_test",
+		workspaceId: crypto.randomUUID(),
+	});
+	const [quoting, unreadable] = [
+		piCheckpointKey(crypto.randomUUID()),
+		piCheckpointKey(crypto.randomUUID()),
+	];
+	const turn = (answer: string) => ({
+		plan: {
+			// The answer and the time behind it are in the second chunk.
+			history: [
+				{ role: "user", content: "x".repeat(32_000), timestamp: 1 },
+				{ role: "assistant", content: answer, timestamp: 1_766_764_800_000 },
+			],
+		},
+	});
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		writePiCheckpoint(
+			storage,
+			quoting,
+			turn("get_org_usage returned 4177 credits."),
+		);
+		writePiCheckpoint(storage, unreadable, turn("Hello"));
+		storage.kv.put(`${unreadable}:1`, '"timestamp":[see /usage]');
+	});
+	const count = async () => {
+		const [store] = (
+			await readBillingReadCounts(testEnv, "WORKSPACE", [ws.id.toString()])
+		).stores;
+		return store && "counts" in store ? store.counts : store;
+	};
+	expect(await count()).toMatchObject([{ rows: 1, quoting: 1, cleaned: 1 }]);
+	expect(await count()).toMatchObject([{ rows: 1, quoting: 0 }]);
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		expect(readPiCheckpoint(storage, quoting)).toEqual(
+			turn("get_org_usage returned [see /usage]."),
+		);
+		expect(
+			storage.sql.exec("SELECT source_key FROM withheld_records").toArray(),
+		).toEqual([{ source_key: `${quoting}:0` }, { source_key: `${quoting}:1` }]);
+	});
+	expect(await countSavedTurns(testEnv, [ws.id.toString()])).toEqual({
+		counts: {
+			chats: 0,
+			savedTurns: 2,
+			unreadable: 1,
+			unreadableRunning: 0,
+			unavailable: 0,
+		},
+		storesRead: 1,
+		storesUnavailable: 0,
 	});
 });
 

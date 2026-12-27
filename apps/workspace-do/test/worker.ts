@@ -28,6 +28,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { Message, StopReason } from "@earendil-works/pi-ai";
 import { WorkspaceDO as ProductionWorkspaceDO } from "../src/do";
+import { ACTIVE_PI_TURN } from "../src/workspace-pi-checkpoint";
 import { WorkspacePiFacet as ProductionWorkspacePiFacet } from "../src/workspace-pi-facet";
 import { deferredObject } from "../src/deferred-object";
 import type { TurnPlan } from "../src/workspace-plan-types";
@@ -611,6 +612,18 @@ class ScriptedPiFacet extends ProductionWorkspacePiFacet {
 		return this.ctx.storage.kv.get<string>("test:facetId") ?? null;
 	}
 
+	/** What the clean-up of billing answers did to a chunk it read as text. */
+	damageSavedTurn() {
+		const { kv } = this.ctx.storage;
+		const key = `${ACTIVE_PI_TURN}:0`;
+		kv.put(
+			key,
+			kv
+				.get<string>(key)!
+				.replace(/:(?:true|false|\d+)(?=[,}])/, ":[see /usage]"),
+		);
+	}
+
 	protected override async modelFor(plan: TurnPlan): Promise<ModelPort> {
 		const parent = durableObjectStubByName(
 			this.env.WORKSPACE,
@@ -741,10 +754,12 @@ export class WorkspacePiFacet extends deferredObject<ScriptedPiFacet>(
 	async () => ScriptedPiFacet,
 	{
 		billingReadCounts: true,
+		damageSavedTurn: true,
 		drive: true,
 		notifyApproval: true,
 		readStoreMark: true,
 		run: true,
+		savedTurnState: true,
 		stop: true,
 	},
 ) {}

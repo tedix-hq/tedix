@@ -110,9 +110,15 @@ import { type ScriptStep, workSubscriptionKey } from "./worker";
 import { personChatsName } from "../src/person-chats";
 import {
 	piApprovalKey,
+	restartWorkspacePiFacet,
 	workspacePiFacet,
 	type PiApprovalRegistration,
 } from "../src/workspace-pi-alarm";
+import {
+	piCheckpointKey,
+	UnreadablePiCheckpointError,
+} from "../src/workspace-pi-checkpoint";
+import { countSavedTurns } from "../src/workspace-saved-turns";
 import {
 	scope,
 	testEnv,
@@ -6516,6 +6522,67 @@ async function parkedPiTurn(tediId?: string) {
 		});
 	return { ...chat, own, card: card!, paused, wake, send, registration };
 }
+
+test.each(["chat", "workspace"] as const)(
+	"a turn whose progress in the %s store cannot be read ends with a message, and the chat answers the next one",
+	async (store) => {
+		const { ws, own, paused, chatEvents } = await parkedPiTurn();
+		const { conversationId, turnId } = paused;
+		const deadline = `workspace-pi-deadline:${conversationId}`;
+		await runInDurableObject(ws, async (_instance, state) => {
+			if (store === "chat")
+				await (
+					workspacePiFacet(state, conversationId) as unknown as {
+						damageSavedTurn(): Promise<void>;
+					}
+				).damageSavedTurn();
+			else state.storage.kv.put(`${piCheckpointKey(turnId)}:0`, "[see /usage]");
+		});
+		const count = async () =>
+			(await countSavedTurns(testEnv, [ws.id.toString()])).counts;
+		expect(await count()).toMatchObject({
+			unreadable: 1,
+			unreadableRunning: 1,
+		});
+		await evictDurableObject(ws);
+		// The wake that found it used to fail and come again every 30 seconds.
+		await runInDurableObject(ws, (instance, state) => {
+			// The chat's object outlives the workspace here and holds its turn.
+			restartWorkspacePiFacet(state, conversationId);
+			return (instance as WorkspaceDO).scheduleWorkspacePiWake(
+				own,
+				conversationId,
+				Date.now(),
+			);
+		});
+		await runDurableObjectAlarm(ws);
+		await expect
+			.poll(async () =>
+				ofType(await chatEvents(conversationId), "turn.finished").at(-1),
+			)
+			.toMatchObject({
+				turnId,
+				status: "error",
+				error: new UnreadablePiCheckpointError().message,
+			});
+		if (store === "chat")
+			await expect
+				.poll(() =>
+					runInDurableObject(ws, (_instance, state) =>
+						state.storage.get<number>(deadline),
+					),
+				)
+				.toBeUndefined();
+
+		// The parked call of the lost turn is still open in Pi.
+		await ws.scriptModel(own, [{ text: "Here is the answer." }]);
+		const next = await sendUserTurn(ws, own, "Please go on.", {
+			conversationId,
+		});
+		await expectFinished(ws, own, next.turnId, "Here is the answer.");
+		expect(await count()).toMatchObject({ unreadable: 0 });
+	},
+);
 
 test.each([
 	{ read: "workspace access", table: "os_workspaces", tediId: undefined },

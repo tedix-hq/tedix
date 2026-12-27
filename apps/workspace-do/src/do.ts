@@ -1,6 +1,7 @@
 import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
 import { countWorkspaceBillingReads } from "./workspace-billing-reads";
+import { countWorkspaceSavedTurns } from "./workspace-saved-turns";
 import { countWithheldTitles } from "./withheld-billing";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
@@ -111,6 +112,11 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			...readWorkspaceSchemaVersion(this.svc.store),
 			withheldTitles: countWithheldTitles(this.svc.store),
 		};
+	}
+
+	/** Counts only; see `workspace-saved-turns.ts`. */
+	savedTurnCounts(after?: string) {
+		return countWorkspaceSavedTurns(this.ctx, after);
 	}
 
 	/** Takes quoted billing answers out as it counts; returns counts only. */
