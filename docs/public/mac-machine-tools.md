@@ -160,6 +160,11 @@ shared, so a tedi cannot approve its own requests.
 
 A new chat can take a tab once you have sent its first message.
 
+A tedi can also ask to open a tab itself. Tedix Desktop then asks you on the
+Mac, and shows the site and the name the request gives. It cannot verify that
+name, so allow the tab only if you expect the request. Tedix's own pages are
+refused here too, also when another site redirects to them.
+
 ## Allow or pause remote requests
 
 You can turn off file changes and commands in two places. Either one is enough

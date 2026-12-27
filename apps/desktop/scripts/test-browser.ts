@@ -22,19 +22,21 @@ async function test() {
 	);
 	const parent = new BrowserWindow({ width: 800, height: 600 });
 	app.on("session-created", (session) => {
-		session.protocol.handle(
-			"https",
-			(request) =>
-				new Response(
-					`<title>${new URL(request.url).hostname}</title><body><button onclick="document.body.append(123)">Test</button><input type="text"><input type="password"></body>`,
-					{ headers: { "Content-Type": "text/html" } },
-				),
-		);
+		session.protocol.handle("https", (request) => {
+			const to = new URL(request.url).searchParams.get("to");
+			if (to && request.url.includes("/redirect"))
+				return new Response(null, { status: 302, headers: { Location: to } });
+			return new Response(
+				`<title>${new URL(request.url).hostname}</title><body><button onclick="document.body.append(123)">Test</button><input type="text"><input type="password">${to ? `<script>location.href=${JSON.stringify(to)}</script>` : ""}</body>`,
+				{ headers: { "Content-Type": "text/html" } },
+			);
+		});
 	});
 	let allow = false;
 	const asked: string[] = [];
 	dialog.showMessageBox = async (...args: unknown[]) => {
-		asked.push((args.at(-1) as Electron.MessageBoxOptions).message);
+		const { message, detail } = args.at(-1) as Electron.MessageBoxOptions;
+		asked.push(`${message}\n${detail}`);
 		return { response: allow ? 1 : 0, checkboxChecked: false };
 	};
 	const os = new WebContentsView({
@@ -67,8 +69,39 @@ async function test() {
 		});
 	const open = { action: "open", url: "https://fixture.invalid/" };
 	assert.match(await call(open), /declined/);
+	assert.match(asked.at(-1)!, /“tester” in “studio”.*cannot verify that name/);
 	await assert.rejects(call({ ...open, url: "file:///etc/hosts" }));
 	allow = true;
+	// In Tedix itself a tedi could approve its own requests.
+	const refused = /^Tedix pages cannot be opened/;
+	const questionsBefore = asked.length;
+	const tedixPages = [
+		"https://os.tedix.dev/work",
+		"https://studio.os.tedix.dev/work",
+		"https://STUDIO.os.tedix.dev.:8443/work",
+		"https://auth.tedix.dev/login",
+	];
+	for (const url of tedixPages)
+		assert.match(await call({ ...open, url }), refused);
+	assert.equal(asked.length, questionsBefore, "A Tedix page asks nobody");
+	const leadingTo = (path: string, url: string) =>
+		call({
+			...open,
+			url: `https://fixture.invalid/${path}?to=${encodeURIComponent(url)}`,
+		});
+	for (const url of tedixPages)
+		assert.match(await leadingTo("redirect", url), refused);
+	// A page's own script can redirect just after the tab opened.
+	const scripted = await leadingTo("script", tedixPages[1]!);
+	if (!refused.test(scripted)) {
+		const { tab } = JSON.parse(scripted);
+		await delay(200);
+		assert.match(await call({ action: "snapshot", tab }), refused);
+		assert.match(await call({ action: "snapshot", tab }), /"controls"/);
+		await call({ action: "close", tab });
+	}
+	assert.equal(parent.getChildWindows().length, 0);
+	assert.deepEqual(JSON.parse(await call({ action: "list" })).tabs, []);
 	const { tab } = JSON.parse(await call(open));
 	const first = parent.getChildWindows()[0]!;
 	async function waitFor(check: () => boolean | Promise<boolean>) {
@@ -142,6 +175,11 @@ async function test() {
 	await call({ action: "handoff", tab });
 	assert.match(await call(click), /Paused/);
 	assert.match(await call(snapshot), /Paused/);
+	await guest.webContents.executeJavaScript(
+		`location.href = ${JSON.stringify(tedixPages[0])}`,
+	);
+	await delay(100);
+	assert.equal(guest.webContents.getURL(), open.url);
 	await first.webContents.executeJavaScript(
 		"document.querySelector('#control').click()",
 	);

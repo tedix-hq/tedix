@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { BrowserWindow } from "electron";
 import { controlPage } from "./browser-control";
 import {
@@ -6,6 +7,11 @@ import {
 	guardBrowserNavigation,
 	secureBrowserUrl,
 } from "./browser-surface";
+import { isTedixSignInHost } from "./navigation";
+
+/** In Tedix a tedi could approve its own requests as the person. */
+export const TEDIX_PAGE_REFUSED =
+	"Tedix pages cannot be opened in a browser tab for a tedi, because a tedi could approve its own requests there.";
 
 const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <style>body{margin:0;background:#19191c;color:white;font:13px system-ui;display:flex;align-items:center;gap:8px;padding:0 10px;height:48px;-webkit-app-region:drag}
@@ -28,8 +34,13 @@ export async function openBrowserWindow(
 	);
 	const timer = setTimeout(close, 30 * 60_000);
 	win.once("closed", () => clearTimeout(timer));
+	let refusedTedix = false;
 	guardBrowserNavigation(page, (value) => {
 		const next = secureBrowserUrl(value);
+		if (next && isTedixSignInHost(next.hostname)) {
+			refusedTedix ||= !control.human;
+			return false;
+		}
 		return Boolean(next && control.allows(next));
 	});
 	const control = controlPage(page, origin, {
@@ -84,10 +95,16 @@ export async function openBrowserWindow(
 		page.on("did-navigate", render);
 		render();
 		win.showInactive();
-		await page.loadURL(url);
+		await page.loadURL(url).catch((error) => {
+			if (!refusedTedix) throw error;
+		});
 	} catch {
 		close();
 		throw Error("Could not load approved site");
+	}
+	if (refusedTedix) {
+		close();
+		return TEDIX_PAGE_REFUSED;
 	}
 	return {
 		close,
@@ -96,6 +113,13 @@ export async function openBrowserWindow(
 		get paused() {
 			return control.human;
 		},
-		run: control.run,
+		async run(action: BrowserAction) {
+			// A page's own script or a click can lead to Tedix after the tab opened.
+			if (action.action === "snapshot" && refusedTedix && !control.human) {
+				refusedTedix = false;
+				return TEDIX_PAGE_REFUSED;
+			}
+			return control.run(action);
+		},
 	};
 }

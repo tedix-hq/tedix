@@ -12,8 +12,8 @@ import {
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { readBrowserChat, readBrowserDock } from "./browser-dock-document";
 import { openPersonBrowser } from "./person-browser-window";
-import { openBrowserWindow } from "./browser-window";
-import { isOsPage } from "./navigation";
+import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
+import { isOsPage, isTedixSignInHost } from "./navigation";
 
 const NOBODY_ANSWERED =
 	"Nobody answered on the Mac within two minutes, so no browser tab was opened. You can ask again.";
@@ -34,7 +34,7 @@ export function startDesktopBrowser(
 			organization: string;
 			chat: string;
 			tedi: string;
-			browser: Awaited<ReturnType<typeof openBrowserWindow>>;
+			browser: Exclude<Awaited<ReturnType<typeof openBrowserWindow>>, string>;
 		}
 	>();
 	// The agent socket reaches a person's tab only through the tab's own share.
@@ -278,19 +278,21 @@ export function startDesktopBrowser(
 			if (!tab) throw Error();
 			return tab.run(request);
 		}
+		const { origin, hostname } = new URL(request.url);
+		if (isTedixSignInHost(hostname)) return TEDIX_PAGE_REFUSED;
 		const parent = state.mainWindow;
 		if (!parent?.isVisible() || opening || tabs.size >= 4)
 			return "Open Tedix Desktop and close any unused browser tabs first.";
 		opening = true;
 		try {
-			const origin = new URL(request.url).origin;
 			// A person needs time to read the dialog and answer it.
 			const unanswered = setTimeout(() => abort.abort(NOBODY_ANSWERED), 120000);
 			const answer = await dialog
 				.showMessageBox(parent, {
 					type: "question",
-					message: "Allow this Tedi to use a browser tab?",
-					detail: `${tedi} in ${organization} can read visible text, click and type on ${origin} for up to 30 minutes. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
+					message: `Allow a Tedi to use a browser tab on ${origin}?`,
+					// Any program of this Mac user can send a request under any name.
+					detail: `The request says it comes from the Tedi “${tedi}” in “${organization}”. Tedix cannot verify that name, so allow this only if you expect it.\n\nIt can read visible text, click and type on ${origin} for up to 30 minutes. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
 					buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
 					cancelId: 0,
 					defaultId: 0,
@@ -307,6 +309,7 @@ export function startDesktopBrowser(
 				() => tabs.delete(tab),
 				answer.response === 2,
 			);
+			if (typeof browser === "string") return browser;
 			if (signal.aborted) {
 				browser.close();
 				throw Error();
