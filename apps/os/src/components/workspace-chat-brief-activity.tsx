@@ -61,8 +61,8 @@ export function WorkspaceChatBriefActivity({
 	const groups = {
 		"Needs your decision": [] as typeof work,
 		"In progress": [] as typeof work,
-		"Checked results": [] as typeof work,
-		"Other linked work": [] as typeof work,
+		"Done and checked": [] as typeof work,
+		"Other tasks": [] as typeof work,
 	};
 	for (const card of work) {
 		const status =
@@ -86,8 +86,8 @@ export function WorkspaceChatBriefActivity({
 			card.check === "pass" &&
 			card.deployment !== "failed"
 		)
-			groups["Checked results"].push(card);
-		else groups["Other linked work"].push(card);
+			groups["Done and checked"].push(card);
+		else groups["Other tasks"].push(card);
 	}
 	const renderCard = (card: (typeof work)[number]) => (
 		<div key={card.workItemId} className="grid gap-1">
@@ -95,15 +95,15 @@ export function WorkspaceChatBriefActivity({
 			{(card.landed || card.deployment) && (
 				<Text role="caption" tone="secondary">
 					{[
-						card.landed && "Landed",
+						card.landed && "Change saved",
 						card.deployment === "deployed"
-							? "Deployed"
+							? "Released"
 							: card.deployment === "failed"
-								? "Deployment failed"
+								? "Release failed"
 								: card.deployment === "not_deployed"
-									? "Not deployed"
-									: "Deployment unknown",
-						"Live verification unknown",
+									? "Not released yet"
+									: "Release status unknown",
+						"Not checked live",
 					]
 						.filter(Boolean)
 						.join(" · ")}
@@ -113,9 +113,9 @@ export function WorkspaceChatBriefActivity({
 	);
 	return (
 		<>
-			<section className="grid gap-1" aria-label="Needs you">
+			<section className="grid gap-1" aria-label="Waiting for you">
 				<Text as="h3" role="label">
-					Needs you
+					Waiting for you
 				</Text>
 				{requests.length ? (
 					requests.map((row) => (
@@ -127,28 +127,26 @@ export function WorkspaceChatBriefActivity({
 							onClick={() => onSelect(row.id)}
 						>
 							<span className="truncate">
-								{sanitizeUntrustedText(row.title || "Conversation")}
+								{sanitizeUntrustedText(row.title || "Untitled chat")}
 							</span>
-							<span className="shrink-0">
-								Needs review · {row.pendingApprovals}
-							</span>
+							<span className="shrink-0">{row.pendingApprovals} to review</span>
 						</Button>
 					))
 				) : (
 					<Text role="caption" tone="secondary">
-						No chat approvals shown.
+						Nothing is waiting for you.
 					</Text>
 				)}
 			</section>
 			{conversationId && (
-				<section className="grid gap-2" aria-label="Work in this chat">
+				<section className="grid gap-2" aria-label="Tasks from this chat">
 					{catchingUp ? (
 						<Text role="caption" tone="secondary">
-							Loading linked work…
+							Loading tasks…
 						</Text>
 					) : !work.length ? (
 						<Text role="caption" tone="secondary">
-							No linked work in loaded messages.
+							No tasks were started from this chat.
 						</Text>
 					) : (
 						Object.entries(groups).map(([label, cards]) =>
@@ -174,14 +172,14 @@ export function WorkspaceChatBriefActivity({
 					)}
 					{hasEarlier && loadEarlier && (
 						<Button size="sm" variant="ghost" onClick={loadEarlier}>
-							Check earlier messages for linked work
+							Look for tasks in earlier messages
 						</Button>
 					)}
 				</section>
 			)}
-			<section className="grid gap-1" aria-label="Recent changes">
+			<section className="grid gap-1" aria-label="Recently updated">
 				<Text as="h3" role="label">
-					Recent changes
+					Recently updated
 				</Text>
 				{recent.map((row) => (
 					<Button
@@ -192,7 +190,7 @@ export function WorkspaceChatBriefActivity({
 						onClick={() => onSelect(row.id)}
 					>
 						<span className="truncate">
-							{sanitizeUntrustedText(row.title || "Conversation")}
+							{sanitizeUntrustedText(row.title || "Untitled chat")}
 						</span>
 						<span className="flex shrink-0 items-center gap-2">
 							{row.running && !row.pendingApprovals ? "Replying" : null}
@@ -212,31 +210,38 @@ export function WorkspaceChatBriefActivity({
 						variant="ghost"
 						onClick={() => void files.refetch()}
 					>
-						Retry loading file changes
+						Could not load files. Try again
 					</Button>
 				) : files.isPending ? (
 					<Text role="caption" tone="secondary">
-						Loading file changes…
+						Loading files…
 					</Text>
 				) : files.data.items.length ? (
-					<ul className="grid gap-1 pl-4">
+					<ul className="grid">
 						{files.data.items.map((item) => (
-							<li key={item.id} className="wrap-anywhere">
-								<Link href={`/outputs/${encodeURIComponent(item.entityId)}`}>
-									{sanitizeUntrustedText(item.title || "File changed")}
-								</Link>{" "}
-								·{" "}
-								<time dateTime={item.occurredAt}>
-									{relativeTime(item.occurredAt)}
-								</time>
+							<li
+								key={item.id}
+								className="flex min-h-7 items-center justify-between gap-3 px-2.5"
+							>
+								<Link
+									className="min-w-0 truncate"
+									href={`/outputs/${encodeURIComponent(item.entityId)}`}
+								>
+									{sanitizeUntrustedText(item.title || "Untitled file")}
+								</Link>
+								<Text role="caption" tone="secondary" className="shrink-0">
+									<time dateTime={item.occurredAt}>
+										{relativeTime(item.occurredAt)}
+									</time>
+								</Text>
 							</li>
 						))}
 					</ul>
 				) : (
 					<Text role="caption" tone="secondary">
 						{recent.length
-							? "No recent file changes."
-							: "No recent chats or file changes."}
+							? "No files changed recently."
+							: "No chats or files changed recently."}
 					</Text>
 				)}
 			</section>

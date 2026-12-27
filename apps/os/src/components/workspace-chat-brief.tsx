@@ -1,6 +1,7 @@
 import { Notebook } from "@phosphor-icons/react";
+import { KumoTabs } from "./kumo/tabs";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-revision";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -10,6 +11,7 @@ import { Button } from "./kumo/button";
 import {
 	Dialog,
 	DialogContent,
+	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 } from "./kumo/dialog";
@@ -65,7 +67,7 @@ export function WorkspaceChatBrief({
 	const [seen, setSeen] = useState<typeof changes>([]);
 	const unseen = changes.filter((change) => !seen.includes(change));
 	const [policyOpen, setPolicyOpen] = useState(false);
-	const memoryHeading = useRef<HTMLHeadingElement>(null);
+	const [tab, setTab] = useState<"catch-up" | "memory">("catch-up");
 	const queryClient = useQueryClient();
 	const briefOptions = osQuery.osWorkspaces.workspaces.readBrief.queryOptions({
 		input: { workspaceId },
@@ -112,9 +114,11 @@ export function WorkspaceChatBrief({
 	const send = (request: string) => {
 		if (ask?.(request)) setOpen(false);
 	};
-	const reviewCount =
-		state.conversations.filter((row) => row.pendingApprovals).length +
-		(brief.data?.pendingCount ?? 0);
+	const chatReviews = state.conversations.filter(
+		(row) => row.pendingApprovals,
+	).length;
+	const memoryReviews = brief.data?.pendingCount ?? 0;
+	const reviewCount = chatReviews + memoryReviews;
 	const messages = unseen.reduce(
 		(total, change) =>
 			total + ("messages" in change ? (change.messages ?? 0) : 0),
@@ -125,8 +129,8 @@ export function WorkspaceChatBrief({
 			? newMessagesLabel(messages)
 			: `Catch up · ${unseen.length}`
 		: reviewCount
-			? `Brief · ${reviewCount}`
-			: "Brief";
+			? `Catch up · ${reviewCount}`
+			: "Catch up";
 	return (
 		<>
 			<Button
@@ -134,127 +138,145 @@ export function WorkspaceChatBrief({
 				size="sm"
 				className="shrink-0"
 				aria-label={label}
-				title="Workspace brief"
+				title="What is new and what tedis remember here"
 				onClick={() => {
+					// Open on the notes to review when they are the only thing waiting.
+					setTab(
+						!unseen.length && !chatReviews && memoryReviews
+							? "memory"
+							: "catch-up",
+					);
 					setSeen(changes);
 					setOpen(true);
 				}}
 			>
 				<Notebook
 					aria-hidden
-					className={label === "Brief" ? "sm:hidden" : "hidden"}
+					className={label === "Catch up" ? "sm:hidden" : "hidden"}
 				/>
-				<span className={label === "Brief" ? "hidden sm:inline" : undefined}>
+				<span className={label === "Catch up" ? "hidden sm:inline" : undefined}>
 					{label}
 				</span>
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent size="lg">
 					<DialogHeader>
-						<DialogTitle>Workspace brief</DialogTitle>
+						<DialogTitle>Catch up</DialogTitle>
+						<DialogDescription>
+							What happened in this workspace, and what tedis remember about it.
+						</DialogDescription>
 					</DialogHeader>
-					<div className="grid max-h-[65vh] gap-4 overflow-y-auto type-tedix-body">
-						<BriefChanges changes={changes} select={navigate} />
-						<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-							{conversationId && (
-								<Button
-									size="sm"
-									disabled={freshChatDisabled}
-									onClick={() => {
-										setOpen(false);
-										onFreshChat();
-									}}
-								>
-									Fresh chat
-								</Button>
+					<KumoTabs
+						aria-label="Catch up"
+						variant="underline"
+						value={tab}
+						onValueChange={(value) => setTab(value as typeof tab)}
+						tabs={[
+							{ value: "catch-up", label: "What's new" },
+							{
+								value: "memory",
+								label: memoryReviews ? `Memory · ${memoryReviews}` : "Memory",
+							},
+						]}
+					/>
+					{tab === "catch-up" ? (
+						<div className="grid max-h-[60vh] gap-5 overflow-y-auto type-tedix-body">
+							<BriefChanges changes={changes} select={navigate} />
+							{open && (
+								<WorkspaceChatBriefActivity
+									workspaceId={workspaceId}
+									conversations={state.conversations}
+									turns={state.turns}
+									conversationId={conversationId}
+									hasEarlier={state.hasEarlier}
+									catchingUp={catchingUp}
+									unread={unread}
+									loadEarlier={loadEarlier}
+									onSelect={navigate}
+								/>
 							)}
-							<Button
-								size="sm"
-								variant="ghost"
-								onClick={() => memoryHeading.current?.focus()}
-							>
-								Workspace memory
-							</Button>
-							<Link href="/work?tab=needs-you">All requests</Link>
-							<Link href="/work?tab=in-progress">All active work</Link>
-						</div>
-						{open && (
-							<WorkspaceChatBriefActivity
-								workspaceId={workspaceId}
-								conversations={state.conversations}
-								turns={state.turns}
-								conversationId={conversationId}
-								hasEarlier={state.hasEarlier}
-								catchingUp={catchingUp}
-								unread={unread}
-								loadEarlier={loadEarlier}
-								onSelect={navigate}
-							/>
-						)}
-						<h3 ref={memoryHeading} tabIndex={-1} className="type-tedix-label">
-							Workspace memory
-						</h3>
-						<Text as="p" role="caption" tone="secondary">
-							A fresh chat leaves the old messages behind. Supported agents can
-							still recall approved workspace notes. Pending notes stay out of
-							recall.
-						</Text>
-						{brief.isError ? (
-							<div role="alert">
-								Could not load workspace memory.{" "}
-								<Button size="sm" onClick={() => void brief.refetch()}>
-									Retry
-								</Button>
+							<div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-kumo-line pt-4">
+								{conversationId && (
+									<Button
+										size="sm"
+										disabled={freshChatDisabled}
+										onClick={() => {
+											setOpen(false);
+											onFreshChat();
+										}}
+									>
+										Start a new chat
+									</Button>
+								)}
+								<Link href="/work?tab=needs-you">
+									Everything waiting for you
+								</Link>
+								<Link href="/work?tab=in-progress">All work in progress</Link>
 							</div>
-						) : brief.data ? (
-							<>
-								{brief.data.canManageMemory && (
-									<WorkspaceChatBriefLearning
+						</div>
+					) : (
+						<div className="grid max-h-[60vh] gap-5 overflow-y-auto type-tedix-body">
+							<Text as="p" tone="secondary">
+								Tedis remember approved notes about this workspace, even in a
+								new chat. Notes waiting for your review are not used yet.
+							</Text>
+							{brief.isError ? (
+								<div role="alert">
+									Could not load what tedis remember.{" "}
+									<Button size="sm" onClick={() => void brief.refetch()}>
+										Try again
+									</Button>
+								</div>
+							) : brief.data ? (
+								<>
+									<WorkspaceChatBriefRevisions
 										brief={brief.data}
-										pendingMode={
-											setMemoryMode.isPending
-												? setMemoryMode.variables
+										onReview={canWrite ? review.mutate : undefined}
+										reviewPending={review.isPending}
+										reviewError={review.isError}
+										onUpdate={
+											ask && canWrite && conversationId
+												? () =>
+														send(
+															proposeBrief(
+																"the confirmed decisions in this chat",
+															),
+														)
 												: undefined
 										}
-										modeError={setMemoryMode.isError}
-										onModeChange={setMemoryMode.mutate}
-										send={ask ? send : undefined}
 									/>
-								)}
-								<details
-									aria-label="Memory policy"
-									onToggle={(event) => setPolicyOpen(event.currentTarget.open)}
-								>
-									<summary>Memory policy</summary>
-									{policyOpen && (
-										<WorkspaceMemoryPolicy workspaceId={workspaceId} />
+									{brief.data.canManageMemory && (
+										<WorkspaceChatBriefLearning
+											brief={brief.data}
+											pendingMode={
+												setMemoryMode.isPending
+													? setMemoryMode.variables
+													: undefined
+											}
+											modeError={setMemoryMode.isError}
+											onModeChange={setMemoryMode.mutate}
+											send={ask ? send : undefined}
+										/>
 									)}
-								</details>
-								<WorkspaceChatBriefRevisions
-									brief={brief.data}
-									onReview={canWrite ? review.mutate : undefined}
-									reviewPending={review.isPending}
-									reviewError={review.isError}
-								/>
-							</>
-						) : (
-							<p role="status">Loading workspace memory…</p>
-						)}
-						<div className="flex flex-wrap gap-2">
-							{ask && canWrite && conversationId && (
-								<Button
-									size="sm"
-									variant="outline"
-									onClick={() =>
-										send(proposeBrief("the confirmed decisions in this chat"))
-									}
-								>
-									Ask to update brief
-								</Button>
+									<details
+										onToggle={(event) =>
+											setPolicyOpen(event.currentTarget.open)
+										}
+									>
+										<summary>Rules for what may be remembered</summary>
+										{policyOpen && (
+											<WorkspaceMemoryPolicy workspaceId={workspaceId} />
+										)}
+									</details>
+								</>
+							) : (
+								<p role="status">Loading…</p>
 							)}
-							<Link href="/brain">Brain</Link>
+							<div className="border-t border-kumo-line pt-4">
+								<Link href="/brain">See everything in Brain</Link>
+							</div>
 						</div>
-					</div>
+					)}
 				</DialogContent>
 			</Dialog>
 		</>

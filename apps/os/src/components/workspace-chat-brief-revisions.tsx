@@ -5,6 +5,7 @@ import {
 import { formatDateTime } from "@/lib/time";
 import { Button } from "./kumo/button";
 import { Link } from "./kumo/link";
+import { Text } from "./kumo/text";
 
 function memoryText(value: unknown) {
 	if (typeof value === "string") return value;
@@ -23,6 +24,7 @@ export function WorkspaceChatBriefRevisions({
 	onReview,
 	reviewPending,
 	reviewError,
+	onUpdate,
 }: {
 	brief: WorkspaceBrief;
 	onReview?: (input: {
@@ -31,34 +33,51 @@ export function WorkspaceChatBriefRevisions({
 	}) => void;
 	reviewPending: boolean;
 	reviewError: boolean;
+	onUpdate?: () => void;
 }) {
 	const { approvedBrief, approvedKeys, pending, pendingCount } = brief;
 	return (
 		<>
-			<section className="grid gap-1" aria-label="Approved brief">
-				<h3>Approved brief</h3>
+			<section className="grid gap-1" aria-label="Summary">
+				<Text as="h3" role="label">
+					Summary
+				</Text>
 				{approvedBrief ? (
 					<>
 						<p className="whitespace-pre-wrap break-words">
 							{memoryText(approvedBrief.value)}
 						</p>
-						<p className="text-kumo-subtle">
-							Revision {approvedBrief.revision} ·{" "}
+						<Text role="caption" tone="secondary">
+							Updated{" "}
 							{formatDateTime(
 								approvedBrief.reviewedAt ?? approvedBrief.writtenAt,
 							)}
-						</p>
+						</Text>
 					</>
 				) : (
-					<p className="text-kumo-subtle">No approved brief yet.</p>
+					<Text role="caption" tone="secondary">
+						No summary yet. It holds the goal, decisions and open questions for
+						this workspace.
+					</Text>
+				)}
+				{onUpdate && (
+					<div>
+						<Button size="sm" variant="outline" onClick={onUpdate}>
+							{approvedBrief
+								? "Update the summary from this chat"
+								: "Write a summary from this chat"}
+						</Button>
+					</div>
 				)}
 			</section>
-			<section className="grid gap-2" aria-label="Memory health">
-				<h3>Memory health</h3>
-				<p>
-					{approvedKeys} approved notes · {pendingCount} brief or lesson
-					revisions awaiting review
-				</p>
+			<section className="grid gap-2" aria-label="Waiting for your review">
+				<Text as="h3" role="label">
+					Waiting for your review
+				</Text>
+				<Text role="caption" tone="secondary">
+					{pendingCount ? `${pendingCount} to review` : "Nothing to review"} ·{" "}
+					{approvedKeys} {approvedKeys === 1 ? "note" : "notes"} in use
+				</Text>
 				{pending.map((proposal) => {
 					const value = proposal.value;
 					const workId =
@@ -73,17 +92,17 @@ export function WorkspaceChatBriefRevisions({
 							key={proposal.revisionId}
 							className="grid gap-1 rounded-lg bg-kumo-tint p-3"
 						>
-							<h4>
+							<h4 className="type-tedix-label">
 								{proposal.key === AREA_BRIEF_KEY
-									? "Proposed brief"
-									: "Suggested lesson"}
+									? "New summary"
+									: "Suggested note"}
 							</h4>
 							<p className="whitespace-pre-wrap break-words">
 								{memoryText(value)}
 							</p>
 							{workId && (
 								<Link href={`/work/items/${encodeURIComponent(workId)}`}>
-									Source task
+									Open the task this came from
 								</Link>
 							)}
 							{onReview && (
@@ -119,13 +138,12 @@ export function WorkspaceChatBriefRevisions({
 					);
 				})}
 				{pendingCount > pending.length && (
-					<p>Showing the latest {pending.length} revisions.</p>
+					<Text role="caption" tone="secondary">
+						Showing the latest {pending.length}.
+					</Text>
 				)}
 				{reviewError && (
-					<p role="alert">
-						Could not review this revision. The latest revisions are shown
-						above.
-					</p>
+					<p role="alert">Could not save your review. Try again.</p>
 				)}
 			</section>
 		</>

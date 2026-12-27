@@ -761,16 +761,16 @@ describe("WorkspaceChat", () => {
 		mount(fake);
 		await act(async () =>
 			Array.from(document.querySelectorAll("button"))
-				.find((button) => button.textContent === "Brief · 1")!
+				.find((button) => button.textContent === "Catch up · 1")!
 				.click(),
 		);
 		expect(
-			document.querySelector('[aria-label="Approved brief"]')?.textContent,
+			document.querySelector('[aria-label="Summary"]')?.textContent,
 		).toContain("Keep keyboard navigation.");
-		const health = document.querySelector('[aria-label="Memory health"]');
-		expect(health?.textContent).toContain(
-			"1 approved notes · 1 brief or lesson revisions awaiting review",
+		const health = document.querySelector(
+			'[aria-label="Waiting for your review"]',
 		);
+		expect(health?.textContent).toContain("1 to review · 1 note in use");
 		expect(health?.textContent).toContain("Restore minimized windows.");
 		expect(health?.querySelector("a")?.getAttribute("href")).toBe(
 			"/work/items/task-7",
@@ -854,19 +854,19 @@ describe("WorkspaceChat", () => {
 			unreadByConversation: new Map([["c2", 2]]),
 		});
 		const brief = [...host.querySelectorAll("button")].find((button) =>
-			button.textContent?.startsWith("Brief"),
+			button.textContent?.startsWith("Catch up"),
 		)!;
 		await act(async () => brief.click());
-		const work = document.querySelector('[aria-label="Work in this chat"]')!;
-		const recent = document.querySelector('[aria-label="Recent changes"]')!;
+		const work = document.querySelector('[aria-label="Tasks from this chat"]')!;
+		const recent = document.querySelector('[aria-label="Recently updated"]')!;
 		expect(work.querySelectorAll('[aria-label="Linked task"]')).toHaveLength(2);
 		expect(
 			work.querySelector('[aria-label="In progress"]')?.textContent,
 		).toContain("Run status unknown");
-		const checked = work.querySelector('[aria-label="Checked results"]');
+		const checked = work.querySelector('[aria-label="Done and checked"]');
 		expect(checked?.textContent).toContain("Review web menus");
 		expect(checked?.textContent).toContain(
-			"Landed · Deployed · Live verification unknown",
+			"Change saved · Released · Not checked live",
 		);
 		expect(work.textContent).not.toContain("Run controls");
 		expect(
@@ -893,11 +893,13 @@ describe("WorkspaceChat", () => {
 		);
 		expect(work.querySelectorAll('[aria-label="Linked task"]')).toHaveLength(2);
 		expect(
-			work.querySelector('[aria-label="Other linked work"]')?.textContent,
+			work.querySelector('[aria-label="Other tasks"]')?.textContent,
 		).toContain("Review desktop menus");
 		await act(async () =>
 			document
-				.querySelector<HTMLButtonElement>('[aria-label="Needs you"] button')!
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Waiting for you"] button',
+				)!
 				.click(),
 		);
 		expect(select).toHaveBeenCalledWith("c2");

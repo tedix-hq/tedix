@@ -120,7 +120,7 @@ it("keeps each person's workspace position through failed loads and reloads", as
 		next: null,
 	});
 	await visit("sam");
-	expect(host.textContent).toBe("Brief");
+	expect(host.textContent).toBe("Catch up");
 	api.activity.mockResolvedValueOnce({
 		items: [
 			{ workspaceId: "other", seq: 9, title: "Other", entityId: "other" },
@@ -128,7 +128,7 @@ it("keeps each person's workspace position through failed loads and reloads", as
 		next: null,
 	});
 	await visit("alex", "other");
-	expect(host.textContent).toBe("Brief");
+	expect(host.textContent).toBe("Catch up");
 	await visit();
 	expect(host.querySelector("button")?.textContent).toBe("Catch up · 1");
 	expect(host.querySelector('[aria-label="Since your last visit"]')).toBeNull();
@@ -136,7 +136,7 @@ it("keeps each person's workspace position through failed loads and reloads", as
 	expect(updated?.getAttribute("href")).toBe("/outputs/a%2Fb");
 	expect(updated?.textContent).toBe("Updated · Budget");
 	await visit();
-	expect(host.textContent).toBe("Brief");
+	expect(host.textContent).toBe("Catch up");
 });
 
 it("skips own uploads and messages while counting a teammate's earlier edit and message", async () => {
@@ -178,7 +178,7 @@ it("skips own uploads and messages while counting a teammate's earlier edit and 
 	});
 	await visit("alex", "team", state);
 	expect(host.querySelector("button")?.getAttribute("aria-label")).toBe(
-		"Brief",
+		"Catch up",
 	);
 	expect(await openChanges()).toBeNull();
 });
@@ -272,7 +272,7 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 				/>,
 			),
 		);
-		expect(host.textContent).toBe("Brief");
+		expect(host.textContent).toBe("Catch up");
 		hidden.mockReturnValue(false);
 		await act(async () => {
 			document.dispatchEvent(new Event("visibilitychange"));

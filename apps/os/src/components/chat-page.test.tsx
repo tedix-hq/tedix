@@ -284,8 +284,8 @@ it.each([
 		);
 
 		expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
-		await click("Brief");
-		await click("Fresh chat");
+		await click("Catch up");
+		await click("Start a new chat");
 		expect(router.state.location.search).toEqual({ workspace: workspaceId });
 		expect(
 			host.querySelector(`[aria-label="Send to ${recipient}"]`),

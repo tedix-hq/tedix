@@ -280,7 +280,7 @@ export function ConversationList({
 		>
 			{conversations.length > 0 && (
 				<Button onClick={() => onSelect(null)} size="sm" variant="secondary">
-					Fresh chat
+					New chat
 				</Button>
 			)}
 			{brief}
