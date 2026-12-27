@@ -98,6 +98,12 @@ payment page opens:
   [own API key](./providers.md#add-your-own-key), AI chat and other work that
   uses credits is stopped, and **Billing** shows how to continue.
 
+If you have a promotion code, choose **Add promotion code** on the payment page.
+When the code covers the whole amount due, you do not need to enter a card. AI
+use and later payments may still be charged, so add a payment method in the
+billing portal before the code ends. Promotion codes do not apply to credit
+packs.
+
 If you cancel the payment, nothing changes. Tedix never turns pay-as-you-go on
 without a limit you chose.
 

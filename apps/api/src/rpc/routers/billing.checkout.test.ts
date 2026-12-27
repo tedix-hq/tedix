@@ -275,6 +275,42 @@ describe("subscription checkout", () => {
 		},
 	);
 
+	// Without a card, Solo's AI use up to the chosen limit could not be charged.
+	it.each([
+		{ activeAgents: 0, collection: "always" },
+		{ activeAgents: 1, collection: "if_required" },
+	])(
+		"asks for a card on Solo with $activeAgents active agents: $collection",
+		async ({ activeAgents, collection }) => {
+			storage.plan.mockResolvedValue({
+				...planRow("solo", true),
+				monthlyPriceMicros: 0,
+				metadata: {
+					stripeCatalogVersion: 5,
+					pricing: {
+						perOrganizationMicros: null,
+						builderSeatMicros: 0,
+						includedBuilderSeats: 1,
+						maxBuilderSeats: 1,
+						activeAgentMicros: 15_000_000,
+						activeAgentVolume: null,
+						maxActiveAgents: 3,
+						freeRoles: ["approver", "viewer"],
+					},
+				},
+			});
+			storage.builders.mockResolvedValue(1);
+			storage.agents.mockResolvedValue(Array.from({ length: activeAgents }));
+
+			await client("test").createCheckout({ tier: "solo" });
+
+			expect(checkoutParams()).toMatchObject({
+				allow_promotion_codes: true,
+				payment_method_collection: collection,
+			});
+		},
+	);
+
 	it("refuses an AI limit on a plan without pay-as-you-go", async () => {
 		storage.plan.mockResolvedValue(planRow("enterprise", false));
 		await expect(
@@ -311,6 +347,8 @@ describe("credit top-up checkout", () => {
 			checkoutKind: "credit_top_up",
 			packVersionId: "credits-1000-live-v1",
 		});
+		// Credits are granted only when the full pack price was paid.
+		expect(params).not.toHaveProperty("allow_promotion_codes");
 	});
 
 	it("refuses a pack that is not on sale", async () => {

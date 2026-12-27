@@ -190,6 +190,10 @@ export const createCheckoutContract = os.createCheckout
 			}
 		}
 
+		// A plan that costs nothing before any discount (Solo without an active
+		// agent) still needs a card, or its AI use could never be charged.
+		const hasPriceToDiscount =
+			plan.monthlyPriceMicros > 0 || lineItems.length > 1;
 		const payAsYouGoPriceId = planSellsPayAsYouGo(plan)
 			? await requireStripePriceByLookupKey(
 					stripe,
@@ -233,6 +237,11 @@ export const createCheckoutContract = os.createCheckout
 				}),
 				client_reference_id: organizationId,
 				line_items: lineItems,
+				allow_promotion_codes: true,
+				// A promotion code that covers the whole amount needs no card.
+				payment_method_collection: hasPriceToDiscount
+					? "if_required"
+					: "always",
 				success_url: successUrl,
 				cancel_url: cancelUrl,
 				expires_at: expiresAt,

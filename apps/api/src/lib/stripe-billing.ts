@@ -164,5 +164,7 @@ export async function stripeCheckoutIdempotencyKey(input: {
 	const suffix = Array.from(new Uint8Array(digest))
 		.map((byte) => byte.toString(16).padStart(2, "0"))
 		.join("");
-	return `tedix:checkout:${suffix}`;
+	// Raise the version when the session's fixed options change: Stripe refuses a
+	// reused key whose session details differ.
+	return `tedix:checkout:v2:${suffix}`;
 }
