@@ -1,3 +1,4 @@
+import { createRouterClient } from "@orpc/server";
 import { expect, it } from "vite-plus/test";
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
 import {
@@ -16,6 +17,8 @@ import {
 	runMachineClaimRound,
 } from "./machine-claim-round";
 import { terminalsToClose } from "./machine-terminals";
+import type { BaseContext } from "../rpc/orpc";
+import { machinesContractRouter } from "../rpc/routers/machines";
 import { useWorkspaceMachine } from "./workspace-machine";
 
 async function setup() {
@@ -612,4 +615,68 @@ it("opens a terminal without a card only while a permission covers it, and says 
 		status: "refused",
 		message: expect.stringContaining("try again in a minute"),
 	});
+});
+
+it("gives a person the key only their chat's browser tab calls carry", async () => {
+	const { sql, calls, env, use } = await setup();
+	Object.assign(env, { SECRETS_MASTER_KEY: "test-key" });
+	installOrganizationLogFixture(env);
+	const workspaceId = "7b0f2f0e-5d0c-4d0e-9d50-0a4c8f6f2f11";
+	await sql(
+		`INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, default_tedi_id, created_at, updated_at)
+		VALUES ($1, 'org-1', 'Mine', 'private', 'member-robin', 'user', 'member-robin', 'tedi-research', '2026-11-01', '2026-11-01')`,
+		[workspaceId],
+	);
+	await sql(
+		`UPDATE dispatcher_health_reports SET machine_tools = '["browser_tab"]' WHERE machine_name = 'Studio'`,
+	);
+	const read = (
+		context: Partial<BaseContext>,
+		input: { conversationId: string; tediId: string | null },
+	) =>
+		withCoreStore(env, () =>
+			createRouterClient(machinesContractRouter, {
+				context: {
+					db: coreDb(env),
+					env,
+					authType: "user",
+					organizationId: "org-1",
+					user: { sub: "member-robin" },
+					headers: new Headers(),
+					...context,
+				} as unknown as BaseContext,
+			}).browserChat({ workspaceId, ...input }),
+		);
+	const queued = await use({
+		organizationId: "org-1",
+		workspaceId,
+		userId: "member-robin",
+		tediId: "tedi-research",
+		op: "call",
+		conversationId: "chat-1",
+		call: { machine: "studio", tool: "browser_tab", input: { action: "list" } },
+	});
+	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
+	const [row] = calls("SELECT input FROM machine_tool_calls WHERE id = ?", [
+		queued.callId,
+	]);
+	const { commandSession } = readStoredMachineToolInput(row?.input as string);
+
+	const mine = { conversationId: "chat-1", tediId: null };
+	expect(await read({}, mine)).toEqual({
+		organization: "org-1",
+		chat: commandSession,
+		tedi: { id: "tedi-research", name: "Research Tedi" },
+	});
+	const other = await read({}, { ...mine, conversationId: "chat-2" });
+	expect(other?.chat).not.toBe(commandSession);
+	expect(await read({ user: { sub: "member-kai" } }, mine)).toBeNull();
+	for (const agent of [
+		{ externalAgentPrincipalId: "agent-1" },
+		{ tediId: "tedi-research" },
+		{ browserAgentSeat: { userId: "member-robin" } },
+	])
+		await expect(
+			read(agent as Partial<BaseContext>, mine),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

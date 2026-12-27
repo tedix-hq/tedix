@@ -302,6 +302,8 @@ interface Web {
  *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
  *   on the opened site. Never type a password or other secret: call handoff so the person signs in, wait
  *   until they hand back, then snapshot again. Close the tab when done.
+ *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
+ *   its id and site; do not open another. Closing a shared tab ends your access and leaves it open for them.
  * - push_branch asks the person to approve pushing one commit to a separate branch. Name the location,
  *   full HEAD commit SHA, destination branch, and the checkout's exact origin push URL (shown by
  *   git remote -v). After the card is approved, the runner checks the commit and destination again.
@@ -325,7 +327,7 @@ interface Machine {
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
-   * browser_tab {action: "open", url} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text};
+   * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.

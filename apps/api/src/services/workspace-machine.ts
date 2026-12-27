@@ -28,6 +28,7 @@ import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-acce
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { workspaceChatName } from "./browser-chat-key";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { commandRecoveryWindow } from "./machine-command-recovery";
 import { terminalOpenGrant } from "./machine-terminals";
@@ -216,11 +217,10 @@ export async function useWorkspaceMachine(
 						: undefined,
 					workspaceCommandChat:
 						request.conversationId && !request.discovery
-							? JSON.stringify([
-									request.workspaceId,
-									request.userId,
-									request.conversationId,
-								])
+							? workspaceChatName({
+									...request,
+									conversationId: request.conversationId,
+								})
 							: undefined,
 					workspaceCommandOrigin:
 						(request.call.tool === "open_workspace" ||

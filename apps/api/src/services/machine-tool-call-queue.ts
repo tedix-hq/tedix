@@ -27,6 +27,7 @@ import { listMachines } from "@tedix/db/queries/machines/reports";
 import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { browserChatKey } from "./browser-chat-key";
 import {
 	type MachineToolRefusal,
 	type MachineToolRequester,
@@ -440,21 +441,22 @@ export async function queueMachineToolCall(
 		approval,
 	});
 	const chat = params.workspaceCommandChat ?? input.commandChat;
-	const commandSession =
-		(input.tool === "run_command" || input.tool === "browser_tab") && chat
+	const chatKind = params.workspaceCommandChat ? "workspace" : "direct";
+	const commandSession = !chat
+		? undefined
+		: input.tool === "run_command"
 			? await sha256Hex(
-					JSON.stringify([
-						orgId,
-						requester.type,
-						requester.id,
-						...(input.tool === "browser_tab"
-							? ["browser_tab", params.workspacePerson ?? approval?.approverId]
-							: []),
-						params.workspaceCommandChat ? "workspace" : "direct",
-						chat,
-					]),
+					JSON.stringify([orgId, requester.type, requester.id, chatKind, chat]),
 				)
-			: undefined;
+			: input.tool === "browser_tab"
+				? await browserChatKey(deps.env, {
+						orgId,
+						requester,
+						personId: params.workspacePerson ?? approval?.approverId,
+						kind: chatKind,
+						chat,
+					})
+				: undefined;
 	// A tedi's background command wakes it once, where it asked, when it ends.
 	const replyConversationId =
 		input.tool === "run_command" &&

@@ -1,4 +1,5 @@
 import { CircleNotch, Monitor, X } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
@@ -7,6 +8,7 @@ import {
 	DropdownMenuLabel,
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
+import { osQuery } from "@/lib/os-query-options";
 
 type BrowserTab = {
 	key: number;
@@ -114,6 +116,27 @@ export function PersonBrowserTab({
 			</Button>
 		</span>
 	);
+}
+
+/**
+ * Tells Tedix Desktop which tedi and chat are open, so the person can share a
+ * browser tab with them. Desktop reads it only from the page it shows.
+ */
+export function PersonBrowserChat(chat: {
+	workspaceId: string;
+	conversationId: string;
+	/** Null when the workspace's default tedi answers. */
+	tediId: string | null;
+}) {
+	const { selected } = usePersonBrowserTabs();
+	const read = useQuery({
+		...osQuery.machines.browserChat.queryOptions({ input: chat }),
+		enabled: selected !== null,
+		staleTime: 60_000,
+	});
+	return read.data && selected !== null ? (
+		<span hidden data-tedix-person-browser-chat={JSON.stringify(read.data)} />
+	) : null;
 }
 
 /** Tedix Desktop lays the page's own window over this element. */

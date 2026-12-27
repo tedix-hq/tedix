@@ -81,5 +81,11 @@ export function readBrowserDock(
 				? null
 				: rectangle(`[data-tedix-person-browser-slot="${selected}"]`),
 		actions: world.browserDockActions.splice(0),
+		/** The open chat a tab can be shared with, as the page names it. */
+		chat:
+			document
+				.querySelector("[data-tedix-person-browser-chat]")
+				?.getAttribute("data-tedix-person-browser-chat")
+				?.slice(0, 2000) ?? null,
 	};
 }

@@ -121,6 +121,7 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 				return url && !url.username && !url.password;
 			}),
 	}),
+	z.strictObject({ action: z.literal("list") }),
 	z.strictObject({ action: z.enum(["snapshot", "handoff", "close"]), tab }),
 	z.strictObject({ action: z.literal("click"), tab, target }),
 	z.strictObject({
@@ -132,9 +133,26 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
 const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);
+const browserChat = z.string().regex(/^[a-f0-9]{64}$/);
+/** The open chat and its tedi, as the person's own page tells Tedix Desktop. */
+export const BrowserChatSchema = z.strictObject({
+	organization: identity,
+	chat: browserChat,
+	tedi: z.strictObject({
+		id: identity,
+		name: z.string().trim().min(1).max(200),
+	}),
+});
+export type BrowserChat = z.infer<typeof BrowserChatSchema>;
+export const ReadBrowserChatInputSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	conversationId: z.string().min(1).max(500),
+	/** Null when the chat names no tedi, so the workspace's default answers. */
+	tediId: z.string().min(1).max(200).nullable(),
+});
 export const BrowserCallSchema = z.strictObject({
 	organization: identity,
-	chat: z.string().regex(/^[a-f0-9]{64}$/),
+	chat: browserChat,
 	requestedBy: z.strictObject({ type: z.literal("tedi"), id: identity }),
 	request: BrowserActionSchema,
 });

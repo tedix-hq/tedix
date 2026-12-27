@@ -134,6 +134,25 @@ attaches the screenshot as Work evidence. The tedi uses `read_agent_run` to read
 the answer and then passes the screenshot's evidence ID as `screenshotEvidenceId`
 to the same tool to see the image.
 
+## Let a tedi use a browser tab you opened
+
+In the Tedix Desktop app, open a tab from the side panel's plus menu under
+**Browser**, go to the site and sign in if you need to. With the chat open that
+the tedi answers in, choose **Let (tedi) use this tab** above the page. Tedix
+asks once for each site and names the tedi and the site.
+
+The tedi can then read the page's visible text, click and type, on that site
+and from that chat only. It cannot read password fields. Another tedi, or the
+same tedi in another chat, cannot reach the tab. The Mac must be linked, with
+file changes and commands turned on.
+
+- **Take control** pauses the tedi. So does clicking or typing in the page, or
+  using the address bar. Choose **Hand back** when you are done.
+- **Stop** ends the tedi's access. The tab stays open for you.
+- Access also ends when you close the tab, or after 30 minutes.
+
+A new chat can take a tab once you have sent its first message.
+
 ## Allow or pause remote requests
 
 You can turn off file changes and commands in two places. Either one is enough

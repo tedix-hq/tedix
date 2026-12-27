@@ -32,10 +32,11 @@ async function test() {
 		);
 	});
 	let allow = false;
-	dialog.showMessageBox = async () => ({
-		response: allow ? 1 : 0,
-		checkboxChecked: false,
-	});
+	const asked: string[] = [];
+	dialog.showMessageBox = async (...args: unknown[]) => {
+		asked.push((args.at(-1) as Electron.MessageBoxOptions).message);
+		return { response: allow ? 1 : 0, checkboxChecked: false };
+	};
 	const os = new WebContentsView({
 		webPreferences: { partition: "fixture-os" },
 	});
@@ -215,6 +216,111 @@ async function test() {
 	}
 	const pageIn = (window: BrowserWindow) =>
 		(window.contentView.children[0] as Electron.WebContentsView).webContents;
+	/** The person hands the private tab to one chat, and takes it back. */
+	async function testSharing() {
+		const site = "https://second.fixture.invalid";
+		const page = pageIn(privateWindow);
+		const press = (id: string) =>
+			privateWindow.webContents.executeJavaScript(
+				`document.querySelector("#${id}").click()`,
+			);
+		const label = (id: string) =>
+			privateWindow.webContents.executeJavaScript(`(() => {
+				const element = document.querySelector("#${id}");
+				return element.checkVisibility() ? element.textContent : "";
+			})()`);
+		const list = async (...who: string[]) =>
+			JSON.parse(await call({ action: "list" }, ...who)).tabs;
+		const strangers = [
+			["someone"],
+			["tester", "other"],
+			["tester", "studio", "b".repeat(64)],
+		];
+		assert.equal(await label("offer"), "");
+		await evaluate(`{
+			const marker = document.createElement("span");
+			marker.dataset.tedixPersonBrowserChat = JSON.stringify({
+				organization: "studio", chat: "a".repeat(64), tedi: { id: "tester", name: "Iris" },
+			});
+			document.body.append(marker);
+		}`);
+		await waitFor(
+			async () => (await label("offer")) === "Let Iris use this tab",
+		);
+		assert.deepEqual(await list(), []);
+		allow = false;
+		await press("offer");
+		await delay(100);
+		assert.match(asked.at(-1)!, /Iris.*second\.fixture\.invalid/);
+		assert.deepEqual(await list(), [], "Declining shares nothing");
+		allow = true;
+		const questions = asked.length;
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
+		const [shared] = await list();
+		assert.deepEqual(shared, {
+			tab: shared.tab,
+			origin: site,
+			sharedByPerson: true,
+			paused: false,
+		});
+		const snapshot = { action: "snapshot", tab: shared.tab };
+		for (const who of strangers) {
+			assert.deepEqual(await list(...who), []);
+			for (const action of ["snapshot", "handoff", "close"])
+				await assert.rejects(call({ action, tab: shared.tab }, ...who));
+		}
+		await page.executeJavaScript(`
+			document.body.append("Shared page text");
+			document.querySelector("[type=password]").value = "fixture-password";
+		`);
+		const seen = await call(snapshot);
+		assert.match(seen, /Shared page text/);
+		assert.doesNotMatch(seen, /fixture-password/);
+		const target = JSON.parse(seen).controls[0].target;
+		// The tedi stays on the site; the person's own input pauses it.
+		await page.executeJavaScript(
+			'location.href = "https://elsewhere.fixture.invalid/"',
+		);
+		await delay(100);
+		assert.equal(new URL(page.getURL()).origin, site);
+		privateWindow.show();
+		page.focus();
+		page.sendInputEvent({ type: "keyDown", keyCode: "a" });
+		await waitFor(async () => (await label("control")) === "Hand back");
+		assert.match(await call(snapshot), /Paused/);
+		assert.match(await call({ action: "close", tab: shared.tab }), /Paused/);
+		await enterAddress(privateWindow, "https://elsewhere.fixture.invalid/");
+		await waitFor(
+			async () => (await label("control")) === "Return to site first",
+		);
+		await press("control");
+		assert.match(await call(snapshot), /Paused/);
+		await enterAddress(privateWindow, `${site}/`);
+		await waitFor(async () => (await label("control")) === "Hand back");
+		await press("control");
+		await waitFor(async () => !(await list())[0].paused);
+		assert.match(
+			await call({ action: "click", tab: shared.tab, target }),
+			/fresh snapshot/,
+		);
+		assert.match(await call(snapshot), /second/);
+		await press("stop");
+		await waitFor(async () => (await label("offer")) !== "");
+		await assert.rejects(call(snapshot));
+		assert.deepEqual(await list(), []);
+		assert(!privateWindow.isDestroyed());
+		// The site and chat were approved before, so this asks nothing.
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
+		assert.equal(asked.length, questions + 1);
+		const [again] = await list();
+		assert.notEqual(again.tab, shared.tab);
+		await assert.rejects(call(snapshot));
+		assert.match(await call({ action: "close", tab: again.tab }), /stays open/);
+		assert(!privateWindow.isDestroyed());
+		await assert.rejects(call({ action: "snapshot", tab: again.tab }));
+	}
 	await clickProfile("default");
 	await waitFor(() =>
 		parent.getChildWindows().some((window) => window.isVisible()),
@@ -272,6 +378,7 @@ async function test() {
 			await assert.rejects(call({ action, tab: String(person.key) }));
 	}
 	assert(!privateWindow.isDestroyed());
+	await testSharing();
 	// A panel that runs past the window says so and still offers the page.
 	await evaluate(`
 		document.querySelector("#person-slot").style.width = "400px";

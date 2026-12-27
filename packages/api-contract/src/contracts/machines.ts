@@ -28,6 +28,10 @@ import {
 	RestoreMachineStateResultSchema,
 } from "../schemas/machine-state-snapshot";
 import {
+	BrowserChatSchema,
+	ReadBrowserChatInputSchema,
+} from "../schemas/machine-tool-inputs";
+import {
 	CreateMachineToolGrantInputSchema,
 	CreateMachineToolGrantsResultSchema,
 	ListMachineToolGrantsInputSchema,
@@ -89,6 +93,17 @@ export const machinesContract = oc
 			})
 			.input(ReadMachineCallReceiptsInputSchema)
 			.output(ReadMachineCallReceiptsResultSchema),
+		browserChat: oc
+			.route({
+				mcp: { hidden: true },
+				method: "GET",
+				path: "/browser-chat",
+				summary: "Read the key of a chat for a shared browser tab",
+				description:
+					"Called by the signed-in person's own chat page in Tedix Desktop. Names the tedi of an open workspace chat and the key its browser_tab calls carry, so the person can share a tab with that chat only. Null when no tedi of this chat could use the tab. Refused for agents.",
+			})
+			.input(ReadBrowserChatInputSchema)
+			.output(BrowserChatSchema.nullable()),
 		listDevices: oc
 			.route({
 				mcp: { tool: "list_machine_devices", kind: "read" },

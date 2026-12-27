@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow } from "electron";
-import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import { operatePage } from "./browser-page";
+import { controlPage } from "./browser-control";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
@@ -22,9 +21,6 @@ export async function openBrowserWindow(
 	keepSignIns = false,
 ) {
 	const origin = new URL(url).origin;
-	let human = false;
-	let busy = false;
-	let epoch = 0;
 	const { win, page, close, place } = createBrowserSurface(
 		parent,
 		keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
@@ -34,44 +30,39 @@ export async function openBrowserWindow(
 	win.once("closed", () => clearTimeout(timer));
 	guardBrowserNavigation(page, (value) => {
 		const next = secureBrowserUrl(value);
-		return Boolean(next && (human || next.origin === origin));
+		return Boolean(next && control.allows(next));
 	});
-	page.on("before-input-event", (event) => {
-		if (!human) event.preventDefault();
-	});
-	page.on("before-mouse-event", (event) => {
-		if (!human) event.preventDefault();
+	const control = controlPage(page, origin, {
+		onTransfer() {
+			render();
+			win.show();
+			if (control.human) page.focus();
+		},
+		onClose() {
+			close();
+			return "Closed";
+		},
 	});
 	function render() {
+		const { human } = control;
 		const label =
 			(human ? "You · " : "Tedi · ") +
 			(URL.parse(page.getURL())?.origin || origin);
 		void win.webContents
 			.executeJavaScript(
-				`document.querySelector("span").textContent=${JSON.stringify(label)};document.querySelector("#control").textContent="${human ? (allowedForAgent() ? "Hand back" : "Return to site first") : "Take control"}"`,
+				`document.querySelector("span").textContent=${JSON.stringify(label)};document.querySelector("#control").textContent="${human ? (control.onSite() ? "Hand back" : "Return to site first") : "Take control"}"`,
 			)
 			.catch(close);
-	}
-	function transfer() {
-		if (busy || (human && !allowedForAgent())) return;
-		human = !human;
-		epoch++;
-		render();
-		win.show();
-		if (human) page.focus();
-	}
-	function allowedForAgent() {
-		return URL.parse(page.getURL())?.origin === origin;
 	}
 	win.webContents.on("will-navigate", (event, destination) => {
 		event.preventDefault();
 		switch (destination) {
 			case "https://controls.invalid/back":
-				if (human && page.navigationHistory.canGoBack())
+				if (control.human && page.navigationHistory.canGoBack())
 					page.navigationHistory.goBack();
 				break;
 			case "https://controls.invalid/control":
-				transfer();
+				control.transfer();
 				break;
 			case "https://controls.invalid/size":
 				if (!win.isResizable()) break;
@@ -101,27 +92,10 @@ export async function openBrowserWindow(
 	return {
 		close,
 		place,
-		async run(action: BrowserAction) {
-			if (human) return "Paused for human control. Wait for handback.";
-			if (busy) return "Browser busy";
-			if (action.action === "close") {
-				close();
-				return "Closed";
-			}
-			if (action.action === "handoff") {
-				transfer();
-				return "Waiting for human control to finish";
-			}
-			if (!allowedForAgent()) return "Outside approved site";
-			busy = true;
-			try {
-				const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch})`;
-				return (await page.executeJavaScriptInIsolatedWorld(101, [
-					{ code },
-				])) as string;
-			} finally {
-				busy = false;
-			}
+		origin,
+		get paused() {
+			return control.human;
 		},
+		run: control.run,
 	};
 }

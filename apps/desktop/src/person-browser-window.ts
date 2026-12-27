@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type BrowserWindow, dialog, Menu } from "electron";
+import type { BrowserChat } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { controlPage } from "./browser-control";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
@@ -7,17 +9,21 @@ import {
 } from "./browser-surface";
 
 const controls = "https://controls.invalid";
+const SHARE_MS = 30 * 60_000;
 const toolbar = (privateTab: boolean) => `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${controls}">
 <style>
 *{box-sizing:border-box}body{margin:0;color:#171719;background:#f5f5f7;font:13px system-ui}
-header,#find{display:flex;align-items:center;gap:4px;padding:0 6px}
+header,#find,#share{display:flex;align-items:center;gap:4px;padding:0 6px}
 header{height:48px;-webkit-app-region:drag}body.docked header{-webkit-app-region:no-drag}
 form,address{margin:0}form,button,a{-webkit-app-region:no-drag}
 button,a{font:inherit;color:inherit;background:transparent;border:0;border-radius:5px;text-decoration:none;padding:5px 6px;cursor:pointer}
 button:hover,a:hover{background:#8883}button:disabled{opacity:.4;cursor:default}
 input{width:100%;min-width:0;font:inherit;color:inherit;background:#8882;border:1px solid #8886;border-radius:6px;padding:5px}
-#navigation,#search{min-width:0;flex:1}#find{height:36px}#status{height:28px;padding:4px 8px} [hidden]{display:none!important}
+#navigation,#search{min-width:0;flex:1}#find,#share{height:36px}#share{border-top:1px solid #8883}#share.on{color:#fff;background:#315fc2}
+#share-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#share a{white-space:nowrap}
+#offer{min-width:0;overflow:hidden;text-overflow:ellipsis}#share a{border:1px solid #8886}#share.on a{border-color:#fff8}
+#status{height:28px;padding:4px 8px} [hidden]{display:none!important}
 small{white-space:nowrap}body.docked .floating{display:none}
 @media(prefers-color-scheme:dark){body{color:#f3f3f4;background:#222224}}
 </style>
@@ -32,6 +38,12 @@ ${privateTab ? "<small>Private</small>" : ""}
 <a href="${controls}/menu" aria-label="Browser menu" title="Browser menu">⋯</a>
 <a class="floating" href="${controls}/close" aria-label="Close browser" title="Close browser">✕</a>
 </header>
+<div id="share" hidden>
+<a id="offer" href="${controls}/share"></a>
+<span id="share-text" role="status" hidden></span>
+<a id="control" href="${controls}/control" hidden></a>
+<a id="stop" href="${controls}/stop" hidden>Stop</a>
+</div>
 <div id="find" hidden>
 <form id="search" action="${controls}/find">
 <input id="query" name="query" aria-label="Find on page" placeholder="Find on page" autocomplete="off">
@@ -58,6 +70,8 @@ export function openPersonBrowser(
 	privateTab: boolean,
 	onClose: () => void,
 	onDockChange: () => void,
+	/** The tedi handed control over; bring this docked tab forward. */
+	onHandoff: () => void,
 ) {
 	const surface = createBrowserSurface(
 		parent,
@@ -81,9 +95,123 @@ export function openPersonBrowser(
 		void chrome.executeJavaScript(code).catch(() => {});
 	};
 
+	/** The chat open beside this tab, which it can be shared with. */
+	let chat: BrowserChat | null = null;
+	let share: {
+		id: string;
+		chat: BrowserChat;
+		origin: string;
+		control: ReturnType<typeof controlPage>;
+		timer: ReturnType<typeof setTimeout>;
+	} | null = null;
+	let asking = false;
+	// The person is asked once for each site and chat while the tab is open.
+	const approved = new Set<string>();
+	let shareRow = false;
+	const siteOrigin = () => secureBrowserUrl(page.getURL())?.origin;
+
+	function layoutToolbar() {
+		surface.setToolbarHeight(
+			48 + (shareRow ? 36 : 0) + (finding ? 36 : 0) + (status ? 28 : 0),
+		);
+	}
+	function renderShare() {
+		if (win.isDestroyed()) return;
+		shareRow = Boolean(share || (chat && siteOrigin()));
+		layoutToolbar();
+		const human = share?.control.human ?? false;
+		const text = share
+			? human
+				? `You have control · ${share.chat.tedi.name} is paused`
+				: `${share.chat.tedi.name} is using ${share.origin}`
+			: "";
+		const label = !human
+			? "Take control"
+			: share?.control.onSite()
+				? "Hand back"
+				: "Return to site first";
+		updateChrome(`{
+			const show = (id, on, text) => {
+				const element = document.querySelector(id);
+				element.hidden = !on;
+				if (text !== undefined) element.textContent = element.title = text;
+			};
+			show("#share", ${shareRow});
+			document.querySelector("#share").classList.toggle("on", ${Boolean(share)});
+			show("#offer", ${!share}, ${JSON.stringify(chat && !share ? `Let ${chat.tedi.name} use this tab` : "")});
+			show("#share-text", ${Boolean(share)}, ${JSON.stringify(text)});
+			show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
+			show("#stop", ${Boolean(share)});
+		}`);
+	}
+	function endShare(message = "") {
+		if (!share) return;
+		clearTimeout(share.timer);
+		share.control.end();
+		share = null;
+		if (win.isDestroyed()) return;
+		renderShare();
+		showStatus(message);
+	}
+	win.once("closed", () => endShare());
+	/** Pauses the tedi before the person moves the page. */
+	function takeControl() {
+		if (share && !share.control.human) share.control.transfer();
+		return !share || share.control.human;
+	}
+	async function offerTab() {
+		const offered = chat;
+		const origin = siteOrigin();
+		if (!offered || !origin || share || asking) return;
+		const key = JSON.stringify([offered.chat, origin]);
+		if (!approved.has(key)) {
+			asking = true;
+			const { name } = offered.tedi;
+			const answer = await dialog
+				.showMessageBox(win, {
+					type: "question",
+					message: `Let ${name} use this tab on ${origin}?`,
+					detail: `${name} can read visible text, click and type on ${origin} as you, from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields. Click or type in the page to take control. Stop ends its access.`,
+					buttons: ["Cancel", "Let it use this tab"],
+					defaultId: 0,
+					cancelId: 0,
+				})
+				.finally(() => {
+					asking = false;
+				});
+			if (answer.response !== 1 || win.isDestroyed()) return;
+			approved.add(key);
+		}
+		if (siteOrigin() !== origin) {
+			showStatus("The page moved to another site. Share it again.");
+			return;
+		}
+		const { name } = offered.tedi;
+		const control = controlPage(page, origin, {
+			onTransfer: renderShare,
+			onClose() {
+				endShare(`${name} is done with this tab.`);
+				return "Your access ended. The person's tab stays open.";
+			},
+			onInput: takeControl,
+		});
+		share = {
+			id: randomUUID(),
+			chat: offered,
+			origin,
+			control,
+			timer: setTimeout(
+				() => endShare(`${name}'s access ended after 30 minutes.`),
+				SHARE_MS,
+			),
+		};
+		showStatus("");
+		renderShare();
+	}
+
 	function showStatus(message: string) {
 		status = message;
-		surface.setToolbarHeight(48 + (finding ? 36 : 0) + (status ? 28 : 0));
+		layoutToolbar();
 		updateChrome(`document.querySelector("#status").hidden = ${!status};
 			document.querySelector("#status").textContent = ${JSON.stringify(status)};`);
 	}
@@ -109,8 +237,12 @@ export function openPersonBrowser(
 			document.querySelector("#forward").disabled = ${!history.canGoForward()};
 			document.querySelector("#reload").disabled = ${!url};
 		}`);
+		renderShare();
 	}
-	guardBrowserNavigation(page, (url) => Boolean(secureBrowserUrl(url)));
+	guardBrowserNavigation(page, (value) => {
+		const url = secureBrowserUrl(value);
+		return Boolean(url && (!share || share.control.allows(url)));
+	});
 	page.on("did-navigate", updateAddress);
 	page.on("did-navigate-in-page", updateAddress);
 	page.on("did-stop-loading", updateAddress);
@@ -200,18 +332,29 @@ export function openPersonBrowser(
 					showStatus("Enter a valid HTTPS address.");
 					break;
 				}
+				if (!takeControl()) break;
 				updateChrome('document.querySelector("#address").blur()');
 				void page.loadURL(url.href).catch(() => {});
 				break;
 			}
 			case "/back":
-				if (history.canGoBack()) history.goBack();
+				if (history.canGoBack() && takeControl()) history.goBack();
 				break;
 			case "/forward":
-				if (history.canGoForward()) history.goForward();
+				if (history.canGoForward() && takeControl()) history.goForward();
 				break;
 			case "/reload":
-				page.reload();
+				if (takeControl()) page.reload();
+				break;
+			case "/share":
+				void offerTab().catch(() => {});
+				break;
+			case "/control":
+				share?.control.transfer();
+				if (share?.control.human) page.focus();
+				break;
+			case "/stop":
+				endShare(`${share?.chat.tedi.name} can no longer use this tab.`);
 				break;
 			case "/menu":
 				showMenu();
@@ -244,6 +387,33 @@ export function openPersonBrowser(
 
 	return {
 		close,
+		/** Names the chat this tab can be shared with; a running share keeps its own. */
+		setChat(next: BrowserChat | null) {
+			if (!ready || JSON.stringify(next) === JSON.stringify(chat)) return;
+			chat = next;
+			renderShare();
+		},
+		/** The tab as its tedi reaches it; null while it is shared with nobody. */
+		get share() {
+			if (!share) return null;
+			const { id, origin, control } = share;
+			return {
+				id,
+				origin,
+				chat: share.chat.chat,
+				organization: share.chat.organization,
+				tedi: share.chat.tedi.id,
+				paused: control.human,
+				async run(action: Parameters<typeof control.run>[0]) {
+					const result = await control.run(action);
+					if (action.action === "handoff" && control.human) {
+						if (floating) win.show();
+						else onHandoff();
+					}
+					return result;
+				},
+			};
+		},
 		get floating() {
 			return floating;
 		},

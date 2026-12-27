@@ -6,6 +6,7 @@
  * them on in the runner's settings on that machine; nothing here can.
  */
 
+import { browserChatProcedure } from "./machines-browser-chat";
 import { claimToolCallsProcedure } from "./machines-claims";
 import {
 	linkDeviceProcedure,
@@ -33,6 +34,7 @@ export const machinesContractRouter = machinesOs.router({
 	readToolCall: readToolCallProcedure,
 	readCallReceipts: readCallReceiptsProcedure,
 	listToolCalls: listToolCallsProcedure,
+	browserChat: browserChatProcedure,
 	listDevices: listDevicesProcedure,
 	linkDevice: linkDeviceProcedure,
 	revokeDevice: revokeDeviceProcedure,

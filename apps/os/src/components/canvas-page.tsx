@@ -19,6 +19,7 @@ import { CanvasStagePane } from "./canvas-stage-pane";
 import { ChatRailContext } from "./chat-reading-context";
 import { ChatSideChat } from "./chat-side-chat";
 import { CanvasHeader } from "./canvas-workspace-header";
+import { PersonBrowserChat } from "./person-browser-tabs";
 import { useCanvasPageState } from "./use-canvas-page-state";
 
 const OsCommandPalette = lazy(async () => ({
@@ -70,6 +71,19 @@ export function CanvasPage({
 							{...surface}
 						>
 							<CanvasHeader {...header} />
+							{workspaceId &&
+							header.activeConversationId &&
+							!chat.conversationListOpen ? (
+								<PersonBrowserChat
+									workspaceId={workspaceId}
+									conversationId={header.activeConversationId}
+									tediId={
+										stage.chatConversations.find(
+											({ id }) => id === header.activeConversationId,
+										)?.tediId ?? null
+									}
+								/>
+							) : null}
 							<div
 								className="canvas-workbench min-w-0"
 								style={

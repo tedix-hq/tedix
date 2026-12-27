@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, lstatSync, unlinkSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, type BrowserWindow, dialog } from "electron";
 import {
 	BrowserCallSchema,
+	type BrowserChat,
+	BrowserChatSchema,
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { readBrowserDock } from "./browser-dock-document";
@@ -32,8 +34,9 @@ export function startDesktopBrowser(
 			browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		}
 	>();
-	// Person tabs never enter the registry used by the agent socket.
+	// The agent socket reaches a person's tab only through the tab's own share.
 	const personTabs = new Map<number, ReturnType<typeof openPersonBrowser>>();
+	let server: Server | undefined;
 	let nextKey = 0;
 	let selected: number | null = null;
 	function updateSelection(preferred?: number) {
@@ -54,6 +57,7 @@ export function startDesktopBrowser(
 					if (!tab.floating) updateSelection(key);
 					else if (selected === key) updateSelection();
 				},
+				() => updateSelection(key),
 			);
 			personTabs.set(key, tab);
 			updateSelection(key);
@@ -67,6 +71,17 @@ export function startDesktopBrowser(
 		if (command === "close") tab.close();
 		if (command === "float") tab.float();
 	}
+	/** Tabs can be shared only where a tedi's calls arrive. */
+	function offerChat(marker: string | null) {
+		let chat: BrowserChat | null = null;
+		if (marker && server?.listening)
+			try {
+				chat = BrowserChatSchema.parse(JSON.parse(marker));
+			} catch {
+				// An older or newer page: nothing to share with.
+			}
+		for (const tab of personTabs.values()) tab.setChat(chat);
+	}
 	let stopped = false;
 	// Checks in a row without room, so an opening panel does not flash a notice.
 	let crampedChecks = 0;
@@ -79,6 +94,8 @@ export function startDesktopBrowser(
 		let agentSlot: Electron.Rectangle | null = null;
 		let personSlot: Electron.Rectangle | null = null;
 		let cramped = false;
+		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
+			offerChat(null);
 		if (
 			parent &&
 			!parent.isDestroyed() &&
@@ -112,6 +129,7 @@ export function startDesktopBrowser(
 				zoom === contents.getZoomFactor()
 			) {
 				for (const action of data.actions) personAction(parent, action);
+				offerChat(data.chat);
 				const area = view.getBounds();
 				const screen = parent.getContentBounds();
 				const position = (rect: Electron.Rectangle & { covered: boolean }) => {
@@ -184,15 +202,36 @@ export function startDesktopBrowser(
 			request,
 		} = BrowserCallSchema.parse(input);
 		if (request.action !== "open") {
-			const tab = tabs.get(request.tab);
-			if (
-				!tab ||
-				tab.chat !== chat ||
-				tab.organization !== organization ||
-				tab.tedi !== tedi
-			)
-				throw Error();
-			return tab.browser.run(request);
+			const reachable = [
+				...[...tabs].map(([id, { browser, ...owner }]) => ({
+					...owner,
+					id,
+					origin: browser.origin,
+					paused: browser.paused,
+					run: browser.run,
+					sharedByPerson: false,
+				})),
+				...[...personTabs.values()].flatMap(({ share }) =>
+					share ? [{ ...share, sharedByPerson: true }] : [],
+				),
+			].filter(
+				(tab) =>
+					tab.chat === chat &&
+					tab.organization === organization &&
+					tab.tedi === tedi,
+			);
+			if (request.action === "list")
+				return JSON.stringify({
+					tabs: reachable.map(({ id, origin, sharedByPerson, paused }) => ({
+						tab: id,
+						origin,
+						sharedByPerson,
+						paused,
+					})),
+				});
+			const tab = reachable.find(({ id }) => id === request.tab);
+			if (!tab) throw Error();
+			return tab.run(request);
 		}
 		const parent = state.mainWindow;
 		if (!parent?.isVisible() || opening || tabs.size >= 4)
@@ -228,7 +267,7 @@ export function startDesktopBrowser(
 			opening = false;
 		}
 	}
-	const server = createServer((socket) => {
+	const listener = createServer((socket) => {
 		const abort = new AbortController();
 		socket.once("close", () => abort.abort());
 		socket.on("error", () => socket.destroy());
@@ -257,7 +296,8 @@ export function startDesktopBrowser(
 		});
 	});
 	const unavailable = () => log("Desktop browser unavailable");
-	server.on("error", unavailable);
+	server = listener;
+	listener.on("error", unavailable);
 	try {
 		// The stable app holds the single-instance lock before starting this listener.
 		const stale = lstatSync(path, { throwIfNoEntry: false });
@@ -266,16 +306,16 @@ export function startDesktopBrowser(
 				return unavailable();
 			unlinkSync(path);
 		}
-		server.listen(path, () => {
+		listener.listen(path, () => {
 			try {
 				chmodSync(path, 0o600);
 			} catch {
-				server.close();
+				listener.close();
 				unavailable();
 			}
 		});
 		app.once("will-quit", () => {
-			server.close();
+			listener.close();
 			for (const tab of tabs.values()) tab.browser.close();
 		});
 	} catch {

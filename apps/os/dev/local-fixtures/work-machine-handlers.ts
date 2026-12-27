@@ -151,6 +151,14 @@ export const machineHandlers: Record<string, (input: never) => unknown> = {
 			},
 		] satisfies Machine[],
 	}),
+	"machines/browserChat": (input: { tediId: string | null }) => {
+		const tedi = TEDIS.find(({ id }) => id === input.tediId) ?? TEDIS[0]!;
+		return {
+			organization: "local",
+			chat: "a".repeat(64),
+			tedi: { id: tedi.id, name: tedi.displayName ?? tedi.name },
+		};
+	},
 	"machines/listDevices": () => ({
 		devices: LOCAL_LINKED_MACS.map((device) => ({ ...device })),
 	}),
