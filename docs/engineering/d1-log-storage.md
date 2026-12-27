@@ -438,8 +438,9 @@ The same tick measures both databases through D1's own
 (`ops_alert_state` plus `sendOpsAlert`, the platform-health path) when the
 logs database reaches 6 GB. The alert is the rotation trigger: create the next logs database, apply the logs
 schema, rebind `LOGS_DB`, and keep the old database bound as `LOGS_DB_<n>`
-so merged readers still query it. R2 is the permanent archive, not the SQL
-read path. Plan rotation before the alert threshold when enabling a backlog.
+so merged readers still query it. R2 is the permanent archive. It becomes the
+read path of a sealed database that is
+[retired from reads](#retire-a-sealed-database-from-reads). Plan rotation before the alert threshold when enabling a backlog.
 It re-pages when the size crosses the next 0.25 GB and pages once
 more on recovery. The cron receipt carries `d1LogsSizeMb`.
 
@@ -469,7 +470,7 @@ Steps, in order:
    each database's `tedix_logs_migrations` ledger
    (`packages/db/logs-db/wrangler.jsonc` is the example config). The operator's
    release pipeline (Ship) applies pending logs migrations to `LOGS_DB` and every
-   `LOGS_DB_<n>`, one database at a time, in its serialized migration step before
+   `LOGS_DB_<n>` and `DELETION_LOGS_DB_<n>`, one database at a time, in its serialized migration step before
    any Worker deploys. A commit under that directory is a migration commit, and
    every api release checks the logs ledgers, so a newly bound database is
    migrated before the api deploys against it. It refuses a ledger that does
@@ -527,6 +528,30 @@ the writer past 6 GB:
    bindings are installed. Read the engine's own `d1.retention.run` and
    `last_report` records for moved/deleted counts and errors. Production row
    counts and historical read acceptance are separate lead-session checks.
+
+## Retire a sealed database from reads
+
+A sealed database can leave the readers once every table they use is in the R2
+archive (`packages/db/scripts/sealed-log-archive.ts` builds and verifies it).
+Rename its binding from `LOGS_DB_<n>` to `DELETION_LOGS_DB_<n>`; do not delete
+the binding or the database.
+
+- Readers match only `LOGS_DB*`, so the new name takes the database out of
+  every query. The archive reader skips a partition while its database is
+  bound under a reader name, so rows are never counted twice and the rename is
+  what switches readers to the archive.
+- Deletion of an organization or a tedi still erases rows in the database. It
+  refuses a deletion-only binding whose partition is not sealed.
+- Requests, crons, queues, workflows and kernel work all attach the archive
+  (`apps/api/src/services/api-log-archive.ts`). A reader of `partitions` that
+  ignores `archives` loses the old rows, so check for one first.
+- A lookup by trace, execution or app ID scans only the newest archived rows
+  and says from which date it searched.
+- Before the rename, compare the database's Time Travel bookmark with the one
+  taken for the archive snapshot. A later write is not in the archive.
+
+The rename needs the same `Ops-Overlay` pair as a rotation. The way back is the
+old name in both places; no data moves either way.
 
 ## Call-cost reader boundary
 

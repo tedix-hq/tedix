@@ -592,15 +592,16 @@
 					"remote": false,
 				},
 				{
-					// Earlier logs database, kept for reads after a rotation.
-					"binding": "LOGS_DB_1",
+					// Sealed logs database whose rows are read from the R2 archive.
+					// Only an organization or tedi deletion still opens it.
+					"binding": "DELETION_LOGS_DB_1",
 					"database_name": "public-installation-logs",
 					"database_id": "00000000-0000-0000-0000-000000000002",
 					"remote": false,
 				},
 				{
-					// Earlier logs database, kept for reads after a rotation.
-					"binding": "LOGS_DB_2",
+					// Sealed logs database, opened by deletions only, as above.
+					"binding": "DELETION_LOGS_DB_2",
 					"database_name": "public-installation-logs",
 					"database_id": "00000000-0000-0000-0000-000000000003",
 					"remote": false,

@@ -282,12 +282,17 @@ export function buildSelfhostProfile(
 				`Hyperdrive ${name} connects to the Postgres address the operator gives, without pooling or a query cache`,
 			);
 		}
-		for (const database of asArray(source.d1_databases))
+		for (const database of asArray(source.d1_databases)) {
+			const name = String(database.binding);
+			// Sealed databases of Tedix Cloud's own history. A new installation
+			// has none, and deletion refuses one that is not sealed.
+			if (name.startsWith("DELETION_LOGS_DB_")) continue;
 			bindings.push({
-				name: String(database.binding),
+				name,
 				type: "d1",
-				database: String(database.database_id ?? database.binding),
+				database: String(database.database_id ?? name),
 			});
+		}
 		for (const namespace of asArray(source.kv_namespaces))
 			bindings.push({
 				name: String(namespace.binding),
