@@ -8,7 +8,7 @@ import {
 describe("installation revocation proof", () => {
 	it("accepts an expired signed installation proof but rejects forged authority", async () => {
 		const { privateKey, publicKey } = await generateKeyPair("RS256");
-		const issuer = "https://auth.example.test/v1/apps/agentic/project/server";
+		const issuer = "https://api.descope.com/v1/apps/agentic/project/server";
 		const audience = "https://connect.example.test/mcp";
 		const sign = (aud = audience, key = privateKey) =>
 			new SignJWT({
@@ -31,10 +31,10 @@ describe("installation revocation proof", () => {
 			if (String(url).endsWith("/.well-known/openid-configuration"))
 				return Response.json({
 					issuer,
-					jwks_uri: "https://auth.example.test/keys",
-					revocation_endpoint: "https://auth.example.test/revoke",
+					jwks_uri: "https://api.descope.com/keys",
+					revocation_endpoint: "https://api.descope.com/revoke",
 				});
-			expect(String(url)).toBe("https://auth.example.test/keys");
+			expect(String(url)).toBe("https://api.descope.com/keys");
 			return Response.json(keys);
 		}) as typeof fetch;
 		const env = {

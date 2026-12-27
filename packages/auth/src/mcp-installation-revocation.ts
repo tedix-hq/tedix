@@ -16,8 +16,9 @@ export async function verifyMcpRevocationProof(
 	input: { accessToken: string; resourceUrl: string; mcpServerId: string },
 	fetcher: typeof fetch = fetch,
 ) {
+	// Agent tokens name this issuer even when sign-in uses a custom domain.
 	const discoveryUrl = buildDescopeMcpDiscoveryUrl({
-		baseUrl: env.DESCOPE_BASE_URL ?? DESCOPE_MANAGEMENT_BASE_URL,
+		baseUrl: DESCOPE_MANAGEMENT_BASE_URL,
 		projectId: env.DESCOPE_PROJECT_ID,
 		resourceId: input.mcpServerId,
 	});
