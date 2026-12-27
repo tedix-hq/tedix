@@ -1440,6 +1440,16 @@ describe("dispatcher admission", () => {
 			expect(
 				await settles(new CliReadError("NOT_READY: The proof is refused.")),
 			).toEqual([proven, { outcome: "failed", settlement: undefined }]);
+			// Left retained, this refusal let the Attempt expire with no reason.
+			expect(
+				await settles(
+					new CliReadError(
+						"MCP tool error: FORBIDDEN: Recovered commits require custody",
+						"FORBIDDEN",
+						403,
+					),
+				),
+			).toContainEqual({ outcome: "failed", settlement: undefined });
 		},
 	);
 	it("stops before admission when the owner revises Work during preparation, then admits the new revision", async () => {

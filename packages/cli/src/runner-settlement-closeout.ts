@@ -304,11 +304,14 @@ export async function closeoutAttempt(
 			host.leases.missingSession(receipt);
 			return;
 		}
+		// A custody refusal repeats on every retry, so a retained settlement
+		// only lets the Attempt expire without its reason (26-27 Dec 2026).
 		if (
 			!settled &&
-			(receipt.laneResult || ownerUpdateRefusal(error)) &&
 			error instanceof CliReadError &&
-			/\bNOT_READY:/.test(error.message)
+			(error.message.includes("Recovered commits require custody") ||
+				((receipt.laneResult || ownerUpdateRefusal(error)) &&
+					/\bNOT_READY:/.test(error.message)))
 		)
 			throw new LaneResultRefusedError(
 				[resultRefusalReason(error.message), task.unmeasured]
