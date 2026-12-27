@@ -1,13 +1,18 @@
-import { auditEvents, memoryFacts } from "@tedix/db/schema-pg/core";
+import { auditEvents, memoryFacts, tedis } from "@tedix/db/schema-pg/core";
 import { migratedCoreFixture } from "../../../test/core-postgres";
+import { CLEF_FLASH_MODEL } from "@tedix/api-contract/constants/model-ids";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
 	recordLearningInteraction,
 	listOwnerLearningInteractionsPage,
 } from "@tedix/db/queries/learning-interactions";
+import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
+import { createCoreStore } from "@tedix/db/core-store/client";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
+import { mineLearningFeed } from "../../services/learning-feed-miner";
+import type { LessonRouter } from "../../services/learning-feed-routing";
 import type { BaseContext } from "../orpc";
 import { learningFeedbackContractRouter } from "./learning-feedback";
 
@@ -218,4 +223,96 @@ describe("decision learning authority and correction", () => {
 			).rows,
 		).toEqual([{ id: "automatic" }]);
 	});
+
+	it.each(["finishes first", "saves at the same moment"])(
+		"saves one lesson when a second run starts during routing and %s",
+		async (order) => {
+			const f = await fixture();
+			// The production client, so the two runs meet only in the database.
+			const other = await createCoreStore({ CORE_DATABASE_URL: f.core.url });
+			onTestFinished(other.close);
+			// A run logs its failure instead of throwing; neither may fail here.
+			const failures = vi.spyOn(console, "error");
+			onTestFinished(() => failures.mockRestore());
+			await getOrCreateDomain(f.db, { organizationId: ORG }, "operations");
+			await f.db.insert(tedis).values({
+				runtimeProfileId: "fixture-runtime",
+				id: "shared-tedi",
+				organizationId: ORG,
+				name: "Shared tedi",
+				slug: "shared-tedi",
+				scope: "organization",
+			});
+			for (const n of [1, 2])
+				await recordLearningInteraction(f.db, {
+					organizationId: ORG,
+					actorType: "user",
+					actorId: "river",
+					clientEventId: `deploy-${n}`,
+					eventKind: "answered",
+					scopeKind: "organization",
+					scopeId: ORG,
+					surface: "decision_capture",
+					targetType: "work_interaction",
+					targetId: `deploy-${n}`,
+					occurredAt: new Date(Date.now() - n * 60_000).toISOString(),
+					metadata: {
+						scope: { repo: "harbor", harness: "codex", topic: "deploy" },
+						answer: `Answer ${n}: wait until Monday morning, please.`,
+					},
+				});
+			// Slow enough that both saves are open at once unless one waits.
+			await f.core.engine.exec(`
+				CREATE FUNCTION slow_insert() RETURNS trigger LANGUAGE plpgsql AS
+					$$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$;
+				CREATE TRIGGER slow_insert BEFORE INSERT ON memory_facts
+					FOR EACH ROW EXECUTE FUNCTION slow_insert();`);
+			const noOwner: Awaited<ReturnType<LessonRouter>> = {
+				status: "personal",
+				tediId: null,
+				probability: null,
+				choiceTediId: null,
+				model: CLEF_FLASH_MODEL,
+			};
+			let second: ReturnType<typeof mineLearningFeed> | undefined;
+			const first = await mineLearningFeed(f.db, {
+				orgId: ORG,
+				route: async () => {
+					await new Promise<void>((routing, reject) => {
+						second = mineLearningFeed(other.db, {
+							orgId: ORG,
+							route: async () => {
+								routing();
+								return noOwner;
+							},
+						});
+						second.catch(reject);
+					});
+					if (order === "finishes first") await second;
+					return noOwner;
+				},
+			});
+			const results = [first, await second!];
+
+			expect(failures).not.toHaveBeenCalled();
+			expect(results.map((r) => r.factsWritten).sort()).toEqual([0, 1]);
+			expect(
+				(await f.db.select().from(memoryFacts)).map((fact) => [
+					fact.topicKey,
+					fact.reviewStatus,
+					fact.archivedAt,
+					fact.validTo,
+					fact.metadata?.producer,
+				]),
+			).toEqual([
+				[
+					"learning-feed:decision:harbor:codex:deploy",
+					"confirmed",
+					null,
+					null,
+					"learning-feed",
+				],
+			]);
+		},
+	);
 });

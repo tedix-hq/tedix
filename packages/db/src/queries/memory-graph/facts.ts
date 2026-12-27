@@ -8,8 +8,18 @@ import type {
 	MemoryFactType,
 	MemoryFeedbackSignal,
 } from "@tedix/api-contract/constants/enums";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	getColumns,
+	isNull,
+	notExists,
+	sql,
+} from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { jsonParameter } from "../../core-store/pg-sql";
 
 import type {
 	FactVisibility,
@@ -123,6 +133,82 @@ export async function createFact(
 	}
 	const [created] = await db.insert(memoryFacts).values(fact).returning();
 	if (!created) throw new Error(`Failed to create fact: ${fact.id}`);
+	await recordOwnerInstructionEdges(db, created);
+	await recordChange?.(created);
+	return created;
+}
+
+/**
+ * Create a fact unless another current one already has its source hash; null
+ * when one does. `replacedIds` are the facts this one takes the place of, which
+ * may hold the same words. The check and the insert share one transaction and
+ * a lock on the hash, so of two overlapping runs only the first saves.
+ */
+export async function createFactOnce(
+	db: DbClient,
+	fact: NewMemoryFact & TenantScope & { sourceHash: string },
+	replacedIds: string[],
+	recordChange?: FactChangeRecorder,
+): Promise<MemoryFact | null> {
+	const { organizationId } = normalizeTenantScope(fact);
+	if (
+		recordChange?.reserve &&
+		(await recordChange.reserve(organizationId, 1)) === 0
+	) {
+		throw new FactChangeBudgetExceeded(organizationId);
+	}
+	const row: NewMemoryFact = { ...fact, organizationId };
+	// INSERT…SELECT needs typed values; columns left out keep their defaults.
+	const values = Object.fromEntries(
+		Object.entries(getColumns(memoryFacts)).flatMap(([key, column]) => {
+			const value = row[key as keyof NewMemoryFact];
+			if (value === undefined) return [];
+			const typed =
+				key === "metadata" && value !== null
+					? jsonParameter(value)
+					: sql`${value}::${sql.raw(column.getSQLType())}`;
+			return [[key, typed.as(column.name)]];
+		}),
+	);
+	const sameWords = db
+		.select({ id: memoryFacts.id })
+		.from(memoryFacts)
+		.where(
+			and(
+				eq(memoryFacts.organizationId, organizationId),
+				eq(memoryFacts.sourceHash, fact.sourceHash),
+				isNull(memoryFacts.archivedAt),
+				isNull(memoryFacts.validTo),
+				sql`${memoryFacts.id} <> ALL(${sql.param(replacedIds)}::text[])`,
+			),
+		);
+	const lockKey = JSON.stringify([
+		"memory-fact-source-hash",
+		organizationId,
+		fact.sourceHash,
+	]);
+	// Lock in a statement of its own: the insert then takes its READ COMMITTED
+	// snapshot after the other run has committed.
+	const [, inserted] = await db.batch([
+		db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.as(
+					"fact_lock",
+				),
+			})
+			.from(sql`(select 1) as fact_lock_scope`),
+		db
+			.insert(memoryFacts)
+			.select(
+				db
+					.select(values as never)
+					.from(sql`(select 1) as new_fact`)
+					.where(notExists(sameWords)) as never,
+			)
+			.returning(),
+	]);
+	const [created] = inserted;
+	if (!created) return null;
 	await recordOwnerInstructionEdges(db, created);
 	await recordChange?.(created);
 	return created;

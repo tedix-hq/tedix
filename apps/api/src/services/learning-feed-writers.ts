@@ -14,7 +14,7 @@ import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import { invalidateFact } from "@tedix/db/queries/memory-graph/fact-lifecycle";
 import {
-	createFact,
+	createFactOnce,
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
 	updateFact,
@@ -239,7 +239,6 @@ export async function writeDecisionLessons(
 			}
 		}
 		const tediId = routing?.status === "routed" ? routing.tediId : null;
-		if (tediId) result.factsRoutedToTedi++;
 		const learningFeed: LearningFeedFactMetadata = {
 			...lesson.metadata,
 			...(routing ? { routing } : {}),
@@ -282,7 +281,8 @@ export async function writeDecisionLessons(
 		});
 		const factId = crypto.randomUUID();
 		const now = new Date().toISOString();
-		const created = await createFact(
+		// Another run may have saved the same lesson while this one was routing.
+		const created = await createFactOnce(
 			db,
 			{
 				id: factId,
@@ -317,16 +317,19 @@ export async function writeDecisionLessons(
 				metadata: toJsonRecord(mergeBrainWriteMetadata(metadata, quality)),
 				accessCount: 0,
 			},
+			replaced.map((old) => old.id),
 			backgroundOrganizationMemoryRecorder(db, "learning-feed-miner", "create"),
 		).catch((error: unknown) => {
-			if (error instanceof FactChangeBudgetExceeded) return null;
+			if (error instanceof FactChangeBudgetExceeded) return "budget" as const;
 			throw error;
 		});
-		if (created === null) {
+		if (created === "budget") {
 			result.budgetHit = true;
 			return;
 		}
+		if (!created) continue;
 		result.factsWritten++;
+		if (tediId) result.factsRoutedToTedi++;
 		for (const old of replaced) {
 			await invalidateFact(
 				db,

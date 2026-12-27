@@ -28,7 +28,7 @@ vi.mock("@tedix/db/queries/memory-graph/fact-lifecycle", () => ({
 	invalidateFact: vi.fn(async () => undefined),
 }));
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
-	createFact: vi.fn(async () => ({})),
+	createFactOnce: vi.fn(async () => ({})),
 	findCurrentFactsByTopicKey: vi.fn(async () => []),
 	findFactBySourceHash: vi.fn(async () => undefined),
 	updateFact: vi.fn(async () => undefined),
@@ -62,7 +62,7 @@ vi.mock("@tedix/db/queries/read-marks", () => ({
 
 import { listLearningInteractionsForReflection } from "@tedix/db/queries/learning-interactions";
 import {
-	createFact,
+	createFactOnce,
 	findCurrentFactsByTopicKey,
 } from "@tedix/db/queries/memory-graph/facts";
 import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
@@ -186,7 +186,7 @@ describe("mineLearningFeed", () => {
 			event("e3", { topic: "release" }),
 			event("e4", { topic: "release" }),
 		);
-		vi.mocked(createFact).mockRejectedValueOnce(
+		vi.mocked(createFactOnce).mockRejectedValueOnce(
 			new FactChangeBudgetExceeded("org-1"),
 		);
 		const distill = vi.fn(async () => null);
@@ -220,8 +220,8 @@ describe("mineLearningFeed", () => {
 			expect.any(String),
 		);
 		expect(route).not.toHaveBeenCalled();
-		expect(createFact).toHaveBeenCalledOnce();
-		expect(vi.mocked(createFact).mock.calls[0]![1]).toMatchObject({
+		expect(createFactOnce).toHaveBeenCalledOnce();
+		expect(vi.mocked(createFactOnce).mock.calls[0]![1]).toMatchObject({
 			organizationId: "org-1",
 			tediId: null,
 			metadata: { learningFeed: { evidenceEventIds: ["e4", "e1"] } },
@@ -242,20 +242,20 @@ describe("mineLearningFeed", () => {
 		mockDecisions(sent("e1"), sent("e4"));
 		await mineLearningFeed(db, { orgId: "org-1" });
 
-		expect(createFact).not.toHaveBeenCalled();
+		expect(createFactOnce).not.toHaveBeenCalled();
 	});
 
 	it("does not write a second lesson for decisions already covered by an active lesson", async () => {
 		mockDecisions(event("e1"), event("e4"));
 		await mineLearningFeed(db, { orgId: "org-1" });
 
-		const savedLesson = vi.mocked(createFact).mock.calls[0]![1];
+		const savedLesson = vi.mocked(createFactOnce).mock.calls[0]![1];
 		vi.mocked(findCurrentFactsByTopicKey).mockResolvedValue([
-			savedLesson as Awaited<ReturnType<typeof createFact>>,
+			savedLesson as Awaited<ReturnType<typeof createFactOnce>>,
 		]);
 		await mineLearningFeed(db, { orgId: "org-1" });
 
-		expect(createFact).toHaveBeenCalledOnce();
+		expect(createFactOnce).toHaveBeenCalledOnce();
 	});
 
 	it("keeps the quoted lesson and evidence when every distilled rule lacks sources", async () => {
@@ -265,8 +265,8 @@ describe("mineLearningFeed", () => {
 			distill: async () => [{ rule: "Unsupported rule", sources: [] }],
 		});
 
-		expect(createFact).toHaveBeenCalledOnce();
-		expect(vi.mocked(createFact).mock.calls[0]![1]).toMatchObject({
+		expect(createFactOnce).toHaveBeenCalledOnce();
+		expect(vi.mocked(createFactOnce).mock.calls[0]![1]).toMatchObject({
 			content: expect.stringContaining(decisionAnswer),
 			metadata: { learningFeed: { evidenceEventIds: ["e4", "e1"] } },
 		});
@@ -283,7 +283,7 @@ describe("mineLearningFeed", () => {
 			],
 		});
 
-		const fact = vi.mocked(createFact).mock.calls[0]![1];
+		const fact = vi.mocked(createFactOnce).mock.calls[0]![1];
 		expect(fact.content).toContain("Wait until Monday to deploy");
 		expect(fact.content).not.toContain("Unsupported rule");
 		expect(fact.metadata).toMatchObject({
