@@ -106,7 +106,7 @@ export async function resolveCmsExternalAgent(
 				},
 			},
 		);
-		const ceiling = externalAgentScopeCeiling(resolved.principal.metadata);
+		const ceiling = externalAgentScopeCeiling(resolved.principal);
 		const scopes = CMS_AGENT_SCOPES.filter(
 			(scope) =>
 				claims.scopes.includes(scope) &&

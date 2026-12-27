@@ -170,6 +170,14 @@ describe("legacy clean-up preflight reports", () => {
 			eligible: 1,
 		});
 		expect(
+			identity.rows.filter((row) =>
+				String(row.check).startsWith("active members by kind"),
+			),
+		).toMatchObject([
+			{ kind: "human", members: 4, withoutUserId: 2, linkableByIdentity: 0 },
+			{ kind: "tedi", members: 3, userIdWithoutActiveIdentity: 0 },
+		]);
+		expect(
 			byCheck(memory.rows, "memory_facts matching the orchard"),
 		).toMatchObject({ facts: 2, unarchived: 1, unsuffixed: 1, suffixed: 1 });
 		expect(cmsDocs.rows).toMatchObject([

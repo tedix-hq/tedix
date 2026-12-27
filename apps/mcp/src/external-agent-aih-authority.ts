@@ -22,6 +22,7 @@ export interface ResolvedExternalAgentSessionAuth {
 		key: string;
 		displayName: string;
 		status: "active";
+		credentialBindingType: string;
 		metadata?: Record<string, unknown>;
 	};
 	session: {
@@ -95,7 +96,7 @@ export async function resolveExternalAgentSessionAuth(
 			"External-agent session validation returned mismatched identity",
 		);
 	}
-	const ceiling = externalAgentScopeCeiling(resolved.principal.metadata);
+	const ceiling = externalAgentScopeCeiling(resolved.principal);
 	const envelope = clientRecordId.startsWith("session:")
 		? (resolved.credentialScopes ?? [])
 		: (registeredScopes ?? []);

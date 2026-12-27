@@ -170,6 +170,9 @@ Coding agents open an immutable Agent-Session at the MCP gateway's no-store
   `metadata.allowedScopes` is an upper bound, and escalation fails rather than
   being intersected. The gateway never takes the organization from the request
   body. Suspending the principal is the stop switch.
+- Every principal needs a `metadata.allowedScopes` ceiling to act through MCP or
+  CMS; a missing one is refused. Only `owner_user`, bounded by its owner's own
+  sign-in, may have none.
 - An owner/admin may end an abandoned session with
   `retire_abandoned_external_agent_session`. It refuses active Attempts, ends the
   session, deletes any legacy Descope MCP clients, revokes the D1 credential rows, and

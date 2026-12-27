@@ -25,14 +25,16 @@ describe("external-agent enrollment ceiling", () => {
 		).toBe(true);
 	});
 
-	it("preserves legacy principals and denies missing or malformed cloud ceilings", () => {
-		expect(externalAgentScopeCeiling({})).toBeUndefined();
-		expect(externalAgentScopeCeiling({ allowedScopes: [] })).toEqual([]);
-		expect(() =>
-			externalAgentScopeCeiling({ platform: "codex-cloud" }),
-		).toThrow();
-		expect(() =>
-			externalAgentScopeCeiling({ allowedScopes: "mcp:work.read" }),
-		).toThrow();
+	it("fails closed without a ceiling except for owner_user", () => {
+		const ceiling = (
+			metadata: Record<string, unknown>,
+			credentialBindingType = "aih_m2m",
+		) => externalAgentScopeCeiling({ credentialBindingType, metadata });
+		expect(ceiling({}, "owner_user")).toBeUndefined();
+		expect(() => ceiling({})).toThrow();
+		expect(() => ceiling({}, "github_actions_oidc")).toThrow();
+		expect(ceiling({ allowedScopes: [] })).toEqual([]);
+		expect(() => ceiling({ platform: "codex-cloud" }, "owner_user")).toThrow();
+		expect(() => ceiling({ allowedScopes: "mcp:work.read" })).toThrow();
 	});
 });

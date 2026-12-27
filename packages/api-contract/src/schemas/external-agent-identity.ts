@@ -90,15 +90,28 @@ export const ExternalAgentPrincipalMetadataSchema = z
 		}
 	});
 
-/** Undefined preserves legacy enrollment; malformed or missing cloud ceilings fail closed. */
-export function externalAgentScopeCeiling(
-	metadata: Record<string, unknown> | undefined,
-): string[] | undefined {
-	if (metadata?.platform === undefined && metadata?.allowedScopes === undefined)
+/**
+ * A missing or malformed ceiling fails closed. Only an `owner_user` principal,
+ * bounded by its owner's own sign-in, may have none.
+ */
+export function externalAgentScopeCeiling({
+	credentialBindingType,
+	metadata,
+}: {
+	credentialBindingType: string;
+	metadata?: Record<string, unknown>;
+}): string[] | undefined {
+	if (
+		credentialBindingType === "owner_user" &&
+		metadata?.platform === undefined &&
+		metadata?.allowedScopes === undefined
+	)
 		return undefined;
 	const parsed = ExternalAgentPrincipalMetadataSchema.safeParse(metadata);
 	if (!parsed.success)
 		throw new Error("Invalid external-agent allowedScopes ceiling");
+	if (!parsed.data.allowedScopes)
+		throw new Error("Missing external-agent allowedScopes ceiling");
 	return parsed.data.allowedScopes;
 }
 

@@ -677,6 +677,10 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 					json: {
 						principal: {
 							id: identity.principalId,
+							credentialBindingType: "aih_m2m",
+							metadata: {
+								allowedScopes: ["mcp:work.read", "mcp:work.write"],
+							},
 							organizationId: identity.organizationId,
 						},
 						session: { id: identity.sessionId },
@@ -714,6 +718,10 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 				json: {
 					principal: {
 						id: identity.principalId,
+						credentialBindingType: "aih_m2m",
+						metadata: {
+							allowedScopes: ["mcp:work.read", "mcp:work.write"],
+						},
 						organizationId: identity.organizationId,
 					},
 					session: { id: identity.sessionId },
@@ -776,6 +784,10 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 						json: {
 							principal: {
 								id: identity.principalId,
+								credentialBindingType: "aih_m2m",
+								metadata: {
+									allowedScopes: ["mcp:work.read", "mcp:work.write"],
+								},
 								organizationId: identity.organizationId,
 							},
 							session: { id: identity.sessionId },
@@ -845,6 +857,10 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 				json: {
 					principal: {
 						id: identity.principalId,
+						credentialBindingType: "aih_m2m",
+						metadata: {
+							allowedScopes: ["connections.execute"],
+						},
 						organizationId: identity.organizationId,
 					},
 					session: { id: sessionId },
