@@ -13,6 +13,49 @@ export class AppSourceValidationError extends Error {
 	}
 }
 
+function parseAppModule(code: string) {
+	return parse(code, {
+		ecmaVersion: "latest",
+		sourceType: "module",
+		locations: true,
+	});
+}
+
+/** Only static module sources. A quoted example or comment must stay intact. */
+export function rewriteAppModuleSources(
+	code: string,
+	resolve: (name: string) => string | null,
+) {
+	if (!code.includes("./") && !code.includes("\\")) return code;
+	let program;
+	try {
+		program = parseAppModule(code);
+	} catch {
+		// An incomplete draft still needs its original browser syntax diagnostic.
+		return code;
+	}
+	let output = "";
+	let cursor = 0;
+	for (const node of program.body) {
+		if (
+			node.type !== "ImportDeclaration" &&
+			node.type !== "ExportNamedDeclaration" &&
+			node.type !== "ExportAllDeclaration"
+		)
+			continue;
+		const source = node.source;
+		if (!source || typeof source.value !== "string") continue;
+		const name = resolve(source.value);
+		if (!name) continue;
+		output += code.slice(cursor, source.start) + JSON.stringify(name);
+		// Preserve diagnostic lines for specifiers with escaped line breaks.
+		if (source.loc)
+			output += "\n".repeat(source.loc.end.line - source.loc.start.line);
+		cursor = source.end;
+	}
+	return output + code.slice(cursor);
+}
+
 /** Parse every JavaScript, TypeScript, and TSX file, including unlinked files. */
 export function validateAppModuleSyntax(files: Record<string, string>) {
 	for (const [path, source] of Object.entries(files)) {
@@ -24,11 +67,7 @@ export function validateAppModuleSyntax(files: Record<string, string>) {
 			continue;
 		try {
 			const compiled = transpileAppModule(path, source);
-			parse(compiled, {
-				ecmaVersion: "latest",
-				sourceType: "module",
-				locations: true,
-			});
+			parseAppModule(compiled);
 		} catch (error) {
 			const syntax = error as SyntaxError & {
 				loc?: { line: number; column: number };

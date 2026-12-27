@@ -1,3 +1,4 @@
+import { rewriteAppModuleSources } from "@tedix/api-contract/utils/app-source-validation";
 import {
 	APP_RUNTIME_CLIENT_MODULE,
 	APP_RUNTIME_SERVER_MODULE,
@@ -17,11 +18,6 @@ function encodeGadgetModuleDataUrl(path: string, code: string): string {
 	}
 	return `data:text/javascript;base64,${btoa(binary)}`;
 }
-
-// Matches static `import ... from "./x"` / `import "./x"` / `export ... from "./x"`
-// on single or multi-line declarations without altering line counts.
-const STATIC_FROM_SPECIFIER =
-	/(\b(?:import|export)\s+(?:[^"'`]*?\s+from\s+)?)(["'])(\.\/[^"'\r\n]+)\2/g;
 
 function normalizeRelativeFile(spec: string): string | null {
 	if (!spec.startsWith("./")) return null;
@@ -57,7 +53,12 @@ function resolveCandidateModule(
 		candidates.push(`${requested}.tsx`, `${requested}.ts`, `${requested}.js`);
 	}
 	for (const candidate of candidates) {
-		if (!Object.hasOwn(files, candidate)) continue;
+		if (
+			candidate === APP_RUNTIME_SERVER_MODULE ||
+			candidate === "server.ts" ||
+			!Object.hasOwn(files, candidate)
+		)
+			continue;
 		const raw = files[candidate]!;
 		if (candidate.endsWith(".json")) {
 			let parsed: unknown = raw;
@@ -130,20 +131,17 @@ export function prepareGadgetUiBundle(
 	while (queue.length > 0) {
 		const current = queue.shift()!;
 		collectBuiltins(current.code);
-		const rewritten = current.code.replace(
-			STATIC_FROM_SPECIFIER,
-			(full, prefix: string, quote: string, spec: string) => {
-				const target = normalizeRelativeFile(spec);
-				if (!target) return full;
-				const resolved = resolveCandidateModule(files, target);
-				if (!resolved) return full;
-				if (!visited.has(resolved.key)) {
-					visited.add(resolved.key);
-					queue.push({ path: target, code: resolved.code });
-				}
-				return `${prefix}${quote}${resolved.key}${quote}`;
-			},
-		);
+		const rewritten = rewriteAppModuleSources(current.code, (spec) => {
+			const target = normalizeRelativeFile(spec);
+			if (!target) return null;
+			const resolved = resolveCandidateModule(files, target);
+			if (!resolved) return null;
+			if (!visited.has(resolved.key)) {
+				visited.add(resolved.key);
+				queue.push({ path: target, code: resolved.code });
+			}
+			return resolved.key;
+		});
 		if (current.isEntry) {
 			rewrittenEntry = rewritten;
 		} else {
