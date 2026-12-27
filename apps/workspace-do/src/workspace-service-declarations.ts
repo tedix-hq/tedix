@@ -322,7 +322,7 @@ interface Machine {
   /**
    * input by tool: read_file {path, startLine?, endLine?, workspace?, folder?} where path is inside the selected
    * location, on main if omitted, or under the home folder ("~/..."); list_folder {path} under the home folder;
-   * run_review {question, material} asks Claude for a second opinion without tools. Read a pending result with read({callId}).
+   * run_review {question, material} asks Claude for a second opinion without tools. When reviewContinuation is true this chat receives the result automatically. Do not poll.
    * search_code {pattern, pathPrefix?, maxResults?, workspace?};
    * list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?} (literal test name, file or revision); read_runner_state {minutes?, event?, needle?}; read_health {}; read_deployed_commits {}; read_ship_owed {}; read_storage {};
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};

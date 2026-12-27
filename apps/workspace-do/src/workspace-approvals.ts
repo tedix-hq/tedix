@@ -372,16 +372,18 @@ export function createWorkspaceApprovals(host: Host) {
 						? staged.title
 						: undefined;
 				const value = outcome.outcome?.ok ? outcome.outcome.value : null;
-				const checkoutWillContinue =
+				const machineWillContinue =
 					approval.binding === "machine" &&
 					typeof value === "object" &&
 					value !== null &&
-					"checkoutContinuation" in value &&
-					value.checkoutContinuation === true;
+					(("checkoutContinuation" in value &&
+						value.checkoutContinuation === true) ||
+						("reviewContinuation" in value &&
+							value.reviewContinuation === true));
 				if (
 					(outcome.unknown && !notifyPiApproval(approval)) ||
 					((!staged || (waitingTurnId && outcome.applied) || failedChange) &&
-						!checkoutWillContinue &&
+						!machineWillContinue &&
 						!commandFollowupOwnsApproval(host.store, approval))
 				) {
 					const conversation = decided.get(approval.conversation_id) ?? {

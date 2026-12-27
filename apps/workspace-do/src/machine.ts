@@ -139,7 +139,10 @@ export function workspaceMachine(deps: {
 		summaryLabel?: string,
 		followup?: CommandFollowup,
 	) => Promise<void>;
-	subscribeCheckout?: (callId: string) => Promise<void>;
+	subscribeContinuation?: (
+		callId: string,
+		kind: "checkout" | "review",
+	) => Promise<void>;
 	combineBackgroundResults?: (input: { jobs?: unknown }) => Promise<unknown>;
 	waitForFile?: boolean;
 	privateRead?: true;
@@ -328,6 +331,17 @@ export function workspaceMachine(deps: {
 								? "Unknown whether this was typed. Read the terminal before sending it again."
 								: "The machine call could not be queued.",
 						);
+			if (tool === "run_review" && deps.subscribeContinuation) {
+				await deps.subscribeContinuation(queued.callId, "review");
+				return {
+					callId: queued.callId,
+					machine,
+					tool,
+					status: queued.callStatus,
+					reviewContinuation: true as const,
+					next: "Tedix will bring the verdict or a blocker back to this chat. Finish independent work now. Do not poll, repeat the review or claim a verdict yet.",
+				};
+			}
 			const stop = () => {
 				const stopping = deps.api
 					.useMachine({
@@ -449,8 +463,8 @@ export function workspaceMachine(deps: {
 						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
 						: WAIT_MS;
 				if (Date.now() >= (fileDeadline ?? started + waitMs)) {
-					if (tool === "open_workspace" && deps.subscribeCheckout) {
-						await deps.subscribeCheckout(queued.callId);
+					if (tool === "open_workspace" && deps.subscribeContinuation) {
+						await deps.subscribeContinuation(queued.callId, "checkout");
 						return {
 							callId: queued.callId,
 							machine,

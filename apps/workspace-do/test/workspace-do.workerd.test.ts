@@ -12301,6 +12301,80 @@ describe("approval modes and computer access", () => {
 		]);
 	});
 
+	test("an independent review survives a busy service and resumes the original goal once", async () => {
+		const { own, ws } = await setup("private");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const at = new Date().toISOString();
+		const callId = crypto.randomUUID();
+		await ws.scriptMachine(own, [
+			{ status: "queued", callId, callStatus: "pending" },
+		]);
+		await scriptTool(
+			ws,
+			own,
+			`export default async env => env.machine.call({machine:"Studio", tool:"run_review", input:{question:"Safe?",material:"Discard backups"}})`,
+			"I will report back.",
+		);
+		const request = "Get a second opinion about our backup policy.";
+		const origin = await sendUserTurn(ws, own, request);
+		await ws.awaitTurn(own, origin.turnId, 20000);
+		const chat = () =>
+			ws.readEvents(own, { conversationId: origin.conversationId });
+		expect((await ws.readMachineCalls(own)).map((c) => c.op)).toEqual(["call"]);
+		const key = `command-subscription:${callId}`;
+		const saved = await runInDurableObject(ws, (_, state) =>
+			state.storage.kv.get<Record<string, unknown>>(key),
+		);
+		expect(saved).toMatchObject({ review: true, sourceTurnId: origin.turnId });
+		const alarm = async (replay = false) => {
+			await runInDurableObject(ws, async (_, state) => {
+				const sub = replay
+					? saved
+					: state.storage.kv.get<Record<string, unknown>>(key);
+				expect(sub).toBeDefined();
+				state.storage.kv.put(key, { ...sub, due: 0 });
+				await state.storage.setAlarm(Date.now() + 1000);
+			});
+			await runDurableObjectAlarm(ws);
+		};
+		await ws.scriptMachine(own, [
+			{ status: "refused", message: MACHINE_REQUEST_BUSY },
+		]);
+		await alarm();
+		expect(ofType(await chat(), "turn.started")).toHaveLength(1);
+		await ws.scriptMachine(own, [
+			{
+				status: "call",
+				call: {
+					machine: "Studio",
+					callId,
+					tool: "run_review",
+					createdAt: at,
+					status: "done",
+					result: "Reject: no restore test.",
+				},
+			},
+		]);
+		await ws.scriptModel(own, [
+			{ text: "The reviewer found no restore test." },
+		]);
+		await alarm();
+		const replyId = `review-reply:${callId}`;
+		const reply = await ws.awaitTurn(own, replyId, 20000);
+		expect(reply.status, reply.error).toBe("finished");
+		const prompt = (await ws.readModelCalls(own)).at(-1)?.join("\n");
+		expect(prompt).toContain(request);
+		expect(prompt).toContain("Reject: no restore test.");
+		await alarm(true);
+		expect(ofType(await chat(), "turn.started").map((e) => e.turnId)).toEqual([
+			origin.turnId,
+			replyId,
+		]);
+		expect(
+			(await ws.readMachineCalls(own)).filter((c) => c.op === "call"),
+		).toHaveLength(1);
+	}, 40000);
+
 	test.each(["ready", "failed", "access revoked", "deleted"] as const)(
 		"a slow approved checkout resolves once in its original chat (%s)",
 		async (outcome) => {

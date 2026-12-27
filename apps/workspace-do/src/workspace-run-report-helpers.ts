@@ -28,6 +28,7 @@ export type CommandSubscription = {
 	due: number;
 	expires: number;
 	checkout?: true;
+	review?: true;
 	/** Stored under the original fixed-read key for existing subscriptions. */
 	readAfter?: CommandFollowup;
 };
