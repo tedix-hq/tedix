@@ -11,6 +11,7 @@ import {
 	workResponseWithFigures,
 } from "@tedix/api-contract/utils/work-billing-notes";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
+import { runReadWithoutFigures } from "@tedix/api-contract/utils/run-billing-figures";
 import { withoutQuotedReads } from "@tedix/api-contract/utils/withheld-billing";
 import {
 	hasPermission,
@@ -339,6 +340,30 @@ export const withQuotedReadsWithheld = base.middleware(
 				};
 	},
 );
+
+/**
+ * For run files and run events, from whichever store they were read. A step
+ * saves what a tool returned, and that can quote a Work note with a figure.
+ * Tedix's own Workers get chat text as it was written, because they hand a
+ * reply on to the person it is for.
+ */
+const withRunFigures = (live: boolean) =>
+	base.middleware(async ({ context, next }) => {
+		const result = await next({ context });
+		if (callerReceivesBillingFigures(context)) return result;
+		const internal =
+			context.authType === "service-binding" &&
+			!context.headers?.has("X-Tedix-Mcp-Tool-Id");
+		return {
+			...result,
+			output: runReadWithoutFigures(result.output, live || internal) as never,
+		};
+	});
+
+export const withRunFiguresWithheld = withRunFigures(false);
+
+/** For the live run stream of a Home chat, which keeps chat text and approvals. */
+export const withToolFiguresWithheld = withRunFigures(true);
 
 /**
  * For the route a runner asked for. Its cost forecast decides whether the run

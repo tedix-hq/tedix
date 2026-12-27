@@ -1,5 +1,5 @@
 import { homeDelegationCompletionEventId } from "../kernel/run-store-delegation-events";
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, withToolFiguresWithheld } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
@@ -39,6 +39,7 @@ import {
 
 export const readRunEventsRoute = authed.readRunEvents
 	.use(AUTHZ.tedisRead)
+	.use(withToolFiguresWithheld)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
 		// Authorize per-conversation BEFORE returning events (mirror readRun):

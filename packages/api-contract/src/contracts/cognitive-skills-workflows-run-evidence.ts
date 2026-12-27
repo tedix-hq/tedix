@@ -313,7 +313,7 @@ export function createSkillWorkflowRunArtifactProcedures() {
 					outcome: z.enum(["pending", "success", "failure"]),
 					attempt: z.number(),
 					createdAt: z.string().nullable().optional(),
-					/** Hex SHA-256 of the stored bytes. Re-hash `content` and compare to prove the evidence was not altered. Null for artifacts written before content-addressing. */
+					/** Hex SHA-256 of the stored bytes. Re-hash `content` and compare to prove the evidence was not altered. Null for artifacts written before content-addressing, and when billing figures were left out of `content` for this caller. */
 					sha256: z.string().nullable().optional(),
 					/** Inline content (string). Null if artifact was spilled to R2 — see `r2Available`. */
 					content: z.string().nullable(),

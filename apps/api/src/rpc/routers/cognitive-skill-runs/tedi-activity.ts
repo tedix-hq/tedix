@@ -2,7 +2,7 @@ import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
 import { resolveSkillRunArtifactContents } from "../../../services/skill-workflow-artifacts";
 import { unavailableTediActivity } from "../../../services/workflow-step-tedi-activity-helpers";
 import { readWorkflowStepTediActivity } from "../../../services/workflow-step-tedi-activity";
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, withRunFiguresWithheld } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
@@ -11,6 +11,7 @@ import { getSkillRunForEnvironment, requireWorkflowRunTedi } from "./shared";
 export const skillsGetWorkflowStepTediActivity =
 	authedSkills.getWorkflowStepTediActivity
 		.use(AUTHZ.tedisRead)
+		.use(withRunFiguresWithheld)
 		.use(withOrg)
 		.handler(async ({ input, context }) => {
 			const orgId = context.organizationId;

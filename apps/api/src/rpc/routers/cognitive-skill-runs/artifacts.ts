@@ -6,7 +6,7 @@ import {
 } from "@tedix/db/queries/skill-run-effects";
 import { type SkillRun } from "@tedix/db/schema/cognitive";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, withRunFiguresWithheld } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
@@ -178,6 +178,7 @@ export const skillsGetRunUsefulness = authedSkills.getRunUsefulness
 
 export const skillsGetRunArtifact = authedSkills.getRunArtifact
 	.use(AUTHZ.tedisRead)
+	.use(withRunFiguresWithheld)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;

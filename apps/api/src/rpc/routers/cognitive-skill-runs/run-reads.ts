@@ -3,7 +3,7 @@ import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
 import { summarizeSkillRunArtifact } from "../../../services/skill-workflow-artifacts";
 import { parseSkillWorkflowRecords } from "../../../services/skill-workflow-inspection";
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, withRunFiguresWithheld } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
@@ -44,6 +44,7 @@ export const skillsRunWorkflowStatus = authedSkills.runWorkflowStatus
 
 export const skillsInspectWorkflowRun = authedSkills.inspectWorkflowRun
 	.use(AUTHZ.tedisRead)
+	.use(withRunFiguresWithheld)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
@@ -147,6 +148,7 @@ export const skillsInspectWorkflowRun = authedSkills.inspectWorkflowRun
 
 export const skillsListWorkflowSteps = authedSkills.listWorkflowSteps
 	.use(AUTHZ.tedisRead)
+	.use(withRunFiguresWithheld)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
@@ -181,6 +183,7 @@ export const skillsListWorkflowSteps = authedSkills.listWorkflowSteps
 
 export const skillsListWorkflowToolCalls = authedSkills.listWorkflowToolCalls
 	.use(AUTHZ.tedisRead)
+	.use(withRunFiguresWithheld)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;

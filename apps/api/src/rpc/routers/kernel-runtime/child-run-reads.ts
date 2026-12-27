@@ -1,4 +1,4 @@
-import { AUTHZ } from "../../orpc-authorization";
+import { AUTHZ, withToolFiguresWithheld } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { attachDelegationRecovery } from "./child-tree-recovery";
 import {
@@ -43,6 +43,7 @@ import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 
 export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 	.use(AUTHZ.tedisRead)
+	.use(withToolFiguresWithheld)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
 		const owner = await getOrganizationTedi(context.db, {

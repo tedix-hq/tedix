@@ -1,3 +1,4 @@
+import { createRouterClient } from "@orpc/server";
 import { execFileSync } from "node:child_process";
 import {
 	mkdtempSync,
@@ -34,7 +35,12 @@ import {
 	readExternalAgentAttributionById,
 	readExternalAgentMcpAttributionBeforeWrite,
 } from "../../../../packages/db/src/queries/external-agent-identity/attribution";
-import { migratedCoreFixture, seedUnchecked } from "../../test/core-postgres";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+	seedUnchecked,
+} from "../../test/core-postgres";
 import {
 	getRunArtifact,
 	listRunArtifacts,
@@ -53,6 +59,7 @@ import {
 	auditDeliveryOutbox,
 	auditMetadataRefs,
 	d1RetentionPolicies,
+	skillRunArtifacts,
 } from "@tedix/db/schema-pg/core";
 import {
 	getRetentionPartitionSpec,
@@ -70,6 +77,10 @@ import {
 import { decodeParquet } from "@tedix/db/utils/parquet";
 import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import type { BaseContext } from "../rpc/orpc";
+import { listEventsRoute } from "../rpc/routers/cognitive-runtime/events";
+import { skillsGetRunArtifact } from "../rpc/routers/cognitive-skill-runs/artifacts";
+import { skillsListWorkflowToolCalls } from "../rpc/routers/cognitive-skill-runs/run-reads";
 import { runD1Retention } from "./d1-retention-archive";
 import { configureApiLogArchive } from "./api-log-archive";
 import {
@@ -841,6 +852,111 @@ it("continues activity, freshness, governance and Home references in the archive
 		"new",
 		"failed",
 	]);
+});
+
+it("withholds quoted billing figures alike from the databases and the archive", async () => {
+	const organizationId = "org-alpha";
+	const path = "epochs/0/steps/x:verify/1/attempts/1/calls/run/1.json";
+	const createdAt = "2026-09-01T00:01:00.000Z";
+	const summary =
+		"Wallet topped up to EUR 77.31. Proof: settled charge USD 0.4177 (4177 credits).\nTests pass.";
+	const content = JSON.stringify({ result: { workItemId: "work", summary } });
+	const { db, engine, bucket, snapshots } = await archiveSealedSources(
+		(sqlite, source) => {
+			if (source !== "source-one") return;
+			sqlite
+				.prepare(
+					"INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, sha256, created_at) VALUES ('file', 'run-1', ?, ?, 'digest', ?)",
+				)
+				.run(path, content, createdAt);
+			sqlite
+				.prepare(
+					"INSERT INTO tedi_runtime_events (id, organization_id, tedi_id, kind, run_id, runtime_backend, payload, created_at) VALUES ('event', ?, 'tedi-1', 'tool.completed', 'run-1', 'custom', ?, ?)",
+				)
+				.run(
+					organizationId,
+					JSON.stringify({ result: summary, usage: { costUsd: 0.4177 } }),
+					createdAt,
+				);
+		},
+		{
+			tables: ["skill_run_artifacts", "tedi_runtime_events"],
+			runOwners: { "run-1": organizationId },
+		},
+	);
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "tedi-1");
+	await seedUnchecked(
+		engine,
+		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, skill_revision)
+		VALUES ('run-1', 'org-alpha', 'skill', 'tedi-1', 'workflow-1', 'production', 1)`,
+	);
+	// Lists of steps and calls read recent runs, which are still in Postgres.
+	await db.insert(skillRunArtifacts).values({
+		id: "recent",
+		runId: "run-1",
+		path: path.replace("1.json", "2.json"),
+		contentInline: content,
+		createdAt,
+	});
+	const sealed = new DatabaseSync(snapshots[0]!, { readOnly: true });
+	onTestFinished(() => sealed.close());
+	const main = postgresClientView(db);
+	const read = async (userRole: string) => {
+		const context = {
+			authType: "user",
+			user: { sub: userRole, roles: [userRole], permissions: [] },
+			userRole,
+			organizationId,
+			db,
+			headers: new Headers(),
+			env: { ENVIRONMENT: "production" },
+			url: new URL("https://api.test/rpc"),
+			rateLimiter: { limit: async () => ({ success: true }) },
+		} as unknown as BaseContext;
+		const client = createRouterClient(
+			{
+				file: skillsGetRunArtifact,
+				calls: skillsListWorkflowToolCalls,
+				events: listEventsRoute,
+			},
+			{ context },
+		);
+		return {
+			file: await client.file({ runId: "run-1", path }),
+			calls: await client.calls({ runId: "run-1" }),
+			events: await client.events({ tediId: "tedi-1", runId: "run-1" }),
+		};
+	};
+	const answers = [];
+	for (const [bindings, archives] of [
+		[{ LOGS_DB_1: createD1Facade(sealed) }, []],
+		[{}, [createR2ParquetLogArchiveSource(bucket)]],
+	] as const) {
+		configureLogStore(db, bindings, archives, main);
+		const [admin, member, viewer] = [
+			await read("admin"),
+			await read("member"),
+			await read("viewer"),
+		];
+		expect(admin.file).toMatchObject({ content, sha256: "digest" });
+		for (const answer of [admin.events, admin.calls])
+			expect(JSON.stringify(answer)).toContain("0.4177");
+		expect(member.file.sha256).toBeNull();
+		expect(member.events.events).toHaveLength(1);
+		for (const answer of [member.file, member.calls, member.events]) {
+			const text = JSON.stringify(answer);
+			expect(text).toContain("[see /usage]");
+			expect(text).toContain("Tests pass.");
+		}
+		expect(JSON.stringify(member)).not.toMatch(/77\.31|4177/);
+		expect(viewer).toEqual(member);
+		answers.push({ admin, member });
+	}
+	expect(answers[1]).toEqual(answers[0]);
+	expect(
+		sealed.prepare("SELECT content_inline FROM skill_run_artifacts").get(),
+	).toEqual({ content_inline: content });
 });
 
 it("opens only the chunks a page, filter, range or exact ID needs", async () => {
