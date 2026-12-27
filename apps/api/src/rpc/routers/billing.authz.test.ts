@@ -656,6 +656,7 @@ describe("own-organization billing authorization", () => {
 	}
 	it("lets a member without billing read see only their own cap", async () => {
 		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+			status: "trial",
 			periodStart: "2026-12-01T00:00:00.000Z",
 			periodEnd: "2027-01-01T00:00:00.000Z",
 			memberCap: 500,
@@ -666,6 +667,7 @@ describe("own-organization billing authorization", () => {
 		});
 		const ctx = context(["os:read"], true);
 		await expect(client(ctx).getMyCredits()).resolves.toEqual({
+			accountStatus: "trial",
 			periodStart: "2026-12-01T00:00:00.000Z",
 			periodEnd: "2027-01-01T00:00:00.000Z",
 			usedCredits: 120,

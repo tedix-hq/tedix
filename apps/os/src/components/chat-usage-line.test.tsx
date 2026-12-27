@@ -20,6 +20,7 @@ it("shows usage and renewal in chat for a member without a credit cap or billing
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-19T00:00:00Z"));
 	const allowance: CreditAllowance = {
+		accountStatus: "active",
 		periodStart: "2026-11-18T00:00:00.000Z",
 		periodEnd: "2026-12-18T00:00:00.000Z",
 		usedCredits: 42,

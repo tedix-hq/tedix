@@ -26,9 +26,10 @@ agent at one Work Item.
 
 Without billing access, you see **Overview** and **Budgets**. Open
 **Overview → Your credits** to check how many credits you used this month
-and when they renew. If you have a monthly cap, you also see how many
-credits you have left. If credits are unavailable for your account, the
-page says so.
+and when they renew. During a trial you see when the trial ends instead,
+because trial credits do not renew. If you have a monthly cap, you also
+see how many credits you have left. If credits are unavailable for your
+account, the page says so.
 
 With billing access, you can see every tab. If you can manage billing,
 **Billing and invoices** also appears at the top right.

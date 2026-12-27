@@ -497,6 +497,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"billing/getCloudflareUsage": () => ({ cloudflare: null }),
 	"billing/getMyCredits": () => ({
+		accountStatus: "active" as const,
 		periodStart: CREDIT_PERIOD_START,
 		periodEnd: CREDIT_PERIOD_END,
 		usedCredits: 1_240,
@@ -504,6 +505,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		remainingCredits: 3_760,
 	}),
 	"billing/getTediCredits": () => ({
+		accountStatus: "active" as const,
 		periodStart: CREDIT_PERIOD_START,
 		periodEnd: CREDIT_PERIOD_END,
 		usedCredits: 2_150,

@@ -5,6 +5,14 @@
 
 import * as z from "zod";
 
+export const BillingAccountStatusSchema = z.enum([
+	"trial",
+	"active",
+	"past_due",
+	"cancelled",
+	"suspended",
+]);
+
 export const CreditCountSchema = z.number().int().nonnegative().safe();
 /** Ceiling for one pay-as-you-go monthly cap: EUR 1,000,000. */
 export const PAY_AS_YOU_GO_MONTHLY_CAP_MAX_MICROS = 1_000_000_000_000;
@@ -131,8 +139,10 @@ export type BillingCredits = z.infer<typeof BillingCreditsSchema>;
  * pool.
  */
 export const CreditAllowanceSchema = z.object({
+	/** Decides what `periodEnd` means: a trial ends then and renews nothing. */
+	accountStatus: BillingAccountStatusSchema,
 	periodStart: z.string(),
-	/** When the cap renews: the end of the current billing period. */
+	/** The end of the current billing period, when an active plan's cap renews. */
 	periodEnd: z.string(),
 	/** Credits used this period, including credits held by running work. */
 	usedCredits: CreditCountSchema,

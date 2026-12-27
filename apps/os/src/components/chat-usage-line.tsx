@@ -50,7 +50,7 @@ function conversationUsageText(usage: AllowanceUsage): string {
  * access for the monthly total, stays hidden until something has settled (or
  * below `MIN_PERCENT`), and never shows a guess while a read is pending or
  * failed. Without billing read access, the toolbar shows the member's own
- * credit usage or remaining allowance and when it renews.
+ * credit usage or remaining allowance and when it renews or ends.
  */
 export function ConversationUsageRing({
 	conversationId,

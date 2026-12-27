@@ -185,35 +185,45 @@ describe("Billing access", () => {
 });
 
 describe("Usage costs", () => {
-	it("shows personal credits without exposing cached organization usage to a member", () => {
-		const client = new QueryClient();
-		authority.permissions = [];
-		client.setQueryData(
-			osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
-				.queryKey,
-			usage,
-		);
-		client.setQueryData(myCreditsQueryOptions().queryKey, {
-			periodStart: "2099-01-01T00:00:00Z",
-			periodEnd: "2099-02-01T00:00:00Z",
-			usedCredits: 30,
-			remainingCredits: 70,
-			capCredits: 100,
-		});
-		const html = renderToStaticMarkup(
-			<QueryClientProvider client={client}>
-				<ComputePage />
-			</QueryClientProvider>,
-		);
-		client.clear();
-		const body = new DOMParser().parseFromString(html, "text/html").body;
-		expect(body.textContent).toContain("30 credits used");
-		expect(body.textContent).toContain("70 credits left");
-		expect(body.textContent).toContain("Renews");
-		expect(body.textContent).not.toMatch(
-			/Budgets|Providers|Models|Billing and invoices|Usage metric/,
-		);
-	});
+	it.each([
+		["trial", "Trial ends February 1"],
+		["active", "Renews February 1, 2099"],
+		["cancelled", "Period ends February 1, 2099"],
+	] as const)(
+		"shows a member of a %s organization only their own credits",
+		(accountStatus, periodLabel) => {
+			const client = new QueryClient();
+			authority.permissions = [];
+			client.setQueryData(
+				osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
+					.queryKey,
+				usage,
+			);
+			client.setQueryData(myCreditsQueryOptions().queryKey, {
+				accountStatus,
+				periodStart: "2099-01-01T00:00:00Z",
+				periodEnd: "2099-02-01T00:00:00Z",
+				usedCredits: 30,
+				remainingCredits: 70,
+				capCredits: 100,
+			});
+			const html = renderToStaticMarkup(
+				<QueryClientProvider client={client}>
+					<ComputePage />
+				</QueryClientProvider>,
+			);
+			client.clear();
+			const body = new DOMParser().parseFromString(html, "text/html").body;
+			expect(body.textContent).toContain("30 credits used");
+			expect(body.textContent).toContain("70 credits left");
+			expect(body.textContent).toContain(periodLabel);
+			if (accountStatus !== "active")
+				expect(body.textContent).not.toMatch(/renew/i);
+			expect(body.textContent).not.toMatch(
+				/Budgets|Providers|Models|Billing and invoices|Usage metric/,
+			);
+		},
+	);
 
 	it("guards the Budgets deep link and clears it when billing access is revoked", async () => {
 		expect(sidebarPageAt("usage", "budgets")).toBe("usage");
@@ -242,6 +252,7 @@ describe("Usage costs", () => {
 			client.setQueryData(queryKey, { data: [] });
 		client.setQueryData(usageOptions.queryKey, usage);
 		client.setQueryData(myCreditsQueryOptions().queryKey, {
+			accountStatus: "active",
 			periodStart: "2099-01-01T00:00:00Z",
 			periodEnd: "2099-02-01T00:00:00Z",
 			usedCredits: 0,

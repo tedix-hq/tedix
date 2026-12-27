@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import {
+	BillingAccountStatusSchema,
 	BillingCreditsSchema,
 	CreditCountSchema,
 	CreditRefusalCodeSchema,
@@ -86,7 +87,7 @@ export type PortalResponse = z.infer<typeof PortalResponseSchema>;
 
 export const BillingServiceCreditSnapshotSchema = z.object({
 	serviceKey: z.enum(["seo", "web_search"]),
-	status: z.enum(["trial", "active", "past_due", "cancelled", "suspended"]),
+	status: BillingAccountStatusSchema,
 	planVersionId: z.string(),
 	periodStart: z.string(),
 	periodEnd: z.string(),
@@ -251,7 +252,7 @@ export type BillingDailyUsage = z.infer<typeof BillingDailyUsageSchema>;
 const BillingOverviewFieldsSchema = z.object({
 	stripeEnvironment: StripeEnvironmentSchema,
 	account: z.object({
-		status: z.enum(["trial", "active", "past_due", "cancelled", "suspended"]),
+		status: BillingAccountStatusSchema,
 		billingMode: z.enum(["trial", "stripe", "invoice", "internal"]),
 		hasIncludedCreditsOverride: z.boolean().optional(),
 		hasPaidPlan: z.boolean().optional(),

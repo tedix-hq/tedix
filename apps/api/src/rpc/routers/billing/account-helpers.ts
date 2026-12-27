@@ -79,6 +79,7 @@ export async function readCreditAllowance(
 				? snapshot.tediUsedCredits
 				: snapshot.memberUsedCredits;
 	return {
+		accountStatus: snapshot.status,
 		periodStart: snapshot.periodStart,
 		periodEnd: snapshot.periodEnd,
 		usedCredits,

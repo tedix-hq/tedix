@@ -28,7 +28,7 @@ export function creditAllowanceSummary(allowance: CreditAllowance): string {
 }
 
 export function creditAllowanceRenewal(allowance: CreditAllowance): string {
-	return creditPeriodLabel(allowance.periodEnd);
+	return creditPeriodLabel(allowance.periodEnd, allowance.accountStatus);
 }
 
 /** Share of the cap used; null without a cap. */
@@ -71,7 +71,7 @@ export function CreditAllowanceMeter({
 
 /**
  * The monthly credit cap of the signed-in member, or of one tedi when
- * `tediId` is set: what is left and when it renews. Needs no billing access.
+ * `tediId` is set: what is left and when it renews or ends. Needs no billing access.
  */
 export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 	const context = useOsOperationalContext();

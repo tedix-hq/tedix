@@ -302,7 +302,7 @@ export const billingContract = oc
 				path: "/my-credits",
 				summary: "Get my monthly credit cap",
 				description:
-					"Any organization member: return the signed-in member's own credits used this billing period, their monthly cap with any top-ups, the credits left under it, and when it renews (periodEnd). The cap is null when the member has no cap. Does not show the organization's credits.",
+					"Any organization member: return the signed-in member's own credits used this billing period, their monthly cap with any top-ups, the credits left under it, and when the period ends (periodEnd). On an active plan the cap renews then; when accountStatus is trial, the trial ends and nothing renews. The cap is null when the member has no cap. Does not show the organization's credits.",
 				mcp: { endpointScope: true, scope: "mcp:apps.read" },
 			})
 			.output(CreditAllowanceSchema),
@@ -313,7 +313,7 @@ export const billingContract = oc
 				path: "/tedis/{tediId}/credits",
 				summary: "Get a tedi's monthly credit cap",
 				description:
-					"Return one tedi's credits used this billing period, its monthly cap, the credits left under it, and when it renews (periodEnd). The cap is null when the tedi has no cap. Tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
+					"Return one tedi's credits used this billing period, its monthly cap, the credits left under it, and when the period ends (periodEnd). On an active plan the cap renews then; when accountStatus is trial, the trial ends and nothing renews. The cap is null when the tedi has no cap. Tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
 				mcp: { endpointScope: true, scope: "mcp:billing.read" },
 			})
 			.input(z.object({ tediId: z.string().min(1).max(255) }))

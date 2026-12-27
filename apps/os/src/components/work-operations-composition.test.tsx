@@ -398,6 +398,7 @@ it.each([false, true])(
 		api.reads["workAgentSessions.list"] = { sessions: [], counts: {} };
 		api.reads["workAgentSessions.listOperations"] = { rows: [] };
 		api.reads["billing.getMyCredits"] = {
+			accountStatus: "active",
 			periodStart: "2026-12-01",
 			periodEnd: "2027-01-01",
 			capCredits: null,
