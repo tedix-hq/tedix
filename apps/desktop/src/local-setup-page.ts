@@ -1,3 +1,4 @@
+import type { UpdateView } from "./api";
 import type { discoverLocalModels } from "./local-model-scan";
 import { basename } from "node:path";
 import { type ApiKeyProvider, apiKeyLabel } from "./local-api-keys";
@@ -36,7 +37,8 @@ export function setupPageUrl(body: string) {
 		nav,.actions{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
 		nav{height:${toolbarHeight}px;box-sizing:border-box;padding:0 12px;border-bottom:1px solid var(--line)}
 		nav{flex-wrap:nowrap}
-		nav span{margin-right:auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} nav a{padding:.26rem .6rem;flex:none}
+		nav span{flex-shrink:99;margin-right:auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} nav a{padding:.26rem .6rem;flex:none}
+		nav .update{flex:0 1 auto;margin:0;padding:.26rem .3rem;border-color:transparent;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} nav a.update{text-decoration:underline} nav a.update:hover{color:var(--text)}
 		label{display:grid;gap:.25rem;margin:.75rem 0}
 		input,select{padding:.45rem;font:inherit;background:transparent;color:var(--text);border:1px solid var(--line);border-radius:8px}
 		.track{height:5px;border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--brand) 20%,var(--bg));margin:1.25rem 0}
@@ -150,8 +152,22 @@ export function cloudflarePage(
 	return `<main><h1>${title}</h1><p>${notice}</p>${form}</main>`;
 }
 
-export function workspaceToolbar(folder: string | undefined, chat: string) {
+export type LocalUpdate = Pick<UpdateView, "kind" | "text" | "label">;
+
+/** The update entry in the bar: a link while a click does something. */
+function toolbarUpdate({ kind, text, label }: LocalUpdate) {
+	if (kind === "hidden") return "";
+	return kind === "working" || kind === "done"
+		? `<span class="update" role="status">${escape(text)}</span>`
+		: `<a class="update" href="${actionOrigin}//update" title="${escape(label)}">${escape(text)}</a>`;
+}
+
+export function workspaceToolbar(
+	folder: string | undefined,
+	chat: string,
+	update: LocalUpdate,
+) {
 	const name = folder ? escape(basename(folder) || folder) : "";
 	const text = `On this Mac${name ? ` · ${name}` : ""} · ${chat}`;
-	return `<nav><span title="${text}">${text}</span>${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
+	return `<nav><span title="${text}">${text}</span>${toolbarUpdate(update)}${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
 }

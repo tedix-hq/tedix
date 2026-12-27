@@ -27,11 +27,13 @@ export function createUpdateEntry({
 	updateView,
 	applyUpdate,
 	refreshMenu,
+	showLocalUpdate,
 	publish,
 }: {
 	updateView: () => UpdateView;
 	applyUpdate: () => Promise<void>;
 	refreshMenu: () => void;
+	showLocalUpdate: (view: UpdateView) => void;
 	publish: () => Promise<void>;
 }) {
 	const overlay: {
@@ -146,6 +148,7 @@ export function createUpdateEntry({
 	function publishUpdate(): void {
 		refreshMenu();
 		const view = updateView();
+		showLocalUpdate(view);
 		if (view.kind !== "hidden" && !overlay.sidebarSpot && !findingSidebar) {
 			findingSidebar = true;
 			void findSidebar().finally(() => {

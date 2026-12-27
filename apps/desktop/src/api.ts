@@ -163,10 +163,11 @@ export type NewChatOutcome =
  * anything by itself. `working`: `text` says what it is doing, such as
  * downloading. `failed`: a click tries again; Settings › About says why it
  * failed. `done`: a one-time "Updated to …" line after the restart that
- * fades out by itself.
+ * fades out by itself. `reminder`: this version is old and the app does not
+ * look for updates by itself; a click looks.
  */
 export interface UpdateView {
-	kind: "hidden" | "ready" | "working" | "failed" | "done";
+	kind: "hidden" | "ready" | "working" | "failed" | "done" | "reminder";
 	text: string;
 	/** What a screen reader says for the button; longer than `text`. */
 	label: string;

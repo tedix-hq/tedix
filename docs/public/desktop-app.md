@@ -295,4 +295,9 @@ Then **Update ready** appears in the sidebar, and **Update Tedix** in the
 app menu and the menu bar menu. Click it to update now, or quit Tedix: the
 downloaded version is installed when Tedix quits and opens next time.
 
+Without sign-in, Tedix does not look for updates by itself: when your version
+is more than 14 days old, a reminder with its date appears above your local
+workspace and in the menus, and Tedix contacts the update server only after
+you click it.
+
 Tedix Cloud is open by invitation; see [Release status](./release-status.md).

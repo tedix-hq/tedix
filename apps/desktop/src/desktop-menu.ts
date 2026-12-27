@@ -76,6 +76,7 @@ export function createDesktopMenu({
 		| "applyUpdate"
 		| "checkForUpdates"
 		| "cliOffer"
+		| "updateView"
 	>;
 }) {
 	const { applyUpdate, checkForUpdates, cliOffer } = updates;
@@ -154,7 +155,8 @@ export function createDesktopMenu({
 	 * The update line names the version and restart while an
 	 * update is ready (a click updates at once), a greyed-out line saying what
 	 * is happening while it checks, downloads or updates, "Update Failed · Try
-	 * Again" after a failure, and otherwise Check for Updates… (`withCheck`: the
+	 * Again" after a failure, the reminder of an old version where the app does
+	 * not look by itself, and otherwise Check for Updates… (`withCheck`: the
 	 * Tedix menu only; the menu bar icon's menu shows nothing then).
 	 */
 	function updateItems(withCheck: boolean): MenuItemConstructorOptions[] {
@@ -196,6 +198,9 @@ export function createDesktopMenu({
 					click: () => void applyUpdate(),
 				},
 			];
+		const { kind, text } = updates.updateView();
+		if (kind === "reminder")
+			return [{ label: text, click: () => void applyUpdate() }];
 		return withCheck
 			? [
 					{

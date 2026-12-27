@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { app, nativeTheme, type WebPreferences } from "electron";
 import type { UpdateView } from "./api";
-import { desktopChannel, desktopName } from "./channel";
+import { desktopBuiltAt, desktopChannel, desktopName } from "./channel";
 import {
 	cliProgress,
 	lookForCliUpdate,
@@ -26,7 +26,7 @@ import {
 	restartToUpdate,
 } from "./update";
 import { type FoundUpdate, findUpdate } from "./update-feed";
-import { isNewer, isNewerNightly } from "./version";
+import { isNewer, isNewerNightly, oldVersionReminder } from "./version";
 
 export function createDesktopUpdates({
 	root,
@@ -34,6 +34,7 @@ export function createDesktopUpdates({
 	quit,
 	cloudWaits,
 	refreshMenu,
+	showLocalUpdate,
 	publish,
 	refresh,
 	openSettings,
@@ -46,6 +47,8 @@ export function createDesktopUpdates({
 	quit: { source: string };
 	cloudWaits: () => boolean;
 	refreshMenu: () => void;
+	/** The bar of Tedix on this Mac shows the entry too: it has no sidebar. */
+	showLocalUpdate: (view: UpdateView) => void;
 	publish: () => Promise<void>;
 	refresh: () => Promise<void>;
 	openSettings: (section: "this-mac") => void;
@@ -57,6 +60,7 @@ export function createDesktopUpdates({
 		updateView,
 		applyUpdate,
 		refreshMenu,
+		showLocalUpdate,
 		publish,
 	});
 	const { overlay, publishUpdate } = entry;
@@ -115,6 +119,12 @@ export function createDesktopUpdates({
 			"app-update-waiting",
 		);
 
+	/** Where the app makes no request by itself, an old version says so. */
+	function reminder(): string | undefined {
+		if (!cloudWaits() || desktopChannel === "local") return;
+		return oldVersionReminder(desktopBuiltAt, lastCheckAt);
+	}
+
 	function updateView(): UpdateView {
 		const dark = pageDark;
 		const place = !overlay.sidebarSpot
@@ -152,15 +162,17 @@ export function createDesktopUpdates({
 			return { ...view, kind: "done", text, label: text };
 		}
 		const version = readyVersion();
-		if (!version && !cliOffer())
-			return checkFailure
-				? {
-						...view,
-						kind: "failed",
-						text: "Couldn’t check for updates",
-						label: "Couldn’t check for updates. Try again",
-					}
-				: { ...view, kind: "hidden", text: "", label: "" };
+		if (!version && !cliOffer()) {
+			if (checkFailure)
+				return {
+					...view,
+					kind: "failed",
+					text: "Couldn’t check for updates",
+					label: "Couldn’t check for updates. Try again",
+				};
+			const text = reminder() ?? "";
+			return { ...view, kind: text ? "reminder" : "hidden", text, label: text };
+		}
 		return {
 			...view,
 			kind: "ready",
@@ -266,7 +278,7 @@ export function createDesktopUpdates({
 		});
 	}
 
-	/** Apply a ready update or retry the failed step. */
+	/** Apply a ready update, retry the failed step or follow the reminder. */
 	async function applyUpdate(): Promise<void> {
 		if (applying) return;
 		// After a failed download or check, a click looks and downloads again,
@@ -296,6 +308,7 @@ export function createDesktopUpdates({
 		// No question: the person chose to update, and running tasks keep going
 		// (their runner restarts on the new version when the task ends).
 		if (readyVersion() || cliOffer()) return updateNow();
+		if (reminder()) return checkForUpdates(true);
 	}
 
 	/** Downloads and checks the found app in the background. */

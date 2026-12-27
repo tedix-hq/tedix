@@ -51,7 +51,12 @@ function draw(view: UpdateView): void {
 	} else if (view.kind !== "hidden") {
 		const entry = document.createElement("button");
 		entry.type = "button";
-		entry.className = view.kind === "failed" ? "entry warn" : "entry";
+		entry.className =
+			view.kind === "failed"
+				? "entry warn"
+				: view.kind === "reminder"
+					? "entry quiet"
+					: "entry";
 		entry.title = view.label;
 		entry.setAttribute("aria-label", view.label);
 		entry.append(icon(view.kind === "failed" ? "warning" : "refresh", 16));

@@ -1,5 +1,5 @@
 /// <reference types="bun-types" />
-import { afterAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
 	mkdirSync,
@@ -23,6 +23,9 @@ mkdirSync(installed, { recursive: true });
 const bytes = "release archive";
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 let release: string | undefined;
+const requests: string[] = [];
+// What a build writes into the app.
+Object.assign(globalThis, { DESKTOP_BUILT_AT: "2026-12-27T09:00:00.000Z" });
 let brokenDownload = false;
 let hangBeforeHeaders = false;
 let stalledDownload: ReadableStream<Uint8Array> | undefined;
@@ -74,6 +77,7 @@ mock.module("electron", () => ({
 	nativeTheme: { shouldUseDarkColors: false },
 	net: {
 		fetch: async (url: string) => {
+			requests.push(url);
 			if (!release) return new Response("Offline", { status: 503 });
 			if (url.endsWith("/latest.json"))
 				return Response.json({ version: release });
@@ -108,7 +112,10 @@ mock.module("node:child_process", () => ({
 }));
 mock.module("./cli", () => ({
 	cliProgress: () => ({ reloadedAt: 0 }),
-	lookForCliUpdate: async () => cliProblem,
+	lookForCliUpdate: async () => {
+		requests.push("command-line tool");
+		return cliProblem;
+	},
 	noteUpdateClick: () => {},
 	restartSupervisor: async () => ({ ok: true }),
 	takeUpdateClick: () => undefined,
@@ -139,6 +146,54 @@ const { createDesktopUpdates } = await import("./desktop-updates");
 const { createDesktopMenu } = await import("./desktop-menu");
 const { readyVersion } = await import("./update");
 
+test("without sign-in, a version older than 14 days shows a reminder and asks nothing before the click", async () => {
+	afterAll(() => setSystemTime());
+	const asyncNoop = async () => {};
+	let waits = true;
+	let inLocalWindow: UpdateView | undefined;
+	const updates = createDesktopUpdates({
+		root: temp,
+		localPage: {},
+		quit: { source: "" },
+		cloudWaits: () => waits,
+		refreshMenu: () => {},
+		showLocalUpdate: (view) => {
+			inLocalWindow = view;
+		},
+		publish: asyncNoop,
+		refresh: asyncNoop,
+		openSettings: () => {},
+		showRestarting,
+		hideRestarting: () => {},
+		waitForPage: asyncNoop,
+	});
+	const shownAt = async (time: string) => {
+		setSystemTime(new Date(time));
+		await updates.checkForUpdates(false);
+		updates.checkOnFocus();
+		updates.publishUpdate();
+		return inLocalWindow;
+	};
+	expect((await shownAt("2027-01-10T08:59:00Z"))?.kind).toBe("hidden");
+	expect(await shownAt("2027-01-10T09:01:00Z")).toMatchObject({
+		kind: "reminder",
+		text: "This version is from 27 December 2026. Check for updates",
+	});
+	// Signed in, the app looks by itself and needs no reminder.
+	waits = false;
+	expect(updates.updateView().kind).toBe("hidden");
+	waits = true;
+	expect(requests).toEqual([]);
+
+	release = "1.0.0";
+	await updates.applyUpdate();
+	expect(requests).toContain("https://downloads.tedix.dev/desktop/latest.json");
+	expect(updates.lastCheck).toBe("Up to date");
+	expect(updates.updateView().kind).toBe("hidden");
+	release = undefined;
+	setSystemTime();
+});
+
 test("update entry and menu retain valid offers and keep failed steps actionable", async () => {
 	const noop = () => {};
 	const asyncNoop = async () => {};
@@ -149,6 +204,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 			quit: { source: "" },
 			cloudWaits: () => false,
 			refreshMenu,
+			showLocalUpdate: noop,
 			publish: asyncNoop,
 			refresh: async () => updates.publishUpdate(),
 			openSettings: noop,

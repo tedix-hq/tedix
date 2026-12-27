@@ -31,6 +31,7 @@ import {
 	errorPage,
 	folderOptionsPage,
 	keysPage,
+	type LocalUpdate,
 	progressPage,
 	setupPageUrl,
 	toolbarHeight,
@@ -70,6 +71,10 @@ let returnToSetup: (() => void) | undefined;
 let workspacePath: string | undefined;
 let memoryCheck: NodeJS.Timeout | undefined;
 const MEMORY_CHECK_MS = 30_000;
+/** The bar above the open workspace: what it says about chat, and its page. */
+let toolbar: { chat: string; page: string } | undefined;
+let update: LocalUpdate = { kind: "hidden", text: "", label: "" };
+let clickUpdate = () => {};
 
 function showPage(body: string) {
 	setupPage = setupPageUrl(body);
@@ -91,6 +96,7 @@ function showError(
 
 function hideWorkspace() {
 	clearInterval(memoryCheck);
+	toolbar = undefined;
 	if (!workspace) return;
 	window?.contentView.removeChildView(workspace);
 	workspace.webContents.close();
@@ -321,6 +327,9 @@ function handleAction(url: URL) {
 		case "back":
 			window?.close();
 			break;
+		case "update":
+			clickUpdate();
+			break;
 		case "choose":
 			void showHome();
 			break;
@@ -417,16 +426,36 @@ function layOutWorkspace() {
 	workspace.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
 }
 
+function drawToolbar(bar: NonNullable<typeof toolbar>) {
+	showPage(
+		workspaceToolbar(
+			workspacePath === "/chat" ? undefined : settings().localFolder,
+			bar.chat,
+			update,
+		),
+	);
+	bar.page = setupPage;
+	toolbar = bar;
+}
+
+/** Shows the update entry in the bar, and what a click on it does. */
+export function showLocalUpdate(view: LocalUpdate, click: () => void): void {
+	clickUpdate = click;
+	// Each change loads the bar again, so it leaves out the running percent.
+	const text = view.text.replace(/\s*\d+%$/, "");
+	if (view.kind === update.kind && text === update.text) return;
+	update = { kind: view.kind, text, label: view.label };
+	if (window && toolbar?.page === setupPage) drawToolbar(toolbar);
+}
+
 /** The bar above the workspace, which says when a local model takes most of the memory. */
 function showToolbar() {
 	const inference = demoInference();
-	const show = (chat: string) =>
-		showPage(
-			workspaceToolbar(
-				workspacePath === "/chat" ? undefined : settings().localFolder,
-				chat,
-			),
-		);
+	const bar = { chat: "", page: "" };
+	const show = (chat: string) => {
+		bar.chat = chat;
+		drawToolbar(bar);
+	};
 	if (!inference || !("port" in inference))
 		return show(
 			inference ? "Cloudflare chat is on" : "Chat is off in this workspace",
@@ -436,19 +465,17 @@ function showToolbar() {
 	const ollama =
 		settings().localModels?.ports?.ollama ?? localModelProviders.ollama.port;
 	if (port !== ollama) return;
-	let page = setupPage;
 	let warned = false;
 	const check = async () => {
 		const heavy = Boolean(await ollamaMemoryNotice(port, ids.slice(0, 1)));
 		// Another page is open now, or the bar already says this.
-		if (setupPage !== page || heavy === warned) return;
+		if (toolbar !== bar || setupPage !== bar.page || heavy === warned) return;
 		warned = heavy;
 		show(
 			heavy
 				? "Local model can use most of this Mac’s memory (see Options)"
 				: "Chat uses a model on this Mac",
 		);
-		page = setupPage;
 	};
 	void check();
 	memoryCheck = setInterval(() => void check(), MEMORY_CHECK_MS);

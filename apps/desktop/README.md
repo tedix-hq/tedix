@@ -172,6 +172,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   - If a download, a check you asked for or an update fails, the entry and
     the menus say "Update failed · Try again"; a click tries again, and
     Settings › This Mac says why.
+  - Without sign-in the app makes no update request by itself. Once the build
+    date inside the app is more than 14 days old, the entry, the menus and the
+    bar of Tedix on this Mac say "This version is from 27 December. Check for
+    updates"; the click runs the normal check.
 - **Nothing is replaced without a click.** Replacing the command-line
   tool can interrupt tasks. Choose **Install When Mac Is Idle** to allow one
   restart for the downloaded app after five minutes without input and a check

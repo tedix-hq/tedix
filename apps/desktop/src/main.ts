@@ -17,7 +17,7 @@ import { createDesktopUpdates } from "./desktop-updates";
 import { fromLocalPage, localPagePreferences } from "./desktop-window-preload";
 import { windowState } from "./desktop-window-state";
 import { createDesktopWindows } from "./desktop-windows";
-import { openLocalTedix } from "./local-mode";
+import { openLocalTedix, showLocalUpdate } from "./local-mode";
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
 import { onRunnersChange, whileStarting } from "./runner-state";
@@ -109,6 +109,8 @@ const desktopUpdates = createDesktopUpdates({
 	quit,
 	cloudWaits: (): boolean => cloudWaits(),
 	refreshMenu: (): void => refreshMenu(),
+	showLocalUpdate: (view): void =>
+		showLocalUpdate(view, () => void desktopUpdates.applyUpdate()),
 	publish: (): Promise<void> => panel.publish(),
 	refresh: (): Promise<void> => panel.refresh(),
 	openSettings: (section): void => openSettings(section),

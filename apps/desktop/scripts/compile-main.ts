@@ -27,6 +27,8 @@ const proc = Bun.spawnSync(
 		"--define",
 		`DESKTOP_CHANNEL=${JSON.stringify(channel)}`,
 		"--define",
+		`DESKTOP_BUILT_AT=${JSON.stringify(new Date().toISOString())}`,
+		"--define",
 		`__TEDIX_DESKTOP_T3_CONFIG__=${configExpr}`,
 		"src/main.ts",
 		"src/preload.ts",
