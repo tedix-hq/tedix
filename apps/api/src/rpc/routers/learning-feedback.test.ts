@@ -171,6 +171,33 @@ describe("learning feedback identity and scope", () => {
 	});
 });
 
+it("rejects server-reserved learning event IDs for client writes", async () => {
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1");
+	const client = createRouterClient(learningFeedbackContractRouter, {
+		context: userContext({ db }),
+	});
+	const input = {
+		eventKind: "accepted" as const,
+		scope: { kind: "personal" as const },
+		surface: "test",
+	};
+	const { event } = await client.recordInteraction({
+		...input,
+		clientEventId: "client-event",
+	});
+	for (const clientEventId of ["lesson-retirement:test", "work-fix:test"]) {
+		await expect(
+			client.recordInteraction({ ...input, clientEventId }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			client.correct({ eventId: event.id, clientEventId }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	}
+	const rows = await db.select().from(learningInteractionEvents);
+	expect(rows.map((row) => row.clientEventId)).toEqual(["client-event"]);
+});
+
 it("returns the same error for out-of-organization and nonexistent tedis", async () => {
 	const core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, "org-1", "org-2");

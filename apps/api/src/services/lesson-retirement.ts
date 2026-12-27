@@ -1,9 +1,10 @@
+import { LESSON_RETIREMENT_EVENT_PREFIX } from "@tedix/api-contract/schemas/learning-feedback";
 import { AGENT_LESSON_TOPIC_PREFIX } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbClient } from "@tedix/db/client";
 import {
 	listLearningInteractionsForReflection,
-	recordLearningInteraction,
+	recordLearningInteractionsBatch,
 } from "@tedix/db/queries/learning-interactions";
 import { updateFact } from "@tedix/db/queries/memory-graph/facts";
 import { listCurrentLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
@@ -148,34 +149,37 @@ export async function retireIneffectiveLessons(
 			subjects: lesson.subjects,
 		};
 		// The log row is the once-a-week fence: a repeat run this week is a no-op.
-		const { duplicate } = await recordLearningInteraction(db, {
-			organizationId: orgId,
-			actorType: "service",
-			actorId: PRODUCER,
-			tediId: null,
-			clientEventId: `lesson-retirement:${week}:${lesson.topicKey}`.slice(
-				0,
-				400,
-			),
-			signalClass: "lifecycle",
-			eventKind: "rejected",
-			scopeKind: owner ? "personal" : "organization",
-			scopeId: owner ?? orgId,
-			surface: LESSON_RETIREMENT_SURFACE,
-			targetType: "lesson_topic",
-			targetId: lesson.topicKey,
-			metadata: toJsonRecord({
-				serverObserved: true,
-				schema: "tedix.lesson-retirement.v1",
-				topicKey: lesson.topicKey,
-				factIds: facts.map((fact) => fact.id),
-				action,
-				strikes,
-				...stats,
-			}),
-			occurredAt: now.toISOString(),
-		});
-		if (duplicate) continue;
+		const { recorded } = await recordLearningInteractionsBatch(db, [
+			{
+				organizationId: orgId,
+				actorType: "service",
+				actorId: PRODUCER,
+				tediId: null,
+				clientEventId:
+					`${LESSON_RETIREMENT_EVENT_PREFIX}${week}:${lesson.topicKey}`.slice(
+						0,
+						400,
+					),
+				signalClass: "lifecycle",
+				eventKind: "rejected",
+				scopeKind: owner ? "personal" : "organization",
+				scopeId: owner ?? orgId,
+				surface: LESSON_RETIREMENT_SURFACE,
+				targetType: "lesson_topic",
+				targetId: lesson.topicKey,
+				metadata: toJsonRecord({
+					serverObserved: true,
+					schema: "tedix.lesson-retirement.v1",
+					topicKey: lesson.topicKey,
+					factIds: facts.map((fact) => fact.id),
+					action,
+					strikes,
+					...stats,
+				}),
+				occurredAt: now.toISOString(),
+			},
+		]);
+		if (recorded === 0) continue;
 		for (const fact of facts) {
 			const meta = asRecord(fact.metadata);
 			const feed = asRecord(meta?.learningFeed);

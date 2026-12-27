@@ -1,7 +1,6 @@
 import { AGENT_LESSON_TOPIC_PREFIX } from "@tedix/api-contract/schemas/agent-session-lessons";
 import {
 	listLearningInteractionsForReflection,
-	recordLearningInteraction,
 	recordLearningInteractionsBatch,
 } from "@tedix/db/queries/learning-interactions";
 import {
@@ -171,22 +170,32 @@ it("keeps team lessons active after three weeks of unmarked corrections while co
 	const actual = await vi.importActual<
 		typeof import("@tedix/db/queries/learning-interactions")
 	>("@tedix/db/queries/learning-interactions");
-	for (const changed of [review, proposed]) {
-		vi.mocked(recordLearningInteraction).mockImplementationOnce(
-			async (...args) => {
-				await setMetadata(changed);
-				return actual.recordLearningInteraction(...args);
+	for (const scenario of [
+		{ metadata: review },
+		{ metadata: proposed },
+		{ metadata: lesson.metadata, existingEvent: true },
+	]) {
+		vi.mocked(recordLearningInteractionsBatch).mockImplementationOnce(
+			async (client, rows) => {
+				await setMetadata(scenario.metadata);
+				if (scenario.existingEvent) {
+					await actual.recordLearningInteractionsBatch(
+						client,
+						rows.map((row) => ({ ...row, surface: "legacy" })),
+					);
+				}
+				return actual.recordLearningInteractionsBatch(client, rows);
 			},
 		);
 		await expect(retireIneffectiveLessons(db, { orgId, now })).resolves.toEqual(
-			// Only the personal lesson, which no one touched.
+			// The personal lesson still decays after the team lesson is skipped.
 			{ evaluated: 3, decayed: 1, archived: 0 },
 		);
 		const [kept] = await db
 			.select()
 			.from(memoryFacts)
 			.where(eq(memoryFacts.id, lesson.id));
-		expect(kept?.metadata).toEqual(changed);
+		expect(kept?.metadata).toEqual(scenario.metadata);
 		await setMetadata(lesson.metadata);
 		await db
 			.delete(learningInteractionEvents)

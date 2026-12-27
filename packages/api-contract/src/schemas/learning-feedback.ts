@@ -2,6 +2,19 @@ import * as z from "zod";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
 import { JsonValueSchema } from "./common";
 
+export const LESSON_RETIREMENT_EVENT_PREFIX = "lesson-retirement:";
+export const WORK_FIX_EVENT_PREFIX = "work-fix:";
+
+export const RESERVED_LEARNING_EVENT_ID_MESSAGE =
+	"This event ID is reserved for the server";
+
+export function isClientLearningEventId(id: string): boolean {
+	return (
+		!id.startsWith(LESSON_RETIREMENT_EVENT_PREFIX) &&
+		!id.startsWith(WORK_FIX_EVENT_PREFIX)
+	);
+}
+
 export const DeckRoutingAuditInputSchema = z.object({
 	routes: z
 		.array(
@@ -147,7 +160,12 @@ export const LearningInteractionEventSchema = z.object({
 });
 
 export const RecordLearningInteractionInputSchema = z.object({
-	clientEventId: z.string().trim().min(1).max(128),
+	clientEventId: z
+		.string()
+		.trim()
+		.min(1)
+		.max(128)
+		.refine(isClientLearningEventId, RESERVED_LEARNING_EVENT_ID_MESSAGE),
 	signalClass: LearningSignalClassSchema.default("quality"),
 	eventKind: LearningInteractionKindSchema,
 	scope: LearningScopeInputSchema,

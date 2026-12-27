@@ -1,10 +1,11 @@
+import { WORK_FIX_EVENT_PREFIX } from "@tedix/api-contract/schemas/learning-feedback";
 import type { DbClient } from "@tedix/db/client";
 import {
 	listLearningImprovementProposals,
 	proposeLearningImprovement,
 	summarizeRecurringLearningIssues,
 } from "@tedix/db/queries/learning-feedback";
-import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
+import { recordLearningInteractionsBatch } from "@tedix/db/queries/learning-interactions";
 import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
 import {
 	listArchivedLearningFeedLessons,
@@ -538,29 +539,31 @@ export async function recordWorkFixes(
 		seen.add(event.workItemId);
 		const topic = fixTopic(event.workItemTitle);
 		if (!topic) continue;
-		const { duplicate } = await recordLearningInteraction(db, {
-			organizationId: orgId,
-			actorType: "service",
-			actorId: LEARNING_FEED_PRODUCER,
-			tediId: null,
-			clientEventId: `work-fix:${event.workItemId}`,
-			signalClass: "quality",
-			eventKind: "undone",
-			scopeKind: "organization",
-			scopeId: orgId,
-			issueKey: `agent-mistake:${topic}`,
-			surface: WORK_FIX_LEARNING_SURFACE,
-			targetType: "work_item",
-			targetId: event.workItemId,
-			metadata: toJsonRecord({
-				title: clip(event.workItemTitle, 200),
-				harness: event.agentHarness,
-				agentSession: event.agentSession,
-				commitSha: event.settlement?.commitSha ?? null,
-			}),
-			occurredAt: event.createdAt,
-		});
-		if (!duplicate) result.mistakeEventsRecorded++;
+		const { recorded } = await recordLearningInteractionsBatch(db, [
+			{
+				organizationId: orgId,
+				actorType: "service",
+				actorId: LEARNING_FEED_PRODUCER,
+				tediId: null,
+				clientEventId: `${WORK_FIX_EVENT_PREFIX}${event.workItemId}`,
+				signalClass: "quality",
+				eventKind: "undone",
+				scopeKind: "organization",
+				scopeId: orgId,
+				issueKey: `agent-mistake:${topic}`,
+				surface: WORK_FIX_LEARNING_SURFACE,
+				targetType: "work_item",
+				targetId: event.workItemId,
+				metadata: toJsonRecord({
+					title: clip(event.workItemTitle, 200),
+					harness: event.agentHarness,
+					agentSession: event.agentSession,
+					commitSha: event.settlement?.commitSha ?? null,
+				}),
+				occurredAt: event.createdAt,
+			},
+		]);
+		result.mistakeEventsRecorded += recorded;
 	}
 }
 

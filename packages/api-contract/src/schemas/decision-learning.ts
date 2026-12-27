@@ -5,6 +5,10 @@ import { LessonTriggersSchema } from "./agent-session-lessons";
 import { DeckCuratorRankerConfigSchema } from "./deck-curator";
 import { DeckPipelineConfigSchema } from "./deck-pipeline";
 import { AgentDecisionJournalConfigSchema } from "./agent-decisions";
+import {
+	isClientLearningEventId,
+	RESERVED_LEARNING_EVENT_ID_MESSAGE,
+} from "./learning-feedback";
 import focusFeedPolicy from "../assets/focus-feed.v1.json";
 
 const FocusFeedPolicySchema = z.strictObject({
@@ -172,7 +176,11 @@ export type LearningLesson = z.infer<typeof LearningLessonSchema>;
 
 export const LearningCorrectionInputSchema = z.object({
 	eventId: z.string().min(1).max(200),
-	clientEventId: z.string().min(1).max(128),
+	clientEventId: z
+		.string()
+		.min(1)
+		.max(128)
+		.refine(isClientLearningEventId, RESERVED_LEARNING_EVENT_ID_MESSAGE),
 });
 
 export const DecisionCandidateSchema = z.strictObject({

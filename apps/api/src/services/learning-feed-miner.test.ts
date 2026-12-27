@@ -9,7 +9,7 @@ vi.mock("@tedix/db/queries/memory-graph/rules", () => ({
 vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	listLearningInteractionsForReflection: vi.fn(async () => []),
 	listTeamDecisionsForReflection: vi.fn(),
-	recordLearningInteraction: vi.fn(),
+	recordLearningInteractionsBatch: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/learning-feedback", async (importActual) => {
 	const actual =
@@ -63,7 +63,16 @@ vi.mock("@tedix/db/queries/read-marks", () => ({
 	unusedReportNote: vi.fn((window: string) => `note:${window}`),
 }));
 
-import { listTeamDecisionsForReflection } from "@tedix/db/queries/learning-interactions";
+import {
+	listTeamDecisionsForReflection,
+	recordLearningInteractionsBatch,
+} from "@tedix/db/queries/learning-interactions";
+import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/core";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import {
 	findCurrentFactsByTopicKey,
 	replaceUnreviewedFacts,
@@ -189,6 +198,66 @@ describe("routing", () => {
 });
 
 describe("mineLearningFeed", () => {
+	it("records later Work fixes when an event ID already exists", async () => {
+		const { db: coreDb } = await migratedCoreFixture();
+		const orgId = "org-1";
+		await seedCoreOrganizations(coreDb, orgId);
+		const createdAt = "2026-12-14T10:00:00.000Z";
+		await coreDb.insert(learningInteractionEvents).values({
+			organizationId: orgId,
+			clientEventId: "work-fix:older-fix",
+			actorType: "service",
+			eventKind: "undone",
+			scopeKind: "organization",
+			scopeId: orgId,
+			surface: "legacy",
+			occurredAt: createdAt,
+		});
+		const actual = await vi.importActual<
+			typeof import("@tedix/db/queries/learning-interactions")
+		>("@tedix/db/queries/learning-interactions");
+		vi.mocked(recordLearningInteractionsBatch).mockImplementation(
+			actual.recordLearningInteractionsBatch,
+		);
+		vi.mocked(listWorkActivity).mockResolvedValueOnce({
+			events: ["older-fix", "newer-fix"].map((id) => ({
+				id,
+				workItemId: id,
+				workItemTitle: "Fix: repair the imports",
+				workItemKind: "coding" as const,
+				workItemStatus: "completed" as const,
+				eventType: "work.completed",
+				authorType: "user",
+				authorId: null,
+				agentSession: null,
+				agentHarness: null,
+				settlement: null,
+				body: "",
+				createdAt,
+			})),
+			truncated: false,
+			nextCursor: null,
+		});
+
+		mockDecisions();
+		const result = await mineLearningFeed(coreDb, { orgId });
+		expect(result.mistakeEventsRecorded).toBe(1);
+		const events = await coreDb.select().from(learningInteractionEvents);
+		expect(events).toHaveLength(2);
+		expect(events).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					clientEventId: "work-fix:older-fix",
+					surface: "legacy",
+				}),
+				expect.objectContaining({
+					clientEventId: "work-fix:newer-fix",
+					surface: "work_fix",
+				}),
+			]),
+		);
+	});
+
 	it("stops distilling and writing lessons when the fact change budget is exhausted", async () => {
 		mockDecisions(
 			event("e1"),
