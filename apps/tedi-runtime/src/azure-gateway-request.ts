@@ -2,6 +2,7 @@ import {
 	azureDirectExecutionIdentity,
 	azureExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { reportEndedCallUsage } from "@tedix/workers-ai/ended-call-usage";
 import { isDirectAzure } from "@tedix/workers-ai/azure-direct";
 import {
 	applyAiGatewayCustomCost,
@@ -14,6 +15,7 @@ import {
 	resolveAiRequestTimeoutMs,
 } from "./ai-request-guard";
 import { authorizeInferenceEntitlement } from "./billing-reservation-client";
+import { reportEndedCall } from "./billing-usage-client";
 import {
 	aigMetadataHeader,
 	azureGatewayTransport,
@@ -157,7 +159,14 @@ export function gatewayFetch(
 				`Azure OpenAI redirect rejected (HTTP ${response.status})`,
 			);
 		}
-		return response;
+		const { reservationId, executionId } = reservedMetadata.receipt;
+		const organizationId = reservedMetadata.attribution.orgId;
+		if (!reservationId || !organizationId) return response;
+		return reportEndedCallUsage(
+			response,
+			{ organizationId, executionId },
+			(usage) => reportEndedCall(env, usage),
+		);
 	};
 }
 

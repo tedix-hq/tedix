@@ -10,13 +10,26 @@ import {
 	vi,
 } from "vite-plus/test";
 
+/** A pool with this many plan credits not used yet. */
+const left = (credits: number) => ({
+	availableCredits: credits,
+	remainingIncludedCredits: credits,
+});
 const snapshot = {
 	status: "active",
 	periodStart: "2026-11-01T00:00:00.000Z",
 	periodEnd: "2026-12-01T00:00:00.000Z",
 	accessEndsAt: null as string | null,
 	includedCredits: 0,
-	availableCredits: 2,
+	...left(2),
+	topUpCredits: 0,
+	payAsYouGo: {
+		allowed: false,
+		enabled: false,
+		monthlyCapMicros: null,
+		spentMicros: 0,
+		usedCredits: 0,
+	},
 	creditFx: { microUsdPerEur: 1_080_000 },
 	tediCap: null,
 	tediUsedCredits: 0,
@@ -27,9 +40,14 @@ const getCreditPoolSnapshot = vi.fn(async () => snapshot);
 const postWalletFlush = vi.fn(async (_db: unknown, _input: unknown) => {});
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => {
-	const { creditPeriodIsOpen, creditRefusalReason } =
+	const { creditPeriodIsOpen, creditRefusalReason, unspentCredits } =
 		(await importOriginal()) as typeof import("@tedix/db/queries/billing/credit-pool");
-	return { creditPeriodIsOpen, creditRefusalReason, getCreditPoolSnapshot };
+	return {
+		creditPeriodIsOpen,
+		creditRefusalReason,
+		getCreditPoolSnapshot,
+		unspentCredits,
+	};
 });
 const getCreditBudgetsForWorkItem = vi.fn(
 	async (_db: unknown, _input: unknown) =>
@@ -119,6 +137,13 @@ describe("billing wallet", () => {
 		expect(await wallet.charge(member("run-2"))).toMatchObject({
 			allowed: true,
 		});
+		// Both runs are still going: their credits may come back.
+		expect(await wallet.charge(member("run-3"))).toEqual({
+			allowed: false,
+			code: "credits_set_aside",
+		});
+		for (const eventId of ["run-1", "run-2"])
+			wallet.settle({ eventId, anonymousLoads: 1, namedLoads: 0 });
 		expect(await wallet.charge(member("run-3"))).toEqual({
 			allowed: false,
 			code: "monthly_credit_limit_reached",
@@ -143,10 +168,16 @@ describe("billing wallet", () => {
 		const results = await Promise.all([onOwnKey("one"), onOwnKey("two")]);
 		expect(results).toEqual([
 			{ allowed: true },
-			{ allowed: false, code: "member_monthly_credit_cap_reached" },
+			{ allowed: false, code: "credits_set_aside" },
 		]);
 		expect(await onOwnKey("one")).toEqual({ allowed: true });
 		expect(await holdForWork("extra")).toEqual({
+			allowed: false,
+			code: "credits_set_aside",
+		});
+		// The Tedix call ended and used its credit: now the cap itself refuses.
+		wallet.reportHold({ holdId: "hold-tedix", providerCostMicros: 1_000 });
+		expect(await onOwnKey("three")).toEqual({
 			allowed: false,
 			code: "member_monthly_credit_cap_reached",
 		});
@@ -161,7 +192,7 @@ describe("billing wallet", () => {
 		const capped = (tediCap: number | null) => {
 			getCreditPoolSnapshot.mockResolvedValueOnce({
 				...snapshot,
-				availableCredits: 1_000,
+				...left(1_000),
 				tediCap: tediCap as null,
 			});
 			wallet.refresh();
@@ -177,6 +208,7 @@ describe("billing wallet", () => {
 				expiresAt: "2099-01-01T00:00:00.000Z",
 			});
 		const refused = { allowed: false, code: "tedi_monthly_credit_cap_reached" };
+		const setAside = { allowed: false, code: "credits_set_aside" };
 		// Nothing is used, yet one credit too little refuses the call.
 		capped(44);
 		expect(await hold("above", 45, "tedi-1")).toEqual(refused);
@@ -187,7 +219,7 @@ describe("billing wallet", () => {
 			allowed: true,
 			replayed: true,
 		});
-		expect(await hold("second", 1, "tedi-1")).toEqual(refused);
+		expect(await hold("second", 1, "tedi-1")).toEqual(setAside);
 		// A call that was never sent returns its credits.
 		expect(wallet.release({ holdId: "hold-equal" })).toEqual({
 			released: true,
@@ -199,7 +231,7 @@ describe("billing wallet", () => {
 			providerCostMicros: 5_400,
 		});
 		expect(await hold("below", 44, "tedi-1")).toMatchObject({ allowed: true });
-		expect(await hold("over", 1, "tedi-1")).toEqual(refused);
+		expect(await hold("over", 1, "tedi-1")).toEqual(setAside);
 		// Without a cap, or without a tedi, the same call is admitted.
 		capped(null);
 		expect(await hold("uncapped", 45, "tedi-1")).toMatchObject({
@@ -207,6 +239,73 @@ describe("billing wallet", () => {
 		});
 		capped(null);
 		expect(await hold("workspace", 45, null)).toMatchObject({ allowed: true });
+	});
+
+	// Worst-case holds of replies that had already ended once refused a
+	// one-word prompt while 68 credits were left.
+	it("frees an ended call's unused hold at once, charges it once, and refuses a spent pool under parallel calls", async () => {
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, ...left(68) });
+		const hold = (key: string, credits = 30) =>
+			wallet.hold({
+				organizationId: "org-1",
+				holdId: `hold-${key}`,
+				idempotencyKey: key,
+				tediId: null,
+				userId: "member-1",
+				credits,
+				expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+			});
+		const pending = () =>
+			wallet.pendingCredits({
+				organizationId: "org-1",
+				periodStart: snapshot.periodStart,
+			});
+		const setAside = { allowed: false, code: "credits_set_aside" };
+		await Promise.all([hold("ended"), hold("crashed")]);
+		expect(await Promise.all([hold("new"), hold("newer")])).toEqual([
+			setAside,
+			setAside,
+		]);
+		expect(pending()).toEqual({
+			aiCredits: 0,
+			toolRunCredits: 0,
+			setAsideCredits: 60,
+		});
+
+		// USD 0.054 is 10 credits. A repeated report changes nothing.
+		const cost = { holdId: "hold-ended", providerCostMicros: 54_000 };
+		expect(wallet.reportHold(cost)).toEqual({ reported: true });
+		expect(wallet.reportHold({ ...cost, providerCostMicros: 1 })).toEqual({
+			reported: false,
+		});
+		expect(pending()).toMatchObject({ aiCredits: 10, setAsideCredits: 30 });
+		expect(await hold("new", 28)).toMatchObject({ allowed: true });
+		expect(await hold("newer", 1)).toEqual(setAside);
+
+		// The crashed call's hold ends by itself; what was used stays used.
+		vi.setSystemTime(Date.now() + 11 * 60_000);
+		expect(pending()).toMatchObject({ aiCredits: 10, setAsideCredits: 0 });
+		expect(await hold("crashed")).toEqual(setAside);
+
+		// The provider's log charges the reported call, once.
+		expect(await wallet.settleHold(cost)).toMatchObject({ credits: 10 });
+		expect(await wallet.settleHold(cost)).toMatchObject({ credits: 10 });
+		expect(wallet.reportHold(cost)).toEqual({ reported: false });
+		expect(pending()).toMatchObject({ aiCredits: 10, setAsideCredits: 0 });
+		await wallet.alarm();
+		expect(postWalletFlush).toHaveBeenCalledOnce();
+		expect(postWalletFlush.mock.calls[0]![1]).toMatchObject({
+			groups: [{ credits: 10 }],
+		});
+
+		getCreditPoolSnapshot.mockResolvedValueOnce({ ...snapshot, ...left(0) });
+		wallet.refresh();
+		expect(await Promise.all([hold("spent-1", 1), hold("spent-2", 1)])).toEqual(
+			[
+				{ allowed: false, code: "monthly_credit_limit_reached" },
+				{ allowed: false, code: "monthly_credit_limit_reached" },
+			],
+		);
 	});
 
 	it("refuses an unpriced organization-key call for a member with cap room", async () => {
@@ -245,7 +344,7 @@ describe("billing wallet", () => {
 	it("admits the next charge right after a usage reset refreshes the pool", async () => {
 		getCreditPoolSnapshot.mockResolvedValueOnce({
 			...snapshot,
-			availableCredits: 0,
+			...left(0),
 		});
 		expect(await wallet.charge(member("run-1"))).toMatchObject({
 			allowed: false,
@@ -301,7 +400,7 @@ describe("billing wallet", () => {
 		expect(await turn("tedi-1")).toEqual(refused);
 		getCreditPoolSnapshot.mockResolvedValueOnce({
 			...snapshot,
-			availableCredits: 41,
+			...left(41),
 		});
 		wallet.refresh();
 		expect(await turn("tedi-2")).toEqual({ allowed: true });
@@ -386,7 +485,7 @@ describe("billing wallet", () => {
 		// The pool has 2 credits too, so widen it: the budget must be what stops spend.
 		getCreditPoolSnapshot.mockResolvedValue({
 			...snapshot,
-			availableCredits: 100,
+			...left(100),
 		});
 		expect(await run("run-1")).toMatchObject({ allowed: true });
 		expect(await holdForWork("call-1")).toMatchObject({ allowed: true });

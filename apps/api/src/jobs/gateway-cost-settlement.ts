@@ -69,6 +69,31 @@ export interface BillingSettlementResult {
 	errorSummaries: Array<{ signature: string; count: number }>;
 }
 
+/** Return the holds of ended calls that no charge follows. */
+export async function releaseUnchargedHolds(
+	wallet: WalletRpc,
+	holds: Array<{ organizationId: string; holdId: string }>,
+): Promise<number> {
+	let released = 0;
+	for (const { organizationId, holdId } of holds) {
+		try {
+			const result = (await wallet.wallet(organizationId, "release", {
+				holdId,
+			})) as { released: boolean };
+			if (result.released) released++;
+		} catch (error) {
+			// The hold still ends by itself at its expiry.
+			console.warn(
+				JSON.stringify({
+					signal: "billing.uncharged_hold_release_failed",
+					error: settlementErrorSignature(error),
+				}),
+			);
+		}
+	}
+	return released;
+}
+
 /**
  * Settle each pending Gateway call against its wallet hold. Every billable
  * token call carries a wallet hold id; a hold the wallet does not know is

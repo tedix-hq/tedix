@@ -4,6 +4,7 @@ import {
 	customerGatewayModel,
 	tapGatewayUsage,
 } from "./customer-gateway";
+import { reportEndedCallUsage } from "./ended-call-usage";
 
 it("refuses a private gateway address", () => {
 	expect(() =>
@@ -201,4 +202,49 @@ it("returns Gemini's tool call signature, or Google's placeholder without one", 
 	} finally {
 		vi.unstubAllGlobals();
 	}
+});
+
+it("reports a paid call's use only once it has ended", async () => {
+	const chunk = (body: unknown) => `data: ${JSON.stringify(body)}\n\n`;
+	// Some models repeat a running count on every chunk.
+	const partial = chunk({
+		choices: [{ delta: { content: "Hi" }, finish_reason: null }],
+		usage: { prompt_tokens: 7, completion_tokens: 1 },
+	});
+	const final = chunk({
+		type: "response.completed",
+		response: { usage: { input_tokens: 7, output_tokens: 3 } },
+	});
+	const report = vi.fn(async () => {});
+	const call = { organizationId: "org-1", executionId: "execution-1" };
+	const open = (text: string, status = 200) =>
+		reportEndedCallUsage(
+			new Response(
+				new ReadableStream({
+					start: (controller) =>
+						controller.enqueue(new TextEncoder().encode(text)),
+				}),
+				{ status, headers: { "content-type": "text/event-stream" } },
+			),
+			call,
+			report,
+		).body!.getReader();
+
+	// Broken off, or refused: the provider's log decides, not this reply.
+	for (const reader of [open(partial), open(final, 400)]) {
+		await reader.read();
+		await reader.cancel();
+	}
+	expect(report).not.toHaveBeenCalled();
+
+	// Clients stop reading at the final event without waiting for the end.
+	const reader = open(partial + final);
+	await reader.read();
+	await reader.cancel();
+	expect(report).toHaveBeenCalledExactlyOnceWith({
+		...call,
+		inputTokens: 7,
+		outputTokens: 3,
+		cachedInputTokens: 0,
+	});
 });

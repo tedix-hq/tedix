@@ -121,6 +121,7 @@ export function turnFailureReason(error: unknown): TurnFailureReason {
 	if (code !== undefined && code !== null) {
 		switch (code) {
 			case "monthly_credit_limit_reached":
+			case "credits_set_aside":
 			case "tedi_monthly_credit_cap_reached":
 			case "member_monthly_credit_cap_reached":
 			case "work_budget_exhausted":

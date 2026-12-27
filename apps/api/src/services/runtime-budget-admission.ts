@@ -43,6 +43,9 @@ import {
 	unwrap,
 } from "./runtime-budget-admission-helpers";
 
+/** Longer than an ended call needs to report its use to the wallet. */
+const SET_ASIDE_RETRY_MS = 1_500;
+
 /**
  * {@link decideRuntimeBudget}, with a credit or cap refusal saying what the
  * next billing period renews, and when.
@@ -347,8 +350,8 @@ async function decideRuntimeBudget(input: {
 	// together. A retry whose fence already exists writes no second one. A
 	// fence left behind by a credit refusal sends nothing; a retry reuses it.
 	const holdAt = Date.now();
-	const holdRequest = wallet
-		.wallet(input.request.organizationId, "hold", {
+	const requestHold = async () =>
+		(await wallet.wallet(input.request.organizationId, "hold", {
 			organizationId: input.request.organizationId,
 			holdId,
 			idempotencyKey: input.request.idempotencyKey,
@@ -364,11 +367,18 @@ async function decideRuntimeBudget(input: {
 			expiresAt:
 				input.execution?.sendBefore ??
 				new Date(nowMs + 10 * 60 * 1_000).toISOString(),
-		} satisfies WalletHoldInput)
-		.then((result) => {
-			holdMs = Date.now() - holdAt;
-			return result as WalletHoldResult;
-		});
+		} satisfies WalletHoldInput)) as WalletHoldResult;
+	const holdRequest = requestHold().then(async (first) => {
+		let result = first;
+		// The next step of a reply can ask before the step that just ended has
+		// returned its unused credits, so one refusal is worth one short wait.
+		if (!first.allowed && first.code === "credits_set_aside") {
+			await new Promise((resolve) => setTimeout(resolve, SET_ASIDE_RETRY_MS));
+			result = await requestHold();
+		}
+		holdMs = Date.now() - holdAt;
+		return result;
+	});
 	const fenceRequest =
 		input.execution && !input.executionPersisted
 			? settle(

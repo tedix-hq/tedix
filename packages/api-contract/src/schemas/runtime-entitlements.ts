@@ -80,6 +80,7 @@ export const RuntimeEntitlementDenialCodeSchema = z.enum([
 	"subscription_inactive",
 	"billing_period_inactive",
 	"monthly_credit_limit_reached",
+	"credits_set_aside",
 	"tedi_monthly_credit_cap_reached",
 	"member_monthly_credit_cap_reached",
 	"pricing_unavailable",
@@ -111,7 +112,9 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	subscription_inactive: "Your subscription needs attention.",
 	billing_period_inactive: "Your billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a top-up or turn on pay-as-you-go.",
+		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a top-up or turn on pay-as-you-go.",
+	credits_set_aside:
+		"The credits left are set aside for replies in progress. Credits they don't use come back when they end. Try again shortly.",
 	tedi_monthly_credit_cap_reached:
 		"This tedi doesn't have enough credits left under its monthly credit cap. Ask an organization owner or admin to raise it in Billing > Limits > Monthly credit caps.",
 	member_monthly_credit_cap_reached:
@@ -428,6 +431,14 @@ export const RecordProviderKeyUsageInputSchema = z.strictObject({
 export type RecordProviderKeyUsageInput = z.infer<
 	typeof RecordProviderKeyUsageInputSchema
 >;
+
+/**
+ * Tokens of one ended call paid with Tedix credits, from its own reply. They
+ * free the unused part of its hold; the provider's log still charges the call.
+ */
+export const ReportEndedCallInputSchema =
+	RecordProviderKeyUsageInputSchema.omit({ callDurationMs: true });
+export type ReportEndedCallInput = z.infer<typeof ReportEndedCallInputSchema>;
 
 /**
  * Whether a tedi turn no person started can still be paid before its facet

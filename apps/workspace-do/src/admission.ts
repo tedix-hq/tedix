@@ -4,7 +4,8 @@
  * Every provider call reserves credits through apps/api before it is sent,
  * on the same path the kernel and the tedi runtime use. The call's AI Gateway
  * log names the reservation and execution, so settlement replaces the hold
- * with the actual cost. A call that never reached the provider, or that the
+ * with the actual cost. When a reply ends, its own usage frees the unused part
+ * of the hold at once. A call that never reached the provider, or that the
  * provider refused, releases its hold at once.
  */
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
@@ -21,6 +22,7 @@ import {
 	type RecordGatewayUsageInput,
 	type RecordProviderKeyUsageInput,
 	type ReleaseInferenceReservationInput,
+	type ReportEndedCallInput,
 	type RuntimeEntitlementDenialCode,
 	runtimeInferenceDenialMessage,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -33,6 +35,7 @@ import {
 	fetchDirectAzure,
 	isDirectAzure,
 } from "@tedix/workers-ai/azure-direct";
+import { reportEndedCallUsage } from "@tedix/workers-ai/ended-call-usage";
 import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 
@@ -45,6 +48,8 @@ export interface InferenceAdmissionPort {
 	recordGatewayUsage(input: RecordGatewayUsageInput): Promise<void>;
 	/** Reports the usage of a call an organization's own Workers AI key paid. */
 	recordProviderKeyUsage?(input: RecordProviderKeyUsageInput): Promise<void>;
+	/** Frees the credits an ended call held but did not use. */
+	reportEndedCall?(input: ReportEndedCallInput): Promise<void>;
 }
 
 /** Who a workspace chat model call is for; the gateway caps metadata at five entries. */
@@ -88,6 +93,7 @@ interface WorkspaceApiEntrypoint {
 	): Promise<unknown>;
 	recordGatewayUsage(input: RecordGatewayUsageInput): Promise<unknown>;
 	recordProviderKeyUsage(input: RecordProviderKeyUsageInput): Promise<unknown>;
+	reportEndedCall(input: ReportEndedCallInput): Promise<unknown>;
 }
 
 /** Admission over the API service binding's workspace entrypoint. */
@@ -113,6 +119,11 @@ export function apiInferenceAdmission(
 		},
 		async recordProviderKeyUsage(input) {
 			await rpc.recordProviderKeyUsage(input);
+		},
+		async reportEndedCall(input) {
+			const report = rpc.reportEndedCall(input);
+			ctx.waitUntil(report.catch(() => undefined));
+			await report;
 		},
 	};
 }
@@ -493,5 +504,14 @@ export async function admittedProviderFetch(input: {
 		throw error;
 	}
 	if (!response.ok) await release("provider_request_failed");
-	return response;
+	const { admission } = input;
+	if (!decision.reservationId || !admission.reportEndedCall) return response;
+	return reportEndedCallUsage(
+		response,
+		{
+			organizationId: input.call.organizationId,
+			executionId: decision.executionId,
+		},
+		(usage) => admission.reportEndedCall!(usage),
+	);
 }

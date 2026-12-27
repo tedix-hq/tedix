@@ -11,6 +11,7 @@ import {
 } from "@tedix/db/queries/runtime-entitlements";
 import { resolveBillingSettlementMode } from "../../lib/billing-settlement-mode";
 import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admission-policy";
+import { reportEndedCall } from "../../services/ended-call-report";
 import { recordProviderKeyUsage } from "../../services/provider-key-usage";
 import { authorizeRuntimeInference } from "../../services/runtime-entitlement-admission";
 import { checkTurnCredits } from "../../services/turn-credit-check";
@@ -107,6 +108,12 @@ const recordKeyUsage = os.recordProviderKeyUsage
 		}),
 	);
 
+const reportEndedCallHandler = os.reportEndedCall
+	.use(withServiceAuth)
+	.handler(({ context, input }) =>
+		reportEndedCall({ db: context.db, env: context.env, request: input }),
+	);
+
 const checkModelEgress = os.checkModelEgress
 	.use(withServiceAuth)
 	.handler(async ({ context, input }) => {
@@ -132,4 +139,5 @@ export const runtimeEntitlementsContractRouter = os.router({
 	checkTurnCredits: checkTurnCreditsHandler,
 	recordGatewayUsage,
 	recordProviderKeyUsage: recordKeyUsage,
+	reportEndedCall: reportEndedCallHandler,
 });

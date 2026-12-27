@@ -3,6 +3,8 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { billingContract } from "@tedix/api-contract/contracts/billing";
+import type { WalletPendingCredits } from "@tedix/api-contract/schemas/billing-wallet";
+import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { type BillingCredits } from "@tedix/api-contract/schemas/billing-credits";
 import {
 	BILLING_METER_NAMES,
@@ -27,6 +29,58 @@ import { requireManagedSettlement } from "./authority";
 
 export const os = implement(billingContract).$context<BaseContext>();
 
+/**
+ * What the organization's wallet knows and the billing records do not show
+ * yet. Read it after the pool: credits posted in between are then missing for
+ * a moment instead of counted twice. Billing still opens without the wallet.
+ */
+async function readPendingCredits(
+	context: BaseContext,
+	organizationId: string,
+	periodStart: string,
+): Promise<WalletPendingCredits> {
+	const none = { aiCredits: 0, toolRunCredits: 0, setAsideCredits: 0 };
+	try {
+		const pending = await boundWalletRpc(context.env)?.wallet(
+			organizationId,
+			"pending-credits",
+			{ organizationId, periodStart },
+		);
+		return (pending as WalletPendingCredits | undefined) ?? none;
+	} catch (error) {
+		console.error("[billing] pending credits read failed", {
+			exception: error instanceof Error ? error.name : typeof error,
+		});
+		return none;
+	}
+}
+
+/** Draw credits used but not posted yet as settlement will: plan, packs, then pay-as-you-go. */
+export function withPendingUse(
+	snapshot: Pick<
+		CreditPoolSnapshot,
+		"usedCredits" | "remainingIncludedCredits" | "topUpCredits" | "breakdown"
+	> & { payAsYouGo: { spentMicros: number } },
+	pending: WalletPendingCredits,
+) {
+	const used = pending.aiCredits + pending.toolRunCredits;
+	const fromPlan = Math.min(used, snapshot.remainingIncludedCredits);
+	const fromPacks = Math.min(used - fromPlan, snapshot.topUpCredits);
+	return {
+		usedCredits: snapshot.usedCredits + used,
+		remainingIncludedCredits: snapshot.remainingIncludedCredits - fromPlan,
+		topUpCredits: snapshot.topUpCredits - fromPacks,
+		breakdown: {
+			ai: snapshot.breakdown.ai + pending.aiCredits,
+			toolRuns: snapshot.breakdown.toolRuns + pending.toolRunCredits,
+			services: snapshot.breakdown.services,
+		},
+		spentMicros:
+			snapshot.payAsYouGo.spentMicros +
+			(used - fromPlan - fromPacks) * CREDIT_VALUE_EUR_MICROS,
+	};
+}
+
 /** The credits section the billing pages show, from one pool snapshot. */
 export async function readBillingCredits(
 	context: BaseContext,
@@ -41,6 +95,7 @@ export async function readBillingCredits(
 		tedis,
 		members,
 		entitlement,
+		pending,
 	] = await Promise.all([
 		listCreditNotices(context.db, {
 			organizationId,
@@ -65,7 +120,9 @@ export async function readBillingCredits(
 			status: "active",
 		}),
 		getBillingEntitlement(context.db, organizationId),
+		readPendingCredits(context, organizationId, snapshot.periodStart),
 	]);
+	const { spentMicros, ...current } = withPendingUse(snapshot, pending);
 	const meterRollup = await getOrgMeterRollup(context.db, {
 		organizationId,
 		periodStart: snapshot.periodStart,
@@ -92,10 +149,8 @@ export async function readBillingCredits(
 		periodStart: snapshot.periodStart,
 		periodEnd: snapshot.periodEnd,
 		includedCredits: snapshot.includedCredits,
-		usedCredits: snapshot.usedCredits,
-		remainingIncludedCredits: snapshot.remainingIncludedCredits,
-		topUpCredits: snapshot.topUpCredits,
-		breakdown: snapshot.breakdown,
+		...current,
+		setAsideCredits: pending.setAsideCredits + snapshot.heldCredits,
 		meters: meterRollup.meters.map((meter) => ({
 			id: meter.id,
 			name: BILLING_METER_NAMES[meter.id],
@@ -108,7 +163,7 @@ export async function readBillingCredits(
 		payAsYouGo: {
 			enabled: snapshot.payAsYouGo.enabled,
 			monthlyCapMicros: snapshot.payAsYouGo.monthlyCapMicros,
-			spentMicros: snapshot.payAsYouGo.spentMicros,
+			spentMicros,
 		},
 		tedis: [
 			...tedis.map((tedi) => ({

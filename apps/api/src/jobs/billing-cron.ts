@@ -4,6 +4,7 @@
  * owned by this module.
  */
 
+import type { DbClient } from "@tedix/db/client";
 import { walletRpc } from "../lib/wallet-rpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
@@ -22,6 +23,72 @@ async function measurePhase<T>(
 			durationMs: Math.round(performance.now() - started),
 		});
 	}
+}
+
+/** The organization whose settled call costs are archived, if policy names one. */
+async function callCostArchiveOrganization(
+	env: CloudflareEnv,
+	db: DbClient,
+): Promise<string | undefined> {
+	if (!env.LOGS_DB || !env.TEDI_R2_BUCKET) return undefined;
+	const archivePolicy = "settled-org-call-cost-archive";
+	try {
+		const { getActiveSystemPolicyDefinition } =
+			await import("@tedix/db/queries/control-plane/system-policy");
+		const definition = await getActiveSystemPolicyDefinition(db, archivePolicy);
+		const organizationId = definition?.[archivePolicy];
+		if (typeof organizationId === "string" && organizationId.trim())
+			return organizationId;
+	} catch (error) {
+		console.warn({
+			component: "api.billing-cron",
+			event: "call_cost_archive_policy_failed",
+			exception: safeExceptionTopology(error),
+		});
+	}
+	return undefined;
+}
+
+/**
+ * Every two minutes: charge ended calls from their provider log and return the
+ * holds of failed and broken-off ones, so credits are not set aside for finished replies. The
+ * quarter-hour tick still owns the log cursor and everything it feeds.
+ */
+export async function settleEndedCalls(
+	env: CloudflareEnv,
+): Promise<Record<string, number>> {
+	const { resolveBillingSettlementMode } =
+		await import("../lib/billing-settlement-mode");
+	if (resolveBillingSettlementMode(env) !== "managed") return {};
+	const [
+		{ coreDb },
+		{ ingestGatewayLogCosts },
+		{ releaseUnchargedHolds, settleUnbilledGatewayCosts },
+	] = await Promise.all([
+		import("@tedix/db/core-store/scope"),
+		import("./gateway-cost-ingestion"),
+		import("./gateway-cost-settlement"),
+	]);
+	const db = coreDb(env);
+	const results = await ingestGatewayLogCosts(db, env, { recentOnly: true });
+	const wallet = walletRpc(env);
+	const holdsReleased = await releaseUnchargedHolds(
+		wallet,
+		results.flatMap((result) => result.unchargedHolds),
+	);
+	const settlement = await settleUnbilledGatewayCosts(
+		db,
+		wallet,
+		await callCostArchiveOrganization(env, db),
+	);
+	const failure = results.find((result) => result.failure)?.failure;
+	if (failure) throw new Error(`Recent gateway log read failed: ${failure}`);
+	return {
+		gatewayRowsIngested: results.reduce((sum, row) => sum + row.ingested, 0),
+		callsSettled: settlement.settled,
+		callsFailed: settlement.failed,
+		holdsReleased,
+	};
 }
 
 export async function runBillingAndGatewayCostTick(
@@ -144,36 +211,20 @@ export async function runBillingAndGatewayCostTick(
 		if (settlementMode === "managed") {
 			const { resolveStripeEnvironment, getStripeEnvironmentConfig } =
 				await import("../lib/stripe-environment");
-			const { settleUnbilledGatewayCosts } =
+			const { releaseUnchargedHolds, settleUnbilledGatewayCosts } =
 				await import("./gateway-cost-settlement");
 			const stripeEnvironment = resolveStripeEnvironment(env);
 			const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
 			const archiveBucket = env.TEDI_R2_BUCKET;
 			const logs = env.LOGS_DB;
-			const archivePolicy = "settled-org-call-cost-archive";
-			let archiveOrg: string | undefined;
-			if (logs && archiveBucket) {
-				try {
-					const { getActiveSystemPolicyDefinition } =
-						await import("@tedix/db/queries/control-plane/system-policy");
-					const definition = await getActiveSystemPolicyDefinition(
-						db,
-						archivePolicy,
-					);
-					const organizationId = definition?.[archivePolicy];
-					if (typeof organizationId === "string" && organizationId.trim()) {
-						archiveOrg = organizationId;
-					}
-				} catch (error) {
-					console.warn({
-						component: "api.billing-cron",
-						event: "call_cost_archive_policy_failed",
-						exception: safeExceptionTopology(error),
-					});
-				}
-			}
+			const archiveOrg = await callCostArchiveOrganization(env, db);
+			const wallet = walletRpc(env);
+			await releaseUnchargedHolds(
+				wallet,
+				results.flatMap((result) => result.unchargedHolds),
+			);
 			const settlement = await measurePhase("gateway_settlement", () =>
-				settleUnbilledGatewayCosts(db, walletRpc(env), archiveOrg),
+				settleUnbilledGatewayCosts(db, wallet, archiveOrg),
 			);
 			if (
 				settlement.failed > 0 ||

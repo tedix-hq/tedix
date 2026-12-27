@@ -1,6 +1,7 @@
 import {
 	CheckTurnCreditsResponseSchema,
 	type RecordGatewayUsageInput,
+	type ReportEndedCallInput,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import {
@@ -42,6 +43,19 @@ export async function recordProviderKeyUsage(
 			headers: { "X-Service-Binding": "true", "X-Tedix-Org-Id": "system" },
 		},
 	);
+}
+
+/** Free the credits an ended call held but did not use; nothing is charged. */
+export async function reportEndedCall(
+	env: BillingReservationEnv,
+	input: ReportEndedCallInput,
+): Promise<void> {
+	if (!env.API_SERVICE) return;
+	await callRpc("runtimeEntitlements/reportEndedCall", input, {
+		apiUrl: "https://api",
+		fetch: serviceBindingFetch(env.API_SERVICE),
+		headers: { "X-Service-Binding": "true", "X-Tedix-Org-Id": "system" },
+	});
 }
 
 /**

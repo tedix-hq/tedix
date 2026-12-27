@@ -73,6 +73,7 @@ export const PLATFORM_CRON_IDS = [
 	"work-routing",
 	"routing-outcome-snapshots",
 	"billing-figure-withholding",
+	"ended-call-settlement",
 	"installation-health",
 ] as const;
 export type PlatformCronId = (typeof PLATFORM_CRON_IDS)[number];
@@ -139,6 +140,12 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		cron: "*/2 * * * *",
 		intervalMinutes: 2,
 		requiresBinding: "SKILL_RUNTIME",
+	},
+	{
+		id: "ended-call-settlement",
+		cron: "*/2 * * * *",
+		intervalMinutes: 2,
+		requiresFleet: true,
 	},
 	{
 		id: "dispatcher-health-alarm",

@@ -6,6 +6,7 @@ import {
 	recordCmsAiSearchUsage,
 	recordGatewayUsage,
 	recordProviderKeyUsage,
+	reportEndedCall,
 	releaseInferenceReservation,
 } from "./workspace-connections-rpc";
 
@@ -156,6 +157,13 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").RecordProviderKeyUsageInput,
 	): Promise<{ recorded: boolean }> {
 		return this.withStore(() => recordProviderKeyUsage(this.env, input));
+	}
+
+	/** Free the credits an ended workspace chat call did not use. */
+	async reportEndedCall(
+		input: import("@tedix/api-contract/schemas/runtime-entitlements").ReportEndedCallInput,
+	): Promise<{ reported: boolean }> {
+		return this.withStore(() => reportEndedCall(this.env, input));
 	}
 
 	/**

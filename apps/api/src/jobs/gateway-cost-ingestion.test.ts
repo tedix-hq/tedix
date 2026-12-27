@@ -408,9 +408,12 @@ describe("ingestGatewayLogCosts", () => {
 	});
 
 	// The cron passes its scope's client; pricing reads the same scope.
-	const ingest = (maxPagesPerGateway?: number) =>
+	const ingest = (maxPagesPerGateway?: number, recentOnly?: boolean) =>
 		withCoreStore(coreEnv, () =>
-			ingestGatewayLogCosts(coreDb(coreEnv), coreEnv, { maxPagesPerGateway }),
+			ingestGatewayLogCosts(coreDb(coreEnv), coreEnv, {
+				maxPagesPerGateway,
+				recentOnly,
+			}),
 		);
 	const cursor = () => getGatewayLogIngestionCursor(db, gatewayId);
 	const ledger = () => db.select().from(tediCallCosts);
@@ -556,6 +559,75 @@ describe("ingestGatewayLogCosts", () => {
 			expect(await cursor()).toMatchObject({ lastLogCreatedAt: savedAt });
 		},
 	);
+
+	it("records ended calls between cursor runs once, and names the holds no charge follows", async () => {
+		vi.spyOn(Date, "now").mockReturnValue(
+			Date.parse("2026-09-20T00:05:00.000Z"),
+		);
+		const call = (key: string) => ({
+			...execution,
+			id: `execution-${key}`,
+			billingReservationId: `reservation-${key}`,
+		});
+		const log = (key: string, overrides: Partial<AiGatewayLogRow> = {}) =>
+			validLog({
+				id: `log-${key}`,
+				metadata: {
+					orgId: "org-1",
+					tediId: "tedi-1",
+					attribution: encodeAiGatewayAttribution({
+						executionId: `execution-${key}`,
+						billingReservationId: `reservation-${key}`,
+						runId: execution.runId,
+						workItemId: execution.workItemId,
+					}),
+				},
+				usage_metadata: {
+					input_tokens: 10,
+					output_tokens: 2,
+					input_cached_tokens: 0,
+					input_cache_creation_tokens: 0,
+				},
+				...overrides,
+			});
+		const noUsage = { tokens_in: 0, tokens_out: 0, usage_metadata: null };
+		lookupExecutions.mockResolvedValue(
+			["ended", "failed", "crashed", "fresh"].map(call),
+		);
+		lookupRates.mockResolvedValue([
+			{
+				id: "fictional-rate",
+				inputMicrousdPerMillion: 1000000,
+				outputMicrousdPerMillion: 2000000,
+				cacheReadMicrousdPerMillion: 100000,
+				cacheWriteMicrousdPerMillion: 500000,
+			},
+		]);
+		stubGatewayLogs([
+			log("ended"),
+			log("failed", { success: false, ...noUsage }),
+			log("crashed", noUsage),
+			// Its usage may still arrive, and an unknown call is not ours to judge.
+			log("fresh", { ...noUsage, created_at: "2026-09-20T00:04:50.000Z" }),
+			log("unknown"),
+		]);
+
+		const [recent] = await ingest(undefined, true);
+		expect(recent!.unchargedHolds.map(({ holdId }) => holdId).sort()).toEqual([
+			"reservation-crashed",
+			"reservation-failed",
+		]);
+		expect((await ledger()).map((row) => row.gatewayLogId).sort()).toEqual([
+			"log-ended",
+			"log-failed",
+		]);
+		expect(await cursor()).toMatchObject({ lastLogCreatedAt: start });
+
+		expect((await ingest(undefined, true))[0]).toMatchObject({ ingested: 0 });
+		const [full] = await ingest();
+		expect(full).toMatchObject({ ingested: 3, failure: null });
+		expect(await ledger()).toHaveLength(5);
+	});
 
 	it("looks up durable IDs across multiple Gateway pages", async () => {
 		const ids = Array.from({ length: 105 }, (_, index) => `log-${index}`);

@@ -9,6 +9,8 @@ export type WalletRefusalCode =
 	| "subscription_inactive"
 	| "billing_period_inactive"
 	| "monthly_credit_limit_reached"
+	/** Enough credits are left, but replies in progress hold them for now. */
+	| "credits_set_aside"
 	| "tedi_monthly_credit_cap_reached"
 	| "member_monthly_credit_cap_reached"
 	/** A credit budget of the Work Item, a parent, its project, case or objective is spent. */
@@ -64,6 +66,34 @@ export type WalletTurnCreditsResult =
 			includedCredits: number;
 	  };
 
+/**
+ * What an ended call used, by its own usage report. The hold shrinks to this
+ * at once; the provider's log still settles it, so a call is charged once.
+ */
+export interface WalletReportHoldInput {
+	holdId: string;
+	providerCostMicros: number;
+}
+
+export interface WalletReportHoldResult {
+	reported: boolean;
+}
+
+export interface WalletPendingCreditsInput {
+	organizationId: string;
+	periodStart: string;
+}
+
+/** Credits the wallet knows about that the billing records do not show yet. */
+export interface WalletPendingCredits {
+	/** Used by ended model calls, not posted yet. */
+	aiCredits: number;
+	/** Used by ended tool runs, not posted yet. */
+	toolRunCredits: number;
+	/** Set aside for replies and tool runs in progress. */
+	setAsideCredits: number;
+}
+
 /** Turn a hold into a charge for the call's actual provider cost. */
 export interface WalletSettleHoldInput {
 	holdId: string;
@@ -104,7 +134,9 @@ export interface WalletRpc {
 		route:
 			| "hold"
 			| "release"
+			| "report-hold"
 			| "settle-hold"
+			| "pending-credits"
 			| "budget-spend"
 			| "refresh"
 			| "turn-credits"
@@ -114,6 +146,8 @@ export interface WalletRpc {
 			| WalletTurnCreditsInput
 			| WalletMemberKeyAdmissionInput
 			| { holdId: string }
+			| WalletReportHoldInput
+			| WalletPendingCreditsInput
 			| WalletSettleHoldInput
 			| { budgetIds: string[] }
 			| Record<string, never>,

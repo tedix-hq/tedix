@@ -98,6 +98,28 @@ export function availableCredits(credits: CreditUsage): number {
 	);
 }
 
+/**
+ * What is left of the plan and of credit packs once credits set aside for work
+ * in progress are taken out, in the order they are spent. With the credits
+ * used and set aside, these add up to the month's allowance.
+ */
+export function creditsLeft(credits: CreditUsage): {
+	plan: number;
+	packs: number;
+} {
+	const fromPlan = Math.min(
+		credits.setAsideCredits,
+		credits.remainingIncludedCredits,
+	);
+	return {
+		plan: credits.remainingIncludedCredits - fromPlan,
+		packs: Math.max(
+			0,
+			credits.topUpCredits - (credits.setAsideCredits - fromPlan),
+		),
+	};
+}
+
 /** True when nothing is left to spend, so new work stops until next month. */
 export function creditsPaused(credits: CreditUsage): boolean {
 	return availableCredits(credits) <= 0;

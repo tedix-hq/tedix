@@ -9,6 +9,7 @@ import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Meter } from "@/components/kumo/meter";
 import {
 	allowanceUsage,
+	creditsLeft,
 	creditsPaused,
 	latestCreditNotice,
 } from "@/lib/billing-credits";
@@ -172,6 +173,8 @@ export function BillingCreditUsage({
 			: credits.periodEnd;
 	const usage = allowanceUsage(credits);
 	const noneIncluded = credits.includedCredits === 0;
+	const left = creditsLeft(credits);
+	const setAside = credits.setAsideCredits > 0;
 	const status =
 		BILLING_STATUS[account.status] ??
 		(creditsPaused(credits)
@@ -192,7 +195,7 @@ export function BillingCreditUsage({
 					{status}
 				</Badge>
 			)}
-			<MetricGrid appearance="bounded" columns={4}>
+			<MetricGrid appearance="bounded" columns={setAside ? 5 : 4}>
 				<MetricItem
 					emphasis="dialog"
 					label="Credits used"
@@ -201,10 +204,18 @@ export function BillingCreditUsage({
 						allowanceCredits > 0 && `of ${allowance} (${usage.label})`
 					}
 				/>
+				{setAside && (
+					<MetricItem
+						emphasis="dialog"
+						label="Set aside"
+						value={formatCredits(credits.setAsideCredits)}
+						description="For work in progress; unused credits come back"
+					/>
+				)}
 				<MetricItem
 					emphasis="dialog"
 					label="Left from plan"
-					value={formatCredits(credits.remainingIncludedCredits)}
+					value={formatCredits(left.plan)}
 					description={
 						noneIncluded
 							? "None included in your plan"
@@ -214,7 +225,7 @@ export function BillingCreditUsage({
 				<MetricItem
 					emphasis="dialog"
 					label="Credit pack balance"
-					value={formatCredits(credits.topUpCredits)}
+					value={formatCredits(left.packs)}
 				/>
 				<MetricItem
 					emphasis="dialog"

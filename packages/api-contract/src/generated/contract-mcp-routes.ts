@@ -3347,6 +3347,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		audience: "service",
 		hidden: true,
 	},
+	"runtimeEntitlements/reportEndedCall": {
+		retired: true,
+		audience: "service",
+		hidden: true,
+	},
 	"earnedDelegation/getProfile": {
 		tool: "get_earned_delegation_profile",
 		kind: "read",

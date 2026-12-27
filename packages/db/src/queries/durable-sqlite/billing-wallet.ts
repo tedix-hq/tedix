@@ -31,13 +31,19 @@ export type WalletBudgetAlert = typeof walletBudgetAlerts.$inferSelect;
 
 const MICROS_PER_CREDIT = 1_000_000;
 
-/** Charges and holds that still count: unflushed, and a hold only while settled or unexpired. */
+/** Unflushed credits whose real amount is known: settled, or reported by the ended call. */
+const used = and(
+	isNull(walletEvents.flushedAt),
+	or(eq(walletEvents.settled, true), isNotNull(walletEvents.reportedAt)),
+);
+
+/** Charges and holds that still count: used, or set aside for work in progress. */
 function live(nowMs: number) {
 	return and(
 		isNull(walletEvents.flushedAt),
 		or(
+			used,
 			eq(walletEvents.kind, "code_run"),
-			eq(walletEvents.settled, true),
 			gt(walletEvents.expiresAt, nowMs),
 		),
 	);
@@ -64,10 +70,20 @@ export function insertWalletEvent(
 	db.insert(walletEvents).values(event).run();
 }
 
-/** Credits of live unflushed charges and holds, optionally for one tedi or member. */
+/**
+ * Credits of live unflushed charges and holds, optionally for one tedi or
+ * member. `usedOnly` leaves out what is set aside for work in progress.
+ */
 export function pendingWalletCredits(
 	db: WalletStoreDb,
-	p: { nowMs: number; tediId?: string; userId?: string; periodStart?: string },
+	p: {
+		nowMs: number;
+		tediId?: string;
+		userId?: string;
+		periodStart?: string;
+		kind?: WalletEvent["kind"];
+		usedOnly?: boolean;
+	},
 ): number {
 	return (
 		db
@@ -75,7 +91,7 @@ export function pendingWalletCredits(
 			.from(walletEvents)
 			.where(
 				and(
-					live(p.nowMs),
+					p.usedOnly ? used : live(p.nowMs),
 					p.tediId === undefined
 						? undefined
 						: eq(walletEvents.tediId, p.tediId),
@@ -85,6 +101,7 @@ export function pendingWalletCredits(
 					p.periodStart === undefined
 						? undefined
 						: eq(walletEvents.periodStart, p.periodStart),
+					p.kind === undefined ? undefined : eq(walletEvents.kind, p.kind),
 				),
 			)
 			.get()?.total ?? 0

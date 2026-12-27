@@ -1,9 +1,9 @@
 /**
  * Lifecycle of an AI credit hold in one organization wallet's Durable Object
- * SQLite (`wallet-store/schema.ts`): find, move, settle or release it. Every
+ * SQLite (`wallet-store/schema.ts`): find, move, report, settle or release it. Every
  * function is synchronous, like the rest of the wallet's queries.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { WalletStoreDb } from "../../wallet-store/store";
 import { walletEventBudgets, walletEvents } from "../../wallet-store/schema";
 
@@ -72,6 +72,31 @@ export function findWalletHold(db: WalletStoreDb, holdId: string) {
 		.from(walletEvents)
 		.where(and(eq(walletEvents.eventId, holdId), eq(walletEvents.kind, "ai")))
 		.get();
+}
+
+/**
+ * Shrink an unsettled hold to what the ended call used. False when there is no
+ * such hold or its real cost is already known.
+ */
+export function reportWalletHold(
+	db: WalletStoreDb,
+	p: { holdId: string; credits: number; nowMs: number },
+): boolean {
+	return (
+		db
+			.update(walletEvents)
+			.set({ credits: p.credits, reportedAt: p.nowMs })
+			.where(
+				and(
+					eq(walletEvents.eventId, p.holdId),
+					eq(walletEvents.kind, "ai"),
+					eq(walletEvents.settled, false),
+					isNull(walletEvents.reportedAt),
+				),
+			)
+			.returning({ eventId: walletEvents.eventId })
+			.all().length > 0
+	);
 }
 
 export function settleWalletHold(

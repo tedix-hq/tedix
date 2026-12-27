@@ -9,6 +9,7 @@ import type {
 	RecordGatewayUsageInput,
 	RecordProviderKeyUsageInput,
 	ReleaseInferenceReservationInput,
+	ReportEndedCallInput,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 
 // This module is loaded by the Worker entrypoint. Keep runtime imports lazy.
@@ -56,6 +57,23 @@ export async function recordProviderKeyUsage(
 		db: coreDb(env),
 		env,
 		request: RecordProviderKeyUsageInputSchema.parse(input),
+	});
+}
+
+export async function reportEndedCall(
+	env: CloudflareEnv,
+	input: ReportEndedCallInput,
+): Promise<{ reported: boolean }> {
+	const [{ ReportEndedCallInputSchema }, { coreDb }, { reportEndedCall }] =
+		await Promise.all([
+			import("@tedix/api-contract/schemas/runtime-entitlements"),
+			import("@tedix/db/core-store/scope"),
+			import("./services/ended-call-report"),
+		]);
+	return reportEndedCall({
+		db: coreDb(env),
+		env,
+		request: ReportEndedCallInputSchema.parse(input),
 	});
 }
 

@@ -1,0 +1,1 @@
+ALTER TABLE `wallet_events` ADD `reported_at` integer;

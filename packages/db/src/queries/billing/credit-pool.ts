@@ -536,6 +536,29 @@ export function creditPeriodIsOpen(
 	);
 }
 
+/** Credits not used yet, including any set aside for work in progress. */
+export function unspentCredits(
+	snapshot: Pick<
+		CreditPoolSnapshot,
+		"remainingIncludedCredits" | "topUpCredits" | "payAsYouGo"
+	>,
+): number {
+	const { allowed, enabled, monthlyCapMicros, spentMicros } =
+		snapshot.payAsYouGo;
+	return (
+		snapshot.remainingIncludedCredits +
+		snapshot.topUpCredits +
+		(allowed && enabled && monthlyCapMicros !== null
+			? Math.max(
+					Math.trunc(
+						(monthlyCapMicros - spentMicros) / CREDIT_VALUE_EUR_MICROS,
+					),
+					0,
+				)
+			: 0)
+	);
+}
+
 /** Why `credits` more credits cannot be admitted now, or null when they can. */
 export function creditRefusalReason(
 	snapshot: CreditPoolSnapshot | null,

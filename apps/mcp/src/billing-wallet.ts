@@ -32,6 +32,7 @@ import {
 	findWalletEventCredits,
 	insertMemberKeyAdmission,
 	insertWalletEvent,
+	pendingWalletCredits,
 	listUndeliveredWalletBudgetAlerts,
 	markWalletBudgetAlertDelivered,
 	pruneWalletStore,
@@ -46,6 +47,7 @@ import {
 	findWalletEventByIdempotencyKey,
 	findWalletHold,
 	moveWalletHold,
+	reportWalletHold,
 	settleWalletHold,
 } from "@tedix/db/queries/durable-sqlite/billing-wallet-holds";
 import type { CreditBudget } from "@tedix/db/queries/work-items/budgets";
@@ -60,6 +62,10 @@ import type {
 	WalletHoldResult,
 	WalletMemberKeyAdmissionInput,
 	WalletMemberKeyAdmissionResult,
+	WalletPendingCredits,
+	WalletPendingCreditsInput,
+	WalletReportHoldInput,
+	WalletReportHoldResult,
 	WalletSettleHoldInput,
 	WalletSettleHoldResult,
 	WalletTurnCreditsInput,
@@ -165,6 +171,10 @@ export class BillingWallet {
 			return Response.json(await this.admitMemberKey(body as never));
 		if (path === "/wallet/release")
 			return Response.json(this.release(body as never));
+		if (path === "/wallet/report-hold")
+			return Response.json(this.reportHold(body as never));
+		if (path === "/wallet/pending-credits")
+			return Response.json(this.pendingCredits(body as never));
 		if (path === "/wallet/settle-hold")
 			return Response.json(await this.settleHold(body as never));
 		if (path === "/wallet/budget-spend")
@@ -300,7 +310,8 @@ export class BillingWallet {
 	 * Whether a turn no person started can still pay for its model calls. A few
 	 * credits left admit small calls but not the turn's main one, so the pool
 	 * must cover the last such call this period's credits refused, whichever
-	 * tedi made it. Holds nothing: each call is still admitted on its own.
+	 * tedi made it. Holds nothing: each call is still admitted on its own, and
+	 * credits only set aside for now do not stop the turn.
 	 */
 	async turnCredits(
 		input: WalletTurnCreditsInput,
@@ -319,9 +330,13 @@ export class BillingWallet {
 			refused?.periodStart === snapshot.periodStart
 				? refusal(refused.credits)
 				: null;
+		const now = refusal(1);
 		const denied =
-			refusal(1) ??
-			(pool?.code === "monthly_credit_limit_reached" ? pool : null);
+			now && now.code !== "credits_set_aside"
+				? now
+				: pool?.code === "monthly_credit_limit_reached"
+					? pool
+					: null;
 		return denied
 			? {
 					allowed: false,
@@ -364,14 +379,23 @@ export class BillingWallet {
 				? Math.max(1, aiCreditsForProviderCost(cost, creditFx.microUsdPerEur))
 				: null;
 		if (memberCap !== null) {
-			const used = walletMemberUsedCredits(
-				this.#db,
-				snapshot,
-				input.userId,
-				nowMs,
-			);
-			if (used + (credits ?? 1) > memberCap)
-				return { allowed: false, code: "member_monthly_credit_cap_reached" };
+			const overCap = (usedOnly: boolean) =>
+				walletMemberUsedCredits(
+					this.#db,
+					snapshot,
+					input.userId,
+					nowMs,
+					usedOnly,
+				) +
+					(credits ?? 1) >
+				memberCap;
+			if (overCap(false))
+				return {
+					allowed: false,
+					code: overCap(true)
+						? "member_monthly_credit_cap_reached"
+						: "credits_set_aside",
+				};
 			if (credits === null)
 				return { allowed: false, code: "pricing_unavailable" };
 		}
@@ -426,14 +450,47 @@ export class BillingWallet {
 		}
 		// A hold always has an expiry; a missing one is treated as expired.
 		const expiresAt = row.expiresAt ?? 0;
+		// Its credits are free again, not used up; a new call gets its own hold.
 		if (!row.settled && expiresAt <= nowMs)
-			return { allowed: false, code: "monthly_credit_limit_reached" };
+			return { allowed: false, code: "credits_set_aside" };
 		return {
 			allowed: true,
 			holdId: row.eventId,
 			credits: row.credits,
 			expiresAt: new Date(expiresAt).toISOString(),
 			replayed: true,
+		};
+	}
+
+	/**
+	 * An ended call's own usage report shrinks its hold to the real cost, so the
+	 * unused rest is free for the next reply. It charges nothing: the provider's
+	 * log settles the same row later, whatever was reported.
+	 */
+	reportHold(input: WalletReportHoldInput): WalletReportHoldResult {
+		const row = findWalletHold(this.#db, input.holdId);
+		if (!row || row.settled) return { reported: false };
+		return {
+			reported: reportWalletHold(this.#db, {
+				holdId: input.holdId,
+				credits: aiCreditsForProviderCost(input.providerCostMicros, row.fx),
+				nowMs: Date.now(),
+			}),
+		};
+	}
+
+	/** This period's credits that the billing records do not show yet. */
+	pendingCredits(input: WalletPendingCreditsInput): WalletPendingCredits {
+		const subject = { nowMs: Date.now(), periodStart: input.periodStart };
+		const used = (kind: "ai" | "code_run") =>
+			pendingWalletCredits(this.#db, { ...subject, kind, usedOnly: true });
+		const aiCredits = used("ai");
+		const toolRunCredits = used("code_run");
+		return {
+			aiCredits,
+			toolRunCredits,
+			setAsideCredits:
+				pendingWalletCredits(this.#db, subject) - aiCredits - toolRunCredits,
 		};
 	}
 

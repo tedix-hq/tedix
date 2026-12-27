@@ -310,10 +310,22 @@ not resolve it.
 
 ## Credits run out
 
+### `The credits left are set aside for replies in progress. (credits_set_aside)`
+
+**Cause:** Your organization, or a cap for this tedi or member, still has
+credits, but other replies or tool runs in progress have set them aside. See
+[Credits set aside for replies in progress](./credits-and-billing.md#credits-set-aside-for-replies-in-progress).
+
+**What to do:** Wait a moment and send the message again. Credits those replies
+do not use come back when they end, and after ten minutes at the latest.
+
+**Verify:** **Set aside** in **Billing** goes down, and the reply runs.
+
 ### `This month's Tedix credits are used up. An organization owner can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached)`
 
 **Cause:** Your organization has no credits left from its plan or from credit
-packs, and pay-as-you-go is off or has reached its monthly cap. See
+packs, or too few for the reply, and pay-as-you-go is off or has reached its
+monthly cap. See
 [What happens when credits run out](./credits-and-billing.md#what-happens-when-credits-run-out).
 
 **What stops:** New work that Tedix meters in credits. A Code Mode program from

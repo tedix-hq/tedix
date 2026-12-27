@@ -17,6 +17,7 @@ import {
 	RecordGatewayUsageInputSchema,
 	RecordGatewayUsageResponseSchema,
 	RecordProviderKeyUsageInputSchema,
+	ReportEndedCallInputSchema,
 } from "../schemas/runtime-entitlements";
 import { AiGatewayAdmissionPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 
@@ -146,6 +147,18 @@ export const runtimeEntitlementsContract = oc
 			})
 			.input(RecordProviderKeyUsageInputSchema)
 			.output(z.object({ recorded: z.boolean() })),
+		reportEndedCall: oc
+			.route({
+				method: "POST",
+				path: "/report-ended-call",
+
+				summary: "Free the credits an ended call did not use",
+				description:
+					"Service-authenticated. Shrinks the credit hold of one ended call to the cost of the tokens its reply reported. Charges nothing; the provider's log settles the hold. The first report per call counts.",
+				mcp: { retired: true, audience: "service", hidden: true },
+			})
+			.input(ReportEndedCallInputSchema)
+			.output(z.object({ reported: z.boolean() })),
 	});
 
 export type RuntimeEntitlementsContract = typeof runtimeEntitlementsContract;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	availableCredits,
+	creditsLeft,
 	creditsPaused,
 	type CreditUsage,
 	parseEuroCapMicros,
@@ -13,6 +14,7 @@ function usage(overrides: Partial<CreditUsage> = {}): CreditUsage {
 		includedCredits: 500,
 		usedCredits: 500,
 		remainingIncludedCredits: 0,
+		setAsideCredits: 0,
 		topUpCredits: 0,
 		defaultMemberCapCredits: null,
 		breakdown: { ai: 450, toolRuns: 30, services: 20 },
@@ -39,6 +41,21 @@ describe("Tedix credits", () => {
 		});
 		expect(availableCredits(withRoom)).toBe(500);
 		expect(creditsPaused(withRoom)).toBe(false);
+	});
+
+	it("makes used, set aside and left add up without calling held credits spent", () => {
+		const busy = usage({
+			usedCredits: 432,
+			remainingIncludedCredits: 68,
+			topUpCredits: 20,
+			setAsideCredits: 75,
+		});
+		const left = creditsLeft(busy);
+		expect(left).toEqual({ plan: 0, packs: 13 });
+		expect(
+			busy.usedCredits + busy.setAsideCredits + left.plan + left.packs,
+		).toBe(busy.includedCredits + busy.topUpCredits);
+		expect(creditsPaused(busy)).toBe(false);
 	});
 
 	it("parses a positive euro cap into micros", () => {

@@ -273,6 +273,7 @@ export const creditUsage = {
 	includedCredits: 15_000,
 	usedCredits: 12_600,
 	remainingIncludedCredits: 2_400,
+	setAsideCredits: 40,
 	topUpCredits: 5_000,
 	breakdown: { ai: 10_900, toolRuns: 1_200, services: 500 },
 	// Three live tedis: 6,000 tool runs, 900 background starts, 5 + 3 GB.

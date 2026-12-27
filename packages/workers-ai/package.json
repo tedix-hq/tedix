@@ -24,6 +24,7 @@
 		"./stream-deadlines": "./src/stream-deadlines.ts",
 		"./breaker": "./src/breaker.ts",
 		"./customer-gateway": "./src/customer-gateway.ts",
+		"./ended-call-usage": "./src/ended-call-usage.ts",
 		"./gemini-tool-signatures": "./src/gemini-tool-signatures.ts"
 	},
 	"scripts": {

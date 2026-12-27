@@ -4,6 +4,7 @@ import type { WalletRefusalCode } from "@tedix/api-contract/schemas/billing-wall
 import {
 	type CreditPoolSnapshot,
 	creditRefusalReason,
+	unspentCredits,
 } from "@tedix/db/queries/billing/credit-pool";
 import {
 	memberKeyCredits,
@@ -27,11 +28,12 @@ export function walletMemberUsedCredits(
 	snapshot: CreditPoolSnapshot,
 	userId: string,
 	nowMs: number,
+	usedOnly = false,
 ): number {
 	const subject = { userId, periodStart: snapshot.periodStart };
 	return (
 		snapshot.memberUsedCredits +
-		pendingWalletCredits(db, { ...subject, nowMs }) +
+		pendingWalletCredits(db, { ...subject, nowMs, usedOnly }) +
 		memberKeyCredits(db, subject)
 	);
 }
@@ -40,7 +42,8 @@ export function walletMemberUsedCredits(
  * Refusal for `credits` more against the pool minus unflushed charges and
  * live holds. Synchronous, so after the snapshot await no other request can
  * interleave before the caller's insert: two admissions cannot both spend
- * the same last credit.
+ * the same last credit. When only credits set aside for work in progress are
+ * in the way, the refusal says so: those come back, used ones do not.
  */
 export function walletRefusal(
 	db: WalletStoreDb,
@@ -50,23 +53,34 @@ export function walletRefusal(
 	nowMs: number,
 	budgets: CreditBudget[],
 ): WalletRefusal | null {
-	const pending = (filter: { tediId?: string; userId?: string } = {}) =>
-		pendingWalletCredits(db, { nowMs, ...filter });
-	const pool = creditRefusalReason(
-		{
-			...snapshot,
-			availableCredits: snapshot.availableCredits - pending(),
-			tediUsedCredits:
-				snapshot.tediUsedCredits +
-				(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
-			memberUsedCredits:
-				subject.userId && snapshot.memberCap !== null
-					? walletMemberUsedCredits(db, snapshot, subject.userId, nowMs)
-					: snapshot.memberUsedCredits,
-		},
-		{ now: new Date(nowMs).toISOString(), credits },
-	);
-	if (pool) return { code: pool };
+	const poolRefusal = (usedOnly: boolean) => {
+		const pending = (filter: { tediId?: string } = {}) =>
+			pendingWalletCredits(db, { nowMs, usedOnly, ...filter });
+		return creditRefusalReason(
+			{
+				...snapshot,
+				availableCredits:
+					(usedOnly ? unspentCredits(snapshot) : snapshot.availableCredits) -
+					pending(),
+				tediUsedCredits:
+					snapshot.tediUsedCredits +
+					(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
+				memberUsedCredits:
+					subject.userId && snapshot.memberCap !== null
+						? walletMemberUsedCredits(
+								db,
+								snapshot,
+								subject.userId,
+								nowMs,
+								usedOnly,
+							)
+						: snapshot.memberUsedCredits,
+			},
+			{ now: new Date(nowMs).toISOString(), credits },
+		);
+	};
+	if (poolRefusal(false))
+		return { code: poolRefusal(true) ?? "credits_set_aside" };
 	for (const budget of budgets) {
 		// An alert-only budget never refuses; it is only told about.
 		if (budget.mode !== "stop") continue;

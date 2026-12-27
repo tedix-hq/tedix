@@ -85,6 +85,13 @@ type GatewayId = string;
 
 /** Cap per gateway per tick (2000 rows) so one cron invocation stays bounded. */
 const MAX_PAGES_PER_RUN = 40;
+/**
+ * The recent pass rereads this much: a call is sent within ten minutes of its
+ * admission, and its log can appear out of order while a long reply ends.
+ */
+const RECENT_WINDOW_MS = 20 * 60 * 1000;
+/** A log's token counts get this long to arrive before they count as lost. */
+const LOST_USAGE_GRACE_MS = 60 * 1000;
 /** Bounded first-run backfill window — NOT a full historical backfill. */
 const INITIAL_BACKFILL_MS = 24 * 60 * 60 * 1000;
 
@@ -130,6 +137,8 @@ export interface GatewayIngestionResult {
 	skipped: number;
 	/** Another tick advanced this gateway first; this is not a provider failure. */
 	contended?: boolean;
+	/** Holds of ended calls no charge follows: the provider failed them, or their usage was lost. */
+	unchargedHolds: Array<{ organizationId: string; holdId: string }>;
 	/**
 	 * The fetch error that ended this gateway's page loop, if any.
 	 *
@@ -169,8 +178,12 @@ async function ingestGateway(
 	maxPages: number,
 	priceUsage: ReturnType<typeof createProviderUsagePricer>,
 	analytics: CallCostAnalyticsEvent[],
+	recentSinceIso?: string,
 ): Promise<GatewayIngestionResult> {
-	const cursor = await getCursor(db, gatewayId);
+	// The recent pass never moves the cursor: it only records ended calls that
+	// hold credits sooner, and the cursor pass still visits every log.
+	const recent = recentSinceIso !== undefined;
+	const cursor = recent ? null : await getCursor(db, gatewayId);
 	let expectedCursor = cursor
 		? { lastLogCreatedAt: cursor.lastLogCreatedAt, lastLogId: cursor.lastLogId }
 		: null;
@@ -182,8 +195,11 @@ async function ingestGateway(
 		sinceIso = new Date(Date.parse(sinceIso) - 1).toISOString();
 	}
 	if (!cursor) {
-		sinceIso = new Date(Date.now() - INITIAL_BACKFILL_MS).toISOString();
+		sinceIso =
+			recentSinceIso ??
+			new Date(Date.now() - INITIAL_BACKFILL_MS).toISOString();
 	}
+	const unchargedHolds: GatewayIngestionResult["unchargedHolds"] = [];
 
 	let ingested = 0;
 	let skipped = 0;
@@ -215,13 +231,15 @@ async function ingestGateway(
 	// The cursor's own millisecond is replayed every tick. A quiet gateway replays
 	// the same old log for weeks, and an execution no store holds would search
 	// every logs partition each time. A recorded log needs no execution.
-	const replayedIds = cursor
-		? pages.flatMap(({ result }) =>
-				(result ?? [])
-					.filter((row) => row.created_at <= cursor.lastLogCreatedAt)
-					.map((row) => row.id),
+	const replayedIds = pages.flatMap(({ result }) =>
+		(result ?? [])
+			.filter(
+				(row) =>
+					recent ||
+					(cursor !== null && row.created_at <= cursor.lastLogCreatedAt),
 			)
-		: [];
+			.map((row) => row.id),
+	);
 	const recordedIds = new Set(
 		replayedIds.length
 			? await getExistingGatewayLogIds(db, gatewayId, replayedIds)
@@ -299,10 +317,13 @@ async function ingestGateway(
 		const searchRows = rows.filter((row) =>
 			["web-search", "ceramic", "exa", "linkup"].includes(row.provider),
 		);
-		await settleReceiptCosts(db, gatewayId, searchRows, []);
+		if (!recent) await settleReceiptCosts(db, gatewayId, searchRows, []);
 		const searchIds = new Set(searchRows.map((row) => row.id));
 		const costRows = rows.filter(
-			(row) => row.model !== "typesafe/jev" && !searchIds.has(row.id),
+			(row) =>
+				row.model !== "typesafe/jev" &&
+				!searchIds.has(row.id) &&
+				!(recent && recordedIds.has(row.id)),
 		);
 		const reservationEstimates = new Map(
 			(
@@ -496,6 +517,27 @@ async function ingestGateway(
 						rateVersionId: null,
 						reason: "unverified_execution",
 					};
+			if (recent) {
+				const holdId = execution?.billingReservationId;
+				if (!execution || !holdId) continue;
+				const lost = lostStreamUsage(row);
+				if (
+					lost &&
+					Date.now() - Date.parse(row.created_at) < LOST_USAGE_GRACE_MS
+				)
+					continue;
+				// A row is written once, so only a priced one is written here. A
+				// broken-off reply without a price is reviewed, not charged: its
+				// hold would otherwise block new replies until it expires.
+				if (priced.costUsd === null) {
+					if (lost)
+						unchargedHolds.push({
+							organizationId: execution.organizationId,
+							holdId,
+						});
+					continue;
+				}
+			}
 			toInsert.push(
 				mapRowToCallCost(row, gatewayId, {
 					...priced,
@@ -547,7 +589,13 @@ async function ingestGateway(
 
 			ingested += inserted.length;
 			skipped += safeRows.length - inserted.length;
-			await settleReceiptCosts(db, gatewayId, costRows, inserted);
+			for (const row of inserted)
+				if (!row.success && row.orgId && row.billingReservationId)
+					unchargedHolds.push({
+						organizationId: row.orgId,
+						holdId: row.billingReservationId,
+					});
+			if (!recent) await settleReceiptCosts(db, gatewayId, costRows, inserted);
 			// Only `inserted` rows emit — the same dedupe that makes the D1 write
 			// idempotent keeps the Analytics Engine mirror free of replay doubles.
 			// The run emits once at the end so its rows merge into few points.
@@ -560,7 +608,7 @@ async function ingestGateway(
 					}),
 				);
 
-			if (inserted.length === 0) {
+			if (inserted.length === 0 && !recent) {
 				// ON CONFLICT DO NOTHING returns zero when every page row was
 				// already written before the cursor advanced. Do not mistake that
 				// idempotent replay for a D1 outage. Require exact durable IDs from
@@ -589,7 +637,7 @@ async function ingestGateway(
 			}
 		}
 
-		if (closedRow && closedRow.created_at > closedCreatedAt) {
+		if (!recent && closedRow && closedRow.created_at > closedCreatedAt) {
 			const advanced = await advanceCursor(
 				db,
 				gatewayId,
@@ -616,7 +664,7 @@ async function ingestGateway(
 			// Caught up — nothing more to page through this tick.
 			break;
 		}
-		if (page === maxPages) {
+		if (page === maxPages && !recent) {
 			// One bounded lookahead distinguishes a closed final-page timestamp
 			// from a tie crossing the cap. Never persist that timestamp merely
 			// because the page budget ran out.
@@ -648,7 +696,7 @@ async function ingestGateway(
 		}
 	}
 
-	return { gatewayId, ingested, skipped, failure, contended };
+	return { gatewayId, ingested, skipped, failure, contended, unchargedHolds };
 }
 
 /**
@@ -662,7 +710,11 @@ async function ingestGateway(
 export async function ingestGatewayLogCosts(
 	db: DbClient,
 	env: GatewayCostIngestionEnv,
-	options?: { maxPagesPerGateway?: number },
+	options?: {
+		maxPagesPerGateway?: number;
+		/** Record only recent ended calls that hold credits; leave the cursor. */
+		recentOnly?: boolean;
+	},
 ): Promise<GatewayIngestionResult[]> {
 	const maxPages = options?.maxPagesPerGateway ?? MAX_PAGES_PER_RUN;
 	if (
@@ -677,7 +729,12 @@ export async function ingestGatewayLogCosts(
 			"AI_GATEWAY_LLM_ID is not set — configure the installation's gateway before ingesting costs.",
 		);
 	// Include platform-unattributed AI Search/catalog spend, without duplicate reads.
-	const gatewayIds = [...new Set([configuredGateway, "default"])];
+	const gatewayIds = options?.recentOnly
+		? [configuredGateway]
+		: [...new Set([configuredGateway, "default"])];
+	const recentSinceIso = options?.recentOnly
+		? new Date(Date.now() - RECENT_WINDOW_MS).toISOString()
+		: undefined;
 	// Fail LOUD on a missing credential rather than firing 40 pages of doomed
 	// requests per gateway and reporting them as an ordinary fetch failure. An
 	// unset secret is an operator problem, and it must read like one.
@@ -690,6 +747,7 @@ export async function ingestGatewayLogCosts(
 			ingested: 0,
 			skipped: 0,
 			failure,
+			unchargedHolds: [],
 		}));
 	}
 
@@ -707,6 +765,7 @@ export async function ingestGatewayLogCosts(
 					maxPages,
 					priceUsage,
 					analytics,
+					recentSinceIso,
 				),
 			);
 		}

@@ -77,6 +77,9 @@ export const BillingCreditsSchema = z.object({
 	/** This period, all sources. */
 	usedCredits: CreditCountSchema,
 	remainingIncludedCredits: CreditCountSchema,
+	setAsideCredits: CreditCountSchema.default(0).describe(
+		"Credits set aside for replies and other work in progress. They are still counted in remainingIncludedCredits, topUpCredits or pay-as-you-go room; what the work does not use comes back when it ends.",
+	),
 	/** Unexpired purchased or converted credits. */
 	topUpCredits: CreditCountSchema,
 	breakdown: z.object({

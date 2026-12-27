@@ -35,6 +35,11 @@ export const walletEvents = sqliteTable(
 			.default("code_run"),
 		/** A model-call hold stops counting at this epoch millisecond unless settled. */
 		expiresAt: integer("expires_at"),
+		/**
+		 * When the ended call reported its usage. `credits` is then its real cost,
+		 * counted as used past the expiry, until the provider's log settles it.
+		 */
+		reportedAt: integer("reported_at"),
 		holdContext: text("hold_context", { mode: "json" }).$type<{
 			runId: string | null;
 			metadata: Record<string, unknown>;

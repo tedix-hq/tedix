@@ -9,7 +9,10 @@ import {
 	BillingPlanPricingMetadataSchema,
 } from "@tedix/api-contract/schemas/billing";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
-import { creditRefusalReason } from "@tedix/db/queries/billing/credit-pool";
+import {
+	creditRefusalReason,
+	unspentCredits,
+} from "@tedix/db/queries/billing/credit-pool";
 import { listActiveTopUpPacks } from "@tedix/db/queries/billing/top-up-packs";
 import {
 	activeAgentsAmountMicros,
@@ -158,11 +161,21 @@ export const getOverviewContract = os.getOverview
 				getPlanAgentPricing(context.db, snapshot.planVersionId),
 			]);
 		await shareSealedLogPartitions();
-		// Same rule as the admission gate, asked about one typical turn.
-		const blockingReason = creditRefusalReason(snapshot, {
-			now,
-			credits: NOMINAL_TURN_CREDITS,
-		});
+		// Same rule as the admission gate, asked about one typical turn. Credits
+		// only set aside for work in progress come back, so they do not block.
+		const blockingReason = creditRefusalReason(
+			{
+				...snapshot,
+				availableCredits: unspentCredits({
+					...credits,
+					payAsYouGo: {
+						...snapshot.payAsYouGo,
+						spentMicros: credits.payAsYouGo.spentMicros,
+					},
+				}),
+			},
+			{ now, credits: NOMINAL_TURN_CREDITS },
+		);
 		const stripeEnvironment = resolveStripeEnvironment(env);
 		const usesStripe = snapshot.stripeEnvironment === stripeEnvironment;
 		return {

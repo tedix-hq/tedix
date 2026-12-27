@@ -153,6 +153,20 @@ export async function dispatchInstallationTick(
 	backgroundPaths.push(withholding);
 	ctx.waitUntil(withholding);
 
+	if (fleetEnabled) {
+		const settlement = trackPlatformCronPath(
+			env,
+			event,
+			"ended-call-settlement",
+			async () => {
+				const { settleEndedCalls } = await import("./billing-cron");
+				return settleEndedCalls(env);
+			},
+		);
+		backgroundPaths.push(settlement);
+		ctx.waitUntil(settlement);
+	}
+
 	if (env.TEDI_SERVICE) {
 		// Each tick reads one bounded slice; the checkpoint carries unfinished
 		// scope counts to later ticks instead of draining the whole inventory.

@@ -120,6 +120,18 @@ included credits, and again at 100%. The notice appears under **This month**
 at the top of **Billing**. If your plan includes no credits, the message says so
 and tells you how to add some.
 
+## Credits set aside for replies in progress
+
+Before each reply, Tedix sets aside enough credits for the longest answer it
+could give. When the reply ends, you pay for what it used and the rest comes
+back within moments. If a reply breaks off, its credits usually come back
+within a few minutes, and after ten minutes at the latest.
+
+While work is running, **Billing** shows these credits as **Set aside**. Used,
+set aside and left add up to your credits for the month. If a new reply does
+not fit in what is left, it says that credits are set aside. Wait a moment and
+try again; you do not need to buy anything.
+
 ## What happens when credits run out
 
 When any included credits and pack credits are used up, new work that uses
