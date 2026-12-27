@@ -587,8 +587,11 @@ OAuth credentials are stored per workspace under `~/.tedix`. The binary never
 contains a Tedix account credential. Follow [Connect to Tedix
 Cloud](./learning-paths/first-connection.md) for the expected status fields, a
 read-only live gateway check, and recovery steps. The CLI defers renewal during
-macOS dark wake or when it can't connect to the sign-in server. It records
-`phase: not-sent` in `~/.tedix/renewals.log` and leaves the refresh token usable.
+macOS dark wake or when it can't connect to the sign-in server. On battery, it
+also defers while the lid is closed with no external display, or when it can't
+read the Mac's sleep state. It records `phase: not-sent` in
+`~/.tedix/renewals.log` and leaves the refresh token usable; `sleepCheck` names
+the check that decided.
 Commands can keep using an access token that is still valid. Renewal can retry
 after the Mac wakes fully and the network is back; no new sign-in is needed
 just because renewal was deferred.

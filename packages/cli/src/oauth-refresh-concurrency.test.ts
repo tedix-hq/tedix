@@ -84,7 +84,7 @@ test("eight processes share one rotated refresh", async () => {
 				await fetch(${JSON.stringify(`${server.url.origin}/ready`)});
 				const outcome = await refreshStoredSession(provider, {
 					${lane % 2 ? "" : 'workspace: "fixture",'}
-					isDarkWake: () => false,
+					sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 				});
 				console.log(JSON.stringify({ outcome, token: provider.tokens()?.access_token }));
 			`,

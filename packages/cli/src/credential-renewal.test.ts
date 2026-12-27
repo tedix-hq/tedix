@@ -7,6 +7,7 @@ import {
 	writeWorkspaceCredentials,
 } from "./credential-store";
 import { awaitingLateReply } from "./credential-lock";
+import { renewalSleepCheck } from "./dark-wake";
 import { refreshStoredSession } from "./stored-session-refresh";
 import { renewStoredSession } from "./stored-session-renewal";
 import { accessTokenHash } from "./stored-session-state";
@@ -109,7 +110,7 @@ test("renewal journal redacts before truncating unexpected replies to 120 bytes"
 	const body = `refresh-0 ${stored.oauthTokens!.access_token} Bearer secret-value ${"é".repeat(150)}`;
 	expect(
 		await refreshStoredSession(provider, {
-			isDarkWake: () => false,
+			sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 			fetchFn: async () => new Response(body, { status: 502 }),
 		}),
 	).toBe("uncertain");
@@ -134,7 +135,7 @@ test("a new login saved during a transient response is never overwritten", async
 	});
 	expect(
 		await refreshStoredSession(provider, {
-			isDarkWake: () => false,
+			sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 			fetchFn: async () => {
 				storeExpiredLogin(base, "new-human-grant");
 				return new Response("unavailable", { status: 503 });
@@ -159,7 +160,7 @@ test("a rotated but unanswered exchange never replays its spent token", async ()
 			await refreshStoredSession(provider, {
 				timeoutMs: 50,
 				lateReplyMs: 50,
-				isDarkWake: () => false,
+				sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 				fetchFn: async (input, init) => {
 					const response = fetch(input, { ...init, signal: undefined });
 					void response.catch(() => {});
@@ -206,7 +207,7 @@ test("a reply after the deadline restores the login for the next renewal", async
 				workspace: "${WORKSPACE}", mcpUrl: "${base}/mcp",
 			});
 			process.stdout.write(await refreshStoredSession(provider, {
-				timeoutMs: 1_000, isDarkWake: () => false,
+				timeoutMs: 1_000, sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 			}) + "\\n");`,
 		);
 		const provider = new WorkspaceOAuthProvider({
@@ -230,7 +231,7 @@ test("a reply after the deadline restores the login for the next renewal", async
 
 		expect(
 			await refreshStoredSession(provider, {
-				isDarkWake: () => false,
+				sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 				rejectedTokenHash: accessTokenHash(recovered.oauthTokens!.access_token),
 			}),
 		).toBe("refreshed");
@@ -263,3 +264,135 @@ test("a reply after the deadline restores the login for the next renewal", async
 		server.stop(true);
 	}
 }, 20_000);
+
+// Replies as `pmset -g` and `ioreg` print them. "timeout" is a probe that hung.
+const AWAKE = {
+	systemstate: "Current System Capabilities are: CPU Graphics Audio Network",
+	assertions: "   PreventSystemSleep             0",
+	ps: "Now drawing from 'Battery Power'",
+	AppleSmartBattery: '"ExternalConnected" = No',
+	AppleClamshellState:
+		'"AppleClamshellCausesSleep" = Yes\n"AppleClamshellState" = No',
+};
+const DARK = "Current System Capabilities are: CPU Network";
+const ON_AC = {
+	ps: "Now drawing from 'AC Power'",
+	AppleSmartBattery: '"ExternalConnected" = Yes',
+};
+const LID_CLOSED =
+	'"AppleClamshellCausesSleep" = Yes\n"AppleClamshellState" = Yes';
+
+test.each<[string, Partial<typeof AWAKE>, "sent" | "waits", string]>([
+	["awake on battery", {}, "sent", "systemstate: display on"],
+	[
+		"state unreadable on battery",
+		{ systemstate: "timeout" },
+		"waits",
+		"systemstate: timed out",
+	],
+	[
+		"lid unreadable on battery",
+		{ AppleClamshellState: "timeout" },
+		"waits",
+		"lid: timed out",
+	],
+	[
+		"lid closed on battery",
+		{ AppleClamshellState: LID_CLOSED },
+		"waits",
+		"lid: closed on battery",
+	],
+	[
+		"lid closed on battery with an external display",
+		{
+			AppleClamshellState: LID_CLOSED.replace('Sleep" = Yes', 'Sleep" = No'),
+		},
+		"sent",
+		"systemstate: display on",
+	],
+	[
+		"dark wake on battery",
+		{ systemstate: DARK },
+		"waits",
+		"systemstate: display off",
+	],
+	[
+		"dark wake on AC",
+		{ ...ON_AC, systemstate: DARK },
+		"waits",
+		"systemstate: display off",
+	],
+	[
+		"display off on AC with sleep prevented",
+		{
+			...ON_AC,
+			systemstate: DARK,
+			assertions: "   PreventSystemSleep             1",
+		},
+		"sent",
+		"assertions: sleep prevented on AC",
+	],
+	[
+		"state unreadable on AC",
+		{ ...ON_AC, systemstate: "timeout", AppleClamshellState: "timeout" },
+		"sent",
+		"systemstate: timed out",
+	],
+	[
+		"powerd stuck on AC",
+		{ ...ON_AC, systemstate: "timeout", ps: "timeout" },
+		"sent",
+		"systemstate: timed out",
+	],
+	[
+		"power source unreadable",
+		{ ps: "timeout", AppleSmartBattery: "timeout" },
+		"waits",
+		"ps: power source unreadable",
+	],
+])("renewal sleep check: %s", async (_name, change, expected, decidedBy) => {
+	const replies = { ...AWAKE, ...change };
+	const { server, state } = rotatingServer();
+	const base = `http://127.0.0.1:${server.port}`;
+	try {
+		storeExpiredLogin(base, state.current);
+		const provider = new WorkspaceOAuthProvider({
+			workspace: WORKSPACE,
+			mcpUrl: `${base}/mcp`,
+		});
+		const outcome = await refreshStoredSession(provider, {
+			sleepCheck: () =>
+				renewalSleepCheck(async (_command, args) => {
+					const name = Object.keys(replies).find((key) => args.includes(key));
+					if (!name) throw new Error(`Unexpected probe: ${args.join(" ")}`);
+					const stdout = replies[name as keyof typeof replies];
+					return stdout === "timeout"
+						? {
+								status: null,
+								stdout: "",
+								error: Object.assign(new Error("killed"), {
+									code: "ETIMEDOUT",
+								}),
+							}
+						: { status: 0, stdout };
+				}, "darwin"),
+		});
+		expect(outcome).toBe(
+			expected === "sent" ? "refreshed" : "deferred-dark-wake",
+		);
+		expect(state.rotations).toBe(expected === "sent" ? 1 : 0);
+		// A deferred login stays usable for the next try.
+		const saved = readWorkspaceCredentials(WORKSPACE);
+		expect(saved?.oauthRefreshPending).toBeUndefined();
+		expect(saved?.oauthTokens?.refresh_token).toBe(state.current);
+		const journal = JSON.parse(
+			readFileSync(join(process.env.TEDIX_CONFIG_DIR!, "renewals.log"), "utf8"),
+		);
+		expect(journal.sleepCheck).toEqual({
+			wait: expected === "waits",
+			decidedBy,
+		});
+	} finally {
+		server.stop(true);
+	}
+});

@@ -211,7 +211,7 @@ describe("proactive session refresh", () => {
 		expect(
 			await refreshStoredSession(provider, {
 				fetchFn,
-				isDarkWake: () => false,
+				sleepCheck: () => ({ wait: false, decidedBy: "test" }),
 			}),
 		).toBe("scope-expanded");
 		expect(provider.tokens()?.access_token).toBe("stale-access-token");

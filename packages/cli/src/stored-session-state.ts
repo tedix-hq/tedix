@@ -74,7 +74,7 @@ export function sessionRefreshDeferralMessage(
 	outcome: SessionRefreshOutcome,
 ): string | undefined {
 	if (outcome === "deferred-dark-wake")
-		return "Stored login renewal deferred (deferred-dark-wake). Retry after waking the Mac fully.";
+		return "Stored login renewal deferred (deferred-dark-wake). Retry with the Mac fully awake and its lid open, or on power.";
 	if (outcome === "deferred-offline")
 		return "Stored login renewal deferred (deferred-offline). Retry once the sign-in server is reachable.";
 }

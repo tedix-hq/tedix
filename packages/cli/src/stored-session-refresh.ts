@@ -30,7 +30,7 @@ import {
 	validatedLoginTenant,
 } from "./oauth-tenant";
 import { CLI_VERSION } from "./shared";
-import { inDarkWake } from "./dark-wake";
+import { renewalSleepCheck, type RenewalSleepCheck } from "./dark-wake";
 import {
 	sessionNeedsRefresh,
 	type SessionRefreshOutcome,
@@ -141,7 +141,7 @@ interface RefreshOptions {
 	lateReplyMs?: number;
 	workspace?: string;
 	rejectedTokenHash?: string;
-	isDarkWake?: () => boolean | Promise<boolean>;
+	sleepCheck?: () => RenewalSleepCheck | Promise<RenewalSleepCheck>;
 	hasNetwork?: (input: Parameters<FetchLike>[0]) => boolean;
 }
 
@@ -168,7 +168,7 @@ async function exchangeStoredSession(
 	let lockWaitMs = 0;
 	let outcome = "failed" as SessionRefreshOutcome;
 	let phase: "lock" | "not-sent" | "sent" | "received" | "saved" = "lock";
-	let darkWake: boolean | undefined;
+	let sleepCheck: RenewalSleepCheck | undefined;
 	let deferred: "deferred-dark-wake" | "deferred-offline" | undefined;
 	let correlationId: string | undefined;
 	let httpStatus: number | undefined;
@@ -203,7 +203,7 @@ async function exchangeStoredSession(
 			workspace: workspace ?? (process.env.NODE_ENV === "test" ? "test" : null),
 			result: outcome,
 			phase,
-			darkWake,
+			sleepCheck,
 			lockWaitMs,
 			elapsedMs: Date.now() - started,
 			lateReply: lateReply && phase !== "sent" ? true : undefined,
@@ -294,8 +294,8 @@ async function exchangeStoredSession(
 					// Discovery and a pre-connect retry can both straddle a sleep.
 					// Recheck before every fetch, before writing a refresh fence.
 					if (deferred) throw new Error(deferred);
-					darkWake = await (options.isDarkWake ?? inDarkWake)();
-					if (darkWake) deferred = "deferred-dark-wake";
+					sleepCheck = await (options.sleepCheck ?? renewalSleepCheck)();
+					if (sleepCheck.wait) deferred = "deferred-dark-wake";
 					else if (!(options.hasNetwork ?? hasRenewalNetwork)(input))
 						deferred = "deferred-offline";
 					if (deferred) throw new Error(deferred);
