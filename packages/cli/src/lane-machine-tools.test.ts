@@ -58,7 +58,7 @@ import {
 	type MachineSocket,
 	type MachineToolClaimInput,
 } from "./machine-tools-loop";
-import { owedCommits, parseCommitFiles } from "./ship-plan";
+import { formatShipPlan, owedCommits, parseCommitFiles } from "./ship-plan";
 import { RUNNERS_FILE } from "./supervise-runner-records";
 
 const roots: string[] = [];
@@ -1220,7 +1220,16 @@ test("Ship owed waits for a cold plan and refreshed main before scanning, then r
 		join(metadata, "lag.json"),
 		JSON.stringify({
 			head: deployed,
-			lags: [{ surface: "api", deployedSha: deployed }],
+			measuredAt: "2026-12-27T07:26:58.191Z",
+			lags: [
+				{
+					surface: "api",
+					deployedSha: deployed,
+					commitsBehind: 0,
+					unreadable: null,
+					owed: [],
+				},
+			],
 		}),
 	);
 	const archive = Bun.spawnSync(["zip", "-q", "plan.zip", "lag.json"], {
@@ -1290,7 +1299,13 @@ test("Ship owed waits for a cold plan and refreshed main before scanning, then r
 	expect(report).toContain(
 		`api: owed=1 (deployed ${deployed.slice(0, 10)}, from the cached Ship plan)`,
 	);
-	expect(report).toContain("Newest cached Ship plan: success");
+	// The path count owes one commit; Ship's own plan owes none.
+	expect(report).toContain(
+		`Ship's own plan (lag.json): head ${deployed}, measured 2026-12-27T07:26:58.191Z, run success, https://github.com/example/ops/actions/runs/2.`,
+	);
+	expect(report).toContain(
+		`- api: plan owed=0 (deployed ${deployed.slice(0, 10)})`,
+	);
 	expect(await shipOwed()).toBe(report);
 	expect(gh).toHaveBeenCalledTimes(4);
 }, 10_000);
@@ -1353,6 +1368,67 @@ test("Ship owed can use an updated origin/main and health when refreshes fail", 
 	expect(report).toContain(
 		`api: owed=1 (deployed ${deployed.slice(0, 10)}, from /health)`,
 	);
+	expect(report).toContain("Ship's own plan (lag.json): unknown.");
+	expect(report).not.toContain("plan owed=");
+});
+
+test("The Ship plan report keeps owed inputs, unknowns and every surface within one answer", () => {
+	const sha = "a".repeat(40);
+	const runUrl = "https://github.com/example/ops/actions/runs/2";
+	const latest = { runUrl, status: "success", newer: [] };
+	const report = formatShipPlan({
+		...latest,
+		newer: [
+			{ runUrl: `${runUrl}2`, status: "in_progress", unreadable: false },
+			{ runUrl: `${runUrl}1`, status: "failure", unreadable: true },
+		],
+		plan: {
+			head: sha,
+			lags: [
+				{
+					surface: "api",
+					commitsBehind: 3,
+					owed: [{ sha, subject: "Add\nroute", why: "apps/api/index.ts" }],
+				},
+				{
+					surface: "mcp-ui",
+					commitsBehind: null,
+					unreadable: "split rollout",
+				},
+				{ surface: "os", deployedSha: sha },
+				{ surface: "docs", commitsBehind: 1, contractsBehind: ["session"] },
+			],
+		},
+	});
+	expect(report.split("\n").slice(1)).toEqual([
+		`Newer Ship run ${runUrl}2 (in_progress): plan unknown, no ship-plan artifact was found.`,
+		`Newer Ship run ${runUrl}1 (failure): plan unknown, its ship-plan artifact is unreadable.`,
+		"- api: plan owed=3",
+		"    aaaaaaaaaa Add route; why: apps/api/index.ts",
+		"    2 more owed, not listed here",
+		"- mcp-ui: plan owed=unknown unreadable: split rollout",
+		"- os: plan owed=unknown (deployed aaaaaaaaaa)",
+		"- docs: plan owed=1 contracts behind: session",
+	]);
+
+	const large = formatShipPlan({
+		...latest,
+		plan: {
+			head: sha,
+			lags: Array.from({ length: 20 }, (_, index) => ({
+				surface: `surface-${index}`,
+				commitsBehind: 20,
+				owed: Array.from({ length: 20 }, () => ({
+					sha,
+					subject: "s".repeat(500),
+					why: "w".repeat(500),
+				})),
+			})),
+		},
+	});
+	expect(large.length).toBeLessThan(13_000);
+	expect(large.match(/plan owed=20/g)).toHaveLength(20);
+	expect(large.match(/more owed, not listed here/g)).toHaveLength(20);
 });
 
 test("Desktop Nightly verifies published source against sampled main before reporting exact path changes", async () => {

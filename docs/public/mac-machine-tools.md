@@ -48,8 +48,9 @@ organization. It lets a tedi:
 - compare the commit the api, mcp and os services report on `/health`
   with main (`read_deployed_commits`);
 - count how many commits each Ship surface owes main, from the commit it
-  reports as deployed over that surface's paths, even while a Ship runs
-  (`read_ship_owed`);
+  reports as deployed over that surface's paths, even while a Ship runs,
+  and separately read what the newest readable Ship plan says each surface
+  owes, with the changed file behind each commit (`read_ship_owed`);
 - compare published Desktop Nightly with sampled main. The report gives both
   full commit SHAs, the UTC cutoff and Git's exact path statuses under
   `apps/desktop/` (`read_desktop_nightly_diff`). A missing commit or unverified
