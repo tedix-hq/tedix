@@ -74,14 +74,16 @@ export function leftoverTableChecks(): PreflightCheck[] {
 		},
 		{
 			// Tells "no consolidated facts" from a source name this report misses.
-			check: "memory facts and citations, any source",
+			// Leaves the metadata alone: reading it for every fact times out.
+			check: "memory facts, any source",
 			statement: sql`SELECT count(*)::int AS facts,
-				count(DISTINCT organization_id)::int AS organizations,
-				count(*) FILTER (WHERE source LIKE 'consolidation:%')::int AS "consolidationSource",
-				count(*) FILTER (WHERE metadata ? 'consolidation')::int AS "withConsolidationMetadata",
-				count(*) FILTER (WHERE jsonb_typeof(metadata #> '{consolidation,evidence,sources}') = 'array')::int AS "withEvidence",
-				(SELECT count(*)::int FROM memory_fact_citations) AS "storedCitations"
+				count(*) FILTER (WHERE source LIKE 'consolidation%')::int AS "consolidationSource"
 				FROM memory_facts`,
+		},
+		{
+			// The triggers link the evidence of a fact with any source.
+			check: "stored citations",
+			statement: sql`SELECT count(*)::int AS rows FROM memory_fact_citations`,
 		},
 		{
 			check: "index on (organization_id, cited_fact_id)",

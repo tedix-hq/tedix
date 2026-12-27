@@ -113,12 +113,11 @@ describe("legacy clean-up preflight reports", () => {
 				(row) => row.check === "citation links by organization",
 			),
 		).toMatchObject(links);
-		expect(byCheck(after.rows, "memory facts and")).toMatchObject({
+		expect(byCheck(after.rows, "memory facts, any")).toMatchObject({
 			facts: 5,
 			consolidationSource: 2,
-			withEvidence: 2,
-			storedCitations: 2,
 		});
+		expect(byCheck(after.rows, "stored citations")).toMatchObject({ rows: 2 });
 		expect(byCheck(after.rows, "index on")).toMatchObject({
 			exists: true,
 			valid: true,
