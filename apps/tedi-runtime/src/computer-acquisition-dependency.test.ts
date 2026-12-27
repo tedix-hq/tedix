@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { ComputerEnvironmentController } from "./computer-environment";
+import { createComputerEnvironmentTools } from "./computer-environment-tools";
 import type { ComputerEnvironmentActions } from "./computer-environment-types";
 
 const work = {
@@ -25,7 +26,7 @@ const readyStatus = {
 
 function fixture(
 	status: ComputerEnvironmentActions["status"],
-	captureAuthority = async () => work,
+	captureAuthority: () => Promise<typeof work | null> = async () => work,
 ) {
 	const values = new Map<string, unknown>();
 	const store = {
@@ -67,12 +68,35 @@ function fixture(
 		controller,
 		open: async (callId: string) =>
 			(await owner.open("repository", callId)) as Record<string, unknown>,
+		assertNotStarted: () => {
+			assert.equal(opens, 0, "checkout must not start a computer");
+			assert.equal(values.size, 0, "no acquisition should be recorded");
+		},
 		assertRetained: async () => {
 			assert.equal(opens, 1, "the original acquisition must not reprovision");
 			assert.equal((await owner.selected())?.leaseId, leaseId);
 		},
 		elapsed: () => elapsed,
 	};
+}
+
+{
+	const computer = fixture(
+		async () => assert.fail("checkout must not check workstation status"),
+		async () => null,
+	);
+	const tools = createComputerEnvironmentTools({}, computer.controller());
+	const result = await tools.open_computer!.execute!(
+		{ repository: true } as never,
+		{ toolCallId: "chat-checkout", messages: [], context: undefined },
+	);
+	assert.partialDeepStrictEqual(result, {
+		ok: false,
+		ready: false,
+		dependency: "repository_work_item_required",
+	});
+	assert.match((result as { error: string }).error, /requires a Work Item/);
+	computer.assertNotStarted();
 }
 
 {

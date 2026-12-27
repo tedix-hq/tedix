@@ -1055,6 +1055,11 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 for (const operation of ["file", "exec"] as const) {
 	for (const recovery of ["late", "cold", "late_revoked"] as const) {
 		const scope = `fictional-readiness-${operation}-${recovery}`;
+		const work = {
+			workItemId: "fictional-work",
+			attemptId: "fictional-attempt",
+			tediId: "fictional-tedi",
+		};
 		let warming = false;
 		let provisions = 0;
 		let nativeReads = 0;
@@ -1068,13 +1073,16 @@ for (const operation of ["file", "exec"] as const) {
 			scope,
 			{
 				open: async () => ({ ok: true, leaseId: `fictional-${++provisions}` }),
-				status: async (_environment, _timeoutMs, refreshNative) => {
+				status: async (environment, _timeoutMs, refreshNative) => {
 					if (warming && refreshNative) {
 						nativeReads++;
 						if (nativeReads < 3 || recovery === "cold")
 							return new Promise(() => {});
 					}
-					return actions.status();
+					return {
+						...(await actions.status()),
+						workstationLease: { id: environment.leaseId, ...work },
+					};
 				},
 				files: effect,
 				start: effect,
@@ -1086,12 +1094,12 @@ for (const operation of ["file", "exec"] as const) {
 					captureAuthority: async () => {
 						if (warming && recovery === "late_revoked" && nativeReads === 2)
 							throw new Error("Original Work authority was revoked");
-						return null;
+						return work;
 					},
 				},
 			},
 		);
-		await controller.open("repository");
+		await controller.open("repository", `${scope}:open`);
 		const selected = (await controller.selected())!;
 		values.set(scope, { ...selected, checkedAt: Date.now() - 60_000 });
 		warming = true;

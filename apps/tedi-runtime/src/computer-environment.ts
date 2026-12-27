@@ -159,6 +159,19 @@ export class ComputerEnvironmentController {
 			context.work = work;
 			context.deadline.check();
 			if (
+				preparation === "repository" &&
+				this.acquisition.captureAuthority &&
+				!work
+			)
+				return {
+					ok: false,
+					ready: false,
+					dependency: "repository_work_item_required",
+					error: "A repository checkout requires a Work Item.",
+					instruction:
+						"GitHub checkout access is only available to runs backed by a Work Item. To open a shell without a checkout, call open_computer({ repository: false }).",
+				};
+			if (
 				environment &&
 				work &&
 				(await this.store.get(computerEnvironmentKey(this.key, "owner"))) !==
