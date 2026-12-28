@@ -128,6 +128,29 @@ test("reports a dropped stream without silently dispatching another request", as
 	expect(requests).toBe(1);
 });
 
+test("says when the length limit cut a reply short, and not after a normal stop", async () => {
+	const finish = (reason: string) =>
+		streamLocalModelReply(
+			{
+				provider: "ollama",
+				port: 11434,
+				model: "smollm2:135m",
+				messages: [{ role: "user", content: "Hello" }],
+			},
+			() => {},
+			new AbortController().signal,
+			async () =>
+				new Response(
+					`data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"${reason}"}]}\n\ndata: [DONE]\n\n`,
+					{ headers: { "Content-Type": "text/event-stream" } },
+				),
+		);
+	expect(await finish("length")).toBe(
+		"This reply was cut short by the length limit. Try a shorter question.\n\npartial",
+	);
+	expect(await finish("stop")).toBe("partial");
+});
+
 test("warns about an uncapped Ollama model without loading it, and stops once it runs capped", async () => {
 	const GIB = 1024 ** 3;
 	const asked = new Set<string>();

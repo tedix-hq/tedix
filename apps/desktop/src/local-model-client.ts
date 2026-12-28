@@ -170,6 +170,7 @@ export async function streamLocalModelReply(
 	let buffer = "";
 	let reply = "";
 	let finished = false;
+	let cutShort = false;
 	try {
 		for (;;) {
 			const chunk = await reader.read();
@@ -213,7 +214,10 @@ export async function streamLocalModelReply(
 						throw new Error("The reply exceeded the chat length limit.");
 					onText(text);
 				}
-				if (typeof choice?.finish_reason === "string") finished = true;
+				if (typeof choice?.finish_reason === "string") {
+					finished = true;
+					cutShort = choice.finish_reason === "length";
+				}
 			}
 			if (finished) break;
 		}
@@ -222,6 +226,14 @@ export async function streamLocalModelReply(
 	}
 	if (!finished)
 		throw new Error("The model connection closed before the reply finished.");
-	if (!reply.trim()) throw new Error("The selected model returned no text.");
-	return reply;
+	if (!reply.trim())
+		throw new Error(
+			cutShort
+				? "The reply hit the length limit before any text. Try a shorter question."
+				: "The selected model returned no text.",
+		);
+	// First, because a task summary keeps only the start of a long reply.
+	return cutShort
+		? `This reply was cut short by the length limit. Try a shorter question.\n\n${reply}`
+		: reply;
 }
