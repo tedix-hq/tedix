@@ -126,6 +126,19 @@ it("races a second connection against one that is slow to connect", async () => 
 	await pool.end();
 });
 
+it("takes a freed connection while its own is still connecting", async () => {
+	const { pool, connections } = fakePool((index) => (index === 0 ? 5 : 1_500));
+	const held = await pool.connect();
+	const startedAt = Date.now();
+	const waiting = [pool.query("select 1"), pool.query("select 2")];
+	await delay(SCOPE_CONNECTION_SPILL_MS + 50);
+	held.release();
+	await Promise.all(waiting);
+	expect(Date.now() - startedAt).toBeLessThan(CONNECT_HEDGE_MS + 300);
+	expect(connections).toHaveLength(3);
+	await pool.drainAndEnd();
+});
+
 it("does not race a connection that connects promptly", async () => {
 	const { pool, connections } = fakePool();
 	await pool.query("select 1");

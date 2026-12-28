@@ -217,18 +217,21 @@ export class ScopePool extends pg.Pool {
 				);
 			};
 			attempt();
-			timer = setTimeout(() => {
+			// pg.Pool ties a query to the connection opened for it, so a slow
+			// connect held its query while the others sat free: half of all
+			// getTurnMemory calls waited 1.5-5 s that way (Work 4121d77e).
+			const race = () => {
+				if (settled || this.ending) return;
 				const max = this.options.max ?? SCOPE_CONNECTIONS;
-				if (
-					settled ||
-					this.ending ||
-					this.idleCount > 0 ||
-					this.totalCount >= max
-				)
-					return;
-				this.onHedge?.();
+				// A free connection is used at once. In a full pool the attempt
+				// queues for the next one to come free, so no later race is needed.
+				if (this.idleCount === 0 && this.totalCount < max) {
+					this.onHedge?.();
+					timer = setTimeout(race, CONNECT_HEDGE_MS);
+				}
 				attempt();
-			}, CONNECT_HEDGE_MS);
+			};
+			timer = setTimeout(race, CONNECT_HEDGE_MS);
 		});
 	}
 
