@@ -1,7 +1,10 @@
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites/records";
 import { getCmsDeprovisionOperationForOrganization } from "@tedix/db/queries/cms-deprovision-operations";
-import { listDocsBuilds } from "@tedix/db/queries/docs-sites/builds";
+import {
+	getDocsBuild,
+	listDocsBuilds,
+} from "@tedix/db/queries/docs-sites/builds";
 import { listTenantBundleRecoveryPoints } from "@tedix/db/queries/tenant-bundles";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -155,11 +158,16 @@ export const getRecoveryManifestProcedure = authedSitesOs.getRecoveryManifest
 				})),
 			};
 		}
-		const builds = await listDocsBuilds(context.db, owned.site.id);
+		const [builds, activeBuild] = await Promise.all([
+			listDocsBuilds(context.db, owned.site.id),
+			owned.site.activeBuildId
+				? getDocsBuild(context.db, owned.site.activeBuildId)
+				: null,
+		]);
 		const complete = builds.filter((build) => build.status === "complete");
-		const activeExists = owned.site.activeBuildId
-			? complete.some((build) => build.id === owned.site.activeBuildId)
-			: false;
+		const activeExists =
+			activeBuild?.siteId === owned.site.id &&
+			activeBuild.status === "complete";
 		const blockers = [
 			...(!owned.site.activeBuildId ? ["No active documentation build"] : []),
 			...(owned.site.activeBuildId && !activeExists

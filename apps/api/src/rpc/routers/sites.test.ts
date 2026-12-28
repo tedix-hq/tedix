@@ -1,6 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { CmsDeprovisionReservationConflictError } from "@tedix/db/queries/cms-deprovision-operations";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { docsBuilds, docsSites } from "@tedix/db/schema-pg/tables/cms";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	beforeEach,
@@ -607,6 +609,67 @@ describe("site recovery", () => {
 		expect(
 			mocks.getCmsDeprovisionOperationForOrganization.mock.lastCall?.[1],
 		).toEqual({ siteId: cmsSite.id, organizationId: organization.id });
+	});
+
+	it("finds an active docs build older than the newest 50, but not a missing, incomplete or foreign one", async () => {
+		const db = await auditDb();
+		await db.insert(organizations).values({
+			...organization,
+			name: "Acme",
+			descopeTenantId: "acme-tenant",
+		});
+		const site = (id: string, slug: string) => ({
+			id,
+			orgSlug: organization.slug,
+			slug,
+			title: slug,
+			description: "Fixture",
+			canonicalUrl: `https://${slug}.acme.test`,
+			sourceProvider: "github" as const,
+			repositoryUrl: "https://github.com/example/docs.git",
+			status: "active" as const,
+		});
+		const docsSite = site("44444444-4444-4444-8444-444444444444", "docs");
+		const otherSite = site("55555555-5555-4555-8555-555555555555", "other");
+		await db.insert(docsSites).values([docsSite, otherSite]);
+		const build = (id: string, createdAt: string) => ({
+			id,
+			siteId: docsSite.id,
+			status: "complete" as const,
+			createdAt,
+		});
+		const old = "2026-01-01 00:00:00";
+		await db
+			.insert(docsBuilds)
+			.values([
+				build("old-active", old),
+				{ ...build("old-failed", old), status: "failed" as const },
+				{ ...build("foreign", old), siteId: otherSite.id },
+				...Array.from({ length: 50 }, (_, index) =>
+					build(`newer-${index}`, "2026-02-01 00:00:00"),
+				),
+			]);
+		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
+		const manifest = (activeBuildId: string) => {
+			mocks.getDocsSiteById.mockResolvedValue({ ...docsSite, activeBuildId });
+			return client({ db }).getRecoveryManifest({ siteId: docsSite.id });
+		};
+		const release = (state: string, identifier: string) =>
+			expect.arrayContaining([
+				expect.objectContaining({ kind: "release", state, identifier }),
+			]);
+
+		expect(await manifest("old-active")).toMatchObject({
+			recoverable: true,
+			blockers: [],
+			resources: release("ready", "old-active"),
+		});
+		for (const id of ["missing", "old-failed", "foreign"])
+			expect(await manifest(id)).toMatchObject({
+				recoverable: false,
+				blockers: ["Active documentation build record is missing"],
+				resources: release("missing", id),
+			});
 	});
 
 	it("allows only platform administrators to request media repair", async () => {
