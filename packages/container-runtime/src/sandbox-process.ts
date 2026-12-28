@@ -406,17 +406,41 @@ tail -c "$limit" "$file"`,
 
 	async waitForPort(port: number, timeout = 60_000): Promise<void> {
 		const deadline = Date.now() + timeout;
-		while (Date.now() < deadline) {
-			try {
-				const response = await this.container
-					.getTcpPort(port)
-					.fetch(new Request("http://container/", { method: "HEAD" }));
-				await response.body?.cancel();
-				if (response.status < 500) return;
-			} catch {}
-			await new Promise((resolve) => setTimeout(resolve, 250));
+		const expiry = new AbortController();
+		// A stalled fetch may ignore the abort, so expiry also ends the wait itself.
+		const expired = new Promise<false>((resolve) => {
+			expiry.signal.addEventListener("abort", () => resolve(false), {
+				once: true,
+			});
+		});
+		const timer = setTimeout(() => expiry.abort(), timeout);
+		try {
+			while (Date.now() < deadline && !expiry.signal.aborted) {
+				if (await Promise.race([this.probePort(port, expiry.signal), expired]))
+					return;
+				const remaining = deadline - Date.now();
+				if (remaining > 0)
+					await new Promise((resolve) =>
+						setTimeout(resolve, Math.min(250, remaining)),
+					);
+			}
+		} finally {
+			clearTimeout(timer);
 		}
 		throw new Error(`Port ${port} did not become ready within ${timeout}ms`);
+	}
+
+	/** Never rejects, and releases the response body even after the wait ended. */
+	private async probePort(port: number, signal: AbortSignal): Promise<boolean> {
+		try {
+			const response = await this.container
+				.getTcpPort(port)
+				.fetch(new Request("http://container/", { method: "HEAD", signal }));
+			await response.body?.cancel();
+			return response.status < 500;
+		} catch {
+			return false;
+		}
 	}
 }
 
