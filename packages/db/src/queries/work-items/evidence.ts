@@ -1,3 +1,4 @@
+import { cancelMetPrerequisite } from "./human-wait";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import type {
 	RepositoryCandidatePreparation,
@@ -186,7 +187,13 @@ export async function submitWorkItemEvidence(
 		occurredAt: submittedAt,
 		payload: { evidenceId, claimKey: params.claimKey, kind: params.kind },
 	});
-	const [evidenceRows] = await db.batch([insertEvidence, submitEvent]);
+	const [evidenceRows] = await db.batch([
+		insertEvidence,
+		submitEvent,
+		...(directEvidence && ownerEvidence
+			? cancelMetPrerequisite(db, params.orgId, params.workItemId, submittedAt)
+			: []),
+	]);
 	const evidence = evidenceRows[0];
 	if (!evidence)
 		throw new WorkFactoryError(

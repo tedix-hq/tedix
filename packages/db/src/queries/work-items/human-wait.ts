@@ -1,3 +1,6 @@
+import { auditWriteTable } from "../audit-delivery/tables";
+import { interactionAuditTime } from "./interaction-store";
+import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	type workItems as pgWorkItems,
 	workItemRelations,
@@ -23,6 +26,86 @@ import type { DbQueryClient } from "../../query-client";
 import { dependencyBlocks } from "./dependency-readiness";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 
+import { checkOwnerEvidence } from "./run-block-waits";
+import { checkPrerequisiteDecisionClass } from "./run-block";
+import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
+type HumanRequest =
+	| typeof workInteractions
+	| ReturnType<typeof alias<typeof workInteractions, "human_request">>;
+
+// Only the Check's own system question can be replaced by evidence.
+export function metPrerequisite(q: HumanRequest) {
+	const m = q.metadata;
+	return sql<boolean>`(
+			${q.kind}='question' AND ${q.source}='work-run-block' AND ${q.creatorType}='system' AND ${q.creatorId}='tedix'
+			AND ${workItems.metadata}#>>'{runBlock,kind}'='person'
+			AND ${workItems.metadata}#>>'{runBlock,version}'=${workItems.version}::text
+			AND ${workItems.metadata}#>>'{runBlock,interactionId}'=${q.id}
+			AND ${workItems.reviewOfWorkItemId} IS NOT NULL
+			AND (${q.subject}=${checkPrerequisiteSubject} OR ${m}->>'checkPrerequisite'='true')
+			AND ${m}#>>'{triage,ownerClass}' IS NULL
+			AND NOT (${m} ?| array['protected','secureAction','approvalOperation','localImport'])
+			AND coalesce(${m}->>'schema','') <> 'tedix.outbound.v1'
+			AND coalesce(${m}->>'riskLevel','') NOT IN ('high','critical')
+			AND coalesce(${m}->'protectedEffects','[]'::jsonb)='[]'::jsonb
+			AND (${m}->'decisionDeck' IS NULL OR (
+			${m}#>>'{decisionDeck,classId}'=${checkPrerequisiteDecisionClass}
+			AND ${m}#>>'{decisionDeck,kind}'='decision'
+			AND ${m}#>'{decisionDeck,protectedEffects}'='[]'::jsonb))
+			AND ${checkOwnerEvidence()}) IS TRUE`;
+}
+
+export function cancelMetPrerequisite(
+	db: DbQueryClient,
+	orgId: string,
+	workItemId: string,
+	at: string,
+) {
+	const q = workInteractions;
+	const fence = crypto.randomUUID();
+	return [
+		db
+			.update(q)
+			.set({
+				status: "cancelled",
+				cancelledAt: at,
+				version: sql`${q.version}+1`,
+				resolutionFence: fence,
+			})
+			.where(
+				and(
+					eq(q.orgId, orgId),
+					eq(q.status, "open"),
+					eq(q.source, "work-run-block"),
+					sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${q.orgId}
+			AND ${workItems.id}=${q.workItemId} AND ${workItemId} IN (${workItems.id},${workItems.reviewOfWorkItemId})
+			AND ${metPrerequisite(q)})`,
+				),
+			),
+		db.insert(auditWriteTable(db)).select(
+			db
+				.select({
+					id: sql<string>`${fence} || ':' || ${q.id}`.as("id"),
+					organizationId: q.orgId,
+					actorId: sql<string>`'tedix'`.as("actor_id"),
+					actorType: sql<string>`'service'`.as("actor_type"),
+					action: sql<string>`'decision.superseded'`.as("action"),
+					resourceType: sql<string>`'work_interaction'`.as("resource_type"),
+					resourceId: q.id,
+					metadata:
+						sql<string>`${jsonParameter({ reason: "owner_evidence_added", note: "The owner added evidence. This Check no longer needs an answer." })}`.as(
+							"metadata",
+						),
+					timestamp: sql<number>`${interactionAuditTime(db, at)}`.as(
+						"timestamp",
+					),
+				})
+				.from(q)
+				.where(and(eq(q.orgId, orgId), eq(q.resolutionFence, fence))),
+		),
+	] as const;
+}
+
 export function isReviewWork(db: object) {
 	return sql<boolean>`(
 		${workItems.reviewOfWorkItemId} IS NOT NULL
@@ -47,9 +130,7 @@ export function workHasUnresolvedHumanInteraction(
 function humanInteractionBlocksWork(
 	db: DbQueryClient,
 	workItems: typeof pgWorkItems,
-	request:
-		| typeof workInteractions
-		| ReturnType<typeof alias<typeof workInteractions, "human_request">>,
+	request: HumanRequest,
 	now: string,
 ) {
 	const source = sql`coalesce(${request.source}, '')`;
@@ -69,6 +150,7 @@ function humanInteractionBlocksWork(
 		or(
 			ne(source, "work-run-block").inlineParams(),
 			and(
+				not(metPrerequisite(request)),
 				eq(
 					request.id,
 					jsonRead(workItems.metadata, ["runBlock", "interactionId"]),

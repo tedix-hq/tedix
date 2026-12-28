@@ -53,7 +53,10 @@ import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-cl
 import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { sendWorkAttemptMessage } from "./attempt-messages";
-import { auditDeliveryOutbox } from "../../schema-pg/tables/access";
+import {
+	auditEvents,
+	auditDeliveryOutbox,
+} from "../../schema-pg/tables/access";
 import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
 	projects,
@@ -1214,13 +1217,13 @@ describe("Work review on hand-in", () => {
 	});
 
 	it("lets evidence the owner posts after a Check stopped meet its prerequisite", async () => {
-		const { settleCheck, db, checkId } = await handedInCheck();
+		const { settleCheck, db, engine, checkId } = await handedInCheck();
 		await settleCheck(
 			"succeeded",
 			verdictMetadata({
 				verdict: "cannot_judge",
 				missing: "live page access",
-				missingCapability: "live_ui",
+				suppliedBy: { kind: "agent", name: "the agent that ran the Work" },
 			}),
 		);
 		const later = "2026-10-01T00:04:00.000Z";
@@ -1240,8 +1243,33 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toContain(
 			"live page access",
 		);
+		expect((await readiness(db, checkId, later))?.ready).toBe(false);
 		await post("owner", later);
+		expect((await readiness(db, checkId, later))?.reasons).toEqual([]);
+		const [card] = await db.select().from(workInteractions);
+		expect(card?.status).toBe("cancelled");
+		expect(await db.select().from(auditEvents)).toContainEqual(
+			expect.objectContaining({
+				resourceId: card!.id,
+				action: "decision.superseded",
+				metadata: expect.objectContaining({ reason: "owner_evidence_added" }),
+			}),
+		);
+		expect(await db.select().from(workInteractionResponses)).toEqual([]);
 		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toBeNull();
+		// Simulate a card still open from before evidence submission closed it.
+		await unguarded(engine, () =>
+			db
+				.update(workInteractions)
+				.set({ status: "open", cancelledAt: null, resolutionFence: null }),
+		);
+		expect((await readiness(db, checkId, later))?.ready).toBe(true);
+		await unguarded(engine, () =>
+			db
+				.update(workInteractions)
+				.set({ metadata: { ...card!.metadata, protected: true } }),
+		);
+		expect((await readiness(db, checkId, later))?.ready).toBe(false);
 	});
 
 	it("runs a Check that only needs time again by itself at that time", async () => {

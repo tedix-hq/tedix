@@ -3,7 +3,7 @@ import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { isReviewWork } from "./human-wait";
+import { isReviewWork, metPrerequisite } from "./human-wait";
 import { isProposalDigest } from "./proposal-digests";
 import { workRunBlockWait } from "./run-block-waits";
 
@@ -34,6 +34,7 @@ export function reassignmentWait(db: DbQueryClient, now: string) {
 		FROM ${request} WHERE ${request.orgId} = ${item.orgId} AND ${request.workItemId} = ${item.id}
 		AND ${request.status} = 'open' AND (${request.expiresAt} IS NULL OR ${request.expiresAt} > ${now})
 		AND NOT ${isProposalDigest(db)}
+		AND NOT ${metPrerequisite(request)}
 		AND coalesce(${request.source}, '') <> ${COMMITMENT_REMINDER_SOURCE}
 		AND NOT (${request.kind} = 'handoff' AND ${request.creatorType} = 'system'
 			AND coalesce(${request.source}, '') = 'work-run-block' AND ${workRunBlockWait(db, now)} IS NULL)

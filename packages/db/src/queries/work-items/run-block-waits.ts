@@ -23,6 +23,19 @@ import {
 	requiresOwnerApproval,
 } from "@tedix/api-contract/utils/human-only-ask";
 
+/** Evidence submitted directly by the owner after this Check stopped. */
+export function checkOwnerEvidence() {
+	const item = workItems;
+	return sql<boolean>`EXISTS (SELECT 1 FROM ${workEvidence} posted
+				WHERE ${jsonRead(item.metadata, ["runBlock", "checkPrerequisite"], "boolean")} = ${booleanValue(true)}
+					AND ${item.accountableOwnerType} = 'user'
+					AND posted.org_id = ${item.orgId}
+					AND posted.work_item_id IN (${item.id}, ${item.reviewOfWorkItemId})
+					AND posted.attempt_id IS NULL AND posted.submitted_by_type = 'user'
+					AND posted.submitted_by_id = ${item.accountableOwnerId}
+					AND posted.submitted_at >= ${jsonRead(item.metadata, ["runBlock", "settledAt"])})`;
+}
+
 /**
  * Shared by the Work board, dispatcher selection and atomic Attempt start.
  * A block holds only the Work version it was recorded on: any later edit
@@ -35,8 +48,6 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 	const approvals = workApprovalProposals;
 	const interactions = workInteractions;
 	const responses = workInteractionResponses;
-	// A Check's prerequisite is also met by evidence its owner posts afterwards.
-	const evidence = workEvidence;
 	const field = (name: string) => jsonRead(item.metadata, ["runBlock", name]);
 	return sql<string | null>`${sql`CASE
 		WHEN ${jsonRead(item.metadata, ["runBlock", "version"], "number")} = ${item.version}
@@ -73,16 +84,7 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 							AND ${item.accountableOwnerType} = 'user' AND reply.responder_id = ${item.accountableOwnerId}))
 					AND reply.response_kind IN ('answer','input_provided','handoff_accepted')
 					AND lower(trim(reply.body)) <> 'stop'
-			) AND NOT EXISTS (
-				SELECT 1 FROM ${evidence} posted
-				WHERE ${jsonRead(item.metadata, ["runBlock", "checkPrerequisite"], "boolean")} = ${booleanValue(true)}
-					AND ${item.accountableOwnerType} = 'user'
-					AND posted.org_id = ${item.orgId}
-					AND posted.work_item_id IN (${item.id}, ${item.reviewOfWorkItemId})
-					AND posted.attempt_id IS NULL AND posted.submitted_by_type = 'user'
-					AND posted.submitted_by_id = ${item.accountableOwnerId}
-					AND posted.submitted_at >= ${field("settledAt")}
-			) AND NOT EXISTS (
+			) AND NOT ${checkOwnerEvidence()} AND NOT EXISTS (
 				SELECT 1 FROM ${items} provider WHERE provider.org_id = ${item.orgId}
 					AND provider.id = ${field("capabilityWorkItemId")}
 					AND provider.disposition IN ('completed','cancelled')
