@@ -2,7 +2,10 @@ import { eq } from "drizzle-orm";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbQueryClient } from "../query-client";
-import { getActiveSystemPolicyDefinition } from "./control-plane/system-policy";
+import {
+	getActiveSystemPolicy,
+	getActiveSystemPolicyDefinition,
+} from "./control-plane/system-policy";
 import { getOrganizationRunnerPolicy } from "./runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
@@ -17,6 +20,19 @@ import { organizations } from "../schema-pg/core";
 export async function getPublishedModelCatalog(db: DbQueryClient) {
 	const definition = await getActiveSystemPolicyDefinition(db, "model-catalog");
 	return parsePublishedCatalog(definition);
+}
+
+/**
+ * {@link getPublishedModelCatalog} with the publication's version, both from one
+ * read so they cannot disagree.
+ */
+export async function getPublishedModelCatalogRelease(db: DbQueryClient) {
+	const head = await getActiveSystemPolicy(db, "model-catalog");
+	if (!head) throw new Error("No published model catalog");
+	return {
+		version: head.version,
+		catalog: parsePublishedCatalog(head.definition),
+	};
 }
 
 /** The catalog in the active published definition; throws without a valid one. */

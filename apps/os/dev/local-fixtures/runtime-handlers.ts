@@ -48,6 +48,7 @@ export const runtimeHandlers: Record<string, (input: never) => unknown> = {
 		return { events: rows.slice(0, limit), nextBefore: null };
 	},
 	"modelCatalog/list": () => ({
+		catalogVersion: 0,
 		models: [],
 		selections: [],
 		wiredProviders: [],

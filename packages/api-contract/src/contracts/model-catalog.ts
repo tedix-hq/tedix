@@ -75,6 +75,7 @@ export const modelCatalogContract = oc
 			)
 			.output(
 				z.object({
+					catalogVersion: ModelCatalogProjectionSchema.shape.catalogVersion,
 					models: z
 						.array(ModelCatalogModelSchema)
 						.describe(

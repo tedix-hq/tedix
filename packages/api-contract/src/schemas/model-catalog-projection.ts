@@ -285,6 +285,12 @@ export const ModelCatalogRoutingSchema = z.object({
 export type ModelCatalogRouting = z.infer<typeof ModelCatalogRoutingSchema>;
 
 export const ModelCatalogProjectionSchema = z.object({
+	catalogVersion: z
+		.number()
+		.int()
+		.describe(
+			"Version of the published model catalog this response was built from, as OS > Admin > Policy packs shows it. 0 in the local stack, which has no catalog.",
+		),
 	models: z.array(ModelCatalogModelSchema),
 	selections: z.array(ModelCatalogSelectionSchema),
 	routing: ModelCatalogRoutingSchema,

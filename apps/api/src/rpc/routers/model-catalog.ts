@@ -57,6 +57,7 @@ const list = os.list
 			isLocalDemoProject(context.env.DESCOPE_PROJECT_ID)
 		) {
 			return {
+				catalogVersion: 0,
 				models: [],
 				selections: [],
 				wiredProviders: [],

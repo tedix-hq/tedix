@@ -415,6 +415,8 @@ it("ignores tenant registry metadata and tenant-owned system lookalikes", async 
 		],
 	);
 	const result = await client(ORG).list({ includeDenied: true });
+	// The tenant's version 99 is not the published one.
+	expect(result.catalogVersion).toBe(1);
 	expect(result.models.map((row) => row.ref)).toEqual(
 		catalog.map((row) => row.ref),
 	);

@@ -10,7 +10,7 @@ import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-provi
 import type { DbClient } from "@tedix/db/client";
 import { getEffectiveInferencePolicies } from "@tedix/db/queries/billing/inference-policies";
 import {
-	getPublishedModelCatalog,
+	getPublishedModelCatalogRelease,
 	getOrganizationChatModelPreferences,
 } from "@tedix/db/queries/model-catalog";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
@@ -105,7 +105,7 @@ export async function buildModelCatalogProjection(
 	const nowMs = input.nowMs ?? Date.now();
 	const [published, providers, entitlement, policySources, preferences] =
 		await Promise.all([
-			getPublishedModelCatalog(input.db),
+			getPublishedModelCatalogRelease(input.db),
 			getOrganizationProviders(input.db, input.organizationId),
 			getRuntimeEntitlement(input.db, input.organizationId),
 			getEffectiveInferencePolicies(
@@ -117,7 +117,10 @@ export async function buildModelCatalogProjection(
 		]);
 	// The organization's enabled providers, then its hidden models and order,
 	// applied once so every chat picker reads the same list.
-	const platformCatalog = organizationModelCatalog(published, providers);
+	const platformCatalog = organizationModelCatalog(
+		published.catalog,
+		providers,
+	);
 	const catalog = {
 		...platformCatalog,
 		entries: applyChatModelPreferences(platformCatalog.entries, preferences),
@@ -169,6 +172,7 @@ export async function buildModelCatalogProjection(
 	});
 
 	return {
+		catalogVersion: published.version,
 		models: input.includeDenied
 			? evaluated
 			: evaluated.filter((model) => model.allowed),
