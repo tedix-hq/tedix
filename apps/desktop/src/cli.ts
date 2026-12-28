@@ -72,6 +72,10 @@ let insideVersion: Promise<string> | undefined;
 let firstInstall: Promise<void> | undefined;
 /** The newest published version the app has seen; it only reads the release list. */
 let published = "";
+/** Whether the last look at the release list worked; until then "newest" is unknown. */
+let lookedUp = false;
+const CHECK_FAILED =
+	"Could not check for a newer command-line tool. Try again later.";
 let lastUpdate: CliState["update"];
 let updating: string | undefined;
 let updateRun: Promise<void> | undefined;
@@ -459,9 +463,11 @@ export async function lookForCliUpdate(): Promise<string | undefined> {
 		)
 			throw new Error("The release list is not valid");
 		published = latest.version;
+		lookedUp = true;
 	} catch (error) {
+		lookedUp = false;
 		log(`cli: update check failed (${String(error)})`);
-		return "Could not check for a newer command-line tool. Try again later.";
+		return CHECK_FAILED;
 	}
 }
 
@@ -480,7 +486,10 @@ export function updateCli(): Promise<void> {
 				"Could not read the installed command-line tool version.",
 			);
 		const version = await offered(have);
-		if (!version) return `Version ${have} is the newest command-line tool.`;
+		if (!version) {
+			if (!lookedUp) throw new Error(CHECK_FAILED);
+			return `Version ${have} is the newest command-line tool.`;
+		}
 		const source = bundled();
 		let bytes: Buffer;
 		if (source && (await insideVersion) === version)
