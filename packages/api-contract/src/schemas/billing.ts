@@ -270,6 +270,8 @@ const BillingOverviewFieldsSchema = z.object({
 			),
 	}),
 	plan: BillingPlanSchema,
+	/** Active human builders. Optional for clients talking to an older API. */
+	builderCount: SeatCountSchema.optional(),
 	/** Active managed agents billed this period at the plan's per-agent price. */
 	agents: z.object({
 		activeCount: z.number().int().nonnegative(),

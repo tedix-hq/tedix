@@ -4,6 +4,7 @@ import {
 	type BillingOverview,
 	SelfServeCheckoutPlanSchema,
 } from "@tedix/api-contract/schemas/billing";
+import { billingPlanFitReasons } from "@tedix/api-contract/utils/billing-plan-fit";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
@@ -169,7 +170,14 @@ export function SubscriptionSection({
 					{testMode && <Text tone="secondary">Billing is in test mode.</Text>}
 				</BillingCard>
 				<ActiveAgentsCard agents={overview.agents} />
-				{!hasContract && (
+				{portal.isError && (
+					<Text tone="error">
+						{errorMessage(portal.error, "Could not open the billing portal")}
+					</Text>
+				)}
+			</div>
+			{!hasContract && (
+				<div className="col-span-full min-w-0">
 					<BillingCard title="Plans" bodyClassName="grid gap-3">
 						{plans.isPending ? (
 							<BillingCardSkeleton label="Loading plans" />
@@ -186,6 +194,13 @@ export function SubscriptionSection({
 										const tier = SelfServeCheckoutPlanSchema.safeParse(
 											option.key,
 										);
+										const showChoice = !account.hasPaidPlan && tier.success;
+										const reasons = showChoice
+											? billingPlanFitReasons(option, {
+													builders: overview.builderCount,
+													activeAgents: overview.agents.activeCount,
+												})
+											: [];
 										return (
 											<Surface
 												key={option.key}
@@ -204,7 +219,12 @@ export function SubscriptionSection({
 												<Text weight="medium" className="pb-3">
 													{includedCreditsLabel(option.includedCredits)}
 												</Text>
-												{!account.hasPaidPlan && tier.success && (
+												{reasons.map((reason) => (
+													<Text key={reason} tone="error" className="pb-2">
+														{reason}
+													</Text>
+												))}
+												{showChoice && (
 													<Button
 														variant="outline"
 														className="mt-auto self-start"
@@ -212,7 +232,7 @@ export function SubscriptionSection({
 															checkout.isPending &&
 															checkout.variables.tier === tier.data
 														}
-														disabled={checkout.isPending}
+														disabled={checkout.isPending || reasons.length > 0}
 														onClick={() => {
 															if (!option.allowOverage) {
 																checkout.mutate({ tier: tier.data });
@@ -273,18 +293,15 @@ export function SubscriptionSection({
 							/>
 						)}
 					</BillingCard>
-				)}
-				{portal.isError && (
-					<Text tone="error">
-						{errorMessage(portal.error, "Could not open the billing portal")}
-					</Text>
-				)}
-			</div>
+				</div>
+			)}
 			{account.hasStripeCustomer && (
-				<PaymentDetails
-					openPortal={() => portal.mutate()}
-					pending={portal.isPending}
-				/>
+				<div className="min-w-0 lg:col-start-2 lg:row-start-1">
+					<PaymentDetails
+						openPortal={() => portal.mutate()}
+						pending={portal.isPending}
+					/>
+				</div>
 			)}
 		</div>
 	);

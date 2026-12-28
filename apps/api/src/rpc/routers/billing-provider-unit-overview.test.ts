@@ -13,6 +13,7 @@ const storage = vi.hoisted(() => ({
 	tedis: vi.fn(),
 	members: vi.fn(),
 	memberTopUps: vi.fn(),
+	builders: vi.fn(),
 	agents: vi.fn(),
 	agentPrice: vi.fn(),
 }));
@@ -92,6 +93,10 @@ vi.mock("@tedix/db/queries/member-memberships", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/member-memberships")>()),
 	getMembersByOrganization: storage.members,
 }));
+vi.mock("@tedix/db/queries/member-seats", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/member-seats")>()),
+	countActiveBuilderSeats: storage.builders,
+}));
 import { billingContractRouter } from "./billing";
 const org = "5eed0033-0000-4000-8000-000000000033";
 const coverage = {
@@ -143,6 +148,7 @@ function client(ctx = context()) {
 describe("credits and workstation coverage in the billing overview", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		storage.builders.mockResolvedValue(2);
 		storage.coverage.mockResolvedValue(coverage);
 		storage.snapshot.mockResolvedValue({
 			organizationId: org,
@@ -277,6 +283,8 @@ describe("credits and workstation coverage in the billing overview", () => {
 		};
 		expect(storage.coverage).toHaveBeenCalledExactlyOnceWith(ctx.db, window);
 		expect(storage.agents).toHaveBeenCalledExactlyOnceWith(ctx.db, window);
+		expect(storage.builders).toHaveBeenCalledExactlyOnceWith(ctx.db, org);
+		expect(result.builderCount).toBe(2);
 		expect(BillingOverviewSchema.parse(result).workstationCostCoverage).toEqual(
 			coverage,
 		);

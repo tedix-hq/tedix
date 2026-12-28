@@ -6,6 +6,7 @@ import {
 	BillingPlanPricingMetadataSchema,
 	SelfServeCheckoutPlanSchema,
 } from "@tedix/api-contract/schemas/billing";
+import { billingPlanFitReasons } from "@tedix/api-contract/utils/billing-plan-fit";
 import { listActiveTopUpPacks } from "@tedix/db/queries/billing/top-up-packs";
 import { listActiveBillingAgents } from "@tedix/db/queries/billing/active-agents";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
@@ -168,19 +169,21 @@ export const createCheckoutContract = os.createCheckout
 					periodEnd: entitlement.account.periodEnd,
 				}),
 			]);
-			const { includedBuilderSeats, maxBuilderSeats, maxActiveAgents } =
-				pricing.data;
-			if (
-				(maxBuilderSeats !== null && builders > maxBuilderSeats) ||
-				(maxActiveAgents !== null && agents.length > maxActiveAgents)
-			) {
+			const reasons = billingPlanFitReasons(
+				{ name: plan.name, pricing: pricing.data },
+				{ builders, activeAgents: agents.length },
+			);
+			if (reasons.length) {
 				throw baseErrorConstructors.BAD_REQUEST({
-					message: `${plan.name} does not cover this organization's builder or active agent count. Choose another plan.`,
+					message: `${reasons.join(" ")} Choose another plan.`,
 				});
 			}
 
 			const quantities = [
-				{ unit: "builder_seat", quantity: builders - includedBuilderSeats },
+				{
+					unit: "builder_seat",
+					quantity: builders - pricing.data.includedBuilderSeats,
+				},
 				{ unit: "active_agent", quantity: agents.length },
 			] as const;
 			for (const { unit, quantity } of quantities) {

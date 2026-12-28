@@ -20,6 +20,7 @@ import {
 	listActiveBillingAgents,
 } from "@tedix/db/queries/billing/active-agents";
 import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
+import { countActiveBuilderSeats } from "@tedix/db/queries/member-seats";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
 import { adoptSharedSealedLogPartitions } from "../../../services/shared-sealed-log-partitions";
@@ -145,21 +146,27 @@ export const getOverviewContract = os.getOverview
 			requireCreditPool(context, organizationId, now),
 			adoptSharedSealedLogPartitions(env),
 		]);
-		const [credits, workstationCostCoverage, agentItems, agentPricing] =
-			await Promise.all([
-				readBillingCredits(context, organizationId, snapshot),
-				getWorkstationCostCoverage(context.db, {
-					organizationId,
-					periodStart: snapshot.periodStart,
-					periodEnd: snapshot.periodEnd,
-				}),
-				listActiveBillingAgents(context.db, {
-					organizationId,
-					periodStart: snapshot.periodStart,
-					periodEnd: snapshot.periodEnd,
-				}),
-				getPlanAgentPricing(context.db, snapshot.planVersionId),
-			]);
+		const [
+			credits,
+			workstationCostCoverage,
+			agentItems,
+			agentPricing,
+			builderCount,
+		] = await Promise.all([
+			readBillingCredits(context, organizationId, snapshot),
+			getWorkstationCostCoverage(context.db, {
+				organizationId,
+				periodStart: snapshot.periodStart,
+				periodEnd: snapshot.periodEnd,
+			}),
+			listActiveBillingAgents(context.db, {
+				organizationId,
+				periodStart: snapshot.periodStart,
+				periodEnd: snapshot.periodEnd,
+			}),
+			getPlanAgentPricing(context.db, snapshot.planVersionId),
+			countActiveBuilderSeats(context.db, organizationId),
+		]);
 		await shareSealedLogPartitions();
 		// Same rule as the admission gate, asked about one typical turn. Credits
 		// only set aside for work in progress come back, so they do not block.
@@ -202,6 +209,7 @@ export const getOverviewContract = os.getOverview
 				currency: "eur" as const,
 				includedCredits: snapshot.includedCredits,
 			},
+			builderCount,
 			agents: {
 				activeCount: agentItems.length,
 				unitPriceMicros: agentPricing.activeAgentMicros,

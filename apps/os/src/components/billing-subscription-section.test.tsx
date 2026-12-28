@@ -333,11 +333,17 @@ describe("the current billing plan", () => {
 		}
 	});
 
-	it("prices each plan by organization fee, builder seat and active agent, with approvers and viewers free", async () => {
+	it("shows plan prices and blocks Solo before the AI dialog while Startup can continue to checkout", async () => {
 		listPlans.mockResolvedValue(CREDIT_PLANS);
 		createCheckout.mockImplementation(() => new Promise(() => {}));
 		const value = overview();
-		value.account = { ...value.account, hasPaidPlan: false };
+		value.account = {
+			...value.account,
+			status: "cancelled",
+			hasPaidPlan: false,
+		};
+		value.builderCount = 2;
+		value.agents.activeCount = 4;
 		const container = document.createElement("div");
 		const root = createRoot(container);
 		const client = new QueryClient();
@@ -382,8 +388,20 @@ describe("the current billing plan", () => {
 				"Choose Startup",
 				"Choose Agency",
 			]);
+			const [solo, startup, agency] = planButtons;
+			expect(solo!.parentElement?.textContent).toContain(
+				"Your organization has 2 builders; Solo allows up to 1.",
+			);
+			expect(solo!.parentElement?.textContent).toContain(
+				"Your organization has 4 active agents this billing period; Solo allows up to 3.",
+			);
+			expect(solo!.disabled).toBe(true);
+			expect(startup!.disabled).toBe(false);
+			expect(agency!.disabled).toBe(false);
+			await act(async () => solo!.click());
+			expect(document.querySelector('[role="dialog"]')).toBeNull();
 			// One question comes before Stripe, prefilled with EUR 50.
-			await act(async () => planButtons[1]!.click());
+			await act(async () => startup!.click());
 			expect(createCheckout).not.toHaveBeenCalled();
 			const dialog = () =>
 				document.querySelector<HTMLElement>('[role="dialog"]')!;
