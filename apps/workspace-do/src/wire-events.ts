@@ -187,6 +187,8 @@ export type WireEventBody =
 			detail?: string;
 			/** The start of what the step returned, as text; a few KB at most. */
 			result?: string;
+			/** The step read the sender's own personal account, such as Gmail. */
+			personalRead?: true;
 	  }
 	| {
 			/** Earlier messages of the conversation were summarised to fit the model. */

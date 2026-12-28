@@ -13,6 +13,31 @@ export const CONNECTION_RECOVERY_META_KEY = "tedix/connectionRecovery";
  */
 export const CREDENTIAL_MISSING_META_KEY = "tedix/credentialMissing";
 
+/** Set by the gateway only: which accounts a Code Mode execution used. */
+export const CODE_MODE_RECEIPT_META_KEY = "com.tedix/receipt";
+
+/** Providers whose personal account a Code Mode execution used, from the gateway's receipt. */
+export function personalAccountProviders(
+	meta: Record<string, unknown> | undefined,
+): string[] {
+	const receipt = meta?.[CODE_MODE_RECEIPT_META_KEY] as
+		| { credentials?: unknown }
+		| undefined;
+	if (!Array.isArray(receipt?.credentials)) return [];
+	const providers = receipt.credentials.flatMap((entry) => {
+		const credential = (
+			entry as {
+				credential?: { scope?: unknown; providerId?: unknown };
+			} | null
+		)?.credential;
+		return credential?.scope === "personal" &&
+			typeof credential.providerId === "string"
+			? [credential.providerId]
+			: [];
+	});
+	return [...new Set(providers)];
+}
+
 /**
  * Request metadata from the workflow bridge. "park" says this run can wait for
  * a person to decide the call; "resume" says it already waited for this one.

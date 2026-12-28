@@ -4,6 +4,7 @@ import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../test/core-postgres";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { userContext } from "../rpc/test-context";
 import {
 	admitPersonalRequest,
@@ -24,6 +25,21 @@ const mocks = vi.hoisted(() => ({
 	audit: vi.fn(),
 	homeEvent: vi.fn(),
 	tediEvent: vi.fn(),
+	viewer: vi.fn(),
+	workspace: vi.fn(),
+	permissions: vi.fn(),
+}));
+vi.mock("./workspace-work-viewer", () => ({
+	verifiedWorkspaceViewer: mocks.viewer,
+}));
+vi.mock("@tedix/db/queries/os-workspaces/workspaces", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/os-workspaces/workspaces")
+	>()),
+	getOsWorkspace: mocks.workspace,
+}));
+vi.mock("@tedix/db/queries/os-collaborators/permission-graph", () => ({
+	loadOsWorkspacePermissionRows: mocks.permissions,
 }));
 vi.mock("../rpc/routers/connections/consumer-grant-resolution", () => ({
 	enforceConnectionConsumerGrants: mocks.consumerGrants,
@@ -462,5 +478,93 @@ describe("request-bound personal reads", () => {
 		).rejects.toThrow("Not granted");
 		expect(mocks.token).not.toHaveBeenCalled();
 		expect(mocks.defaultToken).not.toHaveBeenCalled();
+	});
+});
+
+describe("a message sent in a workspace chat", () => {
+	const own = { status: "active", visibility: "private", ownerUserId: "ana" };
+	const nobodyElse = { edges: [{ targetUserId: "ceo" }], links: [] };
+	const sharedWithBen = { edges: [{ targetUserId: "ben" }], links: [] };
+	const chat = () => {
+		const ctx = context();
+		ctx.headers = new Headers({
+			[WORKSPACE_VIEWER_HEADER]: "signed",
+			"X-Tedix-Mcp-Tool-Id": "search_threads",
+		});
+		return ctx;
+	};
+	beforeEach(() => {
+		mocks.viewer.mockResolvedValue({
+			viewer: {
+				viewerSubject: "ana",
+				workspaceId: "ws",
+				conversationId: "chat",
+			},
+			member: { status: "active" },
+		});
+		mocks.workspace.mockResolvedValue(own);
+		mocks.permissions.mockResolvedValue(nobodyElse);
+	});
+
+	it("reads the sender's own account and audits it with the chat", async () => {
+		expect(
+			await resolveRequestPersonalCredential(chat(), input),
+		).toHaveProperty("accessToken", "private-token");
+		expect(mocks.token.mock.calls[0]?.[2]).toBe("ana");
+		expect(mocks.audit).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				action: "personal.request.read",
+				metadata: expect.objectContaining({
+					requesterUserId: "ana",
+					workspaceId: "ws",
+					conversationId: "chat",
+				}),
+			}),
+		);
+	});
+
+	it.each<[string, (ctx: ReturnType<typeof context>) => void]>([
+		["an unverified sender", () => mocks.viewer.mockResolvedValue(undefined)],
+		["another tedi", (ctx) => (ctx.tediId = "other")],
+		["a skill run", (ctx) => ctx.headers.set("X-Tedix-Skill-Run-Id", "run")],
+		[
+			"a workspace shared with someone",
+			() => mocks.permissions.mockResolvedValue(sharedWithBen),
+		],
+		[
+			"an open share link",
+			() =>
+				mocks.permissions.mockResolvedValue({
+					edges: [],
+					links: [{ revokedAt: null }],
+				}),
+		],
+		[
+			"someone else's workspace",
+			() => mocks.workspace.mockResolvedValue({ ...own, ownerUserId: "ben" }),
+		],
+	])("gives no personal account to %s", async (_case, arrange) => {
+		const ctx = chat();
+		arrange(ctx);
+		expect(await resolveRequestPersonalCredential(ctx, input)).toBeNull();
+		expect(mocks.token).not.toHaveBeenCalled();
+	});
+
+	it("refuses a send tool and a workspace shared during the lookup", async () => {
+		mocks.tool.mockResolvedValueOnce({
+			enabled: true,
+			config: { mcpToolName: "send_email" },
+		});
+		await expect(
+			resolveRequestPersonalCredential(chat(), input),
+		).rejects.toMatchObject(forbidden);
+		mocks.permissions
+			.mockResolvedValueOnce(nobodyElse)
+			.mockResolvedValueOnce(sharedWithBen);
+		await expect(
+			resolveRequestPersonalCredential(chat(), input),
+		).rejects.toMatchObject(forbidden);
+		expect(mocks.audit).not.toHaveBeenCalled();
 	});
 });

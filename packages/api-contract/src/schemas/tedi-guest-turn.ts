@@ -133,7 +133,15 @@ export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({
 export type GuestToolRunInput = z.input<typeof GuestToolRunInputSchema>;
 
 export type GuestToolRunResult =
-	| { status: "ok"; result: unknown }
+	| {
+			status: "ok";
+			result: unknown;
+			/**
+			 * Set when the call read the sender's own personal account: the line
+			 * the chat shows. The tedi does not learn from this conversation again.
+			 */
+			personalRead?: string;
+	  }
 	| { status: "browserApprovalRequired" }
 	/**
 	 * The call did not run. A person decides it in Tedix's approval list at

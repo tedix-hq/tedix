@@ -32,7 +32,6 @@ export {
 } from "./codemode-result-shaping";
 
 export const CONNECTED_CREDENTIAL_META_KEY = "com.tedix/credential";
-export const CODE_MODE_RECEIPT_META_KEY = "com.tedix/receipt";
 
 export function innerToolError(result: CallToolResult): Error {
 	const detail = recordFrom(result._meta?.["tedix/error"]);

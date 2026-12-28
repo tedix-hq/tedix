@@ -8,7 +8,10 @@ import {
 	READ_OBSERVATIONS_META_KEY,
 } from "@tedix/mcp-shared/read-observation-receipt";
 import { structuredResultIdentity } from "@tedix/mcp-shared/result-identity";
-import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
+import {
+	CREDENTIAL_MISSING_META_KEY,
+	CODE_MODE_RECEIPT_META_KEY,
+} from "@tedix/mcp-shared/tool-result";
 import { boundCodeModeLogs } from "@tedix/tedi-codemode-core/bounded-result";
 import type { StatelessCodeModeRunResult } from "@tedix/tedi-codemode-core/run-stateless-code";
 import type { CodeModeExecutionRefs } from "./codemode-execution";
@@ -21,7 +24,6 @@ import {
 	createCodeModeResultStore,
 } from "./codemode-result-store";
 import {
-	CODE_MODE_RECEIPT_META_KEY,
 	CONNECTED_CREDENTIAL_META_KEY,
 	codeModeCollectionReadMeta,
 	codeModeReadObservationMeta,

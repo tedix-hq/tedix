@@ -69,6 +69,14 @@ The linked source must allow writes, and the connected account must already
 have the service's required permissions. Read only refuses changes. Apps
 themselves still use read-only connection tools.
 
+You can ask a tedi about your own Gmail or another personal account in a
+chat only you can open. Your message is the permission for that one request:
+the tedi may read, but not send or change anything, and the reply's steps show
+**Read your Gmail for this request**. Each read is recorded in the
+organization's audit log. If anyone else can open the workspace, or the tedi
+runs on a schedule, it cannot read your personal account. A tedi does not add
+anything from such a chat to what it remembers.
+
 When you send a message, the workspace's agent answers in steps:
 
 1. It reads your message and decides what it needs: the workspace's

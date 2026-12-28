@@ -51,7 +51,11 @@ export function stepSummary(
 	if (binding === "chat" && method === "cancelSchedule")
 		return "Chat schedule cancelled";
 	if (binding === "tedi" && method === "call") {
-		const status = (value as { status?: unknown } | null)?.status;
+		const { status, personalRead } = (value ?? {}) as {
+			status?: unknown;
+			personalRead?: unknown;
+		};
+		if (typeof personalRead === "string") return personalRead;
 		if (status === "ok" && tediSchedulerAction(input) === "remove")
 			return "Reminder cancelled";
 		if (status === "ok") return "Returned a result";

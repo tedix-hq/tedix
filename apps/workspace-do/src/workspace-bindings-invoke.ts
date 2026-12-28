@@ -185,6 +185,10 @@ export function createWorkspaceBindingInvoker(
 				durationMs: Date.now() - started,
 				...(summary ? { summary } : {}),
 				...(foundFile ? { file: foundFile } : {}),
+				...(binding === "tedi" &&
+				(value as { personalRead?: unknown } | null | undefined)?.personalRead
+					? { personalRead: true as const }
+					: {}),
 				...(value === undefined
 					? {}
 					: {

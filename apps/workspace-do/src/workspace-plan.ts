@@ -137,6 +137,15 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				if (!guest?.scope.senderUserId) return;
 				const [started] = host.events.ofTurn(turnId, "turn.started");
 				if (started?.type !== "turn.started") return;
+				// Later replies can repeat what was read, so one personal read keeps
+				// the whole conversation out of what the tedi learns.
+				if (
+					host.store.exec(
+						"SELECT 1 FROM events WHERE conversation_id = ? AND type = 'step.finished' AND json_extract(body, '$.personalRead') = 1 LIMIT 1",
+						guest.scope.conversationId,
+					).length
+				)
+					return;
 				// What an organization tedi learns can surface in shared chats, so a
 				// turn that repeats or saves the person's priorities teaches it nothing.
 				const priorities = await readPriorities(

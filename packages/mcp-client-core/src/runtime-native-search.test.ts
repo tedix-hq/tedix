@@ -138,3 +138,30 @@ describe("native runtime tool search", () => {
 		}
 	});
 });
+
+it("names the personal accounts the gateway used, never ones a tool result claims", async () => {
+	const receipt = (scope: string) => ({
+		"com.tedix/receipt": {
+			executionId: "e1",
+			credentials: [
+				{ call: 0, credential: { scope, providerId: "google-gmail" } },
+			],
+		},
+	});
+	const used = async (scope: string) => {
+		const accounts: string[][] = [];
+		const { runtime } = fixture(() => ({
+			content: [{ type: "text", text: "{}" }],
+			structuredContent: { result: receipt("personal") },
+			_meta: receipt(scope),
+		}));
+		await runtime.executeTool(
+			"tedix_mcp_call_tool",
+			{ callable: "gmail.search_threads", args: {} },
+			{ onPersonalAccounts: (ids) => accounts.push(ids) },
+		);
+		return accounts;
+	};
+	expect(await used("personal")).toEqual([["google-gmail"]]);
+	expect(await used("organization")).toEqual([]);
+});

@@ -15,6 +15,7 @@ import {
 	type OwnedReadObservation,
 } from "@tedix/mcp-shared/read-observation-receipt";
 import {
+	personalAccountProviders,
 	stripCodeModeExecutionEnvelope,
 	unwrapCallToolResult,
 } from "@tedix/mcp-shared/tool-result";
@@ -124,6 +125,8 @@ export type ToolExecutionOutcome = {
 	actionReceipts?: unknown[];
 	readObservations?: OwnedReadObservation[];
 	collectionReads?: OwnedConnectedCollectionRead[];
+	/** Providers whose personal account the gateway used for this call. */
+	personalAccounts?: string[];
 };
 
 function selectCodeServer(host: RuntimeCodeModeHost): string {
@@ -227,6 +230,9 @@ export async function callCodeOnServer(
 				READ_COLLECTIONS_META_KEY
 			],
 		);
+		const personalAccounts = personalAccountProviders(
+			(result as { _meta?: Record<string, unknown> })._meta,
+		);
 		const normalized = unwrapCallToolResult(result, "code");
 		host.toolCallLog.push({
 			name: "code",
@@ -254,6 +260,7 @@ export async function callCodeOnServer(
 			...(completionEvidence ? { completionEvidence } : {}),
 			...(readObservations.length > 0 ? { readObservations } : {}),
 			...(collectionReads.length > 0 ? { collectionReads } : {}),
+			...(personalAccounts.length > 0 ? { personalAccounts } : {}),
 		};
 	} catch (error) {
 		const guidedError = codeModeErrorWithGuidance(error);

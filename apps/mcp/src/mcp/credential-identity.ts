@@ -1,5 +1,9 @@
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
+import {
+	WORKSPACE_VIEWER_HEADER,
+	WORKSPACE_VIEWER_META_KEY,
+} from "@tedix/auth/workspace-viewer-token";
 import type { ToolExecutionContext } from "./handler-types";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
@@ -75,6 +79,11 @@ export function credentialDelegationHeaders(
 	) {
 		headers["X-Tedix-Tedi-Id"] = caller.tediId;
 	}
+	// A workspace chat's signed sender. The API verifies the signature before it
+	// reads that person's own account.
+	const workspaceViewer = ctx.requestMeta?.[WORKSPACE_VIEWER_META_KEY];
+	if (caller?.tediId && typeof workspaceViewer === "string")
+		headers[WORKSPACE_VIEWER_HEADER] = workspaceViewer;
 	const actingUserId = credentialActingUserId(ctx);
 	if (actingUserId) {
 		headers["X-Tedix-End-User-Id"] = actingUserId;

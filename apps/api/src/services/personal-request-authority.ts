@@ -14,6 +14,7 @@ import {
 	getAppMetadataJson,
 } from "@tedix/db/queries/app-records";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { fetchConnectionToken } from "@tedix/auth/connections";
 import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
@@ -21,6 +22,11 @@ import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runti
 import { insertTediRuntimeEvent } from "@tedix/db/queries/tedi-runtime-event-writes";
 import { getDescopeManagement } from "../lib/descope-management";
 import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
+import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
+import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { verifiedWorkspaceViewer } from "./workspace-work-viewer";
 import {
 	createError,
 	createErrorWithData,
@@ -135,24 +141,100 @@ export async function admitPersonalRequest(
 	return true;
 }
 
-/** A run id is a lookup key. Persisted consent and an active dispatch supply authority. */
-export async function resolveRequestPersonalCredential(
+type PersonalCredentialInput = {
+	organizationId: string;
+	tediId: string;
+	providerId: string;
+	connectionInstanceId?: string;
+	userId?: string;
+	appId?: string;
+	scope?: "tenant" | "user" | "hybrid";
+};
+
+type HomeRun = Awaited<ReturnType<typeof getKernelRuntimeRun>>;
+
+/** Whose account one request may read, and how its owner is told about it. */
+type PersonalReadAuthority = {
+	userId: string;
+	audit: Record<string, string | null>;
+	/** Throws when the request may no longer read the account. */
+	validate(): Promise<HomeRun>;
+	/** Shows the read in the request's own history; a workspace chat's step shows it. */
+	announce?(
+		payload: Record<string, JsonValue>,
+		home: HomeRun,
+	): Promise<unknown>;
+};
+
+const deny = (message: string): never => {
+	throw createError(ErrorCodes.FORBIDDEN, message);
+};
+
+/**
+ * A message its sender wrote in a workspace chat only they can open. The
+ * tedi's runtime signs who sent it; who can open the workspace is read live.
+ */
+async function workspaceChatAuthority(
 	context: BaseContext,
-	input: {
-		organizationId: string;
-		tediId: string;
-		providerId: string;
-		connectionInstanceId?: string;
-		userId?: string;
-		appId?: string;
-		scope?: "tenant" | "user" | "hybrid";
-	},
-) {
+	input: PersonalCredentialInput,
+	token: string,
+): Promise<PersonalReadAuthority | null> {
+	const verified =
+		context.tediId === input.tediId &&
+		!context.headers.has("X-Tedix-Skill-Run-Id")
+			? await verifiedWorkspaceViewer(context, input.organizationId, token)
+			: undefined;
+	// Without a verified sender only the organization's own accounts apply.
+	if (!verified) return null;
+	const { viewer } = verified;
+	const userId = viewer.viewerSubject;
+	if (input.userId && input.userId !== userId)
+		return deny("This personal account does not belong to the requester");
+	const scope = {
+		organizationId: input.organizationId,
+		workspaceId: viewer.workspaceId,
+	};
+	const onlyOpenableBySender = async () => {
+		const [workspace, permissions] = await Promise.all([
+			getOsWorkspace(context.db, scope),
+			loadOsWorkspacePermissionRows(context.db, {
+				...scope,
+				collaborators: false,
+			}),
+		]);
+		return (
+			workspace?.status === "active" &&
+			workspaceOnlyOpenableBy({
+				userId,
+				workspace,
+				edges: permissions.edges,
+				links: permissions.links,
+				alsoAllowed: [input.tediId],
+			})
+		);
+	};
+	if (!(await onlyOpenableBySender())) return null;
+	return {
+		userId,
+		audit: {
+			workspaceId: viewer.workspaceId,
+			conversationId: viewer.conversationId,
+		},
+		async validate() {
+			if (!(await onlyOpenableBySender()))
+				return deny("Someone else can now open this workspace");
+			return undefined;
+		},
+	};
+}
+
+/** A run id is a lookup key. Persisted consent and an active dispatch supply authority. */
+async function homeRequestAuthority(
+	context: BaseContext,
+	input: PersonalCredentialInput,
+): Promise<PersonalReadAuthority | null> {
 	const runId = context.headers.get("X-Tedix-Request-Run-Id");
 	if (!runId) return null;
-	const deny = (message: string): never => {
-		throw createError(ErrorCodes.FORBIDDEN, message);
-	};
 	if (
 		context.authType !== "service-binding" ||
 		context.tediId !== input.tediId ||
@@ -171,22 +253,26 @@ export async function resolveRequestPersonalCredential(
 	if (!consent) return null;
 	const grant = consent.metadata;
 	const userId = consent.actorId;
+	const conversationId = grant?.conversationId;
+	const expiresAt = grant?.expiresAt;
 	if (
 		!grant ||
 		!userId ||
 		grant.requesterUserId !== userId ||
 		grant.rootRunId !== rootRunId ||
-		typeof grant.conversationId !== "string" ||
-		typeof grant.expiresAt !== "string" ||
-		!Number.isFinite(Date.parse(grant.expiresAt)) ||
-		Date.parse(grant.expiresAt) <= Date.now() ||
-		Date.parse(grant.expiresAt) - consent.timestamp.getTime() >
+		typeof conversationId !== "string" ||
+		typeof expiresAt !== "string" ||
+		!Number.isFinite(Date.parse(expiresAt)) ||
+		Date.parse(expiresAt) <= Date.now() ||
+		Date.parse(expiresAt) - consent.timestamp.getTime() >
 			REQUEST_TTL_MS + 1000 ||
 		(input.userId && input.userId !== userId)
 	)
 		return deny("No unexpired consent from this request's account owner");
-	const validateRun = async () => {
-		let home: Awaited<ReturnType<typeof getKernelRuntimeRun>> = undefined;
+	const validate = async () => {
+		if (Date.parse(expiresAt) <= Date.now())
+			return deny("Personal request expired during credential lookup");
+		let home: HomeRun = undefined;
 		if (grant.tediId) {
 			if (grant.tediId !== input.tediId || rootRunId !== runId)
 				return deny("Personal request belongs to another tedi or run");
@@ -242,7 +328,48 @@ export async function resolveRequestPersonalCredential(
 
 		return home;
 	};
-	await validateRun();
+	await validate();
+	return {
+		userId,
+		audit: { rootRunId, runId },
+		validate,
+		announce: (payload, home) => {
+			const event = {
+				id: crypto.randomUUID(),
+				organizationId: input.organizationId,
+				kind: "context.injected" as const,
+				runId: rootRunId,
+				payload,
+				runtimeBackend: "cloudflare-agents" as const,
+				createdAt: new Date().toISOString(),
+			};
+			return home
+				? insertKernelRuntimeEventIfAbsent(context.db, {
+						...event,
+						conversationId: home.conversationId,
+						delegatedTediId: input.tediId,
+						childRunId: runId,
+					})
+				: insertTediRuntimeEvent(context.db, {
+						...event,
+						tediId: input.tediId,
+						conversationId,
+					});
+		},
+	};
+}
+
+/** The signed-in person's own account, for the one request they made themselves. */
+export async function resolveRequestPersonalCredential(
+	context: BaseContext,
+	input: PersonalCredentialInput,
+) {
+	const viewerToken = context.headers.get(WORKSPACE_VIEWER_HEADER);
+	const authority = viewerToken
+		? await workspaceChatAuthority(context, input, viewerToken)
+		: await homeRequestAuthority(context, input);
+	if (!authority) return null;
+	const { userId } = authority;
 	const toolId = context.headers.get("X-Tedix-Mcp-Tool-Id");
 	if (!toolId || !input.appId)
 		return deny("Personal request reads require an exact installed tool");
@@ -318,9 +445,7 @@ export async function resolveRequestPersonalCredential(
 			"The requester's personal account needs connection or reconnection with read access",
 			{ accountScopes: ["user"] },
 		);
-	if (Date.parse(grant.expiresAt) <= Date.now())
-		return deny("Personal request expired during credential lookup");
-	const home = await validateRun();
+	const home = await authority.validate();
 	const accountLabel =
 		instance?.label ??
 		token.tokenSub ??
@@ -330,8 +455,7 @@ export async function resolveRequestPersonalCredential(
 	const use = {
 		requesterUserId: userId,
 		tediId: input.tediId,
-		rootRunId,
-		runId,
+		...authority.audit,
 		providerId: input.providerId,
 		connectionInstanceId: input.connectionInstanceId ?? null,
 		account,
@@ -350,28 +474,10 @@ export async function resolveRequestPersonalCredential(
 		resourceId: input.connectionInstanceId ?? token.id ?? input.providerId,
 		metadata: use,
 	});
-	const event = {
-		id: crypto.randomUUID(),
-		organizationId: input.organizationId,
-		kind: "context.injected" as const,
-		runId: rootRunId,
-		payload: { personalAccountRead: use, content: notice },
-		runtimeBackend: "cloudflare-agents" as const,
-		createdAt: new Date().toISOString(),
-	};
-	if (home)
-		await insertKernelRuntimeEventIfAbsent(context.db, {
-			...event,
-			conversationId: home.conversationId,
-			delegatedTediId: input.tediId,
-			childRunId: runId,
-		});
-	else
-		await insertTediRuntimeEvent(context.db, {
-			...event,
-			tediId: input.tediId,
-			conversationId: grant.conversationId,
-		});
+	await authority.announce?.(
+		{ personalAccountRead: use, content: notice },
+		home,
+	);
 	return {
 		accessToken: token.accessToken,
 		scopes,

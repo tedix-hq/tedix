@@ -1,3 +1,8 @@
+import {
+	WORKSPACE_VIEWER_HEADER,
+	WORKSPACE_VIEWER_META_KEY,
+} from "@tedix/auth/workspace-viewer-token";
+import { credentialDelegationHeaders } from "./credential-identity";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ToolHandler } from "./handler";
@@ -246,6 +251,20 @@ describe("ToolHandler MCP transport", () => {
 			vi.unstubAllGlobals();
 		}
 	});
+});
+
+it("sends a chat sender's proof only with a tedi's credential lookup", () => {
+	const ctx = {
+		...mcpCtx({ transport: "mcp", mcpServerUrl: "https://example.com/mcp" }),
+		requestMeta: { [WORKSPACE_VIEWER_META_KEY]: "signed" },
+	};
+	const proof = (tediId?: string) =>
+		credentialDelegationHeaders({
+			...ctx,
+			callerIdentity: { authType: "tedi", tediId, scopes: [] },
+		} as never)[WORKSPACE_VIEWER_HEADER];
+	expect(proof("tedi-1")).toBe("signed");
+	expect(proof()).toBeUndefined();
 });
 
 describe("caller trust on the tedi inject hop", () => {

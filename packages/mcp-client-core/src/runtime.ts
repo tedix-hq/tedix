@@ -465,6 +465,8 @@ export class TedixMcpRuntime {
 			resultAudience?: "machine";
 			/** Host proof for this one `tedix_mcp_call_tool`; never logged or shown to the model. */
 			privateMeta?: PrivateCallMeta;
+			/** Told which providers' personal accounts the gateway used, before the result returns. */
+			onPersonalAccounts?: (providerIds: string[]) => void;
 		},
 	): Promise<unknown> {
 		// Per-turn binding threaded by the caller wins over the shared `this.binding`
@@ -563,6 +565,8 @@ export class TedixMcpRuntime {
 			executeMs = Date.now() - executedAt;
 			const latencyMs = Date.now() - startedAt;
 			const result = outcome.result;
+			if (outcome.personalAccounts)
+				opts?.onPersonalAccounts?.(outcome.personalAccounts);
 			const resultIdentity =
 				outcome.resultIdentity ?? structuredResultIdentity(result);
 			const projected = await this.projectSuccessfulResult(

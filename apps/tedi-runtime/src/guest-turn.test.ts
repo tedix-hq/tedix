@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { GuestTurnLearnInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
+import { PERSONAL_ACCOUNT_OWN_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { tool } from "ai";
 import * as z from "zod";
 import { guestToolCatalog } from "./guest-tool-catalog";
@@ -197,7 +197,27 @@ for (const [thrown, shown] of [
 	assert.match(failed.message, shown);
 }
 
-// A personal account the gateway keeps to Home chat is a refusal, not an error.
+// The chat says so when the gateway used the sender's own account.
+const personalRead = await guestToolRun.call(
+	{
+		...host,
+		signWorkspaceViewer: async () => "signed",
+		getMcpRuntime: async () => ({
+			executeTool: async (_name, _args, options) => {
+				options?.onPersonalAccounts?.(["google-gmail"]);
+				return "threads";
+			},
+		}),
+	},
+	{ ...turn, tool: "google_gmail_tedix.search_threads" },
+);
+assert.deepEqual(personalRead, {
+	status: "ok",
+	result: "threads",
+	personalRead: "Read your Gmail for this request",
+});
+
+// A personal account the gateway keeps to its owner's chat is a refusal, not an error.
 const personalRefusal = await guestToolRun.call(
 	{
 		...host,
@@ -205,7 +225,7 @@ const personalRefusal = await guestToolRun.call(
 		getMcpRuntime: async () => ({
 			executeTool: async () => {
 				throw new Error(
-					`Connection credential lookup failed (status 403): ${PERSONAL_ACCOUNT_HOME_CHAT_ONLY}, or through a resource the owner shared with this run.`,
+					`Connection credential lookup failed (status 403): ${PERSONAL_ACCOUNT_OWN_CHAT_ONLY}, or through a resource the owner shared with this run.`,
 				);
 			},
 		}),

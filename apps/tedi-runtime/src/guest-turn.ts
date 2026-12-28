@@ -27,7 +27,8 @@ import {
 	type GuestTurnLearnResult,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
+import { PERSONAL_ACCOUNT_OWN_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
+import { reviewedPersonalAccountName } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_VIEWER_META_KEY } from "@tedix/auth/workspace-viewer-token";
 import { asSchema } from "ai";
@@ -50,7 +51,7 @@ import { SignedInSiteRefused } from "./signed-in-site-tool";
 import { createSkillReadTool } from "./skill-read";
 
 const PERSONAL_ACCOUNT_IN_WORKSPACE =
-	"Personal accounts such as Gmail are not used in workspace chats, even private ones; they are only read for their owner in Home chat. Tell the person to ask the same question in Home chat. Nothing from this chat is passed on.";
+	"This personal account was not read. A tedi reads a person's own account, such as Gmail, only for a message they sent themself in a chat nobody else can open. Say that plainly, and suggest asking in a private chat of their own if this one is shared.";
 /** Work activity failures use a report-specific refusal. */
 const WORK_ACTIVITY_CALLABLE = /\.list_activity$/;
 /** One answer for a project that is missing and one the sender may not see. */
@@ -211,6 +212,7 @@ export async function guestToolRun(
 				status: "error",
 				message: "This tedi's connected tools are unavailable.",
 			});
+		let personalAccounts: string[] = [];
 		const result = await mcp.executeTool(
 			"tedix_mcp_call_tool",
 			{ callable: input.tool, args: input.args },
@@ -218,6 +220,9 @@ export async function guestToolRun(
 			{
 				binding: null,
 				resultAudience: "machine",
+				onPersonalAccounts: (providerIds) => {
+					personalAccounts = providerIds;
+				},
 				...(input.senderUserId
 					? {
 							privateMeta: {
@@ -235,14 +240,26 @@ export async function guestToolRun(
 		);
 		const text =
 			typeof result === "string" ? result : (JSON.stringify(result) ?? "");
-		if (text.includes(PERSONAL_ACCOUNT_HOME_CHAT_ONLY))
+		if (text.includes(PERSONAL_ACCOUNT_OWN_CHAT_ONLY))
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
-		return done(approvalNeeded(text, input.tool) ?? { status: "ok", result });
+		return done(
+			approvalNeeded(text, input.tool) ?? {
+				status: "ok",
+				result,
+				...(personalAccounts.length
+					? {
+							personalRead: `Read your ${personalAccounts
+								.map((id) => reviewedPersonalAccountName(id) ?? id)
+								.join(" and ")} for this request`,
+						}
+					: {}),
+			},
+		);
 	} catch (error) {
 		if (error instanceof SignedInSiteRefused)
 			return done({ status: "refused", reason: error.message });
 		const message = error instanceof Error ? error.message : String(error);
-		if (message.includes(PERSONAL_ACCOUNT_HOME_CHAT_ONLY))
+		if (message.includes(PERSONAL_ACCOUNT_OWN_CHAT_ONLY))
 			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
 		const approval = approvalNeeded(message, input.tool);
 		if (approval) return done(approval);

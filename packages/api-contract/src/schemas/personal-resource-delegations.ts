@@ -1,7 +1,7 @@
 import * as z from "zod";
-/** The API's refusal when a tedi asks for a personal account outside Home chat. */
-export const PERSONAL_ACCOUNT_HOME_CHAT_ONLY =
-	"Personal accounts such as Gmail are only read for their owner's own request in Home chat";
+/** The API's refusal when a tedi asks for a personal account outside its owner's own chat. */
+export const PERSONAL_ACCOUNT_OWN_CHAT_ONLY =
+	"Personal accounts such as Gmail are only read for their owner's own request, in a chat nobody else can open";
 const boundedNames = z
 	.array(z.string().trim().min(1).max(200))
 	.min(1)

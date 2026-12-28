@@ -124,6 +124,40 @@ describe("a guest tedi's own skills and tools", () => {
 		});
 	});
 
+	test("a personal account read is shown, and the tedi learns nothing from that chat again", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		const read = await ask(
+			ws,
+			own,
+			`export default async ({tedi}) => tedi.call({ tool: "gmail.search_threads", args: {} })`,
+			"Ben asks about lunch.",
+			"Review my Gmail",
+			"tedi1",
+		);
+		expect(
+			ofType(read.events, "step.finished").map((step) => step.summary),
+		).toContain("Read your Gmail for this request");
+		await runFinishedTurn(
+			ws,
+			own,
+			"When is it?",
+			[{ text: "Lunch is on Friday." }],
+			{ tediId: "tedi1", conversationId: read.conversationId },
+		);
+		const other = await runFinishedTurn(ws, own, "Hello", [{ text: "Hi." }], {
+			tediId: "tedi1",
+		});
+		const learned = async (conversationId: string) =>
+			(await guestCalls(conversationId)).filter(
+				(call) => call.method === "guestTurnLearn",
+			).length;
+		await vi.waitFor(async () =>
+			expect(await learned(other.conversationId)).toBe(1),
+		);
+		expect(await learned(read.conversationId)).toBe(0);
+	});
+
 	test("a pasted GitHub commit returns files or a known read failure in private chat", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

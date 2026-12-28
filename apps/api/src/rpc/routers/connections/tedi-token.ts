@@ -1,5 +1,5 @@
 import { resolveRequestPersonalCredential } from "../../../services/personal-request-authority";
-import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
+import { PERSONAL_ACCOUNT_OWN_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { ORPCError } from "@orpc/server";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
@@ -70,7 +70,7 @@ export const fetchTediToken = mcpOrAuthOs.fetchTediToken
 			if (context.tediId && input.scope === "user")
 				throw createError(
 					ErrorCodes.FORBIDDEN,
-					`${PERSONAL_ACCOUNT_HOME_CHAT_ONLY}, or through a resource the owner shared with this run.`,
+					`${PERSONAL_ACCOUNT_OWN_CHAT_ONLY}, or through a resource the owner shared with this run.`,
 				);
 			// A hybrid app may serve a tedi only through the organization's own
 			// connection: without an admitted personal-resource envelope (handled

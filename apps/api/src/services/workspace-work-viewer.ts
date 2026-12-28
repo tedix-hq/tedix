@@ -2,8 +2,8 @@ import { verifyWorkspaceViewerToken } from "@tedix/auth/workspace-viewer-token";
 import type { BaseContext } from "../rpc/context";
 import { getRequestOrganizationMembership } from "../rpc/org-membership";
 
-/** Resolve the current member who sent the message, using the runtime's signed proof. */
-export async function workspaceWorkViewer(
+/** The runtime's signed proof of who sent the message, with their current membership. */
+export async function verifiedWorkspaceViewer(
 	context: BaseContext,
 	orgId: string,
 	token: string,
@@ -25,5 +25,16 @@ export async function workspaceWorkViewer(
 		orgId,
 		viewer.viewerSubject,
 	);
-	return member?.status === "active" && member.userId ? member : undefined;
+	return member?.status === "active" && member.userId
+		? { viewer, member }
+		: undefined;
+}
+
+/** Resolve the current member who sent the message. */
+export async function workspaceWorkViewer(
+	context: BaseContext,
+	orgId: string,
+	token: string,
+) {
+	return (await verifiedWorkspaceViewer(context, orgId, token))?.member;
 }

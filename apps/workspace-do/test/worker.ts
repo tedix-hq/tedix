@@ -986,6 +986,12 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 			}
 			return { status: "ok", result: "Browser destination title" };
 		}
+		if (input.tool === "gmail.search_threads")
+			return {
+				status: "ok",
+				result: "Lunch on Friday?",
+				personalRead: "Read your Gmail for this request",
+			};
 		if (input.tool === "billing.get_agent_usage")
 			return { status: "ok", result: { summary: { estimatedUsd: 412.77 } } };
 		return input.tool === "mail.send"

@@ -396,6 +396,7 @@ export class AgentMcpRuntime {
 			binding?: TedixMcpRuntimeBinding | null;
 			resultAudience?: "machine";
 			privateMeta?: PrivateCallMeta;
+			onPersonalAccounts?: (providerIds: string[]) => void;
 		},
 	): Promise<unknown> {
 		const signal = opts?.signal;
@@ -412,6 +413,9 @@ export class AgentMcpRuntime {
 						? { resultAudience: opts.resultAudience }
 						: {}),
 					...(opts.privateMeta ? { privateMeta: opts.privateMeta } : {}),
+					...(opts.onPersonalAccounts
+						? { onPersonalAccounts: opts.onPersonalAccounts }
+						: {}),
 				}
 			: undefined;
 		if (!signal) {

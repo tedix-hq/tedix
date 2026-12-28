@@ -175,6 +175,9 @@ export function workspaceTedi(deps: {
 							"tedi_tool_result",
 						),
 						...(text.length > RESULT_CHARS ? { truncated: true } : {}),
+						...(result.personalRead
+							? { personalRead: result.personalRead }
+							: {}),
 					};
 				}
 				case "needsApproval":
