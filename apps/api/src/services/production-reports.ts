@@ -27,7 +27,6 @@ import {
 	runRetentionBacklog,
 	runPageReadPlans,
 	runProviderExecutionTransportConstraintStatus,
-	runProviderExecutionTransportPreflight,
 	runUsagePageTimings,
 	runUnreservedTokenCalls,
 } from "./production-reports-core-store";
@@ -90,8 +89,7 @@ export function productionReportUnavailableReason(
 	)
 		return "The installation has no read-only Cloudflare report token (PRODUCTION_REPORT_CF_API_TOKEN) or account id.";
 	if (
-		(id === "provider_execution_transport_preflight" ||
-			id === "provider_execution_transport_constraint") &&
+		id === "provider_execution_transport_constraint" &&
 		!env.CORE_HYPERDRIVE_CACHED?.connectionString
 	)
 		return "The installation has no read-only Postgres replica binding (CORE_HYPERDRIVE_CACHED).";
@@ -123,8 +121,6 @@ const RUNNERS: Record<
 	duplicate_indexes: runDuplicateIndexes,
 	provider_execution_transport_constraint:
 		runProviderExecutionTransportConstraintStatus,
-	provider_execution_transport_preflight:
-		runProviderExecutionTransportPreflight,
 	repair_catalog_links: (input) => repairCatalogLinks(input),
 };
 

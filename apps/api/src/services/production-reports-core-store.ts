@@ -1,7 +1,4 @@
-import {
-	PRODUCTION_REPORT_ROW_LIMIT,
-	type ProductionReportRow,
-} from "@tedix/api-contract/schemas/production-reports";
+import { type ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
 import { explainPageReads } from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
@@ -20,8 +17,7 @@ import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
 	readProviderExecutionTransportConstraintStatus,
 	readProviderExecutionTransportTraffic,
-	readProviderExecutionTransportPreflight,
-} from "@tedix/db/queries/provider-execution-transport-preflight";
+} from "@tedix/db/queries/provider-execution-transport-status";
 import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,
@@ -210,26 +206,6 @@ export async function runProviderExecutionTransportConstraintStatus(
 	);
 	return {
 		rows,
-		complete: Date.now() < input.deadline,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
-export async function runProviderExecutionTransportPreflight(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const { database, groups } = await withProviderExecutionTransportReplica(
-		input,
-		"provider_execution_transport_preflight",
-		(readDb) =>
-			readProviderExecutionTransportPreflight(
-				readDb,
-				PRODUCTION_REPORT_ROW_LIMIT,
-			),
-	);
-	return {
-		rows: [{ check: "database", ...database }, ...groups],
 		complete: Date.now() < input.deadline,
 		nextCursor: null,
 		store: "postgres",

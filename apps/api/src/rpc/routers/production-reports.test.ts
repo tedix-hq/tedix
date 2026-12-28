@@ -303,14 +303,14 @@ describe("production reports", () => {
 		});
 	});
 
-	it("requires the replica binding and verifies the transport preflight's local settings", async () => {
+	it("requires the replica binding for the transport constraint status", async () => {
 		const { clientFor, url } = await fixture();
 		const platformEnv = {
 			...operatorEnv,
 			CORE_STORE: "postgres",
 			CORE_DATABASE_URL: url,
 		};
-		const input = reportInput("provider_execution_transport_preflight");
+		const input = reportInput("provider_execution_transport_constraint");
 		await expect(clientFor(platformEnv).run(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("read-only Postgres replica binding"),
@@ -328,23 +328,9 @@ describe("production reports", () => {
 			CORE_HYPERDRIVE_CACHED: { connectionString: url },
 		});
 		await expect(replicaClient.run(input)).resolves.toMatchObject({
-			rows: [
-				{
-					check: "database",
-					database_time: expect.any(String),
-					is_replica: false,
-					read_only: true,
-					statement_timeout_ms: 6_000,
-				},
-			],
-			complete: true,
-			receipt: { workItemId: WORK_ID, commentId: expect.any(String) },
-		});
-		await expect(
-			replicaClient.run(reportInput("provider_execution_transport_constraint")),
-		).resolves.toMatchObject({
 			rows: [{ database_time: expect.any(String), convalidated: true }],
 			complete: true,
+			receipt: { workItemId: WORK_ID, commentId: expect.any(String) },
 		});
 	});
 

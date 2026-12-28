@@ -11,9 +11,8 @@ import {
 } from "../test/test-postgres";
 import {
 	readProviderExecutionTransportConstraintStatus,
-	readProviderExecutionTransportPreflight,
 	readProviderExecutionTransportTraffic,
-} from "./provider-execution-transport-preflight";
+} from "./provider-execution-transport-status";
 import { buildProviderExecutionInsertStatement } from "./provider-executions";
 
 /** The checked-in migration with this clause, in one transaction as Ship runs it. */
@@ -83,7 +82,7 @@ function receipt(id: string, identity: ProviderExecutionIdentity) {
 	};
 }
 
-it("reports historical violations and rehearses the ADD and VALIDATE migrations", async () => {
+it("rejects invalid receipts through the checked-in ADD and VALIDATE migrations", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	try {
 		expect(
@@ -106,27 +105,6 @@ it("reports historical violations and rehearses the ADD and VALIDATE migrations"
 		await engine.exec(
 			"UPDATE provider_execution_attempts SET api_kind = 'azure-chat' WHERE id = 'legacy-api'",
 		);
-		const preflight = async () =>
-			(await readProviderExecutionTransportPreflight(db, 200)).groups;
-		expect(await preflight()).toEqual([
-			{
-				provider: "typesafe",
-				transport_kind: "direct-https",
-				api_kind: "azure-chat",
-				violations: 1,
-				min_authorized_at: wrongApi.authorizedAt,
-				max_authorized_at: wrongApi.authorizedAt,
-			},
-			{
-				provider: "typesafe",
-				transport_kind: "direct-https",
-				api_kind: "typesafe-systemone",
-				violations: 2,
-				min_authorized_at: early.authorizedAt,
-				max_authorized_at: late.authorizedAt,
-			},
-		]);
-
 		await engine.exec(transportMigration("ADD"));
 		expect(
 			await readProviderExecutionTransportConstraintStatus(db),
@@ -172,7 +150,6 @@ it("reports historical violations and rehearses the ADD and VALIDATE migrations"
 			"UPDATE provider_execution_attempts SET provider_origin = $1, api_kind = $2 WHERE id IN ('legacy-early', 'legacy-late', 'legacy-api')",
 			[typeSafeDirect.providerOrigin, typeSafeDirect.apiKind],
 		);
-		expect(await preflight()).toEqual([]);
 		expect(
 			await readProviderExecutionTransportTraffic(
 				db,

@@ -26,7 +26,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"api_branch_preflight",
 	"duplicate_indexes",
 	"provider_execution_transport_constraint",
-	"provider_execution_transport_preflight",
 	"repair_catalog_links",
 ] as const;
 
