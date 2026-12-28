@@ -4,9 +4,37 @@ import { join } from "node:path";
 import { createDialect } from "emdash/db/sqlite";
 import { POST as mcpPost } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/mcp.mjs";
 import { GET as restListGet } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/index.mjs";
+import {
+	GET as readPage,
+	PUT as editPage,
+} from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/_id_.mjs";
+import { workspacePage } from "./workspace-page";
+import type { AppBindings } from "./types";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("virtual:emdash/build", () => ({ devServer: false }));
+const siteId = "3407c332-a15f-49b6-8c67-5614b34c320b";
+vi.mock("@tedix/db/core-store/scope", () => ({ coreQueryDb: () => ({}) }));
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
+	getCmsSiteByIdForOrganization: async () => ({
+		id: siteId,
+		slug: "example",
+		canonicalUrl: "https://example.org",
+		status: "active",
+	}),
+}));
+vi.mock("./agent/cms-human-auth", async (original) => ({
+	...(await original<typeof import("./agent/cms-human-auth")>()),
+	resolveCmsEditorialSubject: async (
+		_db: unknown,
+		_env: unknown,
+		slug: string,
+		subject: string,
+	) => ({
+		identity: { siteId, slug, subject, role: 40 },
+		denial: null,
+	}),
+}));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 vi.mock("virtual:emdash/seed", () => ({
 	seed: {
@@ -234,5 +262,51 @@ describe("Emdash draft visibility", () => {
 		expect(restDrafts.data.items.map((item) => item.id)).toEqual([
 			draftOnly.data.item.id,
 		]);
+		const id = draftOnly.data.item.id;
+		const editor = { id: "editor", role: 40 };
+		await runtime.db
+			.insertInto("users")
+			.values({ ...editor, email: "editor@example.org" })
+			.execute();
+		const dispatch = async (url: string, init: RequestInit) => {
+			const request = new Request(url, init);
+			expect(new URL(url).pathname).toBe(`/_emdash/api/content/pages/${id}`);
+			expect(
+				JSON.parse(atob(request.headers.get("X-Tedix-CMS-Human-Identity")!)),
+			).toMatchObject({ subject: editor.id, siteId });
+			expect(request.headers.has("Authorization")).toBe(false);
+			const route = request.method === "PUT" ? editPage : readPage;
+			return route({
+				request,
+				url: new URL(url),
+				params: { collection: "pages", id },
+				locals: { user: editor, emdash: runtime },
+			} as unknown as Parameters<typeof route>[0]);
+		};
+		const env = {
+			CMS_INTERNAL_AUTH_TOKEN: "test-only",
+			CMS_DISPATCH: { fetch: dispatch },
+		} as unknown as AppBindings;
+		const send = (action: string, input: Record<string, unknown>) =>
+			workspacePage(env, "example", {
+				organizationId: "org-example",
+				userId: editor.id,
+				request: { action, input: { siteId, id, ...input } },
+			});
+		const read = async () =>
+			(await (await send("sites.pageDraft", {})).json()) as {
+				data: {
+					_rev: string;
+					item: { data: { title: string }; status: string };
+				};
+			};
+		const { _rev } = (await read()).data;
+		const edit = { _rev, data: { title: "Workspace edit" } };
+		expect((await send("sites.editPageDraft", edit)).status).toBe(200);
+		expect((await read()).data.item).toMatchObject({
+			status: "draft",
+			data: edit.data,
+		});
+		expect((await send("sites.editPageDraft", edit)).status).toBe(409);
 	});
 });

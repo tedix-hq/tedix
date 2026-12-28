@@ -76,6 +76,15 @@ app.get("/health", (c) =>
 
 registerCmsMcpRoutes(app);
 
+app.post("/api/internal/deployments/:slug/workspace-page", async (c) => {
+	const slug = c.req.param("slug");
+	const auth = await authenticateRequest(c.req.raw, c.env);
+	if (!isInternalDeploymentRequestAuthorized(auth, slug))
+		return c.json({ error: "Internal service authorization required" }, 403);
+	const { workspacePage } = await import("./workspace-page");
+	return workspacePage(c.env, slug, await c.req.json());
+});
+
 app.get("/api/image-generation/:jobId", async (c) => {
 	const auth = await authenticateRequest(c.req.raw, c.env);
 	if (!auth.authenticated) {

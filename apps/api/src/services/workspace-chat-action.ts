@@ -184,6 +184,13 @@ async function ownSite(request: ActionCall, siteId: unknown) {
 async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
 	const { input, run } = call;
 	switch (name) {
+		case "sites.pages":
+		case "sites.pageDraft":
+		case "sites.editPageDraft":
+		case "sites.publishPage": {
+			const { workspaceWebsitePage } = await import("./workspace-website-page");
+			return workspaceWebsitePage(call.context, { action: name, input });
+		}
 		case "sites.list":
 		case "sites.createWebsite":
 		case "sites.domain":
@@ -209,6 +216,8 @@ async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
 			break;
 		}
 		case "sites.docs":
+		case "sites.upsertDocsSite":
+		case "sites.importRepository":
 		case "sites.buildDocs":
 		case "sites.previewDocs":
 		case "sites.publishDocs":
@@ -220,6 +229,10 @@ async function websiteAction(name: WorkspaceChatActionName, call: ActionCall) {
 			switch (name) {
 				case "sites.docs":
 					return run(docs.getWorkspace, input);
+				case "sites.upsertDocsSite":
+					return run(docs.upsertSite, input);
+				case "sites.importRepository":
+					return run(docs.importRepository, input);
 				case "sites.buildDocs":
 					return run(docs.startBuild, input);
 				case "sites.previewDocs":
@@ -299,6 +312,16 @@ async function describeAction(
 	request: ActionCall,
 ): Promise<string | null> {
 	const { input, workspaceId, run } = request;
+	if (name === "sites.publishPage") {
+		const { workspaceWebsitePage } = await import("./workspace-website-page");
+		return String(
+			await workspaceWebsitePage(
+				request.context,
+				{ action: name, input },
+				true,
+			),
+		);
+	}
 	if (name.startsWith("apps.") && typeof input.appId === "string") {
 		const { osWorkspacesContractRouter } =
 			await import("../rpc/routers/os-workspaces");

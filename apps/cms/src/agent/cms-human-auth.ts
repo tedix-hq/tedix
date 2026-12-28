@@ -136,6 +136,16 @@ export async function resolveCmsHumanAuthorization(args: {
 		typeof user.descopeUserId === "string" ? user.descopeUserId : user.sub;
 	if (!subject || !isCmsHumanOAuthSubject(user))
 		return { identity: null, denial: { reason: "not_human_subject" } };
+	return resolveCmsEditorialSubject(binding, descope, slug, subject);
+}
+
+/** Resolve a verified sender against this site's current editorial authority. */
+export async function resolveCmsEditorialSubject(
+	binding: CmsDatabase,
+	descope: DescopeEnv,
+	slug: string,
+	subject: string,
+): Promise<CmsHumanAuthResolution> {
 	const authority = await getCmsHumanSiteAuthority(binding, slug);
 	if (!authority)
 		return {

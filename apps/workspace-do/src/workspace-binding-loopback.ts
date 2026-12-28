@@ -710,6 +710,24 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	createWebsite(...args: unknown[]) {
 		return this.#call("createWebsite", args);
 	}
+	pages(...args: unknown[]) {
+		return this.#call("pages", args);
+	}
+	pageDraft(...args: unknown[]) {
+		return this.#call("pageDraft", args);
+	}
+	editPageDraft(...args: unknown[]) {
+		return this.#call("editPageDraft", args);
+	}
+	publishPage(...args: unknown[]) {
+		return this.#call("publishPage", args);
+	}
+	upsertDocsSite(...args: unknown[]) {
+		return this.#call("upsertDocsSite", args);
+	}
+	importRepository(...args: unknown[]) {
+		return this.#call("importRepository", args);
+	}
 	domain(...args: unknown[]) {
 		return this.#call("domain", args);
 	}

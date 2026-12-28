@@ -1971,35 +1971,47 @@ describe("approval modes and computer access", () => {
 		expect(next.held).toHaveLength(1);
 	});
 
-	test("publishing a site from chat waits for the sender in Auto, runs once when approved, and never runs in Read only", async () => {
+	test("a private website chat edits a draft, holds its exact publish, and refuses changes in Read only", async () => {
 		const { own, ws } = await setup("private");
-		const publish = `export default async (env) => env.sites.publishDocs({ siteId: "site-1", buildId: "build-1" }).catch(e => e.message)`;
+		const draft = {
+			siteId: "site-1",
+			id: "page-1",
+			_rev: "draft-1",
+			data: { title: "Welcome" },
+		};
+		const edit = `export default async (env) => env.sites.editPageDraft(${JSON.stringify(draft)}).catch(e => e.message)`;
+		const publish = `export default async (env) => env.sites.publishPage({ siteId: "site-1", id: "page-1", _rev: "draft-2" }).catch(e => e.message)`;
 		const runs = async () =>
 			(await ws.readChatActions(own)).filter(({ phase }) => phase === "run");
 
 		await seedWorkspaceApprovalPreference(ws, "read_only");
+		expect((await run(ws, own, edit)).held).toHaveLength(0);
 		expect((await run(ws, own, publish)).held).toHaveLength(0);
 		expect(await runs()).toEqual([]);
 
 		await seedWorkspaceApprovalPreference(ws, "auto");
+		expect((await run(ws, own, edit)).held).toHaveLength(0);
 		const { held } = await run(ws, own, publish);
 		expect(held).toHaveLength(1);
 		expect(held[0]).toMatchObject({
-			title: "Publishing documentation",
+			title: "Publishing a website page",
 			target: { id: "site-1", title: "Handbook (https://docs.example.com)" },
 		});
 		// One card covers one publish, never "all like this".
 		expect(held[0]).not.toHaveProperty("approveAllInTurn");
-		expect(await runs()).toEqual([]);
+		expect(await runs()).toMatchObject([
+			{ userId: "u1", action: "sites.editPageDraft", input: draft },
+		]);
 
 		await ws.scriptModel(own, [{ text: "Published." }]);
 		await decideAsSender(ws, own, held[0]!.approvalId);
 		await vi.waitFor(async () => {
 			expect(await runs()).toMatchObject([
+				{ action: "sites.editPageDraft", input: draft },
 				{
 					userId: "u1",
-					action: "sites.publishDocs",
-					input: { siteId: "site-1", buildId: "build-1" },
+					action: "sites.publishPage",
+					input: { siteId: "site-1", id: "page-1", _rev: "draft-2" },
 				},
 			]);
 		}, 10_000);

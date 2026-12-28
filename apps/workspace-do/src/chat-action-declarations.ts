@@ -69,14 +69,25 @@ interface Blueprints {
 /**
  * The organization's websites and documentation sites. Works only in a workspace nobody but the sender can open; calls run with that person's access.
  * Creating a site, domains, publishing, going back to an earlier build, committing a documentation change, submitting a sitemap and removing a content source always wait for the person on a card.
- * Page text on a website ("cms") is not edited here: hand the chat to a tedi with that site's tools (chat.handTo) or link editorUrl. Archiving, deleting, moving or recovering a site is done by the person in Sites.
+ * Read a CMS page draft before editing it. Publishing a page and setting up a repository always wait for the sender. If the site requires owner-authorized Work, use that path. GitHub sign-in and consent belong to the person.
  */
 interface Site { id: string; type: "cms" | "docs"; slug: string; name: string; description: string | null; status: "active" | "paused" | "provisioning"; url: string; editorUrl: string | null; accessMode: "public" | "organization" | null; customDomain: string | null; changedAt?: string | null; activeRevisionId: string | null; authoringAppId: string | null }
 interface DocsBuild { id: string; status: "queued" | "running" | "complete" | "failed"; phase: string; sourceBranch: string | null; sourceRevision: string | null; proposalId: string | null; error: string | null; createdAt: string; finishedAt: string | null }
 interface DocsChange { id: string; status: "proposed" | "validating" | "validated" | "committed" | "rejected"; path: string; message: string; previewBuildId: string | null; updatedAt: string }
 interface DomainStatus { claimId: string; hostname: string; status: "pending" | "provisioning" | "active" | "removing"; txtName: string; txtValue: string; cnameTarget: string; sslStatus: string | null }
+interface WebsitePage { id: string; slug?: string | null; status?: string; locale?: string | null; data?: Record<string, unknown> }
+interface DocsRepositorySite { id: string; slug: string; canonicalUrl: string; repositoryUrl: string | null; branch: string; contentRoot: string; activeBuildId: string | null }
 interface Sites {
   list(): Promise<Site[]>;
+  pages(input: { siteId: string; limit?: number; cursor?: string }): Promise<{ items: WebsitePage[]; nextCursor?: string | null }>;
+  pageDraft(input: { siteId: string; id: string }): Promise<{ item: WebsitePage; _rev: string }>;
+  /** Edit an unpublished draft. Pass the page id and _rev from pageDraft, and only the fields to change. A stale revision or editor lock refuses the edit. */
+  editPageDraft(input: { siteId: string; id: string; _rev: string; data: Record<string, unknown> }): Promise<{ item: WebsitePage; _rev: string }>;
+  publishPage(input: { siteId: string; id: string; _rev: string }): Promise<{ item: WebsitePage; _rev: string }>;
+  /** Set up a docs site with a repository. For private GitHub repositories use an already connected organization account. */
+  upsertDocsSite(input: { siteId?: string; slug: string; title: string; description: string; locale?: string; canonicalUrl?: string; sourceProvider: "artifacts" | "github" | "gitlab" | "generic"; sourceAuthMode?: "public" | "connection"; githubConnection?: "github" | "github-pat-key"; repositoryUrl?: string; artifactsRepository?: string; branch?: string; contentRoot?: string; accessMode?: "public" | "organization" }): Promise<{ site: DocsRepositorySite }>;
+  /** Copy a public repository into an existing site's managed source. */
+  importRepository(input: { siteId: string; repositoryUrl: string; branch?: string }): Promise<{ site: DocsRepositorySite; imported: boolean }>;
   createWebsite(input: { slug: string; name: string }): Promise<{ siteId: string; slug: string; url: string; readyForAuthoring: boolean; published: boolean; nextStep: string | null }>;
   /** A website's own domain and the DNS records it needs; null when none is set up. */
   domain(input: { siteId: string }): Promise<DomainStatus | null>;

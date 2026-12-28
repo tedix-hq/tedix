@@ -257,6 +257,12 @@ export function stepLabel(
 		sites: {
 			list: "Listing websites",
 			createWebsite: "Creating a website",
+			pages: "Listing website pages",
+			pageDraft: "Reading a website draft",
+			editPageDraft: "Editing a website draft",
+			publishPage: "Publishing a website page",
+			upsertDocsSite: "Setting up a documentation site",
+			importRepository: "Importing a documentation repository",
 			domain: "Checking a website domain",
 			connectDomain: "Connecting a website domain",
 			verifyDomain: "Verifying a website domain",
