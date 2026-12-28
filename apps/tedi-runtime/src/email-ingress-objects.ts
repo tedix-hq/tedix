@@ -49,38 +49,40 @@ export async function storeInboundEmailObjects(
 		input.deliveryKey,
 	].join("/");
 	const rawR2Key = `${prefix}/raw.eml`;
-	await bucket.put(rawR2Key, input.rawBytes, {
-		httpMetadata: { contentType: "message/rfc822" },
-	});
-
-	let htmlR2Key: string | undefined;
-	if (input.parsed.html) {
-		htmlR2Key = `${prefix}/body.html`;
-		await bucket.put(htmlR2Key, input.parsed.html, {
-			httpMetadata: { contentType: "text/html; charset=utf-8" },
-		});
-	}
-
-	const attachments: ParsedEmailAttachment[] = [];
-	for (const [index, attachment] of input.parsed.attachmentParts.entries()) {
-		const filename = attachment.filename
-			? safeObjectSegment(attachment.filename)
-			: `attachment-${index + 1}`;
-		const r2Key = `${prefix}/attachments/${String(index + 1).padStart(3, "0")}-${filename}`;
-		await bucket.put(r2Key, attachment.bytes, {
-			httpMetadata: {
-				contentType: attachment.contentType ?? "application/octet-stream",
-			},
-		});
-		attachments.push({
-			filename: attachment.filename,
-			contentType: attachment.contentType,
-			size: attachment.bytes.byteLength,
-			contentId: attachment.contentId,
-			disposition: attachment.disposition,
-			r2Key,
-		});
-	}
+	const htmlR2Key = input.parsed.html ? `${prefix}/body.html` : undefined;
+	const [, , attachments] = await Promise.all([
+		bucket.put(rawR2Key, input.rawBytes, {
+			httpMetadata: { contentType: "message/rfc822" },
+		}),
+		htmlR2Key && input.parsed.html
+			? bucket.put(htmlR2Key, input.parsed.html, {
+					httpMetadata: { contentType: "text/html; charset=utf-8" },
+				})
+			: undefined,
+		Promise.all(
+			input.parsed.attachmentParts.map(
+				async (attachment, index): Promise<ParsedEmailAttachment> => {
+					const filename = attachment.filename
+						? safeObjectSegment(attachment.filename)
+						: `attachment-${index + 1}`;
+					const r2Key = `${prefix}/attachments/${String(index + 1).padStart(3, "0")}-${filename}`;
+					await bucket.put(r2Key, attachment.bytes, {
+						httpMetadata: {
+							contentType: attachment.contentType ?? "application/octet-stream",
+						},
+					});
+					return {
+						filename: attachment.filename,
+						contentType: attachment.contentType,
+						size: attachment.bytes.byteLength,
+						contentId: attachment.contentId,
+						disposition: attachment.disposition,
+						r2Key,
+					};
+				},
+			),
+		),
+	]);
 
 	return { rawR2Key, htmlR2Key, attachments };
 }
