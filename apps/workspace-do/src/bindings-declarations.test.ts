@@ -1,3 +1,5 @@
+import { workspaceChatBindingDeps } from "./workspace-bindings-chat";
+import { bindingIndex } from "./env-declarations";
 import { expect, mock, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
@@ -70,6 +72,55 @@ function setup(overrides: Partial<BindingDeps> = {}, ask?: string) {
 	return { env, accountability: adapters.accountability };
 }
 
+function privateChat(tediId: string | null, shared: boolean, api: object) {
+	const host = {
+		env: { API_SERVICE: api },
+		events: { ofTurn: () => [{ type: "turn.started" }] },
+		personService: () => ({}),
+		mayHandOff: () => false,
+	};
+	const context = {
+		scope: { organizationId: "o", workspaceId: "desk" },
+		turn: { turnId: "turn" },
+		accountActor: { id: "sender", kind: "user", organizationId: "o" },
+		policy: { personSent: true, shared },
+		started: { tedi_id: tediId },
+	};
+	return setup(
+		workspaceChatBindingDeps(
+			host as unknown as Parameters<typeof workspaceChatBindingDeps>[0],
+			context as unknown as Parameters<typeof workspaceChatBindingDeps>[1],
+		),
+	).env as ReturnType<typeof buildWorkAndRunsBindings>;
+}
+
+for (const tediId of [null, "named"]) {
+	test(`audit searches stay with the direct sender in private chat (${tediId ?? "workspace"})`, async () => {
+		const readWorkspaceOrganization = mock(async (request: unknown) => request);
+		const { organization } = privateChat(tediId, false, {
+			readWorkspaceOrganization,
+		});
+		expect(bindingIndex).toMatch(/env.organization: .*searchAudit/);
+		expect(await organization.searchAudit({ resourceId: "file" })).toEqual({
+			organizationId: "o",
+			workspaceId: "desk",
+			senderSubject: "sender",
+			read: {
+				action: "searchAudit",
+				filters: { resourceId: "file", limit: 10 },
+			},
+		});
+		await expect(
+			organization.searchAudit({ organizationId: "elsewhere" }),
+		).rejects.toThrow();
+		await expect(
+			privateChat(tediId, true, {
+				readWorkspaceOrganization,
+			}).organization.getPurpose(),
+		).rejects.toThrow("private workspace");
+		expect(readWorkspaceOrganization).toHaveBeenCalledTimes(1);
+	});
+}
 test("a private chat reads a pasted commit through the permitted tedi tool and stops on denial", async () => {
 	const sha = "a1b2c3d4".repeat(5);
 	const link = `https://github.com/example/demo/commit/${sha}#diff-123`;

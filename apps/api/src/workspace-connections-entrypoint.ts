@@ -311,6 +311,17 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	async readWorkspaceOrganization(
+		input: import("@tedix/api-contract/schemas/workspace-organization").OrganizationRequest,
+	) {
+		return this.withStore(async () => {
+			const { readWorkspaceOrganization } =
+				await import("./rpc/routers/workspace-organization");
+			return readWorkspaceOrganization(this.env, input, (promise) =>
+				this.ctx.waitUntil(promise),
+			);
+		});
+	}
 	/** List the sender's open Work requests or apply their approved answer. */
 	async workspaceWorkInbox(
 		input: import("@tedix/api-contract/schemas/workspace-work-inbox").WorkspaceWorkInboxInput,

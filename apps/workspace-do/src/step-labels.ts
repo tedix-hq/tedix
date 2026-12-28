@@ -224,6 +224,14 @@ export function stepLabel(
 		},
 		views: { show: "Showing a view" },
 		web: { fetch: "Reading a web page" },
+		organization: {
+			getPurpose: "Reading the Purpose Charter",
+			listPurposeRevisions: "Checking charter history",
+			getGovernance: "Checking decision rights",
+			listApprovalRules: "Reading approval rules",
+			listRules: "Reading team and personal rules",
+			searchAudit: "Searching the audit trail",
+		},
 		usage: { limits: "Checking billing access" },
 		person: {
 			memory: "Reading your personal memory",

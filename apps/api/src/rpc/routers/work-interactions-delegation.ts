@@ -1,14 +1,10 @@
+import { privateWorkspaceContext } from "./private-workspace-context";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import {
 	containsCardSecret,
 	credentialCard,
 } from "@tedix/api-contract/utils/card-secrets";
 import { WorkspaceWorkInboxInputSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
-import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
-import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
-import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { coreDb } from "@tedix/db/core-store/scope";
 import { resolveDecisionSteward } from "@tedix/db/queries/work-items/stewardship";
 import {
 	buildTediContextWakeRequest,
@@ -19,7 +15,6 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-rea
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { userHoldsPermission } from "../orpc-authorization";
-import { createContext } from "../context";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	writeOs,
@@ -84,47 +79,11 @@ export async function workspaceWorkInbox(
 	waitUntil: NonNullable<BaseContext["waitUntil"]>,
 ) {
 	const request = WorkspaceWorkInboxInputSchema.parse(input);
-	const { organizationId, senderSubject } = request;
-	const db = coreDb(env);
-	const [workspace, permissions, member] = await Promise.all([
-		getOsWorkspace(db, request),
-		loadOsWorkspacePermissionRows(db, { ...request, collaborators: false }),
-		getMemberByUserId(db, organizationId, senderSubject),
-	]);
-	if (
-		workspace?.status !== "active" ||
-		!workspaceOnlyOpenableBy({
-			userId: senderSubject,
-			workspace,
-			edges: permissions.edges,
-			links: permissions.links,
-		}) ||
-		member?.status !== "active" ||
-		member.kind !== "human" ||
-		!member.userId ||
-		!member.descopeUserId
-	)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Work requests are available only in your own private workspace.",
-		);
-
-	const userId = member.userId;
-	const context: BaseContext = {
-		...createContext(
-			new Request("https://workspace.internal/work-inbox"),
-			env,
-			waitUntil,
-		),
-		db,
-		organizationId,
-		authType: "user",
-		user: { sub: member.descopeUserId } as NonNullable<BaseContext["user"]>,
-		userId,
-		userRole: member.role,
-		userPermissionOverrides: member.customPermissions ?? [],
-		organizationMembership: { ...member, subject: member.descopeUserId },
-	};
+	const { context, userId, db, organizationId } = await privateWorkspaceContext(
+		env,
+		request,
+		waitUntil,
+	);
 	if (!userHoldsPermission(context, "tedis:read"))
 		throw createError(
 			ErrorCodes.FORBIDDEN,

@@ -55,6 +55,7 @@ export function workspaceChatBindingDeps(
 	| "browserApprovalId"
 	| "workInboxSender"
 	| "workInbox"
+	| "organizationRead"
 	| "usageLimits"
 	| "person"
 	| "savePriorities"
@@ -139,6 +140,22 @@ export function workspaceChatBindingDeps(
 					},
 				}
 			: {}),
+		organizationRead:
+			directMessage && accountActor && !policy.shared
+				? (read) => {
+						const api = host.env.API_SERVICE as unknown as {
+							readWorkspaceOrganization(
+								input: import("@tedix/api-contract/schemas/workspace-organization").OrganizationRequest,
+							): Promise<unknown>;
+						};
+						return api.readWorkspaceOrganization({
+							organizationId: scope.organizationId,
+							workspaceId: scope.workspaceId,
+							senderSubject: accountActor.id,
+							read,
+						});
+					}
+				: undefined,
 		usageLimits:
 			accountActor && policy.personSent
 				? () =>

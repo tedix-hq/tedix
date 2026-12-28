@@ -1,4 +1,4 @@
-import { CallNotApplied } from "../call-failure";
+import { CallNotApplied, parseInput } from "../call-failure";
 import {
 	GUEST_BROWSER_TOOLS,
 	GUEST_CRON_TOOL,
@@ -39,6 +39,7 @@ import {
 } from "../person-priorities";
 import { isReadOnlyCommand } from "../read-only-commands";
 import { TEDI_UNAVAILABLE } from "../tedi";
+import { OrganizationReadSchema } from "@tedix/api-contract/schemas/workspace-organization";
 import { USAGE_UNAVAILABLE } from "../usage-limits";
 import { readGithubCommit } from "../github-commit";
 import { approvalDomain, checkWebUrl } from "../web";
@@ -409,6 +410,42 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 	});
 }
 
+export function buildOrganizationBinding(
+	deps: BindingDeps,
+	common: BindingCommon,
+) {
+	const run = (input: unknown) => {
+		if (!deps.organizationRead)
+			throw new CallNotApplied("Ask directly in your own private workspace.");
+		return deps.organizationRead(parseInput(OrganizationReadSchema, input));
+	};
+	const policy = { riskTier: "read", blastRadius: "none" } as const;
+	return wrapBinding(
+		{
+			getPurpose: () => run({ action: "getPurpose" }),
+			listPurposeRevisions: (limit?: number) =>
+				run({ action: "listPurposeRevisions", limit }),
+			getGovernance: () => run({ action: "getGovernance" }),
+			listApprovalRules: () => run({ action: "listApprovalRules" }),
+			listRules: (filters: unknown = {}) =>
+				run({ action: "listRules", filters }),
+			searchAudit: (filters: unknown = {}) =>
+				run({ action: "searchAudit", filters }),
+		},
+		{
+			...common,
+			resource: "organization",
+			methods: {
+				getPurpose: policy,
+				listPurposeRevisions: policy,
+				getGovernance: policy,
+				listApprovalRules: policy,
+				listRules: policy,
+				searchAudit: policy,
+			},
+		},
+	);
+}
 export function buildUsageBinding(deps: BindingDeps, common: BindingCommon) {
 	const usage = {
 		limits: () => {

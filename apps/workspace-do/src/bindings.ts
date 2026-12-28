@@ -151,6 +151,9 @@ export interface BindingDeps {
 		input: PrioritiesInput,
 	) => ReturnType<typeof savePriorities>;
 	/** Absent unless a signed-in person sent the turn themself. */
+	organizationRead?: (
+		read: import("@tedix/api-contract/schemas/workspace-organization").OrganizationRequest["read"],
+	) => Promise<unknown>;
 	usageLimits?: () => Promise<UsageLimitsLink>;
 	workInbox?: (request: WorkspaceWorkInboxInput) => Promise<unknown>;
 	workInboxSender?: Pick<

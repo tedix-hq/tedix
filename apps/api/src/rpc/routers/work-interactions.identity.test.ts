@@ -236,6 +236,35 @@ describe("Work interaction canonical actor projections", () => {
 			createdById: sender.senderSubject,
 			createdByKind: "user",
 		});
+		const { readWorkspaceOrganization } =
+			await import("./workspace-organization");
+		const orgRead = (read: unknown, senderSubject = sender.senderSubject) =>
+			withCoreStore(env, () =>
+				readWorkspaceOrganization(
+					env,
+					{ ...sender, senderSubject, read },
+					() => {},
+				),
+			);
+		await expect(
+			orgRead({ action: "getPurpose" }, "other-sub"),
+		).rejects.toThrow("own private workspace");
+		await expect(
+			orgRead({
+				action: "searchAudit",
+				filters: { organizationId: OTHER_ORG_ID },
+			}),
+		).rejects.toThrow();
+		for (const read of [
+			{ action: "getPurpose" },
+			{ action: "listPurposeRevisions" },
+			{ action: "listRules", filters: {} },
+			{ action: "getGovernance" },
+			{ action: "listApprovalRules" },
+			{ action: "searchAudit", filters: {} },
+		]) {
+			await expect(orgRead(read)).resolves.toBeDefined();
+		}
 		const request = await ask(owner);
 		const other = await ask(owner, {
 			requestedFrom: { type: "user", id: "other-id" },

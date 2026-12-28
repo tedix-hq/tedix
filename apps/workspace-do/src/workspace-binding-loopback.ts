@@ -343,6 +343,24 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	savePriorities(...args: unknown[]) {
 		return this.#call("savePriorities", args);
 	}
+	getPurpose(...args: unknown[]) {
+		return this.#call("getPurpose", args);
+	}
+	listPurposeRevisions(...args: unknown[]) {
+		return this.#call("listPurposeRevisions", args);
+	}
+	getGovernance(...args: unknown[]) {
+		return this.#call("getGovernance", args);
+	}
+	listApprovalRules(...args: unknown[]) {
+		return this.#call("listApprovalRules", args);
+	}
+	listRules(...args: unknown[]) {
+		return this.#call("listRules", args);
+	}
+	searchAudit(...args: unknown[]) {
+		return this.#call("searchAudit", args);
+	}
 	/** `usage.limits`. */
 	limits(...args: unknown[]) {
 		return this.#call("limits", args);

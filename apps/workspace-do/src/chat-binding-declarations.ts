@@ -78,6 +78,17 @@ interface Chat {
   destinations(input?: { name?: string }): Promise<Array<{ id: string; name: string; description: string | null; updatedAt: string; visibilityNotice: string | null }>>;
   proposeMove(input: { workspaceId: string; reason: string }): Promise<{ proposed: true; message: string }>;
 }`.trim(),
+	organization: `
+/** Direct messages in your private workspace only. Ask the person to revise the charter in Organization settings, change approval rules in Tedix OS, and decide requests on the original approval card. Never ask for credentials. */
+interface Organization {
+  getPurpose(): Promise<unknown>;
+  listPurposeRevisions(limit?:number): Promise<unknown>;
+  getGovernance(): Promise<unknown>;
+  listApprovalRules(): Promise<unknown>;
+  listRules(filters?:{scope?:"organization"|"personal";limit?:number;offset?:number}): Promise<unknown>;
+  searchAudit(filters?:{action?:string;actorId?:string;resourceType?:string;resourceId?:string;startDate?:string;endDate?:string;limit?:number;cursor?:string}): Promise<unknown>;
+}
+`.trim(),
 	usage: `
 /**
  * Where the person can see plan and subscription limits. Works in a turn a signed-in person with billing access
