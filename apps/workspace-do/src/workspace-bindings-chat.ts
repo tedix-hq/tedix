@@ -22,6 +22,7 @@ import { workspaceTeam } from "./team";
 import { workspaceTedi } from "./tedi";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
+import { ChatTitleError } from "./workspace-conversation-title";
 import type {
 	WorkspaceBindingContext,
 	WorkspaceBindingHost,
@@ -40,7 +41,13 @@ const organizeInput = z.union([
 	}),
 	z.strictObject({
 		id: chatTarget,
-		action: z.enum(["pin", "archive", "restore", "stop_reply"]),
+		action: z.enum([
+			"pin",
+			"archive",
+			"restore",
+			"stop_reply",
+			"regenerate_title",
+		]),
 	}),
 ]);
 
@@ -460,7 +467,19 @@ export function workspaceChatBindingDeps(
 									conversationId,
 									title: change.title,
 								});
-							else if (action === "pin")
+							else if (action === "regenerate_title") {
+								const title = await host
+									.regenerateTitle(scope, {
+										conversationId,
+										userId: accountActor.id,
+									})
+									.catch((error: unknown) => {
+										throw error instanceof ChatTitleError
+											? new CallNotApplied(error.message)
+											: error;
+									});
+								return { id: conversationId, action, title };
+							} else if (action === "pin")
 								host.pinConversation(scope, { conversationId, pinned: true });
 							else
 								host.archiveConversation(scope, {

@@ -184,6 +184,10 @@ export interface WorkspaceBindingHost {
 	): Promise<Omit<HandOff, "note">>;
 	chatDestinationService(): ChatDestinationService;
 	workspaceManagementService(): WorkspaceManagementService;
+	regenerateTitle(
+		scope: WorkspaceScope,
+		input: { conversationId: string; userId: string },
+	): Promise<string>;
 	renameConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; title: string },

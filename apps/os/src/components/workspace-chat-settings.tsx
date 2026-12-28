@@ -11,6 +11,10 @@ import {
 	setComposerFormatting,
 	useComposerFormatting,
 } from "@/lib/composer-formatting";
+import {
+	setHideFinishedSteps,
+	useHideFinishedSteps,
+} from "@/lib/chat-steps-setting";
 import { ApprovalModePicker } from "./workspace-chat-approval-mode";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -65,6 +69,8 @@ export function WorkspaceChatSettings({
 	const conversationId = state.conversationId;
 	const formatting = useComposerFormatting();
 	const formattingId = useId();
+	const hideSteps = useHideFinishedSteps();
+	const stepsId = useId();
 	// Picking a mode above the workspace's limit raises the limit first; the
 	// server refuses it for someone who may not change the workspace.
 	const raiseApprovalMode = (mode: ApprovalMode) => {
@@ -210,6 +216,17 @@ export function WorkspaceChatSettings({
 					aria-labelledby={formattingId}
 					checked={formatting}
 					onCheckedChange={setComposerFormatting}
+					size="sm"
+				/>
+			</div>
+			<div className="flex items-center justify-between gap-3">
+				<span className="type-tedix-label text-kumo-subtle" id={stepsId}>
+					Hide steps of finished replies
+				</span>
+				<Switch
+					aria-labelledby={stepsId}
+					checked={hideSteps}
+					onCheckedChange={setHideFinishedSteps}
 					size="sm"
 				/>
 			</div>

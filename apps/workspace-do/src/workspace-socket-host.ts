@@ -34,6 +34,10 @@ export interface WorkspaceSocketHost {
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
 	readonly renameConversation: WorkspaceDoHost["renameConversation"];
+	readonly regenerateTitle: (
+		scope: WorkspaceScope,
+		input: { conversationId: string; userId: string },
+	) => Promise<string>;
 	readonly pinConversation: (
 		scope: WorkspaceScope,
 		{

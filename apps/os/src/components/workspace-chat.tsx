@@ -531,10 +531,10 @@ export function WorkspaceChat({
 				onQuote={
 					viewOnly
 						? undefined
-						: (text) =>
+						: (text, comment) =>
 								fillComposer.current?.(
 									(draft) =>
-										`${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quoteMarkdown(text)}`,
+										`${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quoteMarkdown(text, comment)}`,
 								)
 				}
 				onStartSideChat={

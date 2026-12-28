@@ -699,6 +699,14 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.#systemPrompts;
 	}
 
+	/** Titles come from the script a test left here; without one, none are written. */
+	protected override async titleModelFor(
+		plan: TurnPlan,
+	): Promise<ModelPort | null> {
+		const text = this.ctx.storage.kv.get<string>("test:title");
+		return text ? scriptedModel([{ text }]) : super.titleModelFor(plan);
+	}
+
 	protected override modelFor(plan: TurnPlan): ModelPort {
 		const modelId = plan.modelId;
 		if (modelId !== undefined && modelId !== "faux")

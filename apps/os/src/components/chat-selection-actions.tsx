@@ -1,30 +1,38 @@
-import { ChatCircleDots, Quotes } from "@phosphor-icons/react";
-import { type RefObject, useEffect, useState } from "react";
+import { ChatCircleDots, ChatText, Quotes } from "@phosphor-icons/react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Textarea } from "@/components/kumo/textarea";
 
-/** The message box's own Markdown for a quoted passage. */
-export function quoteMarkdown(text: string) {
+/** The message box's own Markdown for a quoted passage and what the person says about it. */
+export function quoteMarkdown(text: string, comment = "") {
 	return `${text
 		.split("\n")
 		.map((line) => (line.trim() ? `> ${line}` : ">"))
-		.join("\n")}\n\n`;
+		.join("\n")}\n\n${comment ? `${comment}\n\n` : ""}`;
 }
 
-/** Quote or Ask in side chat, above the text a person selected in one reply. */
+/** Quote, Comment or Ask in side chat, above the text a person selected in one reply. */
 export function ChatSelectionActions({
 	scroller,
 	onQuote,
 	onAskInSideChat,
 }: {
 	scroller: RefObject<HTMLDivElement | null>;
-	onQuote?: (text: string) => void;
+	onQuote?: (text: string, comment?: string) => void;
 	onAskInSideChat?: (text: string) => void;
 }) {
 	const [selected, setSelected] = useState<{
 		text: string;
 		top: number;
 		left: number;
+		/** The size of the thread the bar sits in. */
+		width: number;
+		room: number;
 	} | null>(null);
+	const [comment, setComment] = useState<string | null>(null);
+	// Typing a comment moves the selection into its field; the passage stays.
+	const commenting = useRef(false);
+	commenting.current = comment !== null;
 	const enabled = Boolean(onQuote || onAskInSideChat);
 	useEffect(() => {
 		const thread = scroller.current;
@@ -32,6 +40,7 @@ export function ChatSelectionActions({
 		if (!enabled || !thread || !frame) return;
 		let pressing = false;
 		const read = () => {
+			if (commenting.current) return;
 			const selection = document.getSelection();
 			const range =
 				selection && !selection.isCollapsed ? selection.getRangeAt(0) : null;
@@ -55,8 +64,10 @@ export function ChatSelectionActions({
 				),
 				left: Math.min(
 					Math.max(box.left - host.left, 8),
-					Math.max(8, host.width - 240),
+					Math.max(8, host.width - 320),
 				),
+				width: host.width,
+				room: host.height,
 			});
 		};
 		const onDown = (event: PointerEvent) => {
@@ -71,7 +82,9 @@ export function ChatSelectionActions({
 			// While the pointer drags, the bar would chase the selection.
 			if (!pressing) read();
 		};
-		const hide = () => setSelected(null);
+		const hide = () => {
+			if (!commenting.current) setSelected(null);
+		};
 		document.addEventListener("pointerdown", onDown);
 		document.addEventListener("pointerup", onUp);
 		document.addEventListener("selectionchange", onChange);
@@ -84,11 +97,67 @@ export function ChatSelectionActions({
 		};
 	}, [enabled, scroller]);
 	if (!selected) return null;
-	const use = (action: (text: string) => void) => () => {
-		action(selected.text);
+	const close = () => {
 		document.getSelection()?.removeAllRanges();
+		setComment(null);
 		setSelected(null);
 	};
+	const use = (action: (text: string) => void) => () => {
+		action(selected.text);
+		close();
+	};
+	if (comment !== null && onQuote) {
+		const add = () => {
+			if (!comment.trim()) return;
+			onQuote(selected.text, comment.trim());
+			close();
+		};
+		return (
+			<form
+				aria-label="Comment on the selected text"
+				className="absolute z-20 grid w-80 max-w-[calc(100%-1rem)] gap-2 rounded-lg border border-kumo-line bg-kumo-base p-2 shadow-md"
+				style={{
+					top: Math.max(4, Math.min(selected.top, selected.room - 180)),
+					left: Math.max(8, Math.min(selected.left, selected.width - 328)),
+				}}
+				onSubmit={(event) => {
+					event.preventDefault();
+					add();
+				}}
+			>
+				<blockquote className="m-0 line-clamp-2 border-l-2 border-kumo-line pl-2 text-kumo-subtle type-tedix-label">
+					{selected.text}
+				</blockquote>
+				<Textarea
+					aria-label="Your comment"
+					autoFocus
+					onChange={(event) => setComment(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.nativeEvent.isComposing) return;
+						if (event.key === "Escape") {
+							event.preventDefault();
+							event.stopPropagation();
+							close();
+						} else if (event.key === "Enter" && !event.shiftKey) {
+							event.preventDefault();
+							add();
+						}
+					}}
+					placeholder="Your comment"
+					rows={2}
+					value={comment}
+				/>
+				<div className="flex justify-end gap-1">
+					<Button onClick={close} size="sm" type="button" variant="ghost">
+						Cancel
+					</Button>
+					<Button disabled={!comment.trim()} size="sm" type="submit">
+						Add to message
+					</Button>
+				</div>
+			</form>
+		);
+	}
 	return (
 		<div
 			role="toolbar"
@@ -102,11 +171,21 @@ export function ChatSelectionActions({
 			{onQuote ? (
 				<Button
 					icon={<Quotes aria-hidden />}
-					onClick={use(onQuote)}
+					onClick={use((text) => onQuote(text))}
 					size="xs"
 					variant="ghost"
 				>
 					Quote
+				</Button>
+			) : null}
+			{onQuote ? (
+				<Button
+					icon={<ChatText aria-hidden />}
+					onClick={() => setComment("")}
+					size="xs"
+					variant="ghost"
+				>
+					Comment
 				</Button>
 			) : null}
 			{onAskInSideChat ? (

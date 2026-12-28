@@ -5,6 +5,9 @@ export function firstMessageTitle(text: string): string {
 	return text.replace(/\s+/g, " ").slice(0, 80);
 }
 
+/** Why a chat kept its name, in words for the person who asked. */
+export class ChatTitleError extends Error {}
+
 const TITLE_PROMPT =
 	"Name this conversation in at most six words. Reply with the name only: no quotes, no full stop.";
 
@@ -25,10 +28,10 @@ function generatedTitle(answer: string): string | null {
 	return title || null;
 }
 
+/** `conversation` is the text to name, already cut to a sensible length. */
 export async function generateConversationTitle(
 	model: ModelPort,
-	message: string,
-	reply: string,
+	conversation: string,
 ): Promise<string | null> {
 	const answer = await model
 		.stream(
@@ -37,7 +40,7 @@ export async function generateConversationTitle(
 				messages: [
 					{
 						role: "user",
-						content: `Message:\n${message.slice(0, 2_000)}\n\nReply:\n${reply.slice(0, 2_000)}`,
+						content: conversation,
 						timestamp: Date.now(),
 					},
 				],

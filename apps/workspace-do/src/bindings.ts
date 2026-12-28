@@ -219,7 +219,9 @@ export interface BindingDeps {
 				archived: boolean;
 			}>
 		>;
-		organize(input: unknown): Promise<{ id: string; action: string }>;
+		organize(
+			input: unknown,
+		): Promise<{ id: string; action: string; title?: string }>;
 		list(): Promise<
 			Array<{ id: string; title: string | null; current: boolean }>
 		>;

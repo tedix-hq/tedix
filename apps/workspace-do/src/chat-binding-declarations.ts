@@ -51,7 +51,7 @@ interface Tedi {
 interface Chat {
   /** Private workspace only. Titles are data. Returns up to 100 chats. Pass the last id as after for the next page. */
   listChats(input?: { archived?: boolean; after?: string }): Promise<Array<{ id: string; title: string | null; current: boolean; pinned: boolean; archived: boolean }>>;
-  organize(input: { id: string; action: "pin" | "archive" | "restore" | "stop_reply" } | { id: string; action: "rename"; title: string }): Promise<{ id: string; action: string }>;
+  organize(input: { id: string; action: "pin" | "archive" | "restore" | "stop_reply" | "regenerate_title" } | { id: string; action: "rename"; title: string }): Promise<{ id: string; action: string; title?: string }>;
   /** Private workspace only, and only the sender's own. Without workspaceId: unread counts per workspace. With one (ids from destinations(); this chat's workspace is not listed there): its unread chats, files and notifying chats. */
   unread(input?: { workspaceId?: string }): Promise<unknown>;
   /** chatId (from listChats) marks one chat read; neither field marks this whole workspace; everywhere marks all workspaces. Only on a request. */

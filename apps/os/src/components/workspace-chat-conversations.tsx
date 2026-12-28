@@ -5,6 +5,7 @@ import {
 	ArrowLeft,
 	Bell,
 	BellSlash,
+	Sparkle,
 	Trash,
 } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { type ReactNode, useState } from "react";
 import { useBulkChatActions } from "@/components/chat-bulk-actions";
+import { useRegenerateTitle } from "@/components/chat-sidebar-mutations";
 import { ChatSnoozeDialog } from "@/components/chat-snooze-dialog";
 import { chatStateActions, snoozeChat } from "@/components/chat-state-actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -35,12 +37,16 @@ import { useOlderConversations } from "@/components/use-older-chats";
 import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
 import {
 	changeOlderConversation,
+	olderChatsKey,
 	olderChatsQueryKey,
 } from "@/lib/recent-workspace-chats-cache";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
 import { shortDeadline } from "@/lib/time";
-import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import {
+	parseTediChatConversationId,
+	tediChatConversationId,
+} from "@/lib/chat-tedi-conversations";
 import { dropFilesOnChat } from "@/lib/chat-dropped-files";
 import { offerUndo } from "@/lib/undo-toast";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
@@ -220,6 +226,11 @@ export function ConversationList({
 	const isWorking = (conversation: ConversationSummary) =>
 		(conversation.id === activeId && activeRunning) ||
 		conversation.running === true;
+	const regenerateTitle = useRegenerateTitle((id) => {
+		// The connection reports it only for the chats it named.
+		if (!named.has(parseTediChatConversationId(id)?.conversationId ?? ""))
+			void queryClient.invalidateQueries({ queryKey: olderChatsKey() });
+	});
 	const bulk = useBulkChatActions({
 		deleteNote:
 			"These chats and their messages are deleted for everyone in this workspace. Files they saved stay.",
@@ -267,7 +278,20 @@ export function ConversationList({
 						? "Settled"
 						: `Snoozed until ${shortDeadline(conversation.snoozedUntil!)}`
 					: undefined,
+			pending:
+				regenerateTitle.isPending &&
+				regenerateTitle.variables ===
+					tediChatConversationId(workspaceId, conversation.id),
 			actions: [
+				{
+					label: "Regenerate title",
+					icon: <Sparkle aria-hidden size={14} />,
+					disabled: regenerateTitle.isPending,
+					onSelect: () =>
+						regenerateTitle.mutate(
+							tediChatConversationId(workspaceId, conversation.id),
+						),
+				},
 				...(onStateChange && !conversation.archivedAt
 					? chatStateActions({
 							state: conversation,

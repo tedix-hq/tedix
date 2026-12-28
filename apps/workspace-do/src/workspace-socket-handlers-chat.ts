@@ -9,6 +9,7 @@ import { CommandRules } from "./command-rules";
 import type { WorkspaceScope } from "./env";
 import { assertWorkspaceGuestTedi } from "./session-access";
 import type { ClientFrame } from "./wire-client-frames";
+import { ChatTitleError } from "./workspace-conversation-title";
 import { control } from "./workspace-socket-frames";
 import type {
 	WorkspaceSocketAttachment,
@@ -27,6 +28,12 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				case "rename":
 					host.renameConversation(scope, action);
 					break;
+				case "regenerate_title":
+					await host.regenerateTitle(scope, {
+						conversationId: action.conversationId,
+						userId: actorId,
+					});
+					break;
 				case "pin":
 					host.pinConversation(scope, action);
 					break;
@@ -43,6 +50,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "";
 			if (
+				error instanceof ChatTitleError ||
 				message === "Unknown conversation" ||
 				message === "This conversation is being moved" ||
 				message === "Stop the reply before you delete this conversation" ||

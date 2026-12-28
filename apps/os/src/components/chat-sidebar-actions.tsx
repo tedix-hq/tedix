@@ -10,6 +10,7 @@ import {
 import {
 	changeConversation,
 	conversationMutationCallbacks,
+	useRegenerateTitle,
 } from "@/components/chat-sidebar-mutations";
 import { ChatSnoozeDialog } from "@/components/chat-snooze-dialog";
 import { chatStateActions, snoozeChat } from "@/components/chat-state-actions";
@@ -36,6 +37,7 @@ import {
 	Link as LinkIcon,
 	PushPin,
 	PushPinSlash,
+	Sparkle,
 	Trash,
 } from "@phosphor-icons/react";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
@@ -173,6 +175,9 @@ export function useConversationActions({
 		},
 		onSettled: afterChange,
 	});
+	const regenerateTitle = useRegenerateTitle(
+		(conversationId) => void afterChange(undefined, null, { conversationId }),
+	);
 	const bulk = useBulkChatActions({
 		deleteNote:
 			"These chats and their messages are permanently deleted. Files saved in a workspace stay there.",
@@ -223,6 +228,16 @@ export function useConversationActions({
 		const setPinned = (pinned: boolean) =>
 			pin.mutate({ conversationId: conversation.id, pinned });
 		return [
+			...(address
+				? [
+						{
+							label: "Regenerate title",
+							icon: <Sparkle size={14} />,
+							disabled: regenerateTitle.isPending,
+							onSelect: () => regenerateTitle.mutate(conversation.id),
+						},
+					]
+				: []),
 			...(address && extra && conversation.status !== "archived"
 				? chatStateActions({
 						state: extra,
@@ -322,6 +337,8 @@ export function useConversationActions({
 	};
 	const isConversationPending = (conversationId: string) =>
 		(pin.isPending && pin.variables?.conversationId === conversationId) ||
+		(regenerateTitle.isPending &&
+			regenerateTitle.variables === conversationId) ||
 		(rename.isPending && rename.variables?.conversationId === conversationId);
 	const footer = (
 		<>

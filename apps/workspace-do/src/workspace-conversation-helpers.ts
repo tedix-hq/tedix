@@ -1,3 +1,5 @@
+import type { Message } from "@earendil-works/pi-ai";
+import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { T3_CHAT_PROVIDER } from "@tedix/api-contract/schemas/chat-import";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
@@ -8,9 +10,11 @@ import type { ConversationSummary } from "./wire-control-frames";
 import type { UsageTotals, WireEvent } from "./wire-events";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
 import {
+	ChatTitleError,
 	firstMessageTitle,
 	generateConversationTitle,
 } from "./workspace-conversation-title";
+import { messageText } from "./workspace-side-chat";
 import type { TurnPlan } from "./workspace-plan-types";
 
 export { firstMessageTitle } from "./workspace-conversation-title";
@@ -275,7 +279,10 @@ export function createWorkspaceConversationHelpers(
 			if (!unnamed()) return;
 			const model = await host.titleModelFor(plan);
 			if (!model) return;
-			const title = await generateConversationTitle(model, started.text, reply);
+			const title = await generateConversationTitle(
+				model,
+				`Message:\n${started.text.slice(0, 2_000)}\n\nReply:\n${reply.slice(0, 2_000)}`,
+			);
 			if (title && title !== placeholder && unnamed())
 				setTitle(conversationId, title);
 		} catch (error) {
@@ -287,7 +294,97 @@ export function createWorkspaceConversationHelpers(
 		}
 	}
 
+	/**
+	 * Name a conversation again, from its first messages and its latest ones.
+	 * The person who asked pays for the call, in the same way as for a reply.
+	 */
+	async function regenerateTitle(
+		scope: WorkspaceScope,
+		{ conversationId, userId }: { conversationId: string; userId: string },
+	): Promise<string> {
+		host.bindScope(scope);
+		const current = () =>
+			host.store.exec<{ title: string | null }>(
+				"SELECT title FROM conversations WHERE id = ?",
+				conversationId,
+			)[0];
+		const before = current();
+		if (!before) throw new ChatTitleError("Unknown conversation");
+		const usesLocalModel = host.store
+			.exec<{ model: string | null }>(
+				`SELECT DISTINCT coalesce(json_extract(body, '$.requestedModelId'), json_extract(body, '$.model')) AS model
+				FROM events WHERE conversation_id = ? AND type IN ('turn.started', 'turn.model')`,
+				conversationId,
+			)
+			.some(({ model }) => isLocalChatModelId(model ?? undefined));
+		if (usesLocalModel)
+			throw new ChatTitleError(
+				"This chat used a model on a computer, so it is not sent to another model for a title. Rename it instead.",
+			);
+		const [turn] = host.store.exec<{ turn_id: string }>(
+			"SELECT turn_id FROM turns WHERE conversation_id = ? ORDER BY first_seq DESC LIMIT 1",
+			conversationId,
+		);
+		const passages = host.store
+			.exec<{ message: string }>(
+				`SELECT message FROM messages WHERE conversation_id = ?1 AND (
+					seq IN (SELECT seq FROM messages WHERE conversation_id = ?1 ORDER BY seq LIMIT 2)
+					OR seq IN (SELECT seq FROM messages WHERE conversation_id = ?1 ORDER BY seq DESC LIMIT 6)
+				) ORDER BY seq`,
+				conversationId,
+			)
+			.flatMap(({ message }) => {
+				const parsed = JSON.parse(message) as Message;
+				if (parsed.role !== "user" && parsed.role !== "assistant") return [];
+				const text = messageText(parsed).trim();
+				return text
+					? [
+							`${parsed.role === "user" ? "Message" : "Reply"}:\n${text.slice(0, 1_000)}`,
+						]
+					: [];
+			});
+		if (!turn || passages.length === 0)
+			throw new ChatTitleError("This chat has nothing to name yet.");
+		const model = await host.titleModelFor({
+			scope,
+			turnId: turn.turn_id,
+			conversationId,
+			actor: {
+				id: userId,
+				kind: "user",
+				organizationId: scope.organizationId,
+			},
+			actorKind: "user",
+			memberId: userId,
+			systemPrompt: "",
+			history: [],
+			userText: "",
+		});
+		if (!model)
+			throw new ChatTitleError(
+				"No model is set up to write titles. Rename the chat instead.",
+			);
+		const title = await generateConversationTitle(
+			model,
+			passages.join("\n\n"),
+		).catch((error: unknown) => {
+			workspaceLog.warn("A new chat title could not be written", {
+				event: "workspace.conversation_title_failed",
+				error,
+				...host.diagnostics(),
+			});
+			return null;
+		});
+		if (!title)
+			throw new ChatTitleError("A new title could not be written. Try again.");
+		// A name someone gave meanwhile stays.
+		if (current()?.title === before.title && title !== before.title)
+			setTitle(conversationId, title);
+		return current()?.title ?? title;
+	}
+
 	return {
+		regenerateTitle,
 		listConversations,
 		hasConversation,
 		existingConversations,

@@ -44,6 +44,7 @@ export function createWorkspaceConversations(host: Host) {
 		conversationModelId,
 		setTitle,
 		nameConversation,
+		regenerateTitle,
 	} = createWorkspaceConversationHelpers(host, announceConversation);
 
 	function assertConversationWritable(conversationId: string) {
@@ -401,6 +402,13 @@ export function createWorkspaceConversations(host: Host) {
 		ensureConversation,
 		announceConversation,
 		renameConversation,
+		regenerateTitle: async (
+			scope: WorkspaceScope,
+			input: { conversationId: string; userId: string },
+		) => {
+			assertConversationWritable(input.conversationId);
+			return regenerateTitle(scope, input);
+		},
 		nameConversation,
 		archiveConversation,
 		pinConversation,

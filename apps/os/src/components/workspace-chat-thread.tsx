@@ -140,7 +140,7 @@ export function Thread({
 	onStarter: ((text: string) => void) | null;
 	onInput: (text: string) => boolean;
 	/** Puts a selected passage in the message box; absent when nobody can type. */
-	onQuote?: (text: string) => void;
+	onQuote?: (text: string, comment?: string) => void;
 	onStartSideChat?: (text: string) => void;
 	onUseReply?: (text: string) => void;
 	onCarryAnswer?: (answer: CarriedAnswer) => void;

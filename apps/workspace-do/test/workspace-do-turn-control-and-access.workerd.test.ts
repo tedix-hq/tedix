@@ -1872,6 +1872,23 @@ describe("managing conversations", () => {
 		});
 		expect((await change({ type: "pin", pinned: false })).status).toBe(204);
 		expect((await recent())[0]?.conversationId).toBe(newer);
+		await runInDurableObject(ws, (_instance: WorkspaceDO, state) =>
+			state.storage.kv.put("test:title", "Launch checklist"),
+		);
+		expect((await change({ type: "regenerate_title" })).status).toBe(204);
+		expect((await open.hello()).conversations).toContainEqual(
+			expect.objectContaining({ id: target, title: "Launch checklist" }),
+		);
+		// What a model on someone's own computer answered never goes to another.
+		await runInDurableObject(ws, (_instance: WorkspaceDO, state) => {
+			state.storage.kv.put("test:title", "Leaked");
+			state.storage.sql.exec(
+				"UPDATE events SET body = json_set(body, '$.requestedModelId', 'local-machine/mac/ollama/qwen') WHERE conversation_id = ? AND type = 'turn.started'",
+				target,
+			);
+		});
+		expect((await change({ type: "regenerate_title" })).status).toBe(409);
+		expect((await recent()).map((row) => row.title)).not.toContain("Leaked");
 		expect((await change({ type: "archive", archived: true })).status).toBe(
 			204,
 		);

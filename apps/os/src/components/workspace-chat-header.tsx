@@ -5,6 +5,7 @@ import {
 	DotsThree,
 	DownloadSimple,
 	ShareNetwork,
+	Sparkle,
 	Trash,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -22,6 +23,7 @@ import type {
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { ChatActionsMenu } from "./chat-actions-menu";
+import { useRegenerateTitle } from "./chat-sidebar-mutations";
 import { ChatFindButton } from "./chat-find";
 import { ChatSidebarToggle } from "./chat-sidebar-toggle";
 import { Button } from "./kumo/button";
@@ -34,6 +36,9 @@ import {
 } from "./kumo/dropdown-menu";
 
 import { UnreadBadge } from "./unread-badge";
+import { useQueryClient } from "@tanstack/react-query";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { osQuery } from "@/lib/os-query-options";
 import { offerUndo } from "@/lib/undo-toast";
 import { ConversationTitle } from "./workspace-chat-conversations";
 import { ConnectionChip } from "./workspace-chat-meta";
@@ -76,6 +81,16 @@ export function WorkspaceChatHeader({
 	/** Absent where this chat cannot be shared with a guest. */
 	onShare?: () => void;
 }) {
+	const queryClient = useQueryClient();
+	const newTitle = useRegenerateTitle(() =>
+		queryClient.invalidateQueries({
+			queryKey: osQuery.workspaceUnread.recentChats.key(),
+		}),
+	);
+	const regenerateTitle = () => {
+		if (conversationId && !newTitle.isPending)
+			newTitle.mutate(tediChatConversationId(workspaceId, conversationId));
+	};
 	return (
 		<div
 			className={
@@ -144,6 +159,12 @@ export function WorkspaceChatHeader({
 								/>
 							) : null}
 							{conversationId && changeConversation ? (
+								<DropdownMenuItem onClick={regenerateTitle}>
+									<Sparkle aria-hidden />
+									Regenerate title
+								</DropdownMenuItem>
+							) : null}
+							{conversationId && changeConversation ? (
 								<DropdownMenuItem variant="destructive" onClick={onDelete}>
 									<Trash aria-hidden />
 									Delete chat
@@ -179,6 +200,10 @@ export function WorkspaceChatHeader({
 								conversationId={conversationId}
 								onShare={onShare}
 							/>
+							<DropdownMenuItem onClick={regenerateTitle}>
+								<Sparkle aria-hidden />
+								Regenerate title
+							</DropdownMenuItem>
 							<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
 							{currentConversation ? (
 								<DropdownMenuItem

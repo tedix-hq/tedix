@@ -166,11 +166,14 @@ export function Activity({
 	steps: recordedSteps,
 	approvals,
 	ranOn,
+	hideFinished = false,
 }: {
 	steps: ChatStep[];
 	approvals: ChatApproval[];
 	/** The connected computer the code ran on, said inside the folded line. */
 	ranOn: string | null;
+	/** Leaves the line out, unless something in it needs the reader. */
+	hideFinished?: boolean;
 }) {
 	const approvalByStep = new Map(
 		approvals.map((approval) => [approval.stepId, approval] as const),
@@ -226,6 +229,14 @@ export function Activity({
 		const request = approvalByStep.get(step.stepId);
 		return Boolean(request?.staged) && request?.decision === null;
 	};
+	if (
+		hideFinished &&
+		!live &&
+		!failed &&
+		!steps.some((step) => step.status === "unknown" || refused(step)) &&
+		approvals.every((request) => request.decision !== null)
+	)
+		return null;
 	const summary = live
 		? liveSummary(steps, waiting)
 		: stepsSummary(steps, failed, waiting, approval?.title);

@@ -71,6 +71,8 @@ export const WorkspaceChatActionSchema = z.discriminatedUnion("type", [
 		conversationId,
 		title: z.string().trim().min(1).max(200),
 	}),
+	/** A new name from the organization's background model. */
+	z.object({ type: z.literal("regenerate_title"), conversationId }),
 	z.object({
 		type: z.literal("pin"),
 		conversationId,

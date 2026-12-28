@@ -492,6 +492,7 @@ export function wireWorkspaceDo(
 			chatDestinationService: () => host.chatDestinationService(),
 			workspaceManagementService: () => host.workspaceManagementService(),
 			scheduleAlarm,
+			regenerateTitle: conversations.regenerateTitle,
 			renameConversation: conversations.renameConversation,
 			archiveConversation: conversations.archiveConversation,
 			pinConversation: conversations.pinConversation,
@@ -521,6 +522,7 @@ export function wireWorkspaceDo(
 	});
 	const socket = createWorkspaceSocket({
 		diagnostics,
+		regenerateTitle: conversations.regenerateTitle,
 		renameConversation: host.renameConversation.bind(host),
 		pinConversation: conversations.pinConversation,
 		setConversationState: conversations.setConversationState,
