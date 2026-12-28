@@ -155,4 +155,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		postgresOnly: true,
 		writes: true,
 	},
+	backup_leftover_tables: {
+		title: "Back up the four leftover tables (writes)",
+		description:
+			"Writes. For Work bf90f6c8. Saves every row of items, jobs, app_templates and the citation checkpoint to private storage, reads the file back and compares it; deletes nothing. Called again, it compares the saved file with the live rows. Refuses unless the counts are the approved 5, 0, 2 and 50 and all four tables exist. Returns counts, the widget_events counts and the file's digest, never a row.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+		writes: true,
+	},
 });

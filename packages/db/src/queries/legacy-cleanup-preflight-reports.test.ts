@@ -47,8 +47,8 @@ describe("legacy clean-up preflight reports", () => {
 			),
 		).toMatchObject(links);
 		expect(byCheck(after.rows, "memory facts, any")).toMatchObject({
-			facts: 5,
 			consolidationSource: 2,
+			otherConsolidationSource: 0,
 		});
 		expect(byCheck(after.rows, "stored citations")).toMatchObject({ rows: 2 });
 		expect(byCheck(after.rows, "index on")).toMatchObject({

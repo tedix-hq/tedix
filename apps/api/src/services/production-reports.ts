@@ -9,6 +9,7 @@ import {
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
 import { repairCatalogLinks } from "./production-reports-catalog-links";
+import { backUpLeftoverTables } from "./production-reports-leftover-backup";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
@@ -102,6 +103,7 @@ const RUNNERS: Record<
 	duplicate_indexes: runDuplicateIndexes,
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	repair_catalog_links: (input) => repairCatalogLinks(input),
+	backup_leftover_tables: backUpLeftoverTables,
 };
 
 export async function runProductionReport(

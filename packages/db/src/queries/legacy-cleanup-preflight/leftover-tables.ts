@@ -74,11 +74,17 @@ export function leftoverTableChecks(): PreflightCheck[] {
 		},
 		{
 			// Tells "no consolidated facts" from a source name this report misses.
-			// Leaves the metadata alone: reading it for every fact times out.
+			// Counting every fact timed out on the primary (57014), so this reads
+			// only the index range of names starting with "consolidation" and takes
+			// the table size from the planner's estimate.
 			check: "memory facts, any source",
-			statement: sql`SELECT count(*)::int AS facts,
-				count(*) FILTER (WHERE source LIKE 'consolidation%')::int AS "consolidationSource"
-				FROM memory_facts`,
+			statement: sql`SELECT count(*)::int AS "consolidationSource",
+				count(*) FILTER (WHERE source NOT IN ${CONSOLIDATED})::int AS "otherConsolidationSource",
+				(SELECT greatest(reltuples, 0)::bigint FROM pg_class
+					WHERE oid = to_regclass('memory_facts')) AS "estimatedFacts"
+				FROM memory_facts
+				WHERE source >= 'consolidation' AND source < 'consolidatioo'
+					AND source LIKE 'consolidation%'`,
 		},
 		{
 			// The triggers link the evidence of a fact with any source.
