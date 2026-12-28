@@ -1,4 +1,7 @@
-import type { ConnectionCapability } from "../schemas/connections";
+import type {
+	ConnectionCapability,
+	ConnectionProvider,
+} from "../schemas/connections";
 import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
 import {
 	isGoogleDataScope,
@@ -40,16 +43,23 @@ export function missingCapabilities(
 	);
 }
 
+/** What a provider's permissions depend on. */
+export type PermissionProvider = Pick<
+	ConnectionProvider,
+	| "appId"
+	| "name"
+	| "enabled"
+	| "availableScopes"
+	| "supportedScopes"
+	| "credentialProfile"
+>;
+
 /** Projects configured scope groups, never provider-name heuristics or execution authority. */
 export function projectConnectionCapabilities(
 	row: Pick<
 		ConnectionInventoryRow,
-		| "provider"
-		| "scope"
-		| "accountState"
-		| "connection"
-		| "connectionInstanceId"
-	>,
+		"scope" | "accountState" | "connection" | "connectionInstanceId"
+	> & { provider: PermissionProvider },
 ): ConnectionCapability[] {
 	const { provider, connection, accountState, scope } = row;
 	const groups = provider.credentialProfile?.scopeGroups;

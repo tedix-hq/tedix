@@ -1,4 +1,5 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
+import type { PermissionProvider } from "@tedix/api-contract/utils/connection-capabilities";
 import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { fetchConnectionToken } from "@tedix/auth/connections";
 import {
@@ -23,6 +24,10 @@ import {
 	readOrListPersonalConnections,
 	saveChecks,
 } from "./inventory-default-accounts";
+import {
+	leftOutPermissions,
+	saveLeftOutPermissions,
+} from "./left-out-permissions";
 import { runTokenChecks } from "./token-checks";
 
 type AccountState = ConnectionInventoryRow["accountState"];
@@ -200,6 +205,8 @@ export async function checkPersonalAccounts(
 	alsoAsk: readonly string[],
 	checkedAt: string,
 	lookups: ReturnType<typeof pacedLookups>,
+	/** Providers whose permissions are known; other accounts stay as recorded. */
+	providers: ReadonlyMap<string, PermissionProvider> = new Map(),
 ): Promise<{ failed: number }> {
 	const client = getDescopeManagement(context.env, true);
 	const instances = await listConnectionInstances(context.db, { userId });
@@ -267,6 +274,23 @@ export async function checkPersonalAccounts(
 		{ userId },
 		new Map(named.map(({ id }, index) => [id, state(unnamed.length + index)])),
 	);
+	const leftOut = new Map<string, boolean>();
+	[
+		...unnamed.map((appId) => ({ account: appId, appId })),
+		...named.map(({ id, providerId }) => ({ account: id, appId: providerId })),
+	].forEach(({ account, appId }, index) => {
+		const provider = providers.get(appId);
+		if (provider && state(index) === "present")
+			leftOut.set(
+				account,
+				leftOutPermissions(
+					provider,
+					"user",
+					summarizeToken(results[index]?.token ?? null).scopes,
+				).length > 0,
+			);
+	});
+	await saveLeftOutPermissions(context, { userId }, leftOut);
 	if (!lookups.refused)
 		await recordPersonalAccountChecks(context.db, userId, new Map(), {
 			checkedAt,

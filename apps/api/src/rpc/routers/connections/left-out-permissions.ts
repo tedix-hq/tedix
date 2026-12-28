@@ -1,7 +1,7 @@
 import type { LeftOutPermission } from "@tedix/api-contract/schemas/connection-authorization";
-import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import {
 	missingCapabilities,
+	type PermissionProvider,
 	projectConnectionCapabilities,
 } from "@tedix/api-contract/utils/connection-capabilities";
 import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
@@ -12,7 +12,7 @@ import { mapConnectionRecord } from "./url-and-scopes";
 
 /** What a working sign-in was not allowed to do, by the rule Connections shows. */
 export function leftOutPermissions(
-	provider: ConnectionProvider,
+	provider: PermissionProvider,
 	scope: "tenant" | "user",
 	granted: string[],
 ): LeftOutPermission[] {

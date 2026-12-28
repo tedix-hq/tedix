@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
 	recordShared: vi.fn(),
 	limited: vi.fn(),
 	refused: vi.fn(),
+	recordMarks: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -103,7 +104,7 @@ vi.mock("@tedix/db/queries/personal-connection-records", async (original) => ({
 vi.mock("@tedix/db/queries/connection-account-marks", () => ({
 	readAccountMarks: (_db: unknown, kind: "limited" | "refused") =>
 		mocks[kind](),
-	recordAccountMarks: async () => false,
+	recordAccountMarks: mocks.recordMarks,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/app-records")>()),
@@ -576,6 +577,19 @@ it("records whether a named account uses the unnamed sign-in or none exists", as
 			["unused"],
 			"2026-01-01",
 			pacedLookups(0),
+			new Map([
+				[
+					"present",
+					{
+						appId: "present",
+						name: "Present",
+						enabled: true,
+						availableScopes: [],
+						supportedScopes: ["user"],
+						credentialProfile: { defaultScopes: ["files:read"] },
+					},
+				],
+			]),
 		);
 		return mocks.recordChecks.mock.calls[0]?.[2];
 	};
@@ -596,6 +610,13 @@ it("records whether a named account uses the unnamed sign-in or none exists", as
 			["present", { namedAccountId: id }],
 			["unused", null],
 		]),
+	);
+	// Without the page open, a missing permission is still found.
+	expect(mocks.recordMarks).toHaveBeenLastCalledWith(
+		context.db,
+		"limited",
+		{ userId: "user-1" },
+		new Map([["present", true]]),
 	);
 });
 

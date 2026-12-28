@@ -1,4 +1,9 @@
+import { ConnectionProviderSchema } from "@tedix/api-contract/schemas/connections";
 import { coreDb } from "@tedix/db/core-store/scope";
+import {
+	buildConnectionProviderMaps,
+	listConnectionProviders,
+} from "@tedix/db/queries/connection-providers";
 import { listPeopleDueForAccountCheck } from "@tedix/db/queries/personal-connection-records";
 import { getDescopeManagement } from "../lib/descope-management";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -8,6 +13,15 @@ import {
 	pacedLookups,
 } from "../rpc/routers/connections/personal-account-problems";
 import { inferOutboundConnectionType } from "../rpc/routers/connections/url-and-scopes";
+
+const PermissionProviderSchema = ConnectionProviderSchema.pick({
+	appId: true,
+	name: true,
+	enabled: true,
+	availableScopes: true,
+	supportedScopes: true,
+	credentialProfile: true,
+});
 
 const RECHECK_MS = 6 * 60 * 60 * 1_000;
 /**
@@ -20,7 +34,8 @@ const LOOKUPS_PER_RUN = 400;
 
 /**
  * Pages show expired personal accounts from a record. Using an account updates
- * it at once; this finds the accounts that expired while nobody used them.
+ * it at once; this finds the accounts that expired, or that lack a permission,
+ * while nobody used them.
  */
 export async function checkPersonalConnections(
 	env: CloudflareEnv,
@@ -40,21 +55,46 @@ export async function checkPersonalConnections(
 			env,
 		);
 		context.authType = "service-binding";
-		let everyProvider: string[] = [];
-		if (people.some(({ unchecked }) => !unchecked)) {
-			const apps =
-				await client.management.outboundApplication.loadAllApplications();
-			if (!apps.ok || !apps.data)
-				throw new Error("Connection providers could not be listed");
-			everyProvider = apps.data
-				// Descope calls every app "oauth", so only its settings tell.
-				.filter(
-					(app) =>
-						inferOutboundConnectionType({ ...app, appType: undefined }) ===
-						"oauth",
-				)
-				.map(({ id }) => id);
-		}
+		const [apps, templates] = await Promise.all([
+			client.management.outboundApplication.loadAllApplications(),
+			listConnectionProviders(coreDb(env)),
+		]);
+		if (!apps.ok || !apps.data)
+			throw new Error("Connection providers could not be listed");
+		const everyProvider = apps.data
+			// Descope calls every app "oauth", so only its settings tell.
+			.filter(
+				(app) =>
+					inferOutboundConnectionType({ ...app, appType: undefined }) ===
+					"oauth",
+			)
+			.map(({ id }) => id);
+		const { byDescopeAppId } = buildConnectionProviderMaps(templates);
+		// Only a page of an organization knows what its own provider needs.
+		const providers = new Map(
+			apps.data.flatMap(({ id, name, defaultScopes }) => {
+				const template = byDescopeAppId.get(id);
+				if (!template) return [];
+				const { supportedScopes, credentialProfile } = template;
+				const availableScopes =
+					(defaultScopes?.length
+						? defaultScopes
+						: credentialProfile?.defaultScopes) ?? [];
+				return [
+					[
+						id,
+						PermissionProviderSchema.parse({
+							appId: id,
+							name,
+							enabled: true,
+							availableScopes,
+							supportedScopes,
+							credentialProfile,
+						}),
+					] as const,
+				];
+			}),
+		);
 		const lookups = pacedLookups(LOOKUP_INTERVAL_MS);
 		const counts = { people: 0, failed: 0 };
 		for (const { userId, unchecked } of people) {
@@ -67,6 +107,7 @@ export async function checkPersonalConnections(
 					unchecked ?? everyProvider,
 					new Date(scheduledTime).toISOString(),
 					lookups,
+					providers,
 				);
 				counts.failed += result.failed;
 			} catch (error) {
