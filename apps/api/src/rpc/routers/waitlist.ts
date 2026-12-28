@@ -172,15 +172,6 @@ export const listWaitlistContract = authedWaitlistOs.list
 		};
 	});
 
-export const getWaitlistStatusContract = authedWaitlistOs.getWaitlistStatus
-	.use(AUTHZ.platformAdmin)
-	.handler(async ({ input, context }) => {
-		requirePlatformAdmin(context);
-		const mgmt = requireManagement(context);
-		const user = await resolveUser(mgmt, input);
-		return mapUserToWaitlistRow(user);
-	});
-
 export const updateWaitlistStatusContract =
 	authedWaitlistOs.updateWaitlistStatus
 		.use(AUTHZ.platformAdmin)
@@ -279,6 +270,5 @@ export const updateWaitlistStatusContract =
 
 export const waitlistContractRouter = waitlistOs.router({
 	list: listWaitlistContract,
-	getWaitlistStatus: getWaitlistStatusContract,
 	updateWaitlistStatus: updateWaitlistStatusContract,
 });

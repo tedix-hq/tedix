@@ -10,8 +10,8 @@ import "../utils/mcp-route-meta";
  * surface instead of the raw Descope management passthrough.
  *
  * Proc names are chosen so the schema-sync projector derives the intended
- * verb-first tool ids: `list` → `list_waitlist`, `getWaitlistStatus` →
- * `get_waitlist_status`, `updateWaitlistStatus` → `update_waitlist_status`.
+ * verb-first tool ids: `list` → `list_waitlist` and
+ * `updateWaitlistStatus` → `update_waitlist_status`.
  */
 
 import { oc } from "@orpc/contract";
@@ -21,8 +21,6 @@ import {
 	ListWaitlistResponseSchema,
 	UpdateWaitlistStatusInputSchema,
 	UpdateWaitlistStatusResponseSchema,
-	WaitlistUserRefSchema,
-	WaitlistUserSchema,
 } from "../schemas/waitlist";
 
 export const waitlistContract = oc
@@ -45,22 +43,6 @@ export const waitlistContract = oc
 			})
 			.input(ListWaitlistInputSchema)
 			.output(ListWaitlistResponseSchema),
-
-		/**
-		 * Read one user's waitlist status by userId or loginId. Platform-admin only.
-		 * GET /waitlist/status
-		 */
-		getWaitlistStatus: oc
-			.route({
-				method: "GET",
-				path: "/status",
-				summary: "Get a user's waitlist status",
-				description:
-					"Read a single Descope user's waitlist status and onboarding signals (tenant count, account status). Identify by userId or loginId. Platform-admin only.",
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(WaitlistUserRefSchema)
-			.output(WaitlistUserSchema),
 
 		/**
 		 * Set one user's waitlist status. `approved` unblocks the sign-up flow.

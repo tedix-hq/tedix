@@ -6,8 +6,6 @@ import {
 	OrganizationAccountAccessSchema,
 } from "../schemas/connection-account-access";
 import {
-	AdaptiveConnectInputSchema,
-	AdaptiveConnectOutputSchema,
 	InitiateConnectionInputSchema,
 	InitiateConnectionOutputSchema,
 	PreparePersonalConnectionInputSchema,
@@ -278,34 +276,6 @@ export const connectionGrantsProcedures = {
 		})
 		.input(GetTediConnectionsInputSchema)
 		.output(GetTediConnectionsOutputSchema),
-
-	/**
-	 * Adaptive Connect — get an OAuth authorization URL for a connection
-	 * POST /connections/adaptive-connect
-	 *
-	 * Used when a tool needs an OAuth token that doesn't exist yet or when
-	 * additional consent is needed. Returns a URL to redirect the user through
-	 * the provider's OAuth flow. Scopes default to connection config but can be
-	 * explicitly constrained for least-privilege consent.
-	 * Auth: user JWT only (raw token forwarded to Descope as MCP access token).
-	 */
-	adaptiveConnect: oc
-		.route({
-			method: "POST",
-			path: "/adaptive-connect",
-			summary: "Get OAuth connection URL (Adaptive Connect)",
-			description:
-				"Request an OAuth authorization URL for a connection. Redirect the user to the returned URL to grant access. Scopes are defined in the connection configuration.",
-			mcp: {
-				hidden: true,
-				retired: true,
-				tool: "get_adaptive_connection_url",
-				renameFrom: "adaptive_connect",
-				scope: "mcp:settings.write",
-			},
-		})
-		.input(AdaptiveConnectInputSchema)
-		.output(AdaptiveConnectOutputSchema),
 
 	/**
 	 * Disconnect a tedi from a connection provider

@@ -77,9 +77,6 @@ it("returns BAD_GATEWAY when Descope rejects a waitlist status update", async ()
 		code: "BAD_GATEWAY",
 		message: descopeFailure.error.errorMessage,
 	});
-	await expect(client.getWaitlistStatus({ loginId })).resolves.toMatchObject({
-		waitlistStatus: "pending",
-	});
 });
 
 it("returns INTERNAL_SERVER_ERROR when the Descope key is missing", async () => {
@@ -383,9 +380,6 @@ it.each([
 			},
 		});
 		const client = waitlistClient("test-key");
-		await expect(client.getWaitlistStatus({ loginId })).resolves.toMatchObject({
-			waitlistStatus: waitlistStatus || "unset",
-		});
 		await expect(
 			client.updateWaitlistStatus({ loginId, status: "pending" }),
 		).rejects.toMatchObject({

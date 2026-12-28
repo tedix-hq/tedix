@@ -3,9 +3,7 @@ import {
 	issueCiMcpCredentialProcedure,
 } from "./descope-aih-ci-credentials";
 import {
-	createMcpClientProcedure,
 	deleteMcpClientProcedure,
-	exchangeClientCredentialsProcedure,
 	repairDevtoolDcrClientsProcedure,
 	searchMcpClientsProcedure,
 	updateMcpClientProcedure,
@@ -31,12 +29,10 @@ export const descopeAihContractRouter = descopeAihOs.router({
 	createMcpServer: createMcpServerProcedure,
 	updateMcpServer: updateMcpServerProcedure,
 	deleteMcpServer: deleteMcpServerProcedure,
-	createMcpClient: createMcpClientProcedure,
 	searchMcpClients: searchMcpClientsProcedure,
 	updateMcpClient: updateMcpClientProcedure,
 	deleteMcpClient: deleteMcpClientProcedure,
 	repairDevtoolDcrClients: repairDevtoolDcrClientsProcedure,
-	exchangeClientCredentials: exchangeClientCredentialsProcedure,
 	issueCiMcpCredential: issueCiMcpCredentialProcedure,
 	deleteCiMcpCredentialClient: deleteCiMcpCredentialClientProcedure,
 	auditDrift: auditDriftProcedure,

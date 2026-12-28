@@ -442,13 +442,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:settings.admin",
 	},
 	"connections/getTediConnections": { scope: "mcp:settings.read" },
-	"connections/adaptiveConnect": {
-		hidden: true,
-		retired: true,
-		tool: "get_adaptive_connection_url",
-		renameFrom: "adaptive_connect",
-		scope: "mcp:settings.write",
-	},
 	"connections/disconnectTediProvider": {
 		hidden: true,
 		retired: true,
@@ -690,21 +683,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"descopeAih/createMcpServer": { audience: "platform" },
 	"descopeAih/updateMcpServer": { audience: "platform" },
 	"descopeAih/deleteMcpServer": { audience: "platform" },
-	"descopeAih/createMcpClient": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
 	"descopeAih/searchMcpClients": { audience: "platform" },
 	"descopeAih/updateMcpClient": { audience: "platform" },
 	"descopeAih/deleteMcpClient": { audience: "platform" },
 	"descopeAih/repairDevtoolDcrClients": {
 		kind: "destructive",
-		audience: "platform",
-	},
-	"descopeAih/exchangeClientCredentials": {
-		hidden: true,
-		retired: true,
 		audience: "platform",
 	},
 	"descopeAih/issueCiMcpCredential": {
@@ -4187,11 +4170,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:settings.admin",
 	},
 	"waitlist/list": { audience: "platform" },
-	"waitlist/getWaitlistStatus": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
 	"waitlist/updateWaitlistStatus": {
 		kind: "destructive",
 		audience: "platform",

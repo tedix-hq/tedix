@@ -89,32 +89,6 @@ export const descopeAihContract = oc
 			.input(z.object({ mcpServerId: z.string() }))
 			.output(z.object({ success: z.literal(true) })),
 
-		createMcpClient: oc
-			.route({
-				method: "POST",
-				path: "/mcp-clients/create",
-				summary: "Create a pre-registered MCP server client",
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(
-				z.object({
-					name: z.string(),
-					mcpServerId: z.string(),
-					scopes: z.array(z.string()).optional(),
-					tags: z.array(z.string()).optional(),
-					approvedCallbackUrls: z.array(z.string().url()).optional(),
-					logo: z.string().optional(),
-					forceAddAllAuthorizationInfo: z.boolean().optional(),
-				}),
-			)
-			.output(
-				z.object({
-					id: z.string(),
-					clientId: z.string(),
-					clientSecret: z.string(),
-				}),
-			),
-
 		searchMcpClients: oc
 			.route({
 				method: "POST",
@@ -212,27 +186,6 @@ export const descopeAihContract = oc
 					desiredScopes: z.array(z.string()),
 					desiredTags: z.array(z.string()),
 					actions: z.array(DescopeAihClientRepairActionSchema),
-				}),
-			),
-
-		exchangeClientCredentials: oc
-			.route({
-				method: "POST",
-				path: "/mcp-clients/exchange-token",
-				summary: "Exchange client_credentials for an AIH access token",
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(
-				z.object({
-					mcpServerId: z.string(),
-					clientId: z.string(),
-					clientSecret: z.string(),
-				}),
-			)
-			.output(
-				z.object({
-					accessToken: z.string(),
-					expiresIn: z.number(),
 				}),
 			),
 

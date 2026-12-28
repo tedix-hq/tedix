@@ -68,19 +68,3 @@ export const SettleOutboundOAuthOutputSchema = z.object({
 	provider: z.string(),
 	reason: z.string().optional(),
 });
-
-export const AdaptiveConnectInputSchema = z.object({
-	/** Descope outbound app ID */
-	appId: z.string().min(1),
-	/** Where to redirect after the user grants OAuth consent */
-	redirectUrl: z.url(),
-	/** Optional Descope tenant ID to associate the token with */
-	tenantId: z.string().optional(),
-	/** Optional explicit scopes for this consent request */
-	scopes: z.array(z.string()).optional(),
-});
-
-export const AdaptiveConnectOutputSchema = z.object({
-	/** OAuth authorization URL — redirect the user here */
-	url: z.url(),
-});

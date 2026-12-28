@@ -1,12 +1,9 @@
-import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
-	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	searchDescopeMcpServerClients,
 	updateDescopeMcpServerClient,
 } from "@tedix/auth/aih-client";
 import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
-import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
 import { AUTHZ } from "../orpc-authorization";
 import {
@@ -26,35 +23,6 @@ import {
 	sameStringSet,
 	sortedUnique,
 } from "./descope-aih-shared";
-
-export const createMcpClientProcedure = authedOs.createMcpClient
-	.use(AUTHZ.platformAdmin)
-	.handler(async ({ input, context }) => {
-		assertAihManagementAccess(context);
-		const aihEnv = requireAihEnv(context.env);
-		const client = await descopeGateway("AIH client create", () =>
-			createDescopeMcpServerClient(aihEnv, {
-				name: input.name,
-				mcpServerId: input.mcpServerId,
-				scopes: input.scopes,
-				tags: input.tags,
-				approvedCallbackUrls: input.approvedCallbackUrls,
-				logo: input.logo,
-				forceAddAllAuthorizationInfo: input.forceAddAllAuthorizationInfo,
-			}),
-		);
-		// Create returns credentials only. Record the supplied scopes and tags;
-		// null means the provider chose the value.
-		await recordClientChange(
-			context,
-			"created",
-			input.mcpServerId,
-			{ id: client.id, clientId: client.clientId, name: input.name },
-			null,
-			clientAccess(input),
-		);
-		return client;
-	});
 
 export const searchMcpClientsProcedure = authedOs.searchMcpClients
 	.use(AUTHZ.platformAdmin)
@@ -292,29 +260,3 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 			actions,
 		};
 	});
-
-export const exchangeClientCredentialsProcedure =
-	authedOs.exchangeClientCredentials
-		.use(AUTHZ.platformAdmin)
-		.handler(async ({ input, context }) => {
-			assertAihManagementAccess(context);
-			const aihEnv = requireAihEnv(context.env);
-			const exchange = "AIH client credentials exchange";
-			const server = await descopeGateway(exchange, () =>
-				loadDescopeMcpServer(aihEnv, input.mcpServerId),
-			);
-			const resource = server.audienceWhitelist?.[0];
-			if (!resource) {
-				throw baseErrorConstructors.BAD_GATEWAY({
-					message: "AIH MCP server is missing its Resource audience",
-				});
-			}
-			return descopeGateway(exchange, () =>
-				exchangeAihClientCredentials(
-					{ DESCOPE_PROJECT_ID: aihEnv.DESCOPE_PROJECT_ID },
-					resource,
-					input.clientId,
-					input.clientSecret,
-				),
-			);
-		});

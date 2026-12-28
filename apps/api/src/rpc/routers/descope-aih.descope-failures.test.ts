@@ -109,14 +109,11 @@ describe("Descope helper failures surface as gateway errors", () => {
 		mocks.deleteDescopeMcpServerClient.mockRejectedValue(descopeFailure);
 	});
 
-	it("reports failed create, update and delete without auditing a change", async () => {
+	it("reports failed update and delete without auditing a change", async () => {
 		mocks.searchDescopeMcpServerClients.mockResolvedValue([]);
 		mocks.updateDescopeMcpServerClient.mockRejectedValue(descopeFailure);
 		const client = makeClient();
 		const target = { id: "C1", mcpServerId };
-		await expectGatewayFailure(
-			client.createMcpClient({ name: "client", mcpServerId }),
-		);
 		await expectGatewayFailure(
 			client.updateMcpClient({ ...target, name: "client" }),
 		);
@@ -129,27 +126,6 @@ describe("Descope helper failures surface as gateway errors", () => {
 		await expectGatewayFailure(
 			makeClient().repairDevtoolDcrClients({ mcpServerId }),
 		);
-	});
-
-	it("distinguishes a failed exchange from a missing resource audience", async () => {
-		const client = makeClient();
-		const exchange = { mcpServerId, clientId: "C1", clientSecret: "s" };
-		const server = { id: mcpServerId, name: "server" };
-		mocks.loadDescopeMcpServer
-			.mockResolvedValueOnce({
-				...server,
-				audienceWhitelist: ["https://mcp.tedix.test"],
-			})
-			.mockResolvedValueOnce(server);
-		mocks.exchangeAihClientCredentials.mockRejectedValue(descopeFailure);
-
-		await expectGatewayFailure(client.exchangeClientCredentials(exchange));
-		await expect(
-			client.exchangeClientCredentials(exchange),
-		).rejects.toMatchObject({
-			code: "BAD_GATEWAY",
-			message: expect.stringContaining("missing its Resource audience"),
-		});
 	});
 
 	it("reports provider failures from CI credential issuance and deletion", async () => {
@@ -211,13 +187,7 @@ describe("AIH client change audit", () => {
 		name: "Codex",
 	};
 
-	it("records create, update and delete without persisting the client secret", async () => {
-		const credentials = {
-			id: registered.id,
-			clientId: registered.client_id,
-			clientSecret: "local-test-client-secret",
-		};
-		mocks.createDescopeMcpServerClient.mockResolvedValue(credentials);
+	it("records update and delete with the values before and after", async () => {
 		mocks.searchDescopeMcpServerClients
 			.mockResolvedValueOnce([{ ...registered, ...before }])
 			.mockResolvedValueOnce([{ ...registered, ...after }]);
@@ -227,11 +197,6 @@ describe("AIH client change audit", () => {
 		});
 		const client = makeClient();
 		const target = { mcpServerId, id: registered.id };
-		await client.createMcpClient({
-			mcpServerId,
-			name: registered.name,
-			...before,
-		});
 		await client.updateMcpClient({
 			...target,
 			name: registered.name,
@@ -241,18 +206,6 @@ describe("AIH client change audit", () => {
 
 		const rows = await auditRows();
 		expect(rows).toMatchObject([
-			{
-				action: "aih_mcp_client.created",
-				actorId: "key-1",
-				actorType: "api_key",
-				resourceId: registered.id,
-				metadata: {
-					mcpServerId,
-					clientId: registered.client_id,
-					before: null,
-					after: before,
-				},
-			},
 			{
 				action: "aih_mcp_client.deleted",
 				resourceId: registered.id,
@@ -264,7 +217,6 @@ describe("AIH client change audit", () => {
 				metadata: { before, after },
 			},
 		]);
-		expect(JSON.stringify(rows)).not.toContain(credentials.clientSecret);
 	});
 
 	it("records one row per repair or prune and none for previews or skipped clients", async () => {
