@@ -13,13 +13,6 @@ import {
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 
-export {
-	delegationRequestContent,
-	isAppLevelGrant,
-	isOwnMachineRequest,
-	isWorkspaceAppRequest,
-} from "./delegation-request-classifiers";
-
 /** A task ceiling, never a substitute for executor entitlement or dispatch policy. */
 export function deriveDelegationCapabilityPlan(input: {
 	content: string;

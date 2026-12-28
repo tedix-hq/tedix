@@ -1,7 +1,5 @@
 import { ToolCreateForm } from "./app-tool-create-form";
 
-export { parseToolInputSchema } from "./app-tool-create-form";
-
 export function ToolCreateDialog({
 	appId,
 	open,

@@ -28,10 +28,7 @@ export type {
 	MemorySearchOptions,
 	MemorySearchResult,
 	PlatformClientMemory,
-	RationaleBlameComponent,
-	RationaleBlameEntry,
 	RationaleChainResult,
-	RationaleProofRef,
 } from "./platform-client-memory-types";
 
 export const memoryMethods = {

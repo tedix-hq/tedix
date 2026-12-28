@@ -28,7 +28,6 @@ import {
 import { resolveCatalogScanHeaders } from "./upstream-catalog-scan-helpers";
 
 export {
-	PROPAGATION_MUTATING_ACTIONS,
 	propagationChangedAppIds,
 	resolveCatalogScanHeaders,
 } from "./upstream-catalog-scan-helpers";

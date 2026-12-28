@@ -19,11 +19,8 @@ import { isObject } from "./hook-json";
 
 export {
 	applyTriagedStop,
-	AUTO_CONTINUED_SUFFIX,
 	recordAutoContinued,
 	type StatusDeps,
-	STATUS_HEARTBEAT_MS,
-	SUPERVISOR_CONTINUED_SUFFIX,
 } from "./agent-status-record";
 
 export const STATUS_EVENT_LIMIT = 8 * 1024 * 1024;

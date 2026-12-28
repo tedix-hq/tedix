@@ -29,7 +29,6 @@ export {
 	landedRanges,
 	retryLinkedImages,
 	showLanded,
-	type LandedRange,
 } from "./doc-engine-extensions";
 export type { Editor };
 

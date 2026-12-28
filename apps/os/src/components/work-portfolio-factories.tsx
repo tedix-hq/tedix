@@ -49,7 +49,6 @@ export {
 	isIdleTemplate,
 	type FactoryStatusFilter,
 };
-export type { FactoryGroup } from "@/components/work-portfolio-factory-helpers";
 
 function FactoryPauseButton({ row }: { row: FactoryScoreboardEntry }) {
 	const queryClient = useQueryClient();

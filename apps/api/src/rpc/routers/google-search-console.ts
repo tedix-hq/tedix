@@ -1,11 +1,7 @@
 import { createError, ErrorCodes } from "../orpc";
 import { googleFetch } from "./google-search-console-auth";
 
-export {
-	getGscAccessToken,
-	GOOGLE_REQUEST_TIMEOUT_MS,
-	googleFetch,
-} from "./google-search-console-auth";
+export { getGscAccessToken, googleFetch } from "./google-search-console-auth";
 
 export const GSC_BASE = "https://searchconsole.googleapis.com";
 export const WMT_BASE = "https://www.googleapis.com/webmasters/v3";

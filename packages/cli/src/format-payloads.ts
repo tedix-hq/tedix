@@ -16,8 +16,6 @@ import type { ColorMode } from "./terminal";
 export {
 	arrayValue,
 	formatSummary,
-	metadataRouteKind,
-	numberValue,
 	printSummary,
 	printUnknownPayload,
 	snippet,

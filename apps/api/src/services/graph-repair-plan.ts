@@ -7,7 +7,6 @@ export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_EVENT_BUDGET = 31;
 // checkpoint's renewal and cursor advance, and release. A
 // last-event writer failure: the same reads and pre-write renewal, then two
 // failure updates and release instead of the checkpoint.
-export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_UPPER_BOUND = 11;
 export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_HEADROOM = 11;
 export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_D1_QUERY_CEILING =
 	GRAPH_PROJECTION_POST_REPAIR_DRAIN_EVENT_BUDGET +

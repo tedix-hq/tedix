@@ -13,7 +13,6 @@ import {
 
 export {
 	anonymousPageRequest,
-	MARKETING_PAGE_CACHE_CONTROL,
 	pageCacheEligible,
 	pageCacheKey,
 	pageCachePolicy,

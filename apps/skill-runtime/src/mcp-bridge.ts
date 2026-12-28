@@ -68,9 +68,6 @@ export {
 	CapabilityNotDeclaredError,
 	McpNamespaceUnavailableError,
 	McpToolLostMidRunError,
-	McpUpstreamError,
-	McpUpstreamTimeoutError,
-	explainCodeModeNamespaceMiss,
 } from "./mcp-bridge-errors";
 
 // Stored workflow revisions can still declare names from before 1b6356a8.

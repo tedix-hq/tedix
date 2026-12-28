@@ -34,17 +34,6 @@ export function workTool(
 		.then(({ completionEvidence: _evidence, ...result }) => result);
 }
 
-/** The tool and input of a recorded `workTool` read; the inverse of its args. */
-export function workToolCall(
-	args: string[],
-): { name: string; input: JsonObject } | undefined {
-	if (args.at(-2) !== "code") return undefined;
-	const match = /^async \(\) => await work\.([a-z_]+)\(([\s\S]*)\)$/.exec(
-		args.at(-1) ?? "",
-	);
-	return match ? { name: match[1]!, input: JSON.parse(match[2]!) } : undefined;
-}
-
 export const finite = (value: unknown): value is number =>
 	typeof value === "number" && Number.isFinite(value);
 

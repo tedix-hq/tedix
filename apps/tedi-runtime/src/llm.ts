@@ -220,10 +220,6 @@ export function azureGatewayTransport(
 	);
 }
 
-export function usingAzureGateway(env: AzureChatEnv): boolean {
-	return azureGatewayTransport(env) !== null;
-}
-
 /**
  * The fetch an Azure gateway request must be sent with: the Workers AI
  * binding's when `azure-openai` is allowlisted, otherwise the global one.

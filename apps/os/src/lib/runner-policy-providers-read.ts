@@ -20,7 +20,6 @@ import {
 export {
 	formatModelLabel,
 	formatProviderName,
-	type ProviderDescriptor,
 	providerDescriptor,
 	splitT3Model,
 } from "./runner-policy-provider-format";

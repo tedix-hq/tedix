@@ -4,8 +4,6 @@ import type { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog
 import { getDaysSince, hasUsableLogo } from "./catalog-normalization";
 
 export {
-	getDaysSince,
-	hasUsableLogo,
 	publicCategories,
 	publicCategory,
 	publicLogoUrl,

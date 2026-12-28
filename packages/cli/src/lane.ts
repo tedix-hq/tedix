@@ -21,12 +21,8 @@ import {
 
 export {
 	heartbeatLaneSession,
-	laneUsage,
 	prefixLaneBrief,
-	runnerUsage,
-	schedulerUsage,
 	sessionKeyForHost,
-	sessionUsage,
 } from "./lane-helpers";
 
 export async function runWorkCommandGroup(

@@ -34,14 +34,11 @@ import {
 import { modelEnvOrganization } from "./unrouted-model-egress";
 
 export {
-	type CitedRule,
 	type DistilledRule,
 	type DistillInput,
-	type DistillReply,
 	META_REPLY,
 	MONEY,
 	parseCitedRules,
-	responseText,
 	STANDING,
 	supportedRules,
 	words,

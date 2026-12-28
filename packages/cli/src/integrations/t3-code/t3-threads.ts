@@ -27,7 +27,6 @@ import {
 export {
 	completedT3MachineThread,
 	listT3Projects,
-	mainCheckout,
 	normalizeT3ThreadId,
 } from "./t3-thread-projection";
 

@@ -1211,7 +1211,6 @@
 		"@electric-sql/pglite": "^0.6.3",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/pg": "^8.23.1",
-		"dotenv": "^18.0.10",
 		"drizzle-kit": "1.0.0-rc.6",
 		"fast-check": "4.11.0",
 		"jiti": "catalog:",

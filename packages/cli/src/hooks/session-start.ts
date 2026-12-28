@@ -20,7 +20,7 @@ import { type JsonObject, isObject } from "./hook-json";
 import { readOrganizationContext } from "./hook-organization";
 import { hostTuple, leaseState } from "./session-start-metadata";
 
-export { hostTuple, type OwnerHostTuple } from "./session-start-metadata";
+export { hostTuple } from "./session-start-metadata";
 
 const OUTCOME_LIMIT = 800;
 const EVENT_LIMIT = 1_048_576;

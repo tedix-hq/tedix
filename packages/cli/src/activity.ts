@@ -22,13 +22,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { PromoteRegion } from "./promote-stream";
 import { type ColorMode, stripControlChars } from "./terminal";
 
-export {
-	type ActivityRowPhase,
-	activityRowPhase,
-	clipVisible,
-	streamTailText,
-	withSpinnerFrame,
-} from "./activity-format";
+export { type ActivityRowPhase, activityRowPhase } from "./activity-format";
 
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const CLEAR_LINE = "\r\u001b[K";

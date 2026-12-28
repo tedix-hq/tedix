@@ -20,7 +20,7 @@ import type { SlashMenuState } from "./ink-repl-slash-menu";
 import type { MessageQueue } from "./message-queue";
 import { findPreviousHistoryMatch } from "./repl-history";
 
-export { type ReplHistory, useReplHistory } from "./ink-repl-history";
+export { type ReplHistory } from "./ink-repl-history";
 
 export interface ReplKeyboardContext {
 	approvalPrompt: ApprovalPromptState | null;

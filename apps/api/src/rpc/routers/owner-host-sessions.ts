@@ -28,8 +28,6 @@ import {
 } from "./mcp-credential-selection";
 import { ensureOwnerHostPrincipal } from "./owner-host-principal";
 
-export { OWNER_HOST_PRINCIPAL_KEY_PREFIX } from "./owner-host-principal";
-
 export const openOwnerHostSession = authed.openOwnerHostSession.handler(
 	async ({ input, context }) => {
 		requireHumanUser(context);

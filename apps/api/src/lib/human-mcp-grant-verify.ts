@@ -14,8 +14,6 @@ import {
 } from "./human-mcp-grant-ledger";
 import type { HumanMcpGrantDecision } from "./mcp-grant";
 
-export { releaseTokenConsent } from "./human-mcp-grant-ledger";
-
 // Keep I/O request-local: a pending promise can outlive a disconnected caller.
 export async function verifyHumanMcpGrant(
 	db: DbClient,

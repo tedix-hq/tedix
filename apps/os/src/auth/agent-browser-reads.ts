@@ -21,7 +21,6 @@ import {
 } from "./agent-browser-read-paths";
 
 export {
-	agentBillingLedgerPath,
 	appDetailPath,
 	billingOverviewPath,
 	fixturePaths,

@@ -50,13 +50,17 @@
 			]
 		},
 		"apps/desktop": {
-			"entry": ["src/{main,preload,panel}.ts!"],
+			"entry": [
+				"src/{main,preload,onboarding,update-button,question-window,input-bar,login-banner,local-settings}.ts!",
+				"src/integrations/*/desktop-target.ts!"
+			],
 			"project": ["src/**/*.ts!"],
 			"ignoreDependencies": ["@tedix/design-tokens"]
 		},
 		"apps/api": {
 			"entry": [
 				"src/worker-app.ts!",
+				"vitest.workerd.config.ts!",
 				"src/workflows/*.ts!",
 				"scripts/**/*.{ts,mjs,js}!",
 				"eval/**/*.{ts,js}!"
@@ -93,6 +97,7 @@
 			"ignoreDependencies": ["@tedix/design-tokens", "tailwindcss"],
 			"entry": [
 				"src/worker.ts!",
+				"dev/workspace-chat-fixture.ts!",
 				"src/gadgets/*-client-entry.ts!",
 				"src/runtime-apps/work-progress/client.tsx!",
 				"cloudflare.config.ts!"
@@ -165,6 +170,7 @@
 		"packages/cli": {
 			"entry": [
 				"src/index.{ts,tsx}!",
+				"src/neighbours.ts!",
 				"scripts/**/*.{ts,mjs,js}!",
 				"conformance/**/*.{ts,mjs,js}!"
 			],

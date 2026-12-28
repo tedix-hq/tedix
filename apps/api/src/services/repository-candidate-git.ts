@@ -30,7 +30,6 @@ import {
 
 export {
 	CANDIDATE_GIT_LIMITS,
-	CandidateGitError,
 	type CandidateCommitBuild,
 	type CandidateCommitRecipe,
 } from "./repository-candidate-git-helpers";

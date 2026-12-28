@@ -34,7 +34,6 @@ export {
 	clearOsChunkReloadGuard,
 	OS_CHUNK_RELOAD_GUARD_KEY,
 	OS_CHUNK_RELOAD_REARM_MS,
-	OS_CHUNK_RETRY_KEY,
 	reloadOnceForStaleChunk,
 } from "./os-route-chunk-reload";
 

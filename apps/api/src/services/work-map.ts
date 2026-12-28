@@ -11,12 +11,6 @@ import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-labe
 import type { WorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 import { buildWorkMapLanes, iso, principal } from "./work-map-lanes";
 
-export {
-	HEARTBEAT_DOWN_AFTER_SECONDS,
-	RUNNER_DOWN_AFTER_SECONDS,
-	SUPERVISOR_LANE,
-} from "./work-map-lanes";
-
 const NOT_MOVING: ReadonlySet<WorkMapSignal["kind"]> = new Set([
 	"held",
 	"waiting_on_person",

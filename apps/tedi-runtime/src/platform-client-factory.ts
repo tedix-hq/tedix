@@ -10,11 +10,7 @@ import { HttpPlatformClient } from "./brain/platform-client";
 import { isMissingDescopeAccessKeySecretError } from "./platform-client-access-key";
 
 export {
-	findMissingRuntimeApiScopes,
-	isMissingDescopeAccessKeySecretError,
-	isMissingTediSecretError,
 	loadTediSecrets,
-	MissingTediSecretError,
 	tediRuntimeServiceBindingHeaders,
 } from "./platform-client-access-key";
 

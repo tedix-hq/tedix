@@ -9,10 +9,7 @@ import {
 	failedPreviewNotice,
 } from "./run-store-failure-notice";
 
-export {
-	delegationFailureNotice,
-	plainDelegationFailureContent,
-} from "./run-store-failure-notice";
+export { plainDelegationFailureContent } from "./run-store-failure-notice";
 
 /**
  * Proof-verdict chip for a delegation attempt — carried as METADATA

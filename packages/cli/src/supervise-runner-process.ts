@@ -28,8 +28,6 @@ export {
 	spawnRunner,
 	writeRunnerLockWait,
 	type RunnerChild,
-	type RunnerLockWait,
-	type ServeLike,
 	type SpawnRunner,
 } from "./supervise-runner-lifecycle";
 

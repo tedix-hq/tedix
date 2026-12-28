@@ -8,8 +8,6 @@ import {
 } from "@earendil-works/pi-durable";
 import { entrySessionMessage } from "./pi-session-messages";
 
-export { PiImageBridge } from "./pi-image-bridge";
-
 const liveState = (view: ConversationView): LiveState =>
 	(view.docs["pi.live"] ?? {}) as LiveState;
 

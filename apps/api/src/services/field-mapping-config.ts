@@ -4,11 +4,7 @@ import {
 	VERTICAL_FIELD_MAPPINGS,
 } from "./field-mapping-schema";
 
-export {
-	type ExtractedItem,
-	ExtractedItemSchema,
-	VERTICAL_FIELD_MAPPINGS,
-} from "./field-mapping-schema";
+export { type ExtractedItem } from "./field-mapping-schema";
 
 export type MutableNestedRecord = Record<string, unknown>;
 

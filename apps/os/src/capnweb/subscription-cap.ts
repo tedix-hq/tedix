@@ -15,8 +15,6 @@ import {
 	pollRetryDelay,
 } from "./subscription-retry";
 
-export { SUBSCRIBE_ERROR_DELAY_MS } from "./subscription-retry";
-
 /** Long-poll `waitMs` passed to `readRunEvents` inside a subscription pump. */
 export const SUBSCRIBE_POLL_WAIT_MS = 10_000;
 /** Pause between pump turns when there is no active run or no new events. */

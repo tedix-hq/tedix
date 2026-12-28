@@ -25,11 +25,7 @@ import {
 	refused,
 } from "./delegation-approval-scope";
 
-export {
-	delegationApprovalEventSetDigest,
-	delegationApprovalScopeDigest,
-	recordedDelegationApprovalScope,
-} from "./delegation-approval-scope";
+export { delegationApprovalEventSetDigest } from "./delegation-approval-scope";
 
 type ResumeInput = Extract<RespondHomeApprovalInput, { resumeOnly: true }>;
 

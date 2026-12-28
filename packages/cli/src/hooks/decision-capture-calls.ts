@@ -24,7 +24,6 @@ export {
 	repositoryName,
 	triageOf,
 	workTool,
-	workToolCall,
 } from "./decision-capture-helpers";
 
 export async function bindingFor(

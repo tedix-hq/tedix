@@ -57,12 +57,7 @@ import {
 	uploadText,
 } from "./request-ledger-activity";
 
-export {
-	assistantActivity,
-	FILTERED_MARK,
-	type LedgerMode,
-	ledgerText,
-} from "./request-ledger-activity";
+export { type LedgerMode } from "./request-ledger-activity";
 
 /** Events one upload carries; the server accepts up to 20. */
 const UPLOAD_BATCH = 20;

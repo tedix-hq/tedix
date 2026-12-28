@@ -3,11 +3,7 @@ import {
 	parseDelegationAutonomyPolicy,
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
-export {
-	classifyWorkstationDispatch,
-	type WorkstationDispatchDecision,
-	type WorkstationDispatchRisk,
-} from "./workstation-dispatch-classifier";
+export { classifyWorkstationDispatch } from "./workstation-dispatch-classifier";
 
 export function approvalHeldDelegationIntent(content: string): boolean {
 	// Prohibitions on waiting for or granting approval forbid self-approval;

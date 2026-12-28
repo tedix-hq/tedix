@@ -72,8 +72,6 @@ import { assertSpecificationContributorGrant } from "./work-items/specification-
 import { assertWorkTriageGrant } from "./work-items/triage-policy";
 import { requireProposalTriageOwner } from "./work-items/triage-policy";
 
-export { judgmentTargetAt } from "./project-health";
-
 const projectsOs = implement(projectsContract).$context<BaseContext>();
 const authOs = projectsOs.use(withAuth).use(withQuotedReadsWithheld);
 

@@ -25,7 +25,6 @@ export {
 	buildOsAuthReturnUrl,
 	isDescopeFlowContinuation,
 	OS_LOGOUT_PATH,
-	OS_SILENT_RESUME_GUARD_KEY,
 	shouldAttemptSilentOsResume,
 	shouldResumeOsBroker,
 } from "./session-broker-navigation";

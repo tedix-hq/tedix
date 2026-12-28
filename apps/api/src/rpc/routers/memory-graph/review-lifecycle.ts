@@ -28,12 +28,6 @@ import {
 	reconcileFactProjection,
 } from "./fact-projection";
 
-export {
-	listRecentRevisions,
-	listRevisions,
-	rollbackRevision,
-} from "./revision-rollback";
-
 const MAX_CORE_FACTS_PER_DOMAIN = 20;
 
 /** Demote the least recently accessed core fact when the domain is at its cap. */

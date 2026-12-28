@@ -17,13 +17,6 @@ import { recordAttemptHeld } from "./session-attempt-usage";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 
-export {
-	isHeartbeatCredentialRejected,
-	workHeartbeat,
-	workPause,
-	workResume,
-} from "./work-attempt-control";
-
 function workMetadataInput(ctx: WorkContext): Record<string, unknown> {
 	if (!ctx.work.input) return {};
 	const input = parseObjectArgument(ctx.work.input, "--input");

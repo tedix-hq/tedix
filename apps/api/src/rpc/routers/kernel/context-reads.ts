@@ -49,11 +49,7 @@ import {
 } from "./tedi-capabilities";
 import { isKernelVisibleTedi } from "./tedi-availability";
 
-export {
-	asksAboutConversations,
-	asksPersonalRecall,
-	kernelContextWorkItems,
-} from "./context-intent";
+export { kernelContextWorkItems } from "./context-intent";
 
 /**
  * Whether the kernel surfaces per-tedi selection priors into the roster.

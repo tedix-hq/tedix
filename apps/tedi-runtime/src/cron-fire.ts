@@ -42,7 +42,6 @@ import type {
 
 export {
 	CRON_OPEN_RUN_MAX_AGE_MS,
-	SKILL_DEVELOPMENT_CRON_NAME,
 	openCronRun,
 	shouldRunTrajectoryMining,
 	stampCronExecution,

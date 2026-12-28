@@ -45,7 +45,6 @@ import {
 export {
 	AGENT_TURN_TRIAGE_NAMESPACE,
 	askedAttention,
-	cleanNeed,
 	type InteractionRow,
 	isOffTrack,
 	policyUserId,
@@ -53,7 +52,6 @@ export {
 	readPolicyStateFor,
 	recordedAskProbability,
 	recordedLabel,
-	saysNothingNeeded,
 	steeringVerdict,
 } from "./agent-turn-attention-triage";
 

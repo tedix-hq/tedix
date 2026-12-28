@@ -22,7 +22,7 @@ import {
 } from "./org-usage-render";
 import { runCodemodeUsage } from "./usage";
 
-export { orgUsageHelp, summarizeAgentUsage } from "./org-usage-render";
+export { orgUsageHelp } from "./org-usage-render";
 
 const CALLABLES = {
 	summary: "organizations.get_org_usage",

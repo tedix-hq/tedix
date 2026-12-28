@@ -22,14 +22,7 @@ import {
 	type WebHeading,
 } from "./web-extraction";
 
-export {
-	approvalDomain,
-	checkWebUrl,
-	htmlToReadableText,
-	WEB_FETCH_MAX_CHARS,
-	WEB_FETCH_MAX_HEADINGS,
-	type WebHeading,
-} from "./web-extraction";
+export { approvalDomain, checkWebUrl, type WebHeading } from "./web-extraction";
 
 export const WEB_FETCH_TIMEOUT_MS = 15_000;
 export const WEB_FETCH_MAX_BYTES = 2_000_000;

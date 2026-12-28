@@ -12,12 +12,7 @@ import {
 	textParts,
 } from "./learn-sessions";
 
-export {
-	commandHead,
-	errorLine,
-	searchCommand,
-	short,
-} from "./learn-analyze-command-output";
+export { commandHead, errorLine, short } from "./learn-analyze-command-output";
 
 type Json = Record<string, any>;
 type Harness = SessionFile["harness"];

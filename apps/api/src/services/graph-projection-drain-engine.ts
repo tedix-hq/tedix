@@ -54,9 +54,7 @@ import {
 
 export {
 	GraphProjectionHydrationError,
-	type GraphProjectionStepOptions,
 	type GraphProjectionStepRunner,
-	runGraphProjectionStepInline,
 } from "./graph-projection-drain-steps";
 
 export type GraphProjectionDrainStop =

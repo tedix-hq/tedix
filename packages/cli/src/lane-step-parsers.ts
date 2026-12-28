@@ -13,7 +13,7 @@ export {
 	devinStepParser,
 	tediStepParser,
 } from "./lane-step-parsers-secondary";
-export type { AgentStepParser, StepAdder } from "./lane-step-text";
+export type { AgentStepParser } from "./lane-step-text";
 
 export const codexStepParser: AgentStepParser = (event, steps, add) => {
 	if (event.type === "error") add("error", stepText(event.message));

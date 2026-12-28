@@ -6,12 +6,7 @@ import {
 } from "./embedded-portable-work";
 import { resolveBrainBridgePlatformClient } from "./platform-client-factory";
 
-export {
-	embeddedPortableRows,
-	isEmbeddedCustomerVisibleWorkItem,
-	projectEmbeddedCustomerWorkItem,
-	projectEmbeddedCustomerWorkResult,
-} from "./embedded-portable-work";
+export { projectEmbeddedCustomerWorkResult } from "./embedded-portable-work";
 
 const EMBEDDED_WORK_COMMENT_ROLES = new Set([
 	"owner",

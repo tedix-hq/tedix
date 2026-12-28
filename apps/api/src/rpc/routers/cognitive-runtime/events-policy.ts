@@ -37,14 +37,6 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { findRuntimeEventRow } from "./event-reads";
 import { normalizeRuntimeEvent } from "./runtime-event-normalize";
 
-export {
-	type RuntimeEventKindDbCoversContract,
-	runtimeEventKindDbCoversContract,
-	WORKSTATION_EGRESS_EVENT_KINDS,
-	isWorkstationEgressEventKind,
-	workstationFromEgressEvent,
-} from "./event-kinds";
-
 export const PLATFORM_OPERATOR_MCP_APP_SLUG = "tedix-unified";
 
 export const cognitiveRuntimeOs = implement(

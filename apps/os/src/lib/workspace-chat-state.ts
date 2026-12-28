@@ -12,7 +12,6 @@ export type {
 	ChatTediApproval,
 	ChatToolImage,
 	ChatTurn,
-	ChatView,
 	PendingChatFile,
 	WaitingApproval,
 	WorkspaceChatState,

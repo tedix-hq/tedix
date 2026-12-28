@@ -15,7 +15,7 @@ import {
 	type WorkstationEnv,
 } from "./workstation-request";
 
-export { tediHostForSlug, type WorkstationEnv } from "./workstation-request";
+export { type WorkstationEnv } from "./workstation-request";
 
 const DEFAULT_EXEC_REQUEST_TIMEOUT_MS = 120_000;
 

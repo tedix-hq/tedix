@@ -32,12 +32,7 @@ import type {
 	WorktreeRequest,
 } from "./worktree-adapter";
 import { workRun } from "./work-run";
-import {
-	suggestWorkVerbs,
-	unknownWorkVerb,
-	workHelp,
-	workUsage,
-} from "./work-usage";
+import { unknownWorkVerb, workHelp, workUsage } from "./work-usage";
 import { workRules } from "./work-rules";
 import { nativeCommands } from "./work-native-catalog";
 import { workCreate } from "./work-create";
@@ -365,11 +360,6 @@ const VERBS: Record<string, VerbHandler> = {
 
 export function workVerbNames(): string[] {
 	return Object.keys(VERBS);
-}
-
-/** Closest known verbs to a typo, nearest first. Empty when nothing is close. */
-export function nearestWorkVerbs(input: string, max = 3): string[] {
-	return suggestWorkVerbs(workVerbNames(), input, max);
 }
 
 /** Flags that only one verb (or two) reads; any other verb would drop them. */

@@ -24,7 +24,6 @@ import {
 } from "./composer-cursor";
 import { graphemes } from "./composer-graphemes";
 
-export { wordBoundaryAfter, wordBoundaryBefore } from "./composer-cursor";
 export type {
 	ApplyKeyResult,
 	ComposerKey,

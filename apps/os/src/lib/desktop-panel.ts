@@ -67,8 +67,6 @@ export interface PanelActionDesc {
 }
 
 export const orgName = (id: string) => id.replace(/^org_/, "");
-export const person = ({ name, email }: { name: string; email: string }) =>
-	name || email || "your account";
 
 export const checkAgainDesc = (label = "Check again"): PanelActionDesc => ({
 	label,

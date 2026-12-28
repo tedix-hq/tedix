@@ -3,7 +3,6 @@ import type { InspectViewOptions } from "./format-payloads";
 import type { InteractiveOAuthScopeProfile } from "./oauth-scope-selection";
 
 export {
-	APP_MANAGED_MARKER,
 	CLI_VERSION,
 	defaultConversationId,
 	firstWord,

@@ -18,10 +18,7 @@ import {
 } from "./desktop-settings-panel-actions";
 
 export { reportSettingFailure, runPanelCommand };
-export {
-	usePanelState,
-	withOrganizationNames,
-} from "./desktop-settings-panel-actions";
+export { usePanelState } from "./desktop-settings-panel-actions";
 
 const KIND_VARIANT = {
 	primary: "default",

@@ -24,11 +24,9 @@ export {
 } from "./learn-context-candidate-helpers";
 export type {
 	Candidate,
-	CandidateKind,
 	Citation,
 	Json,
 	Proposal,
-	ProposalAction,
 	SessionDigest,
 } from "./learn-context-candidate-helpers";
 

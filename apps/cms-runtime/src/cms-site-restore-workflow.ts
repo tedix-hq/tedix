@@ -42,8 +42,6 @@ import {
 } from "./tenant-media-backup";
 import type { Env } from "./env";
 
-export type { CmsSiteRestoreStub } from "./cms-site-restore-validation";
-
 export interface CmsSiteRestoreParams extends CmsSiteRestoreIdentity {
 	/** A disposable proof may exercise the symmetric undo before reopening. */
 	mode: "restore" | "roundtrip";

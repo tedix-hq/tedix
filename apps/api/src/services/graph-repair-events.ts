@@ -28,9 +28,6 @@ import type { syntheticRepairEvent } from "./graph-projection-repair";
 export {
 	GRAPH_PROJECTION_POST_REPAIR_DRAIN_D1_QUERY_CEILING,
 	GRAPH_PROJECTION_POST_REPAIR_DRAIN_EVENT_BUDGET,
-	GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_HEADROOM,
-	GRAPH_PROJECTION_POST_REPAIR_DRAIN_FIXED_D1_QUERY_UPPER_BOUND,
-	type GraphProjectionPostRepairDrainPlan,
 	nextRepairPhase,
 	planPostRepairGraphProjectionDrain,
 } from "./graph-repair-plan";

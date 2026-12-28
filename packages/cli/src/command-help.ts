@@ -5,11 +5,7 @@ import { workUsage } from "./work-usage";
 import { findTopLevelCommand } from "./command-registry";
 import { commandInventory, type CliHelpCommand } from "./command-inventory";
 
-export {
-	commandInventory,
-	type CliHelpCommand,
-	type CliTargeting,
-} from "./command-inventory";
+export { commandInventory, type CliHelpCommand } from "./command-inventory";
 
 const CLI_HELP_SCHEMA_VERSION = "tedix.cli.help.v1";
 

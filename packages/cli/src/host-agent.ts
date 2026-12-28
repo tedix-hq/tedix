@@ -49,12 +49,7 @@ import {
 	type SupervisorPickupState,
 } from "./supervisor-pickup";
 
-export {
-	CODEX_IDLE_MS,
-	HOST_AGENT_INTERVAL_MS,
-	hostAgentRead,
-	QUEUE_PICKUP_MS,
-} from "./host-agent-session";
+export { HOST_AGENT_INTERVAL_MS, hostAgentRead } from "./host-agent-session";
 
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 

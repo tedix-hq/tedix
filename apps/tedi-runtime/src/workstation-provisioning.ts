@@ -26,13 +26,9 @@ import {
 } from "./workstation-provisioning-status";
 
 export {
-	WORKSTATION_INSTALL_TERMINAL_POLLS,
 	WORKSTATION_PROVISION_RECONCILE_INTERVAL_MS,
-	WORKSTATION_PROVISION_RECONCILE_TIMEOUT_MS,
-	WORKSTATION_REPO_SYNC_ADMISSION_POLLS,
 	type WorkstationProvisioningCheckpoint,
 	type WorkstationProvisioningDeps,
-	type WorkstationProvisionSettleReason,
 	workstationProvisioningRecoveryInput,
 	workstationProvisioningStatusInput,
 } from "./workstation-provisioning-status";

@@ -48,9 +48,7 @@ import {
 import type { TenantDataPortDeps } from "./data-port-tenant";
 
 export {
-	outputRevisionBodyKey,
 	readOutputBody,
-	readStoredBody,
 	storeOutputBody,
 	type OutputBodyBucket,
 } from "./data-port-output-body";

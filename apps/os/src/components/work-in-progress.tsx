@@ -50,12 +50,6 @@ import {
 } from "./work-in-progress-rows";
 import type { QueuedCheck } from "./work-wait-reasons";
 
-export type {
-	InProgressGroup,
-	InProgressRow,
-	QueuedReadiness,
-} from "./work-in-progress-rows";
-
 /** Work stops counting as moving after this many quiet hours. */
 export const STALLED_AFTER_HOURS = 12;
 

@@ -15,16 +15,6 @@ import { StateBatchOperationError } from "./backend";
 import { replaceTextContent, rollbackSnapshots } from "./search-replace";
 import { diffContent } from "./text-diff";
 
-export {
-	collectFileReplaceResults,
-	collectFileSearchResults,
-	decodeText,
-	encodeText,
-	replaceTextContent,
-	searchTextContent,
-} from "./search-replace";
-export { diffContent } from "./text-diff";
-
 export function stateDirent(name: string, type: StateEntryType): StateDirent {
 	return { name, type };
 }
