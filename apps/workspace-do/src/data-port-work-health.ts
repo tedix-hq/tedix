@@ -1,8 +1,7 @@
 import {
-	listOsWorkspaceResources,
 	listOsWorkspaceSkillLinkCandidates,
+	listOsWorkspaceSkillResources,
 } from "@tedix/db/queries/os-workspaces/resources";
-import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
@@ -149,19 +148,12 @@ export async function factoryHealth(
 			runLimit,
 			artifactBucket: host.deps.workspaceFiles,
 		}),
-		projectIds &&
-			listOsWorkspaceResources(host.deps.core, {
-				...host.scope,
-				status: "active",
-				limit: 500,
-			}),
+		projectIds && listOsWorkspaceSkillResources(host.deps.core, host.scope),
 		projectIds &&
 			listOsWorkspaceSkillLinkCandidates(host.deps.core, host.scope),
 	]);
 	const workspaceSkills = new Set([
-		...(links ?? [])
-			.filter(isWorkspaceSkillResource)
-			.map((link) => link.providerResourceId),
+		...(links ?? []).map((link) => link.providerResourceId),
 		...(candidates ?? []).map((candidate) => candidate.skillId),
 	]);
 	const reached = health.filter(

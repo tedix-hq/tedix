@@ -306,6 +306,18 @@ export function listOsWorkspacePersonalResources(
 	);
 }
 
+/** The provider accounts attached to the workspace. */
+export function listOsWorkspaceAccountResources(
+	db: DbQueryClient,
+	params: OsWorkspaceResourceScope,
+) {
+	return listActiveResourcesWhere(
+		db,
+		params,
+		eq(osWorkspaceResources.resourceType, "account"),
+	);
+}
+
 /** The skills linked to the workspace. */
 export function listOsWorkspaceSkillResources(
 	db: DbQueryClient,

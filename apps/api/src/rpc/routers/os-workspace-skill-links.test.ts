@@ -1,3 +1,4 @@
+import { osWorkspaceResources } from "@tedix/db/schema-pg/tables/workspaces";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
@@ -111,6 +112,31 @@ describe("Workspace skill links", () => {
 			resourceId,
 			created: true,
 		});
+	});
+
+	it("lists a linked skill that sorts after 200 other resource names", async () => {
+		const { client, db, workspaceId } = await seed();
+		await client.schedules.link({ workspaceId, skillId: RESEARCH });
+		const now = new Date().toISOString();
+		await db.insert(osWorkspaceResources).values(
+			Array.from({ length: 200 }, (_, i) => ({
+				id: crypto.randomUUID(),
+				organizationId: "org-1",
+				workspaceId,
+				providerId: "tedix",
+				connectionScope: "tenant" as const,
+				resourceType: "file",
+				providerResourceId: `file-${i}`,
+				name: `0 File ${i}`,
+				createdByKind: "user" as const,
+				createdById: "user-1",
+				createdAt: now,
+				updatedAt: now,
+			})),
+		);
+
+		const { items } = await client.schedules.list({ workspaceId });
+		expect(items).toMatchObject([{ skillId: RESEARCH }]);
 	});
 
 	it("refuses a skill from outside the organization", async () => {

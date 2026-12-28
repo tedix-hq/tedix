@@ -1,14 +1,14 @@
 import { SESSION_ACTIVITY_RESOURCE } from "@tedix/api-contract/schemas/agent-session-requests";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import {
-	isWorkspaceSkillResource,
-	type OsWorkspaceSchedule,
-} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type { OsWorkspaceSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { personalAccessLevel } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
-import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import {
+	listOsWorkspacePersonalResources,
+	listOsWorkspaceSkillResources,
+} from "@tedix/db/queries/os-workspaces/resources";
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
@@ -67,15 +67,10 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 	const workspace = await requireWorkspace(context, input.workspaceId);
 	const organizationId = workspace.organizationId;
 	const owner = signedInOwner(context, workspace);
-	const attached = await listOsWorkspaceResources(coreQueryDb(context.env), {
-		organizationId,
-		workspaceId: workspace.id,
-		status: "active",
-		limit: 200,
-	});
-	const resources = attached
-		.filter(isWorkspaceSkillResource)
-		.slice(0, MAX_SCHEDULES);
+	const scope = { organizationId, workspaceId: workspace.id };
+	const resources = (
+		await listOsWorkspaceSkillResources(coreQueryDb(context.env), scope)
+	).slice(0, MAX_SCHEDULES);
 	const check = owner
 		? createPersonalDelegationLapseCheck(context, {
 				organizationId,
@@ -170,11 +165,21 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 													: "read",
 											accountName: await attachedAccountName(
 												check,
-												chooseAttachedAccount(attached, {
-													ownerUserId: owner,
-													need: lapsedNeed,
-													preferredResourceId: lapse.row.resourceId,
-												}),
+												chooseAttachedAccount(
+													await listOsWorkspacePersonalResources(
+														coreQueryDb(context.env),
+														{
+															...scope,
+															personalOwnerUserId: owner,
+															providerId: lapsedNeed.providerId,
+														},
+													),
+													{
+														ownerUserId: owner,
+														need: lapsedNeed,
+														preferredResourceId: lapse.row.resourceId,
+													},
+												),
 											),
 										}
 									: null,

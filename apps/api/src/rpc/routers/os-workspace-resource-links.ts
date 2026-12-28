@@ -14,7 +14,7 @@ import {
 	listConnectionInstances,
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
-import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import { listOsWorkspaceAccountResources } from "@tedix/db/queries/os-workspaces/resources";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import type { z } from "zod";
@@ -254,23 +254,19 @@ export async function linkWorkspaceConnections(
 	const userId = context.user.sub;
 	await requireConnectionSender(context, input.workspaceId, userId);
 	const available = await discoverWorkspaceConnections(context);
-	const linked = await listOsWorkspaceResources(queryDb(context), {
+	const linked = await listOsWorkspaceAccountResources(queryDb(context), {
 		organizationId: requireOrgId(context),
 		workspaceId: input.workspaceId,
-		status: "active",
-		limit: 1000,
 	});
 	// One source per account: the account is its provider, scope, owner and
 	// named instance (none for the default account), whatever id chose it.
-	const accounts = linked
-		.filter((row) => row.resourceType === "account")
-		.map((row) => ({
-			providerId: row.providerId,
-			scope: row.connectionScope,
-			owner: row.personalOwnerUserId ?? null,
-			instanceId: row.connectionInstanceId ?? null,
-			providerResourceId: row.providerResourceId,
-		}));
+	const accounts = linked.map((row) => ({
+		providerId: row.providerId,
+		scope: row.connectionScope,
+		owner: row.personalOwnerUserId ?? null,
+		instanceId: row.connectionInstanceId ?? null,
+		providerResourceId: row.providerResourceId,
+	}));
 	const added: Array<{ id: string; name: string }> = [];
 	const failed: Array<{ id: string; message: string }> = [];
 	for (const id of new Set(input.connections)) {
