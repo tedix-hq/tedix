@@ -22,6 +22,7 @@ it("coalesces Work notices without refreshing unrelated queries or a hidden tab"
 				start(controller) {
 					publish = (notice) => controller.enqueue(notice);
 					publish("connected");
+					publish("changed");
 					signal.addEventListener("abort", () => controller.close(), {
 						once: true,
 					});
@@ -63,8 +64,8 @@ it("coalesces Work notices without refreshing unrelated queries or a hidden tab"
 
 		publish("approvals");
 		await vi.advanceTimersByTimeAsync(30_000);
-		// The burst above ends in one more read; the approval itself adds none.
-		expect(work).toHaveBeenCalledTimes(4);
+		// The read at the end of the burst covered it; the approval adds none.
+		expect(work).toHaveBeenCalledTimes(3);
 		expect(approval).toHaveBeenCalledTimes(3);
 
 		publish("changed");
@@ -72,13 +73,13 @@ it("coalesces Work notices without refreshing unrelated queries or a hidden tab"
 		hidden.mockReturnValue(true);
 		document.dispatchEvent(new Event("visibilitychange"));
 		await vi.advanceTimersByTimeAsync(30_000);
-		expect(work).toHaveBeenCalledTimes(4);
+		expect(work).toHaveBeenCalledTimes(3);
 		expect(stream).toHaveBeenCalledTimes(1);
 
 		hidden.mockReturnValue(false);
 		document.dispatchEvent(new Event("visibilitychange"));
 		await vi.advanceTimersByTimeAsync(1_000);
-		expect(work).toHaveBeenCalledTimes(5);
+		expect(work).toHaveBeenCalledTimes(4);
 		expect(project).toHaveBeenCalledTimes(3);
 	} finally {
 		uninstall();

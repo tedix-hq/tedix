@@ -142,6 +142,13 @@ export function throttledNotices(
 			pending.add(notice);
 			arm();
 		},
+		/** Everything was just read another way: wait a full gap from now. */
+		postpone() {
+			startedAt = Date.now();
+			clearTimeout(timer);
+			timer = undefined;
+			arm();
+		},
 		stop() {
 			stopped = true;
 			clearTimeout(timer);
@@ -237,7 +244,11 @@ export function installLiveQueryUpdates(client: QueryClient): () => void {
 		]);
 	};
 	const reads = throttledNotices(refresh, READS_GAP_MS);
-	const awaited = throttledNotices(refresh, AWAITED_GAP_MS);
+	const awaited = throttledNotices((notices) => {
+		// The catch-up after connecting reads everything "changed" would.
+		if (notices.has("connected")) reads.postpone();
+		return refresh(notices);
+	}, AWAITED_GAP_MS);
 
 	function reconcile() {
 		const watched = cache
