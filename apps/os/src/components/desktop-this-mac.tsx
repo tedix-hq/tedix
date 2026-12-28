@@ -294,11 +294,11 @@ export function ThisMacBody({
 									onClick={() =>
 										reportSettingFailure(
 											api.macNotifications?.(true),
-											"Could not turn on Mac notifications",
+											`Could not turn on ${computer} notifications`,
 										)
 									}
 								>
-									Turn on Mac notifications
+									Turn on {computer} notifications
 								</Button>
 							)}
 						<KumoSelect

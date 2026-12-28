@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 declare const __LOCAL_DEMO_ENABLED__: boolean;
 declare const __LOCAL_INFERENCE_ENABLED__: boolean;
 
@@ -15,7 +16,7 @@ export function desktopDemoChatOff(): string | undefined {
 		typeof navigator !== "undefined" &&
 		navigator.userAgent.includes("TedixDesktop/")
 	)
-		return "AI replies are off on this Mac. Choose Chat options above to set up chat.";
+		return `AI replies are off on this ${computer}. Choose Chat options above to set up chat.`;
 }
 
 /** Build mode only: enabling inference does not prove provider connectivity. */

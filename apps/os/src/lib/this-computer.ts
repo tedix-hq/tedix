@@ -3,12 +3,6 @@
 /** The link the Tedix desktop app answers by opening "Set up this Mac". */
 export const DESKTOP_SETUP_LINK = "tedix://setup";
 
-/** What the desktop app's "Set up this Mac" window does, in three lines. */
-export const MAC_SETUP_LINES = [
-	"Sign in to Tedix on this Mac.",
-	"Choose which apps to connect, like Claude Code or Codex.",
-	"Decide which apps can start assigned work automatically.",
-];
 /** The app is not yet signed by Apple, so macOS asks once. */
 export const MAC_FIRST_OPEN_NOTE =
 	"The first time you open it, macOS asks you to confirm: go to System Settings → Privacy & Security and choose Open Anyway.";
@@ -28,6 +22,13 @@ export const computer =
 		: "Mac";
 
 export const Computer = computer === "Mac" ? "Mac" : "Computer";
+
+/** What the desktop app's "Set up this Mac" window does, in three lines. */
+export const MAC_SETUP_LINES = [
+	`Sign in to Tedix on this ${computer}.`,
+	"Choose which apps to connect, like Claude Code or Codex.",
+	"Decide which apps can start assigned work automatically.",
+];
 
 export type ThisComputer = "desktop-app" | "mac" | "other";
 
