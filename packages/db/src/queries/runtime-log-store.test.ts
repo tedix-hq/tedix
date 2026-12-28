@@ -357,6 +357,47 @@ describe("merged runtime event reads", () => {
 		expect(old.bounded).toEqual(old.full);
 	});
 
+	it("stops at the main store when it alone fills a newest-first page with recent rows", async () => {
+		const { main, logs } = await split();
+		configureLogStore(main.db, { LOGS_DB: logs.binding }, [], main.view);
+		const recent = (minutesAgo: number) =>
+			new Date(Date.now() - minutesAgo * 60_000).toISOString();
+		await main.db.insert(pgKernelRuntimeEvents).values(
+			["k4", "k5"].map((id, index) => ({
+				id,
+				organizationId: ORG,
+				kind: "message.completed" as const,
+				conversationId: "conv-1",
+				runId: "run-1",
+				payload: { id },
+				createdAt: recent(2 - index),
+			})),
+		);
+		const input = {
+			organizationId: ORG,
+			conversationId: "conv-1",
+			order: "desc" as const,
+			recentPageFromMain: true,
+		};
+		const logsRead = vi.spyOn(logs.binding, "prepare");
+
+		// Two recent rows fill a page of two: the logs store is not asked.
+		const page = await listKernelRuntimeEvents(main.db, { ...input, limit: 2 });
+		expect(page.map((row) => row.id)).toEqual(["k5", "k4"]);
+		expect(logsRead).not.toHaveBeenCalled();
+
+		// A page of three reaches k3, which is older than the keep window, so
+		// every store is read; a page of five needs the moved rows.
+		const three = await listKernelRuntimeEvents(main.db, {
+			...input,
+			limit: 3,
+		});
+		expect(three.map((row) => row.id)).toEqual(["k5", "k4", "k3"]);
+		expect(logsRead).toHaveBeenCalled();
+		const five = await listKernelRuntimeEvents(main.db, { ...input, limit: 5 });
+		expect(five.map((row) => row.id)).toEqual(["k5", "k4", "k3", "k2", "k1"]);
+	});
+
 	it("fills a tedi archive page with matching events before the requested cursor", async () => {
 		const main = await postgresMain();
 		const createdAt = "2026-09-01T00:00:00.000Z";

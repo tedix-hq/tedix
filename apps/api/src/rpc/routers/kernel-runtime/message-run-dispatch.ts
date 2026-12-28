@@ -118,6 +118,9 @@ async function priorDelegationContext(
 			// A chat younger than the keep window has nothing in the logs
 			// partitions or archives; asking them cost about 1.8 s per send.
 			mainOnly: await kernelConversationStartedInKeepWindow(db, scope),
+			// A permanent chat is older than the window but its newest
+			// messages are not; a full recent page ends the read there.
+			recentPageFromMain: true,
 			organizationId: scope.organizationId,
 			conversationId: scope.conversationId,
 			delegatedTediId,

@@ -11,7 +11,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { type KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
+import {
+	KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
+	type KernelRuntimeEvent,
+} from "../../schema/runtime-event-ledgers";
 import { kernelRuntimeEvents } from "../../schema-pg/tables/kernel";
 import { getLogStores } from "../../log-stores";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
@@ -60,16 +63,40 @@ export async function listKernelRuntimeEvents(
 		 * establishes for one conversation's run events.
 		 */
 		mainOnly?: boolean;
+		/**
+		 * For a newest-first page: return the main store's page when it is full
+		 * and inside the keep window, without asking the other stores.
+		 */
+		recentPageFromMain?: boolean;
 	} & TenantScope,
 ): Promise<KernelRuntimeEvent[]> {
 	input = { ...input, ...normalizeTenantScope(input) };
-	if (input.mainOnly) {
-		const stores = getLogStores(db);
-		if (stores)
-			return listKernelRuntimeEvents(stores.main, {
-				...input,
-				mainOnly: false,
-			});
+	const stores = getLogStores(db);
+	if (stores && input.mainOnly)
+		return listKernelRuntimeEvents(stores.main, { ...input, mainOnly: false });
+	// Newest-first page: retention moves a row out of the main store only
+	// after the keep window, so when the main store alone fills the page with
+	// rows inside that window, no other store holds a newer one.
+	if (
+		stores &&
+		input.recentPageFromMain &&
+		input.order === "desc" &&
+		input.limit !== undefined &&
+		!input.offset &&
+		!input.messageSearch
+	) {
+		const newest = await listKernelRuntimeEvents(stores.main, {
+			...input,
+			recentPageFromMain: false,
+		});
+		const oldest = newest.at(-1);
+		if (
+			oldest &&
+			newest.length >= input.limit &&
+			Date.parse(oldest.createdAt) >=
+				Date.now() - KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS * 86_400_000
+		)
+			return newest;
 	}
 	if (input.messageSearch) assertMessageSearchBatch(input.messageSearch);
 	if (input.kinds?.length === 0) return [];

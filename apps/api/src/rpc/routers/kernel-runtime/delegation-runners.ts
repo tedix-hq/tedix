@@ -171,6 +171,7 @@ export async function prepareDelegatedHomeAttachmentHandoff(input: {
 					organizationId: input.organizationId,
 					conversationId: parent.conversationId,
 				}),
+				recentPageFromMain: true,
 				organizationId: input.organizationId,
 				conversationId: parent.conversationId,
 				kind: "message.received",
