@@ -6,7 +6,7 @@
  * with the agent's own Connect login. Tokens stay in memory.
  *
  * The consent page is answered for the test organization only, under the
- * "Limits for test sign-ins" in docs/public/agent-guide.md. Never point this
+ * "Limits for test sign-ins" in docs/public/live-checks.md. Never point this
  * at a real person's account: the sign-in and consent belong to them.
  *
  * See docs/engineering/platform/connect-signin-check.md.

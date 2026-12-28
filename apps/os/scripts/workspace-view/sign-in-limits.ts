@@ -12,7 +12,7 @@ import { parseOsLink } from "./open-link";
 
 /**
  * What a run signed in as a test account may reach. The same limits hold for
- * every run; docs/public/agent-guide.md, "Limits for test sign-ins", is where
+ * every run; docs/public/live-checks.md, "Limits for test sign-ins", is where
  * they are written down.
  */
 export const testOsUrl = buildSurfaceUrl("os", "work-store-check-test")!;

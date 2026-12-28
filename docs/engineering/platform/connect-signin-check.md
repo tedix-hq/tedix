@@ -30,12 +30,12 @@ Both paths work for the test account:
 
 - **Tedix OS pages:** use the email link from the normal `/login` page. Run
   `check-workspace-view.ts --sign-in`, described in
-  [Check Work as the signed-in test account](../../public/agent-guide.md#check-work-as-the-signed-in-test-account).
+  [Check Work as the signed-in test account](../../public/live-checks.md#check-work-as-the-signed-in-test-account).
 - **Connect sign-in, consent and tokens:** use the six-digit email code on the
   consent page. The scripts on this page do that.
 
 The email link follows the
-[limits for test sign-ins](../../public/agent-guide.md#limits-for-test-sign-ins),
+[limits for test sign-ins](../../public/live-checks.md#limits-for-test-sign-ins),
 which every run shares. The scripts on this page that answer the consent page
 follow them too: they sign in only as this computer's test admin and choose only
 the organization Work store check (test).
@@ -51,7 +51,7 @@ helper opens Chromium under its ordinary Chrome name.
 ## Run it
 
 The test admin's address comes from the computer, as described in
-[How the sign-in works](../../public/agent-guide.md#how-the-sign-in-works). Run
+[How the sign-in works](../../public/live-checks.md#how-the-sign-in-works). Run
 from the repository root with your Tedix selectors:
 
 ```sh

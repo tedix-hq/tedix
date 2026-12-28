@@ -364,12 +364,12 @@ being verified.
 
 To check your own change as a signed-in person, run
 `scripts/check-workspace-view.ts --sign-in` as the test admin or test member. Any run may, within the
-[limits for test sign-ins](../../docs/public/agent-guide.md#limits-for-test-sign-ins).
+[limits for test sign-ins](../../docs/public/live-checks.md#limits-for-test-sign-ins).
 
 When Work changes a page an independent Check will judge, record the
 deployed page before your change lands: open it read-only under your agent
 session with `apps/os/scripts/check-workspace-view.ts` (see
-`docs/public/agent-guide.md`), upload each screenshot as a workspace file and
+`docs/public/live-checks.md`), upload each screenshot as a workspace file and
 submit it on your Attempt with `--claim-key ui_baseline` and a label naming
 the page and the deployed SHA from `/health`. The Check saves these with
 `--baselines <work-id>` and compares them with the live page. Keep each

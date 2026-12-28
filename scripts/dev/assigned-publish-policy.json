@@ -49,7 +49,7 @@
 			"reason": "Agent instructions",
 			"paths": [
 				"(^|/)(AGENTS|AGENT-REVIEW|CLAUDE|SKILL)\\.md$",
-				"^docs/public/(agent-|build-operate-tune-factory|factory-agent-guide)"
+				"^docs/public/(agent-|build-operate-tune-factory|factory-agent-guide|live-checks)"
 			]
 		}
 	],

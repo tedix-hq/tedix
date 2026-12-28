@@ -89,6 +89,7 @@ test("judges each commit with the bare origin's policy, including changes remove
 		"packages/cli/src/agent-traits.test.ts",
 		"apps/api/src/services/workspace-runner-turn.test.ts",
 		"docs/public/agent-guide.md",
+		"docs/public/live-checks.md",
 	]) {
 		write(path);
 		expect(reason(commit(`Change ${path}`))).toContain(path);

@@ -72,7 +72,7 @@ const tedixDocsSidebarItems = [
 	{
 		label: "For agents and maintainers",
 		collapsed: true,
-		items: ["agent-guide", "agents", "licensing"],
+		items: ["agent-guide", "live-checks", "agents", "licensing"],
 	},
 ];
 

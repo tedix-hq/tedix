@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 /**
  * The designated test accounts' addresses, for lanes that sign in through the
- * normal /login page (docs/public/agent-guide.md): an admin, and a plain member
+ * normal /login page (docs/public/live-checks.md): an admin, and a plain member
  * without billing access. They come from this machine's private
  * configuration only: the dispatcher's own environment, or a macOS Keychain
  * item of the same name. They are never logged.

@@ -118,6 +118,7 @@ choose tools and verify a result.
 - [Releases and checksums](./releases.md)
 - [Telemetry and network contact](./telemetry.md)
 - [Licensing and operator FAQ](./licensing.md)
+- [Check Tedix Cloud pages as a maintainer](./live-checks.md)
 - [Self-hosting limits](./self-hosted-boundary.md)
 - [Cloudflare architecture](./cloudflare-architecture.md)
 - [Installation manifests](./installation-manifests.md)
