@@ -53,12 +53,24 @@ export interface StoreInventory {
 	keys: string[];
 }
 
-/** A key's family. A segment that could be an id is reported as `other`. */
+const isFamilySegment = (segment: string) =>
+	/^[a-z][a-z0-9_.-]{0,40}$/i.test(segment) && !/\d{3}/.test(segment);
+
+/**
+ * A key's family: its first segment, or up to four of the runtime's own
+ * `tedix:` segments. A segment that could be an id is never reported.
+ */
 function keyFamily(key: string): string {
-	const head = key.split(/[:/]/, 1)[0]!;
-	return /^[a-z][a-z0-9_.-]{0,40}$/i.test(head) && !/\d{3}/.test(head)
-		? head
-		: "other";
+	const segments = key.split(/[:/]/);
+	if (!isFamilySegment(segments[0]!)) return "other";
+	if (segments[0] !== "tedix") return segments[0]!;
+	const family = ["tedix"];
+	// Never the last segment: it names the record.
+	for (const segment of segments.slice(1, -1).slice(0, 3)) {
+		if (!isFamilySegment(segment)) break;
+		family.push(segment);
+	}
+	return family.join(":");
 }
 
 export function readStoreInventory(
@@ -129,16 +141,23 @@ export function readStoreInventory(
 			countSchedule("onCronFire", job.payload);
 		}
 	}
-	if (tables.has("cf_agents_schedules"))
-		// Iterated, never collected: a runaway schedule table must not fill memory.
+	if (tables.has("cf_agents_jobs"))
+		// The Agents SDK job queue. Iterated, never collected: a runaway
+		// schedule must not fill memory.
 		for (const row of storage.sql.exec<{
 			id: string;
-			callback: string;
+			capability: string;
+			fn: string;
 			payload: string | null;
-		}>("SELECT id, callback, payload FROM cf_agents_schedules")) {
-			if (row.callback === EDITABLE_CRON_CALLBACK || editable.has(row.id))
-				continue;
-			countSchedule(row.callback, row.payload && JSON.parse(row.payload));
+		}>("SELECT id, capability, fn, payload FROM cf_agents_jobs")) {
+			if (row.fn === EDITABLE_CRON_CALLBACK || editable.has(row.id)) continue;
+			if (row.capability !== "scheduler") schedules.maintenanceSchedules++;
+			else
+				countSchedule(
+					row.fn,
+					row.payload &&
+						(JSON.parse(row.payload) as { payload?: unknown }).payload,
+				);
 		}
 	if (tables.has("cm_executions"))
 		openApprovals += Number(

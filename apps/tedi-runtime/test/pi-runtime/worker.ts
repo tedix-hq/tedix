@@ -74,6 +74,8 @@ interface State {
 	stall: boolean;
 }
 export class PiRuntimeFixture extends Agent<Cloudflare.Env, State> {
+	/** A schedule target for the store-count test. */
+	onCronFire(): void {}
 	override onRequest(request: Request) {
 		const { pathname } = new URL(request.url);
 		if (pathname === PRIVATE_DELEGATION_CHECK_PATH)

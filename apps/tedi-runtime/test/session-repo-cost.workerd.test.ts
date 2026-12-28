@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
+import type { Agent } from "agents";
 import { expect, it } from "vite-plus/test";
 import { ensureSessionEntriesTables } from "@tedix/db/session-entries-store/store";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
@@ -230,7 +231,7 @@ it("records the session baseline and rolls back changes to existing rows", async
 
 it("counts a real object store's tables, keys and learned notes", async () => {
 	const stub = namespace.get(namespace.idFromName("store-inventory"));
-	await runInDurableObject(stub, async (_instance, state) => {
+	await runInDurableObject(stub, async (instance, state) => {
 		state.storage.sql.exec(
 			"CREATE TABLE IF NOT EXISTS crystallization_patterns (id TEXT)",
 		);
@@ -240,12 +241,13 @@ it("counts a real object store's tables, keys and learned notes", async () => {
 		// A stored key also creates Cloudflare's own table, which must be skipped.
 		state.storage.kv.put("browser:takeover:gate", {});
 		await state.storage.put("action-receipts:run-1:event-1", []);
-		state.storage.sql.exec(
-			"CREATE TABLE IF NOT EXISTS cf_agents_schedules (id TEXT, callback TEXT, payload TEXT)",
+		// The SDK's own scheduler, so a change of where it keeps schedules shows.
+		await (instance as unknown as Agent).schedule(
+			600,
+			"onCronFire" as keyof Agent,
+			{ name: "chat-reminder-a" },
 		);
-		state.storage.sql.exec(
-			"INSERT INTO cf_agents_schedules VALUES ('s1', 'onCronFire', '{\"name\":\"chat-reminder-a\"}')",
-		);
+		await state.storage.put("tedix:pi:maintenance:fire:op-1", {});
 		const inventory = readStoreInventory(state.storage);
 		expect(inventory).toMatchObject({
 			learnedNotes: 2,
@@ -255,7 +257,11 @@ it("counts a real object store's tables, keys and learned notes", async () => {
 		});
 		expect(inventory.tables).toContain("crystallization_patterns=2");
 		expect(inventory.keys).toEqual(
-			expect.arrayContaining(["action-receipts=1", "browser=1"]),
+			expect.arrayContaining([
+				"action-receipts=1",
+				"browser=1",
+				"tedix:pi:maintenance:fire=1",
+			]),
 		);
 	});
 });
