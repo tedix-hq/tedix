@@ -62,7 +62,7 @@ import {
 	unwrapDirectReadToolResult,
 	widgetMetadata,
 } from "./direct-read-receipt";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 
 export const listReadOnlyToolsRoute = authed.listReadOnlyTools
 	.use(AUTHZ.appsRead)

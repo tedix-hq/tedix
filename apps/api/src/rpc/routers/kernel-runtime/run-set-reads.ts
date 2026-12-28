@@ -20,7 +20,7 @@ import {
 } from "@tedix/db/queries/billing/spending";
 import { listActiveKernelApprovalMirrors } from "@tedix/db/queries/kernel-approval-mirrors";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import { readOrgGovernancePolicy } from "./governance-policy";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import { withTimeout } from "@tedix/worker-kit/with-timeout";

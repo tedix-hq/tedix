@@ -5,7 +5,7 @@ import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
 import { releaseWorkstationDelegationAutonomy } from "./delegation-autonomy-workstation";

@@ -1,5 +1,3 @@
-import { implement } from "@orpc/server";
-import { kernelRuntimeContract } from "@tedix/api-contract/contracts/kernel-runtime";
 import { type HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
 import { type HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import { type HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
@@ -17,8 +15,6 @@ import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-event
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { withoutPrivateHomeRunCosts } from "../../orpc-authorization";
-import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	HOME_PLAN_ASSIGNMENT_SCOPE_INSTRUCTIONS,
 	previewPlanContent,
@@ -38,14 +34,6 @@ import {
 	shouldFailSoftHomeRunSetRead,
 } from "../kernel/runtime-shared";
 import { optionalString } from "@tedix/worker-kit/text";
-
-export const kernelRuntimeOs = implement(
-	kernelRuntimeContract,
-).$context<BaseContext>();
-
-export const authed = kernelRuntimeOs
-	.use(withAuth)
-	.use(withoutPrivateHomeRunCosts);
 
 /**
  * Whether the EXPLICIT (operator-picked) delegation requested an embodied

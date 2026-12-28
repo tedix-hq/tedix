@@ -1,113 +1,202 @@
-import { readOperatorRecordsRoute } from "./kernel-runtime/operator-records";
 /**
  * kernel-runtime router composition.
- * Capability handlers and shared policy live in ./kernel-runtime/.
+ * Capability handlers and shared policy live in ./kernel-runtime/. Each route
+ * loads when it is first called, so listing chats on a new API instance does
+ * not also evaluate plan approval, model selection and message dispatch.
  */
-import {
-	approvePlanAssignmentsRoute,
-	attachConversationArtifactPinRoute,
-	attachConversationCapabilityRoute,
-	detachConversationArtifactPinRoute,
-	detachConversationCapabilityRoute,
-	listConversationArtifactPinsRoute,
-	listConversationCapabilitiesRoute,
-} from "./kernel-runtime/conversations-reads";
-import {
-	archiveConversationRoute,
-	deleteConversationRoute,
-	listConversationsRoute,
-	pinConversationRoute,
-	renameConversationRoute,
-} from "./kernel-runtime/conversation-manage-routes";
-import {
-	readConversationEventsRoute,
-	readMessagesRoute,
-} from "./kernel-runtime/conversation-event-reads";
-import {
-	listPendingHomeDelegationsRoute,
-	readConversationChargesRoute,
-	readRunSetRoute,
-} from "./kernel-runtime/run-set-reads";
-import {
-	readChildRunEvidenceRoute,
-	readChildRunTreeRoute,
-	readRunRoute,
-	readRunTraceRoute,
-	resolveDelegationWorkOrderRoute,
-} from "./kernel-runtime/child-run-reads";
-import { readRunEventsRoute } from "./kernel-runtime/run-events-route";
-import {
-	cancelRunRoute,
-	controlRunSteeringRoute,
-	steerRunRoute,
-} from "./kernel-runtime/run-steering-routes";
-import { respondApprovalRoute } from "./kernel-runtime/approval-response-route";
-import {
-	retryDelegationRoute,
-	retryRunRoute,
-} from "./kernel-runtime/retry-routes";
-import { enqueueMessageRoute } from "./kernel-runtime/message-enqueue";
-import {
-	proposeCodemodeExecuteRoute,
-	proposeRepoCommitRoute,
-	startGoalLoopRoute,
-} from "./kernel-runtime/execution-proposals";
-import {
-	executeReadOnlyToolRoute,
-	listReadOnlyToolsRoute,
-} from "./kernel-runtime/direct-read";
-import { kernelRuntimeOs } from "./kernel-runtime/policy-normalization";
-import { uploadAttachmentRoute } from "./kernel-runtime/attachments";
-import { readToolResultRoute } from "./kernel-runtime/tool-results";
-import { sweepDelegationAutonomyRoute } from "./kernel-runtime/delegation-autonomy-sweep";
-import {
-	listConversationWaitsRoute,
-	stopConversationWaitRoute,
-} from "./kernel-runtime/conversation-waits";
+import { deferred } from "../deferred";
+import { kernelRuntimeOs } from "./kernel-runtime/procedures";
 
 export const kernelRuntimeContractRouter = kernelRuntimeOs.router({
-	readOperatorRecords: readOperatorRecordsRoute,
-	sweepDelegationAutonomy: sweepDelegationAutonomyRoute,
-	listConversationCapabilities: listConversationCapabilitiesRoute,
-	attachConversationCapability: attachConversationCapabilityRoute,
-	detachConversationCapability: detachConversationCapabilityRoute,
-	listConversationArtifactPins: listConversationArtifactPinsRoute,
-	attachConversationArtifactPin: attachConversationArtifactPinRoute,
-	detachConversationArtifactPin: detachConversationArtifactPinRoute,
-	uploadAttachment: uploadAttachmentRoute,
-	listConversations: listConversationsRoute,
-	renameConversation: renameConversationRoute,
-	deleteConversation: deleteConversationRoute,
-	pinConversation: pinConversationRoute,
-	archiveConversation: archiveConversationRoute,
-	readMessages: readMessagesRoute,
-	readRunSet: readRunSetRoute,
-	readConversationCharges: readConversationChargesRoute,
-	listConversationWaits: listConversationWaitsRoute,
-	stopConversationWait: stopConversationWaitRoute,
-	readConversationEvents: readConversationEventsRoute,
-	listPendingHomeDelegations: listPendingHomeDelegationsRoute,
-	readChildRunEvidence: readChildRunEvidenceRoute,
-	readChildRunTree: readChildRunTreeRoute,
-	resolveDelegationWorkOrder: resolveDelegationWorkOrderRoute,
-	approvePlanAssignments: approvePlanAssignmentsRoute,
-	readRun: readRunRoute,
-	readRunTrace: readRunTraceRoute,
-	readRunEvents: readRunEventsRoute,
-	cancelRun: cancelRunRoute,
-	steerRun: steerRunRoute,
-	controlRunSteering: controlRunSteeringRoute,
+	readOperatorRecords: deferred(
+		async () =>
+			(await import("./kernel-runtime/operator-records"))
+				.readOperatorRecordsRoute,
+	),
+	sweepDelegationAutonomy: deferred(
+		async () =>
+			(await import("./kernel-runtime/delegation-autonomy-sweep"))
+				.sweepDelegationAutonomyRoute,
+	),
+	listConversationCapabilities: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.listConversationCapabilitiesRoute,
+	),
+	attachConversationCapability: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.attachConversationCapabilityRoute,
+	),
+	detachConversationCapability: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.detachConversationCapabilityRoute,
+	),
+	listConversationArtifactPins: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.listConversationArtifactPinsRoute,
+	),
+	attachConversationArtifactPin: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.attachConversationArtifactPinRoute,
+	),
+	detachConversationArtifactPin: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.detachConversationArtifactPinRoute,
+	),
+	uploadAttachment: deferred(
+		async () =>
+			(await import("./kernel-runtime/attachments")).uploadAttachmentRoute,
+	),
+	listConversations: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-list-route"))
+				.listConversationsRoute,
+	),
+	renameConversation: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-manage-routes"))
+				.renameConversationRoute,
+	),
+	deleteConversation: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-manage-routes"))
+				.deleteConversationRoute,
+	),
+	pinConversation: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-manage-routes"))
+				.pinConversationRoute,
+	),
+	archiveConversation: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-manage-routes"))
+				.archiveConversationRoute,
+	),
+	readMessages: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-event-reads"))
+				.readMessagesRoute,
+	),
+	readRunSet: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-set-reads")).readRunSetRoute,
+	),
+	readConversationCharges: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-set-reads"))
+				.readConversationChargesRoute,
+	),
+	listConversationWaits: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-waits"))
+				.listConversationWaitsRoute,
+	),
+	stopConversationWait: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-waits"))
+				.stopConversationWaitRoute,
+	),
+	readConversationEvents: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversation-event-reads"))
+				.readConversationEventsRoute,
+	),
+	listPendingHomeDelegations: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-set-reads"))
+				.listPendingHomeDelegationsRoute,
+	),
+	readChildRunEvidence: deferred(
+		async () =>
+			(await import("./kernel-runtime/child-run-reads"))
+				.readChildRunEvidenceRoute,
+	),
+	readChildRunTree: deferred(
+		async () =>
+			(await import("./kernel-runtime/child-run-reads")).readChildRunTreeRoute,
+	),
+	resolveDelegationWorkOrder: deferred(
+		async () =>
+			(await import("./kernel-runtime/child-run-reads"))
+				.resolveDelegationWorkOrderRoute,
+	),
+	approvePlanAssignments: deferred(
+		async () =>
+			(await import("./kernel-runtime/conversations-reads"))
+				.approvePlanAssignmentsRoute,
+	),
+	readRun: deferred(
+		async () => (await import("./kernel-runtime/child-run-reads")).readRunRoute,
+	),
+	readRunTrace: deferred(
+		async () =>
+			(await import("./kernel-runtime/child-run-reads")).readRunTraceRoute,
+	),
+	readRunEvents: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-events-route")).readRunEventsRoute,
+	),
+	cancelRun: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-steering-routes")).cancelRunRoute,
+	),
+	steerRun: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-steering-routes")).steerRunRoute,
+	),
+	controlRunSteering: deferred(
+		async () =>
+			(await import("./kernel-runtime/run-steering-routes"))
+				.controlRunSteeringRoute,
+	),
 	// THE Home approval surface: the caller supplies a homeRunId (never a raw
 	// approval UUID) and a decision; the pending target is resolved FROM THE
 	// RUN — a parked home_tool_write approval card or a proposed Home plan.
-	respondApproval: respondApprovalRoute,
-	retryRun: retryRunRoute,
-	retryDelegation: retryDelegationRoute,
-	enqueueMessage: enqueueMessageRoute,
-	executeReadOnlyTool: executeReadOnlyToolRoute,
-	listReadOnlyTools: listReadOnlyToolsRoute,
-	readToolResult: readToolResultRoute,
-	startGoalLoop: startGoalLoopRoute,
-	proposeRepoCommit: proposeRepoCommitRoute,
-	proposeCodemodeExecute: proposeCodemodeExecuteRoute,
+	respondApproval: deferred(
+		async () =>
+			(await import("./kernel-runtime/approval-response-route"))
+				.respondApprovalRoute,
+	),
+	retryRun: deferred(
+		async () => (await import("./kernel-runtime/retry-routes")).retryRunRoute,
+	),
+	retryDelegation: deferred(
+		async () =>
+			(await import("./kernel-runtime/retry-routes")).retryDelegationRoute,
+	),
+	enqueueMessage: deferred(
+		async () =>
+			(await import("./kernel-runtime/message-enqueue")).enqueueMessageRoute,
+	),
+	executeReadOnlyTool: deferred(
+		async () =>
+			(await import("./kernel-runtime/direct-read")).executeReadOnlyToolRoute,
+	),
+	listReadOnlyTools: deferred(
+		async () =>
+			(await import("./kernel-runtime/direct-read")).listReadOnlyToolsRoute,
+	),
+	readToolResult: deferred(
+		async () =>
+			(await import("./kernel-runtime/tool-results")).readToolResultRoute,
+	),
+	startGoalLoop: deferred(
+		async () =>
+			(await import("./kernel-runtime/execution-proposals")).startGoalLoopRoute,
+	),
+	proposeRepoCommit: deferred(
+		async () =>
+			(await import("./kernel-runtime/execution-proposals"))
+				.proposeRepoCommitRoute,
+	),
+	proposeCodemodeExecute: deferred(
+		async () =>
+			(await import("./kernel-runtime/execution-proposals"))
+				.proposeCodemodeExecuteRoute,
+	),
 });

@@ -24,7 +24,7 @@ import {
 	settleKernelSubmission,
 } from "../../../kernel/runtime-submission-bridge";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import {
 	RUN_EVENT_RECEIPT_KINDS,
 	RUN_EVENT_RECEIPT_ROWS,

@@ -16,7 +16,8 @@ import {
 	type KernelConversationRow,
 	getKernelConversation,
 } from "@tedix/db/queries/kernel-conversations/reads";
-import { authed, normalizeHomeMessage } from "./policy-normalization";
+import { authed } from "./procedures";
+import { normalizeHomeMessage } from "./policy-normalization";
 import { isHomeMessageEvent } from "./kernel-conversation-filters";
 import { readKernelRunRecordsForConversation } from "./kernel-conversation-index";
 import { readChildRunStatuses } from "./home-plan-relations";

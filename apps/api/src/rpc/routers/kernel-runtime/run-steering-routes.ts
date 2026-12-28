@@ -12,7 +12,7 @@ import {
 	observedLearningEventId,
 	recordObservedLearningInteraction,
 } from "../../../services/learning-interaction-recorder";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import {
 	cancelKernelRunCore,
 	steerKernelRunCore,

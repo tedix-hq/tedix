@@ -8,7 +8,7 @@ import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 
 export const readToolResultRoute = authed.readToolResult
 	.use(AUTHZ.tedisRead)

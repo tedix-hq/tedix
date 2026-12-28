@@ -32,8 +32,8 @@ import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconci
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { getOrganizationTedi } from "@tedix/db/queries/kernel-runtime-support";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
+import { authed } from "./procedures";
 import {
-	authed,
 	childRunControlForStatus,
 	normalizeChildArtifact,
 	normalizeChildRuntimeEvent,

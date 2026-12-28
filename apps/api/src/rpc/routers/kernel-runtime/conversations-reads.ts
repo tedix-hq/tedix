@@ -20,7 +20,7 @@ import {
 	pinConversationArtifactRevision,
 	readConversationArtifactPins,
 } from "../../../lib/conversation-artifact-pins";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
 
 const capabilityView = (

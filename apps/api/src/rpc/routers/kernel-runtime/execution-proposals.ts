@@ -2,7 +2,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { withServiceAuth } from "../../service-auth";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
-import { authed, kernelRuntimeOs } from "./policy-normalization";
+import { authed, kernelRuntimeOs } from "./procedures";
 import {
 	proposeCodemodeExecuteImpl,
 	proposeRepoCommitImpl,

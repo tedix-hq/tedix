@@ -18,10 +18,6 @@ import {
 	showDeck,
 	showFeed,
 } from "./attention-inbox-projection";
-import {
-	decideFactoryCard,
-	decideRowReviewCard,
-} from "./attention-sheet-decisions";
 
 const os = implement(attentionContract).$context<BaseContext>();
 const authenticated = os.use(withAuth).use(withQuotedReadsWithheld);
@@ -219,6 +215,8 @@ export const attentionContractRouter = os.router({
 				input.kind === "factory_changes" ||
 				input.kind === "factory_restore"
 			) {
+				const { decideFactoryCard } =
+					await import("./attention-sheet-decisions");
 				return decideFactoryCard(
 					context,
 					input,
@@ -228,6 +226,8 @@ export const attentionContractRouter = os.router({
 				);
 			}
 			if (input.kind === "row_review") {
+				const { decideRowReviewCard } =
+					await import("./attention-sheet-decisions");
 				return decideRowReviewCard(context, input, card, errors);
 			}
 

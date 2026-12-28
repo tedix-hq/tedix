@@ -1,6 +1,6 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import { storeHomeAttachment } from "./attachment-storage";
 
 /** Uploads use HTTP oRPC, not the size-limited realtime chat socket. */

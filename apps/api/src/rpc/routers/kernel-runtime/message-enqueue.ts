@@ -6,7 +6,7 @@ import {
 	KernelExecutionPolicyConflictError,
 } from "../../../kernel/runtime-submission-bridge";
 import { stepMarks } from "../../../lib/step-marks";
-import { authed } from "./policy-normalization";
+import { authed } from "./procedures";
 import { checkMessageInput, prepareMessageInput } from "./message-input-checks";
 import { resolveMessageTargetRouting } from "./message-target-routing";
 import {
