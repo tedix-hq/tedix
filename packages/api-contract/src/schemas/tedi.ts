@@ -108,7 +108,6 @@ export const TediSchema = z
 		runtimeState: RuntimeStateSchema.nullable().optional(),
 		lastActivityAt: z.string().nullable().optional(),
 		lastHeartbeatAt: z.string().nullable().optional(),
-		idleSince: z.string().nullable().optional(),
 		runtimeStatus: RuntimeStatusSchema.nullable(),
 		runtimeKind: z.literal("agent").nullable().optional(),
 		isolateAgentId: z.string().nullable().optional(),

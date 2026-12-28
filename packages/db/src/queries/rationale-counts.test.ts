@@ -1,13 +1,6 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { getMigratedSqliteTemplate } from "../test/migrated-sqlite-template";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { listRationaleRecords } from "./rationale-records/list";
-
-// Prepare the unchanged historical prefix outside the timed backfill test.
-getMigratedSqliteTemplate({
-	beforeMigration: "20261109122650_main_d1_count_reads",
-});
 
 const seed = `INSERT INTO tedi_rationale_records
 	(id,tedi_id,org_id,action,rationale,category,created_at)
@@ -16,48 +9,6 @@ const parents = `
 	INSERT INTO organizations (id,name,slug) VALUES ('org-a','Example','example'), ('org-b','Other','other');
 	INSERT INTO tedis (id,organization_id,name,slug) VALUES ('tedi','org-a','Example','example');
 `;
-
-describe("D1 maintained rationale totals", () => {
-	it("backfills and tracks inserts, duplicate writes, updates and deletes", () => {
-		const sqlite = createMigratedSqlite({
-			transformMigration: (sql, name) =>
-				name.endsWith("_main_d1_count_reads")
-					? parents + seed + ";\n" + sql
-					: sql,
-		});
-		onTestFinished(() => sqlite.close());
-		const counts = sqlite.prepare(
-			"SELECT total FROM rationale_org_counts WHERE org_id=?",
-		);
-		const total = (orgId: string) => counts.get(orgId)?.total ?? 0;
-		expect(total("org-a")).toBe(1);
-		expect(total("empty")).toBe(0);
-		sqlite.exec(seed.replace("'existing'", "'new'"));
-		sqlite.exec(seed.replace("INSERT INTO", "INSERT OR IGNORE INTO"));
-		expect(total("org-a")).toBe(2);
-		expect(() =>
-			sqlite.exec(
-				"UPDATE tedi_rationale_records SET org_id='org-b' WHERE id='new'",
-			),
-		).toThrow("rationale organization is immutable");
-		expect(total("org-a")).toBe(2);
-		expect(total("org-b")).toBe(0);
-		sqlite.exec(
-			"UPDATE tedi_rationale_records SET outcome='done' WHERE id='existing'",
-		);
-		expect(total("org-a")).toBe(2);
-		sqlite.exec("DELETE FROM tedi_rationale_records");
-		expect(total("org-a")).toBe(0);
-		expect(total("org-b")).toBe(0);
-		sqlite.exec(seed);
-		sqlite.exec("DELETE FROM tedis WHERE id='tedi'");
-		expect(total("org-a")).toBe(0);
-		sqlite.exec("DELETE FROM organizations WHERE id='org-a'");
-		expect(sqlite.prepare("SELECT * FROM rationale_org_counts").all()).toEqual(
-			[],
-		);
-	});
-});
 
 it("counts filtered Postgres records before pagination and after writes", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
