@@ -332,3 +332,25 @@ test("Copy shows Copied only after the bridge copy succeeds", async () => {
 	await act(async () => button.click());
 	expect(button.textContent).toBe("Copied");
 });
+
+test("removing one saved site sends only its grant id and keeps other sites visible", async () => {
+	const sites = [
+		{ id: "one", name: "Iris", origin: "https://first.example" },
+		{ id: "two", name: "Iris", origin: "https://second.example" },
+	];
+	const browserPermissions = vi.fn(async (id?: string) =>
+		sites.filter((site) => site.id !== id),
+	);
+	const api = bridge({ browserPermissions });
+	await act(async () =>
+		root.render(<ThisMacBody state={macState} api={api} />),
+	);
+	const remove = host.querySelector<HTMLButtonElement>(
+		'button[aria-label*="first.example"]',
+	);
+	expect(remove).toBeTruthy();
+	await act(async () => remove!.click());
+	expect(browserPermissions).toHaveBeenLastCalledWith("one");
+	expect(host.textContent).not.toContain("first.example");
+	expect(host.textContent).toContain("second.example");
+});

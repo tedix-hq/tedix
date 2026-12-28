@@ -335,6 +335,9 @@ export interface DesktopShellApi {
 	taskNotifications?(on: boolean | "attention"): Promise<void>;
 	/** Missing from apps that cannot pause machine tools yet. */
 	pauseMachineTools?(paused: boolean): Promise<void>;
+	browserPermissions?(
+		removeId?: string,
+	): Promise<{ id: string; name: string; origin: string }[]>;
 	onState(listener: (state: PanelState) => void): void;
 	restartRunner(index: number): Promise<void>;
 	appearance(mode: Appearance): Promise<void>;

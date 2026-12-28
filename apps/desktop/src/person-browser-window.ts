@@ -12,6 +12,11 @@ import {
 	STATUS_HEIGHT,
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
+import {
+	allowedWithSavedPermission,
+	rememberable,
+} from "./browser-permissions";
+import { browserPermissions } from "./desktop-browser-permissions";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
 import { tabRecorder } from "./browser-recording";
@@ -55,6 +60,7 @@ ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <span class="banner-icon">${icons.bot}</span>
 <a class="action" id="offer" href="${controls}/share"><span></span></a>
 <span class="banner-text" id="share-text" role="status" hidden></span>
+<a class="action" id="once" href="${controls}/once" hidden>Allow once</a>
 <a class="action" id="control" href="${controls}/control" hidden></a>
 <a class="action" id="stop" href="${controls}/stop" hidden>Stop</a>
 </div>
@@ -122,6 +128,7 @@ export function openPersonBrowser(
 	onHandoff: () => void,
 	/** Asks the OS page which chat is open. */
 	readOpenChat: () => Promise<BrowserChat | null>,
+	readPerson: () => Promise<string | undefined>,
 	/** Puts files into the message the person is writing beside this tab. */
 	addToChat: (files: AskFile[]) => Promise<AskAnswer>,
 	/** The Files of a chat's workspace. */
@@ -162,6 +169,7 @@ export function openPersonBrowser(
 	let share: {
 		id: string;
 		chat: BrowserChat;
+		permission?: { id: string; person: string };
 		origin: string;
 		control: ReturnType<typeof controlPage>;
 		timer: ReturnType<typeof setTimeout>;
@@ -193,8 +201,11 @@ export function openPersonBrowser(
 					}
 				: null,
 	});
-	// The person is asked once for each site and chat while the tab is open.
-	const approved = new Set<string>();
+	const unsubscribe = browserPermissions.onRemove((id) => {
+		if (share?.permission?.id === id)
+			endShare("Permission removed. This tab is no longer shared.");
+	});
+	win.once("closed", unsubscribe);
 	let shareRow = false;
 	const ask = askFromPage(page, {
 		pageBounds: surface.pageBounds,
@@ -301,7 +312,7 @@ export function openPersonBrowser(
 		const text = share
 			? human
 				? `You have control · ${share.chat.tedi.name} is paused`
-				: `${share.chat.tedi.name} is using ${share.origin}`
+				: `${share.chat.tedi.name} ${share.permission ? "is reading" : "is using"} ${share.origin}`
 			: "";
 		const label = !human
 			? "Take control"
@@ -322,7 +333,8 @@ export function openPersonBrowser(
 			show("#offer", ${!share});
 			document.querySelector("#offer span").textContent = document.querySelector("#offer").title = offer;
 			show("#share-text", ${Boolean(share)}, ${JSON.stringify(text)});
-			show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
+			show("#once", ${Boolean(share?.permission)});
+show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			show("#stop", ${Boolean(share)});
 		}`);
 	}
@@ -355,36 +367,87 @@ export function openPersonBrowser(
 	async function stillOpen(offered: BrowserChat) {
 		const now = await readOpenChat();
 		if (win.isDestroyed()) return false;
-		if (now?.chat === offered.chat) return true;
+		if (
+			now?.chat === offered.chat &&
+			now.organization === offered.organization &&
+			now.tedi.id === offered.tedi.id
+		)
+			return true;
 		showStatus("That chat is no longer open, so nothing was shared.");
 		return false;
 	}
-	async function mayShare(offered: BrowserChat, origin: string) {
+	async function sensitiveFocus() {
+		try {
+			return (
+				(await page.executeJavaScriptInIsolatedWorld(102, [
+					{
+						code: `(()=>{let field=document.activeElement;while(field?.shadowRoot?.activeElement)field=field.shadowRoot.activeElement;return !!field?.matches('iframe,input[type=password],input[autocomplete*=password],input[autocomplete=one-time-code]')})()`,
+					},
+				])) !== false
+			);
+		} catch {
+			return true;
+		}
+	}
+	async function mayShare(offered: BrowserChat, origin: string, once: boolean) {
 		if (!(await stillOpen(offered))) return false;
-		const key = JSON.stringify([offered.chat, origin]);
-		if (approved.has(key)) return true;
+		const person =
+			!once && !privateTab && rememberable(origin) && !(await sensitiveFocus())
+				? await readPerson()
+				: undefined;
+		const saved = person && browserPermissions.find(person, offered, origin);
+		if (person && saved) return { id: saved, person };
 		const { name } = offered.tedi;
 		const answer = await dialog.showMessageBox(win, {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
-			buttons: ["Cancel", "Let it use this tab"],
+			detail: `${person ? "Always allow lets this Tedi read and scroll on this exact site when you share a tab on this Mac. No clicks, typing, approvals, payments or passwords. Remove it in Settings → This Mac.\n\nAllow once: " : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			buttons: [
+				"Cancel",
+				"Allow once",
+				...(person ? [`Always allow ${name} on ${origin}`] : []),
+			],
 			defaultId: 0,
 			cancelId: 0,
 		});
-		if (answer.response !== 1 || win.isDestroyed()) return false;
-		approved.add(key);
-		return stillOpen(offered);
+		if (
+			win.isDestroyed() ||
+			!(await stillOpen(offered)) ||
+			siteOrigin() !== origin
+		)
+			return false;
+		if (answer.response === 1) return true;
+		if (
+			answer.response !== 2 ||
+			!person ||
+			person !== (await readPerson()) ||
+			(await sensitiveFocus()) ||
+			siteOrigin() !== origin
+		)
+			return false;
+		return { id: browserPermissions.save(person, offered, origin), person };
 	}
-	async function offerTab() {
+	async function offerTab(once = false) {
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking) return;
 		asking = true;
-		const allowed = await mayShare(offered, origin).finally(() => {
-			asking = false;
-		});
-		if (!allowed) return;
+		const allowed = await mayShare(offered, origin, once)
+			.catch(() => {
+				showStatus(
+					"Couldn’t read or save browser permissions. Nothing was shared.",
+				);
+				return false as const;
+			})
+			.finally(() => {
+				asking = false;
+			});
+		if (!allowed || win.isDestroyed()) return;
+		if (
+			typeof allowed === "object" &&
+			browserPermissions.find(allowed.person, offered, origin) !== allowed.id
+		)
+			return;
 		if (siteOrigin() !== origin) {
 			showStatus("The page moved to another site. Share it again.");
 			return;
@@ -419,6 +482,7 @@ export function openPersonBrowser(
 		share = {
 			id: randomUUID(),
 			chat: offered,
+			permission: typeof allowed === "object" ? allowed : undefined,
 			origin,
 			control,
 			timer: setTimeout(
@@ -770,6 +834,12 @@ export function openPersonBrowser(
 			case "/dock":
 				if (floating) changeDock();
 				break;
+			case "/once":
+				if (share?.permission) {
+					endShare();
+					void offerTab(true).catch(() => {});
+				}
+				break;
 			case "/share":
 				void offerTab().catch(() => {});
 				break;
@@ -865,6 +935,26 @@ export function openPersonBrowser(
 				tedi: share.chat.tedi.id,
 				paused: control.human,
 				async run(action: Parameters<typeof control.run>[0]) {
+					if (share?.id !== id) return "This tab is no longer shared.";
+					const permission = share.permission;
+					if (permission) {
+						const offered = share.chat;
+						if (
+							!(await stillOpen(offered)) ||
+							(await readPerson()) !== permission.person ||
+							(await sensitiveFocus()) ||
+							siteOrigin() !== origin ||
+							browserPermissions.find(permission.person, offered, origin) !==
+								permission.id
+						) {
+							if (share?.id === id)
+								endShare("Share this tab again to allow access.");
+							return "Access ended. Ask the person to share again.";
+						}
+						if (share?.id !== id) return "This tab is no longer shared.";
+						if (!allowedWithSavedPermission(action.action))
+							return "Saved access allows reading and scrolling only. Ask the person to choose Allow once for interaction.";
+					}
 					const result = await control.run(action);
 					if (action.action === "handoff" && control.human) bringForward();
 					return result;

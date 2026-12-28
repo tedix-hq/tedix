@@ -17,6 +17,7 @@ import {
 	readBrowserDock,
 	readBrowserWorkspace,
 } from "./browser-dock-document";
+import { browserPerson } from "./desktop-browser-permissions";
 import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
@@ -69,6 +70,7 @@ export function startDesktopBrowser(
 				},
 				() => updateSelection(key),
 				readOpenChat,
+				() => browserPerson(state),
 				addToChat,
 				filesOf,
 			);

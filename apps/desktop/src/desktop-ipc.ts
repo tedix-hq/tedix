@@ -1,5 +1,9 @@
 import { app, clipboard, dialog, ipcMain, shell } from "electron";
 import type { PanelAction, PanelLink, RunnerField } from "./api";
+import {
+	browserPerson,
+	browserPermissions,
+} from "./desktop-browser-permissions";
 import { isolatedDesktop } from "./channel";
 import { goBackCli } from "./cli";
 import type { DesktopInputBar } from "./desktop-input-bar";
@@ -278,6 +282,13 @@ export function registerDesktopIpc({
 		fromLocalPage(event);
 		app.setLoginItemSettings({ openAtLogin: on === true });
 		return publish();
+	});
+	ipcMain.handle("browser-permissions", async (event, id: unknown) => {
+		fromLocalPage(event);
+		const person = await browserPerson(windowState);
+		if (!person) return [];
+		if (typeof id === "string") browserPermissions.remove(person, id);
+		return browserPermissions.list(person);
 	});
 	ipcMain.handle("machine-tools-pause", (event, paused: unknown) => {
 		fromLocalPage(event);

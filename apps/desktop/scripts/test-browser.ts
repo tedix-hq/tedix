@@ -1,4 +1,8 @@
 // Run with bun run test:browser on a Mac. All pages and approvals are local fixtures.
+import {
+	browserPermissions,
+	browserPerson,
+} from "../src/desktop-browser-permissions";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -46,11 +50,17 @@ async function test() {
 		});
 	});
 	let allow = false;
+	let remember = false;
 	const asked: string[] = [];
 	dialog.showMessageBox = async (...args: unknown[]) => {
 		const { message, detail } = args.at(-1) as Electron.MessageBoxOptions;
 		asked.push(`${message}\n${detail}`);
-		return { response: allow ? 1 : 0, checkboxChecked: false };
+		if (remember)
+			assert.match(
+				(args.at(-1) as Electron.MessageBoxOptions).buttons?.[2] ?? "",
+				/Always allow Iris on https:\/\/first.fixture.invalid/,
+			);
+		return { response: remember ? 2 : allow ? 1 : 0, checkboxChecked: false };
 	};
 	const os = new WebContentsView({
 		webPreferences: { partition: "fixture-os" },
@@ -466,10 +476,10 @@ async function test() {
 		await assert.rejects(call(network));
 		assert.deepEqual(await list(), []);
 		assert(!privateWindow.isDestroyed());
-		// The site and chat were approved before, so this asks nothing.
+		// A one-time share ends when the person stops it.
 		await press("offer");
 		await waitFor(async () => (await list()).length === 1);
-		assert.equal(asked.length, questions + 1);
+		assert.equal(asked.length, questions + 2);
 		const [again] = await list();
 		assert.notEqual(again.tab, shared.tab);
 		await assert.rejects(call(snapshot));
@@ -835,6 +845,57 @@ async function test() {
 		pageIn(saved).getURL(),
 		"https://first.fixture.invalid/private/path?fixture=secret",
 	);
+	await evaluate('document.body.dataset.tedixBrowserPerson="test-person"');
+	await openChat("a");
+	const pressSaved = (id: string) =>
+		saved.webContents.executeJavaScript(
+			`document.querySelector("#${id}").click()`,
+		);
+	await waitFor(() =>
+		saved.webContents.executeJavaScript(
+			'document.querySelector("#offer").checkVisibility()',
+		),
+	);
+	remember = true;
+	await pressSaved("offer");
+	await waitFor(async () => (await list()).length === 1);
+	remember = false;
+	const owner = await browserPerson(state);
+	assert(owner);
+	const [grant] = browserPermissions.list(owner);
+	assert(grant);
+	assert.equal(grant.origin, "https://first.fixture.invalid");
+	assert.deepEqual(browserPermissions.list("another person"), []);
+	await pressSaved("stop");
+	await waitFor(async () => !(await list()).length);
+	const prompts = asked.length;
+	await pressSaved("offer");
+	await waitFor(async () => (await list()).length === 1);
+	assert.equal(asked.length, prompts);
+	const active = (await list())[0].tab;
+	const view = await call({ action: "snapshot", tab: active });
+	assert.match(view, /first.fixture.invalid/);
+	assert.match(
+		await call({
+			action: "click",
+			tab: active,
+			target: JSON.parse(view).controls[0].target,
+		}),
+		/reading and scrolling only/,
+	);
+	await pageIn(saved).executeJavaScript(
+		'document.querySelector("input[type=password]").focus()',
+	);
+	assert.match(await call({ action: "snapshot", tab: active }), /Access ended/);
+	assert.deepEqual(await list(), []);
+	await pageIn(saved).executeJavaScript("document.activeElement.blur()");
+	await pressSaved("offer");
+	await waitFor(async () => (await list()).length === 1);
+	const reopened = (await list())[0].tab;
+	browserPermissions.remove(owner, grant.id);
+	assert.deepEqual(await list(), []);
+	await assert.rejects(call({ action: "snapshot", tab: reopened }));
+	await evaluate('document.querySelector("#chat").remove()');
 	await clickProfile("private");
 	await waitFor(() =>
 		parent

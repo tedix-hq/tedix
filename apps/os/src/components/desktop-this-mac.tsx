@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
@@ -32,6 +32,61 @@ const TASK_ALERTS = [
 	{ value: "off", label: "Off" },
 ];
 
+function BrowserPermissions({ api }: { api: DesktopShellApi }) {
+	const [rows, setRows] = useState<
+		{ id: string; name: string; origin: string }[]
+	>([]);
+	const [error, setError] = useState(false);
+	useEffect(() => {
+		let live = true;
+		api
+			.browserPermissions?.()
+			.then((list) => {
+				if (live) setRows(list);
+			})
+			.catch(() => {
+				if (live) setError(true);
+			});
+		return () => {
+			live = false;
+		};
+	}, [api]);
+	if (!api.browserPermissions) return null;
+	return (
+		<PanelGroup title="Browser permissions">
+			{error && (
+				<p role="alert">
+					Couldn’t update saved permissions. Reopen Settings and try again.
+				</p>
+			)}
+			{!rows.length && !error && (
+				<p>
+					No saved sites on this Mac. Share a browser tab with a Tedi to allow
+					reading and scrolling.
+				</p>
+			)}
+			{rows.map((row) => (
+				<SettingsRow key={row.id} title={row.name} description={row.origin}>
+					<Button
+						size="sm"
+						variant="outline"
+						aria-label={`Remove ${row.name}’s access to ${row.origin}`}
+						onClick={async () => {
+							try {
+								setRows(await api.browserPermissions!(row.id));
+								setError(false);
+							} catch {
+								setError(true);
+							}
+						}}
+					>
+						Remove
+					</Button>
+				</SettingsRow>
+			))}
+		</PanelGroup>
+	);
+}
 export function ThisMacBody({
 	state,
 	api,
@@ -271,6 +326,7 @@ export function ThisMacBody({
 				))}
 			</PanelGroup>
 
+			<BrowserPermissions api={api} />
 			<PanelGroup title="Updates and setup">
 				<PanelItem
 					api={api}
