@@ -32,9 +32,6 @@ function setup() {
 		purgeExternalIdentity: vi.fn<DecommissionDeps["purgeExternalIdentity"]>(
 			async () => [{ step: "descope_identity_delete", ok: true }],
 		),
-		purgeAgentMemoryProfile: vi.fn<DecommissionDeps["purgeAgentMemoryProfile"]>(
-			async () => ({ step: "agent_memory_profile_delete", ok: true }),
-		),
 		deleteRow: vi.fn<DecommissionDeps["deleteRow"]>(async () => {}),
 		emitAudit: vi.fn<DecommissionDeps["emitAudit"]>(),
 	};
@@ -130,7 +127,6 @@ describe("tedi decommission and hard purge", () => {
 			residualManualSteps: [],
 		});
 		expect(deps.purgeExternalIdentity).not.toHaveBeenCalled();
-		expect(deps.purgeAgentMemoryProfile).not.toHaveBeenCalled();
 		expect(deps.deleteRow).not.toHaveBeenCalled();
 	});
 
@@ -158,7 +154,6 @@ describe("tedi decommission and hard purge", () => {
 		const result = await run(hardPurge);
 
 		expect(deps.purgeExternalIdentity).toHaveBeenCalledBefore(deps.deleteRow);
-		expect(deps.purgeAgentMemoryProfile).toHaveBeenCalledBefore(deps.deleteRow);
 		expect(result.purged).toBe(true);
 		expect(result.residualManualSteps.map(({ step }) => step)).toEqual([
 			expect.stringContaining("TEDI_STORAGE"),
@@ -178,22 +173,6 @@ describe("tedi decommission and hard purge", () => {
 		}
 		expect(storageStep).not.toContain(`tedis/${tediId}/*`);
 		expectAudit({ status: "completed", result });
-	});
-
-	test("names the exact tenant profile for manual cleanup after a memory deletion failure", async () => {
-		const { deps, run } = setup();
-		deps.purgeAgentMemoryProfile.mockResolvedValueOnce({
-			step: "agent_memory_profile_delete",
-			ok: false,
-			detail: "runtime unavailable",
-		});
-		const { purged, residualManualSteps } = await run(hardPurge);
-		expect(purged).toBe(true);
-		expect(residualManualSteps).toContainEqual(
-			expect.objectContaining({
-				step: expect.stringContaining(`org-${orgId}-tedi-${tediId}`),
-			}),
-		);
 	});
 
 	test("stops a hard purge and audits the failure if decommission writes no row", async () => {
@@ -218,7 +197,6 @@ describe("tedi decommission and hard purge", () => {
 			code: "SERVICE_UNAVAILABLE",
 		});
 		expect(deps.deleteRow).not.toHaveBeenCalled();
-		expect(deps.purgeAgentMemoryProfile).not.toHaveBeenCalled();
 		expectAudit({ status: "failed", failedStage: "purge_external_identity" });
 	});
 

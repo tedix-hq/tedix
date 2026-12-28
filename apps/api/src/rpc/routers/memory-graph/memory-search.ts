@@ -302,7 +302,6 @@ const searchProcedure = authed.search
 								retrievalBackend,
 								recallOutcome,
 								contentBackend: "d1",
-								agentMemoryMs: timings.agentMemoryMs ?? null,
 								hydrateFactsMs: timings.hydrateFactsMs ?? null,
 								rawResultCount: results.length,
 								hydratedCount: hydratedResults.length,

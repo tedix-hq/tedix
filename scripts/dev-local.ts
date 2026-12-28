@@ -29,7 +29,6 @@ type JsonObject = Record<string, unknown>;
 
 const REMOTE_ONLY_BINDINGS = [
 	"ai",
-	"agent_memory",
 	"ai_search_namespaces",
 	"artifacts",
 	"dispatch_namespaces",

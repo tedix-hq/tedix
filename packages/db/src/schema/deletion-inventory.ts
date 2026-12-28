@@ -52,11 +52,7 @@ export const workspaceDeletionReceipts = sqliteTable(
 	],
 );
 
-export type OrganizationStorageSource =
-	| "agent-memory"
-	| "r2"
-	| "logs-db"
-	| "kv";
+export type OrganizationStorageSource = "r2" | "logs-db" | "kv";
 
 /** A permanent fence, including while cleanup is incomplete. Never cascade with the owner. */
 export const organizationStorageDeletions = sqliteTable(

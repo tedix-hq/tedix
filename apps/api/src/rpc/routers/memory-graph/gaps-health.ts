@@ -5,6 +5,7 @@ import {
 	isUnapprovedRule,
 	withoutRuleDrafts,
 } from "@tedix/db/schema/memory-fact-policy";
+import type { MemoryFact, NewMemoryFact } from "@tedix/db/schema/memory-facts";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import { getGapStats, listGaps } from "@tedix/db/queries/memory-graph/gaps";
 import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
@@ -16,11 +17,27 @@ import {
 	getOrCreateDomain,
 	listDomains,
 } from "@tedix/db/queries/memory-graph/domains";
-import { ErrorCodes, createError } from "../../orpc";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
 
-import { createGapFact } from "./fact-projection";
+function createGapFact(
+	context: BaseContext,
+	params: Pick<
+		NewMemoryFact,
+		"organizationId" | "domainId" | "content" | "metadata"
+	> & { tediId?: string },
+): Promise<MemoryFact> {
+	return organizationMemoryWriter(context, "memory_graph_gaps_detect").create({
+		...params,
+		id: crypto.randomUUID(),
+		tediId: params.tediId ?? null,
+		factType: "gap",
+		confidence: 0.8,
+		visibility: params.tediId ? "private" : "org",
+		accessCount: 0,
+	});
+}
 
 export // =============================================================================
 // GAPS

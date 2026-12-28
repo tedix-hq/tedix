@@ -4,7 +4,7 @@
  * The canonical per-conversation state of a TEDI belongs to the tedi IDENTITY,
  * not its runtime body. Every tedi is the Agent runtime (the Cloudflare
  * Agents Worker + Durable Object with native Pi facets, `apps/tedi-runtime`). Cognitive state
- * lives in D1 + Cloudflare Agent Memory + Neo4j, not in the runtime body.
+ * lives in Postgres + Neo4j, not in the runtime body.
  *
  * Therefore this contract MUST stay body-neutral: no `@cloudflare/*` /
  * Durable-Object types leak through. The implementation is DO-backed for the

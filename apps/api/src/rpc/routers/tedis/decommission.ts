@@ -4,7 +4,6 @@ import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";
 import {
-	purgeAgentMemoryProfile,
 	purgeResidualManualSteps,
 	type ResidualManualStep,
 	type SchedulesStoppedResult,
@@ -17,10 +16,7 @@ import {
 } from "./delete";
 import { assertPlatformAdminOrServiceBinding } from "./rebind";
 
-export {
-	inspectAgentMemoryProcedure,
-	inventoryTediDeletion,
-} from "./decommission-cleanup";
+export { inventoryTediDeletion } from "./decommission-cleanup";
 
 /** Structured body of a decommission/purge run (minus the caller-stamped id). */
 interface TediDecommissionResult {
@@ -52,7 +48,6 @@ type TediDecommissionStage =
 	| "decommission"
 	| "stop_schedules"
 	| "purge_external_identity"
-	| "purge_agent_memory"
 	| "d1_delete";
 
 /**
@@ -67,8 +62,6 @@ interface TediDecommissionDeps {
 	stopSchedules: () => Promise<SchedulesStoppedResult>;
 	/** Stage 3: tear down the external identity footprint (Descope/FGA/AIH). */
 	purgeExternalIdentity: () => Promise<TediCleanupResult[]>;
-	/** Stage 3: delete the supplemental managed-memory profile. */
-	purgeAgentMemoryProfile: () => Promise<TediCleanupResult>;
 	/** Stage 3: delete the D1 tedis row (cascades tediId-scoped child rows). */
 	deleteRow: () => Promise<void>;
 	/**
@@ -158,9 +151,6 @@ export async function orchestrateTediDecommission(args: {
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					`${failedCleanup.step}: ${failedCleanup.detail ?? "External identity cleanup failed; retry purge"}`,
 				);
-			stage = "purge_agent_memory";
-			const agentMemoryCleanup = await deps.purgeAgentMemoryProfile();
-			result.programmaticCleanups.push(agentMemoryCleanup);
 			stage = "d1_delete";
 			await deps.deleteRow();
 			result.programmaticCleanups.push({
@@ -170,9 +160,7 @@ export async function orchestrateTediDecommission(args: {
 					"Deleted the tedi row and its cascade-owned data: memory_facts and memory_edges, tedi_expertise, knowledge_entries, skill_entries, skill_runs and skill_run_artifacts, tedi_muscle_memory, tedi_rationale_records, tedi_artifacts, tedi_runtime_events, tedi_growth_snapshots, tedi_entrustment_grants, competency_observations, tedi_secrets, tedi_session_states, and tedi_email_* records. Goals remain linked to their projects and Work Items; the deleted tedi is no longer assigned to them. A hard purge is irreversible; `tedis.delete` retires the tedi and keeps its data.",
 			});
 			result.purged = true;
-			result.residualManualSteps.push(
-				...purgeResidualManualSteps(tediId, orgId, agentMemoryCleanup.ok),
-			);
+			result.residualManualSteps.push(...purgeResidualManualSteps(tediId));
 		}
 
 		deps.emitAudit({ status: "completed", result });
@@ -232,7 +220,6 @@ export const decommissionTediProcedure = authedTedisOs.decommission
 				},
 				stopSchedules: () => stopTediSchedules(context, tedi),
 				purgeExternalIdentity: () => purgeTediExternalIdentity(context, tedi),
-				purgeAgentMemoryProfile: () => purgeAgentMemoryProfile(context, tedi),
 				deleteRow: async () => {
 					await deleteTedi(context.db, tedi.id);
 					invalidateKernelContextCache(context, orgId, "tedi.deleted");

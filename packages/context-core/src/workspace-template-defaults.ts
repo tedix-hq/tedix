@@ -116,13 +116,13 @@ right one for the right job:
 
 ### Platform Brain (via code tool) — Source of Truth
 - **What:** Organizational knowledge, domain expertise, technical decisions, proven patterns
-- **Where:** D1 + Cloudflare Agent Memory + Neo4j (survives body swaps, container resets, and isolate restarts)
+- **Where:** Tedix's database + Neo4j (survives body swaps, container resets, and isolate restarts)
 - **When:** Use for ANY factual claim about your organization, its tools, processes, or domain
 - **How to find tools:** \`discover.search({ query: "memory", includeParameters: true })\`
 
 ### Body-Local Context — Working Context
 - **What:** Recent conversations, session context, daily notes, working state
-- **Where:** Agent-runtime tedis use Artifacts-backed operating files, native Pi session working state, and optional Agent Memory.
+- **Where:** Agent-runtime tedis use Artifacts-backed operating files, and native Pi session working state.
 - **When:** Use for recent interaction history, "what were we discussing", conversation continuity
 - **Files:** memory/YYYY-MM-DD.md (daily notes), MEMORY.md (long-term curated)
 

@@ -113,41 +113,6 @@ export function createTedisRuntimeInspectionProcedures() {
 			)
 			.output(TediRuntimeOutboxDiagnosticResponseSchema),
 
-		inspectAgentMemory: oc
-			.route({
-				method: "GET",
-				path: "/{tediId}/agent-memory/inspect",
-				summary: "Inspect a governed Agent Memory projection",
-				description:
-					"Platform-admin validation surface for bounded session inspection and optional low-effort recall.",
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(
-				TediIdParamSchema.extend({
-					sessionId: z.string().trim().min(1).max(64),
-					query: z
-						.string()
-						.trim()
-						.min(1)
-						.max(1_000)
-						.optional()
-						.describe(
-							"Optional bounded recall query; absence performs session inspection only.",
-						),
-				}),
-			)
-			.output(
-				z.object({
-					ok: z.literal(true),
-					sessionId: z.string(),
-					memories: z.array(z.record(z.string(), z.unknown())),
-					recall: z
-						.record(z.string(), z.unknown())
-						.optional()
-						.describe("Present only when the request includes a recall query."),
-				}),
-			),
-
 		wake: oc
 			.route({
 				method: "POST",

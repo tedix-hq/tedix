@@ -357,7 +357,7 @@
 			"app": "tedi-runtime",
 			"key": "k2",
 			"binding": "RUNTIME_DERIVED_EVENTS",
-			"category": "Agent Memory",
+			"category": "Event streams",
 			"reason": "workerd has none for this Cloudflare product",
 			"followUp": "provider"
 		},

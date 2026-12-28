@@ -20,7 +20,6 @@ belongs and the traps that are not visible from the code.
 | Postgres              | Tenant facts, lifecycle, identity, governance, Work Items, decisions                    |
 | R2 / Artifacts        | Large immutable payloads (source snapshots, traces, transcripts) referenced by Postgres |
 | Durable Object SQLite | Private state of one DO/Agent instance; a separate consistency boundary                 |
-| Agent Memory          | Per-tedi semantic recall over eligible Postgres facts; bounded, untrusted               |
 | Neo4j                 | Rebuildable, organization-scoped relationship read model                                |
 
 Workstation checkouts and runtime-local files are scratch, not memory. External
@@ -50,8 +49,8 @@ holds shared platform tables.
   keeps rows so cascades never fire.
 - **Storage purge is explicit and permanent.** The internal
   `organizations.purgeStorage` procedure requires platform authority and an
-  exact `confirmOrganizationId`. It fences Agent Memory, tenant R2 writers
-  and identity-routing KV on platform D1 before cleanup, and installs local
+  exact `confirmOrganizationId`. It fences tenant R2 writers and
+  identity-routing KV on platform D1 before cleanup, and installs local
   log-partition fences that also reject retention backfills. Existing writes
   must finish before cleanup proceeds. An abandoned write intent blocks proof;
   do not clear it without establishing that its executor can no longer write.
@@ -59,8 +58,7 @@ holds shared platform tables.
   including WorkspaceDO receipts. KV v2 registers hashed keys by owner; legacy
   v1 entries must expire before KV cleanup can issue its receipt. Cleanup
   starts two hours after fencing, once writes admitted from isolates'
-  cached fence checks have finished or registered. Agent Memory receipts acknowledge the provider's profile
-  deletion request; the provider performs physical purge asynchronously.
+  cached fence checks have finished or registered.
   Apply platform migrations and logs migration `0023` to every attached logs
   partition, deploy API, workspace objects and tedi runtime, and drain old
   writers before calling purge. The returned `unresolved` entries still block source retirement;

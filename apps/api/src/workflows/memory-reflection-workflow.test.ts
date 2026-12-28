@@ -2,21 +2,8 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { memoryFacts } from "@tedix/db/schema-pg/core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
-	getFactById: vi.fn(),
-}));
-
-vi.mock("../services/organization-storage-write", () => ({
-	organizationStorageWrite: (
-		_organizationId: string,
-		_source: string,
-		write: () => Promise<unknown>,
-	) => write(),
-}));
-
 import type { WorkflowStep } from "cloudflare:workers";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import {
 	recordUnchangedReflection,
 	startCompactionReflection,
@@ -24,7 +11,6 @@ import {
 
 import { reflectionAutoLinkScope } from "./memory-reflection-graph-linking";
 import { lessonDistillationInstanceId } from "./memory-reflection-lessons";
-import { reconcileReflectedMemory } from "./memory-reflection-projection";
 import { MemoryReflectionWorkflow } from "./memory-reflection-workflow";
 
 it("skips ownerless incremental reflection without starting any steps", async () => {
@@ -106,66 +92,6 @@ it("backs off distinct compaction cuts only while the reviewed window is unchang
 	await db.insert(memoryFacts).values({ ...fact, id: "b" });
 	expect((await dispatch("cut-3")).status).toBe("started");
 	expect(workflow.create).toHaveBeenCalledTimes(2);
-});
-
-describe("reflection memory reconciliation", () => {
-	const fact = (id: string, overrides: Record<string, unknown> = {}) => ({
-		id,
-		organizationId: "org-1",
-		tediId: null,
-		memoryScope: "org",
-		usePolicy: "can_use_as_evidence",
-		reviewStatus: "pending",
-		archivedAt: null,
-		validTo: null,
-		content: `Current ${id}`,
-		summary: null,
-		factType: "technical",
-		confidence: 0.7,
-		...overrides,
-	});
-	const step = {
-		do: async (_name: string, _config: unknown, run: () => Promise<unknown>) =>
-			run(),
-	} as unknown as WorkflowStep;
-
-	it("uses fresh lifecycle gates and skips missing or foreign facts", async () => {
-		const rows = new Map([
-			["archived", fact("archived", { archivedAt: "2026-09-14T00:00:00Z" })],
-			["restricted", fact("restricted", { reviewStatus: "restricted" })],
-			[
-				"withheld",
-				fact("withheld", { usePolicy: "do_not_inject_automatically" }),
-			],
-			["foreign", fact("foreign", { organizationId: "org-2" })],
-		]);
-		vi.mocked(getFactById).mockImplementation(
-			async (_db, _scope, id) => rows.get(id) as never,
-		);
-		const remember = vi.fn();
-		const deleteSession = vi.fn(async (_sessionId: string) => {});
-		const getProfile = vi.fn(async (_name: string) => ({
-			remember,
-			deleteSession,
-		}));
-		await reconcileReflectedMemory({
-			step,
-			db: {} as never,
-			binding: { getProfile } as never,
-			organizationId: "org-1",
-			factIds: ["archived", "restricted", "withheld", "foreign", "missing"],
-		});
-		expect(remember).not.toHaveBeenCalled();
-		expect(deleteSession.mock.calls).toEqual([
-			["fact:archived"],
-			["fact:restricted"],
-			["fact:withheld"],
-		]);
-		expect(getProfile).toHaveBeenCalledTimes(3);
-		expect(getProfile.mock.calls.every(([name]) => name === "org-org-1")).toBe(
-			true,
-		);
-	});
 });
 
 describe("reflection graph selection", () => {

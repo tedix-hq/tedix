@@ -28,8 +28,7 @@ export type RetrievalSurface =
 	| "content_search"
 	| "cms_ai_search_index"
 	| "cms_ai_search_query"
-	| "memory_embedding"
-	| "agent_memory_index";
+	| "memory_embedding";
 
 export type RetrievalAdmissionEnv = Parameters<typeof reserveKernelBilling>[0] &
 	Parameters<typeof createProviderUsagePricer>[0] & {

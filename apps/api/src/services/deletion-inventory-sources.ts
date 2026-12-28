@@ -3,10 +3,8 @@ import type {
 	DeletionInventorySourceResult,
 	DeletionInventoryTarget,
 } from "@tedix/api-contract/schemas/deletion-inventory";
-import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention-tables";
 import { D1_ARCHIVE_RECEIPT_FAMILY } from "./d1-retention-archive-receipts";
-import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
 import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
 import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { listRowDependents } from "@tedix/db/queries/row-dependents";
@@ -62,11 +60,6 @@ export function tediStorage(tedis: readonly TediOwner[]): SourceContents {
 				reason: "No retained runtime instance name.",
 			});
 		}
-		targets.push({
-			kind: "agent-memory",
-			tediId,
-			profileName: agentMemoryProfileName(tedi.organizationId, tediId),
-		});
 		for (const prefix of [
 			`${tediId}/`,
 			`tedis/${tediId}/`,
@@ -211,12 +204,7 @@ export async function organizationTediStorage(
 	const tedis = await getTedisByOrganization(db, organizationId, {
 		includeRetired: true,
 	});
-	const storage = tediStorage(tedis.sort((a, b) => a.id.localeCompare(b.id)));
-	storage.targets.unshift({
-		kind: "agent-memory",
-		profileName: agentMemoryOrgProfileName(organizationId),
-	});
-	return storage;
+	return tediStorage(tedis.sort((a, b) => a.id.localeCompare(b.id)));
 }
 
 export function identityRoutingInventory(

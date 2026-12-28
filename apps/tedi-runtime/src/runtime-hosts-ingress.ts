@@ -239,7 +239,6 @@ export function requestHost(parent: AgentTediDO): RuntimeRequestHost {
 		},
 		prepareCompaction: (...args) => parent["prepareCompaction"](...args),
 		runCompaction: (...args) => parent["runCompaction"](...args),
-		agentMemoryProfile: (...args) => parent["agentMemoryProfile"](...args),
 		listSchedules: (...args) => parent.listSchedules(...args),
 		get eventOutbox() {
 			return parent["eventOutbox"];

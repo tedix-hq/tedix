@@ -44,11 +44,6 @@ import {
 	validateRelatedLearnFacts,
 } from "./memory-learn-quality";
 import { authed } from "./policy-operations";
-import {
-	agentMemoryProjectionProfileNames,
-	deleteCanonicalMemoryProjection,
-	reconcileCanonicalMemoryProjection,
-} from "../../../integrations/cloudflare/agent-memory";
 
 export { MEMORY_LEARN_INLINE_JUDGMENT_MS } from "./memory-learn-quality";
 
@@ -121,31 +116,6 @@ export const learn = authed.learn
 				existingByHash.id,
 				1.02,
 			);
-			const reprojection = reconcileCanonicalMemoryProjection(
-				context.env.AGENT_MEMORY,
-				{
-					factId: existingByHash.id,
-					orgId,
-					tediId: existingByHash.tediId,
-					memoryScope: existingByHash.memoryScope,
-					usePolicy: existingByHash.usePolicy,
-					reviewStatus: existingByHash.reviewStatus,
-					archivedAt: existingByHash.archivedAt,
-					validTo: existingByHash.validTo,
-					content: existingByHash.content,
-					summary: existingByHash.summary,
-					factType: existingByHash.factType,
-					confidence: existingByHash.confidence,
-				},
-			).catch((error) => {
-				console.error("[memory.learn] duplicate reprojection failed", {
-					orgId,
-					factId: existingByHash.id,
-					exception: safeExceptionTopology(error),
-				});
-			});
-			if (context.waitUntil) context.waitUntil(reprojection);
-			else await reprojection;
 			return {
 				fact: withoutRuleDrafts(existingByHash),
 				domain: {
@@ -157,7 +127,6 @@ export const learn = authed.learn
 			};
 		}
 
-		// Create the canonical fact in D1 before any managed projection call.
 		const factId = crypto.randomUUID();
 		const usePolicy = resolveUsePolicy(
 			{
@@ -431,45 +400,6 @@ export const learn = authed.learn
 			}
 		}
 
-		// Exact source hashes and topic keys own canonical deduplication. Agent
-		// Memory recall is untrusted and never mutates D1 lifecycle state.
-		const projectionWork = (async () => {
-			for (const existingFact of supersessionTargets) {
-				await deleteCanonicalMemoryProjection(
-					context.env.AGENT_MEMORY,
-					agentMemoryProjectionProfileNames({
-						orgId,
-						tediId: existingFact.tediId,
-						memoryScope: existingFact.memoryScope,
-					}),
-					existingFact.id,
-					orgId,
-				);
-			}
-			await reconcileCanonicalMemoryProjection(context.env.AGENT_MEMORY, {
-				factId,
-				orgId,
-				tediId: factTediId,
-				memoryScope,
-				usePolicy: memoryUsePolicy,
-				reviewStatus: memoryReviewStatus,
-				archivedAt: fact.archivedAt,
-				validTo: fact.validTo,
-				content: fact.content,
-				summary: fact.summary,
-				factType: fact.factType,
-				confidence: fact.confidence,
-			});
-		})();
-		const loggedProjection = projectionWork.catch((error) => {
-			console.error("[memory.learn] Agent Memory projection failed", {
-				orgId,
-				factId,
-				exception: safeExceptionTopology(error),
-			});
-		});
-		if (context.waitUntil) context.waitUntil(loggedProjection);
-		else await loggedProjection;
 		// Advance expertise in the background. D1 triggers project the
 		// resulting expertise row through the durable outbox.
 		if (factTediId) {

@@ -3,10 +3,7 @@ import { tedisContract } from "@tedix/api-contract/contracts/tedis";
 import type { createTedisRuntimeInspectionProcedures } from "@tedix/api-contract/contracts/tedis-runtime-inspection";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { tedisContractRouter } from "../tedis";
-import {
-	decommissionTediProcedure,
-	inspectAgentMemoryProcedure,
-} from "./decommission";
+import { decommissionTediProcedure } from "./decommission";
 import { rebindProcedure } from "./rebind";
 import { inspectRuntimeRecoveryProcedure } from "./recovery-diagnostic";
 
@@ -17,7 +14,6 @@ describe("removed automatic runtime recovery", () => {
 		expect(Object.hasOwn(tedisContract, "recover")).toBe(false);
 		expect(Object.hasOwn(tedisContractRouter, "recover")).toBe(false);
 		const inspectionOperations = [
-			"inspectAgentMemory",
 			"inspectRuntimeRecovery",
 		] as const satisfies readonly (keyof ReturnType<
 			typeof createTedisRuntimeInspectionProcedures
@@ -32,9 +28,6 @@ describe("removed automatic runtime recovery", () => {
 		}
 		expect(tedisContractRouter.rebind).toBe(rebindProcedure);
 		expect(tedisContractRouter.decommission).toBe(decommissionTediProcedure);
-		expect(tedisContractRouter.inspectAgentMemory).toBe(
-			inspectAgentMemoryProcedure,
-		);
 		expect(tedisContractRouter.inspectRuntimeRecovery).toBe(
 			inspectRuntimeRecoveryProcedure,
 		);

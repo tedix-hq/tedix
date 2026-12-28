@@ -55,7 +55,6 @@ import {
 } from "./memory-reflection-consolidation";
 import { linkReflectedFacts } from "./memory-reflection-graph-linking";
 import { dispatchLessonDistillation } from "./memory-reflection-lessons";
-import { reconcileReflectedMemory } from "./memory-reflection-projection";
 import { distillTediCapabilities } from "./tedi-capability-distillation";
 
 interface ReflectionParams {
@@ -212,16 +211,6 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			probationPromoted,
 			probationExpired,
 		} = await consolidateReflectedFacts(step, db, organizationId, tediId);
-
-		// Checkpoint each fact independently so one failed projection
-		// does not replay successful writes. Each retry reads current D1 lifecycle.
-		await reconcileReflectedMemory({
-			step,
-			db,
-			binding: this.env.AGENT_MEMORY,
-			organizationId,
-			factIds: facts.map((fact) => fact.id),
-		});
 
 		// Graph projection and GDS refresh moved to GraphProjectionDrainWorkflow.
 		// Reflection mutates canonical D1 only; the transactional outbox captures

@@ -1201,7 +1201,6 @@ tedis/getStatus	get_tedis_status	read	mcp:tedis.read	mcp:tedis.read	denied	denie
 tedis/getTediCodeExecution	get_tedi_code_execution	read	mcp:tedis.read	mcp:tedis.read	mcp:tedis.read	mcp:tedis.read
 tedis/getWidgetContact	get_widget_contact	read	mcp:tedis.read	mcp:tedis.read	mcp:tedis.read	mcp:tedis.read
 tedis/identifyEmbeddedProviderContact	identify_embedded_provider_contact	write	platform:admin	platform:admin	platform:admin	platform:admin
-tedis/inspectAgentMemory	inspect_agent_memory	read	platform:admin	platform:admin	platform:admin	platform:admin
 tedis/inspectRuntimeOutbox	inspect_runtime_outbox	read	platform:admin	platform:admin	platform:admin	platform:admin
 tedis/inspectRuntimeRecovery	inspect_runtime_recovery	read	platform:admin	platform:admin	platform:admin	platform:admin
 tedis/inventoryDeletion	inventory_tedis_deletion	write	platform:admin	platform:admin	platform:admin	platform:admin

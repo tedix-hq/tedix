@@ -32,11 +32,6 @@ const DeletionInventoryTargetSchema = z.discriminatedUnion("kind", [
 		instanceName: z.string(),
 	}),
 	z.object({
-		kind: z.literal("agent-memory"),
-		tediId: z.string().optional(),
-		profileName: z.string(),
-	}),
-	z.object({
 		kind: z.literal("logs-partition"),
 		partitionId: z.string(),
 		owner: DeletionInventoryOwnerSchema,
@@ -110,7 +105,7 @@ export const OrganizationStoragePurgeResultSchema = z.object({
 	receipts: z.array(
 		z.object({
 			organizationId: z.string(),
-			source: z.enum(["agent-memory", "r2", "logs-db", "kv", "workspace-do"]),
+			source: z.enum(["r2", "logs-db", "kv", "workspace-do"]),
 			target: z.string(),
 			completedAt: z.string(),
 		}),

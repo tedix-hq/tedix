@@ -49,7 +49,6 @@ import {
 import { createTediProcedure } from "./tedis/create";
 import {
 	decommissionTediProcedure,
-	inspectAgentMemoryProcedure,
 	inventoryTediDeletion,
 } from "./tedis/decommission";
 import { deleteTediProcedure } from "./tedis/delete";
@@ -153,7 +152,6 @@ export const tedisContractRouter = tedisOs.router({
 	inspectRuntimeOutbox: inspectRuntimeOutboxProcedure,
 	inspectRuntimeRecovery: inspectRuntimeRecoveryProcedure,
 	checkPrivateDelegationStore: checkPrivateDelegationStoreProcedure,
-	inspectAgentMemory: inspectAgentMemoryProcedure,
 	wake,
 	triggerCronSync: triggerCronSyncProcedure,
 	listSessionStates: listSessionStatesProcedure,

@@ -13,7 +13,6 @@ import {
 	type BrainAuditInput,
 } from "@tedix/db/queries/memory-audit";
 import { tool, type ToolSet } from "ai";
-import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import {
 	computerRepositoryReader,
 	computerRepositoryGitReader,
@@ -154,16 +153,6 @@ export abstract class AgentTediDOToolGroups extends AgentTediDOTurns {
 					input,
 				),
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	private async agentMemoryProfile(): Promise<AgentMemoryProfile | null> {
-		await this.ensureIdentity();
-		const orgId = identityValue(this.state.orgId);
-		const tediId = identityValue(this.state.tediId);
-		if (!orgId || !tediId || !this.env.AGENT_MEMORY) return null;
-		return this.env.AGENT_MEMORY.getProfile(
-			agentMemoryProfileName(orgId, tediId),
 		);
 	}
 

@@ -4,7 +4,6 @@ import {
 	type QueueRow,
 	summarizeQueue,
 } from "./admin-agent-diag";
-import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION } from "./artifacts-contract";
 import { OBJECT_STORE_PREFIX } from "./object-store-tools";
 import type { RuntimeRequestHost } from "./runtime-request-host";
@@ -160,13 +159,6 @@ export async function inspectAgent(
 				prefix: host.state.tediId
 					? `${host.state.tediId}/${OBJECT_STORE_PREFIX}`
 					: null,
-			},
-			agentMemory: {
-				configured: true,
-				profile:
-					host.state.orgId && host.state.tediId
-						? agentMemoryProfileName(host.state.orgId, host.state.tediId)
-						: null,
 			},
 			r2Sql: {
 				configured: Boolean(

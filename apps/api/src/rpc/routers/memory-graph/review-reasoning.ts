@@ -247,9 +247,7 @@ const opine = authed.opine
 		// org + shared read (see isMemorySearchFactEligible).
 		const tediId = input.tediId ?? context.tediId;
 
-		// D1 owns authorization and durable facts. Agent Memory recall is added
-		// by the Tedi runtime as untrusted semantic context, never as an API-side
-		// authorization or persistence decision.
+		// D1 owns authorization and durable facts.
 		const d1Facts = await searchFactsWithVisibility(context.db, {
 			organizationId: orgId,
 			visibilityTediId: tediId,

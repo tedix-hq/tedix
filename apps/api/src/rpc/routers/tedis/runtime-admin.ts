@@ -33,8 +33,6 @@ export async function agentAdminFetch(
 		| "/__admin/schedules/cancel"
 		| "/__admin/schedules/create"
 		| "/__admin/schedules/update"
-		| "/__admin/agent-memory/inspect"
-		| "/__admin/agent-memory/delete-profile"
 		| "/__admin/private-delegation-check"
 		| "/__internal/withhold-billing-figures"
 		| "/__internal/billing-read-counts",

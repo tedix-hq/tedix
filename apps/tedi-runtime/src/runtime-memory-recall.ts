@@ -346,8 +346,8 @@ export async function onRefreshSkillGuidance(
 
 /**
  * Combine the cached governed brain digest with bounded semantic recall from
- * the platform memory API. That API uses Agent Memory only for candidate IDs
- * and returns facts after canonical D1 lifecycle and visibility validation.
+ * the platform memory API. That API returns facts after canonical
+ * lifecycle and visibility validation.
  * Recall starts alongside the digest load and is capped at 2 s; trivial
  * messages skip semantic recall (see `memory-recall.ts`). Preferences and
  * referenced task state are refreshed separately on every ordinary turn.

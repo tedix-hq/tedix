@@ -220,8 +220,7 @@ export interface SweepExpiredProbationFactsResult {
  * Archive probation facts never retrieved (access_count = 0) whose per-fact
  * TTL (`metadata.brainAdmission.ttlDays`, default FACT_PROBATION_TTL_DAYS)
  * has elapsed since creation. Active facts, retrieved facts,
- * already-archived and invalidated facts are never touched. Callers must
- * remove `archivedIds` from active vector recall afterwards.
+ * already-archived and invalidated facts are never touched.
  */
 export async function sweepExpiredProbationFacts(
 	db: DbClient,

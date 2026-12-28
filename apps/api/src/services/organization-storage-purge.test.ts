@@ -11,7 +11,6 @@ import {
 	configureIdentityRoutingCache,
 } from "@tedix/db/identity-routing-cache";
 import { migratedCoreFixture } from "../../test/core-postgres";
-import { projectCanonicalMemory } from "../integrations/cloudflare/agent-memory";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 import { purgeOrganizationStorage } from "./organization-storage-purge";
 import { renderLogsDbSchema } from "../../../../packages/db/scripts/logs-db-schema";
@@ -21,14 +20,6 @@ vi.mock("./deletion-inventory", async (original) => ({
 	...(await original<typeof import("./deletion-inventory")>()),
 	deleteOrganizationWorkspaceDocuments: vi.fn(async () => {}),
 }));
-// Reach the storage fence; the inference gate reads core policy this fixture lacks.
-vi.mock("./managed-agent-memory-admission", () => ({
-	admitManagedAgentMemoryInference: vi.fn(async () => ({
-		executionId: "purge-test-execution",
-	})),
-	settleManagedAgentMemoryInference: vi.fn(async () => {}),
-}));
-
 async function fixture() {
 	const { db, engine, url } = await migratedCoreFixture();
 	await engine.exec(`
@@ -107,7 +98,6 @@ async function fixture() {
 			entries.delete(key);
 		}),
 	};
-	const memory = { getProfile: vi.fn(), deleteProfile: vi.fn(async () => {}) };
 	const context = {
 		db,
 		env: {
@@ -117,7 +107,6 @@ async function fixture() {
 			R2_BUCKET: bucket,
 			TEDI_R2_BUCKET: bucket,
 			IDENTITY_ROUTING_KV: kv,
-			AGENT_MEMORY: memory,
 		},
 	} as unknown as BaseContext;
 	// Fence-check copies hold only a timestamp and expire before the purge's grace ends.
@@ -131,7 +120,6 @@ async function fixture() {
 		objects,
 		kv,
 		cacheEntries,
-		memory,
 		purge: () =>
 			withCoreStore(context.env, () =>
 				purgeOrganizationStorage(context, "purge-org"),
@@ -139,7 +127,7 @@ async function fixture() {
 	};
 }
 
-it("keeps receipts across cleanup failures, fences four stores and preserves another tenant", async () => {
+it("keeps receipts across cleanup failures, fences three stores and preserves another tenant", async () => {
 	const f = await fixture();
 	vi.useFakeTimers({ toFake: ["Date"] });
 	configureIdentityRoutingCache(f.db, f.kv, postgresDeletionLedger(f.db));
@@ -152,24 +140,10 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	await expect(f.purge()).rejects.toThrow(
 		"admitted organization storage writes",
 	);
-	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
+	expect(f.bucket.delete).not.toHaveBeenCalled();
 	// The fill's admission check stays valid in this isolate for two hours.
 	await fencedOrganizationBucket(f.bucket, "purge-org").put();
 	vi.setSystemTime(Date.now() + 7_201_000);
-	await expect(
-		projectCanonicalMemory(
-			f.memory as unknown as AgentMemoryNamespace,
-			"org-purge-org",
-			{
-				orgId: "purge-org",
-				factId: "fact",
-				content: "late",
-				confidence: 1,
-				factType: "fact",
-			},
-		),
-	).rejects.toThrow("purged");
-	expect(f.memory.getProfile).not.toHaveBeenCalled();
 	await expect(
 		fencedOrganizationBucket(f.bucket, "purge-org").put(),
 	).rejects.toThrow("purged");
@@ -213,12 +187,8 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	).toBe(true);
 	const result = await f.purge();
 	expect(new Set(result.receipts.map((row) => row.source))).toEqual(
-		new Set(["agent-memory", "r2", "logs-db", "kv"]),
+		new Set(["r2", "logs-db", "kv"]),
 	);
-	expect(f.memory.deleteProfile.mock.calls.sort()).toEqual([
-		["org-purge-org"],
-		["org-purge-org-tedi-tedi"],
-	]);
 	expect(f.cacheEntries()).toEqual([]);
 	expect([...f.objects.keys()]).toEqual([
 		"os-output-revisions/v1/other-org/one",
@@ -255,6 +225,5 @@ it("does not start removing tenant data while a retained source is unbound", asy
 	await expect(f.purge()).rejects.toThrow(
 		"Missing deletion partition: old-partition",
 	);
-	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
 	expect(f.bucket.delete).not.toHaveBeenCalled();
 });

@@ -7,7 +7,6 @@ const postgresTests = [
 	"src/http/poppy-issuer-routes.test.ts",
 	"src/http/skill-media-log-store.test.ts",
 	"src/integrations/ai-search/content-index.test.ts",
-	"src/integrations/cloudflare/agent-memory.test.ts",
 	"src/jobs/agent-run-supervision.test.ts",
 	"src/jobs/automation-events.test.ts",
 	"src/jobs/commitment-wakes.test.ts",

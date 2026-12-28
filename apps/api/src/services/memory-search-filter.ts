@@ -1,7 +1,14 @@
 import type { FactType } from "@tedix/db/queries/memory-graph/facts";
 import { isUnapprovedRule } from "@tedix/db/schema/memory-fact-policy";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
-import { isCanonicalMemoryReviewAllowed } from "../integrations/cloudflare/agent-memory";
+
+const BLOCKED_REVIEW_STATUSES = new Set([
+	"restricted",
+	"rejected",
+	"superseded",
+	"stale",
+	"disputed",
+]);
 
 export type MemorySearchFactEligibility = {
 	orgId: string;
@@ -37,7 +44,7 @@ export function isMemorySearchFactEligible(
 			Date.parse(expiresAt) <= Date.now())
 	)
 		return false;
-	if (!isCanonicalMemoryReviewAllowed(fact.reviewStatus)) return false;
+	if (BLOCKED_REVIEW_STATUSES.has(fact.reviewStatus ?? "")) return false;
 	// A team rule or learned lesson no one approved yet, whatever its use policy.
 	if (isUnapprovedRule(fact)) return false;
 	if (options.domainId && fact.domainId !== options.domainId) return false;

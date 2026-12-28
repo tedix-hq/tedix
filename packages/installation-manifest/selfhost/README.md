@@ -173,7 +173,7 @@ see the same data.
 ## Left out
 
 `profile-report.json` lists every dropped binding. `provider` entries (Browser,
-Images, Analytics, AI Search, Agent Memory, Artifacts) are the list for the
+Images, Analytics, AI Search, Event streams, Artifacts) are the list for the
 provider adapters. `topology` entries are bindings to Workers outside the core
 set. `platform` entries are workerd gaps (version metadata, Worker identity
 tokens). Each change that is not a drop is in `adjustments`.

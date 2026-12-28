@@ -75,7 +75,7 @@ export async function rankHomeContextCandidates(
 				)
 			: tedis;
 	// One paid judgment covers both oversubscribed memory sections. Keep the
-	// canonical D1/Agent Memory ordering unless finite prompt slots would drop
+	// canonical D1 ordering unless finite prompt slots would drop
 	// candidates; the model can only permute facts that passed D1 hydration and
 	// rationale from this organization's read. A failed/denied judgment keeps
 	// those exact source orders. The recall budget is already resolved above

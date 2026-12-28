@@ -94,13 +94,7 @@ async function purgeWithLedger(
 		);
 	await assertOrganizationStorageDrained(ledger, organizationId);
 	for (const target of inventory.sources.flatMap((source) => source.targets)) {
-		if (target.kind === "agent-memory") {
-			await clean("agent-memory", target.profileName, async () => {
-				if (!context.env.AGENT_MEMORY)
-					throw new Error("Agent Memory binding unavailable");
-				await context.env.AGENT_MEMORY.deleteProfile(target.profileName);
-			});
-		} else if (target.kind === "r2-prefix") {
+		if (target.kind === "r2-prefix") {
 			await clean("r2", `${target.binding}:${target.prefix}`, async () => {
 				// The API's tedi deliverable binding is the runtime's TEDI_STORAGE namespace.
 				const bucket =

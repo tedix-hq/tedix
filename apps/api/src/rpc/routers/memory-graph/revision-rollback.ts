@@ -10,7 +10,6 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
-import { reconcileFactProjection } from "./fact-projection";
 
 async function organizationRevisionFact(
 	context: BaseContext,
@@ -77,19 +76,12 @@ export const rollbackRevision = authed.rollbackRevision
 		);
 		const { actorId: id, actorType: kind } = auditActor(context);
 		try {
-			const revision = await rollbackOrganizationMemoryRevision(
+			return await rollbackOrganizationMemoryRevision(
 				context.db,
 				fact,
 				{ id, kind, organizationId },
 				input.revisionId,
 			);
-			const updated = await getFactById(
-				context.db,
-				{ organizationId },
-				fact.id,
-			);
-			if (updated) await reconcileFactProjection(context, updated);
-			return revision;
 		} catch (error) {
 			if (error instanceof OrganizationMemoryRevisionError)
 				throw createError(error.code, error.message);

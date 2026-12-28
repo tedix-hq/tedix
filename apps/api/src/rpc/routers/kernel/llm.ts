@@ -215,7 +215,6 @@ export interface KernelEnv extends BedrockEnv, LocalModelEnv {
 	MCP_URL?: string;
 	PLATFORM_SERVICE_TOKEN?: string;
 	CORE_STORE?: string;
-	AGENT_MEMORY?: AgentMemoryNamespace;
 	AZURE_OPENAI_RESOURCE?: string;
 	AZURE_OPENAI_BASE_URL?: string;
 	AZURE_CHAT_DEPLOYMENT?: string;

@@ -83,38 +83,6 @@ export function workRetentionSteps({
 					now: scheduledDate,
 					maxBatchesPerOrg: FACT_TTL_SWEEP_HOMEOSTAT_MAX_BATCHES_PER_ORG,
 				});
-				if (probationSweep.archivedIds.length > 0) {
-					const { getFactsByIds } =
-						await import("@tedix/db/queries/memory-graph/facts");
-					const {
-						agentMemoryProjectionProfileNames,
-						deleteCanonicalMemoryProjection,
-					} = await import("../integrations/cloudflare/agent-memory");
-					const archivedFacts = (
-						await Promise.all(
-							Object.keys(probationSweep.perOrg).map((organizationId) =>
-								getFactsByIds(
-									db,
-									{ organizationId },
-									probationSweep.archivedIds,
-								),
-							),
-						)
-					).flat();
-					for (const fact of archivedFacts) {
-						if (Date.now() >= deadlineMs) break;
-						await deleteCanonicalMemoryProjection(
-							env.AGENT_MEMORY,
-							agentMemoryProjectionProfileNames({
-								orgId: fact.organizationId,
-								tediId: fact.tediId,
-								memoryScope: fact.memoryScope,
-							}),
-							fact.id,
-							fact.organizationId,
-						);
-					}
-				}
 				if (probationSweep.archived > 0) {
 					const perOrgSummary = Object.entries(probationSweep.perOrg)
 						.map(([orgId, count]) => `${orgId}=${count}`)

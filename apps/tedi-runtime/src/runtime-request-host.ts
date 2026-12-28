@@ -340,7 +340,6 @@ export interface RuntimeRequestHost {
 		opts?: { keepRecentTokens?: number },
 		acceptedOperationId?: string,
 	) => Promise<CompactionResult | null>;
-	agentMemoryProfile: () => Promise<AgentMemoryProfile | null>;
 	listSchedules: RuntimeAgent["listSchedules"];
 	eventOutbox: RuntimeEventOutbox;
 	getCrystallizationStore: () => DoCrystallizationStateStore;

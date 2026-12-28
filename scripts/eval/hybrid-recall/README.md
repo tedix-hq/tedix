@@ -50,7 +50,7 @@ eligibility still runs on every candidate. Explicit historical clocks and graph
 anchor searches use the full index so the projection cannot hide those facts.
 
 No new binding, variable or ops overlay is needed. The API uses its existing
-Agent Memory and AI bindings. D1 arms wait at most 450 ms and semantic recall
+AI binding. D1 arms wait at most 450 ms and semantic recall
 at most 150 ms within a 750 ms retrieval deadline. Canonical hydration gets at most 300 ms and optional
 reranking at most 100 ms, each capped by the remaining time.
 The runtime's outer 800 ms budget includes transport. An absent FTS table uses

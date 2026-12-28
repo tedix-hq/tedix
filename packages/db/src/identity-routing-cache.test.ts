@@ -295,11 +295,11 @@ describe("deletion ledger", () => {
 			operationId: "operation-one",
 			version: 1,
 		} as const;
-		const result = (status: "recorded" | "retryable", profileName: string) =>
+		const result = (status: "recorded" | "retryable", organizationId: string) =>
 			({
 				source: "kv",
 				status,
-				targets: [{ kind: "agent-memory", profileName }],
+				targets: [{ kind: "identity-routing-kv", organizationId }],
 				unresolved: [],
 			}) as unknown as Parameters<typeof recordDeletionInventorySource>[2];
 		await recordDeletionInventorySource(

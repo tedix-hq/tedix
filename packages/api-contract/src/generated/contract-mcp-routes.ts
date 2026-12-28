@@ -4064,11 +4064,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		retired: true,
 		audience: "platform",
 	},
-	"tedis/inspectAgentMemory": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
 	"tedis/wake": { hidden: true, retired: true, scope: "mcp:tedis.write" },
 	"tedis/triggerCronSync": {
 		hidden: true,

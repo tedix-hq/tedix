@@ -23,11 +23,6 @@ import { withOrg } from "../../org-scope";
 import { resolveMemoryFactReviewUpdates } from "./memory-fact-review";
 import { authed } from "./policy-operations";
 
-import {
-	deleteFactProjection,
-	reconcileFactProjection,
-} from "./fact-projection";
-
 const MAX_CORE_FACTS_PER_DOMAIN = 20;
 
 /** Demote the least recently accessed core fact when the domain is at its cap. */
@@ -134,7 +129,6 @@ const promote = authed.promote
 					context: "Validated tedi evidence promoted into org memory",
 				},
 			);
-			await reconcileFactProjection(context, promoted);
 			if (topicKey) {
 				const currentFacts = await findCurrentFactsByTopicKey(
 					context.db,
@@ -158,7 +152,6 @@ const promote = authed.promote
 						},
 						"supersede",
 					);
-					await deleteFactProjection(context, current);
 					await createEdge(
 						context.db,
 						{ organizationId: orgId },
@@ -208,7 +201,6 @@ const promote = authed.promote
 			{ organizationId: orgId },
 			input.factId,
 		);
-		await reconcileFactProjection(context, updated!);
 		return {
 			fact: withoutRuleDrafts(updated!),
 		};
@@ -260,7 +252,6 @@ const review = authed.review
 			{ organizationId: orgId },
 			input.factId,
 		);
-		await reconcileFactProjection(context, updated!);
 		return {
 			fact: withoutRuleDrafts(updated!),
 		};

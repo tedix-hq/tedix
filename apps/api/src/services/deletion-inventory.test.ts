@@ -152,11 +152,6 @@ it("selects owner namespaces from the workspace, tedi and logs directories", asy
 		instanceName: "original-a",
 	});
 	expect(targets).toContainEqual({
-		kind: "agent-memory",
-		tediId: "tedi-a",
-		profileName: "org-org-a-tedi-tedi-a",
-	});
-	expect(targets).toContainEqual({
 		kind: "logs-partition",
 		partitionId: "verified-partition",
 		owner,

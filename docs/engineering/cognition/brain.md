@@ -10,9 +10,9 @@ title: "Brain and memory"
 
 The brain is a tedi's long-term, attributable memory: compact facts with
 provenance and lifecycle, not a chat archive. D1 is the source of truth; R2
-holds referenced payloads; Cloudflare Agent Memory and Neo4j are rebuildable
-read models. Memory survives runtime replacement, so no runtime-local file,
-SDK Session block, or `agent_memory_*` tool is ever the brain.
+holds referenced payloads; Neo4j is a rebuildable read model. Memory survives
+runtime replacement, so no runtime-local file or SDK Session block is ever the
+brain.
 
 Schema: `packages/db/src/schema/memory-facts.ts`,
 `packages/db/src/schema/memory-edges.ts`, and
@@ -27,7 +27,6 @@ Schema: `packages/db/src/schema/memory-facts.ts`,
 ```text
 producer -> quality envelope -> graph-linkage admission -> memory_learn
   -> D1 fact + edges (+ graph_projection_outbox rows, same batch)
-  -> Agent Memory projection (session fact:{factId}, background)
   -> leased outbox drain -> Neo4j
 ```
 
@@ -73,9 +72,9 @@ probation -> retrieved or validated -> active
           -> stale / low confidence -> archived + recall cleanup
 ```
 
-Invalidated and archived facts stay for audit, leave default recall, and are
-removed from Agent Memory. Unretrieved probation facts auto-archive after their
-TTL (`sweepExpiredProbationFacts`, daily, batched per org).
+Invalidated and archived facts stay for audit and leave default recall.
+Unretrieved probation facts auto-archive after their TTL
+(`sweepExpiredProbationFacts`, daily, batched per org).
 
 `MemoryReflectionWorkflow` runs a daily full per-org sweep and a tedi-scoped
 `recent` pass on session compaction (`apps/api/src/services/compaction-reflection.ts`).
@@ -88,25 +87,8 @@ direct SQL; rejected facts default to `do_not_inject_automatically`.
 
 ## Recall
 
-`apps/api/src/integrations/cloudflare/agent-memory.ts` owns the optional
-projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
-
-- `remember()` classifies and summarizes through Cloudflare's managed inference.
-  Projection runs only when Providers admits Tedix's Workers AI route, residency
-  is unrestricted, and Tedix credits are on. The binding cannot use an
-  organization-owned key or alternate route; policy-read failures skip projection.
-  Each call is also admitted as a Tedix-account retrieval call
-  (`agent_memory_index`): credits are reserved and caps and residency enforced
-  before content is sent, the execution is recorded against the organization
-  with payer `tedix`, and estimated usage settles it (the service reports none,
-  so it is unpriced until a governed rate exists). A refusal skips projection;
-  a call that never started returns its reserved credits.
-- The Workers API `recall()` always synthesizes an answer and has no
-  retrieval-only mode. Callers that need only fact IDs skip it; canonical D1
-  lexical, graph, temporal, and static facts remain available without model
-  egress. If a caller later needs a synthesized answer, it needs a separately
-  admitted model route.
-- Memory search also compares the question with confirmed, team-visible
+- Memory search combines word search with canonical graph, temporal and static
+  facts. It also compares the question with confirmed, team-visible
   memories by meaning, so a question in other words or another language finds
   them. `memory_fact_vectors` keeps one vector per memory; the search that
   first meets a new or edited memory embeds it afterwards. Each embedding call
@@ -119,8 +101,7 @@ projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
   newest first in each, and either side takes the places the other leaves.
 - Recall is untrusted input and cannot authorize actions. Context policy is
   independent of the selected model.
-- **Home** (`assembleHomeContext`) uses canonical D1 facts; it does not call
-  model-backed Agent Memory recall merely to retrieve candidate IDs. Ordinary
+- **Home** (`assembleHomeContext`) uses canonical D1 facts. Ordinary
   tedi turns get org and own-tedi context; authenticated embedded turns get
   session-only context; direct MCP gets only explicit memory calls.
 - A private fact is reachable only by its owning tedi, including in dedup

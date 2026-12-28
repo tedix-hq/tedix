@@ -101,8 +101,7 @@ export const memoryFacts = sqliteTable(
 		sourceUrl: text("source_url"), // If from external source
 		sourceHash: text("source_hash"), // SHA-256 hash of source content at learn time (for change detection)
 
-		// Rebuildable semantic-projection reference. D1 remains canonical;
-		// Cloudflare Agent Memory sessions use the deterministic fact ID.
+		// Always null for new facts: no semantic projection uses it any more.
 		embeddingId: text("embedding_id"),
 
 		// Learning governance

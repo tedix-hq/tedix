@@ -1,8 +1,6 @@
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { type CompactionResult } from "@tedix/tedi-session/session-repo";
-import { handleAgentMemoryProjectionInspect } from "./agent-memory-projection";
-import { handleAgentMemoryProfileDelete } from "./agent-memory-tools";
 import { serializeBrainDigest } from "./brain/brain-digest";
 import { dequeueAgent, inspectAgent } from "./request-admin-diagnostics";
 import { readRuntimeLegacyShapes } from "./request-admin-legacy-shapes";
@@ -294,7 +292,6 @@ export async function manageAgentState(
 		| "unknownRecord"
 		| "listSchedules"
 		| "cronTool"
-		| "agentMemoryProfile"
 		| "env"
 		| "state"
 		| "ctx"
@@ -326,19 +323,6 @@ export async function manageAgentState(
 		);
 	}
 	await host.ensureIdentity(hints);
-	if (url.pathname === "/__admin/agent-memory/inspect") {
-		return handleAgentMemoryProjectionInspect(request, () =>
-			host.agentMemoryProfile(),
-		);
-	}
-	if (url.pathname === "/__admin/agent-memory/delete-profile") {
-		return handleAgentMemoryProfileDelete(
-			request,
-			host.env.AGENT_MEMORY,
-			host.state.orgId!,
-			host.state.tediId!,
-		);
-	}
 	if (url.pathname === "/__admin/agent-diag")
 		return inspectAgent(host, request, url);
 	if (url.pathname === "/__admin/legacy-shapes") {

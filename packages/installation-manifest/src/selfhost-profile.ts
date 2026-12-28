@@ -56,7 +56,7 @@ const PROVIDER_KEYS: Record<string, string> = {
 	images: "Images",
 	analytics_engine_datasets: "Analytics",
 	ai_search_namespaces: "AI Search",
-	k2: "Agent Memory",
+	k2: "Event streams",
 	artifacts: "Artifacts",
 };
 
