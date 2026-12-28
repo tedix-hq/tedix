@@ -377,7 +377,11 @@ export const skillsGetForMcp = authedSkills.getForMcp
 			...input,
 			tediId: input.tediId ?? context.tediId,
 		});
-		if (!entry) return { entry: null };
+		if (!entry)
+			return {
+				entry: null,
+				hint: "No skill matched this lookup for the current caller. Call skills.list_skills_by_org with visibility set to 'org' and retry with the id of an entry whose tediId is null.",
+			};
 		if (
 			entry.lifecycleState === "active" &&
 			entry.id === input.ifActiveRevision?.id &&

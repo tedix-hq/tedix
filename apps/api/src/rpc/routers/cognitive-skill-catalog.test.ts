@@ -312,7 +312,12 @@ describe("skills.getForMcp", () => {
 		const client = tedi();
 		const read = () => client.getForMcp(input);
 		expect(await read()).toEqual({ entry: null, unchanged: true });
-		expect(await tedi(OTHER_TEDI_ID).getForMcp(input)).toEqual({ entry: null });
+		const missing = await client.getForMcp({ slug: "missing-skill" });
+		expect(missing).toEqual({
+			entry: null,
+			hint: expect.stringContaining("skills.list_skills_by_org"),
+		});
+		expect(await tedi(OTHER_TEDI_ID).getForMcp(input)).toEqual(missing);
 
 		await engine.exec(
 			"UPDATE skill_entries SET lifecycle_state = 'archived' WHERE id = 'skill-1'",

@@ -280,6 +280,7 @@ export const skillCatalogProcedures = {
 			z.object({
 				entry: SkillEntrySchema.nullable(),
 				usedBy: SkillUsedBySchema,
+				hint: z.string().optional(),
 				unchanged: z.literal(true).optional(),
 			}),
 		),
