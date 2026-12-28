@@ -18,6 +18,19 @@ import { cn } from "@/lib/utils";
 
 import { Button } from "./button";
 
+function revealSelectedTab(list: HTMLElement) {
+	if (list.scrollWidth <= list.clientWidth) return;
+	const tab = list.querySelector('[role="tab"][aria-selected="true"]');
+	if (!tab) return;
+	const rail = list.getBoundingClientRect();
+	const active = tab.getBoundingClientRect();
+	const inset = parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0;
+	const left = active.left - rail.left - inset;
+	const right = active.right - rail.right + inset;
+	if (left < 0 || right > 0)
+		list.scrollBy({ left: left < 0 ? left : right, behavior: "instant" });
+}
+
 // Touch targets are the only sizing the wrapper adds; heights come from
 // Kumo's `size` prop (base h-9, sm h-6.5) and underline's own rail. The
 // segmented list pads its tabs by 2px, so it grows to 48px for 44px tabs.
@@ -49,18 +62,7 @@ function KumoTabs({
 		const list =
 			groupRef.current?.querySelector<HTMLElement>('[role="tablist"]');
 		if (!list || variant !== "underline") return;
-		const observer = new ResizeObserver(() => {
-			if (list.scrollWidth <= list.clientWidth) return;
-			const tab = list.querySelector('[role="tab"][aria-selected="true"]');
-			if (!tab) return;
-			const rail = list.getBoundingClientRect();
-			const active = tab.getBoundingClientRect();
-			const inset = parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0;
-			const left = active.left - rail.left - inset;
-			const right = active.right - rail.right + inset;
-			if (left < 0 || right > 0)
-				list.scrollBy({ left: left < 0 ? left : right, behavior: "instant" });
-		});
+		const observer = new ResizeObserver(() => revealSelectedTab(list));
 		observer.observe(list);
 		for (const tab of list.querySelectorAll('[role="tab"]'))
 			observer.observe(tab);
@@ -288,8 +290,17 @@ function useTabsOverflow(ref: RefObject<HTMLElement | null>) {
 		const check = () => {
 			setState((current) => nextTabsOverflowState(element, current));
 		};
-		const resizeObserver = new ResizeObserver(check);
-		const mutationObserver = new MutationObserver(check);
+		// Deep links can select a tab beyond the arrows. Reveal it on layout
+		// or selection changes, never in response to a manual scroll.
+		const resizeObserver = new ResizeObserver(() => {
+			revealSelectedTab(element);
+			check();
+		});
+		const mutationObserver = new MutationObserver((records) => {
+			if (records.some((record) => record.attributeName === "aria-selected"))
+				revealSelectedTab(element);
+			check();
+		});
 		resizeObserver.observe(element);
 		mutationObserver.observe(element, {
 			childList: true,
@@ -297,7 +308,7 @@ function useTabsOverflow(ref: RefObject<HTMLElement | null>) {
 			subtree: true,
 			// The selected-tab highlight takes its tab's size through its style.
 			attributes: true,
-			attributeFilter: ["style"],
+			attributeFilter: ["style", "aria-selected"],
 		});
 		element.addEventListener("scroll", check, { passive: true });
 		// The highlight follows its tab's new width a moment after the tab

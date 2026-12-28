@@ -31,9 +31,12 @@ export function installViewportMetrics(): () => void {
 
 	const root = document.documentElement;
 	let frame = 0;
+	let previousHeight = viewport.height;
 
 	const publish = () => {
 		frame = 0;
+		const shrinking = viewport.height < previousHeight;
+		previousHeight = viewport.height;
 		// A pinch zoom (trackpad or touch) magnifies the page: the visual
 		// viewport shrinks to the zoomed-in region while the layout stays put.
 		// Following it would size the shell to that region and cut the page off
@@ -49,10 +52,22 @@ export function installViewportMetrics(): () => void {
 		root.style.setProperty(TOP_PROPERTY, `${offsetTop}px`);
 		// What the keyboard (or any other inset widget) covers at the bottom
 		// edge: the layout viewport minus the visible rectangle above it.
-		root.style.setProperty(
-			BOTTOM_PROPERTY,
-			`${Math.max(0, window.innerHeight - offsetTop - height)}px`,
+		const inset = Math.max(0, window.innerHeight - offsetTop - height);
+		root.style.setProperty(BOTTOM_PROPERTY, `${inset}px`);
+
+		// Work keeps its layout height. Use its extra bottom padding when
+		// the keyboard covers a field, without fighting subsequent scrolling.
+		if (!shrinking || !inset) return;
+		const field = document.activeElement;
+		if (!field?.matches("textarea, input, [contenteditable=true]")) return;
+		const page = field.closest(
+			'.fd-work-shell [data-slot="page"]:not([data-full-height])',
 		);
+		if (!page) return;
+		const bounds = field.getBoundingClientRect();
+		const covered = bounds.bottom - (offsetTop + height);
+		if (covered > 0 && bounds.height < height)
+			page.scrollBy({ top: covered + 12, behavior: "instant" });
 	};
 
 	/*
