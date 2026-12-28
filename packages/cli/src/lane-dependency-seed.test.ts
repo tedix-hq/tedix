@@ -2,8 +2,10 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readlinkSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +29,9 @@ function checkout(name: string, installed: boolean): string {
 	if (installed) {
 		mkdirSync(join(repo, "node_modules/dep"), { recursive: true });
 		writeFileSync(join(repo, "node_modules/dep/index.js"), "");
+		mkdirSync(join(repo, "node_modules/.bun/pkg@1"), { recursive: true });
+		writeFileSync(join(repo, "node_modules/.bun/pkg@1/index.js"), "");
+		symlinkSync(".bun/pkg@1", join(repo, "node_modules/pkg"));
 		mkdirSync(join(repo, "packages/a/node_modules"), { recursive: true });
 	}
 	return repo;
@@ -84,6 +89,9 @@ test.skipIf(process.platform !== "darwin")(
 			clearInterval(timer);
 		}
 		expect(existsSync(join(next, "node_modules/dep/index.js"))).toBe(true);
+		// Cloned piece by piece: store entries arrive and links stay links.
+		expect(readlinkSync(join(next, "node_modules/pkg"))).toBe(".bun/pkg@1");
+		expect(existsSync(join(next, "node_modules/pkg/index.js"))).toBe(true);
 		expect(existsSync(join(nextTemplate, "node_modules"))).toBe(false);
 		expect(ticks).toBeGreaterThan(0);
 	},

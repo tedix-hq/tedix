@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	renameSync,
 	rmSync,
 	statSync,
@@ -32,7 +33,7 @@ export { dependencySeedKey } from "./lane-dependency-seed-discovery";
  * Fresh run worktrees start from a copy-on-write clone of the dependency
  * folders another worktree already installed for the same lockfile, the way
  * worktrunk's `copy-ignored` and Claude Code's `.worktreeinclude` reuse
- * `node_modules`. One `clonefile(2)` per folder replaces tens of thousands of
+ * `node_modules`. One `clonefile(2)` per package replaces tens of thousands of
  * file creations per `bun install`, which fseventsd and every file-system
  * watcher on the Mac would otherwise process. `bun install --frozen-lockfile`
  * still runs afterwards and repairs any difference.
@@ -97,7 +98,7 @@ function takeSpare(seeds: string, key: string, dir: string): boolean {
 	return false;
 }
 
-function clone(source: string, target: string): boolean {
+function cloneEntry(source: string, target: string): boolean {
 	return (
 		darwin?.clonefile(
 			ptr(Buffer.from(`${source}\0`)),
@@ -105,6 +106,29 @@ function clone(source: string, target: string): boolean {
 			CLONE_NOFOLLOW,
 		) === 0
 	);
+}
+
+/**
+ * Clones a dependency folder one package at a time, including each entry of
+ * Bun's `.bun` store. While `clonefile(2)` copies a folder, every rename on the
+ * volume waits for it: one call for this repository's `node_modules` held them
+ * for 6 to 34 s and stalled every runner on the Mac at once. Package by
+ * package the longest wait is about half a second. On failure only whole
+ * packages are missing, which `bun install` adds.
+ */
+function clone(source: string, target: string): boolean {
+	try {
+		mkdirSync(target);
+		return readdirSync(source, { withFileTypes: true }).every((entry) => {
+			const piece = entry.name === ".bun" && entry.isDirectory();
+			return (piece ? clone : cloneEntry)(
+				join(source, entry.name),
+				join(target, entry.name),
+			);
+		});
+	} catch {
+		return false;
+	}
 }
 
 /**
