@@ -12,6 +12,7 @@ import {
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
+import { computers } from "@/lib/this-computer";
 
 export function SupervisionDefaultsSection({
 	policy,
@@ -65,11 +66,11 @@ export function SupervisionDefaultsSection({
 					/>
 				</SettingsRow>
 				<SettingsRow
-					title="Share unassigned tasks across Macs"
-					description="Available Macs can pick up work that hasn’t been assigned. They try the same AI models in the same order."
+					title={`Share unassigned tasks across ${computers}`}
+					description={`Available ${computers} can pick up work that hasn’t been assigned. They try the same AI models in the same order.`}
 				>
 					<Switch
-						aria-label="Share unassigned tasks across Macs"
+						aria-label={`Share unassigned tasks across ${computers}`}
 						checked={Boolean(policy.coordinated)}
 						disabled={!canEdit || busy}
 						onCheckedChange={(checked) =>

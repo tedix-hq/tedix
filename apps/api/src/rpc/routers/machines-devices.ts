@@ -128,11 +128,11 @@ export const revokeDeviceProcedure = machinesOs.revokeDevice
 			deviceId: input.deviceId,
 		});
 		if (!row || row.revokedAt)
-			throw createError(ErrorCodes.NOT_FOUND, "No such linked Mac");
+			throw createError(ErrorCodes.NOT_FOUND, "No such linked computer");
 		if (!person.admin && row.linkedByUserId !== person.userId)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Only the person who linked this Mac, or an owner or admin, may revoke it",
+				"Only the person who linked this computer, or an owner or admin, may revoke it",
 			);
 		const revokedAt = new Date().toISOString();
 		if (
@@ -144,7 +144,7 @@ export const revokeDeviceProcedure = machinesOs.revokeDevice
 				at: revokedAt,
 			}))
 		)
-			throw createError(ErrorCodes.NOT_FOUND, "No such linked Mac");
+			throw createError(ErrorCodes.NOT_FOUND, "No such linked computer");
 		await disconnectMachineDevice(context.env, {
 			orgId,
 			machineName: row.name,

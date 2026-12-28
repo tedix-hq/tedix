@@ -166,7 +166,7 @@ export const machineHandlers: Record<string, (input: never) => unknown> = {
 		const index = LOCAL_LINKED_MACS.findIndex(
 			(device) => device.deviceId === input.deviceId,
 		);
-		if (index < 0) throw new RpcError("NOT_FOUND", "No such linked Mac");
+		if (index < 0) throw new RpcError("NOT_FOUND", "No such linked computer");
 		LOCAL_LINKED_MACS.splice(index, 1);
 		return { deviceId: input.deviceId, revokedAt: new Date().toISOString() };
 	},

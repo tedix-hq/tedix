@@ -12,6 +12,7 @@ import {
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import {
+	computer,
 	DESKTOP_SETUP_LINK,
 	latestMacDownload,
 	MAC_FIRST_OPEN_NOTE,
@@ -76,6 +77,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 						).map((model) => ({ ref: model.ref, label: model.label })),
 						modelRef: preferences?.preferences.conversationModelRef,
 						computer: thisComputer(),
+						computerWord: computer,
 						macSetupLines: MAC_SETUP_LINES,
 						macFirstOpenNote: MAC_FIRST_OPEN_NOTE,
 					},

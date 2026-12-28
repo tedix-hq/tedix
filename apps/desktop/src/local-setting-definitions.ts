@@ -107,6 +107,23 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			],
 		},
 	];
+	/** macOS only: Tedix does not start itself at login on Linux. */
+	const openAtLogin: Setting = {
+		section: "general",
+		title: "Open at login",
+		note:
+			now.openAtLogin === undefined
+				? "Available in the installed app."
+				: "Start Tedix in the menu bar when you log in.",
+		control: [
+			toggle(
+				"Open at login",
+				now.openAtLogin === true,
+				(on) => tedixShell.openAtLogin(on),
+				now.openAtLogin === undefined,
+			),
+		],
+	};
 	return [
 		{
 			section: "general",
@@ -124,22 +141,7 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 				),
 			],
 		},
-		{
-			section: "general",
-			title: "Open at login",
-			note:
-				now.openAtLogin === undefined
-					? "Available in the installed app."
-					: "Start Tedix in the menu bar when you log in.",
-			control: [
-				toggle(
-					"Open at login",
-					now.openAtLogin === true,
-					(on) => tedixShell.openAtLogin(on),
-					now.openAtLogin === undefined,
-				),
-			],
-		},
+		...(computer === "Mac" ? [openAtLogin] : []),
 		{
 			section: "general",
 			title: "Task notifications",

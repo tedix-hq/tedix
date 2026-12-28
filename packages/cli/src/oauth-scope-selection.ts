@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import type { StoredOAuthTokens } from "@modelcontextprotocol/client";
 import {
 	CONSENT_PROTOCOL_SCOPES,
@@ -205,7 +206,7 @@ export function macTasksNotice(
 	return env.TEDIX_DESKTOP_APP === "1" &&
 		granted &&
 		!granted.includes("mcp:work.write")
-		? "This Mac can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent in the app and choose Run tasks on both pages in your browser."
+		? `This ${computer} can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent in the app and choose Run tasks on both pages in your browser.`
 		: undefined;
 }
 

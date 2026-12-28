@@ -285,7 +285,9 @@ function render(animate = false) {
 		const moveOn = kind === "other" || done || computer.state === "choose";
 		screen({
 			title:
-				kind === "desktop-app" ? "Set up this Mac" : "Set up this computer",
+				kind === "desktop-app"
+					? `Set up this ${config.computerWord}`
+					: "Set up this computer",
 			lead: "Let Tedix work with the coding agents on your computer, such as Claude Code and Codex.",
 			body,
 			primaryLabel: moveOn
@@ -295,7 +297,7 @@ function render(animate = false) {
 					: computer.state === "failed"
 						? "Retry"
 						: kind === "desktop-app"
-							? "Set up this Mac"
+							? `Set up this ${config.computerWord}`
 							: "Download the Tedix app for Mac",
 			onPrimary: moveOn ? () => go(step + 1) : () => setUpComputer(),
 			skip: kind !== "other" && !done,

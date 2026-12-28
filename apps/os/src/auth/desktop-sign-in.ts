@@ -110,7 +110,7 @@ export async function handleDesktopCliSignIn(
 	const code = await requestCode(env.API_SERVICE, { cliToken, key });
 	return code
 		? json({ code })
-		: json({ error: "Sign in on this Mac again, then retry." }, 401);
+		: json({ error: "Sign in on this computer again, then retry." }, 401);
 }
 
 /**

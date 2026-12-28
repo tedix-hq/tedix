@@ -261,8 +261,18 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 			server: { deps: { inline: ["@cloudflare/kumo"] } },
 			setupFiles: ["./src/test-setup.ts"],
 			// happy-dom 21 blocks iframe loads by default; widget frame tests need one.
+			// Its browser name holds the host's system, and pages say "computer"
+			// instead of "Mac" on Linux: pin one so CI reads the same text as a Mac.
 			environmentOptions: {
-				happyDOM: { settings: { enableIframePageLoading: true } },
+				happyDOM: {
+					settings: {
+						enableIframePageLoading: true,
+						navigator: {
+							userAgent:
+								"Mozilla/5.0 (X11; Darwin arm64) AppleWebKit/537.36 (KHTML, like Gecko) HappyDOM/21",
+						},
+					},
+				},
 			},
 			// `scripts/**` carries the gate policy suites. This include list replaces
 			// vitest's default glob, so a co-located `scripts/*.test.ts` is invisible

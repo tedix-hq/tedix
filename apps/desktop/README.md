@@ -320,6 +320,8 @@ current the way the Mac app does. It does not replace itself: when
 page, so a Linux release needs no entry in `manifest.json`. Opening the app
 starts the saved runners again and keeps a pause. Open at login is for macOS
 only, so after a restart of the computer the person opens Tedix themselves.
+A right click on the tray icon opens nothing on Linux, so the **Tedix** menu holds
+**Pause Work on This Computer** and **Resume Work on This Computer**.
 
 ## Check the app on a throwaway Mac
 

@@ -32,12 +32,14 @@ export function newChatItem(
 
 export function appMenu({
 	updateItems,
+	runnerItem,
 	openSettings,
 	openSetup,
 	checkThisMac,
 	quitFrom,
 }: {
 	updateItems: MenuItemConstructorOptions[];
+	runnerItem?: MenuItemConstructorOptions;
 	openSettings: () => void;
 	openSetup: () => void;
 	checkThisMac: () => void;
@@ -58,6 +60,7 @@ export function appMenu({
 			},
 			{ label: `Set up this ${computer}…`, click: () => openSetup() },
 			{ label: `Check this ${computer}…`, click: checkThisMac },
+			...(runnerItem ? [runnerItem] : []),
 			{ type: "separator" },
 			...(mac
 				? [

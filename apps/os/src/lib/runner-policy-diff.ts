@@ -9,6 +9,7 @@ import {
 	type TierProviderCell,
 } from "./runner-policy-providers-read";
 import { readTierFallbackRoutes } from "./runner-policy-tiers";
+import { computers } from "./this-computer";
 
 /**
  * Produces plain-English diff lines between two runner policies.
@@ -88,7 +89,7 @@ export function diffRunnerPolicies(
 
 	if (Boolean(previous.coordinated) !== Boolean(next.coordinated)) {
 		lines.push(
-			`Share unassigned tasks across Macs: ${previous.coordinated ? "on" : "off"} → ${next.coordinated ? "on" : "off"}`,
+			`Share unassigned tasks across ${computers}: ${previous.coordinated ? "on" : "off"} → ${next.coordinated ? "on" : "off"}`,
 		);
 	}
 	if (

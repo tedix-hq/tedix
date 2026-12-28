@@ -9,6 +9,7 @@ import {
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { computer } from "./computer";
 import { laneChildEnv } from "./lane-child-env";
 import {
 	configuredLocalServers,
@@ -206,7 +207,7 @@ export async function answerChatTurnWithLocalModel(
 	const unavailable = () => {
 		signal.throwIfAborted();
 		throw new Error(
-			`Start ${name === "lmstudio" ? "LM Studio" : "Ollama"} on this Mac and try again`,
+			`Start ${name === "lmstudio" ? "LM Studio" : "Ollama"} on this ${computer} and try again`,
 		);
 	};
 	if (name === "ollama") {

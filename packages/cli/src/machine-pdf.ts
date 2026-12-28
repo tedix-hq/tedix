@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { laneCommand } from "./lane-command";
 
 // Use the Mac's built-in PDFKit. The validated absolute path is an argument,
@@ -42,7 +43,7 @@ export async function readMacPdf(file: string, maxBuffer: number) {
 			result.stderr.includes("Copying disabled")
 		)
 			throw new Error("This PDF is locked or restricts text extraction.");
-		throw new Error("This Mac could not extract text from the PDF.");
+		throw new Error(`This ${computer} could not extract text from the PDF.`);
 	}
 	if (!result.stdout.trim())
 		throw new Error("This PDF has no readable text. It may need OCR.");

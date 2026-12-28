@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { decodeJwtPayload } from "./jwt-payload";
 import { readConnectSelection } from "./account";
 import { isInheritedConnectSignIn } from "./oauth-tenant";
@@ -53,7 +54,7 @@ export async function runLoginCommand(options: CliOptions) {
 			: null;
 	if (reconnect) {
 		if (!previous?.mcpUrl)
-			throw new Error("This Mac no longer has that saved sign-in.");
+			throw new Error(`This ${computer} no longer has that saved sign-in.`);
 		options.url = previous.mcpUrl;
 		options.urlExplicit = true;
 	}
@@ -249,7 +250,7 @@ export async function runLoginCommand(options: CliOptions) {
 						previous.loginId !== credential.loginId
 					)
 						throw new Error(
-							"Use the same Tedix account to sign in again on this Mac.",
+							`Use the same Tedix account to sign in again on this ${computer}.`,
 						);
 					if (
 						existing &&

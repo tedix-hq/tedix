@@ -1,4 +1,4 @@
-import { computer } from "@/lib/this-computer";
+import { computer, computers } from "@/lib/this-computer";
 import { Laptop } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MachineDevice } from "@tedix/api-contract/schemas/machines";
@@ -44,11 +44,11 @@ export function LinkedMacsSection({ now }: { now: number }) {
 				tone="strong"
 				id="linked-macs-headline"
 			>
-				Linked Macs
+				Linked {computers}
 			</Text>
 			{devices.isError ? (
 				<LoadError
-					title="Linked Macs could not be loaded"
+					title={`Linked ${computers} could not be loaded`}
 					error={devices.error}
 					retryLabel="Try again"
 					retrying={devices.isFetching}
@@ -56,11 +56,11 @@ export function LinkedMacsSection({ now }: { now: number }) {
 				/>
 			) : devices.isPending ? (
 				<div role="status">
-					<Text tone="secondary">Loading linked Macs…</Text>
+					<Text tone="secondary">Loading linked {computers}…</Text>
 				</div>
 			) : (
 				<Surface className="min-w-0 overflow-hidden rounded-lg">
-					<ul className="m-0 list-none p-0" aria-label="Linked Macs">
+					<ul className="m-0 list-none p-0" aria-label={`Linked ${computers}`}>
 						{list.map((device) => (
 							<LinkedMacRow key={device.deviceId} device={device} now={now} />
 						))}

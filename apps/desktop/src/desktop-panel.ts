@@ -157,9 +157,10 @@ export function createDesktopPanel({
 			lastOutput: notes.lastOutput,
 			helpNote: notes.helpNote,
 			busy: notes.busy,
-			openAtLogin: app.isPackaged
-				? app.getLoginItemSettings().openAtLogin
-				: undefined,
+			openAtLogin:
+				process.platform === "darwin" && app.isPackaged
+					? app.getLoginItemSettings().openAtLogin
+					: undefined,
 			taskNotifications: taskPreference !== false,
 			taskNotificationMode:
 				taskPreference === false

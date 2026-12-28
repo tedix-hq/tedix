@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { computer } from "./computer";
 import { awaitingLateReply, credentialLockPath } from "./credential-lock";
 import { readWorkspaceCredentials } from "./credential-store";
 import { loginRecoveryKey } from "./login-recovery";
@@ -54,8 +55,7 @@ export function alertStrandedLogins(
 			const key = loginRecoveryKey(workspace, credential);
 			const marker = join(directory, `login-alert-${key}.json`);
 			if (existsSync(marker)) continue;
-			const message =
-				"Tedix can’t run tasks until you sign in again. Open Tedix on this Mac to reconnect.";
+			const message = `Tedix can’t run tasks until you sign in again. Open Tedix on this ${computer} to reconnect.`;
 			if (!notify(message)) continue;
 			writeFileSync(marker, JSON.stringify({ at: new Date().toISOString() }), {
 				mode: 0o600,

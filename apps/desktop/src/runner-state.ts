@@ -1,4 +1,4 @@
-import { Computer } from "./computer";
+import { Computer, computer } from "./computer";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import type { ChildProcess } from "node:child_process";
 import {
@@ -29,7 +29,10 @@ export const runnerState: {
  * Settings shows Retry only in some states.
  */
 export const RESUME_WORK = `Resume Work on This ${Computer}`;
-export const RESUME_WORK_STEP = `right-click the Tedix icon in the menu bar and choose ${RESUME_WORK}`;
+export const RESUME_WORK_STEP =
+	computer === "Mac"
+		? `right-click the Tedix icon in the menu bar and choose ${RESUME_WORK}`
+		: `open the Tedix menu and choose ${RESUME_WORK}`;
 
 let changed: () => void = () => {};
 

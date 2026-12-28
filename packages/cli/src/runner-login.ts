@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { computer } from "./computer";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { acquireCredentialLock, awaitingLateReply } from "./credential-lock";
@@ -96,8 +97,7 @@ export async function holdForLogin(runner: LoginHost): Promise<boolean> {
 					requestedFrom: { type: "user", id: credential.loginId },
 					metadata: {
 						source: "stored-login-renewal",
-						cardContent:
-							"Open the Tedix app on that Mac and sign in again to keep tasks running.",
+						cardContent: `Open the Tedix app on that ${computer} and sign in again to keep tasks running.`,
 						renewalKey: key,
 						workspace,
 						machine: hostname(),

@@ -6,6 +6,7 @@ import {
 	BrowserCallSchema,
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { computer } from "./computer";
 import type { MachineToolHandler } from "./machine-tool-handlers";
 
 const path = join(homedir(), browserSocketName);
@@ -21,7 +22,7 @@ export function desktopBrowser(organization?: string): MachineToolHandler {
 	return async (request, context) => {
 		if (!desktopBrowserAvailable() || !context?.requestedBy)
 			throw Error(
-				`A Tedi and a running Tedix Desktop on this ${process.platform === "darwin" ? "Mac" : "computer"} are required`,
+				`A Tedi and a running Tedix Desktop on this ${computer} are required`,
 			);
 		const call = BrowserCallSchema.parse({
 			organization,

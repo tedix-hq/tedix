@@ -219,6 +219,8 @@ export function createDesktopMenu({
 		const menu = Menu.buildFromTemplate([
 			appMenu({
 				updateItems: updateItems(true),
+				// Elsewhere the tray icon's menu, which has it on macOS, does not open.
+				runnerItem: computer === "Mac" ? undefined : runnersItem(),
 				openSettings,
 				openSetup,
 				checkThisMac,
@@ -290,7 +292,7 @@ export function createDesktopMenu({
 	}
 
 	/**
-	 * Pause or Resume in the menu bar icon's menu.
+	 * Pause or Resume, in the menu bar icon's menu or, on Linux, the Tedix menu.
 	 */
 	function runnersItem(): MenuItemConstructorOptions {
 		if (isolatedDesktop)

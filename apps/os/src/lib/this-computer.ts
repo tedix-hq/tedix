@@ -22,6 +22,8 @@ export const computer =
 		: "Mac";
 
 export const Computer = computer === "Mac" ? "Mac" : "Computer";
+/** Several of them: "Linked Macs", or "Linked computers" on Linux. */
+export const computers = computer === "Mac" ? "Macs" : "computers";
 
 /** What the desktop app's "Set up this Mac" window does, in three lines. */
 export const MAC_SETUP_LINES = [

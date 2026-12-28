@@ -481,9 +481,9 @@ export function ChatImportApp({
 										</Button>
 									)}
 									<Text role="caption" tone="secondary">
-										For Claude Code or Codex, choose one .jsonl file. On Mac,
-										press ⌘⇧G in the file picker and enter ~/.claude/projects or
-										~/.codex/sessions.
+										{computer === "Mac"
+											? "For Claude Code or Codex, choose one .jsonl file. On Mac, press ⌘⇧G in the file picker and enter ~/.claude/projects or ~/.codex/sessions."
+											: "For Claude Code or Codex, choose one .jsonl file from ~/.claude/projects or ~/.codex/sessions."}
 									</Text>
 									<T3ChatImportHelp />
 								</div>

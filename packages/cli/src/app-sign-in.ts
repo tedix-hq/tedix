@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 
 /** The public key the desktop app made for this sign-in (base64url P-256). */
@@ -38,7 +39,9 @@ export async function appSignIn(
 		auth?.headers.Authorization?.replace(/^Bearer /, "") ||
 		(await auth?.oauthProvider?.tokens())?.access_token;
 	if (!token)
-		throw new Error(loginError ?? "This Mac is not signed in to Tedix.");
+		throw new Error(
+			loginError ?? `This ${computer} is not signed in to Tedix.`,
+		);
 	const response = await fetch(`${origin}/auth/desktop/cli-sign-in`, {
 		method: "POST",
 		headers: {
