@@ -80,7 +80,7 @@ export const TURN_TOOLS: Tool[] = [
 	{
 		name: TRACK_OUTCOMES_TOOL,
 		description:
-			"Save the full checklist for this request. Keep task names unchanged. Evidence is an exact short quote from run_code for done items, a reason for blocked or waiting items, or empty for open items.",
+			"Save the checklist of tool actions for this request. Keep task names unchanged. Evidence is an exact short quote from run_code for done items, a reason for blocked or waiting items, or empty for open items.",
 		parameters: obj({
 			items: arr(
 				obj({

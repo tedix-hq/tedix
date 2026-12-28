@@ -437,11 +437,13 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 					)
 				: null,
 		]);
-		const { history, otherReplyAuthors } = await attributedHistory(
-			scope.organizationId,
-			conversationId,
-			input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
-		);
+		const { history, otherReplyAuthors, outcomeOffsets } =
+			await attributedHistory(
+				scope.organizationId,
+				conversationId,
+				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
+				host.store.get<string[]>(`create-origins:${turnId}`),
+			);
 		const policy = await host.turnPolicy(scope, turnId);
 		const systemPrompt = local
 			? [
@@ -526,6 +528,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			systemPrompt,
 			priorSummary: host.store.get<string>(`compaction:${conversationId}`),
 			history,
+			...(outcomeOffsets.length ? { outcomeOffsets } : {}),
 			imageAttachments: input.imageAttachments,
 			userText:
 				input.actorKind === "user"

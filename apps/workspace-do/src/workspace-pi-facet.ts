@@ -749,11 +749,15 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 					...track!,
 					replay: "safe",
 					execute: async ({ items }) => {
-						const messages = await this.#project(this.#turn().plan);
+						const { plan } = this.#turn();
+						const messages = await this.#project(plan);
+						const linked = (plan.outcomeOffsets ?? []).flatMap(
+							(offset) => plan.history.at(offset) ?? [],
+						);
 						const saved = updateOutcomes(
 							this.ctx.storage.kv.get<Outcome[]>(checklist) ?? [],
 							items as Outcome[],
-							messages,
+							[...linked, ...messages],
 						);
 						this.ctx.storage.kv.put(checklist, saved.items);
 						return {

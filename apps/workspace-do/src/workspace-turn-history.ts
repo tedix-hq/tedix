@@ -94,6 +94,7 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 		organizationId: string,
 		conversationId: string,
 		responder: string | null,
+		origins: readonly string[] = [],
 	) {
 		const rows = turnMessages(conversationId, 200);
 		// The responder of each turn; absent when the turn is unknown.
@@ -127,6 +128,14 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 			]),
 		);
 		return {
+			// Relative to the end so compacting a prefix can only discard evidence.
+			outcomeOffsets: rows.flatMap(({ turnId, message }, i) =>
+				message.role === "toolResult" &&
+				responders.get(turnId) === responder &&
+				origins.includes(turnId)
+					? [i - rows.length]
+					: [],
+			),
 			history: markOtherReplies(rows, (turnId) => {
 				const other = responders.get(turnId);
 				return other === undefined ? null : (names.get(other) ?? null);

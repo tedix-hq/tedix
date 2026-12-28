@@ -368,6 +368,38 @@ test("the 51st reminder in a chat throws and leaves 50 stored reminders", async 
 	});
 });
 
+test("approval reuses evidence from its own request only", async () => {
+	await privateTo(scope, "u1");
+	const { ws, played, chatEvents, decide, finished } = workspaceChat(scope);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	const { conversationId } = await played(
+		"Read the count and check again later.",
+		[
+			{ code: "export default () => 'count-proof-57'" },
+			{
+				code: 'export default env => env.chat.scheduleTask({text:"Check again",delayMinutes:11})',
+			},
+			{ text: "Waiting for approval." },
+		],
+	);
+	const [card] = ofType(await chatEvents(conversationId), "approval.requested");
+	const outcomes = [
+		{ task: "Read the count", status: "done", evidence: "count-proof-57" },
+	];
+	await ws.scriptModel(scope, [{ outcomes }, { text: "Scheduled." }]);
+	const approval = await decide(card!.approvalId);
+	await finished(approval.turnId!, "Scheduled.");
+	const fresh = await played(
+		"Read a new count.",
+		[{ outcomes }, { text: "Done." }, { text: "No new count." }],
+		{ conversationId },
+	);
+	expect((await ws.readTurn(scope, fresh.turnId))?.text).toMatch(
+		/Still open:.*Read the count/s,
+	);
+	expect(await ws.listPersonSchedules(scope, "u1")).toHaveLength(1);
+});
+
 test("an unavailable tedi pauses a one-time task and notifies the chat once", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

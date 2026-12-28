@@ -22,6 +22,8 @@ export interface TurnPlan {
 	systemPrompt: string;
 	priorSummary?: string | null;
 	history: Message[];
+	/** Negative history offsets of tool results from this request's linked turns. */
+	outcomeOffsets?: number[];
 	userText: string;
 	imageAttachments?: WorkspaceImageAttachment[];
 	modelId?: string;
