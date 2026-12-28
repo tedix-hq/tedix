@@ -255,6 +255,16 @@ export async function authorize(
 			return new Response(null, { status: 302, headers });
 		}
 	}
+	if (intent.newForm && !authenticatedSessionToken) {
+		return authorizeThroughCentralLogin(
+			request,
+			intentOwner,
+			intent,
+			false,
+			brokerHostname,
+			osOrigin,
+		);
+	}
 	const brokerRefreshValues = cookieValues(cookieHeader, BROKER_REFRESH_COOKIE);
 	// Without a form result, Descope's cookie counts beside the broker's own.
 	const descopeRefreshValues =

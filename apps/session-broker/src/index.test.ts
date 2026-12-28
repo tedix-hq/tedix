@@ -1161,6 +1161,37 @@ describe("public Worker isolation", () => {
 		expect(callbackCode(accepted)).toBeTruthy();
 	});
 
+	it("opens a new form beside an existing session and signs in the form's user", async () => {
+		const { intentId } = await pendingIntent({ newForm: true });
+		const own = `TEDIX_DSR=${jwt({ exp: now() + 2_400, iat: now(), sub: "user-earlier" })}`;
+		const opened = await authorizeIntent(intentId, { Cookie: own });
+		expect(opened.headers.get("Location")).toContain("/login?intent=");
+		const set = opened.headers.getSetCookie();
+		expect(set.join("\n")).not.toContain("TEDIX_DSR=");
+		const browser = set
+			.find((cookie) => cookie.startsWith("TEDIX_SIGN_IN_BROWSER="))!
+			.split(";")[0]!;
+		const chosen = jwt({ exp: now() + 2_400, iat: now(), sub: "user-chosen" });
+		const { fetchMock, sessionToken } = stubSession(
+			"user-chosen",
+			"refresh-chosen-next",
+			"org_tedix",
+		);
+		const accepted = await authorizeIntent(
+			intentId,
+			{
+				Cookie: `${own}; DSR=${chosen}; ${browser}`,
+				Origin: "https://os.tedix.dev",
+			},
+			{
+				body: new URLSearchParams({ session_token: sessionToken }),
+				method: "POST",
+			},
+		);
+		expect(callbackCode(accepted)).toBeTruthy();
+		expect(cookieHeader(fetchMock.mock.calls[0]!)).toBe(`DSR=${chosen}`);
+	});
+
 	it.each(["session", "logout"] as const)(
 		"physically clears an unexchanged %s grant when its alarm fires",
 		async (kind) => {

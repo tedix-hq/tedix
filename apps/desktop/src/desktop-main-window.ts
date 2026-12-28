@@ -15,6 +15,7 @@ import {
 } from "./desktop-main-window-helpers";
 import type { createRestartOverlay } from "./desktop-restart-overlay";
 import type { createDesktopUpdates } from "./desktop-updates";
+import { emailSignIns } from "./desktop-sign-in-state";
 import type { createWindowNavigation } from "./desktop-window-navigation";
 import { osOrigin, windowState } from "./desktop-window-state";
 import { log } from "./log";
@@ -401,12 +402,14 @@ export function createMainWindow({
 	navigation.configureOsNavigation(view.webContents);
 	view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
 		if (!isMainFrame) return;
+		emailSignIns.opened(url);
 		if (!recoveryReason) lastPage = recoveryPage(url) ?? lastPage;
 		openSetupChecklist(url);
 		taskPageOpened(url);
 	});
 	// Page addresses without anything after `?` or `#`, to trace a sign-in.
 	view.webContents.on("did-navigate", (_event, url, status) => {
+		emailSignIns.opened(url);
 		clearTrayCount();
 		if (status >= 400 && !hang && isOsPage(url)) {
 			lastPage ??= recoveryPage(url);

@@ -256,16 +256,14 @@ export async function handleOsSessionBroker(
 		: host.kind === "tenant"
 			? hostTenantId
 			: null;
+	const prompt =
+		!cli && request.method === "GET" ? url.searchParams.get("prompt") : null;
 	return mounted.start({
 		operation: tenantId ? "issue_session" : "resume_session",
 		redirectPath: redirectPath(url.searchParams.get("redirect_to"), url.origin),
 		request,
-		silent:
-			!cli &&
-			request.method === "GET" &&
-			url.searchParams.get("prompt") === "none"
-				? true
-				: undefined,
+		silent: prompt === "none" ? true : undefined,
+		newForm: prompt === "login" ? true : undefined,
 		tenantId,
 	});
 }

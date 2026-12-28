@@ -104,7 +104,8 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   data folder (`{"enabled": false, "accelerator": "Ctrl+Shift+K"}`).
 - **Sign in with an emailed link.** Start the sign-in in the app and click the
   emailed link as usual. The page that opens in your browser offers to open
-  the Tedix app, and the app window finishes the sign-in.
+  the Tedix app, and the app window finishes the sign-in. Keep the app open
+  until then: it takes only a link it asked for, once, within 10 minutes.
 - **Sign in with Google or Apple.** They do not allow sign-in inside an app
   window, so the app opens your normal browser, also from **Tedix → Sign In
   with Browser**. Sign in there, confirm, and choose **Open the Tedix app**.

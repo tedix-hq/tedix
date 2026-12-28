@@ -65,6 +65,8 @@ export interface SessionBrokerIntent {
 	 * to the product, which shows its own sign-in for this request.
 	 */
 	silent?: true;
+	/** Open the sign-in form even when this browser has a session. */
+	newForm?: true;
 	redirectPath: string;
 	stateHash: string;
 	surface: SessionBrokerSurface;
@@ -511,6 +513,17 @@ export function assertSessionBrokerIntent(
 				value.operation !== "resume_session"))
 	) {
 		fail("INVALID_OPERATION", "Invalid silent OS intent");
+	}
+	if (
+		value.newForm !== undefined &&
+		(value.newForm !== true ||
+			value.silent ||
+			value.renewalSubject !== undefined ||
+			value.surface !== "os" ||
+			(value.operation !== "issue_session" &&
+				value.operation !== "resume_session"))
+	) {
+		fail("INVALID_OPERATION", "Invalid OS sign-in form intent");
 	}
 	assertOpaqueReference(value.intentId, "INVALID_INTENT_ID");
 	assertSessionBrokerStateHash(value.stateHash);

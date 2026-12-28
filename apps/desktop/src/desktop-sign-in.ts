@@ -21,12 +21,13 @@ import {
 	appSignInFromStatus,
 	type BrowserSignIn,
 	browserSignInPage,
-	isTedixPage,
+	emailSignIns,
 	newBrowserSignIn,
 	openSignInCode,
 	SIGN_IN_WAIT_MS,
 	type SessionStatus,
 	signInFinishPage,
+	signInStartPage,
 } from "./desktop-sign-in-state";
 
 /** A missing, unreadable or malformed file is no sign-in waiting. */
@@ -253,14 +254,18 @@ export function createDesktopSignIn({
 		}
 		rmSync(browserSignInFile(), { force: true });
 		log("sign-in: code opened, loading the finish page");
-		// The page signs in a moment after it loads.
-		setTimeout(() => void readAppSignIn(), 4000);
-		const finish = signInFinishPage(
-			pending.origin ?? osOrigin(),
-			token,
-			Date.now(),
-		);
 		try {
+			await view.webContents.loadURL(
+				signInStartPage(pending.origin ?? osOrigin()),
+			);
+			const finish = signInFinishPage(
+				view.webContents.getURL(),
+				token,
+				Date.now(),
+			);
+			if (!finish) throw new Error("No sign-in form");
+			// The page signs in a moment after it loads.
+			setTimeout(() => void readAppSignIn(), 4000);
 			await view.webContents.loadURL(finish);
 		} catch (error) {
 			// The page moving on before it finished loading is the sign-in working.
@@ -327,8 +332,15 @@ export function createDesktopSignIn({
 			return;
 		}
 		const link = target.searchParams.get("link") ?? "";
-		if (!isTedixPage(link))
-			return log("link: ignored, not a Tedix sign-in link");
+		const answer = emailSignIns.accept(link);
+		if (answer !== "accepted") {
+			log(`link: emailed sign-in link refused (${answer})`);
+			if (appSignIn.state === "in") return;
+			return void signInFailed(
+				"emailed link refused",
+				"This app did not ask for that sign-in link, or the link is too old or already used.",
+			);
+		}
 		log("link: emailed sign-in link received");
 		showMain();
 		finishSignIn(link);

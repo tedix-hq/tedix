@@ -33,6 +33,7 @@ export interface ProductSessionBrokerOptions {
 export interface StartProductSessionBrokerInput extends ProductSessionBrokerOptions {
 	renewalSubject?: string;
 	silent?: true;
+	newForm?: true;
 	operation: SessionBrokerOperation;
 	redirectPath: string;
 	request: Request;
@@ -114,6 +115,7 @@ export async function startProductSessionBroker(
 		operation: input.operation,
 		...(input.renewalSubject && { renewalSubject: input.renewalSubject }),
 		...(input.silent && { silent: input.silent }),
+		...(input.newForm && { newForm: input.newForm }),
 		redirectPath,
 		stateHash: await stateHash(state),
 		targetOrigin,

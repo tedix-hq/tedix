@@ -57,6 +57,8 @@ function FinishDesktopSignIn({ token }: { token: string }) {
 	useEffect(() => {
 		if (started.current) return;
 		started.current = true;
+		// The app names the sign-in it started; older apps do not.
+		const intent = resolveProductLoginIntent(window.location.href);
 		// The token must not stay in the address or the history.
 		window.history.replaceState(null, "", "/login");
 		void descope.magicLink.verify(token).then(
@@ -67,7 +69,8 @@ function FinishDesktopSignIn({ token }: { token: string }) {
 				// does. Without it the broker picks from the cookies this window
 				// already holds, and an earlier account in the app can win.
 				postSessionTokenForm(
-					buildBrokerStartPath("/auth/session-broker", { redirectTo: "/" }),
+					intent?.authorizeUrl ??
+						buildBrokerStartPath("/auth/session-broker", { redirectTo: "/" }),
 					sessionJwt,
 				);
 			},

@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { Menu, shell } from "electron";
 import { recentChats } from "./recent-chats";
+import { isSignInFinish } from "./desktop-sign-in-state";
 import { osOrigin, tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import {
@@ -34,6 +35,10 @@ export function createWindowNavigation({
 	signIn: () => Promise<void>;
 }) {
 	function leaveOsForBrowser(event: Electron.Event, url: string): void {
+		if (isSignInFinish(url)) {
+			log("page: sign-in step refused, not opened by this app");
+			return event.preventDefault();
+		}
 		if (mainPageAllowed(url)) return;
 		event.preventDefault();
 		if (url.startsWith("tedix:")) openAppLink(url);
@@ -148,7 +153,9 @@ export function createWindowNavigation({
 	/** Editors and other sites belong in the browser, outside the OS view. */
 	function configureWindowOpen(contents: Electron.WebContents): void {
 		contents.setWindowOpenHandler(({ url }) => {
-			if (url.startsWith("tedix:")) openAppLink(url);
+			if (isSignInFinish(url))
+				log("page: sign-in step refused, not opened by this app");
+			else if (url.startsWith("tedix:")) openAppLink(url);
 			else if (refusesAppWindows(url)) void signIn();
 			else if (isOsPage(url)) void contents.loadURL(url);
 			else if (/^https?:/.test(url)) void shell.openExternal(url);

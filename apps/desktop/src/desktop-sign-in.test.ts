@@ -33,7 +33,52 @@ mock.module("electron", () => ({
 
 const { readBrowserSignIn, writeBrowserSignIn } =
 	await import("./desktop-sign-in");
-const { appSignInFromStatus } = await import("./desktop-sign-in-state");
+const {
+	appSignInFromStatus,
+	createEmailSignIns,
+	isSignInFinish,
+	signInFinishPage,
+} = await import("./desktop-sign-in-state");
+
+test("an emailed link finishes only a form this app opened, in time and once", () => {
+	let time = 0;
+	const signIns = createEmailSignIns(() => time);
+	const form = "https://os.tedix.dev/login?intent=asked";
+	const link = `${form}&descope-login-flow=x&t=one`;
+	expect(signIns.accept(link)).toBe("not asked for");
+	signIns.opened(form);
+	for (const other of [
+		"https://os.tedix.dev/login?intent=other&t=one",
+		"https://os.tedix.dev/login?t=one",
+		"https://docs.tedix.dev/login?intent=asked&t=one",
+		"https://os.tedix.dev/chat?intent=asked&t=one",
+		`${link}&intent=other`,
+		`${link}#desktop-sign-in=token`,
+	])
+		expect(signIns.accept(other)).toBe("not asked for");
+	expect(signIns.accept(link)).toBe("accepted");
+	expect(signIns.accept(link)).toBe("used");
+	// Asking again on the same form sends a new link.
+	expect(signIns.accept(`${form}&t=two`)).toBe("accepted");
+	time = 10 * 60_000 + 1;
+	expect(signIns.accept(`${form}&t=three`)).toBe("expired");
+});
+
+test("the finish step names the form the app opened, and pages cannot open it", () => {
+	const finish = signInFinishPage(
+		"https://os.tedix.dev/login?intent=asked",
+		"token",
+		1,
+	);
+	expect(finish).toBe(
+		"https://os.tedix.dev/login?intent=asked&attempt=1#desktop-sign-in=token",
+	);
+	expect(isSignInFinish(finish!)).toBe(true);
+	expect(isSignInFinish("https://os.tedix.dev/login?intent=asked")).toBe(false);
+	expect(
+		signInFinishPage("https://os.tedix.dev/chat", "token", 1),
+	).toBeUndefined();
+});
 
 test("the sign-in file is owner-only even when it existed wider, and no temp file stays", () => {
 	const file = join(folder, "browser-sign-in.json");

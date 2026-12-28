@@ -73,17 +73,79 @@ export function browserSignInPage(
 	return page.href;
 }
 
+/** Opens a new sign-in form for the app's own window, signed in or not. */
+export function signInStartPage(origin: string): string {
+	const start = new URL("/auth/session-broker/start", origin);
+	start.searchParams.set("prompt", "login");
+	start.searchParams.set("redirect_to", "/");
+	return start.href;
+}
+
+/** A sign-in form page of Tedix OS, with the request it belongs to. */
+function signInForm(url: string): { page: URL; request: string } | undefined {
+	const page = URL.parse(url);
+	const requests = page?.searchParams.getAll("intent") ?? [];
+	if (
+		!page ||
+		!isTedixPage(url) ||
+		page.pathname !== "/login" ||
+		requests.length !== 1 ||
+		!requests[0]
+	)
+		return undefined;
+	return { page, request: `${page.origin} ${requests[0]}` };
+}
+
+/** How long Tedix OS keeps a sign-in form's request. */
+const EMAIL_SIGN_IN_MS = 10 * 60_000;
+
 /**
- * The page that signs the view in with the one-time token. The changing value
- * makes this a full page load even when the view is already on `/login`; a
- * change of only the part after `#` loads nothing.
+ * The sign-in forms this app's window opened. An emailed link finishes here
+ * only when it answers one of them, in time and once.
+ */
+export function createEmailSignIns(now: () => number = Date.now) {
+	const opened = new Map<string, number>();
+	const used = new Set<string>();
+	return {
+		opened(url: string): void {
+			const form = signInForm(url);
+			if (form && !opened.has(form.request)) opened.set(form.request, now());
+		},
+		accept(link: string): "accepted" | "not asked for" | "expired" | "used" {
+			const form = signInForm(link);
+			const since = form && opened.get(form.request);
+			const code = form?.page.searchParams.get("t");
+			if (since === undefined || !code || form?.page.hash)
+				return "not asked for";
+			if (now() - since > EMAIL_SIGN_IN_MS) return "expired";
+			if (used.has(code)) return "used";
+			used.add(code);
+			return "accepted";
+		},
+	};
+}
+
+export const emailSignIns = createEmailSignIns();
+
+/** A finish step in an address; only this app's own code loads one. */
+export function isSignInFinish(url: string): boolean {
+	return new URLSearchParams(URL.parse(url)?.hash.slice(1)).has(
+		"desktop-sign-in",
+	);
+}
+
+/**
+ * The page that signs the view in with the one-time token, on the form the
+ * app just opened. The changing value makes this a full page load; a change of
+ * only the part after `#` loads nothing.
  */
 export function signInFinishPage(
-	origin: string,
+	form: string,
 	token: string,
 	attempt: number,
-): string {
-	const finish = new URL("/login", origin);
+): string | undefined {
+	const finish = signInForm(form)?.page;
+	if (!finish) return undefined;
 	finish.searchParams.set("attempt", String(attempt));
 	finish.hash = new URLSearchParams({ "desktop-sign-in": token }).toString();
 	return finish.href;
