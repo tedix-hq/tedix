@@ -66,6 +66,7 @@ export function AttentionBoard({
 	previousVisitAt?: string | null;
 }) {
 	const [now, setNow] = useState(Date.now);
+	const [showAllStalls, setShowAllStalls] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [focus, setFocus] = useState(layout.focusToday);
 	const [contributor, setContributor] = useState<string | null>(null);
@@ -117,21 +118,38 @@ export function AttentionBoard({
 					<CardTitle>{ATTENTION_COPY.stalled}</CardTitle>
 				</CardHeader>
 				<CardContent className="grid min-w-0 gap-3">
-					{(data.stalls ?? []).slice(0, 10).map((stall) => (
-						<div key={stall.scopeId} className="min-w-0 space-y-1 break-words">
-							<Link href={stall.href}>
-								{stall.name}: {stall.reason}
-							</Link>
-							<Text role="label" tone="secondary">
-								{attentionCopy("resumeRequested", {
-									cause: stall.cause,
-									duration: duration(
-										now - attentionTimestamp(stall.requestedAt),
-									),
-								})}
-							</Text>
-						</div>
-					))}
+					{data.stalls
+						?.slice(0, showAllStalls ? undefined : 10)
+						.map((stall) => (
+							<div
+								key={stall.scopeId}
+								className="min-w-0 space-y-1 break-words"
+							>
+								<Link href={stall.href}>
+									{stall.name}: {stall.reason}
+								</Link>
+								<Text role="label" tone="secondary">
+									{attentionCopy("resumeRequested", {
+										cause: stall.cause,
+										duration: duration(
+											now - attentionTimestamp(stall.requestedAt),
+										),
+									})}
+								</Text>
+							</div>
+						))}
+					{data.stalls && data.stalls.length > 10 && (
+						<Button
+							variant="secondary"
+							size="sm"
+							aria-expanded={showAllStalls}
+							onClick={() => setShowAllStalls(!showAllStalls)}
+						>
+							{showAllStalls
+								? "Show fewer recoveries"
+								: `Show ${data.stalls.length - 10} more`}
+						</Button>
+					)}
 					{data.stalls === undefined ? (
 						<Text tone="secondary">{ATTENTION_COPY.recoveryPending}</Text>
 					) : !data.stalls.length ? (
