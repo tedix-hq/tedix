@@ -66,11 +66,15 @@ export function buildCreditConsumptionStatements(
 	// Wallet flushes and direct settlements share one allowance. Take the
 	// organization lock in a separate statement so the next statement sees
 	// the preceding batch's committed spend under Postgres READ COMMITTED.
-	const lockAccount = db
+	const accountQuery = db
 		.select({ id: billingAccounts.organizationId })
 		.from(billingAccounts)
-		.where(eq(billingAccounts.organizationId, input.organizationId))
-		.for("no key update");
+		.where(eq(billingAccounts.organizationId, input.organizationId));
+	const lockAccount = (
+		accountQuery as typeof accountQuery & {
+			for(strength: "no key update"): typeof accountQuery;
+		}
+	).for("no key update");
 	// A late wallet flush can belong to a prior period.
 	const periodTotal = (
 		column:
