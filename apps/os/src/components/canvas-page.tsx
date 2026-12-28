@@ -3,6 +3,7 @@ import "./output-views.css";
 import { lazy, Suspense, type CSSProperties } from "react";
 import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { KeepAliveProvider } from "@/components/keep-alive";
+import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
 import { Progress } from "@/components/kumo/progress";
 import { UnreadFilesContext } from "@/components/unread-badge";
@@ -65,6 +66,21 @@ export function CanvasPage({
 		rail,
 		sideChatSheet,
 	} = useCanvasPageState(requestedWorkspaceId);
+
+	// Without the first read there is no chat or side panel to offer recovery.
+	const { workspaceDetail } = stage;
+	if (workspaceDetail.isError && !workspaceDetail.data) {
+		return (
+			<Page>
+				<LoadError
+					title="Workspace is unavailable"
+					error={workspaceDetail.error}
+					onRetry={() => void workspaceDetail.refetch()}
+					retrying={workspaceDetail.isFetching}
+				/>
+			</Page>
+		);
+	}
 
 	// Until the list names the chat, its tedi is unknown, not the default one.
 	const openConversation = chat.conversationListOpen

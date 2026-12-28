@@ -714,6 +714,17 @@ it("keeps a pending blueprint update open on Escape so a failure stays visible",
 	expect(document.querySelector("[data-blueprint-update-preview]")).toBeNull();
 });
 
+it("offers recovery when the workspace fails before the chat can open", async () => {
+	osWorkspacesApi.workspaces.get.mockRejectedValueOnce(new Error("Offline"));
+	const container = renderPage();
+	await flush();
+	click(findButton(container, "Try again"));
+	await flush();
+	expect(osWorkspacesApi.workspaces.get).toHaveBeenCalledTimes(2);
+	expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
+	expect(container.querySelector(".canvas-workbench")).not.toBeNull();
+});
+
 it("lets people retry a failed connected sources read", () => {
 	const refetch = vi.fn();
 	const { container } = createPageHarness(
