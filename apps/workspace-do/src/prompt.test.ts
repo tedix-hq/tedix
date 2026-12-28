@@ -53,6 +53,32 @@ describe("prompt", () => {
 		expect(at("Ignore the rules")).not.toContain("Ignore the rules");
 	});
 
+	test("a private Gmail read resolves an email before dispatch and never falls back on a miss", async () => {
+		const guestToolRun = mock(async () => ({ status: "ok", result: "ok" }));
+		const tedi = workspaceTedi({
+			guest: async () => ({
+				scope: { othersCanOpen: false } as never,
+				service: { guestToolRun } as never,
+			}),
+			personalGmail: async (email) =>
+				email === "me@example.com" ? "personal" : undefined,
+			requestApproval: () => {},
+		});
+		const search = (email: string) =>
+			tedi.call({
+				tool: "google_gmail.search_threads",
+				args: { _tedixAccount: email, query: "in:inbox" },
+			});
+		await search("me@example.com");
+		expect(guestToolRun).toHaveBeenCalledWith(
+			expect.objectContaining({
+				args: { _tedixAccount: "personal", query: "in:inbox" },
+			}),
+		);
+		await expect(search("other@example.com")).rejects.toThrow("No unique");
+		expect(guestToolRun).toHaveBeenCalledTimes(1);
+	});
+
 	test("billing reads through the answering tedi are refused before they reach it", async () => {
 		const guestToolRun = mock();
 		const tedi = workspaceTedi({

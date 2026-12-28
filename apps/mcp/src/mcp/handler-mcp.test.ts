@@ -119,16 +119,22 @@ describe("ToolHandler MCP transport", () => {
 					json: Record<string, unknown>;
 				};
 				const id = json.connectionInstanceId;
-				expect(json).toMatchObject({
-					providerId: "google-gmail",
-					organizationId: "org_1",
-					userId: "alice",
-					scope: "user",
-					delegatedToolUse: { arguments: { query: "in:inbox" } },
-				});
-				expect(json.requireExactAccount).toBe(
-					id === primary ? undefined : true,
-				);
+				if (json.tediId) {
+					expect(request.headers.get(WORKSPACE_VIEWER_HEADER)).toBe("signed");
+					expect(id).toBe(secondary);
+					expect(json.scope).toBe("user");
+				} else {
+					expect(json).toMatchObject({
+						providerId: "google-gmail",
+						organizationId: "org_1",
+						userId: "alice",
+						scope: "user",
+						delegatedToolUse: { arguments: { query: "in:inbox" } },
+					});
+					expect(json.requireExactAccount).toBe(
+						id === primary ? undefined : true,
+					);
+				}
 				return Response.json({
 					json: {
 						accessToken: id === secondary ? "secondary-token" : "primary-token",
@@ -146,7 +152,7 @@ describe("ToolHandler MCP transport", () => {
 		const context = () => {
 			const ctx = mcpCtx({
 				transport: "mcp",
-				mcpServerUrl: "https://provider.example/mcp",
+				mcpServerUrl: "https://gmailmcp.googleapis.com/mcp/v1",
 				mcpToolName: "search_threads",
 				_aggregateConnectionInstanceId: primary,
 				_aggregateAccountSelectable: true,
@@ -187,7 +193,26 @@ describe("ToolHandler MCP transport", () => {
 				status: 200,
 				credentialReceipt: { connectionInstanceId: primary },
 			});
+			const chat = context();
+			chat.callerIdentity = {
+				authType: "tedi",
+				tediId: "cto",
+				organizationId: "org_1",
+			};
+			const selected = { ...query, _tedixAccount: secondary };
+			expect(await handler.execute(selected, chat)).toMatchObject({
+				status: 403,
+			});
+			chat.requestMeta = { [WORKSPACE_VIEWER_META_KEY]: "signed" };
+			expect(await handler.execute(selected, chat)).toMatchObject({
+				status: 200,
+				credentialReceipt: { connectionInstanceId: secondary },
+			});
 			const calls = upstream.mock.calls.length;
+			chat.config.auth!.credentialScope = "tenant";
+			expect(await handler.execute(selected, chat)).toMatchObject({
+				status: 403,
+			});
 			expect(
 				await handler.execute(
 					{ ...query, _tedixAccount: unavailable },
@@ -214,6 +239,7 @@ describe("ToolHandler MCP transport", () => {
 			).toEqual([
 				{ args: query, token: "Bearer secondary-token" },
 				{ args: query, token: "Bearer primary-token" },
+				{ args: query, token: "Bearer secondary-token" },
 			]);
 		} finally {
 			vi.unstubAllGlobals();

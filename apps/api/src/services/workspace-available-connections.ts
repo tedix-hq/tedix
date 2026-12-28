@@ -39,9 +39,13 @@ export async function requireConnectionSender(
 export async function discoverWorkspaceConnections(
 	context: BaseContext,
 	providerId?: string,
+	personalEmail?: string,
 ): Promise<AvailableWorkspaceConnection[]> {
+	const scopes = personalEmail
+		? (["personal"] as const)
+		: (["organization", "personal"] as const);
 	const inventories = await Promise.all(
-		(["organization", "personal"] as const).map((scope) =>
+		scopes.map((scope) =>
 			readConnectionsOverview(context, {
 				scope,
 				status: "all",
@@ -57,6 +61,12 @@ export async function discoverWorkspaceConnections(
 	return Promise.all(
 		inventories
 			.flatMap((inventory) => inventory.rows)
+			.filter(
+				(row) =>
+					!personalEmail ||
+					(row.scope === "user" &&
+						row.accountEmail?.toLowerCase() === personalEmail.toLowerCase()),
+			)
 			.map(async (row) => {
 				const connected =
 					row.accountState === "present" &&
@@ -121,5 +131,9 @@ export async function readAvailableWorkspaceConnections(
 		iss: "workspace-service",
 		exp: Math.floor(Date.now() / 1000) + 60,
 	};
-	return discoverWorkspaceConnections(context, request.providerId);
+	return discoverWorkspaceConnections(
+		context,
+		request.providerId,
+		request.personalEmail,
+	);
 }

@@ -1,4 +1,9 @@
+import {
+	GMAIL_PRIVATE_READ_ENDPOINT,
+	reviewedPersonalResourceReadScopes,
+} from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { WORKSPACE_VIEWER_META_KEY } from "@tedix/auth/workspace-viewer-token";
 import { readConnectionRecovery } from "@tedix/mcp-shared/tool-result";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
@@ -63,12 +68,29 @@ export class ToolHandler {
 		}
 		if (requestedConnectionInstanceId) {
 			const caller = ctx.callerIdentity;
+			// User scope prevents organization fallback. Without a verified private
+			// sender the API denies access after checking the proof and ownership.
+			const chatRead =
+				caller?.tediId &&
+				(caller.authType === "tedi" || caller.authType === "service") &&
+				typeof ctx.requestMeta?.[WORKSPACE_VIEWER_META_KEY] === "string" &&
+				config.transport === "mcp" &&
+				config.mcpServerUrl === GMAIL_PRIVATE_READ_ENDPOINT &&
+				config.auth?.connectionId === "google-gmail" &&
+				(config.auth.credentialScope ?? config.auth.scope) === "user" &&
+				reviewedPersonalResourceReadScopes(
+					config.auth.connectionId,
+					config.mcpToolName,
+				);
+			const direct =
+				caller &&
+				!caller.tediId &&
+				["oauth", "user", "external_agent"].includes(caller.authType);
 			if (
 				!connectorAccountSelectionAvailable(config) ||
 				!caller ||
-				!["oauth", "user", "external_agent"].includes(caller.authType) ||
-				caller.tediId ||
-				caller.skillRunId
+				caller.skillRunId ||
+				(!direct && !chatRead)
 			)
 				return {
 					status: 403,

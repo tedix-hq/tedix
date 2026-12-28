@@ -24,6 +24,7 @@ export const WorkspaceConnectionDiscoveryInputSchema = z.strictObject({
 	workspaceId: z.string().min(1),
 	userId: z.string().min(1),
 	providerId: z.string().min(1).optional(),
+	personalEmail: z.email().optional(),
 });
 export type WorkspaceConnectionDiscoveryInput = z.infer<
 	typeof WorkspaceConnectionDiscoveryInputSchema

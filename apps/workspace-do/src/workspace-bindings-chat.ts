@@ -147,6 +147,23 @@ export function workspaceChatBindingDeps(
 			accountActor && started?.tedi_id
 				? workspaceTedi({
 						guest: () => host.guestTurn(scope, turn.turnId),
+						personalGmail: async (personalEmail) => {
+							const rows = await host.accountService().availableConnections?.({
+								...scope,
+								userId: accountActor.id,
+								providerId: "google-gmail",
+								personalEmail,
+							});
+							const matches = rows?.filter(
+								(row) =>
+									row.providerId === "google-gmail" &&
+									row.connectionScope === "personal" &&
+									row.connectedForYou,
+							);
+							return matches?.length === 1
+								? matches[0]?.connectionInstanceId
+								: undefined;
+						},
 						browserViewer: () =>
 							host.browserViewer(
 								scope,

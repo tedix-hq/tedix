@@ -145,7 +145,12 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				// Later replies can repeat what was read, so one personal read keeps
 				// the whole conversation out of what the tedi learns.
 				const { conversationId, senderUserId } = guest.scope;
-				if (personalReadIn(host, conversationId)) return;
+				if (personalReadIn(host, conversationId)) {
+					workspaceLog.info("Skipped learning after a personal account read", {
+						event: "workspace.tedi_learn_skipped_personal_read",
+					});
+					return;
+				}
 				// A side chat repeats its parent. Without a readable parent it is
 				// unknown whether a personal read is in there.
 				if (parentChatAddress(host, conversationId)) {

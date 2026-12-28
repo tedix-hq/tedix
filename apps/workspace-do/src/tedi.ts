@@ -62,6 +62,7 @@ export function workspaceTedi(deps: {
 		service: TediGuestService;
 	} | null>;
 	requestApproval: (request: TediApprovalRequest) => void;
+	personalGmail?: (email: string) => Promise<string | undefined>;
 	browserViewer?: () => GuestBrowserViewer;
 }) {
 	const resolve = async () => {
@@ -130,7 +131,7 @@ export function workspaceTedi(deps: {
 			browserApprovalId?: string,
 		) {
 			const tool = toolName(input?.tool);
-			const args = input?.args ?? {};
+			let args = input?.args ?? {};
 			if (typeof args !== "object" || args === null || Array.isArray(args))
 				throw new CallNotApplied("args must be an object.");
 			// The API refuses these to every agent. Said here first, so the reply
@@ -140,6 +141,21 @@ export function workspaceTedi(deps: {
 					`Billing figures are not shown in a chat, because other people can open it. Give the person [Usage](${BILLING_FIGURES_PATH}) instead.`,
 				);
 			const { scope, service } = await resolve();
+			if (
+				"_tedixAccount" in args &&
+				typeof args._tedixAccount === "string" &&
+				args._tedixAccount.includes("@")
+			) {
+				const id =
+					!scope.othersCanOpen && /gmail[^.]*\./i.test(tool)
+						? await deps.personalGmail?.(args._tedixAccount.trim())
+						: undefined;
+				if (!id)
+					throw new CallNotApplied(
+						"No unique connected personal Gmail account matches that address in this private chat. Check Connections → Only you.",
+					);
+				args = { ...args, _tedixAccount: id };
+			}
 			const request = {
 				...scope,
 				tool,
