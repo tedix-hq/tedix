@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Surface } from "@/components/kumo/surface";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -19,6 +19,7 @@ export function ResourceCard({
 	asListItem = false,
 	openLabel = "Open",
 	bodyClassName,
+	ref,
 }: {
 	title?: string;
 	label: string;
@@ -33,6 +34,7 @@ export function ResourceCard({
 	asListItem?: boolean;
 	openLabel?: string;
 	bodyClassName?: string;
+	ref?: Ref<HTMLDivElement>;
 }) {
 	const cardActions =
 		actions ??
@@ -52,6 +54,7 @@ export function ResourceCard({
 		));
 	return (
 		<Surface
+			ref={ref}
 			tier="panel"
 			render={asListItem ? <li /> : <div />}
 			aria-label={label}

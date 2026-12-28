@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import type {
 	PortableRouteContext,
@@ -20,6 +21,7 @@ import {
 	buildWidgetLifecycleEvent,
 	type WidgetLifecycleEvent,
 } from "@/lib/widget-lifecycle-event";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { quickChatHomeOptions } from "./os-quick-chat-home";
 import { quickChatPreferenceKey } from "./os-quick-chat-preferences";
@@ -198,6 +200,7 @@ export function OsQuickChat() {
 
 function OsQuickChatWidget() {
 	const identity = useOsIdentity();
+	const queryClient = useQueryClient();
 	// Read at session time: re-running the effect when identity resolves tore
 	// the widget down mid-load and stranded its launcher in "loading".
 	const identityRef = useRef(identity);
@@ -347,9 +350,9 @@ function OsQuickChatWidget() {
 						),
 					),
 				);
-				const context = await osApi.userSettings.getContext(
-					{},
-					{ signal: initController.signal },
+				// The shell already reads this; share its answer.
+				const context = await queryClient.fetchQuery(
+					operationalContextQueryOptions(),
 				);
 				const organization = await osApi.organizations.get(
 					{ organizationId: context.organization.id },
@@ -478,7 +481,7 @@ function OsQuickChatWidget() {
 			script.remove();
 			document.documentElement.removeAttribute("data-quick-chat-launcher");
 		};
-	}, []);
+	}, [queryClient]);
 
 	return null;
 }

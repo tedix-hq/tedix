@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSeen } from "@/lib/use-seen";
 import { APP_RUNTIME_ENTRY } from "@tedix/api-contract/schemas/os-app-runtime";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OsAppStarterApp } from "@tedix/api-contract/utils/os-app-starter";
@@ -34,7 +35,8 @@ export function AppStarterPreview({
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	const [scale, setScale] = useState(0);
-	const [seen, setSeen] = useState(false);
+	// Starters further down the gallery start only when scrolled near.
+	const seen = useSeen(box, "200px");
 	useEffect(() => {
 		const node = box.current;
 		if (!node || typeof ResizeObserver === "undefined") return;
@@ -44,22 +46,6 @@ export function AppStarterPreview({
 		sizes.observe(node);
 		return () => sizes.disconnect();
 	}, []);
-	// Starters further down the gallery start only when scrolled near.
-	useEffect(() => {
-		const node = box.current;
-		if (!node || typeof IntersectionObserver === "undefined") return;
-		const views = new IntersectionObserver(
-			(entries) => {
-				if (!entries.some((entry) => entry.isIntersecting)) return;
-				setSeen(true);
-				views.disconnect();
-			},
-			{ rootMargin: "200px" },
-		);
-		views.observe(node);
-		return () => views.disconnect();
-	}, []);
-
 	const mode = useOsTheme().mode;
 	const surface = useMemo(() => starterCatalogSurface(app.manifest), [app]);
 	const columns = useMemo(() => starterSlotColumns(app.manifest), [app]);

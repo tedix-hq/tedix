@@ -3,6 +3,7 @@ import { AppWindow, Cards } from "@phosphor-icons/react";
 import type { CardReviewConfig } from "@tedix/api-contract/schemas/os-card-review";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
@@ -22,6 +23,7 @@ import {
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
 } from "@/lib/query-options/workspaces";
+import { useSeen } from "@/lib/use-seen";
 import { ResourceCard } from "@/components/resource-card";
 import {
 	appKindLabel,
@@ -82,16 +84,23 @@ export function WorkspaceAppCard({
 	onOpen?: () => void;
 	layout?: "grid" | "list";
 }) {
-	const detail = useQuery(
-		canvasGadgetDetailQueryOptions(workspaceId, gadget.id),
-	);
+	// In the library, the preview and error mark are read once the card is on
+	// screen.
+	const inLibrary = workspaceName !== undefined;
+	const card = useRef<HTMLDivElement>(null);
+	const seen = useSeen(card) || !inLibrary;
+	const detail = useQuery({
+		...canvasGadgetDetailQueryOptions(workspaceId, gadget.id),
+		enabled: seen,
+	});
 	const manifest = detail.data?.currentRevision?.manifest;
 	const review = cardReviewConfigFromManifest(manifest);
 	const config = review.kind === "ok" ? review.config : null;
 	const summary = useCardReviewSummary(config);
-	const errorStatus = useQuery(
-		appClientErrorStatusQueryOptions(workspaceId, gadget.id),
-	);
+	const errorStatus = useQuery({
+		...appClientErrorStatusQueryOptions(workspaceId, gadget.id),
+		enabled: seen,
+	});
 	const failingSince = errorStatus.data?.failingSinceRevision ?? null;
 	const purpose = appPurpose(gadget, manifest, config);
 	const status = config
@@ -102,13 +111,12 @@ export function WorkspaceAppCard({
 			? appKindLabel(manifest)
 			: null;
 
-	const inLibrary = workspaceName !== undefined;
 	const failing = failingSince !== null && (
 		<Text
-			as="p"
+			as={inLibrary ? "span" : "p"}
 			role="label"
 			tone="error"
-			className="m-0"
+			className={inLibrary ? "m-0 shrink-0" : "m-0"}
 			data-workspace-app-failing
 		>
 			Failing since revision {failingSince}
@@ -117,6 +125,7 @@ export function WorkspaceAppCard({
 
 	return (
 		<ResourceCard
+			ref={card}
 			openLabel="Open app"
 			layout={layout}
 			bodyClassName={
@@ -203,18 +212,26 @@ export function WorkspaceAppCard({
 							as="span"
 							role="label"
 							tone="secondary"
-							className="line-clamp-2 wrap-anywhere"
+							className="truncate"
 							title={purpose ?? undefined}
 						>
-							{status && status !== "App" ? (
-								<>
-									<span data-workspace-app-status>{status}</span> ·{" "}
-								</>
-							) : null}
 							{workspaceName}
 							{purpose ? ` · ${purpose}` : ""}
 						</Text>
-						{failing}
+						{/* Details read on scroll fill this reserved line, so nothing
+						    already on screen moves. */}
+						<span className="flex h-lh min-w-0 justify-between gap-2 type-tedix-label">
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="truncate"
+								data-workspace-app-status
+							>
+								{status !== "App" ? status : null}
+							</Text>
+							{failing}
+						</span>
 					</span>
 				</>
 			) : (

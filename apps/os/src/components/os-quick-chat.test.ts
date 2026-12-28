@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/codemode-widget-analytics-schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -113,7 +114,15 @@ describe("OsQuickChat mount", () => {
 		const host = document.createElement("div");
 		document.body.append(host);
 		const root = createRoot(host);
-		await act(async () => root.render(createElement(OsQuickChat)));
+		await act(async () =>
+			root.render(
+				createElement(
+					QueryClientProvider,
+					{ client: new QueryClient() },
+					createElement(OsQuickChat),
+				),
+			),
+		);
 		const script = document.querySelector<HTMLScriptElement>(
 			"script[data-tedix-os-quick-chat]",
 		)!;
