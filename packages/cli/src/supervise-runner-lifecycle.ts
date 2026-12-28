@@ -137,6 +137,43 @@ export function runnerSilentSince(directory: string, cutoff: number): boolean {
 	return true;
 }
 
+/**
+ * When the runner in `directory` last wrote anything to its log. Its timer
+ * writes an entry every ten seconds, so a log that stands still means the
+ * process itself stands still, whatever its runs do.
+ */
+export function runnerLogWrittenAt(directory: string): number | undefined {
+	let written: number | undefined;
+	for (const file of ["dispatcher.log", "dispatcher.log.1"]) {
+		try {
+			const at = statSync(join(directory, file), {
+				throwIfNoEntry: false,
+			})?.mtimeMs;
+			if (at !== undefined && at > (written ?? 0)) written = at;
+		} catch {
+			return undefined;
+		}
+	}
+	return written;
+}
+
+/** Processor time `pid` has used so far, in milliseconds. */
+export function processCpuMs(pid: number): number | undefined {
+	const listed = spawnSync("ps", ["-p", String(pid), "-o", "cputime="], {
+		encoding: "utf8",
+		timeout: 2000,
+		killSignal: "SIGKILL",
+	});
+	if (listed.status !== 0) return undefined;
+	// `1:02.34`, `1:02:03` or `2-01:02:03`: days, hours, minutes, seconds.
+	const [clock = "", days] = listed.stdout.trim().split("-").reverse();
+	const parts = clock.split(":").map(Number);
+	if (parts.length < 2 || parts.some((part) => !Number.isFinite(part)))
+		return undefined;
+	const seconds = parts.reduce((total, part) => total * 60 + part, 0);
+	return (Number(days ?? 0) * 86_400 + seconds) * 1000;
+}
+
 /** The options this module needs from the runner serve parser in `lane-serve-options.ts`. */
 export interface ServeLike {
 	executor: RunnerDuty["executor"];

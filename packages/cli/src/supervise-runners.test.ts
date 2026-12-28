@@ -287,6 +287,58 @@ describe("running the dispatchers", () => {
 		};
 	}
 
+	test("stops a runner that stands still, but not a busy or a sleeping one", () => {
+		writeRunnerDuty(env, runner());
+		// A live run keeps its heartbeat fresh while the runner stands still.
+		const directory = join(config, "dispatchers", runnerKey(runner()));
+		mkdirSync(directory, { recursive: true });
+		writeFileSync(join(directory, "run-heartbeat.state"), "{}");
+		let written = 0;
+		let cpuMs = 0;
+		const { duties, spawned, signals, advance, now } = setup({
+			logWrittenAt: () => written,
+			cpuMs: () => cpuMs,
+		});
+		// The supervisor looks every 15 seconds.
+		const pass = (ms: number) => {
+			for (let left = ms; left > 0; left -= 15_000) {
+				advance(15_000);
+				duties.tick();
+			}
+		};
+		duties.tick();
+		written = now();
+
+		// Busy: the log stands still, the processor does not.
+		pass(4 * 60_000);
+		cpuMs += 30_000;
+		pass(60_000);
+		cpuMs += 30_000;
+		pass(60_000);
+		expect(signals).toEqual([]);
+
+		// Asleep: one long gap between two looks, then the log is old.
+		written = now();
+		advance(10 * 60_000);
+		duties.tick();
+		pass(60_000);
+		expect(signals).toEqual([]);
+
+		// Still: nothing written and no processor time for five minutes.
+		pass(5 * 60_000);
+		expect(signals).toEqual([[100, "SIGKILL"]]);
+		spawned[0]!.exit(null, "SIGKILL");
+		const problem = readDutyStatuses(env)[0]?.lastProblem ?? "";
+		expect(problem).toContain("stood still");
+		expect(problem).toContain("runs were kept");
+
+		// The next one starts after the usual wait and is watched afresh.
+		pass(15_000);
+		expect(spawned).toHaveLength(2);
+		pass(60_000);
+		expect(signals).toHaveLength(1);
+	});
+
 	test("reports SIGTERM and the last stderr line after a supervised runner drains", async () => {
 		const duty = runner({ repo: config });
 		const lock = beginFileLock(

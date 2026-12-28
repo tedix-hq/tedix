@@ -54,6 +54,7 @@ import {
 	type RunnerChild,
 	type SpawnRunner,
 } from "./supervise-runner-process";
+import { processCpuMs, runnerLogWrittenAt } from "./supervise-runner-lifecycle";
 
 /**
  * Runners as duties of the one supervisor. A runner is the process on this
@@ -71,6 +72,17 @@ import {
 /** How long an overdue runner must also be silent before we request a restart. */
 const RUNNER_PASS_GRACE_MS = 3.5 * 60_000;
 
+/**
+ * A runner that wrote nothing at all for this long, its ten-second pulse
+ * included, has a process that stands still. Runs can go on meanwhile, so
+ * their heartbeats say nothing about it.
+ */
+const RUNNER_FROZEN_MS = 4 * 60_000;
+/** How long such a runner is then watched for processor use before it is stopped. */
+const RUNNER_FROZEN_WATCH_MS = 60_000;
+/** A runner busy with its own work uses far more than this in that time. */
+const RUNNER_FROZEN_CPU_MS = 2_000;
+
 /** A longer gap between checks means this machine slept; passes restart from waking. */
 const CHECK_GAP_MS = 90_000;
 
@@ -82,6 +94,8 @@ interface Running {
 	/** The CLI version the runner reported, once logged. */
 	version?: string;
 	restartRequested?: boolean;
+	/** A log that stands still: since when, and the processor time used when first seen. */
+	still?: { since: number; seenAt: number; cpuMs: number };
 	/** Set for children this supervisor spawned; an adopted child is only watched by pid. */
 	child?: RunnerChild;
 }
@@ -100,6 +114,10 @@ export interface RunnerDutiesDeps {
 	kill?: (pid: number) => void;
 	runnerLogOwners?: typeof runnerLogOwners;
 	signalRunner?: (pid: number, signal: NodeJS.Signals) => void;
+	/** When a runner last wrote to its log; tests replace the file read. */
+	logWrittenAt?: (directory: string) => number | undefined;
+	/** Processor time a process has used; tests replace `ps`. */
+	cpuMs?: (pid: number) => number | undefined;
 }
 
 /** Keeps the configured dispatchers running; one instance per supervisor. */
@@ -118,6 +136,8 @@ export class RunnerDuties {
 	private replacing = false;
 	private checkedAt = 0;
 	private awakeAt = 0;
+	/** Why a runner was stopped for standing still, until its exit is recorded. */
+	private readonly frozen = new Map<string, string>();
 
 	constructor(private readonly deps: RunnerDutiesDeps) {
 		this.predecessors = new RunnerPredecessors({
@@ -377,6 +397,7 @@ export class RunnerDuties {
 						this.identity(entry.pid, runner) === entry.identity)
 				) {
 					this.recordIdentity(entry);
+					if (this.stopIfFrozen(key, entry, now)) continue;
 					if (this.restartIfHung(key, entry, now)) continue;
 					this.noteVersion(key, entry);
 					const admissionProblem = dispatcherAdmissionProblem(
@@ -580,6 +601,49 @@ export class RunnerDuties {
 		});
 	}
 
+	/**
+	 * Stops a runner whose process stands still: nothing written for minutes,
+	 * not even its pulse, and no processor time used while watched. Such a
+	 * process waits on something outside it, such as a macOS permission
+	 * question nobody sees, and cannot act on a request to restart. Only the
+	 * runner is stopped; its runs go on and the next runner takes them over.
+	 * Time the computer slept does not count.
+	 */
+	private stopIfFrozen(key: string, entry: Running, now: number): boolean {
+		const directory = join(configDir(this.deps.env), "dispatchers", key);
+		const written = (this.deps.logWrittenAt ?? runnerLogWrittenAt)(directory);
+		const since = Math.max(written ?? 0, entry.startedAt, this.awakeAt);
+		if (
+			now - since < RUNNER_FROZEN_MS ||
+			this.predecessors.waitingForLock(directory, entry.runner, entry.pid, now)
+		) {
+			entry.still = undefined;
+			return false;
+		}
+		const cpuMs = (this.deps.cpuMs ?? processCpuMs)(entry.pid);
+		if (cpuMs === undefined) return false;
+		if (entry.still?.since !== since) {
+			entry.still = { since, seenAt: now, cpuMs };
+			return false;
+		}
+		if (now - entry.still.seenAt < RUNNER_FROZEN_WATCH_MS) return false;
+		if (cpuMs - entry.still.cpuMs > RUNNER_FROZEN_CPU_MS) {
+			// Busy with its own work: keep watching from here.
+			entry.still = { since, seenAt: now, cpuMs };
+			return false;
+		}
+		if (!this.signal(entry.pid, "SIGKILL")) return false;
+		const minutes = Math.round((now - since) / 60_000);
+		const reason = `Runner stood still for ${minutes} minutes and was restarted. It wrote nothing and used no processor time, so it was waiting on something outside Tedix, such as a macOS question about access to a folder. Its runs were kept.`;
+		this.frozen.set(key, reason);
+		entry.still = undefined;
+		this.log(
+			`${runnerTag(entry.runner, entry.pid)} stood still for ${minutes} minutes with no processor use; stopped it so it restarts`,
+		);
+		this.record(entry.runner, { lastProblem: reason }, now);
+		return true;
+	}
+
 	/** Ask once and keep tracking the runner until it exits, as for a CLI update. */
 	private restartIfHung(key: string, entry: Running, now: number): boolean {
 		if (entry.restartRequested) return true;
@@ -617,6 +681,8 @@ export class RunnerDuties {
 		);
 		this.exits.set(key, exits);
 		this.restartAt.set(key, now + delay);
+		const frozen = this.frozen.get(key);
+		this.frozen.delete(key);
 		this.record(
 			runner,
 			{
@@ -628,11 +694,13 @@ export class RunnerDuties {
 				lastExitStderr: signal
 					? lastRunnerErrorLine(runnerLogPath(this.deps.env, runner))
 					: null,
-				lastProblem: signal
-					? `Runner stopped by ${signal}`
-					: code === null
-						? "Runner exited; exit code unavailable"
-						: `Runner exited with code ${code}`,
+				lastProblem: frozen
+					? `${frozen} ${exits.length > 1 ? `This is time ${exits.length} in an hour; the next start waits ${Math.round(delay / 1000)} seconds.` : ""}`.trim()
+					: signal
+						? `Runner stopped by ${signal}`
+						: code === null
+							? "Runner exited; exit code unavailable"
+							: `Runner exited with code ${code}`,
 			},
 			now,
 		);
