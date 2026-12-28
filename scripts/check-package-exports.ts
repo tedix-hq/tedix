@@ -241,6 +241,15 @@ export function findVitePlusImportViolations(
 	const check = (node: unknown): void => {
 		const specifier = literalValue(node);
 		if (specifier === undefined) return;
+		// workspace-do runs src tests with Bun and its separate test/ suite with Vite+.
+		if (
+			(specifier === "vite-plus/test" || specifier === "vitest") &&
+			file.startsWith("apps/workspace-do/src/") &&
+			file.endsWith(".test.ts")
+		) {
+			report(node as AstNode, specifier, "bun:test");
+			return;
+		}
 		// A Vite config file IS the Vite entry point; everywhere else a bare
 		// `vite` import is a type-only or plugin import the upstream package
 		// still owns, and the rule leaves it alone.
@@ -329,6 +338,8 @@ function findUnslottedTypeChecks(): string[] {
 export function formatVitePlusImportFinding(
 	finding: VitePlusImportFinding,
 ): string {
+	if (finding.to === "bun:test")
+		return `${finding.file}:${finding.line} runs under Bun. Import from "bun:test" instead of "${finding.from}".`;
 	return `${finding.file}:${finding.line} imports "${finding.from}"; use "${finding.to}" in a Vite+ workspace.`;
 }
 
