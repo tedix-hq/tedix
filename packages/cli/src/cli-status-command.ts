@@ -35,14 +35,29 @@ function runsSource(conversationId: string, limit: number): string {
 }`;
 }
 
-function delegationsSource(conversationId: string): string {
+export function delegationsSource(conversationId: string): string {
 	return `async () => {
   ${CLIP}
-  const [result, listed] = await Promise.all([
+  const listPage = (offset) => tedis.list_tedis({ limit: 100, offset }).catch(() => null);
+  const [result, first] = await Promise.all([
     home.read_child_run_tree(${codeModeLiteral({ conversationId, view: "compact" })}),
-    tedis.list_tedis({ limit: 100, offset: 0 }).catch(() => null),
+    listPage(0),
   ]);
-  const names = Object.fromEntries((listed?.data ?? []).map((t) => [t.id, t.slug]));
+  const wanted = new Set();
+  const want = (n) => {
+    if (n.delegatedTediId) wanted.add(n.delegatedTediId);
+    (n.children ?? []).forEach(want);
+  };
+  result.tree.nodes.forEach(want);
+  const names = {};
+  let page = first;
+  for (let offset = 100; page; offset += 100) {
+    for (const t of page.data) {
+      names[t.id] = t.slug;
+      wanted.delete(t.id);
+    }
+    page = wanted.size && page.pagination?.hasMore ? await listPage(offset) : null;
+  }
   const node = (n) => clip({
     homeRunId: n.homeRunId, childRunId: n.childRunId, status: n.status,
     label: names[n.delegatedTediId] ?? n.label,
