@@ -81,6 +81,25 @@ export function createBrowserSurface(
 	win.on("hide", () => keepDrawing(false));
 	const cursor = agentCursor(win, view);
 	const passkeys = pagePasskeys(page, win);
+	/** The person was in the page, not the toolbar, when the window lost focus. */
+	let inPage = false;
+	let leftInPage = false;
+	page.on("focus", () => (inPage = true));
+	win.webContents.on("focus", () => (inPage = false));
+	win.on("blur", () => (leftInPage = inPage));
+	win.on("focus", () => {
+		// The Mac's AutoFill sheet leaves a panel on this window. Once the app was
+		// hidden and shown again, that panel would keep every click from a window
+		// that has a parent, unless it is attached anew.
+		const owner = win.getParentWindow();
+		if (owner) {
+			win.setParentWindow(null);
+			win.setParentWindow(owner);
+		}
+		// After the sheet the toolbar has the focus, and Enter would reload the
+		// page instead of signing in.
+		if (leftInPage && !passkeys.refused) page.focus();
+	});
 	let toolbarHeight = TOOLBAR_HEIGHT;
 	let docked = false;
 	/** The small player over the chat, not the side panel. */

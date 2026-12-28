@@ -142,6 +142,10 @@ In a tab you opened in the Tedix Desktop app, sign in with your password, a
 code or a link, as in any browser. A tab with saved sign-ins keeps you signed
 in; a **Private** tab forgets everything when you close it.
 
+- **Saved passwords.** Click the user name field, right-click it and choose
+  **AutoFill > Passwords…**. Unlock your Mac's passwords, then pick the entry.
+  This fills one field, so do the same in the password field. Tedix does not
+  save new passwords; add them in the Passwords app.
 - **Passkeys.** Passkeys saved on your Mac or phone, such as those in Apple
   Passwords, do not work in a tab, because Apple allows them only in apps it
   has approved as web browsers. The tab says so when a site asks for one. Sign
@@ -150,8 +154,9 @@ in; a **Private** tab forgets everything when you close it.
 - **Security keys.** If a USB security key holds several accounts for a site,
   Tedix asks which one to use. A key that needs a PIN does not work.
 
-A tedi can never use a passkey or a security key. While a tedi uses a tab, every
-such request from the page is refused. Take control to sign in yourself.
+A tedi can never use a passkey, a security key or a saved password. While a tedi
+uses a tab, every passkey request from the page is refused and AutoFill is off.
+Take control to sign in yourself.
 
 ## Let a tedi use a browser tab you opened
 

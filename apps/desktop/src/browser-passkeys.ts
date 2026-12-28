@@ -31,6 +31,18 @@ export function pagePasskeys(page: Electron.WebContents, win: BrowserWindow) {
 	page.debugger.on("detach", () => {
 		if (refused) applied = Promise.resolve(false);
 	});
+	// Keys and the Mac's own AutoFill go where the focus is, and a person's click
+	// gives it to the page even when the click itself is refused.
+	const leavePage = () => {
+		if (
+			refused &&
+			!page.isDestroyed() &&
+			!win.isDestroyed() &&
+			page.isFocused()
+		)
+			win.webContents.focus();
+	};
+	page.on("focus", () => setImmediate(leavePage));
 	/** Ends what is still open, so the next one can ask the page again. */
 	const cancel = () => {
 		if (!page.isDestroyed()) page.send("browser-passkey-cancel");
@@ -41,8 +53,7 @@ export function pagePasskeys(page: Electron.WebContents, win: BrowserWindow) {
 				holdDebugger(page, user);
 				// A test environment without any key: every request goes unanswered.
 				await page.debugger.sendCommand("WebAuthn.enable", {});
-				// Keys and the Mac's own AutoFill go where the focus is.
-				if (page.isFocused()) win.webContents.focus();
+				leavePage();
 			} else {
 				if (page.debugger.isAttached())
 					await page.debugger.sendCommand("WebAuthn.disable");
