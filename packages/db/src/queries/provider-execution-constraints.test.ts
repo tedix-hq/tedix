@@ -5,46 +5,16 @@ import {
 } from "@tedix/api-contract/schemas/provider-execution";
 import { expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
+import {
+	providerExecutionTransportMatches,
+	readProviderExecutionTransportPreflight,
+} from "./provider-execution-transport-preflight";
 import { buildProviderExecutionInsertStatement } from "./provider-executions";
 
-// Candidate for an append-only migration after the existing-row preflight.
-// IS TRUE rejects UNKNOWN (e.g. a missing origin) as well as FALSE.
-const transportMatches = `(CASE provider
-	WHEN 'azure-openai' THEN
-		length(provider_resource) BETWEEN 1 AND 300
-		AND provider_resource !~ '[^a-zA-Z0-9-]'
-		AND provider_origin = 'https://' ||
-			translate(provider_resource, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ||
-			'.openai.azure.com'
-		AND length(request_model) BETWEEN 1 AND 300
-		AND deployment = request_model
-		AND api_kind IN ('azure-chat', 'azure-responses')
-		AND (
-			(transport_kind IN ('gateway-https', 'gateway-binding')
-				AND length(btrim(gateway_account_id)) > 0
-				AND length(btrim(gateway_id)) > 0)
-			OR (transport_kind = 'direct-https'
-				AND gateway_account_id IS NULL AND gateway_id IS NULL)
-		)
-	WHEN 'typesafe' THEN
-		api_kind = 'typesafe-systemone'
-		AND provider_resource IS NULL AND deployment IS NULL
-		AND (
-			(transport_kind = 'direct-https'
-				AND request_model = 'jev-1.13.0'
-				AND provider_origin = 'https://api.typesafe.ai'
-				AND gateway_account_id IS NULL AND gateway_id IS NULL)
-			OR (transport_kind = 'cloudflare-ai-https'
-				AND request_model = 'typesafe/jev' AND provider_origin IS NULL
-				AND length(btrim(gateway_account_id)) > 0
-				AND length(btrim(gateway_id)) > 0)
-		)
-	ELSE TRUE
-END) IS TRUE`;
 const constraint = "chk_provider_execution_transport";
 const addConstraint = `
 	ALTER TABLE provider_execution_attempts
-	ADD CONSTRAINT ${constraint} CHECK (${transportMatches}) NOT VALID`;
+	ADD CONSTRAINT ${constraint} CHECK (${providerExecutionTransportMatches}) NOT VALID`;
 const validateConstraint = `
 	ALTER TABLE provider_execution_attempts VALIDATE CONSTRAINT ${constraint}`;
 const violation = { code: "23514", constraint };
@@ -103,23 +73,45 @@ function receipt(id: string, identity: ProviderExecutionIdentity) {
 	};
 }
 
-it("enforces new Azure and TypeSafe writes while a historical violation awaits repair", async () => {
+it("reports historical transport violations and enforces the candidate CHECK on new writes", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	try {
-		await buildProviderExecutionInsertStatement(
-			db,
-			receipt("legacy", typeSafeDirect),
+		const early = receipt("legacy-early", typeSafeDirect);
+		const late = {
+			...receipt("legacy-late", typeSafeDirect),
+			authorizedAt: "2026-09-20T07:01:00.000Z",
+		};
+		const wrongApi = receipt("legacy-api", typeSafeDirect);
+		for (const attempt of [early, late, wrongApi])
+			await buildProviderExecutionInsertStatement(db, attempt);
+		await engine.exec(
+			"UPDATE provider_execution_attempts SET provider_origin = NULL WHERE id IN ('legacy-early', 'legacy-late')",
 		);
 		await engine.exec(
-			"UPDATE provider_execution_attempts SET provider_origin = NULL WHERE id = 'legacy'",
+			"UPDATE provider_execution_attempts SET api_kind = 'azure-chat' WHERE id = 'legacy-api'",
 		);
-		const preflight = `
-			SELECT provider, transport_kind, count(*)::int AS violations
-			FROM provider_execution_attempts
-			WHERE provider IN ('azure-openai', 'typesafe') AND NOT (${transportMatches})
-			GROUP BY provider, transport_kind`;
-		expect((await engine.query(preflight)).rows).toEqual([
-			{ provider: "typesafe", transport_kind: "direct-https", violations: 1 },
+		const preflight = () =>
+			readProviderExecutionTransportPreflight(db, {
+				limit: 201,
+				statementTimeoutMs: 1_000,
+			});
+		expect(await preflight()).toEqual([
+			{
+				provider: "typesafe",
+				transport_kind: "direct-https",
+				api_kind: "azure-chat",
+				violations: 1,
+				min_authorized_at: wrongApi.authorizedAt,
+				max_authorized_at: wrongApi.authorizedAt,
+			},
+			{
+				provider: "typesafe",
+				transport_kind: "direct-https",
+				api_kind: "typesafe-systemone",
+				violations: 2,
+				min_authorized_at: early.authorizedAt,
+				max_authorized_at: late.authorizedAt,
+			},
 		]);
 
 		await engine.exec(addConstraint);
@@ -154,10 +146,10 @@ it("enforces new Azure and TypeSafe writes while a historical violation awaits r
 			violation,
 		);
 		await engine.query(
-			"UPDATE provider_execution_attempts SET provider_origin = $1 WHERE id = 'legacy'",
-			[typeSafeDirect.providerOrigin],
+			"UPDATE provider_execution_attempts SET provider_origin = $1, api_kind = $2 WHERE id IN ('legacy-early', 'legacy-late', 'legacy-api')",
+			[typeSafeDirect.providerOrigin, typeSafeDirect.apiKind],
 		);
-		expect((await engine.query(preflight)).rows).toEqual([]);
+		expect(await preflight()).toEqual([]);
 		await engine.exec(validateConstraint);
 	} finally {
 		await close();

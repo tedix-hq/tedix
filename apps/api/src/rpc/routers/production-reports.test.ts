@@ -81,7 +81,7 @@ async function unchecked<T>(
 }
 
 async function fixture() {
-	const { db, engine } = await migratedCoreFixture();
+	const { db, engine, url } = await migratedCoreFixture();
 	const now = new Date().toISOString();
 	await db.insert(organizations).values({
 		id: ORG_ID,
@@ -133,7 +133,7 @@ async function fixture() {
 				}),
 			} as unknown as BaseContext,
 		});
-	return { clientFor, db, engine };
+	return { clientFor, db, engine, url };
 }
 
 describe("production logs", () => {
@@ -300,6 +300,31 @@ describe("production reports", () => {
 			rows: expect.arrayContaining([
 				expect.objectContaining({ table: "audit_events", eligibleRows: 0 }),
 			]),
+		});
+	});
+
+	it("requires a separate read-only Postgres connection for the transport preflight", async () => {
+		const { clientFor, url } = await fixture();
+		const platformEnv = { ...operatorEnv, CORE_STORE: "postgres" };
+		const input = reportInput("provider_execution_transport_preflight");
+		await expect(
+			clientFor({ ...platformEnv, CORE_DATABASE_URL: url }).run(input),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("read-only Postgres report connection"),
+		});
+
+		const readUrl = new URL(url);
+		readUrl.searchParams.set("options", "-c default_transaction_read_only=on");
+		await expect(
+			clientFor({
+				...platformEnv,
+				PRODUCTION_REPORT_POSTGRES_READ_URL: readUrl.href,
+			}).run(input),
+		).resolves.toMatchObject({
+			rows: [],
+			complete: true,
+			receipt: { workItemId: WORK_ID, commentId: expect.any(String) },
 		});
 	});
 

@@ -1,4 +1,7 @@
-import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
+import {
+	PRODUCTION_REPORT_ROW_LIMIT,
+	type ProductionReportRow,
+} from "@tedix/api-contract/schemas/production-reports";
 import { explainPageReads } from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
@@ -11,6 +14,8 @@ import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-prefl
 import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
 import { readDuplicateIndexes } from "@tedix/db/queries/duplicate-index-report";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
+import { createCoreStore } from "@tedix/db/core-store/client";
+import { readProviderExecutionTransportPreflight } from "@tedix/db/queries/provider-execution-transport-preflight";
 import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,
@@ -161,6 +166,42 @@ export const runCmsDocsPreflight = preflightRunner(
 	"legacy_cms_docs_preflight",
 	readCmsDocsPreflight,
 );
+
+/** Private ops supplies an uncached connection with a Postgres role limited to this read. */
+export function productionReportPostgresReadUrl(env: BaseContext["env"]) {
+	return (env as { PRODUCTION_REPORT_POSTGRES_READ_URL?: string })
+		.PRODUCTION_REPORT_POSTGRES_READ_URL;
+}
+
+export async function runProviderExecutionTransportPreflight(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const url = productionReportPostgresReadUrl(input.context.env);
+	if (!url) throw new Error("Missing read-only Postgres report connection");
+	const store = await createCoreStore(
+		{ CORE_DATABASE_URL: url },
+		undefined,
+		2_000,
+		false,
+	);
+	try {
+		const statementTimeoutMs = input.deadline - Date.now() - 3_000;
+		if (statementTimeoutMs <= 0)
+			throw new Error("Postgres report deadline elapsed");
+		const rows = await readProviderExecutionTransportPreflight(store.db, {
+			limit: PRODUCTION_REPORT_ROW_LIMIT + 1,
+			statementTimeoutMs,
+		});
+		return {
+			rows,
+			complete: Date.now() < input.deadline,
+			nextCursor: null,
+			store: "postgres",
+		};
+	} finally {
+		await store.close();
+	}
+}
 
 const readLeftoverTables = preflightRunner(
 	"leftover_table_preflight",
