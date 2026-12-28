@@ -17,7 +17,12 @@ import { Text } from "@/components/kumo/text";
 import { SidebarLoading } from "@/components/kumo/sidebar";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import type { TediChatListRow } from "@/lib/chat-tedi-conversations";
+import { conversationMenuActions } from "@/components/chat-conversations";
+import { dropFilesOnChat } from "@/lib/chat-dropped-files";
+import {
+	parseTediChatConversationId,
+	type TediChatListRow,
+} from "@/lib/chat-tedi-conversations";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 import { DotsThree, Plus } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
@@ -173,6 +178,26 @@ export function ChatSidebar({
 				)
 			}
 			query={search}
+			onDropFiles={(conversationId, files) => {
+				const address = parseTediChatConversationId(conversationId);
+				if (!address) return;
+				dropFilesOnChat(address.workspaceId, address.conversationId, files);
+				actions.read(conversationId);
+				onSelect(conversationId);
+			}}
+			selectionActions={(ids, clear) =>
+				actions.bulkActions(
+					list.conversationsById(ids).map((conversation) => ({
+						id: conversation.id,
+						fullId: conversation.id,
+						state: list.extras.get(conversation.id),
+						archived: conversation.status === "archived",
+						fixed: !conversationMenuActions(conversation).delete,
+						running: list.extras.get(conversation.id)?.running === true,
+					})),
+					clear,
+				)
+			}
 			rows={rows}
 			groups={groupedRows}
 			searching={

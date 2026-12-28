@@ -1,3 +1,4 @@
+import { useBulkChatActions } from "@/components/chat-bulk-actions";
 import { ChatMoveDialog } from "@/components/chat-move-dialog";
 import { pinnedConversationPatch } from "@/components/chat-conversation-optimistic";
 import {
@@ -172,6 +173,45 @@ export function useConversationActions({
 		},
 		onSettled: afterChange,
 	});
+	const bulk = useBulkChatActions({
+		deleteNote:
+			"These chats and their messages are permanently deleted. Files saved in a workspace stay there.",
+		run: (conversationId, change) =>
+			changeConversation({ ...change, conversationId }, () =>
+				change.type === "archive"
+					? osApi.kernelRuntime.archiveConversation({
+							conversationId,
+							archived: change.archived,
+						})
+					: change.type === "delete"
+						? osApi.kernelRuntime.deleteConversation({ conversationId })
+						: Promise.reject(new Error("This older chat cannot be changed.")),
+			),
+		onDone: (ids, type) => {
+			if (
+				activeConversationId &&
+				(type === "delete" ||
+					(type === "archive" &&
+						extras.get(activeConversationId)?.status !== "archived")) &&
+				ids.includes(activeConversationId)
+			)
+				onSelect(null);
+			const refreshed = new Set<string | undefined>();
+			for (const conversationId of ids) {
+				const address = parseTediChatConversationId(conversationId);
+				if (address && type === "delete")
+					removeRecentWorkspaceChat(
+						queryClient,
+						address.workspaceId,
+						address.conversationId,
+					);
+				if (refreshed.has(address?.workspaceId)) continue;
+				refreshed.add(address?.workspaceId);
+				void afterChange(undefined, null, { conversationId });
+			}
+			if (type === "delete") refreshUnread(queryClient);
+		},
+	});
 	const menuActions = (
 		conversation: HomeConversation,
 	): ConversationAction[] => {
@@ -318,6 +358,7 @@ export function useConversationActions({
 					</Text>
 				</div>
 			)}
+			{bulk.dialogs}
 			<ChatSnoozeDialog
 				onOpenChange={(open) => {
 					if (!open) setSnoozing(null);
@@ -390,6 +431,7 @@ export function useConversationActions({
 				changeState(conversationId)({ unread: false });
 		},
 		menuActions,
+		bulkActions: bulk.actions,
 		isConversationPending,
 		footer,
 	};

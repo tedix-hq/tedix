@@ -13,6 +13,7 @@ import type {
 	WorkspaceChatStateChange,
 } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { type ReactNode, useState } from "react";
+import { useBulkChatActions } from "@/components/chat-bulk-actions";
 import { ChatSnoozeDialog } from "@/components/chat-snooze-dialog";
 import { chatStateActions, snoozeChat } from "@/components/chat-state-actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -40,6 +41,7 @@ import type { ConversationChange } from "@/lib/workspace-chat-client";
 import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
 import { shortDeadline } from "@/lib/time";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { dropFilesOnChat } from "@/lib/chat-dropped-files";
 import { offerUndo } from "@/lib/undo-toast";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -215,9 +217,26 @@ export function ConversationList({
 	const archivedCount = conversations.filter((row) => row.archivedAt).length;
 	const viewingArchived = showArchived && archivedCount > 0;
 	const searched = query.trim().toLowerCase();
+	const isWorking = (conversation: ConversationSummary) =>
+		(conversation.id === activeId && activeRunning) ||
+		conversation.running === true;
+	const bulk = useBulkChatActions({
+		deleteNote:
+			"These chats and their messages are deleted for everyone in this workspace. Files they saved stay.",
+		run: (conversationId, next) => {
+			if (next.type === "state") onStateChange?.(conversationId, next.change);
+			else if (next.type === "archive")
+				change?.({
+					type: "archive_conversation",
+					conversationId,
+					archived: next.archived,
+				});
+			else change?.({ type: "delete_conversation", conversationId });
+		},
+	});
 	const row = (conversation: ConversationSummary): ConversationListRow => {
 		const active = conversation.id === activeId;
-		const working = (active && activeRunning) || conversation.running === true;
+		const working = isWorking(conversation);
 		const notifying = notifications?.on.has(conversation.id) ?? false;
 		const setArchived = (archived: boolean) =>
 			change?.({
@@ -234,6 +253,7 @@ export function ConversationList({
 			at: lastActiveAt(conversation),
 			pinned: Boolean(conversation.pinnedAt),
 			importedSideChat: conversation.importedSideChat,
+			takesFiles: true,
 			working,
 			needsYou: active
 				? activePendingApprovals > 0
@@ -384,6 +404,7 @@ export function ConversationList({
 								: older.load
 						}
 					/>
+					{bulk.dialogs}
 					<ChatSnoozeDialog
 						onOpenChange={(open) => {
 							if (!open) setSnoozing(null);
@@ -444,7 +465,25 @@ export function ConversationList({
 							})
 					: null
 			}
+			onDropFiles={(conversationId, files) => {
+				dropFilesOnChat(workspaceId, conversationId, files);
+				onSelect(conversationId);
+			}}
 			onSelect={onSelect}
+			selectionActions={(ids, clear) =>
+				bulk.actions(
+					all
+						.filter((conversation) => ids.includes(conversation.id))
+						.map((conversation) => ({
+							id: conversation.id,
+							fullId: tediChatConversationId(workspaceId, conversation.id),
+							state: onStateChange ? conversation : undefined,
+							archived: !!conversation.archivedAt,
+							running: isWorking(conversation),
+						})),
+					clear,
+				)
+			}
 			placeholder={
 				loading ? (
 					<div aria-busy="true" aria-label="Loading chats" role="status">

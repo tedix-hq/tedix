@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { getChatDraftItem, setChatDraftItem } from "@/lib/chat-draft-storage";
+import { useFilesDroppedOnChat } from "@/lib/chat-dropped-files";
 import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import {
@@ -203,6 +204,12 @@ export function useComposerAttachments(
 		disabledReason === null
 			? { onFiles: uploads.addFiles, onAsk: hold, room: uploads.room }
 			: null,
+	);
+	useFilesDroppedOnChat(
+		workspaceId,
+		draftConversationId,
+		disabledReason === null,
+		uploads.addFiles,
 	);
 	return {
 		attachmentKey,

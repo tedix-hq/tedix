@@ -13,36 +13,47 @@ import {
 const SideChats = z.array(z.object({ id: z.string() }));
 
 /**
- * The side chats that go with a chat being deleted: the person's own, in their
- * private workspace. `parentId` is null while nothing is being deleted.
+ * The side chats that go with chats being deleted: the person's own, in their
+ * private workspace. `parents` is null or empty while nothing is being deleted.
  */
-export function useSideChatsToDelete(parentId: string | null) {
+export function useSideChatsToDelete(
+	parents: string | readonly string[] | null,
+) {
+	const parentIds = typeof parents === "string" ? [parents] : (parents ?? []);
+	const open = parentIds.length > 0;
 	const queryClient = useQueryClient();
 	const { personal, personalWorkspace } = useChatPersonalWorkspace({
 		needsFreshChat: false,
-		enabled: parentId !== null,
+		enabled: open,
 	});
 	const workspaceId = personalWorkspace?.id;
 	const sideChats = useQuery({
-		queryKey: sideChatsToDeleteQueryKey(workspaceId, parentId),
-		enabled: parentId !== null && workspaceId !== undefined,
+		queryKey: sideChatsToDeleteQueryKey(workspaceId, parentIds),
+		enabled: open && workspaceId !== undefined,
 		gcTime: 0,
-		queryFn: async ({ signal }) => {
-			const search = new URLSearchParams({
-				sideChatParentId: parentId!,
-				archived: "1",
-			});
-			const response = await fetch(`/workspace/${workspaceId}/chat?${search}`, {
-				signal,
-				credentials: "include",
-			});
-			if (!response.ok) throw new Error("Could not check for side chats.");
-			return SideChats.parse(await response.json());
-		},
+		queryFn: async ({ signal }) =>
+			new Map(
+				await Promise.all(
+					parentIds.map(async (parentId) => {
+						const search = new URLSearchParams({
+							sideChatParentId: parentId,
+							archived: "1",
+						});
+						const response = await fetch(
+							`/workspace/${workspaceId}/chat?${search}`,
+							{ signal, credentials: "include" },
+						);
+						if (!response.ok)
+							throw new Error("Could not check for side chats.");
+						const found = SideChats.parse(await response.json());
+						return [parentId, found.map(({ id }) => id)] as const;
+					}),
+				),
+			),
 	});
 	const remove = useMutation({
-		mutationFn: async (_parentId: string | null) => {
-			for (const { id } of sideChats.data ?? []) {
+		mutationFn: async (parentId: string | undefined) => {
+			for (const id of (parentId && sideChats.data?.get(parentId)) || []) {
 				try {
 					await changeConversation(
 						{
@@ -62,16 +73,23 @@ export function useSideChatsToDelete(parentId: string | null) {
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: olderChatsKey() }),
 	});
-	const count = sideChats.data?.length ?? 0;
-	const open = parentId !== null;
+	const ids = new Set(
+		[...(sideChats.data?.values() ?? [])]
+			.flat()
+			.map((id) => tediChatConversationId(workspaceId!, id)),
+	);
+	const count = ids.size;
+	const from = parentIds.length > 1 ? "them" : "it";
 	return {
+		/** The `ws:` ids of those side chats. */
+		ids: ids as ReadonlySet<string>,
 		/** Said after the dialog's own sentence; empty without side chats. */
 		note:
 			count === 0
 				? ""
 				: count === 1
-					? " Your side chat from it is deleted too."
-					: ` Your ${count} side chats from it are deleted too.`,
+					? ` Your side chat from ${from} is deleted too.`
+					: ` Your ${count} side chats from ${from} are deleted too.`,
 		checking:
 			open &&
 			(personal.isPending ||
@@ -79,7 +97,11 @@ export function useSideChatsToDelete(parentId: string | null) {
 		error: open ? (personal.error ?? sideChats.error) : null,
 		deleting: remove.isPending,
 		// Not the failure of a chat whose dialog was cancelled.
-		deleteError: remove.variables === parentId ? remove.error : null,
-		deleteSideChats: () => remove.mutateAsync(parentId),
+		deleteError:
+			remove.variables && parentIds.includes(remove.variables)
+				? remove.error
+				: null,
+		/** Of one parent; the only one when it is not named. */
+		deleteSideChats: (parentId = parentIds[0]) => remove.mutateAsync(parentId),
 	};
 }

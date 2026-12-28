@@ -1,7 +1,10 @@
-import { type ReactNode, useId, useState } from "react";
+import { DotsThree, X } from "@phosphor-icons/react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import {
+	type ConversationAction,
 	type ConversationListRow,
 	ConversationRowView,
+	type SelectMode,
 } from "@/components/conversation-list-row";
 import { ConversationsEmpty } from "@/components/conversations-empty";
 import { Button } from "@/components/kumo/button";
@@ -10,6 +13,12 @@ import {
 	CollapsibleContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
 import { cn } from "@/lib/utils";
@@ -91,6 +100,8 @@ export function ConversationListView({
 	footer,
 	now = new Date(),
 	menusDisabled = false,
+	selectionActions,
+	onDropFiles,
 	className,
 }: {
 	rows: readonly ConversationListRow[];
@@ -116,9 +127,55 @@ export function ConversationListView({
 	now?: Date;
 	/** Row menus show but cannot open: nothing can be changed now. */
 	menusDisabled?: boolean;
+	/** The menu for several chats. Absent: they cannot be selected together. */
+	selectionActions?: (
+		conversationIds: string[],
+		clear: () => void,
+	) => ConversationAction[];
+	/** Files dropped on a row that takes them. */
+	onDropFiles?: (conversationId: string, files: File[]) => void;
 	className?: string;
 }) {
 	const [renaming, setRenaming] = useState<string | null>(null);
+	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+	/** Where a Shift-click starts its range. */
+	const anchor = useRef<string | null>(null);
+	const list = useRef<HTMLElement>(null);
+	// A chat that left the list is no longer selected.
+	const selected = rows.filter((row) => picked.has(row.id));
+	const clearSelection = () => {
+		setPicked(new Set());
+		anchor.current = null;
+	};
+	const selectMany = (id: string, mode: SelectMode) => {
+		if (mode === "range") {
+			// The rows on screen, in their order: closed sections have none.
+			const shown = [
+				...(list.current?.querySelectorAll<HTMLElement>(
+					"[data-conversation-id]",
+				) ?? []),
+			].map((row) => row.dataset.conversationId!);
+			const from = shown.indexOf(anchor.current ?? activeId ?? id);
+			const to = shown.indexOf(id);
+			const start = from < 0 ? to : from;
+			anchor.current = shown[start] ?? id;
+			setPicked(
+				new Set(shown.slice(Math.min(start, to), Math.max(start, to) + 1)),
+			);
+			return;
+		}
+		anchor.current = id;
+		const next = new Set(selected.map((row) => row.id));
+		if (!next.delete(id)) next.add(id);
+		setPicked(next);
+	};
+	const bulkActions =
+		selected.length > 0
+			? selectionActions?.(
+					selected.map((row) => row.id),
+					clearSelection,
+				)
+			: undefined;
 	const headingPrefix = useId();
 	const searched = query?.trim();
 	// A search lists every match together.
@@ -159,7 +216,22 @@ export function ConversationListView({
 						onRename?.(row.id, title);
 						setRenaming(null);
 					}}
-					onSelect={() => onSelect(row.id)}
+					onFiles={
+						onDropFiles && row.takesFiles
+							? (files) => onDropFiles(row.id, files)
+							: null
+					}
+					onLeaveSelection={clearSelection}
+					onSelect={() => {
+						clearSelection();
+						onSelect(row.id);
+					}}
+					onSelectMany={
+						selectionActions ? (mode) => selectMany(row.id, mode) : null
+					}
+					selected={picked.has(row.id)}
+					selecting={selected.length > 0}
+					selectionActions={bulkActions}
 					onStartRename={
 						onRename && row.renamable !== false
 							? () => setRenaming(row.id)
@@ -176,6 +248,14 @@ export function ConversationListView({
 			aria-label="Chats"
 			className={cn("flex min-w-0 flex-col gap-4", className)}
 			data-active-conversation={activeId ?? "new"}
+			onKeyDown={(event) => {
+				if (event.key !== "Escape" || selected.length === 0) return;
+				// A menu open on a row closes first.
+				if (!list.current?.contains(event.target as Node)) return;
+				event.preventDefault();
+				clearSelection();
+			}}
+			ref={list}
 		>
 			{toolbar}
 			{/* Nothing to search yet: the empty state stands alone. */}
@@ -188,6 +268,53 @@ export function ConversationListView({
 					placeholder="Search chats…"
 					value={query ?? ""}
 				/>
+			) : null}
+			{bulkActions ? (
+				<div className="sticky top-0 z-10 flex items-center gap-1 rounded-lg border border-kumo-hairline bg-kumo-base pl-3">
+					<Text
+						as="span"
+						aria-live="polite"
+						className="min-w-0 flex-1"
+						role="label"
+						weight="medium"
+					>
+						{selected.length} selected
+					</Text>
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									aria-label="Actions for the selected chats"
+									disabled={menusDisabled}
+									icon={<DotsThree size={16} weight="bold" />}
+									size="icon"
+									variant="ghost"
+								/>
+							}
+						/>
+						<DropdownMenuContent align="end">
+							{bulkActions.map((action) => (
+								<DropdownMenuItem
+									disabled={action.disabled}
+									key={action.label}
+									onClick={action.onSelect}
+									title={action.title}
+									variant={action.destructive ? "destructive" : undefined}
+								>
+									{action.icon}
+									{action.label}
+								</DropdownMenuItem>
+							))}
+						</DropdownMenuContent>
+					</DropdownMenu>
+					<Button
+						aria-label="Clear selection"
+						icon={<X size={14} />}
+						onClick={clearSelection}
+						size="icon"
+						variant="ghost"
+					/>
+				</div>
 			) : null}
 			{rows.length === 0 && placeholder ? (
 				placeholder

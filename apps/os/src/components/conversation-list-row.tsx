@@ -1,8 +1,19 @@
-import { DotsThree, PencilSimple, PushPin } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import {
+	CheckSquare,
+	DotsThree,
+	PencilSimple,
+	PushPin,
+} from "@phosphor-icons/react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { RenameField } from "@/components/conversation-rename-field";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuTrigger,
+} from "@/components/kumo/context-menu";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -18,6 +29,10 @@ import {
 	WithTooltip,
 } from "@/components/kumo/tooltip";
 import { UnreadBadge } from "@/components/unread-badge";
+import {
+	FILE_DROP_ROW,
+	useChatFileDrop,
+} from "@/components/use-chat-file-drop";
 import { cn } from "@/lib/utils";
 
 export type ConversationAction = {
@@ -60,11 +75,21 @@ export type ConversationListRow = {
 	shelfNote?: string;
 	/** Shows a change the server has not confirmed yet. */
 	pending?: boolean;
+	/** Files dropped on the row go to its message box. */
+	takesFiles?: boolean;
 	/** False leaves Rename out of this row's menu. */
 	renamable?: boolean;
 	/** Menu entries after Rename. None and not renamable: no menu. */
 	actions?: ConversationAction[];
 };
+
+/** How a click or key press changes which chats are selected. */
+export type SelectMode = "toggle" | "range";
+
+function selectMode(event: MouseEvent | KeyboardEvent): SelectMode | null {
+	if (event.shiftKey) return "range";
+	return event.metaKey || event.ctrlKey ? "toggle" : null;
+}
 
 export function ConversationRowView({
 	row,
@@ -76,6 +101,12 @@ export function ConversationRowView({
 	onStartRename,
 	onRename,
 	onCancelRename,
+	selected = false,
+	selecting = false,
+	selectionActions,
+	onSelectMany,
+	onLeaveSelection,
+	onFiles,
 }: {
 	row: ConversationListRow;
 	active: boolean;
@@ -86,18 +117,50 @@ export function ConversationRowView({
 	onStartRename: (() => void) | null;
 	onRename: (title: string) => void;
 	onCancelRename: () => void;
+	/** One of several chats picked in the list. */
+	selected?: boolean;
+	/** Some chat in the list is picked. */
+	selecting?: boolean;
+	/** The menu of a selected row: it acts on every selected chat. */
+	selectionActions?: ConversationAction[];
+	/** Null or absent: only one chat at a time can be acted on. */
+	onSelectMany?: ((mode: SelectMode) => void) | null;
+	onLeaveSelection?: () => void;
+	onFiles?: ((files: File[]) => void) | null;
 }) {
-	const actions = row.actions ?? [];
-	const hasMenu = !!onStartRename || actions.length > 0;
+	const actions: ConversationAction[] =
+		selected && selectionActions
+			? selectionActions
+			: [
+					...(onStartRename
+						? [
+								{
+									label: "Rename",
+									icon: <PencilSimple aria-hidden size={14} />,
+									onSelect: onStartRename,
+								},
+							]
+						: []),
+					...(row.actions ?? []),
+					...(onSelectMany && row.actions?.length
+						? [
+								{
+									label: "Select",
+									icon: <CheckSquare aria-hidden size={14} />,
+									onSelect: () => onSelectMany("toggle"),
+								},
+							]
+						: []),
+				];
+	const hasMenu = actions.length > 0;
+	const fileDrop = useChatFileDrop(
+		() => !!onFiles && !renaming,
+		() => false,
+		(files) => onFiles?.(files),
+	);
 	const detail = row.working && row.step ? row.step : row.answeredBy;
-	return (
-		<li
-			aria-busy={row.pending || undefined}
-			className="group/row relative min-w-0 rounded-lg hover:bg-kumo-tint data-[active=true]:bg-kumo-control"
-			data-active={active || undefined}
-			data-conversation-id={row.id}
-			data-pending={row.pending || undefined}
-		>
+	const content = (
+		<>
 			{renaming ? (
 				<div className="flex min-w-0 px-1 py-1">
 					<RenameField
@@ -119,7 +182,24 @@ export function ConversationRowView({
 									row.match && "flex-col items-stretch gap-1 py-2",
 								)}
 								multiline={!!row.match}
-								onClick={onSelect}
+								aria-pressed={selecting ? selected : undefined}
+								onClick={(event) => {
+									const touch =
+										"pointerType" in event.nativeEvent &&
+										event.nativeEvent.pointerType === "touch";
+									// While selecting, a finger has no modifier key to hold.
+									const mode =
+										selectMode(event) ?? (selecting && touch ? "toggle" : null);
+									if (mode && onSelectMany) onSelectMany(mode);
+									else onSelect();
+								}}
+								onKeyDown={(event) => {
+									if (event.key !== "Enter" && event.key !== " ") return;
+									const mode = selectMode(event);
+									if (!mode || !onSelectMany) return;
+									event.preventDefault();
+									onSelectMany(mode);
+								}}
 								variant="ghost"
 							/>
 						}
@@ -240,12 +320,6 @@ export function ConversationRowView({
 						</DropdownMenuTrigger>
 					</WithTooltip>
 					<DropdownMenuContent align="end">
-						{onStartRename ? (
-							<DropdownMenuItem onClick={onStartRename}>
-								<PencilSimple aria-hidden size={14} />
-								Rename
-							</DropdownMenuItem>
-						) : null}
 						{actions.map((action) => (
 							<DropdownMenuItem
 								disabled={action.disabled}
@@ -261,6 +335,43 @@ export function ConversationRowView({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			) : null}
-		</li>
+		</>
+	);
+	return (
+		<ContextMenu
+			disabled={disabled || renaming || !hasMenu}
+			onOpenChange={(open) => {
+				if (open && selecting && !selected) onLeaveSelection?.();
+			}}
+		>
+			<ContextMenuTrigger
+				aria-busy={row.pending || undefined}
+				className="group/row relative min-w-0 rounded-lg hover:bg-kumo-tint data-[active=true]:bg-kumo-control data-[selected=true]:bg-kumo-brand/15 data-[file-drop=true]:ring-2 data-[file-drop=true]:ring-kumo-focus data-[file-drop=true]:ring-inset"
+				data-active={active || undefined}
+				data-conversation-id={row.id}
+				data-file-drop={fileDrop.active || undefined}
+				data-pending={row.pending || undefined}
+				data-selected={selected || undefined}
+				render={<li />}
+				{...(onFiles ? { [FILE_DROP_ROW]: "" } : null)}
+				{...fileDrop.dropHandlers}
+			>
+				{content}
+			</ContextMenuTrigger>
+			<ContextMenuContent>
+				{actions.map((action) => (
+					<ContextMenuItem
+						disabled={action.disabled}
+						key={action.label}
+						onClick={action.onSelect}
+						title={action.title}
+						variant={action.destructive ? "danger" : undefined}
+					>
+						{action.icon}
+						{action.label}
+					</ContextMenuItem>
+				))}
+			</ContextMenuContent>
+		</ContextMenu>
 	);
 }

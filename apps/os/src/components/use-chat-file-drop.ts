@@ -1,12 +1,22 @@
 import { useState, type DragEvent } from "react";
 
-type FileDrag = DragEvent<HTMLDivElement>;
+type FileDrag = DragEvent<HTMLElement>;
 
 function carriesFiles({ dataTransfer }: FileDrag) {
 	return (
 		dataTransfer.types.includes("Files") ||
 		Array.from(dataTransfer.items ?? []).some((item) => item.kind === "file")
 	);
+}
+
+/** Marks a smaller drop target inside another one, such as a chat's row. */
+export const FILE_DROP_ROW = "data-file-drop-row";
+
+/** The drag is over a row that takes the files itself. */
+function overInnerRow({ target, currentTarget }: FileDrag) {
+	const row =
+		target instanceof Element ? target.closest(`[${FILE_DROP_ROW}]`) : null;
+	return row !== null && row !== currentTarget && currentTarget.contains(row);
 }
 
 // Read the native items synchronously while the drop grants access. Some
@@ -32,6 +42,7 @@ export function useChatFileDrop(
 	const reset = () => setActive(false);
 	const over = (event: FileDrag) => {
 		if (!enabled() || !carriesFiles(event)) return;
+		if (overInnerRow(event)) return reset();
 		event.preventDefault();
 		event.dataTransfer.dropEffect = full() ? "none" : "copy";
 		setActive(true);
@@ -52,7 +63,7 @@ export function useChatFileDrop(
 			},
 			onDragEndCapture: reset,
 			onDropCapture(event: FileDrag) {
-				if (!enabled() || !carriesFiles(event)) return;
+				if (!enabled() || !carriesFiles(event) || overInnerRow(event)) return;
 				event.preventDefault();
 				event.stopPropagation();
 				reset();

@@ -260,6 +260,7 @@ export function useConversationList({
 				working: extra?.running === true,
 				needsYou: (extra?.pendingApprovals ?? 0) > 0,
 				pending: isConversationPending(conversation.id),
+				takesFiles: parseTediChatConversationId(conversation.id) !== null,
 				actions: menuActions(conversation),
 			};
 		});
@@ -273,6 +274,8 @@ export function useConversationList({
 		messageSearch,
 		activeAutomated,
 		extras: merged.extras,
+		conversationsById: (ids: readonly string[]) =>
+			merged.rows.filter((row) => ids.includes(row.id)),
 		now,
 		buildRows,
 	};

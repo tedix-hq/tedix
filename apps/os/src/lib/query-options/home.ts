@@ -70,11 +70,11 @@ export const sideChatParentsQueryKey = (workspaceId: string, ids: string[]) =>
 /** The side chats a delete dialog is about to take with their parent. */
 export const sideChatsToDeleteQueryKey = (
 	workspaceId: string | undefined,
-	parentId: string | null,
+	parentIds: readonly string[],
 ) =>
 	[
 		...homeConversationsQueryPrefix(),
-		{ workspaceId, deletingParentId: parentId },
+		{ workspaceId, deletingParentIds: parentIds },
 	] as const;
 
 export const workspaceChatSearchKey = (

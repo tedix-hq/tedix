@@ -11,7 +11,9 @@ import { type ChatStateFields, chatShelf, isSnoozed } from "@/lib/chat-state";
 import { offerUndo } from "@/lib/undo-toast";
 
 /** The change that puts snooze and settle back as they are in `state`. */
-function restore(state: ChatStateFields): WorkspaceChatStateChange {
+export function restoredChatState(
+	state: ChatStateFields,
+): WorkspaceChatStateChange {
 	return {
 		settled: !!state.settledAt,
 		snoozedUntil: isSnoozed(state, Date.now()) ? state.snoozedUntil! : null,
@@ -23,7 +25,7 @@ export function snoozeChat(
 	snoozedUntil: string,
 	change: (next: WorkspaceChatStateChange) => void,
 ) {
-	const before = restore(state);
+	const before = restoredChatState(state);
 	change({ snoozedUntil });
 	offerUndo("Chat snoozed", () => change(before));
 }
@@ -64,7 +66,7 @@ export function chatStateActions({
 					label: "Settle",
 					icon: <CheckCircle aria-hidden size={14} />,
 					onSelect: () => {
-						const before = restore(state);
+						const before = restoredChatState(state);
 						change({ settled: true });
 						offerUndo("Chat settled", () => change(before));
 					},
