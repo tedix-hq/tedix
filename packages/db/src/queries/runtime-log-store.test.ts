@@ -5,9 +5,7 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { configureLogStore } from "../log-stores";
@@ -28,7 +26,6 @@ import {
 } from "../schema/runtime-event-ledgers";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import { createMigratedPostgres } from "../test/test-postgres";
 import type {
@@ -553,14 +550,8 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("keeps the Postgres main store when a job configures the scope client again", async () => {
-		const pg = await createPGliteFacade();
+		const pg = await createMigratedPostgres();
 		try {
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await pg.engine.exec(ddl);
 			await pg.engine.exec("SET session_replication_role = replica");
 			await pg.db.run(
 				sql`INSERT INTO tedi_runtime_events(id, organization_id, tedi_id, kind, runtime_backend, created_at) VALUES ('new', ${ORG}, ${TEDI}, 'message.completed', 'custom', '2026-10-02T00:00:00.000Z')`,

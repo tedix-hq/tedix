@@ -1,12 +1,12 @@
 import { expect, it } from "vite-plus/test";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import {
 	readAppliedPostgresMigrations,
 	readMigrationPublicationRevision,
 } from "./migration-inspection";
 
 it("advances the publication fence from the Postgres migration ledger", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(`CREATE TABLE core_copy_migrations (
 			name text PRIMARY KEY,

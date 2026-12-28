@@ -11,7 +11,6 @@ import {
 	unique,
 	primaryKey,
 } from "drizzle-orm/pg-core";
-import { PGlite } from "@electric-sql/pglite";
 import {
 	appCatalog,
 	billingServiceCreditReservations,
@@ -21,6 +20,7 @@ import {
 	organizationPurposeCharters,
 	workItems,
 } from "../schema-pg/core";
+import { createTestPostgres } from "./test-postgres";
 import { pgTableDdl } from "./pg-schema-ddl";
 
 it("enforces partial expression uniqueness, checks, composite uniqueness and foreign key actions", async () => {
@@ -48,7 +48,7 @@ it("enforces partial expression uniqueness, checks, composite uniqueness and for
 				.where(sql`${t.active}`),
 		],
 	);
-	const engine = new PGlite();
+	const { engine, close } = await createTestPostgres();
 	try {
 		for (const table of [parent, child])
 			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
@@ -85,12 +85,12 @@ it("enforces partial expression uniqueness, checks, composite uniqueness and for
 		await engine.exec("DELETE FROM ddl_parent");
 		expect((await engine.query("SELECT * FROM ddl_child")).rows).toEqual([]);
 	} finally {
-		await engine.close();
+		await close();
 	}
 });
 
 it("ports the Work Item count triggers with backfill, owner moves and rollback", async () => {
-	const engine = new PGlite();
+	const { engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(`CREATE TABLE work_items(id text PRIMARY KEY, org_id text NOT NULL);
 CREATE TABLE work_item_org_counts(org_id text PRIMARY KEY, total bigint NOT NULL);
@@ -122,7 +122,7 @@ INSERT INTO work_items VALUES ('one','org'),('two','org');`);
 			{ org_id: "other", total: 1 },
 		]);
 	} finally {
-		await engine.close();
+		await close();
 	}
 });
 
@@ -134,7 +134,7 @@ it("restores task and catalog uniqueness and keeps one live task per ID", async 
 		),
 		"utf8",
 	);
-	const engine = new PGlite();
+	const { engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(`
 			CREATE TABLE mcp_tasks (
@@ -222,7 +222,7 @@ it("restores task and catalog uniqueness and keeps one live task per ID", async 
 			constraint: "app_catalog_slug_key",
 		});
 	} finally {
-		await engine.close();
+		await close();
 	}
 });
 

@@ -1,7 +1,6 @@
-import { profileFixture } from "../test/runtime-profile-fixture";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { readDuplicateIndexes } from "./duplicate-index-report";
 import {
 	readCmsDocsPreflight,
@@ -10,10 +9,9 @@ import {
 } from "./legacy-cleanup-preflight-reports";
 
 async function fixture() {
-	const pg = await createMigratedPGlite();
+	const pg = await createMigratedPostgres();
 	onTestFinished(pg.close);
 	const db = pg.db;
-	await pg.engine.exec(profileFixture);
 	await db.run(sql`INSERT INTO organizations (id, name, slug, descope_tenant_id)
 		VALUES ('org-a', 'A', 'a', 'tenant-a'), ('org-b', 'B', 'b', 'tenant-b')`);
 	await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, topic_key, archived_at)
@@ -173,7 +171,7 @@ describe("legacy clean-up preflight reports", () => {
 });
 
 it("names only indexes that another index fully covers", async () => {
-	const pg = await createMigratedPGlite();
+	const pg = await createMigratedPostgres();
 	onTestFinished(pg.close);
 	await pg.engine.exec(`
 		CREATE TABLE twins (a text NOT NULL, b text, c int);

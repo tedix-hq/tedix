@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
@@ -11,7 +11,7 @@ import {
 import { getOrgSecret } from "./organization-secrets";
 
 it("keeps runner policy revisions per organization and fences a stale edit", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(
 			"CREATE TABLE organizations (id text PRIMARY KEY); INSERT INTO organizations VALUES ('first'), ('second');",

@@ -32,7 +32,6 @@
 		"./core-store/work-change": "./src/core-store/work-change.ts",
 		"./schema-pg/core": "./src/schema-pg/core.ts",
 		"./schema-pg/retention-partitions": "./src/schema-pg/retention-partitions.ts",
-		"./test/pglite-facade": "./src/test/pglite-facade.ts",
 		"./test/local-postgres": "./src/test/local-postgres.ts",
 		"./test/test-postgres": "./src/test/test-postgres.ts",
 		"./test/worker-postgres": "./src/test/worker-postgres.ts",
@@ -1202,7 +1201,6 @@
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "catalog:",
 		"@cloudflare/workers-types": "catalog:",
-		"@electric-sql/pglite": "^0.6.3",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/pg": "^8.23.1",
 		"drizzle-kit": "1.0.0-rc.6",

@@ -1,10 +1,10 @@
 import { sql } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { readStoredToolReferences } from "./stored-tool-references-report";
 
 it("reads every definition table and finds tools by mounted name and by row id", async () => {
-	const pg = await createMigratedPGlite();
+	const pg = await createMigratedPostgres();
 	onTestFinished(pg.close);
 	const db = pg.db;
 	const toolRow = "11111111-1111-4111-8111-111111111111";

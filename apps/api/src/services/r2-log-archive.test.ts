@@ -68,7 +68,7 @@ import {
 	retentionPartitionOfStatement,
 } from "@tedix/db/schema-pg/retention-partitions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createTestPostgres } from "@tedix/db/test/test-postgres";
 import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
 import {
 	LOG_ARCHIVE_FORMAT,
@@ -1185,7 +1185,7 @@ it("opens only the chunks a page, filter, range or exact ID needs", async () => 
 }, 60_000);
 
 async function createRetentionFixture() {
-	const pg = await createPGliteFacade();
+	const pg = await createTestPostgres();
 	onTestFinished(() => pg.close());
 	const { bucket, store } = createMemoryR2();
 	await pg.engine.exec(`

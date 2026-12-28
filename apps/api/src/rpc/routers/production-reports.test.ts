@@ -12,7 +12,7 @@ import type { ProductionReportId } from "@tedix/api-contract/schemas/production-
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import * as targets from "@tedix/db/queries/retention-backlog-report";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createTestPostgres } from "@tedix/db/test/test-postgres";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";

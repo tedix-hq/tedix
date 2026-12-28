@@ -1,8 +1,6 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getCallCosts, insertCallCosts } from "./tedi-usage";
 import { getDailySpendRate } from "./tedi-usage-spend";
 
@@ -11,13 +9,7 @@ describe("tedi call cost reads on Postgres", () => {
 	let db: DbClient;
 	let close: () => unknown;
 	beforeAll(async () => {
-		const fixture = await createPGliteFacade();
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+		const fixture = await createMigratedPostgres();
 		await fixture.engine.exec("SET session_replication_role = replica");
 		db = fixture.db;
 		close = fixture.close;
@@ -36,7 +28,7 @@ describe("tedi call cost reads on Postgres", () => {
 				dataQuality: "ok",
 			},
 		]);
-	}, 60000);
+	});
 	afterAll(() => close());
 
 	it("lists a tedi's calls through the effective cost relation", async () => {

@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { organizations, organizationSecrets } from "../schema-pg/core";
 import { runnerPolicyRevisions } from "../schema-pg/runner-policy";
 import { pgTableDdl } from "../test/pg-schema-ddl";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import {
 	deferProviderConnectionCheck,
 	listDueProviderConnectionChecks,
@@ -11,7 +11,7 @@ import {
 } from "./provider-connection-checks";
 
 it("keeps daily results scoped to the enabled provider and current credential", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	const first = "2026-12-12T00:33:00.000Z";
 	const next = "2026-12-13T00:33:00.000Z";
 	try {
@@ -100,7 +100,7 @@ it("keeps daily results scoped to the enabled provider and current credential", 
 });
 
 it("filters deferrals before sorting and limiting, then retries them when due", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	const checkedAt = "2026-12-12T00:33:00.000Z";
 	const deferredAt = "2026-12-13T00:33:00.000Z";
 	try {

@@ -17,6 +17,7 @@ vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 	deleteTool: vi.fn(async () => undefined),
 }));
 
+import { useFakeAbortTimeouts } from "../../test/fake-abort-timeout";
 import { GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS } from "./google-discovery-document";
 import {
 	googleDiscoveryToolImportTestInternals as internals,
@@ -135,33 +136,29 @@ describe("google discovery tool import", () => {
 	});
 
 	it("fails with a timeout error when the discovery URL never responds", async () => {
-		vi.useFakeTimers();
-		try {
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(
-					(_url: string, init?: RequestInit) =>
-						new Promise((_resolve, reject) => {
-							init?.signal?.addEventListener("abort", () =>
-								reject(init.signal?.reason),
-							);
-						}),
-				),
-			);
-			const result = runGoogleDiscoveryToolImport({} as never, {
-				appId: "app-google",
-				services: [{ name: "acme", version: "v1" }],
-				connectionProviderId: "google-acme",
-				dryRun: true,
-			});
-			const assertion = expect(result).rejects.toThrow(
-				/timed out for acme v1 after 15000ms/,
-			);
-			await vi.advanceTimersByTimeAsync(GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS);
-			await assertion;
-		} finally {
-			vi.useRealTimers();
-		}
+		useFakeAbortTimeouts();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				(_url: string, init?: RequestInit) =>
+					new Promise((_resolve, reject) => {
+						init?.signal?.addEventListener("abort", () =>
+							reject(init.signal?.reason),
+						);
+					}),
+			),
+		);
+		const result = runGoogleDiscoveryToolImport({} as never, {
+			appId: "app-google",
+			services: [{ name: "acme", version: "v1" }],
+			connectionProviderId: "google-acme",
+			dryRun: true,
+		});
+		const assertion = expect(result).rejects.toThrow(
+			/timed out for acme v1 after 15000ms/,
+		);
+		await vi.advanceTimersByTimeAsync(GOOGLE_DISCOVERY_FETCH_TIMEOUT_MS);
+		await assertion;
 	});
 
 	it("rejects an oversized body without parsing it", async () => {

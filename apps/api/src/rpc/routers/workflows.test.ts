@@ -5,6 +5,7 @@ import {
 	workflowsContract,
 } from "@tedix/api-contract/contracts/workflows";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { useFakeAbortTimeouts } from "../../../test/fake-abort-timeout";
 import {
 	deriveWorkflowDefinitionHealth,
 	probeSkillRuntimeSurface,
@@ -12,16 +13,22 @@ import {
 import { STATIC_WORKFLOW_DEFINITIONS } from "./workflow-definitions";
 
 it("reports an unavailable skill runtime when the binding hangs", async () => {
+	useFakeAbortTimeouts();
 	const fetch = vi.fn<Fetcher["fetch"]>(() => new Promise<Response>(() => {}));
 
-	await expect(probeSkillRuntimeSurface({ fetch })).resolves.toBe(false);
+	const result = expect(probeSkillRuntimeSurface({ fetch })).resolves.toBe(
+		false,
+	);
+	// The probe may hold up its caller for three seconds at most.
+	await vi.advanceTimersByTimeAsync(3_000);
+	await result;
 	expect(fetch).toHaveBeenCalledWith(
 		"https://skill-runtime/health",
 		expect.objectContaining({
 			signal: expect.objectContaining({ aborted: true }),
 		}),
 	);
-}, 4_000);
+});
 
 describe("workflow definition ownership catalog", () => {
 	it("points static platform workflows at the merged skills namespace", () => {

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { useFakeAbortTimeouts } from "../../../../test/fake-abort-timeout";
 import {
 	MCP_DCR_MAX_RESPONSE_BYTES,
 	MCP_DCR_TIMEOUT_MS,
@@ -13,17 +14,15 @@ const register = (fetchFn: typeof fetch) =>
 		fetchFn,
 	});
 
-afterEach(() => vi.useRealTimers());
-
 describe("registerMcpOAuthClientForDescope upstream limits", () => {
 	it("fails with BAD_GATEWAY when the upstream never responds", async () => {
-		vi.useFakeTimers();
+		useFakeAbortTimeouts();
 		const fetchFn = vi.fn(() => new Promise<Response>(() => {}));
 		const result = register(fetchFn as unknown as typeof fetch);
 		const assertion = expect(result).rejects.toMatchObject({
 			code: "BAD_GATEWAY",
 		});
-		await vi.advanceTimersByTimeAsync(MCP_DCR_TIMEOUT_MS + 1);
+		await vi.advanceTimersByTimeAsync(MCP_DCR_TIMEOUT_MS);
 		await assertion;
 		expect(fetchFn.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
 	});

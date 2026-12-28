@@ -124,8 +124,7 @@ Object stores) write their own SQLite SQL against the tables in `src/schema`.
 `db.batch([...])` prepares all statements before execution. The Postgres
 adapter uses postgres.js 4's native batch: one protocol Sync, ordered results,
 and one implicit transaction. Any failure rolls back the batch. Keep dependent
-writes together and construct their conditions in SQL. PGlite uses the same
-result mapper with an in-memory transaction; it does not measure network trips.
+writes together and construct their conditions in SQL.
 
 Raw `db.run(statement)`, `all`, `get`, and `values` are lazy statements too:
 construct them without awaiting, then include them alongside builders in
@@ -234,8 +233,7 @@ backend ReadyForQuery messages to prove one protocol exchange for each
 batch, alongside ordered results, rollback and skipped later writes.
 `apps/core-copy/src/schema-install.test.ts` installs the bundled schema into
 an empty database and upgrades a populated one from an older release through
-the production `applySchema` path. `createPGliteFacade()` remains for
-in-memory checks of hand-built DDL; it is not wire evidence.
+the production `applySchema` path.
 
 #### Porting a SQLite trigger
 

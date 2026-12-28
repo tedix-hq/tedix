@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { expect, it } from "vite-plus/test";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import { organizations, tediApprovalRequests, tedis } from "../schema-pg/core";
 
 const PG_MIGRATIONS_DIR = fileURLToPath(
@@ -11,7 +11,7 @@ const PG_MIGRATIONS_DIR = fileURLToPath(
 );
 
 it("backfills and synchronizes Postgres approval fields and uses their partial indexes", async () => {
-	const fixture = await createPGliteFacade();
+	const fixture = await createTestPostgres();
 	try {
 		const migrations = readMigrationFiles({
 			migrationsFolder: PG_MIGRATIONS_DIR,

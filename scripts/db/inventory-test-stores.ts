@@ -17,10 +17,7 @@ const root = process.cwd();
 const sourceFile = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const testFile = /\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/;
 const d1 = "packages/db/src/test/d1-facade.ts";
-const postgres = [
-	"packages/db/src/test/test-postgres.ts",
-	"packages/db/src/test/pglite-facade.ts",
-];
+const postgres = ["packages/db/src/test/test-postgres.ts"];
 const tracked = Bun.spawnSync(["git", "ls-files", "-z"]);
 if (!tracked.success) throw new Error(tracked.stderr.toString());
 const files = new Set(

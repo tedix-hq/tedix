@@ -5,7 +5,7 @@ import {
 	userConfigs,
 } from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import {
 	type PersonalAccountOutcome,
 	createPersonalConnections,
@@ -17,7 +17,7 @@ import {
 } from "./personal-connection-records";
 
 it("keeps one person's unnamed sign-ins without a partial first record", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	try {
 		for (const ddl of pgTableDdl(userConfigs)) await engine.exec(ddl);
 		// A connect before the first list must not hide the other accounts.
@@ -44,7 +44,7 @@ it("keeps one person's unnamed sign-ins without a partial first record", async (
 });
 
 it("keeps each account's last problem until a check or a reconnect clears it", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(
 			"CREATE TABLE organizations (id text PRIMARY KEY); INSERT INTO organizations SELECT 'org-' || n FROM generate_series(1, 5) n",

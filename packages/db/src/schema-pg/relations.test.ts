@@ -1,10 +1,10 @@
 import { expect, it } from "vite-plus/test";
 import * as schema from "./core";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 
 it("loads nested to-many and reverse to-one relationships through the pg facade", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	try {
 		for (const table of [schema.organizations, schema.organizationMembers])
 			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);

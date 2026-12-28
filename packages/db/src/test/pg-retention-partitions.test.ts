@@ -1,7 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import { PGlite } from "@electric-sql/pglite";
 import { pgTableDdl } from "./pg-schema-ddl";
-import { createPGliteFacade } from "./pglite-facade";
+import { createTestPostgres } from "./test-postgres";
 import {
 	RETENTION_PARTITION_TABLES,
 	getRetentionPartitionSpec,
@@ -27,7 +26,7 @@ CREATE TABLE items (id text PRIMARY KEY);
 `;
 
 it("creates faithful monthly partitions for every eligible retention table", async () => {
-	const engine = new PGlite();
+	const { engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(PARENTS);
 		for (const spec of RETENTION_PARTITION_TABLES) {
@@ -53,12 +52,12 @@ it("creates faithful monthly partitions for every eligible retention table", asy
 			{ id: "audit-2", child: "audit_events_2026_12" },
 		]);
 	} finally {
-		await engine.close();
+		await close();
 	}
 });
 
 it("ensures, reads, gates and drops expired Postgres monthly partitions", async () => {
-	const pg = await createPGliteFacade();
+	const pg = await createTestPostgres();
 	try {
 		await pg.engine.exec(PARENTS);
 		await pg.engine.exec("INSERT INTO organizations (id) VALUES ('org-a')");

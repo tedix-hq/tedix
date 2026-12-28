@@ -7,7 +7,7 @@ import { postgresClientView } from "../core-store/client";
 import { configureLogStore } from "../log-stores";
 import { LOGS_DB_TABLES } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tableDdl } from "../test/schema-ddl";
 import { withholdQuotingEvents } from "./billing-figure-withholding";
 import {
@@ -18,7 +18,7 @@ import {
 } from "./billing-figure-stores-report";
 
 it("counts rows that name a billing tool in core and logs tables", async () => {
-	const pg = await createMigratedPGlite();
+	const pg = await createMigratedPostgres();
 	onTestFinished(pg.close);
 	await pg.db.run(sql`SET session_replication_role = replica`);
 	const now = new Date();

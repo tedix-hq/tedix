@@ -7,7 +7,7 @@ import { postgresClientView } from "../core-store/client";
 import { configureLogStore } from "../log-stores";
 import { LOGS_DB_TABLES } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	findFileOrganization,
@@ -36,7 +36,7 @@ import {
 const NOW = new Date("2026-01-04T00:00:00.000Z");
 
 it("withholds saved figures of a run that read billing, and keeps the originals", async () => {
-	const pg = await createMigratedPGlite();
+	const pg = await createMigratedPostgres();
 	onTestFinished(pg.close);
 	await pg.db.run(sql`SET session_replication_role = replica`);
 	const sqlite = new DatabaseSync(":memory:");
@@ -440,7 +440,9 @@ it("withholds saved figures of a run that read billing, and keeps the originals"
 		"briefing.md",
 	])
 		expect(originals).toContain(kept);
-	expect((await listWithheldReplies(db, conversation, "")).replies).toEqual([
+	// Replies are paged by id, so their order in a page says nothing.
+	const { replies } = await listWithheldReplies(db, conversation, "");
+	expect(replies.toSorted((a, b) => a.day.localeCompare(b.day))).toEqual([
 		{ text: "You used 4177 so far.", day: "2026-01-02" },
 		{ text: "Yes, 41.77%.", day: "2026-01-03" },
 	]);

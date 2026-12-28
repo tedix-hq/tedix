@@ -43,6 +43,25 @@ export function corePostgresMigrations(): MigrationMeta[] {
 	});
 }
 
+/**
+ * One session per server for creating and dropping test databases, instead of
+ * a new connection for each.
+ */
+const maintenanceSessions = new Map<string, postgres.Sql>();
+function maintenanceSession(serverUrl: string): postgres.Sql {
+	let session = maintenanceSessions.get(serverUrl);
+	if (!session) {
+		session = postgres(serverUrl, {
+			max: 1,
+			// Closes when idle, so the process can exit, and reopens on use.
+			idle_timeout: 1,
+			onnotice: () => {},
+		});
+		maintenanceSessions.set(serverUrl, session);
+	}
+	return session;
+}
+
 export async function applyMigrations(
 	url: string,
 	migrations: readonly MigrationMeta[],
@@ -65,16 +84,16 @@ const templates = new Map<string, Promise<string>>();
  * milliseconds instead of replaying 140 migrations per test file.
  */
 export function migratedTemplate(serverUrl = testPostgresUrl()) {
-	const migrations = corePostgresMigrations();
-	const name = `tedix_template_${createHash("sha256")
-		.update(migrations.map((migration) => migration.hash).join("\n"))
-		.digest("hex")
-		.slice(0, 16)}`;
-	const key = `${serverUrl}#${name}`;
-	let template = templates.get(key);
+	let template = templates.get(serverUrl);
 	if (!template) {
+		// Reading every migration file takes about 17 ms, so do it once.
+		const migrations = corePostgresMigrations();
+		const name = `tedix_template_${createHash("sha256")
+			.update(migrations.map((migration) => migration.hash).join("\n"))
+			.digest("hex")
+			.slice(0, 16)}`;
 		template = buildTemplate(serverUrl, name, migrations);
-		templates.set(key, template);
+		templates.set(serverUrl, template);
 	}
 	return template;
 }
@@ -118,38 +137,32 @@ export async function createIsolatedDatabase(
 	locale?: string,
 ): Promise<{ url: string; name: string; drop: () => Promise<void> }> {
 	const name = `tedix_test_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-	const sql = postgres(serverUrl, { max: 1, onnotice: () => {} });
-	try {
-		for (let attempt = 0; ; attempt++) {
-			try {
-				await sql`CREATE DATABASE ${sql(name)} TEMPLATE ${sql(template)} ${
-					locale
-						? sql.unsafe(
-								`LOCALE_PROVIDER libc LOCALE E'${locale.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`,
-							)
-						: sql``
-				}`;
-				break;
-			} catch (error) {
-				// Another session may still be leaving the template.
-				if ((error as { code?: string }).code !== "55006" || attempt >= 20)
-					throw error;
-				await new Promise((resolve) => setTimeout(resolve, 100));
-			}
+	const sql = maintenanceSession(serverUrl);
+	for (let attempt = 0; ; attempt++) {
+		try {
+			// Copies the template's files instead of logging each page: about 20 ms less.
+			await sql`CREATE DATABASE ${sql(name)} TEMPLATE ${sql(template)} STRATEGY file_copy ${
+				locale
+					? sql.unsafe(
+							`LOCALE_PROVIDER libc LOCALE E'${locale.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`,
+						)
+					: sql``
+			}`;
+			break;
+		} catch (error) {
+			// Another session may still be leaving the template.
+			if ((error as { code?: string }).code !== "55006" || attempt >= 20)
+				throw error;
+			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
-	} finally {
-		await sql.end();
 	}
 	return {
 		url: withDatabase(serverUrl, name),
 		name,
 		drop: async () => {
-			const admin = postgres(serverUrl, { max: 1, onnotice: () => {} });
-			try {
-				await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-			} finally {
-				await admin.end();
-			}
+			await maintenanceSession(serverUrl).unsafe(
+				`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`,
+			);
 		},
 	};
 }

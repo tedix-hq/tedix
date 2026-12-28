@@ -689,7 +689,14 @@ describe("workspace collaborators", () => {
 
 	it("finds a missed workspace signal on the bounded fallback read", async () => {
 		const { env, workspaceId } = await seed();
-		const sleep = vi.spyOn(clock, "sleep");
+		// Hold the ten-second fallback wait until the change is written.
+		let elapse = () => {};
+		const sleep = vi.spyOn(clock, "sleep").mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					elapse = resolve;
+				}),
+		);
 		onTestFinished(() => sleep.mockRestore());
 		const owner = as(env, ROBIN);
 		const { cursor } = await owner.events({ workspaceId });
@@ -698,6 +705,7 @@ describe("workspace collaborators", () => {
 			expect(sleep.mock.calls.some(([ms]) => ms === 10_000)).toBe(true),
 		);
 		await owner.add({ workspaceId, email: "kai@example.test", role: "use" });
+		elapse();
 		await expect(pending).resolves.toEqual({
 			cursor: expect.any(Number),
 			kinds: ["access"],

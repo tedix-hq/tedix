@@ -622,7 +622,7 @@ describe("Postgres facts", () => {
 		).rejects.toThrow("organization cannot change");
 	});
 	it("keeps rule ownership, JSON history and literal search filters across both stores", async () => {
-		// PGlite defaults to byte ordering, which masks locale-sensitive prefix ranges.
+		// Byte ordering would mask locale-sensitive prefix ranges.
 		await pgEngine?.exec(
 			`ALTER TABLE memory_facts ALTER COLUMN topic_key TYPE text COLLATE "und-x-icu"`,
 		);

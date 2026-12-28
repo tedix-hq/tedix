@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { organizations } from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createTestPostgres } from "../test/test-postgres";
 import {
 	createSharedConnections,
 	listOrganizationsWithoutSharedConnections,
@@ -10,7 +10,7 @@ import {
 } from "./shared-connection-records";
 
 it("keeps one organization's connected shared accounts without a partial first record", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createTestPostgres();
 	try {
 		for (const ddl of pgTableDdl(organizations)) await engine.exec(ddl);
 		await engine.exec(`
