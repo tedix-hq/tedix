@@ -1,3 +1,4 @@
+import { LoadError } from "@/components/kumo/alert";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { formatDateTime } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
@@ -39,8 +40,20 @@ export function LearnedToday({ timeZone }: { timeZone?: string }) {
 		meta: LIVE_QUERY_META,
 	});
 	if (query.isError)
-		return <Text tone="secondary">Learned today is unavailable.</Text>;
-	if (!query.data) return null;
+		return (
+			<LoadError
+				title="Learned today is unavailable"
+				error={query.error}
+				onRetry={() => query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
+	if (!query.data)
+		return (
+			<p role="status" className="m-0 text-kumo-subtle">
+				Loading today’s lessons…
+			</p>
+		);
 	const lessons = feedbackToday(query.data.lessons, new Date(), timeZone);
 	return (
 		<div className="grid gap-1" aria-label="Learned today">
