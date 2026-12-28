@@ -47,7 +47,7 @@ const GOOGLE_WIDER_SCOPES = new Map(
 		"gmail.send": [...google("gmail.compose"), ...EDIT_MAIL],
 		"calendar.events": google("calendar"),
 		"calendar.events.readonly": READ_EVENTS,
-		"calendar.events.freebusy": READ_EVENTS,
+		"calendar.events.freebusy": READ_CALENDARS,
 		"calendar.calendarlist.readonly": READ_CALENDARS,
 	}).map(([name, wider]) => [`${GOOGLE_SCOPE_PREFIX}${name}`, wider]),
 );

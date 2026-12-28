@@ -43,6 +43,32 @@ test("connections list omits unconnected apps and shows expired accounts before 
 	]);
 });
 
+test("connections list calls an account limited only when it kept back something it needs", () => {
+	const account = (requiredScopes: string[]) =>
+		summarizeConnections([
+			{
+				provider: { appId: "google-drive", name: "Google Drive" },
+				accountState: "present",
+				connection: { status: "connected" },
+				capabilities: [
+					{
+						id: "access",
+						label: "Access",
+						requiredScopes,
+						state: "not_configured",
+						setupUrl: "/account/connections",
+						verified: true,
+					},
+				],
+				referencesComplete: true,
+			},
+		])[0]?.status;
+	expect(account(["profile"])).toBe("Connected");
+	expect(account(["https://www.googleapis.com/auth/drive"])).toBe(
+		"Connected · Limited access",
+	);
+});
+
 test("connections accounts gives update guidance when an expected field is missing", async () => {
 	const stderr = spyOn(console, "error").mockImplementation(() => {});
 	try {

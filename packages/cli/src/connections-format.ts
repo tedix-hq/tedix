@@ -1,3 +1,5 @@
+import type { ConnectionCapability } from "@tedix/api-contract/schemas/connections";
+import { missingCapabilities } from "@tedix/api-contract/utils/connection-capabilities";
 import { usageTable } from "./usage";
 
 /** The row fields the list needs; the rest stays in the gateway sandbox. */
@@ -8,7 +10,7 @@ export interface OverviewRow {
 	instanceLabel?: string;
 	connectionInstanceId?: string;
 	connection: { status: string } | null;
-	capabilities?: { verified?: boolean; state?: string }[];
+	capabilities?: ConnectionCapability[];
 	references?: {
 		appId: string;
 		upstreamHealth?: { lastSuccessAt?: string | null };
@@ -37,13 +39,9 @@ function statusLabel(row: OverviewRow): string | null {
 	if (row.connection?.status === "reconnect_needed") return "Sign-in required";
 	if (row.connection?.status === "revoked") return "Access revoked";
 	if (row.accountState === "present" && row.connection) {
-		const limited = (row.capabilities ?? []).some(
-			(capability) =>
-				capability.verified &&
-				(capability.state === "not_configured" ||
-					capability.state === "needs_reauth"),
-		);
-		return limited ? "Connected · Limited access" : "Connected";
+		return missingCapabilities(row.capabilities).length
+			? "Connected · Limited access"
+			: "Connected";
 	}
 	if (row.connectionInstanceId) return "Sign-in not finished";
 	return null;
