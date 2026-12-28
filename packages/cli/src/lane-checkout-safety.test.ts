@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -25,6 +25,7 @@ import {
 } from "./lane-worktree";
 import { defaultDeps } from "./runner-deps";
 import {
+	cleanupRunnerFixtures,
 	fixture,
 	fixtureCleanup,
 	gitFixture,
@@ -34,6 +35,8 @@ import {
 	saveReceipt,
 	until,
 } from "./runner-serve.test-support";
+
+afterEach(cleanupRunnerFixtures);
 
 function commit(
 	git: ReturnType<typeof gitFixture>["git"],

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, onTestFinished } from "bun:test";
 import {
 	mkdtempSync,
 	writeFileSync,
@@ -51,7 +51,7 @@ function fixture() {
 		script,
 		out,
 	];
-	return { args, out };
+	return { args, dir, out };
 }
 describe("lane launcher", () => {
 	it.each(["{bad", "[]"])(
@@ -142,7 +142,16 @@ describe("lane launcher", () => {
 		).rejects.toThrow("model");
 	});
 	it("retains a complete idempotent observation when settlement fails, then replays that same lane", async () => {
-		const { args, out } = fixture();
+		const { args, dir, out } = fixture();
+		const tempVariable = process.platform === "win32" ? "TEMP" : "TMPDIR";
+		const previousTemp = process.env[tempVariable];
+		onTestFinished(() => {
+			if (previousTemp === undefined) delete process.env[tempVariable];
+			else process.env[tempVariable] = previousTemp;
+		});
+		// The wrapper keeps a receipt on report failure. Own its parent even
+		// when a failure prevents reading the child's receipt path.
+		process.env[tempVariable] = dir;
 		let calls = 0;
 		expect(
 			await runSessionProcess(args, {
@@ -154,7 +163,6 @@ describe("lane launcher", () => {
 		).toBe(1);
 		const child = JSON.parse(readFileSync(out, "utf8"));
 		const saved = JSON.parse(readFileSync(child.receipt, "utf8"));
-		dirs.push(join(child.receipt, ".."));
 		expect(saved.sessionKey).toBe(child.lane);
 		expect(saved.telemetry.outcome).toBe("succeeded");
 		let retry: Record<string, unknown> | undefined;

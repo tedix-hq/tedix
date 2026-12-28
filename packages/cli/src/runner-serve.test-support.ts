@@ -1,5 +1,5 @@
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
-import { afterEach, expect } from "bun:test";
+import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
 	mkdirSync,
@@ -19,11 +19,16 @@ import type { DispatchItem } from "./lane-dispatch-projection";
 export const projectId = "11111111-1111-4111-8111-111111111111";
 export const dirs: string[] = [];
 export const fixtureCleanup: Array<() => Promise<void>> = [];
-afterEach(async () => {
-	await Promise.all(fixtureCleanup.splice(0).map((cleanup) => cleanup()));
+export async function cleanupRunnerFixtures() {
+	const results = await Promise.allSettled(
+		fixtureCleanup.splice(0).map((cleanup) => cleanup()),
+	);
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });
-});
+	for (const result of results) {
+		if (result.status === "rejected") throw result.reason;
+	}
+}
 export const item = (n = 1): DispatchItem => ({
 	id: `22222222-2222-4222-8222-${String(n).padStart(12, "0")}`,
 	title: "Summarize the guide",
@@ -502,8 +507,11 @@ export function fixture({
 	let dispatcher: WorkRunner | undefined;
 	return {
 		async [Symbol.asyncDispose]() {
-			await cleanup();
-			rmSync(dir, { recursive: true, force: true });
+			try {
+				await cleanup();
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
 		},
 		get dispatcher() {
 			return (dispatcher ??= restart());

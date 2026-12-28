@@ -1,9 +1,15 @@
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { fixture, readReceipt } from "./runner-serve.test-support";
+import {
+	cleanupRunnerFixtures,
+	fixture,
+	readReceipt,
+} from "./runner-serve.test-support";
 import { executorBackoff } from "./scheduler-backoff";
+
+afterEach(cleanupRunnerFixtures);
 
 async function runProviderRoute(
 	executor: "opencode" | "claude-code",

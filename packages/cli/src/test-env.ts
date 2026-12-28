@@ -1,3 +1,4 @@
+import { afterAll } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ const machineAdmissionDirectory = mkdtempSync(
 	join(tmpdir(), "tedix-cli-test-admission-"),
 );
 process.env.TEDIX_TEST_MACHINE_ADMISSION_DIR = machineAdmissionDirectory;
-process.once("exit", () =>
+afterAll(() =>
 	rmSync(machineAdmissionDirectory, { recursive: true, force: true }),
 );
 

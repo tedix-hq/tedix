@@ -2,7 +2,7 @@ import { CONTACT_LOST_EXIT } from "./agent-unavailable";
 import { recordRouteResult } from "./lane-route-health";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
-import { describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -50,6 +50,7 @@ import { CliReadError } from "./hooks/cli-json-read";
 import { beginFileLock } from "./local-file-lock";
 import { runFolderSettled, tryRunFolderLock } from "./lane-run-guard";
 import {
+	cleanupRunnerFixtures,
 	completedResult,
 	dirs,
 	fixture,
@@ -62,6 +63,8 @@ import {
 	saveReceipt,
 	until,
 } from "./runner-serve.test-support";
+
+afterEach(cleanupRunnerFixtures);
 
 function workStarts(events: ReturnType<typeof fixture>["events"]) {
 	return events.filter(
@@ -1810,13 +1813,15 @@ describe("dispatcher admission", () => {
 	it("resumes a left run again after a network fault stops its preparation", async () => {
 		const f = fixture();
 		const attemptId = "fictional-left-attempt";
+		const repo = join(f.dir, "repo");
+		mkdirSync(repo);
 		saveReceipt(f.dir, {
 			phase: "admitted",
 			admissionState: "admitted",
 			attemptId,
 			session: "codex:left-session",
 			executorKey: "local-acme",
-			repo: f.dir,
+			repo,
 		});
 		exposeLiveAttempt(f);
 		const cli = f.deps.cli!;

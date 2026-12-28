@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { localRouteBackoffs, recordRouteResult } from "./lane-route-health";
 import {
+	cleanupRunnerFixtures,
 	completedResult,
 	fixture,
 	readReceipt,
@@ -10,6 +11,8 @@ import {
 	saveReceipt,
 	until,
 } from "./runner-serve.test-support";
+
+afterEach(cleanupRunnerFixtures);
 
 const conflict =
 	"Push refused: this change conflicts with origin/main or with a change published just before it; rebase onto origin/main, resolve the conflict, then run bun run push again.";

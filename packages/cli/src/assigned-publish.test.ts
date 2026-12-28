@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { afterEach, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
 	cpSync,
@@ -18,6 +18,7 @@ import { MAX_CONNECTION_WAITS } from "./lane-receipt-schema";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { parseOptions } from "./options";
 import {
+	cleanupRunnerFixtures,
 	completedResult,
 	fixture,
 	gitFixture,
@@ -25,6 +26,8 @@ import {
 	receiptFile,
 } from "./runner-serve.test-support";
 import { nativeClientFixture } from "./work-native.test-support";
+
+afterEach(cleanupRunnerFixtures);
 
 // The runner, the queue, its hook and Git are the real ones and push to a bare
 // repository. Two things are stand-ins on the fixture's own main: the checks in
