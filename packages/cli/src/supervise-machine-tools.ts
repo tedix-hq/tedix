@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { spawnClamped } from "./supervise-runner-lifecycle";
 import {
 	mkdirSync,
@@ -18,7 +19,7 @@ import {
 	machineToolsIdentity,
 } from "./machine-tools-identity";
 import { CLI_VERSION, selfCommand } from "./shared";
-import { alive, configDir, supervisorLog } from "./supervise-runtime";
+import { configDir, supervisorLog } from "./supervise-runtime";
 import { readRunnerDuties } from "./supervise-runner-records";
 import { runnerKey } from "./supervise-runner-schema";
 import {

@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { spawn, spawnSync } from "node:child_process";
 import {
 	closeSync,
@@ -25,7 +26,7 @@ import {
 	type ResumeDriver,
 } from "./supervise-delivery";
 import { protectedResumeReason } from "./supervise-privacy";
-import { alive, configDir, pause, supervisorLog } from "./supervise-runtime";
+import { configDir, pause, supervisorLog } from "./supervise-runtime";
 
 const RESUME_CONFIRM_MS = 60_000;
 

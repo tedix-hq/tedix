@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { randomUUID } from "node:crypto";
 import {
 	mkdirSync,
@@ -24,15 +25,6 @@ export interface LocalFileLock {
 interface Claim {
 	pid: number;
 	ticket: number;
-}
-
-function alive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code !== "ESRCH";
-	}
 }
 
 function parseClaim(text: string): Claim {

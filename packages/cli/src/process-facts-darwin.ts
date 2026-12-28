@@ -91,12 +91,16 @@ function darwinPidInfo(pid: number, flavor: number, size: number) {
 	return n > 0 ? { buf, n } : undefined;
 }
 
+export function darwinZombie(pid: number) {
+	return darwinShortInfo(pid)?.zombie;
+}
 function darwinShortInfo(pid: number) {
 	const row = darwinPidInfo(pid, PROC_PIDT_SHORTBSDINFO, 128);
 	if (!row || row.n < 64) return;
 	const dv = new DataView(row.buf.buffer);
 	if (dv.getUint32(0, true) !== pid) return;
 	return {
+		zombie: dv.getUint32(12, true) === 5, // pbsi_status == SZOMB
 		ppid: dv.getUint32(4, true),
 		pgid: dv.getUint32(8, true),
 		comm: cstr(row.buf, 16, row.n),

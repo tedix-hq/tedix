@@ -1,6 +1,13 @@
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import type { KernelProcessFacts, KernelProcessRow } from "./process-facts";
 
+export function linuxZombie(pid: number) {
+	try {
+		return linuxStatFields(pid)?.fields[0] === "Z";
+	} catch {
+		return false;
+	}
+}
 function linuxStatFields(pid: number) {
 	const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 	const close = stat.lastIndexOf(")");

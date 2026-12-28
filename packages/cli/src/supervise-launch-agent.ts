@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -13,7 +14,6 @@ import { dirname, join } from "node:path";
 import { selfCommand } from "./shared";
 import { underClamp } from "./utility-clamp";
 import {
-	alive,
 	configDir,
 	LAUNCH_AGENT_LABEL,
 	pause,

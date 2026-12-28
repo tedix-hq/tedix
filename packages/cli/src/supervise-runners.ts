@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import {
 } from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
 import { selfCommand } from "./shared";
-import { alive, configDir, supervisorLog } from "./supervise-runtime";
+import { configDir, supervisorLog } from "./supervise-runtime";
 import { RunnerPredecessors } from "./supervise-runner-drain";
 import {
 	isPlannedRunnerRestart,

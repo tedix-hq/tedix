@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -76,15 +77,6 @@ function supervisorEvents(env: NodeJS.ProcessEnv, now: number) {
 	return { counts, recent: kept, coveredFrom };
 }
 
-function processAlive(pid: number) {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
-	}
-}
-
 const QUEUE_TAIL_BYTES = 128 * 1024;
 
 function queueTail(path: string, lines: number) {
@@ -151,7 +143,7 @@ export function readPushQueues(
 		try {
 			const tickets = readdirSync(queueDir).filter((name) => {
 				const pid = Number(name.split("-")[1]);
-				return Number.isInteger(pid) && pid > 0 && processAlive(pid);
+				return Number.isInteger(pid) && pid > 0 && alive(pid);
 			});
 			const waiting = tickets.length;
 			// A ticket name starts with its arrival time; zero marks a priority push.
@@ -164,7 +156,7 @@ export function readPushQueues(
 			const holder = lastJsonLine(join(common, "push-queue.lock"));
 			const holderSince =
 				typeof holder?.pid === "number" &&
-				processAlive(holder.pid) &&
+				alive(holder.pid) &&
 				typeof holder.startedAt === "number"
 					? new Date(holder.startedAt).toISOString()
 					: null;

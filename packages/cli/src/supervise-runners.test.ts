@@ -652,6 +652,70 @@ describe("running the dispatchers", () => {
 		expect(replacement.signals).toEqual([]);
 	});
 
+	test.skipIf(process.platform === "win32")(
+		"a retained child blocks replacement while live, then a real zombie releases the duty",
+		async () => {
+			const child = Bun.spawn(
+				[
+					"python3",
+					"-c",
+					`
+import os,sys
+r,w=os.pipe()
+pid=os.fork()
+if pid==0:
+ os.close(w)
+ os.read(r,1)
+ os._exit(0)
+os.close(r)
+print(pid,flush=True)
+sys.stdin.readline()
+os.close(w)
+sys.stdin.readline()
+os.waitpid(pid,0)
+`,
+				],
+				{ stdin: "pipe", stdout: "pipe" },
+			);
+			const reader = child.stdout.getReader();
+			try {
+				const pid = Number(
+					new TextDecoder().decode((await reader.read()).value),
+				);
+				expect(pid).toBeGreaterThan(1);
+				const log = vi.fn();
+				const f = setup({ identity: () => undefined, log });
+				const duty = runner();
+				writeDuties(duty);
+				writeRunnerChildRecord(env, duty, { pid, startedAt: 1 });
+				f.duties.tick();
+				f.advance(121000);
+				f.duties.tick();
+				expect(f.spawned).toHaveLength(0);
+				child.stdin.write("exit\n");
+				await child.stdin.flush();
+				const deadline = Date.now() + 2000;
+				while (Date.now() < deadline) {
+					const state = Bun.spawnSync(["ps", "-p", String(pid), "-o", "state="])
+						.stdout.toString()
+						.trim();
+					if (state.startsWith("Z")) break;
+					await sleep(10);
+				}
+				process.kill(pid, 0);
+				f.duties.tick();
+				expect(f.spawned).toHaveLength(1);
+				expect(f.signals).toEqual([]);
+				expect(
+					log.mock.calls.some(([line]) => String(line).includes("recovered")),
+				).toBe(true);
+			} finally {
+				child.stdin.end();
+				await child.exited;
+			}
+		},
+	);
+
 	test("a live legacy or reused PID is held as unknown, never adopted or stopped", () => {
 		const duty = runner();
 		writeDuties(duty);
@@ -666,6 +730,9 @@ describe("running the dispatchers", () => {
 			expect(f.spawned).toHaveLength(0);
 			expect(f.duties.status()).toEqual([]);
 			expect(readDutyStatuses(env)[0]?.state).toBe("unknown");
+			f.advance(121000);
+			f.duties.tick();
+			expect(f.spawned).toHaveLength(0);
 			f.duties.pause();
 			expect(f.signals).toEqual([]);
 		}

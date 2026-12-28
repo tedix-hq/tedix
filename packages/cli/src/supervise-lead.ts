@@ -1,3 +1,4 @@
+import { alive } from "./process-alive";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ReadJson } from "./hooks/cli-json-read";
@@ -17,7 +18,7 @@ import {
 	supervisorDutyHealth,
 	supervisorTaskLaneId,
 } from "./dispatcher-health";
-import { alive, configDir, supervisorLog } from "./supervise-runtime";
+import { configDir, supervisorLog } from "./supervise-runtime";
 import {
 	LEAD_CONFIG_FILE,
 	leadConfigSchema,

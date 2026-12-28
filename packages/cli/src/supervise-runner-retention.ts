@@ -1,10 +1,11 @@
+import { alive } from "./process-alive";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
 	RUNNER_RECORDS_DIR,
 	readChildRecordFile,
 } from "./supervise-runner-records";
-import { alive, configDir } from "./supervise-runtime";
+import { configDir } from "./supervise-runtime";
 
 /** Whether a recorded runner is alive, from this or a previous supervisor, that `counts` accepts. */
 export function hasRetainedRunners(

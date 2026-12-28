@@ -1,8 +1,11 @@
+import { kernelProcessFacts } from "./process-facts";
+import { LANE_SERVE_COMMAND } from "./supervise-runner-lifecycle";
+import { alive } from "./process-alive";
 import { join } from "node:path";
 import { dispatcherCliVersion } from "./dispatcher-health-source";
 import { fileLockOwnerPid } from "./local-file-lock";
 import { CLI_VERSION } from "./shared";
-import { alive, configDir } from "./supervise-runtime";
+import { configDir } from "./supervise-runtime";
 import { readRunnerChildRecord } from "./supervise-runner-records";
 import {
 	runnerKey,
@@ -38,6 +41,10 @@ export class RunnerPredecessors {
 	private readonly retiring = new Map<
 		string,
 		Map<number, { identity: string; since: number }>
+	>();
+	private readonly unknownSince = new Map<
+		string,
+		{ pid: number; since: number }
 	>();
 	private readonly reportedLockWaits = new Set<string>();
 
@@ -88,6 +95,7 @@ export class RunnerPredecessors {
 			identity &&
 			identity === retained.identity;
 		if (verified) {
+			this.unknownSince.delete(key);
 			const directory = join(configDir(env), "dispatchers", key);
 			if (
 				adopt &&
@@ -133,12 +141,42 @@ export class RunnerPredecessors {
 			};
 		}
 		this.retiring.delete(key);
-		if (liveRecord)
+		if (liveRecord) {
+			const unknown = this.unknownSince.get(key);
+			if (unknown?.pid !== pid) this.unknownSince.set(key, { pid, since: now });
+			else if (
+				now - unknown.since >= 120_000 &&
+				!logPids.length &&
+				!runnerProcess(pid)
+			) {
+				// A missing identity alone never permits a duplicate. Require a readable
+				// non-runner command and no owner of this duty's lock.
+				const args = kernelProcessFacts(pid)?.argv;
+				if (
+					args &&
+					args.length > 1 &&
+					!LANE_SERVE_COMMAND.test(args.join(" ")) &&
+					!fileLockOwnerPid(join(configDir(env), "dispatchers", key, "lock"))
+				) {
+					this.unknownSince.delete(key);
+					log(
+						`${runnerTag(runner, pid)} recovered after two minutes of unknown status: PID belongs to another command, left alone`,
+					);
+					return;
+				}
+			}
 			return {
 				state: "unknown",
 				lastProblem:
 					"A retained process is alive but its identity could not be verified; waiting for it to exit",
 			};
+		}
+		const since = this.unknownSince.get(key)?.since;
+		this.unknownSince.delete(key);
+		if (since !== undefined && now - since >= 120_000)
+			log(
+				`${runnerTag(runner, pid)} recovered after two minutes of unknown status: the retained process has exited`,
+			);
 	}
 
 	/**

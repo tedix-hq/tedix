@@ -9,6 +9,7 @@ import { AGENT_IDENTITY_ENV, IS_STANDALONE_BUILD } from "./shared";
 import { hostAgentUsage } from "./host-usage";
 import { startRetention } from "./storage";
 import { HostAgent, HOST_AGENT_INTERVAL_MS, hostAgentRead } from "./host-agent";
+import { inheritedChildren } from "./supervise-inherited";
 import { holdAwake } from "./supervise-awake";
 import { startCliUpdates } from "./supervise-cli-updates";
 import { codexDriver } from "./supervise-drivers";
@@ -108,6 +109,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		);
 		return 1;
 	}
+	const reapInherited = once ? undefined : inheritedChildren();
 	// Questions belong to the signed-in user, never an exported agent identity.
 	for (const key of AGENT_IDENTITY_ENV) {
 		delete env[key];
@@ -205,10 +207,10 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			() => void duties.check(),
 			HOST_AGENT_INTERVAL_MS,
 		);
-		const replacementTimer = setInterval(
-			() => void duties.replace(),
-			REPLACEMENT_CHECK_MS,
-		);
+		const replacementTimer = setInterval(() => {
+			reapInherited?.();
+			void duties.replace();
+		}, REPLACEMENT_CHECK_MS);
 		const healthTimer = setInterval(
 			() => hostAgent.refreshHealth(true),
 			LIVE_HEALTH_INTERVAL_MS,

@@ -1,9 +1,10 @@
+import { alive } from "./process-alive";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { laneProcessIdentity } from "./lane-process-recovery";
-import { alive, configDir } from "./supervise-runtime";
+import { configDir } from "./supervise-runtime";
 import { machineAdmission } from "./scheduler-admission";
 import {
 	dutyProblemText,
