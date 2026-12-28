@@ -368,6 +368,37 @@ test("the 51st reminder in a chat throws and leaves 50 stored reminders", async 
 	});
 });
 
+test("a one-time task starts a new turn and leaves no recurring schedule", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	await runCode(
+		ws,
+		scope,
+		"Check once in eleven minutes.",
+		`export default env => env.chat.scheduleTask({text:"Check the count.",delayMinutes:11})`,
+	);
+	const [task] = await ws.listPersonSchedules(scope, "u1");
+	expect(task?.repeatMinutes).toBeNull();
+	await ws.scriptModel(scope, [{ text: "Seven boxes." }]);
+	const dueAt = Date.now();
+	await runInDurableObject(ws, (_, state) => {
+		state.storage.sql.exec(
+			"UPDATE chat_schedules SET due_at = ? WHERE id = ?",
+			dueAt,
+			task!.id,
+		);
+	});
+	expect(await runDurableObjectAlarm(ws)).toBe(true);
+	await expectFinished(
+		ws,
+		scope,
+		`chat-schedule:${task!.id}:${dueAt}`,
+		"Seven boxes.",
+	);
+	expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
+});
+
 test("a repeating chat task runs as the workspace service and only its owner can cancel it from Schedules", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

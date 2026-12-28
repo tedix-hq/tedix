@@ -5,18 +5,15 @@ import type { WorkspaceStorage } from "./runtime";
 const MINUTE = 60_000;
 const MAX_ACTIVE_SCHEDULES = 50;
 const minutes = z.int().min(1).max(525_600);
-const reminderInput = z.strictObject({
+const scheduleInput = z.strictObject({
 	text: z.string().trim().min(1).max(2_000),
 	delayMinutes: minutes,
 	repeatMinutes: minutes.optional(),
 });
-const taskInput = reminderInput.extend({
-	repeatMinutes: minutes,
-});
 const idInput = z.strictObject({ id: z.uuid() });
 const updateInput = idInput
 	.extend({
-		text: reminderInput.shape.text.optional(),
+		text: scheduleInput.shape.text.optional(),
 		delayMinutes: minutes.optional(),
 		repeatMinutes: minutes.optional(),
 	})
@@ -53,7 +50,7 @@ export function chatSchedules(
 ) {
 	async function schedule(kind: ChatScheduleRow["kind"], input: unknown) {
 		const { text, delayMinutes, repeatMinutes } = parseInput(
-			kind === "task" ? taskInput : reminderInput,
+			scheduleInput,
 			input,
 		);
 		const delay = delayMinutes * MINUTE;

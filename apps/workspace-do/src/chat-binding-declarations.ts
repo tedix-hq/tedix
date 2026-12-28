@@ -50,8 +50,8 @@ interface Chat {
   unpin(input: { id: string }): Promise<{ unpinApplied: boolean }>;
   /** Post a reminder in this conversation after the given minutes. Use repeatMinutes only if requested. */
   remind(input: { text: string; delayMinutes: number; repeatMinutes?: number }): Promise<{ id: string; nextAt: string }>;
-  /** Run a task here on a fixed interval. You answer each run, with workspace service permissions: no personal accounts, memory or connected tools. */
-  scheduleTask(input: { text: string; delayMinutes: number; repeatMinutes: number }): Promise<{ id: string; nextAt: string }>;
+  /** Run a task here once after delayMinutes. Set repeatMinutes only for requested repeats. You answer each run, with workspace service permissions: no personal accounts, memory or connected tools. */
+  scheduleTask(input: { text: string; delayMinutes: number; repeatMinutes?: number }): Promise<{ id: string; nextAt: string }>;
   /** List and cancel schedules created by the sender in this conversation. */
   listSchedules(): Promise<Array<{ id: string; kind: "reminder" | "task"; text: string; nextAt: string | null; paused: boolean; repeatMinutes: number | null }>>;
   cancelSchedule(input: { id: string }): Promise<{ cancelled: boolean }>;
