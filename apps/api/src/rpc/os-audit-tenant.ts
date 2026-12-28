@@ -1,5 +1,6 @@
+import { osTenantContract } from "@tedix/api-contract/contracts/os-tenant";
 import { personalAgentAuditMetadata } from "@tedix/api-contract/utils/personal-agent-attribution";
-import type { OsAuditRegistry } from "./os-audit";
+import { osAuditContract, type OsAuditRegistry } from "./os-audit";
 import { optionalString } from "@tedix/worker-kit/text";
 
 function operationPrincipal(principal: unknown) {
@@ -15,6 +16,7 @@ function operationPrincipal(principal: unknown) {
 
 /** Session creation and feedback receipts; request counters are not governance events. */
 export const OS_TENANT_AUDIT: OsAuditRegistry = {
+	[osAuditContract]: osTenantContract,
 	personalAgentConversation: {
 		action: "os.personal_agent_conversation.received",
 		organizationId: ({ input }) => optionalString(input.organizationId),

@@ -48,7 +48,7 @@ const organizationSecretsOs = implement(
  */
 const authedOrganizationSecretsOs = organizationSecretsOs
 	.use(withAuth)
-	.use(osAudit(ORGANIZATION_SECRETS_AUDIT));
+	.use(osAudit(ORGANIZATION_SECRETS_AUDIT, organizationSecretsContract));
 
 // =============================================================================
 // CONTRACT-BASED PROCEDURE IMPLEMENTATIONS

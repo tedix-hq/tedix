@@ -1,5 +1,10 @@
+import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
 import { fields, nestedId, type Fields } from "./os-audit-extract";
-import type { OsAuditFrame, OsAuditRegistry } from "./os-audit";
+import {
+	osAuditContract,
+	type OsAuditFrame,
+	type OsAuditRegistry,
+} from "./os-audit";
 import { optionalString } from "@tedix/worker-kit/text";
 
 const AUDIT_MATCH_LIMIT = 50;
@@ -11,6 +16,7 @@ function sweepMatches(frame: OsAuditFrame): Fields[] {
 }
 
 export const OS_APPROVAL_RULES_AUDIT: OsAuditRegistry = {
+	[osAuditContract]: osApprovalRulesContract,
 	create: {
 		action: "os.approval_rule.created",
 		resourceType: "os_approval_rule",

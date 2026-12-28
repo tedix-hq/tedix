@@ -48,7 +48,9 @@ import { hasEarnedDelegationGovernanceAuthority } from "./earned-delegation-acce
 const roleTemplatesOs = implement(
 	roleTemplatesContract,
 ).$context<BaseContext>();
-const authOs = roleTemplatesOs.use(withAuth).use(osAudit(ROLE_TEMPLATES_AUDIT));
+const authOs = roleTemplatesOs
+	.use(withAuth)
+	.use(osAudit(ROLE_TEMPLATES_AUDIT, roleTemplatesContract));
 
 /** Map a typed `RoleTemplateError` from the query layer onto an oRPC error. */
 function rethrowRoleTemplateError(error: unknown): never {

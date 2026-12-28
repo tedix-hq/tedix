@@ -35,7 +35,11 @@
  */
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { os as orpc } from "@orpc/server";
+import {
+	os as orpc,
+	type RouterContract,
+	walkProcedureContractsSync,
+} from "@orpc/server";
 import type { BaseContext } from "./context";
 import { fields, type Fields } from "./os-audit-extract";
 import { optionalString } from "@tedix/worker-kit/text";
@@ -73,18 +77,38 @@ export interface OsAuditSpec {
 	readonly metadata?: (frame: OsAuditFrame, resourceId?: string) => Fields;
 }
 
+export const osAuditContract = Symbol("osAuditContract");
+
 /**
  * Contract paths (dotted, without the namespace segment) to what they emit.
  *
  * Keyed by the longest matching suffix of the procedure path, because oRPC
  * reports `["osWorkspaces","gadgets","create"]` over HTTP but
- * `["gadgets","create"]` through `createRouterClient` — which is how every OS
- * test calls in. Keying on the full path would make the audit dead in tests
- * while looking wired.
+ * `["gadgets","create"]` through `createRouterClient`. A bound contract also
+ * supplies the path when a direct call omits it.
  */
 export type OsAuditRegistry = Readonly<
-	Record<string, OsAuditSpec | readonly OsAuditSpec[]>
+	Record<string, OsAuditSpec | readonly OsAuditSpec[]> & {
+		[osAuditContract]?: RouterContract;
+	}
 >;
+
+const contractPaths = new WeakMap<RouterContract, WeakMap<object, string[]>>();
+
+function contractProcedurePath(contract: RouterContract, meta: object) {
+	let paths = contractPaths.get(contract);
+	if (!paths) {
+		const index = new WeakMap<object, string[]>();
+		walkProcedureContractsSync(contract, (leaf, path) => {
+			const key = leaf["~orpc"].meta;
+			// Ambiguous metadata must not select an unrelated procedure's rule.
+			index.set(key, index.has(key) ? [] : path);
+		});
+		paths = index;
+		contractPaths.set(contract, paths);
+	}
+	return paths.get(meta) ?? [];
+}
 
 /**
  * Stamped by `apps/os/src/lib/webmcp/attribution.ts` on requests issued while
@@ -227,12 +251,21 @@ async function recordOsAuditRows(
  * throws propagates through `next()` and nothing is written, and a handler that
  * throws never reaches the emission either.
  */
-export function osAudit(registry: OsAuditRegistry) {
+export function osAudit(
+	registry: OsAuditRegistry,
+	contract = registry[osAuditContract],
+) {
 	return orpc
 		.$context<BaseContext>()
 		.middleware(async (options, input: unknown) => {
 			const method = procedureMethod(options.procedure);
-			const specs = lookupOsAuditSpecs(registry, options.path).filter((spec) =>
+			// A direct oRPC call has no path. The implementer retains the
+			// contract leaf's metadata object on the procedure.
+			const path =
+				options.path.length === 0 && contract
+					? contractProcedurePath(contract, options.procedure["~orpc"].meta)
+					: options.path;
+			const specs = lookupOsAuditSpecs(registry, path).filter((spec) =>
 				spec.auditOnGet
 					? method === "GET"
 					: method !== undefined && MUTATING_METHODS.has(method),

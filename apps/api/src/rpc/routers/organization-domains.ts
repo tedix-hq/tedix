@@ -38,7 +38,9 @@ import {
 } from "../../services/organization-custom-hostnames";
 
 const os = implement(organizationsContract).$context<BaseContext>();
-const authed = os.use(withAuth).use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
+const authed = os
+	.use(withAuth)
+	.use(osAudit(ORGANIZATION_SETTINGS_AUDIT, organizationsContract));
 async function owner(context: BaseContext) {
 	const organizationId = requireOrgId(context);
 	if (context.authType !== "user" || !context.user?.sub)

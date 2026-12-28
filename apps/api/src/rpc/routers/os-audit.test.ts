@@ -1,4 +1,4 @@
-import { createRouterClient, implement } from "@orpc/server";
+import { call, createRouterClient, implement } from "@orpc/server";
 import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
@@ -16,7 +16,6 @@ import { bindTestContexts } from "../test-context";
 import { osAudit } from "../os-audit";
 import { OS_APPROVAL_RULES_AUDIT } from "../os-audit-approval-rules";
 import { auditContractRouter } from "./audit";
-import { osApprovalRulesContractRouter } from "./os-approval-rules";
 import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
@@ -381,20 +380,13 @@ describe("Tedix OS audit emission", () => {
 		// Stub only the sweep result so the audit writer is exercised above the
 		// current sweep limit without changing that limit.
 		const impl = implement(osApprovalRulesContract).$context<BaseContext>();
-		const rules = createRouterClient(
-			impl.router({
-				...osApprovalRulesContractRouter,
-				apply: impl.apply
-					.use(osAudit(OS_APPROVAL_RULES_AUDIT))
-					.handler(() => result),
-			}),
-			{
-				context: userContext({ env, organizationId: "org-1" }),
-				interceptors: [workspaceTestRequest],
-			},
-		);
-
-		await rules.apply();
+		const apply = impl.apply
+			.use(osAudit(OS_APPROVAL_RULES_AUDIT))
+			.handler(() => result);
+		await call(apply, undefined, {
+			context: userContext({ env, organizationId: "org-1" }),
+			interceptors: [workspaceTestRequest],
+		});
 
 		expect(await readAudit(env, "os_approval_rule", busyRuleId)).toMatchObject([
 			{

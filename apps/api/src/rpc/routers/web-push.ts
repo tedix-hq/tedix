@@ -36,7 +36,7 @@ const webPushOs = implement(webPushContract).$context<BaseContext>();
 const os = webPushOs
 	.use(withAuth)
 	.use(AUTHZ.osRead)
-	.use(osAudit(WEB_PUSH_AUDIT));
+	.use(osAudit(WEB_PUSH_AUDIT, webPushContract));
 function userScope(context: BaseContext) {
 	if (
 		context.authType !== "user" ||

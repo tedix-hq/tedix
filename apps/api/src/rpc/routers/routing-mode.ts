@@ -53,7 +53,7 @@ const os = implement(routingModeContract).$context<BaseContext>();
 const authed = os
 	.use(withAuth)
 	.use(withBillingFiguresPerReader)
-	.use(osAudit(ROUTING_MODE_AUDIT));
+	.use(osAudit(ROUTING_MODE_AUDIT, routingModeContract));
 
 async function isOwner(context: BaseContext, organizationId: string) {
 	if (

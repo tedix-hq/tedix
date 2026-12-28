@@ -1,5 +1,6 @@
 /** Human MCP authorizations, inbound client inventory and CLI workspace bootstrap procedures. */
 import { ORPCError } from "@orpc/server";
+import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import { osAudit } from "../os-audit";
 import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
@@ -32,7 +33,7 @@ import {
 } from "./organizations-base";
 
 const authedOrganizationsOs = baseAuthedOrganizationsOs.use(
-	osAudit(ORGANIZATION_SETTINGS_AUDIT),
+	osAudit(ORGANIZATION_SETTINGS_AUDIT, organizationsContract),
 );
 
 export const listMcpAuthorizationsContract =
@@ -179,7 +180,7 @@ export {
 export const revokeMcpInstallationContract =
 	organizationsOs.revokeMcpInstallation
 		.use(withServiceAuth)
-		.use(osAudit(ORGANIZATION_SETTINGS_AUDIT))
+		.use(osAudit(ORGANIZATION_SETTINGS_AUDIT, organizationsContract))
 		.handler(async ({ input, context }) => {
 			try {
 				return await revokeMcpInstallation(context.db, context.env, input);

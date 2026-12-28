@@ -24,7 +24,7 @@ import { allowedResidencyProviders } from "../../services/data-residency";
 const os = implement(organizationsContract)
 	.$context<BaseContext>()
 	.use(withAuth)
-	.use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
+	.use(osAudit(ORGANIZATION_SETTINGS_AUDIT, organizationsContract));
 export const getDataResidency = os.getDataResidency
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ input, context }) => {

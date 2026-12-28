@@ -20,7 +20,12 @@ const os = implement(
 ).$context<BaseContext>();
 const authed = os
 	.use(withAuth)
-	.use(osAudit(PERSONAL_RESOURCE_DELEGATIONS_AUDIT));
+	.use(
+		osAudit(
+			PERSONAL_RESOURCE_DELEGATIONS_AUDIT,
+			personalResourceDelegationsContract,
+		),
+	);
 function project(row: PersonalResourceDelegationRow) {
 	const {
 		accountSubject: _subject,

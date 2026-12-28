@@ -1,8 +1,10 @@
+import { osSharesContract } from "@tedix/api-contract/contracts/os-shares";
 import { fields, nestedId } from "./os-audit-extract";
-import type { OsAuditRegistry } from "./os-audit";
+import { osAuditContract, type OsAuditRegistry } from "./os-audit";
 import { optionalString } from "@tedix/worker-kit/text";
 
 export const OS_SHARES_AUDIT: OsAuditRegistry = {
+	[osAuditContract]: osSharesContract,
 	"reviews.create": {
 		action: "os.review_batch.created",
 		resourceType: "os_review_batch",

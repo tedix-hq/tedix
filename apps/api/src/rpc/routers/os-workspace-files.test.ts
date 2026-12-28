@@ -7,11 +7,16 @@ import {
 } from "../../../test/workspace-test-core";
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import { osWorkspaceResourceProcedures } from "./os-workspace-resources";
+import { osWorkspacesContractRouter } from "./os-workspaces";
+import { uploadImageBytes, deleteCfImage } from "../../lib/cf-images";
+import { workspaceFileAction } from "../../services/workspace-file-action";
+import { saveWorkspaceImage } from "../../services/workspace-image";
 import {
 	requestFileUpload,
 	confirmFileUpload,
@@ -25,6 +30,7 @@ import {
 	serveWorkspaceFile as serveFile,
 } from "../../lib/workspace-file-routes";
 import {
+	readWorkspaceFileManifest,
 	streamWorkspaceFile,
 	workspaceFileSignature,
 	workspaceFileMimeMatches,
@@ -56,6 +62,12 @@ const authentication = vi.hoisted(() => ({
 vi.mock("../orpc", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../orpc")>()),
 	createContext: () => authentication.context!,
+}));
+
+vi.mock("../../lib/cf-images", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../lib/cf-images")>()),
+	uploadImageBytes: vi.fn(),
+	deleteCfImage: vi.fn(),
 }));
 
 async function fixture() {
@@ -270,6 +282,161 @@ async function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it("records the same icon and file audit events for chat and OS, as the sender", async () => {
+		const f = await fixture();
+		const organizationId = "fictional-a";
+		const userId = "robin";
+		await f.engine.exec(`
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+			VALUES ('robin-member', 'fictional-a', 'robin', 'robin@example.test', 'owner', 'active')
+		`);
+		const context = {
+			...f.context(),
+			authType: "user" as const,
+			apiKey: undefined,
+			user: { sub: userId },
+			userRole: "owner" as const,
+		};
+		const os = createRouterClient(osWorkspacesContractRouter, {
+			context,
+			interceptors: [workspaceTestRequest],
+		});
+		const sender = {
+			organizationId,
+			workspaceId: W,
+			userId,
+			turnId: "file-audit-turn",
+		};
+		const chatAction = (action: unknown) =>
+			withCoreStore(f.env, () =>
+				workspaceFileAction(f.env, { ...sender, phase: "apply", action }),
+			);
+		const readAudit = (resourceType: string, resourceId: string) =>
+			withCoreStore(f.env, async () =>
+				(
+					await getAuditEventsByResource(
+						coreDb(f.env),
+						organizationId,
+						resourceType,
+						resourceId,
+					)
+				).map(({ action, actorId, actorType, metadata }) => ({
+					action,
+					actorId,
+					actorType,
+					metadata,
+				})),
+			);
+		const mimeType = "image/png";
+		const png = signatures.find(([mime]) => mime === mimeType)![1];
+		const dataBase64 = btoa(String.fromCharCode(...png));
+
+		vi.mocked(uploadImageBytes)
+			.mockResolvedValueOnce({ id: "os-icon" })
+			.mockResolvedValueOnce({ id: "chat-icon" });
+		vi.mocked(deleteCfImage).mockResolvedValue(undefined);
+		const attachment = await f.upload(
+			png.length,
+			mimeType,
+			png,
+			"icon.png",
+			true,
+		);
+		await f.confirmChat({
+			workspaceId: W,
+			resourceId: attachment.ticket.resourceId,
+			parts: attachment.receipts,
+		});
+		await os.workspaces.setIcon({
+			workspaceId: W,
+			contentType: mimeType,
+			fileData: dataBase64,
+		});
+		await chatAction({
+			kind: "workspace",
+			method: "setIcon",
+			resourceId: attachment.ticket.resourceId,
+		});
+		const iconAudit = await readAudit("os_workspace", W);
+		expect(iconAudit).toEqual(
+			Array(2).fill({
+				action: "os.workspace.icon_set",
+				actorId: userId,
+				actorType: "user",
+				metadata: { contentType: mimeType },
+			}),
+		);
+
+		const ticket = await os.resources.requestFileUpload({
+			workspaceId: W,
+			filename: "os.png",
+			mimeType,
+			size: png.length,
+		});
+		const manifest = await readWorkspaceFileManifest(
+			f.env,
+			organizationId,
+			W,
+			ticket.resourceId,
+		);
+		const part = await f.env.SKILL_ARTIFACTS.resumeMultipartUpload(
+			workspaceFileKey(organizationId, W, ticket.resourceId),
+			manifest!.uploadId,
+		).uploadPart(1, png);
+		const { resource } = await os.resources.confirmFileUpload({
+			workspaceId: W,
+			resourceId: ticket.resourceId,
+			parts: [part],
+			document: true,
+		});
+		const { resource: renamed } = await os.resources.rename({
+			workspaceId: W,
+			resourceId: resource.id,
+			name: "OS renamed",
+			expectedUpdatedAt: resource.updatedAt,
+		});
+		await os.resources.remove({
+			workspaceId: W,
+			resourceId: renamed.id,
+			expectedUpdatedAt: renamed.updatedAt,
+		});
+
+		const saved = await withCoreStore(f.env, () =>
+			saveWorkspaceImage(f.env, {
+				...sender,
+				conversationId: crypto.randomUUID(),
+				title: "Chat",
+				mimeType,
+				dataBase64,
+			}),
+		);
+		await chatAction({
+			kind: "resource",
+			method: "rename",
+			id: saved.outputId,
+			name: "Chat renamed",
+		});
+		await chatAction({
+			kind: "resource",
+			method: "remove",
+			id: saved.outputId,
+		});
+
+		const osRows = await readAudit("os_workspace_resource", resource.id);
+		const chatRows = await readAudit("os_workspace_resource", saved.outputId);
+		expect(osRows.map(({ action }) => action).sort()).toEqual([
+			"os.workspace_file.upload_confirmed",
+			"os.workspace_file.upload_requested",
+			"os.workspace_resource.removed",
+			"os.workspace_resource.renamed",
+		]);
+		for (const row of osRows) {
+			expect(row).toMatchObject({ actorId: userId, actorType: "user" });
+		}
+		expect(chatRows).toHaveLength(osRows.length);
+		expect(chatRows).toEqual(expect.arrayContaining(osRows));
+	});
+
 	it.each(["{}", "null", "{"])(
 		"treats a manifest stored as %s as not found",
 		async (stored) => {

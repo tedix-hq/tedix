@@ -18,7 +18,9 @@ import { ORGANIZATION_PURPOSE_AUDIT } from "../settings-audit";
 const purposeOs = implement(
 	organizationPurposeContract,
 ).$context<BaseContext>();
-const authOs = purposeOs.use(withAuth).use(osAudit(ORGANIZATION_PURPOSE_AUDIT));
+const authOs = purposeOs
+	.use(withAuth)
+	.use(osAudit(ORGANIZATION_PURPOSE_AUDIT, organizationPurposeContract));
 
 const getActive = authOs.getActive
 	.use(AUTHZ.settingsRead)

@@ -1,4 +1,5 @@
 /** Human Connect sign-in revocation and multi-org consent procedures. */
+import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import { osAudit } from "../os-audit";
 import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
@@ -23,7 +24,7 @@ import {
 import { authedOrganizationsOs as baseAuthedOrganizationsOs } from "./organizations-base";
 
 const authedOrganizationsOs = baseAuthedOrganizationsOs.use(
-	osAudit(ORGANIZATION_SETTINGS_AUDIT),
+	osAudit(ORGANIZATION_SETTINGS_AUDIT, organizationsContract),
 );
 
 /**

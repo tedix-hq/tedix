@@ -50,7 +50,7 @@ const appSecretsOs = implement(appSecretsContract).$context<BaseContext>();
  */
 const authedAppSecretsOs = appSecretsOs
 	.use(withAuth)
-	.use(osAudit(APP_SECRETS_AUDIT));
+	.use(osAudit(APP_SECRETS_AUDIT, appSecretsContract));
 
 // =============================================================================
 // CONTRACT-BASED PROCEDURE IMPLEMENTATIONS

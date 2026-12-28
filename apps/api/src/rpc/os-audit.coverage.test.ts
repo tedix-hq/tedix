@@ -151,8 +151,9 @@ describe("Tedix OS audit coverage", () => {
 				([file, registry]) => [file, readRouterSource(file), registry] as const,
 			),
 		]) {
+			const contract = registry === "OS_TENANT_AUDIT" ? "" : ",\\w+Contract,?";
 			expect(source.replace(/\s/g, ""), file).toMatch(
-				new RegExp(`\\.use\\(osAudit\\(${registry}\\),?\\)`),
+				new RegExp(`\\.use\\(osAudit\\(${registry}${contract}\\),?\\)`),
 			);
 		}
 		for (const [file, source] of apiKeyHandlerSources) {

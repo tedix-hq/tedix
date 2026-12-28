@@ -25,7 +25,7 @@ const authed = implement(browserSignInsContract)
 			"connections.read",
 		),
 	)
-	.use(osAudit(BROWSER_SIGN_INS_AUDIT));
+	.use(osAudit(BROWSER_SIGN_INS_AUDIT, browserSignInsContract));
 
 /** The signed-in person, never an agent or a tedi acting for them. */
 async function signInOwner(context: BaseContext) {

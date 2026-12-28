@@ -1,3 +1,4 @@
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { fields, nestedId } from "./os-audit-extract";
 import { OS_WORKSPACE_CONTENT_AUDIT } from "./os-audit-workspace-content";
 import {
@@ -18,11 +19,12 @@ import {
 	workspaceProjectMetadata,
 	workspaceUpdateMetadata,
 } from "./os-audit-workspace-extract";
-import type { OsAuditRegistry } from "./os-audit";
+import { osAuditContract, type OsAuditRegistry } from "./os-audit";
 import { optionalString } from "@tedix/worker-kit/text";
 
 /** Shared by `os-workspaces.ts`, `os-workspace-library.ts` and `os-agent-browser-chat.ts`. */
 export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
+	[osAuditContract]: osWorkspacesContract,
 	"conversations.confirmImport": {
 		action: "os.conversation.imported",
 		resourceType: "os_workspace",

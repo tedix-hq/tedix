@@ -1,4 +1,5 @@
 /** Organization SSO status, configuration and setup-link procedures. */
+import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import { getDescopeManagement } from "../../lib/descope-management";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -11,7 +12,9 @@ import {
 } from "./organizations-base";
 import { authedOrganizationsOs } from "./organizations-base";
 
-const authed = authedOrganizationsOs.use(osAudit(ORGANIZATION_SETTINGS_AUDIT));
+const authed = authedOrganizationsOs.use(
+	osAudit(ORGANIZATION_SETTINGS_AUDIT, organizationsContract),
+);
 
 // =============================================================================
 // SSO (DESCOPE S4) PROCEDURES
