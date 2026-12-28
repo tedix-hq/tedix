@@ -9,8 +9,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { selfCommand } from "./shared";
+import { underClamp } from "./utility-clamp";
 import {
 	alive,
 	configDir,
@@ -52,6 +53,69 @@ const xml = (value: string) =>
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;");
 
+/** Set on a supervisor that launchd already restarted to leave the clamp. */
+export const SUPERVISOR_HANDOFF_ENV = "TEDIX_SUPERVISOR_HANDOFF";
+
+/**
+ * The runners inherit the supervisor's utility clamp and nothing lifts it from
+ * a running process, so a clamped supervisor has launchd start it again as an
+ * Interactive job: launchd clamps its other jobs, and so does a shell an agent
+ * runs in. "handed-off" means another process takes over and this one exits;
+ * "reloading" means launchd is about to stop this one and load it again.
+ */
+export async function leaveUtilityClamp(
+	env: NodeJS.ProcessEnv,
+	{
+		clamped = underClamp,
+		run = systemLaunchctl(),
+		installed = launchAgentPath(),
+		reload = () => startLaunchAgentReload(env, () => {}),
+		release = () => {},
+	} = {},
+): Promise<"stayed" | "handed-off" | "reloading"> {
+	const handedOff = env[SUPERVISOR_HANDOFF_ENV] === "1";
+	// Only for this process: a supervisor started below it decides for itself.
+	delete env[SUPERVISOR_HANDOFF_ENV];
+	if (handedOff || !clamped()) return "stayed";
+	const log = (line: string) => supervisorLog(env, `utility clamp: ${line}`);
+	const domain = `gui/${process.getuid!()}`;
+	const own = env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL;
+	const other = /^\s*pid = (\d+)$/m.exec(
+		run(["print", `${domain}/${LAUNCH_AGENT_LABEL}`]).output,
+	)?.[1];
+	// Loading the job again would stop a supervisor that is not this one.
+	if (!own && other) return "stayed";
+	const path = existsSync(installed)
+		? installed
+		: join(configDir(env), "supervisor", "host-agent.plist");
+	const [command, prefix] = selfCommand();
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(
+		path,
+		launchAgentPlist([command, ...prefix, "supervise"], {
+			...env,
+			[SUPERVISOR_HANDOFF_ENV]: "1",
+		}),
+		{ mode: 0o644 },
+	);
+	if (own) {
+		if (!reload()) return "stayed";
+		log("reloading the LaunchAgent as an Interactive job");
+		return "reloading";
+	}
+	release();
+	const error = await loadLaunchAgent(path, domain, run);
+	if (error) {
+		log(`runners will be slow on a busy Mac: ${error}`);
+		return "stayed";
+	}
+	const from = env.XPC_SERVICE_NAME;
+	log(
+		`launchd job ${LAUNCH_AGENT_LABEL} takes over from this process${from && from !== "0" ? ` (started by ${from})` : ""}; stop it with launchctl bootout ${domain}/${LAUNCH_AGENT_LABEL}`,
+	);
+	return "handed-off";
+}
+
 export function launchAgentPlist(
 	program: string[],
 	env: NodeJS.ProcessEnv,
@@ -66,6 +130,9 @@ export function launchAgentPlist(
 			: {}),
 		...(env.TEDIX_QA_SURFACES
 			? { TEDIX_QA_SURFACES: env.TEDIX_QA_SURFACES }
+			: {}),
+		...(env[SUPERVISOR_HANDOFF_ENV]
+			? { [SUPERVISOR_HANDOFF_ENV]: env[SUPERVISOR_HANDOFF_ENV] }
 			: {}),
 	};
 	return `<?xml version="1.0" encoding="UTF-8"?>
@@ -94,7 +161,7 @@ ${Object.entries(variables)
 	<key>ThrottleInterval</key>
 	<integer>60</integer>
 	<key>ProcessType</key>
-	<string>Background</string>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>${xml(logPath)}</string>
 	<key>StandardErrorPath</key>
@@ -177,6 +244,10 @@ const realPath = (path: string) => {
 
 export const RELOAD_LAUNCH_AGENT = "--reload-launch-agent";
 
+/** The file the loaded job came from, which a hand-off keeps in the config dir. */
+const loadedPlist = (printed: string) =>
+	/^\s*path = (.+)$/m.exec(printed)?.[1] ?? launchAgentPath();
+
 function launchAgentRuns(target: string, pid: number, run: Launchctl): boolean {
 	const service = `gui/${process.getuid!()}/${LAUNCH_AGENT_LABEL}`;
 	const loaded = run(["print", service]);
@@ -226,8 +297,10 @@ export async function runLaunchAgentReload(
 	env: NodeJS.ProcessEnv,
 ): Promise<number> {
 	const pid = Number(args[0]);
-	const path = launchAgentPath();
 	const run = systemLaunchctl();
+	const path = loadedPlist(
+		run(["print", `gui/${process.getuid!()}/${LAUNCH_AGENT_LABEL}`]).output,
+	);
 	if (
 		process.platform !== "darwin" ||
 		env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL ||
@@ -290,11 +363,12 @@ export async function reloadSupervisorAfterUpdate(
 			// No matching supervisor announced update support.
 		}
 	}
-	const byHand = `launchctl bootout ${service}; launchctl bootstrap ${domain} ${launchAgentPath()}`;
+	const path = loadedPlist(loaded.output);
+	const byHand = `launchctl bootout ${service}; launchctl bootstrap ${domain} ${path}`;
 	// Unloading the service stops everything it started, this command included.
 	if (env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL)
 		return `The background service started this command, so it was not reloaded and keeps running the version before. Reload it from a terminal: ${byHand}`;
-	const error = await loadLaunchAgent(launchAgentPath(), domain, run);
+	const error = await loadLaunchAgent(path, domain, run);
 	if (error)
 		return `The background service was not reloaded: ${error} Reload it yourself: ${byHand}`;
 	for (let waited = 0; waited < 40 && !running(); waited++) await pause(250);

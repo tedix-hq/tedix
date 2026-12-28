@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 
@@ -11,6 +12,21 @@ import { delimiter, join, resolve } from "node:path";
 const TASKPOLICY = "/usr/sbin/taskpolicy";
 /** Set by the host agent on the runners it starts. */
 export const CLAMP_CHILDREN_ENV = "TEDIX_CLAMP_CHILDREN";
+
+/**
+ * True when `pid` runs under the clamp or lower. A normal process starts at
+ * priority 31; the clamp holds it at 20 and everything it starts with it.
+ */
+export function underClamp(pid = process.pid): boolean {
+	if (process.platform !== "darwin") return false;
+	const listed = spawnSync("/bin/ps", ["-o", "pri=", "-p", String(pid)], {
+		encoding: "utf8",
+		timeout: 5000,
+		killSignal: "SIGKILL",
+	});
+	const priority = Number(listed.stdout?.trim());
+	return priority > 0 && priority <= 20;
+}
 
 /** `command` under the clamp. `taskpolicy` execs it, so the pid stays its own. */
 export function utilityCommand(

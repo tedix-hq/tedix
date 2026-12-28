@@ -21,9 +21,11 @@ import {
 import {
 	acquireLock,
 	install,
+	leaveUtilityClamp,
 	RELOAD_LAUNCH_AGENT,
 	runLaunchAgentReload,
 	startLaunchAgentReload,
+	SUPERVISOR_HANDOFF_ENV,
 	uninstall,
 } from "./supervise-launch-agent";
 import { readRunnersPause } from "./runners-pause";
@@ -111,7 +113,23 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		delete env[key];
 		delete process.env[key];
 	}
-	const release = acquireLock(env);
+	let release = acquireLock(env);
+	// The Tedix app starts its supervisor at normal priority and watches it.
+	if (release && !once && IS_STANDALONE_BUILD && !env.TEDIX_SUPERVISOR_PARENT) {
+		const held = release;
+		let released = false;
+		const moved = await leaveUtilityClamp(env, {
+			release: () => {
+				released = true;
+				held();
+			},
+		});
+		delete process.env[SUPERVISOR_HANDOFF_ENV];
+		if (moved === "handed-off") return 0;
+		// launchd ends this process; a reload that fails leaves it serving.
+		if (moved === "reloading") await pause(60_000);
+		if (released) release = acquireLock(env);
+	}
 	if (!release) {
 		console.error("Another tedix host-agent is already running.");
 		return once ? 0 : 1;

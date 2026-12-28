@@ -14,7 +14,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, spyOn, test, vi } from "bun:test";
 import { startCliUpdates } from "./supervise-command";
 import {
+	leaveUtilityClamp,
 	reloadSupervisorAfterUpdate,
+	SUPERVISOR_HANDOFF_ENV,
 	systemLaunchctl,
 } from "./supervise-launch-agent";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
@@ -141,6 +143,48 @@ describe("CLI update lifecycle", () => {
 					{ TEDIX_CONFIG_DIR: dir },
 				);
 				expect(calls).toEqual(["print"]);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
+
+	test.skipIf(process.platform !== "darwin")(
+		"a clamped supervisor has launchd start it again as an Interactive job, once",
+		async () => {
+			const dir = mkdtempSync(join(tmpdir(), "tedix-supervisor-clamp-"));
+			const calls: string[] = [];
+			const env = { TEDIX_CONFIG_DIR: dir, XPC_SERVICE_NAME: "submitted.job" };
+			const deps = {
+				clamped: () => true,
+				installed: join(dir, "not-installed.plist"),
+				run: ([verb]: string[]) => {
+					calls.push(verb!);
+					const loaded = calls.includes("bootstrap");
+					return { status: verb === "print" && !loaded ? 1 : 0, output: "" };
+				},
+				release: () => calls.push("release"),
+			};
+			try {
+				expect(await leaveUtilityClamp({ ...env }, deps)).toBe("handed-off");
+				// The lock is free before the new job can ask for it.
+				expect(calls.indexOf("release")).toBeLessThan(
+					calls.indexOf("bootstrap"),
+				);
+				const plist = readFileSync(
+					join(dir, "supervisor", "host-agent.plist"),
+					"utf8",
+				);
+				expect(plist).toContain("<string>Interactive</string>");
+				expect(plist).toContain(SUPERVISOR_HANDOFF_ENV);
+				calls.length = 0;
+				expect(
+					await leaveUtilityClamp(
+						{ ...env, [SUPERVISOR_HANDOFF_ENV]: "1" },
+						deps,
+					),
+				).toBe("stayed");
+				expect(calls).toEqual([]);
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}

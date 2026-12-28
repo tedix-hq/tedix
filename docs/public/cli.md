@@ -213,7 +213,11 @@ On macOS a runner that the host agent starts puts a utility QoS clamp
 commands, dependency copies and Git writes, and everything those start. They
 still use every core on an idle Mac, but system processes come first when it
 is busy. The runner itself keeps normal priority, so it does not stall on a
-busy Mac.
+busy Mac. Runners inherit the host agent's priority, so a host agent that
+starts under the clamp (from a launchd job that is not `Interactive`, such as
+`launchctl submit`, or from an agent's shell) hands itself to the
+`Interactive` launchd job `dev.tedix.supervisor` and exits. Stop that job with
+`launchctl bootout gui/$(id -u)/dev.tedix.supervisor`.
 `tedix host-agent runners disable|enable|remove|restart <key>` changes one
 runner. Use the key from the list or a unique prefix. For a restart, the
 runner pauses new starts and waits up to four minutes for active runs.
