@@ -175,6 +175,11 @@ your sign-in, each app's connection and plugin, session reporting, tasks
 and your project folder, then names the first thing to fix with a button
 that fixes it.
 
+An exclamation mark next to the Tedix icon in the menu bar means Tedix needs
+you. Point at the icon to see why: sign in again, or this Mac isn’t receiving
+work. For work, right-click the icon and choose **Resume Work on This Mac**.
+The mark stays off while you have paused work or Tedix is trying again by itself.
+
 You can connect an app later in **Settings → Agents**. To start over with an
 app, choose **Remove Tedix** on its row, then **Connect**. Tedix asks first
 and switches that app off for tasks. Removing Tedix ends only that install's

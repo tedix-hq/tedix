@@ -26,12 +26,22 @@ import { helpMenu } from "./help-menu";
 import { log } from "./log";
 import { canNotify } from "./mac-notifications";
 import { isOsPage } from "./navigation";
-import { RESUME_WORK, runnersPaused, runnersRunning } from "./runner-state";
+import { runsRunners } from "./platform";
+import {
+	RESUME_WORK,
+	runnersPaused,
+	runnersProblem,
+	runnersRetrying,
+	runnersRunning,
+	runnersStarting,
+} from "./runner-state";
 import { settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import type { Status } from "./status";
 import { bindTrayMenu, trayStatus } from "./tray-menu";
 import { downloadPercent, readyVersion } from "./update";
+
+const NOT_RECEIVING = `This ${computer} isn’t receiving work`;
 
 export function createDesktopMenu({
 	root,
@@ -145,6 +155,7 @@ export function createDesktopMenu({
 				updates.failure)
 		)
 			cancelIdleInstall();
+		if (needsResume() !== resumeShown) updateTrayStatus();
 		const key = `${runnersItem().label}|${updateItems(true)
 			.map((item) => `${item.label}${item.enabled}`)
 			.join()}`;
@@ -301,7 +312,34 @@ export function createDesktopMenu({
 		if (isolatedDesktop || restartState.pending) return "";
 		if (restartState.error) return restartState.error;
 		if (runnersPaused()) return `Work on this ${computer} is paused`;
-		return runnersRunning() ? "" : `This ${computer} isn’t receiving work`;
+		return runnersRunning() ? "" : NOT_RECEIVING;
+	}
+
+	/** The problem Tedix last said it would try to solve by itself. */
+	let retriedProblem: string | undefined;
+	/** Whether the menu bar icon shows that the person should choose Resume. */
+	let resumeShown = false;
+
+	/**
+	 * The supervisor stopped with a problem, Tedix does not try again by itself,
+	 * and Resume in the menu can start it.
+	 */
+	function needsResume(): boolean {
+		const problem = runnersProblem();
+		// Between the end of the wait and the new process, nothing says that a
+		// retry is under way, but the problem is still the one it waited with.
+		if (runnersRetrying()) retriedProblem = problem;
+		return (
+			Boolean(problem) &&
+			problem !== retriedProblem &&
+			runsRunners &&
+			!isolatedDesktop &&
+			// A copy run from source leaves the work to the installed app.
+			(app.isPackaged || process.env.TEDIX_DEV_RUNNERS === "1") &&
+			!restartState.pending &&
+			!runnersStarting() &&
+			!runnersPaused()
+		);
 	}
 
 	/**
@@ -371,7 +409,12 @@ export function createDesktopMenu({
 	}
 
 	function updateTrayStatus(): void {
-		const { title, tooltip, menuLabel } = trayStatus(loginBadge, waitingCount);
+		resumeShown = needsResume();
+		const { title, tooltip, menuLabel, count } = trayStatus(
+			loginBadge,
+			waitingCount,
+			resumeShown ? NOT_RECEIVING : "",
+		);
 		const channel =
 			desktopChannel === "nightly" ? "Nightly" : isolatedDesktop ? "Local" : "";
 		tray?.setTitle([channel, title].filter(Boolean).join(" "));
@@ -382,7 +425,7 @@ export function createDesktopMenu({
 			waitingItem.label = menuLabel;
 			waitingItem.visible = Boolean(menuLabel);
 		}
-		dock?.setBadge(menuLabel ? title : "");
+		dock?.setBadge(count);
 	}
 
 	function clearTrayCount(): void {

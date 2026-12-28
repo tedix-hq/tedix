@@ -351,7 +351,11 @@ else {
 			void panel.refresh().catch((error: unknown) => {
 				log(`could not refresh desktop state: ${String(error)}`);
 			});
-		onRunnersChange(refreshPanel);
+		onRunnersChange(() => {
+			// The menu bar icon does not wait for the slower status reads.
+			refreshMenu();
+			refreshPanel();
+		});
 		setInterval(() => {
 			refreshPanel();
 			void refreshTrayCount();

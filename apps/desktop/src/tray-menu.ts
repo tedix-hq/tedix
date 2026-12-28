@@ -7,16 +7,32 @@ import {
 	type Tray,
 } from "electron";
 
-export function trayStatus(needsSignIn: boolean, waiting: unknown) {
+/**
+ * What the menu bar icon says. `problem` is a short line about work this
+ * computer cannot receive; it is added to the count and never replaces it.
+ * `count` alone goes on the Dock icon.
+ */
+export function trayStatus(
+	needsSignIn: boolean,
+	waiting: unknown,
+	problem = "",
+) {
 	if (needsSignIn)
-		return { title: "!", tooltip: "Tedix needs sign-in", menuLabel: "" };
-	if (typeof waiting !== "string" || !/^[1-9]\d{0,14}\+?$/.test(waiting))
-		return { title: "", tooltip: "Tedix", menuLabel: "" };
-	const menuLabel = `${waiting} waiting for you`;
+		return {
+			title: "!",
+			tooltip: "Tedix needs sign-in",
+			menuLabel: "",
+			count: "",
+		};
+	const known =
+		typeof waiting === "string" && /^[1-9]\d{0,14}\+?$/.test(waiting);
+	const menuLabel = known ? `${waiting} waiting for you` : "";
+	const count = !known ? "" : parseInt(waiting, 10) > 99 ? "99+" : waiting;
 	return {
-		title: parseInt(waiting, 10) > 99 ? "99+" : waiting,
-		tooltip: `Tedix · ${menuLabel}`,
+		title: [count, problem && "!"].filter(Boolean).join(" "),
+		tooltip: ["Tedix", menuLabel, problem].filter(Boolean).join(" · "),
 		menuLabel,
+		count,
 	};
 }
 

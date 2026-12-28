@@ -47,6 +47,8 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   or not running, **Pause Work on This Mac** or **Resume Work on This Mac**, **Settings…** and
   **Quit Tedix**. Pause and Quit ask first while tasks run; paused tasks
   stay paused, also when the app opens again, until **Resume Work on This Mac**.
+  The icon shows **!** when the supervisor stopped with a problem and waits for
+  Resume, not during a pause or while the app tries again by itself.
   The app menu is short too: About, **Check for Updates…**, **Settings…**
   (`Cmd+,`), Hide and Quit; **File → New Chat** is `Cmd+N`. Opened at login, Tedix
   starts in the menu bar without a window.

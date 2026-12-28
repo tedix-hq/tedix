@@ -26,7 +26,7 @@ let release: string | undefined;
 const requests: string[] = [];
 // What a build writes into the app. Another test file may have loaded the
 // channel module already, so a global set here would come too late.
-const channel = await import("./channel");
+const channel = { ...(await import("./channel")) };
 mock.module("./channel", () => ({
 	...channel,
 	desktopBuiltAt: "2026-12-27T09:00:00.000Z",
@@ -47,6 +47,22 @@ const showRestarting = mock(async () => {
 });
 
 let activeRuns = 1;
+const trayShown = { title: "", tooltip: "" };
+const image = {
+	getSize: () => ({ width: 1024 }),
+	crop: () => image,
+	resize: () => image,
+	toBitmap: () => Buffer.alloc(0),
+	setTemplateImage: () => {},
+};
+const idleRunners = {
+	running: false,
+	paused: false,
+	retrying: false,
+	starting: false,
+	problem: undefined as string | undefined,
+};
+let runners = idleRunners;
 mock.module("electron", () => ({
 	BaseWindow: class {},
 	BrowserWindow: class {},
@@ -58,9 +74,20 @@ mock.module("electron", () => ({
 	session: {},
 	WebContentsView: class {},
 	Notification: class {},
-	nativeImage: {},
+	nativeImage: {
+		createFromPath: () => image,
+		createFromBitmap: () => image,
+	},
 	shell: {},
-	Tray: class {},
+	Tray: class {
+		on() {}
+		setTitle(title: string) {
+			trayShown.title = title;
+		}
+		setToolTip(tooltip: string) {
+			trayShown.tooltip = tooltip;
+		}
+	},
 	app: {
 		getPath: (key: string) => (key === "exe" ? join(installed, "Tedix") : temp),
 		getVersion: () => "1.0.0",
@@ -161,14 +188,50 @@ mock.module("./local-mode", () => ({
 const runnerState = await import("./runner-state");
 mock.module("./runner-state", () => ({
 	...runnerState,
-	runnersPaused: () => false,
-	runnersProblem: () => undefined,
-	runnersRunning: () => false,
+	runnersPaused: () => runners.paused,
+	runnersProblem: () => (runners.running ? undefined : runners.problem),
+	runnersRetrying: () => runners.retrying,
+	runnersRunning: () => runners.running,
+	runnersStarting: () => runners.starting,
 }));
 
+const platform = { ...(await import("./platform")) };
 const { createDesktopUpdates } = await import("./desktop-updates");
 const { createDesktopMenu } = await import("./desktop-menu");
+const { trayStatus } = await import("./tray-menu");
 const { readyVersion } = await import("./update");
+
+function testMenu(
+	updates: ReturnType<typeof createDesktopUpdates>,
+	restartState = { pending: false, error: "" },
+) {
+	const noop = () => {};
+	const asyncNoop = async () => {};
+	return createDesktopMenu({
+		root: temp,
+		getStatus: () => undefined,
+		getAppSignIn: () => ({
+			state: "unknown",
+			name: "",
+			email: "",
+			waiting: false,
+		}),
+		openInputBar: noop,
+		openSettings: noop,
+		openSetup: noop,
+		reopenTedix: noop,
+		openOsPage: asyncNoop,
+		getHelp: asyncNoop,
+		pauseAsked: asyncNoop,
+		pauseMachineTools: asyncNoop,
+		restartRunners: asyncNoop,
+		restartState,
+		registerNewChatHotkey: noop,
+		quitFrom: noop,
+		zoomItems: () => [],
+		updates,
+	});
+}
 
 test("without sign-in, a version older than 14 days shows a reminder and asks nothing before the click", async () => {
 	afterAll(() => setSystemTime());
@@ -241,30 +304,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 		return updates;
 	};
 	const updates = createUpdates(() => menu.refreshMenu());
-	const menu = createDesktopMenu({
-		root: temp,
-		getStatus: () => undefined,
-		getAppSignIn: () => ({
-			state: "unknown",
-			name: "",
-			email: "",
-			waiting: false,
-		}),
-		openInputBar: noop,
-		openSettings: noop,
-		openSetup: noop,
-		reopenTedix: noop,
-		openOsPage: asyncNoop,
-		getHelp: asyncNoop,
-		pauseAsked: asyncNoop,
-		pauseMachineTools: asyncNoop,
-		restartRunners: asyncNoop,
-		restartState: { pending: false, error: "" },
-		registerNewChatHotkey: noop,
-		quitFrom: noop,
-		zoomItems: () => [],
-		updates,
-	});
+	const menu = testMenu(updates);
 	function expectEntry(kind: UpdateView["kind"], action: RegExp) {
 		expect(updates.updateView().kind).toBe(kind);
 		const items = menuItems[0]?.submenu as MenuItemConstructorOptions[];
@@ -388,4 +428,83 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	expect(next.fetchFailure).toBeUndefined();
 	expect(readyVersion()).toBe("2.0.0");
 	expect(showRestarting).toHaveBeenCalledTimes(3);
+});
+
+test("the menu bar icon warns only while a stopped supervisor waits for Resume", async () => {
+	const noop = () => {};
+	const asyncNoop = async () => {};
+	const restartState = { pending: false, error: "" };
+	const menu = testMenu(
+		createDesktopUpdates({
+			root: temp,
+			localPage: {},
+			quit: { source: "" },
+			cloudWaits: () => false,
+			refreshMenu: noop,
+			showLocalUpdate: noop,
+			publish: asyncNoop,
+			refresh: asyncNoop,
+			openSettings: noop,
+			showRestarting,
+			hideRestarting: noop,
+			waitForPage: asyncNoop,
+			pageToReopen: () => undefined,
+		}),
+		restartState,
+	);
+	const quiet = { title: "", tooltip: "Tedix" };
+	const warning = {
+		title: "!",
+		tooltip: "Tedix · This Mac isn’t receiving work",
+	};
+	const shownWith = (change: Partial<typeof idleRunners>) => {
+		runners = { ...idleRunners, ...change };
+		menu.refreshMenu();
+		return { ...trayShown };
+	};
+	const problem = "It stopped 6 times in a row.";
+	menu.createTray();
+	expect(trayShown).toEqual(quiet);
+
+	// No count changes here: the runner state alone refreshes the icon.
+	expect(shownWith({ problem })).toEqual(warning);
+	expect(shownWith({ running: true })).toEqual(quiet);
+
+	const waiting = "It stopped. Tedix tries again in 5 seconds.";
+	expect(shownWith({ problem: waiting, retrying: true })).toEqual(quiet);
+	// The wait is over and the new process does not run yet.
+	expect(shownWith({ problem: waiting })).toEqual(quiet);
+	expect(shownWith({ problem })).toEqual(warning);
+
+	expect(shownWith({ problem, paused: true })).toEqual(quiet);
+	expect(shownWith({ problem })).toEqual(warning);
+	expect(shownWith({ problem, starting: true })).toEqual(quiet);
+	expect(shownWith({ problem })).toEqual(warning);
+	restartState.pending = true;
+	expect(shownWith({ problem })).toEqual(quiet);
+	restartState.pending = false;
+	expect(shownWith({})).toEqual(quiet);
+
+	expect(shownWith({ problem })).toEqual(warning);
+	mock.module("./platform", () => ({ ...platform, runsRunners: false }));
+	expect(shownWith({ problem })).toEqual(quiet);
+	mock.module("./platform", () => ({ ...platform }));
+	expect(shownWith({ problem })).toEqual(warning);
+	mock.module("./channel", () => ({ ...channel, isolatedDesktop: true }));
+	expect(shownWith({ problem }).tooltip).toBe("Tedix");
+	mock.module("./channel", () => ({ ...channel }));
+
+	menu.loginBadge = true;
+	menu.clearTrayCount();
+	expect(trayShown).toEqual({ title: "!", tooltip: "Tedix needs sign-in" });
+
+	const stopped = "This Mac isn’t receiving work";
+	expect(trayStatus(false, "120", stopped)).toEqual({
+		title: "99+ !",
+		tooltip: `Tedix · 120 waiting for you · ${stopped}`,
+		menuLabel: "120 waiting for you",
+		count: "99+",
+	});
+	expect(trayStatus(true, "3", stopped).tooltip).toBe("Tedix needs sign-in");
+	runners = idleRunners;
 });
