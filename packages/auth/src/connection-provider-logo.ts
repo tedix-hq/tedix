@@ -96,7 +96,19 @@ async function fetchLogoDataUri(logoUrl: string): Promise<string | null> {
 				if (done) break;
 				if (size + value.byteLength > MAX_DESCOPE_LOGO_BYTES) return null;
 				if (value.byteLength === 0) continue;
-				buffer ??= new Uint8Array(MAX_DESCOPE_LOGO_BYTES);
+				if (!buffer) {
+					const declared = Number.isSafeInteger(contentLength)
+						? contentLength
+						: 0;
+					buffer = new Uint8Array(Math.max(declared, value.byteLength));
+				} else if (size + value.byteLength > buffer.length) {
+					const capacity = Math.max(size + value.byteLength, buffer.length * 2);
+					const grown = new Uint8Array(
+						Math.min(capacity, MAX_DESCOPE_LOGO_BYTES),
+					);
+					grown.set(buffer);
+					buffer = grown;
+				}
 				buffer.set(value, size);
 				size += value.byteLength;
 			}
