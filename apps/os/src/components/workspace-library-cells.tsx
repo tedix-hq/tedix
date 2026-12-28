@@ -97,7 +97,7 @@ export function WorkspaceIdentity({
 						as="span"
 						role="label"
 						tone="secondary"
-						className="line-clamp-2 break-words [overflow-wrap:anywhere]"
+						className="line-clamp-2 whitespace-normal break-words [overflow-wrap:anywhere]"
 					>
 						{description}
 					</Text>

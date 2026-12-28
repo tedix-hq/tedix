@@ -39,7 +39,7 @@ export function BillingTopUpSection({ isTest }: { isTest: boolean }) {
 		<div className="grid gap-tedix-section">
 			<BillingCard
 				title="Buy credit packs"
-				description="Add credits whenever you need more. Pack credits are used after your plan's monthly credits and last 12 months."
+				description="Add credits whenever you need more. Pack credits are used after any credits your plan or trial includes and last 12 months."
 				actions={isTest && <Badge variant="secondary">Billing test mode</Badge>}
 				bodyClassName="grid gap-4"
 			>
