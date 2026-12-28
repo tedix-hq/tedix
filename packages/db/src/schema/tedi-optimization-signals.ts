@@ -15,33 +15,12 @@ export type OptimizationSignalType =
 	| "compiled_pattern"
 	| "approval_fatigue";
 
-export const OPTIMIZATION_SIGNAL_TYPES = [
-	"repeated_correction",
-	"understanding_gap",
-	"efficiency_regression",
-	"confidence_mismatch",
-	"judgment_override",
-	"error_rate_increase",
-	"unused_capability",
-	"cross_tedi_delta",
-	"compiled_pattern",
-	"approval_fatigue",
-] as const;
-
 export type OptimizationSignalSource =
 	| "self_detected"
 	| "human_feedback"
 	| "cross_tedi"
 	| "metric_alert"
 	| "atlas_compilation";
-
-export const OPTIMIZATION_SIGNAL_SOURCES = [
-	"self_detected",
-	"human_feedback",
-	"cross_tedi",
-	"metric_alert",
-	"atlas_compilation",
-] as const;
 
 export type OptimizationSignalStatus =
 	| "detected"
@@ -50,15 +29,6 @@ export type OptimizationSignalStatus =
 	| "executing"
 	| "completed"
 	| "dismissed";
-
-export const OPTIMIZATION_SIGNAL_STATUSES = [
-	"detected",
-	"proposed",
-	"approved",
-	"executing",
-	"completed",
-	"dismissed",
-] as const;
 
 export const tediOptimizationSignals = sqliteTable(
 	"tedi_optimization_signals",

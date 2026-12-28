@@ -99,16 +99,5 @@ export type NewOrganizationMember = typeof organizationMembers.$inferInsert;
 // ============================================================================
 
 export type MemberRole = "owner" | "admin" | "member" | "viewer";
-export const MEMBER_ROLE_VALUES = [
-	"owner",
-	"admin",
-	"member",
-	"viewer",
-] as const;
 
 export type MemberStatus = "active" | "invited" | "deactivated";
-export const MEMBER_STATUS_VALUES = [
-	"active",
-	"invited",
-	"deactivated",
-] as const;

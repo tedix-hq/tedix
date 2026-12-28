@@ -17,23 +17,7 @@ export type CuriositySource =
 	| "self_test"
 	| "reflection";
 
-export const CURIOSITY_SOURCES = [
-	"gap_detection",
-	"adjacent_domain",
-	"cross_tedi",
-	"human_request",
-	"self_test",
-	"reflection",
-] as const;
-
 export type CuriosityStatus = "queued" | "exploring" | "completed" | "deferred";
-
-export const CURIOSITY_STATUSES = [
-	"queued",
-	"exploring",
-	"completed",
-	"deferred",
-] as const;
 
 export const tediCuriosityQueue = sqliteTable(
 	"tedi_curiosity_queue",

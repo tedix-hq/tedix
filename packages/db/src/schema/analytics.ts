@@ -90,16 +90,3 @@ export type WidgetEventType =
 	| "attention_open"
 	| "attention_review"
 	| "attention_still_open";
-export const WIDGET_EVENT_TYPES = [
-	"item_impression",
-	"item_click",
-	"external_cta_click",
-	"checkout_start",
-	"filter",
-	"sort",
-	"select_item",
-	"attention_impression",
-	"attention_open",
-	"attention_review",
-	"attention_still_open",
-] as const;

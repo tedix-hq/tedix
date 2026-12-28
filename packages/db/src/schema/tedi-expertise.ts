@@ -12,13 +12,6 @@ import { tedis } from "./tedis";
 
 export type ExpertiseLevel = "novice" | "familiar" | "proficient" | "expert";
 
-export const EXPERTISE_LEVELS = [
-	"novice",
-	"familiar",
-	"proficient",
-	"expert",
-] as const;
-
 export const tediExpertise = sqliteTable(
 	"tedi_expertise",
 	{

@@ -28,17 +28,6 @@ export type RelationType =
 	| "related_to"
 	| "promoted_from";
 
-export const RELATION_TYPES = [
-	"caused_by",
-	"contradicts",
-	"supersedes",
-	"applies_to",
-	"learned_from",
-	"requires",
-	"related_to",
-	"promoted_from",
-] as const;
-
 export const memoryEdges = sqliteTable(
 	"memory_edges",
 	{

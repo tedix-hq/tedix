@@ -207,7 +207,6 @@ export type NewOrganization = typeof organizations.$inferInsert;
 // ============================================================================
 
 export type OrganizationType = "personal" | "organization";
-export const ORGANIZATION_TYPE_VALUES = ["personal", "organization"] as const;
 
 export type OrganizationFeaturePlanKey =
 	| "starter"

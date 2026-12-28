@@ -217,7 +217,6 @@ export type NewApp = typeof apps.$inferInsert;
  * - disabled: Hidden from all MCP agents (admin-only access)
  */
 export type AppVisibility = "public" | "private" | "disabled";
-export const APP_VISIBILITY_VALUES = ["public", "private", "disabled"] as const;
 
 /**
  * App Directory submission status
@@ -233,13 +232,6 @@ export type AppStoreStatus =
 	| "pending_review"
 	| "approved"
 	| "rejected";
-export const APP_STORE_STATUS_VALUES = [
-	"draft",
-	"pending_verification",
-	"pending_review",
-	"approved",
-	"rejected",
-] as const;
 
 /**
  * App metadata (stored as JSON in apps.metadata column)
