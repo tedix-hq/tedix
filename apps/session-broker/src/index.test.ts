@@ -785,7 +785,7 @@ describe("public Worker isolation", () => {
 		},
 	);
 
-	it("ends a verified custom-host session at launcher sign-out even without a refresh cookie", async () => {
+	it("ends verified custom-host sessions after reauthorization and launcher sign-out without a refresh cookie", async () => {
 		const targetOrigin = "https://share.example.com";
 		const customHost = { organizationId: "org-acme", tenantId: "T-acme" };
 		const brokerEnv = {
@@ -802,7 +802,7 @@ describe("public Worker isolation", () => {
 			},
 		} as BrokerEnv;
 		const broker = new OsSessionBroker(createExecutionContext(), brokerEnv);
-		const signIn = async (browser: string) => {
+		const signIn = async (signInId: string, previousFamily?: string) => {
 			const { intentId } = await pendingIntent({
 				customHost,
 				targetOrigin,
@@ -813,13 +813,26 @@ describe("public Worker isolation", () => {
 				sub: "user-custom",
 				dct: customHost.tenantId,
 				exp: now() + 300,
-				jti: browser,
+				jti: signInId,
 			});
 			stubFetch(async () =>
-				selectedSession(sessionToken, "rotated-" + browser),
+				selectedSession(sessionToken, "rotated-" + signInId),
 			);
+			const refreshCookie = `DSR=custom-${signInId}`;
 			const issued = await authorize(
-				authorizeRequest(intentId, { Cookie: "DSR=custom-" + browser }),
+				previousFamily
+					? authorizeRequest(
+							intentId,
+							{
+								Cookie: `${refreshCookie}; ${previousFamily}`,
+								Origin: "https://os.tedix.dev",
+							},
+							{
+								body: new URLSearchParams({ session_token: sessionToken }),
+								method: "POST",
+							},
+						)
+					: authorizeRequest(intentId, { Cookie: refreshCookie }),
 				brokerEnv,
 			);
 			expect(issued.status).toBe(302);
@@ -840,16 +853,26 @@ describe("public Worker isolation", () => {
 				sessionToken,
 			),
 		).toBe(false);
+		const replacement = await signIn("reauthorized", family);
+		expect(replacement.family).not.toBe(family);
+		expect(
+			await broker.customSessionActive(targetOrigin, replacement.sessionToken),
+		).toBe(true);
 		const logout = await pendingIntent({
 			operation: "logout",
 			targetOrigin: "https://os.tedix.dev",
 			tenantId: null,
 		});
-		const result = await authorizeIntent(logout.intentId, { Cookie: family });
+		const result = await authorizeIntent(logout.intentId, {
+			Cookie: replacement.family,
+		});
 		expect(result.status).toBe(302);
 		expect(await broker.customSessionActive(targetOrigin, sessionToken)).toBe(
 			false,
 		);
+		expect(
+			await broker.customSessionActive(targetOrigin, replacement.sessionToken),
+		).toBe(false);
 		expect(
 			await broker.customSessionActive(targetOrigin, other.sessionToken),
 		).toBe(true);

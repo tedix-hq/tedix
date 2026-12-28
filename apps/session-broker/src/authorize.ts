@@ -290,22 +290,22 @@ export async function authorize(
 			osOrigin,
 		);
 	}
+	const previousSessionId =
+		sessionValues.length === 1 && SESSION_ID_PATTERN.test(sessionValues[0]!)
+			? sessionValues[0]
+			: undefined;
 	const traceId = randomReference();
 	if (intent.operation === "logout") {
-		const family =
-			sessionValues.length === 1 && SESSION_ID_PATTERN.test(sessionValues[0]!)
-				? sessionValues[0]
-				: undefined;
 		// Browser sign-out still applies if the refresh cookie is already gone.
-		if (family && intent.surface === "os") {
+		if (previousSessionId && intent.surface === "os") {
 			await durableObjectStubByName(
 				env.SESSION_ROTATION,
 				env,
-				family,
+				previousSessionId,
 			).endCustomSessions();
 		}
 		if (refreshValues.length === 1 && sessionValues.length <= 1) {
-			const logoutSessionId = family ?? randomReference();
+			const logoutSessionId = previousSessionId ?? randomReference();
 			await durableObjectStubByName(
 				env.SESSION_ROTATION,
 				env,
@@ -372,10 +372,8 @@ export async function authorize(
 	// correlation/state, so the raw token never appears in the id, and the digest
 	// satisfies SESSION_ID_PATTERN so the id round-trips through the cookie.
 	const browserSessionId =
-		!authenticatedSessionToken &&
-		sessionValues[0] &&
-		SESSION_ID_PATTERN.test(sessionValues[0])
-			? sessionValues[0]
+		!authenticatedSessionToken && previousSessionId
+			? previousSessionId
 			: await digestReference(refreshValues[0]!);
 	const rotationOwner = durableObjectStubByName(
 		env.SESSION_ROTATION,
@@ -479,6 +477,14 @@ export async function authorize(
 	const headers = noStoreHeaders({
 		Location: buildSessionBrokerCallbackUrl(intent, code, undefined, osOrigin),
 	});
+	// Retire the old custom-host sessions before the browser loses their family ID.
+	if (previousSessionId && previousSessionId !== browserSessionId) {
+		await durableObjectStubByName(
+			env.SESSION_ROTATION,
+			env,
+			previousSessionId,
+		).endCustomSessions();
+	}
 	headers.append(
 		"Set-Cookie",
 		serializeCookie(AUTH_SESSION_COOKIE, browserSessionId, {
