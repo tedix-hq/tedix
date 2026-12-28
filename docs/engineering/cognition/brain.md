@@ -9,14 +9,13 @@ title: "Brain and memory"
 # Brain and memory
 
 The brain is a tedi's long-term, attributable memory: compact facts with
-provenance and lifecycle, not a chat archive. D1 is the source of truth; R2
+provenance and lifecycle, not a chat archive. Postgres is the source of truth; R2
 holds referenced payloads; Neo4j is a rebuildable read model. Memory survives
 runtime replacement, so no runtime-local file or SDK Session block is ever the
 brain.
 
-Schema: `packages/db/src/schema/memory-facts.ts`,
-`packages/db/src/schema/memory-edges.ts`, and
-`packages/db/src/schema/memory-entities.ts`. Lifecycle logic:
+Tables: `memory_facts`, `memory_edges` and the `memory_entity_*` tables in
+`packages/db/src/schema-pg/core.ts`. Lifecycle logic:
 `packages/db/src/queries/fact-lifecycle.ts`. Write quality:
 `apps/api/src/services/brain-write-quality.ts`.
 
@@ -26,7 +25,7 @@ Schema: `packages/db/src/schema/memory-facts.ts`,
 
 ```text
 producer -> quality envelope -> graph-linkage admission -> memory_learn
-  -> D1 fact + edges (+ graph_projection_outbox rows, same batch)
+  -> Postgres fact + edges (+ graph_projection_outbox rows, same batch)
   -> leased outbox drain -> Neo4j
 ```
 
@@ -101,7 +100,7 @@ direct SQL; rejected facts default to `do_not_inject_automatically`.
   newest first in each, and either side takes the places the other leaves.
 - Recall is untrusted input and cannot authorize actions. Context policy is
   independent of the selected model.
-- **Home** (`assembleHomeContext`) uses canonical D1 facts. Ordinary
+- **Home** (`assembleHomeContext`) uses canonical Postgres facts. Ordinary
   tedi turns get org and own-tedi context; authenticated embedded turns get
   session-only context; direct MCP gets only explicit memory calls.
 - A private fact is reachable only by its owning tedi, including in dedup
@@ -113,7 +112,7 @@ direct SQL; rejected facts default to `do_not_inject_automatically`.
 ## Neo4j projection
 
 Neo4j answers graph-shaped questions (traversal, FastRP, PageRank, decision
-provenance); D1 owns writes, ordering, lifecycle, and read admission.
+provenance); Postgres owns writes, ordering, lifecycle, and read admission.
 
 - The consumer holds one lease per organization, reads a strict sequence
   prefix, and advances the cursor only while the same lease owns the expected
@@ -123,7 +122,7 @@ provenance); D1 owns writes, ordering, lifecycle, and read admission.
   an org-scoped sweep of unstamped managed rows — never a global garbage
   collector. Missing `(orgId, id)` uniqueness constraints fail certification.
 - `graph_projection_readiness` admits base reads only after full repair, an
-  empty backlog, sampled parity, and exact per-kind count parity with D1.
+  empty backlog, sampled parity, and exact per-kind count parity with Postgres.
   GDS-derived reads stay open while graph updates arrive: they need the same
   epoch, a certification at most 6 hours old, and a GDS refresh at most 24
   hours old (`GRAPH_GDS_RESULTS_MAX_AGE_MS`). Older GDS results close derived

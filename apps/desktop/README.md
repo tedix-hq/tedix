@@ -78,10 +78,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   `~/.tedix/supervisor.log`.
   - The first start on a Mac that ran the runners with the command-line
     tool's login service (`dev.tedix.supervisor`, from
-    `tedix supervise install`) unloads that service, deletes its file in
+    `tedix host-agent install`) unloads that service, deletes its file in
     `~/Library/LaunchAgents`, and turns on **Open at Login**, so the runners
     still start when you log in. The app does this on every start, so a
-    later `tedix supervise install` is undone too. Macs without the app keep
+    later `tedix host-agent install` is undone too. Macs without the app keep
     using the login service.
   - A supervisor left behind by an app that was updated or crashed is asked
     to exit without stopping its runners (`SIGUSR2`), and the new one adopts

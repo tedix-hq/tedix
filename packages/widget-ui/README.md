@@ -23,7 +23,7 @@ import { Button } from "@tedix/widget-ui/button";
 - **Components** — `alert`, `badge`, `button`, `card`, `carousel`, `dialog`,
   `generated-chart`, `separator`, `table`
 - **Layouts** — `layouts` (ComparisonLayout and layout types)
-- **Lib** — `safe-url`, `theme`, `design-tokens`
+- **Lib** — `safe-url`, `theme`, `host-theme`, `design-tokens`
 - **Styles** — `globals.css`
 
 The framework-neutral personal-Tedi embed is app-owned under

@@ -1,8 +1,8 @@
 ---
-summary: "Tedix multi-tenant MCP runtime: one shared Worker, D1-configured apps and tools, app tiers, protocol eras, aggregate resolution, and the tedi MCP server"
+summary: "Tedix multi-tenant MCP runtime: one shared Worker, database-configured apps and tools, app tiers, protocol eras, aggregate resolution, and the tedi MCP server"
 read_when:
   - Changing apps/mcp runtime behavior or per-app routing
-  - Updating D1-backed MCP tool loading, app tiers, or aggregate resolution
+  - Updating database-backed MCP tool loading, app tiers, or aggregate resolution
   - Checking tedi MCP server scopes or upstream protocol handling
 title: "MCP runtime"
 ---
@@ -10,8 +10,8 @@ title: "MCP runtime"
 # MCP Runtime
 
 `apps/mcp` is one stateless, multi-tenant MCP edge. Every app (platform base
-apps, tenant proxies, customer apps, aggregators) is a set of D1 rows served by
-the same Worker; adding an app is a D1 mutation, not a deploy. Statelessness,
+apps, tenant proxies, customer apps, aggregators) is a set of database rows served by
+the same Worker; adding an app is a row change, not a deploy. Statelessness,
 the two scope gates, the `@tedix/db` boundary, and cache discipline are in
 `apps/mcp/AGENTS.md`; the module map is `apps/mcp/README.md`.
 
@@ -21,8 +21,9 @@ the two scope gates, the `@tedix/db` boundary, and cache discipline are in
   Loader runtime per tenant. Custom UI is `apps/mcp-ui` driven by
   `app_tools.config.layoutSpec`, never a per-app bundle.
 - **Thin edge.** App/tool CRUD and source-of-truth reads go through `apps/api`
-  oRPC. Direct D1 is limited to edge enforcement (tenant resolution, the
-  `mcp_tasks` ledger, inline x402 payment gating).
+  oRPC. Direct database use is limited to edge enforcement: the `mcp_tasks`
+  ledger, x402 payment gating, credit admission, upstream health and the
+  organization tenant lookup.
 - **The platform's own apps use the customer code path and schema.**
 - **Full-app upstream proxying is disabled.** The `mcp` transport forwards only
   a forked tool row; `upstreamMcpUrl` with no tool rows is rejected.
@@ -63,8 +64,8 @@ results, caller identities or signed records.
 Each UTC day uses a separate SQLite-backed Durable Object named
 `tool-call-counts:v1:YYYY-MM-DD` in the existing `MCP_SUBSCRIPTIONS` namespace.
 These instances share a class with subscriptions but have separate storage and
-never open streams. Synchronous KV increments update one integer per tool name;
-neither `DB` nor `LOGS_DB` is accessed. At 900 distinct names per day, 30 days
+never open streams. Synchronous KV increments update one integer per tool name.
+At 900 distinct names per day, 30 days
 needs at most 27,000 counters. Counters are retained without automatic deletion.
 Distinct provider tools and aliases can increase that estimate.
 
@@ -75,13 +76,10 @@ and `calls`, `counterCount`, and `databaseBytes` from SQLite's `databaseSize`
 Public requests are refused. The Lead can also fetch `/tool-counts/report`
 directly through the named Durable Object binding. Reports do not add counters.
 
-After deployment, record its UTC start, check known tool calls against the
-report, and monitor `mcp.tool_counts.failed` logs. Counting runs in `waitUntil`
-and fails open so an observation failure does not cause provider actions to be
-retried. Any failed increments or outage invalidate a zero-use conclusion for
-that window. Export a full UTC day after deployment, then 30 complete UTC days;
-join observed names to the tool inventory to include tools with zero calls.
-An empty report alone does not prove a tool is unused. Keep approval,
+Counting runs in `waitUntil` and fails open so an observation failure does not
+cause provider actions to be retried. Failed increments log
+`mcp.tool_counts.failed`; they or an outage invalidate a zero-use conclusion for
+that window. An empty report alone does not prove a tool is unused. Keep approval,
 acceptance, budget and change-ledger tools regardless of usage.
 
 Lanes read a completed window with the production reports `gateway_tool_calls`
@@ -105,11 +103,12 @@ failure), so a warm modern call is one request and a warm legacy call is three.
 `input_required` rounds stay explicit because the upstream executed nothing.
 
 apps/api's calls to Tedix's own MCP surfaces use the same client pinned to
-`2026-07-28` (`apps/api/src/lib/first-party-mcp.ts`). The two raw relays that
+`2026-07-28` (`apps/api/src/lib/first-party-mcp.ts`). The raw relays that
 must pass `resultType: "task"` and `tasks/*` answers through untouched (the OS
 widget proxy and the skill-runtime bridge) use `bindModernMcpRequest()`
 (`packages/mcp-shared/src/protocol.ts`), because the SDK client rewrites those
-results.
+results. The API's durable-code call to a tedi
+(`apps/api/src/rpc/routers/tedis/durable-code-dispatch.ts`) uses the same helper.
 
 ## Request Path
 
@@ -122,9 +121,10 @@ results.
   (`UPSTREAM_ATTEMPT_TIMEOUT_MS`, `apps/mcp/src/upstream.ts`) and at most one
   retry; a final timeout returns a retryable 503 and evicts the in-flight entry
   so one stuck call cannot pin every later request for that app.
-- **App cache.** `getAppContext` (`apps/mcp/src/mcp/server-factory.ts`) caches
-  per isolate for 60 s. A raw SQL change to `apps.metadata` skips invalidation;
-  change config through `apps.update_app` so it is validated and normalized.
+- **App cache.** `appContextCache` (`apps/mcp/src/mcp/app-context-cache.ts`) keeps
+  up to 500 apps per isolate for 60 s. A raw SQL change to `apps.metadata` skips
+  invalidation; change config through the API's `apps.update` so it is validated
+  and normalized.
 - **Auth failures.** Missing scopes return `403 insufficient_scope`; no auth on
   a `hybrid` app returns 401 with `WWW-Authenticate` so the client can start
   OAuth. See [Auth](../platform/auth.md).
@@ -133,9 +133,9 @@ results.
 
 | Tier                 | Tools                                                                      | Purpose                                                    |
 | -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Platform base app    | Own D1 `app_tools` rows                                                    | Canonical tool definitions; schema sync targets these rows |
+| Platform base app    | Own `app_tools` rows                                                       | Canonical tool definitions; schema sync targets these rows |
 | Tenant/project proxy | Zero rows; points at a base app via `source_app_id` and/or `aggregateApps` | Per-org credential routing plus visibility/policy overlay  |
-| Custom app           | Own D1 rows                                                                | Branded customer apps, optionally with bespoke widgets     |
+| Custom app           | Own rows                                                                   | Branded customer apps, optionally with bespoke widgets     |
 | Aggregator           | `aggregateApps` / `aggregateTedis`, `codeMode: true`                       | Org-wide bundle collapsed into one `code` tool             |
 
 Copied base rows on a proxy are drift: delete them. Easy-to-confuse
@@ -145,23 +145,22 @@ Copied base rows on a proxy are drift: delete them. Easy-to-confuse
   app it is the default for its own tools; on a proxy it overrides the
   aggregated base tools without copying them. A host's connection settings are
   applied to its aggregate entries before resolution
-  (`applyHostConnectionDefaultsToAggregateEntries`, `apps/mcp/src/index.ts`),
+  (`applyHostConnectionDefaultsToAggregateEntries`, `apps/mcp/src/aggregate-host-defaults.ts`),
   so a proxy never serves the base app's credential. A `connectionScope`
   without a provider id applies only to the host's own tools.
-- `aggregateApps[].slug`: another app, resolved recursively over D1 rows.
+- `aggregateApps[].slug`: another app, resolved recursively over its rows.
   Explicit `toolIds` / `endpointPrefixes` stay restrictions at every level, and
   a parent `readOnly` applies to all descendants.
 - `aggregateTedis[].slug`: a tedi in the same org under a Code Mode namespace.
   It is a curated bridge (`apps/mcp/src/mcp/aggregate-tedis.ts`), not live
   discovery; keep its schemas in sync with the projected contracts.
 
-The platform operator bundle prepends the admin app. Admin tools are real D1
+The platform operator bundle prepends the admin app. Admin tools are real database
 rows projected by tool-schema sync; `platform-operator-tools.ts` only defines
 the allowlist, ids, annotations, and widget overlays.
 
 Agents with platform access can propose and list earned delegation decisions.
 An independent owner or admin approves or rejects the proposal in Tedix OS.
-The full platform tool sync removes any previously published decision tool.
 
 `apps.provision` registers a Descope AIH MCP server only with
 `registerDescopeAih: true`: use it for endpoints clients connect to directly
@@ -185,10 +184,9 @@ settlement. Detached `waitUntil` work is excluded. Routing and result shaping
 can account for the difference between the phase sum and total.
 
 Native output creates also retain API service-binding diagnostics under `api`:
-`output-workspace`, `output-envelope`, `output-storage`, and `output-editor`.
+`output-workspace`, `output-envelope`, `output-storage`, `output-editor`,
+`output-resolve`, `output-revision` and `output-authoring-run`.
 These subdivide handler time; do not add them to the top-level phase sum.
-They measure workspace authorization, source-envelope resolution, output
-persistence (including body storage and feed publication), and editor attachment.
 Only these numeric `Server-Timing` entries from the trusted binding are copied;
 HTTPS fallback and caller headers cannot supply them.
 
@@ -210,14 +208,15 @@ write. Tool policy and approval receipts are still checked at dispatch.
 ## Tool Execution
 
 `ToolHandler` (`apps/mcp/src/mcp/handler.ts`) executes every row by
-`config.transport`: `rpc`, `rest`, `external`, `mcp`, `code`, `catalog`.
+`config.transport`: `rpc`, `rest`, `external`, `mcp`, `code`, `catalog`,
+`projection`.
 `input_schema` must be a full root-object JSON Schema, not a property map.
 
 - **Output shaping** (`buildStructuredContent`): `responseMap`,
   `responseTransforms`, `arrayLimits`, `stripFields`, `staticOutput`;
   `modelSummaryTemplate` renders model-visible text while hosts keep the full
-  `structuredContent`. Success text over 4,000 characters is truncated with a
-  pagination hint; errors and `structuredContent` never are.
+  `structuredContent`. Model-visible text over 4,000 characters is truncated with a
+  pagination hint; `structuredContent` never is.
 - **Timeouts.** Internal calls default to 15 s (`DEFAULT_INTERNAL_TIMEOUT_MS`);
   `INTERNAL_TIMEOUT_FLOORS_MS` raises known slow endpoints. The public edge
   caps a request near 100 s, so longer work must return an MCP task.
@@ -245,7 +244,7 @@ write. Tool policy and approval receipts are still checked at dispatch.
 - **Gate decisions in audit.** Every gate audit row carries the same three
   metadata fields (`apps/mcp/src/mcp/gate-decision.ts`): `gate`
   (`edge_access`, `tool_scope`, `risk_rate_limit`, `annotation_assertion`,
-  `destructive_approval`), `gateDecision` (`allow`/`deny`) and a machine
+  `destructive_approval`, `secret_egress`), `gateDecision` (`allow`/`deny`) and a machine
   `gateReason`, next to the gate's own detail fields. A Code Mode inner call
   stopped by the rate limit surfaces in the execution's row, not a row of its
   own.
@@ -253,7 +252,7 @@ write. Tool policy and approval receipts are still checked at dispatch.
 ## Aggregate Resolution
 
 Aggregators bundle dozens of apps, so resolution degrades rather than hangs
-(`apps/mcp/src/index.ts`):
+(`apps/mcp/src/aggregate-*.ts`):
 
 - Entries are prefetched in chunks of 20 via `apps.getBySlugsWithTools`.
   Each invocation runs one batch at a time; late arrivals from nested aggregates
@@ -262,12 +261,7 @@ Aggregators bundle dozens of apps, so resolution degrades rather than hangs
   resolution, and concurrent callers for the same source share its in-flight
   load. `aggregate.prefetch_failed` records the reason and affected app count.
 - Each source app's raw tool definitions are also kept per colo in the Cache
-  API (`aggregate-tool-definitions-cache.ts`), keyed like the per-isolate
-  `internalToolCache` (activation epoch, source, selection). Snapshot
-  revalidations and cold isolates read them there instead of reloading every
-  enabled `app_tools` row with its schemas from D1; a stale entry (older than
-  10 min) is served while one background refresh runs, up to a 1 h ceiling.
-  Not-found apps and fresh policy traversals (`cacheable: false`) never use it.
+  API; its keys, ages and bypass are in `apps/mcp/AGENTS.md`.
 - Snapshot-backed roots try an R2 fallback after the aggregate join deadline.
   Nested joins wait for their budgeted load instead of parsing another large
   snapshot beside the live build. The rebuild keeps running and fills the
@@ -278,7 +272,7 @@ Aggregators bundle dozens of apps, so resolution degrades rather than hangs
 - Cache keys include the snapshot format revision, not the Worker version, so
   deploys reuse compatible snapshots. Bump `AGGREGATE_SNAPSHOT_FORMAT` when
   aggregation changes the meaning or shape of a stored surface. Tool-schema
-  sync rolls a global activation epoch before purging snapshots, so changed D1
+  sync rolls a global activation epoch before purging snapshots, so changed
   contracts still invalidate every tier. The epoch lives in R2; when
   `MCP_AGGREGATE_EPOCH_KV_ID` names a KV Instant namespace (private beta,
   `mode: "instant"`), requests prefer that pointer and fall back to R2.
@@ -292,37 +286,24 @@ A Worker deploy does not invalidate compatible durable snapshots. A migration
 that changes `app_tools.write_capability` or `app_tools.meta` needs publication
 even when every stored contract hash still matches.
 
-For a populated installation, the ordinary production migration command first
-checks that the active `ToolSchemaSyncWorkflow` supports publication-only
-requests. It then applies approved migrations, verifies the ledger, and invokes
-that path immediately, before optimizer maintenance, drift checks or Worker
-upload. There is no publication flag. Install this workflow implementation in
-a release with no pending migrations before the first upgrade that relies on it.
-An older workflow receives a dry-run payload and cannot rewrite schemas; its
-missing publication acknowledgment stops the upgrade before SQL is applied.
-When the production API serves from Postgres, the command skips this step: it
-verifies `core_copy_migrations`, which never shares a revision with the D1
-ledger, and a D1 migration changes no schema the gateway serves.
+A successful full projection by `ToolSchemaSyncWorkflow` compares the latest
+`core_copy_migrations` entry with an R2 publication receipt
+(`apps/api/src/services/tool-metadata-publication.ts`). A new migration revision
+activates the gateway even when the incremental plan has zero batches. An
+unchanged, already published revision does not purge caches again, including
+across API releases. The receipt records the deployed SHA for attribution. Scoped
+runs and previews cannot consume that receipt; projection failures cannot publish
+it. Any changed projection still publishes, even when the release already has a
+receipt.
 
-The publisher resolves the existing workflow from the explicit production API
-config and requires its DB binding to match the migration config. It verifies
-the exact native migration revision and activation epoch. Workflow calls have
-bounded deadlines; a failed acknowledgment stops the release. Timing is checked
-against the earliest newly applied migration, rather than the end of an upload.
-A late activation still repairs the cache, but fails the timing check.
+The workflow also accepts an operator payload that only publishes:
+`kind: "publish_tool_metadata"` with `apply: false`, `mode: "schema"` and the
+`expectedMigration` it must match. It does not load contracts, project schemas or
+snapshot every organization's catalog. An older workflow treats the payload as a
+dry run and cannot rewrite schemas. Nothing in this repository sends it.
 
-The normal post-upload full projection remains the reconciliation backstop.
 The API needs `R2_BUCKET` and its trusted `MCP_SERVICE` binding. Wait for workflow
-completion; a queued instance is not proof. The publication-only path does not
-load contracts, project schemas or snapshot every organization's catalog.
-
-A successful full projection compares the latest migration ledger
-entry for the store the API serves from with an R2 publication receipt. A new migration revision activates
-the gateway even when the incremental plan has zero batches. An unchanged,
-already published revision does not purge caches again, including across API
-releases. The receipt records the deployed SHA for attribution. Scoped runs and
-previews cannot consume that receipt; projection failures cannot publish it. Any changed
-projection still publishes, even when the release already has a receipt.
+completion; a queued instance is not proof.
 
 Publication uses the existing internal service-binding route. It requires both
 a successful HTTP response and an acknowledged activation epoch before storing
@@ -331,12 +312,10 @@ gateway reads the epoch on aggregate requests, fencing every snapshot and
 source-definition cache, including on R2-only installations. Do not write the
 marker by hand or expose the purge route publicly.
 
-Release operators must measure migration completion to fresh discovery at the
-actual gateway and check the migrated write class, risk tier and blast radius.
-The release workflow must publish and demonstrate those values within one
-minute to establish that bound. Source tests, deployment health, a D1 readback,
-and publication receipts alone do not establish it. A migration applied outside
-that release workflow has no automatic publication trigger.
+A migration has no automatic publication trigger of its own. Source tests,
+deployment health, a database readback and publication receipts do not prove fresh
+discovery: check the migrated write class, risk tier and blast radius at the
+actual gateway.
 
 ## Tedi MCP Server
 
@@ -360,10 +339,10 @@ registered in `apps/tedi-runtime/src/platform-tools.ts` (conversation tools,
 ## Telemetry
 
 - Inbound tool metrics go to Analytics Engine (`session_init`, `tool_call`,
-  `prompt_get`, `code_exec`, `resource_read`); Code Mode
-  runs share an `executionId` between `code_exec` and inner `tool_call`s.
-- `tool_call`, `prompt_get`, and `code_exec` also write D1 `audit_events` via
-  `emitMcpAuditEvent()`, including risk tier, blast radius, and denial reason.
+  `prompt_get`, `code_exec`, `resource_read`, `access_denied` and the `auth_*`
+  measurements); Code Mode runs share an `executionId` between `code_exec` and inner `tool_call`s.
+- `tool_call`, `prompt_get`, `code_exec`, `resource_read` and `access_denied` also
+  become audit events through `apps/api` (`emitMcpAuditEvent()`), including risk tier, blast radius, and denial reason.
 - A tedi's outbound calls are `tool.*` events in `tedi_runtime_events`
   (`packages/mcp-client-core/src/runtime.ts`,
   `apps/tedi-runtime/src/native-tool-ledger.ts`).

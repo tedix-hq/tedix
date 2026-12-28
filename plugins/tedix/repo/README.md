@@ -86,8 +86,8 @@ with OAuth the first time a skill needs it.
 | `assets/`                 | Icons and logos                              |
 
 The Git package omits lifecycle hook manifests. Optional local session hooks
-(session context, decision capture, turn status) run in the
-[Tedix CLI](https://docs.tedix.dev/cli): `tedix setup agents`.
+(session context, decision capture, turn status) come with the Tedix Mac app
+and run in the [Tedix CLI](https://docs.tedix.dev/cli).
 The OpenCode adapter also calls those hooks when the CLI is installed.
 
 ## Connected actions and payments

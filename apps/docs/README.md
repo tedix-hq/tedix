@@ -48,7 +48,7 @@ Pagefind exclusion, and sitemap provenance plus `noindex` exclusion.
 Private GitHub or GitLab credentials are deliberately not stored in
 `docs_sites`. Unified resolves the tenant connection and Docs passes the
 credential only through the build-scoped Sandbox filesystem for checkout. Raw
-tokens do not enter MCP arguments, Workflow state, D1, R2, or build logs.
+tokens do not enter MCP arguments, Workflow state, the database, R2, or build logs.
 Direct private-Git builds are read-only; Git proposal and commit operations
 still require an Artifacts-backed source.
 

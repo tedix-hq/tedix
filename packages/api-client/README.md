@@ -109,9 +109,6 @@ import {
 } from "@tedix/api-client/internal";
 ```
 
-Direct subpaths are also available as `@tedix/api-client/client`,
-and `@tedix/api-client/adapters`.
-
 ## Verification
 
 ```bash

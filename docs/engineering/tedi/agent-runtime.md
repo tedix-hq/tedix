@@ -19,8 +19,8 @@ untrusted input, the event outbox, inert receivers) are in
 [cognition/runtime.md](../cognition/runtime.md).
 
 The runtime reaches `apps/api` through a service binding that grants no
-procedure permissions: it delegates only `TEDI_RUNTIME_API_SCOPES` in
-`X-Tedix-Tedi-Scopes`, and missing delegation fails closed.
+procedure permissions: it delegates only `TEDI_RUNTIME_SERVICE_BINDING_SCOPES`
+(`src/platform-client-factory.ts`) in `X-Tedix-Tedi-Scopes`, and missing delegation fails closed.
 
 ## Facets
 
@@ -32,11 +32,11 @@ procedure permissions: it delegates only `TEDI_RUNTIME_API_SCOPES` in
 
 Each facet is a colocated child DO with its own Pi conversation and submission
 queue (`src/pi-agent.ts`). Pi owns generation, tool tasks, and checkpoint
-recovery; the parent owns identity, D1 settlement, events, cognitive context,
+recovery; the parent owns identity, ledger settlement, events, cognitive context,
 and the per-run tool proxy registry. Parent authority is rechecked at actual
 dispatch, including after recovery; a prior Pi hook is not continuing
 permission. Stored legacy history is imported passively with stable ids and is
-never submitted as new requests. Tedix's D1 ledger, not Pi storage, is the
+never submitted as new requests. Tedix's Postgres ledger, not Pi storage, is the
 canonical transcript.
 
 ### Step ceilings
@@ -124,7 +124,7 @@ when the usage receipt of its model step is missing too. Otherwise the turn goes
 on and the model is told to inspect state rather than replay. Read-only tools
 create no fence.
 
-**Non-guarantees.** The journal is local accounting, not D1 settlement or
+**Non-guarantees.** The journal is local accounting, not ledger settlement or
 provider idempotency; fences prevent automatic replay but do not make external
 effects atomic.
 
@@ -139,7 +139,7 @@ scripted providers).
 | `/mcp`                | Streamable HTTP MCP (`src/mcp-mount.ts`)                                  |
 | `/chat/capn`          | Embedded Cap'n Web root; capability pinned to tenant, origin, user, convo |
 | `/__admin/agent-diag` | Service-binding diagnostics                                               |
-| `/__admin/schedules`  | Read-only Agents-SDK schedules (skill schedules live in D1)               |
+| `/__admin/schedules`  | Read-only Agents-SDK schedules (skill schedules live in Postgres)         |
 
 `apps/tedi` keeps the public host, auth, and admin API stable and routes here.
 The widget authenticates a short-lived signed token inside `/chat/capn`; each
@@ -158,7 +158,7 @@ Every cron fire is a full agent turn and the `cron` tool is model-reachable, so
 `add` is bounded mechanically in `src/cron-schedule-policy.ts`: a one-minute
 recurring floor, no seconds-field expressions, `MAX_SCHEDULED_JOBS` per tedi, and an expiry on
 recurring tool jobs (renewal is a named re-add). Policy-pack template jobs are
-reconciled from D1 and never expire. Only explicitly configured templates run;
+reconciled from the database and never expire. Only explicitly configured templates run;
 there is no platform cognitive-cron floor. Removing a template retires its
 managed schedule on the next successful reconciliation.
 
@@ -169,13 +169,14 @@ managed schedule on the next successful reconciliation.
   errors fire normally).
 - A failed policy read authorizes neither additions nor removals.
 - Every named fire stamps `tedi_cron_executions` below the tool surface.
-- Skill schedules live in D1 `skill_schedules`, dispatched by
+- Skill schedules live in Postgres `skill_schedules`, dispatched by
   `dispatchDueSkillSchedules` in `apps/api`. The same loop can exist both as a
   DO alarm and a skill schedule; retiring one means checking both.
 
 A fire refused for budget or billing is terminal, not retryable: the DO stores
-`cronBudgetSuppression` and skips fires until the next UTC day or freed
-capacity; skill schedules record `budget_blocked`.
+`cronBudgetSuppression` and skips fires for an hour (a day for an inactive
+subscription), or until a monthly limit's credits are back
+(`src/cron-budget-control.ts`); skill schedules record `budget_blocked`.
 
 ## Inference Guardrails
 
@@ -192,20 +193,22 @@ it.
 | Delegated context | Cron sees only Code Mode; Home-delegated children get an execution-only surface                       |
 | Attribution       | `cf-aig-metadata` carries tedi, org, and a server-derived `source` (`tedi_call_costs.source`)         |
 
-Per-tedi daily limits default to `-1` (shared org capacity); zero denies.
-Admission uses a character estimate, so one request can settle above the
+Credit limits are monthly and draw on the organization pool; an admin can cap one
+tedi. Admission uses a character estimate, so one request can settle above the
 remaining budget; the request-size ceiling bounds the overrun.
 
 ## Model Selection
 
-Default is `cloudflare/auto`; fixed refs are governed exceptions. Resolution
-(`getModelPolicy`, `apps/api/src/rpc/routers/tedis/config.ts`): per-tedi
-override (`apps/api/src/lib/tedi-model-overrides.ts`, unknown refs fall
+Resolution (`getModelPolicy`, `apps/api/src/rpc/routers/tedis/config.ts`):
+per-tedi override (`apps/api/src/lib/tedi-model-overrides.ts`, unknown refs fall
 through), then `runtime_profiles.config.modelPolicy.chatModelRef`, then
-`cloudflare/auto`. Auto Router candidates are narrowed by deployment vars
-`AI_GATEWAY_AUTO_ALLOWED_PROVIDERS` / `_MODELS`. Provider errors stay errors:
-nothing silently switches providers. Home/kernel uses `KERNEL_MODEL_REF`. There
-is no per-user model preference. `modelCatalog.list` (MCP `list_models`)
+`PLATFORM_DEFAULT_MODEL_REF`. Each must be in the published model catalog. Cron,
+observer and synthesis turns can name their own ref in the profile. When
+`cloudflare/auto` is chosen, deployment vars `AI_GATEWAY_AUTO_ALLOWED_PROVIDERS`
+/ `_MODELS` narrow its candidates. A failed provider call moves to another model
+only along the catalog's published `fallback` ladder. Home/kernel uses
+`KERNEL_MODEL_REF`, then the platform default. There is no per-user model
+preference. `modelCatalog.list` (MCP `list_models`)
 explains per model which filter allowed or denied it; inputs with no backing
 store report `not_configured` or `unknown`, never `allow`.
 
@@ -222,6 +225,6 @@ requires smoke, MCP validation, eval run, and trace bundle proof refs). A
 second runtime starts by filling a manifest, not as a spike. A manifest is not
 proof of what is deployed.
 
-Never collapse runtime health into one "running" claim: D1 config, public
+Never collapse runtime health into one "running" claim: stored config, public
 status, diagnostics, MCP tool use, OS chat, and session readback each prove a
 different thing.

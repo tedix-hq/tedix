@@ -13,7 +13,7 @@ Root rules live in `/AGENTS.md`. This file owns only what is specific to this
 app — the constraints that are load-bearing and expensive to rediscover.
 
 Start with `apps/api/README.md`, `src/rpc/orpc-authorization.ts`, and
-`packages/db/AGENTS.md` (D1 ownership and query rules).
+`packages/db/AGENTS.md` (database ownership and query rules).
 
 ## The thin-entrypoint contract
 
@@ -22,7 +22,8 @@ startup_ exceeds its CPU budget (error 10021 — the ceiling is **1 second**).
 Three things keep this working and each breaks silently:
 
 - The Hono app, oRPC handlers and cron/queue handlers live in `./worker-app`
-  and are reached through `import("./worker-app")`. **Never add a static import
+  and are reached through `import("./worker-app")` (`loadApp` in
+  `worker-dispatch.ts`). **Never add a static import
   of `./rpc/**` or `./workflows/**` to `index.ts`** — it re-eagers the whole
   graph.
 - Durable Objects must be exported classes. The Agent-based ones load their code
@@ -53,8 +54,8 @@ map on demand and caches the serialized document for the life of the isolate.
   module scope.** One such import re-eagers the whole contract graph. Route
   handlers whose implementation touches a router must `await import(...)`
   inside the handler.
-- `routers` is for oRPC handlers and generators **only**. Its values are `Lazy`
-  at runtime, so `routers.billing.getPlan` is `undefined` despite typechecking.
+- `apiRouter` is for oRPC handlers and generators **only**. Its values are `Lazy`
+  at runtime, so `apiRouter.billing.getPlan` is `undefined` despite typechecking.
   Import the router module directly, as `createRouterClient` call sites do.
 
 A new isolate also gates its first request on the Postgres schema check. Run
@@ -77,22 +78,21 @@ check loads is its own group, `COLD_ENTRIES.grant`, and what other first request
 load is `COLD_ENTRIES.request`. A module that either imports dynamically belongs
 in its list. All other code is split by which entry points need it, so a first
 request loads its own router's code and no other's. Do not merge small files by
-size: merged files import each other, and until 27 Dec 2026 that made every
-router load about 100 files and 11 MB, although half need under 0.4 MB.
+size: merged files import each other, and then one router loads about 100 files
+and 11 MB, although half need under 0.4 MB.
 The Agent-based object classes load through `createRequire`, so `start` does not
 carry their SDKs. Local development and tests bundle `src/index.ts` as one
 script. To check a change to the build, run `bun scripts/build-worker.ts`, then
 `bunx wrangler deploy --config dist/wrangler.json --env production --dry-run`,
 which lists every module.
 
-The gateway refuses a grant check after four seconds. Its queries import from
-`packages/db/src/schema-pg/access.ts` instead of `core.ts`, and its client has no
-`db.query.*`, so a first check does not build every core table. That made the
-usual cold check faster (170 to 120 ms of CPU locally) but not the few that are
-refused. On 26 Dec 2026 those used 1 to 4 s of CPU whether 14, 4 or 1 MB was
-loaded, and the slow ones had their isolate to themselves. Smaller Workers rarely
-start that slowly, so the likely cause is the size of the whole upload. Do not
-expect a smaller import graph to fix them.
+The MCP gateway's grant and session checks run in a Worker of their own,
+[apps/gateway-auth](../gateway-auth/README.md), which serves these procedures
+through `src/gateway-checks.ts`. The gateway refuses a check after four seconds,
+so do not add a static import to that file, `http/mcp-grant-app.ts` or
+`http/mcp-session-auth-app.ts`. Grant queries import from
+`packages/db/src/schema-pg/access.ts` instead of `core.ts`, and their client has
+no `db.query.*`, so a first check does not build every core table.
 
 To see what ran together in a new isolate, group the `new_isolate_scope` and
 `core_store_scope` log events by `isolate`. Work that opens no database scope is
@@ -100,7 +100,7 @@ not logged there.
 
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized
-round trips to the D1 primary. Measure cold-start evaluation separately from
+round trips to core Postgres. Measure cold-start evaluation separately from
 warm request latency.
 
 `apps/api/scripts/check-lazy-imports.ts` follows static imports from the real
@@ -143,7 +143,9 @@ declared/actual mismatch also makes `isDefinedError()` return false for it.
 
 Not one. `withPermission` enforces Descope RBAC and deliberately waves through
 `apikey`/`m2m`/`tedi`/`service-binding`; `createScopeMiddleware` enforces
-scopes and deliberately waves through `user`/`service*`. **Neither
+scopes and deliberately waves through `user` (except an OIDC session, which
+carries its own scopes). A `service-binding` passes the scope plane only with a
+delegated scope or a verified MCP tool attestation (`hasRequiredScope`). **Neither
 short-circuit is a bug — do not "fix" them.**
 
 The real hazard is a procedure carrying only one plane: it is then unguarded
@@ -206,15 +208,11 @@ need an exact, stale-checked `REVIEWED_NON_TENANT_HANDLERS` disposition.
 `http/rpc-routes.ts` and covers every procedure. Do not add per-procedure logging
 middleware; ordering there meant some routers never logged permission denials.
 
-## D1
+## Database
 
-Follow `packages/db/AGENTS.md`. Two rules that have each shipped defects: **never `db.transaction()`** (D1 refuses `BEGIN`,
-error 7500 — `db.batch()` is the transaction primitive), and **no two selected
-columns may share an output name**. Direct RC.4 selects use array-mode rows,
-but D1 batch results use object rows, collapse duplicate keys, and are then
-mapped positionally — use `prefixedColumns()`. Test with `createD1Facade()`,
-which rejects both. Bound
-parameters cap at 100 per query; chunk ≤50.
+Follow `packages/db/AGENTS.md`. Two rules that have each shipped defects:
+**never `db.transaction()`** (`db.batch()` is the transaction primitive), and
+**no two selected columns may share an output name**.
 
 Core database statement construction belongs in
 `packages/db/src/queries/<domain>[/<capability>].ts`, including statements

@@ -38,7 +38,7 @@ Import from the per-file entry points (`@tedix/context-core/types`, `/observer`,
 - **Mission text** (`/mission-text`) — deterministic objective-title and
   overlap helpers shared by persistence deduplication and API orchestration
 - **Workspace renderer** (`/tedi-workspace`) — deterministic Mustache rendering
-  over caller-supplied identity, policy, and template data; it performs no D1
+  over caller-supplied identity, policy, and template data; it performs no database
   reads itself
 
 ## Usage

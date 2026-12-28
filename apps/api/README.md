@@ -49,6 +49,7 @@ and authorization are specific to each procedure or endpoint.
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `/rpc/*`                                                                                                  | oRPC procedures used by Tedix clients and Workers      |
 | `/v1/*`                                                                                                   | Explicitly published REST operations, a subset of RPC  |
+| `/v1/models`, `/v1/chat/completions`                                                                      | OpenAI-compatible inference for organization members   |
 | `/openapi.json`, `/docs`                                                                                  | Public REST specification and API reference UI         |
 | `/health`                                                                                                 | Worker health and revision metadata                    |
 | `/health/workspace-do`                                                                                    | Workspace worker health and its own deployed commit    |
@@ -118,8 +119,8 @@ covers hostname and tenant resolution, `os-session` covers the remaining host
 handling before proxying, and `os-api` covers the service-binding call until
 response headers arrive. `os-total` contains those three phases. Inside
 `os-api`, `api-rpc` measures API route handling, including context creation,
-lazy namespace loading, auth and the procedure. Existing `auth-jwt`,
-`auth-identity` and `db` entries describe authentication and D1 statement counts.
+lazy namespace loading, auth and the procedure. The `auth-jwt` and
+`auth-identity` entries describe authentication.
 The totals contain the inner phases; do not add them together. Worker startup,
 browser transport and body download are outside `api-rpc`, so acceptance
 measurements must still time each browser call through its consumed body.

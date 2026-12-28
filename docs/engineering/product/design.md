@@ -102,9 +102,9 @@ Pages use one of three layouts from
   selection control outside the phone row's link. The bulk bar appears when
   rows are selected and acts on the selected rows on the current page. Team
   clears its selection when the page or filters change. When a list has a
-  few fixed views (Work: Needs you, In progress, Planned, Done), a
-  `SegmentedControl` leads the toolbar instead of page tabs, and the view stays
-  in the URL.
+  few fixed views, a `SegmentedControl` leads the toolbar and the view stays in
+  the URL. Page sections, such as those of Work, Team and Skills, use underlined
+  `KumoTabs`.
 - **`DetailLayout`** (master-detail) — `PageBack`, then the heading with
   avatar, status badge and short facts, the primary action and a '⋯' menu
   (`menu`), then tabs with Overview first. Key facts sit in a summary panel
@@ -112,8 +112,7 @@ Pages use one of three layouts from
   are secondary: `CopyableId` shows them in mono with a copy button.
 
 `scripts/lint-os.ts` (in `lint:repo`) rejects a new page that imports
-`PageHeader` or `PageTitle` to build its own header. Older pages are listed in
-`PAGE_LAYOUT_BASELINE`; the list only shrinks.
+`PageHeader` or `PageTitle` to build its own header.
 
 ### Menus, panels and dialogs: when to use which
 
@@ -216,10 +215,11 @@ surface already exposes. New shared decisions map back to
 - Layout spacing is 4px-based (`4`–`32`); the half steps in
   `@tedix/design-tokens` are component geometry, not layout gaps.
 - Kumo roles from `kumo.css`: `caption` 11/16, `label` 12/16, `control` 13/18,
-  `body` 14/20, `section` 16/22, `dialog` 18/24. Compact 28–32px controls use
+  `body` 14/20, `section` 16/22, `dialog` 18/24, `title` 20/28 (24/32 from
+  `sm`), `metric` 24/32. Compact 28–32px controls use
   `control`; standard 36–40px controls use `body`; badges `label`; dialog,
   sheet, and prominent empty-state titles use `dialog`. Hover never changes
-  weight; letter spacing is `0` except label/status metadata.
+  weight; shell and product copy share `-0.01em` letter spacing.
 - Weight marks position, not importance. Navigation rows, list rows and
   conversation titles are regular weight; only the current one is medium.
   Headings inside a side panel use `label` in the secondary tone, not
@@ -260,12 +260,13 @@ OS uses two tiers so a card reads as a layer above its controls:
   `sm:`/`md:` are for layout only. Under coarse pointers text inputs are floored
   to 16px so iOS Safari does not zoom (an `!important` exception, because the
   type roles are themselves important).
-- Selected tabs and segments use `bg-kumo-fill` inside one group boundary, with
-  no second ring or shadow (the tint is too close to the rail in light mode).
+- A selected `SegmentedControl` segment or filter tab uses `bg-kumo-fill` inside
+  one group boundary, with no second ring or shadow (the tint is too close to
+  the rail in light mode).
   Navigation rails scroll horizontally; never wrap.
 - `100dvh` does not shrink for a software keyboard: full-height shells size from
   `--viewport-tedix-*` (`apps/os/src/lib/viewport-metrics.ts`). Dialogs become
-  bottom sheets below 768px wide or 520px tall.
+  bottom sheets below 640px wide.
 
 ### Elevation, borders, and motion
 
@@ -286,7 +287,7 @@ Operational content is flat; elevation marks a changed layer, never importance.
 ### Stacking
 
 The z-index ladder is `--tedix-layer-*` in `packages/design-tokens/src/kumo.css`
-(`overlay` 100, `dropdown` 200, `tooltip` 300, `toast` 1000 mirroring Kumo,
+(`launcher` 50, `overlay` 100, `dropdown` 200, `tooltip` 300, `toast` 1000 mirroring Kumo,
 `immersive` 1100). Write `z-(--tedix-layer-dropdown)`, never a literal; only
 in-flow sticky chrome inside its own scroller uses local `z-10` or below.
 
@@ -314,7 +315,7 @@ in-flow sticky chrome inside its own scroller uses local `z-10` or below.
   tint/hairline `0.269`, line `0.32`, interactive `0.371`). Light mode inverts:
   shell tones recede below the canvas and cards lift to white with shadow. A
   collapsed ladder (canvas-on-canvas cards) is the failure mode. Links and focus
-  use `#4693ff` dark and `#1267c4` light for AA contrast.
+  follow the accent: `#a68bff` dark and `#7c3aed` light by default.
 
 ### Tenant OS appearance
 
@@ -338,14 +339,15 @@ contrast-validated at the API, and secondary surfaces are derived with
 
 ## Tedix OS Surfaces
 
-Work is the tenant root route; a Workspace is `/workspace/{uuid}`. Neither is
-an iframe; opaque sandbox frames remain the boundary for untrusted previews and
+Home is the tenant root route, Work is `/work` and a Workspace is
+`/workspace/{uuid}`. None is an iframe; opaque sandbox frames remain the boundary for untrusted previews and
 MCP Apps widgets. Generated oRPC query options
 (`apps/os/src/lib/os-query-options.ts`) own query keys, and presentation changes
 must never alter query keys, permissions, cost semantics, or link destinations.
 See [Tedix OS](tedix-os.md).
 
-- **Shell.** Kumo rail, 260px expanded / 56px collapsed; `Cmd/Ctrl+K` opens the
+- **Shell.** Kumo rail, 260px by default, resizable from 220 to 360px, 56px
+  collapsed; `Cmd/Ctrl+K` opens the
   command palette everywhere.
 - **Workspace workbench.** A 56px header replaces the rail; chat keeps a
   resizable column beside the workpiece; the resource workbench stays mounted

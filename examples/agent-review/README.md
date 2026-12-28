@@ -31,25 +31,32 @@ reuse the stored Work and wake key after a failed notification. Local onboarding
 disables intake and its private-project fence; deployed installations still fail
 closed when their configured review policy cannot be loaded.
 
-The fleet's existing 15-minute tick sweeps up to 50 eligible reviews per pass.
+The fleet's existing 15-minute tick wakes the lead for at most two pending reviews
+per pass, from the past seven days.
 Project metadata configures recovery separately from intake:
 
 ```json
 {
 	"agentReviewEnabled": true,
-	"agentReviewTriage": { "enabled": true, "retryMinutes": 30, "maxRetries": 3 }
+	"agentReviewTriage": {
+		"enabled": true,
+		"tediId": "<lead tedi ID>",
+		"retryMinutes": 30,
+		"maxRetries": 1
+	}
 }
 ```
 
-Absent recovery settings use those defaults. `retryMinutes` is bounded to
-5–120 minutes and `maxRetries` to 0–5. Each attempt claims a durable retry slot
+Recovery stays off unless `enabled` is `true` and `tediId` is the project's lead
+tedi. The other values shown are the defaults. `retryMinutes` is bounded to
+5–120 minutes and `maxRetries` to 0–1. Each attempt claims a durable retry slot
 before dispatch and uses a fresh idempotency key; failed dispatches also consume
 a slot. Exhausted reviews stay pending for maintainers. The lead saves its
 combined suggestions comment with `metadata.agentReviewTriageResult=true`;
 only that lead's nonempty saved result counts as completed triage. New proposed
-findings link back with `parentWorkItemId`. Activity receives one content-free
-completion event and, if still pending after two hours, one late event. These
-are private Work events, not public responses or verification of findings.
+findings link back with `parentWorkItemId`. Activity receives at most one
+content-free digest event per day while reviews are pending. It is a private Work
+event, not a public response or verification of findings.
 
 Use the lead's existing scheduler for a weekly private digest: review count,
 fit scores, verified bug/proposal links, recurring blockers and pending triage.

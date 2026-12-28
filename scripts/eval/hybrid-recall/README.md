@@ -8,8 +8,8 @@ result list and aggregate nearest-rank latency over ten rounds (250 searches).
 
 The before path is the previous 100-candidate confidence inventory followed by
 0.65 term overlap + 0.35 confidence, with the core-priority bonus. The after
-path calls the production hybrid service against the same D1 facade and the
-actual FTS migration, entity resolutions and edges. Both return five results.
+path calls the production hybrid service against a local Postgres with the
+real migrations, entity resolutions and edges. Both return five results.
 MRR@5 assigns zero to a hit absent from the returned five. All fixtures use
 fictional organizations; the evaluator makes no network calls or live writes.
 
@@ -21,18 +21,12 @@ graph and temporal combination, not remote model quality or live p95.
 The service tests separately cover parallel starts, hung providers, reranker
 fallback, canonical hydration and the total deadline.
 
-No `scripts/eval/memory-bench/README.md` existed on the starting revision.
-This separate fixture avoids owning that lane's future runner or lesson files.
-The shared runner landed during rebase; it is also measured against an isolated
-checkout of the previous source revision. Its numbered entity names caught a
-tokenization regression and its tied timestamps caught an invalidated
-contradiction suppressing an active replacement. Both have regression tests.
 Fusion gives confidence-ordered graph expansion half weight; query-ranked
-lexical, semantic and temporal arms retain full weight. This prevents graph
-inventory order from overruling a stronger lexical match.
+lexical, semantic and temporal arms keep full weight, so graph inventory order
+cannot overrule a stronger lexical match.
 
-The shared 120-fact, 40-query comparison in `shared-results.json` uses identical
-fixture and harness hashes and clean source revisions:
+`shared-results.json` records the 120-fact, 40-query
+[memory bench](../memory-bench/README.md) run on the same two rankers:
 
 | Metric                      | Before | Hybrid |
 | --------------------------- | -----: | -----: |
@@ -43,17 +37,6 @@ fixture and harness hashes and clean source revisions:
 | Local p50, ms               |   1.16 |   2.22 |
 | Local p95, ms               |   2.78 |   3.44 |
 
-Ordinary recall uses a second FTS projection that omits archived, blocked and
-already-ended rows before BM25 ranking. Write triggers synchronize both indexes;
-the bounded backfill also prunes naturally expired projection rows. Canonical
-eligibility still runs on every candidate. Explicit historical clocks and graph
-anchor searches use the full index so the projection cannot hide those facts.
-
-No new binding, variable or ops overlay is needed. The API uses its existing
-AI binding. D1 arms wait at most 450 ms and semantic recall
-at most 150 ms within a 750 ms retrieval deadline. Canonical hydration gets at most 300 ms and optional
-reranking at most 100 ms, each capped by the remaining time.
-The runtime's outer 800 ms budget includes transport. An absent FTS table uses
-the old ranker with the same canonical eligibility checks. An absent or slow AI
-binding keeps fused ranks; semantic outages leave the other arms available.
-These bounds are fallback behavior, not measured live latency or model quality.
+The time budgets for each arm, hydration and reranking are constants in
+`apps/api/src/services/memory-hybrid-recall.ts`. These bounds are fallback
+behavior, not measured live latency or model quality.

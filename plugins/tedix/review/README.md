@@ -46,7 +46,7 @@ and legal attestations remain explicit publisher decisions.
 
 ## Optional local hooks
 
-The existing SessionStart hook supports startup, resume, clear and compaction;
+The existing SessionStart hook supports startup, resume, clear, compaction and fork;
 the UserPromptSubmit hook restores selected document revision and recent Work
 comments. Both are opt-in, read-only and separate from execution authority.
 The opt-in turn-status reporter (`tedix hooks status`) writes local state and,

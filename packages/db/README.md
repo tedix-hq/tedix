@@ -75,7 +75,7 @@ not establish actual provider billing or independent verification.
 
 ## Usage
 
-### Core store migration
+### Core store
 
 `createCoreStore(env)` from `@tedix/db/core-store/client` opens Postgres.
 Set `CORE_STORE` to `postgres` or omit it. The client requires
@@ -106,8 +106,8 @@ try {
 
 Core queries import their tables from `@tedix/db/schema-pg/core` and use the
 native Pg builders. Await builders and use explicit `.returning()` projections.
-Raw `db.all`, `get`, `values`, and `run` have compatible result wrappers. Both
-Postgres drivers use the complete Relations v2 graph generated from the shared
+Raw `db.all`, `get`, `values`, and `run` have compatible result wrappers. The
+Postgres client uses the complete Relations v2 graph generated from the shared
 domain definitions. After changing `src/schema/relations.ts` or its parts, run
 `bun run --cwd packages/db db:pg:relations` and format the generated
 `src/schema-pg/relations.ts`. This provides `db.query` relationships.
@@ -122,8 +122,9 @@ empty set. Queries for a SQLite store (log partitions, tenant and Durable
 Object stores) write their own SQLite SQL against the tables in `src/schema`.
 
 `db.batch([...])` prepares all statements before execution. The Postgres
-adapter uses postgres.js 4's native batch: one protocol Sync, ordered results,
-and one implicit transaction. Any failure rolls back the batch. Keep dependent
+adapter (`src/core-store/postgres-atomic-batch.ts`) sends them on one
+node-postgres connection with one protocol Sync: ordered results and one
+implicit transaction. Any failure rolls back the batch. Keep dependent
 writes together and construct their conditions in SQL.
 
 Raw `db.run(statement)`, `all`, `get`, and `values` are lazy statements too:
@@ -235,38 +236,6 @@ batch, alongside ordered results, rollback and skipped later writes.
 an empty database and upgrades a populated one from an older release through
 the production `applySchema` path.
 
-#### Porting a SQLite trigger
-
-Inventory the trigger's insert, update and delete effects, including changes
-of organization, conflict handling and rollback. Port row effects to a
-Postgres `RETURNS trigger` function using `NEW` and `OLD`, and attach it with
-`FOR EACH ROW`. A `BEFORE` trigger must return `NEW` (or `OLD` for delete);
-an `AFTER` trigger can return `NULL`. Use `IS DISTINCT FROM` for nullable
-comparisons. Qualify the existing row on the right side of `ON CONFLICT`.
-Install triggers and backfill their derived state in one migration transaction
-while blocking writes to the source table. Keep the function and trigger in
-that domain's migration; Drizzle schema generation does not create triggers.
-
-[The Work Item count example](examples/pg-work-item-counts.sql) ports all three
-`WORK_ITEM_ORG_COUNT_TRIGGERS` from `src/schema/work-items.ts` into one `AFTER`
-function. It increments on insert, decrements on delete, and transfers counts
-on an organization change. The focused DDL test executes this file and checks
-backfill, unchanged-owner updates, moves, deletes and transaction rollback.
-It is a worked example, not an automatically installed core migration.
-
-An alternative is to express the derived write in the same `db.batch()` as
-its source write. Use a conditional statement or a data-modifying CTE so a
-failed CAS or no-op source write cannot update the derived row. Every writer,
-including imports and cascades, must then use that path; otherwise retain a
-trigger. A separate awaited write does not preserve atomicity.
-
-Each lane owns its query files, schema constraints, triggers and complete
-batches. Changes to shared clients, `pg-sql` helpers, generation or the batch
-adapter require a lane 0 follow-up. The examples are
-`work-items/project-access.ts` (set lookup), `card-style-rules.ts` (JSON filters),
-and `agent-review-triage.ts` (dependent batch writes and bounded reads).
-`src/core-store/postgres-client.test.ts` exercises them against Postgres.
-
 ### Creating a Client
 
 ```typescript
@@ -349,10 +318,8 @@ does not perform conversions or reinterpret existing records.
 Core tables support organization ownership only. Workspace and personal
 requests fail rather than falling back to organization data. The owner
 contract does not change `tediId`, `visibility`, `memoryScope` or `usePolicy`.
-The API memory browser uses the authenticated owner read boundary; other
-gateway operations, migration routing and live parity remain integration
-work. Remote imports remain blocked until the recovery
-and authorization prerequisites in the migration runbook are proven.
+The API memory browser uses the authenticated owner read boundary. Remote
+imports are blocked.
 
 Tedi memory documents (`tedi_memory_documents`) can move to the organization
 owner object. The shared `tedi_memory_store_routes` row decides where they are
@@ -399,7 +366,7 @@ operations per generated sequence. Explicit examples keep important orderings
 covered alongside the generated cases.
 
 The approval/write model checks preview edits, approval, rejection, stale
-requests, merge replay, and competing human writes against real D1 queries.
+requests, merge replay, and competing human writes.
 The sharing model checks workspace and file links: grants, monotonic role
 ceilings, revocation, disable/undo, and stale session redemption. Undo turns a
 disabled link back on; it cannot undo permanent revocation or revive sessions.
@@ -411,9 +378,10 @@ the printed seed and temporarily add `path: "<printed path>"` to that test's
 `fc.assert` options, then run `test:run` with its filename. Keep the fixed seed
 and shrinking enabled in committed tests.
 
-### Versioned D1 migrations
+### SQLite migration history
 
-Schema changes use Drizzle generation and Wrangler's D1 migration ledger. The
+Nothing applies the shared D1 migrations any more: they build the SQLite test
+database and describe the tables retention copies to the logs databases. The
 repository keeps every `migration.sql` and its `snapshot.json` under
 `drizzle/<timestamp>_<slug>/`; Wrangler's `migrations_pattern` reads that layout
 directly. Commit both files. The snapshots are Drizzle Kit's state ledger, not
@@ -423,10 +391,8 @@ the chain to find branch points, merging commutative branches and reporting a
 conflicting fork with its fork point. A missing snapshot makes the next
 generated migration record the wrong parent and silently disables that
 detection, so the full chain stays committed even though only the newest
-snapshot feeds `generate`. The recorded decision is to accept the checkout
-weight — the set is a few hundred megabytes in the working tree (about 340 MB
-in October 2026), though it packs to about 0.5 MB per snapshot in git because
-near-identical JSON deltas well. A worktree that never runs `db:migrate:*` may
+snapshot feeds `generate`. The set is about a
+gigabyte in the working tree but packs well in git. A worktree that never runs `db:migrate:*` may
 instead exclude `packages/db/drizzle` with `git sparse-checkout`.
 `.gitattributes` marks the snapshots generated so they stay out of diffs and
 reviews.
@@ -450,25 +416,6 @@ bun run db:migrate:generate -- --custom --name custom_change
 bun scripts/migration-integrity.ts --write
 ```
 
-### Recovering overwritten tool classes
-
-The immutable `20261114160256_require-tool-class` migration overwrote valid
-tiers when their policy lacked `declared: true`. The migration runner refuses
-to apply that migration to populated tool tables. Existing installations need
-an operator-managed preservation and recovery plan before upgrading.
-
-If the migration already ran, preserve the pre-migration backup and leave the
-live database in place. The `20261114213503_recover-derived-tool-classes`
-forward migration restores the former transport/capability baseline only for
-unchanged synchronized rows with matching annotations and source provenance.
-The migration removes the backfill's `declared` flag so inferred classes still
-go through critical-action checks.
-Curated policy fields, known Notion exceptions, later edits, missing provenance
-and conflicting pre-migration audit samples are excluded for review. This is
-rule-based recovery, not proof of every historical value; source provenance
-cannot reconstruct a manual class or a previously empty capability. Preserve
-a before/after change log and list excluded rows in the incident evidence.
-
 Own-account activation follows the
 [installation manifest lifecycle](../../docs/public/installation-manifests.md#backup-restore-and-upgrade).
 See the [database operating rules](AGENTS.md#validation) for migration review
@@ -481,7 +428,7 @@ immutable; subsequent corrections require another migration.
 `db:migrate:check` rejects inconsistent Drizzle history, changed applied SQL,
 stale snapshots, unreviewed destructive DDL, and any migration chain that fails
 on an isolated D1 or violates integrity/foreign keys.
-The schema snapshot check passes only when pinned Drizzle Kit RC5 returns the
+The schema snapshot check passes only when pinned Drizzle Kit returns the
 machine-readable `no_changes` status; an exit-zero `ok` response means the
 dry-run found SQL changes and fails the gate. Drizzle commands run through the
 package-installed binary, never a download-on-demand `bunx` fallback.
@@ -493,20 +440,15 @@ and never reads or changes a D1 file an earlier version left behind.
 
 ## Architecture
 
-This package owns the Cloudflare D1 (SQLite) data plane. It provides:
-
-- **Type-safe schema** using Drizzle ORM with `snake_case` column naming
-- **JSON fields** for flexible metadata (app capabilities, product attributes)
-- **Optimized queries** with proper indexing
-- **Geographic utilities** for location-based features
-- **d1-http driver** for remote schema management via Cloudflare API
+Core tables live in Postgres (`src/schema-pg/`). The SQLite schemas serve the D1
+logs databases and the Durable Object stores; each store has its own schema
+folder and migration chain.
 
 ### Package Exports
 
 ```typescript
-import { createDbClient } from "@tedix/db/client"; // Database client factory
-import { createDbQueryClient } from "@tedix/db/query-client"; // Relation-free factory
-import { apps } from "@tedix/db/schema/apps"; // Direct schema leaf
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope"; // Core Postgres client
+import { apps } from "@tedix/db/schema-pg/core"; // Core tables
 import { getAppById } from "@tedix/db/queries/app-records"; // Query functions
 import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts"; // Split domain leaf
 import type { App, NewApp } from "@tedix/db/schema/apps"; // Inferred types
@@ -519,24 +461,14 @@ import { AppCapabilitiesSchema } from "@tedix/api-contract/schemas/app-capabilit
 
 ```
 packages/db/src/
-├── client.ts              # Drizzle D1 and session client factories
-├── schema/                # Drizzle table definitions
-│   ├── index.ts           # Whole-schema manifest for initialization
-│   ├── relations.ts       # Relations v2 composition
-│   ├── relations/         # Cohesive defineRelationsPart() modules
-│   ├── apps.ts            # App entity
-│   └── <domain>.ts        # Tables, indexes, inferred row types
-├── queries/
-│   ├── app-records.ts     # App CRUD: one direct leaf
-│   ├── apps.ts            # Hostname and App Store lookups
-│   ├── catalog/           # Split domain, no index.ts or facade
-│   │   ├── get-app.ts
-│   │   └── mcp-tools.ts
-│   └── work-items/
-│       ├── resources.ts   # Resource pools
-│       └── scheduler.ts   # Ranked scheduling
-├── test/                  # D1 facade and schema-derived fixtures
-└── utils/                 # Batch, projection, JSON, and result helpers
+├── core-store/             # Core Postgres client, batch adapter, SQL helpers
+├── schema-pg/core.ts       # Core Postgres tables
+├── client.ts, query-client.ts  # D1 clients and client types
+├── schema/                 # SQLite tables, row types, relations
+├── queries/                # <domain>.ts or <domain>/<capability>.ts; no index.ts
+├── tenant-store/, *-store/ # Durable Object store schemas
+├── test/                   # Postgres and SQLite fixtures
+└── utils/                  # Batch, projection, JSON, and result helpers
 ```
 
 ### Query Function Patterns
@@ -596,75 +528,25 @@ contract does not select a different store yet. Rows without an organization
 column, such as skill-run artifacts, still depend on the caller authorizing
 the parent run. A supplied scope does not replace that authorization.
 
-```typescript
-export const yourTable = sqliteTable("your_table", {
-	id: text("id").primaryKey(),
-	organizationId: text("organization_id")
-		.notNull()
-		.references(() => organizations.id, { onDelete: "cascade" }),
-	// ...
-});
-```
-
-> **See also:** the public
-> [Cloudflare architecture](../../docs/public/cloudflare-architecture.md) for
-> the D1 control-plane boundary.
-
 ## Integration
 
-### Who Can Import from `@tedix/db`
-
-| Consumer              | Access                                       | Notes                                                                                                                                |
-| --------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/api`            | **Client + direct query modules**            | Primary API; routers/services do not own Drizzle builders                                                                            |
-| `apps/docs`           | **Relation-free client + Docs query leaves** | Build/control plane maps persistence rows and orchestrates R2                                                                        |
-| `apps/docs-runtime`   | **Relation-free client + site lookup leaf**  | Public edge resolves the active immutable build before serving R2                                                                    |
-| `apps/tedi-runtime`   | **Narrow runtime D1 query leaf**             | `queries/tedi-runtime-bootstrap` keeps Drizzle out of the Agent Worker, including email dispatch                                     |
-| `apps/mcp`            | **Narrow carve-out**                         | Reviewed tenant matching, MCP task ledger/workflow, and inline payment/receipt/audit enforcement; general app/tool reads use the API |
-| Other allowed Workers | **Checked paths only**                       | See the import restrictions and storage-owner manifest linked above                                                                  |
-
-### Who Should NOT Import from `@tedix/db`
-
-These apps should use `@tedix/api-contract` for types and oRPC for data:
-
-- `apps/os`
-- `apps/mcp-ui`
-
-### Import Examples
+`apps/api` is the main consumer. Other Workers import only the direct query
+leaves they need; the import restrictions and storage-owner manifest linked at
+the top decide which. `apps/os`, `apps/mcp-ui` and `apps/widget` never import
+this package: they use `@tedix/api-contract` types and get data over oRPC.
 
 ```typescript
-// CORRECT: apps/api — primary consumer
-import { createDbClient } from "@tedix/db/client";
-import { getAppById, listApps } from "@tedix/db/queries/app-records";
+// CORRECT: an application reads through a query leaf and the core client
+import { coreDb } from "@tedix/db/core-store/scope";
+import { getAppById } from "@tedix/db/queries/app-records";
 
-// CORRECT: docs-runtime — narrow Core API client and serving projection
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { getRuntimeDocsSiteBySlug } from "@tedix/db/queries/docs-sites/sites";
-
-// CORRECT: OS/widget — use api-contract (direct paths, no barrel)
+// CORRECT: OS or widget uses the contract
 import { AppSchema } from "@tedix/api-contract/schemas/app";
-import { VerticalSchema } from "@tedix/api-contract/schemas/app-capabilities";
 
-// WRONG: OS/widget should NOT import from @tedix/db
-import { apps } from "@tedix/db/schema"; // Use oRPC client instead
+// WRONG in OS or widget: use the oRPC client instead
+import { apps } from "@tedix/db/schema-pg/core";
 ```
-
-**App data flow:**
-
-- `apps/api` - Uses direct `@tedix/db/queries/<domain>` modules for database access
-- `apps/docs` - Uses direct Docs query leaves and maps DB rows to its application contracts
-- `apps/docs-runtime` - Uses the narrow site lookup leaf before serving immutable R2 content
-- `apps/os` - Uses `@tedix/api-contract` types via oRPC
-- `apps/mcp` - Uses `@tedix/api-contract` + API service binding for app/tool data; DB access is limited to reviewed tenant matching, task ledger/workflow, and payment/receipt/audit enforcement
-- `apps/mcp-ui` - Uses `@tedix/api-contract` types via oRPC
 
 ## License
 
 AGPL-3.0-only. See the [repository license](../../LICENSE).
-
-### App Tools + CSP
-
-Configuration-driven MCP + widget settings live in D1:
-
-- `app_tools` — Tool definitions, schemas, and widget routing (`widgetKey`)
-- `app_tool_csp_domains` — Per-tool CSP allowlist (app-level CSP is in `mcpConfig.widgetCSP`)

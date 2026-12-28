@@ -22,6 +22,11 @@ Runtime-neutral: nothing here branches on which app is calling.
 | `@tedix/workers-ai/model-capabilities` | Claude 5.5 request compatibility rules and the strict tool-schema check                     |
 | `@tedix/workers-ai/model-fallback`     | Per-operation availability fallback and stream deadlines; streamed output is never replayed |
 | `@tedix/workers-ai/customer-gateway`   | A customer's own AI Gateway model: gateway key headers, usage counting, address refusal     |
+| `@tedix/workers-ai/azure-direct`       | Requests to the exact Azure origin and deployment returned by admission                     |
+| `@tedix/workers-ai/auto-router-model`  | `cloudflareAutoRouterModel`, the metered model for Cloudflare's Auto Router                 |
+| `@tedix/workers-ai/ended-call-usage`   | Reports the tokens of an ended credit-paid call so its hold shrinks to the real cost        |
+
+`package.json` lists the remaining helper leaves.
 
 No barrel; import the exact leaf.
 
@@ -42,8 +47,7 @@ id in there. A caller with no billing plane passes an explicit no-op.
 
 ## Provider choice does not live here
 
-Model selection stays in each app's policy: Auto Router is the default, while
-explicit Azure and Workers AI selections remain fixed. The explicit Workers AI
+Model selection stays in each app's policy. The explicit Workers AI
 adapter does not choose a fallback provider. `createProviderBreaker` is the shared
 mechanism; the policy that trips and reads it is the app's.
 

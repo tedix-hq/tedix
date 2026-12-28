@@ -9,7 +9,7 @@ title: "Skills layer"
 
 # Skills Layer
 
-A skill is a D1-backed Agent Skills `SKILL.md` procedure (`skill_entries`),
+A skill is an Agent Skills `SKILL.md` procedure stored in Postgres (`skill_entries`),
 scoped to an app, optionally linked to tools, and served over MCP as
 `skill://<skill-path>/SKILL.md` following
 [SEP-2640](https://github.com/modelcontextprotocol/experimental-ext-skills).
@@ -17,8 +17,8 @@ scoped to an app, optionally linked to tools, and served over MCP as
 `scripts/workflow.ts` makes a skill executable on `apps/skill-runtime`. Muscle
 memory (`tedi_muscle_memory`) holds compact proven patterns. User-facing
 choices between skills, flows, Code Mode, and workflows are in
-[Skills, flows, and runs](../../public/skills-flows-workflows.md); schema is
-`packages/db/src/schema/cognitive.ts`, contract
+[Skills, flows, and runs](../../public/skills-flows-workflows.md); tables are in
+`packages/db/src/schema-pg/core.ts`, contract
 `packages/api-contract/src/contracts/cognitive-skills.ts`.
 
 The kernel never runs a skill as a hidden worker: the accountable tedi loads it
@@ -191,7 +191,7 @@ non-empty namespace allowlist are never injected.
 - Preconditions (`requires`, `notWhen`, `validUntil`, `staleSince`) are stored
   and displayed but not checked before use.
 - `skills.validate` does not check executable-workflow requirements, and
-  `preview_skills` strips `capabilities:`; read the raw row to verify a stored
+  `preview_skill` strips `capabilities:`; read the raw row to verify a stored
   manifest.
 - Deduplication is exact (trajectory hash, identical `toolIds`) plus an
   advisory adjacency warning.
@@ -256,6 +256,6 @@ Traps:
   toward promotion; cancelled and never-executed runs are not stamped.
 
 After changing native skill tools or the workforce projection
-(`apps/mcp/src/mcp/aggregate-tedis*.ts`, not D1 rows), probe the aggregate path
+(`apps/mcp/src/mcp/aggregate-tedis*.ts`, not database rows), probe the aggregate path
 with `tedix code` (`read_resource` on a `skill://` URI, `run_skill_workflow` by
 slug).

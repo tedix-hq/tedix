@@ -3,7 +3,10 @@
 The artifact gateway is the public, cookie-isolated byte boundary for content
 authored by agents. It accepts only `GET`/`HEAD` requests on the signed artifact
 and skill-media routes, public catalog assets under `/catalog-assets/`, and
-the authority-free `GET /health` deployment proof. It removes ambient browser
+the authority-free `GET /health` deployment proof. Computer previews under
+`/computer-preview/view/` also accept the `POST` that exchanges a preview grant;
+the API verifies the grant and scopes the `__Secure-tedix-preview` cookie to one
+link. That is the only cookie the gateway passes on. It removes ambient browser
 and Tedix authority headers, and streams the API
 service-binding response without buffering it.
 

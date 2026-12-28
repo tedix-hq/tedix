@@ -3,6 +3,7 @@ summary: "Work factory invariants: Work Items, admission, Attempts, settlement, 
 read_when:
   - Updating Work Item, case (epic), approval, interaction, admission, attempt, resource, budget, settlement, or fleet behavior
   - Designing coding or non-coding work for humans, tedis, or external agents
+  - Changing how Work gets selected, placed, paced, paused or run
 title: "Work factory"
 ---
 
@@ -13,8 +14,9 @@ state, specification, execution permission, coordination, and external
 projections have independent lifecycles; no provider, runtime, transcript, or
 UI view is a second source of truth.
 
-**Admission is the only gate; settled means done.** There is no review or
-evidence gate between settlement and completion. Read
+**Admission is the only gate; settled means done.** There is no evidence gate
+between settlement and completion, and a review only where the Work Item's
+`reviewPolicy` asks for one. Read
 [minimal-gates-over-pre-proof](../../../decisions/minimal-gates-over-pre-proof.md)
 before adding one.
 
@@ -46,9 +48,8 @@ Todo, Kanban, and Gantt are views over the same rows.
 
 A Work Item's disposition (`proposed` → `accepted` → `completed` | `cancelled`)
 is independent of execution. Acceptance fixes one plain-language
-`doneLooksLike`. The acceptance schema still parses an older shape (`claims[]`,
-`evidenceKinds`, `requiresIndependentReview`, ...) so stored rows stay readable;
-no gate consults it, and new items must not use it. No `workKind` requires Git.
+`doneLooksLike`; delegated Work also carries `taskContract` terms
+(`WorkItemAcceptanceContractSchema`). No `workKind` requires Git.
 
 ### Recurring Work
 
@@ -130,9 +131,10 @@ still need idempotency keys, final-state readback, and compensation.
 `settle` records the outcome, a summary, and the commits that produced it
 (`metadata.settlement.commitShas`), and retires reservations. The CLI resolves
 each sha in the local checkout before recording it. `complete` is one
-idempotent call whose only guard is the concurrency CAS (accepted, expected
-version, no active Attempt); `work.completed` is written in the same
-`db.batch()`.
+idempotent call guarded by the concurrency CAS (accepted, expected version, no
+active Attempt); `work.completed` is written in the same `db.batch()`. The API
+first checks [who may complete](../../public/how-work-is-organized.md#who-completes-a-work-item),
+and Work handed in for approval waits for its assigned reviewer.
 
 Wrong claims are corrected afterwards, not pre-proven:
 Credential-derived observations live in `work_events`; corrections retain the
@@ -141,14 +143,8 @@ the latest stance per principal applies. An executor may contradict its own
 claim; agreeing with the same canonical party adds no independent credit.
 Ordinary comments never become independent verification.
 
-`work_evidence` remains optional telemetry. Personal-agent outbound previously
-read the retired verification tables; it now reads credential-derived Work events.
-Explicit observations use the existing comment endpoint's `observation` input;
-ordinary comment text and metadata add no independent credit. The removal
-migration rejects any source row whose full event copy has not been reconciled.
-Operators must verify the deployed cutover, reconcile every organization and
-obtain destructive migration authorization before applying it. Settlement is
-not proof of deployment.
+`work_evidence` remains optional telemetry. Explicit observations use the
+comment endpoint's `observation` input. Settlement is not proof of deployment.
 
 Coding commits link through one contiguous final trailer paragraph:
 
@@ -161,7 +157,7 @@ A repository state never grants execution; only admission does.
 
 **Artifacts repositories.** `startAttempt` may create or fork one per-Attempt
 Cloudflare Artifacts repository
-(`apps/api/src/services/work-artifacts-repository-provision.ts`) after admission. Write tokens never enter D1,
+(`apps/api/src/services/work-artifacts-repository-provision.ts`) after admission. Write tokens never enter the database,
 logs, or responses. Any failure yields `repository.status: "unavailable"` and
 never falls back to a shared repository; callers must check it. Settlement may
 attach a `repositoryLifecycle` receipt (merge into `github_main`, deployment
@@ -180,27 +176,32 @@ projections. Notifications are hints; reload before acting.
 
 **Admission approvals** bind `workItemId`, `workItemVersion`, an `authorityKey`
 (the item's `requiredAuthorities` plus server-derived `risk:high` /
-`risk:critical`), and a designated approver. Admission consumes only an approved
+`risk:critical` and the organization approval policy's `policy:` keys), and a designated approver. Admission consumes only an approved
 proposal for the same revision and exact key.
 
 - Self-approval is rejected; external agents cannot decide.
 - Stale, expired, rejected, or cancelled proposals cannot be revived; let an
   unavailable approver's proposal expire and propose again.
-- `human_approval` does not itself enforce approver type; a human-only decision
-  must designate a human.
+- Only a `policy:` key names its approver. Any other authority key does not
+  enforce approver type; a human-only decision must designate a human.
 - A harness subagent is context isolation inside its parent's Attempt, not a
   Work principal.
 - Before accepting a required authority, make sure an active principal other
   than the requester can approve, or the item can never be admitted.
 
-| Step                                              | Non-human alone?        | Rule                                                                  |
-| ------------------------------------------------- | ----------------------- | --------------------------------------------------------------------- |
-| Create, comment, open an interaction              | Yes                     | Any verified active actor (`verifiedActiveWorkActor`)                 |
-| Accept the specification                          | Yes, with `work:accept` | Owner/admin users unscoped; tedis and agents need `WORK_ACCEPT_SCOPE` |
-| Start, heartbeat, settle an Attempt               | Yes                     | Tedi or verified external-agent session; users cannot execute         |
-| Complete; observe; propose an approval            | Yes                     | Completion CAS; once per principal; any principal                     |
-| Decide an admission approval                      | Not an external agent   | Designated user or tedi distinct from the requester                   |
-| Cancel; replace admission spec; pools and budgets | No                      | Owner/admin user                                                      |
+| Step                                      | Non-human alone?        | Rule                                                                  |
+| ----------------------------------------- | ----------------------- | --------------------------------------------------------------------- |
+| Create, comment, open an interaction      | Yes                     | Any verified active actor (`verifiedActiveWorkActor`)                 |
+| Accept the specification                  | Yes, with `work:accept` | Owner/admin users unscoped; tedis and agents need `WORK_ACCEPT_SCOPE` |
+| Start, heartbeat, settle an Attempt       | Yes                     | Tedi or verified external-agent session; users cannot execute         |
+| Complete                                  | Its own succeeded run   | Also owner, steward, owner/admin or the owner's lead agent            |
+| Observe; propose an approval              | Yes                     | Once per principal; any principal                                     |
+| Decide an admission approval              | Not an external agent   | Designated user or tedi distinct from the requester                   |
+| Cancel                                    | Own untouched proposal  | Owner/admin, delegated project operator, or a management grant        |
+| Replace admission spec; pools and budgets | No                      | Owner/admin user                                                      |
+
+A project's lead tedi can also cancel an item that has not changed for seven days,
+with a reason (`steward-policy.ts`).
 
 `requireActivePrincipal` checks every designated principal against the item's
 organization; approvers never act across organizations.
@@ -221,6 +222,33 @@ an empty queue does not mean every item is healthy.
 Do not repeat an unchanged failed plan: read the Attempt, rejection,
 interaction, and events, then change the plan or open an interaction. A
 conflict means recompute from current state, never bypass the fence.
+
+## Where each run decision lives
+
+The [glossary](../../public/how-work-is-organized.md#work-run-glossary) defines
+the names. A preference or a winning score never opens an Attempt; admission
+checks the actual executor and current Work state at start. Keep each decision
+in one place. Paths without a folder are in `packages/cli/src/`.
+
+| Decision or part      | Code                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scheduler · Admission | `packages/db/src/queries/work-items/admission-evaluate.ts`; machine capacity in `scheduler-admission.ts`                                                      |
+| Scheduler · Placement | `scheduler-placement.ts`, `chooseTool` in `apps/api/src/rpc/routers/tool-choice-choose.ts`, `pickRoute` in `packages/api-contract/src/utils/routing-score.ts` |
+| Scheduler · Pacing    | `scheduler-pacing.ts`, `paceReason` in `routing-score.ts`                                                                                                     |
+| Scheduler · Priority  | `packages/db/src/queries/work-items/scheduler-readiness.ts`; pausing for urgent Work in `scheduler-preemption.ts`                                             |
+| Scheduler · Lifecycle | `runner-serve.ts`, `work-runner.ts`, `lane-process-recovery.ts`                                                                                               |
+| Host agent            | `host-agent.ts`, `supervise-runners.ts`                                                                                                                       |
+| Runner                | `runner-run.ts`, `lane-heartbeat.ts`                                                                                                                          |
+| Session               | `session-run.ts`, `agent-runtime.ts`, `agent-adapter.ts`                                                                                                      |
+
+Organization choices are Postgres rows: the runner policy
+(`runner_policy_revisions`) and routing profiles (`routing_profiles`, applied
+organization, then project, then owner). A policy entry cannot install a
+command or grant access on a machine. A new adapter, or a change to ranking,
+sampling or pacing, needs a code release. When policy moves to another
+installation, rebind provider ids and secrets and remap project and owner ids.
+Stored keys, log paths and `metadata.routing` keep their older names so old
+runners and receipts stay readable.
 
 ## Bounded recursive delivery
 

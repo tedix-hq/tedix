@@ -13,7 +13,6 @@ Cloudflare Workers builds.
 
 Consumers:
 
-- `apps/api` — shared page styles for the OS share viewer.
 - `apps/cms` — theme preference code and shared styles copied into the CMS
   templates.
 - `apps/cms-runtime` — public site CSS and theme initialization.
@@ -36,6 +35,10 @@ import "@tedix/design-tokens/kumo.css";
 import "@tedix/design-tokens/widget.css";
 ```
 
+The package also exports `feed-deck.css`, `public.css`, `public-page`,
+`theme-preference`, `brand-colors`, `brand-color-contrast`, `color-contrast`,
+`organization-color-palette` and `oklch`.
+
 ## Usage
 
 ### Widget baseline (`./widget`, `./widget.css`)
@@ -53,9 +56,9 @@ stylesheet; only the palette variables themselves remain app-owned.
 
 ### Activity and Decisions (`./feed-deck.css`)
 
-The `.feed-deck` scope owns the cool paper, yellow light, proposal type scale,
-spacing, elevation and motion tokens used by the Activity and Decisions apps. Its dark
-variant follows the OS `[data-mode="dark"]` attribute. It does not change the shell palette.
+The `.feed-deck` scope maps the resolved OS palette, including organization
+appearance, to the Activity and Decisions apps and owns their proposal type
+scale, spacing and motion tokens. It does not change the shell palette.
 
 ## Related
 

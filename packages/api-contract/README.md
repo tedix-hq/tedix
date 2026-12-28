@@ -87,6 +87,7 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 ## Package Exports
 
 **Important:** This package uses direct path exports (no barrel files). Import from specific files.
+The tables list common ones; `package.json` `exports` holds the full list.
 
 ### Schema Exports
 
@@ -124,54 +125,13 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 | --------------------------- | ---------------------------------- |
 | `@tedix/api-contract/types` | Client type (RouterContractClient) |
 
-## Key Schemas
-
-### Common
-
-- `PaginationSchema` - Pagination params (limit, offset)
-- `AppIdParamSchema` - UUID app ID parameter
-- `SlugParamSchema` - URL-safe slug parameter
-- `SuccessResponseSchema` - Standard success response
-
-### App
-
-- `AppSchema` - Full app entity
-- `AppVisibilitySchema` - Visibility enum
-- `DiscoveryStatusSchema` - Discovery pipeline status
-- `AppStoreStatusSchema` - App Store status
-
-### App MCP config
-
-- `VerticalSchema` - App vertical enum
-- `AppCapabilitiesSchema` - App capabilities
-
-### Organization
-
-- `OrganizationSchema` - Organization entity
-- `MemberSchema` - Organization member
-- `ApiKeySchema` - API key entity from `@tedix/api-contract/schemas/organization-api-keys`
-
 ## Design Principles
 
 1. **Canonical source for shared types** - All apps import `Vertical`, `LayoutItem`, `AppCapabilities`, etc. from here
-2. **Apps import from here** - Most apps never import from `@tedix/db` (see approved storage owners in `scripts/db-access-exceptions.json`)
+2. **Queries stay in `@tedix/db`** - Import types and schemas from here, and queries from `@tedix/db/queries/<domain>`
 3. **Contract-first** - Define schemas before implementation
 4. **Type inference** - Use `RouterContractClient` to type clients and derive procedure types
 5. **Single source** - No duplicate schemas across packages
-
-## What This Package Provides
-
-| Category                 | Examples                                  | Import Path                                                                         |
-| ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------- |
-| **App Schemas**          | `AppSchema`, `AppVisibilitySchema`        | `@tedix/api-contract/schemas/app`                                                   |
-| **App Capabilities**     | `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app-capabilities`                                      |
-| **App MCP Config**       | `McpConfigSchema`                         | `@tedix/api-contract/schemas/app-mcp-config`                                        |
-| **Common Schemas**       | `PaginationSchema`, `AppIdParamSchema`    | `@tedix/api-contract/schemas/common`                                                |
-| **Layout Schemas**       | `LayoutItemSchema`                        | `@tedix/api-contract/schemas/layout`                                                |
-| **Config Schemas**       | `WidgetKey`                               | `@tedix/api-contract/schemas/config`                                                |
-| **oRPC Contracts**       | `apiContract`                             | `@tedix/api-contract/contracts/api`                                                 |
-| **Individual Contracts** | `appsContract`, `organizationsContract`   | `@tedix/api-contract/contracts/apps`, `@tedix/api-contract/contracts/organizations` |
-| **Client Type**          | `RouterContractClient`                    | `@tedix/api-contract/types`                                                         |
 
 ## Work Task Contract adapter
 

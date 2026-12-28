@@ -4,9 +4,9 @@ Shared MCP server primitives — auth, scopes, transport, and protocol helpers r
 
 ## Overview
 
-Tedix runs multiple MCP servers (`apps/mcp` customer-facing, `apps/tedi` tedi runtime, and others). This package holds the pieces that would otherwise be duplicated across them: a stateless Web-native transport, scope/capability conventions, auth middleware, well-known metadata endpoints, task/subscription helpers, and payment (x402) types. It runs on Cloudflare Workers (`nodejs_compat` not required) and has no DB or Descope SDK dependency of its own — consumers inject their own JWT validator/extractors.
+Tedix runs multiple MCP servers (`apps/mcp` customer-facing, `apps/tedi-runtime` for each tedi, and others). This package holds the pieces that would otherwise be duplicated across them: a stateless Web-native transport, scope/capability conventions, auth middleware, well-known metadata endpoints, task/subscription helpers, and payment (x402) types. It runs on Cloudflare Workers (`nodejs_compat` not required) and has no DB or Descope SDK dependency of its own — consumers inject their own JWT validator/extractors.
 
-This is a **shared library**, not a Worker app. The MCP application edge lives in `apps/mcp`; the tedi runtime MCP server lives in `apps/tedi`. Both import from here.
+This is a **shared library**, not a Worker app. The MCP application edge lives in `apps/mcp`; the tedi runtime MCP server lives in `apps/tedi-runtime`. Both import from here.
 
 ## Features
 
@@ -22,7 +22,7 @@ Neither engine keeps session state, an SSE event store, or a standalone
 server-initiated notification stream.
 
 ```typescript
-import { StatelessMcpTransport } from "@tedix/mcp-shared/transport-lifecycle";
+import { mountMcp } from "@tedix/mcp-shared/transport";
 ```
 
 ### Server factory
@@ -48,18 +48,18 @@ import {
 	toolToScope, // "invoice_create" -> "mcp:invoice.create"
 	buildScopesSupported,
 	hasScope,
-	CAPABILITY_SCOPES, // "platform:admin" | "mcp:tedis" | "mcp:apps" | ...
-	CAPABILITY_PROFILES, // { standard, platform_admin }
+	CAPABILITY_SCOPES, // "mcp:tedis.read" | "mcp:tedis.write" | "mcp:apps.admin" | ...
+	CAPABILITY_PROFILES, // { standard, content_admin, org_admin, platform_admin }
 	resolveTediScopes, // resolve a tedi's mcp_capability_profile -> scopes
 	TEDI_MCP_SCOPES, // tedi:channel.read, tedi:brain.write, ...
 } from "@tedix/mcp-shared/auth/scopes";
 ```
 
-`platform:admin` and `mcp:settings` are excluded from `CAPABILITY_PROFILES.standard` — they are never granted to a tedi identity by default (see `NON_TEDI_CAPABILITY_SCOPES` in `src/auth/scopes.ts`).
+Every `.admin` scope, `mcp:billing.read` and `mcp:settings.*` are excluded from `CAPABILITY_PROFILES.standard` — they are never granted to a tedi identity by default (see `NON_TEDI_CAPABILITY_SCOPES` in `src/auth/scope-metadata.ts`). `platform:admin` is a separate operator scope that `resolveTediScopes` adds only for the `platform_admin` profile.
 
 ### Auth middleware and principal
 
-`./auth` validates incoming requests via API key (`X-API-Key: sk_...`), gateway token (internal container calls), or Bearer JWT (Descope OAuth / Tedi V2). The consumer supplies its own JWT validator/scope/tenant extractors (typically wrapping `@tedix/auth/jwt` and `@tedix/auth/types`) to avoid a hard dependency on `@tedix/auth`.
+`./auth` validates incoming requests via API key (`X-API-Key: sk_...`), an optional gateway token, or Bearer JWT (Descope OAuth / Tedi V2). The consumer supplies its own JWT validator/scope/tenant extractors (typically wrapping `@tedix/auth/jwt` and `@tedix/auth/types`) to avoid a hard dependency on `@tedix/auth`.
 
 ```typescript
 import {
@@ -71,7 +71,6 @@ import { extractJwtScopes, getTenantId } from "@tedix/auth/types";
 
 const authenticate = createMcpAuthMiddleware({
 	descopeProjectId: env.DESCOPE_PROJECT_ID,
-	gatewayToken: env.GATEWAY_TOKEN,
 	validateJwt: validateToken,
 	extractScopes: extractJwtScopes,
 	extractTenantId: getTenantId,

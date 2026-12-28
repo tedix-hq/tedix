@@ -74,7 +74,7 @@ event's truth, authority, time, completeness, or successful downstream effects.
 ## Build the portable modules
 
 Copy `standalone/package.json` as `package.json`, `tsconfig.build.json` and
-`src/{record,seal,evidence,hash,types,compliance,in-memory,memory-mcp,memory-review}.ts`
+`src/{record,seal,seal-checkpoint,seal-dsse,seal-hash,evidence,hash,types,compliance,in-memory,memory-mcp,memory-review}.ts`
 into an independent directory, keeping the `src/` directory.
 The extraction manifest has no workspace or catalog dependency versions.
 The build config is self-contained and the modules have no runtime dependencies.
@@ -110,7 +110,7 @@ optional `note`; rollback takes `key` and `toRevisionId`. Identity and source
 come from the host, never tool arguments. A shared host must supply its own
 authentication and authorization before calling `createMemoryReview`.
 
-Each tool returns a revision and a step-3 `ChangeStatement`: actor, source,
+Each tool returns a revision and a `ChangeStatement`: actor, source,
 operation, argument hash, before/after pointers, outcome and an undo pointer
 when there was a previous approved value. Save that statement with the result;
 `signStatement` can sign it with the operator's own key. No signature, approval
@@ -134,17 +134,7 @@ for each pilot. Concurrent processes writing one scope are unsupported because
 the reference server has no conditional append. File rewrites and full history
 replay also make this an alpha for bounded stores, not a scale benchmark.
 
-Run the existing memory conformance cases and the end-to-end stdio proof:
-
-```sh
-bun run --cwd packages/agent-governance type-check
-bun run --cwd packages/agent-governance test:run
-```
-
-The external-store test covers write/read/list/history, immutable review,
-append rollback and export/import metadata. Its tool proof approves two values,
-rejects another, restores the first approved value, restarts the host, and
-checks recall again. It also refuses rollback to rejected content and attempts
-to bypass proposal review. The per-operation result table belongs in the
-matching Work evidence. Tenant store selection and existing tenant migration
-are outside this alpha.
+The package tests cover this adapter's error text only, not the server or an
+external store. Prove a pilot by running the server: approve, reject, roll back,
+restart the host, and check recall again. Tenant store selection and existing
+tenant migration are outside this alpha.

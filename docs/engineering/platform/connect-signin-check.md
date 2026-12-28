@@ -152,12 +152,6 @@ Then it deletes the test chat. It writes `result.json` and four screenshots
 to the screenshot folder; the account's address is masked in them. A reopen
 or Retry failure prints which step failed and keeps a `failure.png`.
 
-## Check 41284a23 (Work 8d1372da)
-
-Run it after the API deploy that contains `5836478c58`. A pass is the check's
-live result: after ending the only sign-in, signing in again shows the
-organization choice and ends with a token Connect accepts.
-
 ## Limits
 
 - It proves the sign-in path for this account and client. A person's
@@ -169,8 +163,6 @@ organization choice and ends with a token Connect accepts.
   script stops with Connect's "insufficient scope" refusal. End that sign-in
   from the account's Connected applications screen. The script always signs in
   with "All" and ends what it created, so only a manual sign-in can cause this.
-- The test account also holds an old read-only sign-in of the Tedix CLI client
-  from a first attempt at this check. The script does not touch it.
 - The consent screens are read from their text. If the wizard changes, update
   `answerPermissionPage` in
   `apps/os/scripts/workspace-view/permission-page.ts`.

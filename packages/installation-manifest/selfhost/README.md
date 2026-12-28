@@ -338,7 +338,7 @@ when its queue is full or it stops. Missing data there does not mean healthy.
 ## Code from agents and organizations
 
 Code an agent runs through MCP cannot open a network connection or read local
-files. But workerd sets no processor or memory limit on it, and all five
+files. But workerd sets no processor or memory limit on it, and all six core
 Workers share one process: one endless loop stops the whole installation until
 workerd is killed. So:
 

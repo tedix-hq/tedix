@@ -6,11 +6,13 @@ Cloudflare Worker that hosts the multi-tenant CMS using Dynamic Workers
 ## What it does
 
 1. Maps `{slug}` under the installation's configured CMS domain
-   to an org row in the platform D1.
+   to a site row in core Postgres.
 2. Looks up the active bundle row in `tenant_bundles` for that slug.
 3. Pulls the Astro+Emdash bundle (main + chunked modules) from R2
    through `TENANT_BUNDLES`, keyed by `{slug}/v{version}/...`.
-4. Spawns a per-tenant V8 isolate via `env.LOADER.get(slug@version, factory)`.
+4. Spawns a per-tenant V8 isolate via `env.LOADER.get(cacheKey, factory)`.
+   The key covers the bundle, runtime release and injected values
+   (`src/tenant-cache-key.ts`).
 5. Injects a `DB_DO` EmDashDB RPC stub plus per-tenant
    `R2Bucket`-shaped (`TenantR2`) and session (`TenantSession`) RPC stubs as
    the isolate's `env.DB_DO`, `env.MEDIA`, and `env.SESSION`.
@@ -29,8 +31,7 @@ capture fence, and table drop share one database boundary.
 Dynamic Workers still cannot receive native R2 or DurableObjectNamespace
 bindings via the factory `env`, so media remains a `WorkerEntrypoint` RPC stub
 and `DB_DO` is exposed as the serializable `TenantEmDashDB` RPC stub. Every
-active tenant's content lives in its slug-named EmDashDB object; the runtime no
-longer reads or injects the legacy per-tenant D1 databases.
+active tenant's content lives in its slug-named EmDashDB object.
 
 `/_tedix/internal/database-runtime` is the protected database diagnostic
 endpoint. It requires `X-Tedix-CMS-Internal-Auth: $CMS_INTERNAL_AUTH_TOKEN` or
@@ -110,9 +111,9 @@ concern.
 
 ## Public restore reservations
 
-GET/HEAD response creation and body pulls share a D1 reservation within one
+GET/HEAD response creation and body pulls share a Postgres reservation within one
 serving isolate for ten seconds. Creating a reservation checks the site's status,
-epoch, restore fence and deprovision reservation. Reuse performs no D1 check.
+epoch, restore fence and deprovision reservation. Reuse performs no database check.
 The durable reservation uses the nested kind, so restore reconciliation cannot
 reclaim it as an abandoned outer response. The reuse window expires even under
 continuous traffic; active renders retain the row until their last borrower
@@ -122,12 +123,12 @@ Leased claims use `lease:v1:runtime:<owner-id>:<uuid>` IDs. Their `entered_at`
 value records the most recent successful lease grant, not the first admission.
 A live borrower renews every twenty seconds. If renewal fails or stalls, its
 Worker execution (or database object) is aborted after sixty seconds of local
-authority, before D1 permits reclamation after 120 seconds. A delayed renewal
+authority, before Postgres permits reclamation after 120 seconds. A delayed renewal
 cannot revive an expired or deleted claim. Ending a borrower stops its renewal;
 other borrowers keep their own execution contexts and renewal tasks.
 
 Public requests, cron and restore/deprovision drain reads sweep expired leases
-through the same bounded D1 query. Lost idle cleanup and isolate loss therefore
+through the same bounded query. Lost idle cleanup and isolate loss therefore
 do not depend on an operator writing an R2 retirement receipt. Each sweep
 removes at most 1,000 rows. The build owner remains diagnostic metadata;
 `/health/` reports it as `runtimePermitOwnerId`.
@@ -164,11 +165,11 @@ reservation; SQL execution remains outside that admission lock.
 Restore reconciliation cannot reclaim the nested row as an abandoned outer
 response. Every SQL operation borrows admission and holds a borrower until its
 actual RPC finishes, even when the caller times out. SQL mutations and storage
-callbacks check the current epoch, site status and fences through a primary D1
+callbacks check the current epoch, site status and fences through a core Postgres
 write before dispatch, including when their reservation is cached. Plain SELECTs
 and read-only batches retain shared admission. Epoch closure runs in the owning
 database object, refuses new mutating calls and awaits its actual executing
-write callbacks before closing D1. This prevents a delayed provider dispatch
+write callbacks before closing the fence in Postgres. This prevents a delayed provider dispatch
 from crossing the epoch close; permit rows do not participate in that step.
 The restore workflow waits only for administrative claims (`admin:` IDs),
 including unknown provider outcomes outside this coordinator. Runtime and
@@ -190,10 +191,8 @@ permits or requiring completion receipts. It retains the SQL and media checks
 that refuse publication when captured content changes during verification.
 Releasing or aborting the exact capture pause also clears scheduled leftovers;
 it preserves administrative claims and runtime reservations for human edits.
-No database migration or new namespace is required.
 Tenant Worker Loader keys include the runtime release
-so a deployment refreshes injected database RPC methods. The installation's D1
-analytics must establish the actual reduction after release.
+so a deployment refreshes injected database RPC methods.
 
 ## Deploy
 
@@ -213,7 +212,7 @@ bun run build
 
 `cloudflare.config.ts` declares the Worker; `bun run type-check` regenerates
 its binding types with `cf workers types`. `bun run dev` serves it with Vite
-using only local D1/R2/KV/DO state; it requires no Cloudflare account or secret
+using only local Postgres/R2/KV/DO state; it requires no Cloudflare account or secret
 provider. Capabilities without a local implementation (AI Search, the API and
 session-broker services) are omitted and fail closed.
 

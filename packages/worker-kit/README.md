@@ -15,8 +15,8 @@ owns transport-edge mechanics, not application policy:
   `deriveHkdfHmacKey`, `hmacSha256`: the single owners of the Web Crypto
   one-liners Workers used to copy per file. Base64url lives in
   `@tedix/auth/utils`.
-- `@tedix/worker-kit/sleep` — plain `sleep(ms)`. Abortable or clamped variants
-  stay with their callers.
+- `@tedix/worker-kit/sleep` — `sleep(ms, signal?)`, which rejects with an
+  `AbortError` when the signal aborts. Clamped variants stay with their callers.
 - `@tedix/worker-kit/telemetry` — optional writes isolate synchronous throws,
   rejected promises and lifetime scheduling failures. Diagnostics are limited
   to one per sink per minute per isolate and omit request data and thrown values.
@@ -28,7 +28,8 @@ owns transport-edge mechanics, not application policy:
   substitute fallback text stay with their callers. Record guards
   (`isRecord`, `asRecord`) live in `@tedix/api-contract/utils/is-record`.
 
-Import these subpaths directly; the package has no root barrel.
+Import these subpaths directly; the package has no root barrel. `package.json`
+`exports` holds the full list.
 
 ## Logger (`@tedix/worker-kit/logger`)
 
@@ -118,7 +119,7 @@ do not route one through the other.
 
 |             | **Logging** (this package)                      | **Analytics** (`apps/mcp/src/mcp/utils/analytics.ts`)      |
 | ----------- | ----------------------------------------------- | ---------------------------------------------------------- |
-| Sink        | `console.*` → Workers Logs → Logpush → R2       | Analytics Engine (`tedix_analytics`) + D1 `audit_events`   |
+| Sink        | `console.*` → Workers Logs → Logpush → R2       | Analytics Engine (`ANALYTICS`) + `audit_events`            |
 | Retention   | 7 days hot, durable in R2 after Logpush         | AE retention; `audit_events` is immutable and permanent    |
 | Sampling    | Unsampled at emit                               | **Sampled** — inner rows can be dropped                    |
 | Unit        | A diagnostic line about _how the code behaved_  | A business event about _what a caller did_                 |

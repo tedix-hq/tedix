@@ -192,7 +192,9 @@ ledgers are retained. This contract does not promise deletion of
 content-addressed attachment blobs from R2, because other durable records may
 still reference the same blob.
 
-Consent defaults to functional and personalized operation with analytics off:
+Consent defaults to functional and personalized operation. Reliability
+measurements are sent only when the provider turns on widget analytics; a host
+opts out with `analytics: false`:
 
 ```js
 Tedix.consent({
@@ -211,9 +213,11 @@ An admitted conversation may use the configured order tools normally.
 
 Lifecycle events are available through `Tedix.on(name, callback)` and DOM
 events named `tedix:<name>`: `loaded`, `ready`, `opened`, `closed`, `consent`,
-`session-refreshed`, `performance`, `shutdown`, and `error`. The local-only
-`performance` event reports bounded `ready` and signed-session durations and
-outcomes without tenant, actor, page, conversation, message, or endpoint data;
+`session-refreshed`, `message-submitted`, `first-token`, `answer-completed`,
+`answer-cancelled`, `answer-failed`, `conversationDeleted`, `voice`,
+`performance`, `shutdown`, and `error`. The local-only
+`performance` event reports `ready`, `session`, `turn` and `turn-reconnect`
+timings and outcomes without tenant, actor, page, conversation, message, or endpoint data;
 hosts decide whether to forward it and must honor their own analytics consent.
 Runtime-load failures likewise expose only a failure phase and duration, never
 the asset URL. `Tedix.status()` reports SDK

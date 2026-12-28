@@ -19,6 +19,7 @@ Core routes:
 - `/{appSlug}/r/{layoutId}` — generated json-render resource
 - `/{appSlug}/r/item-detail` — generic detail resource
 - `/{appSlug}/r/sidebar-app` — configured sidebar tabs using existing layouts
+- `/{appSlug}/r/generated-app` — sandboxed free-form HTML/CSS
 - `/{appSlug}/r/preview` and `/preview` — preview-only routes
 
 ## Version previews
@@ -53,38 +54,10 @@ Rendering does not use server-side sessions or a session KV binding. Astro
 uses an explicit in-memory LRU session driver to avoid adapter-provisioned KV
 storage; MCP Apps host state remains owned by the guest connection.
 
-## Architecture
-
-```
-apps/mcp-ui/
-├── src/
-│   ├── pages/
-│   │   ├── index.ts                 # Empty 404 route
-│   │   └── [app]/
-│   │       └── r/
-│   │           ├── [layout].astro   # json-render widget route (/r/{layoutId})
-│   │           └── preview.astro    # Standalone preview with base64 spec/data
-│   ├── components/
-│   │   └── PreviewRenderer.tsx      # Preview-only renderer (no host)
-│   ├── json-render/
-│   │   └── TedixRenderer.tsx        # Universal config-driven renderer
-│   ├── layouts/
-│   │   └── AppThemeLayout.astro     # CSS variable injection
-│   ├── lib/
-│   │   ├── widget-host.ts          # MCP Apps guest connection
-│   │   └── widget-host-hooks.tsx   # React host bindings
-│   └── styles/
-│       └── globals.css              # Tailwind + global styles
-├── public/
-│   └── _headers                     # CORS headers for static assets
-├── astro.config.mjs                 # Astro + Vite configuration
-└── cloudflare.config.ts             # Cloudflare Workers deployment (deploy values)
-```
-
 ## Widget Pipeline
 
 Generated widgets use the **json-render** pipeline — config-driven specs stored
-in D1 `app_tools.config.layoutSpec`:
+in `app_tools.config.layoutSpec`:
 
 1. Tedi configures tool with `widgetKey="render"` and `layoutSpec` in config
 2. MCP server passes spec via `X-Tedix-Layout-Spec` header when fetching HTML

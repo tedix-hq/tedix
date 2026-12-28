@@ -6,7 +6,7 @@ apps, and work.
 
 Cloudflare Worker that serves MCP tools through a stateless, per-request
 `mountMcp()` (`@tedix/mcp-shared/transport`, MCP SDK v2). Every tenant gets its
-own subdomain; every request resolves its app from D1 and builds the tool set
+own subdomain; every request resolves its app from the database and builds the tool set
 from configuration, so adding a tool never means adding a handler file.
 
 Architecture overview: [MCP app platform](../../docs/public/mcp-app-platform.md).
@@ -16,7 +16,7 @@ Operating rules for changes in this directory: [`AGENTS.md`](./AGENTS.md).
 
 | Responsibility                                               | Owner                                                                                                                                  | Coverage                                                                                                            |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Host routing, request access and protocol handling           | `src/index.ts`                                                                                                                         | `index.test.ts`, `base-domain-routing.test.ts`, `connect-organization.test.ts`, `subscriptions.test.ts`             |
+| Host routing, request access and protocol handling           | `src/index.ts`, `src/app-hostname-routing.ts`, `src/mcp-request.ts`                                                                    | `index.test.ts`, `base-domain-routing.test.ts`, `connect-organization.test.ts`, `subscriptions.test.ts`             |
 | Aggregate resolution, caches and connection defaults         | `src/aggregate-tools-cached.ts`, `src/aggregate-tools-uncached.ts`, `src/aggregate-surface-cache.ts`, `src/aggregate-host-defaults.ts` | `aggregate-batch-resolution.test.ts`, `aggregate-cache-purge.test.ts`, `aggregate-host-connection-defaults.test.ts` |
 | Namespace targeting and aggregate filtering                  | `src/codemode-targeting.ts`                                                                                                            | `scope-extraction.test.ts`                                                                                          |
 | Tool-list projection, pagination and task/approval envelopes | `src/mcp-result-transform.ts`                                                                                                          | `mcp/tools-list-pagination.test.ts`, `mcp-result-transform.test.ts`                                                 |
@@ -41,7 +41,7 @@ policy lives in `src/mcp/payments.ts`.
 
 ## What a tool is
 
-A tool is a **D1 row**, not a TypeScript module. Each `app_tools` row names the
+A tool is a **database row**, not a TypeScript module. Each `app_tools` row names the
 tool (`tool_id`, verb-first snake_case such as `list_skills`), its input schema,
 the upstream it calls (REST, OpenAPI, another MCP server, or a platform
 namespace), the scopes it requires, and any widget it renders. At request time
@@ -56,7 +56,7 @@ A public MCP app listed in its organization's `metadata.personalAgentProtocol.mc
 verifies `Poppy-Version` and `Poppy-Session` before handling MCP requests without
 account credentials. The API service checks the stored organization and app,
 verifies the client's delegation and Session signature, then creates or continues
-the Session in D1. Session identity grants no account permissions. Authenticated
+the Session in the database. Session identity grants no account permissions. Authenticated
 apps retain their existing access requirements.
 
 The organization settings accept `allowedClientIds`, `blockedClientIds`, and
@@ -84,7 +84,7 @@ in that organization's metadata; each has a `task` and optional
 on the configured public MCP host. It verifies the request's Session and returns
 `excluded_tasks`, the existing app's allowlisted `skill_index`, and the feedback
 endpoint when enabled. Skills use HTTPS URLs with digests of the served Markdown.
-Only `mcpConfig.publicSkillSlugs` publishes skills; private, draft, archived,+tedi-owned and other-app skills remain excluded.
+Only `mcpConfig.publicSkillSlugs` publishes skills; private, draft, archived, tedi-owned and other-app skills remain excluded.
 
 `POST /mcp/poppy/feedback` requires a verified Session and accepts `task` (at most
 200 characters) and `description` (at most 2,000). It returns 202 with no body
@@ -164,18 +164,9 @@ Never install validator test identities in a production allowlist.
 
 ## Scope enforcement: two gates
 
-A registered tool is guarded by exactly one of two gates, and a tool registered
-after the first gate runs is unguarded unless it gets its own check:
-
-- **Request-level edge gate** — `enforceMcpAccess()` in `src/mcp-access.ts`
-  evaluates the resolved app's tools before dispatch. Required scopes come from
-  the app's policy mode, its explicit `toolScopes` map, or per-tool
-  `authRequired`.
-- **Native dispatch gate** — `home__*` tools are merged into the tool set after
-  the edge gate has run, so they are checked at dispatch by
-  `enforceNativeToolScopeGate` in `src/mcp/tool-registration-policy.ts`.
-
-Never add a tool without deciding which gate owns it.
+A registered tool is guarded by exactly one of two gates. Decide which one owns
+a tool before you add it:
+[Every registered tool needs a scope decision](./AGENTS.md#every-registered-tool-needs-a-scope-decision).
 
 ## Develop and test
 

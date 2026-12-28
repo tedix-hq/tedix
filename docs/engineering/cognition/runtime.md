@@ -11,7 +11,7 @@ title: "Cognitive runtime and harness"
 
 The cognitive runtime is the product contract for tedi sessions, turns, events,
 approvals, artifacts, and run control. It is runtime-neutral at the API
-surface: the D1 ledger (`tedi_runtime_events`, `kernel_runtime_events`),
+surface: the Postgres ledger (`tedi_runtime_events`, `kernel_runtime_events`),
 artifacts, and trace bundles are the record; runtime-local buffers are
 diagnostics only. Contract schemas live in
 `packages/api-contract/src/schemas/cognitive-runtime.ts` (shared object shapes) and
@@ -40,7 +40,7 @@ Substrates supply execution only:
 and run records persist; everything else is re-derived from current config so
 changes reach a running tedi without losing state. The MCP tool surface
 re-syncs on a short TTL (`ensureSynced`), the identity prompt carries
-`systemPromptVersion`, and model policy resolves once per DO lifetime. Skill
+`systemPromptVersion`, and a loaded model policy is reread after 10 minutes. Skill
 workflow runs are the deliberate inverse: they pin their source snapshot at
 dispatch ([skills.md](skills.md)).
 
@@ -51,7 +51,7 @@ Adapters may emit different low-level shapes; the ledger converges on
 `tool.completed` (paired by occurrence-aware tool-call ids), and the terminals
 `message.completed`, `run.completed`, `run.failed`, `run.canceled`. Do not add
 runtime-specific event names to product UI or public contracts except as
-adapter metadata. Event kinds are a TypeScript enum with no D1 `CHECK`, so a
+adapter metadata. Event kinds are a TypeScript enum with no database `CHECK`, so a
 new kind needs no migration.
 
 - `message.delta` may be cumulative or chunked; the promoter keeps the longest
@@ -72,7 +72,7 @@ new kind needs no migration.
 
 ## Orphan Runs
 
-`flywheel.get_orphan_run_health` is a read-only view of the same D1 predicate
+`flywheelHealth.getOrphanRunHealth` is a read-only view of the same predicate
 the scheduled orphan sweep uses: old `run.started`, no terminal event, no
 recent activity, no unresolved approval, no live backend dispatch. A response
 with `truncated: true` is a lower bound.

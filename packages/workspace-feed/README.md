@@ -188,7 +188,8 @@ The activity API returns `coverage: "recorded_only"`. It filters current
 workspace visibility and checks both the historical and current revision's
 source access before returning file metadata or links. Missing source records,
 invalid access metadata, unavailable revisions and moved files are hidden.
-Requests examine at most five rows and reserve at most fifty source checks;
+Requests scan five rows at a time, at most twenty in all, and reserve at most
+fifty source checks;
 continue from `next`, including when a filtered page is empty. These bounds do
 not establish production latency or provider-call cost.
 

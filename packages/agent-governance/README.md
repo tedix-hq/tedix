@@ -7,8 +7,7 @@ compliance check that runs before every call and records after it. The
 method, so two runtimes that wrap the same call decide and record it the
 same way.
 
-Plain TypeScript. No platform, database or application imports; a test
-asserts that. Apache-2.0.
+Plain TypeScript. No platform, database or application imports. Apache-2.0.
 
 For individual signed change records, the language-neutral valid/invalid
 examples and a standalone offline verifier, see [examples](examples/README.md).
@@ -28,7 +27,7 @@ Tedix build configuration; nothing is published by that command.
 Vocabulary: `riskTier` (`read`, `bounded_write`, `high_impact_write`,
 `external_side_effect`), `blastRadius` (`none`, `single_resource`, `tenant`,
 `multi_tenant`, `external_system`), policy `disposition` (`allow`, `ask`,
-`deny`), gate names (`tool_scope`, `risk_rate_limit`,
+`deny`), gate names (`edge_access`, `tool_scope`, `risk_rate_limit`,
 `annotation_assertion`, `destructive_approval`, `secret_egress`, `budget`)
 and the verdict `allow | needs_approval | deny`. `Actor.kind` is an open
 string union (`user`, `agent`, `service`, `system`, or a runtime's own kind).
@@ -148,5 +147,7 @@ export as an empty string. No storage migration is needed.
   Refusals are written as
   `access_denied` audit events; applied calls are already written as
   `tool_call` events by the telemetry wrapper.
+- `packages/db`: `OrganizationMemoryAdapter` and `TediMemoryAdapter` implement
+  `MemoryAdapter` over stored memory; `apps/api` records their changes.
 - `apps/workspace-do`: the workspace object implements the three contracts
   over its own storage and wraps every data binding with `wrapBinding`.

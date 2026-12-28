@@ -12,7 +12,7 @@ that calls tools as typed `codemode.*` methods inside a sandboxed
 
 `apps/tedi-runtime/src/mcp-mount.ts` mounts this wrapper on the per-tedi MCP
 surface. The MCP edge in `apps/mcp` uses shared execution helpers with its own
-D1-backed providers. This package targets Cloudflare Workers with a
+providers. This package targets Cloudflare Workers with a
 `WorkerLoader` binding — the
 `code` tool is only registered when a `loader` is supplied; otherwise callers
 fall back to standard per-tool registration. The public

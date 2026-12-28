@@ -70,7 +70,7 @@ Known gap, deliberately shipped: the static rule matches key-shaped identifiers,
 so an aliased key (`const k = ["os-thing", id]; useQuery({ queryKey: k })`) is
 not flagged outside the realtime domains.
 
-**Exact-key writers are why some domains cannot move yet.**
+**Exact-key writers move with their readers.**
 `src/lib/realtime-cache-patchers.ts` patches with `setQueryData` by exact key, and
 `reconcileLiveWorkspace` (`src/lib/live-workspace-projection.ts`) invalidates
 with `exact: true`. Those writers must move in the same commit as their
@@ -112,9 +112,9 @@ Cloudflare's own recommended topology is browser ↔ Cap'n Web ↔ **stateless
 Worker** ↔ native Workers RPC ↔ DO.
 
 So do **not** fold the Cap'n Web session onto the `/collab` socket.
-`src/collab/room.ts` uses the hibernation API properly (`state.acceptWebSocket`
-plus `webSocketMessage`/`Close`/`Error` and `serializeAttachment`); the lone
-`server.accept()` (in `collab-room-auth.ts`) is the room-full branch, accepting outside the
+`src/collab/room.ts` and its `collab-room-*.ts` modules use the hibernation API
+properly (`state.acceptWebSocket` plus `webSocketMessage`/`Close`/`Error` and
+`serializeAttachment`); the lone `server.accept()` (in `collab-room-auth.ts`) is the room-full branch, accepting outside the
 hibernation set purely to deliver a close code. Two lanes is the correct
 architecture, not legacy.
 

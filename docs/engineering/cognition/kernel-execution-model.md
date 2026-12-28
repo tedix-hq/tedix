@@ -1,7 +1,8 @@
 ---
-summary: "Kernel execution model: pure-router dispatch, delegation to tedis, approved writes, cancel, and wake-back"
+summary: "Kernel execution model: pure-router dispatch, route judgment, delegation to tedis, approved writes, cancel, and wake-back"
 read_when:
   - Changing Home/kernel turns, delegation, or approved writes
+  - Evaluating or configuring Home route judgment (`jev.purposes.homeRoute`)
   - Adding concurrency, raising limits, or changing delegation autonomy
   - Deciding whether something belongs in the kernel or a tedi
 title: "Kernel execution model"
@@ -26,9 +27,10 @@ run row, then races `KernelDOv4.processTurn` against a short handler budget:
 fast turns return inline, slower ones return an ack with a
 `task: { pollWith: "tasks/get" }` handle.
 
-- Home answers use two metered calls: a schema-valid route decision, then a
-  tool-free answer stream after the guard selects `answer_in_home`. Only the
-  second emits deltas; failed or incomplete output cannot settle as success.
+- One route pass writes and streams a Home answer. A second, tool-free answer
+  pass runs only when the guard turned another route into `answer_in_home` or
+  the answer came back empty (`planKernelRouteWithRecovery`). Failed or
+  incomplete output cannot settle as success.
 - The terminal patch is conditional (`WHERE status='running'`), so cancel or
   duplicate execution cannot overwrite a terminal state.
 - `turn-work.ts` receives dependencies through `KernelTurnWorkDeps` and must not
@@ -37,13 +39,45 @@ fast turns return inline, slower ones return an ack with a
   (`routerVersion`, harness version, trace bundle id); `run.completed` carries
   only a compact snapshot with no answer text or tool args.
 
+## Route Judgment
+
+Home can ask Clef to choose the route kind (`HOME_ROUTE_KINDS`) and, for a
+delegation or handoff, one target from the visible roster
+(`apps/api/src/rpc/routers/kernel/route-decision.ts`). The choice grants no
+permission: the route guard, dispatch policy, approval, billing and cancel
+checks still apply.
+
+The policy is `jev.purposes.homeRoute` in organization metadata, validated by
+`JevSettingsSchema`. Keep the other metadata and Jev purposes when updating it.
+
+- `off` skips judgments. `shadow`, the default, judges beside the router and
+  never changes its decision. `enforce` applies a choice only when its
+  probability and confidence reach `minConfidence`, for the target too;
+  otherwise the full router decides.
+- Under `enforce` the server stamps the route and target, and the writer cannot
+  change them. Invalid action details get one bounded retry, then a question to
+  the user; invented arguments never run.
+- `shadowTurns` is a sample target. No code promotes a tenant to `enforce`: an
+  operator changes `mode` after checking disagreements against human
+  corrections. Agreement with the router is a comparison, not proof.
+- Judgments are admitted and metered like any model call. `timeoutMs` starts
+  after admission, which has its own deadline.
+- Each judged turn logs `kernel.route_decision` and keeps
+  `kernelRoute.routeDecision` on its run, without message or answer text.
+  Leave out replays, explicit delegations and wake turns when you report it.
+
 ## Delegation
 
-- **Auto-dispatch is fail-closed per tedi** (`decideDelegationDispatch`): `auto`
-  only when the capability card is running, `requiresApproval` is false, scopes
-  are non-empty, risk is not high, and the speaker holds `approvalAuthority`.
-  Otherwise an approval card. No global override promotes `needs_approval`
+- **Auto-dispatch is fail-closed** (`computeDispatchVerdict`): the target needs a
+  capability card with scopes, no policy layer may deny it, and the speaker needs
+  `approvalAuthority` or a standing policy allow. Otherwise an approval card.
+  Capability changes have their own gate
   ([agent-capability-mutation-gate](../../../decisions/agent-capability-mutation-gate.md)).
+- **What autonomy can clear** (`resolveDelegationHandoffApproval`): organization
+  autonomy, a session allow or the platform default clears the target's
+  `requiresApproval`. Only an organization's auto mode (`maxRisk: "high"`) starts
+  a high-risk route without a person. A request whose Work is high risk and names
+  a human-reserved action still waits for a person, also in auto mode.
 - **Children inherit nothing implicit**: only the rendered work order, a
   deterministic idempotency key, and bounded metadata. Never the parent's
   credentials, scopes, tool bindings, or memory; the child hydrates its own.
@@ -67,8 +101,8 @@ Result delivery:
   the Work Item. Code Mode work counts as verified only with a successful
   `completionEvidence` receipt.
 - **Output schema (opt-in).** `buildDelegationWorkOrder({ outputSchema })` asks
-  for a fenced JSON block; a structural validator appends
-  `[OUTPUT CONTRACT NOT MET: ...]` but never hides the child's answer.
+  for a fenced JSON block; a structural validator records its verdict in
+  `metadata.outputContract` and never changes the child's answer.
 
 ## Approved Writes
 
@@ -77,9 +111,12 @@ row (`kind: home_tool_write`), parks the run `requires_approval`, and executes
 the stored call exactly once on approve (approval latch plus conditional run
 claim). `tediApprovals.resolve` and `respond_home_approval` share that path.
 
-Write risk is fail-closed: low only when the provider says
-`destructiveHint: false` and the name has no destructive verb. Ambiguous hints
-are high risk and cannot use a wildcard approval. Tenant
+Write risk is fail-closed (`classifyWriteRisk`). A declared tool class decides
+before the name does. Without one, a human-reserved action, a destructive hint, a
+destructive verb or a missing risk tier makes the call high risk; only a declared
+`bounded_write` with a stated blast radius is low. Operations the platform
+classifies as reversible inside the organization are medium at most. High-risk
+calls cannot use a wildcard approval. Tenant
 `mcpConfig.toolParamDefaults` override model-invented args.
 
 MCP calls on the kernel's behalf carry `X-Tedix-Kernel: true`, honored only from
@@ -121,4 +158,4 @@ tedi assembles its own. A delegated child skips compiled directives so the work
 order stays the governing instruction. History is bounded by token pressure,
 not turn count: past `COMPACTION_TRIGGER_RATIO` the oldest turns fold into one
 checkpoint (`@tedix/context-core/compaction-boundary`), and a provider overflow
-triggers one refold at half budget. The D1 ledger is never modified.
+triggers one refold at half budget. The ledger is never modified.

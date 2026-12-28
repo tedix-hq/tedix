@@ -29,22 +29,19 @@ to a higher bar than app or UI code, in three specific ways:
 - **Fewer kernel lines is the goal, not more.** A change that adds surface to
   `do.ts` should say in its commit message why it could not live beside it.
 
-## `do.ts` is the least reviewable file in the app
+## Keep `do.ts` a shell
 
-One class with many inline `tool({ ... })` definitions and imports, far larger
-than any other file in the app. New runtime surface belongs in a module beside
-it, not inside it — as a design habit, not a line-count ceiling. The rest of
-the app is well decomposed, and the parent DO's real job — tool gatekeeper and
-ledger — is much smaller than its size implies.
+`do.ts` holds the `AgentTediDO` class; its tools and behavior live in modules
+beside it (`do-*.ts`, `runtime-*.ts`). New runtime surface belongs in such a
+module, as a design habit, not a line-count ceiling. The parent DO's real job is
+tool gatekeeper and ledger.
 
 - **Do not add a new inline `tool({...})` literal to `do.ts`.** Put it in a
   module and import it.
-- **Do not attempt a big-bang split.** The parent mediates the scoped `TediComputerWorkspaceDO`
+- **Do not move the parent's authority into a facet as a refactor.** The parent mediates the scoped `TediComputerWorkspaceDO`
   capability, budget, dedup and ledger authority; moving those responsibilities
   requires an explicit authority and persistence migration. `conversation-facet.ts` proves the seam works for conversations; it
   is not proven for the parent's budget, dedup and ledger mediation.
-- Migrating one self-contained domain (browser or email — **not** workspace)
-  through the existing facet tool proxy is the shape of a real reduction.
 
 ## Invariants that fail silently
 

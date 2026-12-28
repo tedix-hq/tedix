@@ -47,7 +47,7 @@ Generated Code Mode visuals use the same contract with no `app_tools` row:
 `ui.get_catalog()` → `ui.validate_layout()` → `ui.create_view()`, and
 `ui.create_mcp_app()` for free-form HTML/CSS. None persist anything.
 `apps/mcp-ui` serves `/r/{layoutId}` (`apps/mcp-ui/src/pages/[app]/r/[layout].astro`).
-For a catalog layout, the resource template matches the request's D1 tool
+For a catalog layout, the resource template matches the request's tool
 catalog and forwards `layoutSpec` in `X-Tedix-Layout-Spec`. Free-form apps use
 a fixed host body; the model's HTML/CSS arrives as bounded data and mounts in a
 nested sandbox with scripts disabled. Fragments must use the shell's semantic

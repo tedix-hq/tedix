@@ -68,7 +68,7 @@ worker only through manifest-declared custom domains or routes.
 Preview mode accepts a schema-valid uncertified manifest but still rejects every
 unresolved coordinate. Deploy mode additionally requires successful
 `certified` validation at `installation-ready` or `operational`. Generate or
-check the tracked developer artifacts from the repository root with
+check the tracked `workspace-example` artifacts from the repository root with
 `bun run installation-manifest:overlay` or
 `bun run installation-manifest:overlay:check`.
 
@@ -126,17 +126,19 @@ deployed Workers, and live browser evaluation. The standalone
 | `@tedix/installation-manifest/developer-example`  | Sanitized developer-profile example with representative Cloudflare resources and bindings                      |
 | `@tedix/installation-manifest/identity-readiness` | Read-only Descope issuer, project export, flow metadata, domain, and role checks                               |
 | `@tedix/installation-manifest/lifecycle`          | D1 export, restore, restore verification, and upgrades; R2 backup roundtrip with writes                        |
+| `@tedix/installation-manifest/oidc-readiness`     | Keycloak realm check over OIDC: issuer, code flow, PKCE, signing keys, and the `/login` redirect               |
 | `@tedix/installation-manifest/preflight`          | Read-only Cloudflare account, resource inventory, and capability checks                                        |
 | `@tedix/installation-manifest/profiles`           | Deployment-profile requirements and deterministic readiness checks                                             |
 | `@tedix/installation-manifest/provision`          | Read-only resource plans, explicit resource creation, caller-supplied D1 SQL execution, and bootstrap planning |
 | `@tedix/installation-manifest/schema`             | Zod schema, inferred types, deterministic certification, parser, and JSON Schema generation                    |
+| `@tedix/installation-manifest/workspace-example`  | Sanitized workspace-profile example that the tracked overlay artifacts are generated from                      |
 | `@tedix/installation-manifest/wrangler-overlay`   | Deterministic, secret-free Wrangler overlay generation and secret-name artifact rendering                      |
 
 Entitlements are runtime grants. `billingSettlement` is a separate optional
 record and is not required to certify an installation.
 
-The generated developer Wrangler file is a sanitized preview artifact, not
-proof of a working deployment.
+The generated `wrangler.oss-example.json` files are sanitized preview artifacts,
+not proof of a working deployment.
 
 See the public
 [installation manifest reference](../../docs/public/installation-manifests.md).

@@ -26,11 +26,12 @@ export default defineConfig(({ mode }) => {
 });
 ```
 
-Accessors: `account`, `worker`, `container`, `kv`, `r2`, `aiSearch`,
-`analytics`, `artifacts`, `aiGateway`, `host`, `routes`, `domains` and
+Accessors: `account`, `worker`, `container`, `kv`, `hyperdrive`,
+`hyperdriveOr`, `r2`, `aiSearch`, `analytics`, `artifacts`, `aiGateway`, `host`, `routes`, `domains` and
 `vars`. Each takes the placeholder as its last argument.
 `vars(surface, name, fallback)` looks in the surface's own section first,
-then in `vars.shared`.
+then in `vars.shared`. `hyperdriveOr`, and `vars` with `{ optional: true }`,
+return the placeholder when the key is missing instead of stopping the build.
 
 ## Values file
 
@@ -44,6 +45,7 @@ then in `vars.shared`.
 	"workers": { "<surface>": "<worker name>" },
 	"containers": { "<surface>": "<container application name>" },
 	"kv": { "<key>": { "id": "" } },
+	"hyperdrive": { "<key>": { "id": "" } },
 	"r2": { "jurisdiction": "eu", "buckets": { "<key>": "<bucket name>" } },
 	"aiSearch": { "<key>": "<AI Search namespace>" },
 	"analytics": { "<key>": "<Analytics Engine dataset>" },

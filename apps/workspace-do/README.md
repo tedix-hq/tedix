@@ -209,7 +209,9 @@ the image bytes are loaded for the model request.
   parity report; see `packages/db/README.md`.
 - WebSocket: forward the upgrade to `InternalEntrypoint.fetch` with
   `X-Workspace-Org`, `X-Workspace-Id`, `X-Workspace-Actor-Id` and a path
-  ending in `/subscribe`. Frames follow `src/wire.ts`: the client sends
+  ending in `/subscribe`. Client frames are in
+  `src/wire-client-frames.ts`, the object's in `src/wire-control-frames.ts` and
+  `src/wire-events.ts`. The client sends, among others,
   `subscribe`, `send_turn`, `decide_approval`, `decide_approvals` (several
   approvals from any conversation, decided one at a time in the order given;
   the run stops at the first change that fails to apply or that someone
@@ -287,8 +289,9 @@ MCP gateway and prints time to first text and total time.
 
 ## Model and usage in chat
 
-The chat picker offers the configured Azure deployment and explicitly allowed
-Workers AI models. Azure needs its resource/deployment and AI Gateway settings.
+The chat picker offers the organization's published model catalog, in its order
+and with its names, limited to entries this deployment can run
+(`src/model-catalog.ts`). Azure needs its resource/deployment and AI Gateway settings.
 Workers AI needs an executable AI Gateway transport and the deployment-owned
 `AI_GATEWAY_AUTO_ALLOWED_MODELS` comma-separated list of exact `@cf/owner/model`
 IDs. An in-account `AI` binding with `AI_GATEWAY_BINDING_PROVIDERS=workers-ai`
@@ -296,15 +299,16 @@ uses the binding transport; otherwise the shared gateway transport needs its
 account and token settings. Gateway credentials stay authoritative; provider
 credentials are stripped from SDK requests. Unconfigured IDs are rejected
 before writing a turn, and the selected ID reaches both local and isolated
-execution. Azure is the default when available; otherwise the first configured
-Workers AI model is the default. Workspace chat still requires build access.
+execution. The first offered model is the default, unless a picked tedi answers
+and the administrator set a default for a person's chat. Workspace chat still requires build access.
 
 Chat labels the selected model until the provider reports its model
 name. Input and output totals include all model calls and compaction; cached
 input is a subset of input. Missing provider usage stays unavailable, and totals
 with missing calls are marked partial. Model and usage events replay with the
-turn, including available receipts before a later failure. Cost stays unavailable:
-the adapter's zero pricing is a placeholder, not a price or a provider receipt.
+turn, including available receipts before a later failure. Cost comes
+from the provider rate table (`src/pricing.ts`); partial usage or a missing or
+ambiguous rate shows the reason instead of a price.
 
 ## Rebuild Home chat titles after restore
 
@@ -324,21 +328,19 @@ stay pending for the next activity flush or rebuild.
 
 Home checks current access before listing titles, and opening a chat checks
 access again. The list reads at most 200 index entries. Its access and name
-lookup budget is five D1 statements plus one personal-index RPC. The focused
+lookup budget is five Postgres statements plus one personal-index RPC. The focused
 API test measures the whole router call, including middleware and response
-validation, against a 1,000 ms local budget with 200 distinct workspaces.
-HTTP authentication and remote D1/DO transport need separate deployed timing
-proof; local latency does not establish their cost.
+validation, against a 1,000 ms local budget with 200 distinct workspaces. Local latency
+does not establish the cost of deployed authentication and transport.
 
 ## Workspace table versions
 
 `workspace_schema_version` records the version and application time of the
 WorkspaceDO-owned tables, separately from TenantStore's generated Drizzle
-chain. Version 1 initializes the chat, web grants, personal chat index, event
-ledger, change ledger, staged changes, memory revisions and activity tables.
-The baseline and its version record commit together with `transactionSync`.
-The approval-key cleanup and approval column upgrade were retired after the
-production sweep confirmed every store had recorded version 1 or later.
+chain. `WORKSPACE_SCHEMA_VERSION` in `src/workspace-schema.ts` is the current
+version. A store on an older version creates its missing tables and columns when
+it opens; the changes and the version record commit together with
+`transactionSync`. A store newer than the Worker is refused.
 
 An operator can call the trusted `InternalEntrypoint.sweepOwnSchemaVersions`
 service binding with a page of up to 100 object IDs. Use every page of the

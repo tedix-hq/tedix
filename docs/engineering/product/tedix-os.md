@@ -18,15 +18,15 @@ visual rules are in [the design system](design.md).
 
 ## Invariants
 
-- OS is a composition layer, never a second source of truth; `apps/api` and D1
-  own committed records. It renders run state and never plans in the frontend.
+- OS is a composition layer, never a second source of truth; `apps/api` owns
+  committed records. It renders run state and never plans in the frontend.
 - Every meaningful OS operation is an `osWorkspaces` oRPC contract verb that is
   also projected as an `os` MCP tool. A verb reachable only from the browser is
   a defect.
 - A hostname is routing context, never authority. The API verifies caller,
   membership, tenant, and permission on every request.
 - Live collaboration state (`CollabRoom`) is disposable. A revision becomes
-  durable only through an explicit compare-and-swap Commit to D1.
+  durable only through an explicit compare-and-swap Commit.
 - Notifications, sockets, and Query invalidation are hints; canonical API reads
   decide rendered state. Timer reconciliation is a correctness backstop, since
   events without a run id have no subscription.
@@ -81,17 +81,17 @@ routing context, never authority.
 
 | Domain                                      | Owner                                                                                                                                      | OS responsibility                                    |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Work Items and projects                     | API + D1 ([Work Items](../cognition/work-items.md))                                                                                        | Read, filter, steer, review through contracts        |
+| Work Items and projects                     | API + core Postgres ([Work Items](../cognition/work-items.md))                                                                             | Read, filter, steer, review through contracts        |
 | Kernel and Home runs                        | Tenant kernel ([kernel](../cognition/kernel-execution-model.md))                                                                           | Start or steer work; render run state                |
 | MCP gateway, apps, widgets                  | `apps/mcp`, `apps/mcp-ui` ([MCP runtime](../mcp/runtime.md))                                                                               | Call through grants; sandbox resources, preserve CSP |
 | OS workspaces, Gadgets, Blueprints, outputs | Core Postgres and workspace storage via `apps/api` (`packages/db/src/schema/os-*.ts` and `packages/db/src/tenant-store/outputs-schema.ts`) | Render and revise committed revisions                |
-| Live collaborative state                    | `CollabRoom` Durable Object in `apps/os`                                                                                                   | OT stream and presence only; never writes D1         |
-| Per-user OS preferences                     | D1 `user_configs`, namespace `os.preferences`                                                                                              | Revision-guarded full replace via `userSettings`     |
+| Live collaborative state                    | `CollabRoom` Durable Object in `apps/os`                                                                                                   | OT stream and presence only; never commits revisions |
+| Per-user OS preferences                     | Core Postgres `user_configs`, namespace `os.preferences`                                                                                   | Revision-guarded full replace via `userSettings`     |
 
 OS Chat is a Home/kernel surface; the embedded widget is the one chat surface
 on the tedi runtime ([agent runtime](../tedi/agent-runtime.md)). Both share
 `packages/chat-transport`. Deleting a Home conversation cancels its active runs
-first, then purges conversation-owned kernel records in one D1 batch and leaves
+first, then purges conversation-owned kernel records in one database batch and leaves
 a content-free tombstone so late events cannot resurrect it; accepted Work
 Items and child-tedi ledgers survive, and shared R2 attachment blobs are not
 erased.
@@ -134,17 +134,19 @@ archive, no retained proposals, and no live share links.
 
 ## Sharing and Blueprints
 
-- **Share links** cover one resource: outputs carry `viewer`, Gadgets and
-  Workspaces `use` or `build`. A link never transfers the owner's credentials,
+- **Share links** cover one resource: outputs carry `viewer`; Gadgets carry
+  `use`, `edit` or `build`; Workspaces `use` or `build`. `edit` lets people
+  change one app's files and is allowed only on a link for people invited by
+  email. A link never transfers the owner's credentials,
   memory, billing identity, or connections. The 256-bit secret is returned once
-  in a URL fragment; D1 stores only its hash. Policy ceilings are monotonic: a
-  tightening revokes every live session in the same D1 batch. Revisions from a
+  in a URL fragment; the database stores only its hash. Policy ceilings are monotonic: a
+  tightening revokes every live session in the same database batch. Revisions from a
   Gadget run carry a secret-free provenance envelope, and links to them require
   a member whose current connections still satisfy every recorded scope.
 - **Blueprint export** never includes credentials, grants, customer data, chat
   history, memory, or audit. Import creates revision 1 of a private draft with
   unattested lineage. Instantiate re-resolves requirements immediately before
-  its D1 batch (the UI check is advisory), and later Blueprint revisions never
+  its database batch (the UI check is advisory), and later Blueprint revisions never
   silently rewrite existing Workspaces.
 
 ## Collaborative editing
@@ -156,7 +158,7 @@ See the [OT authority decision](../../../decisions/ot-authority.md).
   reconnect.
 - **Commit** is a compare-and-swap; a lost swap blocks, says so, and refetches.
   A room behind canonical offers an explicit, warned **Replace with revision N**.
-- **Agent proposals** are D1 review records pinned to an immutable base.
+- **Agent proposals** are review records pinned to an immutable base.
   Previews never move the current-revision pointer; a human accepts, and merge
   appends one revision and settles the proposal in one batch, failing if the
   base moved.
@@ -215,9 +217,9 @@ budgets: a verb-first name of at most 30 characters, a description of at most
 500 characters and two sentences, a description of at most 150 characters on
 every parameter, an explicit `readOnlyHint`, and `untrustedContentHint` on
 reads of authored content. `apps/os/src/components/webmcp-tools-conventions.test.ts`
-checks every OS tool module and pins the remaining Card review findings by
-name; `apps/cms-runtime/src/webmcp.test.ts` checks `search_site` and
-`read_page`. `read_page` returns up to 4,000 characters of page text, above the
+checks names and annotations, but not lengths, in every OS tool module;
+`apps/cms-runtime/src/webmcp.test.ts` checks the full budget for `search_site`
+and `read_page`. `read_page` returns up to 4,000 characters of page text, above the
 1,500-character output guideline, on purpose: shorter pages lose the answer.
 
 ## Embedded provider installations
@@ -249,6 +251,6 @@ and connection, never widens client scopes, and purges the discovery cache.
 without deleting state ([Emdash CMS](../emdash/cms.md)).
 
 The profile (`/account/profile`) derives the user from the verified credential;
-D1 owns name and avatar, the identity provider owns email, MFA, and sessions,
+Tedix owns name and avatar, the identity provider owns email, MFA, and sessions,
 and provider claims never overwrite user edits. Without a provider webhook an
 email change can stay stale until the next bootstrap.

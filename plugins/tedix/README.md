@@ -121,6 +121,7 @@ approval store.
 | Resume an existing governed Work Item     | [tedix-resume-work](skills/tedix-resume-work/SKILL.md)           |
 | Create or update a Tedix Workspace Output | [tedix-workspace-output](skills/tedix-workspace-output/SKILL.md) |
 | Build, operate or tune a factory          | [tedix-factory](skills/tedix-factory/SKILL.md)                   |
+| Build or edit a Tedix OS workspace app    | [tedix-build-app](skills/tedix-build-app/SKILL.md)               |
 
 Use these requests to check host discovery after packaging:
 
@@ -240,8 +241,8 @@ CLI or its hooks. ChatGPT workspaces that allow custom MCP servers can
 [connect directly](docs/chatgpt-codex.md#chatgpt-on-the-web) without a
 public directory listing.
 
-The source plugin's Claude Code and Codex manifests explicitly reference
-`config/host-hooks.json`, keeping their wrapped configuration separate from
+The source plugin's Claude Code manifest references `config/claude-hooks.json`
+and its Codex manifest `config/host-hooks.json`, separate from
 Devin's root `hooks.json`. Local ZIPs use the hosts' default `hooks/hooks.json`.
 Review them in the host's `/hooks` view; Codex
 runs them only after you trust them. Every hook runs `tedix hooks <name>`
@@ -256,15 +257,15 @@ The `SessionStart` hook stays silent unless a repository binding or
 `TEDIX_PLUGIN_PREFLIGHT=1` opts in. Set `TEDIX_WORKSPACE` to
 choose a CLI profile and `TEDIX_WORK_ITEM_ID` to include one read-only Work
 Item summary. It reads auth and board context through the installed `tedix`
-CLI at startup, resume, clear, and compaction, so the context is restored after
+CLI at startup, resume, clear, compaction and fork, so the context is restored after
 a host context reset. It does not log turns, start Attempts, or change Work
 state. With `TEDIX_WORK_ITEM_ID`, it also shows the latest bounded Attempt state
 and lease expiry, which still must be verified before a write. Command hooks
 cannot invoke the agent's native MCP tool session through the documented host
 interface, and ordinary Chat does not run local hooks.
 
-The source `config/host-hooks.json` registers `await-input` with each host's
-wake adapter. Packaged `--host` artifacts ship only their host's adapter.
+The two source hook files register `await-input` with their own host's
+wake adapter, and packaged artifacts ship only their host's adapter.
 Both use the blocking Work wait for the canonical request.
 
 The opt-in turn-status reporter is described in the

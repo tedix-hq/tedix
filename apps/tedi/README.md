@@ -4,7 +4,7 @@
 
 ## What it does
 
-The tedi edge Worker receives wildcard subdomain requests, resolves the tedi from D1 (via `@tedix/db`), applies auth/control-plane policy, and forwards every normal tedi request to the Agent runtime in `apps/tedi-runtime` via `TEDI_RUNTIME_SERVICE` (fail-loud 503 when unbound). A tedi that requests a workstation leases `TediWorkstationRuntimeSandbox` from `apps/tedi-workstation-runtime`.
+The tedi edge Worker receives wildcard subdomain requests, resolves the tedi from Postgres (via `@tedix/db`), applies auth/control-plane policy, and forwards every normal tedi request to the Agent runtime in `apps/tedi-runtime` via `TEDI_RUNTIME_SERVICE` (fail-loud 503 when unbound). A tedi that requests a workstation leases `TediWorkstationRuntimeSandbox` from `apps/tedi-workstation-runtime`.
 
 ```
 {tedi}.{owner}.tedi.tedix.dev → apps/tedi → apps/tedi-runtime (Agent runtime: Cloudflare Agents Durable Object with native Pi facets, DO)
@@ -48,7 +48,7 @@ workstation request    → apps/tedi → apps/tedi-workstation-runtime/TediWorks
 
 | Package                            | Usage                                                               |
 | ---------------------------------- | ------------------------------------------------------------------- |
-| `@tedix/db`                        | D1 schema, `lookupTediByHostname()` routing, tedi and lease queries |
+| `@tedix/db`                        | `lookupTediByHostname()` routing, tedi and lease queries            |
 | `@tedix/api-contract`              | Workstation request and response schemas                            |
 | `@tedix/auth/tedi-identity`        | Tedi body-generation identity tokens                                |
 | `@tedix/worker-kit`                | Service-binding auth, error handling, logging, Durable Object stubs |
@@ -60,12 +60,12 @@ workstation request    → apps/tedi → apps/tedi-workstation-runtime/TediWorks
 ```
 apps/os         →  apps/api  →  apps/tedi  →  apps/tedi-runtime  (Agent runtime, default)
                                       ├──────→  apps/tedi-workstation-runtime  (workstation lease)
-control plane      D1/oRPC       edge/API      Agent runtime + additive workstation
+control plane      Postgres/oRPC edge/API      Agent runtime + additive workstation
 ```
 
 - **apps/os** manages tedi config through the administrative workspace
-- **apps/api** stores config in D1, exposes oRPC procedures
-- **apps/tedi** reads D1, handles auth/control routes, and proxies traffic
+- **apps/api** stores config in Postgres, exposes oRPC procedures
+- **apps/tedi** reads Postgres, handles auth/control routes, and proxies traffic
 - **apps/tedi-runtime** owns the Agent runtime — the Cloudflare Agents Durable Object with native Pi facets every tedi runs on
 - **apps/tedi-workstation-runtime** owns the Tedix Sandbox workstation DO class and image for additive workstation leases
 

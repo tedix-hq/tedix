@@ -27,7 +27,8 @@ Then:
   that fakes only the provider boundary. It covers setup retry without
   duplicate setup, recovery of an unconfirmed send before any resend, resume,
   interrupt and terminal states.
-- Register the executor name where executors are listed (`LocalExecutorSchema`)
+- Register the executor name in `BuiltInLocalExecutorSchema`
+  (`packages/api-contract/src/schemas/local-executor.ts`)
   and run `bun run --cwd packages/cli type-check`.
 
 ## The agent-name gate

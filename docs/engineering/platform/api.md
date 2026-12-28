@@ -56,7 +56,7 @@ The `ApiRouter` type can lose inference through middleware chains
 
 `toolSchemaSync.preview` / `run` regenerate oRPC-backed `app_tools` rows from
 contracts (`apps/api/src/services/tool-schema-sync.ts`). MCP validates results
-against the D1 rows, not the Worker bundle, so rows must be reconciled after an
+against the core Postgres rows, not the Worker bundle, so rows must be reconciled after an
 API release. Non-object results are wrapped as `{ data: value }` in both
 `outputSchema` and `structuredContent`.
 
@@ -89,7 +89,8 @@ writes one `external` `app_tools` row per operation and persists
   `widgetOverrides`), not widget source.
 
 Catalog operator routes need a service binding, an API key or M2M token with
-`catalog:manage`, or a platform-admin user. Tenants with `apps:update` and
+`catalog:manage`, or a user who is a platform admin or holds the
+`catalog-operator` role or `catalog:manage` (`catalog-operator-access.ts`). Tenants with `apps:update` and
 `catalog:manage` may import only into their own non-proxy OpenAPI base app.
 
 ## Skill Workflow Runs
@@ -97,7 +98,7 @@ Catalog operator routes need a service binding, an API key or M2M token with
 Cloudflare Workflows owns execution state; Tedix owns pinned source,
 capabilities, identity, and the `skill_runs` records. Terminal projection is
 epoch-fenced (`expectedExecutionEpoch`), and run reads carry `ENVIRONMENT`
-because local and production can share D1 but not Workflow bindings. Active or
+because local and production can share a database but not Workflow bindings. Active or
 ambiguous runs cannot be revoked. Mutating calls accept `confirmDestructive`
 and `reason` for stateless MCP callers. See [Skills](../cognition/skills.md).
 
@@ -107,14 +108,14 @@ Inbound calls resolve a trace id from W3C `traceparent`, then MCP
 `params._meta.traceparent`, else a new UUID
 (`@tedix/mcp-shared/trace-context`). Episode joins use the non-generating
 parser so records attach to an existing episode. `tedi_runtime_events` and
-`kernel_runtime_events` carry an indexed `trace_id`.
+`kernel_runtime_events` carry a `trace_id`.
 
 ## Latency
 
-A warm authenticated request is mostly serial D1 round trips in `withAuth`
+A warm authenticated request is mostly serial Postgres round trips in `withAuth`
 before the handler's own read; remove round trips rather than rewriting the
-handler's query. Read through `context.db` so calls stay inside the request's
-`first-primary` D1 session.
+handler's query. Read through `context.db` so calls reuse the request's one
+core store client.
 
-For support references, sampled procedure costs and the top-queries recipe,
+For support references, query-load logs and the overload recipe,
 see [Investigating slow Work reads](./observability.md).

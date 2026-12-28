@@ -95,7 +95,7 @@ Local tests do not prove that Tedix Cloud works or that a change is deployed.
 | ------------------------ | ---------------- | ----------------------------------------------------------------------------------------- |
 | Screens and interactions | Tedix OS         | `apps/os/README.md`, `apps/os/AGENTS.md`, then `apps/os/src/routes/`                      |
 | API                      | API              | `apps/api/AGENTS.md`, `packages/api-contract/src/contracts/`, `apps/api/src/rpc/routers/` |
-| Stored data              | Database         | `packages/db/AGENTS.md`, then the relevant `src/schema/` and `src/queries/` modules       |
+| Stored data              | Database         | `packages/db/AGENTS.md`, then `src/schema-pg/core.ts` and the `src/queries/` modules      |
 | Tedi execution           | Tedi runtime     | `apps/tedi-runtime/AGENTS.md`, `apps/tedi-runtime/src/do.ts`, and nearby modules          |
 | MCP tools                | MCP and gateway  | `apps/mcp/AGENTS.md`, `apps/mcp/src/mcp/handler.ts`, `packages/db/src/schema/tools.ts`    |
 | Command-line tool        | CLI and plugins  | `packages/cli/README.md` and the command's implementation                                 |
@@ -110,11 +110,11 @@ An area is a standing part of the work with one owner and a goal.
   and flag in the same change. Check the live result now if you can; wait only
   for an event that hasn't happened yet. Get the data owner's approval before
   deleting production data.
-- Use `db.batch()`, not `db.transaction()`. Cloudflare D1 rejects `BEGIN`
-  (error 7500).
-- Give every selected column a unique output name. D1 batch results silently
-  merge duplicate names before Drizzle maps them. Queries must work safely in
-  a batch; the D1 test facade rejects both duplicate names and transactions.
+- Use `db.batch()`, not `db.transaction()`. A batch is one transaction in one
+  round trip on Postgres, and Cloudflare D1 rejects `BEGIN` (error 7500).
+- Give every selected column a unique output name. D1 batch results and raw
+  object rows silently merge duplicate names before Drizzle maps them;
+  `bun run lint:d1` checks this.
 - Keep oRPC contracts in `packages/api-contract/src/contracts/` and schemas in
   `packages/api-contract/src/schemas/`, never inline in routers. Import them
   through direct `@tedix/api-contract/...` paths.
@@ -122,7 +122,7 @@ An area is a standing part of the work with one owner and a goal.
   access belongs in `@tedix/db/queries/<domain>`, never inline Drizzle queries
   in routers, jobs, services, or workflows. `scripts/lint-db-access.ts` checks this.
 - Keep organization-specific tools, widgets, permissions, policies, and
-  schedules in D1 rows and versioned assets. TypeScript supplies the shared
+  schedules in database rows and versioned assets. TypeScript supplies the shared
   code that runs and checks them; do not hardcode per-tenant behavior.
 - Name MCP tools with a verb first in snake_case: `list_skills`, `read_skill`,
   `run_skill_workflow`. A product prefix such as `gmail_send` is allowed to

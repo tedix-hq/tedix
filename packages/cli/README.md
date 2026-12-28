@@ -76,14 +76,10 @@ and the runner checks provider health and quota before offering it.
 }
 ```
 
-Clef judges fit among runnable routes. Tedix uses its pick at 30% probability
-or higher. If Clef is unsure or unavailable, Tedix compares the last 30 days
-of verified results on the same kind of Work across the organization's runners.
-Only routes with at least five results are compared, and the cheaper one wins
-a tie. With fewer results, Tedix uses the routing profile's default or the
-first offered route if the default cannot run. Checks only count earlier
-checks. The routing profile in **Settings → Routing** can switch routes off.
-The routing record names the reason and includes the probabilities Clef returned.
+Clef scores the runnable routes on recorded results and plan allowance. See
+[Local runner](../../docs/public/agent-guide.md#local-runner) for the order it
+picks in. The routing profile in **Settings → Routing** can switch routes off.
+The "Runner choice" comment on the Work names the reason.
 
 Set `routeOffer` in the routing policy to choose which routes Clef sees.
 With `"all"`, Clef sees every configured route that can run now, meaning the
@@ -91,8 +87,8 @@ tool is signed in, has a free slot and still has allowance. Tags, size and
 risk do not limit the offer, and a route keeps the limits from the rule that
 matches the Work. With `"rules"`, Clef sees only the first
 matching rule's routes. The default, `"shadow"`, picks from the rule's routes.
-It also asks Clef what it would pick from all routes and adds that answer
-under `shadow` in the "Runner choice" comment, so you can compare the two
+It also asks Clef what it would pick from all routes and writes that answer to
+the runner's log as `tool-choice-shadow`, so you can compare the two
 before you switch. An off-menu answer gets one retry with the same menu. If
 the runner still has no eligible pick, Work waits for a later pass. The runner
 never asks Jev on its own; a person can ask Jev through `work choose-tool`
@@ -254,15 +250,18 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   preview and confirmation. `--status` reports readiness without mistaking an
   enabled plugin for login or a successful read; `--update` previews and refreshes
   through each host manager while preserving existing local marketplace sources.
-  Skills and the optional hooks come with the plugin; each host retains its own
-  OAuth and hook trust steps.
+  The published plugin brings skills and the MCP connection. The copy the
+  Tedix Mac app installs also adds the hooks. Each host retains its own
+  OAuth and hook trust steps. `tedix setup agents --help` lists the options for
+  Cursor, Antigravity, Devin, OpenCode and the T3 runner.
 - **Plugin hooks** (`src/hooks/`) — `tedix hooks <situational-recall|session-start|prompt-context|capture-stop|capture-reply|await-input|status>`
   runs the plugin's host lifecycle hooks from the event JSON on stdin, so the
   plugin ships no scripts. `scripts/package-plugin.ts` builds its review ZIPs.
   `prompt-context` runs its gateway, organization and answer reads together.
   It reads the connected preferences document every turn and caches the approved
-  lesson list for 2 minutes. It adds preferences and lessons once per session
-  and again only when they change.
+  lesson list for 2 minutes. It adds preferences once per session and again
+  only when they change, and up to three lessons that match the message, each
+  once per session.
   Each turn also shows up to three accepted Work items without a live Attempt,
   assigned to this harness
   or without an executor in the bound project, with Work IDs to inspect through
@@ -312,8 +311,8 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   `--manifest <file>` pins a JSON array of `{sourceFile, sourceHash}` entries;
   changed, missing or ineligible notes refuse the import instead of widening it.
   With decision capture enabled, `capture-stop` triages the redacted turn
-  into `metadata.triage`. Unavailable triage keeps the capture on bound Work
-  or in the originating chat and creates no human request. The hook
+  into `metadata.triage`. Status updates and turns it cannot classify stay in
+  the originating chat and create no human request. The hook
   owns that chat's Stop status (`applyTriagedStop`); `status` skips Stop for
   it, decided by the same local opt-in check (`captureOwnsStop`), so each Stop
   notifies at most once. `capture-reply` adds `metadata.replyClassClef` from
@@ -325,9 +324,9 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   the original message remains in its chat.
   SessionStart (`startup`, `clear`, `compact`) also reads the compact Open
   requests list when decision capture is enabled. With a stored login and a
-  host-reported harness and model, it also opens the
-  chat's owner-host Agent-Session and tells the agent to pass its id as
-  `agentSessionId`; a model change or any failure adds nothing. The reflector can turn an
+  host-reported harness and model, it also tells the agent to open the
+  chat's owner-host Agent-Session with `start_external_agent_session_for_host`
+  and pass the returned id as `agentSessionId`. The reflector can turn an
   evidenced tool failure and later fix into a private lesson proposal. It checks
   approved lessons and memory for semantic duplicates; each candidate stays
   proposed until reviewed through the existing learning pipeline.
@@ -360,13 +359,11 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   before binding reads. Denied or unavailable checkouts are skipped and logged;
   a deleted directory cannot block other sessions sharing the same login.
   A checkout is never silently replaced with a different directory's binding.
-  Context and auth inspection run locally using the CLI's existing readers;
-  binding checks no longer start an `auth status` child inside a five-second
-  deadline. Server reads keep their existing deadlines.
+  Context and auth inspection run locally using the CLI's existing readers.
   Every two minutes the host agent reads each local runner's bounded
   health descriptor, recent log tail and active receipts, then publishes its
   running state, last admission, Work in progress and top repeated problem to
-  Tedix. Health reporting leaves runner processes alone. Reports go out one
+  Tedix. A change in between is sent within seconds. Health reporting leaves runner processes alone. Reports go out one
   at a time, apart from answer delivery; a timed-out report is retried within
   45 seconds, and a failure logs its elapsed time and attempts. Reports become
   stale after five minutes when the Mac or host agent is unavailable.
@@ -379,11 +376,10 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   obtains its own admission; registration and delivery do not complete Work.
 
 - **MCP Home client** (`home-client.ts`) — `TedixHomeClient` wraps
-  `@modelcontextprotocol/client`'s `StreamableHTTPClientTransport` and calls
-  the gateway's raw `home__*` tools (`ask`, `home__read_home_run`,
-  `home__respond_home_approval`, `home__cancel_home_run`,
-  `home__steer_home_run`, `home__read_child_run_evidence`,
-  `home__read_child_run_tree`, `home__list_kernel_trace_bundles`, etc.) —
+  `@modelcontextprotocol/client`'s `StreamableHTTPClientTransport`. It calls
+  the `ask` tool directly and the other Home operations, such as
+  `home.read_home_run`, `home.respond_home_approval`, `home.cancel_home_run` and
+  `home.steer_home_run`, through the `code` tool (`home-client-tool.ts`) —
   these mirror the same `kernelRuntime` procedures Tedix OS calls over typed oRPC;
   see the [public agent guide](../../docs/public/agent-guide.md)
   for the supported operator surface.
@@ -408,12 +404,12 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   `composer-input.tsx`) — the default interactive mode: readline-history
   navigation with `Ctrl-R` reverse search, `/slash` command menu with Tab
   completion, `@path` Tab-complete file attachment, multiline input via
-  trailing `\`, and `[a]lways`-approve prompts for `requires_approval` cards.
-- **Run lifecycle commands** (`commands.ts`) — `run`, `inspect`, `tail`,
+  trailing `\`, and approval prompts that can also allow a tool for the session.
+- **Run lifecycle commands** (`commands.ts` and its `commands-*` modules) — `run`, `inspect`, `tail`,
   `approve`, `reject`, `cancel`, `steer`, `runs`, `messages`, `conversations`,
   `traces`, `child-evidence`, `child-tree`.
 - **Live activity rendering** (`live-panel.ts`, `activity.ts`) — polls
-  `home__read_home_run` for authoritative settlement while tailing the MCP run
+  `home.read_home_run` for authoritative settlement while tailing the MCP run
   event stream for decorative activity rows.
 
 ## Protocol Certification
@@ -560,6 +556,7 @@ tedix factory create --goal "Keep the public docs accurate" [--owner Nova] \
   [--output <id or title>] [--output-kind document|sheet] [--project <KEY>]
 tedix factory status                       # every factory and its verdict
 tedix factory status docs-accuracy --limit 7   # recent runs and what each delivered
+tedix factory pause docs-accuracy          # also resume and archive
 ```
 
 Re-running `create` with the same slug changes nothing. When you are signed in
@@ -844,9 +841,9 @@ when there is no data.
 
 ### Local Work runner
 
-`tedix runner serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
+`tedix runner serve --executor codex --project <project-uuid> --repo <checkout>`
 finds accepted Work with `metadata.executor: "codex"`. Named executors are
-`codex`, `claude-code`, `cursor`, `opencode`, `devin`, `t3`, and `tedi`. Work
+`codex`, `claude-code`, `cursor`, `antigravity`, `opencode`, `devin`, `t3`, and `tedi`. Work
 is routed only to an executor with a serving runner: one running on this machine,
 or one anywhere in the organization that reported health recently. When an
 item's executor has had no serving runner for 10 minutes, an idle named runner
@@ -857,7 +854,7 @@ The owner/admin runner records a reassignment comment and preserves the Work
 revision, failure count and admission fences. It never takes held Work, human
 waits, retained working copies, named harness requirements, or Work with required
 capabilities or authorities. Activity reports current idle blockers; incomplete
-or stale observations remain unknown. This requires the matching API update.
+or stale observations remain unknown.
 `--executor any-local` serves the configured executors
 and routes Work assigned to `metadata.executor: "any-local"`.
 Without `--project` or `--repo` it replaces the per-executor services: stop
@@ -865,8 +862,8 @@ them before switching; the combined service preserves their retained receipts
 and running processes. With `--project`, `--repo`, or both it serves only
 that slice beside them under its own runner key, and a same-scoped
 runner is the only one it waits for. `--project` is optional;
-workspace and organization are pinned explicitly. Rules default to the organization's
-`lane-rules` skill; `--rules` selects another skill by UUID or slug. Set the executor on a Work
+workspace and organization are pinned explicitly. Every run gets the inherited
+runner rules; `--rules` adds an organization skill by UUID or slug. Set the executor on a Work
 item or post it through the Work workspace app (`tedix:app/work`, config
 `{"version":1,"projectId":"<project-uuid>"}`). Posting and acceptance remain
 separate actions. `--install` records the runner in
@@ -892,7 +889,7 @@ Set `"permission": {"boundary": "inspection"}` on each route in a runner
 routing rule to require the same boundary across all of its routes. Use
 `development` to allow checkout edits, or `review` to inspect a proposed
 change without editing it. Routes offered by another rule must use the same
-boundary. Run `tedix -w connect lane routing` to see the configured boundary,
+boundary. Run `tedix -w connect scheduler placement` to see the configured boundary,
 native mode, and limits.
 
 - Codex uses a read-only sandbox for inspection and review and a workspace-write
@@ -903,8 +900,7 @@ native mode, and limits.
   are disabled. The installed Claude Code must support the restricted flags.
 - The OpenCode ACP adapter cannot enforce these boundaries because it answers
   prompts only after allowed operations have passed their permission checks.
-  Pi has no native runner adapter. The runner refuses constrained routes on
-  either harness.
+  The runner refuses constrained routes on OpenCode and every other agent.
 
 Computer permissions and owner decisions still follow their own policy. A route
 boundary grants no machine permission, provider consent, or external approval.
@@ -1129,14 +1125,13 @@ See [Runner model menus](#runner-model-menus):
 }
 ```
 
-The task gets a comment such as "Clef chose OpenCode, 92% likely: best
-measured: opencode example/small, 92% of 12 similar results", and moves to
-that tool when it differs.
+The task gets a comment such as "Clef chose OpenCode on example/small at
+default effort", and moves to that tool when it differs.
 `metadata.onlyExecutor` keeps the current tool on the menu by itself.
 
 When a runner's own tool cannot take Work for 5 minutes (out of credits or at
 its usage limit, or failing its start check), waiting Work can move to a
-different eligible tool chosen by Clef or Jev. Running tasks stay where they are. Set
+different eligible tool chosen by Clef. Running tasks stay where they are. Set
 `metadata.onlyExecutor: true` (or `requiredExecutor`) on a task to keep it on
 its tool. The task's wording never decides this. A tool counts as back by itself at the reset
 time it named in its own limit message (Codex "try again at …", Claude Code
@@ -1149,8 +1144,7 @@ or an Attempt is started. Named assignments keep their native model defaults;
 OpenCode always needs a configured `provider/model`.
 
 Model names are your configuration, not benchmark or availability claims.
-`opencodeModel` pins the OpenCode model. The runner no longer reads a model
-from `OPENCODE_ROUTING_CONFIG` or an `opencode-routing.json` file.
+`opencodeModel` pins the OpenCode model.
 No installation-specific path or provider credential is stored in the policy.
 
 `workModels` pins one exact Work item on one executor to an exact native
@@ -1256,16 +1250,17 @@ retained-checkout cap, evicting settled checkouts oldest first and the ones a
 retry may reuse last; the cap
 defaults to 10 GiB and `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB`
 changes it. A run whose Attempt failed or was rejected keeps its checkout for
-24 hours so the retry continues in it; only low disk (under 100 GB free)
-removes it sooner, after saving its work for the retry. On start and every ten minutes the runner sweeps every
+24 hours so the retry continues in it; low disk (under 100 GB free) or the
+cap can remove it sooner, after saving its work for the retry. On start and every ten minutes the runner sweeps every
 settled run instead of reclaiming one per pass, then enforces the cap. A
 removed run keeps its receipt JSON and its surviving run directory moves to
-`archive/` for inspection; the newest 100 archived run directories are kept.
+`archive/` for inspection, where it is deleted 7 days after the run settled
+(`archiveDays` in `~/.tedix/retention.json`).
 The sweep stays cheap on a runner with many retained runs: a finished run's
 size is measured once and again only when its directory or receipt changes
 (a run in progress, or one too large to measure in time, at most hourly), and
-a checkout whose removal was refused is tried again after 10 minutes, then 20,
-doubling up to 2 hours. Checkouts left by a retry or interrupted provisioning
+a checkout whose removal was refused is tried again after 2 minutes, then 4,
+doubling up to 10 minutes. Checkouts left by a retry or interrupted provisioning
 follow the same cleanup rules. Live and protected runs can put usage above the cap.
 Above the cap, a checkout idle for an hour that still holds work is removed
 after its commits and uncommitted files are saved in the source repository
@@ -1304,8 +1299,8 @@ logged as `accepted`; admission still happens on a later page like any other
 accepted item.
 
 The runner creates an isolated worktree and native executor session,
-obtains its verified identity and Work Attempt, fetches the current
-revision of the selected OS rules skill, then runs the admitted session. Codex
+obtains its verified identity and Work Attempt, fetches the inherited rules
+and any selected rules skill, then runs the admitted session. Codex
 uses `codex exec resume`; Claude Code uses `claude -p --session-id`. Claude must
 expose its PID/session record, version and model through metadata-only control
 requests before admission. Unsupported CLI versions fail before a model turn.
@@ -1320,9 +1315,8 @@ relaunches the worker to close the item. The server
 watcher detects stale sessions: a run whose lease is not renewed for half its
 length is recorded as stopped. The runner therefore keeps renewing the
 lease after the agent finishes, until it has checked the result and sent the
-settlement. When a second or later run of a task stops, the server holds the
-task with that reason; it is listed as stuck and its next edit makes it ready
-again. Completion records the reported outcome; it does
+settlement. A stopped run is retried after a wait and does not count as a
+task failure. Completion records the reported outcome; it does
 not independently verify the result.
 
 For a human dependency, native sessions can return
@@ -1352,10 +1346,10 @@ A successful process exit or landed partial commit does not complete Work.
 When the change is on main but its result could not be confirmed, for example
 because a check failed or the deploy cannot be read, use
 `outcome: "landed_unverified"` with `unverified` saying what is not confirmed.
-The run then counts as succeeded with its commits and is not started again.
-The runner records a hold on the task and sends its owner one request to check
-the result; the owner completes the task, or edits it to have an agent work on
-it again. A `landed_unverified` result with no commit on `origin/main` fails.
+The Attempt then settles as `landed_unverified` with its commits and is not
+started again. Low and medium risk Work completes, and a later production
+verification pass checks the live result. High and critical risk Work gets an
+independent Check first. A `landed_unverified` result with no commit on `origin/main` fails.
 Legacy results without that declaration remain open for verification.
 
 When the run changed nothing because earlier commits on main already meet the
@@ -1369,8 +1363,7 @@ test_report --evidence <uri>`) and cites it in `evidenceRefs`, `outcome:
 and completes the task without a redundant verify-only round. When deployment or
 Attempt verification evidence is still missing, use `outcome:
 "landed_unverified"` (and a `completed` claim without deployment or Attempt
-verification evidence is downgraded to `landed_unverified`) so the runner
-queues agent verification after deployment. If any cited commit is not on
+verification evidence is downgraded to `landed_unverified`). If any cited commit is not on
 `origin/main`, or the checkout has its own changes, the run fails as before.
 
 For a Devin run, a passing network or server fault while its result note is
@@ -1458,22 +1451,24 @@ A runner starts every ready Work Item it may take; there is no slot count.
 Leases, claims and per-item receipts keep each Work Item to one run. One
 runner per organization and executor runs on a machine; retained live
 process groups keep their Work after restart. Completed
-receipts remain fenced. Admission failures and failed or expired executions retain
-their diagnostics and retry with exponential backoff starting at one minute, at most five times per
-30-minute window. A new Work revision or an elapsed window permits fresh
-admission checks. Three identical failures hold that Work revision until it changes.
+receipts remain fenced. A run that fails before admission is tried again after
+one minute, doubling up to an hour; a refused admission after 10 minutes, doubling
+up to an hour. After a failed or expired Attempt, Tedix waits 5 minutes, then 20,
+then 60 when the same cause repeats. When a Work revision uses up its task failures (two,
+unless the Work sets a maximum), low and medium risk Work gets one more run.
+After that, its owner is asked whether to allow another, which
+`tedix work attempt-grant <id>` does too.
 Before retrying, complete canonical Attempt history and current
 readiness must exclude a live Attempt or a completed result for that revision.
 Unknown or truncated history holds admission; lease expiry alone cannot retire
-an Attempt. Existing failed receipts without an Attempt use the same recovery.
-The first failure is logged and a Work comment is attempted once per revision;
-an uncertain comment response is retained without sending it again. Failed
-settlements keep their separate bounded one-minute retries and check the exact
+an Attempt. Failed
+settlements retry after one minute, then every two minutes, and check the exact
 server Attempt before writing again.
 
 When a runner stops starting a Work revision until a person changes the Work
-(three failed runs, a result already recorded for that revision, or a finished
-run that Tedix refused to complete), it records that on the Work Item: dispatch
+(someone stopped the run, a result is already recorded for that revision,
+the task deadline or purpose window lapsed, or Tedix refused to complete a
+finished run), it records that on the Work Item: dispatch
 state `held` with a one-line reason and the last failure note. Tedix lists the
 task under Stuck with that reason, stops offering it to runners, and the runner
 sends one request to the task's accountable owner (the signed-in operator when

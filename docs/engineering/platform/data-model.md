@@ -1,16 +1,17 @@
 ---
-summary: "Where Tedix state lives, the D1 traps that pass local tests, and the migration gates"
+summary: "Where Tedix state lives, the query traps that pass local tests, and the migration gates"
 read_when:
-  - Changing D1 schema, identifiers, migrations, or runtime data boundaries
+  - Changing the database schema, identifiers, migrations, or runtime data boundaries
   - Checking where platform state should live
-  - Writing a D1 query that joins, batches, or updates rows
+  - Writing a query that joins, batches, or updates rows
 title: "Data model"
 ---
 
 # Data Model
 
 Query ownership, layout, and naming rules are in `packages/db/AGENTS.md`; the
-table inventory is `packages/db/src/schema/`. This page covers where state
+core tables are in `packages/db/src/schema-pg/core.ts`. Which of them may move to
+another store is in [Data planes](../data-planes.md). This page covers where state
 belongs and the traps that are not visible from the code.
 
 ## Storage Roles
@@ -50,18 +51,15 @@ holds shared platform tables.
 - **Storage purge is explicit and permanent.** The internal
   `organizations.purgeStorage` procedure requires platform authority and an
   exact `confirmOrganizationId`. It fences tenant R2 writers and
-  identity-routing KV on platform D1 before cleanup, and installs local
+  identity-routing KV in core before cleanup, and installs local
   log-partition fences that also reject retention backfills. Existing writes
   must finish before cleanup proceeds. An abandoned write intent blocks proof;
   do not clear it without establishing that its executor can no longer write.
   Retrying the same organization reuses its inventory and per-target receipts,
-  including WorkspaceDO receipts. KV v2 registers hashed keys by owner; legacy
-  v1 entries must expire before KV cleanup can issue its receipt. Cleanup
+  including WorkspaceDO receipts. KV keys are hashed and registered by owner. Cleanup
   starts two hours after fencing, once writes admitted from isolates'
   cached fence checks have finished or registered.
-  Apply platform migrations and logs migration `0023` to every attached logs
-  partition, deploy API, workspace objects and tedi runtime, and drain old
-  writers before calling purge. The returned `unresolved` entries still block source retirement;
+  The returned `unresolved` entries still block source retirement;
   receipts cover only the named targets, not unidentified legacy data.
 - **Control-plane config is append-only.** `runtime_profiles`, `policy_packs`,
   and `workspace_template_sets` rows are immutable `(scope, slug, version)`
@@ -73,8 +71,8 @@ holds shared platform tables.
   `ingestRuntimeProjection` refreshes `tedi_runtime_snapshots`,
   `tedis.lastSeenAt`/`lastSyncAt`, and usage events. Tedix OS reads projections
   and calls a live runtime only on explicit user action.
-- **Signup waitlist state is not in D1.** It lives only in the identity
-  provider's `signupSubmission` and `waitlistStatus` attributes; a D1 copy would be a second truth.
+- **Signup waitlist state is not in the database.** It lives only in the identity
+  provider's `signupSubmission` and `waitlistStatus` attributes; a copy would be a second truth.
 - **Billing ledgers are never expired.** `apps/api/src/jobs/retention-maintenance.ts`
   prunes append-only ledgers nightly but skips `tedi_call_costs` and
   `mcp_payment_events`.
@@ -125,7 +123,7 @@ Postgres is the source; Neo4j is rebuildable.
   empty backlog, and Postgres/Neo4j count parity. GDS reads may be behind waiting
   updates, but need a GDS refresh at most 24 hours old.
 
-## D1 Traps
+## Query Traps
 
 `db.transaction()` and duplicate output names are covered in the root
 `AGENTS.md`. Also:
@@ -140,13 +138,13 @@ Postgres is the source; Neo4j is rebuildable.
 - Keep `updatedAt` manual. `$onUpdate` would fire on read-path writes (access
   counters, confidence boosts) and make hot rows look freshly written, and it
   does not fire on raw statements.
-- D1 caps a statement at 100 bound parameters; chunk at 50 inside the query
-  module.
+- D1 (the logs databases) caps a statement at 100 bound parameters; chunk at 50
+  inside the query module. On core, bind a list as one array with `anyIds()`.
 - `text(..., { enum })` is TypeScript-only, so enum changes need no migration.
   A TS `.default(sql...)` applies only when an insert omits the column; if live
   DDL differs, raw inserts diverge.
-- Tests use `createD1Facade()` over `createMigratedSqlite()`, so new tables
-  and triggers reach every suite; `bun run lint:d1` flags duplicate joined output names statically. A green
+- Core tests use `createMigratedPostgres()`; the logs and Durable Object stores
+  use SQLite fixtures. `bun run lint:d1` flags duplicate joined output names statically. A green
   `lint:repo` proves call sites are registered, not that tenant scope or
   decoders are right.
 

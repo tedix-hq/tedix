@@ -29,7 +29,7 @@ versions so behavior changes remain attributable.
 Internal-only Hono API (`src/index.ts`), authenticated via service binding or
 `PLATFORM_SERVICE_TOKEN` (see `src/auth.ts`):
 
-- `POST /run` — creates a `skill_runs` D1 row (run-pinned: `workflowSource`,
+- `POST /run` — creates a `skill_runs` row (run-pinned: `workflowSource`,
   `skillDoc`, `capabilityManifest`, and `skillRevision` are snapshotted at
   dispatch time, never re-read from live `skill_entries`) with an explicit
   `WORKFLOW_ADMISSION_PENDING` marker. It then admits and starts the matching
@@ -39,7 +39,7 @@ Internal-only Hono API (`src/index.ts`), authenticated via service binding or
   `runId` makes admission idempotent: an exact pinned-snapshot replay returns
   `deduplicated: true`; a collision with different identity/source fails with
   `409 run_id_conflict`. When neither `runId` nor `idempotencyKey` is supplied,
-  a 60-second D1 admission fence over the full pinned run snapshot and params
+  a 60-second database admission fence over the full pinned run snapshot and params
   converges burst retries onto one canonical run. The fence expires so a later
   intentional invocation with identical inputs still creates a new run.
   Deterministic IDs are scoped to the persisted runtime environment; production
@@ -55,7 +55,7 @@ Internal-only Hono API (`src/index.ts`), authenticated via service binding or
   but admission-marker clearing was lost, status compare-and-set (CAS) stages that exact marker
   to a non-terminal state before submission settlement and terminal projection.
 - `POST /pause` / `POST /resume` — use the native Workflow instance controls,
-  confirm the resulting engine state, and only then update D1. The API sends
+  confirm the resulting engine state, and only then update the run row. The API sends
   the run's `expectedExecutionEpoch`; a stale control cannot mutate a newer
   restarted execution. Pause/resume/cancel/restart/approval/event controls
   conflict while initial admission is ambiguous; all controls except restart
@@ -71,7 +71,7 @@ Internal-only Hono API (`src/index.ts`), authenticated via service binding or
   states, so queued/running/paused/terminated is authoritative even when the
   start record is missing; a stale pre-restart terminal snapshot cannot settle
   the new execution. Retries with the
-  same ID repair D1/ledger state without restarting again. The run row pins the
+  same ID repair run-row/ledger state without restarting again. The run row pins the
   winning `restartId`; if the Worker dies after engine acceptance, new-epoch
   start evidence promotes that exact pending/unknown receipt to accepted.
   Pending/unknown receipts without start evidence fail closed for inspection.
@@ -88,16 +88,15 @@ Internal-only Hono API (`src/index.ts`), authenticated via service binding or
   any later native restart conflicts before reservation, and the caller must
   start a new run with a new `runId`/idempotency key. Both the restart-receipt
   claim and every epoch-start insert atomically refuse a committed operator
-  abort, so SQLite serialization permits only one side of the start/abort race
+  abort, so only one side of the start/abort race
   to win.
 - `POST /retire-unstarted-restart` with `retireUnstarted: true` is a separate recovery action:
-  the public `retire_unstarted_skill_workflow` tool uses its own API procedure,
-  so older gateways/APIs refuse an unknown action instead of stripping a mode
-  option into an ordinary restart.
-  **retire the old workflow without restarting it**. It requires the original
+  **retire the old workflow without restarting it**. The public
+  `retire_unstarted_skill_workflow` tool uses its own API procedure, so an older
+  gateway or API refuses it instead of running an ordinary restart. It requires the original
   accepted `restartId` and `from`, an audit reason, a first-hand complete/errored
   engine snapshot, and no start or outcome record for that reserved epoch.
-  One D1 batch checks the exact receipt and run epoch, records retirement evidence,
+  One database batch checks the exact receipt and run epoch, records retirement evidence,
   and permanently fences the instance against late factory entry. The original
   accepted receipt stays unchanged. Submission cancellation is repaired afterward;
   until confirmed, the response is `retired: true` with projection pending, not
@@ -126,7 +125,7 @@ Internal-only Hono API (`src/index.ts`), authenticated via service binding or
 
 ### Tenant capability bridges
 
-Tenant workflow code never receives platform credentials directly. Three
+Tenant workflow code never receives platform credentials directly.
 `WorkerEntrypoint` bridges are exported from `src/index.ts` (required so
 Cloudflare can register them on `ctx.exports` for the loaded isolate to call
 over loopback RPC) and are re-exported for class-name resolution:
@@ -187,7 +186,7 @@ over loopback RPC) and are re-exported for class-name resolution:
   bridge routing continues to use the trusted frozen snapshot rather than a
   tenant-replaceable `env` property.
 - `ArtifactBridge` (`artifacts.ts`) — lets `step.*` wrappers persist run
-  artifacts (`recordRunArtifact`) without giving tenant code D1/R2 access
+  artifacts (`recordRunArtifact`) without giving tenant code database or R2 access
   directly; payloads ≤16 KiB inline in `skill_run_artifacts`, larger payloads
   spill to the `SKILL_ARTIFACTS` R2 bucket.
 - `RationaleBridge` (`rationale.ts`) — records rationale/decision trail
@@ -195,6 +194,9 @@ over loopback RPC) and are re-exported for class-name resolution:
   gate, step identity, and failure attempt, so Workflow replay after
   hibernation returns the original Work management record instead of opening a
   duplicate pause/resume decision.
+- `ReasonBridge` (`reason.ts`) and `EvidenceBridge` (`evidence.ts`) — back
+  `env.REASON` and `env.EVIDENCE`; see
+  [Skills](../../docs/engineering/cognition/skills.md#executable-skill-workflows).
 
 `DynamicWorkflowBinding` is also re-exported (required by
 `wrapWorkflowBinding` so Cloudflare auto-registers the binding on the
@@ -207,7 +209,7 @@ Worker's exports).
 - `worker_loaders.LOADER` — Dynamic Worker Loader used to run tenant skill
   code with a run/epoch/config-scoped cache identity. Isolates are disposable;
   correctness does not rely on warm-instance continuity. WorkerCode and
-  `getEntrypoint()` both enforce `cpuMs: 60_000` and `subRequests: 1_000`;
+  `getEntrypoint()` both enforce `cpuMs: 60_000` and `subRequests: 10_000`;
   these Loader limits are pinned in runtime provenance and do not replace each
   `step.do` call's explicit retry/timeout policy.
 - `workflows.WORKFLOWS` (`class_name: SkillWorkflow`) — Dynamic Workflows
@@ -220,7 +222,9 @@ Worker's exports).
 - `ratelimits.RUN_RATE_LIMITER` — 60 runs/60s.
 - `version_metadata.WORKER_VERSION` — immutable deployed runtime provenance
   written to `manifest.json` with pinned workflow/SKILL.md SHA-256 hashes.
-- Secret `PLATFORM_SERVICE_TOKEN` (required).
+- R2 `VIDEO_BUCKET` — video files and keyframe receipts for the media bridge.
+- Secrets `PLATFORM_SERVICE_TOKEN`, `GOOGLE_SERVICE_ACCOUNT_KEY` and
+  `GEMINI_API_KEY`.
 - Production has a cron trigger (`*/5 * * * *`) for the environment-scoped,
   least-recently-reconciled run sweep.
 
@@ -301,7 +305,7 @@ rather than being flattened into a generic upstream 5xx.
 inspection, step, tool-call, revision, reliability, and raw-artifact views over
 this ledger. The MCP tools publish contract-derived `outputSchema`; the
 namespace injects/reasserts its own tedi identity rather than trusting a caller
-`tediId`. If aggregate D1 hydration cannot resolve that tedi ID, managed RPC
+`tediId`. If aggregate catalog hydration cannot resolve that tedi ID, managed RPC
 tools that require identity injection are omitted from the advertised catalog;
 direct tedi-host calls and explicitly organization-scoped RPC tools remain.
 Step/call listings use bounded, SQL path-filtered pages before exact parsed

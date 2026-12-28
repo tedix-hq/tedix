@@ -1,9 +1,9 @@
 ---
-summary: "apps/mcp scoped rules: per-request statelessness, config-driven D1 tools, the two scope gates, the @tedix/db exemption boundary, and cache discipline"
+summary: "apps/mcp scoped rules: per-request statelessness, config-driven database tools, the two scope gates, the @tedix/db exemption boundary, and cache discipline"
 read_when:
   - Touching anything under apps/mcp/
   - Adding, gating, or renaming an MCP tool
-  - Adding a module-level cache or a direct D1/Drizzle call in this app
+  - Adding a module-level cache or a direct database call in this app
 title: "apps/mcp agent guide"
 ---
 
@@ -21,9 +21,11 @@ never gets you the shared auth/scopes/transport helpers.
 A **new McpServer + transport is created per request** via `mountMcp()` from
 `@tedix/mcp-shared/transport` (`src/index.ts` header, `src/mcp/server-factory.ts`).
 Server instances are never cached — the MCP SDK enforces
-one-transport-per-server via `isConnected()`. The existing subscription Durable
-Object owns subscription delivery state; separate daily instances own tool-call
-counters. Neither retains an MCP server or transport. Other state lives in D1 or the
+one-transport-per-server via `isConnected()`. One Durable Object class
+(`src/subscription-durable-object.ts`) owns subscription delivery state; separate
+instances of it own daily tool-call counters and each organization's credit wallet
+(`wallet:v1:<org>`, `src/billing-wallet.ts`). None retains an MCP server or
+transport. Other state lives in the core database (Postgres, `CORE_STORE`) or the
 module-level caches below, and tool
 handler closures capture per-request `ServerContext` (fresh caller identity).
 
@@ -34,7 +36,7 @@ before copying their compact catalog and importing Code Mode. Durable snapshots
 remain available to later gateway requests.
 Calls and schema-bearing discovery pages fetch individual source definitions;
 schema pages contain at most five tools. Missing indexes rebuild serially in
-`waitUntil` from schema-free D1 projections; requests return a retryable error
+`waitUntil` from schema-free database projections; requests return a retryable error
 until the index exists. Program syntax never enables full catalog hydration.
 Pure tool descriptors are reused by
 `src/mcp/catalog-projection.ts`, keyed by the source row object from the current
@@ -43,7 +45,7 @@ snapshot replaces those row objects, so this adds no TTL or stale-data window.
 Weak keys release old revisions; each row retains at most two descriptor variants.
 Authorization, native eligibility and execution closures remain request-local.
 
-## Tools are D1 rows, not files
+## Tools are database rows, not files
 
 Every app tool is a config-driven `app_tools` row executed by the universal
 `ToolHandler` (`src/mcp/handler.ts` — seven transports: rpc/rest/external/mcp/
@@ -124,19 +126,22 @@ which gate owns it.
 deny-by-default layer), but the **enforced** boundary is
 `scripts/db-access-exceptions.json` + `bun run lint:db-access`: the only
 approved owners here are `src/mcp/generic-task-store.ts` (the `mcp_tasks` edge
-ledger) and `src/workflows/generic-task-workflow-store.ts`. A new direct-D1 or Drizzle
+ledger) and `src/workflows/generic-task-workflow-store.ts`. A new Drizzle
 storage owner needs a reviewed manifest entry; operations within an existing
 owner must stay within its documented responsibility, without call-count updates;
-passing oxlint is not approval. Everything else reads through `apps/api`
-(service binding) or the caches below.
+passing oxlint is not approval. Payments (`src/mcp/payments-*.ts`), the credit
+wallet (`src/billing-wallet*.ts`), code-run admission, upstream health and the
+organization tenant lookup (`src/lib/tenant-match.ts`) call existing
+`@tedix/db/queries/*` functions with `coreDb(env)`. Everything else reads through
+`apps/api` (service binding) or the caches below.
 
 ## upstreamMcpUrl must never point back into this zone
 
 Proxying another `*.mcp.tedix.dev` app (or `mcp.tedix.dev`) through
 `mcpConfig.upstreamMcpUrl` loops the request back into this same Worker. The
 write-guard rejects it for every principal in `assertTenantMcpConfigAllowed`
-(`apps/api/src/rpc/routers/apps.ts`, its `UPSTREAM_SAME_ZONE` check). Use
-D1 tools or an `mcpConfig.aggregateApps` entry instead.
+(`apps/api/src/rpc/routers/apps-mcp-config-policy.ts`, its `UPSTREAM_SAME_ZONE` check). Use
+stored tool rows or an `mcpConfig.aggregateApps` entry instead.
 
 ## Module-cache discipline
 
@@ -155,23 +160,25 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   existing siblings: `userTediCache` (`src/mcp-request-tedis.ts`, 200),
   `aihM2mClientScopeCache` (`src/aih-m2m-client-cache.ts`, 100), `credentialTokenCache` (`src/mcp/credential-cache.ts`, 500), the x402
   facilitator cache `serverCache` (`src/mcp/x402-facilitator.ts`, 16),
-  `runtimeMetaCache` (`src/mcp-request-runtime-meta-cache.ts`, 100 slug sets, 30 s,
-  concurrent loads coalesced, failures not kept). TTL-only maps are
+  `runtimeMetaCache` (`src/mcp-request-runtime-meta-cache.ts`, 100 slug sets, fresh for
+  30 s, then served for up to 5 min while one load refreshes it; a cold isolate reads
+  the colo's Cache API copy first; concurrent loads coalesced, failures not kept). TTL-only maps are
   acceptable only when the key space is app/org-bounded. Vault credentials are
   fetched through the API on every tool call; only client-credentials bearers
   may be cached, bound to the current vault credential fingerprint.
 - Tool-schema projection explicitly rolls the aggregate activation epoch and
   purges durable snapshots. Isolates refresh that global marker within five
   seconds; when the marker read is slow or fails, an isolate keeps its last
-  confirmed marker for up to one minute. Ordinary D1 writes still have no
+  confirmed marker for up to one minute. Ordinary database writes still have no
   automatic invalidation. Do not
   assume an arbitrary write is visible on the next request, cache longer, or
   add another cache layer on top.
 - Source-app tool definitions have one durable tier of their own
   (`src/aggregate-tool-definitions-cache.ts`, Cache API, keyed by the same
   epoch + source + selection as `internalToolCache`), so snapshot
-  revalidations and cold isolates do not reload every schema row from D1.
-  A traversal that needs fresh rows passes `cacheable: false` and bypasses it.
+  revalidations and cold isolates do not reload every schema row from the database.
+  An entry older than ten minutes is served while one background refresh runs, up
+  to one hour. A traversal that needs fresh rows passes `cacheable: false` and bypasses it.
 - An aggregate surface past its two-minute L1 TTL is still served by its
   isolate until ten minutes after its snapshot was built (the L2 hard TTL),
   while one background load per isolate refreshes it after the response. In-flight
@@ -223,11 +230,13 @@ with none waits at most one second, and the load fills the cache for the next
 call. Don't await optional text without such a bound before the tool starts.
 
 Org-visible skill discovery uses `src/mcp/skill-discovery-cache.ts`: one minute,
-300 organizations, concurrent reads coalesced, each load limited to 2.5 s,
-keyed by the API client's exact organization header. API skill writes update an org generation in the existing
+300 organizations, concurrent reads coalesced, keyed by the API client's exact
+organization header. A request waits 2.5 s; the shared load runs for up to 15 s, so
+a late page still fills the cache. An expired or superseded page may be returned for
+up to ten minutes while its replacement loads. API skill writes update an org generation in the existing
 R2 bucket; isolates check it every five seconds, refreshing in the background
-halfway through. When that check is slow or fails, an isolate keeps the
-generation it confirmed within the last minute. If the marker write fails, the
+halfway through. When that check is slow, an isolate keeps the generation it
+confirmed within the last minute; a failed marker read drops it. If the marker write fails, the
 local skill list is still evicted; other isolates fall back to the one-minute TTL.
 Budgeted cache reads first yield once so a read requested
 after long synchronous work gets its full budget; a budget line names the slow
@@ -308,7 +317,8 @@ two marks names the stage that waited). `phaseMs.identity` is the auth phase
 (the log pipeline masks a field named `auth`). Name new gateway lookups with
 `requestPhaseTimings(ctx).step(...)` or `timedStep`. The lookups that run
 before a tool executes (native policy candidate, tenant policy fallback,
-transport policy, sensitive-data latch, automatic-approval record) use
+transport policy, sensitive-data latch, skill-call approval, skill-tool consent,
+automatic-approval record) use
 `boundedStep`: after three seconds the call is refused as unavailable before
 any side effect, not left waiting.
 
@@ -371,7 +381,7 @@ Declare egress and sensitivity on the `app_tools` row, never by slug.
 
 An owner or admin turns on **Allow fetch approvals** in Tedix OS under
 **Organization**. It saves `metadata.sensitiveDataEgressApproval`, which agents
-cannot change; the setting change and audit insert share a D1 batch.
+cannot change; the setting change and audit insert share one `db.batch()`.
 For an active run, a plain credential-free external HTTPS GET can then create
 an existing OS approval card showing the full URL. Approval binds the run,
 latch time, configuration and exact arguments, consumes once, and leaves the

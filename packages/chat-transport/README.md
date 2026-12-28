@@ -69,8 +69,9 @@ run-set cadence and the embedded widget's approval projection. Its contract is:
 
 The subscribe-before-read guarantee applies when a caller supplies a durable
 hint subscription. The current embedded approval projection uses canonical
-timer reads plus local mutation wakes; OS uses its run-scoped event pump plus
-15-second active and 60-second idle canonical run-set reads. No
-conversation-scoped server subscription covers changes made outside a run yet. The watcher does not promise
+timer reads plus local mutation wakes; OS uses its event pump, which has one
+lane for conversation changes made outside a run, and reads the run set on the
+15-second active and 60-second idle cadence only while that stream is not open.
+The watcher does not promise
 exactly-once notifications or ordering across independent producers, and a
 healthy socket never implies a fresh projection.

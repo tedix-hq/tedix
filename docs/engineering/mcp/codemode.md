@@ -42,11 +42,13 @@ telemetry, timeouts, payment) runs. Tedix builds on
 
 ## Namespaces
 
-Config-driven, resolved in order: `mcpConfig.codeModeNamespaces[prefix]`
-(semantic renames only; keep names stable across servers so tedis can reuse
-what they learned), the camelCase root of the endpoint prefix
-(`memoryGraph/search` → `memory`), the `{source}__{tool}` prefix, `toolTypeId`,
-then `tools`. Governance metadata lives in
+`resolveMcpToolNamespace` (`packages/mcp-shared/src/auth/tool-namespaces.ts`)
+resolves in order: `platform` for staff tools, the aggregate entry's namespace, the
+camelCase root of the endpoint prefix (`memoryGraph/search` → `memory`; platform
+routers merge into product nouns, see `apps/mcp/AGENTS.md`), the `{source}__{tool}` prefix, `toolTypeId`, then `tools`.
+`mcpConfig.codeModeNamespaces[prefix]` overrides the middle three (semantic renames
+only; keep names stable across servers so tedis can reuse what they learned).
+Governance metadata lives in
 `@tedix/mcp-shared/namespace-governance`; built-ins win collisions and
 duplicate config-derived callables are rejected. `aggregateTedis` entries
 become role namespaces (`cto.*`) that keep the tedi's identity and auth.
@@ -111,7 +113,7 @@ Contract (`buildCatalogProvider`):
   (`requiredScopes`, `missingScopes`). Discovery reports authorization; it
   does not grant it.
 - With `includeMetadata: true`, `schemaFreshness` per row and
-  `meta.freshness.catalogBuiltAt` distinguish a stale D1 row from a stale
+  `meta.freshness.catalogBuiltAt` distinguish a stale database row from a stale
   discovery surface.
 - Equivalent tedi-owned workflow tools collapse into one row with
   `equivalentTediOwners`; call the canonical callable unless targeting a tedi.
@@ -153,7 +155,7 @@ Worker (see `docs/public/mcp-app-platform.md`).
 
 A Code Mode app
 lists `code` as its only top-level tool by default. The stateless fast path
-(`index.ts`) adds the built-in native catalog pair but never `ask` (it needs an org
+(`codemode-fast-paths.ts`) adds the built-in native catalog pair but never `ask` (it needs an org
 context); the session lane (`server-factory.ts`) adds `ask`. Any other tool is
 listed only when its exact registered name is in `mcpConfig.codeModeNativeTools`
 (`code-mode-native-tools.ts`); this applies to the bootstrap `get_info` and
@@ -246,7 +248,7 @@ Paths must have non-empty segments and cannot contain prototype keys
 (`__proto__`, `constructor`, `prototype`). Invalid selectors fail before dispatch.
 
 The gateway advertises this reserved argument in `discover.describe` and native
-input schemas and Code Mode stubs, without changing stored D1 tool schemas.
+input schemas and Code Mode stubs, without changing stored tool schemas.
 It strips `_fields` before upstream dispatch. Selection runs after configured
 response shaping and full output validation, before the 3,000-token cap and
 before result-handle storage in R2. Error results and transport metadata remain
@@ -327,8 +329,10 @@ the host replay log, not a live VM.
   rolls back: inspect side effects before repeating anything.
 - Model/API projections are bounded and redacted
   (`apps/tedi-runtime/src/durable-codemode-projection.ts`).
-- Execution limit is 300 s; run/approval/rollback RPCs get 315 s and the CLI
-  330 s (`packages/api-contract/src/schemas/tedi-durable-code.ts`). A timeout
+- Execution limit is 300 s; the gateway gives run/approval/rollback tools 315 s
+  and the CLI 330 s (`packages/api-contract/src/schemas/tedi-durable-code.ts`).
+  The API stops waiting for the runtime sooner: 120 s for a run, 15 s for every
+  other operation (`apps/api/src/rpc/routers/tedis/durable-code-dispatch.ts`). A timeout
   does not prove a write failed: read the journal before retrying.
 
 ## Destructive and Paid Calls

@@ -29,8 +29,7 @@ owning schema, query module and tests before changing persistence behavior.
 
 ## Query Contract
 
-- Query functions that access D1 take the narrowest package client
-  first: `DbClient` when they use Relations v2 (`db.query.*`), otherwise
+- Query functions take the narrowest package client first: `DbClient` when they use Relations v2 (`db.query.*`), otherwise
   `DbQueryClient` for Core API builders. Applications must create either client
   with the matching `@tedix/db` factory; they do not initialize Drizzle locally.
   Keep tenant scope, ordering, pagination, chunking, and database result types
@@ -39,22 +38,22 @@ owning schema, query module and tests before changing persistence behavior.
   builder cannot express the operation clearly.
 - Use `build<Action>Statement()` for an unexecuted statement intended for
   `db.batch()` composition.
-- D1 batches are sequential, non-concurrent transactions. Every statement must
-  be constructible before execution; application branching cannot occur
-  between statements.
+- A batch is one transaction. Every statement must be constructible before
+  execution; application branching cannot occur between statements.
 
 <!-- codex:rule slug=no-d1-transaction level=MUST owner=database state=advisory -->
 
-- Never call `db.transaction()` on D1. Use a preconstructed batch, one
+- Never call `db.transaction()`. D1 rejects it, and core uses `db.batch()` for
+  one round trip. Use a preconstructed batch, one
   conditional/CAS statement, constraint-conflict handling, or a serialized
   DO/Workflow coordinator as the operation requires.
-- Every joined SQL output name must be unique. Direct RC.4 selects use array
-  mode, but D1 batch results use object rows and collapse duplicate names before
-  Drizzle maps them. Use `prefixedColumns()` or an explicit alias.
+- Every joined SQL output name must be unique. Batch results and raw `all`/`get`
+  reads can be object rows, which collapse duplicate names before Drizzle maps
+  them. Use `prefixedColumns()` or an explicit alias.
 - Use `getColumns()`; `getTableColumns()` is deprecated in Drizzle v1.
 - Never run a heavy ad-hoc query against the production primary, including
-  while you investigate an incident. Run `EXPLAIN QUERY PLAN` before any remote
-  read. Use D1's query dataset and audit log to trace load instead of scanning
+  while you investigate an incident. Run `EXPLAIN` (`EXPLAIN QUERY PLAN` on
+  D1) before any remote read. For the logs databases, use D1's query dataset and audit log to trace load instead of scanning
   tables (see `docs/engineering/platform/observability.md`).
 
 ## Types And Names

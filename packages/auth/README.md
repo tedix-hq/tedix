@@ -10,9 +10,9 @@ Provides edge-compatible authentication utilities built on `@descope/node-sdk` f
 
 - **JWT validation** — Access token verification via Descope SDK's `validateSession()` (JWKS, signature, issuer/audience handled internally)
 - **Browser/session helpers** — cookie parsing, unverified JWT hints, and broker-side Descope refresh/select operations
-- **Tedi identity** — tedi Descope user + access-key lifecycle (`tedi-identity`), body generation boot tokens (`tedi-body-generation`), access-key→JWT exchange (`access-key-exchange`), first-class V2 claims (`principal`)
-- **Canonical principal adapters** — normalized external issuer/subject tuples for users, tenants, services, tedis, and external agents (`principal-identity`)
-- **FGA / ReBAC** — relationship-based authorization: mutations, batch-checks, AuthZ queries (`fga`, `rbac`)
+- **Tedi identity** — tedi Descope user + access-key lifecycle (`tedi-identity`), body generation boot tokens (`tedi-body-generation`), access-key→JWT exchange (`access-key-exchange`), tedi claims (`types`)
+- **Canonical principal adapters** — normalized external issuer/subject tuples for users, tenants, services, tedis, and external agents (`external-identity`)
+- **FGA / ReBAC** — relationship-based authorization: mutations (`fga-app-access`), batch-checks (`fga`), AuthZ queries (`fga-relation-queries`)
 - **AIH clients** — MCP resource management (`aih-mcp-server`), registered-client management (`aih-client`), and credential naming and M2M exchange (`aih-token`); exact shared resource audiences and ownership tags (`aih-audiences`); scope-manifest generation for Descope sync (`scope-sync`)
 - **Connections** — Token Vault credential fetch (`connections`) and the provider registry: credential profiles, token templates, hybrid-scope logic (`connection-providers`)
 - **Tenant helpers** — Read the active tenant from `dct` and its flat `roles` and `permissions` claims (`types`)
@@ -136,15 +136,6 @@ if (isM2MToken(payload)) {
 }
 ```
 
-## Consumers
-
-| App         | Usage                                           |
-| ----------- | ----------------------------------------------- |
-| `apps/api`  | JWT validation middleware, tenant-scoped auth   |
-| `apps/os`   | Host-only browser user sessions, JWT validation |
-| `apps/mcp`  | Bearer token validation for MCP clients         |
-| `apps/tedi` | JWT validation for tedi Worker proxy auth       |
-
 ## Environment Variables
 
 | Variable                 | Required | Description                                                         |
@@ -162,6 +153,6 @@ parsers.
 
 - Tedix stores both `DESCOPE_ACCESS_KEY` and `DESCOPE_ACCESS_KEY_ID` as encrypted tedi secrets.
 - Rotation issues a fresh user-bound Descope access key with explicit tedi custom claims.
-- Keys carry a fixed rotation deadline: 60 days for the default 90-day lifetime, or two thirds of a shorter lifetime. The runtime guard rotates on the next secret load at or after that deadline; its validation cache cannot extend it. Legacy keys without a deadline rotate on their next load. Inactive tedis are checked when they resume.
+- Keys carry a fixed rotation deadline: 60 days for the default 90-day lifetime, or two thirds of a shorter lifetime. The runtime guard rotates on the next secret load at or after that deadline; its validation cache cannot extend it. A key without a deadline is refused (`TediAccessKeyRotateAtError`). Inactive tedis are checked when they resume.
 - When the previous key id is available, Tedix deactivates the old Descope access key as part of rotation.
 - Consumers should use `extractTediJwtClaims()` rather than inferring tedi identity from `sub`.

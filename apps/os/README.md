@@ -3,11 +3,11 @@
 The Tedix OS web application: where people see and steer the work their team
 and its AI assistants share.
 
-In plain words, it opens on two views. The **Decisions** shows the decisions
-waiting for you, one card at a time, and ends when you are done. The **Activity**
-is a timeline of everything that happened, each entry with its record. Around
-them sit Workspaces for shared documents, sheets and presentations, and
-settings for who may do what. It works on a phone and on a desktop.
+In plain words, it opens on **Home**, which shows what needs you, what is
+running and your recent work. **Work** holds the decisions waiting for you, one
+card at a time, and the updates on what happened. Around them sit Workspaces
+for shared documents, sheets and presentations, and settings for who may do
+what. It works on a phone and on a desktop.
 
 To run it with sample data and no account, use `bun run --cwd apps/os dev`
 (UI only) or `bun run-local --demo` from the repository root (full local
@@ -16,9 +16,10 @@ stack). [Development](#development) has the details.
 ## Overview
 
 Tedix OS is the main working interface for durable company work. The entry
-route opens Work, with four tabs: Needs you, In progress, Planned (all work,
-projects, goals and work groups) and Done. Workspaces, Documents, Team, Skills, Apps and
-Memory share the authenticated shell. Templates and Activity log are available
+route opens Home. Work has the tabs Insights, Overview, Updates, Needs you, In
+progress, Planned (all work, projects, goals and work groups) and Done. Chat,
+Workspaces, Files, Team, Skills, Brain, Apps and Connections share the
+authenticated shell. Templates and Activity log are available
 through Settings, alongside organization and personal settings:
 personal appearance is browser-local, while durable tenant configuration uses
 the canonical control plane. `Cmd/Ctrl+K` searches routes and projected resources.
@@ -65,8 +66,7 @@ or OAuth credential boundaries.
 
 Tedix and a tenant application can remain open in separate tabs without a global tenant
 switch, and each surface renews through the single auth-host owner during the
-last 60 seconds of its session. The old `/auth/prepare-tenant` and
-`/auth/tenant-session` paths do not exist. Refresh cookies live only on
+last 60 seconds of its session. Refresh cookies live only on
 `auth.tedix.dev` — the broker rotates its own HttpOnly `TEDIX_DSR`, with
 Descope's `DSR` as a bootstrap-only input. The
 [session broker](../session-broker/README.md)
@@ -94,7 +94,8 @@ channel is advertised by default. `extensions` lists `operations` version 3,
 contain something that uses it (see `apps/mcp/README.md`). Browser joins are
 not offered. Missing or invalid configuration, a different hostname, and offboarding organizations return 404.
 The central launcher never publishes an organization's discovery document.
-Configuration stays in D1 metadata; no schema migration or tenant code is needed.
+Configuration stays in the organization row's metadata; no schema migration or
+tenant code is needed.
 
 ## Development
 
@@ -220,7 +221,7 @@ project default.
 - **Server data:** TanStack Query over oRPC. Contract-backed reads and cache
   writers share one generated `osQuery` namespace per domain through
   `src/lib/os-query-options.ts`; `scripts/lint-os.ts` rejects handwritten
-  query-key literals. D1/API remains canonical; Query is a browser cache and
+  query-key literals. The API remains canonical; Query is a browser cache and
   live projections reconcile by invalidating or replacing generated keys.
 - **UI:** Cloudflare Kumo behind app-local `src/components/kumo/*` adapters,
   including shared `Page`, `PageHeader`, and `PageActions` composition.
@@ -249,7 +250,8 @@ To operate from workspace chat, ask: "Refresh my deadline decisions and show
 the source task and draft before I decide." Discover `refresh_decision_sources`
 (`workInteractions.refreshDecisionSources`, `mcp:messaging.write`); it accepts
 only the authenticated person and scans their owned unfinished Work. Decisions
-refreshes this source when opened and every two minutes. A date produces one
+refreshes this source when the tab opens or comes back and after Work or an
+approval changes, at most once every two minutes. A date produces one
 card per task. Personal-agent findings marked `proposal` produce an owner card;
 FYIs stay in Activity. Factory sheets must declare a valuable Type, such as
 `opportunity` or `relationship.followup`, to enter Decisions.
@@ -265,10 +267,8 @@ future time. Its answer stays open; source expiry still applies. The context
 strip can show the latest resolved decision addressed to the same person on
 the same project, Work Item, or cited source.
 
-The maintenance tick fills missing stored summaries in batches of at most five
-cards. It retries failed generations on the next pass and preserves summaries
-written concurrently. Deployment and a completed live backfill need separate
-verification.
+Reading the deck writes missing card summaries in the background, at most three
+per read. Failed generations are retried on a later read.
 
 ## Card feedback
 

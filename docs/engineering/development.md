@@ -81,8 +81,8 @@ rules as they are; do not replay a parked probe.
 2. Run the lane's health or smoke command.
 3. Check the Local Explorer at
    `http://127.0.0.1:<port>/cdn-cgi/local/explorer`.
-4. Read `logs/dev/all.log`, then the surface log (`os.log`, `api.log`,
-   `mcp.log`).
+4. Read `logs/dev/all.log` (`logs/dev/os/all.log` for `dev:os-stack`), then the
+   surface log beside it (`os.log`, `api.log`, `mcp.log`).
 
 Local lanes need no secrets. Do not create `.dev.vars` or disable TLS
 verification; put any value an app's `.env.example` names in a gitignored

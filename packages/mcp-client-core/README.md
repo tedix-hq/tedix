@@ -26,13 +26,14 @@ call classification.
   schema-level `x-mcp-header` annotations into `Mcp-Param-*` request headers.
   Stateless `server/discover` negotiation is keyed by URL plus resolved header
   identity; protocol, completions, and extension metadata expire together
-  after 60 seconds, while transient negative verdicts retry after 5 seconds.
-  `isAuthRecoveryError` classifies errors that should trigger a credential
-  re-fetch and retry.
+  after 60 seconds, or after the server's own `ttlMs` up to 5 minutes, while
+  transient negative verdicts retry after 5 seconds. Authentication errors
+  trigger a credential re-fetch and one retry (`src/recovery.ts`).
 - **`TedixMcpRuntime`** (`./runtime`) — the higher-level per-turn runtime a
   tedi runtime instantiates: resolves credentials (with connect-timeout,
   retry-with-backoff, and last-known-good fallback), truncates/bounds tool
-  results and ledger payloads (`truncatePayload`), and emits a bounded
+  results and ledger payloads (`truncatePayload` in
+  `./runtime-result-retention`), and emits a bounded
   `resultIdentity` projection beside oversized structured results so durable
   run/status/slug/revision links survive even when the full JSON must be
   clipped. It also enforces per-tool timeout policy.

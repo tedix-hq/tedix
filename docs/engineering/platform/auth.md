@@ -18,7 +18,7 @@ discovery and per-tool enforcement are summarized in
 
 Authorization is layered. Federation proves who authenticated, not what they may
 do. Descope issues identity and policy-filtered scopes, FGA holds app/tedi
-relationships, D1 holds Tedix-local capability config, and the MCP edge enforces
+relationships, core Postgres holds Tedix-local capability config, and the MCP edge enforces
 per-tool scopes before execution.
 
 ```text
@@ -42,13 +42,13 @@ the issuer. New code uses `@tedix/auth/external-identity` and
 
 Human profile ownership is deliberately asymmetric, not bidirectional sync:
 
-| Concern                           | Owner                                                                       |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| Canonical user                    | Tedix UUID bound in `principal_identities`                                  |
-| Verified email                    | Descope; D1 projection refreshes on bootstrap or explicit sync (no webhook) |
-| Display name, avatar              | D1; provider claims fill only missing values and never overwrite            |
-| Password, MFA, recovery, sessions | Descope only                                                                |
-| Membership presentation           | D1, following the canonical profile                                         |
+| Concern                           | Owner                                                                        |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| Canonical user                    | Tedix UUID bound in `principal_identities`                                   |
+| Verified email                    | Descope; the Tedix copy refreshes on bootstrap or explicit sync (no webhook) |
+| Display name, avatar              | Tedix; provider claims fill only missing values and never overwrite          |
+| Password, MFA, recovery, sessions | Descope only                                                                 |
+| Membership presentation           | Tedix, following the canonical profile                                       |
 
 ### CMS platform authority
 
@@ -69,7 +69,7 @@ client:
 2. Change the id constant and ship a CLI release. `TEDIX_OAUTH_CLIENT_ID` in the
    environment overrides the constant for one invocation (for testing).
 3. Installed CLIs compare the client id in each stored login with the expected
-   one (`usesRetiredTedixOAuthClient`, `packages/cli/src/auth-resolve.ts`). A
+   one (`usesRetiredTedixOAuthClient`, `packages/cli/src/oauth-client-policy.ts`). A
    mismatch on a Tedix-hosted MCP URL makes `resolveStoredLoginAuth` return a
    `loginError` ("uses a retired Tedix CLI OAuth client. Run `tedix login
    --workspace <name>`") before any token is read or refreshed. Logins against
@@ -94,16 +94,16 @@ lapses when the old client is deleted.
 
 ## Credentials and boundaries
 
-| Boundary                       | Credential                                                    | Tenant check                                       |
-| ------------------------------ | ------------------------------------------------------------- | -------------------------------------------------- |
-| Human app → API                | Descope session JWT via the auth host                         | Selected `dct` + Tedix membership/FGA              |
-| MCP client → MCP               | AIH OAuth JWT                                                 | Claims + tool scopes + app checks                  |
-| External coding agent → MCP    | Short-lived AIH M2M JWT for a registered principal/session    | Client tags + active D1 principal/session + scopes |
-| Tedi → assigned app / peer MCP | Short-lived AIH JWT from `mcpCredentials.resolve`             | Tedi lifecycle + org match + FGA assignment        |
-| Tedi runtime → API             | Descope access-key JWT, `entityType: "tedi"`                  | `tediId`/`descopeUserId` claims + FGA + D1 profile |
-| MCP edge → API                 | Service binding + forwarded principal + `X-Tedix-Mcp-Tool-Id` | The edge's per-tool decision                       |
-| Tedix tool → vendor API        | Token Vault credential                                        | User or tenant credential scope                    |
-| Worker → Worker                | Service binding                                               | Exact delegated API scope only                     |
+| Boundary                       | Credential                                                    | Tenant check                                         |
+| ------------------------------ | ------------------------------------------------------------- | ---------------------------------------------------- |
+| Human app → API                | Descope session JWT via the auth host                         | Selected `dct` + Tedix membership/FGA                |
+| MCP client → MCP               | AIH OAuth JWT                                                 | Claims + tool scopes + app checks                    |
+| External coding agent → MCP    | Short-lived AIH M2M JWT for a registered principal/session    | Client tags + active principal/session + scopes      |
+| Tedi → assigned app / peer MCP | Short-lived AIH JWT from `mcpCredentials.resolve`             | Tedi lifecycle + org match + FGA assignment          |
+| Tedi runtime → API             | Descope access-key JWT, `entityType: "tedi"`                  | `tediId`/`descopeUserId` claims + FGA + tedi profile |
+| MCP edge → API                 | Service binding + forwarded principal + `X-Tedix-Mcp-Tool-Id` | The edge's per-tool decision                         |
+| Tedix tool → vendor API        | Token Vault credential                                        | User or tenant credential scope                      |
+| Worker → Worker                | Service binding                                               | Exact delegated API scope only                       |
 
 A service binding authenticates transport, not the procedure: a bare binding
 fails `withAuthorization` unless it carries an exact delegated scope or a
@@ -132,14 +132,14 @@ do not select a data environment. API keys are rejected on `/mcp`.
 Coding agents open an immutable Agent-Session at the MCP gateway's no-store
 `POST /external-agents/session`, then receive a short-lived MCP credential.
 
-- Identity reads use a shared D1 read-retry with a five-second deadline; a
+- Identity reads use a shared read-retry with a five-second deadline; a
   timed-out read is never replayed. Transient failures surface as 503
   (`session_backend_unavailable`), not invalid credentials.
 - Issuance exchanges the verified enrollment or workload identity for an
   internal token with an exact MCP audience and a lifetime of at most five
   minutes, capped by enrollment expiry. It creates no Descope client. The
   signed subject names the session and the actor names its principal. A
-  conditional D1 insert rechecks active enrollment, principal and session
+  conditional database insert rechecks active enrollment, principal and session
   before returning each bearer; concurrent requests create independent tokens
   without a shared provider registration or registration lock.
 - Every bearer has a `session:<jti>` revocation row and a persisted scope
@@ -175,7 +175,7 @@ Coding agents open an immutable Agent-Session at the MCP gateway's no-store
   sign-in, may have none.
 - An owner/admin may end an abandoned session with
   `retire_abandoned_external_agent_session`. It refuses active Attempts, ends the
-  session, deletes any legacy Descope MCP clients, revokes the D1 credential rows, and
+  session, deletes any legacy Descope MCP clients, revokes the credential rows, and
   emits `external_agent.session.retired_abandoned`.
 
 ### Worker ingress
@@ -218,7 +218,7 @@ pass the usual tenant, FGA, and scope checks.
   Loader dispatch and supplies an internal `DS` cookie derived from the broker
   JWT. The CMS template verifies the JWT against Descope JWKS with an exact
   issuer and an optional exact `aud`.
-- Org resolution (`apps/api/src/rpc/orpc.ts`) maps issuer + `dct` through
+- Org resolution (`apps/api/src/rpc/descope-identity-resolution.ts`) maps issuer + `dct` through
   `principal_identities`; slug reconstruction is forbidden.
 
 ### Browser agent seats
@@ -255,15 +255,16 @@ Voice token issuance and upgrades also require live active membership, including
 the browser seat's human owner and restricted role. Open voice and dictation
 sockets recheck membership every five seconds and close when access is lost or
 the check fails. Chat sockets repeat their API authorization every three seconds
-and close on denial or an unavailable authority. Collaboration rooms use their
-existing three-second access alarm; explicit workspace shares cannot retain a
-deactivated organization's seat. Sign-in, mailbox control and consent remain
+and close on a 401 or 403; while the check itself fails, the socket stays open
+and the next check decides. Collaboration rooms close a browser editor at once on
+a workspace access event and recheck every 45 seconds (`COLLAB_ACCESS_CHECK_MS`);
+explicit workspace shares cannot retain a deactivated organization's seat. Sign-in, mailbox control and consent remain
 with the human.
 
 ## Waitlist gate
 
 Signup is gated in the Descope sign-up-or-in flow. Two user attributes hold its
-state, and there is no D1 copy:
+state, and Tedix keeps no copy:
 
 | Attribute          | Written by                        | Meaning                                                         |
 | ------------------ | --------------------------------- | --------------------------------------------------------------- |
@@ -324,7 +325,7 @@ JWT and are enforced by `withPermission()` plus UI gating.
 so `controlPlane.getDescopeRbacDrift` reports only what Descope lacks. Tenant
 admins compose custom roles from Tedix-defined permissions (`ALL_PERMISSIONS`)
 but cannot mint permissions. `tedi` has an empty role (authority comes from the
-D1 profile and FGA); `owner` adds only `billing:manage` to `admin`; neither
+tedi's capability profile and FGA); `owner` adds only `billing:manage` to `admin`; neither
 carries platform authority.
 
 Rules:
@@ -338,9 +339,10 @@ Rules:
   cannot be empty; subject-bound endpoints (org bootstrap, invitation accept,
   "my memberships") declare `{ handlerOwnedUserAuthorization: "<reason>" }` and
   enforce the relationship in the handler.
-- Platform-only procedures (`tedis.updateGovernance`, `rebind`, `recover`,
-  `decommission`, `purge`) apply both `createScopeMiddleware("platform:admin")`
-  and `assertPlatformAdminOrServiceBinding` (`apps/api/src/rpc/routers/tedis/crud.ts`).
+- Platform-only procedures (`tedis.rebind`, `tedis.decommission`) apply both `AUTHZ.platformAdmin`
+  and `assertPlatformAdminOrServiceBinding` (`apps/api/src/rpc/routers/tedis/rebind.ts`).
+  `tedis.updateGovernance` is not one of them: it needs tedi write access and
+  reaches only tedis in the caller's organization.
   `isPlatformPrincipal` (`packages/auth/src/types.ts`) accepts a user with the
   `platform-admin` role or scope, an API key or M2M token with `platform:admin`
   or `*`, or a tedi whose `context.tediScopes` include them.
@@ -366,7 +368,8 @@ Rules:
 Tedis are Descope users: login `tedi:{slug}`, alias `{slug}@tedix.tech`, custom
 attributes `tediId` and `entityType`. `createTediIdentity()`
 (`packages/auth/src/tedi-identity.ts`) creates the user, a user-bound access key
-(tenant `org_tedix`, role `tedi`, 90-day expiry), and FGA relations. Tedis can
+(the organization's tenant, role `tedi`, 90-day expiry). App assignment grants
+the FGA relations (`packages/auth/src/fga-app-access.ts`). Tedis can
 sign into Tedix OS like humans when they hold the right roles and grants.
 
 **Tedi runtime → API.** The runtime exchanges its access key for a JWT
@@ -384,20 +387,20 @@ validates it.
 - `withAuth` never sets `context.user` for a tedi, so `user.sub`-keyed paths stay
   closed: `organizations.createOrganization` requires a human `ownerEmail` +
   `ownerUserId`, and `listOrganizations` never opens.
-- The live D1 profile gates the direct tedi-JWT path; the AIH M2M path enforces
+- The live capability profile gates the direct tedi-JWT path; the AIH M2M path enforces
   the client's stored scopes, synced from the profile and intersected with the
   app's `toolScopes` (`apps/api/src/lib/tedi-aih-client-sync.ts`).
-  `mcp.sync_scopes({appId})` re-syncs an app; existing grants need fresh consent
+  `mcpServer.syncScopes({ appId })` re-syncs an app; existing grants need fresh consent
   to gain scopes.
 
-**Rotation.** A daily cron rotates keys older than 60 days under a per-tedi D1
+**Rotation.** A daily cron rotates keys older than 60 days under a per-tedi
 lease, stores the new encrypted `DESCOPE_ACCESS_KEY` / `DESCOPE_ACCESS_KEY_ID`,
 refreshes the runtime, then deactivates the old key (deferred if refresh cannot
 be confirmed; the 90-day expiry still applies). The runtime also calls
 `tedis.rotateAccessKey` when a key reaches its rotation deadline. That route takes
 the same lease, so simultaneous calls mint one key and the others receive it; a
 machine caller also receives a key stored in the last two minutes instead of a
-new one. `tedis.repair_tedi` idempotently
+new one. `tedis.repair` idempotently
 reconciles the Descope user, alias, attributes, roles, and missing key secrets.
 
 **Tedi → MCP resource server (AIH M2M).**
@@ -409,8 +412,8 @@ reconciles the Descope user, alias, attributes, roles, and missing key secrets.
    `*.tedi.*` peer), checks org/tedi/Descope-user consistency, and checks FGA.
 3. It exchanges the client credentials (`exchangeAihClientCredentials`) and
    returns a short-lived Bearer token, cached to 80% of its TTL.
-4. App servers may use the tedi JWT after the same checks; peer tedi servers
-   require AIH credentials and fail closed without them.
+4. App and peer tedi servers both require AIH credentials and fail closed
+   without them. There is no tedi JWT fallback.
 
 AIH client-credentials tokens carry the client/project `aud`; human OAuth grants
 are bound to the exact MCP resource URL (RFC 8707). The edge logs one
@@ -430,7 +433,7 @@ not proxy `/v1/apps/agentic/*`.
 ## FGA
 
 Descope AuthZ with `user` and `app` types and `operator` / `observer`
-relations, owned by `packages/auth/src/fga.ts`. D1
+relations, owned by `packages/auth/src/fga.ts`.
 `apps.metadata.mcpConfig.assignmentConfig` declares the desired default
 assignments (`packages/auth/src/app-assignment-policy.ts`); FGA holds the
 materialized grants.
@@ -438,7 +441,7 @@ materialized grants.
 - Authorization gates use `management.fga` batch checks. Discovery queries
   (`management.authz`) throw on failure so an outage is never read as "no
   grants".
-- `descopeAih.auditDrift` flags relations whose app no longer exists in D1.
+- `descopeAih.auditDrift` flags relations whose app no longer exists in Tedix.
 
 AIH scopes decide whether a caller may reach a capability; FGA decides whether
 it may act on a specific Tedix object. Handlers check scopes before dispatch and
@@ -519,12 +522,12 @@ Consent-flow rules (`packages/auth/src/aih-mcp-server.ts`,
    straight to the flow. The page needs no Tedix OS session: it calls
    `directory.listMyWorkspaces` and `organizations.stageMultiOrgMcpConsent`
    with that Descope session JWT as a bearer and sends no cookies. The OS Worker accepts that bearer on the
-   launcher for only those two paths (plus `getMyOrganization` and
-   `acceptInvitation`); every other `/api` path still needs the product
+   launcher for only those two paths (plus
+   `organizations.getMcpConsentOptions` and `members.acceptInvitation`); every other `/api` path still needs the product
    cookie. The person always picks organizations; a `tenant` hint only
    preselects one. `hardenDescopeMcpServerRegistration` forces
-   `skipConsentScreen: false`, because a skipped screen issues a token without
-   `tedixSelectedOrganizations` that the CLI and Connect reject; the drift audit
+   `skipConsentScreen: false`, because the consent screen records the
+   organization choice that `tedixSelectedOrganizations` carries; the drift audit
    reports `mcp_server_skips_consent_screen`. On an expired refresh family
    (`E064006`) the page explains that nothing was granted and replays the
    original authorization request.
@@ -548,7 +551,7 @@ is their reproducible record, so read it before and after changing them.
 | Consent and claims    | Console | Tenant-gated consent policies, the current-tenant JWT template and the step-up flow (rules above; scope steps in `mcp-capability-scopes.ts`)                                                                                  |
 | Token lifetimes       | Console | Resource `sessionSettings` and audit fields `sessionSettingsEnabled` / `sessionLifetimes`. Disabled resource settings inherit project defaults; record those separately in the private ops runbook.                           |
 | Login                 | CLI     | Protected-resource discovery, scope narrowed by profile before consent, PKCE, one grant per organization, saved per workspace in `~/.tedix/credentials.json`                                                                  |
-| Renewal               | CLI     | `refreshStoredSession` (`packages/cli/src/stored-session-renewal.ts`): 120 seconds before expiry, under the workspace lock, repeating the exact granted scope; a wider scope, resource, tenant or organization set is refused |
+| Renewal               | CLI     | `refreshStoredSession` (`packages/cli/src/stored-session-refresh.ts`): 120 seconds before expiry, under the workspace lock, repeating the exact granted scope; a wider scope, resource, tenant or organization set is refused |
 | Logout                | CLI     | `logoutWorkspace` (`packages/cli/src/oauth-revoke.ts`) revokes the refresh token at the `revocation_endpoint` recorded at login (RFC 7009), then removes the local login                                                      |
 
 Organization gateway MCP Server entries should share the project session
@@ -602,8 +605,9 @@ even after successful refresh-token revocation; see
 
 ## Security properties
 
-**Step-up.** Organization deletion, `organizations.rotateApiKey`, and
-`tedis.rotateAccessKey` require a session token carrying Descope's `su: true`
+**Step-up.** Organization deletion, `organizations.rotateApiKey`,
+`tedis.rotateAccessKey`, and approving or revoking a redacted artifact release
+require a session token carrying Descope's `su: true`
 claim (`requireStepUp`, `apps/api/src/rpc/step-up.ts`). The client must run the
 flow and send that exact token; an ordinary refreshed token lacks the claim.
 Freshness is Descope's step-up token timeout, not re-derived from `iat`.
@@ -641,7 +645,7 @@ authorization source.
 
 ## withAuth order
 
-`withAuth` order (`apps/api/src/rpc/orpc.ts`): service binding → external-agent
+`withAuth` order (`apps/api/src/rpc/orpc-forwarded-identity.ts`): service binding → external-agent
 workload-exchange marker (only `authorizeWorkloadSession` / `issueMcpCredential`) → forwarded
 MCP user → external-agent identity → user JWT → M2M JWT → tedi JWT → API key.
 The service-binding branch short-circuits first and hydrates `tediId`,
@@ -701,11 +705,11 @@ membership and role, and its leftover invitation is removed.
 
 ## Membership reconciliation
 
-D1 is authoritative for organization membership. An invitation or role update
-can persist in D1 before its Descope synchronization fails. Admins and owners
+Tedix is authoritative for organization membership. An invitation or role update
+can persist in Tedix before its Descope synchronization fails. Admins and owners
 can inspect this through the contract-backed RPC
 `members.getMembershipReconciliation({ organizationId })`. It reports missing
-Descope associations, Descope-only users, associations for inactive D1 members,
+Descope associations, Descope-only users, associations for inactive Tedix members,
 role mismatches, and ambiguous invitation identities. Both inventories are
 paged; missing configuration, provider errors, incomplete results, or the
 10,000-row scan bound fail closed. Tedi identities are excluded.
@@ -722,25 +726,25 @@ await client.members.repairMembership({
 });
 ```
 
-`restore_descope` uses a D1 member ID and restores the association and exact
+`restore_descope` uses a Tedix member ID and restores the association and exact
 tenant roles. `remove_descope` uses a Descope user ID and removes only that
-tenant association when D1 has no enabled membership. Both require
+tenant association when Tedix has no enabled membership. Both require
 `team:manage`, the appropriate machine scope (`team:read` for comparison,
 `team:write` for repair), and admin/owner authority within the selected
 organization. Target role hierarchy still applies; unknown provider roles and
 ambiguous identities require operator review.
 
 Repairs reread both systems rather than trusting a client-supplied difference.
-They do not create or activate D1 members, create provider identities, send
+They do not create or activate Tedix members, create provider identities, send
 invitations, change waitlist approval, or alter other tenants. A missing provider
-identity must go through the invitation flow. Pending D1 invitations remain
+identity must go through the invitation flow. Pending invitations remain
 pending even when their existing provider identity is associated successfully.
 
 The audit trail records `member.reconciliation.requested` before the first
 external write, then `verified` after provider readback or `failed` if mutation
 or verification fails. Entries share a repair ID, actor, reason, tenant, target,
 and observed divergence. An intent audit failure prevents mutation. External
-writes and D1 audits are not one transaction: a failed verification or outcome
+writes and audit events are not one transaction: a failed verification or outcome
 audit can follow a successful provider change. Refresh before retrying; a
 partially restored association remains visible as a role mismatch. Concurrent
 membership changes are not locked across systems, and these checks do not

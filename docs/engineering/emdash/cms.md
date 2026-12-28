@@ -83,9 +83,8 @@ no automatic retry, and an earlier KV write is not rolled back if the callback
 later fails. The sandbox's wall-time limit and request-context closure also
 apply to notifications.
 
-The configured-site canary gate is unchanged. This source support does not
-enable registry plugins for other sites; live rollout and verification remain
-separate.
+Only the site whose ID matches `CMS_PLUGIN_CANARY_SITE_ID` runs registry plugins
+(`apps/cms-runtime/src/tenant-entrypoint.ts`).
 
 ## Agent model
 
@@ -125,9 +124,9 @@ the same import operation until its receipt reports `verification: "verified"`.
 
 ## Native block search
 
-Sites built from the retired Tedix marketing starter, such as tedix.dev,
-register `tedix-page-search` in their own theme. No current starter registers
-it. Its
+The `tedix` starter registers `tedix-page-search` and `tedix-homepage-policy` for
+the tedix.dev site only (`apps/cms/templates/tedix/astro.config.mjs`). No other
+site built from a current starter runs them. Its
 `collections` plugin setting is a comma-separated list (default `pages`, empty
 means disabled). For each configured collection, every native `blocks` field
 contributes to the derived, searchable `search_text` field. The projector reads
@@ -135,7 +134,7 @@ the stored block version's schema, including repeater subfields, rich text spans
 and image descriptions. Unknown block versions stop the save rather than
 silently leaving stale text. Editors change blocks, not the generated field.
 
-Those sites provision the field in their seed. On install or activation,
+On install or activation,
 `tedix-page-search` schedules a native plugin cron task automatically. Public
 page renders also reconcile the job so existing installed sites adopt it on
 bundle upgrade, and changed collection settings or block schemas re-arm it.
@@ -155,7 +154,7 @@ An existing running reindex finishes first; failures keep the backfill task
 scheduled. Once the new durable AI reindex is accepted, the backfill task
 cancels itself. AI Search owns the remaining upload and provider indexing.
 
-After Ship and tenant bundle adoption, verify both searches with a distinctive
+After a bundle deploy that changes search, verify both searches with a distinctive
 phrase that appears only inside a published feature, pricing, FAQ or prose
 block. Confirm draft-only text is absent, edit and republish the phrase, and
 verify the old phrase disappears. A source test or an accepted reindex job does
@@ -165,12 +164,12 @@ not prove provider indexing or public search acceptance.
 
 The starter, the active bundle, and the public route are separate states.
 
-| Capability        | Active bundle proof                                                                  | Live proof                                                         |
-| ----------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Tenant SQLite     | Protected `/_tedix/internal/database-runtime` reports `activeBundle.databaseAdapter` | A page `200` proves reachability, not the adapter                  |
-| Responsive images | `get_site_overview.mediaRuntime` is `unverified` until the bundle is inspected       | Distinct `srcset` transform URLs and successful `/_image` replies  |
-| Agent CMS tools   | Tool-schema sync writes the base `cms` `app_tools` rows; a Worker deploy does not    | Call the tenant `cms_*` tool; an older bundle may lack the route   |
-| Locale routes     | Both starters compile explicit routes for nondefault locales                         | Check title, links, archive, Markdown mirror, canonical per locale |
+| Capability        | Active bundle proof                                                                    | Live proof                                                         |
+| ----------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Tenant SQLite     | Protected `/_tedix/internal/database-runtime` reports `activeBundle.databaseAdapter`   | A page `200` proves reachability, not the adapter                  |
+| Responsive images | Inspect the compiled bundle; `get_site_overview.mediaRuntime` always says `unverified` | Distinct `srcset` transform URLs and successful `/_image` replies  |
+| Agent CMS tools   | Tool-schema sync writes the base `cms` `app_tools` rows; a Worker deploy does not      | Call the tenant `cms_*` tool; an older bundle may lack the route   |
+| Locale routes     | The `tedix` starter compiles explicit `[locale]` routes for nondefault locales         | Check title, links, archive, Markdown mirror, canonical per locale |
 
 The database diagnostic requires `X-Tedix-CMS-Internal-Auth` and reads the
 adapter from the bundle's compiled `virtual:emdash/config`. Keep Astro's page
@@ -227,7 +226,7 @@ Emdash contracts Tedix relies on:
 ## Plugin trust and registry
 
 Locked Tedix plugins are gated by `bun run cms:plugin-trust:validate`, which
-compares both starters and the snapshot against the reviewed `declaredAccess`
+compares the `tedix` and `marketing` starters and the snapshot against the reviewed `declaredAccess`
 contract. The registry (minimum release age `72h`) is part of the locked
 template; installs need native `plugins:manage`. `registry_status` reports
 installs as unverified until a signed install on a disposable canary passes, so
@@ -259,7 +258,7 @@ context.
   requested. It refuses a database that holds content, so run it before
   recreating the site. Media, bundles and the site record are not restored.
 - **Move** (`sites.moveCms`, platform administrator, exact slug) re-homes an
-  active site and its domain claims in one D1 batch, then replaces the
+  active site and its domain claims in one database batch, then replaces the
   authoring app with a fresh one in the target organization. Storage, bundles
   and hostnames are keyed by slug and do not move. Editors authenticate against
   the target organization afterwards, and a call that stopped halfway is
@@ -333,9 +332,10 @@ Receipts mean the platform accepted the request, not that a message reached an
 inbox. Delivery is at least once: a crash after provider acceptance but before
 saving its receipt can send a duplicate. Enqueue failures are logged separately;
 these after-publish hooks cannot atomically commit with Emdash's publication.
-After the next Ship and tenant template resync/deploy, verify repeated publication,
+After changing delivery code, resync and deploy a disposable site, then verify
+repeated publication,
 a failing recipient followed by recovery, an interrupted run, admin authorization,
-and unchanged public content availability on a disposable site.
+and unchanged public content availability.
 
 ## SEO ownership
 

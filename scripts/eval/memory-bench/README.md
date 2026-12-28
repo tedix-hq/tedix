@@ -38,9 +38,7 @@ through the shared D1 facade. Direct lexical/graph/temporal probes stop the run
 on schema errors that production retrieval deliberately handles softly.
 Optional local prompt selection is loaded when
 present in the measured revision, using the production API's full catalog
-before local ranking, as the hook does. Historical proof used the server's
-byte-trimmed selection as the catalog; all ten eligible lessons per org fit
-the budget in fixture B, so that mismatch did not cause its 15% result. There
+before local ranking, as the hook does. There
 are no remote semantic/reranker calls; timings measure in-process local
 work only. Distillation output is seeded, so extraction quality is unmeasured.
 
@@ -52,9 +50,6 @@ the remote arms actually ran. Do not equate this offline result with that test.
 
 The slice reuses the LongMemEval record shape and question categories; it
 copies no personal conversations.
-Docker is available on the proof host, but the optional offline comparator was
-skipped: no running local Ollama service was available. Its retention step needs a
-model; no hosted credentials or inference were used.
 
 Additional lifecycle fixture (outside the aggregate recall score):
 

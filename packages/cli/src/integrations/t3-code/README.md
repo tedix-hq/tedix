@@ -1,7 +1,7 @@
 # Native integration with T3 Code
 
 Open T3 Code or run `t3 serve`, and add the repository as a T3 project. The
-runner supports T3 CLI and server 0.1.13 on the same machine. Add routes for
+runner supports T3 CLI and server 0.1.13 or newer on the same machine. Add routes for
 the provider instances and models configured on that server. For example,
 an entry in a rule's `routes` can be:
 
@@ -71,7 +71,7 @@ thread. A routing rule with an empty route list can leave oversized Work
 waiting for this breakdown.
 
 To try a disposable brief from a registered T3 project, run
-`tedix -w acme lane run --executor t3 --project <project-id> --brief brief.txt
+`tedix -w acme session run --executor t3 --project <project-id> --brief brief.txt
 --model codex/gpt-5.4`. This opens a T3-owned worktree. Use the dispatcher
 for accepted Work and its managed checkout. The optional supervisor Lead
 duty also accepts `{"executor":"t3","session":"<existing-thread-id>"}` for a

@@ -92,8 +92,3 @@ Save the selected threshold and observation digest in a new immutable policy
 revision before collecting held-out results. Threshold selection alone does
 not establish held-out cascade quality or authorize activation. The current
 candidate remains off and uncalibrated because observations are absent.
-
-This Work covers configuration and fixed-set calibration. Live adapters,
-production routing and cost attribution are outside its narrowed scope.
-The existing paired measurement report remains available without relaxing its
-checks. No optimizer application is implemented or claimed here.

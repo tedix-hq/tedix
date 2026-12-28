@@ -66,7 +66,7 @@ The immutable dispatch binds the restriction to the child run, including redeliv
 Cloudflare Agent Durable Object (DO) with native Pi cognition holding a tedi's canonical cognitive
 loop: chat turns, MCP tool serving, email, scheduling, voice, and durable
 workflows. `apps/tedi` (the public edge/control Worker) resolves a tedi from
-D1 and forwards its traffic here via the `TEDI_RUNTIME_SERVICE` binding; this
+Postgres and forwards its traffic here via the `TEDI_RUNTIME_SERVICE` binding; this
 Worker can also resolve `{slug}.tedi.{tedix.dev|tedix.tech}`
 hostnames directly (`resolveSlugFromHost` in `src/slug-routing.ts`) and independently
 authenticates every request at its own edge before it reaches the DO. The public
@@ -80,7 +80,10 @@ when a turn queues new entries. Unresolved maintenance effects keep their retry
 schedule. Workspace app trace delivery retries pending writes after one minute;
 trace tokens without pending writes schedule only their expiration cleanup.
 
-### Entry points (`src/index.ts`)
+### Entry points
+
+`src/index.ts` answers `/health` and `/` itself and hands everything else to
+`src/worker-ingress.ts`.
 
 - `email()` — Cloudflare Email Routing inbound handler. `email-ingress.ts`
   archives MIME in `TEDI_STORAGE`, persists the mailbox through `API_SERVICE`,
@@ -92,15 +95,14 @@ trace tokens without pending writes schedule only their expiration cleanup.
   Descope tenant.
 - `/acp` — WebSocket upgrade for the Agent Control Protocol session, same
   auth surface as `/mcp` but validated at the upgrade.
-- `/voice/call`, `/voice/input`, `/voice/provider-health` — live browser
-  voice (Deepgram STT/TTS via Workers AI), gated by the `AI` binding; upgrades to the sibling `VoiceCallDO` /
+- `/voice/call`, `/voice/input`, `/voice/provider-health` and
+  `/voice/transcribe` — browser voice through [`@tedix/voice`](../../packages/voice/README.md);
+  live calls upgrade to the sibling `VoiceCallDO` /
   `VoiceInputDO` Durable Objects, which hold no canonical state and consult
   the tedi's `AgentTediDO` loop over RPC for turn logic.
-- `/hooks/chat-stream`, `/hooks/inject`, `/hooks/cancel-turn`,
-  `/hooks/mesh-inject` — service-
-  binding-only endpoints for native SSE chat streaming,
-  operator/system message injection, workflow cancellation, cross-tedi mesh
-  sends.
+- `/hooks/*` — service-binding-only endpoints for native SSE chat streaming,
+  operator/system message injection, steering, workflow cancellation and
+  cross-tedi mesh sends.
   The skill-runtime benchmark adapter calls `/hooks/chat-stream`; route
   availability alone does not establish a consumer for every hook.
 - `/chat/capn` — embedded conversation capability. Its adapter consumes the
@@ -115,21 +117,18 @@ trace tokens without pending writes schedule only their expiration cleanup.
 
 ### Durable Objects and Workflows
 
-- `AgentTediDO` (binding `TEDI_AGENT`) — the canonical tedi loop: `do.ts`
-  orchestrates chat turns, MCP mounting, brain/rationale/artifact bridges,
-  skill guidance, repo commit/load, adaptive learning, and more (see the
-  many single-purpose modules under `src/`, e.g. `chat-turn-workflow.ts`,
-  `ledger-mirror.ts`, `repo-commit-drain.ts`, `voice-recap.ts`).
+- `AgentTediDO` (binding `TEDI_AGENT`) — the canonical tedi loop. `do.ts` holds
+  the class; its behavior lives in single-purpose modules under `src/`
+  (`do-*.ts`, `runtime-*.ts`, `chat-turn-workflow.ts`, `ledger-mirror.ts`).
 - `ConversationFacet`, `JudgeSessionFacet`, and `SynthesisSessionFacet` —
-  colocated native Pi sub-agent facets resolved through `ctx.exports`.
-  `ConversationFacet` owns ordinary tool-capable conversations,
-  `JudgeSessionFacet` is structurally blind/tool-free for verification, and
-  `SynthesisSessionFacet` is a fresh tool-free facet per `workflow:synth:*`
-  run. The synthesis path retains persona, chat-model policy, admission, usage,
-  and ledger settlement while skipping general tool construction, MCP
-  instructions, prior history, cognitive addenda, and memory effects.
+  colocated native Pi sub-agent facets resolved through `ctx.exports`; see
+  [Facets](../../docs/engineering/tedi/agent-runtime.md#facets).
+- `TediComputerWorkspaceDO` (binding `TEDI_COMPUTER_WORKSPACE`) — one Computer
+  filesystem per conversation or delegated execution.
+- `WorkspaceAppHostDO` (binding `WORKSPACE_APP_HOST`) — hosts workspace runtime
+  apps.
 - `VoiceCallDO` / `VoiceInputDO` — live voice call and dictation-only
-  sessions, keyed `${slug}:${conversationKey}` / `${slug}:input`.
+  sessions, keyed `${isolateAgentId}:${conversationKey}` / `${isolateAgentId}:input`.
 - `ChatTurnWorkflow` (binding `CHAT_TURN_WORKFLOW`) — Cloudflare Workflow that
   runs a chat turn durably (`step.do` checkpoints), so a turn survives DO
   eviction or a mid-turn redeploy instead of being lost with an in-memory
@@ -149,11 +148,9 @@ trace tokens without pending writes schedule only their expiration cleanup.
 - `browser` (`BROWSER`, remote) — Browser Rendering, for the `browser.*` MCP
   tool namespace.
 - `send_email` (`EMAIL`) — outbound email via Cloudflare Email Routing.
-- Service bindings to `apps/api`, `apps/mcp`, and others as needed by
-  individual routes.
+- Service bindings `API_SERVICE` (`apps/api`) and `TEDI_SERVICE` (`apps/tedi`).
 - Required secrets: `SECRETS_MASTER_KEY`, `DESCOPE_PROJECT_ID`,
-  `DESCOPE_BASE_URL`, `AZURE_OPENAI_RESOURCE`,
-  `CF_WORKERS_AI_TOKEN`, `CF_AI_GATEWAY_TOKEN`.
+  `DESCOPE_BASE_URL`, `CF_WORKERS_AI_TOKEN`, `CF_AI_GATEWAY_TOKEN`.
 
 Deployed with `workers_dev: false` and `logpush: true`; Workers Trace Events
 ship to R2 as operational records. See
@@ -161,8 +158,9 @@ ship to R2 as operational records. See
 
 ### Computer workspace and execution
 
-`AgentTediDO.workspaceVfs` reaches a Cloudflare Computer `Workspace` in the
-separate `TediComputerWorkspaceDO` through its scoped RPC capability. It registers the `isolate` Worker backend (an internal label for the Agent
+`AgentTediDO` reaches a Cloudflare Computer `Workspace` in the
+separate `TediComputerWorkspaceDO` through its scoped RPC capability. That object
+(`src/computer-workspace-do.ts`) registers the `isolate` Worker backend (an internal label for the Agent
 runtime's Computer backend, not a second runtime) and
 serves Computer's native `read`, `ls`, `find`, `grep`, `write`, `edit`,
 `delete`, and `exec` tools on
@@ -172,7 +170,7 @@ descriptors; judge and synthesis facets expose no tools.
 Text reads are line-numbered and bounded to 1,000 lines / 64 KiB per call;
 pagination preserves the continuation point, and supported images or PDFs can
 flow through Computer's model-output adapter. The Worker backend receives only a loopback Workspace stub for the current
-`TEDI_AGENT` Durable Object. It has no public network and no Durable Object
+`TEDI_COMPUTER_WORKSPACE` Durable Object. It has no public network and no Durable Object
 namespace. Native processes, installs, builds, tests, and dev servers still
 route through a governed workstation lease.
 
@@ -198,8 +196,8 @@ tedi, run and session before dispatch. The first adapter,
 facet and checks its configuration against those bindings.
 
 The adapter consumes a parent-built context projection. Identity, memory,
-habits, responsibilities and trust history remain Tedix-owned state; this change
-does not migrate their existing D1, R2 or DO stores. Tool credentials, approvals
+habits, responsibilities and trust history remain Tedix-owned state in their
+Postgres, R2 or DO stores. Tool credentials, approvals
 and memory writes remain behind the parent's existing scoped services. Admission
 and cancellation are checked before dispatch and after return; the Cloudflare
 facet continues checking through its parent during execution. A future remote
@@ -294,8 +292,8 @@ request-context logs that Workers Logs samples away under load. Builders and slo
 - `dangling_turn` (blob1): blob2=surface, blob3=tediId, blob4=sessionKey
   hash; double1=ageMs. This means the recent-window transcript cache had an old
   trailing user row when a later turn arrived. It is a diagnostic correlation,
-  not proof that the canonical D1 ledger lacks a run terminal; group by both
-  tediId and session hash and correlate with `flywheel.get_orphan_run_health`:
+  not proof that the canonical ledger lacks a run terminal; group by both
+  tediId and session hash and correlate with `flywheelHealth.getOrphanRunHealth`:
 
   ```sql
   SELECT blob3 AS tedi_id,

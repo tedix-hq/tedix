@@ -46,21 +46,3 @@ const diagnostics = await getAgentDiagnostics(config);
 ## Authentication
 
 Admin routes are authenticated via Cloudflare Service Bindings. When called through a service binding, no auth headers are needed.
-
-## Types
-
-```typescript
-interface ProvisioningConfig {
-	workerUrl: string;
-}
-
-interface WakeTediResult {
-	success: boolean;
-	ready: boolean;
-	status: string;
-}
-interface AgentDiagnosticsResult {
-	ok: boolean;
-	[key: string]: unknown;
-}
-```
