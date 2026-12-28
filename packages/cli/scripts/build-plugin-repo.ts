@@ -134,6 +134,12 @@ const CLAUDE_DIRECTORY_TYPES =
  */
 const ENVIRONMENT_CREDENTIAL =
 	/process\.env|Deno\.env|os\.environ|\$\{?[A-Z][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|CREDENTIALS?)\b|Bearer \$/;
+/**
+ * The review skill downloads instructions and sends its result outside the
+ * MCP connection, which the directory does not allow. Other builds keep it.
+ */
+const NOT_IN_CLAUDE_DIRECTORY = "skills/review-tedix/";
+const NETWORK_COMMAND = /^\s*(?:\$ )?(?:curl|wget|git clone)\s/m;
 
 /**
  * The tree for the Claude directory's tracked branch: the Claude manifest, the
@@ -147,7 +153,11 @@ export function claudeDirectoryFiles(): Map<string, string | Uint8Array> {
 	const release = `${PLUGIN_REPOSITORY}/blob/v${manifest.version}`;
 	const files = new Map<string, string | Uint8Array>();
 	for (const [path, content] of claude)
-		if (CLAUDE_DIRECTORY_TYPES.test(path)) files.set(path, content);
+		if (
+			CLAUDE_DIRECTORY_TYPES.test(path) &&
+			!path.startsWith(NOT_IN_CLAUDE_DIRECTORY)
+		)
+			files.set(path, content);
 	for (const [path, content] of files) {
 		if (!path.endsWith(".md")) continue;
 		const dir = dirname(path);
@@ -187,6 +197,8 @@ export function claudeDirectoryFiles(): Map<string, string | Uint8Array> {
 			ENVIRONMENT_CREDENTIAL.test(text)
 		)
 			throw new Error(`${path} reads a credential from the environment`);
+		if (path.endsWith(".md") && NETWORK_COMMAND.test(text))
+			throw new Error(`${path} runs a network command outside the connection`);
 	}
 	return files;
 }

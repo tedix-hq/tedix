@@ -53,7 +53,9 @@ tedix-plugins, built with
 the Claude manifest, the remote connection, skills, icons and
 [`directory/claude-README.md`](directory/claude-README.md). It ships no code
 files, which the directory accepts only from verified organizations; skills
-link to code starters on the release tag instead.
+link to code starters on the release tag instead. It also leaves out the
+`review-tedix` skill, because that skill sends its result outside the Tedix
+connection.
 
 For the default OpenAI artifact, root `plugin.json` owns the canonical `tedix` identity. The builder imports
 `review/cases.json` and `review/release-notes.md` as review expectations, not

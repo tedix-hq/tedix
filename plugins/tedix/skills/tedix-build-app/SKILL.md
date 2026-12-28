@@ -1,6 +1,6 @@
 ---
 name: tedix-build-app
-description: Build or edit a Tedix OS workspace app: default read-only dashboards to declarative Kumo surfaces (tedix:app/catalog), or build interactive runtime apps with client.tsx/client.js, server.ts/server.js and an optional README. Use for apps rendered inside Tedix OS, not standalone sites or built-in OS routes.
+description: Build or edit a Tedix OS workspace app. Default read-only dashboards to declarative Kumo surfaces (tedix:app/catalog), or build interactive runtime apps with client.tsx/client.js, server.ts/server.js and an optional README. Use for apps rendered inside Tedix OS, not standalone sites or built-in OS routes.
 ---
 
 # Build a workspace app

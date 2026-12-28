@@ -24,8 +24,8 @@ The walkthrough for people is at
 ## What the plugin contains and does
 
 - **Skills** in `skills/`: written instructions that tell Claude how to find
-  Work, resume it, delegate it to a tedi, build a Tedix app, save documents and
-  sheets, and review whether Tedix fits a project.
+  Work, resume it, delegate it to a tedi, build a Tedix app, and save documents
+  and sheets.
 - **One remote connection** in `.mcp.json`: the Tedix MCP server at
   `https://connect.mcp.tedix.dev/mcp`. You sign in to it with OAuth; the plugin
   holds no token, key or password.
@@ -42,9 +42,6 @@ What it sends and fetches:
   [tedix-hq/tedix-plugins](https://github.com/tedix-hq/tedix-plugins)
   repository on GitHub. Claude opens them only when you ask it to build an app
   from a starter.
-- The review skill sends a sanitized review, with no code, names or personal
-  data, to `https://api.tedix.dev/public/agent-review`. It does this only
-  when you ask Claude to review Tedix and submit the feedback.
 
 Some skills mention the Tedix command-line tool. The plugin does not install
 it; those steps apply only if you installed and signed in to it yourself.
