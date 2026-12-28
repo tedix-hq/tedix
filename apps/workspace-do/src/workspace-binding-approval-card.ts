@@ -70,9 +70,10 @@ export function bindingApprovalCard(
 					: stepLabel(binding, method, undefined, appStepEffect).label)),
 		reason: error.decision.reason,
 		reviewExplanation: review
-			? policy.shared
-				? "Because this workspace is shared, Tedix asks before using the computer owner’s Claude plan to review this text. Claude cannot run commands or change files."
-				: "This uses the computer owner’s Claude plan to review this text. Claude cannot run commands or change files."
+			? (policy.shared
+					? "Other people can open this workspace, so Tedix asks for approval before sending this review. "
+					: "This chat is private. ") +
+				"The computer owner pays for the review through their Claude plan. Claude reads only the text supplied for review and cannot run commands or change files."
 			: cls === "always"
 				? "This action needs a person's decision in every approval mode."
 				: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
