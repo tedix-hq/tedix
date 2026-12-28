@@ -10,16 +10,23 @@ import {
 
 export function AgentFileChanges({
 	count,
+	example,
 	children,
 }: {
 	count: number;
+	example?: string;
 	children: ReactNode;
 }) {
 	return (
 		<Collapsible>
 			<CollapsibleTrigger className="group/agent-files w-full justify-between rounded-none px-4 py-2">
-				<span className="min-w-0 flex-1">
+				<span className="min-w-0 flex-1 text-left">
 					{count} file {count === 1 ? "change" : "changes"} by agents
+					{example && (
+						<span className="block truncate text-kumo-subtle type-tedix-caption group-aria-expanded/agent-files:hidden">
+							{example}
+						</span>
+					)}
 				</span>
 				<CaretDown
 					aria-hidden

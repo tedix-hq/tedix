@@ -146,7 +146,14 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 								))}
 								{agentFiles.length > 0 ? (
 									<li>
-										<AgentFileChanges count={agentFiles.length}>
+										<AgentFileChanges
+											count={agentFiles.length}
+											example={
+												agentFiles[0]?.title
+													? unreadItemLabel(agentFiles[0])
+													: undefined
+											}
+										>
 											<ul className="m-0 grid list-none p-0">
 												{unreadRows(agentFiles).map(({ item }) => (
 													<li key={`${item.kind}:${item.id}`}>

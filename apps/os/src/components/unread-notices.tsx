@@ -268,7 +268,14 @@ export function UnreadNotices() {
 									/>
 								) : null}
 								{agentFiles.length > 0 ? (
-									<AgentFileChanges count={agentFiles.length}>
+									<AgentFileChanges
+										count={agentFiles.length}
+										example={
+											agentFiles[0]?.title
+												? unreadItemLabel(agentFiles[0])
+												: undefined
+										}
+									>
 										<NoticeTable
 											workspaceId={group.workspaceId}
 											label={`File changes in ${name}`}
