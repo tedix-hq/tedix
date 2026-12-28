@@ -1,4 +1,4 @@
-import { parseInput } from "./call-failure";
+import { CallNotApplied, parseInput } from "./call-failure";
 import {
 	WorkspaceFileActionSchema,
 	type WorkspaceFileAction,
@@ -11,13 +11,25 @@ const fileBindings = {
 	outputs: {
 		kind: "output",
 		id: "outputId",
-		methods: ["rename", "archive", "restore", "move", "duplicate"],
+		methods: [
+			"rename",
+			"archive",
+			"restore",
+			"move",
+			"duplicate",
+			"setFolder",
+			"pin",
+			"delete",
+			"export",
+			"renameFolder",
+			"deleteFolder",
+		],
 	},
 	apps: { kind: "app", id: "appId", methods: ["rename", "archive", "restore"] },
 	resources: {
 		kind: "resource",
 		id: "resourceId",
-		methods: ["rename", "remove", "setWorkspaceIcon"],
+		methods: ["rename", "remove", "setWorkspaceIcon", "saveChatFile"],
 	},
 } as const;
 
@@ -28,6 +40,13 @@ export function isWorkspaceFileAction(
 	const entry = fileBindings[binding as keyof typeof fileBindings];
 	return (
 		(entry?.methods as readonly string[] | undefined)?.includes(method) ?? false
+	);
+}
+
+/** File actions with no way back. They never run without the person's answer. */
+export function isIrreversibleFileAction(binding: string, method: string) {
+	return (
+		binding === "outputs" && (method === "delete" || method === "deleteFolder")
 	);
 }
 
@@ -52,7 +71,21 @@ export function parseWorkspaceFileAction(
 			method: "setIcon",
 			resourceId: fields.resourceId,
 		});
-	const { title, name, workspaceId } = fields;
+	if (method === "saveChatFile")
+		return parseInput(WorkspaceFileActionSchema, {
+			kind: "chatFile",
+			method: "save",
+			resourceId: fields.resourceId,
+		});
+	const { title, name, workspaceId, folderPath, pinned, format } = fields;
+	if (method === "renameFolder" || method === "deleteFolder")
+		return parseInput(WorkspaceFileActionSchema, {
+			kind: "folder",
+			method: method === "renameFolder" ? "rename" : "delete",
+			from: fields.from,
+			to: fields.to,
+			path: fields.path,
+		});
 	return parseInput(WorkspaceFileActionSchema, {
 		kind,
 		method,
@@ -60,8 +93,34 @@ export function parseWorkspaceFileAction(
 		title,
 		name,
 		workspaceId,
+		folderPath,
+		pinned,
+		format,
 	});
 }
+
+/** A saved attachment is named by this chat's own record of where it was sent. */
+export function withChatLocation(
+	action: WorkspaceFileAction,
+	conversationId: string,
+	chatFileSequence: (
+		conversationId: string,
+		resourceId: string,
+	) => number | undefined,
+): WorkspaceFileAction {
+	if (action.kind !== "chatFile") return action;
+	const seq = chatFileSequence(conversationId, action.resourceId);
+	if (seq === undefined)
+		throw new CallNotApplied("That file is not attached to this chat");
+	return { ...action, chat: { conversationId, seq } };
+}
+
+/** Deleting a file for good, or a folder's grouping, has no way back. */
+export const fileActionDestroy = {
+	riskTier: "high_impact_write",
+	blastRadius: "single_resource",
+	destructive: true,
+} as const;
 
 export const fileActionWrite = {
 	riskTier: "bounded_write",

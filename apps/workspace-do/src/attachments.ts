@@ -128,6 +128,8 @@ export async function isPublishedChatUpload(
 
 function chatAttachmentOutput(file: WorkspaceFileManifest): OutputDetail {
 	return {
+		folderPath: null,
+		pinned: false,
 		id: file.resourceId,
 		title: file.filename,
 		kind: "document",

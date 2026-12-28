@@ -29,6 +29,12 @@ import {
 	outputsRestore,
 } from "../rpc/routers/os-output-metadata";
 import {
+	outputsDeleteFolder,
+	outputsPin,
+	outputsRenameFolder,
+	outputsSetFolder,
+} from "../rpc/routers/os-output-folders";
+import {
 	osWorkspaceResourceProcedures,
 	requireResource,
 } from "../rpc/routers/os-workspace-resources";
@@ -164,6 +170,60 @@ export async function workspaceFileAction(
 			}),
 		};
 	}
+	if (action.kind === "folder") {
+		const before = namedState({
+			id: sourceId,
+			workspaceId: sourceId,
+			name: action.method === "rename" ? action.from : action.path,
+			status: "active",
+		});
+		if (request.phase === "prepare") return { item: before };
+		const { moved } =
+			action.method === "rename"
+				? await call(
+						outputsRenameFolder,
+						{ workspaceId: sourceId, from: action.from, to: action.to },
+						rpc,
+					)
+				: await call(
+						outputsDeleteFolder,
+						{ workspaceId: sourceId, path: action.path },
+						rpc,
+					);
+		return {
+			item:
+				action.method === "rename"
+					? { ...before, name: action.to }
+					: { ...before, status: "removed" },
+			moved,
+		};
+	}
+	if (action.kind === "chatFile") {
+		const { chat, resourceId } = action;
+		if (!chat)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"That file is not attached to this chat",
+			);
+		const manifest = await readWorkspaceFileManifest(
+			env,
+			organizationId,
+			sourceId,
+			resourceId,
+		);
+		if (!manifest)
+			throw createError(ErrorCodes.NOT_FOUND, "Chat attachment not found");
+		const item = namedState({
+			id: resourceId,
+			workspaceId: sourceId,
+			name: manifest.filename,
+			status: "active",
+		});
+		if (request.phase === "prepare") return { item };
+		const { saveChatFile } = await import("../rpc/routers/os-workspace-files");
+		await call(saveChatFile, { workspaceId: sourceId, resourceId, chat }, rpc);
+		return { item };
+	}
 	const scope = { organizationId, workspaceId: sourceId };
 	const { id } = action;
 	const resource =
@@ -187,6 +247,7 @@ export async function workspaceFileAction(
 	if (request.phase === "prepare") return { item: before };
 
 	let item: WorkspaceFileState;
+	let download: string | undefined;
 	switch (action.kind) {
 		case "output": {
 			const args = { outputId: id };
@@ -225,6 +286,43 @@ export async function workspaceFileAction(
 						).output,
 					);
 					break;
+				case "setFolder":
+					item = outputState(
+						(
+							await call(
+								outputsSetFolder,
+								{ ...args, folderPath: action.folderPath },
+								rpc,
+							)
+						).output,
+					);
+					break;
+				case "pin":
+					item = outputState(
+						(await call(outputsPin, { ...args, pinned: action.pinned }, rpc))
+							.output,
+					);
+					break;
+				case "delete": {
+					const { osOutputLifecycleProcedures } =
+						await import("../rpc/routers/os-resource-lifecycle");
+					await call(osOutputLifecycleProcedures.delete, args, rpc);
+					item = { ...before, status: "removed" };
+					break;
+				}
+				case "export": {
+					const { outputsExport } =
+						await import("../rpc/routers/os-output-export");
+					const file = await call(
+						outputsExport,
+						{ ...args, format: action.format },
+						rpc,
+					);
+					// The OS origin proxies `/api/*` with the person's session.
+					download = `/api${new URL(file.url).pathname}`;
+					item = before;
+					break;
+				}
 			}
 			break;
 		}
@@ -298,5 +396,9 @@ export async function workspaceFileAction(
 	}
 	const undo =
 		request.phase === "apply" ? inverse(action, before, item) : undefined;
-	return { item, ...(undo ? { undo: { action: undo, expected: item } } : {}) };
+	return {
+		item,
+		...(download ? { download } : {}),
+		...(undo ? { undo: { action: undo, expected: item } } : {}),
+	};
 }

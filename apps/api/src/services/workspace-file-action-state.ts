@@ -12,6 +12,8 @@ export function outputState(row: {
 	title: string;
 	status: "active" | "archived";
 	currentRevisionId: string | null;
+	folderPath?: string | null;
+	pinnedAt?: string | null;
 }): WorkspaceFileState {
 	if (!row.workspaceId)
 		throw createError(ErrorCodes.NOT_FOUND, "File is not in a workspace");
@@ -21,6 +23,8 @@ export function outputState(row: {
 		name: row.title,
 		status: row.status,
 		revisionId: row.currentRevisionId,
+		folderPath: row.folderPath ?? null,
+		pinned: Boolean(row.pinnedAt),
 	};
 }
 
@@ -65,8 +69,19 @@ export function agrees(
 		case "restore":
 		case "remove":
 			return current.status === expected.status;
+		case "setFolder":
+			return current.folderPath === expected.folderPath;
+		case "pin":
+			return current.pinned === expected.pinned;
+		case "delete":
+		case "export":
+			return (
+				current.revisionId === expected.revisionId &&
+				current.status === expected.status
+			);
 		case "move":
 		case "setIcon":
+		case "save":
 			return true;
 	}
 }
@@ -104,6 +119,24 @@ export function inverse(
 							};
 				case "duplicate":
 					return { kind: "output", method: "archive", id };
+				case "setFolder":
+					return after.folderPath === before.folderPath
+						? undefined
+						: {
+								kind: "output",
+								method: "setFolder",
+								id,
+								folderPath: before.folderPath ?? null,
+							};
+				case "pin":
+					return after.pinned === before.pinned
+						? undefined
+						: {
+								kind: "output",
+								method: "pin",
+								id,
+								pinned: before.pinned === true,
+							};
 			}
 			break;
 		case "app":
@@ -119,6 +152,9 @@ export function inverse(
 						id,
 					};
 		case "workspace":
+		// A renamed folder can merge into an existing one, so it has no undo.
+		case "folder":
+		case "chatFile":
 			return undefined;
 		case "resource":
 			if (action.method === "rename")

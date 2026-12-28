@@ -192,6 +192,8 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 				revision: 1,
 				revisionId: null,
 				updatedAt: new Date().toISOString(),
+				folderPath: null,
+				pinned: false,
 				content: canonicalizeOutputContent(
 					OsOutputContentInputSchema.parse(input.content),
 				),

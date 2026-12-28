@@ -16,7 +16,7 @@ import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-c
 import { applyDocumentBlockPatch } from "@tedix/api-contract/utils/document-patch";
 import type { BindingDeps } from "../bindings";
 import type { OutputDetail, OutputSummary } from "../data-port";
-import { fileActionWrite } from "../file-actions";
+import { fileActionDestroy, fileActionWrite } from "../file-actions";
 import {
 	FILE_TEXT_PART_CHARS,
 	encodedLength,
@@ -156,6 +156,30 @@ export function buildOutputsBindings(deps: BindingDeps) {
 		restore: fileAction("outputs", "restore"),
 		move: fileAction("outputs", "move"),
 		duplicate: fileAction("outputs", "duplicate"),
+		setFolder: fileAction("outputs", "setFolder"),
+		renameFolder: fileAction("outputs", "renameFolder"),
+		deleteFolder: fileAction("outputs", "deleteFolder"),
+		pin: fileAction("outputs", "pin"),
+		delete: fileAction("outputs", "delete"),
+		export: fileAction("outputs", "export"),
+		history: async (input: { outputId: string; beforeRevision?: number }) => {
+			const versions = await data.listOutputVersions(
+				input.outputId,
+				input.beforeRevision,
+			);
+			if (!versions)
+				throw new CallNotApplied("Output not found or unavailable");
+			return versions;
+		},
+		readRevision: async (input: { outputId: string; revision: number }) => {
+			const content = await data.readStagedOutputBase(
+				input.outputId,
+				input.revision,
+			);
+			if (!content)
+				throw new CallNotApplied("That version is not found or unavailable");
+			return { outputId: input.outputId, revision: input.revision, content };
+		},
 		list: (options?: {
 			kind?: OutputSummary["kind"];
 			status?: OutputSummary["status"];
@@ -348,6 +372,15 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				restore: fileActionWrite,
 				move: fileActionWrite,
 				duplicate: fileActionWrite,
+				setFolder: fileActionWrite,
+				renameFolder: fileActionWrite,
+				pin: fileActionWrite,
+				deleteFolder: fileActionDestroy,
+				delete: fileActionDestroy,
+				// Makes a download of a saved version; no file in the workspace changes.
+				export: { riskTier: "read", blastRadius: "none" },
+				history: { riskTier: "read", blastRadius: "none" },
+				readRevision: { riskTier: "read", blastRadius: "none" },
 				list: { riskTier: "read", blastRadius: "none" },
 				get: { riskTier: "read", blastRadius: "none" },
 				viewImage: { riskTier: "read", blastRadius: "none" },

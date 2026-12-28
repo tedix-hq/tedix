@@ -8,6 +8,7 @@ import type {
 import {
 	isWorkspaceFileAction,
 	parseWorkspaceFileAction,
+	withChatLocation,
 } from "./file-actions";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { STAGED_REASON } from "./approval-modes";
@@ -87,10 +88,11 @@ export function createWorkspaceStagedCalls(host: Host) {
 		if (isWorkspaceFileAction(call.binding, call.method)) {
 			if (turn.actor.kind !== "user")
 				throw new Error("A person must send the turn");
-			const action = parseWorkspaceFileAction(
-				call.binding,
-				call.method,
-				call.args[0],
+			const action = withChatLocation(
+				parseWorkspaceFileAction(call.binding, call.method, call.args[0]),
+				turn.conversationId,
+				(conversationId, resourceId) =>
+					host.events.chatFileSequence(conversationId, resourceId),
 			);
 			const argsHash = await hashArguments(call.args);
 			const repeated = host.store.exec<{ state: string; approval_id: string }>(
@@ -115,7 +117,15 @@ export function createWorkspaceStagedCalls(host: Host) {
 				action,
 				userId: turn.actor.id,
 			});
-			const verb = call.method[0]!.toUpperCase() + call.method.slice(1);
+			const verb =
+				{
+					setFolder: "Move to folder",
+					renameFolder: "Rename folder",
+					saveChatFile: "Save to Files",
+				}[call.method] ??
+				(action.kind === "output" && action.method === "pin" && !action.pinned
+					? "Unpin"
+					: call.method[0]!.toUpperCase() + call.method.slice(1));
 			const destination =
 				"title" in action
 					? action.title
@@ -123,7 +133,11 @@ export function createWorkspaceStagedCalls(host: Host) {
 						? action.name
 						: "workspaceId" in action
 							? action.workspaceId
-							: undefined;
+							: "folderPath" in action
+								? (action.folderPath ?? "the top level")
+								: "to" in action
+									? action.to
+									: undefined;
 			const title = `${verb} “${item.name}”${destination ? ` to “${destination}”` : ""}`;
 			insertStaged(turn, call.stepId, approvalId, {
 				binding: call.binding,

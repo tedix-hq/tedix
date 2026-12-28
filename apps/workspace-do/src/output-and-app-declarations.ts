@@ -27,6 +27,31 @@ interface Outputs {
   move(input: { outputId: string; workspaceId: string }): Promise<WorkspaceFileActionResult>;
   /** Copy the current file into this workspace, with its source access requirements. */
   duplicate(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
+  /**
+   * Put a file in a folder such as "Reports/2026"; null moves it to the top level. A folder exists only while a file is in it,
+   * so this is also how to create one. list() shows each file's folderPath and whether it is pinned.
+   */
+  setFolder(input: { outputId: string; folderPath: string | null }): Promise<WorkspaceFileActionResult>;
+  /** Rename a folder and its subfolders. Into an existing folder it merges them, so it has no undo. moved counts files. */
+  renameFolder(input: { from: string; to: string }): Promise<WorkspaceFileActionResult>;
+  /** Remove a folder; its files stay and move to the top level. There is no undo, so it always asks the person. */
+  deleteFolder(input: { path: string }): Promise<WorkspaceFileActionResult>;
+  /** Pin or unpin a file in this workspace's file list. */
+  pin(input: { outputId: string; pinned: boolean }): Promise<WorkspaceFileActionResult>;
+  /**
+   * Delete an archived file and all its versions for good. Only when the person asks. It always asks the person first,
+   * needs an organization admin, and is refused while share links, review proposals, Work links or a schedule still use the file.
+   */
+  delete(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
+  /**
+   * Export the saved file. Formats: pdf, png, html; markdown or docx for documents; csv or xlsx for sheets; pptx for presentations.
+   * Give the person the returned download path as a Markdown link, for example [Report.pdf](<download>).
+   */
+  export(input: { outputId: string; format: "pdf" | "png" | "html" | "markdown" | "docx" | "csv" | "xlsx" | "pptx" }): Promise<WorkspaceFileActionResult & { download?: string }>;
+  /** Saved versions of one file, newest first, up to 50 a call; pass beforeRevision for older ones. Read-only. */
+  history(input: { outputId: string; beforeRevision?: number }): Promise<Array<{ revision: number; revisionId: string; savedAt: string; savedBy: string; note: string | null; current: boolean }>>;
+  /** The content of one saved version. To restore it, revise the file with that content and the current expectedRevision. Read-only. */
+  readRevision(input: { outputId: string; revision: number }): Promise<{ outputId: string; revision: number; content: OutputContent }>;
   /** Every output, newest first. Read-only. */
   list(options?: { kind?: OutputKind; status?: "active" | "archived" }): Promise<OutputSummary[]>;
   /** One output with its current body. Uploaded files include their text in fileText. For a longer file, continue with readFileText. Read-only. */

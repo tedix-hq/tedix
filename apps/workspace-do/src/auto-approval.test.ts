@@ -21,6 +21,13 @@ describe("file writes that apply at once", () => {
 		).toBe(false);
 	});
 
+	test("deleting a file or folder for good asks, while filing and pinning apply", () => {
+		for (const method of ["delete", "deleteFolder"])
+			expect(fileWriteAppliesAtOnce("outputs", method, [{}])).toBe(false);
+		for (const method of ["setFolder", "pin"])
+			expect(fileWriteAppliesAtOnce("outputs", method, [{}])).toBe(true);
+	});
+
 	test("a deletion requires approval even after an insertion", () => {
 		const insert = { op: "insert", index: 0 };
 		expect(

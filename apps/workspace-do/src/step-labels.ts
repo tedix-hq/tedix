@@ -148,6 +148,14 @@ export function stepLabel(
 			restore: "Restoring a file",
 			move: "Moving a file",
 			duplicate: "Duplicating a file",
+			setFolder: "Moving a file to a folder",
+			renameFolder: "Renaming a folder",
+			deleteFolder: "Removing a folder",
+			pin: "Pinning or unpinning a file",
+			delete: "Permanently deleting a file",
+			export: "Exporting a file",
+			history: "Reading version history",
+			readRevision: "Reading an earlier version",
 			list: "Listing documents and sheets",
 			get: "Reading a document or sheet",
 			viewImage: "Viewing an image",
@@ -296,7 +304,7 @@ export function stepLabel(
 				"resumeSchedule",
 				"runScheduleNow",
 			].includes(method)) ||
-		isWorkspaceFileAction(binding, method) ||
+		(isWorkspaceFileAction(binding, method) && method !== "export") ||
 		(binding === "outputs" &&
 			(method === "saveImage" || method === "generateImage")) ||
 		(binding === "apps" &&

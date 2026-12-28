@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+	OsOutputExportFormatSchema,
+	OsOutputFolderPathSchema,
+} from "./os-output-content";
+import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
@@ -26,6 +31,45 @@ export const WorkspaceFileActionSchema = z.union([
 		method: z.literal("duplicate"),
 		id,
 		title: name.optional(),
+	}),
+	z.object({
+		kind: z.literal("output"),
+		method: z.literal("setFolder"),
+		id,
+		folderPath: OsOutputFolderPathSchema.nullable(),
+	}),
+	z.object({
+		kind: z.literal("output"),
+		method: z.literal("pin"),
+		id,
+		pinned: z.boolean(),
+	}),
+	// Permanent. The chat always asks the person first.
+	z.object({ kind: z.literal("output"), method: z.literal("delete"), id }),
+	z.object({
+		kind: z.literal("output"),
+		method: z.literal("export"),
+		id,
+		format: OsOutputExportFormatSchema,
+	}),
+	// Folders belong to the workspace the chat is in.
+	z.object({
+		kind: z.literal("folder"),
+		method: z.literal("rename"),
+		from: OsOutputFolderPathSchema,
+		to: OsOutputFolderPathSchema,
+	}),
+	z.object({
+		kind: z.literal("folder"),
+		method: z.literal("delete"),
+		path: OsOutputFolderPathSchema,
+	}),
+	z.object({
+		kind: z.literal("chatFile"),
+		method: z.literal("save"),
+		resourceId: id,
+		// Filled by the chat from its own record, never by the model.
+		chat: WorkspaceChatFileLocationSchema.optional(),
 	}),
 	z.object({ kind: z.literal("app"), method: z.literal("rename"), id, name }),
 	z.object({
@@ -56,6 +100,8 @@ export const WorkspaceFileStateSchema = z.object({
 	status: z.enum(["active", "archived", "removed"]),
 	workspaceId: id,
 	revisionId: id.nullable().optional(),
+	folderPath: z.string().nullable().optional(),
+	pinned: z.boolean().optional(),
 });
 
 export type WorkspaceFileState = z.infer<typeof WorkspaceFileStateSchema>;
@@ -73,6 +119,10 @@ export type WorkspaceFileUndo = z.infer<typeof WorkspaceFileUndoSchema>;
 export interface WorkspaceFileActionResult {
 	item: WorkspaceFileState;
 	undo?: WorkspaceFileUndo;
+	/** Same-origin link to an exported file. */
+	download?: string;
+	/** How many files a folder change moved. */
+	moved?: number;
 }
 
 const scope = {

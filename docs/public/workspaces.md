@@ -212,24 +212,24 @@ workspace. Scheduled and app-started turns start from Ask every time.
 The workspace limit applies in all cases. Your role, the workspace's
 links and access to each resource still apply.
 
-| Built-in Workspace Chat action                                                                                                                                                            | Read only | Ask every time | Ask for changes | Auto                          |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------- | --------------- | ----------------------------- |
-| Read or look up workspace files, documents, sheets, slides, app code, revisions, app steps or access, Work and runs, memory, or linked sources                                            | Run       | Run            | Run             | Run                           |
-| Show a view, link to or follow Work in chat, offer a Work Item, hand the chat to a tedi, suggest moving a chat, or show a connection card                                                 | Run       | Run            | Run             | Run                           |
-| Read the first page from a new public web domain in this conversation                                                                                                                     | Run       | Ask            | Run             | Run                           |
-| Edit or create a workspace document, sheet or presentation, or create, comment on or accept a Work Item                                                                                   | Block     | Stage          | Stage           | Run                           |
-| Rename, archive, restore, move or duplicate a workspace file, rename, archive or restore an app, or rename or unlink a linked source                                                      | Block     | Stage          | Stage           | Run                           |
-| Create an app, grant it read-only access to workspace files, publish an app draft, register a disabled app schedule, run an app's write step, or write or roll back workspace memory      | Block     | Ask            | Ask             | Run                           |
-| Edit, write or restore app source in a chat draft                                                                                                                                         | Block     | Draft          | Draft           | Draft                         |
-| Delete or remove content, request a change in another organization, answer a Work request reserved for the person, save priorities the chat has not shown you, or review workspace memory | Block     | Ask            | Ask             | Ask                           |
-| Start, steer or stop a local Work run when the initiating person's access permits it                                                                                                      | Block     | Run            | Run             | Run                           |
-| Read a computer in a private workspace                                                                                                                                                    | Run       | Run            | Run             | Run                           |
-| Read a computer in a shared workspace                                                                                                                                                     | Ask       | Ask            | Ask             | Ask                           |
-| Run a recognized read-only command on your own computer in a private workspace                                                                                                            | Run       | Ask            | Run             | Run                           |
-| Make a regular computer change, open a checkout or run another non-destructive computer command                                                                                           | Block     | Ask            | Ask             | Run if machine policy permits |
-| Close a checkout or run a destructive computer command                                                                                                                                    | Block     | Ask            | Ask             | Ask                           |
-| Write to a connected account through `accounts.write`                                                                                                                                     | Block     | Ask            | Ask             | Ask                           |
-| Call a tedi tool that sends, replies, forwards, posts publicly or moves money                                                                                                             | Block     | Ask            | Ask             | Ask                           |
+| Built-in Workspace Chat action                                                                                                                                                                                                     | Read only | Ask every time | Ask for changes | Auto                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------- | --------------- | ----------------------------- |
+| Read or look up workspace files, documents, sheets, slides, app code, revisions, app steps or access, Work and runs, memory, or linked sources                                                                                     | Run       | Run            | Run             | Run                           |
+| Show a view, link to or follow Work in chat, offer a Work Item, hand the chat to a tedi, suggest moving a chat, or show a connection card                                                                                          | Run       | Run            | Run             | Run                           |
+| Read the first page from a new public web domain in this conversation                                                                                                                                                              | Run       | Ask            | Run             | Run                           |
+| Edit or create a workspace document, sheet or presentation, or create, comment on or accept a Work Item                                                                                                                            | Block     | Stage          | Stage           | Run                           |
+| Rename, archive, restore, move, duplicate, pin or file a workspace file, rename a folder, save a chat attachment, rename, archive or restore an app, or rename or unlink a linked source                                           | Block     | Stage          | Stage           | Run                           |
+| Create an app, grant it read-only access to workspace files, publish an app draft, register a disabled app schedule, run an app's write step, or write or roll back workspace memory                                               | Block     | Ask            | Ask             | Run                           |
+| Edit, write or restore app source in a chat draft                                                                                                                                                                                  | Block     | Draft          | Draft           | Draft                         |
+| Delete or remove content, delete a file for good, remove a folder, request a change in another organization, answer a Work request reserved for the person, save priorities the chat has not shown you, or review workspace memory | Block     | Ask            | Ask             | Ask                           |
+| Start, steer or stop a local Work run when the initiating person's access permits it                                                                                                                                               | Block     | Run            | Run             | Run                           |
+| Read a computer in a private workspace                                                                                                                                                                                             | Run       | Run            | Run             | Run                           |
+| Read a computer in a shared workspace                                                                                                                                                                                              | Ask       | Ask            | Ask             | Ask                           |
+| Run a recognized read-only command on your own computer in a private workspace                                                                                                                                                     | Run       | Ask            | Run             | Run                           |
+| Make a regular computer change, open a checkout or run another non-destructive computer command                                                                                                                                    | Block     | Ask            | Ask             | Run if machine policy permits |
+| Close a checkout or run a destructive computer command                                                                                                                                                                             | Block     | Ask            | Ask             | Ask                           |
+| Write to a connected account through `accounts.write`                                                                                                                                                                              | Block     | Ask            | Ask             | Ask                           |
+| Call a tedi tool that sends, replies, forwards, posts publicly or moves money                                                                                                                                                      | Block     | Ask            | Ask             | Ask                           |
 
 Opening a live terminal counts as a regular computer change. A tedi that has a
 **Live terminals** grant from the computer's owner opens one without asking in
@@ -246,14 +246,16 @@ completes sign-in or consent.
 The built-in tool groups and methods are:
 
 - `outputs` lists, gets, reads or searches text, creates and revises files,
-  and renames, archives, restores, moves or duplicates them. `documents`,
+  renames, archives, restores, moves, duplicates, pins and files them in
+  folders, lists and reads earlier versions, exports, and deletes an archived
+  file for good. `documents`,
   `sheets` and `presentations` each read, replace and edit their content.
 - `apps` lists apps, exposes code, file search, versions, access and
   available operations, runs read and write operations, creates apps and
   grants file reads, writes or restores draft source, publishes drafts,
   registers schedules, and renames, archives and restores apps.
 - `resources` lists and proposes connections, lists and reads Drive files,
-  and renames or unlinks sources. `accounts` lists and describes linked
+  saves a chat attachment to Files, and renames or unlinks sources. `accounts` lists and describes linked
   accounts and runs the available read and write tools. Account access rules
   can also hold a read.
 - `work` lists items, projects, runs and requests, reads item and run

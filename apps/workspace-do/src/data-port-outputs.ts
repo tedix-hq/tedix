@@ -7,6 +7,7 @@ import {
 	createOsOutputRevision,
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
+	listOsOutputRevisions,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { CallNotApplied, parseInput } from "./call-failure";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
@@ -26,7 +27,7 @@ import {
 	type OsOutputContentInput,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
-import type { OutputDetail, OutputSummary } from "./data-port";
+import type { OutputDetail, OutputSummary, OutputVersion } from "./data-port";
 import {
 	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
 	WorkspaceFileTextSchema,
@@ -108,6 +109,8 @@ function outputSummary(
 		revision: revision?.revision ?? 0,
 		revisionId: row.currentRevisionId,
 		updatedAt: row.updatedAt,
+		folderPath: row.folderPath ?? null,
+		pinned: Boolean(row.pinnedAt),
 	};
 }
 
@@ -260,6 +263,31 @@ export async function getOutput(
 			totalMs: Math.round(performance.now() - started),
 		});
 	return result;
+}
+
+export async function listOutputVersions(
+	host: OutputHost,
+	outputId: string,
+	beforeRevision?: number,
+): Promise<OutputVersion[] | null> {
+	const located = await locateOutput(host, outputId);
+	if (!located || !canReadOutput(located.revision)) return null;
+	const rows = await listOsOutputRevisions(
+		host.deps.tenant,
+		{ organizationId: host.deps.organizationId, outputId },
+		{ beforeRevision },
+	);
+	// A version built from other sources needs the API's source checks.
+	return rows
+		.filter((row) => canReadOutput({ ...row, content: "" }))
+		.map((row) => ({
+			revision: row.revision,
+			revisionId: row.id,
+			savedAt: row.createdAt,
+			savedBy: row.createdByKind,
+			note: row.note ?? null,
+			current: row.id === located.row.currentRevisionId,
+		}));
 }
 
 /** Read the pinned base of a staged change. */

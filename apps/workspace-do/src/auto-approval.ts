@@ -5,7 +5,10 @@
  * Work and anything outside the workspace's own files waits for a person.
  */
 import { removesContent } from "./approval-modes";
-import { isWorkspaceFileAction } from "./file-actions";
+import {
+	isIrreversibleFileAction,
+	isWorkspaceFileAction,
+} from "./file-actions";
 
 /** The exact binding methods that apply at once. */
 const FILE_WRITES: Record<string, readonly string[]> = {
@@ -49,7 +52,8 @@ export function fileWriteAppliesAtOnce(
 	/** `destructive`: anything beyond a bounded write to one file. */
 	options: { destructive?: boolean } = {},
 ): boolean {
-	if (options.destructive) return false;
+	if (options.destructive || isIrreversibleFileAction(binding, method))
+		return false;
 	if (removesContent(args)) return false;
 	return (
 		isWorkspaceFileAction(binding, method) ||

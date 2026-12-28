@@ -68,6 +68,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 		rename: fileAction("resources", "rename"),
 		remove: fileAction("resources", "remove"),
 		setWorkspaceIcon: fileAction("resources", "setWorkspaceIcon"),
+		saveChatFile: fileAction("resources", "saveChatFile"),
 		list: () => data.listResources(),
 		listDriveFiles: (args: DriveArgs<"list">) =>
 			readDrive({ operation: "list", args }),
@@ -238,6 +239,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 			rename: fileActionWrite,
 			remove: fileActionWrite,
 			setWorkspaceIcon: fileActionWrite,
+			saveChatFile: fileActionWrite,
 			list: { riskTier: "read", blastRadius: "none" },
 			listDriveFiles: { riskTier: "read", blastRadius: "none" },
 			readDriveFile: { riskTier: "read", blastRadius: "none" },

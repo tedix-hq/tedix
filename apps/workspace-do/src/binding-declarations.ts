@@ -8,6 +8,7 @@ type OutputKind = "document" | "sheet" | "presentation" | "video";
 interface OutputSummary {
   id: string; kind: OutputKind; title: string; status: "active" | "archived";
   revision: number; revisionId: string | null; updatedAt: string;
+  folderPath: string | null; pinned: boolean;
 }
 /** In Auto these actions apply at once; the asking modes stage them for review, and Read only refuses. */
 interface WorkspaceFileActionResult {

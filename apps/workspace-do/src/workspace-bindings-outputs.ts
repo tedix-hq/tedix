@@ -20,6 +20,7 @@ import type {
 	WorkspaceBindingContext,
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
+import { withChatLocation } from "./file-actions";
 
 export function workspaceOutputBindingDeps(
 	host: WorkspaceBindingHost,
@@ -123,7 +124,12 @@ export function workspaceOutputBindingDeps(
 							phase: "apply",
 							userId: accountActor.id,
 							turnId: turn.turnId,
-							action,
+							action: withChatLocation(
+								action,
+								turn.conversationId,
+								(conversationId, resourceId) =>
+									host.events.chatFileSequence(conversationId, resourceId),
+							),
 							expected: fileActionExpected,
 						})
 				: undefined,

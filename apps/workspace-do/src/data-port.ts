@@ -33,6 +33,17 @@ export interface OutputSummary {
 	revision: number;
 	revisionId: string | null;
 	updatedAt: string;
+	folderPath: string | null;
+	pinned: boolean;
+}
+
+export interface OutputVersion {
+	revision: number;
+	revisionId: string;
+	savedAt: string;
+	savedBy: string;
+	note: string | null;
+	current: boolean;
 }
 
 export interface OutputDetail extends OutputSummary {
@@ -409,6 +420,16 @@ export interface WorkspaceDataPort {
 		status?: OutputSummary["status"];
 	}): Promise<OutputSummary[]>;
 	getOutput(outputId: string): Promise<OutputDetail | null>;
+	/** The content of one saved version; null when it cannot be read. */
+	readStagedOutputBase(
+		outputId: string,
+		revision: number,
+	): Promise<OsOutputContent | null>;
+	/** Saved versions, newest first; null when the file cannot be read. */
+	listOutputVersions(
+		outputId: string,
+		beforeRevision?: number,
+	): Promise<OutputVersion[] | null>;
 	/** A readable file's title, without loading its content. */
 	outputTitle(outputId: string): Promise<string | null>;
 	/**

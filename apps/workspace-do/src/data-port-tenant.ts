@@ -56,6 +56,7 @@ import type { OutputBodyBucket } from "./data-port-outputs";
 import {
 	readFileText,
 	listOutputs,
+	listOutputVersions,
 	getOutput,
 	outputTitle,
 	readStagedOutputBase,
@@ -215,6 +216,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		status?: OutputSummary["status"];
 	}): Promise<OutputSummary[]> {
 		return listOutputs(this.host, options);
+	}
+
+	async listOutputVersions(outputId: string, beforeRevision?: number) {
+		return listOutputVersions(this.host, outputId, beforeRevision);
 	}
 
 	async getOutput(outputId: string): Promise<OutputDetail | null> {

@@ -46,6 +46,8 @@ interface Resources {
   remove(input: { resourceId: string }): Promise<WorkspaceFileActionResult>;
   /** Set this workspace's icon from an image the person attached to this chat (PNG, JPEG, WebP or SVG, 1 MB at most). resourceId is the attachment's ID. The result's item is the workspace. */
   setWorkspaceIcon(input: { resourceId: string }): Promise<WorkspaceFileActionResult>;
+  /** Only when the person asks: save a file they attached to this chat to the workspace's Files. resourceId is the attachment's ID, which becomes the file's outputId. */
+  saveChatFile(input: { resourceId: string }): Promise<WorkspaceFileActionResult>;
   /** Unlinked accounts visible to the sending person. Never needs approval; no credentials or other people's personal accounts. null status means unknown. */
   available(): Promise<AvailableConnection[]>;
   /** One card with all relevant connection ids preselected. Changes nothing until the person selects Add to workspace. */

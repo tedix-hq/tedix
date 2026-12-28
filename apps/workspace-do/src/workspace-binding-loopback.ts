@@ -265,6 +265,38 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 		return this.#call("remove", args);
 	}
 
+	setFolder(...args: unknown[]) {
+		return this.#call("setFolder", args);
+	}
+
+	renameFolder(...args: unknown[]) {
+		return this.#call("renameFolder", args);
+	}
+
+	deleteFolder(...args: unknown[]) {
+		return this.#call("deleteFolder", args);
+	}
+
+	pin(...args: unknown[]) {
+		return this.#call("pin", args);
+	}
+
+	delete(...args: unknown[]) {
+		return this.#call("delete", args);
+	}
+
+	export(...args: unknown[]) {
+		return this.#call("export", args);
+	}
+
+	readRevision(...args: unknown[]) {
+		return this.#call("readRevision", args);
+	}
+
+	saveChatFile(...args: unknown[]) {
+		return this.#call("saveChatFile", args);
+	}
+
 	setWorkspaceIcon(...args: unknown[]) {
 		return this.#call("setWorkspaceIcon", args);
 	}
