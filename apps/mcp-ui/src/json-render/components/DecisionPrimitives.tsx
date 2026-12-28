@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@tedix/widget-ui/badge";
 import { safeLinkHref } from "@tedix/widget-ui/safe-url";
 
@@ -93,6 +93,34 @@ export function SwipeStackComponent({
 	label?: string | null;
 }) {
 	const rail = useRef<HTMLDivElement>(null);
+	const [canGoBack, setCanGoBack] = useState(false);
+	const [canGoForward, setCanGoForward] = useState(false);
+	useEffect(() => {
+		const element = rail.current;
+		if (!element) return;
+		const updateDirections = () => {
+			const end = element.scrollWidth - element.clientWidth;
+			// Fractional widths can leave the rail just short of either end.
+			setCanGoBack(element.scrollLeft > 1);
+			setCanGoForward(element.scrollLeft < end - 1);
+		};
+		const sizes = new ResizeObserver(updateDirections);
+		const observeCards = () => {
+			sizes.disconnect();
+			sizes.observe(element);
+			for (const card of element.children) sizes.observe(card);
+			updateDirections();
+		};
+		const cards = new MutationObserver(observeCards);
+		cards.observe(element, { childList: true });
+		element.addEventListener("scroll", updateDirections, { passive: true });
+		observeCards();
+		return () => {
+			sizes.disconnect();
+			cards.disconnect();
+			element.removeEventListener("scroll", updateDirections);
+		};
+	}, []);
 	const move = (direction: number) => {
 		const element = rail.current;
 		if (element)
@@ -106,15 +134,24 @@ export function SwipeStackComponent({
 			aria-label={label ?? "Cards"}
 			className="w-full min-w-0 max-w-full space-y-3"
 		>
+			{/* aria-disabled keeps keyboard focus on a button that reaches an end. */}
 			<div className="flex justify-between gap-3">
 				<button
 					type="button"
-					onClick={() => move(-1)}
+					onClick={() => canGoBack && move(-1)}
+					aria-disabled={!canGoBack}
 					aria-label="Previous card"
+					className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
 				>
 					← Previous
 				</button>
-				<button type="button" onClick={() => move(1)} aria-label="Next card">
+				<button
+					type="button"
+					onClick={() => canGoForward && move(1)}
+					aria-disabled={!canGoForward}
+					aria-label="Next card"
+					className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+				>
 					Next →
 				</button>
 			</div>
