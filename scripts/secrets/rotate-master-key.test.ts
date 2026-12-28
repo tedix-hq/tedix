@@ -11,7 +11,7 @@ const oldKey = generateMasterKey();
 const lostKey = generateMasterKey();
 const keys = [newKey, oldKey];
 
-let stopPostgres: (() => void) | undefined;
+let stopPostgres: (() => Promise<void>) | undefined;
 let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 let client: SQL;
 const query: CoreQuery = async (text, params = []) => [
@@ -26,7 +26,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	await client?.close();
 	await fixture?.close();
-	stopPostgres?.();
+	await stopPostgres?.();
 });
 
 const saltOf = (column: string) =>

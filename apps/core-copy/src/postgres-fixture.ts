@@ -1,8 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-	startLocalPostgres,
-	type LocalPostgres,
-} from "@tedix/db/test/local-postgres";
+import setupTestPostgres from "@tedix/db/test/postgres-global-setup";
 import {
 	createIsolatedDatabase,
 	migratedTemplate,
@@ -20,20 +16,14 @@ export interface CopyPostgresFixture {
 }
 
 export function copyPostgresServer() {
-	let server: Promise<LocalPostgres> | undefined;
+	let server: ReturnType<typeof setupTestPostgres> | undefined;
 	return {
 		async withPg<T>(
 			run: (engine: CopyPostgresFixture) => Promise<T>,
 			schema: "empty" | "migrated" = "empty",
 		): Promise<T> {
-			const url = process.env.TEST_POSTGRES_URL
-				? testPostgresUrl()
-				: (
-						await (server ??= startLocalPostgres({
-							container: `tedix-copy-test-${randomUUID()}`,
-							settings: ["fsync=off"],
-						}))
-					).url;
+			await (server ??= setupTestPostgres());
+			const url = testPostgresUrl();
 			const database = await createIsolatedDatabase(
 				url,
 				schema === "migrated" ? await migratedTemplate(url) : undefined,
@@ -60,8 +50,8 @@ export function copyPostgresServer() {
 			}
 		},
 		async close() {
-			const local = await server?.catch(() => undefined);
-			local?.stop({ remove: true });
+			const stop = await server?.catch(() => undefined);
+			await stop?.();
 		},
 	};
 }

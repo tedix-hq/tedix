@@ -1697,7 +1697,8 @@ describe("machines", () => {
 			const asked = refuses(ask(racing), "CONFLICT");
 			await vi.waitFor(async () => {
 				const { rows } = await settling.engine.query(
-					"SELECT 1 FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()",
+					// Other test runs share the server: look in this database only.
+					"SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND a.datname = current_database() AND l.pid <> pg_backend_pid()",
 				);
 				expect(rows).not.toEqual([]);
 			});

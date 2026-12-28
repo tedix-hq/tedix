@@ -34,7 +34,7 @@ const originalFetch = globalThis.fetch;
 let calls: Request[] = [];
 let pending: Promise<unknown>[] = [];
 let database: Awaited<ReturnType<typeof createMigratedPostgres>>;
-let stopPostgres: (() => void) | undefined;
+let stopPostgres: (() => Promise<void>) | undefined;
 beforeAll(async () => {
 	stopPostgres = await setupTestPostgres();
 	database = await createMigratedPostgres();

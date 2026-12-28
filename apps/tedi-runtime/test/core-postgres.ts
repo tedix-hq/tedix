@@ -12,12 +12,12 @@ export async function runtimeCorePostgres() {
 				try {
 					await fixture.close();
 				} finally {
-					stop();
+					await stop();
 				}
 			},
 		};
 	} catch (error) {
-		stop();
+		await stop();
 		throw error;
 	}
 }

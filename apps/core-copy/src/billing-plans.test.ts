@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { billingPlanVersions } from "@tedix/db/schema/billing";
-import {
-	startLocalPostgres,
-	type LocalPostgres,
-} from "@tedix/db/test/local-postgres";
+import setupTestPostgres from "@tedix/db/test/postgres-global-setup";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	createIsolatedDatabase,
@@ -16,19 +13,16 @@ import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { publishBillingPlans } from "./billing-plans.ts";
 import type { Env } from "./env.ts";
 
-let server: LocalPostgres | undefined;
+let stopServer: (() => Promise<void>) | undefined;
 let serverUrl: string;
 let template: string;
 
 beforeAll(async () => {
-	if (!process.env.TEST_POSTGRES_URL)
-		server = await startLocalPostgres({
-			container: `tedix-billing-plans-${process.pid}`,
-		});
-	serverUrl = server?.url ?? testPostgresUrl();
+	stopServer = await setupTestPostgres();
+	serverUrl = testPostgresUrl();
 	template = await migratedTemplate(serverUrl);
-}, 120_000);
-afterAll(() => server?.stop({ remove: true }));
+}, 240_000);
+afterAll(() => stopServer?.());
 
 type Publish = (body: object, gitSha?: string) => Promise<Response>;
 

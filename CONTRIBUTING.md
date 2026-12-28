@@ -208,7 +208,7 @@ push still runs its checks; other pushes wait without running gates.
 `bun run test:ci` runs the full suite, including a Chromium browser test in
 `apps/os` and code-search tests that run [ripgrep](https://github.com/BurntSushi/ripgrep)
 (`rg` on your `PATH`). Database tests in `packages/db` and `apps/core-copy`
-start a disposable PostgreSQL 17 server in Docker, so Docker must be running;
+share a disposable PostgreSQL 17 server in Docker, so Docker must be running;
 set `TEST_POSTGRES_URL` to a loopback server to use your own instead.
 Install the browser once:
 

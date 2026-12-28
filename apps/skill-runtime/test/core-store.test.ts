@@ -104,7 +104,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 	let db: DbClient;
 	let postgresEngine: PostgresTestEngine;
 	let close: () => void | Promise<void>;
-	let stopPostgres: (() => void) | undefined;
+	let stopPostgres: (() => Promise<void>) | undefined;
 	beforeAll(async () => {
 		stopPostgres = await setupTestPostgres();
 		const fixture = await createMigratedPostgres();
@@ -147,7 +147,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 		try {
 			await close?.();
 		} finally {
-			stopPostgres?.();
+			await stopPostgres?.();
 		}
 	});
 

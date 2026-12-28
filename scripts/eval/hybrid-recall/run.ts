@@ -22,7 +22,7 @@ function legacyRecallScore(fact: MemoryFact, query: string): number {
 }
 
 const stopPostgres = await setupTestPostgres();
-using server = { [Symbol.dispose]: stopPostgres };
+await using server = { [Symbol.asyncDispose]: stopPostgres };
 const store = await createMigratedPostgres();
 await using postgres = { ...store, [Symbol.asyncDispose]: store.close };
 const { db, engine } = postgres;

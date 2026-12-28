@@ -3,29 +3,23 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import postgres from "postgres";
+import setupTestPostgres from "@tedix/db/test/postgres-global-setup";
 import {
-	startLocalPostgres,
-	type LocalPostgres,
-} from "@tedix/db/test/local-postgres";
-import { createIsolatedDatabase } from "@tedix/db/test/test-postgres";
+	createIsolatedDatabase,
+	testPostgresUrl,
+} from "@tedix/db/test/test-postgres";
 import { applySchema } from "./schema-apply.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "./schema-rollout.ts";
 
-// Real Postgres: TEST_POSTGRES_URL, or a disposable Docker server for this file.
-let server: LocalPostgres | null = null;
+// Real Postgres: TEST_POSTGRES_URL, or the computer's shared test server.
+let stopServer: (() => Promise<void>) | undefined;
 let serverUrl: string;
 beforeAll(async () => {
-	if (process.env.TEST_POSTGRES_URL) serverUrl = process.env.TEST_POSTGRES_URL;
-	else {
-		server = await startLocalPostgres({
-			container: `tedix-core-copy-test-${process.pid}`,
-			settings: ["fsync=off"],
-		});
-		serverUrl = server.url;
-	}
-}, 120_000);
-afterAll(() => server?.stop({ remove: true }));
+	stopServer = await setupTestPostgres();
+	serverUrl = testPostgresUrl();
+}, 240_000);
+afterAll(() => stopServer?.());
 
 async function withDatabase(
 	run: (

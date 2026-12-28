@@ -47,10 +47,10 @@ END $$;`);
 		project.provide("coreDatabaseUrl", database.url);
 		return async () => {
 			await database.drop();
-			stop();
+			await stop();
 		};
 	} catch (error) {
-		stop();
+		await stop();
 		throw error;
 	}
 }

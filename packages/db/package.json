@@ -32,6 +32,7 @@
 		"./schema-pg/core": "./src/schema-pg/core.ts",
 		"./schema-pg/retention-partitions": "./src/schema-pg/retention-partitions.ts",
 		"./test/local-postgres": "./src/test/local-postgres.ts",
+		"./test/postgres-global-setup": "./src/test/postgres-global-setup.ts",
 		"./test/test-postgres": "./src/test/test-postgres.ts",
 		"./test/sign-in-identity": "./src/test/sign-in-identity.ts",
 		"./test/worker-postgres": "./src/test/worker-postgres.ts",

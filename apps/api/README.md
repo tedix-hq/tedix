@@ -97,8 +97,8 @@ Install workspace dependencies from the repository root with
 `bun install --frozen-lockfile`. Default development uses isolated local state
 and omits remote-only capabilities.
 
-The API's `postgres` test project and `bun run eval:filing` start a disposable PostgreSQL 17
-server in Docker and apply the core migrations. Set `TEST_POSTGRES_URL` to
+The API's `postgres` test project and `bun run eval:filing` use a disposable PostgreSQL 17
+server in Docker, shared by the test runs on this computer, and apply the core migrations. Set `TEST_POSTGRES_URL` to
 a loopback test server with permission to create databases to reuse that
 server instead. Durable Object and dedicated D1 fixtures still use SQLite.
 

@@ -136,7 +136,9 @@ export async function createIsolatedDatabase(
 	template = "template0",
 	locale?: string,
 ): Promise<{ url: string; name: string; drop: () => Promise<void> }> {
-	const name = `tedix_test_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+	// The shared server drops a gone owner's databases by this number.
+	const owner = process.env.TEDIX_TEST_OWNER;
+	const name = `tedix_test_${owner ? `o${owner}_` : ""}${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 	const sql = maintenanceSession(serverUrl);
 	for (let attempt = 0; ; attempt++) {
 		try {

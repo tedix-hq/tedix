@@ -19,7 +19,7 @@ import { runFilingCase } from "./harness";
 import { summarizeFilingArm } from "./measure";
 
 const stopPostgres = await setupTestPostgres();
-using postgres = { [Symbol.dispose]: stopPostgres };
+await using postgres = { [Symbol.asyncDispose]: stopPostgres };
 const outcomes: Awaited<ReturnType<typeof runFilingCase>> = [];
 for (const test of FILING_CASES) outcomes.push(...(await runFilingCase(test)));
 const arm = (name: "baseline" | "candidate") =>

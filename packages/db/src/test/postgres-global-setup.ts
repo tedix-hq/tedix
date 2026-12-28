@@ -1,35 +1,33 @@
-import { randomBytes } from "node:crypto";
-import { startLocalPostgres } from "./local-postgres";
+import { startTestPostgres, TEST_OWNER_ENV } from "./shared-test-postgres";
 import { migratedTemplate } from "./test-postgres";
 
 /**
- * One disposable Postgres server per test run, unless TEST_POSTGRES_URL names
- * one already. Every fixture copies the migrated template into a database of
- * its own; the server and all its data are removed when the run ends.
+ * Points this test run at the computer's shared throwaway Postgres server,
+ * unless TEST_POSTGRES_URL names one already. Every fixture copies the migrated
+ * template into a database of its own. A run that ends, or is killed, lets go
+ * of the server; see `shared-test-postgres.ts`.
  */
-export default async function setupTestPostgres(): Promise<() => void> {
+export default async function setupTestPostgres(): Promise<
+	() => Promise<void>
+> {
 	const server = process.env.TEST_POSTGRES_URL
 		? null
-		: await startLocalPostgres({
-				container: `tedix-test-pg-${process.pid}-${randomBytes(3).toString("hex")}`,
-				settings: [
-					"max_connections=400",
-					"fsync=off",
-					"synchronous_commit=off",
-					"full_page_writes=off",
-				],
-			});
-	if (server) process.env.TEST_POSTGRES_URL = server.url;
-	const stop = () => {
+		: await startTestPostgres();
+	if (server) {
+		process.env.TEST_POSTGRES_URL = server.url;
+		process.env[TEST_OWNER_ENV] = String(server.owner);
+	}
+	const stop = async () => {
 		if (!server) return;
 		delete process.env.TEST_POSTGRES_URL;
-		server.stop({ remove: true });
+		delete process.env[TEST_OWNER_ENV];
+		await server.stop();
 	};
 	try {
 		await migratedTemplate();
 		return stop;
 	} catch (error) {
-		stop();
+		await stop();
 		throw error;
 	}
 }

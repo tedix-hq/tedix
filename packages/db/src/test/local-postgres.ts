@@ -24,7 +24,7 @@ export interface LocalPostgresOptions {
 	settings?: string[];
 }
 
-function docker(args: string[]) {
+export function docker(args: string[]) {
 	return spawnSync("docker", args, { encoding: "utf8", timeout: 120_000 });
 }
 
@@ -49,7 +49,7 @@ export function freeLoopbackPort(): Promise<number> {
 	});
 }
 
-function publishedPort(container: string): number | null {
+export function publishedPort(container: string): number | null {
 	const result = docker(["port", container, "5432/tcp"]);
 	const port = Number(result.stdout?.trim().split("\n")[0]?.split(":").pop());
 	return result.status === 0 && Number.isInteger(port) && port > 0

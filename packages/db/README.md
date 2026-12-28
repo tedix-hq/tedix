@@ -215,9 +215,11 @@ Test fixtures apply the entire generated Postgres migration before seeding
 parents, so foreign keys remain enabled.
 
 Postgres tests run against a real PostgreSQL 17 server. The `packages/db`
-Vitest global setup starts a disposable one in Docker on a loopback port,
-builds one template database with every `drizzle-pg/` migration, and removes
-the server when the run ends. `createMigratedPostgres()` copies that
+Vitest global setup starts a disposable one in Docker on a loopback port, or
+joins the one another test run on this computer already started, and builds
+one template database with every `drizzle-pg/` migration. The server removes
+itself about 90 seconds after its last test process ends, also when that
+process was killed. `createMigratedPostgres()` copies that
 template into a database of its own for each fixture, so parallel files and
 parallel suites never share rows; its `engine` runs raw SQL on the same
 session as `db`. Docker (Docker Desktop, OrbStack or Colima, running) is the
