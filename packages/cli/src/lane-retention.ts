@@ -65,8 +65,6 @@ export async function runRetention({
 		rotatedBytes: 0,
 		archivesDeleted: 0,
 		archivesBytes: 0,
-		restoreDependenciesCompacted: 0,
-		unverifiedBackupDependencies: 0,
 		restorePointsBytes: 0,
 		dependencyCachePruned: 0,
 		dependencyCacheBytes: 0,
@@ -231,8 +229,6 @@ export async function runRetention({
 			inUseCheckout,
 			takeItem,
 		});
-		await pruner.compactRestorePoints(progress, reportEntryError);
-		if (outOfTime()) return;
 		if (report.pressure && pressureFree() < report.pressure.target)
 			await cachePass("pressure-seeds");
 		if (outOfTime() || mode === "cache-only") return;

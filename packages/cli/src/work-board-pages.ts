@@ -88,18 +88,13 @@ export async function listBoardPage(
 			? "resolve"
 			: "board");
 	const tool = `${namespace}.list_work_item_cli_rows`;
-	const request = { ...filters, view };
-	let call = await boardCall(ctx, tool, {
-		...request,
+	const call = await boardCall(ctx, tool, {
+		...filters,
+		view,
 		...(includeReadinessReasons && !args.offset
 			? { includeReadinessReasons }
 			: {}),
 	});
-	if (
-		call.error &&
-		/does not accept [^.]*\bincludeReadinessReasons\b/.test(call.error.message)
-	)
-		call = await boardCall(ctx, tool, request);
 	if (call.error) return call;
 	if (
 		!isRecord(call.value) ||

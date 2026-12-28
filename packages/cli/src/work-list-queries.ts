@@ -111,22 +111,6 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	} else {
 		call = await listWorkItems(ctx, base);
 	}
-	// A server from before list readiness refuses the field; list without it.
-	if (
-		call.error &&
-		base.readiness === undefined &&
-		call.error.message.includes("does not accept includeReadiness")
-	) {
-		delete base.includeReadiness;
-		delete base.includeReadinessReasons;
-		call = mine
-			? await listBoard(
-					ctx,
-					identityBoundCallable(as!, "work.list_work_items", "list_work_items"),
-					{ ...base, mine: true },
-				)
-			: await listWorkItems(ctx, base);
-	}
 
 	if (call.error) {
 		return fail(

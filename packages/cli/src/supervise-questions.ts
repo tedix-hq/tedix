@@ -147,7 +147,8 @@ export function localSessions(
 			nativeSession.toLowerCase() !== session
 		)
 			continue;
-		// OpenCode ids are case sensitive. Old folded records cannot safely resume.
+		// OpenCode ids are case sensitive. A record without the exact id, written
+		// when the hook's environment named another session, cannot safely resume.
 		if (
 			localSessionTraits(host).requiresNativeSession &&
 			!record?.nativeSession

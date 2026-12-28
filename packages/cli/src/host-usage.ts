@@ -5,7 +5,7 @@ export const storageUsage = `Show what Tedix uses on disk, or reclaim it now
   tedix storage --full       Walk everything and count shared APFS extents once (slow)
   tedix storage clean        Run compaction, expiry and log rotation now
   tedix storage clean --dry-run   Report what clean would reclaim, change nothing
-  tedix storage clean --cache-only   Clean dependency caches and verified backup dependencies only
+  tedix storage clean --cache-only   Clean dependency caches and restore points only
 
 Disk use counts allocated blocks. By default regenerable folders
 (node_modules, dist, build, …) are counted but not walked, APFS clones count
@@ -29,9 +29,9 @@ diagnostics after 7 days. Unique restore points, dirty worktrees, active
 processes and live Attempts are protected. Logs rotate at 10 MiB with 10 backups.
 
 Below the low free-space watermark (100 GB by default), cleanup works toward
-the high watermark (125 GiB by default). It removes cache entries and verified
-backup dependencies first, then regenerable files in quiet deferred runs
-and eligible settled checkouts (oldest first).
+the high watermark (125 GiB by default). It removes cache entries first, then
+regenerable files in quiet deferred runs and eligible settled checkouts
+(oldest first).
 Installed dependencies kept for the next run are not removed to reach a higher
 target of your own: spare copies go only below 100 GB free, and the base copy
 only below 50 GB. A bounded preflight can remove one cache entry; the supervisor repeats

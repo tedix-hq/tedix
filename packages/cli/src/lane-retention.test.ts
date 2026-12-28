@@ -237,50 +237,6 @@ test("a time-limited cache preview reports that its estimate is partial", async 
 	expect(existsSync(path)).toBe(true);
 });
 
-test.skipIf(process.platform !== "darwin")(
-	"legacy backups without Git metadata are compacted only if they match the identified seed",
-	async () => {
-		const configDir = configFixture();
-		const points = join(configDir, "restore-points");
-		const makeBackup = (name: string) => {
-			const path = join(points, name);
-			mkdirSync(join(path, "node_modules"), { recursive: true });
-			writeFileSync(join(path, "package.json"), "{}");
-			writeFileSync(join(path, "bun.lock"), "same lock\n");
-			return path;
-		};
-		const matching = makeBackup(`${RUN}-repo`);
-		const changed = makeBackup(`${RUN}-repo-2`);
-		const lockfile = join(matching, "bun.lock");
-		writeFileSync(join(matching, "node_modules", "module.js"), "same");
-		writeFileSync(join(changed, "node_modules", "module.js"), "edit");
-		const key = dependencySeedKey("", lockfile);
-		const seed = join(dependencySeedsDir(configDir), key);
-		mkdirSync(seed, { recursive: true });
-		cpSync(join(matching, "node_modules"), join(seed, "node_modules"), {
-			recursive: true,
-			preserveTimestamps: true,
-		});
-		// Make content, not the differing mtimes, the decisive test.
-		const stamp = new Date(Date.now() - DAY);
-		for (const base of [matching, changed, seed]) {
-			utimesSync(join(base, "node_modules", "module.js"), stamp, stamp);
-			utimesSync(join(base, "node_modules"), stamp, stamp);
-		}
-		const report = await runRetention({
-			configDir,
-			mode: "cache-only",
-			freeDiskBytes: ampleDisk,
-		});
-		expect(report.restoreDependenciesCompacted).toBe(1);
-		expect(report.unverifiedBackupDependencies).toBe(1);
-		expect(existsSync(join(matching, "node_modules"))).toBe(false);
-		expect(
-			readFileSync(join(changed, "node_modules", "module.js"), "utf8"),
-		).toBe("edit");
-	},
-);
-
 test("capServiceLogs rotates an oversized desktop supervisor log", () => {
 	const configDir = configFixture();
 	const cap = 1024;
@@ -1167,25 +1123,6 @@ describe("runRetention expiry", () => {
 		expect(
 			readFileSync(join(restored, "..", "..", "build", "unique.txt"), "utf8"),
 		).toBe("not ignored");
-
-		// Older versions copied ignored dependencies into nested checkout backups.
-		const legacy = join(restored, "node_modules");
-		mkdirSync(legacy);
-		writeFileSync(join(legacy, "old-dependency"), "generated");
-		const dry = await runRetention({
-			env: envOf(f),
-			mode: "cache-only",
-			apply: false,
-		});
-		expect(dry.restoreDependenciesCompacted).toBe(1);
-		expect(existsSync(legacy)).toBe(true);
-		const applied = await runRetention({ env: envOf(f), mode: "cache-only" });
-		expect(applied.restoreDependenciesCompacted).toBe(1);
-		expect(existsSync(legacy)).toBe(false);
-		expect(git(restored, ["show", ":dist/work.txt"])).toBe("staged");
-		expect(readFileSync(join(restored, "dist", "work.txt"), "utf8")).toBe(
-			"unstaged",
-		);
 	});
 
 	test("a settled run expires after 14 days and keeps unique restore points past the window", async () => {

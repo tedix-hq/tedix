@@ -14,14 +14,7 @@ type RoutingHold = {
 	retryAt: number;
 	noted: boolean;
 	moveRefused?: boolean;
-	/** Legacy refusal flags persisted by older runners. */
-	fenced?: boolean;
-	state?: string;
 };
-
-export function isMoveRefused(hold: RoutingHold | undefined) {
-	return hold?.moveRefused || hold?.fenced || hold?.state !== undefined;
-}
 
 type HoldHost = {
 	directory: string;
@@ -70,13 +63,13 @@ export class RoutingHolds {
 			failures,
 			retryAt,
 			noted: previous?.noted ?? false,
-			...((refused || isMoveRefused(previous)) && { moveRefused: true }),
+			...((refused || previous?.moveRefused) && { moveRefused: true }),
 		};
 		const holds = this.holds!;
 		holds.delete(key);
 		holds.set(key, hold);
 		if (holds.size > 1000) {
-			const oldestRetry = [...holds].find(([, entry]) => !isMoveRefused(entry));
+			const oldestRetry = [...holds].find(([, entry]) => !entry.moveRefused);
 			if (oldestRetry) holds.delete(oldestRetry[0]);
 		}
 		const prefix = `Routing hold for revision ${item.version}.`;

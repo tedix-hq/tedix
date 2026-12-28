@@ -179,7 +179,7 @@ export async function retrySlowOnce<T>(
 }
 
 /** Every project and the folder it is rooted in. */
-export async function listT3Projects() {
+async function listT3Projects() {
 	return z
 		.object({
 			snapshot: z.object({

@@ -222,8 +222,6 @@ export function fixture({
 			list: async () => [],
 			archive: async () => false,
 			delete: async () => {},
-			listProjects: async () => [],
-			removeProject: async () => {},
 		},
 		cleanup: (_source, destination) => {
 			control.cleanups++;

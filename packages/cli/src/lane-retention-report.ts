@@ -35,8 +35,6 @@ export interface RetentionReport {
 	rotatedBytes: number;
 	archivesDeleted: number;
 	archivesBytes: number;
-	restoreDependenciesCompacted: number;
-	unverifiedBackupDependencies: number;
 	restorePointsBytes: number;
 	dependencyCachePruned: number;
 	dependencyCacheBytes: number;

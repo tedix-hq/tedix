@@ -86,7 +86,6 @@ export function mapRunOutcome(
 		read: readDeclaration,
 		message: turnMessage,
 	} = reader;
-	// Older lanes may leave the provider error as bare JSON instead of a marker.
 	const runMessage = receipt.telemetry?.finalMessage ?? "";
 	const providerFailure = openCodeProviderFailureNote(runMessage);
 	const setupFailure =
@@ -101,8 +100,6 @@ export function mapRunOutcome(
 		(setupFailure ||
 			runMessage.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
 			runMessage.includes(PROVIDER_ROUTE_FAILURE_NOTE) ||
-			(executorTraits.providerFailureDiagnostics &&
-				runMessage.trimStart().startsWith("{")) ||
 			(executorTraits.perProviderBackoff &&
 				providerFailure === PROVIDER_AUTH_FAILURE_NOTE));
 	if (!providerFault && runner.budgets[executor]?.backoffKind === "auth") {

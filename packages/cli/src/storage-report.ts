@@ -88,15 +88,11 @@ export function reportLines(report: RetentionReport): string[] {
 		`kept ${report.restorePoints} restore point${report.restorePoints === 1 ? "" : "s"} for unpushed work`,
 		`rotated ${report.rotatedFiles} log${report.rotatedFiles === 1 ? "" : "s"} (${formatBytes(report.rotatedBytes)} freed)`,
 		`deleted ${report.archivesDeleted} archive${report.archivesDeleted === 1 ? "" : "s"} older than the window (${formatBytes(report.archivesBytes)})`,
-		`compacted ${report.restoreDependenciesCompacted} verified dependency folders in restore points (${formatBytes(report.restorePointsBytes)})`,
+		`pruned ${report.restorePointsPruned} restore point${report.restorePointsPruned === 1 ? "" : "s"} (${formatBytes(report.restorePointsBytes)})`,
 		`pruned ${report.dependencyCachePruned} dependency cache entries (${formatBytes(report.dependencyCacheBytes)})`,
 		`pruned ${report.evictedRefsPruned} old evicted-work refs already on origin/main`,
 		`filesystem available: ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}`,
 	];
-	if (report.unverifiedBackupDependencies)
-		lines.push(
-			`kept ${report.unverifiedBackupDependencies} backup dependency folders that could not be verified`,
-		);
 	if (report.skipped) lines.push(`skipped: ${report.skipped}`);
 	if (report.pressure) {
 		lines.push(pressureLine(report.pressure));
@@ -125,5 +121,5 @@ export function reclaimedBytes(report: RetentionReport): number {
 }
 
 export function summaryLine(report: RetentionReport): string {
-	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restoreDependenciesCompacted} backup dependency folders compacted, ${report.restorePointsPruned} restore points pruned, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.sessionTempFolders} session temp folders removed, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
+	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restorePointsPruned} restore points pruned, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.sessionTempFolders} session temp folders removed, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
 }

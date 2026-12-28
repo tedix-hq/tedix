@@ -162,8 +162,6 @@ function fixture(configured = true) {
 				list: async () => [],
 				archive: async () => false,
 				delete: async () => {},
-				listProjects: async () => [],
-				removeProject: async () => {},
 			},
 			cleanup: () => false,
 			hasRepository: () => true,

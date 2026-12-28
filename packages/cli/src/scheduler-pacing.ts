@@ -209,10 +209,10 @@ export function weeklyWindows(
 	budget: BudgetSnapshot,
 	now: number,
 ): ResetWindow[] {
-	// Old receipts may have only a percentage and a reset. Treat them as
-	// unnamed readings, but never infer a cadence from a status warning.
+	// A policy's budget file may hold only a percentage and a reset. Treat it
+	// as an unnamed reading, but never infer a cadence from a status warning.
 	const reported = budget.windows ?? [];
-	const legacy =
+	const unnamed =
 		!reported.length &&
 		budget.source === "native" &&
 		budget.remainingFromWindows === undefined &&
@@ -223,7 +223,7 @@ export function weeklyWindows(
 					resetAt: budget.resetAt,
 				}
 			: undefined;
-	const windows = (legacy ? [legacy] : reported).filter(
+	const windows = (unnamed ? [unnamed] : reported).filter(
 		(window): window is ResetWindow =>
 			typeof window.resetAt === "number" &&
 			window.resetAt > budget.observedAt &&
@@ -256,7 +256,7 @@ export function weeklyWindows(
 	return inferred
 		.filter((window) => window.resetAt > now)
 		.map((window) =>
-			window === legacy ? { ...window, name: "Weekly" } : window,
+			window === unnamed ? { ...window, name: "Weekly" } : window,
 		);
 }
 
@@ -331,14 +331,6 @@ export function allowanceForRouting(
 	const activeLeft = Math.min(
 		...active.map((window) => 100 - window.usedPercent),
 	);
-	// A native aggregate can be a legacy window total or a separate status.
-	// Only compare the old total to the original windows to identify its
-	// source; never include expired windows in today's allowance.
-	const fromWindows =
-		budget.remainingFromWindows ??
-		(measured.length > 0 &&
-			budget.remainingPercent ===
-				Math.min(...measured.map((window) => 100 - window.usedPercent)));
 	const remainingReset =
 		budget.remainingResetAt === null
 			? undefined
@@ -346,7 +338,7 @@ export function allowanceForRouting(
 	const summary =
 		fresh &&
 		(remainingReset === undefined || remainingReset > now) &&
-		!fromWindows &&
+		!budget.remainingFromWindows &&
 		(measured.length > 0 || weekly.length === 0)
 			? budget.remainingPercent
 			: undefined;

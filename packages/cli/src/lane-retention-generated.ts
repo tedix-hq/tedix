@@ -35,7 +35,7 @@ export function selfContainedCheckout(path: string): boolean {
 }
 
 /** Walk ordinary directories without following links, Git metadata or output. */
-export function* scanDirectories(root: string, deadline: number) {
+function* scanDirectories(root: string, deadline: number) {
 	const stack = [root];
 	while (stack.length && Date.now() < deadline) {
 		const path = stack.pop()!;
@@ -48,37 +48,14 @@ export function* scanDirectories(root: string, deadline: number) {
 	}
 }
 
-export async function noEmbeddedGit(
-	path: string,
-	deadline: number,
-	checkMetadata = false,
-) {
-	const protectedEntry = checkMetadata
-		? ["(", "-name", ".git", "-o", "-acl", ")"]
-		: ["-name", ".git"];
-	const run = (command: string, args: string[]) =>
-		promisify(execFile)(command, args, {
-			timeout: Math.max(1, Math.min(30_000, deadline - Date.now())),
-		});
+export async function noEmbeddedGit(path: string, deadline: number) {
 	try {
-		const { stdout } = await run("find", [
-			path,
-			...protectedEntry,
-			"-print",
-			"-quit",
-		]);
-		if (stdout || Date.now() >= deadline) return false;
-		if (!checkMetadata) return true;
-		const attrs = await run("/usr/bin/xattr", ["-rs", path]);
-		// Files created by ordinary installs may carry macOS provenance.
-		// Other attributes (including resource forks) could be unique.
-		return (
-			!attrs.stderr &&
-			Date.now() < deadline &&
-			attrs.stdout
-				.split("\n")
-				.every((line) => !line || line.endsWith(": com.apple.provenance"))
+		const { stdout } = await promisify(execFile)(
+			"find",
+			[path, "-name", ".git", "-print", "-quit"],
+			{ timeout: Math.max(1, Math.min(30_000, deadline - Date.now())) },
 		);
+		return !stdout && Date.now() < deadline;
 	} catch {
 		// An interrupted or unreadable scan does not establish reproducibility.
 		return false;
@@ -87,7 +64,7 @@ export async function noEmbeddedGit(
 
 /**
  * Names alone are not proof: require a repository ignore rule, no tracked
- * files, and no embedded Git data. Legacy backups are eligible only for
+ * files, and no embedded Git data. A restore point leaves out only
  * node_modules with a package manifest and lockfile in the same checkout.
  */
 export async function* regenerableDirs(

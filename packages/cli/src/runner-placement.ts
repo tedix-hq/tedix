@@ -56,7 +56,7 @@ import {
 	placementToolsUnavailable,
 	type ProjectRunnerHost,
 } from "./runner-placement-filters";
-import { isMoveRefused, RoutingHolds } from "./runner-placement-holds";
+import { RoutingHolds } from "./runner-placement-holds";
 import { routeForSavedPick, routeMenuChoice } from "./runner-placement-routes";
 import {
 	buildPlacementOffer,
@@ -200,7 +200,7 @@ export class RunnerToolChoice {
 		| { reason: string; refused?: true }
 	> {
 		const key = toolChoiceKey(item);
-		if (isMoveRefused(this.routingHolds.get(item)))
+		if (this.routingHolds.get(item)?.moveRefused)
 			return { reason: "Reassignment was refused for this Work revision" };
 		if (this.pendingMoves.has(key))
 			return {
@@ -293,7 +293,7 @@ export class RunnerToolChoice {
 		if (served) eligible = eligible.filter((executor) => served.has(executor));
 		eligible = eligible.filter((executor) => this.host.serves(item, executor));
 		const hold = this.routingHolds.get(item);
-		if (isMoveRefused(hold)) {
+		if (hold?.moveRefused) {
 			eligible = eligible.filter((executor) => executor === from);
 			if (eligible.length === 0) return null;
 		}

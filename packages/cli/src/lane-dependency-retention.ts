@@ -12,7 +12,6 @@ import { beginFileLock } from "./local-file-lock";
 import type { RetentionConfig } from "./lane-retention-config";
 import type { RetentionDisk } from "./lane-retention-disk";
 import type { RetentionReport } from "./lane-retention-report";
-import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 
 const SEED_NAME = /^[a-f0-9]{32}$/;
 export const SPARE_NAME = /^([a-f0-9]{32})\.spare-[a-f0-9-]{36}$/;
@@ -42,7 +41,7 @@ export function spareAllocatedBytes(path: string): number | undefined {
 		const bytes = Number(readFileSync(join(path, SIZE_FILE), "utf8"));
 		if (Number.isSafeInteger(bytes) && bytes > 0) return bytes;
 	} catch {
-		// Legacy spares are measured before being admitted to the budget.
+		// Without its size a spare cannot be budgeted, so the sweep removes it.
 	}
 }
 
@@ -188,33 +187,10 @@ export async function pruneDependencyCache({
 	let allocated = 0;
 	for (const entry of entries) {
 		if (!entry.key || removed.has(entry.path)) continue;
-		let bytes = spareAllocatedBytes(entry.path);
+		const bytes = spareAllocatedBytes(entry.path);
 		if (bytes === undefined) {
-			const measured = await diskUsageYielding(
-				entry.path,
-				new StorageBlocks(false, true),
-				undefined,
-				true,
-				deadline,
-			);
-			if (Date.now() >= deadline) return;
-			bytes = Math.max(4096, measured.bytes);
-			if (apply) {
-				const lock = tryDependencyCacheLock(configDir);
-				if (lock) {
-					try {
-						if (
-							lstatSync(entry.path, { throwIfNoEntry: false })?.mtimeMs ===
-							entry.mtime
-						) {
-							recordSpareSize(entry.path, bytes);
-							entry.mtime = lstatSync(entry.path).mtimeMs;
-						}
-					} finally {
-						lock.release();
-					}
-				}
-			}
+			await remove(entry);
+			continue;
 		}
 		allocated += bytes;
 		kept.set(entry.path, bytes);

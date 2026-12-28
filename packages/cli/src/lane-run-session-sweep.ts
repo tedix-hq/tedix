@@ -5,10 +5,7 @@ import {
 } from "./lane-session-archive";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
-import {
-	archiveEndedT3Threads,
-	removeRunT3Projects,
-} from "./t3-thread-archive";
+import { archiveEndedT3Threads } from "./t3-thread-archive";
 
 /**
  * How often a runner archives ended runs' T3 threads when no run has
@@ -22,7 +19,6 @@ export class RunSessionSweep {
 	private t3ThreadSweepDue = true;
 	private t3ThreadSweep: Promise<void> | undefined;
 	private readonly t3ThreadsRefused = new Set<string>();
-	private readonly t3ProjectsRefused = new Set<string>();
 
 	constructor(
 		private readonly directory: string,
@@ -67,27 +63,13 @@ export class RunSessionSweep {
 				})
 			: Promise.resolve({ archived: 0, remaining: 0 });
 		this.t3ThreadSweep = archive
-			.then(async ({ archived, remaining: threadsLeft }) => {
+			.then(({ archived, remaining }) => {
 				if (archived)
 					this.log(
 						"t3-threads-archived",
 						undefined,
-						`${archived} ended runs' threads archived; ${threadsLeft} remain`,
+						`${archived} ended runs' threads archived; ${remaining} remain`,
 					);
-				const projects = await removeRunT3Projects(this.t3Threads, {
-					directory: this.directory,
-					holdsWork,
-					refused: this.t3ProjectsRefused,
-				});
-				if (projects.removed)
-					this.log(
-						"t3-projects-removed",
-						undefined,
-						`${projects.removed} ended run folders' projects removed; ${projects.remaining} remain`,
-					);
-				return threadsLeft + projects.remaining;
-			})
-			.then((remaining) => {
 				// Work off a backlog a batch a minute instead of every ten.
 				if (remaining)
 					this.t3ThreadsSweptAt =

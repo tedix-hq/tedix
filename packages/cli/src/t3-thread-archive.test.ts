@@ -5,10 +5,7 @@ import { join } from "node:path";
 import { completedT3MachineThread } from "./integrations/t3-code/t3-threads";
 import type { Receipt } from "./lane-receipts";
 import { claimSessionArchive } from "./lane-session-archive";
-import {
-	archiveEndedT3Threads,
-	removeRunT3Projects,
-} from "./t3-thread-archive";
+import { archiveEndedT3Threads } from "./t3-thread-archive";
 
 const itemId = "00000000-0000-4000-8000-000000000001";
 const roots = "/home/runner/.tedix/dispatchers";
@@ -153,25 +150,4 @@ test("a stale sweep cannot claim a restored thread a second time", async () => {
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-});
-
-test("later sweeps skip a nonempty project after the host refuses removal", async () => {
-	const directory = `${roots}/own`;
-	const workspaceRoot = delivered(directory).repo!;
-	const refused = new Set<string>();
-	const attempted: string[] = [];
-	const sweep = () =>
-		removeRunT3Projects(
-			{
-				listProjects: async () => [{ id: "has-threads", workspaceRoot }],
-				removeProject: async (id) => {
-					attempted.push(id);
-					throw new Error("Project is not empty");
-				},
-			},
-			{ directory, holdsWork: () => false, refused },
-		);
-	expect((await sweep()).removed).toBe(0);
-	await sweep();
-	expect(attempted).toEqual(["has-threads"]);
 });

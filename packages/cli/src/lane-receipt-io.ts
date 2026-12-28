@@ -77,8 +77,7 @@ function parseReceipt(text: string): Receipt {
 		if (
 			row.retryAt !== undefined &&
 			row.recheckAt === undefined &&
-			(row.phase === "settling" ||
-				row.admissionState === "unknown" ||
+			(row.admissionState === "unknown" ||
 				(isRecord(row.laneResult) && row.laneResult.outcome === "deferred"))
 		)
 			row.recheckAt = row.retryAt;

@@ -17,7 +17,6 @@ import {
 	hostedAgentAdapters,
 	loadT3,
 	type T3Adapter,
-	type T3ProjectRow,
 	type T3Status,
 	type T3ThreadRow,
 } from "./t3";
@@ -112,13 +111,11 @@ export interface RunnerDeps {
 	discoverLocalModelServers: typeof discoverLocalModelServers;
 	t3Probe: () => Promise<T3Status>;
 	t3StopRetainedTurn: NonNullable<T3Adapter["stopRetainedTurn"]>;
-	/** The local T3 host's threads and projects, tidied after runs end. */
+	/** The local T3 host's threads, tidied after runs end. */
 	t3Threads: {
 		list(view?: "archived"): Promise<T3ThreadRow[]>;
 		archive: NonNullable<T3Adapter["archiveThread"]>;
 		delete(threadId: string): Promise<void>;
-		listProjects(): Promise<T3ProjectRow[]>;
-		removeProject(projectId: string): Promise<void>;
 	};
 	prepareHostedSession: (
 		executor: LocalExecutor,
@@ -279,18 +276,6 @@ export const defaultDeps: RunnerDeps = {
 			if (!host.deleteThread)
 				throw new Error("This T3 adapter cannot delete threads");
 			await host.deleteThread(threadId);
-		},
-		async listProjects() {
-			const host = await loadT3();
-			if (!host.listProjects)
-				throw new Error("This T3 adapter cannot list projects");
-			return host.listProjects();
-		},
-		async removeProject(projectId) {
-			const host = await loadT3();
-			if (!host.removeProject)
-				throw new Error("This T3 adapter cannot remove projects");
-			await host.removeProject(projectId);
 		},
 	},
 	prepareHostedSession: async (executor, options, wait) => {

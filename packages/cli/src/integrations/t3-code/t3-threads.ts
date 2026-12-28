@@ -26,7 +26,6 @@ import {
 
 export {
 	completedT3MachineThread,
-	listT3Projects,
 	normalizeT3ThreadId,
 } from "./t3-thread-projection";
 
@@ -319,13 +318,6 @@ export async function listT3Threads(
 			},
 		];
 	});
-}
-
-/** Without `--force`, T3 refuses a project that still has threads. */
-export async function removeT3Project(projectId: string) {
-	for (const [root, remembered] of checkoutProjects)
-		if (remembered === projectId) checkoutProjects.delete(root);
-	await t3Cli(["project", "remove", id.parse(projectId)]);
 }
 
 /**

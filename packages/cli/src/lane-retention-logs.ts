@@ -92,7 +92,8 @@ export function rotateLogFile(
 				);
 				try {
 					const tail = logTail(fd, fstatSync(fd).size, limit);
-					// Keep the inode for writers left on a legacy generation.
+					// Over the cap only after the cap was lowered. Keep the inode for
+					// a writer that still has this generation open.
 					writeFileSync(fd, tail);
 					ftruncateSync(fd, tail.length);
 				} finally {

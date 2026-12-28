@@ -216,7 +216,6 @@ async function runRetentionQuietly(
 				report.sessionTempFolders ||
 				report.rotatedFiles ||
 				report.archivesDeleted ||
-				report.restoreDependenciesCompacted ||
 				report.restorePointsPruned ||
 				report.dependencyCachePruned ||
 				report.evictedRefsPruned ||

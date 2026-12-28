@@ -205,7 +205,7 @@ export function changeRunner(
 			console.log(
 				signal === "SIGUSR2"
 					? `Requested restart of runner ${full} (pid ${pid}). It will wait up to four minutes for active runs.`
-					: `Sent a stop request to older runner ${full} (pid ${pid}). The supervisor starts it again at its next check.`,
+					: `Sent a stop request to runner ${full} (pid ${pid}), which is not serving yet. The supervisor starts it again at its next check.`,
 			);
 			return 0;
 		}

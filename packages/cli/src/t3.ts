@@ -89,15 +89,6 @@ export interface T3Adapter extends AgentAdapter {
 	): Promise<boolean>;
 	/** Deletes a thread and its stored transcript from the T3 host's store. */
 	deleteThread?(threadId: string): Promise<void>;
-	/** Projects, each with the folder it is rooted in. */
-	listProjects?(): Promise<T3ProjectRow[]>;
-	/** Removes a project without threads; its folder stays. */
-	removeProject?(projectId: string): Promise<void>;
-}
-
-export interface T3ProjectRow {
-	id: string;
-	workspaceRoot: string;
 }
 
 export interface T3ThreadRow {

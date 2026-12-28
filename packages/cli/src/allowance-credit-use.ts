@@ -7,7 +7,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * `windows` had headroom on a comparable subscription route; `belowMargin`
- * only on routes below the success margin. Older rows have no `belowMargin`.
+ * only on routes below the success margin. A pick with none omits `belowMargin`.
  */
 type Entry = {
 	at: number;

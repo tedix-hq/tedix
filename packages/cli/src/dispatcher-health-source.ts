@@ -34,9 +34,7 @@ export interface DispatcherHealthSource {
 	pid: number;
 	startedAt: string;
 	/** The CLI version this dispatcher process runs. */
-	cliVersion?: string;
-	/** Older runners have no handler for a cooperative restart. */
-	restartSignal?: "SIGUSR2";
+	cliVersion: string;
 	lastAdmissionAt?: string;
 	latestAdmission?: DispatcherAdmissionReference;
 	nextCheckAt?: string;
@@ -90,7 +88,6 @@ export function writeDispatcherHealthSource(
 		pid,
 		startedAt,
 		cliVersion,
-		restartSignal: "SIGUSR2",
 		reliability: { coverageStartedAt: startedAt, events: [] },
 	};
 	if (
@@ -210,21 +207,18 @@ export function dispatcherNextCheckAt(
 	return Number.isFinite(at) ? at : undefined;
 }
 
-/** The CLI version dispatcher process `pid` runs; undefined before it serves or when its CLI predates the field. */
+/** The CLI version dispatcher process `pid` runs; undefined before it serves. */
 export function dispatcherCliVersion(
 	directory: string,
 	pid: number,
 ): string | undefined {
 	const source = readSource(directory);
-	if (source?.pid !== pid || typeof source.cliVersion !== "string") return;
-	return source.cliVersion;
+	return source?.pid === pid ? source.cliVersion : undefined;
 }
 
+/** SIGUSR2 lets active runs finish, but ends a process that does not serve yet. */
 export function dispatcherRestartSignal(directory: string, pid: number) {
-	const source = readSource(directory);
-	return source?.pid === pid && source.restartSignal === "SIGUSR2"
-		? "SIGUSR2"
-		: "SIGTERM";
+	return readSource(directory)?.pid === pid ? "SIGUSR2" : "SIGTERM";
 }
 
 export function processAlive(pid: number): boolean {

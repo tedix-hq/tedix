@@ -55,7 +55,8 @@ export async function pruneRestorePoints({
 			deferred = true;
 		}
 	}
-	// Cut down the legacy backlog before making any remote reads.
+	// A stop between saving a point and removing the one it replaces leaves
+	// both. Keep the newest, and hold the cap, before any remote read.
 	const points = await locked(async () => {
 		if (apply)
 			await rm(restoreStageDir(configDir), { recursive: true, force: true });

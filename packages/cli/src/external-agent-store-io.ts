@@ -76,8 +76,7 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 	const credentialSource = value.credentialSource ?? "stored";
 	if (!["stored", "proxy"].includes(String(credentialSource))) return null;
 	const aihClient = coerceAihClient(value.aihClient);
-	// A stored profile that holds only an API key (the retired X-API-Key
-	// login) is dropped; one that also has its own M2M client loses the key.
+	// A stored profile without its own M2M client cannot sign in.
 	if (credentialSource === "stored" && !aihClient) return null;
 	if (
 		!Array.isArray(value.scopes) ||
