@@ -23,6 +23,8 @@ export type MachineCommandContext = {
 	checkoutIsolation?: boolean;
 	/** Only in the sandbox of the Attempt the named workspace belongs to. */
 	attemptIsolation?: boolean;
+	/** Asks Tedix whether the call may still start here; throws when it may not. */
+	recheck?: () => Promise<void>;
 };
 
 /** Told after a failed command, so the tedi knows how to reach the owner. */
@@ -123,6 +125,7 @@ export function machineWorkspaceCommands(options: {
 								output = read;
 							},
 						},
+						context.recheck,
 					);
 					return [
 						statusLine(ran, seconds),

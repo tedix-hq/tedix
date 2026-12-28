@@ -32,7 +32,11 @@ import {
 import type { Receipt } from "./lane-receipts";
 import { laneAgentSteps } from "./lane-steps";
 import { machineToolHandlers } from "./machine-tool-handlers";
-import { answerMachineToolCall } from "./machine-tools-loop";
+import {
+	answerMachineToolCall,
+	createMachineToolsLoop,
+	type MachineToolClaimInput,
+} from "./machine-tools-loop";
 import { runSessionTurn } from "./runner-session";
 
 // Each run ends processes by this name, also those of a run in another checkout.
@@ -128,6 +132,7 @@ async function lane(expiresAt = Date.now() + 60_000, project?: string) {
 		root,
 		checkout,
 		workspace,
+		handlers,
 		register,
 		call,
 		run: (command: string, timeoutSeconds = 30) =>
@@ -360,6 +365,80 @@ describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
 		expect(await run("touch late")).toContain("Attempt has ended");
 		expect(existsSync(join(checkout, "late"))).toBe(false);
 		expect(existsSync(join(root, "machine-workspaces", workspace))).toBe(false);
+	}, 60_000);
+
+	test("starts nothing that waited behind another command when the lease runs out", async () => {
+		const { checkout, register, call, run } = await lane();
+		const running = run("touch started; sleep 60", 60);
+		while (!existsSync(join(checkout, "started"))) await Bun.sleep(20);
+		const waiting = [
+			run("touch late"),
+			call("write_file", { path: "late", content: "x" }),
+		];
+		// Nobody withdraws it: the last end written for the Attempt just passes.
+		await register(Date.now() + 1_000);
+		expect(await running).toContain("Attempt ended while this command ran");
+		for (const answer of await Promise.all(waiting))
+			expect(answer).toContain("Attempt has ended");
+		expect(existsSync(join(checkout, "late"))).toBe(false);
+	}, 60_000);
+
+	test("asks Tedix again before a command that waited on this Mac starts", async () => {
+		const { checkout, workspace, handlers } = await lane();
+		const started = (name: string) => existsSync(join(checkout, name));
+		const names = ["first", "allowed", "switched-off", "unconfirmed"];
+		const calls = names.map((name) => ({
+			callId: crypto.randomUUID(),
+			tool: "run_command",
+			input: {
+				workspace,
+				command: `touch ${name}; while [ ! -e go ]; do sleep 0.1; done`,
+				[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_ATTEMPT_ISOLATION,
+			},
+		}));
+		const id = (name: string) => calls[names.indexOf(name)]!.callId;
+		const rechecked: string[] = [];
+		const answers = new Map<string, string | undefined>();
+		// The others arrive while the first one runs.
+		const batches = [calls.slice(0, 1), calls.slice(1)];
+		const loop = createMachineToolsLoop({
+			reporterId: "reporter-1",
+			machineName: "Studio",
+			handlers,
+			log: () => {},
+			claim: async (input: MachineToolClaimInput) => {
+				for (const { callId, result, error } of input.results ?? [])
+					answers.set(callId, result ?? error);
+				if (input.recheck) {
+					rechecked.push(...input.recheck);
+					if (input.recheck.includes(id("unconfirmed")))
+						throw new Error("offline");
+					return {
+						calls: [],
+						endedCalls: input.recheck.filter(
+							(callId) => callId === id("switched-off"),
+						),
+					};
+				}
+				return { calls: batches.shift() ?? [] };
+			},
+		});
+		await loop.cycle();
+		while (!started("first")) await Bun.sleep(20);
+		await loop.cycle();
+		expect(rechecked).toEqual([]);
+		writeFileSync(join(checkout, "go"), "");
+		await loop.inFlight();
+		await loop.cycle();
+		expect(rechecked).toEqual([
+			id("allowed"),
+			id("switched-off"),
+			id("unconfirmed"),
+		]);
+		expect(names.map(started)).toEqual([true, true, false, false]);
+		expect(answers.get(id("allowed"))).toStartWith("Exit code 0");
+		expect(answers.get(id("switched-off"))).toContain("switched off");
+		expect(answers.get(id("unconfirmed"))).toContain("nothing was run");
 	}, 60_000);
 
 	test("runs the first command before a step is polled and refuses later commands without a writable log", async () => {

@@ -104,6 +104,8 @@ export const ClaimMachineToolCallsInputSchema = z.object({
 	results: z.array(MachineToolCallOutcomeSchema).max(20).optional(),
 	/** The terminals open on the machine, by the call that opened each. */
 	terminals: z.array(MachineToolCallIdSchema).max(50).optional(),
+	/** Calls the machine took but has not started; asked again before they start. */
+	recheck: z.array(MachineToolCallIdSchema).max(10).optional(),
 });
 
 export const MachineToolRequesterSchema = z.object({
@@ -132,6 +134,11 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 		.max(10),
 	/** Reported terminals nobody may use any more; the machine closes them. */
 	closeTerminals: z.array(MachineToolCallIdSchema).max(50).optional(),
+	/**
+	 * Which of the `recheck` calls must not start any more, because the task's
+	 * run or the owner's switch ended. Present whenever `recheck` was sent.
+	 */
+	endedCalls: z.array(MachineToolCallIdSchema).max(10).optional(),
 	/**
 	 * Present when the server can hold an open connection to the machine: where
 	 * to open it and the ticket that opens it, valid for a minute. Over the

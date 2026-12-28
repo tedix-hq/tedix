@@ -104,6 +104,7 @@ export function machineWorkspaces(options: {
 						tool,
 						[String(input.path)],
 						() => handler(input),
+						context.recheck,
 					)
 				: handler(input);
 	return {
@@ -254,7 +255,7 @@ export function machineWorkspaces(options: {
 						);
 				};
 				await (context?.attemptIsolation
-					? attempts.change(id, "apply_patch", paths, change)
+					? attempts.change(id, "apply_patch", paths, change, context.recheck)
 					: change());
 				return `Applied patch to ${new Set(paths).size} files\n${paths.join("\n")}`;
 			}),

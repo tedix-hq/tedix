@@ -1551,6 +1551,74 @@ describe("machines", () => {
 		await outside(elsewhere);
 	});
 
+	it("ends a tedi's checkout permission with the run's lease and with the switch, also for a call the Mac already took", async () => {
+		const f = await reportingFixture(["run_command"]);
+		const attempt = crypto.randomUUID();
+		await (
+			await attemptSeeder(f)
+		)(attempt, "lead", "studio");
+		const owner = f.runner.machines;
+		const target = {
+			machine: "Studio",
+			tediId: "tedi-1",
+			tool: "attempt_checkout" as const,
+		};
+		const [grant] = (await owner.createGrant(target)).grants;
+		// A chat with a signed-in person, so an uncovered command gets a card.
+		const ask = () =>
+			f.runtime("tedi-1").machines.requestToolCall({
+				machine: "Studio",
+				tool: "run_command",
+				commandChat: "task",
+				input: {
+					command: "bun test",
+					workspace: machineAttemptWorkspace(attempt),
+				},
+			});
+		const lease = (ms: number) =>
+			f.query(
+				"UPDATE work_attempts SET expires_at=$2,version=version+1 WHERE id=$1",
+				[attempt, new Date(Date.now() + ms).toISOString()],
+			);
+		const claimed = async (callId: string, isolation: string) =>
+			expect(await f.claims(f.runner)).toMatchObject([
+				{ callId, input: { [MACHINE_CHECKOUT_ISOLATION_KEY]: isolation } },
+			]);
+		const ended = async (...recheck: string[]) =>
+			(await owner.claimToolCalls({ ...claim, recheck })).endedCalls;
+
+		const held = await ask();
+		expect(held.approvalRequestId).toBeUndefined();
+		await claimed(held.callId, MACHINE_ATTEMPT_ISOLATION);
+		expect(await ended(held.callId)).toEqual([]);
+
+		// The lease runs out while the Attempt still says it is running.
+		const waiting = await ask();
+		await lease(-1_000);
+		await claimed(waiting.callId, MACHINE_ATTEMPT_ISOLATION_ENDED);
+		expect(await ended(held.callId)).toEqual([held.callId]);
+		await refuses(ask(), "CONFLICT");
+
+		// Live again, the command needs no card until the switch goes off.
+		await lease(60_000);
+		expect(await ended(held.callId)).toEqual([]);
+		const queued = await ask();
+		expect(queued.approvalRequestId).toBeUndefined();
+		await owner.revokeGrant({ grantId: grant!.grantId });
+		await claimed(queued.callId, MACHINE_ATTEMPT_ISOLATION_ENDED);
+		expect(await ended(held.callId)).toEqual([held.callId]);
+		expect((await ask()).approvalRequestId).toBeDefined();
+		expect(await f.claims(f.runner)).toEqual([]);
+
+		// An answered or unknown call is not one the Mac may still start.
+		await owner.createGrant(target);
+		await f.claims(f.runner, {
+			results: [{ callId: held.callId, ok: true, result: "done" }],
+		});
+		const unknown = crypto.randomUUID();
+		expect(await ended(held.callId, unknown)).toEqual([held.callId, unknown]);
+	});
+
 	it("runs an approved checkout command only while its Attempt is live", async () => {
 		const f = await reportingFixture(["run_command"]);
 		const lane = await attemptSeeder(f);

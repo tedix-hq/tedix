@@ -183,9 +183,25 @@ export function attemptCheckouts(options: {
 	const queues = new Map<string, Promise<unknown>>();
 	const proven = new Set<string>();
 
-	/** One command or change at a time, so nothing of the tedi's runs beside it. */
-	function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
-		const turn = (queues.get(id) ?? Promise.resolve()).then(work, work);
+	/**
+	 * One command or change at a time, so nothing of the tedi's runs beside it.
+	 * Tedix checked the call when it handed it over. One that waited here since
+	 * is checked again, because the owner may have switched this off meanwhile.
+	 */
+	function inTurn<T>(
+		id: string,
+		recheck: (() => Promise<void>) | undefined,
+		work: () => Promise<T>,
+	): Promise<T> {
+		const before = queues.get(id);
+		const next = async () => {
+			if (before && recheck) {
+				await live(id);
+				await recheck();
+			}
+			return work();
+		};
+		const turn = (before ?? Promise.resolve()).then(next, next);
 		const settled = turn
 			.catch(() => {})
 			.then(() => {
@@ -279,8 +295,13 @@ export function attemptCheckouts(options: {
 
 	return {
 		/** Runs one command inside the sandbox and takes over a commit it made. */
-		runCommand: (id: string, command: string, run: RunOptions) =>
-			inTurn(id, async () => {
+		runCommand: (
+			id: string,
+			command: string,
+			run: RunOptions,
+			recheck?: () => Promise<void>,
+		) =>
+			inTurn(id, recheck, async () => {
 				const { registration, directory } = await live(id);
 				const { checkout } = registration;
 				const place = await sandbox(directory, registration);
@@ -383,8 +404,9 @@ export function attemptCheckouts(options: {
 			tool: string,
 			paths: string[],
 			change: () => Promise<T>,
+			recheck?: () => Promise<void>,
 		) =>
-			inTurn(id, async () => {
+			inTurn(id, recheck, async () => {
 				const { registration, directory } = await live(id);
 				const { hooks, gitFolder } = await readCheckoutGit(
 					registration.checkout,

@@ -6,6 +6,10 @@
  */
 
 import { MACHINE_REVIEW_TOOL } from "@tedix/api-contract/schemas/machine-tool-names";
+import {
+	MACHINE_ATTEMPT_ISOLATION_ENDED,
+	MACHINE_CHECKOUT_ISOLATION_KEY,
+} from "@tedix/api-contract/schemas/machine-grants";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { OrganizationMachineClaimInput } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
@@ -13,7 +17,10 @@ import type { BaseContext } from "../rpc/orpc";
 import { recheckAttemptCheckoutCall } from "./machine-attempt-checkout";
 import { writeMachineToolResultRecords } from "./machine-change-records";
 import type { PushedMachineToolCall } from "./machine-connection-protocol";
-import { organizationMachineRuntime } from "./organization-machine";
+import {
+	organizationMachineRuntime,
+	readQueuedMachineCall,
+} from "./organization-machine";
 
 type Db = BaseContext["db"];
 type ClaimParams = Omit<OrganizationMachineClaimInput, "epoch">;
@@ -103,6 +110,40 @@ export async function runMachineClaimRound(
 ): Promise<PushedMachineToolCall[]> {
 	const result = await runMachineClaimRoundChecked(db, params, options);
 	return result.fenced ? [] : result.calls;
+}
+
+/**
+ * Which of the calls a machine took may no longer start there. A command can
+ * wait on the machine behind another one for many minutes, and its task's run
+ * or the owner's switch may end meanwhile.
+ */
+export async function endedMachineToolCalls(
+	deps: Pick<BaseContext, "db" | "env">,
+	params: { orgId: string; machineName: string; callIds: string[] },
+): Promise<string[]> {
+	const { orgId, machineName, callIds } = params;
+	const ended = await Promise.all(
+		callIds.map(async (id) => {
+			const call = await readQueuedMachineCall(deps, { orgId, id });
+			if (
+				call?.status !== "claimed" ||
+				call.machineName.toLowerCase() !== machineName.toLowerCase()
+			)
+				return true;
+			const { input, approvedOnCard } = readStoredMachineToolInput(call.input);
+			const checked = await recheckAttemptCheckoutCall(
+				deps.db,
+				orgId,
+				machineName,
+				{ ...call, input, approvedOnCard },
+			);
+			return (
+				checked[MACHINE_CHECKOUT_ISOLATION_KEY] ===
+				MACHINE_ATTEMPT_ISOLATION_ENDED
+			);
+		}),
+	);
+	return callIds.filter((_, index) => ended[index]);
 }
 
 /**

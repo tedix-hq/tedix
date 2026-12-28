@@ -60,6 +60,9 @@ export const MACHINE_ANSWER_CONFIRM_MS = 30_000;
 const MACHINE_CONNECTION_MISSED_PINGS = 3;
 const MACHINE_CONNECTION_RETRY_MAX_MS = 60_000;
 
+const CHECKOUT_ENDED =
+	"Not run: this task's Attempt has ended, or the Mac's owner switched off work in its own checkout";
+
 /** Cuts an answer to the stored limit and says so when it did. */
 function bound(text: string): string {
 	if (text.length <= MACHINE_TOOL_RESULT_MAX_CHARS) return text;
@@ -84,9 +87,7 @@ export async function answerMachineToolCall(
 		) {
 			const { [MACHINE_CHECKOUT_ISOLATION_KEY]: isolation, ...args } = input;
 			if (isolation === MACHINE_ATTEMPT_ISOLATION_ENDED)
-				throw new Error(
-					"Not run: this task's Attempt has ended, or the Mac's owner switched off work in its own checkout",
-				);
+				throw new Error(CHECKOUT_ENDED);
 			const attempt =
 				isolation === MACHINE_ATTEMPT_ISOLATION &&
 				MACHINE_ATTEMPT_CHECKOUT_TOOLS.includes(known);
@@ -134,6 +135,8 @@ export interface MachineToolClaimInput {
 	device?: { id: string; key: string };
 	/** The terminals open here, so the server can say which to close. */
 	terminals?: string[];
+	/** Calls that waited here and are about to start. */
+	recheck?: string[];
 	limit: number;
 	results?: Array<{
 		callId: string;
@@ -296,6 +299,37 @@ export function createMachineToolsLoop(options: {
 		}
 	}
 
+	/** Starts the calls a claim handed over. */
+	function take(value: unknown) {
+		for (const call of isRecord(value) && Array.isArray(value.calls)
+			? value.calls
+			: [])
+			if (isRecord(call) && typeof call.callId === "string")
+				answer(call, call.callId);
+	}
+
+	/** Asks whether a call that waited here may still start; throws when not. */
+	async function recheck(callId: string) {
+		let value: unknown;
+		try {
+			value = await options.claim({
+				reporterId: options.reporterId,
+				machineName: options.machineName,
+				limit: 1,
+				recheck: [callId],
+			});
+		} catch {
+			// Answered below like a reply that does not say.
+		}
+		take(value);
+		const ended = isRecord(value) ? value.endedCalls : undefined;
+		if (!Array.isArray(ended))
+			throw new Error(
+				"Tedix could not confirm that this command may still run after it waited for another one, so nothing was run. Try again in a minute",
+			);
+		if (ended.includes(callId)) throw new Error(CHECKOUT_ENDED);
+	}
+
 	function answer(call: Record<string, unknown>, callId: string) {
 		if (runningCalls.has(callId) || shutdown.signal.aborted) return;
 		const localChat = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
@@ -335,6 +369,7 @@ export function createMachineToolsLoop(options: {
 				callId,
 				...requester(call.requestedBy),
 				signal: shutdown.signal,
+				recheck: () => recheck(callId),
 				onChatText: localChat ? onChatText : undefined,
 				commandSession:
 					typeof call.commandSession === "string"
@@ -596,12 +631,7 @@ export function createMachineToolsLoop(options: {
 		for (const result of sending)
 			if (pendingChatText.get(result.callId) === result)
 				pendingChatText.delete(result.callId);
-		for (const call of isRecord(value) && Array.isArray(value.calls)
-			? value.calls
-			: []) {
-			if (!isRecord(call) || typeof call.callId !== "string") continue;
-			answer(call, call.callId);
-		}
+		take(value);
 		const offered = isRecord(value) ? value.connection : undefined;
 		if (options.paused?.()) {
 			// Paused: no open connection, so nothing arrives between polls.

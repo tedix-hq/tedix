@@ -443,7 +443,8 @@ step. It is off until you turn it on, and only the Mac's owner can.
    30 days.
 3. Turn it off at any time. The next command is then refused or asks you again,
    unless another permission covers it. A command that is already running
-   finishes; to stop it, cancel the task's run.
+   finishes; to stop it, cancel the task's run. A command that still waits
+   behind it on the Mac does not start.
 
 While the switch is on, macOS keeps each command that runs without a card
 inside the task's copy:
