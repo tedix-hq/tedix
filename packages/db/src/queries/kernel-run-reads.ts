@@ -4,6 +4,7 @@ import {
 	eq,
 	inArray,
 	isNull,
+	lt,
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
@@ -14,6 +15,7 @@ import {
 	chatDispatchIdempotency,
 	kernelRuntimeRuns,
 } from "../schema-pg/tables/kernel";
+import { KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS } from "../schema/runtime-event-ledgers";
 import {
 	kernelRuntimeRunColumns,
 	type KernelRuntimeRun,
@@ -38,6 +40,33 @@ export async function getKernelRuntimeRun(
 		)
 		.limit(1);
 	return row;
+}
+
+/**
+ * True when no run of this conversation is older than the events' keep
+ * window. Runs stay in the main store and a run's events are written at or
+ * after it, so retention cannot have moved any of them to the logs stores
+ * yet: a read of this conversation's run events needs the main store only.
+ */
+export async function kernelConversationStartedInKeepWindow(
+	db: DbQueryClient,
+	input: { organizationId: string; conversationId: string },
+): Promise<boolean> {
+	const cutoff = new Date(
+		Date.now() - KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS * 86_400_000,
+	).toISOString();
+	const [older] = await db
+		.select({ id: kernelRuntimeRuns.id })
+		.from(kernelRuntimeRuns)
+		.where(
+			and(
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+				eq(kernelRuntimeRuns.conversationId, input.conversationId),
+				lt(kernelRuntimeRuns.createdAt, cutoff),
+			),
+		)
+		.limit(1);
+	return !older;
 }
 
 /** The organization that holds a run id, from any organization. Run ids are

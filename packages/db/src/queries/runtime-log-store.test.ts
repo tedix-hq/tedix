@@ -11,7 +11,10 @@ import { createDbClient } from "../client";
 import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
 import { organizations } from "../schema-pg/tables/access";
-import { kernelRuntimeEvents as pgKernelRuntimeEvents } from "../schema-pg/tables/kernel";
+import {
+	kernelRuntimeEvents as pgKernelRuntimeEvents,
+	kernelRuntimeRuns as pgKernelRuntimeRuns,
+} from "../schema-pg/tables/kernel";
 import {
 	skillEntries,
 	skillRunArtifacts as pgSkillRunArtifacts,
@@ -37,6 +40,7 @@ import type {
 import { getTediRuntimeEventById } from "./tedi-runtime-event-writes";
 import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 import { listTediConversationTranscriptRows } from "./tedi-conversations";
+import { kernelConversationStartedInKeepWindow } from "./kernel-run-reads";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { getKernelRuntimeEventById } from "./kernel-runtime-events/single-run-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
@@ -287,6 +291,70 @@ describe("merged runtime event reads", () => {
 			offset: 1,
 		});
 		expect(kernel.map((row) => row.id)).toEqual(["k2", "k3"]);
+	});
+
+	it("reads a young chat from the main store only and an old chat from every store", async () => {
+		const { main, logs } = await split();
+		configureLogStore(main.db, { LOGS_DB: logs.binding }, [], main.view);
+		const now = new Date().toISOString();
+		await main.db.insert(pgKernelRuntimeRuns).values([
+			{
+				id: "run-1",
+				organizationId: ORG,
+				conversationId: "conv-1",
+				status: "completed",
+				createdAt: "2026-09-01T00:00:00.000Z",
+			},
+			{
+				id: "run-young",
+				organizationId: ORG,
+				conversationId: "conv-young",
+				status: "completed",
+				createdAt: now,
+			},
+		]);
+		await main.db.insert(pgKernelRuntimeEvents).values({
+			id: "k-young",
+			organizationId: ORG,
+			kind: "message.completed",
+			conversationId: "conv-young",
+			runId: "run-young",
+			payload: { id: "k-young" },
+			createdAt: now,
+		});
+		const read = async (conversationId: string) => {
+			const input = { organizationId: ORG, conversationId };
+			const mainOnly = await kernelConversationStartedInKeepWindow(
+				main.db,
+				input,
+			);
+			const logsRead = vi.spyOn(logs.binding, "prepare");
+			const bounded = await listKernelRuntimeEvents(main.db, {
+				...input,
+				mainOnly,
+				order: "desc",
+				limit: 12,
+			});
+			const askedLogs = logsRead.mock.calls.length > 0;
+			logsRead.mockRestore();
+			const full = await listKernelRuntimeEvents(main.db, {
+				...input,
+				order: "desc",
+				limit: 12,
+			});
+			return { mainOnly, askedLogs, bounded, full };
+		};
+
+		const young = await read("conv-young");
+		expect(young.mainOnly).toBe(true);
+		expect(young.askedLogs).toBe(false);
+		expect(young.bounded.map((row) => row.id)).toEqual(["k-young"]);
+		expect(young.bounded).toEqual(young.full);
+
+		const old = await read("conv-1");
+		expect(old.mainOnly).toBe(false);
+		expect(old.bounded.map((row) => row.id)).toEqual(["k3", "k2", "k1"]);
+		expect(old.bounded).toEqual(old.full);
 	});
 
 	it("fills a tedi archive page with matching events before the requested cursor", async () => {

@@ -8,7 +8,10 @@ import { withoutBillingFigureText } from "@tedix/api-contract/utils/work-billing
 import { listRecentWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import {
+	getKernelRuntimeRun,
+	kernelConversationStartedInKeepWindow,
+} from "@tedix/db/queries/kernel-run-reads";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { EnqueueHomeMessageInput } from "@tedix/api-contract/schemas/kernel-runtime";
 import { createRouterClient } from "@orpc/server";
@@ -164,6 +167,10 @@ export async function prepareDelegatedHomeAttachmentHandoff(input: {
 		const owner = homeAttachmentOwner(parent);
 		if (owner) {
 			const events = await listKernelRuntimeEvents(input.db, {
+				mainOnly: await kernelConversationStartedInKeepWindow(input.db, {
+					organizationId: input.organizationId,
+					conversationId: parent.conversationId,
+				}),
 				organizationId: input.organizationId,
 				conversationId: parent.conversationId,
 				kind: "message.received",

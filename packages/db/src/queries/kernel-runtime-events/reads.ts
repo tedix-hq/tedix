@@ -54,9 +54,23 @@ export async function listKernelRuntimeEvents(
 		order?: "asc" | "desc";
 		limit?: number;
 		offset?: number;
+		/**
+		 * Read the main store only. Set it when every matching row is known to
+		 * be inside the keep window, as `kernelConversationStartedInKeepWindow`
+		 * establishes for one conversation's run events.
+		 */
+		mainOnly?: boolean;
 	} & TenantScope,
 ): Promise<KernelRuntimeEvent[]> {
 	input = { ...input, ...normalizeTenantScope(input) };
+	if (input.mainOnly) {
+		const stores = getLogStores(db);
+		if (stores)
+			return listKernelRuntimeEvents(stores.main, {
+				...input,
+				mainOnly: false,
+			});
+	}
 	if (input.messageSearch) assertMessageSearchBatch(input.messageSearch);
 	if (input.kinds?.length === 0) return [];
 	const { createdBefore, createdBeforeId } = input;

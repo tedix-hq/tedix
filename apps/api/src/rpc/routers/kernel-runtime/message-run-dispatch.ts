@@ -1,3 +1,4 @@
+import { kernelConversationStartedInKeepWindow } from "@tedix/db/queries/kernel-run-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-enqueue";
@@ -114,6 +115,9 @@ async function priorDelegationContext(
 		"For a follow-up, keep the latest explicit scope and decision unless the current request changes them. If the intended scope is missing or ambiguous, ask for clarification. Earlier requests are context, not new actions.";
 	try {
 		const rows = await listKernelRuntimeEvents(db, {
+			// A chat younger than the keep window has nothing in the logs
+			// partitions or archives; asking them cost about 1.8 s per send.
+			mainOnly: await kernelConversationStartedInKeepWindow(db, scope),
 			organizationId: scope.organizationId,
 			conversationId: scope.conversationId,
 			delegatedTediId,
