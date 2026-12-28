@@ -1,3 +1,5 @@
+import { computer } from "./computer";
+import { runsRunners } from "./platform";
 import {
 	SUPERVISOR_HANDOVER_SIGNAL,
 	SUPERVISOR_RELOAD_EXIT_CODE,
@@ -208,14 +210,13 @@ export async function startRunners({
 	keepPaused = false,
 	retry = false,
 }: { keepPaused?: boolean; retry?: boolean } = {}): Promise<RunResult> {
-	if (process.platform !== "darwin")
-		return fail("Run tedix supervise yourself on this system.");
+	if (!runsRunners) return fail("Run tedix supervise yourself on this system.");
 	if (isolatedDesktop)
-		return fail("Manage work on this Mac in Tedix (Stable).");
+		return fail(`Manage work on this ${computer} in Tedix (Stable).`);
 	// Like `tedix://` links, the runners belong to the installed app.
 	if (!app.isPackaged && process.env.TEDIX_DEV_RUNNERS !== "1")
 		return fail(
-			"The installed Tedix app manages work on this Mac. To receive work in Tedix Dev, start it with TEDIX_DEV_RUNNERS=1.",
+			`The installed Tedix app manages work on this ${computer}. To receive work in Tedix Dev, start it with TEDIX_DEV_RUNNERS=1.`,
 		);
 	wanted = true;
 	if (!retry) quickExits = 0;
@@ -233,7 +234,7 @@ export async function startRunners({
 	const other = otherSupervisor();
 	if (other)
 		return fail(
-			`Tedix is already receiving work on this Mac outside this app (tedix supervise, process ${other}). Stop that process, then ${RESUME_WORK_STEP}.`,
+			`Tedix is already receiving work on this ${computer} outside this app (tedix supervise, process ${other}). Stop that process, then ${RESUME_WORK_STEP}.`,
 		);
 	const tedix = findTedix();
 	if (!tedix) return fail("The Tedix command-line tool was not found.");

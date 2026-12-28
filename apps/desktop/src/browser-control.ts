@@ -18,7 +18,7 @@ import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
 import type { SavedRecording, TabRecorder } from "./browser-recording";
 import { tabDiagnostics } from "./browser-diagnostics";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
-import { computer } from "./platform";
+import { computer } from "./computer";
 
 type Action<Name extends BrowserAction["action"]> = Extract<
 	BrowserAction,

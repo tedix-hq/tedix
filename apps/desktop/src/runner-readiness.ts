@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import type { PanelState } from "./api";
 import type { Status } from "./status";
 
@@ -62,7 +63,8 @@ export function runnerReadiness({
 	if (!running)
 		return {
 			state: "attention",
-			problem: supervisorProblem ?? "Tedix isn’t receiving work on this Mac.",
+			problem:
+				supervisorProblem ?? `Tedix isn’t receiving work on this ${computer}.`,
 		};
 	const pending = runners.filter(
 		(runner) => runner.enabled && !currentRunnerReady(runner),
@@ -83,7 +85,7 @@ export function runnerReadiness({
 			state: "attention",
 			problem:
 				previous ??
-				"An app on this Mac hasn’t checked for work yet. Details are in ~/.tedix/supervisor.log.",
+				`An app on this ${computer} hasn’t checked for work yet. Details are in ~/.tedix/supervisor.log.`,
 		};
 	return {
 		state: "starting",

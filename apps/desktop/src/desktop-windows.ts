@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -309,7 +310,7 @@ export function createDesktopWindows({
 		const window = new BrowserWindow({
 			width: 960,
 			height: 620,
-			title: "Set up this Mac",
+			title: `Set up this ${computer}`,
 			resizable: false,
 			minimizable: false,
 			maximizable: false,

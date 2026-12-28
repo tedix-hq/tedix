@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { clipboard } from "electron";
 import type { DesktopPanel } from "./desktop-panel";
 import { windowState } from "./desktop-window-state";
@@ -43,10 +44,10 @@ export function createGetHelp({
 		// The form opens in the Tedix page, which Settings would cover.
 		closeSettings();
 		const prefill = {
-			title: "An agent will not connect on this Mac",
+			title: `An agent will not connect on this ${computer}`,
 			expected: "The app connects to Tedix and can start assigned work.",
 			actual: report,
-			page: "Mac app: Settings > Setup details",
+			page: "Desktop app: Settings > Setup details",
 		};
 		const opened = await view.webContents
 			.executeJavaScript(

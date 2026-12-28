@@ -1,3 +1,4 @@
+import { Computer, computer } from "./computer";
 import { join } from "node:path";
 import {
 	app,
@@ -177,7 +178,9 @@ export function createDesktopMenu({
 					click: () => void applyUpdate(),
 				},
 				{
-					label: scheduled ? "Cancel Idle Update" : "Install When Mac Is Idle",
+					label: scheduled
+						? "Cancel Idle Update"
+						: `Install When ${Computer} Is Idle`,
 					click: () => {
 						if (scheduled) cancelIdleInstall();
 						else if (readyVersion() === version) scheduleIdleInstall(version);
@@ -281,8 +284,8 @@ export function createDesktopMenu({
 	function runnerMessage(): string {
 		if (isolatedDesktop || restartState.pending) return "";
 		if (restartState.error) return restartState.error;
-		if (runnersPaused()) return "Work on this Mac is paused";
-		return runnersRunning() ? "" : "This Mac isn’t receiving work";
+		if (runnersPaused()) return `Work on this ${computer} is paused`;
+		return runnersRunning() ? "" : `This ${computer} isn’t receiving work`;
 	}
 
 	/**
@@ -291,11 +294,11 @@ export function createDesktopMenu({
 	function runnersItem(): MenuItemConstructorOptions {
 		if (isolatedDesktop)
 			return {
-				label: "Manage work on this Mac in Tedix (Stable)",
+				label: `Manage work on this ${computer} in Tedix (Stable)`,
 				enabled: false,
 			};
 		if (restartState.pending)
-			return { label: "Connecting This Mac…", enabled: false };
+			return { label: `Connecting This ${Computer}…`, enabled: false };
 		return runnersPaused() || !runnersRunning()
 			? {
 					label: RESUME_WORK,
@@ -306,7 +309,7 @@ export function createDesktopMenu({
 				}
 			: {
 					// Pausing stops the tasks running on this Mac, so it says how many.
-					label: "Pause Work on This Mac",
+					label: `Pause Work on This ${Computer}`,
 					click: () => void pauseAsked(),
 				};
 	}
@@ -333,7 +336,7 @@ export function createDesktopMenu({
 			machineNoticesSeen.set(key, now + 60 * 60_000);
 			const path = `/work?tab=needs-you&type=approvals&approval=${id}`;
 			const notice = new Notification({
-				title: "Review a request to change this Mac",
+				title: `Review a request to change this ${computer}`,
 				body: "A tedi wants to change files or run a command. Review the request before allowing it.",
 			});
 			machineNotices.add(notice);

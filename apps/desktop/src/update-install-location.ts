@@ -2,6 +2,15 @@ import { accessSync, constants } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { app } from "electron";
 import { desktopChannel } from "./channel";
+import { DOCS_URL } from "./help-menu";
+
+const replacesItself = process.platform === "darwin";
+/**
+ * On Linux the app is one file the person downloaded. It says when a newer
+ * one is published and opens the download page; it replaces nothing.
+ */
+export const downloadsByHand = process.platform === "linux";
+export const DOWNLOAD_PAGE = `${DOCS_URL}/download`;
 
 /** The folder `Tedix.app` that this program runs from. */
 export function installedBundle(): string {
@@ -20,14 +29,15 @@ export function installAdvice(): string | undefined {
 
 /** Why this copy cannot replace itself, or nothing when it can. */
 export function cannotUpdate(): string | undefined {
-	if (process.platform !== "darwin")
-		return "Updates are only available on macOS for now.";
+	if (!replacesItself && !downloadsByHand)
+		return "Updates are only available on macOS and Linux for now.";
 	if (desktopChannel === "local")
 		return "Rebuild this copy from source to update it.";
 	if (!app.isPackaged)
 		return "This copy runs from source. Update it with git instead.";
 	const advice = installAdvice();
 	if (advice) return advice;
+	if (downloadsByHand) return undefined;
 	const bundle = installedBundle();
 	try {
 		if (!bundle.endsWith(".app")) throw new Error("Not an app folder");

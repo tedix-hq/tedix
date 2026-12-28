@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -159,7 +160,7 @@ export function plainFailure(detail: string): string {
 		],
 		[
 			/EACCES|EPERM|permission denied|operation not permitted|not allowed/i,
-			"Your Mac did not allow the change. Check that your Mac account can change this app's settings, then try again.",
+			`Your ${computer} did not allow the change. Check that your ${computer} account can change this app's settings, then try again.`,
 		],
 		[
 			/\b401\b|\b403\b|unauthori[sz]ed|forbidden|not signed in|sign in again|login required/i,
@@ -171,7 +172,7 @@ export function plainFailure(detail: string): string {
 		],
 		[
 			/ENOSPC|no space left/i,
-			"Your Mac is out of disk space. Free some space, then try again.",
+			`Your ${computer} is out of disk space. Free some space, then try again.`,
 		],
 		[
 			/ENOENT|command not found|no such file|not installed/i,

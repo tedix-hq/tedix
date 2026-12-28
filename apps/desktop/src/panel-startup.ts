@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import type { PanelApi, PanelState } from "./api";
 import { button, el } from "./ui-dom";
 
@@ -13,7 +14,7 @@ export function startPanel(
 		receive(next);
 	}
 	function read() {
-		status.replaceChildren(el("span", "spinner"), "Checking this Mac…");
+		status.replaceChildren(el("span", "spinner"), `Checking this ${computer}…`);
 		void shell.state().then(
 			(next) => {
 				if (!ready) accept(next);
@@ -21,7 +22,10 @@ export function startPanel(
 			() => {
 				if (ready) return;
 				const retry = button("Retry", "plain", read);
-				status.replaceChildren("Couldn’t load your Mac settings.", retry);
+				status.replaceChildren(
+					`Couldn’t load your ${computer} settings.`,
+					retry,
+				);
 			},
 		);
 	}

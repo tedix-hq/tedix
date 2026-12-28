@@ -11,8 +11,9 @@ without access to the app or the computer.
 
 Published builds of Tedix and Tedix Nightly are signed with a Developer ID
 and notarized by Apple, so macOS opens them and their updates without a
-warning. Tedix Local Build is signed only for the Mac that built it. Published
-builds are for macOS only. On Linux, the browser tabs have been tested in a
+warning. Tedix Local Build is signed only for the Mac that built it. No Linux
+build is published yet; [Build for Linux](#build-for-linux) says how to make
+one. On Linux, the browser tabs have been tested in a
 container under X11; under Wayland the app starts again with
 `--ozone-platform=x11`, because Wayland lets no app place its windows. A tab
 that is not on screen gives no picture there and takes no key presses.
@@ -281,6 +282,30 @@ shasum -a 256 Tedix-X.Y.Z-darwin-*.zip dist/Tedix-X.Y.Z-darwin-*.dmg
 
 An installed app replaces itself only when it runs from a folder it can write
 to, such as Applications. The first install is still by hand.
+
+## Build for Linux
+
+A Mac or a Linux computer builds one AppImage file for each chip. It holds
+the Linux command-line tool and the plugin, and no local workspace, so the
+person signs in to Tedix Cloud. It is not signed.
+
+```sh
+bun scripts/fetch-cli.ts arm64 --linux
+bun scripts/fetch-cli.ts x64 --linux
+bun run package stable X.Y.Z arm64 x64 --linux
+```
+
+This writes `dist/Tedix-X.Y.Z-linux-arm64.AppImage` and
+`dist/Tedix-X.Y.Z-linux-x64.AppImage`; a nightly build is named
+`Tedix-Nightly-<version>-linux-<arch>.AppImage`. The person makes the file
+executable and opens it. A computer without FUSE runs it with
+`--appimage-extract-and-run`.
+
+The app on Linux starts `tedix supervise` and keeps its command-line tool
+current the way the Mac app does. It does not replace itself: when
+`latest.json` names a newer version it says so once and offers the download
+page, so a Linux release needs no entry in `manifest.json`. Open at login and
+the menu bar item are for macOS only.
 
 ## Check the app on a throwaway Mac
 

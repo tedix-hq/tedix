@@ -1,3 +1,5 @@
+import { computer } from "./computer";
+import { runsRunners } from "./platform";
 import { app } from "electron";
 import { isolatedDesktop } from "./channel";
 import { restartSupervisor } from "./cli";
@@ -48,7 +50,7 @@ export function createDesktopRunners({
 	/** Stops the runners this app runs and starts them again. */
 	async function restartRunners(asked = false): Promise<void> {
 		if (restartState.pending) return;
-		if (process.platform !== "darwin") {
+		if (!runsRunners) {
 			notes.lastOutput = "Restart `tedix supervise` yourself on this system";
 			void publish().catch(reportPanelError);
 			return;
@@ -70,11 +72,12 @@ export function createDesktopRunners({
 			const result = await restart;
 			if (!result.ok)
 				throw new Error(
-					lastLine(result.output) || "This Mac couldn’t start receiving work",
+					lastLine(result.output) ||
+						`This ${computer} couldn’t start receiving work`,
 				);
-			notes.lastOutput = "This Mac can receive work again";
+			notes.lastOutput = `This ${computer} can receive work again`;
 		} catch (error) {
-			restartState.error = `Could not resume work on this Mac: ${error instanceof Error ? error.message : String(error)}`;
+			restartState.error = `Could not resume work on this ${computer}: ${error instanceof Error ? error.message : String(error)}`;
 			notes.lastOutput = restartState.error;
 			log(`runners: ${restartState.error}`);
 		} finally {
@@ -97,7 +100,7 @@ export function createDesktopRunners({
 			restartState.error = "";
 			notes.lastOutput = "";
 		} catch (error) {
-			notes.lastOutput = `Could not pause work on this Mac: ${error instanceof Error ? error.message : String(error)}`;
+			notes.lastOutput = `Could not pause work on this ${computer}: ${error instanceof Error ? error.message : String(error)}`;
 		} finally {
 			notes.busy = false;
 			await refresh();

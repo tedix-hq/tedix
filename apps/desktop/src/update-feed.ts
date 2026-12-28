@@ -1,6 +1,6 @@
 import { app, net } from "electron";
 import { desktopChannel } from "./channel";
-import { cannotUpdate } from "./update-install-location";
+import { cannotUpdate, downloadsByHand } from "./update-install-location";
 import { isNewer, isNewerNightly, nightlyVersionPattern } from "./version";
 
 /**
@@ -24,6 +24,8 @@ export interface FoundUpdate {
 
 type UpdateResult =
 	| { kind: "found"; update: FoundUpdate }
+	/** A newer app this copy cannot install: the person downloads it. */
+	| { kind: "download"; version: string }
 	| { kind: "current" }
 	| { kind: "unavailable"; reason: string };
 
@@ -83,6 +85,7 @@ export async function findUpdate(): Promise<UpdateResult> {
 		throw new Error("The release list is not valid");
 	if (!(nightly ? isNewerNightly : isNewer)(version, app.getVersion()))
 		return { kind: "current" };
+	if (downloadsByHand) return { kind: "download", version };
 
 	const name = `${nightly ? "Tedix-Nightly" : "Tedix"}-${version}-darwin-${process.arch}.zip`;
 	const manifest = (await (

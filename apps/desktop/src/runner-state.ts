@@ -1,3 +1,4 @@
+import { Computer } from "./computer";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import type { ChildProcess } from "node:child_process";
 import {
@@ -27,7 +28,7 @@ export const runnerState: {
  * is not receiving any, signed in or not, so recovery messages point to it:
  * Settings shows Retry only in some states.
  */
-export const RESUME_WORK = "Resume Work on This Mac";
+export const RESUME_WORK = `Resume Work on This ${Computer}`;
 export const RESUME_WORK_STEP = `right-click the Tedix icon in the menu bar and choose ${RESUME_WORK}`;
 
 let changed: () => void = () => {};

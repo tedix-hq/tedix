@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import {
 	ListMcpAuthorizationsResultSchema,
 	ListMcpSignInsResultSchema,
@@ -459,7 +460,7 @@ export async function signInOnMac(
 	target?: { org?: string; slug?: string; workspace?: string },
 ): Promise<string> {
 	signInLeftOut = "";
-	say("Finish authorizing this Mac in your browser…");
+	say(`Finish authorizing this ${computer} in your browser…`);
 	const recovering =
 		target?.workspace &&
 		loginAlerts.get(target.workspace)?.state === "needs-sign-in";
@@ -489,11 +490,13 @@ export async function signInOnMac(
 			updated.wouldUse !== "stored-login" ||
 			updated.signInState === "needs-sign-in"
 		)
-			throw new Error("This Mac could not confirm the new sign-in. Try again.");
+			throw new Error(
+				`This ${computer} could not confirm the new sign-in. Try again.`,
+			);
 		finishLoginRecovery(target.workspace, Boolean(recovering));
 		delete stops[key];
 		delete steps[key]!.address;
-		return "This Mac is signed in again.";
+		return `This ${computer} is signed in again.`;
 	}
 	const workspace = / to workspace "([^"\r\n]+)" \(/.exec(result.output)?.[1];
 	if (!workspace)
@@ -511,7 +514,7 @@ export async function signInOnMac(
 	) {
 		await readSignIn();
 		throw new Error(
-			"This Mac needs a sign-in for the chosen organization. Update the command-line tool if the problem continues.",
+			`This ${computer} needs a sign-in for the chosen organization. Update the command-line tool if the problem continues.`,
 		);
 	}
 	saveSettings({ organization: profile.org });
@@ -521,7 +524,7 @@ export async function signInOnMac(
 	const noTasks = tasksAllowed
 		? ""
 		: " It can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent here and choose Run tasks on both pages in your browser.";
-	return `This Mac is authorized for ${profile.name}.${noTasks}`;
+	return `This ${computer} is authorized for ${profile.name}.${noTasks}`;
 }
 
 /**

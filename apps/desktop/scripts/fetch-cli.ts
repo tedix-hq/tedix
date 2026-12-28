@@ -5,6 +5,7 @@
  *   bun scripts/fetch-cli.ts arm64            the latest published version
  *   bun scripts/fetch-cli.ts x64 0.29.0       one exact version
  *   bun scripts/fetch-cli.ts arm64 --file p   a binary built from source
+ *   bun scripts/fetch-cli.ts arm64 --linux    the Linux tool, in `cli/linux-<arch>/tedix`
  *
  * A download comes from downloads.tedix.dev and is refused unless its
  * SHA-256 is the one in that release's SHA256SUMS.
@@ -14,13 +15,20 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const BASE = "https://downloads.tedix.dev";
-const [arch, ...rest] = process.argv.slice(2);
+const [arch, ...given] = process.argv.slice(2);
+const linux = given.includes("--linux");
+const rest = given.filter((arg) => arg !== "--linux");
 if (arch !== "arm64" && arch !== "x64")
 	throw new Error(
-		"Usage: bun scripts/fetch-cli.ts arm64|x64 [version | --file path]",
+		"Usage: bun scripts/fetch-cli.ts arm64|x64 [version | --file path] [--linux]",
 	);
 
-const folder = join(import.meta.dir, "..", "cli", arch);
+const folder = join(
+	import.meta.dir,
+	"..",
+	"cli",
+	linux ? `linux-${arch}` : arch,
+);
 const target = join(folder, "tedix");
 mkdirSync(folder, { recursive: true });
 
@@ -49,7 +57,7 @@ if (rest[0] === "--file") {
 		);
 	if (!/^\d+\.\d+\.\d+$/.test(version))
 		throw new Error(`Not a version: ${version}`);
-	const asset = `tedix-${version}-darwin-${arch}`;
+	const asset = `tedix-${version}-${linux ? "linux" : "darwin"}-${arch}`;
 	const sums = await (
 		await get(`releases/${version}/SHA256SUMS`, 30_000)
 	).text();

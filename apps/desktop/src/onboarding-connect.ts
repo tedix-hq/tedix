@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import {
 	foundTools,
 	namedAgentTool,
@@ -222,25 +223,25 @@ export function connectAppsScreen(
 			row({
 				key: "check",
 				icon: "laptop",
-				title: next?.text ?? "Check your apps on this Mac",
+				title: next?.text ?? `Check your apps on this ${computer}`,
 				sub: "",
 				control: el(
 					"span",
 					"",
 					next?.fix,
 					!next?.fix?.classList.contains("recheck") &&
-						checkAgain("Check this Mac"),
+						checkAgain(`Check this ${computer}`),
 				),
 			}),
 		);
 	}
 	return {
-		headline: "Which apps can Tedix use on this Mac?",
+		headline: `Which apps can Tedix use on this ${computer}?`,
 		sentence: el(
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			"This step is optional: Tedix works without these apps. If you use one of them, Tedix can hand it tasks on this Mac, such as drafting a document or fixing a bug. Once approved, it can start assigned work automatically. To skip, choose Continue. You can set this up later in Settings → Agents.",
+			`This step is optional: Tedix works without these apps. If you use one of them, Tedix can hand it tasks on this ${computer}, such as drafting a document or fixing a bug. Once approved, it can start assigned work automatically. To skip, choose Continue. You can set this up later in Settings → Agents.`,
 		),
 		rows,
 		primary: {

@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { createHash } from "node:crypto";
 import {
 	existsSync,
@@ -33,6 +34,7 @@ import {
 } from "./runner-state";
 import { restartRunners } from "./runners";
 import { configDir, run } from "./shell";
+import { runsRunners } from "./platform";
 import { newerTool } from "./version";
 
 /** Where published command-line tools come from; nothing else is accepted. */
@@ -279,14 +281,14 @@ async function reload(
 	say: (line: string) => void,
 ): Promise<{ down?: string; runners: string }> {
 	if (!lastUpdate?.down && !(await supervisorLoaded())) return { runners: "" };
-	say("Reconnecting apps on this Mac…");
+	say(`Reconnecting apps on this ${computer}…`);
 	const restart = await restartSupervisor();
 	let now: Awaited<ReturnType<typeof runnersUp>>;
 	for (let waited = 0; restart.ok && waited < 180; waited += 5) {
 		await new Promise((resolve) => setTimeout(resolve, 5000));
 		now = await runnersUp();
 		say(
-			`Connecting apps on this Mac… ${now?.running ?? 0} of ${now?.enabled ?? 0} ready`,
+			`Connecting apps on this ${computer}… ${now?.running ?? 0} of ${now?.enabled ?? 0} ready`,
 		);
 		if (now && now.running >= now.enabled) break;
 	}
@@ -294,18 +296,18 @@ async function reload(
 		!restart.ok || !(await supervisorLoaded())
 			? `To try again, ${RESUME_WORK_STEP}.`
 			: !now || (now.enabled > 0 && now.running === 0)
-				? "Nothing started within three minutes. Choose Check this Mac in the Tedix menu to see what to fix."
+				? `Nothing started within three minutes. Choose Check this ${computer} in the Tedix menu to see what to fix.`
 				: "";
 	if (!why)
 		return {
 			runners: ` ${now?.running} of ${now?.enabled} apps are ready.`,
 		};
-	const down = `Apps on this Mac couldn’t reconnect. ${why}`;
+	const down = `Apps on this ${computer} couldn’t reconnect. ${why}`;
 	lastUpdate = { ok: false, down: true, text: down, at: Date.now() };
 	log(`cli: ${down}`);
 	if (Notification.isSupported())
 		new Notification({
-			title: "Tedix couldn’t resume work on this Mac",
+			title: `Tedix couldn’t resume work on this ${computer}`,
 			body: down,
 		}).show();
 	return { down, runners: "" };
@@ -391,9 +393,9 @@ async function downloadBytes(
 	}
 }
 
-/** The published tool for this Mac, refused unless it matches that release's SHA256SUMS. */
+/** The published tool for this computer, refused unless it matches that release's SHA256SUMS. */
 export async function fetchRelease(version: string): Promise<Buffer> {
-	const asset = `tedix-${version}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`;
+	const asset = `tedix-${version}-${process.platform === "linux" ? "linux" : "darwin"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
 	const sums = new TextDecoder().decode(
 		await downloadBytes(`releases/${version}/SHA256SUMS`, 30_000, 64 * 1024),
 	);
@@ -452,8 +454,7 @@ function track(
 
 /** Return a lookup error separately from the install history used by Go back. */
 export async function lookForCliUpdate(): Promise<string | undefined> {
-	if (isolatedDesktop || process.platform !== "darwin" || !linkedToApp())
-		return;
+	if (isolatedDesktop || !runsRunners || !linkedToApp()) return;
 	try {
 		const latest = (await (await download("latest.json", 30_000)).json()) as {
 			version?: unknown;

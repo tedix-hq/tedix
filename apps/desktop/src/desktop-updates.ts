@@ -1,5 +1,6 @@
+import { computer } from "./computer";
 import { join } from "node:path";
-import { app, nativeTheme, type WebPreferences } from "electron";
+import { app, nativeTheme, shell, type WebPreferences } from "electron";
 import type { UpdateView } from "./api";
 import { desktopBuiltAt, desktopChannel, desktopName } from "./channel";
 import {
@@ -25,6 +26,7 @@ import {
 	restartToUpdate,
 } from "./update";
 import { type FoundUpdate, findUpdate } from "./update-feed";
+import { DOWNLOAD_PAGE, downloadsByHand } from "./update-install-location";
 import { isNewer, isNewerNightly, oldVersionReminder } from "./version";
 
 export function createDesktopUpdates({
@@ -70,6 +72,8 @@ export function createDesktopUpdates({
 
 	/** How the last look for updates ended: "Up to date" or why it failed. */
 	let lastCheck: string | undefined;
+	/** The newer version the person was last told to download. */
+	let toldToDownload: string | undefined;
 	let lastCheckAt: number | undefined;
 
 	let applying: string | undefined;
@@ -215,7 +219,9 @@ export function createDesktopUpdates({
 		const names = parts.join(" and ");
 		reportUpdateResult(
 			`${names[0]!.toUpperCase()}${names.slice(1)} ${parts.length > 1 ? "are" : "is"} in use.${
-				cliProgress().reloadedAt >= from ? " Apps on this Mac reconnected." : ""
+				cliProgress().reloadedAt >= from
+					? ` Apps on this ${computer} reconnected.`
+					: ""
 			}`,
 		);
 	}
@@ -302,8 +308,10 @@ export function createDesktopUpdates({
 				return working("Restarting…", async () => {
 					const result = await restartSupervisor();
 					if (!result.ok)
-						throw new Error("This Mac couldn’t resume work after the update.");
-					reportUpdateResult("This Mac can receive work again.");
+						throw new Error(
+							`This ${computer} couldn’t resume work after the update.`,
+						);
+					reportUpdateResult(`This ${computer} can receive work again.`);
 				});
 			if (!readyVersion() && !cliOffer()) return checkForUpdates(true);
 		}
@@ -340,7 +348,13 @@ export function createDesktopUpdates({
 		asked: boolean,
 		inSettings = false,
 	): Promise<void> {
-		if (applying || updateCheck?.requestedFrom || (!asked && cloudWaits()))
+		// A copy the person replaces by hand only reads the release list, so it
+		// looks during setup too.
+		if (
+			applying ||
+			updateCheck?.requestedFrom ||
+			(!asked && cloudWaits() && !downloadsByHand)
+		)
 			return;
 		const running = updateCheck;
 		const check = (updateCheck ??= {});
@@ -354,6 +368,7 @@ export function createDesktopUpdates({
 			`update: checking (${!asked ? "by itself" : inSettings ? "asked in Settings" : "asked from the menu"})`,
 		);
 		let unavailable: string | undefined;
+		let toDownload: string | undefined;
 		let checkProblem: string | undefined;
 		let fetched = Promise.resolve(true);
 		try {
@@ -361,6 +376,10 @@ export function createDesktopUpdates({
 			try {
 				const result = await findUpdate();
 				if (result.kind === "unavailable") unavailable = result.reason;
+				if (result.kind === "download") {
+					toDownload = result.version;
+					unavailable = `Tedix ${result.version} is available at ${DOWNLOAD_PAGE}`;
+				}
 				if (!applying && !windowState.quitting) {
 					found = result.kind === "found" ? result.update : undefined;
 					discardOutdatedUpdate(found);
@@ -416,6 +435,22 @@ export function createDesktopUpdates({
 				5 * 60_000,
 			).unref();
 		publishUpdate();
+		// Said once for each version, and again whenever the person asks.
+		if (
+			toDownload &&
+			!windowState.quitting &&
+			(asked || toldToDownload !== toDownload)
+		) {
+			toldToDownload = toDownload;
+			void publish();
+			const choice = await tell(
+				`Tedix ${toDownload} is available`,
+				`You’re using ${desktopName} ${app.getVersion()}. This copy doesn’t update itself: download the new version and open it in place of this one.`,
+				["Open download page", "Later"],
+			);
+			if (choice === 0) void shell.openExternal(DOWNLOAD_PAGE);
+			return;
+		}
 		if (check.requestedFrom !== "menu" || windowState.quitting)
 			return void publish();
 		if (!failed && (readyVersion() || cliOffer())) {

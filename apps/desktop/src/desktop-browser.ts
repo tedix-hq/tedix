@@ -22,7 +22,7 @@ import { browserPerson } from "./desktop-browser-permissions";
 import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
-import { computer } from "./platform";
+import { computer } from "./computer";
 import type { WorkspaceFiles } from "./workspace-files";
 
 const NOBODY_ANSWERED = `Nobody answered on the ${computer} within two minutes, so no browser tab was opened. You can ask again.`;

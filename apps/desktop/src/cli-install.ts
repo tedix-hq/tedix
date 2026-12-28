@@ -42,7 +42,12 @@ export const other = () => `${staged()}.other-app`;
 export function bundled(): string | undefined {
 	const path = app.isPackaged
 		? join(process.resourcesPath, "cli", "tedix")
-		: join(app.getAppPath(), "cli", process.arch, "tedix");
+		: join(
+				app.getAppPath(),
+				"cli",
+				process.platform === "linux" ? `linux-${process.arch}` : process.arch,
+				"tedix",
+			);
 	return existsSync(path) ? path : undefined;
 }
 

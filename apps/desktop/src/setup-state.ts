@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { homedir } from "node:os";
 import { app } from "electron";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
@@ -175,15 +176,15 @@ function setupReport(tools: ToolRow[]): string {
 		lines.push("", `${tool.name}${target.app ? ` (${target.app})` : ""}`);
 		lines.push(
 			target.appPath
-				? `  Mac app: ${short(target.appPath)} ${desktopAppVersion(target.desktopApp)} · its own tool: ${target.bundled ? `${short(target.bundled)} ${usesApp ? usedVersion : ""}`.trim() : "not found"}`
-				: "  Mac app: not found",
+				? `  Desktop app: ${short(target.appPath)} ${desktopAppVersion(target.desktopApp)} · its own tool: ${target.bundled ? `${short(target.bundled)} ${usesApp ? usedVersion : ""}`.trim() : "not found"}`
+				: "  Desktop app: not found",
 			target.standalone
 				? `  Command: ${short(target.standalone)} ${usesApp ? (facts?.other?.version ?? "") : usedVersion}`.trimEnd()
 				: "  Command: not found",
 		);
 		if (!row || row.found === "absent") continue;
 		lines.push(
-			`  Tedix uses: ${target.command ? (usesApp ? "the Mac app's own tool" : "the command") : "nothing yet"}`,
+			`  Tedix uses: ${target.command ? (usesApp ? "the desktop app's own tool" : "the command") : "nothing yet"}`,
 			`  Tedix plugin: ${row.tedix}${row.version ? ` ${row.version}` : ""}${row.enabled ? "" : " (switched off)"} · Tedix sign-in: ${row.connection} · ${tool.name} account: ${row.account} · checked in the last day: ${row.readVerified ? "yes" : "no"} · hooks: ${row.hookTrust}`,
 			`  ${tedixAccountSummary(row.tedixAccount, appSignIn.state === "in" ? appSignIn.email : "").text}`,
 		);

@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { foundTools, namedAgentTool } from "./agent-tool-controls";
 import { toolView } from "./agent-tool-view";
 import type { PanelApi, PanelState } from "./api";
@@ -32,7 +33,7 @@ export function nextFix(
 		};
 	if (!setup.signedIn && state.status.runners.some((runner) => runner.enabled))
 		return {
-			text: "Sign in to Tedix again so this Mac can receive work.",
+			text: `Sign in to Tedix again so this ${computer} can receive work.`,
 			fix: button("Sign in again", "plain", () => act("sign-in"), false, {
 				pending: "Signing in…",
 				key: "sign-in",
@@ -79,7 +80,7 @@ export function nextFix(
 			))
 	)
 		return {
-			text: "This Mac can’t receive work right now.",
+			text: `This ${computer} can’t receive work right now.`,
 			fix: button(
 				"Restart",
 				"plain",

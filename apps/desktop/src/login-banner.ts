@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import type { PanelApi, PanelState } from "./api";
 
 declare const tedixShell: PanelApi;
@@ -21,7 +22,7 @@ function render({ setup, status }: PanelState): void {
 			? "Finish signing in in your browser…"
 			: (step?.error ??
 				(expired
-					? "Sign in again so this Mac can receive work."
+					? `Sign in again so this ${computer} can receive work.`
 					: `Your Tedix sign-in ${expiry ? `ends on ${expiry}` : "ends soon"}.`));
 	} else if (loginRecovered) {
 		const runners = status.runners.filter(
@@ -36,8 +37,8 @@ function render({ setup, status }: PanelState): void {
 					runner.running &&
 					(runner.lastSuccessfulAdmissionPassAt ?? 0) >= loginRecovered.at,
 			)
-				? "This Mac can receive work again."
-				: "This Mac is signed in again.";
+				? `This ${computer} can receive work again.`
+				: `This ${computer} is signed in again.`;
 	} else {
 		message.textContent = "";
 	}

@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import {
 	app,
 	BrowserWindow,
@@ -209,7 +210,7 @@ export function createDesktopPanel({
 			if (needsSignIn && Notification.isSupported()) {
 				const notification = new Notification({
 					title: "Sign in again to Tedix",
-					body: "Sign in again so this Mac can receive work.",
+					body: `Sign in again so this ${computer} can receive work.`,
 				});
 				notification.on("click", desktopMenu.checkThisMac);
 				notification.show();

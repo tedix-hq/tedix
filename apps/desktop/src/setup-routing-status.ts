@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { statSync } from "node:fs";
 import { log } from "./log";
 import { changed, must, safe, steps, tedix } from "./setup-runtime";
@@ -252,7 +253,7 @@ async function readAgentStatusNow(): Promise<void> {
 		agentStatus = {
 			problem: findTedix()
 				? "Tedix cannot check this app yet. It updates itself and checks again when you come back."
-				: "Tedix is still setting up this Mac. If this stays, quit and open Tedix again.",
+				: `Tedix is still setting up this ${computer}. If this stays, quit and open Tedix again.`,
 		};
 	}
 	changed();

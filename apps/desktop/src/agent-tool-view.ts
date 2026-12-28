@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import { openAgentApp } from "./agent-tool-controls";
 import type { PanelApi, PanelState } from "./api";
@@ -319,7 +320,7 @@ export function toolView(
 				: runner.problem
 					? "Not running"
 					: runner.online === false
-						? "Waiting for this Mac to connect to your organization…"
+						? `Waiting for this ${computer} to connect to your organization…`
 						: "Checking the connection to your organization…",
 		};
 	return { ...base, ready: true, sub: "Ready to receive work" };

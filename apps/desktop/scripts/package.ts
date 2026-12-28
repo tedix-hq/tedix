@@ -15,11 +15,16 @@ import { packageScratch } from "./package-scratch";
 
 const [channel, version, ...args] = process.argv.slice(2);
 const dir = args.includes("--dir");
-const architectures = args.filter((arg) => arg !== "--dir");
+/** An AppImage for Linux instead of the Mac app. It can be built on a Mac. */
+const linux = args.includes("--linux");
+const architectures = args.filter(
+	(arg) => arg !== "--dir" && arg !== "--linux",
+);
 const local = channel === "local";
 const nightly = channel === "nightly";
 if (
 	(!local && !nightly && channel !== "stable") ||
+	(local && linux) ||
 	(local
 		? version !== undefined
 		: !version ||
@@ -28,7 +33,7 @@ if (
 			architectures.some((arch) => arch !== "arm64" && arch !== "x64"))
 ) {
 	throw new Error(
-		"Usage: bun run package stable|nightly VERSION arm64 [x64] [--dir], or bun run build:local",
+		"Usage: bun run package stable|nightly VERSION arm64 [x64] [--linux] [--dir], or bun run build:local",
 	);
 }
 const archs = local ? [machine() === "arm64" ? "arm64" : "x64"] : architectures;
@@ -36,6 +41,9 @@ const name = local ? "Tedix Local Build" : nightly ? "Tedix Nightly" : "Tedix";
 const artifactName = nightly
 	? "Tedix-Nightly-${version}-darwin-${arch}.dmg"
 	: pkg.build.dmg.artifactName;
+const linuxArtifactName = nightly
+	? "Tedix-Nightly-${version}-linux-${arch}.AppImage"
+	: pkg.build.linux.artifactName;
 const icon = nightly ? "assets/icon-nightly.png" : pkg.build.icon;
 const output = local ? "dist/local" : nightly ? "dist/nightly" : "dist";
 
@@ -54,7 +62,8 @@ execFileSync("bun", ["run", "compile"], {
 	env: {
 		...process.env,
 		DESKTOP_CHANNEL: channel,
-		...(local ? { DESKTOP_SOURCE_SHA: "" } : {}),
+		// With a source commit, compile also packs the Mac's local workspace.
+		...(local || linux ? { DESKTOP_SOURCE_SHA: "" } : {}),
 	},
 });
 const config = {
@@ -67,7 +76,11 @@ const config = {
 	productName: name,
 	icon,
 	files: [...pkg.build.files, ...(nightly ? [icon] : [])],
-	extraResources: pkg.build.extraResources,
+	// The Linux app has its own command-line tool (`fetch-cli.ts --linux`) and
+	// no local workspace yet.
+	extraResources: linux
+		? [pkg.build.extraResources[0], { from: "cli/linux-${arch}", to: "cli" }]
+		: pkg.build.extraResources,
 	protocols:
 		nightly || local
 			? [{ name, schemes: [`tedix-${channel}`] }]
@@ -75,6 +88,7 @@ const config = {
 	directories: { output },
 	extraMetadata: { version: version ?? pkg.version },
 	dmg: { ...pkg.build.dmg, artifactName },
+	linux: { ...pkg.build.linux, artifactName: linuxArtifactName },
 };
 const scratch = packageScratch("desktop");
 try {
@@ -88,14 +102,25 @@ try {
 			configPath,
 			"--publish",
 			"never",
-			"--mac",
-			local || dir ? "dir" : "dmg",
+			...(linux
+				? ["--linux", dir ? "dir" : "AppImage"]
+				: ["--mac", local || dir ? "dir" : "dmg"]),
 			...archs.map((arch) => `--${arch}`),
 		],
 		{ stdio: "inherit" },
 	);
 } finally {
 	scratch.cleanup();
+}
+
+// The builder calls this chip x86_64 in an AppImage's name; every other
+// Tedix file calls it x64.
+if (linux && !dir && archs.includes("x64")) {
+	const built = linuxArtifactName.replace("${version}", version);
+	renameSync(
+		join(output, built.replace("${arch}", "x86_64")),
+		join(output, built.replace("${arch}", "x64")),
+	);
 }
 
 if (local) {

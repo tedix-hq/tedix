@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
 import { manageCli, restoreCli } from "./cli";
 import { harnessTarget } from "./harness-target";
@@ -54,7 +55,7 @@ export async function setupAction(
 		});
 	if (action === "link-mac")
 		return step(action, async (say) => {
-			say("Linking this Mac…");
+			say(`Linking this ${computer}…`);
 			return `Linked as ${await linkMac()}.`;
 		});
 	if (action === "open-sign-in") {

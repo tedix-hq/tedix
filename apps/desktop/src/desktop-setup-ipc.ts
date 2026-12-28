@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redactSupportText } from "@tedix/api-contract/utils/support-report";
@@ -96,8 +97,7 @@ export function registerDesktopSetupIpc({
 			const preferred = preferredAccount(host);
 			const { response } = await dialog.showMessageBox(window, {
 				message: "Choose the Tedix account for " + name,
-				detail:
-					"New sessions on this Mac will use your choice. Desktop checks the selected connection before saving.",
+				detail: `New sessions on this ${computer} will use your choice. Desktop checks the selected connection before saving.`,
 				buttons: [
 					...accounts.map((a) =>
 						a.email === preferred ? a.email + " (preferred)" : a.email,
@@ -126,8 +126,7 @@ export function registerDesktopSetupIpc({
 			}
 			await dialog.showMessageBox(window, {
 				message: name + " used " + actual.email,
-				detail:
-					"The live Tedix profile call succeeded. This account is now preferred for new sessions on this Mac.",
+				detail: `The live Tedix profile call succeeded. This account is now preferred for new sessions on this ${computer}.`,
 			});
 		} catch (error) {
 			await dialog.showMessageBox(window, {
@@ -226,7 +225,7 @@ export function registerDesktopSetupIpc({
 					await dialog.showMessageBox(asking, {
 						type: "question",
 						message: `Remove Tedix from ${name}?`,
-						detail: `This signs ${name} out of Tedix and removes the Tedix plugin, so ${name} can’t use Tedix or add your team’s instructions to chats. It also stops ${name} from doing work your team assigns on this Mac. ${name} itself, its account and your other settings stay. You can choose Connect again at any time.`,
+						detail: `This signs ${name} out of Tedix and removes the Tedix plugin, so ${name} can’t use Tedix or add your team’s instructions to chats. It also stops ${name} from doing work your team assigns on this ${computer}. ${name} itself, its account and your other settings stay. You can choose Connect again at any time.`,
 						buttons: ["Remove", "Cancel"],
 						defaultId: 1,
 						cancelId: 1,

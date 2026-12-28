@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { signInAgentAccount } from "./setup-agent-account";
@@ -153,7 +154,7 @@ export async function enableTasks(
 			throw new Error("Sign in again and choose an organization to work with.");
 		if (!tasksAllowed)
 			throw new Error(
-				"This Mac is signed in but can't do tasks yet, because the access you approved doesn't include Run tasks. Try again and choose Run tasks on both pages in your browser.",
+				`This ${computer} is signed in but can't do tasks yet, because the access you approved doesn't include Run tasks. Try again and choose Run tasks on both pages in your browser.`,
 			);
 		const orgLabel = profile.name;
 		steps[runKey]!.organization = profile.org;
@@ -172,7 +173,7 @@ export async function enableTasks(
 			"--agent-harness",
 			tool.executor,
 		];
-		say(`Setting up ${tool.name} for ${orgLabel} on this Mac…`);
+		say(`Setting up ${tool.name} for ${orgLabel} on this ${computer}…`);
 		const approvalDeadline = Date.now() + 15 * 60_000;
 		let enrolled = { ok: false, output: "" };
 		for (;;) {
@@ -213,14 +214,14 @@ export async function enableTasks(
 			steps[runKey]!.approval = true;
 			if (approvalUrl) steps[runKey]!.address = approvalUrl;
 			say(
-				`Waiting for an owner of ${orgLabel} to approve ${tool.name} on this Mac…`,
+				`Waiting for an owner of ${orgLabel} to approve ${tool.name} on this ${computer}…`,
 			);
 			// The same approval opens once; "View request" shows it again.
 			if (approvalUrl && firstLook)
 				await openBrowser?.(approvalUrl).catch(() => {});
 			if (Date.now() >= approvalDeadline)
 				throw new Error(
-					`An owner of ${orgLabel} needs to approve ${tool.name} on this Mac. Choose View request to check the status.`,
+					`An owner of ${orgLabel} needs to approve ${tool.name} on this ${computer}. Choose View request to check the status.`,
 				);
 			await new Promise((resolve) => setTimeout(resolve, 5000));
 		}
@@ -232,7 +233,7 @@ export async function enableTasks(
 		delete steps[runKey]!.approval;
 		delete steps[runKey]!.address;
 		delete stops[runKey];
-		say(`Starting ${tool.name} for ${orgLabel} on this Mac…`);
+		say(`Starting ${tool.name} for ${orgLabel} on this ${computer}…`);
 		const sameOrg = readRunners().filter(
 			(runner) => runner.organization === profile.org,
 		);

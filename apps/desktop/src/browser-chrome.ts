@@ -3,7 +3,7 @@
  * the screens that stand in for a page. Colours, sizes and type are those of
  * the Tedix OS side panel around it, in light and dark.
  */
-import { computer } from "./platform";
+import { computer } from "./computer";
 
 /** The height of the OS side panel's header row. */
 export const TOOLBAR_HEIGHT = 44;

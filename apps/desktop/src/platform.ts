@@ -1,7 +1,8 @@
 import { app } from "electron";
 
-/** What the browser's questions and answers call the person's computer. */
-export const computer = process.platform === "darwin" ? "Mac" : "computer";
+/** The systems where the app runs `tedix supervise` and keeps its tool current. */
+export const runsRunners =
+	process.platform === "darwin" || process.platform === "linux";
 
 const display = () => app.commandLine.getSwitchValue("ozone-platform");
 

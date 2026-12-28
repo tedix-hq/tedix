@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import {
@@ -85,7 +86,7 @@ export function thisMacName(): string {
 			""
 		)
 			.trim()
-			.slice(0, 100) || "Mac"
+			.slice(0, 100) || computer
 	);
 }
 
@@ -119,7 +120,7 @@ export async function linkThisMac(
 	};
 	if (answer?.timedOut)
 		throw new Error(
-			"Tedix did not answer in time, so this Mac was not linked. Check your connection and try again.",
+			`Tedix did not answer in time, so this ${computer} was not linked. Check your connection and try again.`,
 		);
 	if (!answer?.ok) {
 		const message = (answer?.body?.json as { message?: unknown } | undefined)
@@ -127,7 +128,7 @@ export async function linkThisMac(
 		throw new Error(
 			typeof message === "string"
 				? message.slice(0, 300)
-				: "Tedix could not link this Mac. Check that you are signed in.",
+				: `Tedix could not link this ${computer}. Check that you are signed in.`,
 		);
 	}
 	const parsed = LinkMachineDeviceResultSchema.safeParse(answer.body?.json);

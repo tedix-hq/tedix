@@ -47,7 +47,7 @@ import {
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
-import { computer } from "./platform";
+import { computer } from "./computer";
 import {
 	type Device,
 	devices,

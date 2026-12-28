@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import type { PanelApi, PanelState } from "./api";
 import { icon } from "./icons";
 import { startPanel } from "./panel-startup";
@@ -51,7 +52,9 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				el(
 					"p",
 					"",
-					"This copy doesn’t include the local workspace. Sign in to use Tedix Cloud or install the full Mac app to work without an account.",
+					computer === "Mac"
+						? "This copy doesn’t include the local workspace. Sign in to use Tedix Cloud or install the full Mac app to work without an account."
+						: "Tedix for Linux doesn’t include the local workspace yet, so it needs an account. Sign in to use Tedix Cloud.",
 				),
 			);
 		const signIn = {
@@ -79,7 +82,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 					? [
 							{
 								icon: "folder",
-								title: "Try on this Mac",
+								title: `Try on this ${computer}`,
 								sub: "Choose a folder. No account or AI needed.",
 								click: () => void tedixShell.action("start-local-workspace"),
 							},
@@ -87,7 +90,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 						]
 					: undefined,
 				aside: now.app.localWorkspace
-					? button("AI options for this Mac", "link", () => {
+					? button(`AI options for this ${computer}`, "link", () => {
 							void tedixShell.action("check-local-models");
 							go("local");
 						})
@@ -108,7 +111,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			attempt?.error ??
 			(app.waiting
 				? "In your browser, confirm your account, choose Continue, then choose Open the Tedix app."
-				: "Tedix will check for a saved sign-in on this Mac, then open your browser if needed.");
+				: `Tedix will check for a saved sign-in on this ${computer}, then open your browser if needed.`);
 		return {
 			headline: "Sign in to Tedix",
 			centre: {
@@ -242,6 +245,8 @@ function draw(): void {
 	drawn = id;
 }
 
+// The page file names the Mac; the window shows this title.
+document.title = `Set up this ${computer}`;
 document.addEventListener("keydown", (event) => {
 	const target = event.target as HTMLElement;
 	if (event.key === "Escape") back();
@@ -271,7 +276,7 @@ screen.append(
 		"div",
 		"centre",
 		el("div", "mark", appIcon()),
-		el("h1", "", "Set up this Mac"),
+		el("h1", "", `Set up this ${computer}`),
 		progress,
 	),
 );

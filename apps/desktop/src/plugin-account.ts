@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import { spawn } from "node:child_process";
 import {
 	existsSync,
@@ -55,7 +56,7 @@ export function saveAccount(host: AccountHost, account: PluginAccount) {
 			: `Use the Tedix tools on the MCP connection with profile tool ${account.key}.`;
 	const block = [
 		begin,
-		"## Tedix plugin account on this Mac",
+		`## Tedix plugin account on this ${computer}`,
 		"",
 		`Use the Tedix account ${account.email} unless the user explicitly selects another account.`,
 		route,

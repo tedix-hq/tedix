@@ -1,3 +1,4 @@
+import { computer } from "./computer";
 import {
 	app,
 	clipboard,
@@ -55,8 +56,8 @@ export function appMenu({
 				accelerator: "CmdOrCtrl+,",
 				click: () => openSettings(),
 			},
-			{ label: "Set up this Mac…", click: () => openSetup() },
-			{ label: "Check this Mac…", click: checkThisMac },
+			{ label: `Set up this ${computer}…`, click: () => openSetup() },
+			{ label: `Check this ${computer}…`, click: checkThisMac },
 			{ type: "separator" },
 			...(mac
 				? [
@@ -217,7 +218,7 @@ export function trayMenuItems({
 					...(machineApprovals > 0
 						? [
 								{
-									label: `${machineApprovals} ${machineApprovals === 1 ? "request" : "requests"} to change this Mac`,
+									label: `${machineApprovals} ${machineApprovals === 1 ? "request" : "requests"} to change this ${computer}`,
 									click: () =>
 										void openOsPage("/work?tab=needs-you&type=approvals"),
 								},
@@ -232,7 +233,7 @@ export function trayMenuItems({
 				]),
 		{ type: "separator" },
 		...updateItems,
-		{ label: "Check this Mac…", click: checkThisMac },
+		{ label: `Check this ${computer}…`, click: checkThisMac },
 		{ label: "Settings…", click: () => openSettings() },
 		...diagnosticItems(
 			() => void shell.openPath(configDir()),
