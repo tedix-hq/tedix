@@ -102,11 +102,7 @@
 @media (max-width: 819px) {
 	/* Leave room for the name and Save/Cancel while the title is edited. */
 	.topbar[data-chat-header]:has(.chat-compact-header input)
-		:is(
-			.topbar-actions,
-			.workspace-chat-header-actions,
-			.canvas-chat-conversation-header > button
-		) {
+		:is(.topbar-actions, .workspace-chat-header-actions) {
 		display: none;
 	}
 
@@ -114,12 +110,7 @@
 		padding-inline: 4px;
 		gap: 0;
 	}
-	.topbar[data-chat-header]
-		:is(
-			.topbar-actions,
-			.chat-compact-header,
-			.canvas-chat-conversation-header
-		) {
+	.topbar[data-chat-header] :is(.topbar-actions, .chat-compact-header) {
 		gap: 0;
 	}
 }

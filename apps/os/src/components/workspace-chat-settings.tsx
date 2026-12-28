@@ -1,20 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
-import {
-	WORKSPACE_AGENT,
-	type useComposerRecipients,
-} from "./composer-recipients";
 import { ChatModelSetting, ChatSettingsPopover } from "./chat-message-box";
 import { Button } from "@/components/kumo/button";
 import { Switch } from "@/components/kumo/switch";
 import {
-	setComposerFormatting,
-	useComposerFormatting,
-} from "@/lib/composer-formatting";
-import {
-	setHideFinishedSteps,
-	useHideFinishedSteps,
-} from "@/lib/chat-steps-setting";
+	composerFormattingSetting,
+	finishedStepsSetting,
+	followUpSetting,
+} from "@/lib/browser-setting";
 import { ApprovalModePicker } from "./workspace-chat-approval-mode";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -33,44 +26,29 @@ import {
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import {
-	setFollowUpBehavior,
-	useFollowUpBehavior,
-} from "@/lib/chat-follow-up-setting";
 import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { osQueryKeys } from "@/lib/os-query-options";
 
-/** What a workspace conversation can set: who replies, approvals and the model. */
+/** What a workspace conversation can set: approvals, the model and how it reads. */
 export function WorkspaceChatSettings({
 	workspaceId,
 	modelControl,
 	client,
 	state,
 	disabledReason,
-	pinnedTediId,
-	recipientPicker: { recipients, pickedTedi, tediLabel, setPickedTediId },
 }: {
 	workspaceId: string;
 	modelControl: ReactNode;
 	client: WorkspaceChatClient | null;
 	state: WorkspaceChatState;
 	disabledReason: string | null;
-	pinnedTediId: string | null;
-	recipientPicker: Pick<
-		ReturnType<typeof useComposerRecipients>,
-		"recipients" | "pickedTedi" | "tediLabel" | "setPickedTediId"
-	>;
 }) {
 	const composerQueryClient = useQueryClient();
-	const followUp = useFollowUpBehavior();
+	const followUp = followUpSetting.use();
 	const [raisingMode, setRaisingMode] = useState(false);
 	const conversationId = state.conversationId;
-	const formatting = useComposerFormatting();
-	const formattingId = useId();
-	const hideSteps = useHideFinishedSteps();
-	const stepsId = useId();
 	// Picking a mode above the workspace's limit raises the limit first; the
 	// server refuses it for someone who may not change the workspace.
 	const raiseApprovalMode = (mode: ApprovalMode) => {
@@ -93,34 +71,6 @@ export function WorkspaceChatSettings({
 	};
 	return (
 		<ChatSettingsPopover>
-			{!pinnedTediId && recipients.length > 0 && disabledReason === null ? (
-				<>
-					<span className="type-tedix-label text-kumo-subtle">Agent</span>
-					<Select
-						value={pickedTedi?.id ?? ""}
-						onValueChange={(id) => setPickedTediId(id || WORKSPACE_AGENT)}
-						disabled={client === null}
-					>
-						<SelectTrigger
-							aria-label="Replying agent"
-							className="workspace-chat-meta-button"
-							size="sm"
-						>
-							<SelectValue>
-								{pickedTedi ? pickedTedi.name : "Workspace agent"}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="">Workspace agent</SelectItem>
-							{recipients.map((tedi) => (
-								<SelectItem key={tedi.id} value={tedi.id}>
-									{tediLabel(tedi)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</>
-			) : null}
 			{conversationId && state.approvalMode && disabledReason === null ? (
 				<>
 					<span className="type-tedix-label text-kumo-subtle">
@@ -184,7 +134,7 @@ export function WorkspaceChatSettings({
 					<Select
 						value={followUp}
 						onValueChange={(next) =>
-							setFollowUpBehavior(next === "queue" ? "queue" : "steer")
+							followUpSetting.set(next === "queue" ? "queue" : "steer")
 						}
 					>
 						<SelectTrigger
@@ -208,28 +158,41 @@ export function WorkspaceChatSettings({
 				</>
 			) : null}
 			{modelControl && <ChatModelSetting>{modelControl}</ChatModelSetting>}
-			<div className="flex items-center justify-between gap-3">
-				<span className="type-tedix-label text-kumo-subtle" id={formattingId}>
-					Format as you type
-				</span>
-				<Switch
-					aria-labelledby={formattingId}
-					checked={formatting}
-					onCheckedChange={setComposerFormatting}
-					size="sm"
-				/>
-			</div>
-			<div className="flex items-center justify-between gap-3">
-				<span className="type-tedix-label text-kumo-subtle" id={stepsId}>
-					Hide steps of finished replies
-				</span>
-				<Switch
-					aria-labelledby={stepsId}
-					checked={hideSteps}
-					onCheckedChange={setHideFinishedSteps}
-					size="sm"
-				/>
-			</div>
+			<SettingSwitch
+				checked={composerFormattingSetting.use() === "on"}
+				label="Format as you type"
+				onChange={(on) => composerFormattingSetting.set(on ? "on" : "off")}
+			/>
+			<SettingSwitch
+				checked={finishedStepsSetting.use() === "hidden"}
+				label="Hide steps of finished replies"
+				onChange={(hide) => finishedStepsSetting.set(hide ? "hidden" : "shown")}
+			/>
 		</ChatSettingsPopover>
+	);
+}
+
+function SettingSwitch({
+	label,
+	checked,
+	onChange,
+}: {
+	label: string;
+	checked: boolean;
+	onChange: (checked: boolean) => void;
+}) {
+	const id = useId();
+	return (
+		<div className="flex items-center justify-between gap-3">
+			<span className="type-tedix-label text-kumo-subtle" id={id}>
+				{label}
+			</span>
+			<Switch
+				aria-labelledby={id}
+				checked={checked}
+				onCheckedChange={onChange}
+				size="sm"
+			/>
+		</div>
 	);
 }

@@ -12,7 +12,10 @@ import {
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import { toast } from "@/components/kumo/toast";
 import { osApi, osDirectReadApi } from "@/lib/api";
-import { useFollowUpBehavior } from "@/lib/chat-follow-up-setting";
+import {
+	composerFormattingSetting,
+	followUpSetting,
+} from "@/lib/browser-setting";
 import {
 	addChatMention,
 	clearChatMentions,
@@ -45,9 +48,8 @@ import {
 	useComposerAttachments,
 	writeDraftAttachments,
 } from "./composer-attachments";
-import { ChatMessageBox } from "./chat-message-box";
+import { ChatMessageBox, ChatRecipientMenu } from "./chat-message-box";
 import { composerPromptHistory } from "./composer-history";
-import { useComposerFormatting } from "@/lib/composer-formatting";
 import {
 	type FillComposer,
 	useComposerInputControls,
@@ -56,6 +58,7 @@ import {
 	hasMention,
 	resolveComposerAnswerer,
 	useComposerRecipients,
+	WORKSPACE_AGENT,
 } from "./composer-recipients";
 import { WorkspaceChatSettings } from "./workspace-chat-settings";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
@@ -169,7 +172,7 @@ export function Composer({
 	modelControl: ReactNode;
 }) {
 	const appSelection = useWorkspaceChatFocus();
-	const formatting = useComposerFormatting();
+	const formatting = composerFormattingSetting.use() === "on";
 	const followUpShortcuts = useRef<FollowUpShortcuts>(null);
 	type Submission = {
 		text: string;
@@ -444,7 +447,7 @@ export function Composer({
 			: null;
 	const [heldReady, setHeldReady] = useState(false);
 	const heldAlternate = useRef(false);
-	const followUp = useFollowUpBehavior();
+	const followUp = followUpSetting.use();
 	const mentionsKey = `${textScope}:${draftConversationId ?? "new"}`;
 	// A linked private chat in a shared workspace waits for the person's answer.
 	const [shareCheck, setShareCheck] = useState<
@@ -688,13 +691,31 @@ export function Composer({
 				label={label}
 				busy={busy}
 				placeholder={placeholder}
-				recipient={slot?.(
-					!submitted &&
-						draftConversationId === null &&
-						!uploads.busy &&
-						selected.length === 0 &&
-						dictation.phase === "idle",
-				)}
+				recipient={
+					slot ? (
+						slot(
+							!submitted &&
+								draftConversationId === null &&
+								!uploads.busy &&
+								selected.length === 0 &&
+								dictation.phase === "idle",
+						)
+					) : !pinnedTediId &&
+					  disabledReason === null &&
+					  recipientPicker.recipients.length > 0 ? (
+						<ChatRecipientMenu
+							compactName={recipientPicker.pickedTedi ? undefined : "Agent"}
+							defaultLabel="Workspace agent"
+							loading={false}
+							name={recipientPicker.pickedTedi?.name ?? "Workspace agent"}
+							onPick={(id) => setPickedTediId(id ?? WORKSPACE_AGENT)}
+							tedis={recipientPicker.recipients.map((tedi) => ({
+								id: tedi.id,
+								name: recipientPicker.tediLabel(tedi),
+							}))}
+						/>
+					) : null
+				}
 				settings={
 					<WorkspaceChatSettings
 						workspaceId={workspaceId}
@@ -702,8 +723,6 @@ export function Composer({
 						client={client}
 						state={state}
 						disabledReason={disabledReason}
-						pinnedTediId={pinnedTediId}
-						recipientPicker={recipientPicker}
 					/>
 				}
 				usage={usage}

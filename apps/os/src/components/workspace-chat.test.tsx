@@ -24,7 +24,7 @@ import type {
 import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
-import { setComposerFormatting } from "@/lib/composer-formatting";
+import { composerFormattingSetting } from "@/lib/browser-setting";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
@@ -175,7 +175,7 @@ let queryClient: QueryClient;
 
 beforeEach(() => {
 	// These drive the plain field; the formatted one has its own test.
-	setComposerFormatting(false);
+	composerFormattingSetting.set("off");
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -223,7 +223,7 @@ const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
 it("formats as you type and sends the Markdown exactly as typed", async () => {
-	setComposerFormatting(true);
+	composerFormattingSetting.set("on");
 	// Browsers queue selection changes. happy-dom reports them in the middle
 	// of the editor's own update, which the editor refuses. It also calls
 	// dispatchEvent again for each phase; queueing those would never end.

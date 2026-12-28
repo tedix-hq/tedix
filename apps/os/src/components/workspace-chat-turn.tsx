@@ -34,7 +34,7 @@ import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { ChatApproval, ChatTurn } from "@/lib/workspace-chat-state";
 import { JobProgress, workspaceJobs } from "./job-progress";
-import { useHideFinishedSteps } from "@/lib/chat-steps-setting";
+import { finishedStepsSetting } from "@/lib/browser-setting";
 import { Activity } from "./workspace-chat-activity";
 import { AddedMessages } from "./workspace-chat-queued";
 import {
@@ -178,7 +178,7 @@ export function TurnView({
 }) {
 	const stopped = isTurnStopped(turn);
 	const settled = turn.status === "done" || stopped;
-	const hideSteps = useHideFinishedSteps();
+	const hideSteps = finishedStepsSetting.use() === "hidden";
 	// Historical replies should stay quiet when they first appear.
 	const wasSettled = useRef(settled);
 	const [announcement, setAnnouncement] = useState("");

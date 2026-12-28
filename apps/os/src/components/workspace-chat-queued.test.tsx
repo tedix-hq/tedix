@@ -38,7 +38,7 @@ vi.mock("@/lib/query-options/tedis", async (original) => {
 		}),
 	};
 });
-import { setComposerFormatting } from "@/lib/composer-formatting";
+import { composerFormattingSetting } from "@/lib/browser-setting";
 import { WorkspaceChat } from "./workspace-chat";
 import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
 
@@ -113,7 +113,7 @@ let root: Root;
 
 beforeEach(() => {
 	// These drive the plain field; the formatted one has its own test.
-	setComposerFormatting(false);
+	composerFormattingSetting.set("off");
 	window.sessionStorage.clear();
 	readRoster.mockReset().mockReturnValue(new Promise(() => {}));
 	host = document.createElement("div");

@@ -13,7 +13,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { setComposerFormatting } from "@/lib/composer-formatting";
+import { composerFormattingSetting } from "@/lib/browser-setting";
 import { validateChatSearch } from "@/lib/canvas-search";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { osQuery } from "@/lib/os-query-options";
@@ -36,7 +36,7 @@ import { ChatPage } from "./chat-page";
 import { fakeWorkspaceChatClient } from "./workspace-chat-test-client";
 
 // These drive the plain field; the formatted one has its own test.
-beforeEach(() => setComposerFormatting(false));
+beforeEach(() => composerFormattingSetting.set("off"));
 
 const { createChatClient } = vi.hoisted(() => ({ createChatClient: vi.fn() }));
 vi.mock("@/lib/workspace-chat-client", async (original) => ({

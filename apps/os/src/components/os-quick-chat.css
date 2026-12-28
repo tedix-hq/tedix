@@ -19,12 +19,6 @@
 	box-shadow: var(--shadow-tedix-floating);
 }
 
-.tedix-launcher-mark {
-	border: 0;
-	background: transparent;
-	color: inherit;
-}
-
 .tedix-launcher:hover {
 	box-shadow: var(--shadow-tedix-overlay);
 }

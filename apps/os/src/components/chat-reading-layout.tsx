@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { readingWidthSetting } from "@/lib/browser-setting";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
 	CHAT_MIN_WIDTH,
@@ -24,7 +25,6 @@ import {
 	DETAILS_DESKTOP,
 } from "./chat-reading-context";
 
-const WIDTH_KEY = "tedix-chat-reading-width";
 const DETAILS_KEY = "tedix-chat-details-open";
 /** The w-72 of the details panel. */
 const DETAILS_WIDTH = 288;
@@ -63,13 +63,7 @@ export function ChatReadingLayout({
 			return false;
 		}
 	});
-	const [wide, setWide] = useState(() => {
-		try {
-			return localStorage.getItem(WIDTH_KEY) === "wide";
-		} catch {
-			return false;
-		}
-	});
+	const wide = readingWidthSetting.use() === "wide";
 	const frame = useRef<HTMLDivElement>(null);
 	const area = useRef<HTMLDivElement>(null);
 	const [room, setRoom] = useState<number | null>(null);
@@ -152,14 +146,7 @@ export function ChatReadingLayout({
 				findOpen,
 				setFindOpen,
 				wide,
-				setWide: (next) => {
-					setWide(next);
-					try {
-						localStorage.setItem(WIDTH_KEY, next ? "wide" : "standard");
-					} catch {
-						// The current page still respects the choice.
-					}
-				},
+				setWide: (next) => readingWidthSetting.set(next ? "wide" : "standard"),
 				desktopSidebarOpen,
 				detailsOpen: detailsDesktop ? desktopDetails : mobileDetails,
 				setDetailsOpen: (open) => {

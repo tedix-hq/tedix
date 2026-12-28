@@ -37,7 +37,7 @@ vi.mock("@/lib/workspace-file-upload", async (original) => ({
 
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
-import { setComposerFormatting } from "@/lib/composer-formatting";
+import { composerFormattingSetting } from "@/lib/browser-setting";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { WorkspaceChat } from "./workspace-chat";
 import { fakeWorkspaceChatClient } from "./workspace-chat-test-client";
@@ -75,7 +75,7 @@ async function mount(
 	formatted: boolean,
 	loaded = formatted,
 ) {
-	setComposerFormatting(formatted);
+	composerFormattingSetting.set(formatted ? "on" : "off");
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});

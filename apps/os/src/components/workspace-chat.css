@@ -63,10 +63,6 @@
 	.workspace-chat-header-actions .workspace-chat-connection {
 		margin-inline-end: auto;
 	}
-
-	.workspace-chat-header .chat-header-context {
-		display: none;
-	}
 }
 
 .workspace-chat-header strong {

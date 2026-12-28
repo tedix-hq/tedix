@@ -28,7 +28,7 @@ import {
 	TooltipTrigger,
 	WithTooltip,
 } from "@/components/kumo/tooltip";
-import type { FollowUpBehavior } from "@/lib/chat-follow-up-setting";
+import type { FollowUpBehavior } from "@/lib/browser-setting";
 import { hasOpenShortcutOverlay, isTypingEvent } from "@/lib/keyboard";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import { dictationSupported } from "@/lib/use-composer-dictation";
