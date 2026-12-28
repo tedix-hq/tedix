@@ -194,7 +194,7 @@ export function startDesktopBrowser(
 	let stopped = false;
 	// Checks in a row without room, so an opening panel does not flash a notice.
 	let crampedChecks = 0;
-	let agentInFront: unknown = null;
+
 	let miniBefore = "";
 	let timer: ReturnType<typeof setTimeout>;
 	async function layout() {
@@ -342,13 +342,8 @@ export function startDesktopBrowser(
 			tab.seen ||= chatArea && tab.chat === openChat;
 			tab.browser.place(tab === latest ? agentSlot : null, agentMini, tab.seen);
 		}
-		const agentShown = agentSlot ? latest : null;
-		let appeared = Boolean(agentShown) && agentShown !== agentInFront;
-		agentInFront = agentShown;
 		for (const [key, tab] of personTabs)
-			if (tab.place(key === selected ? personSlot : null, personMini))
-				appeared = true;
-		if (appeared) for (const tab of personTabs.values()) tab.raise();
+			tab.place(key === selected ? personSlot : null, personMini);
 		const miniNow = JSON.stringify([
 			agentMini && agentSlot,
 			personMini && personSlot,

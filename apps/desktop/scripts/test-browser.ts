@@ -354,6 +354,33 @@ async function test() {
 			sharedByPerson: true,
 			paused: false,
 		});
+		// A detached tab stays on the same live document, with the same grant.
+		await page.executeJavaScript(
+			"document.cookie='session=still-here'; window.tabMarker=42",
+		);
+		const move = (path: string) =>
+			privateWindow.webContents.executeJavaScript(
+				`document.querySelector('a[href$="/${path}"]').click()`,
+			);
+		await move("float");
+		await waitFor(
+			() => !privateWindow.getParentWindow() && privateWindow.isVisible(),
+		);
+		assert.match(await label("share-text"), /Iris is using/);
+		assert.equal(await label("control"), "Take control");
+		assert.deepEqual(await list(), [shared]);
+		await move("dock");
+		await waitFor(
+			() =>
+				privateWindow.getParentWindow() === parent && privateWindow.isVisible(),
+		);
+		assert.equal(pageIn(privateWindow), page);
+		assert.equal(await page.executeJavaScript("window.tabMarker"), 42);
+		assert.match(
+			await page.executeJavaScript("document.cookie"),
+			/session=still-here/,
+		);
+		assert.deepEqual(await list(), [shared]);
 		const snapshot = { action: "snapshot", tab: shared.tab };
 		const logs = { action: "console", tab: shared.tab };
 		const network = { action: "network", tab: shared.tab, failedOnly: true };
@@ -913,6 +940,14 @@ async function test() {
 	await pageIn(saved).executeJavaScript(
 		"document.cookie='fixture=private-value'",
 	);
+	await saved.webContents.executeJavaScript(
+		'document.querySelector("#bookmark").click()',
+	);
+	await waitFor(() =>
+		saved.webContents.executeJavaScript(
+			'document.querySelector("#bookmark").ariaPressed==="true"',
+		),
+	);
 	await enterAddress(saved, "file:///etc/hosts");
 	await waitFor(() =>
 		saved.webContents.executeJavaScript(
@@ -983,6 +1018,12 @@ async function test() {
 	const privateWindow = parent
 		.getChildWindows()
 		.find((window) => window !== saved)!;
+	assert.equal(
+		await privateWindow.webContents.executeJavaScript(
+			'document.querySelectorAll("#bookmark,#bookmarks").length',
+		),
+		0,
+	);
 	await enterAddress(privateWindow, "https://first.fixture.invalid/");
 	await waitFor(
 		() => pageIn(privateWindow).getTitle() === "first.fixture.invalid",
@@ -1042,6 +1083,32 @@ async function test() {
 	await testAsking();
 	await testDeveloperTools();
 	await testMiniPlayer();
+	await clickProfile("default");
+	const newTab = () =>
+		parent
+			.getChildWindows()
+			.find((w) => w !== saved && w !== privateWindow && w.isVisible());
+	await waitFor(() => Boolean(newTab()));
+	const fresh = newTab()!;
+	const start = (code: string) => fresh.webContents.executeJavaScript(code);
+	await waitFor(() => start('!!document.querySelector("#bookmarks button")'));
+	await start(`
+ document.querySelector("#bookmarks button").click();
+ document.querySelector('#bookmarks input[name=title]').value='Saved site';
+ document.querySelector('#bookmarks input[name=url]').value='https://first.fixture.invalid/bookmarked';
+ document.querySelector("#bookmarks form").requestSubmit();
+ `);
+	await waitFor(() =>
+		start('document.querySelector("#bookmarks b")?.textContent==="Saved site"'),
+	);
+	await start('document.querySelector("#bookmarks .address-link").click()');
+	await waitFor(
+		() => pageIn(fresh).getURL() === "https://first.fixture.invalid/bookmarked",
+	);
+	await start('document.querySelector("#bookmark").click()');
+	await waitFor(() => start('document.querySelector("#bookmarks").hidden'));
+	fresh.close();
+	await waitFor(() => privateWindow.isVisible());
 	// A panel that runs past the window says so and still offers the page.
 	await evaluate(`
 		document.querySelector("#person-slot").style.width = "400px";

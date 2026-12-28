@@ -20,7 +20,8 @@ import { browserPermissions } from "./desktop-browser-permissions";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
 import { pageIcon } from "./browser-icon";
-import type { RecentAddresses } from "./browser-recents";
+import { renderBrowserStart } from "./browser-start";
+import { bookmarks, type RecentAddresses } from "./browser-recents";
 import { tabRecorder } from "./browser-recording";
 import {
 	createBrowserSurface,
@@ -55,11 +56,12 @@ const toolbar = (privateTab: boolean) => `<!doctype html>
 <datalist id="recent"></datalist>
 <div class="host" aria-hidden="true"><span id="lock" hidden>${icons.lock}</span><span id="globe" hidden>${icons.globe}</span><span id="host"></span></div>
 <span class="pill" id="zoom" role="status" hidden></span>
+${privateTab ? "" : `<a class="icon" id="bookmark" role="button" href="${controls}/bookmark" hidden>${icons.star}</a>`}
 <a class="icon" id="external" href="${controls}/external" aria-label="Open in system browser" title="Open in system browser" hidden>${icons.external}</a>
 </form>
 ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <a class="action recording" id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
-<a class="icon wide docked-only" href="${controls}/float" aria-label="Float over chat" title="Float over chat">${icons.float}</a>
+<a class="icon wide docked-only" href="${controls}/float" aria-label="Open in separate window" title="Open in separate window">${icons.float}</a>
 <a class="icon" id="ask" href="${controls}/ask" aria-label="Ask in the chat" title="Ask in the chat about this page" hidden>${icons.ask}</a>
 <a class="icon" href="${controls}/menu" aria-label="Browser menu" title="Browser menu">${icons.more}</a>
 <a class="icon floating" href="${controls}/dock" aria-label="Dock in side panel" title="Dock in side panel">${icons.dock}</a>
@@ -98,9 +100,10 @@ ${downloadRow}
 <main id="page">
 <div class="screen" id="start">
 <span class="media">${icons.globeLarge}</span>
-<h1>No page yet</h1>
-<p>Type an address above and press Enter. Sites running on this Mac work too, such as localhost:3000.</p>
+<h1>New tab</h1>
+<p>Enter a web address above and press Enter.</p>
 ${privateTab ? "<p>This private tab forgets everything when you close it.</p>" : ""}
+${privateTab ? "" : '<ul class="recents" id="bookmarks" hidden></ul>'}
 <ul class="recents" id="recents" hidden></ul>
 </div>
 <div class="error" id="error" role="alert" hidden>
@@ -157,10 +160,6 @@ export function openPersonBrowser(
 	const chrome = win.webContents;
 	let floating = false;
 	let ready = false;
-	// A click does not reorder windows that share a parent.
-	win.on("focus", () => {
-		if (floating) win.moveTop();
-	});
 	// Text that changed while the window was hidden must not show as it was.
 	win.on("show", () => chrome.invalidate());
 	let focusAddress = true;
@@ -546,44 +545,30 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			document.querySelector("#error-code").textContent = ${JSON.stringify(failure?.description ?? "")};
 		}`);
 	}
-	/** Lists the addresses this profile opened lately, newest first. */
-	function renderRecents() {
-		if (!recents) return;
-		const all = recents.list();
+	function renderStar() {
+		if (privateTab) return;
+		const url = personBrowserUrl(page.getURL());
+		const saved = bookmarks.list().some((item) => item.url === url?.href);
 		updateChrome(`{
-			const entries = ${JSON.stringify(all)};
-			const make = (tag, parent, text, more) => {
-				const element = Object.assign(document.createElement(tag), more);
-				if (text) element.textContent = text;
-				parent.append(element);
-				return element;
-			};
-			const options = document.querySelector("#recent");
-			options.replaceChildren();
-			for (const { url, title } of entries)
-				make("option", options, "", { value: url, label: title });
-			const list = document.querySelector("#recents");
-			list.replaceChildren();
-			list.hidden = !entries.length;
-			make("h2", list, "Recent addresses");
-			for (const { url, title } of entries.slice(0, ${START_RECENTS})) {
-				const item = make("li", list);
-				const shown = url.replace("https://", "").replace(/[/]$/, "");
-				const link = make("a", item, "", {
-					className: "address-link",
-					href: "${controls}/open?url=" + encodeURIComponent(url),
-					title: url,
-				});
-				make("b", link, title || shown);
-				if (title) make("small", link, shown);
-				make("a", item, "", {
-					className: "icon",
-					href: "${controls}/forget?url=" + encodeURIComponent(url),
-					title: "Remove from recent addresses",
-					ariaLabel: "Remove " + shown,
-				}).innerHTML = ${JSON.stringify(icons.close)};
-			}
-		}`);
+			const star=document.querySelector("#bookmark");
+			star.hidden=${!url || Boolean(failure)};
+			star.title=star.ariaLabel="${saved ? "Remove bookmark" : "Bookmark this page"}";
+			star.setAttribute("aria-pressed","${saved}");
+			}`);
+	}
+	function renderRecents() {
+		if (privateTab || !recents) return;
+		updateChrome(
+			`(${renderBrowserStart.toString()})(${JSON.stringify(recents.list())},${JSON.stringify(bookmarks.list())},${JSON.stringify({ edit: icons.edit, close: icons.close })},"${controls}",${START_RECENTS})`,
+		);
+	}
+	if (!privateTab) {
+		const unsubscribe = bookmarks.subscribe(() => {
+			if (!ready || win.isDestroyed()) return;
+			renderStar();
+			renderRecents();
+		});
+		win.once("closed", unsubscribe);
 	}
 	/** Only what the person asked for counts, not each link they follow. */
 	function openAddress(url: URL) {
@@ -593,6 +578,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		void page.loadURL(url.href).catch(() => {});
 	}
 	function updateAddress() {
+		renderStar();
 		const url = personBrowserUrl(failure?.url ?? page.getURL());
 		const history = page.navigationHistory;
 		updateChrome(`{
@@ -686,10 +672,14 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	function changeDock() {
 		floating = !floating;
 		if (floating) {
+			// Keep the live page, session and share together; only change window ownership.
+			win.setParentWindow(null);
 			place(null);
 			win.show();
 		} else {
 			win.hide();
+			win.setParentWindow(parent);
+			parent.show();
 		}
 		onDockChange();
 	}
@@ -898,6 +888,40 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				if (url) openAddress(url);
 				break;
 			}
+			case "/bookmark": {
+				if (privateTab || failure) break;
+				const url = personBrowserUrl(page.getURL())?.href;
+				if (!url) break;
+				if (bookmarks.list().some((item) => item.url === url))
+					bookmarks.remove(url);
+				else if (!bookmarks.add(url, page.getTitle()))
+					showStatus("This address is too long to bookmark.");
+				break;
+			}
+			case "/edit-bookmark": {
+				if (privateTab) break;
+				const previous = target.searchParams.get("previous");
+				const url = addressUrl(target.searchParams.get("url") ?? "");
+				if (
+					!previous ||
+					!bookmarks.list().some((item) => item.url === previous)
+				)
+					break;
+				if (
+					!url ||
+					!bookmarks.add(
+						url.href,
+						target.searchParams.get("title") ?? "",
+						previous,
+					)
+				)
+					showStatus("Enter a valid HTTPS or local address.");
+				else showStatus("");
+				break;
+			}
+			case "/remove-bookmark":
+				if (!privateTab) bookmarks.remove(target.searchParams.get("url") ?? "");
+				break;
 			case "/forget":
 				recents?.remove(target.searchParams.get("url") ?? "");
 				renderRecents();
@@ -1065,10 +1089,6 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		float() {
 			if (ready && !floating) changeDock();
 		},
-		/** Keeps a separate window in front of a docked one that just appeared. */
-		raise() {
-			if (floating && win.isVisible() && !win.isMinimized()) win.moveTop();
-		},
 		metadata() {
 			return {
 				title: page.getTitle().trim().slice(0, 160),
@@ -1078,15 +1098,14 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				icon: icon.current,
 			};
 		},
-		/** Returns whether the window just appeared, in front of the others. */
 		place(slot: Electron.Rectangle | null, mini = false) {
-			if (!ready || floating || win.isDestroyed()) return false;
+			if (!ready || floating || win.isDestroyed()) return;
 			if (!slot) {
 				if (win.isVisible()) win.hide();
-				return false;
+				return;
 			}
 			place(slot, mini);
-			if (win.isVisible()) return false;
+			if (win.isVisible()) return;
 			// Another tab can have opened an address meanwhile.
 			renderRecents();
 			if (focusAddress) {
@@ -1096,7 +1115,6 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			} else {
 				win.showInactive();
 			}
-			return true;
 		},
 	};
 }

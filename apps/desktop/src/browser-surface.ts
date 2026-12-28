@@ -158,7 +158,13 @@ export function createBrowserSurface(
 	 * over it. One the person moved beside the window stays beside it.
 	 */
 	function keepOnScreen() {
-		if (docked || win.isDestroyed() || !win.isVisible()) return;
+		if (
+			docked ||
+			win.isDestroyed() ||
+			!win.isVisible() ||
+			!win.getParentWindow()
+		)
+			return;
 		const current = win.getBounds();
 		const over = parent.getContentBounds();
 		const { workArea } = screen.getDisplayMatching(over);

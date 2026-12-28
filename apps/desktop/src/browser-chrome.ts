@@ -19,6 +19,10 @@ const globe =
 	'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>';
 
 export const icons = {
+	star: svg(
+		'<path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9Z"/>',
+	),
+	edit: svg('<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>'),
 	back: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
 	forward: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
 	reload: svg('<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/>'),
@@ -111,7 +115,14 @@ body.loading #reload .halt{display:block}
 .address .pill{position:absolute;right:4px}
 .address a.icon{position:absolute;right:2px;width:28px;height:28px;border-radius:999px;opacity:0}
 .address.shown:hover a.icon,.address a.icon:focus-visible{opacity:1}
-.address:focus-within a.icon{display:none}
+.address:focus-within #external{display:none}
+#bookmark{opacity:1}
+#bookmark[aria-pressed=true]{color:var(--primary)}
+#bookmark[aria-pressed=true] svg{fill:currentColor}
+.address:has(#bookmark:not([hidden])) #external{right:30px}
+.address:has(#bookmark:not([hidden])):hover .host{right:58px}
+.address:has(#bookmark:not([hidden])) .pill{right:32px}
+.address:has(#bookmark:not([hidden])) input{padding-right:20px}
 #progress{position:absolute;left:0;bottom:-1px;height:2px;width:100%;background:var(--primary);transform-origin:left;transform:scaleX(0);opacity:0;pointer-events:none;border-radius:0 2px 2px 0}
 body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forwards}
 @keyframes load{from{transform:scaleX(.05)}to{transform:scaleX(.9)}}
@@ -133,11 +144,17 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #count{min-width:3.5em;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #status{min-height:${STATUS_HEIGHT}px;height:${STATUS_HEIGHT}px;padding:5px 10px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 main{flex:1;min-height:0;overflow:auto;display:flex;user-select:text}
-.screen{margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:360px;padding:24px;text-align:center}
+.screen{width:100%;margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:360px;padding:24px;text-align:center}
 .screen .media{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);margin-bottom:4px}
 .screen h1{margin:0;font-size:15px;font-weight:600}
 .screen p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
 .recents{align-self:stretch;margin:8px 0 0;padding:0;list-style:none;text-align:left}
+.recents{min-width:0}
+#bookmarks .icon{opacity:1;color:var(--muted)}
+#bookmarks form{display:grid;gap:6px;padding:8px;flex:1;min-width:0}
+#bookmarks input{width:100%;padding:6px;border-radius:6px;background:var(--surface);color:inherit;font:inherit;border:1px solid var(--line)}
+#bookmarks form button{padding:5px 10px}
+#bookmarks button[type=submit]{color:var(--on-primary);background:var(--primary)}
 .recents h2{margin:0 0 4px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted)}
 .recents li{display:flex;align-items:center;border-radius:6px}
 .recents li:hover,.recents li:focus-within{background:var(--tint)}
