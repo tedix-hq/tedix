@@ -39,7 +39,9 @@ import { forgetSignedInDeviceData } from "@/lib/sign-out-cleanup";
 import { useSmallImage } from "@/shared/hosted-image";
 
 export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
-	const { state } = useSidebar();
+	const { isMobile, state } = useSidebar();
+	// The desktop update button is a native view above the rail.
+	const opensBesideRail = !isMobile && state === "collapsed";
 	const context = useOsOperationalContext();
 	const canManageSettings = context.data?.authority
 		? canAccessAdminSection(context.data.authority)
@@ -118,8 +120,8 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 						}
 					/>
 					<DropdownMenuContent
-						side="top"
-						align="start"
+						side={opensBesideRail ? "right" : "top"}
+						align={opensBesideRail ? "end" : "start"}
 						collisionPadding={8}
 						className="w-(--anchor-width) min-w-60 max-w-[calc(100vw-1rem)] p-0 outline-none! [&_[role=menuitem]]:px-3 [&_[role=menuitem]>svg]:mr-0 [&_[role=menuitem]>svg]:size-4"
 					>
