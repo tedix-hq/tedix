@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { HumanConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
 import {
 	ConsentOrganizationChips,
-	ConsentProgress,
+	ConsentFooter,
 	ConsentReviewPermissions,
 	consentPresetName,
 	type ConsentStep,
@@ -38,7 +38,6 @@ import {
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
-import { Link } from "@/components/kumo/link";
 import { Input } from "@/components/kumo/input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -49,7 +48,7 @@ import { computer } from "@/lib/this-computer";
 import { osApi } from "@/lib/api";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { useOsIdentity } from "@/lib/use-os-identity";
-import { IdentityJourneyFrame } from "@/account/identity-journey";
+import { ConsentRequestSummary } from "@/account/consent-request-summary";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
 import { buildBrokerStartPath } from "@/shared/session-status";
 
@@ -227,9 +226,7 @@ export function CliLoginPage() {
 						if (!tenant) throw new Error("missing tenant binding");
 						choose(organization.slug, tenant);
 					} catch {
-						setError(
-							"Your organization is not ready for CLI authorization yet.",
-						);
+						setError("Your organization isn’t ready to connect yet.");
 					}
 				}}
 			/>
@@ -247,48 +244,30 @@ export function CliLoginPage() {
 				)
 			: items;
 
+	const app = request.runTasks ? "Tedix Desktop" : "Tedix CLI";
 	return (
-		<IdentityJourneyFrame
-			kind="cli"
-			eyebrow="TEDIX CLI"
+		<ConsentRequestSummary
 			title={
 				!selectingMultiple
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.title
-					: step === "permissions"
-						? request.runTasks
-							? `Choose permissions for this ${computer}`
-							: "Choose CLI permissions"
-						: step === "organizations"
-							? IDENTITY_JOURNEY_COPY.workspaceSelection.title
-							: "Review CLI access"
+					: undefined
 			}
-			titleRef={selectingMultiple ? headingRef : undefined}
+			step={selectingMultiple ? step : undefined}
+			headingRef={selectingMultiple ? headingRef : undefined}
+			userEmail={identity.email}
+			logoutHref={logoutHref}
 			description={
 				!selectingMultiple
-					? IDENTITY_JOURNEY_COPY.workspaceSelection.description
+					? `Choose where to connect ${app}. You’ll review access before you approve it.`
 					: step === "permissions"
 						? request.runTasks
-							? `Run tasks lets agents on this ${computer} view data, make changes and use connected apps in the organizations you choose. They need it to do assigned work. A later page asks for the access level once more: choose Run tasks there too.`
-							: "Choose what the CLI can request in each selected organization."
+							? `To let agents work on this ${computer}, choose Run tasks for Tedix Desktop.`
+							: "Choose what Tedix CLI can do in your organizations."
 						: step === "organizations"
-							? "Choose where the CLI will request access."
-							: "The CLI will request these permissions in the organizations below."
+							? `Choose where ${app} can use these permissions.`
+							: `Check what ${app} will request before you continue.`
 			}
 		>
-			{selectingMultiple ? <ConsentProgress step={step} /> : null}
-			{identity.email ? (
-				<Surface className="mt-3.5 px-3 py-2.5">
-					<Text role="control" tone="secondary">
-						Signed in as{" "}
-						<Text as="span" role="control" weight="semibold">
-							{identity.email}
-						</Text>
-						{" · "}
-						<Link href={logoutHref}>Use a different account</Link>
-					</Text>
-				</Surface>
-			) : null}
-
 			{error ? (
 				<Alert variant="destructive">
 					<AlertTitle>Sign-in failed</AlertTitle>
@@ -307,7 +286,7 @@ export function CliLoginPage() {
 			) : null}
 
 			{selectingMultiple && step === "permissions" ? (
-				<div className="mt-5 grid gap-4">
+				<>
 					<CliLoginPermissions
 						canSelectPlatformAdministration={canSelectPlatformAdministration}
 						value={scopes}
@@ -321,15 +300,17 @@ export function CliLoginPage() {
 						scopes={scopes}
 						offers={connectionOffers}
 					/>
-					<Button
-						disabled={scopes.length === 0 || redirecting}
-						onClick={() => setStep("organizations")}
-					>
-						Choose organizations
-					</Button>
-				</div>
+					<ConsentFooter>
+						<Button
+							disabled={scopes.length === 0 || redirecting}
+							onClick={() => setStep("organizations")}
+						>
+							Choose organizations
+						</Button>
+					</ConsentFooter>
+				</>
 			) : selectingMultiple && step === "review" ? (
-				<div className="mt-4 grid gap-3">
+				<>
 					<Surface className="grid gap-2 p-3">
 						<Text as="h2" role="body" weight="semibold">
 							Organizations
@@ -348,17 +329,14 @@ export function CliLoginPage() {
 						permissions={cliLoginSelectedPermissions(scopes)}
 					/>
 					<Alert>
-						<AlertTitle>The next page asks once more</AlertTitle>
+						<AlertTitle>Confirm your permissions on the next page</AlertTitle>
 						<AlertDescription>
 							{preset === "custom"
-								? "Choose Custom there and select the same permissions."
-								: `Choose ${consentPresetName(preset)} there.`}{" "}
-							{request.runTasks && preset === "tasks"
-								? `Without Run tasks, this ${computer} can't do tasks.`
-								: "Your choice here isn't filled in for you."}
+								? "Choose Custom again and select the permissions listed above."
+								: `Choose ${consentPresetName(preset)} again to confirm this access level.`}
 						</AlertDescription>
 					</Alert>
-					<div className="flex flex-col gap-2 border-kumo-line border-t pt-3 sm:flex-row sm:justify-between">
+					<ConsentFooter>
 						<Button
 							variant="outline"
 							onClick={() => setStep("organizations")}
@@ -378,19 +356,18 @@ export function CliLoginPage() {
 						>
 							Continue sign-in
 						</Button>
-					</div>
-				</div>
+					</ConsentFooter>
+				</>
 			) : organizations.isLoading ? (
 				<ListSkeleton />
 			) : items.length === 0 && !organizations.isError ? (
 				<Empty
 					appearance="quiet"
-					className="mt-5"
 					description="Your account is not a member of any Tedix organization yet."
 					title="No organizations"
 				/>
 			) : (
-				<div className="mt-5 grid gap-3">
+				<div className="grid gap-3">
 					{selectingMultiple ? (
 						<div className="grid gap-2">
 							<Text role="label" tone="secondary">
@@ -440,9 +417,8 @@ export function CliLoginPage() {
 				</div>
 			)}
 			{selectingMultiple && step === "organizations" ? (
-				<div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-between">
+				<ConsentFooter>
 					<Button
-						className="w-full sm:w-auto"
 						multiline
 						variant="outline"
 						onClick={() => setStep("permissions")}
@@ -451,7 +427,6 @@ export function CliLoginPage() {
 						Edit permissions
 					</Button>
 					<Button
-						className="w-full min-w-0 whitespace-normal sm:w-auto sm:shrink"
 						multiline
 						onClick={() => setStep("review")}
 						disabled={
@@ -463,14 +438,8 @@ export function CliLoginPage() {
 						Review access for {selectedSlugs.length}{" "}
 						{selectedSlugs.length === 1 ? "organization" : "organizations"}
 					</Button>
-				</div>
+				</ConsentFooter>
 			) : null}
-
-			{!selectingMultiple ? (
-				<Text role="label" tone="secondary" className="mt-5">
-					{IDENTITY_JOURNEY_COPY.workspaceSelection.footnote}
-				</Text>
-			) : null}
-		</IdentityJourneyFrame>
+		</ConsentRequestSummary>
 	);
 }

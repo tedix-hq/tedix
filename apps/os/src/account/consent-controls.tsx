@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { HumanConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
 import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -27,10 +27,14 @@ export function ConsentProgress({ step }: { step: ConsentStep }) {
 		<ol
 			aria-label="Consent progress"
 			role="list"
-			className="flex flex-wrap gap-x-4 gap-y-1"
+			className="flex flex-wrap gap-x-3 gap-y-1 sm:gap-x-5"
 		>
 			{CONSENT_STEPS.map(({ id, label }) => (
-				<li key={id} aria-current={id === step ? "step" : undefined}>
+				<li
+					className="border-b-2 border-transparent pb-1 aria-[current=step]:border-kumo-brand"
+					key={id}
+					aria-current={id === step ? "step" : undefined}
+				>
 					<Text
 						as="span"
 						role="label"
@@ -45,11 +49,19 @@ export function ConsentProgress({ step }: { step: ConsentStep }) {
 	);
 }
 
+export function ConsentFooter({ children }: { children: ReactNode }) {
+	return (
+		<div className="flex flex-col gap-2 border-kumo-line border-t pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end max-sm:[&>button]:w-full">
+			{children}
+		</div>
+	);
+}
+
 const PRESETS = {
 	minimal: ["Minimal", "Sign in and find your organizations and workspaces."],
-	read: ["Read only", "View data in the organizations you select."],
+	read: ["Read only", "View data without making changes."],
 	tasks: ["Run tasks", "View data, make changes, and use connected apps."],
-	all: ["All", "Use every organization permission, including admin access."],
+	all: ["All", "Use all listed permissions, including any admin access."],
 	custom: ["Custom", "Choose individual permissions below."],
 } as const;
 
@@ -79,10 +91,11 @@ export function ConsentPresets({
 				{options.map((preset) => (
 					<div
 						key={preset}
-						className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-2 px-2 py-1.5 sm:gap-3 sm:px-3"
+						className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 px-2 py-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3 sm:px-3"
 					>
 						<Button
 							type="button"
+							className="w-full"
 							variant={value === preset ? "default" : "ghost"}
 							aria-pressed={value === preset}
 							aria-describedby={`${id}-${preset}`}

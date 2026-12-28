@@ -1008,14 +1008,22 @@ html:has(.canvas-route-shell) {
 	color: var(--muted-foreground);
 }
 
-/* Full-viewport interstitial shell for the inbound-app consent transaction.
-   App-owned layout; the consent panel itself is a Kumo `Card`. */
+/* Keep Desktop, CLI and MCP centered even under a narrow session root.
+   Auto margins collapse when the card needs to scroll. */
 .consent-page {
+	position: fixed;
+	inset: 0;
 	display: grid;
-	min-height: var(--viewport-tedix-height);
-	place-items: center;
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: center;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 	padding: 24px;
 	background: var(--background);
+}
+
+.consent-page > * {
+	margin-block: auto;
 }
 
 @media (max-width: 560px) {
@@ -1031,29 +1039,6 @@ html:has(.canvas-route-shell) {
 		width: 100%;
 		min-height: 44px;
 	}
-}
-
-/* Standalone "authorize the Tedix CLI" page (os.tedix.dev/cli/login). A
-   focused, chrome-free auth surface — no OS nav — centered on the viewport. */
-.cli-authorize {
-	/* This route renders below the session boundary, whose root can be narrower
-	   than the browser viewport. Anchor the dedicated authorization surface to
-	   the viewport so its card centers in the window, not that ancestor. */
-	position: fixed;
-	inset: 0;
-	display: grid;
-	justify-items: center;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding: 24px;
-	background: var(--background);
-}
-
-/* Auto margins center the card while it fits and collapse to zero once it is
-   taller than the window, so tall permissions scroll from their top instead of
-   overflowing above the viewport where nothing can reach them. */
-.cli-authorize > * {
-	margin-block: auto;
 }
 
 @media (pointer: coarse) {

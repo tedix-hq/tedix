@@ -1,7 +1,7 @@
 import type { HumanConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
 import { useDescope, useUser } from "@descope/react-sdk/flows";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Card, CardContent } from "@/components/kumo/card";
+import { registeredOAuthClientName } from "@/oauth-client-metadata";
 import type { ConsentStep } from "@/account/consent-controls";
 import {
 	ConsentDecisionStatus,
@@ -107,6 +107,7 @@ export function GroupedConsentScreen({
 		platformEligible && resourceOffersPlatformAdministration;
 	const clientUrl = clientId ? URL.parse(clientId) : null;
 	const clientHost = clientUrl?.protocol === "https:" ? clientUrl.host : null;
+	const appName = clientId ? registeredOAuthClientName(clientId) : undefined;
 	useEffect(() => {
 		let active = true;
 		setPlatformAdministration(false);
@@ -268,90 +269,86 @@ export function GroupedConsentScreen({
 		);
 
 	return (
-		<main className="consent-page">
-			<Card className="w-full max-w-156">
-				<ConsentRequestSummary
-					clientId={clientId}
-					clientHost={clientHost}
-					userEmail={user?.email}
-					step={step}
-					headingRef={headingRef}
-					platformRoleUnavailable={platformRole.status === "unavailable"}
-					onRetryRoleCheck={() => setRoleReload((value) => value + 1)}
-				/>
-				<CardContent className="grid grid-cols-1 gap-3">
-					<ConsentDecisionStatus
-						decisionError={decision.decisionError}
-						submitting={submitting}
-						completionDelayed={decision.completionDelayed}
+		<ConsentRequestSummary
+			clientId={clientId}
+			clientHost={clientHost}
+			description={
+				appName ? `${appName} (${clientHost}) is requesting access.` : undefined
+			}
+			userEmail={user?.email}
+			step={step}
+			headingRef={headingRef}
+			platformRoleUnavailable={platformRole.status === "unavailable"}
+			onRetryRoleCheck={() => setRoleReload((value) => value + 1)}
+		>
+			<ConsentDecisionStatus
+				decisionError={decision.decisionError}
+				submitting={submitting}
+				completionDelayed={decision.completionDelayed}
+			/>
+			{step === "permissions" ? (
+				<>
+					<ConsentScopeGroups
+						consentOptions={consentOptions}
+						inferenceRequest={inferenceRequest}
+						optionsError={optionsError}
+						onRetryOptions={() => setOptionsReload((count) => count + 1)}
+						selectableScopes={selectableScopes}
+						selectedScopes={selectedScopes}
+						setSelectedScopes={setSelectedScopes}
+						scopePreset={scopePreset}
+						setScopePreset={setScopePreset}
+						permissionsExpanded={permissionsExpanded}
+						setPermissionsExpanded={setPermissionsExpanded}
+						canSelectPlatformAdministration={canSelectPlatformAdministration}
+						platformAdministration={platformAdministration}
+						setPlatformAdministration={setPlatformAdministration}
+						submitting={Boolean(submitting)}
 					/>
-					{step === "permissions" ? (
-						<>
-							<ConsentScopeGroups
-								consentOptions={consentOptions}
-								inferenceRequest={inferenceRequest}
-								optionsError={optionsError}
-								onRetryOptions={() => setOptionsReload((count) => count + 1)}
-								selectableScopes={selectableScopes}
-								selectedScopes={selectedScopes}
-								setSelectedScopes={setSelectedScopes}
-								scopePreset={scopePreset}
-								setScopePreset={setScopePreset}
-								permissionsExpanded={permissionsExpanded}
-								setPermissionsExpanded={setPermissionsExpanded}
-								canSelectPlatformAdministration={
-									canSelectPlatformAdministration
-								}
-								platformAdministration={platformAdministration}
-								setPlatformAdministration={setPlatformAdministration}
-								submitting={Boolean(submitting)}
-							/>
-							<ConsentPermissionsActions
-								submitting={submitting}
-								consentOptionsLoaded={Boolean(consentOptions)}
-								permissionsChosen={permissionsChosen}
-								singleOrganization={organizationLimit === 1}
-								onCancel={cancel}
-								onChooseOrganizations={() => setStep("organizations")}
-							/>
-						</>
-					) : step === "organizations" ? (
-						<ConsentOrganizationsStep
-							organizationLimit={organizationLimit}
-							selectedTenantIds={selectedTenantIds}
-							setSelectedTenantIds={setSelectedTenantIds}
-							selectedOrganizations={selectedOrganizations}
-							selectedOrganizationsValid={selectedOrganizationsValid}
-							visibleOrganizations={visibleOrganizations}
-							bulkOrganizationIds={bulkOrganizationIds}
-							organizationSearch={organizationSearch}
-							setOrganizationSearch={setOrganizationSearch}
-							organizationsLoading={organizationsLoading}
-							directoryLoading={directoryLoading}
-							organizationsError={organizationsError}
-							directoryError={directoryError}
-							submitting={submitting}
-							onRetry={retryOrganizations}
-							onBack={() => setStep("permissions")}
-							onReview={() => setStep("review")}
-						/>
-					) : (
-						<ConsentReviewStep
-							selectedOrganizations={selectedOrganizations}
-							approvedPermissions={approvedPermissions}
-							submitting={submitting}
-							canAuthorize={canAuthorize}
-							onEditOrganizations={() => setStep("organizations")}
-							onEditPermissions={() => {
-								setPermissionsExpanded(true);
-								setStep("permissions");
-							}}
-							onCancel={cancel}
-							onAuthorize={authorize}
-						/>
-					)}
-				</CardContent>
-			</Card>
-		</main>
+					<ConsentPermissionsActions
+						submitting={submitting}
+						consentOptionsLoaded={Boolean(consentOptions)}
+						permissionsChosen={permissionsChosen}
+						singleOrganization={organizationLimit === 1}
+						onCancel={cancel}
+						onChooseOrganizations={() => setStep("organizations")}
+					/>
+				</>
+			) : step === "organizations" ? (
+				<ConsentOrganizationsStep
+					organizationLimit={organizationLimit}
+					selectedTenantIds={selectedTenantIds}
+					setSelectedTenantIds={setSelectedTenantIds}
+					selectedOrganizations={selectedOrganizations}
+					selectedOrganizationsValid={selectedOrganizationsValid}
+					visibleOrganizations={visibleOrganizations}
+					bulkOrganizationIds={bulkOrganizationIds}
+					organizationSearch={organizationSearch}
+					setOrganizationSearch={setOrganizationSearch}
+					organizationsLoading={organizationsLoading}
+					directoryLoading={directoryLoading}
+					organizationsError={organizationsError}
+					directoryError={directoryError}
+					submitting={submitting}
+					onRetry={retryOrganizations}
+					onBack={() => setStep("permissions")}
+					onReview={() => setStep("review")}
+				/>
+			) : (
+				<ConsentReviewStep
+					selectedOrganizations={selectedOrganizations}
+					approvedPermissions={approvedPermissions}
+					submitting={submitting}
+					canAuthorize={canAuthorize}
+					onEditOrganizations={() => setStep("organizations")}
+					onEditPermissions={() => {
+						setPermissionsExpanded(true);
+						setStep("permissions");
+					}}
+					onCancel={cancel}
+					onAuthorize={authorize}
+				/>
+			)}
+		</ConsentRequestSummary>
 	);
 }

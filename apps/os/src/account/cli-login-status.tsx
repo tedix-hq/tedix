@@ -3,7 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { CodeInline } from "@/components/kumo/code";
 import { Text } from "@/components/kumo/text";
-import { IdentityJourneyFrame } from "@/account/identity-journey";
+import { ConsentRequestSummary } from "@/account/consent-request-summary";
 import { errorMessage } from "@/lib/orpc-error";
 
 /**
@@ -12,31 +12,26 @@ import { errorMessage } from "@/lib/orpc-error";
  */
 export function CliLoginMissingRequest() {
 	return (
-		<IdentityJourneyFrame
-			kind="cli"
-			eyebrow="TEDIX CLI"
-			title="Finish this from your terminal"
-			description="This page completes a Tedix CLI login and needs a state-bound request from your terminal."
+		<ConsentRequestSummary
+			title="Start a new sign-in"
+			description="This link is incomplete. Start again from Tedix Desktop or your terminal."
 		>
-			<Text role="control" tone="secondary" className="mt-4">
-				Run <CodeInline>tedix login</CodeInline> in your terminal. It will
-				reopen this page with everything needed to continue safely.
+			<Text role="control" tone="secondary">
+				For Tedix CLI, run <CodeInline>tedix login</CodeInline>.
 			</Text>
-		</IdentityJourneyFrame>
+		</ConsentRequestSummary>
 	);
 }
 
 export function CliLoginPreparing() {
 	return (
-		<IdentityJourneyFrame
-			kind="cli"
-			eyebrow="TEDIX CLI"
+		<ConsentRequestSummary
 			title="Preparing your organization"
 			description="Checking your account and the organizations you belong to."
 			loading
 		>
 			<LoadingArea className="h-24" label="Preparing your organization" />
-		</IdentityJourneyFrame>
+		</ConsentRequestSummary>
 	);
 }
 
@@ -48,12 +43,7 @@ export function CliLoginOnboardingFailed({
 	onRetry: () => void;
 }) {
 	return (
-		<IdentityJourneyFrame
-			kind="cli"
-			eyebrow="TEDIX CLI"
-			title="Could not prepare your organization"
-			description="Tedix Identity could not finish the account setup required by this CLI request."
-		>
+		<ConsentRequestSummary title="Could not prepare your organization">
 			<Alert
 				variant="destructive"
 				action={
@@ -70,6 +60,6 @@ export function CliLoginOnboardingFailed({
 					)}
 				</AlertDescription>
 			</Alert>
-		</IdentityJourneyFrame>
+		</ConsentRequestSummary>
 	);
 }

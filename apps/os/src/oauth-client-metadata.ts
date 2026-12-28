@@ -57,6 +57,12 @@ const CLIENT_METADATA = [
 	},
 ];
 
+/** Never attribute a public app name to a different client on the same host. */
+export function registeredOAuthClientName(clientId: string) {
+	return CLIENT_METADATA.find((client) => client.client_id === clientId)
+		?.client_name;
+}
+
 export function handleOAuthClientMetadata(request: Request): Response | null {
 	const url = new URL(request.url);
 	const metadata = CLIENT_METADATA.find(

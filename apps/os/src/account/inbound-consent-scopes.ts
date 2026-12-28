@@ -75,10 +75,18 @@ export function canApproveConsentScopes(scopes: readonly string[]): boolean {
 export function consentPresetOptions(
 	offered: readonly { name: string }[],
 ): HumanConsentPreset[] {
-	const larger: HumanConsentPreset[] = ["read", "tasks", "all", "custom"];
-	return canApproveConsentScopes(selectConsentPreset(offered, "minimal"))
-		? ["minimal", ...larger]
-		: larger;
+	// A read-only client can offer the same scopes for Read only, Run tasks
+	// and All. Show the least powerful accurate label for each distinct set.
+	const choices: HumanConsentPreset[] = [];
+	const seen = new Set<string>();
+	for (const preset of ["minimal", "read", "tasks", "all"] as const) {
+		const scopes = selectConsentPreset(offered, preset);
+		const key = JSON.stringify(scopes);
+		if (!canApproveConsentScopes(scopes) || seen.has(key)) continue;
+		seen.add(key);
+		choices.push(preset);
+	}
+	return [...choices, "custom"];
 }
 
 /** What starts selected on a first consent. Nothing is granted until approval. */

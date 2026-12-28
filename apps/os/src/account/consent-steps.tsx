@@ -7,6 +7,7 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import type { ConsentPermission } from "@/shared/consent-permissions";
 import {
+	ConsentFooter,
 	ConsentOrganizationChips,
 	ConsentReviewPermissions,
 } from "./consent-controls";
@@ -180,7 +181,7 @@ export function ConsentOrganizationsStep({
 					No eligible organizations were found for this account.
 				</Text>
 			) : null}
-			<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
+			<ConsentFooter>
 				<Button variant="outline" onClick={onBack}>
 					Back
 				</Button>
@@ -195,7 +196,7 @@ export function ConsentOrganizationsStep({
 				>
 					Review access
 				</Button>
-			</div>
+			</ConsentFooter>
 		</>
 	);
 }
@@ -263,7 +264,7 @@ export function ConsentReviewStep({
 					Choose at least one permission to authorize this application.
 				</Text>
 			)}
-			<div className="flex flex-wrap justify-end gap-2 border-kumo-line border-t pt-3">
+			<ConsentFooter>
 				<Button
 					variant="ghost"
 					disabled={Boolean(submitting)}
@@ -286,7 +287,7 @@ export function ConsentReviewStep({
 				>
 					{submitting === "authorize" ? "Authorizing…" : "Authorize"}
 				</Button>
-			</div>
+			</ConsentFooter>
 		</>
 	);
 }

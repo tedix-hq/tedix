@@ -1,3 +1,4 @@
+import { ConsentFooter } from "./consent-controls";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -150,7 +151,7 @@ export function ConsentPermissionsActions({
 	onChooseOrganizations: () => void;
 }) {
 	return (
-		<div className="flex flex-wrap items-center justify-end gap-2 border-kumo-line border-t pt-3">
+		<ConsentFooter>
 			{consentOptionsLoaded && !permissionsChosen ? (
 				<Text role="body" tone="secondary">
 					Choose at least one permission to continue.
@@ -172,6 +173,6 @@ export function ConsentPermissionsActions({
 			>
 				{singleOrganization ? "Choose organization" : "Choose organizations"}
 			</Button>
-		</div>
+		</ConsentFooter>
 	);
 }

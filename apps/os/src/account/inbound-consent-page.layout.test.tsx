@@ -280,6 +280,8 @@ it("asks for an access level first when Minimal could not be approved", async ()
 		data: { inboundAppApproveScopes: ["mcp:apps.read", "offline_access"] },
 	});
 	expect(() => button("Minimal")).toThrow();
+	expect(() => button("Run tasks")).toThrow();
+	expect(() => button("All")).toThrow();
 	expect(container.querySelector('[aria-pressed="true"]')).toBeNull();
 	expect(container.textContent).toContain("needs more than signing you in");
 	expect(button("Choose organizations").disabled).toBe(true);

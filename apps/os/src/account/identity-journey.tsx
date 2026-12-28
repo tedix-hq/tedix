@@ -1,17 +1,14 @@
 import { PageShell } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
-import { useCallback, useRef, useState, type ReactNode, type Ref } from "react";
-import { Surface } from "@/components/kumo/surface";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Text } from "@/components/kumo/text";
-import { TedixBrandLogo, TedixBrandMark } from "@/shared/tedix-brand";
+import { TedixBrandLogo } from "@/shared/tedix-brand";
 
 const HIDDEN_WHILE_LOADING = {
 	position: "absolute",
 	visibility: "hidden",
 	pointerEvents: "none",
 } as const;
-
-export type IdentityJourneyKind = "login" | "cli";
 
 /**
  * One presentation shell for Tedix Identity journeys. The shell is deliberately
@@ -22,71 +19,23 @@ export function IdentityJourneyFrame({
 	children,
 	description,
 	error,
-	eyebrow,
 	loading = false,
 	loadingLabel = "Opening sign-in…",
 	loadingProblem,
-	kind = "login",
 	status,
 	title,
-	titleRef,
 }: {
 	children: ReactNode;
 	description: string;
 	error?: string | null;
-	eyebrow?: string;
 	loading?: boolean;
 	loadingLabel?: string;
 	/** Replaces the placeholder while `children` stay mounted and may still load. */
 	loadingProblem?: ReactNode;
-	kind?: IdentityJourneyKind;
 	status?: string | null;
 	title: string;
-	titleRef?: Ref<HTMLHeadingElement>;
 }) {
-	if (kind === "cli") {
-		return (
-			<main className="cli-authorize" aria-busy={loading || undefined}>
-				<Surface tier="panel" variant="raised" className="w-full max-w-110">
-					<PageShell
-						width="bleed"
-						title={title}
-						titleRef={titleRef}
-						description={description}
-						above={
-							<div className="grid gap-5">
-								<TedixBrandMark />
-								{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-							</div>
-						}
-					>
-						<div className="flex min-w-0 flex-col gap-1">
-							{children}
-							{status ? (
-								<Text role="control" tone="secondary" aria-live="polite">
-									{status}
-								</Text>
-							) : null}
-							{error ? (
-								<div role="alert">
-									<Text role="control" tone="error">
-										{error}
-									</Text>
-								</div>
-							) : null}
-						</div>
-					</PageShell>
-				</Surface>
-			</main>
-		);
-	}
-
-	const above = (
-		<>
-			<TedixBrandLogo />
-			{eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-		</>
-	);
+	const above = <TedixBrandLogo />;
 	return (
 		<>
 			{loading ? (
@@ -126,7 +75,6 @@ export function IdentityJourneyFrame({
 					className="product-login-panel"
 					aria-label={title}
 					title={title}
-					titleRef={titleRef}
 					description={description}
 					above={above}
 				>

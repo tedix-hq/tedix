@@ -25,12 +25,8 @@ export const IDENTITY_JOURNEY_COPY = {
 	},
 	workspaceSelection: {
 		title: "Choose an organization",
-		description:
-			"Choose the organization this CLI session should use. You will review its requested access before anything is granted.",
 		continueLabel: "Continue →",
 		preparingLabel: "Preparing consent…",
-		footnote:
-			"Choosing an organization does not grant access. The next step shows the exact permissions requested by the CLI.",
 	},
 	permissionReview: {
 		title: "Review requested access",
