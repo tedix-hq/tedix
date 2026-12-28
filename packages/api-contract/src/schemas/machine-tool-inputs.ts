@@ -259,15 +259,11 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 	z.strictObject({ action: z.literal("download"), tab, target }),
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
-/** Tedis cannot use these for now, until the next app has passed its check. */
+/** Tedis cannot use this for now: its videos show too little of the steps. */
 const PAUSED_BROWSER_PICTURES = new Map<unknown, string>([
 	[
-		"take_picture",
-		"Screenshots of a browser tab are paused until the next Tedix Desktop version, so none was taken. Use snapshot to read the page as text. If the person needs you to see it, ask them to attach a picture.",
-	],
-	[
 		"record_video",
-		"Recording a browser tab is paused until the next Tedix Desktop version, so nothing was recorded. Tell the person that; snapshot still reads the page as text.",
+		"Recording a browser tab is paused for now, so nothing was recorded. Tell the person that; take_picture still works.",
 	],
 ]);
 /** Why this call is refused for now; undefined when it may go ahead. */

@@ -236,21 +236,35 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		await image.run("read_machine_tool_result", { callId }),
 		read,
 	);
-	// Pictures of a browser tab are paused: the call never reaches the computer.
+	// A browser tab answers with text, or with a picture the tedi must see.
 	const tab = crypto.randomUUID();
-	for (const action of ["take_picture", "record_video"]) {
-		const paused = build({ write: true });
-		assert.match(
-			JSON.stringify(
-				await paused.run("use_machine_browser", {
-					machine: "Studio",
-					request: { action, tab },
-				}),
-			),
-			/paused until the next Tedix Desktop version/,
-		);
-		assert.deepEqual(paused.requests, []);
-	}
+	const picture = build({
+		write: true,
+		answer: {
+			tool: "browser_tab",
+			status: "done",
+			result: "data:image/jpeg;base64,/9j/2Q==",
+		},
+	});
+	assert.deepEqual(
+		await picture.run("use_machine_browser", {
+			machine: "Studio",
+			request: { action: "take_picture", tab },
+		}),
+		read,
+	);
+	// Video is paused: the call never reaches the computer.
+	const paused = build({ write: true });
+	assert.match(
+		JSON.stringify(
+			await paused.run("use_machine_browser", {
+				machine: "Studio",
+				request: { action: "record_video", tab },
+			}),
+		),
+		/paused for now/,
+	);
+	assert.deepEqual(paused.requests, []);
 	// An app that does not know a request yet leads to a word about updating it.
 	const old = build({
 		write: true,
