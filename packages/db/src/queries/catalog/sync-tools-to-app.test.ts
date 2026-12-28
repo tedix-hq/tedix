@@ -7,10 +7,15 @@ import { appTools } from "../../schema-pg/tables/apps";
 import { connectionProviders } from "../../schema-pg/tables/connections";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { batchNonEmpty } from "../../utils/batch";
-import { getEnabledToolIdsForApp } from "../app-gating";
+import { getEnabledToolIdsForApps } from "../app-gating";
 import { buildCatalogMcpConnectionAuth } from "./catalog-mcp-auth";
 import { createBaseAppFromCatalog } from "./create-base-app";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
+
+const enabledToolIds = async (
+	db: Parameters<typeof getEnabledToolIdsForApps>[0],
+) =>
+	(await getEnabledToolIdsForApps(db, ["app-wc"])).map(({ toolId }) => toolId);
 
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -277,9 +282,7 @@ describe("syncCatalogToolsToApp", () => {
 			description: "New instructions",
 			writeCapability: "read",
 		});
-		expect(await getEnabledToolIdsForApp(db, "app-wc")).toEqual([
-			"read_records",
-		]);
+		expect(await enabledToolIds(db)).toEqual(["read_records"]);
 
 		// A repeat sync of the same upstream change raises no new review.
 		const repeat = await sync(db);
@@ -295,7 +298,7 @@ describe("syncCatalogToolsToApp", () => {
 		const [escalated] = await appRows(db);
 		expect(escalated?.writeCapability).toBe("destructive");
 		expect(escalated?.reviewPending ?? null).toBeNull();
-		expect(await getEnabledToolIdsForApp(db, "app-wc")).toEqual([]);
+		expect(await enabledToolIds(db)).toEqual([]);
 	});
 
 	it("takes over rows of a deleted catalog entry but not of a live one", async () => {
@@ -406,7 +409,7 @@ describe("syncCatalogToolsToApp", () => {
 				.values(catalogTool("ct-1", "read_records", { readOnlyHint: true }));
 			const options = { mcpServerUrl: endpoint };
 			await sync(db, options);
-			expect(await getEnabledToolIdsForApp(db, "app-wc")).toEqual([]);
+			expect(await enabledToolIds(db)).toEqual([]);
 			const firstPartyRelease = {
 				mcpServerUrl: endpoint,
 				deployedSha: "a".repeat(40),
@@ -415,9 +418,7 @@ describe("syncCatalogToolsToApp", () => {
 			const live = endpoint === "https://builder.tedix.dev/mcp";
 			let [row] = await appRows(db);
 			expect(row?.reviewState).toBe(live ? "live" : "pending");
-			expect(await getEnabledToolIdsForApp(db, "app-wc")).toEqual(
-				live ? ["read_records"] : [],
-			);
+			expect(await enabledToolIds(db)).toEqual(live ? ["read_records"] : []);
 			if (live)
 				expect(row?.reviewDiff?.approval).toMatchObject({
 					approvedBy: "system:first-party-release",
@@ -622,7 +623,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 			"list_notes",
 		]);
 		await db.update(appTools).set({ reviewState: "live" });
-		expect(await getEnabledToolIdsForApp(db, "app-wc")).toEqual(["list_notes"]);
+		expect(await enabledToolIds(db)).toEqual(["list_notes"]);
 	});
 
 	it("reads undeclared upstream tools from mcpConfig.writeCapabilityOverrides", async () => {

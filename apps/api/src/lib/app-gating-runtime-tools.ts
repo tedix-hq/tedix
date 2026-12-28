@@ -9,7 +9,7 @@ import type { DescopeEnv } from "@tedix/auth/types";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getAppsWithGatingByIds,
-	getEnabledToolDetailsForApp,
+	getEnabledToolDetailsForApps,
 	getOrgAppsWithGating,
 } from "@tedix/db/queries/app-gating";
 import { checkAppEligibility } from "./app-gating-evaluation";
@@ -41,6 +41,13 @@ export async function getRuntimeTools(
 		);
 	}
 	const assignmentsResult = await getAppsWithGatingByIds(db, appIds, orgId);
+	const toolsByApp = Map.groupBy(
+		await getEnabledToolDetailsForApps(
+			db,
+			assignmentsResult.map((app) => app.id),
+		),
+		({ appId }) => appId,
+	);
 	const tools: RuntimeToolInfo[] = [];
 
 	function parseToolInputSchema(raw: unknown): Record<string, JsonValue> {
@@ -52,7 +59,7 @@ export async function getRuntimeTools(
 	}
 
 	for (const app of assignmentsResult) {
-		const appToolsResult = await getEnabledToolDetailsForApp(db, app.id);
+		const appToolsResult = toolsByApp.get(app.id) ?? [];
 
 		if (!app.gatingMetadata) {
 			for (const tool of appToolsResult) {

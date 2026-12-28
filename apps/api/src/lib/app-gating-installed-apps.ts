@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/app-gating";
 import type { DbClient } from "@tedix/db/client";
 import {
-	getEnabledToolIdsForApp,
+	getEnabledToolIdsForApps,
 	getOrgAppsWithGating,
 } from "@tedix/db/queries/app-gating";
 import { checkAppEligibility } from "./app-gating-evaluation";
@@ -22,6 +22,14 @@ export async function checkInstalledAppsEligibility(
 	const orgState = await buildOrgState(db, orgId, env, descopeUserId);
 	const appsResult = await getOrgAppsWithGating(db, orgId);
 
+	const toolsByApp = Map.groupBy(
+		await getEnabledToolIdsForApps(
+			db,
+			appsResult.flatMap((app) => (app.gatingMetadata ? [] : [app.id])),
+		),
+		({ appId }) => appId,
+	);
+
 	const results: Array<{
 		appId: string;
 		appName: string;
@@ -30,7 +38,6 @@ export async function checkInstalledAppsEligibility(
 
 	for (const app of appsResult) {
 		if (!app.gatingMetadata) {
-			const toolIds = await getEnabledToolIdsForApp(db, app.id);
 			results.push({
 				appId: app.id,
 				appName: app.name,
@@ -38,7 +45,9 @@ export async function checkInstalledAppsEligibility(
 					eligible: true,
 					degraded: false,
 					missing: [],
-					availableTools: toolIds,
+					availableTools: (toolsByApp.get(app.id) ?? []).map(
+						({ toolId }) => toolId,
+					),
 					unavailableTools: [],
 				},
 			});

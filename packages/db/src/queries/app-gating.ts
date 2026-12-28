@@ -4,7 +4,7 @@
  */
 
 import { and, eq, sql } from "drizzle-orm";
-import { pgTextArray } from "../core-store/pg-sql";
+import { anyIds, pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { apps, organizations } from "../schema-pg/tables/access";
 import { appTools } from "../schema-pg/tables/apps";
@@ -55,24 +55,24 @@ export async function getInstalledToolIdsForOrg(
 // =============================================================================
 
 /**
- * Fetch enabled tool IDs for an app. The caller has already resolved the app
- * within its organization.
+ * Fetch enabled tool IDs for several apps, each with its app. The caller has
+ * already resolved the apps within their organization.
  */
-export async function getEnabledToolIdsForApp(
+export async function getEnabledToolIdsForApps(
 	db: DbQueryClient,
-	appId: string,
+	appIds: string[],
 ) {
-	const rows = await db
-		.select({ toolId: appTools.toolId })
+	if (appIds.length === 0) return [];
+	return db
+		.select({ appId: appTools.appId, toolId: appTools.toolId })
 		.from(appTools)
 		.where(
 			and(
-				eq(appTools.appId, appId),
+				anyIds(appTools.appId, appIds),
 				eq(appTools.enabled, true),
 				toolDefinitionIsLive(),
 			),
 		);
-	return rows.map((r) => r.toolId);
 }
 
 /**
@@ -111,14 +111,16 @@ export async function getAppsWithGatingByIds(
 }
 
 /**
- * Fetch enabled tools with full details for an app (runtime tools).
+ * Fetch enabled tools with full details for several apps (runtime tools).
  */
-export async function getEnabledToolDetailsForApp(
+export async function getEnabledToolDetailsForApps(
 	db: DbQueryClient,
-	appId: string,
+	appIds: string[],
 ) {
+	if (appIds.length === 0) return [];
 	return db
 		.select({
+			appId: appTools.appId,
 			toolId: appTools.toolId,
 			title: appTools.title,
 			description: appTools.description,
@@ -127,7 +129,7 @@ export async function getEnabledToolDetailsForApp(
 		.from(appTools)
 		.where(
 			and(
-				eq(appTools.appId, appId),
+				anyIds(appTools.appId, appIds),
 				eq(appTools.enabled, true),
 				toolDefinitionIsLive(),
 			),

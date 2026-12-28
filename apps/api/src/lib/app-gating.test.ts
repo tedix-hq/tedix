@@ -57,8 +57,8 @@ it("fails closed on malformed metadata and still checks the other installed apps
 			},
 		]),
 		vi
-			.spyOn(gatingQueries, "getEnabledToolIdsForApp")
-			.mockResolvedValue(["read"]),
+			.spyOn(gatingQueries, "getEnabledToolIdsForApps")
+			.mockResolvedValue([{ appId: "plain", toolId: "read" }]),
 	];
 	try {
 		await expect(
