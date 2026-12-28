@@ -404,3 +404,20 @@ export function isMethodAllowed(
 	const head = method.split(".")[0];
 	return head ? allowed.includes(head) : false;
 }
+
+/**
+ * Whether a new version of a skill can do more than the version before it:
+ * call another tool, reach the network, or change things it only read.
+ */
+export function needsMoreAccess(before: string, after: string): boolean {
+	const had = parseCapabilityManifest(before);
+	const wants = parseCapabilityManifest(after);
+	return (
+		(wants.network && !had.network) ||
+		(wants.expectedAnnotations.destructive &&
+			!had.expectedAnnotations.destructive) ||
+		Object.entries(wants.mcp).some(([namespace, tools]) =>
+			tools.some((tool) => !isMethodAllowed(had, namespace, tool)),
+		)
+	);
+}

@@ -102,6 +102,22 @@ export type ConnectionConsumerGrants = z.infer<
 	typeof ConnectionConsumerGrantsSchema
 >;
 
+/**
+ * The two lists that can each refuse an account: one for every account of its
+ * app, one for the account alone. Both must allow a tedi or skill.
+ */
+export const ConnectionAccessListSchema = z.enum(["app", "account"]);
+export type ConnectionAccessList = z.infer<typeof ConnectionAccessListSchema>;
+
+/** The lists' headings under "Who can use this account". */
+export const CONNECTION_ACCESS_LIST_NAMES: Record<
+	ConnectionAccessList,
+	string
+> = {
+	app: "All accounts of this app",
+	account: "Only this account",
+};
+
 export const ConnectionAccessRequestSchema = z.object({
 	organizationId: z.string().min(1),
 	providerId: z.string().min(1),

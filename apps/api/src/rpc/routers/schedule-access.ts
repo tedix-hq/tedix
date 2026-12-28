@@ -20,6 +20,7 @@ import {
 	type PersonalDelegationLapseCheck,
 } from "../../services/personal-resource-delegation-lapse";
 import { type BaseContext } from "../orpc";
+import { personalListsRefusing } from "./connections/consumer-grant-resolution";
 
 type SkillEntry = NonNullable<Awaited<ReturnType<typeof getSkillEntry>>>;
 
@@ -283,4 +284,24 @@ export function signedInPerson(context: BaseContext): string | null {
 	return context.authType === "user" && !context.tediId
 		? (context.user?.sub ?? null)
 		: null;
+}
+
+/** The owner's account lists that still stop this skill despite its grant. */
+export async function grantBlockedBy(
+	context: BaseContext,
+	grant: PersonalResourceDelegationRow,
+	skill: SkillEntry,
+) {
+	// Session activity has no connected account, so no list limits it.
+	if (grant.providerId === SESSION_ACTIVITY_RESOURCE.providerId) return [];
+	return personalListsRefusing(
+		context,
+		{
+			organizationId: grant.organizationId,
+			providerId: grant.providerId,
+			connectionInstanceId: grant.connectionInstanceId,
+			personalUserId: grant.ownerUserId,
+		},
+		{ tediId: skill.tediId, skill: { id: skill.id, revision: skill.revision } },
+	);
 }

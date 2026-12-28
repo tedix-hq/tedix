@@ -42,18 +42,16 @@ function policyLabel(
 			id,
 			kind: "agent",
 			name: tediName(id),
-			revision: undefined,
 		})),
-		...policy.skills.map(({ id, revision }) => ({
+		...[...new Set(policy.skills.map(({ id }) => id))].map((id) => ({
 			id,
 			kind: "skill",
 			name: skillName(id),
-			revision,
 		})),
 	];
 	if (consumers.length === 0) return "No agents or skills";
-	return consumers.map(({ id, kind, name, revision }, index) => (
-		<Fragment key={`${kind}:${id}:${revision ?? ""}`}>
+	return consumers.map(({ id, kind, name }, index) => (
+		<Fragment key={`${kind}:${id}`}>
 			{index > 0 ? ", " : null}
 			{name ||
 				(kind === "agent" ? "Agent name not listed" : "Skill name not listed")}

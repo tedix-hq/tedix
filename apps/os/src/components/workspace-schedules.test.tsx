@@ -151,6 +151,22 @@ it("keeps read access on Cancel and revokes the grant on confirmation", async ()
 	expect(button(view, "Let this read my Gmail (read-only)")).toBeDefined();
 });
 
+it("names the account list that still blocks an allowed skill", async () => {
+	mocks.list.mockResolvedValue({
+		items: [
+			schedule({
+				...gmail,
+				grantId: GRANT_ID,
+				level: "read",
+				blockedBy: ["app"],
+			}),
+		],
+	});
+	const view = await mount();
+	expect(view.textContent).toContain("All accounts of this app");
+	expect(view.querySelector('a[href="/account/connections"]')).not.toBeNull();
+});
+
 it("says a reconnected account lost access and renews it only on the owner's click", async () => {
 	mocks.list.mockResolvedValue({
 		items: [
@@ -169,7 +185,7 @@ it("says a reconnected account lost access and renews it only on the owner's cli
 		mocks.list.mockResolvedValue({
 			items: [schedule({ ...gmail, grantId: RESOURCE_ID, level: "read" })],
 		});
-		return { status: "allowed", grantId: RESOURCE_ID };
+		return { status: "allowed", grantId: RESOURCE_ID, blockedBy: [] };
 	});
 	const view = await mount();
 	expect(view.textContent).toContain("lost access to your Gmail (Work)");
@@ -197,7 +213,11 @@ it("leaves the session grant absent until the owner presses the named tedi butto
 			}),
 		],
 	});
-	mocks.allow.mockResolvedValue({ status: "allowed", grantId: GRANT_ID });
+	mocks.allow.mockResolvedValue({
+		status: "allowed",
+		grantId: GRANT_ID,
+		blockedBy: [],
+	});
 	const view = await mount();
 	expect(mocks.allow).not.toHaveBeenCalled();
 	await click(view, "Let the CTO tedi read my session activity (read-only)");

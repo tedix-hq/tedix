@@ -27,9 +27,11 @@ const config = {
 };
 beforeEach(() => {
 	mocks.list.mockReset().mockResolvedValue([]);
-	mocks.allow
-		.mockReset()
-		.mockResolvedValue({ status: "allowed", grantId: "grant-1" });
+	mocks.allow.mockReset().mockResolvedValue({
+		status: "allowed",
+		grantId: "grant-1",
+		blockedBy: [],
+	});
 });
 async function settle() {
 	await act(async () => {

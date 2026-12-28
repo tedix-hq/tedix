@@ -1,3 +1,4 @@
+import { keepSkillConnectionAccess } from "../connection-access/skill-revision-access";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
@@ -189,6 +190,7 @@ export async function adoptSkillImprovementCopy(
 					sql`EXISTS (SELECT 1 FROM skill_entries p WHERE p.id = ${proposal.id} AND p.improvement_adoption IS NOT NULL)`,
 				),
 			),
+		...keepSkillConnectionAccess(db, baseline, params.baselineUpdates),
 	]);
 	return updated.length === 1;
 }

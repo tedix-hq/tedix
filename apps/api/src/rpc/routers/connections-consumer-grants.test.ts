@@ -90,6 +90,9 @@ describe("organization connection consumer grants", () => {
 			}),
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
+			message: expect.stringMatching(
+				/^Not granted for this connection\. Refused by "Only this account" under/,
+			),
 			data: { reason: "connection_consumer_not_granted" },
 		});
 		expect(fetch).not.toHaveBeenCalled();

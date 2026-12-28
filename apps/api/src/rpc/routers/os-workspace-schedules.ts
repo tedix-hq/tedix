@@ -45,6 +45,7 @@ import {
 	parseMetadata,
 	personalAccessNeed,
 	signedInOwner,
+	grantBlockedBy,
 } from "./schedule-access";
 import {
 	link,
@@ -152,6 +153,9 @@ const list = readOs.schedules.list.handler(async ({ input, context }) => {
 									: undefined,
 							toolIds: need.tools.map((tool) => tool.toolId),
 							grantId: grant?.id ?? null,
+							blockedBy: grant
+								? await grantBlockedBy(context, grant, skill)
+								: [],
 							level: grant ? personalAccessLevel(grant.operations) : "none",
 							canAllow: owner !== null,
 							lapsed:

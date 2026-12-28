@@ -117,8 +117,18 @@ export function ConnectionConsumerGrantsEditor({
 	const missingTediIds = rosterComplete
 		? tediIds.filter((id) => !roster.some((tedi) => tedi.id === id))
 		: [];
+	// A changed skill stays listed at its earlier versions too. Show those only
+	// when the current one is not ticked, once per skill.
 	const olderSkills = catalogComplete
-		? selectedSkills.filter((selected) => !includesSkill(catalog, selected))
+		? selectedSkills.filter(
+				(selected, index) =>
+					selectedSkills.findIndex((item) => item.id === selected.id) ===
+						index &&
+					!catalog.some(
+						(skill) =>
+							skill.id === selected.id && includesSkill(selectedSkills, skill),
+					),
+			)
 		: [];
 	const failedRead = grants.isError || tedis.isError || skills.isError;
 
@@ -150,13 +160,13 @@ export function ConnectionConsumerGrantsEditor({
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
 						? "You can always use this account yourself. Turn this off to choose which tedis and skills may use it."
-						: "You can always use this account yourself, including from your signed-in chat and coding plugins. Other members and connected agents cannot. Only the tedis and skills ticked below may use it; if none are ticked, none can. When a skill is changed, tick it again here to keep its access."}
+						: "You can always use this account yourself, including from your signed-in chat and coding plugins. Other members and connected agents cannot. Only the tedis and skills ticked below may use it; if none are ticked, none can. A changed skill keeps its access unless it needs more tools; then tick it again."}
 				</p>
 			) : (
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
 						? "Turn this off to choose which tedis and skills may use this account."
-						: "Only the tedis and skills ticked below can use this account; connected agents cannot. If none are ticked, nobody can use it. When a skill is changed, tick it again here to keep its access."}
+						: "Only the tedis and skills ticked below can use this account; connected agents cannot. If none are ticked, nobody can use it. A changed skill keeps its access unless it needs more tools; then tick it again."}
 				</p>
 			)}
 			{!listsLoaded && !failedRead ? (
@@ -239,9 +249,7 @@ export function ConnectionConsumerGrantsEditor({
 											skills: checked
 												? [...selectedSkills, selected]
 												: selectedSkills.filter(
-														(item) =>
-															item.id !== selected.id ||
-															item.revision !== selected.revision,
+														(item) => item.id !== selected.id,
 													),
 										})
 									}
@@ -266,9 +274,7 @@ export function ConnectionConsumerGrantsEditor({
 										if (!checked)
 											set({
 												skills: selectedSkills.filter(
-													(item) =>
-														item.id !== selected.id ||
-														item.revision !== selected.revision,
+													(item) => item.id !== selected.id,
 												),
 											});
 									}}

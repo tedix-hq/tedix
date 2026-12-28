@@ -1,3 +1,8 @@
+import {
+	CONNECTION_ACCESS_LIST_NAMES,
+	type ConnectionAccessList,
+	type ConnectionConsumerGrants,
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import {
 	getPersonalConnectionConsumerGrants,
@@ -24,6 +29,59 @@ export type ConsentReviewConsumer = {
 	tediId: string;
 	skill: { id: string; revision: number };
 };
+
+type Consumer = {
+	tediId?: string | null;
+	skill?: { id: string; revision: number | null };
+};
+
+function allows(
+	policy: ConnectionConsumerGrants | null,
+	{ tediId, skill }: Consumer,
+) {
+	return (
+		!policy ||
+		policy.mode === "all" ||
+		Boolean(tediId && policy.tediIds.includes(tediId)) ||
+		policy.skills.some(
+			(item) => item.id === skill?.id && item.revision === skill.revision,
+		)
+	);
+}
+
+/**
+ * The owner's lists that would still refuse this tedi and skill revision after
+ * the owner's own consent. The same lists stop the run itself.
+ */
+export async function personalListsRefusing(
+	context: BaseContext,
+	input: {
+		organizationId: string;
+		providerId: string;
+		connectionInstanceId: string;
+		personalUserId: string;
+	},
+	consumer: Consumer,
+): Promise<ConnectionAccessList[]> {
+	const ownerUserId = await getConnectionAccessOwner(context.db, input);
+	if (!ownerUserId) return [];
+	const read = (instanceId?: string) =>
+		readPersonalConnectionConsumerPolicy(
+			context.db,
+			ownerUserId,
+			input.organizationId,
+			input.providerId,
+			instanceId,
+		);
+	const [app, account] = await Promise.all([
+		read(),
+		read(input.connectionInstanceId),
+	]);
+	return [
+		...(allows(app, consumer) ? [] : ["app" as const]),
+		...(allows(account, consumer) ? [] : ["account" as const]),
+	];
+}
 
 export async function enforceConnectionConsumerGrants(
 	context: BaseContext,
@@ -91,18 +149,7 @@ export async function enforceConnectionConsumerGrants(
 	if (policies.every((policy) => !policy || policy.mode === "all")) return;
 	const reviewed = input.personalUserId ? undefined : input.consentReview;
 	if (reviewed) {
-		const listed = policies.every(
-			(policy) =>
-				!policy ||
-				policy.mode === "all" ||
-				policy.tediIds.includes(reviewed.tediId) ||
-				policy.skills.some(
-					(skill) =>
-						skill.id === reviewed.skill.id &&
-						skill.revision === reviewed.skill.revision,
-				),
-		);
-		if (listed) return;
+		if (policies.every((policy) => allows(policy, reviewed))) return;
 		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
 			CONNECTION_CONSUMER_NOT_GRANTED,
@@ -127,58 +174,64 @@ export async function enforceConnectionConsumerGrants(
 		(run?.status === "running" || run?.status === "queued")
 			? run
 			: undefined;
-	for (const policy of policies) {
-		if (!policy || policy.mode === "all") continue;
-		if (context.tediId && policy.tediIds.includes(context.tediId)) continue;
-		if (
-			verifiedRun &&
-			policy.skills.some(
-				(skill) =>
-					skill.id === verifiedRun.skillId &&
-					skill.revision === verifiedRun.skillRevision,
-			)
-		)
-			continue;
-		let requested = false;
-		if (context.tediId) {
-			try {
-				const owner =
-					ownerUserId ?? (await getConnectionAccessOwner(context.db, input));
-				if (owner)
-					requested = Boolean(
-						await createConnectionAccessRequest(
-							context.db,
-							{
-								organizationId: input.organizationId,
-								providerId: input.providerId,
-								connectionInstanceId: input.connectionInstanceId,
-								scope: input.personalUserId ? "user" : "tenant",
-								ownerUserId: owner,
-								tediId: context.tediId,
-								...(verifiedRun?.skillRevision
-									? {
-											skill: {
-												id: verifiedRun.skillId,
-												revision: verifiedRun.skillRevision,
-											},
-										}
-									: {}),
-							},
-							verifiedRun?.workItemId,
-						),
-					);
-			} catch (error) {
-				console.error("[Connections] Could not record access request", {
-					exception: safeExceptionTopology(error),
-				});
-			}
+	const consumer: Consumer = {
+		tediId: context.tediId,
+		...(verifiedRun
+			? {
+					skill: {
+						id: verifiedRun.skillId,
+						revision: verifiedRun.skillRevision,
+					},
+				}
+			: {}),
+	};
+	const refusing = policies.flatMap((policy, index) =>
+		allows(policy, consumer)
+			? []
+			: [CONNECTION_ACCESS_LIST_NAMES[index === 0 ? "app" : "account"]],
+	);
+	if (refusing.length === 0) return;
+	let requested = false;
+	if (context.tediId) {
+		try {
+			const owner =
+				ownerUserId ?? (await getConnectionAccessOwner(context.db, input));
+			if (owner)
+				requested = Boolean(
+					await createConnectionAccessRequest(
+						context.db,
+						{
+							organizationId: input.organizationId,
+							providerId: input.providerId,
+							connectionInstanceId: input.connectionInstanceId,
+							scope: input.personalUserId ? "user" : "tenant",
+							ownerUserId: owner,
+							tediId: context.tediId,
+							...(verifiedRun?.skillRevision
+								? {
+										skill: {
+											id: verifiedRun.skillId,
+											revision: verifiedRun.skillRevision,
+										},
+									}
+								: {}),
+						},
+						verifiedRun?.workItemId,
+					),
+				);
+		} catch (error) {
+			console.error("[Connections] Could not record access request", {
+				exception: safeExceptionTopology(error),
+			});
 		}
-		throw createReasonedError(
-			ErrorCodes.FORBIDDEN,
-			CONNECTION_CONSUMER_NOT_GRANTED,
-			requested
-				? "Not granted for this connection. An access request is in the connection owner's inbox."
-				: "Not granted for this connection. Ask the connection owner to allow this tedi or skill.",
-		);
 	}
+	throw createReasonedError(
+		ErrorCodes.FORBIDDEN,
+		CONNECTION_CONSUMER_NOT_GRANTED,
+		`Not granted for this connection. Refused by ${refusing.map((name) => `"${name}"`).join(" and ")} under "Who can use this account". ${
+			requested
+				? "An access request is in the connection owner's inbox."
+				: "Ask the connection owner to allow this tedi or skill."
+		}`,
+	);
 }

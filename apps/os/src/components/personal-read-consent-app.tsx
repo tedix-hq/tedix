@@ -60,6 +60,7 @@ export function PersonalReadConsentApp({
 	const allow = useMutation({
 		mutationFn: async () => {
 			const disconnected: string[] = [];
+			const blocked: string[] = [];
 			for (const provider of missing) {
 				const result = await osApi.osWorkspaces.schedules.allowPersonalRead({
 					workspaceId,
@@ -67,8 +68,9 @@ export function PersonalReadConsentApp({
 					providerId: provider.id,
 				});
 				if (result.status === "not_connected") disconnected.push(provider.name);
+				else if (result.blockedBy.length > 0) blocked.push(provider.name);
 			}
-			return disconnected;
+			return { disconnected, blocked };
 		},
 		onSettled: () =>
 			Promise.all([
@@ -104,11 +106,18 @@ export function PersonalReadConsentApp({
 						Let the {config.workerName} read my {names} (read-only)
 					</Button>
 				)}
-				{allow.data && allow.data.length > 0 && (
+				{allow.data && allow.data.disconnected.length > 0 && (
 					<Text>
-						Connect your {allow.data.join(" and ")} in{" "}
+						Connect your {allow.data.disconnected.join(" and ")} in{" "}
 						<Link href="/account/connections">Connections</Link>, then return
 						here.
+					</Text>
+				)}
+				{allow.data && allow.data.blocked.length > 0 && (
+					<Text tone="error">
+						Your {allow.data.blocked.join(" and ")} settings still block this
+						skill. Allow it under Who can use this account in{" "}
+						<Link href="/account/connections">Connections</Link>.
 					</Text>
 				)}
 				{grants.isError ? (

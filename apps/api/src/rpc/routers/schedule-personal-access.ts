@@ -33,6 +33,7 @@ import { resolveCreator } from "./workspace-request-context";
 import { adoptDefaultPersonalConnection } from "./connections/connection-candidates";
 import {
 	chooseAttachedAccount,
+	grantBlockedBy,
 	ownerSkillGrants,
 	personalAccessNeed,
 	sameSet,
@@ -246,7 +247,11 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 				.map(({ row }) => row)
 				.filter((row) => row.providerId === need.providerId),
 		);
-		return { status: "allowed" as const, grantId: grant.id };
+		return {
+			status: "allowed" as const,
+			grantId: grant.id,
+			blockedBy: await grantBlockedBy(context, grant, skill),
+		};
 	},
 );
 
@@ -282,8 +287,13 @@ async function renewLapsedGrant(
 	},
 ) {
 	const { grants, skill } = input;
-	if (grants.live.some((row) => row.id === input.grantId))
-		return { status: "allowed" as const, grantId: input.grantId };
+	const live = grants.live.find((row) => row.id === input.grantId);
+	if (live)
+		return {
+			status: "allowed" as const,
+			grantId: live.id,
+			blockedBy: await grantBlockedBy(context, live, skill),
+		};
 	const lapse = grants.lapsed.find(({ row }) => row.id === input.grantId);
 	if (!lapse)
 		throw createError(
@@ -332,7 +342,11 @@ async function renewLapsedGrant(
 			.map((other) => other.row)
 			.filter((other) => other.providerId === row.providerId),
 	);
-	return { status: "allowed" as const, grantId: grant.id };
+	return {
+		status: "allowed" as const,
+		grantId: grant.id,
+		blockedBy: await grantBlockedBy(context, grant, skill),
+	};
 }
 
 /**

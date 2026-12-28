@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CONNECTION_ACCESS_LIST_NAMES } from "@tedix/api-contract/schemas/connection-credentials";
 import type { OsWorkspaceSchedulePersonalRead } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -90,7 +91,8 @@ export function WorkspaceSchedulePersonalRead({
 		</>
 	);
 	if (access.grantId) {
-		return (
+		const blockedBy = access.blockedBy ?? [];
+		const granted = (
 			<Text
 				as="p"
 				role="label"
@@ -114,6 +116,20 @@ export function WorkspaceSchedulePersonalRead({
 					</span>
 				)}
 			</Text>
+		);
+		if (blockedBy.length === 0) return granted;
+		return (
+			<div className="grid justify-items-start gap-1">
+				{granted}
+				<Text as="p" role="label" tone="error" className="m-0">
+					Your {access.providerName} settings still block this skill. Allow it
+					under{" "}
+					{blockedBy
+						.map((list) => `“${CONNECTION_ACCESS_LIST_NAMES[list]}”`)
+						.join(" and ")}{" "}
+					in <Link href="/account/connections">Connections</Link>.
+				</Text>
+			</div>
 		);
 	}
 	if (access.lapsed) {

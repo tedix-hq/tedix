@@ -18,6 +18,7 @@ import * as connectionAuth from "@tedix/auth/connections";
 import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
 import { type NewOsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { setPersonalConnectionConsumerGrants } from "@tedix/db/queries/personal-connection-grants";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
@@ -85,6 +86,8 @@ const ACCOUNT = "10000000-0000-4000-8000-0000000000c1";
 async function createEnv() {
 	const { db, engine, url } = await createWorkspaceTestCore("org-1", "org-2");
 	await engine.exec(`
+		INSERT INTO users (id, email)
+		VALUES ('member-robin','robin@example.test'), ('member-kai','kai@example.test');
 		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
 		       ('m-kai','org-1','member-kai','kai@example.test','member','active'),
@@ -507,10 +510,28 @@ describe("access after the account is reconnected", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.runtime).not.toHaveBeenCalled();
 
+		// The owner's list for every Gmail account still leaves this skill out.
+		const limit = (
+			policy: Parameters<typeof setPersonalConnectionConsumerGrants>[4],
+		) =>
+			setPersonalConnectionConsumerGrants(
+				rest.db,
+				OWNER,
+				"org-1",
+				"google-gmail",
+				policy,
+			);
+		await limit({ mode: "selected", tediIds: [], skills: [] });
 		await expect(
 			owner.schedules.allowPersonalRead({ ...readConsent, renewGrantId: dead }),
-		).resolves.toMatchObject({ status: "allowed" });
-		expect(await shown()).toMatchObject({ level: "read", lapsed: null });
+		).resolves.toMatchObject({ status: "allowed", blockedBy: ["app"] });
+		expect(await shown()).toMatchObject({ level: "read", blockedBy: ["app"] });
+		await limit({ mode: "selected", tediIds: [TEDI], skills: [] });
+		expect(await shown()).toMatchObject({
+			level: "read",
+			lapsed: null,
+			blockedBy: [],
+		});
 		// Only the clicked skill is renewed, and its dead permission is gone.
 		expect(await shown(ACTIONS)).toMatchObject({
 			level: "none",

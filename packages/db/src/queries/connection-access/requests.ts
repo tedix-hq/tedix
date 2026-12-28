@@ -133,7 +133,7 @@ export async function createConnectionAccessRequest(
 	const consumer = request.skill
 		? `${tedi.name}, running ${skill?.title ?? "a skill"} revision ${request.skill.revision},`
 		: tedi.name;
-	const prompt = `${consumer} needs your permission to use ${request.scope === "user" ? "your personal" : "the organization’s"} ${connectionName} connection. Approve to allow ${request.skill ? "only this skill revision" : "this tedi"}. Decline to keep access blocked.`;
+	const prompt = `${consumer} needs your permission to use ${request.scope === "user" ? "your personal" : "the organization’s"} ${connectionName} connection. Approve to allow ${request.skill ? "this skill revision, and later ones that need no more access" : "this tedi"}. Decline to keep access blocked.`;
 	let work = workItemId
 		? await getWorkItemById(db, workItemId, request.organizationId)
 		: null;

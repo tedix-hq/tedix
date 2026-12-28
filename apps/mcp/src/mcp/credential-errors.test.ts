@@ -26,12 +26,13 @@ describe("buildCredentialErrorMessage", () => {
 			{
 				token: null,
 				status: 403,
-				detail: `${"x".repeat(400)} Not granted for this connection`,
+				detail: `${"x".repeat(400)} Not granted for this connection. Refused by "All accounts of this app"`,
 			},
 			"user",
 		);
 
 		expect(message).toContain("The account owner can allow it in My accounts");
+		expect(message).toContain('in the list "All accounts of this app"');
 	});
 });
 

@@ -829,7 +829,11 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		findWorkspace(input.workspaceId);
 		if (input.renewGrantId === FIXTURE_LAPSED_GRANT) {
 			revenueGmailRenewed = true;
-			return { status: "allowed" as const, grantId: FIXTURE_RENEWED_GRANT };
+			return {
+				status: "allowed" as const,
+				grantId: FIXTURE_RENEWED_GRANT,
+				blockedBy: [],
+			};
 		}
 		return { status: "not_connected" as const, providerId: "google-gmail" };
 	},

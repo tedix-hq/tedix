@@ -59,8 +59,12 @@ Open the account row and find **Access → Who can use this account**.
   pick specific tedis and skill revisions. Connected agents cannot use
   an account restricted this way.
 
-Choose **Save who can use this** after editing. A selected skill gets access
-only for the exact revision you chose. If you turn off broad access and
+A connected account has two lists: **Only this account** and **All accounts of
+this app**. A tedi or skill needs to be allowed in both.
+
+Choose **Save who can use this** after editing. When a selected skill changes,
+the new revision keeps its access if it needs no more tools than before. If it
+needs more, tick it again to allow it. If you turn off broad access and
 select nothing, no tedi, skill or connected agent can use the account.
 These settings do not expand the permissions the service grants, and some
 actions still need [approval](./approval-settings.md).

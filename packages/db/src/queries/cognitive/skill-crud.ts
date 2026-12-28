@@ -23,6 +23,7 @@ import {
 	SkillPaceLayerOverrideError,
 } from "../skill-pace-layer";
 import { disableSkillScheduleInContent } from "../skill-schedules/lifecycle";
+import { keepSkillConnectionAccess } from "../connection-access/skill-revision-access";
 import { getSkillEntry } from "./skill-lookups";
 import { resolveSkillMcpAppBindings } from "./skill-mcp-content-bindings";
 
@@ -326,6 +327,11 @@ export async function updateSkillEntry(
 		.set({ ...patch, updatedAt: now })
 		.where(evalGate ? and(fenceWhere, evalGate) : fenceWhere)
 		.returning({ id: skillEntries.id });
+	const before =
+		patch.revision === undefined
+			? undefined
+			: await getSkillEntry(db, id, options?.organizationId);
+	const keepAccess = before ? keepSkillConnectionAccess(db, before, patch) : [];
 	let applied;
 	if (updates.lifecycleState === "archived") {
 		const archivedSkill = db
@@ -344,9 +350,10 @@ export async function updateSkillEntry(
 				.update(skillSchedules)
 				.set({ enabled: false, updatedAt: now })
 				.where(and(eq(skillSchedules.skillId, id), exists(archivedSkill))),
+			...keepAccess,
 		]);
 	} else {
-		applied = await write;
+		[applied] = await db.batch([write, ...keepAccess]);
 	}
 	if (fencedFrom !== undefined && applied.length === 0) {
 		// With an eval gate, a matching snapshot isolates the gate as the blocker.

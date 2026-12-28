@@ -1,3 +1,4 @@
+import { ConnectionAccessListSchema } from "./connection-credentials";
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 
@@ -366,6 +367,12 @@ export const OsWorkspaceSchedulePersonalReadSchema = z
 			.describe(
 				"The viewer's own grant for this skill and Workspace that a run can use now; null when there is none, also when an earlier one lapsed",
 			),
+		blockedBy: z
+			.array(ConnectionAccessListSchema)
+			.optional()
+			.describe(
+				"The owner's lists that still refuse this skill although the grant exists: app covers all accounts of this app, account only this account. The owner changes them in My accounts (/account/connections) under Who can use this account",
+			),
 		level: PersonalAccessLevelSchema.describe(
 			"What that grant lets the skill do: none, read, or organise (read plus label, archive, mark read and draft; never send or delete)",
 		),
@@ -410,14 +417,18 @@ export type OsWorkspaceSchedulePersonalRead = z.infer<
 
 export const AllowWorkspaceSchedulePersonalReadResultSchema = z
 	.discriminatedUnion("status", [
-		z.object({ status: z.literal("allowed"), grantId: z.string().uuid() }),
+		z.object({
+			status: z.literal("allowed"),
+			grantId: z.string().uuid(),
+			blockedBy: z.array(ConnectionAccessListSchema),
+		}),
 		z.object({
 			status: z.literal("not_connected"),
 			providerId: z.string(),
 		}),
 	])
 	.describe(
-		"allowed: the read-only grant now exists. not_connected: connect the account in My accounts (/account/connections) first",
+		"allowed: the read-only grant now exists; while blockedBy names a list, that list still refuses this skill until the owner changes it in My accounts (/account/connections) under Who can use this account. not_connected: connect the account in My accounts (/account/connections) first",
 	);
 
 export const OsWorkspaceScheduleSchema = z

@@ -1,3 +1,4 @@
+import { CONNECTION_ACCESS_LIST_NAMES } from "@tedix/api-contract/schemas/connection-credentials";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import {
 	type CredentialAccountScope,
@@ -160,12 +161,17 @@ export function buildCredentialErrorMessage(
 		result.status === 403 &&
 		result.detail?.includes("Not granted for this connection")
 	) {
+		const lists = Object.values(CONNECTION_ACCESS_LIST_NAMES)
+			.filter((name) => result.detail?.includes(`"${name}"`))
+			.map((name) => `"${name}"`)
+			.join(" and ");
+		const setting = `Details > Who can use this account${lists ? `, in the list ${lists}` : ""}`;
 		// The account owner, not an administrator, chooses who uses a personal account.
 		if (scope === "user")
-			return "This tedi, skill revision or agent is not allowed to use this personal connection. The account owner can allow it in My accounts (/account/connections) under Details > Who can use this.";
+			return `This tedi, skill revision or agent is not allowed to use this personal connection. The account owner can allow it in My accounts (/account/connections) under ${setting}.`;
 		if (scope === "hybrid")
-			return "This tedi, skill revision or agent is not allowed to use this connection. For a personal account, the owner can allow it in My accounts (/account/connections); for an organization account, ask an administrator in Admin > Connections.";
-		return "This tedi or skill revision is not allowed to use this organization connection. Ask an administrator to grant access in Admin > Connections.";
+			return `This tedi, skill revision or agent is not allowed to use this connection. For a personal account, the owner can allow it in My accounts (/account/connections); for an organization account, ask an administrator in Admin > Connections. The setting is under ${setting}.`;
+		return `This tedi or skill revision is not allowed to use this organization connection. Ask an administrator to grant access in Admin > Connections under ${setting}.`;
 	}
 	if (result.status !== undefined && result.status !== 404) {
 		return `Connection credential lookup failed (status ${result.status})${

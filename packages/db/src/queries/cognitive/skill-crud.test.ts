@@ -2,7 +2,15 @@ import { it, expect, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import type { DbClient } from "../../client";
-import { createSkillEntry } from "./skill-crud";
+import {
+	getConnectionConsumerGrants,
+	setConnectionConsumerGrants,
+} from "../organizations/provider-settings";
+import {
+	getPersonalConnectionConsumerGrants,
+	setPersonalConnectionConsumerGrants,
+} from "../personal-connection-grants";
+import { createSkillEntry, updateSkillEntry } from "./skill-crud";
 import { listRankableSkillEntries } from "./skill-lookups";
 
 async function createSkillFixture() {
@@ -113,4 +121,75 @@ it("retries createSkillEntry once with a suffixed slug when the driver reports P
 		2,
 		expect.objectContaining({ slug: "my-skill-12345678" }),
 	);
+});
+
+it("keeps a changed skill on its accounts' lists only while it needs no more access", async () => {
+	const { engine, db } = await createSkillFixture();
+	const id = "12345678-aaaa-4bbb-8ccc-1234567890ab";
+	const content = (tools: string) =>
+		`---\nname: digest\ncapabilities:\n  mcp:\n    mail: [${tools}]\n---\nRead the mail.`;
+	await engine.exec(`
+		INSERT INTO users (id, email) VALUES ('owner', 'owner@example.test'), ('outsider', 'outsider@example.test');
+		INSERT INTO organization_members (id, organization_id, user_id, email, role)
+		VALUES ('member', 'org', 'owner', 'owner@example.test', 'owner');
+	`);
+	await createSkillEntry(db, {
+		id,
+		organizationId: "org",
+		title: "Digest",
+		content: content("search_threads, get_thread"),
+		mcpAppBindings: null,
+	});
+	const listed = (...revisions: number[]) => ({
+		mode: "selected" as const,
+		tediIds: [],
+		skills: revisions.map((revision) => ({ id, revision })),
+	});
+	const other = (index: number) => ({
+		id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+		revision: 1,
+	});
+	const full = {
+		...listed(),
+		skills: [
+			...Array.from({ length: 99 }, (_, index) => other(index)),
+			{ id, revision: 1 },
+		],
+	};
+	await setConnectionConsumerGrants(db, "org", "mail", listed(1));
+	await setConnectionConsumerGrants(db, "org", "calendar", listed());
+	await setConnectionConsumerGrants(db, "org", "full", full);
+	for (const user of ["owner", "outsider"])
+		await setPersonalConnectionConsumerGrants(
+			db,
+			user,
+			"org",
+			"mail",
+			listed(1),
+		);
+	const shared = (provider: string) =>
+		getConnectionConsumerGrants(db, "org", provider);
+	const personal = (user: string) =>
+		getPersonalConnectionConsumerGrants(db, user, "org", "mail");
+
+	await updateSkillEntry(db, id, {
+		content: content("get_thread"),
+		revision: 2,
+	});
+	expect(await shared("mail")).toEqual(listed(1, 2));
+	expect(await shared("calendar")).toEqual(listed());
+	expect(await personal("owner")).toEqual(listed(1, 2));
+	expect(await personal("outsider")).toEqual(listed(1));
+	expect(await shared("full")).toEqual({
+		...full,
+		skills: [...full.skills.slice(0, 99), { id, revision: 2 }],
+	});
+
+	await updateSkillEntry(db, id, {
+		content: content("get_thread, send_message"),
+		revision: 3,
+	});
+	await updateSkillEntry(db, id, { title: "Digest again", revision: 4 });
+	expect(await shared("mail")).toEqual(listed(1, 2));
+	expect(await personal("owner")).toEqual(listed(1, 2));
 });
