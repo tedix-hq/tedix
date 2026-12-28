@@ -30,6 +30,10 @@ const companyColumns = {
 const companyName = sql<
 	string | null
 >`CASE WHEN ${installations.companyProfile} IS NULL THEN ${organizations.name} ELSE ${jsonRead(installations.companyProfile, ["name"])} END`;
+// The page's rows carry the total, so a populated page needs no second match.
+const matchTotal = sql<number>`count(*) OVER ()`
+	.mapWith(Number)
+	.as("match_total");
 // strpos takes the bound substring at any length and needs no wildcard escaping.
 function contains(column: SQL, search: string) {
 	return sql`strpos(lower(${column}), lower(${search}::text)) > 0`;
@@ -242,6 +246,19 @@ export async function identifyEmbeddedContact(
 		),
 	};
 }
+/** Takes the total off a page's rows; only an empty page past the first match has to count. */
+async function splitMatchTotal<Row extends { matchTotal: number }>(
+	rows: Row[],
+	offset: number,
+	countMatches: () => PromiseLike<{ total: number }[]>,
+) {
+	const page = rows.map(({ matchTotal: _, ...row }) => row);
+	const total =
+		rows[0]?.matchTotal ??
+		(offset === 0 ? 0 : ((await countMatches())[0]?.total ?? 0));
+	return { page, total };
+}
+/** Matches keys only, then reads the page's rows by key: a window over whole rows spills every match's attributes to disk. */
 export async function listEmbeddedContacts(
 	db: DbClient,
 	input: {
@@ -274,19 +291,41 @@ export async function listEmbeddedContacts(
 					)
 				: undefined,
 		);
-		const people = await db
-			.select(userColumns)
+		const matches = db
+			.select({
+				installationId: users.installationId,
+				hostUserId: users.hostUserId,
+				matchTotal,
+			})
 			.from(users)
 			.innerJoin(installations, eq(installations.id, users.installationId))
 			.where(filter)
 			.orderBy(users.installationId, users.hostUserId)
 			.limit(input.limit)
-			.offset(input.offset);
-		const [total] = await db
-			.select({ total: count() })
-			.from(users)
+			.offset(input.offset)
+			.as("matches");
+		const rows = await db
+			.select({ ...userColumns, matchTotal: matches.matchTotal })
+			.from(matches)
+			.innerJoin(
+				users,
+				and(
+					eq(users.installationId, matches.installationId),
+					eq(users.hostUserId, matches.hostUserId),
+				),
+			)
 			.innerJoin(installations, eq(installations.id, users.installationId))
-			.where(filter);
+			.orderBy(users.installationId, users.hostUserId);
+		const { page: people, total } = await splitMatchTotal(
+			rows,
+			input.offset,
+			() =>
+				db
+					.select({ total: count() })
+					.from(users)
+					.innerJoin(installations, eq(installations.id, users.installationId))
+					.where(filter),
+		);
 		const ids = [...new Set(people.map((person) => person.installationId))];
 		const companies = ids.length
 			? await db
@@ -306,7 +345,7 @@ export async function listEmbeddedContacts(
 						),
 					)
 			: [];
-		return { people, companies, total: total?.total ?? 0 };
+		return { people, companies, total };
 	}
 	const filter = and(
 		scope,
@@ -317,8 +356,8 @@ export async function listEmbeddedContacts(
 				)
 			: undefined,
 	);
-	const companies = await db
-		.select(companyColumns)
+	const matches = db
+		.select({ installationId: installations.id, matchTotal })
 		.from(installations)
 		.innerJoin(
 			organizations,
@@ -327,14 +366,29 @@ export async function listEmbeddedContacts(
 		.where(filter)
 		.orderBy(installations.id)
 		.limit(input.limit)
-		.offset(input.offset);
-	const [total] = await db
-		.select({ total: count() })
-		.from(installations)
+		.offset(input.offset)
+		.as("matches");
+	const rows = await db
+		.select({ ...companyColumns, matchTotal: matches.matchTotal })
+		.from(matches)
+		.innerJoin(installations, eq(installations.id, matches.installationId))
 		.innerJoin(
 			organizations,
 			eq(organizations.id, installations.customerOrganizationId),
 		)
-		.where(filter);
-	return { people: [], companies, total: total?.total ?? 0 };
+		.orderBy(installations.id);
+	const { page: companies, total } = await splitMatchTotal(
+		rows,
+		input.offset,
+		() =>
+			db
+				.select({ total: count() })
+				.from(installations)
+				.innerJoin(
+					organizations,
+					eq(organizations.id, installations.customerOrganizationId),
+				)
+				.where(filter),
+	);
+	return { people: [], companies, total };
 }

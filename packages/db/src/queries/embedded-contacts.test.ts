@@ -22,7 +22,10 @@ const base = {
 	now: "2026-09-12T00:00:00Z",
 };
 async function fixture({ secondBusiness = false } = {}) {
-	const { db, pg, engine, close } = await createMigratedPostgres();
+	const statements: string[] = [];
+	const { db, pg, engine, close } = await createMigratedPostgres((query) =>
+		statements.push(query),
+	);
 	onTestFinished(close);
 
 	await pg.insert(organizations).values({
@@ -67,6 +70,7 @@ async function fixture({ secondBusiness = false } = {}) {
 		);
 	return {
 		db,
+		statements,
 		identify(
 			profile: Parameters<typeof identifyEmbeddedContact>[1]["profile"],
 			overrides: Partial<typeof base & { hostRole: string }> = {},
@@ -188,6 +192,53 @@ describe("durable embedded profiles", () => {
 			});
 		}
 		expect(await list({ search: "%" })).toMatchObject({ total: 0, people: [] });
+	});
+
+	it("reads exact totals without a second match on populated pages", async () => {
+		const { identify, list, statements } = await fixture({
+			secondBusiness: true,
+		});
+		for (const hostUserId of ["1", "2", "3"])
+			await identify({ user: { name: `Dana ${hostUserId}` } }, { hostUserId });
+		await identify({ user: { name: "Other" } }, { hostUserId: "4" });
+		const read = async (overrides: Parameters<typeof list>[0]) => {
+			statements.length = 0;
+			const result = await list(overrides);
+			return { result, reads: statements.length };
+		};
+
+		const people = { kind: "people", search: "dana", limit: 1 } as const;
+		// The page, then its companies.
+		const populated = await read({ ...people, offset: 1 });
+		expect(populated).toMatchObject({
+			result: { total: 3, people: [{ hostUserId: "2" }] },
+			reads: 2,
+		});
+		expect(populated.result.people[0]).not.toHaveProperty("matchTotal");
+		expect(await read({ ...people, offset: 9 })).toEqual({
+			result: { people: [], companies: [], total: 3 },
+			reads: 2,
+		});
+
+		const companies = {
+			kind: "companies",
+			search: "original",
+			limit: 1,
+		} as const;
+		const page = await read({ ...companies, offset: 1 });
+		expect(page).toMatchObject({
+			result: { total: 2, companies: [{ installationId: "second" }] },
+			reads: 1,
+		});
+		expect(page.result.companies[0]).not.toHaveProperty("matchTotal");
+		expect(await read({ ...companies, offset: 9 })).toEqual({
+			result: { people: [], companies: [], total: 2 },
+			reads: 2,
+		});
+		expect(await read({ ...companies, search: "nobody" })).toEqual({
+			result: { people: [], companies: [], total: 0 },
+			reads: 1,
+		});
 	});
 
 	it("preserves simultaneous sparse updates to one user", async () => {
