@@ -33,14 +33,13 @@ it("keeps leases after a runner group is killed until the stalled replacement re
 		`import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { childLaneWorker } from ${JSON.stringify(join(import.meta.dirname, "lane-child-worker.ts"))};
-import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
-import { createLeaseWatch } from ${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))};
 const [dir, runner, mode] = process.argv.slice(2);
 const log = (event) => appendFileSync(join(dir, runner + ".log"), event + "\\n");
 const heartbeatPath = join(dir, "run-heartbeat.state");
 if (mode === "worker") {
 	writeFileSync(join(dir, runner + ".pid"), String(process.pid));
+	const { serveLeaseWatches } = await import(${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))});
+	const { createLeaseWatch } = await import(${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))});
 	const watch = createLeaseWatch(async ({ attemptId }) => {
 		log("renewed " + attemptId);
 		return { expiresAt: new Date(Date.now() + 300_000).toISOString() };
@@ -53,6 +52,7 @@ if (mode === "worker") {
 		} };
 	}, undefined, 20);
 } else {
+	const { childLaneWorker } = await import(${JSON.stringify(join(import.meta.dirname, "lane-child-worker.ts"))});
 	const worker = childLaneWorker([], process.env, () =>
 		[process.execPath, [process.argv[1], dir, runner, "worker"]]);
 	const take = (attemptId) => worker.watch({
@@ -85,28 +85,35 @@ if (mode === "worker") {
 	};
 	const renewals = (runner: string, attempt: string) =>
 		events(runner).filter((line) => line === `renewed ${attempt}`).length;
-	const poll = <T>(read: () => T) => expect.poll(read, { interval: 20 });
+	// Bun 1.4 has no expect.poll. Share the test budget across all events,
+	// leaving time for finally to stop the detached workers.
+	const deadline = performance.now() + 4_000;
+	const waitForOldEvent = async (event: string, previous = 0) => {
+		const count = () => events("old").filter((line) => line === event).length;
+		while (count() <= previous && performance.now() < deadline) await sleep(20);
+		expect(count(), event).toBeGreaterThan(previous);
+	};
 	const old = start("old");
 	const replacement = start("replacement");
 	try {
-		await poll(() => renewals("old", "two")).toBeGreaterThan(0);
+		await waitForOldEvent("renewed two");
 		process.kill(-old.child.pid!, "SIGKILL");
 		await old.exited;
 		// Startup has not reached either watch. Both leases must outlive the
 		// old runner and its process group, even after it can no longer read IPC.
 		const before = ["one", "two"].map((id) => renewals("old", id));
-		await poll(() => renewals("old", "one")).toBeGreaterThan(before[0]!);
-		await poll(() => renewals("old", "two")).toBeGreaterThan(before[1]!);
+		await waitForOldEvent("renewed one", before[0]!);
+		await waitForOldEvent("renewed two", before[1]!);
 		expect(events("replacement")).toEqual([]);
 
 		writeFileSync(join(dir, "one"), "");
-		await poll(() => events("old")).toContain("stopped one");
+		await waitForOldEvent("stopped one");
 		expect(renewals("replacement", "one")).toBeGreaterThan(0);
 		const remaining = renewals("old", "two");
-		await poll(() => renewals("old", "two")).toBeGreaterThan(remaining);
+		await waitForOldEvent("renewed two", remaining);
 
 		writeFileSync(join(dir, "two"), "");
-		await poll(() => events("old")).toContain("stopped two");
+		await waitForOldEvent("stopped two");
 		expect(renewals("replacement", "two")).toBeGreaterThan(0);
 	} finally {
 		for (const { child, exited } of [old, replacement]) {
