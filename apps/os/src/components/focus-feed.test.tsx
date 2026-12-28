@@ -7,12 +7,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import {
-	projectDetailQueryOptions,
+	projectNameQueryOptions,
 	projectListQueryOptions,
 } from "@/lib/query-options/projects";
 import { FocusFeed } from "./focus-feed";
 
-const { getProject } = vi.hoisted(() => ({ getProject: vi.fn() }));
+const { listProjects } = vi.hoisted(() => ({ listProjects: vi.fn() }));
 const laterProjectId = "00000000-0000-4000-8000-000000000101";
 
 vi.mock("@/lib/api", async (original) => {
@@ -21,9 +21,7 @@ vi.mock("@/lib/api", async (original) => {
 		...actual,
 		osApi: new Proxy(actual.osApi, {
 			get: (target, key) =>
-				key === "projects"
-					? { get: getProject, list: actual.osApi.projects.list }
-					: Reflect.get(target, key),
+				key === "projects" ? { list: listProjects } : Reflect.get(target, key),
 		}),
 	};
 });
@@ -94,7 +92,7 @@ it("shows the project name on a Focus feed row outside the first 100 projects", 
 	const client = new QueryClient({
 		defaultOptions: { queries: { enabled: false, retry: false } },
 	});
-	client.setQueryDefaults(projectDetailQueryOptions(laterProjectId).queryKey, {
+	client.setQueryDefaults(projectNameQueryOptions(laterProjectId).queryKey, {
 		enabled: true,
 	});
 	client.setQueryData(projectListQueryOptions(100).queryKey, {
@@ -106,7 +104,7 @@ it("shows the project name on a Focus feed row outside the first 100 projects", 
 		})),
 		pagination: { limit: 100, offset: 0, total: 101, hasMore: true },
 	});
-	getProject.mockResolvedValue({ ...project, objective: null });
+	listProjects.mockResolvedValue({ data: [project] });
 	const host = document.createElement("div");
 	const root = createRoot(host);
 	try {

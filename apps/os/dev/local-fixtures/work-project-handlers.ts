@@ -27,7 +27,11 @@ const LOCAL_HEALTH_JUDGMENTS: Array<
 > = [];
 
 export const projectHandlers: Record<string, (input: never) => unknown> = {
-	"projects/list": (input: Pagination | undefined) => paginate(PROJECTS, input),
+	"projects/list": (input: (Pagination & { ids?: string[] }) | undefined) =>
+		paginate(
+			PROJECTS.filter((project) => input?.ids?.includes(project.id) ?? true),
+			input,
+		),
 	"projects/get": (input: { id: string }) => ({
 		...localProject(input.id),
 		objective: null,

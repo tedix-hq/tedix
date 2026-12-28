@@ -305,6 +305,7 @@ const listProcedure = authOs.list
 			...(excludeProjectId ? { excludeProjectId } : {}),
 			status: input?.status,
 			search: input?.search,
+			ids: input?.ids,
 			limit,
 			offset,
 		});

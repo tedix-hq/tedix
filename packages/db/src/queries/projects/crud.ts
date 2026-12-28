@@ -1,5 +1,15 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	exists,
+	inArray,
+	isNull,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import { projects, workItems } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -32,6 +42,7 @@ export interface ListProjectsOptions {
 	leadTediId?: string;
 	status?: ProjectStatus;
 	search?: string;
+	ids?: string[];
 	limit?: number;
 	offset?: number;
 }
@@ -120,6 +131,10 @@ export async function listProjects(
 	if (options.leadTediId)
 		conditions.push(eq(projects.leadTediId, options.leadTediId));
 	if (options.status) conditions.push(eq(projects.status, options.status));
+	if (options.ids) {
+		// bound-params: the contract allows at most 100 ids.
+		conditions.push(inArray(projects.id, options.ids));
+	}
 	const search = options.search?.trim();
 	if (search) {
 		const needle = sql`lower(${search}::text)`;

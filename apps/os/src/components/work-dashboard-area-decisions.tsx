@@ -4,8 +4,7 @@ import { useMemo } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
-import { isNotFoundError } from "@/lib/orpc-error";
-import { projectDetailQueryOptions } from "@/lib/query-options/projects";
+import { projectNameQueryOptions } from "@/lib/query-options/projects";
 import { useDeckInbox } from "@/lib/shared-deck-inbox";
 import { useCardSchedule } from "@/lib/use-card-schedule";
 import { projectDecisionDeck } from "./decision-deck-projection";
@@ -59,11 +58,9 @@ export function AreaDecisions({
 		(id) => id !== "Unfiled" && id !== "Organization",
 	);
 	const projects = useQueries({
-		queries: projectIds.map(projectDetailQueryOptions),
+		queries: projectIds.map(projectNameQueryOptions),
 	});
-	const failedProjects = projects.filter(
-		(project) => project.isError && !isNotFoundError(project.error),
-	);
+	const failedProjects = projects.filter((project) => project.isError);
 	if (failedProjects.length > 0)
 		return (
 			<WorkReadFailure
@@ -90,7 +87,9 @@ export function AreaDecisions({
 		return <Text tone="secondary">No open decisions in any area.</Text>;
 	}
 	const names = new Map(
-		projects.flatMap(({ data }) => (data ? [[data.id, data.name]] : [])),
+		projects.flatMap(({ data }) =>
+			data?.name ? [[data.id, data.name] as const] : [],
+		),
 	);
 	const counts = Array.from(countsByArea, ([id, count]) => ({
 		id,

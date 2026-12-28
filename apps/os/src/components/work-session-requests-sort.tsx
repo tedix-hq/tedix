@@ -9,7 +9,7 @@ import { LedgerRow } from "@/components/work-ledger-row";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
-import { projectDetailQueryOptions } from "@/lib/query-options/projects";
+import { projectNameQueryOptions } from "@/lib/query-options/projects";
 
 type SessionRequest = z.infer<typeof AgentSessionRequestSchema>;
 
@@ -61,10 +61,12 @@ export function SessionRequestsSort({
 	);
 	const projectIds = new Set(filed.map((row) => row.projectId));
 	const projects = useQueries({
-		queries: Array.from(projectIds, projectDetailQueryOptions),
+		queries: Array.from(projectIds, projectNameQueryOptions),
 	});
 	const names = new Map(
-		projects.flatMap(({ data }) => (data ? [[data.id, data.name]] : [])),
+		projects.flatMap(({ data }) =>
+			data?.name ? [[data.id, data.name] as const] : [],
+		),
 	);
 	return (
 		<div className="grid gap-3" data-session-requests-sort>

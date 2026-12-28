@@ -12,7 +12,7 @@ import {
 import type { ActivityWho } from "@/lib/feed-timeline";
 import { osQuery } from "@/lib/os-query-options";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
-import { projectDetailQueryOptions } from "@/lib/query-options/projects";
+import { projectNameQueryOptions } from "@/lib/query-options/projects";
 import { useDecisionInbox } from "@/lib/use-decision-inbox";
 import { useVisibleCardSources } from "@/lib/use-visible-card-sources";
 import { workRefreshOptions } from "@/lib/work-refresh";
@@ -245,10 +245,10 @@ export function useFocusFeedData({
 			projectIds.add(projectId);
 	}
 	const projectNameEntries = useQueries({
-		queries: Array.from(projectIds, projectDetailQueryOptions),
+		queries: Array.from(projectIds, projectNameQueryOptions),
 		combine: (results) =>
 			results.flatMap(({ data }) =>
-				data ? [[data.id, data.name] as const] : [],
+				data?.name ? [[data.id, data.name] as const] : [],
 			),
 	});
 	const projectNames = new Map(projectNameEntries);

@@ -102,6 +102,12 @@ it("filters protected, foreign and nonmatching projects before counting and pagi
 	expect(first.data.map((project) => project.key)).toEqual(["A", "B"]);
 	expect(second.data.map((project) => project.key)).toEqual(["D", "E"]);
 	expect(second.total).toBe(4);
+	const named = await listProjects(db, {
+		orgId: ORG,
+		excludeProjectId: "C-PRIVATE",
+		ids: ["B", "C-PRIVATE", "A-FOREIGN"],
+	});
+	expect(named.data.map((project) => project.key)).toEqual(["B"]);
 });
 
 it("classifies only unclassified work on first objective assignment and then locks the objective", async () => {

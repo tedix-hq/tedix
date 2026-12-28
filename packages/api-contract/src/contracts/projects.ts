@@ -319,6 +319,14 @@ export const projectsContract = oc
 						organizationId: OrganizationIdInputSchema,
 						status: ProjectStatusSchema.optional(),
 						search: z.string().trim().max(200).optional(),
+						ids: z
+							.array(z.uuid())
+							.min(1)
+							.max(100)
+							.optional()
+							.describe(
+								"Only these projects; ids you cannot read are left out.",
+							),
 					})
 					.extend(PaginationSchema.shape)
 					.strict()

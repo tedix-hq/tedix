@@ -7,7 +7,7 @@ import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decisio
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { useMemo } from "react";
 import { plainAskerName } from "@/lib/plain-decision-text";
-import { projectDetailQueryOptions } from "@/lib/query-options/projects";
+import { projectNameQueryOptions } from "@/lib/query-options/projects";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	workItemListQueryOptions,
@@ -175,10 +175,10 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		}
 	}
 	const projectNameEntries = useQueries({
-		queries: Array.from(projectIds, projectDetailQueryOptions),
+		queries: Array.from(projectIds, projectNameQueryOptions),
 		combine: (results) =>
 			results.flatMap(({ data }) =>
-				data ? [[data.id, data.name] as const] : [],
+				data?.name ? [[data.id, data.name] as const] : [],
 			),
 	});
 	const rows = useMemo(() => {

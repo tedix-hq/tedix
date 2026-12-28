@@ -6,13 +6,12 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
 	inbox: {} as Record<string, unknown>,
-	getProject: vi.fn(),
 	listProjects: vi.fn(),
 	rows: [] as { project: string }[],
 }));
 
 vi.mock("@/lib/api", () => ({
-	osApi: { projects: { get: state.getProject, list: state.listProjects } },
+	osApi: { projects: { list: state.listProjects } },
 }));
 vi.mock("@/lib/shared-deck-inbox", () => ({ useDeckInbox: () => state.inbox }));
 vi.mock("@/lib/use-card-schedule", () => ({
@@ -36,7 +35,6 @@ const render = () => renderToStaticMarkup(areaDecisions(new QueryClient()));
 
 beforeEach(() => {
 	state.rows = [];
-	state.getProject.mockReset();
 	state.listProjects.mockReset();
 	state.inbox = {
 		pending: false,
@@ -66,19 +64,13 @@ it("keeps decisions without a project in an unnamed area", () => {
 	expect(render()).toContain("Unnamed area");
 });
 
-it("retries a failed lookup and names project 101 without relying on the first page", async () => {
+it("retries a failed lookup and names every area from one request", async () => {
 	const id = "00000000-0000-4000-8000-000000000101";
-	state.rows = [{ project: id }, { project: id }];
-	state.listProjects.mockResolvedValue({
-		data: Array.from({ length: 100 }, (_, index) => ({
-			id: `project-${index + 1}`,
-			name: `Project ${index + 1}`,
-		})),
-		pagination: { limit: 100, offset: 0, total: 101, hasMore: true },
-	});
-	state.getProject
+	const hidden = "00000000-0000-4000-8000-000000000102";
+	state.rows = [{ project: id }, { project: id }, { project: hidden }];
+	state.listProjects
 		.mockRejectedValueOnce(new Error("Failed to fetch"))
-		.mockResolvedValueOnce({ id, name: "Project 101" });
+		.mockResolvedValueOnce({ data: [{ id, name: "Project 101" }] });
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -98,13 +90,13 @@ it("retries a failed lookup and names project 101 without relying on the first p
 		await vi.waitFor(async () => {
 			await act(async () => {});
 			const rows = host.querySelectorAll("[data-area-decisions] li");
-			expect(rows).toHaveLength(1);
+			expect(rows).toHaveLength(2);
 			expect(rows[0]?.textContent).toContain("Project 101");
+			expect(rows[1]?.textContent).toContain("Unnamed area");
 		});
-		expect(state.getProject).toHaveBeenCalledTimes(2);
-		expect(state.getProject.mock.calls.map(([input]) => input)).toEqual([
-			{ id },
-			{ id },
+		expect(state.listProjects.mock.calls).toEqual([
+			[{ ids: [id, hidden], limit: 2 }],
+			[{ ids: [id, hidden], limit: 2 }],
 		]);
 	} finally {
 		await act(async () => root.unmount());

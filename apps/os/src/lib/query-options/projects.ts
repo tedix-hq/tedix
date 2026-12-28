@@ -1,3 +1,5 @@
+import { queryOptions } from "@tanstack/react-query";
+import { osApi } from "@/lib/api";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -71,3 +73,37 @@ export const factoryHealthQueryOptions = () =>
 
 export const projectDetailQueryOptions = (id: string) =>
 	osQuery.projects.get.queryOptions({ meta: LIVE_QUERY_META, input: { id } });
+
+const PROJECT_NAME_BATCH = 100;
+let nextNames:
+	| { ids: Set<string>; names: Promise<Map<string, string>> }
+	| undefined;
+
+/** Names asked for in the same moment share one request. */
+function readProjectName(id: string): Promise<string | null> {
+	if (!nextNames || nextNames.ids.size >= PROJECT_NAME_BATCH) {
+		const ids = new Set<string>();
+		const batch = {
+			ids,
+			names: new Promise((resolve) => setTimeout(resolve)).then(async () => {
+				if (nextNames === batch) nextNames = undefined;
+				const { data } = await osApi.projects.list({
+					ids: [...ids],
+					limit: ids.size,
+				});
+				return new Map(data.map((project) => [project.id, project.name]));
+			}),
+		};
+		nextNames = batch;
+	}
+	nextNames.ids.add(id);
+	return nextNames.names.then((names) => names.get(id) ?? null);
+}
+
+/** One project's name, or null when the person cannot read the project. */
+export const projectNameQueryOptions = (id: string) =>
+	queryOptions({
+		queryKey: osQuery.projects.list.key({ input: { ids: [id] } }),
+		queryFn: () => readProjectName(id),
+		select: (name) => ({ id, name }),
+	});
