@@ -553,7 +553,11 @@ describe("Accepted proposal starts its first step", () => {
 				(async (_context, input) => {
 					contexts.push(_context);
 					calls.push(["delegate", input]);
-					return { runId: input.idempotencyKey, status: "queued" };
+					return {
+						runId: input.idempotencyKey,
+						status: "queued",
+						conversationId: "ws:chats:run",
+					};
 				}),
 			async planFactory(_context, input) {
 				contexts.push(_context);
@@ -653,7 +657,7 @@ describe("Accepted proposal starts its first step", () => {
 			kind: "delegate",
 			status: "started",
 			tediName: "Docs worker",
-			link: `/work/items/${id}`,
+			link: "/chat?conversation=ws%3Achats%3Arun",
 		});
 		expect(first.response.body).toContain(
 			'Started: Docs worker is working on "Proposed epic"',

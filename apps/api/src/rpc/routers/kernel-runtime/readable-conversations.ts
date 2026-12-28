@@ -7,6 +7,7 @@ import {
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { requireCollaboratorIdentity } from "../../../services/workspace-collaborator-access";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { chatWorkspaceId } from "../kernel/conversation-ids";
 
 /**
  * Which of these chats the caller may read, by the rules of
@@ -30,7 +31,7 @@ export async function readableConversationIds(
 			rows.map((row) => row.conversationId),
 		),
 		readChatWorkspaceIds(context, organizationId, [
-			...new Set(rows.flatMap((row) => row.workspaceId ?? [])),
+			...new Set(rows.flatMap((row) => rowWorkspaceId(row) ?? [])),
 		]),
 	]);
 	return new Set(
@@ -47,11 +48,17 @@ export async function readableConversationIds(
 					)
 				)
 					return false;
-				return !row.workspaceId || chatWorkspaces.has(row.workspaceId);
+				const workspaceId = rowWorkspaceId(row);
+				return !workspaceId || chatWorkspaces.has(workspaceId);
 			})
 			.map((row) => row.conversationId),
 	);
 }
+
+const rowWorkspaceId = (row: {
+	conversationId: string;
+	workspaceId: string | null;
+}) => row.workspaceId ?? chatWorkspaceId(row.conversationId);
 
 async function readGrants(
 	context: BaseContext,

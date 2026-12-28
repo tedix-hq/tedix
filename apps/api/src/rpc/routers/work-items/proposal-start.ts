@@ -1,7 +1,7 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 /**
  * Start an accepted Work proposal according to its kind: delegate the new
- * Work to a tedi through Home, plan a factory for the member to switch on, or
+ * Work to a tedi in a chat of the member, plan a factory for the member to switch on, or
  * draft a document. Every path reuses an existing procedure; a deterministic
  * Work Item comment latches the start, so a retried or concurrent accept
  * never starts anything twice.
@@ -33,6 +33,8 @@ export type ProposalStartReceipt = {
 	tediId?: string;
 	tediName?: string;
 	homeRunId?: string;
+	/** The chat the run reports in, as /chat opens it. */
+	conversationId?: string;
 	runStatus?: string;
 	outputId?: string;
 	command?: string;
@@ -46,12 +48,19 @@ export type ProposalStartActions = {
 	delegate(
 		context: BaseContext,
 		input: {
+			organizationId: string;
+			title: string;
+			brief: string;
 			content: string;
 			tediId: string;
 			idempotencyKey: string;
 			workItemId: string;
 		},
-	): Promise<{ runId: string; status: string }>;
+	): Promise<{
+		runId: string;
+		status: string;
+		conversationId: string | null;
+	}>;
 	planFactory(
 		context: BaseContext,
 		input: { goal: string; name?: string; ownerTedi: string },
@@ -71,26 +80,41 @@ export type ProposalStartActions = {
 
 const defaultActions: ProposalStartActions = {
 	async delegate(context, input) {
-		const { enqueueMessageRoute } =
-			await import("../kernel-runtime/message-enqueue");
-		const result = await call(
-			enqueueMessageRoute,
-			{
-				content: input.content,
-				delegateToTediId: input.tediId,
-				idempotencyKey: input.idempotencyKey,
-				executionPolicy: "normal",
-				metadata: {
-					workItemId: input.workItemId,
-					source: "workProposal.accepted",
-				},
-			},
-			{ context },
-		);
-		return {
-			runId: result.run.id,
-			status: result.status,
-		};
+		const userId = context.authType === "user" ? context.user?.sub : undefined;
+		if (!userId)
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "a signed-in member has to start it",
+			});
+		const [{ ensureDefaultOsWorkspace }, { startTediRunInChat }] =
+			await Promise.all([
+				import("../../../services/os-default-workspace"),
+				import("../../../services/workspace-tedi-run"),
+			]);
+		const { organizationId } = input;
+		// The member's own chats, where a new chat of theirs goes too.
+		const workspace = await ensureDefaultOsWorkspace(context.db, {
+			organizationId,
+			ownerUserId: userId,
+			createdByKind: "user",
+			createdById: userId,
+			defaultChats: true,
+		});
+		if (!workspace)
+			throw baseErrorConstructors.CONFLICT({
+				message: "your private chats could not be opened",
+			});
+		return startTediRunInChat(context, {
+			organizationId,
+			workspaceId: workspace.id,
+			userId,
+			tediId: input.tediId,
+			workItemId: input.workItemId,
+			title: input.title,
+			text: input.brief,
+			content: input.content,
+			idempotencyKey: input.idempotencyKey,
+			metadata: { source: "workProposal.accepted" },
+		});
 	},
 	async planFactory(context, input) {
 		const { createFactoryProcedure } = await import("../project-factories");
@@ -196,6 +220,9 @@ async function run(
 				acceptedAt: new Date().toISOString(),
 			});
 		const result = await activeActions.delegate(context, {
+			organizationId: orgId,
+			title: workItem.title,
+			brief: start.brief,
 			content: [
 				start.brief,
 				"",
@@ -213,12 +240,17 @@ async function run(
 			summary: failed
 				? `Created "${workItem.title}", but handing it to ${tedi.name} failed.`
 				: waiting
-					? `Created "${workItem.title}" and asked ${tedi.name} to start; Home is waiting for your approval.`
+					? `Created "${workItem.title}" and asked ${tedi.name} to start; it is waiting for your approval.`
 					: `Started: ${tedi.name} is working on "${workItem.title}".`,
-			link: itemLink,
+			link: result.conversationId
+				? `/chat?conversation=${encodeURIComponent(result.conversationId)}`
+				: itemLink,
 			tediId: tedi.id,
 			tediName: tedi.name,
 			homeRunId: result.runId,
+			...(result.conversationId
+				? { conversationId: result.conversationId }
+				: {}),
 			runStatus: result.status,
 		};
 	}

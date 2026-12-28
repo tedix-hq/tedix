@@ -42,6 +42,8 @@ export interface PreparedWorkspaceRepositoryWork {
 		content: string;
 		delegateToTediId: string;
 		idempotencyKey: string;
+		organizationId: string;
+		userId: string;
 		metadata: {
 			executionRequirement: ExecutionRequirement;
 			needsEmbodiedSurface: true;
@@ -49,7 +51,6 @@ export interface PreparedWorkspaceRepositoryWork {
 				providerId: "github";
 				resourceId: string;
 			};
-			workItemId: string;
 		};
 	};
 }
@@ -78,10 +79,12 @@ function dispatchResult(
 	input: PrepareWorkspaceRepositoryWorkInput,
 	identity: WorkspaceRepositoryIdentity,
 	workItemId: string,
+	person: { organizationId: string; userId: string },
 ): PreparedWorkspaceRepositoryWork {
 	return {
 		workItemId,
 		dispatch: {
+			...person,
 			content: input.task,
 			delegateToTediId: input.tediId,
 			idempotencyKey: input.idempotencyKey,
@@ -93,7 +96,6 @@ function dispatchResult(
 					providerId: "github",
 					resourceId: input.resourceId,
 				},
-				workItemId,
 			},
 		},
 	};
@@ -242,7 +244,8 @@ export async function prepareWorkspaceRepositoryWork(
 					workClass: "maintenance",
 					now: new Date(now),
 				}),
-				sourceSessionKey: params.workspace.id,
+				// The chat the run opens; its result is reported there.
+				sourceSessionKey: `workspace:${params.workspace.id}:${params.input.idempotencyKey}`,
 				sourceIntentId,
 				provenance: {
 					source: "os.workspace.repository_work",
@@ -285,5 +288,8 @@ export async function prepareWorkspaceRepositoryWork(
 			"This repository work request no longer matches its canonical Work Item",
 		);
 	}
-	return dispatchResult(params.input, identity, item.id);
+	return dispatchResult(params.input, identity, item.id, {
+		organizationId: params.workspace.organizationId,
+		userId: context.user?.sub ?? actorId,
+	});
 }

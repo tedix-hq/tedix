@@ -3,7 +3,10 @@ import {
 	StartWorkspaceRunSchema,
 	type StartWorkspaceRun,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { StartedAgentRun } from "@tedix/api-contract/schemas/agent-run-report";
 import { z } from "zod";
+import { withWorkspaceCoreStore } from "./core-store";
+import { workspaceSessionAccess } from "./session-access";
 import { unsavableTextError } from "./call-failure";
 import { startRun } from "./data-port-runs";
 import { workspaceMachine, type MachineService } from "./machine";
@@ -20,6 +23,7 @@ import type { createWorkspaceConversationWork } from "./workspace-conversation-w
 export function createWorkspaceExplicitTask(host: {
 	env: WorkspaceEnv;
 	ctx: DurableObjectState;
+	bindScope(scope: WorkspaceScope): void;
 	store: WorkspaceStorage;
 	events: SqlEventLedger;
 	conversations: ReturnType<typeof createWorkspaceConversations>;
@@ -33,12 +37,142 @@ export function createWorkspaceExplicitTask(host: {
 	>["linkConversationWork"];
 	machineService: () => MachineService;
 }) {
-	return async (
+	/** The turn this request already wrote; another message's id is refused. */
+	function startedTurn(
+		turnId: string,
+		conversationId: string,
+		actorId: string,
+	) {
+		const turn = host.turn(turnId);
+		if (!turn) return undefined;
+		const [started] = host.events.ofTurn(turnId, "turn.started");
+		if (
+			turn.actor_id !== actorId ||
+			turn.actor_kind !== "user" ||
+			turn.conversation_id !== conversationId ||
+			started?.type !== "turn.started" ||
+			!started.backgroundTask
+		)
+			throw new Error("This request ID belongs to another message");
+		return { seq: turn.first_seq ?? host.events.latestSeq() };
+	}
+
+	/** Shows a started run as a finished turn and links its Work to the chat. */
+	async function writeStartedRun(
+		scope: WorkspaceScope,
+		input: {
+			turnId: string;
+			conversationId: string;
+			newChat: boolean;
+			actorId: string;
+			title: string;
+			text: string;
+			run: { workItemId: string } & Record<string, unknown>;
+		},
+	) {
+		const { turnId, conversationId, actorId } = input;
+		const written = host.ctx.storage.transactionSync(() => {
+			const prior = startedTurn(turnId, conversationId, actorId);
+			if (prior) return { ...prior, created: false };
+			const now = new Date().toISOString();
+			if (input.newChat)
+				host.conversations.ensureConversation(
+					null,
+					input.title,
+					now,
+					null,
+					conversationId,
+				);
+			else
+				host.conversations.ensureConversation(conversationId, input.title, now);
+			host.store.put("activity-scope", scope);
+			const started = host.events.append(conversationId, {
+				type: "turn.started",
+				turnId,
+				text: input.text,
+				authorId: actorId,
+				authorKind: "person",
+				backgroundTask: true,
+			});
+			host.store.run(
+				"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, first_seq) VALUES (?, ?, ?, ?, 'finished', ?, 'user', ?)",
+				turnId,
+				conversationId,
+				now,
+				now,
+				actorId,
+				started.seq,
+			);
+			host.events.append(conversationId, {
+				type: "step.finished",
+				turnId,
+				stepId: turnId,
+				tool: "work.startRun",
+				summary: "Background task started",
+				status: "ok",
+				durationMs: 0,
+				result: JSON.stringify(input.run),
+			});
+			host.events.append(conversationId, {
+				type: "turn.finished",
+				turnId,
+				status: "done",
+				durationMs: 0,
+			});
+			return { seq: started.seq, created: true };
+		});
+		await host
+			.link(scope, { turnId, conversationId }, input.run.workItemId)
+			.catch((error: unknown) =>
+				workspaceLog.warn("Background task started but its chat link failed", {
+					event: "workspace.work_link_failed",
+					error,
+				}),
+			);
+		return written;
+	}
+
+	/** Opens a chat for a run the API started; a repeat finds the same chat. */
+	function openStartedRun(scope: WorkspaceScope, started: StartedAgentRun) {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			host.bindScope(scope);
+			const { actorId, title, text } = started;
+			const chatId = z.uuid().parse(started.chatId);
+			const access = await workspaceSessionAccess(
+				host.env,
+				{ scope, actorId, actorKind: "user", scopes: null },
+				true,
+			);
+			if (access !== "allowed")
+				throw new Error("This person cannot chat in this workspace");
+			const textError = unsavableTextError([title, text]);
+			if (textError) throw new Error(textError);
+			await writeStartedRun(scope, {
+				turnId: chatId,
+				conversationId: chatId,
+				newChat: true,
+				actorId,
+				title,
+				text,
+				run: {
+					kind: "agent_run",
+					workItemId: started.workItemId,
+					title,
+					executor: "tedi",
+					url: `/work/items/${started.workItemId}`,
+					requestedAt: started.requestedAt,
+				},
+			});
+			return { conversationId: chatId };
+		});
+	}
+
+	async function dispatchTask(
 		scope: WorkspaceScope,
 		input: TurnRequest,
 		id: string,
 		task: StartWorkspaceRun,
-	) => {
+	) {
 		if (
 			input.actorKind !== "user" ||
 			input.fromAppId ||
@@ -54,23 +188,8 @@ export function createWorkspaceExplicitTask(host: {
 		const textError = unsavableTextError([draft]);
 		if (textError) throw new Error(textError);
 
-		const existing = host.turn(turnId);
-		if (existing) {
-			const [started] = host.events.ofTurn(turnId, "turn.started");
-			if (
-				existing.actor_id !== input.actorId ||
-				existing.actor_kind !== "user" ||
-				existing.conversation_id !== conversationId ||
-				started?.type !== "turn.started" ||
-				!started.backgroundTask
-			)
-				throw new Error("This request ID belongs to another message");
-			return {
-				turnId,
-				conversationId,
-				seq: existing.first_seq ?? host.events.latestSeq(),
-			};
-		}
+		const existing = startedTurn(turnId, conversationId, input.actorId);
+		if (existing) return { turnId, conversationId, seq: existing.seq };
 		if (input.conversationId)
 			host.conversations.conversationRow(conversationId);
 		const policy = await host.policy(
@@ -100,79 +219,17 @@ export function createWorkspaceExplicitTask(host: {
 			true,
 		);
 
-		const written = host.ctx.storage.transactionSync(() => {
-			const prior = host.turn(turnId);
-			if (prior) {
-				const [started] = host.events.ofTurn(turnId, "turn.started");
-				if (
-					prior.actor_id !== input.actorId ||
-					prior.conversation_id !== conversationId ||
-					started?.type !== "turn.started" ||
-					!started.backgroundTask
-				)
-					throw new Error("This request ID belongs to another message");
-				return {
-					seq: prior.first_seq ?? host.events.latestSeq(),
-					created: false,
-				};
-			}
-			const now = new Date().toISOString();
-			if (!input.conversationId)
-				host.conversations.ensureConversation(
-					null,
-					draft.title,
-					now,
-					null,
-					conversationId,
-				);
-			else
-				host.conversations.ensureConversation(conversationId, draft.title, now);
-			host.store.put("activity-scope", scope);
-			const started = host.events.append(conversationId, {
-				type: "turn.started",
-				turnId,
-				text: draft.brief,
-				authorId: input.actorId,
-				authorKind: "person",
-				backgroundTask: true,
-			});
-			host.store.run(
-				"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, first_seq) VALUES (?, ?, ?, ?, 'finished', ?, 'user', ?)",
-				turnId,
-				conversationId,
-				now,
-				now,
-				input.actorId,
-				started.seq,
-			);
-			host.events.append(conversationId, {
-				type: "step.finished",
-				turnId,
-				stepId: turnId,
-				tool: "work.startRun",
-				summary: "Background task started",
-				status: "ok",
-				durationMs: 0,
-				result: JSON.stringify(run),
-			});
-			host.events.append(conversationId, {
-				type: "turn.finished",
-				turnId,
-				status: "done",
-				durationMs: 0,
-			});
-			return { seq: started.seq, created: true };
+		const written = await writeStartedRun(scope, {
+			turnId,
+			conversationId,
+			newChat: !input.conversationId,
+			actorId: input.actorId,
+			title: draft.title,
+			text: draft.brief,
+			run,
 		});
 		const receipt = { turnId, conversationId, seq: written.seq };
 		if (!written.created) return receipt;
-		await host
-			.link(scope, { turnId, conversationId }, run.workItemId)
-			.catch((error: unknown) =>
-				workspaceLog.warn("Background task started but its chat link failed", {
-					event: "workspace.work_link_failed",
-					error,
-				}),
-			);
 		if (policy.machineAccess)
 			host.ctx.waitUntil(
 				workspaceMachine({
@@ -190,5 +247,7 @@ export function createWorkspaceExplicitTask(host: {
 				),
 			);
 		return receipt;
-	};
+	}
+
+	return { dispatchTask, openStartedRun };
 }

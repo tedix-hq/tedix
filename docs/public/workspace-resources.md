@@ -109,6 +109,9 @@ A GitHub repository with its repository name and installation ID gets a
 connected**. Choose a tedi that has matching GitHub App access, a linked
 project, a task and what "Done when" means, then choose **Create and start**.
 
+A chat opens in this workspace. It shows the task and how far the run is, and
+the result is posted there when the tedi finishes.
+
 ## Remove a resource
 
 1. Find the resource in **Attached resources**.

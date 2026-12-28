@@ -64,7 +64,10 @@ import type {
 	WorkspaceBrief,
 	WorkspaceMemoryMode,
 } from "@tedix/api-contract/schemas/memory-revision";
-import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	AgentRunReport,
+	StartedAgentRun,
+} from "@tedix/api-contract/schemas/agent-run-report";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 
@@ -139,6 +142,10 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		report: AgentRunReport,
 	): Promise<{ turnId: string } | null>;
+	openStartedRun(
+		scope: WorkspaceScope,
+		started: StartedAgentRun,
+	): Promise<{ conversationId: string }>;
 	transferOutput(
 		scope: WorkspaceScope,
 		outputId: string,

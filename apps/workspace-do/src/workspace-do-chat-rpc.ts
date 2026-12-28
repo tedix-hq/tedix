@@ -12,7 +12,10 @@ import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-a
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { TurnRequest, WorkspaceScope } from "./env";
-import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	AgentRunReport,
+	StartedAgentRun,
+} from "@tedix/api-contract/schemas/agent-run-report";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
@@ -74,6 +77,14 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		report: AgentRunReport,
 	): Promise<{ turnId: string } | null> {
 		return this.svc.runReports.reportAgentRun(scope, report);
+	}
+
+	/** The API shows a run it started for a person in a new chat here. */
+	openStartedRun(
+		scope: WorkspaceScope,
+		started: StartedAgentRun,
+	): Promise<{ conversationId: string }> {
+		return this.svc.explicitTask.openStartedRun(scope, started);
 	}
 
 	/** Live replay: events after a cursor, one conversation or the whole object. */

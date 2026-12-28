@@ -21,6 +21,7 @@ import {
 	type WorkspaceCollaboratorContext,
 } from "../../../services/workspace-collaborator-access";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { chatWorkspaceId } from "./conversation-ids";
 import {
 	type KernelConversationAccessLevel,
 	resolveKernelConversationAccess,
@@ -81,10 +82,12 @@ export async function ensureHomeConversationAccess(
 	});
 	if (decision.allowed) {
 		const conversation = await getKernelConversation(context.db, input);
-		if (conversation?.workspaceId) {
+		const workspaceId =
+			conversation?.workspaceId ?? chatWorkspaceId(input.conversationId);
+		if (workspaceId) {
 			const { workspace } = await requireWorkspaceCollaboratorAccess(
 				context,
-				conversation.workspaceId,
+				workspaceId,
 				"app.chat",
 				{ collaborators: false },
 			);

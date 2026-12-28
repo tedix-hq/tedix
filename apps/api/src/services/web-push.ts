@@ -1,3 +1,4 @@
+import { chatWorkspaceId } from "../rpc/routers/kernel/conversation-ids";
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import {
 	activeWorkspaceMutes,
@@ -200,11 +201,16 @@ async function deliverToMember(
 		organizationId: event.organizationId,
 		conversationId: event.conversationId,
 	});
-	if (!conversation || conversation.deletedAt) return;
-	if (conversation.workspaceId) {
+	// A run of a workspace chat has no Home chat. That chat reports the result
+	// itself, so only the questions the person must answer are sent from here.
+	const chatWorkspace = chatWorkspaceId(event.conversationId);
+	if (chatWorkspace ? kind === "finished" : !conversation) return;
+	if (conversation?.deletedAt) return;
+	const workspaceId = conversation?.workspaceId ?? chatWorkspace;
+	if (workspaceId) {
 		const workspace = await getOsWorkspace(context.db, {
 			organizationId: event.organizationId,
-			workspaceId: conversation.workspaceId,
+			workspaceId,
 		});
 		if (
 			!workspace ||
@@ -212,10 +218,10 @@ async function deliverToMember(
 		)
 			return;
 	}
-	const projects = conversation?.workspaceId
+	const projects = workspaceId
 		? await listOsWorkspaceProjects(context.db, {
 				organizationId: event.organizationId,
-				workspaceId: conversation.workspaceId,
+				workspaceId,
 				status: "active",
 			})
 		: [];
@@ -236,7 +242,7 @@ async function deliverToMember(
 			mutedProjectIds: preferences.success
 				? preferences.data.mutedProjectIds
 				: [],
-			workspaceId: conversation.workspaceId ?? null,
+			workspaceId,
 			mutedWorkspaceIds: preferences.success
 				? activeWorkspaceMutes(preferences.data, Date.now()).mutedWorkspaceIds
 				: [],

@@ -8,7 +8,10 @@ import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatRuntime } from "@tedix/api-contract/schemas/agent-browser-chat";
-import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	AgentRunReport,
+	StartedAgentRun,
+} from "@tedix/api-contract/schemas/agent-run-report";
 import type {
 	ChatImportConfirmInput,
 	ChatImportRefreshInput,
@@ -249,6 +252,10 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		report: AgentRunReport,
 	): Promise<unknown>;
+	openStartedRun(
+		scope: WorkspaceScope,
+		started: StartedAgentRun,
+	): Promise<{ conversationId: string }>;
 	deliverConversationWorkChanges(
 		link: ConversationWorkLink,
 	): Promise<"linked" | "more" | "gone">;

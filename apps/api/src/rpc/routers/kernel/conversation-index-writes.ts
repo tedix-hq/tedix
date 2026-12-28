@@ -13,6 +13,7 @@ import {
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { BaseContext } from "../../orpc";
 import {
+	chatWorkspaceId,
 	HOME_MAIN_CONVERSATION_ID,
 	isEphemeralHomeConversation,
 } from "./conversation-ids";
@@ -78,12 +79,17 @@ function titleSourceFromEventPayload(
  * The conversation-index bump a `message.received` / `message.completed`
  * event produces, or `null` for every other kind. Pure: callers either apply
  * it through {@link applyKernelConversationEvent} or compose it into the
- * turn-ingress batch (`persistKernelTurnStart`).
+ * turn-ingress batch (`persistKernelTurnStart`). A run of a workspace chat has
+ * no Home chat to bump.
  */
 export function kernelConversationMessageParams(
 	event: KernelRuntimeEvent,
 ): RecordKernelConversationMessageParams | null {
-	if (!MESSAGE_EVENT_KINDS.has(event.kind)) return null;
+	if (
+		!MESSAGE_EVENT_KINDS.has(event.kind) ||
+		chatWorkspaceId(event.conversationId)
+	)
+		return null;
 	const payload = nonNullRecord(event.payload);
 	const channel = optionalString(payload?.channel) ?? null;
 	// A first user message provisionally labels a topical Home chat in the
@@ -116,6 +122,7 @@ export async function applyKernelConversationEvent(
 	db: BaseContext["db"],
 	event: KernelRuntimeEvent,
 ): Promise<void> {
+	if (chatWorkspaceId(event.conversationId)) return;
 	try {
 		const message = kernelConversationMessageParams(event);
 		if (message) {

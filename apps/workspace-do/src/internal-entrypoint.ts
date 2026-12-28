@@ -38,7 +38,10 @@ import type {
 } from "@tedix/db/queries/tedi-memory-store";
 import type { WorkspaceRecoveryPhase } from "./workspace-recovery-scope";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	AgentRunReport,
+	StartedAgentRun,
+} from "@tedix/api-contract/schemas/agent-run-report";
 import type { WorkspaceRuntimeRpc } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { PersonChatsOwner } from "./person-chats";
@@ -241,6 +244,9 @@ export class InternalEntrypoint
 
 	reportAgentRun(scope: WorkspaceScope, report: AgentRunReport) {
 		return workspaceStub(this.env, scope).reportAgentRun(scope, report);
+	}
+	openStartedRun(scope: WorkspaceScope, started: StartedAgentRun) {
+		return workspaceStub(this.env, scope).openStartedRun(scope, started);
 	}
 	cancelTurn(scope: WorkspaceScope, turnId: string) {
 		return workspaceStub(this.env, scope).cancelTurn(scope, turnId);

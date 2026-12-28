@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import {
+	kernelConversations,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelConversationGrants,
@@ -27,6 +28,8 @@ import {
 	agentRunEndedHomeMessage,
 	enqueueHomeMessage,
 } from "../../services/agent-run-ended-notice";
+import { startTediRunInChat } from "../../services/workspace-tedi-run";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { buildInternalServiceBindingContext } from "./kernel/internal-service-binding-context";
 import { predictAgentRunId } from "./kernel/runtime-shared";
 import {
@@ -347,6 +350,86 @@ describe("kernel runtime router: delegation", () => {
 		expect((await pending).status).toBe("queued");
 
 		await Promise.all(context.waitUntilPromises);
+	});
+
+	it("keeps a run whose workspace chat did not open, and opens the chat on a repeat without a second run", async () => {
+		const workspaceId = "77777777-7777-4777-8777-777777777777";
+		const runId = "66666666-6666-4666-8666-666666666666";
+		const conversationId = `ws:${workspaceId}:${runId}`;
+		const db = await createKernelRuntimeDb();
+		const now = "2026-06-06T08:00:00.000Z";
+		await db.insert(osWorkspaces).values({
+			id: workspaceId,
+			organizationId: ORG_ID,
+			name: "Chats",
+			status: "active",
+			visibility: "private",
+			ownerUserId: "operator-1",
+			createdByKind: "user",
+			createdById: "operator-1",
+			createdAt: now,
+			updatedAt: now,
+		});
+		await db.insert(workItems).values(
+			normalizeWorkItemInsert({
+				id: "88888888-8888-4888-8888-888888888888",
+				orgId: ORG_ID,
+				title: "Port the change",
+				disposition: "accepted",
+				accountableOwnerType: "tedi",
+				accountableOwnerId: "tedi-cpo",
+				createdAt: now,
+				updatedAt: now,
+			} as never),
+		);
+		const dispatched = vi.fn(async (input: { childRunId: string }) => ({
+			childRunId: input.childRunId,
+			status: "queued" as const,
+		}));
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(dispatched);
+		const openStartedRun = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("workspace is restarting"))
+			.mockResolvedValue({ conversationId: runId });
+		const context = await personContext(db);
+		context.env = {
+			...context.env,
+			WORKSPACE_RUNTIME: { openStartedRun },
+		} as never;
+		const start = () =>
+			startTediRunInChat(context, {
+				organizationId: ORG_ID,
+				workspaceId,
+				userId: "operator-1",
+				tediId: "tedi-cpo",
+				workItemId: "88888888-8888-4888-8888-888888888888",
+				title: "Port the change",
+				text: "Port the change",
+				content: "Port the change",
+				idempotencyKey: runId,
+			});
+
+		expect(await start()).toMatchObject({ runId, conversationId: null });
+		expect(await start()).toMatchObject({ runId, conversationId });
+		// A repeat hands over the same child run, which the tedi runs once.
+		expect(
+			new Set(dispatched.mock.calls.map(([input]) => input.childRunId)).size,
+		).toBe(1);
+		expect(await db.select().from(workAttempts)).toHaveLength(1);
+		expect(
+			await db
+				.select()
+				.from(kernelRuntimeRuns)
+				.where(eq(kernelRuntimeRuns.conversationId, conversationId)),
+		).toHaveLength(1);
+		// The chat lives in the workspace: no Home chat appears beside it.
+		expect(await db.select().from(kernelConversations)).toEqual([]);
+		await expect(
+			createKernelRuntimeClient(context).enqueueMessage({
+				conversationId,
+				content: "Hello",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("reports a terminal Home failure in-band when isolate dispatch fails", async () => {

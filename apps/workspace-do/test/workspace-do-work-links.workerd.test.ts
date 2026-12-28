@@ -991,6 +991,49 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 	});
 });
 
+test("a run the API started opens one chat with its Work, only for a person who may chat here", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const projectId = crypto.randomUUID();
+	const workItemId = crypto.randomUUID();
+	const chatId = crypto.randomUUID();
+	const now = new Date().toISOString();
+	await coreSql.batch([
+		projectRow(own.organizationId, { id: projectId, key: "RUN", name: "Run" }),
+		fixtureSql(
+			"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, disposition, work_kind, source_session_key, created_at, updated_at) VALUES ('seed', ?, ?, ?, 'Port the change', 'accepted', 'coding', ?, ?5, ?5)",
+			workItemId,
+			own.organizationId,
+			projectId,
+			`workspace:${own.workspaceId}:${chatId}`,
+			now,
+		),
+	]);
+	const ws = workspace(own);
+	const run = {
+		chatId,
+		actorId: "u1",
+		text: "Port the change to the new store.",
+		workItemId,
+		title: "Port the change",
+		requestedAt: now,
+	};
+	await runInDurableObject(ws, async (instance) => {
+		await expect(
+			(instance as WorkspaceDO).openStartedRun(own, { ...run, actorId: "u2" }),
+		).rejects.toThrow("cannot chat in this workspace");
+	});
+	expect(await ws.openStartedRun(own, run)).toEqual({ conversationId: chatId });
+	expect(await ws.openStartedRun(own, run)).toEqual({ conversationId: chatId });
+	const events = await ws.readEvents(own, { conversationId: chatId });
+	expect(ofType(events, "turn.started")).toEqual([
+		expect.objectContaining({ text: run.text, authorId: "u1" }),
+	]);
+	expect(
+		ofType(events, "work.card").map(({ card }) => card.workItemId),
+	).toEqual([workItemId]);
+});
+
 test("a structured background task starts once and recovers a missed settlement and lesson on reconnect", async () => {
 	const own = await newWorkspaceScope();
 	const projectId = crypto.randomUUID();

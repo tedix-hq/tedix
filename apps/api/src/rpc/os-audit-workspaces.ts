@@ -278,7 +278,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		}),
 	},
 	"resources.startRepositoryWork": {
-		action: "os.workspace_repository_work.prepared",
+		action: "os.workspace_repository_work.started",
 		resourceType: "work_item",
 		resourceId: ({ output }) => optionalString(output.workItemId),
 		metadata: ({ input }) => ({

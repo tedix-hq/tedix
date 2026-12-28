@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -22,7 +23,7 @@ import {
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
-import { osApi, osChatMutationApi } from "@/lib/api";
+import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
@@ -52,6 +53,7 @@ export function RepositoryResourceRow({
 }
 
 export function useRepositoryWork(workspaceId: string) {
+	const navigate = useNavigate();
 	const projectLinksQuery = useQuery(
 		workspaceWorkProjectsQueryOptions(workspaceId),
 	);
@@ -101,7 +103,7 @@ export function useRepositoryWork(workspaceId: string) {
 					"Choose a tedi and project, then enter the task and outcome.",
 				);
 			}
-			const prepared = await osApi.osWorkspaces.resources.startRepositoryWork({
+			return osApi.osWorkspaces.resources.startRepositoryWork({
 				workspaceId,
 				resourceId: repositoryAction.id,
 				expectedUpdatedAt: repositoryAction.updatedAt,
@@ -111,18 +113,21 @@ export function useRepositoryWork(workspaceId: string) {
 				outcome,
 				idempotencyKey: actionId,
 			});
-			return osChatMutationApi.kernelRuntime.enqueueMessage({
-				...prepared.dispatch,
-				executionPolicy: "normal",
-			});
 		},
-		onSuccess: () => {
+		onSuccess: ({ conversationId, workItemId }) => {
 			setRepositoryAction(null);
 			setActionId("");
 			setProjectId("");
 			setTediId("");
 			setTask("");
 			setOutcome("");
+			// The chat shows the run and its result; without one, the task does.
+			void (conversationId
+				? navigate({ to: "/chat", search: { conversation: conversationId } })
+				: navigate({
+						to: "/work/items/$workItemId",
+						params: { workItemId },
+					}));
 		},
 	});
 	const openRepositoryAction = (resource: OsWorkspaceResource) => {

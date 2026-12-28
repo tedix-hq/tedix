@@ -64,7 +64,7 @@ async function stewardTedi(
 /**
  * A person's Yes accepted this Work: give it an agent so it starts. Coding Work
  * goes to the default local coding lane; other Work to its steward tedi (or
- * Home) through a Home delegation. One receipt comment per Work latches the
+ * the organization's default one) in a chat of that person. One receipt comment per Work latches the
  * choice, and Work an agent must not take is left alone with the reason.
  * Fail-soft: the answer and the acceptance already stand.
  */
@@ -131,12 +131,17 @@ export async function assignAgentOnYes(
 			return { executor };
 		}
 		await note(
-			`Assigned to ${tedi!.name} after your Yes; asked through Home to start it.`,
+			`Assigned to ${tedi!.name} after your Yes and asked to start it.`,
 			{ outcome: "assigned", executor, tediId: tedi!.id },
 		);
-		const { proposalStartActions } =
-			await import("../rpc/routers/work-items/proposal-start");
+		const [{ proposalStartActions }, { seededUuid }] = await Promise.all([
+			import("../rpc/routers/work-items/proposal-start"),
+			import("../rpc/routers/work-items/proposal-start-helpers"),
+		]);
 		await proposalStartActions().delegate(context, {
+			organizationId: work.orgId,
+			title: work.title,
+			brief: work.description || work.title,
 			content: `You steward this Work and the person said Yes to it. Do the first step now within your own authority, record the result on the Work, settle your Attempt and complete the Work once its done-when holds. If a step truly needs a person, do everything else and ask once on this Work.\n\nWork "${work.title}" (${work.id}). Done when: ${work.acceptanceContract?.doneLooksLike ?? work.title}`,
 			tediId: tedi!.id,
 			idempotencyKey: await seededUuid(`decision-yes:${work.id}`),
@@ -150,17 +155,4 @@ export async function assignAgentOnYes(
 		});
 		return null;
 	}
-}
-
-/** A UUID derived from a seed, so a retried delegation reuses its Home run. */
-async function seededUuid(seed: string): Promise<string> {
-	const digest = new Uint8Array(
-		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed)),
-	);
-	digest[6] = (digest[6]! & 0x0f) | 0x80;
-	digest[8] = (digest[8]! & 0x3f) | 0x80;
-	const hex = [...digest.slice(0, 16)]
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
-	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }

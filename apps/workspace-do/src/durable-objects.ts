@@ -91,6 +91,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		removeDocumentTransfer: true,
 		renameConversation: true,
 		replayActivity: true,
+		openStartedRun: true,
 		reportAgentRun: true,
 		reviewBriefMemory: true,
 		savedTurnCounts: true,

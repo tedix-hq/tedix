@@ -13,3 +13,14 @@ export function isEphemeralHomeConversation(conversationId: string): boolean {
 		conversationId.startsWith(prefix),
 	);
 }
+
+const WORKSPACE_CHAT_ID = /^ws:([0-9a-f-]{36}):[A-Za-z0-9_-]{1,64}$/i;
+
+/**
+ * The workspace of a run started from a workspace chat, whose conversation id
+ * is `ws:<workspace>:<chat>`. The chat itself lives in the workspace, so such a
+ * run gets no Home chat, and that workspace's access rules decide who sees it.
+ */
+export function chatWorkspaceId(conversationId: string): string | null {
+	return WORKSPACE_CHAT_ID.exec(conversationId)?.[1] ?? null;
+}

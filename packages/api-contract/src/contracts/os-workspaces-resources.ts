@@ -15,7 +15,6 @@ import {
 	WorkspaceFilePartSchema,
 	WorkspaceFileSourceSchema,
 } from "../schemas/workspace-files";
-import { ExecutionRequirementSchema } from "../schemas/execution-requirement";
 import {
 	OsWorkspacePdfReadSchema,
 	OsWorkspaceDriveFileInputSchema,
@@ -330,9 +329,9 @@ export const resourcesContract = oc.router({
 		.route({
 			method: "POST",
 			path: "/workspaces/{workspaceId}/resources/{resourceId}/repository-work",
-			summary: "Prepare governed work for a Workspace repository",
+			summary: "Start repository work and open its chat",
 			description:
-				"Creates or reuses one accepted canonical Work Item linked to an active Workspace project. The returned dispatch is submitted through Home/kernel; repository credentials remain in the canonical connection and GitHub App authorities.",
+				"Creates or reuses one accepted Work Item linked to an active Workspace project, starts the chosen tedi on it and opens a chat in the Workspace that shows the run. A repeat with the same idempotencyKey starts nothing twice. Repository credentials stay in the connection and GitHub App.",
 		})
 		.route({
 			mcp: {
@@ -360,29 +359,18 @@ export const resourcesContract = oc.router({
 			z
 				.object({
 					workItemId: z.string().uuid(),
-					dispatch: z
-						.object({
-							content: z.string(),
-							delegateToTediId: z.string().uuid(),
-							idempotencyKey: z.string().uuid(),
-							metadata: z
-								.object({
-									executionRequirement: ExecutionRequirementSchema,
-									needsEmbodiedSurface: z.literal(true),
-									repository: z
-										.object({
-											repositoryId: z.number().int().positive(),
-											fullName: z.string(),
-											installationId: z.number().int().positive(),
-											providerId: z.literal("github"),
-											resourceId: z.string().uuid(),
-										})
-										.strict(),
-									workItemId: z.string().uuid(),
-								})
-								.strict(),
-						})
-						.strict(),
+					runId: z.string(),
+					status: z
+						.string()
+						.describe(
+							"queued, completed, failed, or requires_approval when a person must approve the start first.",
+						),
+					conversationId: z
+						.string()
+						.nullable()
+						.describe(
+							"The chat the run reports in, as /chat opens it. Null when it could not be opened; the Work Item still shows the run.",
+						),
 				})
 				.strict(),
 		),

@@ -26,6 +26,7 @@ import {
 } from "../../services/os-workspace-drive-read";
 import { readWorkspaceDrivePdf } from "../../services/os-workspace-drive-pdf-read";
 import { prepareWorkspaceRepositoryWork } from "../../services/os-workspace-repository-work";
+import { startTediRunInChat } from "../../services/workspace-tedi-run";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import {
 	createWorkspaceSource,
@@ -184,12 +185,28 @@ const startRepositoryWork = authorOs.resources.startRepositoryWork.handler(
 			input.workspaceId,
 			input.resourceId,
 		);
-		return prepareWorkspaceRepositoryWork(context, {
-			input,
-			resourceRow,
-			resource: mapWorkspaceResource(resourceRow),
-			workspace,
+		const { workItemId, dispatch } = await prepareWorkspaceRepositoryWork(
+			context,
+			{
+				input,
+				resourceRow,
+				resource: mapWorkspaceResource(resourceRow),
+				workspace,
+			},
+		);
+		const run = await startTediRunInChat(context, {
+			organizationId: dispatch.organizationId,
+			workspaceId: workspace.id,
+			userId: dispatch.userId,
+			tediId: dispatch.delegateToTediId,
+			workItemId,
+			title: input.task,
+			text: input.task,
+			content: dispatch.content,
+			idempotencyKey: dispatch.idempotencyKey,
+			metadata: dispatch.metadata,
 		});
+		return { workItemId, ...run };
 	},
 );
 

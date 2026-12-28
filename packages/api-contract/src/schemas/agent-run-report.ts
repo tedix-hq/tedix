@@ -29,3 +29,19 @@ export type AgentRunReport =
 			title: string;
 			executor: string;
 	  };
+
+/**
+ * A run the API already started for a person, to be shown in a new chat of
+ * the workspace. `chatId` is chosen by the caller, so a repeat opens no second
+ * chat.
+ */
+export type StartedAgentRun = {
+	chatId: string;
+	/** The person who started it. */
+	actorId: string;
+	/** What the person asked for. */
+	text: string;
+	workItemId: string;
+	title: string;
+	requestedAt: string;
+};
