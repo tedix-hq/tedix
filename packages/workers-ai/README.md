@@ -15,7 +15,6 @@ Runtime-neutral: nothing here branches on which app is calling.
 | `@tedix/workers-ai/transport`          | `callWorkersAi` — OpenAI-shaped chat over the gateway, falling back to `env.AI`             |
 | `@tedix/workers-ai/model`              | `workersAiModel` — a `LanguageModelV2` for `generateText`/`generateObject`/`streamText`     |
 | `@tedix/workers-ai/model-select`       | `selectWorkersAiModel` (configured ref → model id)                                          |
-| `@tedix/workers-ai/breaker`            | `createProviderBreaker` — per-isolate primary-provider cooldown                             |
 | `@tedix/workers-ai/bedrock`            | Amazon Bedrock gateway route, own-key SigV4 signing, and the Bedrock model                  |
 | `@tedix/workers-ai/vendor-key`         | Own-key OpenAI, Anthropic and Google routes through AI Gateway, keyed per call              |
 | `@tedix/workers-ai/jev`                | JEV and Clef models: one admitted, native Cloudflare call (`callJev`) and result parsing    |
@@ -48,8 +47,7 @@ id in there. A caller with no billing plane passes an explicit no-op.
 ## Provider choice does not live here
 
 Model selection stays in each app's policy. The explicit Workers AI
-adapter does not choose a fallback provider. `createProviderBreaker` is the shared
-mechanism; the policy that trips and reads it is the app's.
+adapter does not choose a fallback provider.
 
 Explicit Workers AI results preserve `reasoning_content`/`reasoning` separately
 from assistant text, including reasoning and cached-input token counts. Reasoning
