@@ -148,7 +148,7 @@ export async function listOlderWorkspaceChats(
 /** Discover the person's workspaces from the chat index and read current approvals there. */
 export async function listWorkspaceChatApprovals(
 	db: DbQueryClient,
-	runtime: Pick<PersonChatsRuntime, "listPersonChats"> & {
+	runtime: Pick<PersonChatsRuntime, "listPersonChatWorkspaces"> & {
 		personChatApprovals(
 			scope: { organizationId: string; workspaceId: string },
 			userId: string,
@@ -156,9 +156,8 @@ export async function listWorkspaceChatApprovals(
 	},
 	owner: PersonChatsOwner,
 ) {
-	const limit = 200;
-	const index = await runtime.listPersonChats(owner, limit);
-	const workspaceIds = [...new Set(index.map((entry) => entry.workspaceId))];
+	// A pending approval can outlive every recent chat in its workspace.
+	const workspaceIds = await runtime.listPersonChatWorkspaces(owner);
 	const access = await readWorkspaceUserAccessMany(
 		db,
 		owner.organizationId,
@@ -190,8 +189,6 @@ export async function listWorkspaceChatApprovals(
 		chats: results
 			.flatMap((result) => (result.status === "fulfilled" ? result.value : []))
 			.sort((a, b) => b.at.localeCompare(a.at)),
-		partial:
-			index.length === limit ||
-			results.some((result) => result.status === "rejected"),
+		partial: results.some((result) => result.status === "rejected"),
 	};
 }

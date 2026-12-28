@@ -293,12 +293,9 @@ describe("workspace unread API", () => {
 		onTestFinished(() => {
 			workerBindings.WORKSPACE_RUNTIME = previous;
 		});
+		const workspaces = [SECOND, PRIVATE];
 		workerBindings.WORKSPACE_RUNTIME = {
-			listPersonChats: async () => [
-				{ workspaceId: SECOND },
-				{ workspaceId: SECOND },
-				{ workspaceId: PRIVATE },
-			],
+			listPersonChatWorkspaces: async () => workspaces,
 			personChatApprovals: readApprovals,
 		};
 		const caller = client();
@@ -314,6 +311,14 @@ describe("workspace unread API", () => {
 				reader.userId,
 			],
 		]);
+		const unavailable = "00000000-0000-4000-8000-0000000000a4";
+		await addWorkspace(unavailable, "Unavailable", reader.userId);
+		workspaces.unshift(unavailable);
+		readApprovals.mockRejectedValueOnce(new Error("Workspace unavailable"));
+		expect(await caller.chatApprovals({})).toEqual({
+			partial: true,
+			chats: [{ ...approval, workspaceId: SECOND, workspaceName: "Design" }],
+		});
 	});
 
 	it("stops counting a chat the workspace no longer has", async () => {
