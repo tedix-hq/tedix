@@ -145,16 +145,13 @@ async function inlineCompletedTediRunOutput(
 		);
 		if (status >= 400 || !isRecord(data)) return;
 		const messages = Array.isArray(data.messages) ? data.messages : [];
-		const assistantRows = messages.filter(
-			(m): m is Record<string, unknown> =>
-				isRecord(m) && m.role === "assistant",
-		);
-		// Prefer the exact output message; fall back to the latest assistant row.
-		const match =
-			(outputMessageId &&
-				assistantRows.find((m) => m.id === outputMessageId)) ||
-			assistantRows[assistantRows.length - 1] ||
-			null;
+		// Keep the latest assistant reply unless we find the exact output.
+		let match: Record<string, unknown> | null = null;
+		for (const message of messages) {
+			if (!isRecord(message) || message.role !== "assistant") continue;
+			match = message;
+			if (outputMessageId && message.id === outputMessageId) break;
+		}
 		const content =
 			match && typeof match.content === "string" ? match.content : "";
 		if (content) {
