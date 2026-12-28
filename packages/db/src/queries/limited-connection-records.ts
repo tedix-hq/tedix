@@ -48,7 +48,7 @@ export async function recordLimitedConnections(
 		await db
 			.update(organizations)
 			.set({
-				metadata: sql`jsonb_set(${organizations.metadata}, ${pgTextArray(path)}::text[], ${next})`,
+				metadata: sql`jsonb_set(coalesce(${organizations.metadata}, '{}'::jsonb), ${pgTextArray(path)}::text[], ${next})`,
 			})
 			.where(and(eq(organizations.id, owner.organizationId), changed));
 		return;

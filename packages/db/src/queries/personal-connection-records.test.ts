@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { expect, it } from "vite-plus/test";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { connectionInstances } from "../schema-pg/tables/connections";
@@ -163,7 +164,7 @@ it("saves a missing permission apart from the problems that stop an account", as
 	const { db, engine, close } = await createTestPostgres();
 	try {
 		await engine.exec(
-			"CREATE TABLE organizations (id text PRIMARY KEY, metadata jsonb NOT NULL); INSERT INTO organizations VALUES ('org-1', '{\"kept\": true}')",
+			"CREATE TABLE organizations (id text PRIMARY KEY, metadata jsonb); INSERT INTO organizations VALUES ('org-1', '{\"kept\": true}'), ('org-2', NULL)",
 		);
 		for (const ddl of pgTableDdl(userConfigs)) await engine.exec(ddl);
 		const person = { userId: "user-1" };
@@ -188,11 +189,12 @@ it("saves a missing permission apart from the problems that stop an account", as
 
 		const organization = { organizationId: "org-1" };
 		await recordLimitedConnections(db, organization, new Map([["docs", true]]));
-		const stored = async () =>
+		const stored = async (id = "org-1") =>
 			(
 				await db
 					.select({ metadata: organizations.metadata })
 					.from(organizations)
+					.where(eq(organizations.id, id))
 			)[0]?.metadata;
 		expect(await stored()).toEqual({
 			kept: true,
@@ -204,6 +206,15 @@ it("saves a missing permission apart from the problems that stop an account", as
 			new Map([["docs", false]]),
 		);
 		expect(await stored()).toEqual({ kept: true, limitedConnections: {} });
+		// An organization without any metadata yet.
+		await recordLimitedConnections(
+			db,
+			{ organizationId: "org-2" },
+			new Map([["docs", true]]),
+		);
+		expect(await stored("org-2")).toEqual({
+			limitedConnections: { docs: true },
+		});
 	} finally {
 		await close();
 	}
