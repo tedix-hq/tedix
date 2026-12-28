@@ -1,10 +1,7 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import {
-	readCatalogSearchIndexes,
-	readDuplicateIndexes,
-} from "./duplicate-index-report";
+import { readDuplicateIndexes } from "./duplicate-index-report";
 import { readLeftoverTablePreflight } from "./legacy-cleanup-preflight-reports";
 
 async function fixture() {
@@ -112,14 +109,4 @@ it("names only indexes that another index fully covers", async () => {
 		["twins_same", "twins_unique_again", true],
 	]);
 	expect(rows.every((row) => row.server === "primary")).toBe(true);
-	// A misspelled replacement would report a live index as missing.
-	expect(
-		(await readCatalogSearchIndexes(pg.db))
-			.filter((row) => row.role === "replacement")
-			.map((row) => [row.exists, row.valid]),
-	).toEqual([
-		[true, true],
-		[true, true],
-		[true, true],
-	]);
 });

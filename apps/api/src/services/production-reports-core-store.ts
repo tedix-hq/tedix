@@ -5,10 +5,7 @@ import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billin
 import { readLeftoverTablePreflight } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
 import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
 import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
-import {
-	readCatalogSearchIndexes,
-	readDuplicateIndexes,
-} from "@tedix/db/queries/duplicate-index-report";
+import { readDuplicateIndexes } from "@tedix/db/queries/duplicate-index-report";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
 	listUnreservedTokenCallGroups,
@@ -163,13 +160,14 @@ export async function runDuplicateIndexes(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
 	const { db, env } = input.context;
-	const read = async (client: typeof db) => [
-		...(await readCatalogSearchIndexes(client)),
-		...(await readDuplicateIndexes(client)),
-	];
 	const [primary, cached] = await Promise.all([
-		read(db),
-		withCachedCoreRead(env, db, "production_report.duplicate_indexes", read),
+		readDuplicateIndexes(db),
+		withCachedCoreRead(
+			env,
+			db,
+			"production_report.duplicate_indexes",
+			readDuplicateIndexes,
+		),
 	]);
 	return {
 		// Without a replica the second read reaches the primary again.

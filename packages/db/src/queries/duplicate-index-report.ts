@@ -90,36 +90,3 @@ export async function readDuplicateIndexes(
 			AND (k.indisunique OR k.indexrelid < d.indexrelid)
 		ORDER BY bytes DESC, "table", "index", "keptIndex"`)) as DuplicateIndexRow[];
 }
-
-/**
- * Work 8dc5fcd1: proof for the pending migration
- * 20261210200213_drop-superseded-catalog-search-indexes. One row for each
- * index it drops and each lower(...) index that replaces one. Remove once the
- * migration is applied.
- */
-export async function readCatalogSearchIndexes(db: DbQueryClient) {
-	return (await db.all(sql`
-		SELECT CASE WHEN pg_is_in_recovery() THEN 'replica' ELSE 'primary' END AS server,
-			'catalog search index' AS "check",
-			named.role,
-			named.name AS "index",
-			i.indexrelid IS NOT NULL AS "exists",
-			i.indisvalid AS valid,
-			i.indisready AS ready,
-			pg_relation_size(i.indexrelid)::float8 AS bytes,
-			s.idx_scan::float8 AS scans,
-			s.last_idx_scan::text AS "lastScan"
-		FROM (VALUES
-			('dropped', 'app_catalog_search_trgm_idx'),
-			('dropped', 'mcp_tools_name_title_trgm_idx'),
-			('dropped', 'mcp_tools_description_trgm_idx'),
-			('replacement', 'app_catalog_search_lower_trgm_idx'),
-			('replacement', 'mcp_tools_name_title_lower_trgm_idx'),
-			('replacement', 'mcp_tools_description_lower_trgm_idx')
-		) AS named(role, name)
-		LEFT JOIN pg_index AS i ON i.indexrelid = to_regclass('catalog.' || named.name)
-		LEFT JOIN pg_stat_all_indexes AS s ON s.indexrelid = i.indexrelid
-		ORDER BY named.role, named.name`)) as Array<
-		Record<string, string | number | boolean | null>
-	>;
-}
