@@ -1,3 +1,4 @@
+import { commandReply } from "@tedix/api-contract/utils/command-reply";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { savedVerificationNotice } from "./saved-verification-notice";
 import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
@@ -102,21 +103,31 @@ export function reduceTurnCardEvent(
 				finishedAt: event.at,
 			}));
 		}
-		case "agent_run.ended":
+		case "agent_run.ended": {
+			// Saved notices contain the whole command result in the text.
+			const command =
+				!event.workItemId &&
+				/^(The background command on [^\n]+? ended\.)\n\n([\s\S]+)$/.exec(
+					event.text,
+				);
+			const answer =
+				command && !event.details ? commandReply(command[2]!) : undefined;
 			return place(event.turnId)((turn) => ({
 				...turn,
 				...(event.workItemId && event.title
 					? { runReport: { workItemId: event.workItemId, title: event.title } }
 					: {}),
 				...(event.workItemId ? { noticeWorkItemId: event.workItemId } : {}),
-				noticeDetails: event.details,
-				reply: event.text,
+				noticeDetails: answer?.details ?? event.details,
+				...(command && { commandSource: command[1] }),
+				reply: command ? (answer?.text ?? command[2]!) : event.text,
 				replyMessageId: event.turnId,
 				replyDone: true,
 				plainNotice: true,
 				status: "done",
 				finishedAt: event.at,
 			}));
+		}
 		case "agent_run.question":
 			return place(event.turnId)((turn) => ({
 				...turn,

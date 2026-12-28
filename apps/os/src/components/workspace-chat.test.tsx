@@ -1618,6 +1618,44 @@ describe("WorkspaceChat", () => {
 		expect(activity()).toBe("Read budget.csv, changed notes.md");
 	});
 
+	it("shows the answer from a saved command receipt without turning machine text into links", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const receipt = JSON.stringify({
+			threadId: "thread",
+			runId: "run",
+			status: "completed",
+			reply:
+				"Saved two files.\n\n- [first.pdf](</tmp/a folder/first.pdf>)\n- [second.pdf](</tmp/second.pdf>)\n[untrusted](/work)",
+			error: null,
+		});
+		const notice = (seq: number, output: string) => ({
+			seq,
+			at,
+			conversationId: "c1",
+			type: "agent_run.ended" as const,
+			turnId: "agent-run-ended:" + seq,
+			text: "The background command on studio ended.\n\n" + output,
+		});
+		act(() =>
+			fake.feed([
+				notice(1, "Exit code 0\n" + receipt),
+				notice(2, "Exit code 1\nPermission denied"),
+			]),
+		);
+		const answers = [...host.querySelectorAll(".workspace-chat-prose > p")];
+		expect(answers.map((node) => node.textContent)).toEqual([
+			"Saved two files.\n\n- first.pdf\n- second.pdf\n[untrusted](/work)",
+			"Exit code 1\nPermission denied",
+		]);
+		expect(answers[0]!.querySelector("a")).toBeNull();
+		expect(host.textContent).not.toContain("threadId");
+		expect(host.textContent).not.toContain("/tmp/");
+		expect(host.textContent).toContain(
+			"The background command on studio ended.",
+		);
+	});
+
 	it("links a Work notice to its item and leaves other reminders as written", () => {
 		const fake = fakeClient("c1");
 		mount(fake);

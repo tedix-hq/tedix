@@ -1,3 +1,4 @@
+import { commandReply } from "@tedix/api-contract/utils/command-reply";
 import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
 import { visibleTurnReply } from "./workspace-turn-history";
 import type { WorkspaceImageAttachment } from "./attachments";
@@ -708,16 +709,19 @@ export function createWorkspaceRunReports(host: Host) {
 						: event.data.status === "failed"
 							? "failed"
 							: "ended";
-				const output = (call.error ?? call.result ?? "")
-					.trim()
-					.slice(0, 2_000)
-					.toWellFormed();
+				const raw = (call.error ?? call.result ?? "").trim();
+				const answer =
+					status === "ended" && !readAfter && !call.error
+						? commandReply(raw)
+						: undefined;
+				const output = answer?.text ?? raw.slice(0, 2_000).toWellFormed();
 				postNotice(
 					scope,
 					conversationId,
 					{
 						type: "agent_run.ended",
 						turnId,
+						...(answer && { details: answer.details }),
 						text: `The background command on ${call.machine} ${status}.${readAfter ? " The follow-up file read did not run." : ""}${output ? `\n\n${output}` : ""}`,
 					},
 					key,

@@ -220,6 +220,13 @@
 	gap: 6px;
 }
 
+/* Plain notices and review paragraphs share the reading size of Markdown replies. */
+.workspace-chat-prose {
+	min-width: 0;
+	font-size: var(--text-tedix-body);
+	line-height: var(--text-tedix-section--line-height);
+}
+
 .workspace-chat-reply {
 	position: relative;
 	display: flex;

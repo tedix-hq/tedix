@@ -785,6 +785,7 @@
 		"./utils/skill-manifest": "./src/utils/skill-manifest.ts",
 		"./utils/skill-reference": "./src/utils/skill-reference.ts",
 		"./utils/chat-reference": "./src/utils/chat-reference.ts",
+		"./utils/command-reply": "./src/utils/command-reply.ts",
 		"./utils/skill-schedule": "./src/utils/skill-schedule.ts",
 		"./utils/skill-tool-policy": "./src/utils/skill-tool-policy.ts",
 		"./utils/cron-schedule": "./src/utils/cron-schedule.ts",

@@ -83,8 +83,18 @@ export function WorkspaceChatNotice({ turn }: { turn: ChatTurn }) {
 	].filter(({ href }) => resolveChatMarkdownHref(href)?.external === false);
 	return (
 		<>
-			<p>
-				{turn.reply}
+			{turn.commandSource ? (
+				<Text
+					as="span"
+					role="caption"
+					tone="secondary"
+					className="mb-1 block [overflow-wrap:anywhere]"
+				>
+					{sanitizeUntrustedText(turn.commandSource)}
+				</Text>
+			) : null}
+			<p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+				{sanitizeUntrustedText(turn.reply)}
 				{links.map(({ label, href }, index) => (
 					<span key={href}>
 						{index ? " · " : " "}

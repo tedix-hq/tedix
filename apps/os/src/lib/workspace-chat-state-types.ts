@@ -200,6 +200,7 @@ export type ChatTurn = {
 	replyCompletedAt?: string;
 	replyMessageId: string | null;
 	plainNotice?: true;
+	commandSource?: string;
 	/** The Work Item a plain notice links to. */
 	noticeWorkItemId?: string;
 	/** What else a plain notice links to, and the facts it keeps closed. */
