@@ -4,7 +4,7 @@
  * providers are not listed here, so they have no delete control.
  */
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
@@ -19,64 +19,74 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Empty } from "@/components/kumo/empty";
+import { LoadError } from "@/components/kumo/alert";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 
 type CustomProvider = {
 	appId: string;
 	name: string;
 	description: string | null;
 	logoUrl: string | null;
-	ownedByOrg?: boolean;
 };
 
-export function CustomProvidersDialog({
-	open,
-	providers,
-	onClose,
-}: {
-	open: boolean;
-	providers: CustomProvider[];
-	onClose: () => void;
-}) {
-	const custom = providers.filter((provider) => provider.ownedByOrg);
+/**
+ * Reads the provider list, not the account list: a server with no connected
+ * account must still be editable and removable.
+ */
+export function ManageCustomServers() {
+	const [open, setOpen] = useState(false);
+	const providers = useQuery(connectionProvidersQueryOptions());
+	const custom =
+		providers.data?.data.filter((provider) => provider.ownedByOrg) ?? [];
+	const failed = providers.isError && !providers.data;
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) onClose();
-			}}
-		>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Servers you added</DialogTitle>
-					<DialogDescription>
-						MCP servers your organization added to connect a service Tedix does
-						not include. Rename or delete them here. Built-in services are
-						managed by Tedix and are not listed.
-					</DialogDescription>
-				</DialogHeader>
-				{custom.length === 0 ? (
-					<Empty
-						appearance="quiet"
-						title="Your organization has not added a server yet"
-						description="To add one, choose Add MCP server on the Connections page."
-					/>
-				) : (
-					<ul className="space-y-2">
-						{custom.map((provider) => (
-							<CustomProviderRow key={provider.appId} provider={provider} />
-						))}
-					</ul>
-				)}
-				<DialogFooter>
-					<Button variant="outline" onClick={onClose}>
-						Close
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+		<>
+			{(custom.length > 0 || failed) && (
+				<Button variant="outline" onClick={() => setOpen(true)}>
+					Manage custom servers
+				</Button>
+			)}
+			<Dialog open={open} onOpenChange={setOpen}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Servers you added</DialogTitle>
+						<DialogDescription>
+							MCP servers your organization added to connect a service Tedix
+							does not include. Rename or delete them here. Built-in services
+							are managed by Tedix and are not listed.
+						</DialogDescription>
+					</DialogHeader>
+					{failed ? (
+						<LoadError
+							title="Could not load your servers"
+							error={providers.error}
+							onRetry={() => void providers.refetch()}
+							retrying={providers.isFetching}
+						/>
+					) : custom.length === 0 ? (
+						<Empty
+							appearance="quiet"
+							title="Your organization has not added a server yet"
+							description="To add one, choose Add MCP server on the Connections page."
+						/>
+					) : (
+						<ul className="space-y-2">
+							{custom.map((provider) => (
+								<CustomProviderRow key={provider.appId} provider={provider} />
+							))}
+						</ul>
+					)}
+					<DialogFooter>
+						<Button variant="outline" onClick={() => setOpen(false)}>
+							Close
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }
 

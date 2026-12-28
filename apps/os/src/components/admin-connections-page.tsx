@@ -86,7 +86,7 @@ import { PageSection } from "@/components/kumo/page";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useConnectionsWebMcp } from "@/components/use-connections-webmcp";
 import { AddMcpServerDialog } from "@/components/connections-add-mcp-dialog";
-import { CustomProvidersDialog } from "@/components/connections-custom-providers-dialog";
+import { ManageCustomServers } from "@/components/connections-custom-providers-dialog";
 import { ApiKeyConnectDialog } from "@/components/connections-api-key-dialog";
 import { RenamePersonalAccountDialog } from "@/components/connections-rename-account-dialog";
 import {
@@ -201,7 +201,6 @@ export function AdminConnectionsPage({
 		pendingConnect !== null && canManageScope(pendingConnect.scope);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [addMcpOpen, setAddMcpOpen] = useState(false);
-	const [manageCustomOpen, setManageCustomOpen] = useState(false);
 	const [accountEditor, setAccountEditor] = useState<{
 		providerId: string;
 		id: string;
@@ -401,16 +400,9 @@ export function AdminConnectionsPage({
 							Add MCP server
 						</Button>
 					)}
-					{scope === "organization" &&
-						canManageConnections &&
-						providers.some((provider) => provider.ownedByOrg) && (
-							<Button
-								variant="outline"
-								onClick={() => setManageCustomOpen(true)}
-							>
-								Manage custom servers
-							</Button>
-						)}
+					{scope === "organization" && canManageConnections && (
+						<ManageCustomServers />
+					)}
 				</>
 			}
 		>
@@ -719,11 +711,6 @@ export function AdminConnectionsPage({
 					setAddMcpOpen(false);
 					if (serverSetup.setup) serverSetup.dismiss();
 				}}
-			/>
-			<CustomProvidersDialog
-				open={manageCustomOpen}
-				providers={providers}
-				onClose={() => setManageCustomOpen(false)}
 			/>
 			<DisconnectConnectionDialog
 				target={disconnectTarget}
