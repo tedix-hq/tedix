@@ -259,17 +259,51 @@ export function recycleDependencyFolders(
 	configDir: string,
 ): number {
 	if (!darwin) return 0;
+	// Measuring reads every file, so do it before taking the lock others need.
+	const roots = recyclableRoots(repo, configDir);
+	if (!roots.length) return 0;
 	// Giving up here means deleting every file, so wait for other jobs.
 	const lock = waitForDependencyCacheLock(configDir, RECYCLE_LOCK_WAIT_MS);
 	if (!lock) return 0;
 	try {
-		return recycleFolders(repo, configDir);
+		return recycleFolders(repo, configDir, roots);
 	} finally {
 		lock.release();
 	}
 }
 
-function recycleFolders(repo: string, configDir: string): number {
+function hasSpareSlot(seeds: string, key: string): boolean {
+	return (
+		existsSync(join(seeds, key)) &&
+		sparesOf(seeds, key).length < SPARES_PER_SEED
+	);
+}
+
+/** Install roots another checkout could reuse, with the space each one takes. */
+function recyclableRoots(repo: string, configDir: string) {
+	const seeds = dependencySeedsDir(configDir);
+	return installRoots(repo)
+		.filter(
+			(root) =>
+				root.folders.includes("node_modules") && hasSpareSlot(seeds, root.key),
+		)
+		.map((root) => {
+			const dir = root.rel ? join(repo, root.rel) : repo;
+			const blocks = new StorageBlocks(false, true);
+			const bytes = root.folders.reduce(
+				(total, rel) =>
+					total + diskUsage(join(dir, rel), blocks, undefined, true).bytes,
+				4096,
+			);
+			return { ...root, bytes };
+		});
+}
+
+function recycleFolders(
+	repo: string,
+	configDir: string,
+	roots: ReturnType<typeof recyclableRoots>,
+): number {
 	const seeds = dependencySeedsDir(configDir);
 	const config = readRetentionConfig(process.env, configDir);
 	if (statfsFreeBytes(configDir) < MIN_FREE_DISK_BYTES) return 0;
@@ -284,22 +318,11 @@ function recycleFolders(repo: string, configDir: string): number {
 	// A spare without a size makes the free space unknown until the sweep.
 	if (remaining === -Infinity) return 0;
 	let recycled = 0;
-	for (const root of installRoots(repo)) {
-		if (
-			!root.folders.includes("node_modules") ||
-			!existsSync(join(seeds, root.key)) ||
-			sparesOf(seeds, root.key).length >= SPARES_PER_SEED
-		)
-			continue;
+	for (const root of roots) {
+		// Another job may have filled the last slot while this one waited.
+		if (!hasSpareSlot(seeds, root.key)) continue;
 		const dir = root.rel ? join(repo, root.rel) : repo;
-		const blocks = new StorageBlocks(false, true);
-		const bytes =
-			4096 +
-			root.folders.reduce(
-				(total, rel) =>
-					total + diskUsage(join(dir, rel), blocks, undefined, true).bytes,
-				0,
-			);
+		const { bytes } = root;
 		// Spares of another lockfile make room: once a lockfile changes, few or
 		// no new checkouts can use its old spares, and they used to fill the
 		// budget until every finished checkout was deleted file by file.

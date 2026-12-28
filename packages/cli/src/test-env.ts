@@ -24,6 +24,12 @@ for (const name of Object.keys(process.env)) {
 	}
 }
 
+// Without this, code that falls back to the default folder waits for the locks
+// of the runners working on this computer.
+const configDirectory = mkdtempSync(join(tmpdir(), "tedix-cli-test-config-"));
+process.env.TEDIX_CONFIG_DIR = configDirectory;
+afterAll(() => rmSync(configDirectory, { recursive: true, force: true }));
+
 const machineAdmissionDirectory = mkdtempSync(
 	join(tmpdir(), "tedix-cli-test-admission-"),
 );

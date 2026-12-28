@@ -2,6 +2,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readlinkSync,
 	rmSync,
 	statSync,
@@ -23,6 +24,7 @@ import {
 	saveDependencySeeds,
 } from "./lane-dependency-seed";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
+import { beginFileLock } from "./local-file-lock";
 
 const root = mkdtempSync(join(tmpdir(), "tedix-seed-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -100,6 +102,30 @@ test.skipIf(process.platform !== "darwin")(
 	},
 	30_000,
 );
+
+test("a job waiting for the cache lock keeps its place when another one queues behind it", async () => {
+	const config = join(root, "config-queue");
+	const directory = join(config, "dependency-seed-lock");
+	const script = `
+		const { waitForDependencyCacheLock } = await import(${JSON.stringify(join(import.meta.dir, "lane-dependency-retention.ts"))});
+		const lock = waitForDependencyCacheLock(${JSON.stringify(config)}, 10_000);
+		lock?.release();
+		process.exit(lock ? 0 : 1);
+	`;
+	const held = tryDependencyCacheLock(config)!;
+	const waiting = Bun.spawn([process.execPath, "-e", script]);
+	const queued = () =>
+		readdirSync(directory).filter((name) => name.endsWith(".json")).length > 1;
+	while (!queued() && waiting.exitCode === null) await Bun.sleep(5);
+	await Bun.sleep(500);
+	const behind = beginFileLock(directory);
+	try {
+		held.release();
+		expect(await waiting.exited).toBe(0);
+	} finally {
+		behind.release();
+	}
+}, 60_000);
 
 test.skipIf(process.platform !== "darwin")(
 	"the restore job leaves the event loop responsive and skips CMS template dependencies",

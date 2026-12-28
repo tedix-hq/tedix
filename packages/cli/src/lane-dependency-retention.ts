@@ -39,15 +39,26 @@ export function tryDependencyCacheLock(configDir: string) {
 }
 
 /**
- * Waits up to `waitMs` for the cache lock. It blocks its thread, so only a
- * separate job process may call it, never the dispatcher.
+ * Waits up to `waitMs` for the cache lock. It keeps one ticket throughout, so
+ * waiting jobs are served in order: taking a new ticket for every try made ten
+ * waiting jobs block each other until all of them gave up. It blocks its
+ * thread, so only a separate job process may call it, never the dispatcher.
  */
 export function waitForDependencyCacheLock(configDir: string, waitMs: number) {
 	const until = Date.now() + waitMs;
-	for (;;) {
-		const lock = tryDependencyCacheLock(configDir);
-		if (lock || Date.now() >= until) return lock;
-		Bun.sleepSync(200);
+	const lock = beginFileLock(join(configDir, "dependency-seed-lock"));
+	try {
+		while (!lock.ready()) {
+			if (Date.now() >= until) {
+				lock.release();
+				return;
+			}
+			Bun.sleepSync(50);
+		}
+		return lock;
+	} catch (error) {
+		lock.release();
+		throw error;
 	}
 }
 
