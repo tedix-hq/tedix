@@ -7,6 +7,7 @@ import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
 // Type-only: erased at runtime, so the module stays import-inert.
 import type { CanvasDocSelection } from "@/lib/canvas-search";
 import { toWebMcpFailure } from "@/components/webmcp-execute";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Context-bound, read-only WebMCP tools for the Workspace workbench
@@ -58,10 +59,6 @@ const DEFAULT_EXECUTIONS_LIMIT = 20;
 const MAX_EXECUTIONS_LIMIT = 50;
 const DEFAULT_OUTPUTS_LIMIT = 25;
 const MAX_OUTPUTS_LIMIT = 50;
-
-function optionalString(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
 
 function boundedLimit(value: unknown, fallback: number, max: number): number {
 	const raw = typeof value === "number" ? value : fallback;

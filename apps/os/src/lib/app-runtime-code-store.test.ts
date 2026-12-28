@@ -6,6 +6,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	clearAppRuntimeCodeStore,
 	knownAppRuntimeFiles,
@@ -13,16 +14,6 @@ import {
 } from "./app-runtime-code-store";
 
 const files = { "client.js": "render()", "server.js": "export {}" };
-
-async function sha256(text: string) {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(text),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
-}
 
 function fakeCaches() {
 	const entries = new Map<string, string>();
@@ -54,7 +45,7 @@ describe("app files kept by content hash", () => {
 	const code = async (withFiles: boolean) => ({
 		revisionId: "00000000-0000-4000-8000-000000000001",
 		revision: 1,
-		filesSha256: await sha256(JSON.stringify(files)),
+		filesSha256: await sha256Hex(JSON.stringify(files)),
 		...(withFiles ? { files } : {}),
 		codeLength: 17,
 		createdAt: "2026-11-11T00:00:00.000Z",

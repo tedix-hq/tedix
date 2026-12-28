@@ -47,32 +47,6 @@ function causeChainMessage(value: unknown, seen: WeakSet<object>): string {
 	return String(value);
 }
 
-export function recordOrNull(value: unknown): Record<string, unknown> | null {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-	return value as Record<string, unknown>;
-}
-
-export async function withTimeout<T>(
-	promise: Promise<T>,
-	timeoutMs: number,
-	label: string,
-): Promise<T> {
-	let timeout: ReturnType<typeof setTimeout> | undefined;
-	try {
-		return await Promise.race([
-			promise,
-			new Promise<never>((_, reject) => {
-				timeout = setTimeout(
-					() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
-					timeoutMs,
-				);
-			}),
-		]);
-	} finally {
-		if (timeout) clearTimeout(timeout);
-	}
-}
-
 /**
  * TRANSIENT remote-D1 transport failure — the class of error a bounded retry
  * can heal. Covers both observed shapes from remote D1 bindings:

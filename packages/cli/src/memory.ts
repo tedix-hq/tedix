@@ -23,7 +23,7 @@ import {
 	type GatewayProjectionClient,
 } from "./gateway-projection";
 import { parseServerResponse } from "./server-response";
-import { stripControlChars } from "./terminal";
+import { terminalLine } from "./terminal";
 import type { NativeToolContext } from "./work";
 import { callConfiguredNativeTool } from "./work-native";
 
@@ -61,10 +61,6 @@ import copies a portable bundle into the destination as reviewed revisions. It n
 the sign-in of an organization owner or admin; their agent may run it.`;
 }
 
-function oneLine(text: string): string {
-	return stripControlChars(text).replace(/\s+/g, " ").trim();
-}
-
 function formatHealth(report: MemoryHealthFindings): string {
 	const labels: Record<MemoryHealthFinding["kind"], string> = {
 		unused: `Facts unused in the last ${report.unusedDays} days`,
@@ -74,16 +70,16 @@ function formatHealth(report: MemoryHealthFindings): string {
 		orphan: `Unlinked facts among the ${report.orphanWindow} most recently updated`,
 	};
 	return [
-		`Memory health (checked ${oneLine(report.checkedAt)})`,
+		`Memory health (checked ${terminalLine(report.checkedAt)})`,
 		...report.findings.flatMap((finding) => [
 			`${finding.count}${finding.capped ? "+" : ""}  ${labels[finding.kind]}`,
 			...finding.samples.flatMap((sample) => [
-				`  - ${oneLine(sample.text)}`,
-				`    ${oneLine(sample.detail)}`,
+				`  - ${terminalLine(sample.text)}`,
+				`    ${terminalLine(sample.detail)}`,
 			]),
 		]),
 		`Memory map ${report.graphLayer.configured ? "connected" : "paused"}`,
-		oneLine(report.note),
+		terminalLine(report.note),
 	].join("\n");
 }
 
@@ -110,7 +106,7 @@ export async function readMemory(
 			result.decisions
 				.map(
 					(decision) =>
-						`${oneLine(decision.decisionId)}  ${oneLine(decision.outcomeStatus)}  ${oneLine(decision.action)}`,
+						`${terminalLine(decision.decisionId)}  ${terminalLine(decision.outcomeStatus)}  ${terminalLine(decision.action)}`,
 				)
 				.join("\n") || "No similar decisions found."
 		);
@@ -130,7 +126,7 @@ export async function readMemory(
 		return (
 			result.domains
 				.map((domain) =>
-					[oneLine(domain.name), oneLine(domain.description ?? "")]
+					[terminalLine(domain.name), terminalLine(domain.description ?? "")]
 						.filter(Boolean)
 						.join("  "),
 				)
@@ -182,7 +178,7 @@ export async function readMemoryRevisions(
 	return result.revisions
 		.map(
 			(revision) =>
-				`${oneLine(revision.writtenAt)}  ${oneLine(revision.actorKind)} ${oneLine(revision.actorId)}  ${oneLine(revision.source)}  ${oneLine(revision.factId)} #${revision.revision}  ${JSON.stringify(revision.factPreview)}`,
+				`${terminalLine(revision.writtenAt)}  ${terminalLine(revision.actorKind)} ${terminalLine(revision.actorId)}  ${terminalLine(revision.source)}  ${terminalLine(revision.factId)} #${revision.revision}  ${JSON.stringify(revision.factPreview)}`,
 		)
 		.join("\n");
 }

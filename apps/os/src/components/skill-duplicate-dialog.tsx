@@ -21,18 +21,7 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
-
-/** The skill address the server mints from a title (skill-validation slugify). */
-function skillSlug(title: string): string {
-	return title
-		.toLowerCase()
-		.replace(/[^a-z0-9\s-]/g, "")
-		.replace(/\s+/g, "-")
-		.replace(/-+/g, "-")
-		.replace(/^-|-$/g, "")
-		.slice(0, 64)
-		.replace(/-$/, "");
-}
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 
 /** What the copy is recorded with: the source's current version under a new name. */
 export function skillDuplicateInput(source: SkillEntry, title: string) {

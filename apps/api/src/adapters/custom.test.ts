@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { getByPath } from "@tedix/api-contract/utils/object-path";
 import { CustomAdapter } from "./custom";
-import { getByPath, setByPath } from "./custom-adapter-paths";
+import { setByPath } from "./custom-adapter-paths";
 import {
 	parseResponse,
 	transformToLayoutItem,

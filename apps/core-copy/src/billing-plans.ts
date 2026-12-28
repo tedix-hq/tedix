@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import type { Env } from "./env.ts";
 import { hyperdriveQuery } from "./hyperdrive-query.ts";
@@ -55,16 +56,6 @@ const catalog = [
 
 const definition = JSON.stringify(catalog);
 
-async function sha256(value: string) {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(value),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
-}
-
 class PublicationConflict extends Error {}
 
 async function planPublication(query: PgQuery, productSha: string) {
@@ -111,8 +102,8 @@ async function planPublication(query: PgQuery, productSha: string) {
 			},
 		};
 	});
-	const catalogHash = await sha256(definition);
-	const planHash = await sha256(
+	const catalogHash = await sha256Hex(definition);
+	const planHash = await sha256Hex(
 		JSON.stringify({ productSha, catalogHash, entries }),
 	);
 	return {

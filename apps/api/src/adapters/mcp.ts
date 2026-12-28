@@ -1,3 +1,4 @@
+import { getByPath } from "@tedix/api-contract/utils/object-path";
 import type { AppAdapter, McpAdapterConfig } from "@tedix/db/schema/adapters";
 import { isMcpConfig } from "@tedix/db/schema/adapters";
 import {
@@ -6,7 +7,6 @@ import {
 	BaseAdapter,
 	type SearchOptions,
 } from "./base";
-import { getByPath } from "./mcp-path";
 import { mapMcpSearchResult, normalizeMcpAdapterResult } from "./mcp-result";
 import { callAdapterTool } from "./mcp-tool-call";
 

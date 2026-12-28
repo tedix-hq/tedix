@@ -1,11 +1,11 @@
 import { isLargeEmbeddedImage } from "@tedix/api-contract/utils/os-output-assets";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	fileToSlideImageSource,
 	slideImageFile,
 } from "../lib/slide-image-upload";
 import type { SlidesContext } from "./slides-context";
 import { newSlideElement } from "./slides-engine";
-import { reason } from "./slides-errors";
 import { DECK_LOGO } from "./slides-inspector-deck";
 
 /**
@@ -30,7 +30,7 @@ export function createSlidesImages(ctx: SlidesContext) {
 	const stored = (source: string, apply: (source: string) => void) => {
 		if (!isLargeEmbeddedImage(source)) return apply(source);
 		void storeImage(source).then(apply, (error) =>
-			ctx.message(reason(error), true, 6000),
+			ctx.message(errorMessage(error), true, 6000),
 		);
 	};
 	async function insertImage(file: File) {
@@ -45,7 +45,7 @@ export function createSlidesImages(ctx: SlidesContext) {
 			element.text = file.name;
 			ctx.addElement(element);
 		} catch (error) {
-			ctx.message(reason(error), true, 6000);
+			ctx.message(errorMessage(error), true, 6000);
 		}
 	}
 	/** Put a chosen image into an existing image, SVG or logo element, or the deck logo. */
@@ -80,7 +80,7 @@ export function createSlidesImages(ctx: SlidesContext) {
 				}),
 			);
 		} catch (error) {
-			ctx.message(reason(error), true, 6000);
+			ctx.message(errorMessage(error), true, 6000);
 		}
 	}
 	function chooseImage(id?: string) {

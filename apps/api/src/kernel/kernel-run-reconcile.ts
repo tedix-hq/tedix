@@ -1,8 +1,8 @@
 /** Scheduled run reconciliation sweep. */
-import { kernelErrorMessage } from "./kernel-execution";
 import type { BaseContext } from "../rpc/context";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	type LedgerApprovalRow,
 	type LedgerRunRow,
@@ -64,7 +64,7 @@ export async function ensureReconciliationSchedule(
 	} catch (error) {
 		console.warn(
 			"[kernel] reconciliation scheduling failed",
-			kernelErrorMessage(error),
+			errorMessage(error),
 		);
 	}
 }
@@ -109,7 +109,7 @@ export async function reconcileRuns(
 			} catch (error) {
 				console.warn(
 					"[kernel] capacity-deferred release failed",
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 		}
@@ -151,7 +151,7 @@ export async function reconcileRuns(
 				console.warn(
 					"[kernel] reconciliation approval lookup failed",
 					id,
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 		}
@@ -206,9 +206,6 @@ export async function reconcileRuns(
 			await host.ensureReconciliationSchedule(organizationId);
 		}
 	} catch (error) {
-		console.warn(
-			"[kernel] reconciliation sweep failed",
-			kernelErrorMessage(error),
-		);
+		console.warn("[kernel] reconciliation sweep failed", errorMessage(error));
 	}
 }

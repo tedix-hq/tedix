@@ -1,3 +1,4 @@
+import { oneLine } from "@tedix/worker-kit/text";
 import { SKILL_TOOL_CALL_KIND } from "../schemas/mcp-governance";
 import { asRecord } from "./is-record";
 
@@ -149,8 +150,7 @@ function label(key: string): string {
 }
 
 function clip(value: string, max = 80): string {
-	const flat = value.replace(/\s+/g, " ").trim();
-	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+	return oneLine(value, max);
 }
 
 /**

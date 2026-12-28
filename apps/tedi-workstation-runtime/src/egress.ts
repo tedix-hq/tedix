@@ -7,6 +7,7 @@
  */
 
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { trimmedString } from "@tedix/worker-kit/text";
 import {
 	auditEgressDecision,
 	EGRESS_LOG_PREFIX,
@@ -16,7 +17,6 @@ import {
 import { egressDecisionForRequest } from "./egress-decision";
 import {
 	egressParams,
-	optionalString,
 	type WorkstationEgressEventParams,
 	type WorkstationProxyEgressRoute,
 } from "./egress-params";
@@ -72,7 +72,7 @@ function requestScopedEgressParams(
 	return {
 		...params,
 		traceId:
-			optionalString(request.headers.get(WORKSTATION_EGRESS_TRACE_HEADER)) ??
+			trimmedString(request.headers.get(WORKSTATION_EGRESS_TRACE_HEADER)) ??
 			params.traceId,
 	};
 }
@@ -174,7 +174,7 @@ function requestForRouteBroker(
 		["X-Tedix-Workstation-Egress-Workstation-Id", params.workstationId],
 		["X-Tedix-Workstation-Egress-Work-Item-Id", params.workItemId],
 	] as const) {
-		const normalized = optionalString(value);
+		const normalized = trimmedString(value);
 		if (normalized) headers.set(header, normalized);
 	}
 	if (

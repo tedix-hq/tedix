@@ -1,3 +1,4 @@
+import { oneLine } from "@tedix/worker-kit/text";
 import { graphemes } from "./composer-graphemes";
 
 /** Terminal color capability shared by formatting and markdown rendering. */
@@ -19,6 +20,11 @@ const C0_CONTROL_RE = new RegExp(
 /** Remove terminal escape sequences and unsafe C0 bytes from untrusted text. */
 export function stripControlChars(text: string): string {
 	return text.replace(ESC_SEQUENCE_RE, "").replace(C0_CONTROL_RE, "");
+}
+
+/** Untrusted text as one safe terminal line, cut to `limit` with "…". */
+export function terminalLine(text: string, limit?: number): string {
+	return oneLine(stripControlChars(text), limit);
 }
 
 /** Wrap plain text at word boundaries, splitting long words by grapheme width. */

@@ -1,4 +1,5 @@
 import type { TurnImagePart } from "@tedix/voice/stt";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Private runtime objects deliberately live outside the Computer identity mount. */
 export type WorkflowImageBucket = Pick<
@@ -77,16 +78,6 @@ function normalize(value: TurnImagePart): TurnImagePart {
 	return { kind, data, mediaType, fileName: value.fileName };
 }
 
-async function hash(body: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(body),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
-}
-
 /** An internal marker, never an HTTP URL or a public R2 access capability. */
 export function workflowImageUri(ref: WorkflowImageRef): string {
 	return `tedix-r2://workflow-image/${encodeURIComponent(ref.key)}?sha256=${ref.sha256}`;
@@ -105,7 +96,7 @@ async function refsFromBodies(
 ): Promise<WorkflowImageRef[]> {
 	const refs: WorkflowImageRef[] = [];
 	for (const body of bodies) {
-		const sha256 = await hash(body);
+		const sha256 = await sha256Hex(body);
 		const image = JSON.parse(body) as TurnImagePart;
 		refs.push({
 			key: `${owner}${sha256}.json`,

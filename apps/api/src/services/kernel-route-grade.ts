@@ -5,6 +5,7 @@
  * metadata + terminal events. No model, no I/O — entirely unit-testable.
  */
 
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { classifyToolCall } from "@tedix/mcp-client-core/tool-liveness";
 import {
 	classifyDelegationFailure,
@@ -15,14 +16,10 @@ import {
 	type ChildTurnEvidence,
 	type ClaimVsEvidenceVerdict,
 } from "./claim-vs-evidence";
-import {
-	recordOrNull,
-	recoverContractSuccessCriteria,
-} from "./kernel-route-metadata";
+import { recoverContractSuccessCriteria } from "./kernel-route-metadata";
 
 export {
 	parseEvalMetadata,
-	recordOrNull,
 	recoverContractSuccessCriteria,
 	resolveDelegatedTediId,
 	routerVersionFromMetadata,
@@ -143,7 +140,7 @@ function childTurnHasExecutionEvidence(evidence: ChildTurnEvidence): boolean {
  */
 export function gradeKernelRoute(input: KernelRunGradeInput): KernelRouteGrade {
 	const metadata = input.metadata ?? {};
-	const route = recordOrNull(metadata.kernelRoute);
+	const route = asRecord(metadata.kernelRoute);
 	const routeKind =
 		typeof route?.routeKind === "string" ? route.routeKind : null;
 
@@ -272,7 +269,7 @@ export function gradeKernelRoute(input: KernelRunGradeInput): KernelRouteGrade {
 	// retryability instead of a bare string.
 	let delegationFailure: DelegationFailureClassification | undefined;
 	if (routeKind === "delegate_tedi") {
-		const failureEnvelope = recordOrNull(metadata.delegationFailure);
+		const failureEnvelope = asRecord(metadata.delegationFailure);
 		const errorText =
 			typeof failureEnvelope?.error === "string"
 				? failureEnvelope.error.trim()

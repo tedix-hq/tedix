@@ -1,5 +1,6 @@
 import type { MemoryConsolidation } from "@tedix/api-contract/schemas/memory-observations";
 import { and, eq, sql } from "drizzle-orm";
+import { oneLine } from "@tedix/worker-kit/text";
 
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -11,7 +12,6 @@ import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 import {
 	consolidationDigest,
 	consolidationStatement,
-	normalizeEvidenceText,
 	readConsolidation,
 } from "../memory-graph/consolidation-format";
 import type { ConsolidationTarget } from "./consolidation-sources";
@@ -65,7 +65,7 @@ export async function persistConsolidationHead(
 	const citations = sources.map((fact) => ({
 		kind: "fact" as const,
 		id: fact.id,
-		quote: normalizeEvidenceText(fact.content).slice(0, 280),
+		quote: oneLine(fact.content).slice(0, 280),
 	}));
 	const fingerprint = await consolidationDigest([
 		state,

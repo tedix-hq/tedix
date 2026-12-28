@@ -2,6 +2,7 @@ import {
 	type JsonValue,
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function parseEvalMetadata(
 	value: unknown,
@@ -19,13 +20,6 @@ export function parseEvalMetadata(
 	return parsed.data;
 }
 
-export function recordOrNull(val: unknown): Record<string, unknown> | null {
-	if (val && typeof val === "object" && !Array.isArray(val)) {
-		return val as Record<string, unknown>;
-	}
-	return null;
-}
-
 /**
  * Recover the work-order contract's success criteria from run metadata. The
  * contract rides as an extra JSON key on `homeDelegation.workOrder` (no
@@ -35,9 +29,9 @@ export function recordOrNull(val: unknown): Record<string, unknown> | null {
 export function recoverContractSuccessCriteria(
 	metadata: Record<string, unknown>,
 ): string[] {
-	const homeDelegation = recordOrNull(metadata.homeDelegation);
-	const workOrder = recordOrNull(homeDelegation?.workOrder);
-	const contract = recordOrNull(workOrder?.contract);
+	const homeDelegation = asRecord(metadata.homeDelegation);
+	const workOrder = asRecord(homeDelegation?.workOrder);
+	const contract = asRecord(workOrder?.contract);
 	const criteria = contract?.successCriteria;
 	if (!Array.isArray(criteria)) return [];
 	return criteria.filter(
@@ -61,12 +55,12 @@ export function resolveDelegatedTediId(
 	const top = metadata.delegatedTediId;
 	if (typeof top === "string" && top.trim()) return top.trim();
 
-	const homeDelegation = recordOrNull(metadata.homeDelegation);
-	const workOrder = recordOrNull(homeDelegation?.workOrder);
+	const homeDelegation = asRecord(metadata.homeDelegation);
+	const workOrder = asRecord(homeDelegation?.workOrder);
 	const woTarget = workOrder?.targetTediId;
 	if (typeof woTarget === "string" && woTarget.trim()) return woTarget.trim();
 
-	const route = recordOrNull(metadata.kernelRoute);
+	const route = asRecord(metadata.kernelRoute);
 	const routeTarget = route?.targetTediId;
 	if (typeof routeTarget === "string" && routeTarget.trim()) {
 		return routeTarget.trim();
@@ -80,7 +74,7 @@ export function routerVersionFromMetadata(
 	if (!metadata) return null;
 	const top = metadata.routerVersion;
 	if (typeof top === "string" && top) return top;
-	const route = recordOrNull(metadata.kernelRoute);
+	const route = asRecord(metadata.kernelRoute);
 	const nested = route?.routerVersion;
 	return typeof nested === "string" && nested ? nested : null;
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	describeModelContextApi,
 	type ModelContextLike,
@@ -239,10 +240,6 @@ function specTool(tool: WebMcpToolDef): WebMcpSpecTool {
 		execute: async (args, options) =>
 			toSpecToolOutput(await tool.execute(args, options)),
 	};
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 function project(context: ModelContextLike): void {

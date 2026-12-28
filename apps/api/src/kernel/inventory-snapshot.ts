@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 /**
  * Per-conversation snapshot of Home's tedi/app/workflow inventory.
  *
@@ -41,14 +43,8 @@ export interface ResolvedInventorySnapshot {
 	taken: boolean;
 }
 
-export async function hashInventoryText(text: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(text),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+export function hashInventoryText(text: string): Promise<string> {
+	return sha256Hex(text);
 }
 
 export function isUsableInventorySnapshot(

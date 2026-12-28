@@ -22,6 +22,7 @@ import {
 	keepFirstGraphProjectionMaintenanceError,
 	markGraphProjectionMaintenanceRunning,
 } from "@tedix/db/queries/graph-projection-maintenance";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	GraphProjectionAlgorithmRefreshError,
@@ -60,10 +61,6 @@ function completedReceipt(
 		watermark: value.watermark,
 		epoch: value.epoch,
 	};
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<

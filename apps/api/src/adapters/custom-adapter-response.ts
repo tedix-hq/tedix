@@ -1,12 +1,13 @@
 import { ORPCError } from "@orpc/server";
 import { XMLParser } from "fast-xml-parser";
+import { getByPath } from "@tedix/api-contract/utils/object-path";
 import type { CustomAdapterConfig } from "@tedix/db/schema/adapters";
 import type {
 	BadgeVariant,
 	StockStatus,
 } from "@tedix/api-contract/schemas/common";
 import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
-import { getByPath, setByPath } from "./custom-adapter-paths";
+import { setByPath } from "./custom-adapter-paths";
 import type { FieldMappings } from "./custom";
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;

@@ -14,7 +14,7 @@ import {
 	NOT_A_PERSON,
 	SHARED_WORKSPACE,
 } from "./guest-turn-refusals";
-import { errorText, oneLine } from "./guest-turn-text";
+import { errorText, guestLine } from "./guest-turn-text";
 import { POPPY_AGENT_TOOL_CATALOG } from "./poppy-agent-tools";
 
 const POPPY_NAMESPACE = "poppy";
@@ -45,7 +45,7 @@ async function nativeToolRows(
 		const description =
 			typeof definition.description === "string" ? definition.description : "";
 		return !search || `${name} ${description}`.toLowerCase().includes(search)
-			? [{ name, description: oneLine(description) }]
+			? [{ name, description: guestLine(description) }]
 			: [];
 	});
 }
@@ -62,7 +62,7 @@ function toolRow(row: unknown, withSchema: boolean): GuestToolRow[] {
 	return [
 		{
 			name: row.callable,
-			description: oneLine(row.description),
+			description: guestLine(row.description),
 			...(annotations.readOnlyHint === true ? { readOnly: true } : {}),
 			...(annotations.destructiveHint === true ? { destructive: true } : {}),
 			...(withSchema && row.parameters !== undefined
@@ -84,7 +84,7 @@ function poppyToolRows(
 	).flatMap((entry) => {
 		const row: GuestToolRow = {
 			name: entry.name,
-			description: oneLine(entry.description),
+			description: guestLine(entry.description),
 			...(withSchema
 				? { inputSchema: z.toJSONSchema(entry.inputSchema, { io: "input" }) }
 				: {}),
@@ -153,8 +153,8 @@ export async function guestToolCatalog(
 				? [
 						{
 							slug: entry.slug,
-							title: oneLine(entry.title, 120),
-							summary: oneLine(entry.summary ?? entry.description),
+							title: guestLine(entry.title, 120),
+							summary: guestLine(entry.summary ?? entry.description),
 						},
 					]
 				: [],

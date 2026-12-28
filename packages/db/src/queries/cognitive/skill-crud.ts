@@ -1,4 +1,5 @@
 import { and, eq, exists, isNull } from "drizzle-orm";
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 import type { DbClient } from "../../client";
 import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
 import type { NewSkillEntry, SkillEntry } from "../../schema/cognitive";
@@ -24,7 +25,6 @@ import {
 import { disableSkillScheduleInContent } from "../skill-schedules/lifecycle";
 import { getSkillEntry } from "./skill-lookups";
 import { resolveSkillMcpAppBindings } from "./skill-mcp-content-bindings";
-import { slugify } from "./skill-validation";
 
 export async function createSkillEntry(
 	db: DbClient,
@@ -49,7 +49,7 @@ export async function createSkillEntry(
 				});
 	let slug = entry.slug;
 	if (!slug && entry.title) {
-		const base = slugify(entry.title);
+		const base = skillSlug(entry.title);
 		slug = base;
 		const existing = await db.query.skillEntries.findFirst({
 			where: { organizationId: entry.organizationId, slug },
@@ -76,7 +76,7 @@ export async function createSkillEntry(
 		// If the unique index trips (concurrent insert with the same auto-slug),
 		// fall back to a UUID-suffixed slug and retry once.
 		if (!entry.slug && entry.title && isUniqueConstraintError(err)) {
-			const fallbackSlug = `${slugify(entry.title)}-${id.slice(0, 8)}`;
+			const fallbackSlug = `${skillSlug(entry.title)}-${id.slice(0, 8)}`;
 			const [created] = await db
 				.insert(skillEntries)
 				.values({

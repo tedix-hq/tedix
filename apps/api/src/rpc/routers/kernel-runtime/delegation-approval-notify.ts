@@ -4,12 +4,8 @@ import {
 	parseApprovedHomeDelegationResumeScope,
 	recordApprovedHomeDelegationResumeStopOutcome,
 } from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
-import {
-	errorMessage,
-	nonNullRecord,
-	nowIso,
-	withTimeout,
-} from "../kernel/runtime-shared";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
+import { errorMessage, nonNullRecord, nowIso } from "../kernel/runtime-shared";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
 import { kernelChildStopper } from "./delegation-runners";
 import type { DelegationApprovalInput } from "./delegation-approval-load";

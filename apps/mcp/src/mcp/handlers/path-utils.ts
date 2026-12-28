@@ -1,3 +1,5 @@
+import { isUnsafePathSegment } from "@tedix/api-contract/schemas/adapter-bindings";
+
 /**
  * Pure path-manipulation helpers for tool response shaping.
  *
@@ -7,15 +9,6 @@
  * No module state, no side effects beyond the in-place mutations documented
  * per function.
  */
-
-/**
- * Path segments that would reach `Object.prototype` (or a constructor) when
- * written. Writers skip any path containing one, so a tool config can never
- * pollute prototypes shared by every request in the isolate.
- */
-function isUnsafePathKey(key: string): boolean {
-	return key === "__proto__" || key === "constructor" || key === "prototype";
-}
 
 function hasOwn(value: object, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(value, key);
@@ -34,7 +27,7 @@ export function getByPath(obj: unknown, path: string): unknown {
 		if (
 			current == null ||
 			typeof current !== "object" ||
-			isUnsafePathKey(key) ||
+			isUnsafePathSegment(key) ||
 			!hasOwn(current, key)
 		)
 			return undefined;
@@ -59,7 +52,7 @@ export function redactByPath(obj: Record<string, unknown>, path: string): void {
 			if (
 				typeof node !== "object" ||
 				node === null ||
-				isUnsafePathKey(key) ||
+				isUnsafePathSegment(key) ||
 				!hasOwn(node, key)
 			)
 				return;
@@ -78,7 +71,7 @@ export function redactByPath(obj: Record<string, unknown>, path: string): void {
 			}
 			return;
 		}
-		if (typeof node !== "object" || isUnsafePathKey(seg)) return;
+		if (typeof node !== "object" || isUnsafePathSegment(seg)) return;
 		const target = node as Record<string, unknown>;
 		if (!hasOwn(target, seg)) return;
 		if (idx === segments.length - 1) {
@@ -110,7 +103,7 @@ export function setByPath(
 	value: unknown,
 ): void {
 	const keys = path.split(".");
-	if (keys.some(isUnsafePathKey)) return;
+	if (keys.some(isUnsafePathSegment)) return;
 	let current: Record<string, unknown> = obj;
 	for (let i = 0; i < keys.length - 1; i++) {
 		const key = keys[i]!;
@@ -192,7 +185,7 @@ export function applyStripField(obj: unknown, pathExpr: string): void {
 			// Terminal: delete the field
 			if (
 				!Array.isArray(current) &&
-				!isUnsafePathKey(seg.key) &&
+				!isUnsafePathSegment(seg.key) &&
 				hasOwn(current, seg.key)
 			) {
 				delete (current as Record<string, unknown>)[seg.key];
@@ -201,7 +194,7 @@ export function applyStripField(obj: unknown, pathExpr: string): void {
 		}
 
 		// Intermediate: resolve and optionally iterate
-		if (isUnsafePathKey(seg.key) || !hasOwn(current, seg.key)) return;
+		if (isUnsafePathSegment(seg.key) || !hasOwn(current, seg.key)) return;
 		const value = (current as Record<string, unknown>)[seg.key];
 		if (seg.iterate) {
 			if (!Array.isArray(value)) return;

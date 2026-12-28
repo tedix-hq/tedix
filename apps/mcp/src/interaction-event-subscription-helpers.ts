@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { InteractionEventCredential } from "./interaction-event-auth";
 import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 
@@ -36,7 +37,7 @@ export async function subscriptionId(
 	url: string,
 ): Promise<string> {
 	const { mcpUrl, organizationId, requestId } = credential;
-	const hash = await digest(
+	const hash = await sha256Hex(
 		JSON.stringify([
 			owner,
 			mcpUrl,
@@ -47,13 +48,4 @@ export async function subscriptionId(
 		]),
 	);
 	return `sub_${organizationId}_${requestId}_${hash}`;
-}
-
-async function digest(value: string): Promise<string> {
-	return Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-		),
-		(b) => b.toString(16).padStart(2, "0"),
-	).join("");
 }

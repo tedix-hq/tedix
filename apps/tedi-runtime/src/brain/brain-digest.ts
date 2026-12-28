@@ -14,6 +14,7 @@
  * injected LlmClient, no hardcoded Azure URL.
  */
 
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { llmDigest } from "./brain-digest-inference.js";
 import type {
 	BrainDigest,
@@ -155,7 +156,7 @@ export async function compileBrainDigest(
 			return `### ${domain}\n${lines.join("\n")}`;
 		})
 		.join("\n\n");
-	const sourceFingerprint = await digestSourceFingerprint(
+	const sourceFingerprint = await sha256Hex(
 		JSON.stringify({
 			factSections,
 			domainNames: [...allDomainNames].sort(),
@@ -239,16 +240,6 @@ export async function compileBrainDigest(
 		`[brain-bridge] Brain digest: compiled ${facts.length} facts across ${domains.length} domains`,
 	);
 	return result;
-}
-
-async function digestSourceFingerprint(source: string): Promise<string> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(source),
-	);
-	return Array.from(new Uint8Array(bytes), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 }
 
 /**

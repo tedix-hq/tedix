@@ -1,3 +1,5 @@
+import { oneLine } from "@tedix/worker-kit/text";
+
 /**
  * Request ledger: the observer and reflector for a person's own local agent
  * sessions (Claude Code, Codex), in the shape of the tedi observer/reflector.
@@ -236,10 +238,8 @@ function jsonObject(raw: string | null): Record<string, unknown> | null {
 	}
 }
 
-function oneLine(value: unknown, limit: number): string {
-	if (typeof value !== "string") return "";
-	const text = value.replace(/\s+/g, " ").trim();
-	return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
+function ledgerLine(value: unknown, limit: number): string {
+	return typeof value === "string" ? oneLine(value, limit) : "";
 }
 
 export interface LedgerLesson {
@@ -298,9 +298,9 @@ export function parseReflectedLessons(
 	return value.lessons.flatMap((item) => {
 		if (!item || typeof item !== "object") return [];
 		const row = item as Record<string, unknown>;
-		const rule = oneLine(row.rule, LEDGER_REQUEST_TEXT_LIMIT);
-		const failure = oneLine(row.failure, LEDGER_EVIDENCE_LIMIT);
-		const fix = oneLine(row.fix, LEDGER_EVIDENCE_LIMIT);
+		const rule = ledgerLine(row.rule, LEDGER_REQUEST_TEXT_LIMIT);
+		const failure = ledgerLine(row.failure, LEDGER_EVIDENCE_LIMIT);
+		const fix = ledgerLine(row.fix, LEDGER_EVIDENCE_LIMIT);
 		const key = squash(rule);
 		const evidence = sources.map((source) => ({
 			...source,
@@ -382,7 +382,7 @@ export function parseReflectedNewRows(
 	for (const item of value.new) {
 		if (!item || typeof item !== "object") continue;
 		const { kind, text, evidence } = item as Record<string, unknown>;
-		const words = oneLine(text, LEDGER_REQUEST_TEXT_LIMIT);
+		const words = ledgerLine(text, LEDGER_REQUEST_TEXT_LIMIT);
 		const key = words.toLowerCase();
 		if (words.length < 3 || seen.has(key)) continue;
 		if (!OWED.has(kind as LedgerRequestKind)) continue;
@@ -414,7 +414,7 @@ export function parseObservedRequests(
 	for (const item of value.requests) {
 		if (!item || typeof item !== "object") continue;
 		const { kind, text } = item as { kind?: unknown; text?: unknown };
-		const words = oneLine(text, LEDGER_REQUEST_TEXT_LIMIT);
+		const words = ledgerLine(text, LEDGER_REQUEST_TEXT_LIMIT);
 		const key = words.toLowerCase();
 		if (words.length < 3 || seen.has(key)) continue;
 		seen.add(key);
@@ -442,7 +442,7 @@ export function parseObservedRequests(
 				return typeof ref === "string" &&
 					refs.has(ref) &&
 					typeof evidence === "string"
-					? [{ ref, evidence: oneLine(evidence, LEDGER_EVIDENCE_LIMIT) }]
+					? [{ ref, evidence: ledgerLine(evidence, LEDGER_EVIDENCE_LIMIT) }]
 					: [];
 			})
 		: [];
@@ -503,7 +503,7 @@ export function acceptedDoneEvidence(
 	evidence: unknown,
 	turn: string,
 ): string | null {
-	const text = oneLine(evidence, LEDGER_EVIDENCE_LIMIT);
+	const text = ledgerLine(evidence, LEDGER_EVIDENCE_LIMIT);
 	if (!text) return null;
 	const haystack = squash(turn);
 	const sha = SHA.exec(text)?.[0];

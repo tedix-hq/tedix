@@ -11,6 +11,7 @@ import {
 } from "@tedix/agent-governance/seal";
 import type { OrganizationLogRetentionSummary } from "@tedix/api-contract/schemas/organization-log-retention";
 import type { OrganizationLogRetentionQuery } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { WorkspaceEnv } from "./env";
 import { addToManifest, verifyArchivedDay } from "./organization-log-archive";
 import {
@@ -19,7 +20,6 @@ import {
 	digestedView,
 	type RecordRow,
 	sealedView,
-	sha256Hex,
 	toCheckpoint,
 	toRecord,
 	utcDayBounds,

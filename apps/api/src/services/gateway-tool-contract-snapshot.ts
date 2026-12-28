@@ -4,6 +4,7 @@ import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { listOrganizations } from "@tedix/db/queries/organizations/records";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export interface GatewayToolContract {
 	name: string;
@@ -84,16 +85,6 @@ export function diffGatewayToolContracts(
 	return { added, removed, changed };
 }
 
-async function digest(value: string): Promise<string> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(value),
-	);
-	return [...new Uint8Array(bytes)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
-}
-
 export async function persistGatewayToolContractSnapshot(
 	bucket: SnapshotBucket,
 	snapshot: GatewayToolContractSnapshot,
@@ -118,7 +109,7 @@ export async function persistGatewayToolContractSnapshot(
 	const diff = diffGatewayToolContracts(previous, snapshot);
 	if (diff.added.length + diff.removed.length + diff.changed.length === 0)
 		return null;
-	const snapshotHash = await digest(nextJson);
+	const snapshotHash = await sha256Hex(nextJson);
 	await notify(diff, snapshotHash);
 	await bucket.put(key, nextJson, {
 		httpMetadata: { contentType: "application/json" },

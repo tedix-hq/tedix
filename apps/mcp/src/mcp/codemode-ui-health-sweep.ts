@@ -1,6 +1,6 @@
+import { trimmedString } from "@tedix/worker-kit/text";
 import { createCodeModeUiView } from "./codemode-ui-layout-inference";
 import {
-	optionalString,
 	recordArrayFrom,
 	recordFrom,
 	selectTableColumns,
@@ -45,11 +45,11 @@ export function normalizeUiHealthSweepInput(
 		throw new Error("ui.create_health_sweep requires at least one check row.");
 	}
 	return {
-		appName: optionalString(record.appName),
-		appSlug: optionalString(record.appSlug),
+		appName: trimmedString(record.appName),
+		appSlug: trimmedString(record.appSlug),
 		checks,
-		summary: optionalString(record.summary),
-		title: optionalString(record.title),
+		summary: trimmedString(record.summary),
+		title: trimmedString(record.title),
 	};
 }
 
@@ -112,11 +112,11 @@ function normalizeHealthSweepCheck(
 	check: Record<string, unknown>,
 ): NormalizedHealthSweepCheck {
 	const namespace =
-		optionalString(check.namespace) ??
-		optionalString(check.provider) ??
-		optionalString(check.app) ??
+		trimmedString(check.namespace) ??
+		trimmedString(check.provider) ??
+		trimmedString(check.app) ??
 		"unknown";
-	const tool = optionalString(check.tool) ?? optionalString(check.name);
+	const tool = trimmedString(check.tool) ?? trimmedString(check.name);
 	const status = normalizeHealthStatus(check.status);
 	const latencyMs =
 		typeof check.latencyMs === "number" && Number.isFinite(check.latencyMs)
@@ -126,14 +126,13 @@ function normalizeHealthSweepCheck(
 		namespace,
 		...(tool ? { tool } : {}),
 		label:
-			optionalString(check.label) ??
-			(tool ? `${namespace}.${tool}` : namespace),
+			trimmedString(check.label) ?? (tool ? `${namespace}.${tool}` : namespace),
 		status,
-		...(optionalString(check.summary)
-			? { summary: optionalString(check.summary) }
+		...(trimmedString(check.summary)
+			? { summary: trimmedString(check.summary) }
 			: {}),
-		...(optionalString(check.error)
-			? { error: optionalString(check.error) }
+		...(trimmedString(check.error)
+			? { error: trimmedString(check.error) }
 			: {}),
 		...(latencyMs !== undefined ? { latencyMs } : {}),
 		tone: statusTone(status),

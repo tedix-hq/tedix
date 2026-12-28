@@ -1,9 +1,10 @@
 /** Kernel DO activation, watchdog, route redrive and reconciliation. */
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { recoverPendingInboxWake } from "./inbox-wake-recovery";
 import type { KernelDO } from "./kernel-do";
-import { kernelErrorMessage, withStore } from "./kernel-execution";
+import { withStore } from "./kernel-execution";
 import { loadRuntimeSubmissionBridge } from "./kernel-lazy";
 import {
 	ensureReconciliationSchedule,
@@ -37,7 +38,7 @@ export const kernelRecovery = {
 			} catch (error) {
 				console.warn(
 					"[kernel] legacy relevance recall cleanup failed",
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 			const organizationId = this.state.organizationId ?? id.name ?? null;
@@ -55,7 +56,7 @@ export const kernelRecovery = {
 			} catch (error) {
 				console.warn(
 					"[inboxWake] cold-start recovery failed",
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 		});
@@ -105,7 +106,7 @@ export const kernelRecovery = {
 				console.warn(
 					"[kernel] failStuckTurn error",
 					runId,
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 		});

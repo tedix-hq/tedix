@@ -1,10 +1,11 @@
 import type { AutomationEvent } from "@tedix/api-contract/schemas/automation-events";
 import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/chat-dispatch";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
+import { oneLine } from "@tedix/worker-kit/text";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { organizationModelEnv } from "../../services/unrouted-model-egress";
 import type { BaseContext } from "../orpc";
-import { type InteractionRow, oneLine } from "./agent-turn-attention";
+import type { InteractionRow } from "./agent-turn-attention";
 import { replyDraftOwnerFrom } from "./reply-draft-eligibility";
 
 /** The scope a tedi needs to store a reply draft (`proposeReplyDraft`). */

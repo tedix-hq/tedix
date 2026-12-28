@@ -1,15 +1,13 @@
 /** Validation preview handler: renders a skill without saving it. */
 
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 import { getAppById } from "@tedix/db/queries/app-records";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
 } from "@tedix/db/queries/cognitive/skill-lookups";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
-import {
-	slugify,
-	validateSkillInput,
-} from "@tedix/db/queries/cognitive/skill-validation";
+import { validateSkillInput } from "@tedix/db/queries/cognitive/skill-validation";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
@@ -90,7 +88,7 @@ export const skillsPreview = authedSkills.preview
 		);
 
 		// Compute slug — prefer existing slug on update, else slugify title.
-		const slug = existing?.slug ?? slugify(effective.title) ?? "";
+		const slug = existing?.slug ?? skillSlug(effective.title) ?? "";
 
 		// Resolve toolSlugs → UUIDs and merge with explicit toolIds (and existing).
 		const explicitToolIds = coerceArray(input.toolIds) ?? [];

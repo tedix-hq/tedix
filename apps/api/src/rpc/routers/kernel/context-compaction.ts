@@ -1,4 +1,5 @@
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
+import { oneLine } from "@tedix/worker-kit/text";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	CHECKPOINT_MAX_CHARS,
@@ -44,10 +45,6 @@ export type HistorySummarizer = (input: {
 	maxChars: number;
 }) => Promise<string | null>;
 
-function collapse(value: string): string {
-	return value.replace(/\s+/g, " ").trim();
-}
-
 function clamp(value: string, max: number): string {
 	const trimmed = value.trim();
 	return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
@@ -58,7 +55,7 @@ function buildSummaryTranscript(prefix: readonly TediSessionMessage[]): string {
 		'<transcript untrusted="true">',
 		...prefix.map(
 			(message) =>
-				`[${message.role === "assistant" ? "home" : "operator"}] ${collapse(message.content)}`,
+				`[${message.role === "assistant" ? "home" : "operator"}] ${oneLine(message.content)}`,
 		),
 		"</transcript>",
 	].join("\n");
@@ -75,25 +72,23 @@ function buildExtractiveSummary(
 
 	const lines = [
 		"## Goal",
-		operator[0]
-			? clamp(collapse(operator[0].content), share)
-			: "(not recorded)",
+		operator[0] ? clamp(oneLine(operator[0].content), share) : "(not recorded)",
 		"## Constraints & Preferences",
 		"(not extracted — mechanical digest, no model summary this turn)",
 		"## Progress",
 		`- ${prefix.length} earlier messages folded (${operator.length} operator, ${home.length} home).`,
 		...operator
 			.slice(-2)
-			.map((message) => `- asked: ${clamp(collapse(message.content), share)}`),
+			.map((message) => `- asked: ${clamp(oneLine(message.content), share)}`),
 		"## Key Decisions",
 		home.at(-1)
-			? clamp(collapse(home.at(-1)?.content ?? ""), share)
+			? clamp(oneLine(home.at(-1)?.content ?? ""), share)
 			: "(none recorded)",
 		"## Next Steps",
 		"(continue from the retained turns below)",
 		"## Critical Context",
 		operator.at(-1)
-			? clamp(collapse(operator.at(-1)?.content ?? ""), share)
+			? clamp(oneLine(operator.at(-1)?.content ?? ""), share)
 			: "(none recorded)",
 	];
 	return clamp(lines.join("\n"), maxChars);

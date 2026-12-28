@@ -8,11 +8,11 @@ import {
 	errorMessage,
 	nowIso,
 	predictAgentRunId,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import { verificationRequirementLines } from "../kernel/delegation-verification";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { stripLocalTerminalContext } from "../kernel/context-history";
 import { asyncCompletionAssistantMessageId } from "../kernel/kernel-event-rows";
 import {

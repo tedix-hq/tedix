@@ -6,12 +6,15 @@
 
 const encoder = new TextEncoder();
 
-function toBytes(input: string | BufferSource): BufferSource {
+/** The bytes Web Crypto accepts, typed by whichever runtime compiles this file. */
+type HashBytes = Parameters<typeof crypto.subtle.digest>[1];
+
+function toBytes(input: string | HashBytes): HashBytes {
 	return typeof input === "string" ? encoder.encode(input) : input;
 }
 
 /** SHA-256 of UTF-8 text or the exact bytes of a buffer, as lowercase hex. */
-export async function sha256Hex(input: string | BufferSource): Promise<string> {
+export async function sha256Hex(input: string | HashBytes): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", toBytes(input));
 	return Array.from(new Uint8Array(digest), (byte) =>
 		byte.toString(16).padStart(2, "0"),

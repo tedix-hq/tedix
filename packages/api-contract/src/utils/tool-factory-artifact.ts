@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	SignedToolFactoryArtifactSchema,
 	ToolFactoryArtifactManifestSchema,
@@ -19,13 +20,6 @@ function canonicalJson(value: unknown): string {
 			.join(",")}}`;
 	}
 	throw new TypeError("Tool-factory artefacts must contain JSON values only");
-}
-
-async function sha256(value: string): Promise<string> {
-	const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
-	return [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
 }
 
 function toBase64(value: ArrayBuffer): string {
@@ -62,7 +56,7 @@ async function verifyManifestBindings(
 			throw new Error(`Missing payload: ${resource.path}`);
 		if (encoder.encode(payload).byteLength !== resource.size)
 			throw new Error(`Artifact payload size mismatch: ${resource.path}`);
-		if ((await sha256(payload)) !== resource.sha256)
+		if ((await sha256Hex(payload)) !== resource.sha256)
 			throw new Error(`Artifact payload digest mismatch: ${resource.path}`);
 	}
 	const sbomHashes = new Map(
@@ -110,7 +104,7 @@ export async function signToolFactoryArtifact(input: {
 		);
 	await verifyManifestBindings(manifest, input.payloads);
 	const serialized = canonicalJson(manifest);
-	const signedDigest = await sha256(serialized);
+	const signedDigest = await sha256Hex(serialized);
 	const signature = await crypto.subtle.sign(
 		"Ed25519",
 		input.privateKey,
@@ -165,7 +159,7 @@ export async function verifyAndImportToolFactoryArtifact(input: {
 	const publicKey = input.trustedKeys.get(artifact.signature.keyId);
 	if (!publicKey) throw new Error("Artifact signer is not trusted");
 	const serialized = canonicalJson(artifact.manifest);
-	const artifactDigest = await sha256(serialized);
+	const artifactDigest = await sha256Hex(serialized);
 	if (artifactDigest !== artifact.signature.signedDigest)
 		throw new Error("Artifact manifest digest does not match its signature");
 	const verified = await crypto.subtle.verify(

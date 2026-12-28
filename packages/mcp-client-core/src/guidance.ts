@@ -1,4 +1,5 @@
 import { parse as parseYaml } from "yaml";
+import { oneLine } from "@tedix/worker-kit/text";
 import type {
 	McpGuidanceInfo,
 	McpGuidanceMetadata,
@@ -9,10 +10,6 @@ import type { ManagedConnection } from "./connections";
 function truncate(text: string, maxChars: number): string {
 	if (text.length <= maxChars) return text;
 	return `${text.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…`;
-}
-
-function normalizeWhitespace(text: string): string {
-	return text.replace(/\s+/g, " ").trim();
 }
 
 function normalizeStringArray(value: unknown): string[] | undefined {
@@ -183,9 +180,7 @@ export function buildGuidanceSummary(
 	metadata: McpGuidanceMetadata | undefined,
 	maxChars: number,
 ): string {
-	const fallback = normalizeWhitespace(
-		metadata?.description ?? description ?? "",
-	);
+	const fallback = oneLine(metadata?.description ?? description ?? "");
 	const lines = text
 		.split(/\r?\n/)
 		.map((line) => line.trim())
@@ -202,7 +197,7 @@ export function buildGuidanceSummary(
 	);
 	const summarySeed =
 		metadata?.summary ?? heading ?? paragraph ?? metadata?.title ?? fallback;
-	const summary = normalizeWhitespace(summarySeed || text);
+	const summary = oneLine(summarySeed || text);
 	return truncate(summary, maxChars);
 }
 

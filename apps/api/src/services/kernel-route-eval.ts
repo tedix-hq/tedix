@@ -14,6 +14,7 @@
  * - No per-turn self-modification — this runs post-hoc, off the hot path.
  */
 
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -39,7 +40,6 @@ import {
 	KERNEL_EVAL_LANE,
 	KERNEL_EVAL_TASK_SET_ID,
 	parseEvalMetadata,
-	recordOrNull,
 	recoverContractSuccessCriteria,
 	resolveDelegatedTediId,
 	routerVersionFromMetadata,
@@ -243,7 +243,7 @@ export async function gradeRecentKernelRoutes(
 		// A settled run without a route is a failed routing outcome, not missing
 		// evaluation data. gradeKernelRoute records routeProduced=false for it.
 		const runMetadata = run.metadata as Record<string, unknown> | null;
-		const route = recordOrNull(runMetadata?.kernelRoute);
+		const route = asRecord(runMetadata?.kernelRoute);
 
 		try {
 			const events = eventsByRunId.get(run.id) ?? [];

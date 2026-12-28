@@ -58,10 +58,6 @@ export function loadRuntime(): Promise<OutputsWebMcpRuntime> {
 	return runtimePromise;
 }
 
-export function optionalString(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
 export function outputDeepLink(id: string): string {
 	return `/outputs/${id}`;
 }

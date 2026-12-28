@@ -5,13 +5,9 @@ import type {
 	LedgerQuery,
 } from "@tedix/agent-governance/types";
 import { CHANGE_RECORD_SCHEMA_VERSION } from "@tedix/agent-governance/types";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import type { GatewayLedgerOptions, LedgerContext } from "./gateway-adapters";
-import {
-	errorMessage,
-	gatewayChangeContext,
-	sleep,
-	withTimeout,
-} from "./gateway-call-utils";
+import { gatewayChangeContext, sleep, withTimeout } from "./gateway-call-utils";
 import { needsChangeRecord } from "./change-record-policy";
 import { emitMcpAuditEvent, type McpEvent } from "./utils/analytics";
 

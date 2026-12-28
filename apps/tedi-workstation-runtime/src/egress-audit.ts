@@ -1,7 +1,7 @@
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { trimmedString } from "@tedix/worker-kit/text";
 import {
-	optionalString,
 	type WorkstationEgressEventParams,
 	type WorkstationEgressLoggingMode,
 } from "./egress-params";
@@ -55,7 +55,7 @@ function egressEventPayload(
 		decision.decision === "allow"
 			? matchedInjectedHeaders(decision.host, params).map((rule) => ({
 					header: rule.header,
-					secretRef: optionalString(rule.secretRef) ?? null,
+					secretRef: trimmedString(rule.secretRef) ?? null,
 				}))
 			: [];
 	const blockedHeaderInjections =
@@ -65,7 +65,7 @@ function egressEventPayload(
 					.map((rule) => ({
 						header: rule.header,
 						reason: rule.reason,
-						secretRef: optionalString(rule.secretRef) ?? null,
+						secretRef: trimmedString(rule.secretRef) ?? null,
 					}))
 			: [];
 	return {
@@ -87,20 +87,20 @@ function egressEventPayload(
 		...(decision.brokerError ? { brokerError: decision.brokerError } : {}),
 		...(decision.brokerStatus ? { brokerStatus: decision.brokerStatus } : {}),
 		...(injectedHeaders.length > 0 ? { injectedHeaders } : {}),
-		kernelRunId: optionalString(params.kernelRunId) ?? null,
-		leaseId: optionalString(params.leaseId) ?? null,
+		kernelRunId: trimmedString(params.kernelRunId) ?? null,
+		leaseId: trimmedString(params.leaseId) ?? null,
 		loggingMode: params.loggingMode ?? "all",
 		method: decision.method,
-		profileId: optionalString(params.profileId) ?? null,
+		profileId: trimmedString(params.profileId) ?? null,
 		protocol: decision.protocol,
 		reason: decision.reason,
 		...(decision.injectedHeaderCount
 			? { injectedHeaderCount: decision.injectedHeaderCount }
 			: {}),
-		traceBundleId: optionalString(params.traceBundleId) ?? null,
-		traceId: optionalString(params.traceId) ?? null,
-		workstationId: optionalString(params.workstationId) ?? null,
-		workItemId: optionalString(params.workItemId) ?? null,
+		traceBundleId: trimmedString(params.traceBundleId) ?? null,
+		traceId: trimmedString(params.traceId) ?? null,
+		workstationId: trimmedString(params.workstationId) ?? null,
+		workItemId: trimmedString(params.workItemId) ?? null,
 	};
 }
 
@@ -197,16 +197,15 @@ async function recordEgressDecision(
 
 	if (!failure && !shouldLogDecision(decision, params.loggingMode ?? "all"))
 		return;
-	const tediId =
-		optionalString(params.tediId) ?? optionalString(ctx.containerId);
-	const organizationId = optionalString(params.organizationId);
+	const tediId = trimmedString(params.tediId) ?? trimmedString(ctx.containerId);
+	const organizationId = trimmedString(params.organizationId);
 	if (!tediId || !organizationId) return;
 
 	const workstationId =
-		optionalString(params.workstationId) ?? optionalString(ctx.containerId);
-	const kernelRunId = optionalString(params.kernelRunId);
-	const traceBundleId = optionalString(params.traceBundleId);
-	const traceId = optionalString(params.traceId);
+		trimmedString(params.workstationId) ?? trimmedString(ctx.containerId);
+	const kernelRunId = trimmedString(params.kernelRunId);
+	const traceBundleId = trimmedString(params.traceBundleId);
+	const traceId = trimmedString(params.traceId);
 	// 10s bound: the write is detached from the egress hot path (see
 	// trackAuditWrite), so this only guards a hung service binding. A tight
 	// inline bound is routinely exceeded by baseline service-binding latency
@@ -226,10 +225,10 @@ async function recordEgressDecision(
 				externalId: workstationId,
 				metadata: {
 					adapter: "cloudflare-sandbox-workstation",
-					environment: optionalString(env.ENVIRONMENT) ?? null,
+					environment: trimmedString(env.ENVIRONMENT) ?? null,
 					eventShapeVersion: WORKSTATION_RUNTIME_EVENT_SHAPE_VERSION,
 					kernelRunId: kernelRunId ?? null,
-					profileId: optionalString(params.profileId) ?? null,
+					profileId: trimmedString(params.profileId) ?? null,
 					traceBundleId: traceBundleId ?? null,
 					traceId: traceId ?? null,
 					workstationId,

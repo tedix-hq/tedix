@@ -26,7 +26,9 @@
 		"./rpc-lifetime": "./src/rpc-lifetime.ts",
 		"./sleep": "./src/sleep.ts",
 		"./telemetry": "./src/telemetry.ts",
-		"./vertex-governance": "./src/vertex-governance.ts"
+		"./text": "./src/text.ts",
+		"./vertex-governance": "./src/vertex-governance.ts",
+		"./with-timeout": "./src/with-timeout.ts"
 	},
 	"scripts": {
 		"clean": "true",

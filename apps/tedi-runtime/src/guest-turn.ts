@@ -40,7 +40,7 @@ import {
 	NOT_A_PERSON,
 	SHARED_WORKSPACE,
 } from "./guest-turn-refusals";
-import { errorText, oneLine } from "./guest-turn-text";
+import { errorText, guestLine } from "./guest-turn-text";
 import type { ObserverToolExecutionEvidence } from "./observer-execution-evidence";
 import {
 	POPPY_AGENT_TOOL_CATALOG,
@@ -155,7 +155,7 @@ export async function guestToolRun(
 			if (isRecord(result) && result.ok === false)
 				return done({
 					status: "error",
-					message: oneLine(result.error, 600) || "The tedi tool failed.",
+					message: guestLine(result.error, 600) || "The tedi tool failed.",
 					// Only the scheduler's own answer counts: a browser result can
 					// carry anything the page or the script returned.
 					...(input.tool === GUEST_CRON_TOOL && result.notApplied === true

@@ -19,6 +19,9 @@
 		"test:ci": "bun run test:run",
 		"type-check": "tsc --noEmit --checkers 1"
 	},
+	"dependencies": {
+		"@tedix/worker-kit": "workspace:*"
+	},
 	"devDependencies": {
 		"@tedix/tsconfig": "workspace:*",
 		"typescript": "catalog:",

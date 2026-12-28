@@ -1,8 +1,7 @@
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
+import { oneLine } from "@tedix/worker-kit/text";
 import type { MemoryFact } from "../../schema/memory-facts";
 
-export const normalizeEvidenceText = (text: string) =>
-	text.replace(/\s+/g, " ").trim();
 export function readConsolidation(fact: { metadata: MemoryFact["metadata"] }) {
 	const result = MemoryConsolidationSchema.safeParse(
 		fact.metadata?.consolidation,
@@ -25,8 +24,6 @@ export function consolidationStatement(
 	sources: MemoryFact[],
 	disputed: boolean,
 ): string {
-	const texts = [
-		...new Set(sources.map((source) => normalizeEvidenceText(source.content))),
-	];
+	const texts = [...new Set(sources.map((source) => oneLine(source.content)))];
 	return `${disputed ? "Conflicting evidence: " : ""}${texts.join(" ")}`;
 }

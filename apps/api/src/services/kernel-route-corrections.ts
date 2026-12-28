@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbClient } from "@tedix/db/client";
 import { invalidateTediLearnedCapabilityBefore } from "@tedix/db/queries/cognitive/learned-capabilities";
 import { recordSubjectEvalResult } from "@tedix/db/queries/harness-version/evaluations";
@@ -17,7 +18,6 @@ import {
 	KERNEL_EVAL_LANE,
 	KERNEL_EVAL_TASK_SET_ID,
 	parseEvalMetadata,
-	recordOrNull,
 	resolveDelegatedTediId,
 	TEDI_SELECTION_TASK_SET_ID,
 } from "./kernel-route-grade";
@@ -56,7 +56,7 @@ export async function persistKernelRouteCorrections(
 			).map((run) => [run.id, run]),
 		);
 		for (const correction of corrections) {
-			const payload = recordOrNull(correction.payload);
+			const payload = asRecord(correction.payload);
 			const priorRunId =
 				typeof payload?.priorRunId === "string" ? payload.priorRunId : null;
 			const prior = priorRunId ? priorRuns.get(priorRunId) : null;
@@ -90,7 +90,7 @@ export async function persistKernelRouteCorrections(
 					row.id.startsWith("tsel:") && !row.id.startsWith("tsel-correction:"),
 			);
 			const runMetadata = prior.metadata as Record<string, unknown> | null;
-			const body = recordOrNull(runMetadata?.bodyExecutionResult);
+			const body = asRecord(runMetadata?.bodyExecutionResult);
 			const harnessVersionId =
 				routeBase?.harnessVersionId ??
 				(typeof body?.harnessVersionId === "string"
@@ -115,7 +115,7 @@ export async function persistKernelRouteCorrections(
 				events: [
 					...priorEvents.map((event) => ({
 						kind: event.kind,
-						payload: recordOrNull(event.payload),
+						payload: asRecord(event.payload),
 						runId: event.runId,
 					})),
 					{
@@ -133,7 +133,7 @@ export async function persistKernelRouteCorrections(
 			};
 			const score =
 				Object.values(gates).filter(Boolean).length / Object.keys(gates).length;
-			const route = recordOrNull(runMetadata?.kernelRoute);
+			const route = asRecord(runMetadata?.kernelRoute);
 			const routeKind =
 				typeof route?.routeKind === "string" ? route.routeKind : null;
 			const delegatedTediId =

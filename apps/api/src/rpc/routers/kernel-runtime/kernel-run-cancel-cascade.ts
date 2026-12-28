@@ -1,10 +1,10 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
 import type { BaseContext } from "../../orpc";
 import {
 	delegatedChildSteerRunId,
 	errorMessage,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import {
 	type KernelChildControlResult,

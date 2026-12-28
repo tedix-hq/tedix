@@ -1,3 +1,4 @@
+import { oneLine } from "@tedix/worker-kit/text";
 import { assignedExecutor } from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { executorName } from "./lane-routing";
@@ -59,11 +60,6 @@ export function ownerHold(
 	if (item.riskLevel === "critical") return { cause: "its risk is critical" };
 }
 
-function shortTitle(title: string, room: number) {
-	const text = title.replace(/\s+/g, " ").trim();
-	return text.length > room ? `${text.slice(0, room - 1)}…` : text;
-}
-
 /**
  * The one OS request a lane raises when it skips Work for a missing owner
  * delegation. Its Allow posts the owner's version-specific Delegation comment
@@ -114,7 +110,7 @@ export function laneDelegationRequest(
 		...(hold.action ? { matchedActions: [{ action: hold.action }] } : {}),
 	};
 	if (!owner) {
-		const title = shortTitle(item.title, 120);
+		const title = oneLine(item.title, 120);
 		return {
 			workItemId: item.id,
 			kind: "input",
@@ -127,7 +123,7 @@ export function laneDelegationRequest(
 			metadata: { source: "lane-dispatch-blocker", laneBlocker },
 		};
 	}
-	const title = shortTitle(item.title, 200);
+	const title = oneLine(item.title, 200);
 	const ask = `Allow ${agent} to proceed?`;
 	const undo = hold.undo ?? "An undo path has not been verified.";
 	const scope = `${agent} may do what this task describes, and nothing beyond it.`;
@@ -233,7 +229,7 @@ export function laneHoldRequest(
 	if (!target) return;
 	const executor = String(assignedExecutor(item) ?? "");
 	const agent = executorName(executor);
-	const title = shortTitle(item.title, 120);
+	const title = oneLine(item.title, 120);
 	return {
 		workItemId: item.id,
 		kind: "input" as const,

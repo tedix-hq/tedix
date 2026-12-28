@@ -195,8 +195,3 @@ export function statusTone(value: string): string {
 	if (normalized === "info" || normalized === "current") return "info";
 	return "default";
 }
-
-export function optionalString(value: unknown): string | undefined {
-	const trimmed = typeof value === "string" ? value.trim() : "";
-	return trimmed ? trimmed : undefined;
-}

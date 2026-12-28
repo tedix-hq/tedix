@@ -6,7 +6,7 @@ import {
 	runGatewayCode,
 } from "./gateway-projection";
 import { parseServerResponse } from "./server-response";
-import { stripControlChars } from "./terminal";
+import { terminalLine } from "./terminal";
 
 const tediPageSize = 8;
 const tediPage = z.object({
@@ -159,16 +159,12 @@ async function readPersonNames(
 	}
 }
 
-function oneLine(text: string): string {
-	return stripControlChars(text).replace(/\s+/g, " ").trim();
-}
-
 function renderEvidence(evidence: Evidence): string {
 	if (evidence.kind === "completed-work") {
-		return `Owned completed Work “${oneLine(evidence.title)}” (/work/items/${oneLine(evidence.workItemId)})`;
+		return `Owned completed Work “${terminalLine(evidence.title)}” (/work/items/${terminalLine(evidence.workItemId)})`;
 	}
 	const facts = evidence.factCount === 1 ? "fact" : "facts";
-	return `Memory domain “${oneLine(evidence.domain)}”, ${oneLine(evidence.level)} (${evidence.factCount} ${facts})`;
+	return `Memory domain “${terminalLine(evidence.domain)}”, ${terminalLine(evidence.level)} (${evidence.factCount} ${facts})`;
 }
 
 export async function runMemoryExpertise(ctx: {
@@ -218,10 +214,10 @@ export async function runMemoryExpertise(ctx: {
 		);
 		if (ctx.json) console.log(JSON.stringify({ topic, matches }, null, 2));
 		else if (!matches.length)
-			console.log(`No expertise evidence found for “${oneLine(topic)}”.`);
+			console.log(`No expertise evidence found for “${terminalLine(topic)}”.`);
 		else {
 			for (const match of matches) {
-				console.log(`${oneLine(match.name)} (${match.kind})`);
+				console.log(`${terminalLine(match.name)} (${match.kind})`);
 				for (const evidence of match.evidence) {
 					console.log(`  - ${renderEvidence(evidence)}`);
 				}

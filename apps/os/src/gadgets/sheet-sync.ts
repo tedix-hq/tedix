@@ -1,3 +1,4 @@
+import { errorMessage as thrownMessage } from "@tedix/worker-kit/error-message";
 import { errorMessage } from "@/lib/orpc-error";
 import { showEditorSaveStatus } from "./editor-save-status";
 import { createOutputSync } from "../lib/output-sync";
@@ -64,9 +65,6 @@ export function createSheetSync(ctx: SyncContext) {
 	const readLatest = () => s.sync.latest(readSheet);
 	const evaluate = (content: Content) =>
 		bridge.call<Content>("sheet.evaluate", { content });
-
-	const text = (error: unknown) =>
-		error instanceof Error ? error.message : String(error);
 
 	const activeIsPivot = () => {
 		const workbook = state.draft?.workbook;
@@ -160,7 +158,7 @@ export function createSheetSync(ctx: SyncContext) {
 	/** True when the host says this person may no longer open the sheet. */
 	const denied = (error: unknown) =>
 		/denied|forbidden|not_permitted|slot_unbound|access unavailable|binding changed|does not match/i.test(
-			text(error),
+			thrownMessage(error),
 		);
 	/**
 	 * After a failed call, find out whether the sheet can still be opened. Only
@@ -224,7 +222,7 @@ export function createSheetSync(ctx: SyncContext) {
 		readSheet,
 		readLatest,
 		evaluate,
-		text,
+		text: thrownMessage,
 		canSave,
 		editable,
 		unsaved,

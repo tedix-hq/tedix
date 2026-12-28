@@ -20,9 +20,6 @@ export function readRetryAfter(result: CallToolResult): number | undefined {
 export const sleep = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export const errorMessage = (error: unknown) =>
-	error instanceof Error ? error.message : String(error);
-
 /** `promise`, or a rejection once `ms` pass; the timer is always cleared. */
 export async function withTimeout<T>(
 	promise: Promise<T>,

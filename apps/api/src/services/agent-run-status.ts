@@ -5,6 +5,7 @@
  * fact on its own machine, the run says so in `unknown` instead of guessing.
  */
 
+import { oneLine } from "@tedix/worker-kit/text";
 import type {
 	AgentRun,
 	AgentRunReason,
@@ -45,8 +46,7 @@ const UNKNOWN_LEASE =
 	"The platform does not record why a run stopped reporting.";
 
 function bounded(text: string, limit = DETAIL_LIMIT) {
-	const clean = text.replace(/\s+/g, " ").trim();
-	return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
+	return oneLine(text, limit);
 }
 
 function sender(stop: NonNullable<AgentRunRow["stop"]>) {

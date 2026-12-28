@@ -9,11 +9,11 @@ import {
 	contractInputSchema,
 	deriveToolSchema,
 } from "@/lib/webmcp/derive-schema";
+import { optionalString } from "@tedix/worker-kit/text";
 import type { OsApi } from "./work-webmcp-runtime";
 import {
 	clientOptions,
 	loadRuntime,
-	optionalString,
 	workItemDeepLink,
 } from "./work-webmcp-runtime";
 

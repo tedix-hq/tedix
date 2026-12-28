@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ActionReceipt } from "@tedix/api-contract/utils/action-receipt";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
@@ -169,14 +170,8 @@ function redact(value: JsonValue, key?: string, depth = 0): JsonValue {
 	return value;
 }
 
-async function sha256(value: unknown): Promise<string> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(stableStringify(value)),
-	);
-	return [...new Uint8Array(bytes)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+function sha256(value: unknown): Promise<string> {
+	return sha256Hex(stableStringify(value));
 }
 
 function unsignedEvent(event: AuditActionEvent) {

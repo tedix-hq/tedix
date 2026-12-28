@@ -1,12 +1,11 @@
-import { isUnsafePathSegment } from "@tedix/api-contract/schemas/adapter-bindings";
 import type {
 	BadgeVariant,
 	StockStatus,
 } from "@tedix/api-contract/schemas/common";
 import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
+import { getByPath, setByPath } from "@tedix/api-contract/utils/object-path";
 import type { McpAdapterConfig } from "@tedix/db/schema/adapters";
 import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
-import { getByPath } from "./mcp-path";
 import type { McpToolCallResult } from "./mcp-tool-call";
 
 export function normalizeMcpAdapterResult(
@@ -36,39 +35,6 @@ function parsePriceValue(value: unknown): number | null {
 	if (!match) return null;
 	const parsed = Number.parseFloat(match[0]);
 	return Number.isNaN(parsed) ? null : parsed;
-}
-
-function setByPath(
-	obj: Record<string, unknown>,
-	path: string,
-	value: unknown,
-): void {
-	if (!path || value === undefined || value === null) {
-		return;
-	}
-
-	const segments = path.split(".").filter(Boolean);
-	if (segments.some(isUnsafePathSegment)) return;
-	let current: Record<string, unknown> = obj;
-
-	for (let i = 0; i < segments.length - 1; i++) {
-		const segment = segments[i];
-		if (!segment) continue;
-
-		if (
-			!(segment in current) ||
-			current[segment] === null ||
-			typeof current[segment] !== "object"
-		) {
-			current[segment] = {};
-		}
-		current = current[segment] as Record<string, unknown>;
-	}
-
-	const lastSegment = segments[segments.length - 1];
-	if (lastSegment) {
-		current[lastSegment] = value;
-	}
 }
 
 export function mapMcpSearchResult(

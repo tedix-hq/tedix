@@ -1,3 +1,4 @@
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { structuredResultIdentity } from "@tedix/mcp-shared/result-identity";
 import {
 	McpClientManager,
@@ -52,7 +53,6 @@ import {
 import {
 	createRuntimeSyncHost,
 	ensureSynced,
-	withTimeout,
 	type RuntimeSyncHost,
 } from "./runtime-sync.js";
 import type {

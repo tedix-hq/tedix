@@ -1,8 +1,8 @@
 import type { getKernelRunForRecovery } from "@tedix/db/queries/kernel-do-storage";
 import type { SubmissionSettleOutcome } from "@tedix/db/queries/runtime-submissions/settlement";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/context";
-import { kernelErrorMessage } from "./kernel-execution";
 import {
 	loadKernelChildRunSummary,
 	type loadRuntimeSubmissionBridge,
@@ -257,7 +257,7 @@ export async function sweepReservedSubmissionLatches(
 	} catch (reservedSweepError) {
 		console.warn(
 			"[kernel] reserved-latch sweep failed",
-			kernelErrorMessage(reservedSweepError),
+			errorMessage(reservedSweepError),
 		);
 	}
 	return reservedSwept;

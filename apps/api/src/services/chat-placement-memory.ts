@@ -8,6 +8,7 @@
 
 import { createRouterClient } from "@orpc/server";
 import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";
+import { oneLine } from "@tedix/worker-kit/text";
 import type { BaseContext } from "../rpc/orpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
@@ -15,11 +16,6 @@ import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/intern
 export type ChatPlacementOutcome = "accepted" | "declined" | "manual";
 
 export const CHAT_PLACEMENT_DOMAIN = "chat-placement";
-
-function oneLine(text: string, limit: number) {
-	const clean = text.replace(/\s+/g, " ").trim();
-	return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
-}
 
 /** The sentence kept in memory; names and the tedi's reason only. */
 export function chatPlacementContent(input: {

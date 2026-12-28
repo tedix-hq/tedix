@@ -3,6 +3,7 @@ import {
 	webMcpContextUnavailable,
 	webMcpError,
 } from "@tedix/webmcp-core/model-context";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 
 /**
  * Shared execute-time failure mapping for every WebMCP tool module.
@@ -41,10 +42,6 @@ function isContextUnavailableError(error: unknown): boolean {
 	return typeof code === "string" && CONTEXT_UNAVAILABLE_CODES.has(code);
 }
 
-export function webMcpFailureMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Map a caught execute() failure to a WebMCP result. Domain-specific
  * classifications (e.g. CAS revision conflicts) run BEFORE this fallback in
@@ -52,7 +49,7 @@ export function webMcpFailureMessage(error: unknown): string {
  */
 export function toWebMcpFailure(error: unknown): WebMcpToolResult {
 	if (isContextUnavailableError(error)) {
-		return webMcpContextUnavailable(webMcpFailureMessage(error));
+		return webMcpContextUnavailable(errorMessage(error));
 	}
-	return webMcpError(webMcpFailureMessage(error));
+	return webMcpError(errorMessage(error));
 }

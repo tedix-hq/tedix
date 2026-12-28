@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import type { ApiClient } from "../lib/api-client";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { foregroundResponseReady } from "../foreground-response";
@@ -364,23 +365,6 @@ export async function fetchSkillListWithBudget<T>(
 		recordSkillSummaryFailure();
 		throw error;
 	}
-}
-
-function withTimeout<T>(
-	promise: Promise<T>,
-	timeoutMs: number,
-	label: string,
-): Promise<T> {
-	let timeout: ReturnType<typeof setTimeout> | undefined;
-	const timeoutPromise = new Promise<never>((_, reject) => {
-		timeout = setTimeout(() => {
-			reject(new Error(`${label} timed out after ${timeoutMs}ms`));
-		}, timeoutMs);
-	});
-
-	return Promise.race([promise, timeoutPromise]).finally(() => {
-		if (timeout) clearTimeout(timeout);
-	});
 }
 
 export async function mapWithConcurrency<T, R>(

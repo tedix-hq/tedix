@@ -23,10 +23,11 @@ import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { sanitizeUntrustedValue } from "@tedix/mcp-shared/content-sanitize";
 import { McpTaskError, type McpTaskState } from "@tedix/mcp-shared/tasks";
+import { optionalString } from "@tedix/worker-kit/text";
 import { redactByPaths } from "./handlers/path-utils";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { upstreamTaskCallTarget } from "./upstream-task-call";
-import { stringField, taskStatus } from "./upstream-task-ids";
+import { taskStatus } from "./upstream-task-ids";
 import {
 	readUpstreamTaskRoute,
 	UPSTREAM_TASK_POLL_INTERVAL_MS,
@@ -78,7 +79,8 @@ export function upstreamTaskResultToState(
 			? result.task
 			: result;
 	const status = taskStatus(record.status);
-	const createdAt = stringField(record.createdAt) ?? new Date().toISOString();
+	const createdAt =
+		optionalString(record.createdAt) ?? new Date().toISOString();
 	const ttl =
 		record.ttlMs === null || typeof record.ttlMs === "number"
 			? (record.ttlMs as number | null)
@@ -89,7 +91,7 @@ export function upstreamTaskResultToState(
 		taskId,
 		status,
 		createdAt,
-		lastUpdatedAt: stringField(record.lastUpdatedAt) ?? createdAt,
+		lastUpdatedAt: optionalString(record.lastUpdatedAt) ?? createdAt,
 		ttlMs: ttl !== null && Number.isFinite(ttl) && ttl >= 0 ? ttl : null,
 	};
 	if (typeof record.statusMessage === "string") {

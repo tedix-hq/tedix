@@ -12,7 +12,6 @@ import {
 	nowIso,
 	predictAgentRunId,
 	stringFromPayload,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
@@ -25,6 +24,7 @@ import {
 	withOriginalDelegationRequest,
 } from "../kernel/delegation-request";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import {
 	MAX_DELEGATION_RETRIES,
 	delegationSessionKeyForDispatch,

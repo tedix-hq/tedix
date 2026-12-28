@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	FOLLOW_UNTIL_ARGUMENT,
 	FollowUntilSchema,
@@ -31,14 +32,8 @@ export type ProviderAdapter = {
 	) => Promise<void>;
 };
 export type ProviderFetch = typeof fetch;
-export async function callbackTokenHash(token: string) {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(token),
-	);
-	return [...new Uint8Array(bytes)]
-		.map((x) => x.toString(16).padStart(2, "0"))
-		.join("");
+export function callbackTokenHash(token: string): Promise<string> {
+	return sha256Hex(token);
 }
 export function constantEqual(a: string, b: string) {
 	let mismatch = a.length ^ b.length;

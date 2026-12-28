@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export const CANDIDATE_GIT_LIMITS = {
 	trees: 64,
 	treeEntries: 1024,
@@ -9,8 +11,6 @@ export const CANDIDATE_GIT_LIMITS = {
 	packBytes: 2 * 1024 * 1024,
 	totalMs: 30_000,
 } as const;
-
-const encoder = new TextEncoder();
 
 export class CandidateGitError extends Error {
 	constructor(readonly reason: string) {
@@ -79,14 +79,8 @@ export async function until<T>(promise: Promise<T>, at: number): Promise<T> {
 	}
 }
 
-export async function digest(text: string) {
-	return [
-		...new Uint8Array(
-			await crypto.subtle.digest("SHA-256", encoder.encode(text)),
-		),
-	]
-		.map((n) => n.toString(16).padStart(2, "0"))
-		.join("");
+export function digest(text: string): Promise<string> {
+	return sha256Hex(text);
 }
 
 export function validateRecipe(recipe: CandidateCommitRecipe) {

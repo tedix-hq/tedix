@@ -1,12 +1,13 @@
 import type { BaseContext } from "../../orpc";
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
 import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { updateKernelRuntimeEventMetadata } from "@tedix/db/queries/kernel-runtime-events/writes";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import type { KernelTurnWorkResult } from "../kernel/turn-work";
-import { errorMessage, recordOrNull } from "../kernel/runtime-shared";
+import { errorMessage } from "../kernel/runtime-shared";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import { toJsonRecord } from "@tedix/db/utils/json";
 
@@ -15,7 +16,7 @@ export function routerVersionFromKernelRunMetadata(
 ): string | null {
 	const topLevel = metadata?.routerVersion;
 	if (typeof topLevel === "string" && topLevel) return topLevel;
-	const route = recordOrNull(metadata?.kernelRoute);
+	const route = asRecord(metadata?.kernelRoute);
 	const nested = route?.routerVersion;
 	return typeof nested === "string" && nested ? nested : null;
 }
@@ -24,8 +25,8 @@ export function stampKernelHarnessMetadata(
 	metadata: Record<string, unknown> | null,
 	version: HarnessSubjectVersion,
 ): Record<string, unknown> {
-	const bodyExecutionResult = recordOrNull(metadata?.bodyExecutionResult);
-	const structuredResult = recordOrNull(bodyExecutionResult?.structuredResult);
+	const bodyExecutionResult = asRecord(metadata?.bodyExecutionResult);
+	const structuredResult = asRecord(bodyExecutionResult?.structuredResult);
 	const harnessStamp = {
 		harnessVersionId: version.id,
 		harnessSubjectKind: version.subjectKind,
@@ -58,7 +59,7 @@ export async function ensureKernelHarnessStampOnResult(
 	context: BaseContext,
 	result: KernelTurnWorkResult,
 ): Promise<KernelTurnWorkResult> {
-	const resultMetadata = recordOrNull(result.run.metadata);
+	const resultMetadata = asRecord(result.run.metadata);
 	if (typeof resultMetadata?.harnessVersionId === "string") return result;
 	const routerVersion = routerVersionFromKernelRunMetadata(resultMetadata);
 	if (!routerVersion) return result;
@@ -80,7 +81,7 @@ export async function ensureKernelHarnessStampOnResult(
 			id: result.run.id,
 			organizationId: result.run.organizationId,
 		});
-		const currentRunMetadata = recordOrNull(currentRun?.metadata);
+		const currentRunMetadata = asRecord(currentRun?.metadata);
 		const stampedRunMetadata = stampKernelHarnessMetadata(
 			currentRunMetadata
 				? {
@@ -108,7 +109,7 @@ export async function ensureKernelHarnessStampOnResult(
 				{ organizationId: result.run.organizationId },
 				event.id,
 				{
-					...recordOrNull(event.runtimeMetadata),
+					...asRecord(event.runtimeMetadata),
 					harnessVersionId: version.id,
 					harnessSubjectKind: version.subjectKind,
 					harnessSubjectId: version.subjectId,
@@ -124,13 +125,13 @@ export async function ensureKernelHarnessStampOnResult(
 			externalId: result.run.id,
 		};
 		const stampedRuntimeMetadata = {
-			...recordOrNull(runRuntime.metadata),
+			...asRecord(runRuntime.metadata),
 			harnessVersionId: version.id,
 			harnessSubjectKind: version.subjectKind,
 			harnessSubjectId: version.subjectId,
 		};
 		const assistantRuntimeMetadata = {
-			...recordOrNull(assistantRuntime.metadata),
+			...asRecord(assistantRuntime.metadata),
 			harnessVersionId: version.id,
 			harnessSubjectKind: version.subjectKind,
 			harnessSubjectId: version.subjectId,

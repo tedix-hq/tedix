@@ -32,10 +32,6 @@ export function abortIfStaleCode(
 	ctx.abort(`kernel code-update: ${ownVersionId} -> ${callerVersionId}`);
 }
 
-export function kernelErrorMessage(value: unknown): string {
-	return value instanceof Error ? value.message : String(value);
-}
-
 export function withStore<T>(
 	env: CloudflareEnv,
 	ctx: Pick<DurableObjectState, "waitUntil">,

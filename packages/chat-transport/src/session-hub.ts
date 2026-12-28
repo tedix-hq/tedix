@@ -24,6 +24,8 @@
  * is the machine's existing 1s→30s ladder.
  */
 
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
+
 export interface CapnConnection {
 	ping(): Promise<void>;
 	onRpcBroken?(callback: (error: unknown) => void): void;
@@ -78,26 +80,6 @@ export type SessionHubOptions<T extends CapnConnection> = {
 export const CAPN_CONNECT_TIMEOUT_MS = 10_000;
 export const CAPN_WAKE_PROBE_TIMEOUT_MS = 10_000;
 export const CAPN_WAKE_PROBE_MIN_IDLE_MS = 15_000;
-
-function withTimeout<T>(
-	promise: Promise<T>,
-	timeoutMs: number,
-	operation = "probe",
-): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const timeout = new Promise<never>((_, reject) => {
-		timer = setTimeout(
-			() =>
-				reject(
-					new Error(`Cap'n Web ${operation} timed out after ${timeoutMs}ms`),
-				),
-			timeoutMs,
-		);
-	});
-	return Promise.race([promise, timeout]).finally(() => {
-		if (timer !== undefined) clearTimeout(timer);
-	});
-}
 
 function disposeQuietly(stub: unknown): void {
 	if (
@@ -197,7 +179,7 @@ export function createSessionHub<T extends CapnConnection>(
 		pending = withTimeout(
 			Promise.race([attempt, canceled]),
 			options.connectTimeoutMs ?? CAPN_CONNECT_TIMEOUT_MS,
-			"connect",
+			"Cap'n Web connect",
 		)
 			.catch((error: unknown) => {
 				// Invalidate timed-out dials so their late sockets cannot become live.
@@ -223,6 +205,7 @@ export function createSessionHub<T extends CapnConnection>(
 			probeInFlight = withTimeout(
 				Promise.resolve(target.ping()),
 				options.probeTimeoutMs ?? CAPN_WAKE_PROBE_TIMEOUT_MS,
+				"Cap'n Web probe",
 			)
 				.then(() => {
 					if (root === target && generation === targetGeneration) {

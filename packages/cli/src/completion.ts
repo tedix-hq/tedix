@@ -1,3 +1,4 @@
+import { oneLine } from "@tedix/worker-kit/text";
 import { commandInventory } from "./command-help";
 import { findTopLevelCommand } from "./command-registry";
 import { commandOptionNames, GLOBAL_OPTIONS } from "./option-definitions";
@@ -46,10 +47,6 @@ function singleQuoted(text: string): string {
 
 function fishQuoted(text: string): string {
 	return `'${text.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-}
-
-function oneLine(text: string): string {
-	return text.replace(/\s+/g, " ").trim();
 }
 
 const HEADER = (shell: CompletionShell) =>

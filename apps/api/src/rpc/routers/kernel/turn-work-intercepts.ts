@@ -11,13 +11,6 @@ import { readPendingWorkflowHint } from "@tedix/db/queries/kernel-run-lookups";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { WorkflowDispatchResult } from "./workflow-confirm";
 
-export function recordOrNull(value: unknown): Record<string, unknown> | null {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return null;
-	}
-	return value as Record<string, unknown>;
-}
-
 /**
  * Settle a turn that an intercept answered without the route planner: one
  * guarded run patch, the assistant message, and the terminal event.

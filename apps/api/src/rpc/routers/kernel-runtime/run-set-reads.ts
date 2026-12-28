@@ -10,7 +10,6 @@ import {
 	errorMessage,
 	isActiveHomeRunStatus,
 	resolveOrganizationId,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
@@ -24,6 +23,7 @@ import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { authed } from "./policy-normalization";
 import { readOrgGovernancePolicy } from "./governance-policy";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { homeDelegationApprovalExpiresAt } from "../../../kernel/progress-ledger";
 import { emptyKernelRunSet } from "./kernel-conversation-filters";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";

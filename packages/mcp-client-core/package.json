@@ -26,6 +26,7 @@
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/mcp-shared": "workspace:*",
 		"@tedix/ssrf-guard": "workspace:*",
+		"@tedix/worker-kit": "workspace:*",
 		"yaml": "^2.9.1"
 	},
 	"devDependencies": {

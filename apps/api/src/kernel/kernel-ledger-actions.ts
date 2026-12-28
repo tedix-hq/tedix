@@ -1,8 +1,8 @@
 /** Status-guarded ledger actions and delegation-parent backstops. */
-import { kernelErrorMessage } from "./kernel-execution";
 import type { BaseContext } from "../rpc/context";
 import { KERNEL_RUNTIME_BACKEND } from "./kernel-runtime-backend";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	loadRuntimeSubmissionBridge,
 	loadKernelHomePlan,
@@ -60,7 +60,7 @@ export async function reconcileStaleDelegationParents(
 	} catch (error) {
 		console.warn(
 			"[kernel] delegation-parent reconcile failed",
-			kernelErrorMessage(error),
+			errorMessage(error),
 		);
 	}
 }
@@ -102,7 +102,7 @@ export async function reconcileUnrelayedDelegations(
 	} catch (error) {
 		console.warn(
 			"[kernel] unrelayed-delegation reconcile failed",
-			kernelErrorMessage(error),
+			errorMessage(error),
 		);
 	}
 }
@@ -208,7 +208,7 @@ export async function applyLedgerAction(
 			console.warn(
 				"[kernel] reconciliation event insert failed",
 				action.runId,
-				kernelErrorMessage(error),
+				errorMessage(error),
 			);
 		}
 		console.warn(
@@ -222,7 +222,7 @@ export async function applyLedgerAction(
 		console.warn(
 			"[kernel] reconciliation action failed",
 			action.runId,
-			kernelErrorMessage(error),
+			errorMessage(error),
 		);
 		return false;
 	}

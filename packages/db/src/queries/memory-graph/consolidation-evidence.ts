@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { oneLine } from "@tedix/worker-kit/text";
 
 import type { DbQueryClient } from "../../query-client";
 import type { MemoryFact } from "../../schema/memory-facts";
@@ -7,7 +8,6 @@ import { prefixedColumns } from "../../utils/select";
 import {
 	consolidationDigest,
 	consolidationStatement,
-	normalizeEvidenceText,
 	readConsolidation,
 } from "./consolidation-format";
 import { observationSql, rawSources } from "./consolidation-sources";
@@ -126,7 +126,7 @@ export async function filterConsolidatedEvidence<
 					source.visibility === meta.scope.visibility &&
 					source.memoryScope === meta.scope.memoryScope &&
 					hashes.get(source.id) === meta.sourceHashes[source.id] &&
-					normalizeEvidenceText(source.content).includes(citation.quote)
+					oneLine(source.content).includes(citation.quote)
 				);
 			})
 		);

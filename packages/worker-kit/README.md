@@ -27,9 +27,60 @@ owns transport-edge mechanics, not application policy:
   for an `Error`, `String(error)` otherwise. Variants that walk `cause` or
   substitute fallback text stay with their callers. Record guards
   (`isRecord`, `asRecord`) live in `@tedix/api-contract/utils/is-record`.
+- `@tedix/worker-kit/text` — `oneLine(text, limit?)`, `optionalString(value)`
+  (non-empty, unchanged) and `trimmedString(value)`.
+- `@tedix/worker-kit/with-timeout` — `withTimeout(promise, ms, label)` rejects
+  with "<label> timed out after <ms>ms".
 
 Import these subpaths directly; the package has no root barrel. `package.json`
 `exports` holds the full list.
+
+## Same name, different behavior
+
+Path reads and writes shared by adapters live in
+`@tedix/api-contract/utils/object-path`, and the skill address in
+`@tedix/api-contract/utils/skill-slug`. These helpers keep their own version on
+purpose. Do not merge them into the shared one:
+
+| Helper         | Where                                          | Why it differs                                                                 |
+| -------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| `getByPath`    | `apps/mcp` `path-utils`                        | Brackets are part of the key, and a number can name an object field.           |
+| `setByPath`    | `apps/api` `custom-adapter-paths`              | Understands `[0]` and creates arrays.                                          |
+| `setByPath`    | `apps/mcp` `path-utils`                        | Writes `null` and `undefined`, which the shared one skips.                     |
+| `setByPath`    | `api-contract` `adapter-bindings`              | Throws on an unsafe path, so a bad secret binding is never ignored.            |
+| `oneLine`      | `apps/api` `workspace-schedules`               | Keeps only the first non-empty line, and returns `null` for none.              |
+| `oneLine`      | `apps/os` `machine-activity`                   | Cleans machine output before joining lines.                                    |
+| `oneLine`      | `apps/workspace-do` `web-extraction`           | Decodes HTML entities first.                                                   |
+| `oneLine`      | `api-contract` `office-file-blocks`            | Joins line breaks only; spacing inside a line is document content.             |
+| `oneLine`      | `packages/cli` `agent-status-text`             | Turns control characters into spaces and trims before "…".                     |
+| `slugify`      | `apps/api` `utils/app`                         | Punctuation becomes a dash; saved app and tedi addresses use it.               |
+| `slugify`      | `apps/cms` `blog-generation-model`             | Turns accented letters into plain ones and allows 80 characters.               |
+| `stringField`  | `apps/api` `delegation-request`                | Reads a key, refuses blank text and keeps the original spacing.                |
+| `stringField`  | `apps/api` `app-reference-maintenance-entries` | Reads a key from a typed entry and returns `null`.                             |
+| `stringField`  | `apps/api` `graph-canonical-mapping`           | Throws when a required graph field is missing.                                 |
+| `stringField`  | `apps/tedi-runtime` `durable-codemode`         | Throws, and limits the length.                                                 |
+| `stringField`  | `packages/db` `aggregate-app-links`            | Reads a key from an unknown value and returns `undefined`.                     |
+| `stringField`  | `apps/cms` templates                           | Templates are copied into customer sites and cannot import workspace packages. |
+| `errorMessage` | `apps/api` `kernel/runtime-shared`             | Joins the whole `cause` chain; retry checks read it.                           |
+| `errorMessage` | `apps/api` `mcp-client-connect`                | Adds the HTTP status or timeout from the MCP SDK.                              |
+| `errorMessage` | `apps/os` `orpc-error`, `apps/cms` scripts     | Falls back to the caller's sentence.                                           |
+| `errorMessage` | `apps/tedi-runtime` `billing-policy-denial`    | Never throws, whatever was thrown.                                             |
+| `errorMessage` | `mcp-shared` `task-polling`, `apps/widget`     | An unknown (`mcp-shared`) or empty (`widget`) value gives empty text.          |
+| `withTimeout`  | `apps/tedi-runtime` `with-timeout`             | Rejects with `TimeoutError`; callers and failure labels test for it.           |
+| `withTimeout`  | `apps/api` `retention-summary`                 | Resolves to "timeout", so a slow step is a result and not a failure.           |
+| `withTimeout`  | `apps/api` `decision-graph-reads`              | Aborts the read through its signal.                                            |
+| `withTimeout`  | `packages/cli` `command-helpers`               | The label is the whole message, and it can run a clean-up.                     |
+| `withTimeout`  | `apps/mcp` `gateway-call-utils`                | Fixed message for a change-record write.                                       |
+| `decodeText`   | `apps/mcp` `secret-egress-files`               | Returns `null` for binary bytes, so they are not scanned as text.              |
+| `decodeText`   | `apps/tedi-runtime` `search-replace`           | Vendored Cloudflare code, kept as published.                                   |
+| `decodeText`   | `apps/workspace-do` `web`                      | Follows the page's charset header.                                             |
+| `decodeText`   | `api-contract` `office-xml`                    | Reads UTF-16 and older single-byte exports.                                    |
+| `sha256`       | `apps/api` `tool-schema-projection`            | Synchronous Node hash; thousands of small values are hashed per run.           |
+| `sha256`       | `apps/api` `opensearch-audit-sink`             | Hashes the sorted JSON of a value through `sha256Hex`.                         |
+| `sha256`       | `apps/docs` `authoring`                        | Returns the hash already in the file evidence.                                 |
+| `sha256`       | repository and CLI scripts                     | Synchronous hash of a file or bytes.                                           |
+| `sha256`       | `apps/session-broker` test                     | Builds the `sha256-` base64url form the broker receives.                       |
+| `sha256Hex`    | `agent-governance` `hash`                      | A public package with no workspace dependencies.                               |
 
 ## Logger (`@tedix/worker-kit/logger`)
 

@@ -2,6 +2,7 @@ import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-sch
 import { skillScheduleFiresDaily } from "@tedix/api-contract/utils/cron-schedule";
 import { eq } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 import type { FactoryRunContext } from "../factories/build-state";
 import type { DbClient } from "../../client";
 import { appTools } from "../../schema-pg/tables/apps";
@@ -22,17 +23,6 @@ import {
 	walkAst,
 } from "./workflow-ast";
 import { validateWorkflowSource } from "./workflow-source-validation";
-
-export function slugify(title: string): string {
-	return title
-		.toLowerCase()
-		.replace(/[^a-z0-9\s-]/g, "")
-		.replace(/\s+/g, "-")
-		.replace(/-+/g, "-")
-		.replace(/^-|-$/g, "")
-		.slice(0, 64)
-		.replace(/-$/, "");
-}
 
 // ============================================================================
 // Skill Validation + Tool Slug Resolution
@@ -99,7 +89,7 @@ export async function validateSkillInput(
 
 	// INVALID_NAME — slug derived from title must match pattern
 	if (title) {
-		const slug = slugify(title);
+		const slug = skillSlug(title);
 		if (!slug || slug.length < 1 || slug.length > 64 || !SLUG_RE.test(slug)) {
 			errors.push({
 				code: "INVALID_NAME",

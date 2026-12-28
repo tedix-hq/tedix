@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { buildDelegationFailureEnvelope } from "./delegation-failure-envelope";
 import { buildInternalServiceBindingContext } from "./internal-service-binding-context";
 import {
@@ -6,7 +7,6 @@ import {
 	homeRunProgress,
 	isRemoteD1TransportError,
 	resolveOrganizationId,
-	withTimeout,
 } from "./runtime-shared";
 
 describe("withTimeout", () => {

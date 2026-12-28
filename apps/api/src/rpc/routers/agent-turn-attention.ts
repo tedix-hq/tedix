@@ -21,6 +21,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
+import { oneLine } from "@tedix/worker-kit/text";
 
 import {
 	cleanNeed,
@@ -55,11 +56,6 @@ const readOs = os.use(withAuth).use(AUTHZ.messagingRead);
 
 export const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";
 export const PROMPT_TEXT_LIMIT = 8_000;
-
-export function oneLine(value: string, limit: number): string {
-	const flat = value.replace(/\s+/g, " ").trim();
-	return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
-}
 
 async function judgeAsk(
 	env: BaseContext["env"],

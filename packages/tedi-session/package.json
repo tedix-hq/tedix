@@ -21,6 +21,7 @@
 	"dependencies": {
 		"@tedix/context-core": "workspace:*",
 		"@tedix/db": "workspace:*",
+		"@tedix/worker-kit": "workspace:*",
 		"drizzle-orm": "catalog:"
 	},
 	"devDependencies": {

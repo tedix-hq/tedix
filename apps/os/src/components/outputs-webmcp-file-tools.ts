@@ -12,7 +12,6 @@ import {
 	loadRuntime,
 	MAX_PATCH_OPS,
 	MISSING_EXPECTED_REVISION,
-	optionalString,
 	outputDeepLink,
 	requiredRevision,
 	revisionWriteError,
@@ -24,6 +23,7 @@ import {
 	contractInputSchema,
 	deriveToolSchema,
 } from "@/lib/webmcp/derive-schema";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const DEFAULT_LIST_LIMIT = 25;
 const MAX_LIST_LIMIT = 50;

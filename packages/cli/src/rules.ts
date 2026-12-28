@@ -9,7 +9,7 @@ import {
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
-import { stripControlChars } from "./terminal";
+import { stripControlChars, terminalLine } from "./terminal";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
 
@@ -61,13 +61,8 @@ const clean = (value: string | null | undefined) =>
 
 const PREVIEW_CHARS = 80;
 
-function oneLine(text: string, max: number): string {
-	const flat = clean(text).replace(/\s+/g, " ").trim();
-	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
-
 export function formatRuleLine(rule: Rule): string {
-	return `${rule.id}  ${rule.state}  ${rule.origin}  ${rule.scope}  r${rule.revision}  ${oneLine(rule.text, PREVIEW_CHARS)}`;
+	return `${rule.id}  ${rule.state}  ${rule.origin}  ${rule.scope}  r${rule.revision}  ${terminalLine(rule.text, PREVIEW_CHARS)}`;
 }
 
 export function formatRuleList(
@@ -89,8 +84,8 @@ export function formatRule(rule: Rule): string[] {
 	if (rule.reviewStatus) lines.push(`  review: ${clean(rule.reviewStatus)}`);
 	if (rule.createdAt) lines.push(`  created: ${rule.createdAt}`);
 	if (rule.updatedAt) lines.push(`  updated: ${rule.updatedAt}`);
-	if (rule.reason) lines.push(`  reason: ${oneLine(rule.reason, 400)}`);
-	if (rule.source) lines.push(`  source: ${oneLine(rule.source, 400)}`);
+	if (rule.reason) lines.push(`  reason: ${terminalLine(rule.reason, 400)}`);
+	if (rule.source) lines.push(`  source: ${terminalLine(rule.source, 400)}`);
 	lines.push(
 		"  text:",
 		...clean(rule.text)

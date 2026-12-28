@@ -1,8 +1,8 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { enqueueKernelChildWake } from "@tedix/db/queries/cognitive-runtime";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
-import { withTimeout } from "../kernel/runtime-shared";
 import { nowIso } from "./events-policy";
 
 const DIRECT_NOTIFICATION_TIMEOUT_MS = 1_000;

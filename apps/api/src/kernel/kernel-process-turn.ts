@@ -1,9 +1,9 @@
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	abortIfStaleCode,
 	KERNEL_ASYNC_DISPATCH_MARKER,
 	type KernelAsyncDispatch,
 	KERNEL_TURN_WATCHDOG_SECONDS,
-	kernelErrorMessage,
 	withStore,
 } from "./kernel-execution";
 import { heldInboxWakeChildRunIds } from "./kernel-inbox-wake";
@@ -257,7 +257,7 @@ export const kernelTurn = {
 		} catch (error) {
 			console.warn(
 				"[kernel] stall-watchdog arm failed (turn proceeds; reconcile is the fallback)",
-				kernelErrorMessage(error),
+				errorMessage(error),
 			);
 			return undefined;
 		}
@@ -279,7 +279,7 @@ export const kernelTurn = {
 		} catch (error) {
 			console.warn(
 				"[kernel] history checkpoint read failed (full replay this turn)",
-				kernelErrorMessage(error),
+				errorMessage(error),
 			);
 			return null;
 		}
@@ -299,7 +299,7 @@ export const kernelTurn = {
 		} catch (error) {
 			console.warn(
 				"[kernel] history checkpoint store failed (next turn refolds)",
-				kernelErrorMessage(error),
+				errorMessage(error),
 			);
 		}
 	},
@@ -320,7 +320,7 @@ export const kernelTurn = {
 		} catch (error) {
 			console.warn(
 				"[kernel] inventory snapshot read failed (new snapshot this turn)",
-				kernelErrorMessage(error),
+				errorMessage(error),
 			);
 			return null;
 		}
@@ -339,7 +339,7 @@ export const kernelTurn = {
 		} catch (error) {
 			console.warn(
 				"[kernel] inventory snapshot store failed (next turn retakes it)",
-				kernelErrorMessage(error),
+				errorMessage(error),
 			);
 		}
 	},
@@ -472,7 +472,7 @@ export const kernelTurn = {
 					} catch (error) {
 						console.warn(
 							"[inboxWake] receipt acknowledgement failed",
-							kernelErrorMessage(error),
+							errorMessage(error),
 						);
 					}
 				}
@@ -507,7 +507,7 @@ export const kernelTurn = {
 				} catch (error) {
 					console.warn(
 						"[kernel] recovery wake registration failed",
-						kernelErrorMessage(error),
+						errorMessage(error),
 					);
 				}
 				await endTurn(false);

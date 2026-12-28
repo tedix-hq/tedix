@@ -1,8 +1,8 @@
 /** Stale-submission safety net for the scheduled reconciliation sweep. */
-import { kernelErrorMessage } from "./kernel-execution";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/context";
 import { injectAgentMessage } from "@tedix/provisioning";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	decideKernelRedrive,
 	decideKernelSubmissionRecovery,
@@ -448,7 +448,7 @@ export async function reconcileStaleSubmissions(
 	} catch (error) {
 		console.warn(
 			"[kernel] stale-submission reconcile failed",
-			kernelErrorMessage(error),
+			errorMessage(error),
 		);
 	}
 }

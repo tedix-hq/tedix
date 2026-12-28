@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -20,14 +21,8 @@ export interface OsGadgetCodeFiles {
 }
 
 /** Hex SHA-256 of the files text as UTF-8; the blob's key. */
-export async function osGadgetCodeSha256(files: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(files),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+export function osGadgetCodeSha256(files: string): Promise<string> {
+	return sha256Hex(files);
 }
 
 export interface OsGadgetCodeBlobParams extends OsGadgetCodeFiles {

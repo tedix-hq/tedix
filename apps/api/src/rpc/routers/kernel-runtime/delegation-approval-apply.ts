@@ -15,11 +15,11 @@ import {
 	nowIso,
 	predictAgentRunId,
 	stringFromPayload,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { kernelDelegateRunner } from "./delegation-runners";
 import {
 	prepareDelegationApprovalAdmission,

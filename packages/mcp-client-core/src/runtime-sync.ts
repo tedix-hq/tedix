@@ -1,3 +1,4 @@
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import type { McpClientManager } from "./client-manager.js";
 import type {
 	AssignedMcpServer,
@@ -70,28 +71,6 @@ export function createRuntimeSyncHost(
 		lastSyncFailureMessage: null,
 		syncInFlight: null,
 	};
-}
-
-export async function withTimeout<T>(
-	promise: Promise<T>,
-	ms: number,
-	label: string,
-): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | null = null;
-	try {
-		return await Promise.race([
-			promise,
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new Error(`${label} timed out after ${ms}ms`)),
-					ms,
-				);
-			}),
-		]);
-	} finally {
-		if (timer) clearTimeout(timer);
-		promise.catch(() => {});
-	}
 }
 
 export async function ensureSynced(

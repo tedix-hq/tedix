@@ -35,6 +35,7 @@
 		"test:run": "vp test run"
 	},
 	"dependencies": {
+		"@tedix/worker-kit": "workspace:*",
 		"capnweb": "^0.13.1"
 	},
 	"devDependencies": {

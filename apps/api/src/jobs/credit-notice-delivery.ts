@@ -26,6 +26,7 @@ import {
 	markCreditNoticeDeliverySent,
 } from "@tedix/db/queries/billing/credit-notice-deliveries";
 import { planCreditNoticeDeliveries } from "@tedix/db/queries/billing/credit-notice-delivery-plan";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import { sendTransactionalEmail } from "../lib/email";
 
 const BATCH_SIZE = 100;
@@ -89,10 +90,6 @@ function retryAt(attemptCount: number, nowMs: number): string {
 		60_000 * 2 ** Math.min(attemptCount, 10),
 	);
 	return new Date(nowMs + delayMs).toISOString();
-}
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
 }
 
 async function deliver(

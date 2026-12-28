@@ -17,7 +17,6 @@ import {
 	offsetIso,
 	predictAgentRunId,
 	stringFromPayload,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
@@ -26,6 +25,7 @@ import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatc
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { kernelDelegateRunner } from "./delegation-runners";
 import { readKernelUserMessageContent } from "./run-reads-streams";
 import { internalDelegationContext } from "./delegation-context";

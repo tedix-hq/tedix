@@ -17,7 +17,6 @@ import {
 	loadRuntime,
 	MISSING_EXPECTED_REVISION,
 	nonNegativeInt,
-	optionalString,
 	outputDeepLink,
 	requiredRevision,
 	revisionWriteError,
@@ -27,6 +26,7 @@ import {
 	contractInputSchema,
 	deriveToolSchema,
 } from "@/lib/webmcp/derive-schema";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const SET_SHEET_RANGE_SCHEMA = deriveToolSchema(
 	contractInputSchema(outputsContract.setSheetRange),

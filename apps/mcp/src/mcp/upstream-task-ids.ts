@@ -1,5 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { McpTaskStatus } from "@tedix/mcp-shared/tasks";
+import { optionalString } from "@tedix/worker-kit/text";
 import type { CallerIdentity } from "./caller-identity";
 
 export const UPSTREAM_TASK_PREFIX = "upstream-";
@@ -25,10 +26,6 @@ export function taskStatus(value: unknown): McpTaskStatus {
 	return typeof value === "string" && MCP_TASK_STATUSES.has(value)
 		? (value as McpTaskStatus)
 		: "working";
-}
-
-export function stringField(value: unknown): string | undefined {
-	return typeof value === "string" && value ? value : undefined;
 }
 
 /** A task the upstream created for a `tools/call`, in either wire dialect. */
@@ -60,14 +57,14 @@ export function readUpstreamCreateTaskResult(
 		return {
 			taskId: result.taskId,
 			status: taskStatus(result.status),
-			createdAt: stringField(result.createdAt),
-			lastUpdatedAt: stringField(result.lastUpdatedAt),
+			createdAt: optionalString(result.createdAt),
+			lastUpdatedAt: optionalString(result.lastUpdatedAt),
 			ttlMs: typeof result.ttlMs === "number" ? result.ttlMs : null,
 			pollIntervalMs:
 				typeof result.pollIntervalMs === "number"
 					? result.pollIntervalMs
 					: undefined,
-			statusMessage: stringField(result.statusMessage),
+			statusMessage: optionalString(result.statusMessage),
 		};
 	}
 	const task = isRecord(result.task) ? result.task : null;
@@ -75,12 +72,12 @@ export function readUpstreamCreateTaskResult(
 		return {
 			taskId: task.taskId,
 			status: taskStatus(task.status),
-			createdAt: stringField(task.createdAt),
-			lastUpdatedAt: stringField(task.lastUpdatedAt),
+			createdAt: optionalString(task.createdAt),
+			lastUpdatedAt: optionalString(task.lastUpdatedAt),
 			ttlMs: typeof task.ttl === "number" ? task.ttl : null,
 			pollIntervalMs:
 				typeof task.pollInterval === "number" ? task.pollInterval : undefined,
-			statusMessage: stringField(task.statusMessage),
+			statusMessage: optionalString(task.statusMessage),
 		};
 	}
 	return null;

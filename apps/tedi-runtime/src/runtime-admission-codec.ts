@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { createHash } from "node:crypto";
 
 export function fail(message: string): never {
@@ -27,13 +28,8 @@ export function canonical(value: unknown): string {
 	}
 	return JSON.stringify(normalize(value));
 }
-export async function digest(value: string): Promise<string> {
-	return Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-		),
-		(b) => b.toString(16).padStart(2, "0"),
-	).join("");
+export function digest(value: string): Promise<string> {
+	return sha256Hex(value);
 }
 export function parse(value: string): Record<string, unknown> {
 	try {

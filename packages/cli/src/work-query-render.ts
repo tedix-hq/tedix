@@ -6,7 +6,7 @@ import {
 import { WorkWaitResultSchema } from "@tedix/api-contract/schemas/work-wait";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { z } from "zod";
-import { stripControlChars } from "./terminal";
+import { stripControlChars, terminalLine } from "./terminal";
 import type { WorkContext } from "./work";
 import { truncate } from "./work-format";
 import { quoteArgument } from "./work-ledger-queries";
@@ -19,10 +19,6 @@ function workCommand(ctx: WorkContext, command: string): string {
 		? ` --organization ${quoteArgument(ctx.organizationSelector)}`
 		: "";
 	return `tedix${profile}${organization} work ${command}`;
-}
-
-function singleLine(text: string): string {
-	return stripControlChars(text).replace(/\s+/g, " ").trim();
 }
 
 const readinessNextStep = {
@@ -61,7 +57,7 @@ export function renderWorkReadiness(
 	}
 	console.log("Not ready to start.");
 	for (const { code, detail } of readiness.reasons) {
-		console.log(`- ${singleLine(detail)}`);
+		console.log(`- ${terminalLine(detail)}`);
 		let step = readinessNextStep[code];
 		if (code === "budget_blocked" && readiness.runLimit)
 			step = "Ask the Work owner to grant another run.";
@@ -83,9 +79,9 @@ export function renderWorkGet(ctx: WorkContext, value: unknown): void {
 	)
 		throw new Error("The server did not return a readable Work record.");
 	const state = item.disposition ?? item.stage;
-	const status = typeof state === "string" ? ` (${singleLine(state)})` : "";
+	const status = typeof state === "string" ? ` (${terminalLine(state)})` : "";
 	console.log(
-		`${truncate(singleLine(item.title), 120)}${status}, version ${item.version}.`,
+		`${truncate(terminalLine(item.title), 120)}${status}, version ${item.version}.`,
 	);
 	const verb = isRecord(value) && value.workCase ? "epic-get" : "show";
 	console.log(`Next: ${workCommand(ctx, `${verb} ${quoteArgument(item.id)}`)}`);
@@ -100,7 +96,7 @@ export function renderWorkWait(
 	if (reason === "timeout") console.log("No changes yet.");
 	else {
 		const labels = changes.map(({ kind, type }) => {
-			const label = singleLine(
+			const label = terminalLine(
 				type.replace(/^work\./, "").replace(/[._]/g, " "),
 			);
 			if (kind === "response") return `Response received (${label})`;

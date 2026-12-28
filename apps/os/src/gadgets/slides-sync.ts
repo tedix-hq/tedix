@@ -4,8 +4,9 @@ import { savedByAgent } from "../lib/landed-changes";
 import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import { showEditorSaveStatus } from "./editor-save-status";
 import type { OutputMergePreference } from "@tedix/api-contract/utils/output-merge";
+import { errorMessage as thrownMessage } from "@tedix/worker-kit/error-message";
 import type { SlidesContext } from "./slides-context";
-import { isSlidesAccessDenied, reason } from "./slides-errors";
+import { isSlidesAccessDenied } from "./slides-errors";
 import {
 	EXPORTS,
 	exportSlides,
@@ -242,7 +243,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 				retryAt = 0;
 			} else if (
 				(error as { code?: unknown } | null)?.code === "revision_conflict" ||
-				/conflict/i.test(reason(error))
+				/conflict/i.test(thrownMessage(error))
 			) {
 				// Someone else saved first: bring their version in, then save again.
 				pendingRevision = Math.max(pendingRevision, basis + 1);

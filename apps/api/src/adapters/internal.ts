@@ -10,6 +10,7 @@
 
 import { callRpc } from "@tedix/api-client/internal";
 import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
+import { getByPath } from "@tedix/api-contract/utils/object-path";
 import type {
 	AppAdapter,
 	InternalAdapterConfig,
@@ -24,7 +25,6 @@ import {
 import {
 	buildSearchParams,
 	type FieldMappings,
-	getByPath,
 	transformToLayoutItem,
 } from "./internal-mapping";
 

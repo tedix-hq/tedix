@@ -23,10 +23,6 @@ export const loadRuntime = (): Promise<WorkWebMcpRuntime> =>
 export const clientOptions = (options?: WebMcpToolExecuteOptions) =>
 	options?.signal ? ([{ signal: options.signal }] as const) : ([] as const);
 
-export function optionalString(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
 export function workItemDeepLink(id: string): string {
 	return `/work/items/${id}`;
 }

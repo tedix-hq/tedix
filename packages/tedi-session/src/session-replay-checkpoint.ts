@@ -1,14 +1,9 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { SessionEntry } from "./session-branch";
 import type { TediSessionReplayCheckpoint } from "./session-harness";
 
 async function sha256Fingerprint(value: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(value),
-	);
-	return `sha256:${Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("")}`;
+	return `sha256:${await sha256Hex(value)}`;
 }
 
 /** Fingerprint the compacted ledger span within the replay contract's ref limit. */

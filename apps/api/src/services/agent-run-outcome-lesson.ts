@@ -12,6 +12,7 @@ import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
+import { oneLine } from "@tedix/worker-kit/text";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	deliverMemoryReflection,
@@ -55,11 +56,6 @@ export interface AgentRunOutcomeLesson {
 	source: string;
 	topicKey: string;
 	metadata: Record<string, string | number>;
-}
-
-function oneLine(text: string, limit: number) {
-	const clean = text.replace(/\s+/g, " ").trim();
-	return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
 }
 
 /**

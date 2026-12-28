@@ -1,3 +1,5 @@
+import { oneLine } from "@tedix/worker-kit/text";
+
 /**
  * What a person takes from a browser tab into the chat they have open: the
  * page, the text they selected, or an element they clicked. Tedix Desktop and
@@ -715,7 +717,6 @@ export function shownAddress(value: string) {
 	return url.href.slice(0, 2000);
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 function fileName(kind: string, about: string, extension: string) {
 	const words = oneLine(about.replace(/[\p{Cc}\\/:*?"<>|“”]+/gu, " "));
 	return `${kind}${words ? ` - ${[...words].slice(0, 60).join("").trim()}` : ""}.${extension}`;

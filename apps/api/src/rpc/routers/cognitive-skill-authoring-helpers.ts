@@ -1,9 +1,9 @@
 import type { SkillImproveInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 import { getNonArchivedSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-lookups";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import {
 	type SkillValidationIssue,
-	slugify,
 	validateSkillInput,
 } from "@tedix/db/queries/cognitive/skill-validation";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
@@ -67,7 +67,7 @@ export async function validateSkillSlugChange(
 	existing: Pick<SkillEntry, "id" | "slug">,
 ) {
 	if (input.slug !== undefined && input.slug !== existing.slug) {
-		const canonicalSlug = slugify(input.slug);
+		const canonicalSlug = skillSlug(input.slug);
 		if (canonicalSlug !== input.slug) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

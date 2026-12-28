@@ -14,7 +14,6 @@ import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,
 	nowIso,
-	withTimeout,
 } from "../kernel/runtime-shared";
 import {
 	homeRunStatusFromChildStatus,
@@ -27,6 +26,7 @@ import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import {
 	type KernelChildControlResult,
 	childControlSkipped,

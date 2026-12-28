@@ -8,11 +8,12 @@ import {
 	INTERACTIVE_PREVIEW_LAYOUT_ID,
 } from "@tedix/api-contract/utils/generated-reply-guidance";
 import { GENERATED_REPLY_ACTIONS } from "@tedix/api-contract/utils/generated-reply-spec";
+import { trimmedString } from "@tedix/worker-kit/text";
 import {
 	codeModeViewResultMeta,
 	normalizeUiViewApp,
 } from "./codemode-ui-layout-inference";
-import { optionalString, recordFrom } from "./codemode-ui-records";
+import { recordFrom } from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
 
 const GENERATED_MCP_APP_HTML_CHAR_CAP = 4_000;
@@ -87,8 +88,8 @@ export function codeModeUiCatalog(input: unknown): Record<string, unknown> {
 export function normalizeUiMcpAppInput(input: unknown): UiMcpAppInput {
 	const record = recordFrom(input);
 	if (!record) throw new Error("ui.create_mcp_app expects an object input.");
-	const title = optionalString(record.title);
-	const summary = optionalString(record.summary);
+	const title = trimmedString(record.title);
+	const summary = trimmedString(record.summary);
 	const html = typeof record.html === "string" ? record.html.trim() : "";
 	if (
 		record.interactive !== undefined &&
@@ -114,13 +115,13 @@ export function normalizeUiMcpAppInput(input: unknown): UiMcpAppInput {
 		);
 	}
 	return {
-		appId: optionalString(record.appId),
-		appName: optionalString(record.appName),
-		appSlug: optionalString(record.appSlug),
+		appId: trimmedString(record.appId),
+		appName: trimmedString(record.appName),
+		appSlug: trimmedString(record.appSlug),
 		...(data ? { data } : {}),
 		html,
 		interactive: record.interactive === true,
-		logoUrl: optionalString(record.logoUrl),
+		logoUrl: trimmedString(record.logoUrl),
 		summary,
 		title,
 	};

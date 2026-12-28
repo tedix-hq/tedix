@@ -1,5 +1,6 @@
 /** Public redemption and session reads for governed Tedix OS share links. */
 
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	getOrganizationGuestProfile,
 	getOrganizationProfile,
@@ -85,14 +86,8 @@ export function osShareUrl(
 }
 
 /** sha-256 hex of a plaintext link or session secret. */
-export async function hashOsShareToken(token: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(token),
-	);
-	return [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+export function hashOsShareToken(token: string): Promise<string> {
+	return sha256Hex(token);
 }
 
 export const TOKEN_SHAPE = /^[A-Za-z0-9_-]{20,128}$/;

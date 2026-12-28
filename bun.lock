@@ -729,6 +729,7 @@
         "@orpc/openapi": "catalog:",
         "@tedix/context-core": "workspace:*",
         "@tedix/tenant-directory": "workspace:*",
+        "@tedix/worker-kit": "workspace:*",
         "acorn": "8.19.0",
         "mdast-util-from-markdown": "^2.1.0",
         "mdast-util-gfm": "^3.1.0",
@@ -773,6 +774,7 @@
       "name": "@tedix/chat-transport",
       "version": "0.1.0",
       "dependencies": {
+        "@tedix/worker-kit": "workspace:*",
         "capnweb": "^0.13.1",
       },
       "devDependencies": {
@@ -830,6 +832,7 @@
       "name": "@tedix/context-core",
       "version": "0.0.1",
       "dependencies": {
+        "@tedix/worker-kit": "workspace:*",
         "mustache": "^4.2.0",
       },
       "devDependencies": {
@@ -910,6 +913,7 @@
         "@tedix/api-contract": "workspace:*",
         "@tedix/mcp-shared": "workspace:*",
         "@tedix/ssrf-guard": "workspace:*",
+        "@tedix/worker-kit": "workspace:*",
         "yaml": "^2.9.1",
       },
       "devDependencies": {
@@ -1005,6 +1009,7 @@
       "dependencies": {
         "@tedix/context-core": "workspace:*",
         "@tedix/db": "workspace:*",
+        "@tedix/worker-kit": "workspace:*",
         "drizzle-orm": "catalog:",
       },
       "devDependencies": {
@@ -1044,6 +1049,9 @@
     "packages/webmcp-core": {
       "name": "@tedix/webmcp-core",
       "version": "0.1.0",
+      "dependencies": {
+        "@tedix/worker-kit": "workspace:*",
+      },
       "devDependencies": {
         "@tedix/tsconfig": "workspace:*",
         "typescript": "catalog:",

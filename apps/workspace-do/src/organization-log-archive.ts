@@ -11,10 +11,10 @@ import {
 	verifyChain,
 } from "@tedix/agent-governance/seal";
 import type { GatewayChangeRecordCheckpointRow } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	type CheckpointRow,
 	checkpointInput,
-	sha256Hex,
 	toCheckpoint,
 	utcDayBounds,
 } from "./organization-log-views";

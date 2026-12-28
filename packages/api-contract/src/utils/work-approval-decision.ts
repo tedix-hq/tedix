@@ -1,3 +1,5 @@
+import { oneLine } from "@tedix/worker-kit/text";
+
 export interface WorkApprovalDecisionCopy {
 	/** The question: the action and the task it is for. */
 	title: string;
@@ -13,11 +15,6 @@ export interface WorkApprovalDecisionCopy {
 const text = (value: unknown) =>
 	typeof value === "string" && value.trim() ? value.trim() : null;
 
-function clip(value: string, max: number) {
-	const flat = value.replace(/\s+/g, " ").trim();
-	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
-
 /**
  * A task approval as a person reads it: what is asked, for which task, and
  * what Approve and Reject each do. The stored proposal stays the authority;
@@ -32,7 +29,7 @@ export function workApprovalDecision(input: {
 	taskVersion?: number;
 	taskDisposition?: string;
 }): WorkApprovalDecisionCopy {
-	const task = `"${clip(input.taskTitle || "this task", 60)}"`;
+	const task = `"${oneLine(input.taskTitle || "this task", 60)}"`;
 	const recommendation =
 		input.taskDisposition === "completed" ||
 		input.taskDisposition === "cancelled"
@@ -67,7 +64,7 @@ export function workApprovalDecision(input: {
 				: null;
 		return {
 			title: `Accept the task ${task}?`,
-			what: `Accept ${task} as agreed work.${done ? ` Done means: ${clip(done, 200)}` : ""}`,
+			what: `Accept ${task} as agreed work.${done ? ` Done means: ${oneLine(done, 200)}` : ""}`,
 			ifApproved:
 				"The task moves from proposed to accepted, with the definition of done in this request.",
 			ifRejected: "The task stays proposed and the requester sees your reason.",
@@ -77,7 +74,7 @@ export function workApprovalDecision(input: {
 	if (input.action === "agent.create") {
 		const tedi = text(proposal.kind) === "tedi";
 		const name = text(tedi ? proposal.name : proposal.displayName);
-		const thing = `the ${tedi ? "tedi" : "agent"}${name ? ` "${clip(name, 40)}"` : ""}`;
+		const thing = `the ${tedi ? "tedi" : "agent"}${name ? ` "${oneLine(name, 40)}"` : ""}`;
 		return {
 			title: `${tedi ? "Create" : "Register"} ${thing} for ${task}?`,
 			what: `${tedi ? "Create" : "Register"} ${thing}, with the owner and data level in this request.`,
@@ -89,10 +86,10 @@ export function workApprovalDecision(input: {
 	if (input.action === "agent.connect") {
 		const label = text(proposal.label);
 		const provider = text(proposal.providerId);
-		const thing = `the connection${label ? ` "${clip(label, 40)}"` : ""}`;
+		const thing = `the connection${label ? ` "${oneLine(label, 40)}"` : ""}`;
 		return {
 			title: `Set up ${thing} for ${task}?`,
-			what: `Set up ${thing}${provider ? ` to ${clip(provider, 40)}` : ""}, with the owner and data level in this request.`,
+			what: `Set up ${thing}${provider ? ` to ${oneLine(provider, 40)}` : ""}, with the owner and data level in this request.`,
 			ifApproved: `Tedix sets up ${thing} once, exactly as requested.`,
 			ifRejected:
 				"Tedix does not set up the connection and the requester sees your reason.",
@@ -102,7 +99,7 @@ export function workApprovalDecision(input: {
 	if (input.action === "resource.grant") {
 		const provider = text(proposal.providerId);
 		const thing = provider
-			? `the ${clip(provider, 40)} connection`
+			? `the ${oneLine(provider, 40)} connection`
 			: "a connection";
 		return {
 			title: `Give access to ${thing} for ${task}?`,
@@ -112,7 +109,7 @@ export function workApprovalDecision(input: {
 			recommendation,
 		};
 	}
-	const action = clip(
+	const action = oneLine(
 		(input.action || "this request").replace(/[_.]+/g, " "),
 		40,
 	);

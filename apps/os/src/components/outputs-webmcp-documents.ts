@@ -8,9 +8,9 @@ import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-docu
 import {
 	MAX_PATCH_OPS,
 	nonNegativeInt,
-	optionalString,
 	type OutputsApi,
 } from "@/components/outputs-webmcp-helpers";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const MAX_SHEET_COLUMNS = OS_SHEET_MAX_COLUMNS;
 export const MAX_SHEET_ROWS = OS_SHEET_MAX_ROWS;

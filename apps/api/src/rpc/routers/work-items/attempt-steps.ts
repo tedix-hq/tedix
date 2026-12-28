@@ -22,11 +22,11 @@ import {
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-run";
 import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-attempt-activity";
+import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { writeRunSteeringRecord } from "../../../services/machine-change-records";
 import { requireOrgId } from "../../org-scope";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
-import { withTimeout } from "../kernel/runtime-shared";
 import { resolveAttemptIdentity } from "./attempt-start";
 import { desktopRunTarget, isDesktopRunScreenshot } from "./work-item-evidence";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";

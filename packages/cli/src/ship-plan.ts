@@ -1,3 +1,4 @@
+import { oneLine } from "@tedix/worker-kit/text";
 import { gitSucceeds } from "./lane-git";
 import { githubRepository } from "./lane-result";
 import {
@@ -233,10 +234,7 @@ export type LiveShipOwed = {
 /** Leaves room in one machine tool answer for the path counts above the plan. */
 const PLAN_REPORT_MAX_CHARS = 12_000;
 
-const clip = (text: string, max = 160) => {
-	const line = text.replace(/\s+/g, " ").trim();
-	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
+const clip = (text: string, max = 160) => oneLine(text, max);
 
 /** What the plan says a surface owes; undefined when the plan does not know. */
 function planOwedCount(lag: ShipPlan["lags"][number]): number | undefined {

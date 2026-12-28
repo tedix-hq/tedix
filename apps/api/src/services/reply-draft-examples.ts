@@ -20,6 +20,7 @@ import {
 	type ReplyExampleResult,
 } from "@tedix/db/queries/work-items/reply-examples";
 import * as z from "zod";
+import { oneLine } from "@tedix/worker-kit/text";
 import asset from "./reply-draft-examples.json";
 
 const AssetSchema = z.object({
@@ -132,17 +133,13 @@ function rankReplyExamples(
 		.map((entry) => entry.candidate);
 }
 
-function flat(value: string): string {
-	return value.replace(/\s+/g, " ").trim();
-}
-
 function head(value: string, limit: number): string {
-	const text = flat(value);
+	const text = oneLine(value);
 	return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 }
 
 function tail(value: string, limit: number): string {
-	const text = flat(value);
+	const text = oneLine(value);
 	return text.length > limit ? `…${text.slice(-(limit - 1))}` : text;
 }
 

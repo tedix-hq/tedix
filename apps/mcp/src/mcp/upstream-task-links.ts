@@ -2,6 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { McpTaskError } from "@tedix/mcp-shared/tasks";
+import { optionalString } from "@tedix/worker-kit/text";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { CallerIdentity } from "./caller-identity";
 import {
@@ -13,7 +14,6 @@ import type { ToolExecutionContext, UpstreamTaskMarker } from "./handler-types";
 import {
 	actingUserId,
 	newUpstreamTaskId,
-	stringField,
 	type UpstreamCreatedTask,
 } from "./upstream-task-ids";
 
@@ -241,10 +241,10 @@ export async function readUpstreamTaskRoute(
 		actingUserId(input.callerIdentity),
 	);
 	const upstream = isRecord(snapshot?.upstream) ? snapshot.upstream : null;
-	const url = stringField(upstream?.url);
-	const upstreamTaskId = stringField(upstream?.upstreamTaskId);
-	const toolId = stringField(upstream?.toolId);
-	const authKind = stringField(upstream?.authKind);
+	const url = optionalString(upstream?.url);
+	const upstreamTaskId = optionalString(upstream?.upstreamTaskId);
+	const toolId = optionalString(upstream?.toolId);
+	const authKind = optionalString(upstream?.authKind);
 	if (
 		!url ||
 		!upstreamTaskId ||
@@ -273,15 +273,15 @@ export async function readUpstreamTaskRoute(
 			upstreamTaskId,
 			toolId,
 			authKind: authKind as UpstreamTaskAuthKind,
-			connectionLabel: stringField(upstream?.connectionLabel),
+			connectionLabel: optionalString(upstream?.connectionLabel),
 			credentialOwner:
 				owner && typeof owner.providerId === "string"
 					? {
 							providerId: owner.providerId,
 							scope: typeof owner.scope === "string" ? owner.scope : "tenant",
-							organizationId: stringField(owner.organizationId),
-							userId: stringField(owner.userId),
-							connectionInstanceId: stringField(owner.connectionInstanceId),
+							organizationId: optionalString(owner.organizationId),
+							userId: optionalString(owner.userId),
+							connectionInstanceId: optionalString(owner.connectionInstanceId),
 						}
 					: undefined,
 		},

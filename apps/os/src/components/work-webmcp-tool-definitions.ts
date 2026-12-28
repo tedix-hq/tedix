@@ -8,11 +8,11 @@ import type {
 import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
 import { toWebMcpFailure } from "@/components/webmcp-execute";
 import { deriveToolSchema } from "@/lib/webmcp/derive-schema";
+import { optionalString } from "@tedix/worker-kit/text";
 import type { OsApi, WorkWebMcpRuntime } from "./work-webmcp-runtime";
 import {
 	clientOptions,
 	loadRuntime,
-	optionalString,
 	workItemDeepLink,
 } from "./work-webmcp-runtime";
 

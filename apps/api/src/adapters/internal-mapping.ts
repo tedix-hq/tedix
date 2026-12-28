@@ -1,57 +1,11 @@
-import { isUnsafePathSegment } from "@tedix/api-contract/schemas/adapter-bindings";
 import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
+import { getByPath, setByPath } from "@tedix/api-contract/utils/object-path";
 import type { InternalAdapterConfig } from "@tedix/db/schema/adapters";
 import type { SearchOptions } from "./base";
 
 const DEFAULT_LIMIT = 20;
 
 export type FieldMappings = Record<string, string>;
-
-export function getByPath(obj: unknown, path: string): unknown {
-	if (!obj || typeof obj !== "object" || !path) return undefined;
-	const segments = path
-		.replace(/\[(\d+)\]/g, ".$1")
-		.split(".")
-		.filter(Boolean);
-
-	let current: unknown = obj;
-	for (const segment of segments) {
-		if (current === null || current === undefined) return undefined;
-		if (typeof current !== "object") return undefined;
-		if (/^\d+$/.test(segment)) {
-			if (!Array.isArray(current)) return undefined;
-			current = current[Number.parseInt(segment, 10)];
-		} else {
-			current = (current as Record<string, unknown>)[segment];
-		}
-	}
-	return current;
-}
-
-function setByPath(
-	obj: Record<string, unknown>,
-	path: string,
-	value: unknown,
-): void {
-	if (!path || value === undefined || value === null) return;
-	const segments = path.split(".").filter(Boolean);
-	if (segments.some(isUnsafePathSegment)) return;
-	let current: Record<string, unknown> = obj;
-	for (let i = 0; i < segments.length - 1; i++) {
-		const segment = segments[i];
-		if (!segment) continue;
-		if (
-			!(segment in current) ||
-			current[segment] === null ||
-			typeof current[segment] !== "object"
-		) {
-			current[segment] = {};
-		}
-		current = current[segment] as Record<string, unknown>;
-	}
-	const lastSegment = segments[segments.length - 1];
-	if (lastSegment) current[lastSegment] = value;
-}
 
 export function buildSearchParams(
 	config: InternalAdapterConfig,

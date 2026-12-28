@@ -1,3 +1,4 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	WorkstationDispatchUnknownError,
 	withWorkstationObservationDeadline,
@@ -80,15 +81,6 @@ function fail(error: unknown): WorkstationRecoveryCheckpointResult {
 }
 function base64Length(bytes: number): number {
 	return 4 * Math.ceil(bytes / 3);
-}
-async function sha256(value: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(value),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 }
 // One native invocation observes HEAD, objects and the dirty patch under the caller's
 // writer lock. Bound files before emitting their encoded contents over transport.
@@ -210,8 +202,8 @@ export async function persistWorkstationRecoveryCheckpoint(
 			(baseCommit !== input.preparedStartSha && !bundleBytes)
 		)
 			throw new Error("invalid or oversized checkpoint capture");
-		const patchKey = `${input.patchPrefix}/${await sha256(patch)}.patch`;
-		const bundleHash = bundleBytes ? await sha256(bundleBase64) : undefined;
+		const patchKey = `${input.patchPrefix}/${await sha256Hex(patch)}.patch`;
+		const bundleHash = bundleBytes ? await sha256Hex(bundleBase64) : undefined;
 		const bundle: BundleDescriptor | undefined = bundleHash
 			? {
 					key: `${input.patchPrefix}/${bundleHash}.bundle`,
@@ -311,7 +303,7 @@ export async function restoreWorkstationRecoveryCheckpoint(
 			(manifest.patchEncoding === "base64"
 				? decode(patch).length
 				: byteLength(patch)) !== manifest.bytes ||
-			!manifest.patchKey.endsWith(`/${await sha256(patch)}.patch`)
+			!manifest.patchKey.endsWith(`/${await sha256Hex(patch)}.patch`)
 		)
 			throw new Error("recovery patch integrity check failed");
 		let bundleBase64 = "";
@@ -323,7 +315,7 @@ export async function restoreWorkstationRecoveryCheckpoint(
 			bundleBase64 = await object.text();
 			if (
 				decode(bundleBase64).length !== manifest.bundle.bytes ||
-				(await sha256(bundleBase64)) !== manifest.bundle.sha256
+				(await sha256Hex(bundleBase64)) !== manifest.bundle.sha256
 			)
 				throw new Error("recovery bundle integrity check failed");
 		}
@@ -341,7 +333,7 @@ export async function restoreWorkstationRecoveryCheckpoint(
 				status: "clean" as const,
 			}));
 		const savedStart = manifest.preparedStartSha ?? manifest.baseCommit;
-		const markerName = `tedix-recovery-${await sha256(`${manifest.baseCommit}:${manifest.patchKey}`)}`;
+		const markerName = `tedix-recovery-${await sha256Hex(`${manifest.baseCommit}:${manifest.patchKey}`)}`;
 		const state = await input.withLockedCheckpoint(async (native) => {
 			// Payload staging is outside the checkout; the one restore process owns
 			// all protected changes and deletes its own input only after it settles.

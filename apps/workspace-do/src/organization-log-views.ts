@@ -102,16 +102,6 @@ export function checkpointInput(
 	};
 }
 
-export async function sha256Hex(text: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(text),
-	);
-	return Array.from(new Uint8Array(digest), (b) =>
-		b.toString(16).padStart(2, "0"),
-	).join("");
-}
-
 /** The record's own fields; `id`, `recordedAt` and seal fields live in columns. */
 export function bodyOf(record: Record<string, unknown>): Body {
 	const {

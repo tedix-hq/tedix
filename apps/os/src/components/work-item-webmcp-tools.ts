@@ -10,15 +10,13 @@ import type {
 	WebMcpToolResult,
 } from "@tedix/webmcp-core/model-context";
 import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
-import {
-	toWebMcpFailure,
-	webMcpFailureMessage,
-} from "@/components/webmcp-execute";
+import { toWebMcpFailure } from "@/components/webmcp-execute";
 import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
 import {
 	contractInputSchema,
 	deriveToolSchema,
 } from "@/lib/webmcp/derive-schema";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 
 /**
  * Context-bound WebMCP tools for the work-item detail page: the tools close
@@ -182,7 +180,7 @@ export function buildWorkItemWebMcpTools(
 							commentId,
 							workItemId: itemId,
 							cacheReconciled: false,
-							note: `Comment ${commentId} is saved on the server; refreshing the local view failed (${webMcpFailureMessage(error)}). The write is confirmed — do not repost; read the item again or reload to see it.`,
+							note: `Comment ${commentId} is saved on the server; refreshing the local view failed (${errorMessage(error)}). The write is confirmed — do not repost; read the item again or reload to see it.`,
 						},
 						deepLink,
 					);

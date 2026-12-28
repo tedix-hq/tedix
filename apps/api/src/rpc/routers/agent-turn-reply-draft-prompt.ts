@@ -5,14 +5,11 @@ import { getSkillEntryForMcp } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
 import type { WorkItem } from "@tedix/db/schema/work-items";
+import { oneLine } from "@tedix/worker-kit/text";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { buildReplyDraftExamplesBlock } from "../../services/reply-draft-examples";
 import type { BaseContext } from "../orpc";
-import {
-	type InteractionRow,
-	oneLine,
-	PROMPT_TEXT_LIMIT,
-} from "./agent-turn-attention";
+import { type InteractionRow, PROMPT_TEXT_LIMIT } from "./agent-turn-attention";
 
 const PEER_SESSION_LIMIT = 10;
 const BOARD_ITEM_LIMIT = 10;

@@ -11,12 +11,9 @@ import {
 import { loadKernelTurnDelegation } from "./kernel-lazy";
 import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
 import type { KernelWakeQueue } from "@tedix/db/schema/kernel-child-run-coordination";
+import { errorMessage } from "@tedix/worker-kit/error-message";
 import type { KernelDO } from "./kernel-do";
-import {
-	KERNEL_TURN_WATCHDOG_SECONDS,
-	kernelErrorMessage,
-	withStore,
-} from "./kernel-execution";
+import { KERNEL_TURN_WATCHDOG_SECONDS, withStore } from "./kernel-execution";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Inbox-wake constants — phase-1 (dark, additive, flag-gated)
@@ -167,7 +164,7 @@ export const kernelInboxWake = {
 			} catch (error) {
 				console.warn(
 					"[inboxWake] scheduleWakeAlarm failed",
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 		});
@@ -318,7 +315,7 @@ export const kernelInboxWake = {
 					{
 						memoryLimitReset: isDurableObjectMemoryLimitReset(error),
 					},
-					kernelErrorMessage(error),
+					errorMessage(error),
 				);
 			}
 			await this["processBlockedDescendantAlarm"]();
@@ -379,7 +376,7 @@ export const kernelInboxWake = {
 						console.warn(
 							"[inboxWake] alarm turn injection failed",
 							{ conversationId, count: rows.length },
-							kernelErrorMessage(error),
+							errorMessage(error),
 						);
 					}
 				}
@@ -387,14 +384,11 @@ export const kernelInboxWake = {
 				if (isDurableObjectMemoryLimitReset(error)) {
 					console.warn(
 						"[inboxWake] alarm drain hit Durable Object memory limit reset",
-						kernelErrorMessage(error),
+						errorMessage(error),
 					);
 					throw error;
 				}
-				console.warn(
-					"[inboxWake] alarm drain failed",
-					kernelErrorMessage(error),
-				);
+				console.warn("[inboxWake] alarm drain failed", errorMessage(error));
 			}
 			rethrowSdkAlarmError();
 		});
@@ -424,10 +418,7 @@ export const kernelInboxWake = {
 					Date.now() + INBOX_WAKE_STRANDED_DELAY_MS,
 				);
 			} catch (error) {
-				console.warn(
-					"[inboxWake] onTurnEnded failed",
-					kernelErrorMessage(error),
-				);
+				console.warn("[inboxWake] onTurnEnded failed", errorMessage(error));
 			}
 		});
 	},

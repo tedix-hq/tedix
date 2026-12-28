@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 /** Calendar data deliberately excludes titles, attendees, bodies and booking links. */
 export type AdapterKind = "google" | "microsoft";
 export type Interval = { start: string; end: string };
@@ -140,14 +142,8 @@ export function requireAdapter(
 	return adapter;
 }
 
-export async function digest(value: string): Promise<string> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(value),
-	);
-	return Array.from(new Uint8Array(bytes), (n) =>
-		n.toString(16).padStart(2, "0"),
-	).join("");
+export function digest(value: string): Promise<string> {
+	return sha256Hex(value);
 }
 export function validInterval(interval: Interval): boolean {
 	return (

@@ -1,4 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { optionalString } from "@tedix/worker-kit/text";
 import type { CommandContext, CommandSpec } from "./command-types";
 import { exitCodeForStatus, formatSendResult } from "./commands-run-result";
 import { streamHomeRunEvents } from "./events";
@@ -30,15 +31,15 @@ async function withRunReply(
 ): Promise<unknown> {
 	if (!isRecord(payload) || !isRecord(payload.run)) return payload;
 	const run = payload.run;
-	const conversationId = stringField(run.conversationId);
-	const runId = stringField(run.id);
+	const conversationId = optionalString(run.conversationId);
+	const runId = optionalString(run.id);
 	if (
 		!conversationId ||
 		!runId ||
-		!isSettledHomeStatus(stringField(run.status))
+		!isSettledHomeStatus(optionalString(run.status))
 	)
 		return payload;
-	const outputId = stringField(run.outputMessageId);
+	const outputId = optionalString(run.outputMessageId);
 	let cursor: string | undefined;
 	let fallback: Record<string, unknown> | undefined;
 	try {
@@ -57,7 +58,7 @@ async function withRunReply(
 					(message) =>
 						message.runId === runId &&
 						message.role === "assistant" &&
-						stringField(message.content),
+						optionalString(message.content),
 				)
 				.at(-1);
 			const reply = exact ?? fallback;
@@ -73,10 +74,6 @@ async function withRunReply(
 		// The run itself was read; a missing transcript only loses the reply.
 	}
 	return fallback ? { ...payload, assistantMessage: fallback } : payload;
-}
-
-function stringField(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 export function printRunPayload(payload: unknown, ctx: CommandContext): void {

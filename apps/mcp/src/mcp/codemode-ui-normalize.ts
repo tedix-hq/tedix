@@ -1,4 +1,5 @@
-import { optionalString, recordFrom } from "./codemode-ui-records";
+import { trimmedString } from "@tedix/worker-kit/text";
+import { recordFrom } from "./codemode-ui-records";
 
 export interface UiViewInput {
 	appId?: string;
@@ -40,15 +41,15 @@ export function normalizeUiViewInput(input: unknown): UiViewInput {
 	const record = recordFrom(input);
 	if (!record) throw new Error("ui.create_view expects an object input.");
 	return {
-		appId: optionalString(record.appId),
-		appName: optionalString(record.appName),
-		appSlug: optionalString(record.appSlug),
+		appId: trimmedString(record.appId),
+		appName: trimmedString(record.appName),
+		appSlug: trimmedString(record.appSlug),
 		data: record.data,
-		layoutId: optionalString(record.layoutId),
+		layoutId: trimmedString(record.layoutId),
 		layoutSpec: record.layoutSpec,
-		logoUrl: optionalString(record.logoUrl),
-		summary: optionalString(record.summary),
-		title: optionalString(record.title),
+		logoUrl: trimmedString(record.logoUrl),
+		summary: trimmedString(record.summary),
+		title: trimmedString(record.title),
 		visualKind: normalizeUiVisualKind(record.visualKind),
 	};
 }

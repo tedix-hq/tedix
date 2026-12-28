@@ -1,3 +1,5 @@
+import { trimmedString, optionalString } from "@tedix/worker-kit/text";
+
 export type WorkstationEgressEventParams = {
 	attemptId?: string | null;
 	allowedHosts?: string[];
@@ -48,22 +50,12 @@ export type WorkstationProxyEgressRoute = {
 	proxyRef: string;
 };
 
-export function optionalString(value: unknown): string | undefined {
-	return typeof value === "string" && value.trim().length > 0
-		? value.trim()
-		: undefined;
-}
-
 function optionalStringList(value: unknown): string[] | undefined {
 	if (!Array.isArray(value)) return undefined;
 	const strings = value
-		.map((entry) => optionalString(entry))
+		.map((entry) => trimmedString(entry))
 		.filter((entry): entry is string => Boolean(entry));
 	return strings.length > 0 ? strings : undefined;
-}
-
-function rawString(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 function optionalPositiveSafeInteger(value: unknown): number | undefined {
@@ -92,14 +84,14 @@ function recordOf(value: unknown): Record<string, unknown> {
 
 function injectedHeaderParam(value: unknown): WorkstationInjectedHeader | null {
 	const record = recordOf(value);
-	const header = optionalString(record.header);
+	const header = trimmedString(record.header);
 	const hosts = optionalStringList(record.hosts);
-	const injectedValue = rawString(record.value);
+	const injectedValue = optionalString(record.value);
 	if (!header || !hosts?.length || !injectedValue) return null;
 	return {
 		header,
 		hosts,
-		secretRef: optionalString(record.secretRef) ?? null,
+		secretRef: trimmedString(record.secretRef) ?? null,
 		value: injectedValue,
 	};
 }
@@ -115,9 +107,9 @@ function headerInjectionFailureParam(
 	value: unknown,
 ): WorkstationHeaderInjectionFailure | null {
 	const record = recordOf(value);
-	const header = optionalString(record.header);
+	const header = trimmedString(record.header);
 	const hosts = optionalStringList(record.hosts);
-	const reason = optionalString(record.reason);
+	const reason = trimmedString(record.reason);
 	if (
 		!header ||
 		!hosts?.length ||
@@ -129,7 +121,7 @@ function headerInjectionFailureParam(
 		header,
 		hosts,
 		reason,
-		secretRef: optionalString(record.secretRef) ?? null,
+		secretRef: trimmedString(record.secretRef) ?? null,
 	};
 }
 
@@ -156,13 +148,11 @@ function routePortsParam(value: unknown): number[] | undefined {
 function proxyRouteParam(value: unknown): WorkstationProxyEgressRoute | null {
 	const record = recordOf(value);
 	const hosts = optionalStringList(record.hosts);
-	const id = optionalString(record.id);
+	const id = trimmedString(record.id);
 	const ports = routePortsParam(record.ports);
-	const proxyRef = optionalString(record.proxyRef);
-	const credentialProvider = optionalString(record.credentialProvider);
-	const artifactsRepositoryPath = optionalString(
-		record.artifactsRepositoryPath,
-	);
+	const proxyRef = trimmedString(record.proxyRef);
+	const credentialProvider = trimmedString(record.credentialProvider);
+	const artifactsRepositoryPath = trimmedString(record.artifactsRepositoryPath);
 	if (credentialProvider === "artifacts_token") {
 		if (
 			id !== "artifacts-git-transport" ||
@@ -187,7 +177,7 @@ function proxyRouteParam(value: unknown): WorkstationProxyEgressRoute | null {
 			proxyRef,
 		};
 	}
-	const githubRepository = optionalString(record.githubRepository);
+	const githubRepository = trimmedString(record.githubRepository);
 	const githubRepositoryId = optionalPositiveSafeInteger(
 		record.githubRepositoryId,
 	);
@@ -232,7 +222,7 @@ export function egressParams(value: unknown): WorkstationEgressEventParams {
 		Object.hasOwn(record, "deniedHosts");
 	return {
 		allowedHosts: stringListParam(record, "tedixAllowedHosts"),
-		attemptId: optionalString(record.attemptId),
+		attemptId: trimmedString(record.attemptId),
 		deniedHosts: stringListParam(record, "tedixDeniedHosts"),
 		...(hasLegacyHostPolicy
 			? { invalidPolicyReason: "legacy_host_policy_params" as const }
@@ -241,16 +231,16 @@ export function egressParams(value: unknown): WorkstationEgressEventParams {
 			...headerInjectionFailureListParam(record.tedixHeaderInjectionFailures),
 		],
 		injectedHeaders: [...injectedHeaderListParam(record.tedixInjectedHeaders)],
-		kernelRunId: optionalString(record.kernelRunId),
-		leaseId: optionalString(record.leaseId),
+		kernelRunId: trimmedString(record.kernelRunId),
+		leaseId: trimmedString(record.leaseId),
 		loggingMode: loggingModeParam(record.tedixEgressLoggingMode),
-		organizationId: optionalString(record.organizationId),
-		profileId: optionalString(record.profileId),
-		tediId: optionalString(record.tediId),
-		traceBundleId: optionalString(record.traceBundleId),
-		traceId: optionalString(record.traceId),
-		workstationId: optionalString(record.workstationId),
-		workItemId: optionalString(record.workItemId),
+		organizationId: trimmedString(record.organizationId),
+		profileId: trimmedString(record.profileId),
+		tediId: trimmedString(record.tediId),
+		traceBundleId: trimmedString(record.traceBundleId),
+		traceId: trimmedString(record.traceId),
+		workstationId: trimmedString(record.workstationId),
+		workItemId: trimmedString(record.workItemId),
 		proxyRequiredHosts: stringListParam(record, "tedixProxyRequiredHosts"),
 		proxyRoutes: proxyRouteListParam(record.tedixProxyRoutes),
 	};

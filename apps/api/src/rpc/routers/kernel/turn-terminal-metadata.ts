@@ -1,6 +1,7 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	kernelRunStatusToSubmissionOutcome,
@@ -33,7 +34,6 @@ import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
 } from "./turn-work-contracts";
-import { recordOrNull } from "./turn-work-intercepts";
 import type { DirectKernelWriteInput } from "./write-direct";
 import type {
 	KernelWriteProposal,
@@ -131,7 +131,7 @@ export async function settleKernelTurn(
 		body,
 	);
 	const { turnRunMetadata } = ledgerMetadata;
-	const currentRunMetadata = recordOrNull(currentRun?.metadata);
+	const currentRunMetadata = asRecord(currentRun?.metadata);
 	const currentRunStatus =
 		typeof currentRun?.status === "string" ? currentRun.status : null;
 	const preMaterializeCanceled = await runPreMaterializeCancelGate({

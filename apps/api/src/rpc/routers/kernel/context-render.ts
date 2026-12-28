@@ -1,3 +1,4 @@
+import { oneLine } from "@tedix/worker-kit/text";
 import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval-serialization";
 import { renderOpenWorkRequests } from "./open-work-requests";
 import { renderReferencedWorkItems } from "./referenced-work-items";
@@ -29,8 +30,7 @@ const MAX_FIELD_CHARS = 140;
 const SELECTION_PRIOR_MIN_SAMPLE = 3;
 
 function truncate(value: string, max = MAX_FIELD_CHARS): string {
-	const trimmed = value.replace(/\s+/g, " ").trim();
-	return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
+	return oneLine(value, max);
 }
 
 // ============================================================================

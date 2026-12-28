@@ -1,10 +1,10 @@
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 import type { DbClient } from "../../client";
 import type { NewSkillEntry, SkillEntry } from "../../schema/cognitive";
 import {
 	extractMcpToolMetadataSlugs,
 	resolveToolSlugsForApp,
 } from "./skill-tool-metadata";
-import { slugify } from "./skill-validation";
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID_RE =
@@ -56,7 +56,7 @@ export async function computeSkillRepairs(
 
 	// 2. NORMALIZE_SLUG
 	if (entry.slug && !SLUG_RE.test(entry.slug) && entry.title) {
-		const fresh = slugify(entry.title);
+		const fresh = skillSlug(entry.title);
 		if (fresh && SLUG_RE.test(fresh) && fresh !== entry.slug) {
 			patch.slug = fresh;
 			changes.push({

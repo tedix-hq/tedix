@@ -7,7 +7,7 @@ import type * as z from "zod";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
-import { stripControlChars } from "./terminal";
+import { terminalLine } from "./terminal";
 import type { NativeToolContext } from "./work";
 import { callConfiguredNativeTool } from "./work-native";
 
@@ -42,23 +42,19 @@ async function call<T>(
 	);
 }
 
-function oneLine(text: string): string {
-	return stripControlChars(text).replace(/\s+/g, " ").trim();
-}
-
 function formatCoverage({
 	capabilities,
 	totals,
 }: z.infer<typeof coverageSchema>): string[] {
 	const nameWidth = capabilities.reduce(
-		(width, row) => Math.max(width, oneLine(row.name).length),
+		(width, row) => Math.max(width, terminalLine(row.name).length),
 		"Capability".length,
 	);
 	return [
 		`${"Capability".padEnd(nameWidth)}  Skills  Tedis  Objectives  Apps`,
 		...capabilities.map((row) =>
 			[
-				oneLine(row.name).padEnd(nameWidth),
+				terminalLine(row.name).padEnd(nameWidth),
 				String(row.linkedSkillCount).padStart(6),
 				String(row.linkedTediCount).padStart(5),
 				String(row.linkedObjectiveCount).padStart(10),
@@ -76,10 +72,13 @@ function formatUnmapped({
 }: z.infer<typeof unmappedSchema>): string[] {
 	return [
 		`Unmapped skills: ${totals.unmappedSkillCount} listed / ${totals.skillTotal} total skills`,
-		...skills.map((skill) => `  ${oneLine(skill.title)}  ${oneLine(skill.id)}`),
+		...skills.map(
+			(skill) => `  ${terminalLine(skill.title)}  ${terminalLine(skill.id)}`,
+		),
 		`Unmapped objectives: ${totals.unmappedObjectiveCount} listed / ${totals.objectiveTotal} total objectives`,
 		...objectives.map(
-			(objective) => `  ${oneLine(objective.title)}  ${oneLine(objective.id)}`,
+			(objective) =>
+				`  ${terminalLine(objective.title)}  ${terminalLine(objective.id)}`,
 		),
 	];
 }
@@ -89,7 +88,7 @@ function formatTree(
 	depth = 0,
 ): string[] {
 	return nodes.flatMap((node) => [
-		`${"  ".repeat(depth)}${oneLine(node.name)}`,
+		`${"  ".repeat(depth)}${terminalLine(node.name)}`,
 		...formatTree(node.children ?? [], depth + 1),
 	]);
 }

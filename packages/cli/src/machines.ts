@@ -13,7 +13,7 @@ import {
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
-import { stripControlChars } from "./terminal";
+import { stripControlChars, terminalLine } from "./terminal";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
 
@@ -62,11 +62,6 @@ const clean = (value: string) => stripControlChars(value);
 
 const PREVIEW_CHARS = 60;
 
-function oneLine(text: string, max: number): string {
-	const flat = clean(text).replace(/\s+/g, " ").trim();
-	return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
-
 /** The part of a call's input a person recognizes: its command, path or first text. */
 function inputPreview(input: ListedMachineToolCall["input"]): string {
 	const preferred = ["command", "path"]
@@ -76,7 +71,7 @@ function inputPreview(input: ListedMachineToolCall["input"]): string {
 		preferred ??
 		Object.values(input).find((value) => typeof value === "string") ??
 		"";
-	return oneLine(String(text), PREVIEW_CHARS);
+	return terminalLine(String(text), PREVIEW_CHARS);
 }
 
 export function formatMachine(machine: Machine): string[] {
