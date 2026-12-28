@@ -34,7 +34,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
-import { thisComputer } from "@/lib/this-computer";
+import { thisComputer, computer } from "@/lib/this-computer";
 import { absoluteTime } from "@/lib/time";
 import { workStatusDetail } from "@/lib/work-display";
 import {
@@ -129,7 +129,7 @@ export function WorkExecutorChoice({
 				<Link href="/install">
 					{thisComputer() === "other"
 						? "Set up this computer"
-						: "Set up this Mac"}
+						: `Set up this ${computer}`}
 				</Link>
 			</div>
 		) : null;
@@ -306,7 +306,7 @@ export function WorkExecutorChoice({
 							/>
 							<Text tone="secondary">
 								These instructions replace the task description. Work starts
-								when a connected Mac is available.
+								when a connected {computer} is available.
 							</Text>
 							{noComputerNote ??
 								(readiness.data?.ready ? (

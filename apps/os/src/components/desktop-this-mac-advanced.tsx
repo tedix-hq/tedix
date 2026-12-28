@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { ArrowClockwise, PlugsConnected } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { SettingsRow } from "@/components/kumo/settings-row";
@@ -52,7 +53,7 @@ export function ThisMacAdvanced({
 				<PanelGroup title="Task details">
 					{serving !== undefined ? (
 						<SettingsRow
-							description="Tedis are Tedix's own assistants. With this on, a tedi can change files and run commands for a task, in a work folder Tedix sets up for it on this Mac. Commands run as you, so they can reach what your Mac account can. Off: tedis can only read."
+							description={`Tedis are Tedix's own assistants. With this on, a tedi can change files and run commands for a task, in a work folder Tedix sets up for it on this ${computer}. Commands run as you, so they can reach what your ${computer} account can. Off: tedis can only read.`}
 							title={
 								servingOrganization && organizations
 									? `Let ${organizationName(servingOrganization)} tedis edit files and run commands`
@@ -103,7 +104,7 @@ export function ThisMacAdvanced({
 					))}
 					{hasTaskHistory ? (
 						<SettingsRow
-							description="Every task this Mac ran, and the computers running tasks now."
+							description={`Every task this ${computer} ran, and the computers running tasks now.`}
 							title="Task history"
 						>
 							<span className="flex flex-wrap gap-1.5 sm:justify-end">
@@ -184,8 +185,8 @@ export function ThisMacAdvanced({
 			</PanelGroup>
 			<PanelGroup>
 				<SettingsRow
-					description="Chat with a model that runs on this Mac."
-					title="Chat with a model on this Mac"
+					description={`Chat with a model that runs on this ${computer}.`}
+					title={`Chat with a model on this ${computer}`}
 				>
 					<Button
 						onClick={() => void api.action("local-model")}
@@ -196,7 +197,7 @@ export function ThisMacAdvanced({
 					</Button>
 				</SettingsRow>
 				<SettingsRow
-					description="A self-contained sample organization to try, stored on this Mac."
+					description={`A self-contained sample organization to try, stored on this ${computer}.`}
 					title="Try a sample organization"
 				>
 					<Button

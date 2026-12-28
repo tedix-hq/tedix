@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { ListLayout } from "@/components/kumo/page-shell";
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import {
@@ -189,7 +190,7 @@ export function CodingModelsList({
 								title="No providers yet"
 								description={
 									canEdit
-										? "Choose Add provider to add your key, your gateway, a subscription or a model on your Mac."
+										? `Choose Add provider to add your key, your gateway, a subscription or a model on your ${computer}.`
 										: "Ask an organization owner or admin to add a provider."
 								}
 							/>

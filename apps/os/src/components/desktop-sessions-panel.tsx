@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -40,10 +41,12 @@ export function SessionsPanel({
 
 	if (!setup.signedIn)
 		return (
-			<Text tone="secondary">Sign in on this Mac to choose projects.</Text>
+			<Text tone="secondary">
+				Sign in on this {computer} to choose projects.
+			</Text>
 		);
 	if (!tools.length)
-		return <Text tone="secondary">No agent was found on this Mac.</Text>;
+		return <Text tone="secondary">No agent was found on this {computer}.</Text>;
 	if (!projects.length || !activeTab)
 		return ran?.working ? (
 			<div
@@ -58,7 +61,7 @@ export function SessionsPanel({
 		) : (
 			<Text tone="secondary">
 				{ran?.error
-					? `${ran.error} — try Check this Mac again.`
+					? `${ran.error} — try Check this ${computer} again.`
 					: "No projects yet."}
 			</Text>
 		);

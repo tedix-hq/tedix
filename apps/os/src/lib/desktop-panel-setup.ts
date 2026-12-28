@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { formatPercentPoints } from "@/lib/format";
 import { formatDateTime } from "@/lib/time";
 import {
@@ -148,13 +149,13 @@ export function checkItem(now: PanelState): CheckItem {
 		.join("\n");
 	return {
 		title: now.setup.looking
-			? "Checking this Mac…"
-			: (next?.text ?? "Everything on this Mac works"),
+			? `Checking this ${computer}…`
+			: (next?.text ?? `Everything on this ${computer} works`),
 		tone: next && !now.setup.looking ? "warn" : undefined,
 		controls: [
 			!now.setup.looking && next?.fix,
 			// A fix that is itself a check makes a second check button needless.
-			!next?.fix?.recheck && checkAgainDesc("Check this Mac"),
+			!next?.fix?.recheck && checkAgainDesc(`Check this ${computer}`),
 			next && {
 				label: "Copy details",
 				kind: "quiet",
@@ -195,7 +196,7 @@ export function setupDetails(now: PanelState): SetupDetailsItem {
 		title: "Get help",
 		sub:
 			now.helpNote ||
-			"If an agent will not connect, send Tedix support what Tedix found on this Mac. You see it and approve it before it is sent.",
+			`If an agent will not connect, send Tedix support what Tedix found on this ${computer}. You see it and approve it before it is sent.`,
 		controls: [
 			{
 				label: "Get help",
@@ -254,7 +255,7 @@ export function routingItems(routing: Routing): RoutingItem[] {
 					: "Each kind of task goes to its own agent.",
 			plain: true,
 			sub: routing.file
-				? `Set on this Mac${changed ? ` on ${changed}` : ""}.`
+				? `Set on this ${computer}${changed ? ` on ${changed}` : ""}.`
 				: "Tedix's default.",
 		},
 	];

@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	type RunnerProvider,
 	type RunnerProviderKind,
@@ -10,7 +11,7 @@ export const KIND_LABELS: Record<RunnerProviderKind, string> = {
 	api_key: "Your key",
 	gateway: "Your gateway",
 	subscription: "Subscription",
-	local: "This Mac",
+	local: `This ${computer}`,
 };
 
 const LOGO_DOMAINS: Record<string, string> = {

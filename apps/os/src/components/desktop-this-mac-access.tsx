@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { SettingsRow } from "@/components/kumo/settings-row";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { absoluteDate, absoluteTime } from "@/lib/time";
@@ -21,14 +22,14 @@ function LinkedMacItem({
 	return (
 		<PanelItem
 			api={api}
-			title={linked ? `Linked as ${linked.name}` : "Link this Mac"}
+			title={linked ? `Linked as ${linked.name}` : `Link this ${computer}`}
 			sub={
 				<span role="status">
 					{link?.working ??
 						link?.error ??
 						(linked
 							? `Linked on ${absoluteDate(linked.linkedAt)}. ${linked.lastSeenAt ? `Last check-in: ${absoluteTime(linked.lastSeenAt)}.` : "No check-in recorded yet."} Revoke it under Computers in Tedix.`
-							: "Let agents in your organization use tools on this Mac. You can remove access in Computers.")}
+							: `Let agents in your organization use tools on this ${computer}. You can remove access in Computers.`)}
 				</span>
 			}
 			tone={link?.error ? "warn" : undefined}
@@ -44,7 +45,7 @@ function LinkedMacItem({
 						]
 					: [
 							{
-								label: "Link this Mac",
+								label: `Link this ${computer}`,
 								kind: "plain",
 								command: { type: "setup", action: "link-mac" },
 								disabled: state.busy || Boolean(link?.working),
@@ -74,7 +75,7 @@ export function SignInLeftOut({
 		<PanelGroup title="Left out of the latest sign-in">
 			<PanelItem
 				api={api}
-				title="Some permissions you chose are not on this Mac"
+				title={`Some permissions you chose are not on this ${computer}`}
 				sub={<span role="status">{leftOut}</span>}
 				tone="warn"
 			/>
@@ -110,7 +111,7 @@ export function ThisMacAccess({
 			{organizations && !state.app.localWorkspace ? (
 				<PanelItem
 					api={api}
-					title="Organizations on this Mac"
+					title={`Organizations on this ${computer}`}
 					sub={
 						<span role="status">
 							{signIn?.working ??
@@ -153,14 +154,14 @@ export function ThisMacAccess({
 			) : showAccess ? (
 				<PanelItem
 					api={api}
-					title="Tedix access on this Mac"
+					title={`Tedix access on this ${computer}`}
 					sub={
 						<span role="status">
 							{signIn?.working
-								? "Finish authorizing this Mac in your browser…"
+								? `Finish authorizing this ${computer} in your browser…`
 								: (signIn?.error ??
 									signIn?.done ??
-									"Choose which organizations and permissions this Mac can use.")}
+									`Choose which organizations and permissions this ${computer} can use.`)}
 						</span>
 					}
 					tone={signIn?.error ? "warn" : undefined}
@@ -179,7 +180,7 @@ export function ThisMacAccess({
 			{showLink ? <LinkedMacItem api={api} state={state} /> : null}
 			{state.openAtLogin !== undefined ? (
 				<SettingsRow
-					description="Tedix opens when you sign in so this Mac can receive work."
+					description={`Tedix opens when you sign in so this ${computer} can receive work.`}
 					title="Open at Login"
 				>
 					<PanelToggle

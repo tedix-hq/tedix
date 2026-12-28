@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	useEffect,
 	useRef,
@@ -104,7 +105,7 @@ function settingsGroups({
 			],
 		},
 		{
-			label: "On this Mac",
+			label: `On this ${computer}`,
 			items: isDesktop
 				? [
 						settingsItem("coding-tools", Code),

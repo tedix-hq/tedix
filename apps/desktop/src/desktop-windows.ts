@@ -323,7 +323,9 @@ export function createDesktopWindows({
 			webPreferences: localPage,
 		});
 		windowState.setupWindow = window;
-		window.setMenuBarVisibility(false);
+		// Linux has no menu bar at the top of the screen: the window keeps its
+		// own, so Check for Updates… and Check this computer can be reached.
+		window.setMenuBarVisibility(process.platform === "linux");
 		window.on("closed", () => {
 			windowState.setupWindow = undefined;
 			// Dismissing Welcome is not a choice to open Cloud now or at next launch.

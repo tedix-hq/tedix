@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	MACHINE_GRANT_DEFAULT_MINUTES,
@@ -25,7 +26,7 @@ const GRANT_TOOLS: { value: MachineGrantTool; label: string }[] = [
 	{ value: "run_command", label: "Run a command" },
 	{
 		value: "browser_tab",
-		label: "Visible browser tabs (each tab asks on this Mac)",
+		label: `Visible browser tabs (each tab asks on this ${computer})`,
 	},
 	{ value: "terminal_open", label: "Live terminals" },
 	{

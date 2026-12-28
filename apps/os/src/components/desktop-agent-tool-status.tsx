@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	BracketsCurly,
 	ChatCircle,
@@ -61,11 +62,11 @@ export function runnerStatusRow(
 		controls: [
 			<span className="inline-flex items-center gap-2" key="tasks">
 				<span className="type-tedix-body text-kumo-subtle">
-					Allow on this Mac
+					Allow on this {computer}
 				</span>
 				<PanelToggle
 					checked={runner.enabled}
-					label={`Let ${name ?? "this tool"} do assigned work on this Mac`}
+					label={`Let ${name ?? "this tool"} do assigned work on this ${computer}`}
 					onChange={(on) =>
 						void api.set(runner.index, "enabled", on).catch(() => {})
 					}
@@ -303,12 +304,12 @@ export function toolStatusRow(
 		) : (
 			<span className="inline-flex items-center gap-2" key="tasks">
 				<span className="type-tedix-body text-kumo-subtle">
-					Allow on this Mac
+					Allow on this {computer}
 				</span>
 				<PanelToggle
 					checked={on}
 					disabled={Boolean(view.working)}
-					label={`Let ${named.name} do assigned work on this Mac`}
+					label={`Let ${named.name} do assigned work on this ${computer}`}
 					onChange={(next) => {
 						const command = tasksToggleCommand(state, named, next);
 						if (command) void runPanelCommand(api, command).catch(() => {});

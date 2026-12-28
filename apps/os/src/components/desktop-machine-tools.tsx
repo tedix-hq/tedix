@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -84,22 +85,22 @@ export function MachineToolsPanel({
 		: undefined;
 	return (
 		<PanelGroup
-			description="Tedis and team members can ask this Mac to read files. If you allow changes, they can also edit files and run commands."
+			description={`Tedis and team members can ask this ${computer} to read files. If you allow changes, they can also edit files and run commands.`}
 			title="Remote requests"
 		>
 			<SettingsRow
 				description={
 					paused
-						? "This Mac rejects new requests until you resume."
+						? `This ${computer} rejects new requests until you resume.`
 						: status.machineToolsUp
-							? `${status.machineName || "This Mac"} is connected. ${status.machineWrite ? "Edits and commands are on." : "Tedis can only read."}`
-							: "This Mac isn’t accepting requests from your team."
+							? `${status.machineName || `This ${computer}`} is connected. ${status.machineWrite ? "Edits and commands are on." : "Tedis can only read."}`
+							: `This ${computer} isn’t accepting requests from your team.`
 				}
 				title={
 					paused
 						? "Remote requests are paused"
 						: status.machineToolsUp
-							? "Tedis can use this Mac"
+							? `Tedis can use this ${computer}`
 							: "Remote requests are off"
 				}
 			>

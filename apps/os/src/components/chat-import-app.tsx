@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { ArrowSquareIn } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -476,7 +477,7 @@ export function ChatImportApp({
 												window.location.assign("/desktop/recent-chats")
 											}
 										>
-											Recent chats on this Mac
+											Recent chats on this {computer}
 										</Button>
 									)}
 									<Text role="caption" tone="secondary">

@@ -4,6 +4,7 @@
  * is granted to app-owned views only, so a plain browser never sees them.
  * The view logic lives in the `@/lib/desktop-panel*` modules.
  */
+import { computer } from "@/lib/this-computer";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { AgentsBody } from "./desktop-agents-body";
@@ -21,13 +22,13 @@ export function DesktopSettingsSections({
 	if (!state && error !== undefined)
 		return (
 			<LoadError
-				title="This Mac's settings couldn't be read"
+				title={`This ${computer}'s settings couldn't be read`}
 				error={error}
 				onRetry={retry}
 				retrying={retrying}
 			/>
 		);
-	if (!state) return <Text tone="secondary">Reading this Mac…</Text>;
+	if (!state) return <Text tone="secondary">Reading this {computer}…</Text>;
 	if (section === "this-mac")
 		return (
 			<div className="grid gap-tedix-section">

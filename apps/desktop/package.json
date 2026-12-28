@@ -77,6 +77,7 @@
 		"linux": {
 			"target": "AppImage",
 			"executableName": "tedix-desktop",
+			"syncDesktopName": true,
 			"category": "Utility",
 			"artifactName": "Tedix-${version}-linux-${arch}.AppImage",
 			"executableArgs": [
@@ -109,5 +110,6 @@
 				}
 			]
 		}
-	}
+	},
+	"desktopName": "tedix-desktop.desktop"
 }

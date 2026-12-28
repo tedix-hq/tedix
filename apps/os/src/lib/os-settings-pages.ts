@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 export const ACCOUNT_SETTINGS_PATH = "/account/settings";
 
 export const SETTINGS_PAGES = {
@@ -35,14 +36,12 @@ export const SETTINGS_PAGES = {
 			"Review the agents and tools that connect to this organization.",
 	},
 	"this-mac": {
-		label: "This Mac",
-		description:
-			"Manage Tedix access, tasks, startup, and updates on this Mac.",
+		label: `This ${computer}`,
+		description: `Manage Tedix access, tasks, startup, and updates on this ${computer}.`,
 	},
 	"coding-tools": {
 		label: "Agents",
-		description:
-			"Connect agents on this Mac and choose which ones can take tasks.",
+		description: `Connect agents on this ${computer} and choose which ones can take tasks.`,
 	},
 } as const;
 

@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	checkAgainDesc,
 	type PanelActionDesc,
@@ -48,7 +49,7 @@ export function nextFix(
 		};
 	if (!setup.signedIn && state.status.runners.some((runner) => runner.enabled))
 		return {
-			text: "Sign in to Tedix again so this Mac can receive work.",
+			text: `Sign in to Tedix again so this ${computer} can receive work.`,
 			fix: {
 				label: "Sign in again",
 				kind: "plain",
@@ -96,7 +97,7 @@ export function nextFix(
 		};
 	if (tasksStopped(state))
 		return {
-			text: "This Mac can’t receive work right now.",
+			text: `This ${computer} can’t receive work right now.`,
 			fix: {
 				label: "Restart",
 				kind: "plain",

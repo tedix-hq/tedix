@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	monthlyCreditCapPath,
 	readRuntimeInferenceDenial,
@@ -119,7 +120,7 @@ export function TurnFooter({
 				<div role="status" data-testid="workspace-chat-runner">
 					<Text role="control" tone="secondary">
 						{turn.runner.state === "waiting"
-							? `Waiting for your Mac (${turn.runner.machine})`
+							? `Waiting for your ${computer} (${turn.runner.machine})`
 							: `${turn.runner.machine} is answering…`}
 					</Text>
 				</div>

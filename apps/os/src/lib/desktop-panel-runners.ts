@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import type {
 	PanelState,
 	RunnerRow,
@@ -68,21 +69,21 @@ export function summarizeRunnerProblem(problem: string): string {
 	if (reason.startsWith("No Work admitted for at least"))
 		return "Tedix tried several times to start new tasks, but none started.";
 	if (reason.startsWith("Tedix couldn’t start receiving work"))
-		return "Tedix couldn’t start receiving new tasks on this Mac.";
+		return `Tedix couldn’t start receiving new tasks on this ${computer}.`;
 	if (reason.startsWith("Tedix is already receiving work"))
 		return "Another copy of Tedix is receiving tasks. Close that copy first.";
 	if (
-		reason.startsWith("Manage work on this Mac in Tedix (Stable)") ||
+		reason.startsWith(`Manage work on this ${computer} in Tedix (Stable)`) ||
 		reason.startsWith("The installed Tedix app manages work")
 	)
-		return "Open Tedix (Stable) to manage tasks on this Mac.";
+		return `Open Tedix (Stable) to manage tasks on this ${computer}.`;
 	if (reason.startsWith("The Tedix command-line tool was not found"))
 		return "A required part of Tedix is missing. Reinstall Tedix to receive new tasks.";
-	if (reason.startsWith("An app on this Mac hasn’t checked"))
+	if (reason.startsWith(`An app on this ${computer} hasn’t checked`))
 		return "An app hasn’t connected yet. Open the app and check that you’re signed in.";
 	if (reason.startsWith("Tedix stopped receiving work"))
-		return "Tedix stopped receiving new tasks on this Mac.";
-	return "Tedix couldn’t check for new tasks on this Mac.";
+		return `Tedix stopped receiving new tasks on this ${computer}.`;
+	return `Tedix couldn’t check for new tasks on this ${computer}.`;
 }
 
 export const RUNNER_INACTIVE_AFTER_MS = 45 * 60_000;

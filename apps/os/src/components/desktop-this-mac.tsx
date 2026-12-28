@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -25,6 +26,8 @@ import {
 } from "./desktop-settings-panel-parts";
 import { SignInLeftOut, ThisMacAccess } from "./desktop-this-mac-access";
 import { ThisMacAdvanced } from "./desktop-this-mac-advanced";
+
+const nameLabel = computer === "Mac" ? "Mac name" : "Computer name";
 
 const TASK_ALERTS = [
 	{ value: "all", label: "All task alerts" },
@@ -61,8 +64,8 @@ function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 			)}
 			{!rows.length && !error && (
 				<p>
-					No saved sites on this Mac. Share a browser tab with a Tedi to allow
-					reading and scrolling.
+					No saved sites on this {computer}. Share a browser tab with a Tedi to
+					allow reading and scrolling.
 				</p>
 			)}
 			{rows.map((row) => (
@@ -113,7 +116,7 @@ export function ThisMacBody({
 		organizations?.find((org) => org.id === id)?.name ?? orgName(id);
 	const tasksRow = noRunner
 		? {
-				title: "Choose an app to do work on this Mac",
+				title: `Choose an app to do work on this ${computer}`,
 				sub:
 					state.setup.app.state === "in"
 						? "In Settings → Agents, choose an app like Claude Code or Codex."
@@ -131,12 +134,12 @@ export function ThisMacBody({
 			? {
 					title:
 						state.setup.loginRecovery?.state === "expiring"
-							? "This Mac’s sign-in ends soon"
+							? `This ${computer}’s sign-in ends soon`
 							: "Sign in again to resume work",
 					sub:
 						state.setup.loginRecovery?.state === "expiring"
-							? "Sign in again in your browser to keep working on this Mac."
-							: "This Mac can receive work after you sign in again in your browser.",
+							? `Sign in again in your browser to keep working on this ${computer}.`
+							: `This ${computer} can receive work after you sign in again in your browser.`,
 					tone: "warn" as const,
 					controls: [
 						{
@@ -160,15 +163,15 @@ export function ThisMacBody({
 				}
 			: {
 					title: state.app.paused
-						? "Work on this Mac is paused"
+						? `Work on this ${computer} is paused`
 						: runnerState === "retrying"
 							? "Reconnecting…"
 							: runnerState === "attention"
-								? "This Mac needs your attention"
+								? `This ${computer} needs your attention`
 								: runnerState === "starting"
 									? "Connecting to Tedix…"
 									: stopped
-										? "This Mac can’t receive work"
+										? `This ${computer} can’t receive work`
 										: !status.runners.some((r) => r.enabled && !r.running)
 											? runs
 												? `${runs} ${runs === 1 ? "task" : "tasks"} running`
@@ -181,7 +184,7 @@ export function ThisMacBody({
 							: runnerState === "starting" && state.app.problem
 								? "Tedix is reconnecting after an earlier problem."
 								: state.app.onBattery && !state.app.paused && !needsRecovery
-									? "On battery, tasks pause when you close the lid. Plug this Mac in to keep them running."
+									? `On battery, tasks pause when you close the lid. Plug this ${computer} in to keep them running.`
 									: undefined,
 					controls: [
 						{
@@ -216,18 +219,18 @@ export function ThisMacBody({
 		<>
 			<SignInLeftOut api={api} state={state} />
 			<ThisMacAccess api={api} state={state} />
-			<PanelGroup title="Work on this Mac">
+			<PanelGroup title={`Work on this ${computer}`}>
 				{serving !== undefined ? (
 					<SettingsRow
 						description={
 							servingOrganization && organizations
-								? `The name shown for this Mac in ${organizationName(servingOrganization).replace(/\.$/, "")}.`
+								? `The name shown for this ${computer} in ${organizationName(servingOrganization).replace(/\.$/, "")}.`
 								: "The name shown in Computers and Work."
 						}
-						title="Mac name"
+						title={nameLabel}
 					>
 						<Input
-							aria-label="Mac name"
+							aria-label={nameLabel}
 							className="w-48"
 							maxLength={100}
 							onBlur={() => {
@@ -237,11 +240,11 @@ export function ThisMacBody({
 									return;
 								reportSettingFailure(
 									api.set(serving, "machineName", name || undefined),
-									"Could not change the Mac name",
+									`Could not change the ${computer} name`,
 								);
 							}}
 							onChange={(event) => setNameDraft(event.target.value)}
-							placeholder="Mac name"
+							placeholder={nameLabel}
 							value={nameDraft ?? status.machineName}
 						/>
 					</SettingsRow>
