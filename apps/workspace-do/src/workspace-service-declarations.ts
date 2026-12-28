@@ -152,6 +152,25 @@ interface Work {
   resumeFactory(input: { factory: string }): Promise<{ slug: string; scheduleEnabled: boolean; nextFireAt: string | null }>;
   /** Start one of this workspace's linked skills now, as its schedule would. status "needs_access" means nothing ran. */
   runSkill(input: { skillId: string }): Promise<unknown>;
+  /** Cancel Work that is no longer needed, with the person's reason. Their own authority over the item applies. */
+  cancel(input: { workItemId: string; reason: string }): Promise<{ id: string; disposition: string }>;
+  /** Snooze a request from listInteractions(). Private workspace only. */
+  snoozeRequest(input: { requestId: string; expectedVersion: number; until: string }): Promise<{ requestId: string; snoozedUntil: string }>;
+  /** Private workspace only. */
+  createProject(input: { key: string; name: string; description?: string }): Promise<{ projectId: string; key: string }>;
+  /** Recurring work from a goal. Private workspace only. Call with dryRun true first and show the person the owner, cadence and warnings. Also accepts name, slug, ownerTedi, runsAt, template, maxProposals, output and projectKey. */
+  createFactory(input: { goal: string; dryRun: boolean; name?: string; cadence?: "daily" | "twice_daily" | "hourly" }): Promise<unknown>;
+  /** Retire a factory and its schedule; Work, project and Outputs stay. */
+  archiveFactory(input: { factory: string }): Promise<unknown>;
+  /** Link or unlink a skill so this workspace shows and can run it. Unlinking needs app admin access. */
+  linkSkill(input: { skillId: string }): Promise<unknown>;
+  unlinkSkill(input: { skillId: string }): Promise<unknown>;
+  /** Calendar coordination, private workspace only. Activating, applying changes and deactivating are the person's own buttons in the workspace. */
+  calendarCoordinators(): Promise<unknown>;
+  listCalendars(account: { adapter: "google" | "microsoft"; providerId: string; connectionScope: "tenant" | "user"; connectionInstanceId: string }): Promise<unknown>;
+  configureCalendars(input: { id?: string; expectedRevision: number; tediId: string; skillId: string; skillRevision: number; timeZone: string; window: { start: string; end: string }; calendars: Array<{ key: string; calendarId: string; workspaceResourceId: string; adapter: "google" | "microsoft"; providerId: string; connectionScope: "tenant" | "user"; connectionInstanceId: string }> }): Promise<unknown>;
+  previewCalendars(input: { id: string; expectedRevision: number }): Promise<unknown>;
+  previewCalendarCorrections(input: { id: string; expectedRevision: number; planId: string; actionIds: string[] }): Promise<unknown>;
   /** Comment on an item as the person who sent this message, when they ask. */
   comment(input: { workItemId: string; body: string }): Promise<{ id: string; workItemId: string }>;
   /** Accept a proposed item when the person asks: an organization owner or admin, or a project operator. */

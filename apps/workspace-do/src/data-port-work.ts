@@ -445,6 +445,17 @@ export async function checkWorkAction(
 		"parentWorkItemId" in action ? action.parentWorkItemId : null,
 	].filter((id): id is string => id !== null);
 	for (const id of items) await reachableWork(host, id);
+	// These reach past the linked projects, so only the sender may see them.
+	if (
+		action.type === "request.snooze" ||
+		action.type === "project.create" ||
+		action.type === "factory.create" ||
+		action.type.startsWith("calendar.")
+	) {
+		const { projectIds } = await workReadScope(host);
+		if (projectIds)
+			throw new CallNotApplied("Ask for this in your own private workspace.");
+	}
 	if ("projectId" in action) {
 		const { projectIds, excludeProjectId } = await workReadScope(host);
 		if (
@@ -453,7 +464,11 @@ export async function checkWorkAction(
 		)
 			throw new CallNotApplied("That project is not linked to this workspace");
 	}
-	if (action.type === "factory.pause" || action.type === "factory.resume") {
+	if (
+		action.type === "factory.pause" ||
+		action.type === "factory.resume" ||
+		action.type === "factory.archive"
+	) {
 		const { factories } = await factoryHealth(host, {
 			factory: action.factory,
 			runs: 1,

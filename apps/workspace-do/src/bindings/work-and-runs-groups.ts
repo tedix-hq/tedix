@@ -118,6 +118,21 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		pauseFactory: (input: unknown) => workAction("factory.pause", input),
 		resumeFactory: (input: unknown) => workAction("factory.resume", input),
 		runSkill: (input: unknown) => workAction("skill.run", input),
+		cancel: (input: unknown) => workAction("item.cancel", input),
+		snoozeRequest: (input: unknown) => workAction("request.snooze", input),
+		createProject: (input: unknown) => workAction("project.create", input),
+		createFactory: (input: unknown) => workAction("factory.create", { input }),
+		archiveFactory: (input: unknown) => workAction("factory.archive", input),
+		linkSkill: (input: unknown) => workAction("skill.link", input),
+		unlinkSkill: (input: unknown) => workAction("skill.unlink", input),
+		calendarCoordinators: () => workAction("calendar.list", {}),
+		listCalendars: (account: unknown) =>
+			workAction("calendar.calendars", { account }),
+		configureCalendars: (input: unknown) =>
+			workAction("calendar.configure", { input }),
+		previewCalendars: (input: unknown) => workAction("calendar.preview", input),
+		previewCalendarCorrections: (input: unknown) =>
+			workAction("calendar.previewCompensation", input),
 		list: (options?: WorkListOptions) =>
 			data.listWork({
 				disposition: options?.disposition,
@@ -274,6 +289,42 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			accept: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			relations: { riskTier: "read", blastRadius: "none" },
+			cancel: { riskTier: "high_impact_write", blastRadius: "single_resource" },
+			snoozeRequest: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			createProject: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			createFactory: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			archiveFactory: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			linkSkill: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			unlinkSkill: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			calendarCoordinators: { riskTier: "read", blastRadius: "none" },
+			listCalendars: { riskTier: "read", blastRadius: "none" },
+			configureCalendars: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			previewCalendars: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			previewCalendarCorrections: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
 			editComment: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",

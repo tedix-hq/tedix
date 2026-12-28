@@ -175,6 +175,42 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	runSkill(...args: unknown[]) {
 		return this.#call("runSkill", args);
 	}
+	cancel(...args: unknown[]) {
+		return this.#call("cancel", args);
+	}
+	snoozeRequest(...args: unknown[]) {
+		return this.#call("snoozeRequest", args);
+	}
+	createProject(...args: unknown[]) {
+		return this.#call("createProject", args);
+	}
+	createFactory(...args: unknown[]) {
+		return this.#call("createFactory", args);
+	}
+	archiveFactory(...args: unknown[]) {
+		return this.#call("archiveFactory", args);
+	}
+	linkSkill(...args: unknown[]) {
+		return this.#call("linkSkill", args);
+	}
+	unlinkSkill(...args: unknown[]) {
+		return this.#call("unlinkSkill", args);
+	}
+	calendarCoordinators(...args: unknown[]) {
+		return this.#call("calendarCoordinators", args);
+	}
+	listCalendars(...args: unknown[]) {
+		return this.#call("listCalendars", args);
+	}
+	configureCalendars(...args: unknown[]) {
+		return this.#call("configureCalendars", args);
+	}
+	previewCalendars(...args: unknown[]) {
+		return this.#call("previewCalendars", args);
+	}
+	previewCalendarCorrections(...args: unknown[]) {
+		return this.#call("previewCalendarCorrections", args);
+	}
 	runs(...args: unknown[]) {
 		return this.#call("runs", args);
 	}

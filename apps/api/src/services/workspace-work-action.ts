@@ -50,7 +50,8 @@ async function run(
 		case "relation.add":
 		case "relation.remove":
 		case "parent.set":
-		case "item.snooze": {
+		case "item.snooze":
+		case "item.cancel": {
 			const { workItemsContractRouter: items } =
 				await import("../rpc/routers/work-items");
 			switch (action.type) {
@@ -115,9 +116,34 @@ async function run(
 						rpc,
 					);
 					return { snoozedUntil: action.until };
+				case "item.cancel": {
+					const item = await call(
+						items.cancel,
+						{ id: action.workItemId, reason: action.reason },
+						rpc,
+					);
+					return { id: item.id, disposition: item.disposition };
+				}
 			}
 			break;
 		}
+		case "request.snooze": {
+			const { workInteractionsContractRouter } =
+				await import("../rpc/routers/work-interactions");
+			await call(
+				workInteractionsContractRouter.snooze,
+				{
+					requestId: action.requestId,
+					expectedVersion: action.expectedVersion,
+					until: action.until,
+				},
+				rpc,
+			);
+			return { requestId: action.requestId, snoozedUntil: action.until };
+		}
+		case "project.create":
+		case "factory.create":
+		case "factory.archive":
 		case "project.update":
 		case "project.archive":
 		case "project.restore":
@@ -126,6 +152,23 @@ async function run(
 			const { projectsContractRouter: projects } =
 				await import("../rpc/routers/projects");
 			switch (action.type) {
+				case "project.create": {
+					const { type: _type, ...project } = action;
+					const created = await call(projects.create, project, rpc);
+					return { projectId: created.id, key: created.key };
+				}
+				case "factory.create":
+					return call(
+						projects.createFactory,
+						{ workspaceId, ...action.input },
+						rpc,
+					);
+				case "factory.archive":
+					return call(
+						projects.archiveFactory,
+						{ factory: action.factory },
+						rpc,
+					);
 				case "project.update": {
 					const { type: _type, projectId, ...changes } = action;
 					const project = await call(
@@ -163,17 +206,50 @@ async function run(
 			}
 			break;
 		}
-		case "skill.run": {
-			const { runNow } = await import("../rpc/routers/schedule-actions");
+		case "skill.run":
+		case "skill.link":
+		case "skill.unlink": {
+			const { link, runNow, unlink } =
+				await import("../rpc/routers/schedule-actions");
+			const skill = { workspaceId, skillId: action.skillId };
+			if (action.type === "skill.link") return call(link, skill, rpc);
+			if (action.type === "skill.unlink") return call(unlink, skill, rpc);
 			return call(
 				runNow,
-				{
-					workspaceId,
-					skillId: action.skillId,
-					idempotencyKey: await runKey(turnId, action.skillId),
-				},
+				{ ...skill, idempotencyKey: await runKey(turnId, action.skillId) },
 				rpc,
 			);
+		}
+		case "calendar.list":
+		case "calendar.calendars":
+		case "calendar.configure":
+		case "calendar.preview":
+		case "calendar.previewCompensation": {
+			const { calendarCoordinatorContractRouter: calendar } =
+				await import("../rpc/routers/calendar-coordinator");
+			switch (action.type) {
+				case "calendar.list":
+					return call(calendar.list, { workspaceId }, rpc);
+				case "calendar.calendars":
+					return call(calendar.listCalendars, action.account, rpc);
+				case "calendar.configure":
+					return call(
+						calendar.configure,
+						{ ...action.input, workspaceId },
+						rpc,
+					);
+				case "calendar.preview":
+					return call(
+						calendar.preview,
+						{ id: action.id, expectedRevision: action.expectedRevision },
+						rpc,
+					);
+				case "calendar.previewCompensation": {
+					const { type: _type, ...plan } = action;
+					return call(calendar.previewCompensation, plan, rpc);
+				}
+			}
+			break;
 		}
 	}
 }

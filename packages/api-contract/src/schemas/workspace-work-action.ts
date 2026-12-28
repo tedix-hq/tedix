@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+	CalendarAccountSelectionSchema,
+	CalendarConfigRevisionSchema,
+	ConfigureCalendarsInputSchema,
+} from "./calendar-coordinator";
+import { CreateFactoryInputSchema } from "./factories";
 import { WorkItemRelationTypeSchema } from "./work-item-record";
 
 const id = z.uuid();
@@ -47,6 +53,26 @@ export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
 		until: time.nullable(),
 	}),
 	z.strictObject({
+		type: z.literal("item.cancel"),
+		workItemId: id,
+		reason: z.string().trim().min(1).max(2_000),
+	}),
+	z.strictObject({
+		type: z.literal("request.snooze"),
+		requestId: id,
+		expectedVersion: z.number().int().positive(),
+		until: time,
+	}),
+	z.strictObject({
+		type: z.literal("project.create"),
+		key: z
+			.string()
+			.max(40)
+			.regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/),
+		name: z.string().trim().min(1).max(200),
+		description: z.string().max(5_000).optional(),
+	}),
+	z.strictObject({
 		type: z.literal("project.update"),
 		projectId: id,
 		name: z.string().trim().min(1).max(200).optional(),
@@ -67,8 +93,35 @@ export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
 		factory: z.string().min(1).max(200),
 	}),
 	z.strictObject({
-		type: z.literal("skill.run"),
+		type: z.literal("factory.create"),
+		input: CreateFactoryInputSchema,
+	}),
+	z.strictObject({
+		type: z.literal("factory.archive"),
+		factory: z.string().min(1).max(200),
+	}),
+	z.strictObject({
+		type: z.enum(["skill.run", "skill.link", "skill.unlink"]),
 		skillId: z.string().min(1).max(200),
+	}),
+	z.strictObject({ type: z.literal("calendar.list") }),
+	z.strictObject({
+		type: z.literal("calendar.calendars"),
+		account: CalendarAccountSelectionSchema,
+	}),
+	z.strictObject({
+		type: z.literal("calendar.configure"),
+		input: ConfigureCalendarsInputSchema,
+	}),
+	z.strictObject({
+		type: z.literal("calendar.preview"),
+		...CalendarConfigRevisionSchema.shape,
+	}),
+	z.strictObject({
+		type: z.literal("calendar.previewCompensation"),
+		...CalendarConfigRevisionSchema.shape,
+		planId: id,
+		actionIds: z.array(z.string()).min(1).max(20),
 	}),
 ]);
 
