@@ -137,6 +137,7 @@ async function fixture() {
 				}
 				objects.set(key, bytes);
 				uploads.delete(uploadId);
+				return { size: bytes.length };
 			},
 		}),
 	};

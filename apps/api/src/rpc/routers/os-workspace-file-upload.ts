@@ -116,20 +116,18 @@ export async function validateUploadedFile(
 			ErrorCodes.BAD_REQUEST,
 			"Supply one ordered receipt for each part",
 		);
-	let head = await context.env.SKILL_ARTIFACTS.head(key);
-	if (!head) {
-		try {
-			await context.env.SKILL_ARTIFACTS.resumeMultipartUpload(
-				key,
-				manifest.uploadId,
-			).complete(parts);
-		} catch (error) {
-			// A concurrent confirmation may have completed the same immutable upload.
-			if (!(await context.env.SKILL_ARTIFACTS.head(key))) throw error;
-		}
-		head = await context.env.SKILL_ARTIFACTS.head(key);
+	let uploaded: R2Object | null;
+	try {
+		uploaded = await context.env.SKILL_ARTIFACTS.resumeMultipartUpload(
+			key,
+			manifest.uploadId,
+		).complete(parts);
+	} catch (error) {
+		// A repeated or concurrent confirmation may have completed the same immutable upload.
+		uploaded = await context.env.SKILL_ARTIFACTS.head(key);
+		if (!uploaded) throw error;
 	}
-	if (!head || head.size !== manifest.size)
+	if (uploaded.size !== manifest.size)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
 			"Uploaded size does not match the requested file",
