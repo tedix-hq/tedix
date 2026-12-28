@@ -6,17 +6,13 @@ import {
 } from "../../../kernel/kernel-execution";
 import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 import { recordDetachedKernelFailure } from "../kernel/detached-turn-failure";
-import {
-	type KernelTurnWorkResult,
-	runKernelTurnWork,
-} from "../kernel/turn-work";
+import type { KernelTurnWorkResult } from "../kernel/turn-work";
 import { isStartedByPerson } from "../kernel/conversation-origin";
 import type { KernelTurnWorkInput } from "../kernel/turn-work-contracts";
 import { homeRunProgress } from "../kernel/runtime-shared";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { remainingKernelTurnBudgetMs } from "./operator-commands";
 import { ensureKernelHarnessStampOnResult } from "./kernel-harness-stamp";
-import { buildKernelTurnWorkDeps } from "./turn-delegation";
 import type { BaseContext } from "../../context";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
@@ -265,9 +261,13 @@ export async function dispatchMessageKernelTurn(
 			);
 		}
 	}
-	const turnWork = runKernelTurnWork(
-		buildKernelTurnWorkDeps(context),
-		turnInput,
+	// Loads the planner and every model SDK, which a turn in the object never
+	// needs here. One promise, so a disconnect cannot cancel it while it loads.
+	const turnWork = Promise.all([
+		import("../kernel/turn-work"),
+		import("./turn-delegation"),
+	]).then(([{ runKernelTurnWork }, { buildKernelTurnWorkDeps }]) =>
+		runKernelTurnWork(buildKernelTurnWorkDeps(context), turnInput),
 	);
 	if (context.waitUntil) {
 		context.waitUntil(

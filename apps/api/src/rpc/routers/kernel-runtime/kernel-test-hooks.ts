@@ -1,10 +1,10 @@
-import { transcribeAudioAttachment } from "@tedix/voice/stt";
 import { runKernel } from "../kernel";
 import { planKernelWriteProposal } from "../kernel/write-proposal";
 import { setKernelWriteExecutorForTest } from "../kernel/write-executor-hooks";
 import { childRunPreviewFromEvents } from "../kernel/child-run-event-result";
 import { delegationRunnerTestHooks } from "./delegation-runners";
 import { setKernelTurnSoftDeadlineForTest } from "./operator-commands";
+import { setTranscribeForTest } from "./voice-transcriber";
 
 // Kernel — bounded LLM-backed typed route planner. Indirected
 // through `activeKernel` so tests can stub it via the test hook below; the
@@ -20,12 +20,6 @@ export let activeKernel: typeof runKernel = runKernel;
 export let activeKernelWriteProposalPlanner: typeof planKernelWriteProposal =
 	planKernelWriteProposal;
 
-// Voice-note STT for the kernel path — indirected like the kernel/planner so
-// tests stub it without real Azure/Workers-AI calls. The real implementation
-// is `@tedix/voice/stt` (Gateway BYOK gpt-transcribe primary, Whisper fallback).
-export let activeTranscribeAudio: typeof transcribeAudioAttachment =
-	transcribeAudioAttachment;
-
 /** @internal */
 export const kernelRuntimeTestHooks = {
 	...delegationRunnerTestHooks,
@@ -39,9 +33,7 @@ export const kernelRuntimeTestHooks = {
 	},
 	setKernelWriteExecutorForTest,
 	setKernelTurnSoftDeadlineForTest,
-	setTranscribeForTest(fn: typeof transcribeAudioAttachment | null) {
-		activeTranscribeAudio = fn ?? transcribeAudioAttachment;
-	},
+	setTranscribeForTest,
 	/**
 	 * Pure projection of child-run event rows → the `childRunPreview` string the
 	 * Tedix OS delegation receipt renders: the canonical `Raw result: …` envelope for a

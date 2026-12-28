@@ -61,7 +61,6 @@ import {
 	sanitizeConversationTitle,
 	stripConversationTitleContext,
 } from "./conversation-title-text";
-import { configuredKernelRouteModel, type KernelEnv } from "./llm";
 import { insertKernelRuntimeEventWithStatus } from "./kernel-event-writes";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 
@@ -163,8 +162,11 @@ async function deriveConversationTitle(
 			}
 		: null;
 	const env = context.env;
+	// `./llm` loads every model SDK, and most settled turns never get here.
 	const model = gatewayContext
-		? await configuredKernelRouteModel(env, gatewayContext)
+		? await (
+				await import("./llm")
+			).configuredKernelRouteModel(env, gatewayContext)
 		: null;
 	let raw: string | undefined;
 	let finishReason: string | undefined;

@@ -15,7 +15,7 @@ import {
 	resolveOrganizationId,
 } from "../kernel/runtime-shared";
 import { unresolvedSkillReferences } from "../kernel/context-skill-references";
-import { activeTranscribeAudio } from "./kernel-test-hooks";
+import { activeTranscribeAudio } from "./voice-transcriber";
 import { normalizeMessageAttachments } from "../cognitive-runtime/runtime-event-normalize";
 import { buildKernelCorrectionSignal } from "./policy-normalization";
 import {
