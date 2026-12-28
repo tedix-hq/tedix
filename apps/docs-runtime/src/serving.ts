@@ -144,6 +144,31 @@ export async function serveDocsSite(
 	bucket: R2Bucket,
 	site: RuntimeDocsSite,
 ): Promise<Response> {
+	const response = await siteResponse(request, bucket, site);
+	// Rebuilding keeps the status and headers GET sends, including the
+	// Content-Type a text body sets.
+	return request.method === "HEAD" ? new Response(null, response) : response;
+}
+
+/** HEAD reads only object metadata, so its content is never fetched from R2. */
+async function readContent(
+	request: Request,
+	bucket: R2Bucket,
+	key: string,
+): Promise<{ object: R2Object; body: ReadableStream | null } | null> {
+	if (request.method === "HEAD") {
+		const object = await bucket.head(key);
+		return object && { object, body: null };
+	}
+	const object = await bucket.get(key);
+	return object && { object, body: object.body };
+}
+
+async function siteResponse(
+	request: Request,
+	bucket: R2Bucket,
+	site: RuntimeDocsSite,
+): Promise<Response> {
 	if (site.status !== "active") {
 		return new Response("Documentation site is paused", { status: 503 });
 	}
@@ -165,8 +190,13 @@ export async function serveDocsSite(
 		});
 	}
 	for (const path of candidateObjectPaths(url.pathname)) {
-		const object = await bucket.get(buildObjectKey(site, path));
-		if (!object) continue;
+		const content = await readContent(
+			request,
+			bucket,
+			buildObjectKey(site, path),
+		);
+		if (!content) continue;
+		const { object, body } = content;
 		const headers = responseHeaders(
 			object,
 			path,
@@ -176,15 +206,17 @@ export async function serveDocsSite(
 		if (request.headers.get("If-None-Match") === object.httpEtag) {
 			return new Response(null, { status: 304, headers });
 		}
-		return new Response(request.method === "HEAD" ? null : object.body, {
-			headers,
-		});
+		return new Response(body, { headers });
 	}
 
-	const notFound = await bucket.get(buildObjectKey(site, "404.html"));
+	const notFound = await readContent(
+		request,
+		bucket,
+		buildObjectKey(site, "404.html"),
+	);
 	if (notFound) {
 		const headers = responseHeaders(
-			notFound,
+			notFound.object,
 			"404.html",
 			site.activeBuildId,
 			site.accessMode,
@@ -192,10 +224,7 @@ export async function serveDocsSite(
 		if (site.accessMode === "public") {
 			headers.set("Cache-Control", "public, max-age=30");
 		}
-		return new Response(request.method === "HEAD" ? null : notFound.body, {
-			status: 404,
-			headers,
-		});
+		return new Response(notFound.body, { status: 404, headers });
 	}
 	return new Response("Not Found", { status: 404 });
 }
