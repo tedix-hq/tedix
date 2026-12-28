@@ -23,10 +23,7 @@ import {
 } from "@tedix/db/queries/flywheel/cron-executions";
 import { buildDecisionEpisodeQuality } from "@tedix/db/queries/flywheel/decision-episode-quality";
 import { getDecisionEpisodeProjections } from "@tedix/db/queries/flywheel/decision-episodes";
-import {
-	getFactConfidenceHistogram,
-	getFactTierDistribution,
-} from "@tedix/db/queries/flywheel/fact-lifecycle";
+import { getFactLifecycle } from "@tedix/db/queries/flywheel/fact-lifecycle";
 import { getTaskTypeLearningCurves } from "@tedix/db/queries/flywheel/learning-curves";
 import { getBrainProducerQuality } from "@tedix/db/queries/flywheel/producer-quality";
 import { getFlywheelPulse } from "@tedix/db/queries/flywheel/pulse";
@@ -117,12 +114,8 @@ const factLifecycleProcedure = authOs.factLifecycle
 		const orgId = context.organizationId;
 		const db = context.db;
 
-		const tierRows = await getFactTierDistribution(db, orgId, input.tediId);
-		const histogramRows = await getFactConfidenceHistogram(
-			db,
-			orgId,
-			input.tediId,
-		);
+		const { tiers: tierRows, histogram: histogramRows } =
+			await getFactLifecycle(db, orgId, input.tediId);
 
 		const tierLabels: Record<string, string> = {
 			probation: "Probation (new, unverified)",

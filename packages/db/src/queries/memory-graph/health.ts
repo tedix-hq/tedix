@@ -11,7 +11,7 @@ import { tediCuriosityQueue } from "../../schema-pg/tables/tedis";
 
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-import { and, eq, isNull, not, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 
 export interface MemoryHealthExtended {
@@ -42,136 +42,72 @@ export async function getMemoryHealthExtended(
 		Date.now() - 60 * 24 * 60 * 60 * 1000,
 	).toISOString();
 
-	// Batch all independent count/aggregate queries into a single batch
-	const [
-		activeFactsResult,
-		archivedFactsResult,
-		totalGapsResult,
-		totalOpinionsResult,
-		edgeCountResult,
-		domainCountResult,
-		avgConfResult,
-		factsWithEdgesResult,
-		staleFactsResult,
-		contradictionResult,
-		curiosityStatsResult,
-	] = await db.batch([
-		// 0: active facts count
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					isNull(memoryFacts.archivedAt),
-				),
-			),
-		// 1: archived facts count
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					not(isNull(memoryFacts.archivedAt)),
-				),
-			),
-		// 2: gaps count
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					eq(memoryFacts.factType, "gap"),
-					isNull(memoryFacts.archivedAt),
-				),
-			),
-		// 3: opinions count
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					eq(memoryFacts.factType, "opinion"),
-					isNull(memoryFacts.archivedAt),
-				),
-			),
-		// 4: total edges (join through facts to scope by org)
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryEdges)
-			.innerJoin(memoryFacts, eq(memoryEdges.sourceFactId, memoryFacts.id))
-			.where(eq(memoryFacts.organizationId, orgId)),
-		// 5: total domains
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryDomains)
-			.where(eq(memoryDomains.organizationId, orgId)),
-		// 6: avg confidence
-		db
-			.select({ avg: sql<number>`COALESCE(avg(${memoryFacts.confidence}), 0)` })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					isNull(memoryFacts.archivedAt),
-				),
-			),
-		// 7: facts with edges (for orphan ratio)
-		db
-			.select({
-				count: sql<number>`count(DISTINCT ${memoryEdges.sourceFactId})`.mapWith(
-					Number,
-				),
-			})
-			.from(memoryEdges)
-			.innerJoin(memoryFacts, eq(memoryEdges.sourceFactId, memoryFacts.id))
-			.where(eq(memoryFacts.organizationId, orgId)),
-		// 8: stale facts (not accessed in 60+ days)
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					isNull(memoryFacts.archivedAt),
-					sql`COALESCE(${memoryFacts.lastAccessedAt}, ${memoryFacts.createdAt}) < ${sixtyDaysAgo}`,
-				),
-			),
-		// 9: contradictions
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(memoryEdges)
-			.innerJoin(memoryFacts, eq(memoryEdges.sourceFactId, memoryFacts.id))
-			.where(
-				and(
-					eq(memoryFacts.organizationId, orgId),
-					eq(memoryEdges.relationType, "contradicts"),
-				),
-			),
-		// 10: curiosity queue stats
-		db
-			.select({
-				status: tediCuriosityQueue.status,
-				count: sql<number>`count(*)`.mapWith(Number),
-			})
-			.from(tediCuriosityQueue)
-			.where(eq(tediCuriosityQueue.organizationId, orgId))
-			.groupBy(tediCuriosityQueue.status),
-	]);
+	const active = sql`${memoryFacts.archivedAt} IS NULL`;
+	const count = (where: SQL) =>
+		sql<number>`count(*) FILTER (WHERE ${where})`.mapWith(Number);
+	// One read of the facts and one of their edges: an organization can hold
+	// hundreds of thousands, and each further figure would read them all again.
+	const [factRows, edgeRows, domainRows, curiosityStatsResult] = await db.batch(
+		[
+			db
+				.select({
+					active: count(active).as("health_active"),
+					archived: count(sql`${memoryFacts.archivedAt} IS NOT NULL`).as(
+						"health_archived",
+					),
+					gaps: count(sql`${active} AND ${memoryFacts.factType} = 'gap'`).as(
+						"health_gaps",
+					),
+					opinions: count(
+						sql`${active} AND ${memoryFacts.factType} = 'opinion'`,
+					).as("health_opinions"),
+					avgConfidence:
+						sql<number>`COALESCE(avg(${memoryFacts.confidence}) FILTER (WHERE ${active}), 0)`
+							.mapWith(Number)
+							.as("health_avg_confidence"),
+					// Not accessed in 60 days.
+					stale: count(
+						sql`${active} AND COALESCE(${memoryFacts.lastAccessedAt}, ${memoryFacts.createdAt}) < ${sixtyDaysAgo}`,
+					).as("health_stale"),
+				})
+				.from(memoryFacts)
+				.where(eq(memoryFacts.organizationId, orgId)),
+			// Edges carry no organization, so they are joined through their fact.
+			db
+				.select({
+					total: sql<number>`count(*)`.mapWith(Number).as("health_edges"),
+					linkedFacts: sql<number>`count(DISTINCT ${memoryEdges.sourceFactId})`
+						.mapWith(Number)
+						.as("health_linked_facts"),
+					contradictions: count(
+						sql`${memoryEdges.relationType} = 'contradicts'`,
+					).as("health_contradictions"),
+				})
+				.from(memoryEdges)
+				.innerJoin(memoryFacts, eq(memoryEdges.sourceFactId, memoryFacts.id))
+				.where(eq(memoryFacts.organizationId, orgId)),
+			db
+				.select({
+					total: sql<number>`count(*)`.mapWith(Number).as("health_domains"),
+				})
+				.from(memoryDomains)
+				.where(eq(memoryDomains.organizationId, orgId)),
+			db
+				.select({
+					status: tediCuriosityQueue.status,
+					count: sql<number>`count(*)`.mapWith(Number).as("health_curiosity"),
+				})
+				.from(tediCuriosityQueue)
+				.where(eq(tediCuriosityQueue.organizationId, orgId))
+				.groupBy(tediCuriosityQueue.status),
+		],
+	);
 
-	const activeFacts = activeFactsResult[0]?.count ?? 0;
-	const archivedFacts = archivedFactsResult[0]?.count ?? 0;
-	const totalGaps = totalGapsResult[0]?.count ?? 0;
-	const totalOpinions = totalOpinionsResult[0]?.count ?? 0;
-	const totalEdges = edgeCountResult[0]?.count ?? 0;
-	const totalDomains = domainCountResult[0]?.count ?? 0;
-	const avgConfidence = avgConfResult[0]?.avg ?? 0;
-	const linkedCount = factsWithEdgesResult[0]?.count ?? 0;
-	const staleFacts = staleFactsResult[0]?.count ?? 0;
-	const contradictions = contradictionResult[0]?.count ?? 0;
+	const facts = factRows[0];
+	const edges = edgeRows[0];
+	const activeFacts = facts?.active ?? 0;
+	const archivedFacts = facts?.archived ?? 0;
+	const linkedCount = edges?.linkedFacts ?? 0;
 
 	const orphanRatio = activeFacts > 0 ? 1 - linkedCount / activeFacts : 0;
 
@@ -184,14 +120,14 @@ export async function getMemoryHealthExtended(
 		totalFacts: activeFacts + archivedFacts,
 		activeFacts,
 		archivedFacts,
-		totalGaps,
-		totalOpinions,
-		totalEdges,
-		totalDomains,
-		avgConfidence,
+		totalGaps: facts?.gaps ?? 0,
+		totalOpinions: facts?.opinions ?? 0,
+		totalEdges: edges?.total ?? 0,
+		totalDomains: domainRows[0]?.total ?? 0,
+		avgConfidence: facts?.avgConfidence ?? 0,
 		orphanRatio,
-		staleFacts,
-		contradictions,
+		staleFacts: facts?.stale ?? 0,
+		contradictions: edges?.contradictions ?? 0,
 		curiosityQueue: {
 			queued: curiosityMap.queued ?? 0,
 			exploring: curiosityMap.exploring ?? 0,

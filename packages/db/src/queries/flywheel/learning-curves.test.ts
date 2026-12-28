@@ -1,12 +1,10 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { organizations } from "../../schema-pg/tables/access";
-import { memoryFacts } from "../../schema-pg/tables/memory";
+import { memoryEdges, memoryFacts } from "../../schema-pg/tables/memory";
 import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import {
-	getFactConfidenceHistogram,
-	getFactTierDistribution,
-} from "./fact-lifecycle";
+import { getFactLifecycle } from "./fact-lifecycle";
+import { getMemoryHealthExtended } from "../memory-graph/health";
 import { getTaskTypeLearningCurves } from "./learning-curves";
 import { getBrainProducerQuality } from "./producer-quality";
 
@@ -73,10 +71,58 @@ it("keeps a failed episode and its proven recovery linked to the cited fact", as
 	expect(quality.producers).toMatchObject([
 		{ producer: "reviewer", factsLearned: 1, citedFacts: 1 },
 	]);
-	expect(await getFactTierDistribution(db, access.orgId)).toMatchObject([
-		{ tier: "active_high", cnt: 1 },
+	await pg.insert(memoryFacts).values(
+		[
+			{ id: "gold", confidence: 0.95, accessCount: 6 },
+			{ id: "high", confidence: 0.85 },
+			{ id: "gap", confidence: 0.45, factType: "gap" as const },
+			{ id: "old", confidence: 0.9, archivedAt: "2026-01-01T00:00:00.000Z" },
+		].map((fact) => ({
+			organizationId: access.orgId,
+			factType: "opinion" as const,
+			content: fact.id,
+			createdAt: "2026-01-01T00:00:00.000Z",
+			...fact,
+		})),
+	);
+	await pg.insert(memoryEdges).values([
+		{
+			id: "e1",
+			sourceFactId: "gold",
+			targetFactId: "high",
+			relationType: "contradicts",
+		},
+		{
+			id: "e2",
+			sourceFactId: "gold",
+			targetFactId: "gap",
+			relationType: "related_to",
+		},
 	]);
-	expect(await getFactConfidenceHistogram(db, access.orgId)).toMatchObject([
+	const lifecycle = await getFactLifecycle(db, access.orgId);
+	expect(lifecycle.histogram).toEqual([
+		{ bucket: "40-50%", cnt: 1 },
 		{ bucket: "70-80%", cnt: 1 },
+		{ bucket: "80-90%", cnt: 1 },
+		{ bucket: "90-100%", cnt: 1 },
 	]);
+	expect(lifecycle.tiers).toEqual([
+		{ tier: "active_low", cnt: 1, avgConf: 0.45 },
+		{ tier: "active_high", cnt: 2, avgConf: 0.8 },
+		{ tier: "gold", cnt: 1, avgConf: 0.95 },
+	]);
+	expect(
+		await getMemoryHealthExtended(db, { organizationId: access.orgId }),
+	).toMatchObject({
+		totalFacts: 5,
+		activeFacts: 4,
+		archivedFacts: 1,
+		totalGaps: 1,
+		totalOpinions: 2,
+		totalEdges: 2,
+		avgConfidence: 0.75,
+		orphanRatio: 0.75,
+		staleFacts: 3,
+		contradictions: 1,
+	});
 });
