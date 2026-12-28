@@ -97,8 +97,7 @@ export function OfferRow({
 	variant = "carousel",
 }: OfferRowProps) {
 	const stockDisplay = getStockDisplay(offer.stockStatus);
-	const isFreeShipping =
-		offer.shippingCost === 0 || offer.shippingCost === undefined;
+	const isFreeShipping = offer.shippingCost === 0;
 	const displayCurrency = (offer.currency || currency) as CurrencyCode;
 	const styles = variantStyles[variant];
 	const hasExternalAction = Boolean(onExternalClick);
