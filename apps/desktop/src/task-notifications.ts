@@ -173,17 +173,21 @@ export class TaskNotifier {
 
 		const notices: TaskNotice[] = [];
 		for (const [key, ending] of this.ending) {
-			const { task, since } = ending;
+			const { task, since, missedAt } = ending;
+			if (missedAt !== undefined && now - missedAt >= MISSING_GRACE_MS) {
+				this.ending.delete(key);
+				continue;
+			}
 			const receipt = this.read(task);
 			if (!receipt && task.runnerKey && task.receipt) {
 				ending.missedAt ??= now;
-				if (now - ending.missedAt < MISSING_GRACE_MS) continue;
+				continue;
 			}
 			const end = receipt ? taskEnd(receipt) : "skip";
 			if (end === "wait" && now - since < GIVE_UP_MS) continue;
 			this.ending.delete(key);
 			if (end === "wait" || end === "skip" || this.told.has(key)) continue;
-			if (ending.missedAt !== undefined && end !== "needs-you") continue;
+			if (missedAt !== undefined && end !== "needs-you") continue;
 			this.remember(key);
 			const { itemId, title, organization, workspace } = task;
 			notices.push({ itemId, title, organization, workspace, end });

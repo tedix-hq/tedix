@@ -169,8 +169,8 @@ test("a request for an answer survives a receipt that arrives one check late", (
 	});
 	const waiting = { phase: "settled", outcome: "waiting_on_user" };
 	notifier.observe(
-		["late", "superseded", "gone", "cancelled", "finished"].map((id) =>
-			run(id),
+		["late", "superseded", "gone", "overdue", "cancelled", "finished"].map(
+			(id) => run(id),
 		),
 		0,
 	);
@@ -182,15 +182,17 @@ test("a request for an answer survives a receipt that arrives one check late", (
 	// A newer run starts before the older run's receipt is read.
 	const newer = run("superseded", "superseded-2.json");
 	receipts.set("superseded", waiting);
+	receipts.set("untracked", waiting);
 	assert.deepEqual(
 		notifier
-			.observe([newer, run("untracked")], 10_000)
+			.observe([newer], 10_000)
 			.map((notice) => [notice.itemId, notice.end]),
 		[["late", "needs-you"]],
 	);
 	assert.deepEqual(notifier.observe([newer], 15_000), []);
 
-	// Past the wait, a receipt that was permanently missing is not looked for.
+	// Skip receipts found after the grace period, even on the first overdue check.
+	receipts.set("overdue", waiting);
 	assert.deepEqual(notifier.observe([newer], 40_000), []);
 	receipts.set("gone", waiting);
 	assert.deepEqual(notifier.observe([newer], 45_000), []);
