@@ -55,6 +55,7 @@ export async function enforceCheckoutCap({
 		const existing = receiptFor.get(name);
 		if (!existing || row.version > existing.version) receiptFor.set(name, row);
 	}
+	sizes.refresh();
 	let total = 0;
 	const candidates: Array<{
 		name: string;
@@ -226,10 +227,7 @@ export async function enforceCheckoutCap({
 			);
 		if (!existsSync(candidate.run)) {
 			checkout.clearRetry(eviction);
-			// The removed folder may have been the first member the shared
-			// measurement credited with a clone family's blocks; the cached
-			// sizes of the survivors no longer add up, so measure again.
-			sizes.clear();
+			sizes.removed(candidate.name);
 			total -= candidate.size;
 			log(
 				"checkout-evicted",

@@ -14,6 +14,8 @@ export class RunSizes {
 		string,
 		{ key: string; bytes: number; at: number; failed?: boolean }
 	> = {};
+	/** A removed folder may have been the one counted for shared blocks. */
+	private stale = false;
 
 	constructor(
 		private readonly directory: string,
@@ -28,13 +30,27 @@ export class RunSizes {
 		} catch {}
 	}
 
-	archived(name: string) {
-		// Shared blocks may have been counted against the archived folder.
-		if (this.runSizes[name]) this.clear();
+	/**
+	 * Forgets one removed folder. The first folder of a clone family is counted
+	 * for the blocks they share, so the other sizes may now add up to too
+	 * little. Measuring them all again at once kept a core busy for as long as
+	 * runs kept ending, so that waits for `refresh`.
+	 */
+	removed(name: string) {
+		if (!this.runSizes[name]) return;
+		delete this.runSizes[name];
+		this.stale = true;
 	}
 
-	clear() {
+	/** Starts a new measurement of every folder, at most hourly. */
+	refresh() {
+		if (!this.stale) return;
+		const oldest = Math.min(
+			...Object.values(this.runSizes).map(({ at }) => at),
+		);
+		if (Date.now() - oldest < LIVE_RUN_SIZE_MS) return;
 		this.runSizes = {};
+		this.stale = false;
 	}
 
 	/**
@@ -64,6 +80,8 @@ export class RunSizes {
 		try {
 			const bytes = await this.directoryBytes(run, seen);
 			this.runSizes[name] = { key, bytes, at: Date.now() };
+			// A pass over many folders takes minutes; a restart keeps what it did.
+			this.write();
 			return bytes;
 		} catch (error) {
 			if (!existsSync(run)) return 0;
@@ -83,7 +101,11 @@ export class RunSizes {
 	save(names: string[]) {
 		const present = new Set(names);
 		for (const name of Object.keys(this.runSizes))
-			if (!present.has(name)) delete this.runSizes[name];
+			if (!present.has(name)) this.removed(name);
+		this.write();
+	}
+
+	private write() {
 		const path = join(this.directory, "run-sizes.state");
 		writeFileSync(`${path}.tmp`, JSON.stringify(this.runSizes), {
 			mode: 0o600,

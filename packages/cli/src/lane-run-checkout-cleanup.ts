@@ -212,7 +212,7 @@ export class RunCheckoutCleanup {
 			) {
 				this.clearRetry(retry);
 				this.refusals.delete(repo);
-				this.sizes.clear();
+				this.sizes.removed(basename(run));
 				this.log(
 					"checkout-released-unconfirmed",
 					itemId,
@@ -243,7 +243,7 @@ export class RunCheckoutCleanup {
 		const archive = join(this.directory, "archive");
 		mkdirSync(archive, { recursive: true, mode: 0o700 });
 		renameSync(run, join(archive, `${basename(run)}-${Date.now()}`));
-		this.sizes.archived(basename(run));
+		this.sizes.removed(basename(run));
 		this.cleanupAfter.delete(run);
 		this.cleanupAfter.delete(`completed:${run}`);
 		this.log("run-archived", itemId, run);

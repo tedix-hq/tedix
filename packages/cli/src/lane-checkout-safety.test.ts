@@ -604,6 +604,10 @@ it("keeps a failed run's checkout for its retry and evicts settled folders first
 	expect(existsSync(settled)).toBe(false);
 	expect(existsSync(failed)).toBe(true);
 	expect(tried.has(failed)).toBe(false);
+	// Evicting one folder must not make the next sweep read the others again.
+	expect(
+		Object.keys(JSON.parse(readFileSync(join(dir, "run-sizes.state"), "utf8"))),
+	).toEqual([`${item(1).id}-2`]);
 });
 
 it.each([
