@@ -7,10 +7,17 @@ import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluation
 import { principalIdentities } from "@tedix/db/schema-pg/tables/organizations";
 import { workItems } from "@tedix/db/schema-pg/tables/work";
 import {
+	workInteractionCardRevisions,
 	workInteractionResponses,
 	workInteractions,
 } from "@tedix/db/schema-pg/tables/work-interactions";
 import type { DbClient } from "@tedix/db/client";
+import {
+	listCardRevisions,
+	listRestoredCardIds,
+} from "@tedix/db/queries/work-items/card-revisions";
+import { listRecipientCards } from "@tedix/db/queries/work-items/deck-sweep";
+import { DeckPipelineConfigSchema } from "@tedix/api-contract/schemas/deck-pipeline";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
@@ -52,6 +59,7 @@ vi.mock("@tedix/db/core-store/scope", async (importOriginal) => ({
 import { sweepOrganizationDeck } from "./deck-organization-sweep";
 import { dispatchInteractionReviews } from "./interaction-follow-through";
 import { sweepDeckPipeline } from "./deck-pipeline-sweep";
+import { buildSweepCards } from "./deck-sweep-cards";
 
 beforeEach(() => {
 	models.qwen.mockReset().mockResolvedValue('{"label":"NOISE"}');
@@ -78,8 +86,11 @@ const WORK_DONE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const WORK_OPEN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const now = new Date("2026-10-21T07:00:00.000Z");
 
-async function fixture(decisionLearning: Record<string, unknown> = {}) {
-	const { db, engine } = await migratedCoreFixture();
+async function fixture(
+	decisionLearning: Record<string, unknown> = {},
+	observe?: (query: string) => void,
+) {
+	const { db, engine } = await migratedCoreFixture(observe);
 	await db.insert(organizations).values({
 		id: ORG,
 		name: "Sample Co",
@@ -378,6 +389,121 @@ describe("deck pipeline sweep", () => {
 			[AGENT, swept],
 		);
 		expect(directed.rows).toHaveLength(1);
+	});
+
+	it("withdraws learned asks except those restored within the latest 100 revisions", async () => {
+		let historyReads = 0;
+		const { db } = await fixture({}, (query) => {
+			if (query.includes('"work_interaction_card_revisions"'))
+				historyReads += 1;
+		});
+		models.learning.mockResolvedValue({
+			config: { enabled: true },
+			weights: {
+				usefulness: [{ key: "class:relationship", value: -100, examples: 100 }],
+			},
+		});
+		const revisedCard = async (
+			total: number,
+			restore?: number,
+			metadata: Record<string, unknown> = {},
+		) => {
+			const requestId = await card(db, {
+				metadata: {
+					decisionClass: "relationship",
+					cardRevision: total,
+					...metadata,
+				},
+			});
+			await db.insert(workInteractionCardRevisions).values(
+				Array.from({ length: total }, (_, index) => ({
+					id: `${requestId}-${index + 1}`,
+					orgId: ORG,
+					requestId,
+					revision: index + 1,
+					body: "Draft",
+					cause:
+						index + 1 === restore
+							? ("restore" as const)
+							: ("agent_rewrite" as const),
+					actorType: "user",
+					actorId: USER,
+					createdAt: "2026-10-20T00:00:00.000Z",
+				})),
+			);
+			return requestId;
+		};
+		const restored = await revisedCard(3, 2);
+		const oldestInWindow = await revisedCard(101, 2);
+		const pastWindow = await revisedCard(101, 1);
+		const ordinary = await revisedCard(2);
+		const unrevised = await card(db);
+		const notLearned = await revisedCard(2, 2, { riskLevel: "critical" });
+
+		const rows = await listRecipientCards(db, {
+			orgId: ORG,
+			recipientId: USER,
+			status: "open",
+			limit: 100,
+		});
+		const build = async (input: typeof rows) => {
+			historyReads = 0;
+			const cards = await buildSweepCards(db, {
+				orgId: ORG,
+				recipientId: USER,
+				rows: input,
+				graph: new Map(),
+				dispositions: new Map(),
+				now,
+				qualification: DeckPipelineConfigSchema.parse({}).qualification,
+				timeZone: "UTC",
+			});
+			return {
+				reads: historyReads,
+				learned: cards
+					.filter((entry) => entry.learnedFeed)
+					.map((entry) => entry.id)
+					.sort(),
+			};
+		};
+		// The rule before the group read: one full history per learned card.
+		const expected: string[] = [];
+		for (const row of rows)
+			if (
+				row.id !== notLearned &&
+				!(await listCardRevisions(db, ORG, row.id)).some(
+					(revision) => revision.cause === "restore",
+				)
+			)
+				expected.push(row.id);
+		expect(expected.sort()).toEqual([pastWindow, ordinary, unrevised].sort());
+		expect(await build(rows)).toEqual({ reads: 1, learned: expected });
+		expect(await build(rows.filter((row) => row.id === notLearned))).toEqual({
+			reads: 0,
+			learned: [],
+		});
+		const many = Array.from({ length: 91 }, (_, index) => ({
+			...rows.find((row) => row.id === unrevised)!,
+			id: `copy-${index}`,
+		}));
+		expect((await build(many.slice(0, 90))).reads).toBe(1);
+		expect((await build(many)).reads).toBe(2);
+		expect(await listRestoredCardIds(db, "org-other", [restored])).toEqual([]);
+
+		await sweepOrganizationDeck(db, ORG, now);
+		const statuses = await Promise.all(
+			[restored, oldestInWindow, notLearned, ...expected].map(
+				async (id) => (await status(db, id)).status,
+			),
+		);
+		expect(statuses).toEqual([
+			"open",
+			"open",
+			"open",
+			"cancelled",
+			"cancelled",
+			"cancelled",
+		]);
 	});
 
 	it("sweeps every learning organization, not only the first 50 by id", async () => {

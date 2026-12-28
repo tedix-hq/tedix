@@ -13,7 +13,7 @@ import {
 import { laneHoldDecision } from "@tedix/api-contract/utils/lane-hold-decision";
 import type { DbClient } from "@tedix/db/client";
 import { listAgentDecisionsWithOutcome } from "@tedix/db/queries/agent-decisions";
-import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
+import { listRestoredCardIds } from "@tedix/db/queries/work-items/card-revisions";
 import type { listRecipientCards } from "@tedix/db/queries/work-items/deck-sweep";
 import { criticalDeckRequest } from "../services/deck-curation";
 import { readDecisionLearning } from "../services/decision-learning";
@@ -177,14 +177,16 @@ export async function buildSweepCards(
 	});
 	// Undo sticks: a card the recipient restored is never withdrawn again
 	// on learned usefulness alone.
-	for (const card of cards)
-		if (
-			card.learnedFeed &&
-			(await listCardRevisions(db, orgId, card.id)).some(
-				(revision) => revision.cause === "restore",
-			)
-		)
-			card.learnedFeed = false;
+	const learned = cards.filter((card) => card.learnedFeed);
+	const restored = new Set(
+		await listRestoredCardIds(
+			db,
+			orgId,
+			learned.map((card) => card.id),
+		),
+	);
+	for (const card of learned)
+		if (restored.has(card.id)) card.learnedFeed = false;
 	return cards;
 }
 

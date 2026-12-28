@@ -29,6 +29,14 @@ export function listCardRevisions(
 	return reads.listCardRevisions(db, orgId, requestId, beforeRevision);
 }
 
+export function listRestoredCardIds(
+	db: DbQueryClient,
+	orgId: string,
+	requestIds: readonly string[],
+) {
+	return reads.listRestoredCardIds(db, orgId, requestIds);
+}
+
 export function getCardRevision(
 	db: DbQueryClient,
 	orgId: string,

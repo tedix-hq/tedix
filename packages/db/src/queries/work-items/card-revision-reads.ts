@@ -5,10 +5,14 @@ import {
 	workInteractionResponses,
 	workInteractions,
 } from "../../schema-pg/tables/work-interactions";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workInteractionStoredColumns } from "../../schema/work-interactions";
+import { chunkForBoundParams } from "../../utils/batch";
 import { selectedStoredColumns } from "./factory-state";
+
+/** How many of a card's latest revisions one history read covers. */
+const CARD_REVISION_WINDOW = 100;
 
 export async function listCardRevisions(
 	db: DbQueryClient,
@@ -31,8 +35,49 @@ export async function listCardRevisions(
 				),
 			)
 			.orderBy(desc(revisions.revision))
-			.limit(100)
+			.limit(CARD_REVISION_WINDOW)
 	).reverse();
+}
+
+/** The given cards with a restore among the revisions `listCardRevisions` returns. */
+export async function listRestoredCardIds(
+	db: DbQueryClient,
+	orgId: string,
+	requestIds: readonly string[],
+): Promise<string[]> {
+	const revisions = workInteractionCardRevisions;
+	const restored: string[] = [];
+	for (const ids of chunkForBoundParams([...requestIds], 90)) {
+		const recent = db
+			.select({ cause: revisions.cause })
+			.from(revisions)
+			.where(
+				and(
+					eq(revisions.orgId, orgId),
+					eq(revisions.requestId, workInteractions.id),
+				),
+			)
+			.orderBy(desc(revisions.revision))
+			.limit(CARD_REVISION_WINDOW)
+			.as("recent_revisions");
+		const rows = await db
+			.select({ id: workInteractions.id })
+			.from(workInteractions)
+			.where(
+				and(
+					eq(workInteractions.orgId, orgId),
+					inArray(workInteractions.id, ids),
+					exists(
+						db
+							.select({ cause: recent.cause })
+							.from(recent)
+							.where(eq(recent.cause, "restore")),
+					),
+				),
+			);
+		restored.push(...rows.map((row) => row.id));
+	}
+	return restored;
 }
 
 export async function getCardRevision(
