@@ -55,70 +55,64 @@ export async function readRepositoryCi(
 		conclusion === "failure" ||
 		conclusion === "timed_out" ||
 		conclusion === "startup_failure";
-	let failedRuns = 0;
-	let annotatedJobs = 0;
-	const workflows = [];
-	for (const run of kept) {
-		const entry: {
-			workflow: string;
-			file: string | null;
-			status: string;
-			result: string | null;
-			startedAt: string | null;
-			url: string | null;
-			failedJobs?: {
-				name: string;
-				failedSteps: string[];
-				firstErrors?: string;
-			}[];
-		} = {
+	// The caps are set in list order before the reads start together.
+	const failedRuns = kept
+		.filter((run) => failed(run.conclusion))
+		.slice(0, CI_FAILED_RUNS);
+	const failedJobs = await Promise.all(
+		failedRuns.map(async (run) => {
+			const response = await get(
+				auth,
+				`${repoPath(auth)}/actions/runs/${run.id}/jobs`,
+				{ query: { filter: "latest", per_page: "100" } },
+			);
+			const { jobs } = (await response.readJson()) as {
+				jobs?: {
+					id: number;
+					name?: string;
+					conclusion?: string | null;
+					steps?: { name?: string; conclusion?: string | null }[];
+				}[];
+			};
+			return (jobs ?? [])
+				.filter((job) => failed(job.conclusion))
+				.slice(0, CI_FAILED_JOBS);
+		}),
+	);
+	const errors = new Map(
+		await Promise.all(
+			failedJobs
+				.flat()
+				.slice(0, CI_ANNOTATED_JOBS)
+				.map(async ({ id }) => [id, await firstErrors(id)] as const),
+		),
+	);
+	const workflows = kept.map((run) => {
+		const jobs = failedJobs[failedRuns.indexOf(run)];
+		return {
 			workflow: clip(run.name ?? "workflow", 200),
 			file: workflowFile(run.path),
 			status: run.status ?? "unknown",
 			result: run.conclusion ?? null,
 			startedAt: run.run_started_at ?? null,
 			url: run.html_url ?? null,
-		};
-		if (failed(run.conclusion) && failedRuns < CI_FAILED_RUNS) {
-			failedRuns++;
-			const jobsResponse = await get(
-				auth,
-				`${repoPath(auth)}/actions/runs/${run.id}/jobs`,
-				{ query: { filter: "latest", per_page: "100" } },
-			);
-			const jobs = (
-				(
-					(await jobsResponse.readJson()) as {
-						jobs?: {
-							id: number;
-							name?: string;
-							conclusion?: string | null;
-							steps?: { name?: string; conclusion?: string | null }[];
-						}[];
+			...(jobs
+				? {
+						failedJobs: jobs.map((job) => {
+							const firstErrors = errors.get(job.id);
+							return {
+								name: clip(job.name ?? "job", 200),
+								failedSteps: (job.steps ?? [])
+									.filter((step) => failed(step.conclusion))
+									.slice(0, 10)
+									.map((step) => clip(step.name ?? "step", 200)),
+								...(firstErrors ? { firstErrors: fenced(firstErrors) } : {}),
+							};
+						}),
 					}
-				).jobs ?? []
-			)
-				.filter((job) => failed(job.conclusion))
-				.slice(0, CI_FAILED_JOBS);
-			entry.failedJobs = [];
-			for (const job of jobs) {
-				const item: NonNullable<typeof entry.failedJobs>[number] = {
-					name: clip(job.name ?? "job", 200),
-					failedSteps: (job.steps ?? [])
-						.filter((step) => failed(step.conclusion))
-						.slice(0, 10)
-						.map((step) => clip(step.name ?? "step", 200)),
-				};
-				if (annotatedJobs < CI_ANNOTATED_JOBS) {
-					annotatedJobs++;
-					const errors = await firstErrors(job.id);
-					if (errors) item.firstErrors = fenced(errors);
-				}
-				entry.failedJobs.push(item);
-			}
-		}
-		workflows.push(entry);
-	}
+				: {}),
+		};
+	});
 	const overall =
 		workflows.length === 0
 			? "no_runs"
