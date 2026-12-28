@@ -237,6 +237,15 @@ export function stepLabel(
 			memory: "Reading your personal memory",
 			savePriorities: "Saving your current priorities",
 		},
+		settings: {
+			read: "Checking your settings",
+			updateProfile: "Changing your display name",
+			updatePreferences: "Changing your preferences",
+			setRoutingMode: "Changing how work is routed",
+			setRoutingProfile: "Changing the preferred agents and models",
+			promoteAgentVersion: "Promoting an agent version",
+			requestSupport: "Sending a support request",
+		},
 		chat: {
 			remind: "Setting a chat reminder",
 			scheduleTask: "Scheduling a chat task",
@@ -362,6 +371,7 @@ export function stepLabel(
 				"runSkill",
 			].includes(method)) ||
 		(binding === "person" && method === "savePriorities") ||
+		(binding === "settings" && method !== "read") ||
 		(binding === "machine" &&
 			["write_file", "edit_file"].includes(
 				(input as { tool?: string } | null | undefined)?.tool ?? "",

@@ -400,6 +400,30 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	searchAudit(...args: unknown[]) {
 		return this.#call("searchAudit", args);
 	}
+	/** `settings.updateProfile`. */
+	updateProfile(...args: unknown[]) {
+		return this.#call("updateProfile", args);
+	}
+	/** `settings.updatePreferences`. */
+	updatePreferences(...args: unknown[]) {
+		return this.#call("updatePreferences", args);
+	}
+	/** `settings.setRoutingMode`. */
+	setRoutingMode(...args: unknown[]) {
+		return this.#call("setRoutingMode", args);
+	}
+	/** `settings.setRoutingProfile`. */
+	setRoutingProfile(...args: unknown[]) {
+		return this.#call("setRoutingProfile", args);
+	}
+	/** `settings.promoteAgentVersion`. */
+	promoteAgentVersion(...args: unknown[]) {
+		return this.#call("promoteAgentVersion", args);
+	}
+	/** `settings.requestSupport`. */
+	requestSupport(...args: unknown[]) {
+		return this.#call("requestSupport", args);
+	}
 	/** `usage.limits`. */
 	limits(...args: unknown[]) {
 		return this.#call("limits", args);

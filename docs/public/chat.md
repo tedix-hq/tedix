@@ -204,6 +204,28 @@ shared chat, but what you write there is visible to the people in it.
 
 To change or remove your priorities, ask in a private chat.
 
+## Change your settings by asking
+
+In a chat in your own private workspace, ask the workspace agent or the tedi you
+picked to check or change your settings. For example: "Use the dark theme",
+"Turn off budget alerts", "Which computers are linked?" or "Which agent handles
+this project?" The agent can do only what you can do yourself.
+
+- **Follows your approval mode:** your display name, and preferences such as
+  theme, language, time zone, notifications and the model or tedi for new chats.
+- **Always asks on a card:** which agents and models your organization prefers
+  for its tasks (organization owners only), moving a tedi's tested version one
+  step closer to use, and sending a request to Tedix Support. The card shows
+  what is changed or sent.
+- **Only you can do:** link or unlink a computer, let a tedi use a computer tool,
+  connect or disconnect agents, change your picture or sign-in methods, and
+  choose what agents may do without asking. The agent gives you a link to the
+  page. Turning the runner on or off, device permissions and updates are in the
+  desktop app on that computer.
+
+In a workspace other people can open, the agent can't read or change your
+settings.
+
 ## Attach files
 
 Select **Attach files** in the message box. You can also paste

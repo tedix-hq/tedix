@@ -372,6 +372,19 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Read or change the sender's own settings, computers and support requests. */
+	async workspaceSettings(
+		input: import("@tedix/api-contract/schemas/workspace-settings").WorkspaceSettingsInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/workspace-settings").WorkspaceSettingsResult
+	> {
+		return this.withStore(async () => {
+			const { workspaceSettings } =
+				await import("./services/workspace-settings");
+			return workspaceSettings(this.env, input);
+		});
+	}
+
 	/** The workspaces the sender may move this chat to. */
 	async listChatDestinations(
 		input: import("@tedix/api-contract/schemas/workspace-chat-destinations").WorkspaceChatDestinationsInput,

@@ -1,5 +1,5 @@
 import type { BadgeVariant } from "@/components/kumo/badge";
-import { prioritiesChange } from "@/lib/workspace-chat-approval-groups";
+import { personalChange } from "@/lib/workspace-chat-approval-groups";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 
@@ -46,11 +46,11 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 		typeof input.body === "string"
 	)
 		return input.body;
-	const priorities = prioritiesChange(input);
-	if (priorities)
-		return priorities.lines.length
-			? `${priorities.title}:\n${priorities.lines.join("\n")}`
-			: priorities.title;
+	const change = personalChange(input);
+	if (change)
+		return change.lines.length
+			? `${change.title}:\n${change.lines.join("\n")}`
+			: change.title;
 	if (Array.isArray(input.cells))
 		return `Edit cells at row ${Number(input.startRow ?? 0) + 1}, column ${Number(input.startColumn ?? 0) + 1}:\n${input.cells
 			.slice(0, 6)

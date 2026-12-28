@@ -43,7 +43,9 @@ import { CONTINUE_AFTER_REVIEW_TOOL, RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
+import type { SettingsService } from "../src/person-settings";
 import type { UsageService } from "../src/usage-limits";
+import type { WorkspaceSettingsInput } from "@tedix/api-contract/schemas/workspace-settings";
 import type {
 	WorkspaceUsageLimitsInput,
 	WorkspaceUsageLimitsResult,
@@ -404,6 +406,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 
 	#personCalls: WorkspacePersonMemoryInput[] = [];
 	#usageCalls: WorkspaceUsageLimitsInput[] = [];
+	#settingsCalls: WorkspaceSettingsInput[] = [];
 
 	// The Workers fixture has no API service. Land metadata in the real workspace store.
 	protected override async workspaceFileAction(
@@ -508,6 +511,21 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 						{ id: "f1", content: "Prefers short summaries.", updatedAt: null },
 					],
 				};
+			},
+		};
+	}
+
+	readSettingsCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#settingsCalls;
+	}
+
+	/** Answers as the API does for a member who may do everything they ask. */
+	protected override settingsService(): SettingsService {
+		return {
+			workspaceSettings: async (input) => {
+				this.#settingsCalls.push(input);
+				return { status: "ok", value: { did: input.action.operation } };
 			},
 		};
 	}

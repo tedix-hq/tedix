@@ -101,4 +101,31 @@ describe("ApprovalTray", () => {
 		);
 		expect(rows[2]).toContain("Remove all saved priorities");
 	});
+
+	it("spells out a routing change and the text a support request sends", async () => {
+		const change = (approvalId: string, input: unknown) => ({
+			...proposal(approvalId, "Changing settings", ""),
+			conversationId: "elsewhere",
+			input,
+		});
+		await render([
+			change("a1", { scope: "organization", mode: "economy" }),
+			change("a2", {
+				title: "Sign-in loops",
+				expected: "It opens",
+				actual: "It returns",
+				observedAt: "2026-11-01T00:00:00.000Z",
+			}),
+		]);
+		const rows = Array.from(
+			host.querySelectorAll(".workspace-chat-tray-row"),
+			(row) => row.textContent,
+		);
+		expect(rows[0]).toContain(
+			"Set the routing mode of the organization:Mode: economy",
+		);
+		expect(rows[1]).toContain(
+			"Send this to Tedix Support:Title: Sign-in loops\nExpected: It opens\nWhat happened: It returns",
+		);
+	});
 });

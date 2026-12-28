@@ -24,6 +24,7 @@ import type { CreatedApp } from "./data-port";
 import type { MachineService } from "./machine";
 import type { PersonService } from "./person";
 import type { UsageService } from "./usage-limits";
+import type { SettingsService } from "./person-settings";
 import { WorkspaceDoPersonRpc } from "./workspace-do-person-rpc";
 
 /** Internal API service bindings used by workspace turns and tools. */
@@ -64,6 +65,10 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 
 	protected usageService(): UsageService {
 		return this.env.API_SERVICE as unknown as UsageService;
+	}
+
+	protected settingsService(): SettingsService {
+		return this.env.API_SERVICE as unknown as SettingsService;
 	}
 
 	protected chatDestinationService(): ChatDestinationService {

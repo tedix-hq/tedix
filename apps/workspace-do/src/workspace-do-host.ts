@@ -38,6 +38,7 @@ import type {
 } from "./model-catalog";
 import type { PersonService } from "./person";
 import type { UsageService } from "./usage-limits";
+import type { SettingsService } from "./person-settings";
 import type { RunnerTurnPort } from "./runner-model";
 import type { FetchFn } from "./web";
 import type { WireEvent } from "./wire-events";
@@ -147,6 +148,7 @@ export interface WorkspaceDoHost {
 	machineService(): MachineService;
 	personService(): PersonService;
 	usageService(): UsageService;
+	settingsService(): SettingsService;
 	chatDestinationService(): ChatDestinationService;
 	workspaceFileAction(
 		input: WorkspaceFileRequest,

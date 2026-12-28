@@ -42,7 +42,7 @@ export function useWorkspaceChat(
 	createClient: (
 		options: WorkspaceChatClientOptions,
 	) => WorkspaceChatClient = takeWorkspaceChatClient,
-	onOutputChanged?: () => void,
+	onOutputChanged?: (tool?: string) => void,
 ): WorkspaceChatHandle {
 	const outputChanged = useRef(onOutputChanged);
 	outputChanged.current = onOutputChanged;
@@ -76,7 +76,7 @@ export function useWorkspaceChat(
 			client: createClient({
 				workspaceId,
 				conversationId,
-				onOutputChanged: () => outputChanged.current?.(),
+				onOutputChanged: (tool) => outputChanged.current?.(tool),
 			}),
 		};
 		rerender();

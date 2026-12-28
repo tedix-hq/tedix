@@ -94,8 +94,11 @@ export type WorkspaceChatClientOptions = {
 	fetchFn?: (url: string) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
 	/** Batches token renders; defaults to an animation frame. */
 	scheduleFrame?: (callback: () => void) => void;
-	/** A committed output write completed, including a resumed approval. */
-	onOutputChanged?: () => void;
+	/**
+	 * A write to a file, an app or the person's settings completed. The tool is
+	 * absent for an approved write, whose event does not name it.
+	 */
+	onOutputChanged?: (tool?: string) => void;
 };
 
 export type WorkspaceChatClient = {

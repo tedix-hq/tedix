@@ -11,7 +11,7 @@ import { appEditRequestFrom } from "@/lib/app-edit-approval";
 import {
 	approvalAction,
 	approvalLine,
-	prioritiesChange,
+	personalChange,
 } from "@/lib/workspace-chat-approval-groups";
 import type { ApprovalDecision } from "@/lib/workspace-chat-protocol";
 import type { WaitingApproval } from "@/lib/workspace-chat-state";
@@ -43,20 +43,20 @@ function Requester({
 	);
 }
 
-const PRIORITY_LINES = 4;
-const PRIORITY_LINE_CHARS = 160;
+const CHANGE_LINES = 4;
+const CHANGE_LINE_CHARS = 160;
 
-/** The lines a priorities change saves, cut to fit; says when some are left out. */
-function PriorityLines({ lines }: { lines: string[] }) {
+/** The lines of a change, cut to fit; says when some are left out. */
+function ChangeLines({ lines }: { lines: string[] }) {
 	const given = lines.filter((line) => line.trim());
-	const hidden = given.length - PRIORITY_LINES;
+	const hidden = given.length - CHANGE_LINES;
 	return (
 		<Text as="span" role="caption" className="workspace-chat-tray-lines">
 			{given
-				.slice(0, PRIORITY_LINES)
+				.slice(0, CHANGE_LINES)
 				.map((line) =>
-					line.length > PRIORITY_LINE_CHARS
-						? `${line.slice(0, PRIORITY_LINE_CHARS - 1)}…`
+					line.length > CHANGE_LINE_CHARS
+						? `${line.slice(0, CHANGE_LINE_CHARS - 1)}…`
 						: line,
 				)
 				.join("\n")}
@@ -89,7 +89,7 @@ export function ApprovalTrayRow({
 	onOpenConversation?: (conversationId: string) => void;
 }) {
 	const action = approvalAction(request);
-	const priorities = prioritiesChange(request.input);
+	const change = personalChange(request.input);
 	const page = webPageRequest(request);
 	// An app draft is accepted or rejected as a whole, as on its card.
 	const draft = appEditRequestFrom(request.input) !== null;
@@ -98,8 +98,8 @@ export function ApprovalTrayRow({
 	const text = (
 		<>
 			<Text as="span" role="body" className="workspace-chat-tray-title">
-				{priorities ? (
-					`${priorities.title}${priorities.lines.length ? ":" : ""}`
+				{change ? (
+					`${change.title}${change.lines.length ? ":" : ""}`
 				) : action ? (
 					<>
 						{action.text}
@@ -117,9 +117,7 @@ export function ApprovalTrayRow({
 					approvalTitle(request)
 				)}
 			</Text>
-			{priorities?.lines.length ? (
-				<PriorityLines lines={priorities.lines} />
-			) : null}
+			{change?.lines.length ? <ChangeLines lines={change.lines} /> : null}
 			{page ? (
 				<Text
 					as="span"

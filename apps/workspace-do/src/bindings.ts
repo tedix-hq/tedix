@@ -49,6 +49,7 @@ import type { workspaceMachine } from "./machine";
 import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { workspacePerson } from "./person";
 import type { PrioritiesInput, savePriorities } from "./person-priorities";
+import type { personSettings } from "./person-settings";
 import type { workspaceTedi } from "./tedi";
 import type { workspaceChat } from "./chat";
 import type { chatSchedules } from "./chat-schedules";
@@ -155,6 +156,8 @@ export interface BindingDeps {
 		read: import("@tedix/api-contract/schemas/workspace-organization").OrganizationRequest["read"],
 	) => Promise<unknown>;
 	usageLimits?: () => Promise<UsageLimitsLink>;
+	/** The sender's settings. Absent unless they sent the turn in their private workspace. */
+	settings?: ReturnType<typeof personSettings>;
 	workInbox?: (request: WorkspaceWorkInboxInput) => Promise<unknown>;
 	workInboxSender?: Pick<
 		WorkspaceWorkInboxInput,

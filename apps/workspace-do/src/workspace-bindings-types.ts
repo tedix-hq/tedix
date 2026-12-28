@@ -28,6 +28,7 @@ import type { AccountService } from "./accounts";
 import type { InvestigationBlock, MachineService } from "./machine";
 import type { PersonService } from "./person";
 import type { UsageService } from "./usage-limits";
+import type { SettingsService } from "./person-settings";
 import type { ChatDestinationService } from "./chat";
 import type { TediGuestService } from "./tedi";
 import type {
@@ -145,6 +146,7 @@ export interface WorkspaceBindingHost {
 	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
 	personService(): PersonService;
 	usageService(): UsageService;
+	settingsService(): SettingsService;
 	guestTurn(
 		scope: WorkspaceScope,
 		turnId: string,

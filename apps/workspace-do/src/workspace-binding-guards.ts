@@ -2,6 +2,7 @@ import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace
 import { BINDING_NAMES, type BindingName } from "./binding-names";
 import { boundedEventInput } from "./event-ledger";
 import { prioritiesInput } from "./person-priorities";
+import { settingsInput } from "./person-settings";
 
 export function isBindingName(binding: string): binding is BindingName {
 	return (BINDING_NAMES as readonly string[]).includes(binding);
@@ -56,6 +57,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	],
 	usage: ["limits"],
 	person: ["memory"],
+	settings: ["read"],
 	tedi: ["list", "describe", "githubCommit"],
 	chat: [
 		"listChats",
@@ -94,6 +96,12 @@ export function prepareBindingArguments(
 		return "error" in input
 			? { ok: false, error: input.error }
 			: { ok: true, args: [input] };
+	}
+	if (binding === "settings") {
+		const input = settingsInput(method, args[0]);
+		return "error" in input
+			? { ok: false, error: input.error }
+			: { ok: true, args: [input.input] };
 	}
 	if (binding !== "work" || method !== "respondInteraction")
 		return { ok: true, args };

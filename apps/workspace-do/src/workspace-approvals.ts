@@ -536,13 +536,16 @@ export function createWorkspaceApprovals(host: Host) {
 					"Only the person this Work request is waiting for can decide its answer.",
 			};
 		if (
-			approval.binding === "person" &&
+			(approval.binding === "person" || approval.binding === "settings") &&
 			host.turn(approval.turn_id)?.actor_id !== input.by
 		)
 			return {
 				applied: false,
 				summary: "",
-				refusal: "Only the person these priorities belong to can confirm them.",
+				refusal:
+					approval.binding === "person"
+						? "Only the person these priorities belong to can confirm them."
+						: "Only the person who asked for this change can approve it.",
 			};
 		while (host.deciding.has(approvalId)) await host.deciding.get(approvalId);
 		if (approvals.status(approvalId) !== "pending") return null;
@@ -741,7 +744,9 @@ export function createWorkspaceApprovals(host: Host) {
 						call.args,
 						approval.binding === "accounts" ||
 							schedulerChange ||
-							(approval.binding === "tedi" && !input.automatic)
+							((approval.binding === "tedi" ||
+								approval.binding === "settings") &&
+								!input.automatic)
 							? approvalId
 							: undefined,
 						true,

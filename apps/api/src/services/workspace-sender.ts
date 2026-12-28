@@ -48,5 +48,5 @@ export async function workspaceSenderContext(
 		isTenantGrantablePermission,
 	);
 	context.workspaceAgentTurnId = request.turnId;
-	return { context, workspace };
+	return { context, workspace, member };
 }

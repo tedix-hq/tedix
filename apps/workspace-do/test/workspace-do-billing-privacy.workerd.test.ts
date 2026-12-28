@@ -774,6 +774,86 @@ test("a store upgraded before credit reads were listed withholds those too, and 
 	expect(kept).not.toContain("no longer shown in the chat");
 }, 60_000);
 
+test.each([
+	["the workspace agent", undefined],
+	["a named tedi", "tedi1"],
+] as const)(
+	"%s changes the sender's settings only in their own private chat, and asks first for what others feel",
+	async (_name, tediId) => {
+		await fixtureSql(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
+		const own = await newWorkspaceScope();
+		const team = await newWorkspaceScope();
+		await privateTo(own, "u1");
+		const support = {
+			title: "Sign-in loops",
+			expected: "It opens",
+			actual: "It returns, see https://example.test/a?token=abc123",
+		};
+		const CODE = `export default async ({settings}) => [
+			await settings.read({ view: "preferences" }).catch(e => e.message),
+			await settings.updatePreferences({ theme: "dark" }).catch(e => e.message),
+			await settings.updatePreferences({ autonomy: { routineChat: true } }).catch(e => e.message),
+			await settings.requestSupport(${JSON.stringify(support)}).catch(e => e.message),
+		]`;
+		const run = async (scope: WorkspaceScope, mode: "auto" | "read_only") => {
+			const ws = workspace(scope);
+			await seedWorkspaceApprovalPreference(ws, mode);
+			const turn = await runFinishedTurn(
+				ws,
+				scope,
+				"Use the dark theme and tell Support.",
+				[{ code: CODE }, { text: "Done." }],
+				tediId ? { tediId } : {},
+			);
+			const operations = async () =>
+				(await ws.readSettingsCalls(scope)).map(
+					(call) => call.action.operation,
+				);
+			return { ws, turn, operations };
+		};
+
+		const { ws, turn, operations } = await run(own, "auto");
+		expect(await operations()).toEqual(["read", "updatePreferences"]);
+		expect((await ws.readSettingsCalls(own))[0]).toMatchObject({
+			...own,
+			userId: "u1",
+			turnId: turn.turnId,
+		});
+		// Auto still shows the exact text that would leave the organization.
+		const [card] = ofType(
+			await conversationEvents(ws, own, turn.conversationId),
+			"approval.requested",
+		);
+		expect(card?.input).toMatchObject({ title: "Sign-in loops" });
+		expect(JSON.stringify(card)).not.toContain("abc123");
+		const decide = (by: string) =>
+			ws.decideApproval(own, {
+				approvalId: card!.approvalId,
+				decision: "approve",
+				by,
+			});
+		expect(await decide("u2")).toMatchObject({ applied: false });
+		expect(await operations()).toHaveLength(2);
+		expect(await decide("u1")).toMatchObject({ applied: true });
+		expect((await ws.readSettingsCalls(own)).at(-1)).toMatchObject({
+			approvalId: card!.approvalId,
+			action: { operation: "requestSupport" },
+		});
+
+		// Others can open the team's chat: the API is not asked at all.
+		expect(await (await run(team, "auto")).operations()).toEqual([]);
+
+		const quiet = await newWorkspaceScope();
+		await privateTo(quiet, "u1");
+		expect(await (await run(quiet, "read_only")).operations()).toEqual([
+			"read",
+		]);
+	},
+	60_000,
+);
+
 test("a person's priorities are saved only after they agree, and only their private chats show them", async () => {
 	const organizationId = crypto.randomUUID();
 	const own = { organizationId, workspaceId: crypto.randomUUID() };

@@ -5,6 +5,10 @@ import {
 	publishPendingAppEdits,
 } from "@/lib/app-edit-approval";
 import { osQueryKeys } from "@/lib/os-query-options";
+import {
+	userPreferencesQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/query-options/admin";
 import { refreshUnread } from "@/lib/workspace-unread";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import {
@@ -48,11 +52,21 @@ export function useWorkspaceConversation({
 	onActivity?: () => void;
 }) {
 	const queryClient = useQueryClient();
-	const onOutputChanged = useCallback(() => {
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() });
-	}, [queryClient]);
+	const onOutputChanged = useCallback(
+		(tool?: string) => {
+			if (!tool || tool.startsWith("settings."))
+				for (const { queryKey } of [
+					userPreferencesQueryOptions(),
+					userProfileQueryOptions(),
+				])
+					void queryClient.invalidateQueries({ queryKey });
+			if (tool?.startsWith("settings.")) return;
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+			void queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() });
+		},
+		[queryClient],
+	);
 	const { snapshot, client } = useWorkspaceChat(
 		workspaceId,
 		conversationId,

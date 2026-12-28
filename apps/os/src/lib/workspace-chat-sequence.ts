@@ -75,12 +75,17 @@ export function notifyOutputChanges(
 			?.steps.find((item) => item.stepId === event.stepId);
 		if (
 			step?.kind === "write" &&
-			["outputs.", "documents.", "sheets.", "presentations.", "apps."].some(
-				(prefix) => step.tool?.startsWith(prefix),
-			)
+			[
+				"outputs.",
+				"documents.",
+				"sheets.",
+				"presentations.",
+				"apps.",
+				"settings.",
+			].some((prefix) => step.tool?.startsWith(prefix))
 		) {
 			core.notifiedOutputSteps.add(key);
-			core.options.onOutputChanged?.();
+			core.options.onOutputChanged?.(step.tool);
 		}
 	}
 }

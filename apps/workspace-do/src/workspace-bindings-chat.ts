@@ -16,6 +16,7 @@ import { workspaceChat } from "./chat";
 import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
 import { savePriorities } from "./person-priorities";
+import { personSettings } from "./person-settings";
 import { workspaceTedi } from "./tedi";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
@@ -59,6 +60,7 @@ export function workspaceChatBindingDeps(
 	| "usageLimits"
 	| "person"
 	| "savePriorities"
+	| "settings"
 	| "tedi"
 	| "chat"
 	| "chatManagement"
@@ -193,6 +195,18 @@ export function workspaceChatBindingDeps(
 							// Read live: the workspace may have been shared since the turn began.
 							shared: !(await host.onlyOpenableBy(scope, accountActor.id)),
 						})
+				: undefined,
+		settings:
+			directMessage && !policy.shared
+				? personSettings({
+						scope,
+						userId: accountActor.id,
+						turnId: turn.turnId,
+						approvalId: approvalRequestId,
+						onlyOpenableBySender: () =>
+							host.onlyOpenableBy(scope, accountActor.id),
+						api: host.settingsService(),
+					})
 				: undefined,
 		tedi:
 			accountActor && started?.tedi_id

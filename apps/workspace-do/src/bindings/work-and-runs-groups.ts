@@ -10,6 +10,7 @@ import {
 	isMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { MACHINE_RETRY_PRIVATE_WORKSPACE } from "@tedix/api-contract/schemas/workspace-machine";
+import type { WorkspaceSettingsOperation } from "@tedix/api-contract/schemas/workspace-settings";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	type WorkspaceWorkAction,
@@ -41,6 +42,7 @@ import {
 	type PrioritiesInput,
 	PRIORITIES_UNAVAILABLE,
 } from "../person-priorities";
+import { SETTINGS_UNAVAILABLE } from "../person-settings";
 import { isReadOnlyCommand } from "../read-only-commands";
 import { TEDI_UNAVAILABLE } from "../tedi";
 import { OrganizationReadSchema } from "@tedix/api-contract/schemas/workspace-organization";
@@ -562,6 +564,43 @@ export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 			},
 		},
 	});
+}
+
+export function buildSettingsBinding(deps: BindingDeps, common: BindingCommon) {
+	const run =
+		(operation: WorkspaceSettingsOperation) => async (input: unknown) => {
+			if (!deps.settings) throw new CallNotApplied(SETTINGS_UNAVAILABLE);
+			return deps.settings(operation, input);
+		};
+	const change = {
+		riskTier: "bounded_write",
+		blastRadius: "single_resource",
+	} as const;
+	return wrapBinding(
+		{
+			read: run("read"),
+			updateProfile: run("updateProfile"),
+			updatePreferences: run("updatePreferences"),
+			setRoutingMode: run("setRoutingMode"),
+			setRoutingProfile: run("setRoutingProfile"),
+			promoteAgentVersion: run("promoteAgentVersion"),
+			requestSupport: run("requestSupport"),
+		},
+		{
+			...common,
+			resource: "settings",
+			methods: {
+				read: { riskTier: "read", blastRadius: "none" },
+				updateProfile: change,
+				updatePreferences: change,
+				// These four always wait on a card: `HUMAN_ONLY` in approval-modes.ts.
+				setRoutingMode: change,
+				setRoutingProfile: change,
+				promoteAgentVersion: change,
+				requestSupport: change,
+			},
+		},
+	);
 }
 
 export function buildTediBinding(deps: BindingDeps, common: BindingCommon) {

@@ -163,7 +163,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 					if (!parent || parent.personalRead) return;
 				}
 				// What an organization tedi learns can surface in shared chats, so a
-				// turn that repeats or saves the person's priorities teaches it nothing.
+				// turn that repeats or saves the person's priorities, or opens their
+				// settings, teaches it nothing.
 				const priorities = await readPriorities(
 					host.env,
 					scope,
@@ -175,7 +176,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						.some(
 							(event) =>
 								event.type === "step.started" &&
-								event.tool === "person.savePriorities",
+								(event.tool === "person.savePriorities" ||
+									event.tool?.startsWith("settings.")),
 						) ||
 					(priorities.status === "saved" &&
 						repeatsPriority(`${started.text}\n${reply.text}`, priorities.text))

@@ -121,7 +121,7 @@ export function approvalAction(approval: ChatApproval): ApprovalAction | null {
  * does to the saved list, and its lines. Its title says "Saving" even when it
  * removes them all.
  */
-export function prioritiesChange(
+function prioritiesChange(
 	value: unknown,
 ): { title: string; lines: string[] } | null {
 	const input = asRecord(value);
@@ -134,6 +134,77 @@ export function prioritiesChange(
 			: "Add to saved priorities",
 		lines: input.text.split("\n"),
 	};
+}
+
+const ROUTING_SCOPES: Record<string, string> = {
+	organization: "the organization",
+	project: "project",
+	work_item: "Work Item",
+	owner: "member",
+};
+
+const SUPPORT_LINES = [
+	["title", "Title"],
+	["expected", "Expected"],
+	["actual", "What happened"],
+	["steps", "Steps"],
+	["impact", "Impact"],
+	["page", "Page"],
+	["lastError", "Last error"],
+	["retest", "Tried the answer"],
+	["ticketId", "Adds to request"],
+] as const;
+
+/**
+ * What a change through `env.settings` does, for the ones that always ask:
+ * routing, promoting an agent version, and a request to Tedix Support, whose
+ * lines are the whole text that is sent.
+ */
+function settingsChange(
+	value: unknown,
+): { title: string; lines: string[] } | null {
+	const input = asRecord(value);
+	if (!input) return null;
+	if (text(input.expected) && text(input.actual) && text(input.observedAt))
+		return {
+			title: "Send this to Tedix Support",
+			lines: SUPPORT_LINES.flatMap(([field, label]) => {
+				const line = text(input[field]);
+				return line ? [`${label}: ${line}`] : [];
+			}),
+		};
+	if (text(input.versionId) && Object.keys(input).length === 1)
+		return {
+			title: "Promote an agent version",
+			lines: [`Version: ${input.versionId}`],
+		};
+	const scope = ROUTING_SCOPES[String(input.scope)];
+	if (!scope || !("mode" in input || "patch" in input)) return null;
+	const target = [scope, text(input.scopeId)].filter(Boolean).join(" ");
+	if ("mode" in input)
+		return {
+			title: `${input.mode === null ? "Remove the routing mode of" : "Set the routing mode of"} ${target}`,
+			lines: [
+				...(input.mode === null ? [] : [`Mode: ${text(input.mode)}`]),
+				...(input.economySuccessFloor === undefined
+					? []
+					: [`Lowest success rate: ${text(input.economySuccessFloor)}`]),
+			],
+		};
+	const patch = asRecord(input.patch);
+	return {
+		title: `${patch ? "Change the preferred agents and models of" : "Remove the preferred agents and models of"} ${target}`,
+		lines: Object.entries(patch ?? {}).map(
+			([field, change]) => `${field}: ${JSON.stringify(change)}`,
+		),
+	};
+}
+
+/** A change to the person's own things that its card spells out line by line. */
+export function personalChange(
+	value: unknown,
+): { title: string; lines: string[] } | null {
+	return prioritiesChange(value) ?? settingsChange(value);
 }
 
 /** The requests waiting on one thing: a file, an app, a site. */
@@ -158,8 +229,8 @@ function groupOf(approval: WaitingApproval): { key: string; title: string } {
 	if (approval.target)
 		return { key: `file:${approval.target.id}`, title: approval.target.title };
 	// Never folded together: a group would hide what each one saves or removes.
-	if (prioritiesChange(approval.input))
-		return { key: `priorities:${approval.approvalId}`, title: approval.title };
+	if (personalChange(approval.input))
+		return { key: `personal:${approval.approvalId}`, title: approval.title };
 	const edit = appEditRequestFrom(approval.input);
 	const named = approvalTarget(approval);
 	if (edit) return { key: `app:${edit.appId}`, title: named ?? approval.title };

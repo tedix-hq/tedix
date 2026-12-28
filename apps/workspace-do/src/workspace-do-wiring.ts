@@ -447,6 +447,7 @@ export function wireWorkspaceDo(
 			onlyOpenableBy,
 			personService: () => host.personService(),
 			usageService: () => host.usageService(),
+			settingsService: () => host.settingsService(),
 			guestTurn,
 			browserViewer,
 			mayHandOff,

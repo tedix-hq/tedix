@@ -3,6 +3,7 @@ import {
 	GUEST_BROWSER_TOOLS,
 	GUEST_CRON_TOOL,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { APPROVED_SETTINGS_OPERATIONS } from "@tedix/api-contract/schemas/workspace-settings";
 import { namesOtherOrganization } from "@tedix/api-contract/utils/approval-holds";
 /**
  * Which of the agent's actions wait for the person, by approval mode. Every
@@ -22,6 +23,7 @@ const HUMAN_ONLY = new Set([
 	"memory.review",
 	"work.respondInteraction",
 	"person.savePriorities",
+	...APPROVED_SETTINGS_OPERATIONS.map((name) => `settings.${name}`),
 ]);
 
 /**
