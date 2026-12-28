@@ -207,24 +207,14 @@ const worker = {
 		if (tedi.orgId) setD1LedgerOrganization(tedi.orgId);
 		// Generation tracking records body readiness. Continue to the route's
 		// own authorization even if the proof is unusable or the store fails.
-		const rejectionReason = await markIsolateGenerationReady(
-			env,
-			tedi,
-			request,
-		);
-		if (
-			rejectionReason === "store_read_failed" ||
-			rejectionReason === "store_write_failed"
-		) {
-			console.warn("[tedi.body-generation] generation store operation failed", {
-				reason: rejectionReason,
-			});
-		} else if (rejectionReason) {
-			console.warn("[tedi.body-generation] rejected stale or invalid proof", {
-				tediId: tedi.id,
-				reason: rejectionReason,
-			});
-		}
+		const readiness = recordGenerationReady(env, tedi, request);
+		// A trusted message goes on to the tedi while its readiness is recorded;
+		// the inject route below waits for the record before it answers.
+		const isMessage =
+			url.pathname === "/hooks/inject" &&
+			request.method === "POST" &&
+			isServiceBinding(request.headers);
+		if (!isMessage) await readiness;
 
 		// apps/tedi forwards every resolved tedi to the Agent runtime. Runtime kind
 		// is validated at provisioning/schema boundaries.
@@ -462,7 +452,11 @@ const worker = {
 				headers: headersForDo,
 				body: request.body,
 			});
-			return fetchIsolateDo(env, tedi, forward);
+			try {
+				return await fetchIsolateDo(env, tedi, forward);
+			} finally {
+				await readiness;
+			}
 		}
 
 		if (isReviewCapabilitiesHook) {
@@ -739,6 +733,26 @@ const worker = {
 		return fetchIsolateDo(env, tedi, forwardRequest);
 	},
 };
+
+/** Record that this tedi's body is ready. Never decides a request; only logs. */
+async function recordGenerationReady(
+	...input: Parameters<typeof markIsolateGenerationReady>
+): Promise<void> {
+	const rejectionReason = await markIsolateGenerationReady(...input);
+	if (
+		rejectionReason === "store_read_failed" ||
+		rejectionReason === "store_write_failed"
+	) {
+		console.warn("[tedi.body-generation] generation store operation failed", {
+			reason: rejectionReason,
+		});
+	} else if (rejectionReason) {
+		console.warn("[tedi.body-generation] rejected stale or invalid proof", {
+			tediId: input[1].id,
+			reason: rejectionReason,
+		});
+	}
+}
 
 const PAUSED_TEDI_SCHEDULE_PATHS = new Set([
 	"/__admin/schedules",

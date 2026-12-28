@@ -91,6 +91,56 @@ try {
 		);
 		assert.ok(!JSON.stringify(diagnostics).includes(proofToken));
 	}
+	// A trusted message reaches the tedi while its readiness is still being
+	// recorded, and is answered once that is done. An untrusted one is refused.
+	storeFailure = undefined;
+	const recorded = Promise.withResolvers<void>();
+	const slowDb = {
+		prepare: (sql: string) => ({
+			bind: () => ({
+				all: async () => {
+					if (!sql.includes("body_generation_token_hash"))
+						return { results: [EDGE_TEDI] };
+					await recorded.promise;
+					return { results: [] };
+				},
+			}),
+		}),
+	};
+	const send = (
+		serviceBinding: boolean,
+		doResponse?: () => Response,
+	): ReturnType<typeof edgeFetch> =>
+		edgeFetch(
+			tediRequest("/hooks/inject", {
+				method: "POST",
+				body: "{}",
+				serviceBinding,
+				headers: {
+					"X-Tedix-Body-Generation-Id": "current",
+					"X-Tedix-Body-Generation-Token": proofToken,
+				},
+			}),
+			{ env: { DB: slowDb }, doResponse },
+		);
+	const reached = Promise.withResolvers<void>();
+	let answered = false;
+	const message = send(true, () => {
+		reached.resolve();
+		return Response.json({ ok: true });
+	}).then((run) => {
+		answered = true;
+		return run;
+	});
+	await reached.promise;
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.equal(answered, false);
+	recorded.resolve();
+	assert.equal((await message).response.status, 200);
+	assert.equal(warnings.splice(0).length, 1);
+	const refused = await send(false);
+	assert.equal(refused.response.status, 403);
+	assert.equal(refused.forwarded.length, 0);
 } finally {
 	console.warn = warn;
 	console.error = error;
