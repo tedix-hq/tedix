@@ -188,6 +188,11 @@ A user-visible CLI change needs a changeset (`bun changeset`) in the same
 commit. Do not bump the CLI version, edit its `CHANGELOG.md`, or tag a release.
 CI cuts CLI releases from certified `main`; see `CONTRIBUTING.md`.
 
+Service releases (API, OS, MCP, tedi runtime and docs) and CLI releases start
+by themselves from green `main`, so do not request one or wait for one: report
+`landed_unverified` and name what the check should read live. Desktop app
+releases are cut separately; name the commit on the release Work.
+
 After pushing or abandoning a change, remove your worktree and scratch files.
 Never remove a worktree used by a live session. Follow
 `.agents/skills/worktree-closeout/SKILL.md`. `bun run worktree:gc` lists
