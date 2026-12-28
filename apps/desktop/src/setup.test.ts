@@ -190,11 +190,12 @@ const harness = await import("./harness-target");
 mock.module("./harness-target", () => ({
 	...harness,
 	harnessTarget: (id: string) =>
-		id === "devin"
-			? { command: "/fixture/devin" }
-			: id === "codex"
-				? { command: "/fixture/codex" }
-				: { command: undefined },
+		id === "opencode"
+			? { command: "/fixture/opencode", desktop: "OpenCode Desktop" }
+			: {
+					command:
+						id === "devin" || id === "codex" ? `/fixture/${id}` : undefined,
+				},
 	desktopAppPath: () => undefined,
 }));
 const { appSignInCode, readSignIn, revokeReplacedSignIns } =
@@ -226,14 +227,14 @@ function waitForLogin() {
 	});
 }
 
-function begin() {
+function begin(tool = "codex") {
 	saved.clear();
 	current = "";
 	rmSync(join(folder, "settings.json"), { force: true });
 	calls.length = 0;
 	starts = 0;
 	waitForLogin();
-	return setupAction("run-tasks", "codex", host);
+	return setupAction("run-tasks", tool, host);
 }
 
 function approveSignIn(workspace: string, org: string) {
@@ -297,6 +298,24 @@ test("one task-enable action waits for authorization then installs and starts wi
 	expect(existsSync(join(folder, "no-project"))).toBe(true);
 	expect(starts).toBe(1);
 	expect(setupState().steps["run:codex"]?.done).toBeTruthy();
+});
+
+test("OpenCode Desktop setup explains what to do when monthly credits are used up", async () => {
+	const enabling = begin("opencode");
+	await loginStarted;
+	const refusal = "This month's Tedix credits are used up.";
+	enrollOutputs.push(
+		`✘ ${refusal} These still run, each as one direct call such as \`async () => billing.get_billing_overview({})\` (tedix.* on Connect): billing.get_billing_overview, billing.list_usage_resets, billing.use_usage_reset, billing.create_top_up_checkout to buy a top-up, billing.set_pay_as_you_go to turn on pay-as-you-go or raise its limit, discover.search, discover.describe and codemode.__runtime. (monthly_credit_limit_reached)`,
+	);
+	approveSignIn("example", "org_example");
+	await enabling;
+
+	const run = setupState().steps["run:opencode"];
+	expect(run?.error).toBe(
+		`${refusal} An organization owner can add credits in Billing.`,
+	);
+	expect(run?.details).toContain(refusal);
+	expect(starts).toBe(0);
 });
 
 test("a signed-out agent signs in first, and a waiting approval opens by itself once", async () => {

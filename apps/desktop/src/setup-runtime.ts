@@ -102,10 +102,10 @@ export function tedix(args: string[], options: Parameters<typeof run>[2] = {}) {
 	});
 }
 
-/**
- * Waits for a command inside a step. When it fails, throws the line that
- * says why: the first one that reports a failure, else the last one.
- */
+const monthlyCreditsUsedUp =
+	/monthly_credit_limit_reached|this month's tedix credits are used up/i;
+
+/** Waits for a command inside a step and pulls out the reason it failed. */
 export async function must(
 	command: Promise<{ ok: boolean; output: string }>,
 ): Promise<string> {
@@ -115,12 +115,15 @@ export async function must(
 		.split(/\r?\n/)
 		.map((line) => line.trim())
 		.filter(Boolean);
+	const creditRefusal = lines.find((line) => monthlyCreditsUsedUp.test(line));
 	const reason =
+		creditRefusal ??
 		lines.find((line) => /✘|failed|error|could not|timed out/i.test(line)) ??
 		lines.at(-1);
 	// Tedix's own messages are already one plain sentence with a next step:
 	// show those as they are, and keep anything else behind Details.
-	if (reason && plainSentence(reason)) throw new Error(reason);
+	if (!creditRefusal && reason && plainSentence(reason))
+		throw new Error(reason);
 	throw new StepFailure(
 		reason?.slice(0, 400) ?? "The command failed without a message.",
 	);
@@ -148,6 +151,10 @@ export class StepFailure extends Error {
 /** Why a command failed, in words a person can act on. */
 export function plainFailure(detail: string): string {
 	const why: [RegExp, string][] = [
+		[
+			monthlyCreditsUsedUp,
+			"This month's Tedix credits are used up. An organization owner can add credits in Billing.",
+		],
 		[
 			/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|getaddrinfo|fetch failed|network|offline/i,
 			"Tedix could not reach the internet. Check your connection, then try again.",
