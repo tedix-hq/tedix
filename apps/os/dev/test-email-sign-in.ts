@@ -5,6 +5,7 @@ import {
 	chromium,
 	type Page,
 } from "playwright";
+import { IDENTITY_JOURNEY_COPY } from "../src/shared/identity-journey-copy";
 
 // Bun's HTML parser does not load remote content. Keep its types local so
 // tooling globals do not change the OS app's DOM types.
@@ -302,6 +303,29 @@ export async function acceptTestInvitation(
 }
 
 /**
+ * What the tab with the opened email link shows. Only these known sentences
+ * are reported: the page itself can hold the address or the link.
+ */
+async function shownSignInStep(tab: Page) {
+	const steps = [
+		[IDENTITY_JOURNEY_COPY.errors.linkExpired, true],
+		[IDENTITY_JOURNEY_COPY.errors.flowFailed, true],
+		[IDENTITY_JOURNEY_COPY.errors.continuation, true],
+		["Opening sign-in…", false],
+		["Finishing sign-in…", false],
+		["Opening Tedix…", false],
+	] as const;
+	const body = await tab
+		.locator("body")
+		.innerText({ timeout: 2_000 })
+		.catch(() => "");
+	const step = steps.find(([text]) => body.includes(text));
+	return step
+		? { text: `the page shows "${step[0]}"`, refused: step[1] }
+		: { text: "the page shows no known sign-in step", refused: false };
+}
+
+/**
  * Signs a clean browser in as the test account through the normal sign-in
  * form. `start` defaults to `login`; pass a signed-out page that redirects to
  * the form on `login`'s origin to come back to it after sign-in. `prepare` can
@@ -369,20 +393,22 @@ export async function withTestEmailSession<T>(
 			const mail = await waitForTestMail(inbox, previous);
 			stage = "validating the email link";
 			const link = await extractSignInLink(mail, signInPage);
-			stage = "opening the email link and verifying the signed-in identity";
+			stage = "waiting for the email link's page to answer";
 			// Use a second tab in the same clean context, like opening the email
 			// while the original Descope flow is still waiting.
 			const continuation = await context.newPage();
-			await continuation.goto(link, {
-				waitUntil: "domcontentloaded",
-				timeout,
-			});
+			await continuation.goto(link, { waitUntil: "commit", timeout });
 			// The broker finishes the session on the host the sign-in started
 			// from, e.g. the organization's host for a signed-out Work page.
-			const deadline = Date.now() + timeout;
+			const deadline = Date.now() + 2 * timeout;
 			while (Date.now() < deadline) {
-				const session = await readBrowserSession(page, start.origin);
-				if (session.authenticated === true) {
+				// One slow answer on a busy computer is not the end of the sign-in.
+				const session = await readBrowserSession(page, start.origin).catch(
+					() => null,
+				);
+				const shown = await shownSignInStep(continuation);
+				stage = `opening the email link: ${shown.text}${session ? "" : "; the session status did not answer"}`;
+				if (session?.authenticated === true) {
 					if (session.user?.email?.toLowerCase() !== inbox.email) {
 						throw new Error("The signed-in identity did not match.");
 					}
@@ -395,6 +421,7 @@ export async function withTestEmailSession<T>(
 						await page.unrouteAll({ behavior: "ignoreErrors" });
 					}
 				}
+				if (shown.refused) throw new Error("Tedix refused the sign-in.");
 				await delay(500);
 			}
 			throw new Error("The session never became authenticated.");
