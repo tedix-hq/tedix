@@ -115,11 +115,9 @@ export type WorkstationRequestSeatInput = {
 export type WorkstationRequestInput = {
 	attemptId?: string;
 	preparation?: "shell" | "repository";
-	environmentPolicy?: Record<string, unknown>;
 	executionId?: string;
 	kernelRunId?: string;
 	objective?: string;
-	persistencePolicy?: Record<string, unknown>;
 	profileId?: WorkstationProfileId;
 	reason?: string;
 	requiredCapabilities?: WorkstationCapability[];

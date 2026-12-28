@@ -58,39 +58,6 @@ export interface NativeToolCall {
 
 export type NativeToolIdentity = Pick<NativeToolCall, "name" | "callId">;
 
-export class NativeToolHookCalls {
-	private readonly pending = new Map<
-		string,
-		{ context: NativeToolLedgerContext; call: NativeToolIdentity }
-	>();
-
-	private key(runId: string, callId: string): string {
-		return `${runId}\u0000${callId}`;
-	}
-
-	begin(context: NativeToolLedgerContext, call: NativeToolCall): void {
-		this.pending.set(this.key(context.runId, call.callId), {
-			context,
-			call: { name: call.name, callId: call.callId },
-		});
-	}
-
-	take(
-		runId: string,
-		callId: string,
-	): { context: NativeToolLedgerContext; call: NativeToolIdentity } | null {
-		const key = this.key(runId, callId);
-		const call = this.pending.get(key) ?? null;
-		this.pending.delete(key);
-		return call;
-	}
-
-	clearRun(runId: string): void {
-		for (const [key, call] of this.pending)
-			if (call.context.runId === runId) this.pending.delete(key);
-	}
-}
-
 export class NativeToolLedger {
 	private readonly sequence = new LedgerSequence();
 

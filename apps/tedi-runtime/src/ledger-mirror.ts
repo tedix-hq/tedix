@@ -389,9 +389,7 @@ export interface MirrorFailedTurnOpts {
 		maxAttempts?: number;
 		/** Whether recovery retried a user turn or continued a partial. */
 		recoveryKind?: "retry" | "continue";
-		/** Short prefix of whatever partial the turn produced (<=500 chars). */
-		partialTextPrefix?: string;
-		/** Full length of the partial in chars (the prefix above may be clipped). */
+		/** Length in characters of whatever partial the turn produced. */
 		partialTextLength: number;
 		/** Always true on this path — the turn was interrupted, not a hard error. */
 		interrupted?: true;

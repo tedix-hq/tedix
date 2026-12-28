@@ -5,7 +5,6 @@ import { z } from "zod";
 import { ComputerEnvironmentController } from "./computer-environment";
 import { createComputerEnvironmentTools } from "./computer-environment-tools";
 import {
-	NativeToolHookCalls,
 	NativeToolLedger,
 	nativeExecutionResultPreview,
 } from "./native-tool-ledger";
@@ -180,32 +179,6 @@ assert.equal(
 	published.length,
 	before,
 	"no rows for MCP tools or unbound turns",
-);
-
-const hookCalls = new NativeToolHookCalls();
-const pendingWrite = {
-	name: "write",
-	callId: "hook-call",
-	args: { secret: "do-not-retain" },
-};
-hookCalls.begin(context, pendingWrite);
-hookCalls.begin(
-	{ ...context, runId: "run-parallel" },
-	{ name: "read", callId: "hook-call", args: {} },
-);
-const parallelCall = hookCalls.take("run-parallel", "hook-call");
-assert.equal(parallelCall?.call.name, "read");
-assert.equal(hookCalls.take("run-parallel", "hook-call"), null);
-assert.deepEqual(hookCalls.take(context.runId, "hook-call")?.call, {
-	name: "write",
-	callId: "hook-call",
-});
-hookCalls.begin(context, pendingWrite);
-hookCalls.clearRun(context.runId);
-assert.equal(
-	hookCalls.take(context.runId, "hook-call"),
-	null,
-	"terminal cleanup prevents a later turn from consuming a stale call id",
 );
 
 function assertExcerpt(

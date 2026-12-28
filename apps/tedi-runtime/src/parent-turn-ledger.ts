@@ -101,7 +101,6 @@ export const parentTurnLedger = {
 		this: RuntimeParentTurnsHost,
 		payload: StepTelemetryPayload,
 		options?: {
-			alreadyBuffered?: boolean;
 			binding?: ActiveTurnBinding | null;
 			fallbackRunId?: string;
 			fallbackConversationId?: string;
@@ -121,18 +120,16 @@ export const parentTurnLedger = {
 			const sequence = this.stepEventSequence.next();
 			// Buffer the step's tool/usage telemetry for this run so the post-turn
 			// trace-bundle writer can emit tool-calls.jsonl (no diagnostics_channel).
-			if (!options?.alreadyBuffered) {
-				this.bufferToolStep(runId, {
-					stepNumber: payload.stepNumber,
-					finishReason: payload.finishReason,
-					provider: payload.provider,
-					model: payload.model,
-					toolNames: payload.toolNames,
-					toolCallCount: payload.toolCallCount,
-					toolResultCount: payload.toolResultCount,
-					usage: payload.usage as Record<string, number | null>,
-				});
-			}
+			this.bufferToolStep(runId, {
+				stepNumber: payload.stepNumber,
+				finishReason: payload.finishReason,
+				provider: payload.provider,
+				model: payload.model,
+				toolNames: payload.toolNames,
+				toolCallCount: payload.toolCallCount,
+				toolResultCount: payload.toolResultCount,
+				usage: payload.usage as Record<string, number | null>,
+			});
 			// Observational: durable locally, published to the ledger in the
 			// background. `resolveTurnTelemetry` above still gates on a live
 			// platform client, so a no-platform DO records nothing (unchanged).
