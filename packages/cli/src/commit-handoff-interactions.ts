@@ -9,7 +9,29 @@ import {
 import type { HandoffRoute } from "./commit-handoff-routes";
 import type { ReadJson } from "./hooks/cli-json-read";
 import { UUID } from "./hooks/hook-identifiers";
-import { isObject } from "./hooks/hook-json";
+import { isObject, type JsonObject } from "./hooks/hook-json";
+
+/** Each detail read is its own CLI process, so only a few run at once. */
+const DETAIL_READS = 4;
+
+const MANIFEST_FIELDS = [
+	"version",
+	"workItemId",
+	"projectId",
+	"repository",
+	"sourceCommit",
+	"sha256",
+	"size",
+	"parts",
+	"checks",
+] as const satisfies ReadonlyArray<keyof CommitHandoff>;
+
+interface Transfer {
+	manifest: CommitHandoff;
+	partIds: string[];
+	version: number;
+	open: boolean;
+}
 
 export function handoffSelectors(
 	route: Pick<HandoffRoute, "workspace" | "organization">,
@@ -44,29 +66,14 @@ export async function interactionInput(
 	}
 }
 
-export async function readTransfer(
-	read: ReadJson,
+/** The checks every transfer must pass, whether listed or read in detail. */
+function validateTransfer(
+	request: unknown,
 	route: HandoffRoute,
 	requestId: string,
-): Promise<{
-	manifest: CommitHandoff;
-	partIds: string[];
-	version: number;
-	open: boolean;
-}> {
-	if (!UUID.test(requestId)) throw new Error("Invalid commit handoff request");
-	const detail = await read(
-		[
-			...handoffSelectors(route),
-			"work",
-			"interaction-get",
-			requestId,
-			"--json",
-		],
-		30_000,
-	);
-	const request = detail.request;
+): Transfer {
 	if (
+		!UUID.test(requestId) ||
 		!isObject(request) ||
 		request.id !== requestId ||
 		request.kind !== "handoff" ||
@@ -97,11 +104,49 @@ export async function readTransfer(
 	};
 }
 
+/**
+ * Whether a listed request leaves out a field `validateTransfer` needs. A field
+ * that is present but wrong is a mismatch, not a reason to read again.
+ */
+function lacksTransferFields(request: JsonObject): boolean {
+	const { manifest, partIds } = request.metadata;
+	return (
+		[request.kind, request.version, request.workItemId, partIds].includes(
+			undefined,
+		) ||
+		manifest === undefined ||
+		(isObject(manifest) &&
+			MANIFEST_FIELDS.some((field) => manifest[field] === undefined))
+	);
+}
+
+/** A fresh read of one transfer; accepting a transfer always starts here. */
+export async function readTransfer(
+	read: ReadJson,
+	route: HandoffRoute,
+	requestId: string,
+): Promise<Transfer> {
+	if (!UUID.test(requestId)) throw new Error("Invalid commit handoff request");
+	const detail = await read(
+		[
+			...handoffSelectors(route),
+			"work",
+			"interaction-get",
+			requestId,
+			"--json",
+		],
+		30_000,
+	);
+	return validateTransfer(detail.request, route, requestId);
+}
+
+/** Open transfers for this receiver, for discovery only. */
 export async function pendingHandoffs(
 	read: ReadJson,
 	route: HandoffRoute,
 ): Promise<Array<{ path: string; manifest: CommitHandoff }>> {
-	const rows: Array<{ path: string; manifest: CommitHandoff }> = [];
+	// One entry per request ID in listing order; null still needs a detail read.
+	const found = new Map<string, CommitHandoff | null>();
 	let cursor: unknown;
 	for (let page = 0; page < 10; page++) {
 		const input = {
@@ -133,12 +178,31 @@ export async function pendingHandoffs(
 				request.metadata.schema !== TRANSFER_SCHEMA
 			)
 				continue;
-			const { manifest } = await readTransfer(read, route, String(request.id));
-			rows.push({ path: String(request.id), manifest });
+			const id = String(request.id);
+			if (!lacksTransferFields(request))
+				found.set(id, validateTransfer(request, route, id).manifest);
+			else if (!found.has(id)) found.set(id, null);
 		}
-		if (!result.hasMore) return rows;
+		if (!result.hasMore) return resolveManifests(read, route, found);
 		if (!result.nextCursor) throw new Error("Incomplete handoff inbox cursor");
 		cursor = result.nextCursor;
 	}
 	throw new Error("Handoff inbox exceeds ten pages; archive finished handoffs");
+}
+
+async function resolveManifests(
+	read: ReadJson,
+	route: HandoffRoute,
+	found: Map<string, CommitHandoff | null>,
+): Promise<Array<{ path: string; manifest: CommitHandoff }>> {
+	const incomplete = [...found].filter(([, manifest]) => !manifest);
+	for (let i = 0; i < incomplete.length; i += DETAIL_READS)
+		await Promise.all(
+			incomplete.slice(i, i + DETAIL_READS).map(async ([id]) => {
+				found.set(id, (await readTransfer(read, route, id)).manifest);
+			}),
+		);
+	return [...found].flatMap(([path, manifest]) =>
+		manifest ? [{ path, manifest }] : [],
+	);
 }
