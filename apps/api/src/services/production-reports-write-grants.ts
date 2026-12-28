@@ -15,10 +15,6 @@ const WriteGrantsSchema = z.record(
 	z.strictObject({
 		approvalRequestId: z.uuid(),
 		executorId: z.string().min(1),
-		/** The workspace file that holds the reviewed rows of repair_catalog_links. */
-		reviewedFile: z
-			.strictObject({ workspaceId: z.uuid(), resourceId: z.uuid() })
-			.optional(),
 	}),
 );
 

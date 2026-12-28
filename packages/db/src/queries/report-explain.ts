@@ -1,7 +1,6 @@
 /**
- * Query plans for the reviewed production report catalog. Postgres plans use
- * plain `EXPLAIN`, which plans the statement without running it; the page
- * reads are also run, to show where their time goes.
+ * Query plans for the reviewed production report catalog. Each page read is
+ * run once, to show its plan and where its time goes.
  */
 
 import { sql, type SQL } from "drizzle-orm";
@@ -19,17 +18,6 @@ import {
 } from "./work-items/routing-outcome-summaries";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 import { listWorkOverEstimate } from "./work-items/work-cost-variance";
-
-/** A plan line, indented by its depth in the plan tree. */
-export async function explainReportQuery(
-	db: DbQueryClient,
-	query: { getSQL(): SQL },
-): Promise<string[]> {
-	const rows = (await db.all(
-		sql`EXPLAIN (COSTS TRUE, FORMAT TEXT) ${query.getSQL()}`,
-	)) as Array<Record<string, unknown>>;
-	return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
-}
 
 /** Runs a report read the way the page does, without JIT, and returns its plan with row counts, timings and buffers. */
 async function measureReportQuery(

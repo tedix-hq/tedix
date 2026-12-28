@@ -41,15 +41,3 @@ export interface LegacyAppMetadataReport {
 	/** Apps with an aggregateApps or inactiveAggregateApps entry that holds a connectionLabel. */
 	appsWithLabelledAggregateEntries: number;
 }
-
-/** One legacy clean-up preflight count; the other cells are the check's named counts. */
-export type LegacyCleanupPreflightRow = Record<
-	string,
-	string | number | boolean | null
-> & {
-	check: string;
-	/** The planner's total cost, read with EXPLAIN before the count ran. */
-	planCost?: number | null;
-	/** Set when this count was not read; the other counts still report. */
-	error?: "read_failed" | "deadline" | "plan_cost";
-};

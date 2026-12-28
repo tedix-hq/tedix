@@ -8,11 +8,7 @@ import {
 	runBillingFigureStores,
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
-import {
-	repairCatalogLinks,
-	runCatalogLinkHealth,
-} from "./production-reports-catalog-links";
-import { backUpLeftoverTables } from "./production-reports-leftover-backup";
+import { runCatalogLinkHealth } from "./production-reports-catalog-links";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
@@ -22,7 +18,6 @@ import {
 import {
 	runDuplicateIndexes,
 	runLegacyAppMetadataShapes,
-	runLeftoverTablePreflight,
 	runRetentionBacklog,
 	runPageReadPlans,
 	runUnreservedTokenCalls,
@@ -102,12 +97,9 @@ const RUNNERS: Record<
 	billing_figures_withheld: runBillingFiguresWithheld,
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
-	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	catalog_link_health: runCatalogLinkHealth,
-	repair_catalog_links: (input) => repairCatalogLinks(input),
-	backup_leftover_tables: backUpLeftoverTables,
 };
 
 export async function runProductionReport(

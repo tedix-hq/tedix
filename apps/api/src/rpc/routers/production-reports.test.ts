@@ -17,8 +17,8 @@ import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { runProductionReport } from "../../services/production-reports";
-import * as catalogLinks from "../../services/production-reports-catalog-links";
 import { runUnreadableSavedTurns } from "../../services/production-reports-cloudflare";
+import { productionWriteRefusal } from "../../services/production-reports-write-grants";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
 
@@ -299,30 +299,24 @@ describe("production reports", () => {
 		});
 	});
 
-	it("writes only for the granted executor after a person explicitly approves", async () => {
-		const { clientFor, db, engine } = await fixture();
+	it("allows a write only for the granted executor after a person explicitly approves", async () => {
+		const { db, engine } = await fixture();
 		const approvalRequestId = "66666666-6666-4666-8666-666666666666";
-		const postgresEnv = { ...operatorEnv, CORE_STORE: "postgres" };
 		const grant = (executorId: string) => ({
-			...postgresEnv,
 			PRODUCTION_WRITE_REPORT_GRANTS: JSON.stringify({
-				repair_catalog_links: { approvalRequestId, executorId },
+				retention_backlog: { approvalRequestId, executorId },
 			}),
 		});
-		const repair = vi
-			.spyOn(catalogLinks, "repairCatalogLinks")
-			.mockResolvedValue({
-				rows: [],
-				complete: true,
-				nextCursor: null,
-				store: "postgres",
+		const refusal = (env: Record<string, string>) =>
+			productionWriteRefusal({
+				id: "retention_backlog",
+				context: { db, env } as unknown as BaseContext,
+				organizationId: ORG_ID,
+				executorId: "runner",
 			});
-		const input = reportInput("repair_catalog_links");
 		const refused = async (env: Record<string, string>) =>
-			expect(clientFor(env).run(input)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-		await refused(postgresEnv);
+			expect(await refusal(env)).toEqual(expect.any(String));
+		await refused({});
 		await refused(grant("another-runner"));
 		await refused(grant("runner"));
 		const at = new Date().toISOString();
@@ -369,11 +363,7 @@ describe("production reports", () => {
 		await refused(grant("runner"));
 		await setAnswer("Proceed", { decisionChoice: "approve" });
 		await refused(grant("another-runner"));
-		expect(repair).not.toHaveBeenCalled();
-		await expect(clientFor(grant("runner")).run(input)).resolves.toMatchObject({
-			complete: true,
-		});
-		expect(repair).toHaveBeenCalledOnce();
+		expect(await refusal(grant("runner"))).toBeNull();
 	});
 
 	it("goes on in the middle of a workspace store when it counts saved turns", async () => {

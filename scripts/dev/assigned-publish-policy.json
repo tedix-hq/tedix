@@ -94,10 +94,6 @@
 			"paths": [
 				"^apps/api/src/lib/ooxml/(docx|docx-blocks|docx-package-types|docx-styles|presentation-image|presentation-parts|xlsx|xlsx-charts|xlsx-namespaces|xlsx-styles)\\.ts$"
 			]
-		},
-		{
-			"reason": "Database: counts old rows for an internal report and returns only the counts",
-			"paths": ["^packages/db/src/queries/legacy-cleanup-preflight/types\\.ts$"]
 		}
 	]
 }

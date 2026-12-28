@@ -294,7 +294,6 @@ const postgresTests = [
 	"src/services/personal-agent-outbound.test.ts",
 	"src/services/personal-request-authority.test.ts",
 	"src/services/production-reports-catalog-links.test.ts",
-	"src/services/production-reports-leftover-backup.test.ts",
 	"src/services/provisional-outcome-promotion.test.ts",
 	"src/services/r2-log-archive.test.ts",
 	"src/services/request-auto-filing.test.ts",

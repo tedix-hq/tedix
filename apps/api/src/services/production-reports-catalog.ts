@@ -112,17 +112,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
-	leftover_table_preflight: {
-		title: "What the leftover table drop would remove",
-		description:
-			"For Work 6f22e035: whether items, jobs, app_templates and the citation checkpoint still exist, and their row counts; jobs by type and status; checkpoint markers and missing memory citation links per organization; whether the citation index is valid; and widget events, in total and with an item id, in the core store and each logs database, sealed ones included. Reads the core store replica when the installation has one. Each Postgres count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 12_000,
-		pages: false,
-		postgresOnly: true,
-	},
 	duplicate_indexes: {
 		title: "Indexes that repeat another index",
 		description:
@@ -153,28 +142,5 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 12_000,
 		pages: false,
 		postgresOnly: true,
-	},
-	repair_catalog_links: {
-		title: "Repair the broken catalog links (writes)",
-		description:
-			"Writes. For Work 29f5393d, in two calls. The first saves the 116 apps whose catalog link names a missing entry to private storage and changes nothing. The second applies the reviewed repair in one transaction: 30 installs follow their base app, 19 apps move to the entry with the same server address, and 67 apps get one of 28 new hidden entries. Any other count, a changed link or a second repair raises an error and keeps nothing. Returns counts and the backup's digest.",
-		scope: "platform",
-		source: "core_store",
-		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 12_000,
-		pages: false,
-		postgresOnly: true,
-		writes: true,
-	},
-	backup_leftover_tables: {
-		title: "Back up the four leftover tables (writes)",
-		description:
-			"Writes. For Work bf90f6c8. Saves every row of items, jobs, app_templates and the citation checkpoint to private storage, reads the file back and compares it; deletes nothing. Called again, it compares the saved file with the live rows. Refuses unless the counts are the approved 5, 0, 2 and 50 and all four tables exist. Returns counts, the widget_events counts and the file's digest, never a row.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 12_000,
-		pages: false,
-		postgresOnly: true,
-		writes: true,
 	},
 });

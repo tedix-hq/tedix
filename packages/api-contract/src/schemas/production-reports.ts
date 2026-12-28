@@ -16,12 +16,9 @@ export const PRODUCTION_REPORT_IDS = [
 	"billing_figures_withheld",
 	"gateway_tool_calls",
 	"stored_tool_references",
-	"leftover_table_preflight",
 	"duplicate_indexes",
 	"unapproved_rules_in_graph",
 	"catalog_link_health",
-	"repair_catalog_links",
-	"backup_leftover_tables",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

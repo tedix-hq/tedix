@@ -20,13 +20,8 @@ const SCHEMA_DIR = new URL("../schema/", import.meta.url);
  * holds for that file only; the same table in another file still fails.
  */
 const TABLES_OUTSIDE_SCHEMA: Record<string, readonly string[]> = {
-	"legacy-cleanup-preflight-reports.test.ts": [
-		// Dropped by a deferred migration; the report counts them in production until then.
-		"memory_fact_citation_backfills",
-		"jobs",
-		// Scratch table for the duplicate index report.
-		"twins",
-	],
+	// Scratch table for the duplicate index report.
+	"duplicate-index-report.test.ts": ["twins"],
 };
 
 async function realColumnsByTable(): Promise<Map<string, Set<string>>> {

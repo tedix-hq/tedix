@@ -2,9 +2,6 @@ import { type ProductionReportRow } from "@tedix/api-contract/schemas/production
 import { explainPageReads } from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
-import { readLeftoverTablePreflight } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
-import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
-import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
 import { readDuplicateIndexes } from "@tedix/db/queries/duplicate-index-report";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
@@ -99,59 +96,6 @@ export async function runUnreservedTokenCalls(
 			orgs.totalOrganizations <= orgs.organizations.length,
 		nextCursor: null,
 		store: "postgres",
-	};
-}
-
-function preflightRunner(
-	label: string,
-	read: (
-		db: BaseContext["db"],
-		input: { deadline: number; now: Date },
-	) => Promise<{ rows: ProductionReportRow[]; complete: boolean }>,
-) {
-	return async (
-		input: ProductionReportRunInput,
-	): Promise<ProductionReportRun> => {
-		const { rows, complete, store } = await withCachedCoreRead(
-			input.context.env,
-			input.context.db,
-			`production_report.${label}`,
-			async (db) => ({
-				...(await read(db, { deadline: input.deadline, now: input.now })),
-				store: "postgres",
-			}),
-		);
-		return { rows, complete, nextCursor: null, store };
-	};
-}
-
-const readLeftoverTables = preflightRunner(
-	"leftover_table_preflight",
-	readLeftoverTablePreflight,
-);
-
-/** Deletion-only bindings are sealed logs databases readers no longer open. */
-export async function runLeftoverTablePreflight(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const { db, env } = input.context;
-	const partitions = [
-		...(getLogStores(db)?.partitions ?? []),
-		...Object.entries(env)
-			.filter(([name]) => /^DELETION_LOGS_DB_\d+$/.test(name))
-			.map(([binding, value]) => ({
-				binding,
-				db: createLogPartitionClient(value as D1Database),
-			})),
-	];
-	const [core, logs] = await Promise.all([
-		readLeftoverTables(input),
-		readWidgetEventLogCounts(partitions, { deadline: input.deadline }),
-	]);
-	return {
-		...core,
-		rows: [...core.rows, ...logs.rows],
-		complete: core.complete && logs.complete,
 	};
 }
 
