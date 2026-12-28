@@ -83,7 +83,6 @@ export async function checkSkillToolConsent(
 		);
 	try {
 		const mount =
-			!agent.connectionLabel &&
 			classification.annotations?.destructiveHint === true
 				? await skillToolConsentMount(
 						tool as AppTool,

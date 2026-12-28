@@ -22,11 +22,6 @@ const AggregateAppSchema = z.object({
 		.string()
 		.optional()
 		.describe("Defaults to the source app slug when omitted."),
-	/** Legacy routing hint retained only for stored metadata reads. */
-	connectionLabel: z
-		.string()
-		.optional()
-		.describe("Legacy stored routing hint; omitted on new integrations."),
 	/** Descope outbound app ID to apply to inherited connection-auth tools. */
 	connectionInstanceId: z.uuid().optional(),
 	connectionProviderId: z
@@ -113,12 +108,6 @@ export const McpConfigSchema = z
 		authMode: z
 			.enum(["public", "authenticated", "hybrid", "proxy-target"])
 			.default("authenticated"),
-		/**
-		 * Legacy routing hint retained only for stored app metadata reads.
-		 * New project-specific credentials must use project-specific
-		 * `connectionProviderId` / outbound app IDs instead.
-		 */
-		connectionLabel: z.string().optional(),
 		/** Organization credential access for verified signed-out Poppy calls only. */
 		poppyConnection: z
 			.object({

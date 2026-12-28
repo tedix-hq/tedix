@@ -22,7 +22,6 @@ export type ApprovalContext = Pick<ServerContext, "server"> &
 			| "app"
 			| "appMetadata"
 			| "callerIdentity"
-			| "connectionLabel"
 			| "traceId"
 			| "apiClient"
 		>

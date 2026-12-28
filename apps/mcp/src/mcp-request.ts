@@ -170,12 +170,6 @@ export async function handleMcpRequest(
 	phaseTimings.mark("catalog_prepared");
 	const trace = await resolveMcpRequestTrace(request, envelope.readEnvelope);
 	const bearerToken = resolveMcpBearerToken(request, callerIdentity);
-	const { cachedData } = preparedCatalog;
-	const headerConnectionLabel =
-		request.headers.get("X-Tedix-Connection-Label") ?? undefined;
-	const mcpConnectionLabel =
-		(cachedData?.metadata?.mcpConfig?.connectionLabel as string | undefined) ||
-		undefined;
 	const catalog = await hydrateMcpRequestCatalog({
 		request,
 		resolvedApp,
@@ -194,9 +188,6 @@ export async function handleMcpRequest(
 	if (catalog instanceof Response) return catalog;
 	phaseTimings.mark("catalog_hydrated");
 
-	// connectionLabel: header takes precedence, then mcpConfig fallback for
-	// forked D1 tools that inherit app-level connection routing.
-	const connectionLabel = headerConnectionLabel ?? mcpConnectionLabel;
 	return mountMcpRequest({
 		request,
 		resolvedApp,
@@ -214,7 +205,6 @@ export async function handleMcpRequest(
 		connectionAppSlug,
 		personalAgentSession,
 		responseOrigin,
-		connectionLabel,
 		bearerToken,
 		trace,
 		envelope,

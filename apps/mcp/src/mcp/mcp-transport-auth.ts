@@ -122,16 +122,9 @@ export async function resolveMcpTransportAuth(
 	const site =
 		serviceBinding &&
 		(serviceBinding === ctx.env.CMS || serviceBinding === ctx.env.DOCS)
-			? readToolSite(config, ctx.connectionLabel)
+			? readToolSite(config)
 			: undefined;
 	if (site) Object.assign(headers, cmsSiteHeaders(site));
-
-	// Credential label, kept with an upstream task so a later poll selects the
-	// same credential.
-	const forwardLabel =
-		(readToolConfigExtension(config, "_aggregateConnectionLabel") as
-			| string
-			| undefined) ?? ctx.connectionLabel;
 
 	// Managed MCP auth is only needed for remote managed MCP endpoints. Tedix
 	// tedi MCP calls routed through TEDI_SERVICE are authenticated by the
@@ -183,7 +176,6 @@ export async function resolveMcpTransportAuth(
 				config.auth,
 				config.auth.connectionId,
 				params,
-				forwardLabel,
 				credentials.fetchConnectionToken,
 			);
 			if (!("token" in credential)) return credential;
@@ -202,7 +194,6 @@ export async function resolveMcpTransportAuth(
 				config.auth,
 				config.auth.connectionId,
 				params,
-				forwardLabel,
 				credentials.fetchConnectionToken,
 				isDev,
 			);
@@ -272,7 +263,7 @@ export async function resolveMcpTransportAuth(
 		usesInternalTediServiceBinding,
 		usesModernOnlyDocsServiceBinding,
 		callerTrustTier,
-		forwardLabel,
+		site,
 		forwardedCredential,
 		probeCredential,
 		selectedCredential,

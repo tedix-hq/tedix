@@ -118,8 +118,8 @@ describe("organization connection consumer grants", () => {
 			data: { reason: "reconnect_needed" },
 		});
 	});
-	it.each([{}, { label: "project" }, { connectionInstanceId: instanceId }])(
-		"denies before touching the vault, including label and account paths %j",
+	it.each([{}, { connectionInstanceId: instanceId }])(
+		"denies before touching the vault, including the account path %j",
 		async (selection) => {
 			const { context, db, fetch } = await setup();
 			await setConnectionConsumerGrants(db, "org-1", "example", denied);
@@ -202,14 +202,6 @@ describe("organization connection consumer grants", () => {
 			expect(getSkillRun).not.toHaveBeenCalled();
 		},
 	);
-	it("enforces the actual labeled provider's policy as well as the requested provider", async () => {
-		const { context, db, fetch } = await setup();
-		await setConnectionConsumerGrants(db, "org-1", "example-project", denied);
-		await expect(
-			resolveCredentialChain(context, { ...args, label: "project" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(fetch).not.toHaveBeenCalled();
-	});
 	it("fails closed when stored configuration is invalid", async () => {
 		const { context, db, fetch } = await setup();
 		await db.update(organizations).set({

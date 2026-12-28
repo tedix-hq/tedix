@@ -32,7 +32,6 @@ export async function fetchTediConnectionToken(
 	connectionId: string,
 	scope: CredentialResolutionScope,
 	authScopes?: string[],
-	_label?: string,
 	preference?: CredentialPreference,
 	providerArguments?: Record<string, unknown>,
 ): Promise<CredentialFetchResult> {
@@ -153,7 +152,6 @@ export async function fetchOrgConnectionToken(
 	organizationId: string,
 	scope?: CredentialResolutionScope,
 	authScopes?: string[],
-	label?: string,
 	preference?: CredentialPreference,
 	providerArguments?: Record<string, unknown>,
 	verifiedHomeConnection = false,
@@ -191,12 +189,6 @@ export async function fetchOrgConnectionToken(
 		}
 		if (callerUserId) {
 			rpcInput.userId = callerUserId;
-		}
-		// Connection label (X-Tedix-Connection-Label / mcpConfig.connectionLabel /
-		// _aggregateConnectionLabel): apps/api prefers the label-scoped credential
-		// (e.g. promptwatch-tedix) over the org's default provider key.
-		if (label) {
-			rpcInput.label = label;
 		}
 
 		const orgHeaders: Record<string, string> = {

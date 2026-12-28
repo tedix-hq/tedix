@@ -19,20 +19,15 @@ export function isTedixOwnedChannelPublishBoundary(
 	const config = isRecord(tool.config) ? tool.config : {};
 	const declared = config.ownedChannelPublish;
 	if (!isRecord(declared)) return false;
-	// Declared `connectionLabels` name the CMS sites this publisher owns. Test
-	// the site and any stored label: a match on either keeps the call gated.
-	const labels = [
-		readToolSite(config, undefined),
-		config._aggregateConnectionLabel ?? agent.connectionLabel,
-	].flatMap((label) =>
-		typeof label === "string" ? [label.trim().toLowerCase()] : [],
-	);
+	// Declared `connectionLabels` name the CMS sites this publisher owns.
+	const site = readToolSite(config)?.trim().toLowerCase();
 	const ownedLabels = declared.connectionLabels;
 	return (
 		(Array.isArray(declared.routes) &&
 			declared.routes.includes(`${agent.appSlug ?? ""}:${tool.toolId}`)) ||
-		(Array.isArray(ownedLabels) &&
-			labels.some((label) => ownedLabels.includes(label)))
+		(site !== undefined &&
+			Array.isArray(ownedLabels) &&
+			ownedLabels.includes(site))
 	);
 }
 
@@ -267,7 +262,7 @@ export async function resolveWorkItemAuthorization(
 	if (!subjectId) return unavailable("authorization_subject_unavailable");
 
 	const config = tool.config;
-	const site = readToolSite(config, agent.connectionLabel);
+	const site = readToolSite(config);
 	const action = WebsiteWorkActionSchema.safeParse(config?.mcpToolName);
 	const websiteCall =
 		site &&

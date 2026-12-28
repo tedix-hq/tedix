@@ -278,7 +278,7 @@ describe("docs mounts", () => {
 		const sites = Object.fromEntries(
 			(await mountedTools("docs-gateway", { DOCS: { fetch: vi.fn() } }))
 				.filter(({ toolId }) => toolId.endsWith("list_docs_sites"))
-				.map(({ toolId, config }) => [toolId, readToolSite(config, undefined)]),
+				.map(({ toolId, config }) => [toolId, readToolSite(config)]),
 		);
 		expect(sites).toMatchObject({
 			docs_acme__list_docs_sites: "slug-docs-acme",

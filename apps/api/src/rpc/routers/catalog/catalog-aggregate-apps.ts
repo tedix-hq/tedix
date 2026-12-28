@@ -27,7 +27,6 @@ export type AggregateAppEntry = {
 	prefix?: string;
 	toolIds?: string[];
 	endpointPrefixes?: string[];
-	connectionLabel?: string;
 	connectionProviderId?: string;
 	connectionScope?: "tenant" | "user" | "hybrid";
 	connectionScopes?: string[];

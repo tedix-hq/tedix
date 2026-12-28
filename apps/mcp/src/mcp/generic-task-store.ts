@@ -64,7 +64,6 @@ export interface CapturedCaller {
 	organizationId?: string;
 	clientId?: string;
 	kernel?: boolean;
-	connectionLabel?: string;
 }
 
 export interface CreateGenericTaskInput {

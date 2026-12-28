@@ -235,7 +235,6 @@ export async function prepareTenantIdentityProfileMount(
 		acceptsEmptyArguments: acceptsEmptyProfileArguments(tool.inputSchema),
 		authBindingDigest: await tenantPolicyDescriptorDigest({
 			auth,
-			aggregateLabel: config._aggregateConnectionLabel,
 			forwardedQueryParams: config._forwardedQueryParams,
 			headers: config.headers,
 			connectionInstanceId: instance,

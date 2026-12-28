@@ -27,7 +27,6 @@ export async function resolveMcpConnectionToken(
 	auth: ConnectionAuth,
 	connectionId: string,
 	params: Record<string, unknown>,
-	label: string | undefined,
 	fetchToken: typeof fetchConnectionToken,
 ): Promise<RpcToolResult | McpConnectionToken> {
 	const scope = auth.credentialScope ?? auth.scope;
@@ -36,7 +35,6 @@ export async function resolveMcpConnectionToken(
 		connectionId,
 		scope,
 		auth.scopes,
-		label,
 		auth.credentialPreference,
 		params,
 	);
@@ -97,7 +95,6 @@ export async function applyMcpUpstreamConnectionAuth(
 	auth: ConnectionAuth,
 	connectionId: string,
 	params: Record<string, unknown>,
-	label: string | undefined,
 	fetchToken: typeof fetchConnectionToken,
 	isDev: boolean,
 ): Promise<RpcToolResult | McpUpstreamConnectionAuth> {
@@ -106,7 +103,6 @@ export async function applyMcpUpstreamConnectionAuth(
 		auth,
 		connectionId,
 		params,
-		label,
 		fetchToken,
 	);
 	if (!("token" in credential)) return credential;
@@ -160,7 +156,6 @@ export async function applyMcpUpstreamConnectionAuth(
 			ctx.callerIdentity?.tediId ?? ctx.callerIdentity?.organizationId ?? "",
 			connectionId,
 			auth.clientCredentials.tokenUrl,
-			label,
 		);
 		const result = await resolveClientCredentialsToken(
 			token,

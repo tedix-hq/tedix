@@ -19,7 +19,7 @@ export function homeConnectionBinding(config: object | null | undefined) {
 		auth.connectionInstanceId ?? config._aggregateConnectionInstanceId ?? null,
 		auth.credentialScope ?? auth.scope ?? "tenant",
 		auth.credentialPreference ?? null,
-		config._aggregateConnectionLabel ?? null,
+		null, // Keep the slot so existing approvals for the same binding remain valid.
 		auth.scopes ?? [],
 	]);
 }

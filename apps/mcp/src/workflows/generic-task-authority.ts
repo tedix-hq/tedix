@@ -40,9 +40,6 @@ export function replayHeaders(
 		headers["X-Tedix-Acting-User"] = caller.userId;
 	}
 	if (caller?.kernel === true) headers["X-Tedix-Kernel"] = "true";
-	if (caller?.connectionLabel) {
-		headers["X-Tedix-Connection-Label"] = caller.connectionLabel;
-	}
 	const endpointScopes = GENERIC_TASK_ENDPOINT_SCOPES[endpoint];
 	if (endpointScopes?.length) {
 		headers["X-Tedix-Tedi-Scopes"] = endpointScopes.join(" ");

@@ -564,16 +564,6 @@ it("approves only the exact verified skill revision and preserves other grants",
 	expect(await f.cards()).toHaveLength(2);
 });
 
-it("enforces the labeled personal provider's policy even when the default is allowed", async () => {
-	const f = await fixture();
-	await f.set(allowed);
-	await f.set(denied, undefined, "example-project");
-	await expect(f.resolve({ label: "project" })).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	expect(f.fetch).not.toHaveBeenCalled();
-});
-
 it("isolates personal policies by owner and organization, including JSON path characters", async () => {
 	const f = await fixture();
 	const provider = 'example."quoted"';

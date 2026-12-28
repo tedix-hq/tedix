@@ -3,11 +3,7 @@ import type { DbClient } from "@tedix/db/client";
 import type { ConnectionProviderRow } from "@tedix/db/schema/connection-providers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { composeApiKeyCredential } from "./connections/api-key-credential";
-import {
-	buildCredentialResolutionTargets,
-	buildLabeledProviderCandidates,
-	resolveTokenPreferringLabel,
-} from "./connections/connection-candidates";
+import { buildCredentialResolutionTargets } from "./connections/connection-candidates";
 import {
 	enforceConnectionProviderIssuerPin,
 	resolveCredentialChain,
@@ -399,34 +395,6 @@ describe("connection credential scope resolution", () => {
 	] as const)("%s", (_name, args, expected) => {
 		expect(buildCredentialResolutionTargets({ ...baseArgs, ...args })).toEqual(
 			expected,
-		);
-	});
-});
-
-describe("label-scoped credential resolution", () => {
-	it("rejects malformed labels instead of probing arbitrary app ids", () => {
-		expect(
-			buildLabeledProviderCandidates("promptwatch-api-key", "bad label/../x"),
-		).toEqual([]);
-	});
-
-	it("prefers the labeled credential for a provider with a credential suffix", async () => {
-		const tokens: Record<string, { accessToken: string }> = {
-			"promptwatch-api-key": { accessToken: "default-key" },
-			"promptwatch-tedix": { accessToken: "tedix-key" },
-		};
-
-		const fetchTokenForProvider = vi.fn(
-			async (providerId: string) => tokens[providerId] ?? null,
-		);
-		const result = await resolveTokenPreferringLabel({
-			providerId: "promptwatch-api-key",
-			label: "tedix",
-			fetchTokenForProvider,
-		});
-		expect(result).toEqual({ accessToken: "tedix-key" });
-		expect(fetchTokenForProvider).toHaveBeenCalledExactlyOnceWith(
-			"promptwatch-tedix",
 		);
 	});
 });
@@ -844,45 +812,32 @@ describe("credential resolution against Token Vault", () => {
 		},
 	);
 
-	it.each([
-		{
-			labeledStatus: 200,
-			selectedProvider: "cloudflare-project",
-			accessToken: "project-token",
-		},
-		{
-			labeledStatus: 403,
-			selectedProvider: "cloudflare",
-			accessToken: "default-token",
-		},
-	])(
-		"selects $selectedProvider when the labeled tenant lookup returns $labeledStatus",
-		async ({ labeledStatus, selectedProvider, accessToken }) => {
-			vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-				const request = new Request(input, init);
-				const { appId, tenantId } = (await request.json()) as {
-					appId: string;
-					tenantId: string;
-				};
-				if (tenantId !== "tenant-1") return Response.json({}, { status: 404 });
-				if (appId === "cloudflare") {
-					return Response.json({ token: { accessToken: "default-token" } });
-				}
-				if (appId === "cloudflare-project" && labeledStatus === 200) {
-					return Response.json({ token: { accessToken: "project-token" } });
-				}
-				return Response.json({}, { status: 403 });
-			});
-			await expect(resolve({ label: "project" })).resolves.toMatchObject({
-				accessToken,
-				selectedCredential: {
-					organizationId: "org-1",
-					providerId: selectedProvider,
-					scope: "tenant",
-				},
-			});
-		},
-	);
+	it("uses the configured project credential provider directly", async () => {
+		const providerId = "cloudflare-project";
+		const tokenProviders: string[] = [];
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			const request = new Request(input, init);
+			const { pathname } = new URL(request.url);
+			if (pathname === `/v1/mgmt/outbound/app/${providerId}`) {
+				return Response.json({ app: { id: providerId } });
+			}
+			if (pathname === "/v1/mgmt/outbound/app/tenant/token/latest") {
+				const { appId } = (await request.json()) as { appId: string };
+				tokenProviders.push(appId);
+				return Response.json({ token: { accessToken: appId } });
+			}
+			return new Response(null, { status: 404 });
+		});
+		await expect(resolve({ providerId })).resolves.toMatchObject({
+			accessToken: providerId,
+			selectedCredential: {
+				organizationId: "org-1",
+				providerId,
+				scope: "tenant",
+			},
+		});
+		expect(tokenProviders).toEqual([providerId]);
+	});
 
 	it.each([401, 503])(
 		"preserves upstream %s as unavailable rather than missing",

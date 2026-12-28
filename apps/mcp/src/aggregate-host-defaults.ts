@@ -106,9 +106,7 @@ export function withAggregateHostOrganization(
  *
  * Defaults apply only when the host declares its own `connectionProviderId` —
  * the override is meaningful as a bundle keyed on the provider id. A
- * host-level `connectionScope` or `connectionLabel` without one must not be
- * injected here (it qualifies the host's own direct tools, and the label
- * already reaches aggregated tools via `ctx.connectionLabel`).
+ * host-level `connectionScope` without one qualifies only the host's direct tools.
  *
  * Applied at entry-build time, not inside the aggregate resolver: that keeps
  * nested aggregation correct and makes `aggregateSurfaceCacheKey` distinguish
@@ -119,7 +117,6 @@ export function applyHostConnectionDefaultsToAggregateEntries(
 	hostMcpConfig:
 		| {
 				tenantMcpBinding?: unknown;
-				connectionLabel?: unknown;
 				connectionInstanceId?: unknown;
 				connectionProviderId?: unknown;
 				connectionScope?: unknown;
@@ -135,11 +132,6 @@ export function applyHostConnectionDefaultsToAggregateEntries(
 			: null;
 	if (!hostConnectionProviderId) return entries;
 
-	const hostConnectionLabel =
-		typeof hostMcpConfig?.connectionLabel === "string" &&
-		hostMcpConfig.connectionLabel
-			? hostMcpConfig.connectionLabel
-			: undefined;
 	const hostConnectionScope =
 		hostMcpConfig?.connectionScope === "tenant" ||
 		hostMcpConfig?.connectionScope === "user" ||
@@ -184,7 +176,6 @@ export function applyHostConnectionDefaultsToAggregateEntries(
 			...entry,
 			connectionProviderId:
 				entry.connectionProviderId ?? hostConnectionProviderId,
-			connectionLabel: entry.connectionLabel ?? hostConnectionLabel,
 			...(!entry.connectionInstanceId &&
 			typeof hostMcpConfig?.connectionInstanceId === "string"
 				? {

@@ -100,8 +100,6 @@ export async function probeReviewedProviderIdentity(input: {
 				profile.mount.effectiveToolDigest
 		)
 			return null;
-		const metadata = isRecord(root.app.metadata) ? root.app.metadata : null;
-		const mcpConfig = isRecord(metadata?.mcpConfig) ? metadata.mcpConfig : null;
 		const config = resolved.tool.config as unknown as ToolConfig;
 		const ctx = {
 			appId: profile.mount.rootAppId,
@@ -119,10 +117,6 @@ export async function probeReviewedProviderIdentity(input: {
 				organizationId: input.organizationId,
 				scopes: receipt.verifiedScopes,
 			},
-			connectionLabel:
-				typeof mcpConfig?.connectionLabel === "string"
-					? mcpConfig.connectionLabel
-					: undefined,
 			prepareIdentityProbe: {
 				profile: profile.profile,
 				binding: JSON.stringify([

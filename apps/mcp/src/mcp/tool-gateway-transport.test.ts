@@ -313,16 +313,21 @@ describe("CMS and docs site header", () => {
 			site: "second-site",
 		},
 		{
-			// Read until the stored labels are cleared.
-			upstream: "docs, from a stored label",
+			upstream: "docs, from the mounting organization's site",
 			url: "https://docs-admin.tedix.dev/mcp",
-			tool: { _aggregateConnectionLabel: "acme" },
+			tool: { _aggregateCmsSite: "acme" },
 			site: "acme",
+		},
+		{
+			upstream: "CMS with no site",
+			url: "https://builder.tedix.dev/mcp",
+			tool: { _aggregateConnectionLabel: "ignored" },
+			site: undefined,
 		},
 		{
 			upstream: "another provider",
 			url: "https://shared-upstream.example/mcp",
-			tool: { _aggregateConnectionLabel: "business" },
+			tool: { _aggregateCmsSite: "business" },
 			site: undefined,
 		},
 	])("sends $site to $upstream", async ({ url, tool, site }) => {

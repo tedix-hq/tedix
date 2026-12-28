@@ -16,7 +16,6 @@ type AggregateEntry = {
 	slug: string;
 	appId: string;
 	prefix?: string;
-	connectionLabel?: string;
 };
 
 export type PreviewTool = {

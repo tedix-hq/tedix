@@ -190,9 +190,6 @@ export async function startGenericTask(
 				organizationId: ci.organizationId ?? genericTaskOrgId,
 				...(ci.clientId ? { clientId: ci.clientId } : {}),
 				...(ci.kernel === true ? { kernel: true as const } : {}),
-				...(agent.connectionLabel
-					? { connectionLabel: agent.connectionLabel }
-					: {}),
 			}
 		: { authType: "service" as const, organizationId: genericTaskOrgId };
 	// Once task creation starts, finish handing it off to the workflow even

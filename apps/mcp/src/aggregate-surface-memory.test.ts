@@ -728,7 +728,6 @@ describe("aggregate snapshot memory", () => {
 			appId: "source-app",
 			hostOrganizationId: "org-test",
 			prefix: "mount",
-			connectionLabel: "gateway-account",
 		};
 		const full = await loadRoot(mount);
 		await settleBackground();

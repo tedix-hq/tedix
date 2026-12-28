@@ -111,7 +111,6 @@ export async function resolveUpstreamToolsInternally(
 			tools: [],
 			appId: null,
 			upstreamMcpUrl: null,
-			connectionLabel: null,
 			connectionProviderId: null,
 			connectionScope: null,
 			connectionScopes: null,

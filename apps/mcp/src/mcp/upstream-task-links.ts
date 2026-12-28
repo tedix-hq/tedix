@@ -55,7 +55,6 @@ export interface UpstreamTaskRoute {
 	upstreamTaskId: string;
 	toolId: string;
 	authKind: UpstreamTaskAuthKind;
-	connectionLabel?: string;
 	credentialOwner?: UpstreamTaskCredentialOwner;
 }
 
@@ -68,7 +67,6 @@ export interface LinkUpstreamTaskInput {
 	url: string;
 	created: UpstreamCreatedTask;
 	authKind: UpstreamTaskAuthKind;
-	connectionLabel?: string;
 	credentialOwner?: SelectedConnectionCredential;
 	callerIdentity?: CallerIdentity;
 }
@@ -98,9 +96,6 @@ export async function linkUpstreamTask(
 				organizationId: input.organizationId,
 				...(subjectUserId ? { userId: subjectUserId } : {}),
 				...(caller.tediId ? { tediId: caller.tediId } : {}),
-				...(input.connectionLabel
-					? { connectionLabel: input.connectionLabel }
-					: {}),
 			}
 		: undefined;
 	try {
@@ -117,9 +112,6 @@ export async function linkUpstreamTask(
 					upstreamTaskId: input.created.taskId,
 					toolId: input.toolId,
 					authKind: input.authKind,
-					...(input.connectionLabel
-						? { connectionLabel: input.connectionLabel }
-						: {}),
 					...(input.credentialOwner
 						? {
 								credentialOwner: {
@@ -208,7 +200,6 @@ export interface UpstreamTaskHandlerInput {
 	appId?: string;
 	callerIdentity?: CallerIdentity;
 	bearerToken?: string;
-	connectionLabel?: string;
 	/** Loaded tools for this surface — the owning row's config rebuilds auth. */
 	tools?: ReadonlyArray<UpstreamTaskToolDescriptor>;
 	resolveTool?: (
@@ -273,7 +264,6 @@ export async function readUpstreamTaskRoute(
 			upstreamTaskId,
 			toolId,
 			authKind: authKind as UpstreamTaskAuthKind,
-			connectionLabel: optionalString(upstream?.connectionLabel),
 			credentialOwner:
 				owner && typeof owner.providerId === "string"
 					? {
@@ -299,7 +289,6 @@ export function taskPollContext(
 	input: UpstreamTaskHandlerInput,
 	config: ToolConfig,
 	toolId: string,
-	connectionLabel: string | undefined,
 ): ToolExecutionContext<ToolConfig> {
 	return {
 		env: input.env,
@@ -315,7 +304,6 @@ export function taskPollContext(
 		toolId,
 		requestId: "task-poll",
 		callerIdentity: input.callerIdentity,
-		connectionLabel,
 		bearerToken: input.bearerToken,
 	};
 }

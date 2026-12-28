@@ -14,7 +14,7 @@ export interface McpTransportAuth {
 	usesInternalTediServiceBinding: boolean;
 	usesModernOnlyDocsServiceBinding: boolean;
 	callerTrustTier: ReturnType<typeof resolveCallerTrustTier>;
-	forwardLabel: string | undefined;
+	site: string | undefined;
 	forwardedCredential: ForwardedConnectionCredential | undefined;
 	probeCredential: SelectedConnectionCredential | undefined;
 	selectedCredential: SelectedConnectionCredential | undefined;

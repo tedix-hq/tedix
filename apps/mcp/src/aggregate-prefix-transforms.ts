@@ -13,7 +13,6 @@ export function prefixAggregateTools({
 	mountable,
 	prefix,
 	sourceSlug,
-	routingLabel,
 	capturePolicyMountPath,
 }: {
 	entry: AggregateAppEntry;
@@ -22,7 +21,6 @@ export function prefixAggregateTools({
 	mountable: InternalAppTool[];
 	prefix: string;
 	sourceSlug: string;
-	routingLabel: string | undefined;
 	capturePolicyMountPath: boolean;
 }) {
 	const {
@@ -30,7 +28,6 @@ export function prefixAggregateTools({
 		organizationId: sourceOrganizationId,
 		embeddedHostDelegation: sourceEmbeddedHostDelegation,
 		cmsSite: appCmsSite,
-		connectionLabel: appConnectionLabel,
 		connectionProviderId: appConnectionProviderId,
 		connectionInstanceId: appConnectionInstanceId,
 		connectionScope: appConnectionScope,
@@ -40,8 +37,6 @@ export function prefixAggregateTools({
 	const gatewayIndex = entry.projection === "contract" && !entry.organizationId;
 	const forwardedQueryParams =
 		entry.forwardedQueryParams ?? appForwardedQueryParams ?? undefined;
-	const effectiveLabel =
-		entry.connectionLabel ?? routingLabel ?? appConnectionLabel ?? undefined;
 	const cmsSite = appCmsSite ?? entry.cmsSite;
 	// The shared docs app serves every tenant: a mount reads the docs of the
 	// organization whose app mounts it, unless the mount names one with `org`.
@@ -142,9 +137,6 @@ export function prefixAggregateTools({
 				// endpoints).
 				...(entry.prefix ? { _aggregateNamespace: entry.prefix } : {}),
 				...(toolSite ? { _aggregateCmsSite: toolSite } : {}),
-				...(effectiveLabel !== undefined
-					? { _aggregateConnectionLabel: effectiveLabel }
-					: {}),
 				...(effectiveConnectionInstanceId
 					? {
 							_aggregateConnectionInstanceId: effectiveConnectionInstanceId,

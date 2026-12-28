@@ -178,8 +178,6 @@ export async function prepareMachineProviderProof(
 	// Account identity is stable across sessions; each session is separately
 	// authenticated and revalidated before and after the probe.
 	const machineSubject = { principalId: identity.principalId };
-	const metadata = isRecord(root.app.metadata) ? root.app.metadata : null;
-	const mcpConfig = isRecord(metadata?.mcpConfig) ? metadata.mcpConfig : null;
 	const ctx = {
 		appId: agent.appId,
 		app: root.app,
@@ -190,10 +188,6 @@ export async function prepareMachineProviderProof(
 		toolInputSchema: resolved.tool.inputSchema,
 		requestId: crypto.randomUUID(),
 		callerIdentity: caller,
-		connectionLabel:
-			typeof mcpConfig?.connectionLabel === "string"
-				? mcpConfig.connectionLabel
-				: undefined,
 		prepareIdentityProbe: {
 			profile: profile.profile,
 			binding: JSON.stringify([

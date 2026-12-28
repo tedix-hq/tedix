@@ -150,7 +150,6 @@ export async function mountMcpRequest({
 	connectionAppSlug,
 	personalAgentSession,
 	responseOrigin,
-	connectionLabel,
 	bearerToken,
 	trace,
 	envelope,
@@ -174,7 +173,6 @@ export async function mountMcpRequest({
 	connectionAppSlug: string;
 	personalAgentSession: PersonalAgentVisitor | undefined;
 	responseOrigin: string;
-	connectionLabel: string | undefined;
 	bearerToken: string | undefined;
 	trace: McpRequestTrace;
 	envelope: McpRequestEnvelope;
@@ -211,7 +209,6 @@ export async function mountMcpRequest({
 			callerIdentity,
 			env,
 			ctx,
-			connectionLabel,
 			traceId,
 			tracestate,
 			bearerToken,
@@ -268,7 +265,6 @@ export async function mountMcpRequest({
 		callerIdentity,
 		env,
 		ctx,
-		connectionLabel,
 		traceId,
 		tracestate,
 		bearerToken,
@@ -309,7 +305,6 @@ export async function mountMcpRequest({
 							includeHomeSurface: true,
 							callerIdentity: scopedCaller,
 							bearerToken,
-							connectionLabel,
 							resolveTool: async (toolId) => {
 								const descriptor = cachedData.tools.find(
 									(tool) =>
@@ -346,7 +341,6 @@ export async function mountMcpRequest({
 						includeHomeSurface: exposeHomeSurface,
 						callerIdentity,
 						bearerToken,
-						connectionLabel,
 						tools: cachedData.tools,
 						delegatedTediTaskId,
 					})

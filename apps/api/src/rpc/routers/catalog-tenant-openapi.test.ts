@@ -118,7 +118,7 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 				authHeader: "X-API-Key",
 				authTemplate: "{token}",
 			},
-			{ mcpConfig: { connectionLabel: "legacy", authMode: "authenticated" } },
+			{ mcpConfig: { authMode: "authenticated" } },
 			credentialProfile,
 		);
 
@@ -139,7 +139,6 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 				},
 			},
 		});
-		expect(metadata.mcpConfig).not.toHaveProperty("connectionLabel");
 	});
 
 	it("refuses to plan a dynamically registered OAuth provider", () => {

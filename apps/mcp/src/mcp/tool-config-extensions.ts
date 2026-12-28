@@ -10,25 +10,20 @@ export function readToolConfigExtension(
 /**
  * The CMS or docs site a tool call targets. In order: the site stamped on the
  * mount (the authoring app's `cms_sites` row, or the organization that mounts
- * docs), then the mount's own `org` query parameter. A stored
- * `connectionLabel` is read last, only until the stored labels are cleared.
+ * docs), then the mount's own `org` query parameter.
  */
 export function readToolSite(
 	config: object | null | undefined,
-	connectionLabel: string | undefined,
 ): string | undefined {
 	const stamped = config as {
 		_aggregateCmsSite?: unknown;
 		_forwardedQueryParams?: { org?: unknown };
-		_aggregateConnectionLabel?: unknown;
 	} | null;
 	for (const site of [
 		stamped?._aggregateCmsSite,
 		stamped?._forwardedQueryParams?.org,
-		stamped?._aggregateConnectionLabel,
 	])
 		if (typeof site === "string") return site;
-	return connectionLabel;
 }
 
 export function readToolConfigStringArray(

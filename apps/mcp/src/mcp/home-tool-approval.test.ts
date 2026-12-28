@@ -178,7 +178,6 @@ it.each([
 				"other-provider",
 				"hybrid",
 				undefined,
-				undefined,
 				"user-first",
 			),
 		).toMatchObject({ status: 403, token: null });
@@ -188,7 +187,6 @@ it.each([
 				ctx,
 				"saved-provider",
 				"hybrid",
-				undefined,
 				undefined,
 				"user-first",
 			),

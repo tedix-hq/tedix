@@ -71,7 +71,7 @@ export async function shapeMcpTransportResult(
 		serviceBinding,
 		params,
 		usesInternalTediServiceBinding,
-		forwardLabel,
+		site,
 		credentialReceipt,
 	} = connection;
 	// Transform MCP content array to our result format
@@ -217,9 +217,7 @@ export async function shapeMcpTransportResult(
 		// URL tenant. The enclosing app may be an aggregate; the exact docs
 		// binding (not an app alias) attests the provider identity.
 		expectedOrganizationSlug:
-			forwardLabel ??
-			new URL(mcpServerUrl).searchParams.get("org") ??
-			undefined,
+			site ?? new URL(mcpServerUrl).searchParams.get("org") ?? undefined,
 		result: resultRecord,
 		data,
 	});

@@ -112,7 +112,6 @@ function makeAgent(result: RpcToolResult): ServerContext {
 			scopes: ["mcp:tools.call", "mcp:observe"],
 		},
 		traceId: "trace-uuid",
-		connectionLabel: undefined,
 		bearerToken: undefined,
 		registeredTools: new Map(),
 		registeredResources: new Map(),

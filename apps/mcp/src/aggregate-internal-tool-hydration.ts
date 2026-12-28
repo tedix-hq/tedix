@@ -16,7 +16,6 @@ function emptyInternalResolveResult(): InternalResolveResult {
 		tools: [],
 		appId: null,
 		upstreamMcpUrl: null,
-		connectionLabel: null,
 		connectionProviderId: null,
 		connectionScope: null,
 		connectionScopes: null,
@@ -49,7 +48,6 @@ export function toInternalResolveResult(
 	const mcpConfig = (result.app.metadata as Record<string, unknown> | null)
 		?.mcpConfig as Record<string, unknown> | undefined;
 	const upstreamMcpUrl = (mcpConfig?.upstreamMcpUrl as string | null) ?? null;
-	const connectionLabel = (mcpConfig?.connectionLabel as string | null) || null;
 	const connectionProviderId =
 		(mcpConfig?.connectionProviderId as string | null) || null;
 	const connectionScope =
@@ -118,7 +116,6 @@ export function toInternalResolveResult(
 			? { connectionInstanceId: mcpConfig.connectionInstanceId }
 			: {}),
 		upstreamMcpUrl,
-		connectionLabel,
 		connectionProviderId,
 		connectionScope,
 		connectionScopes,

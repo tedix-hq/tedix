@@ -195,16 +195,10 @@ export function buildOpenApiSyncMetadata(
 			failed: result.failed,
 		},
 	};
-	const nextMcpConfig = { ...mcpConfig };
-
-	// OpenAPI-generated external tools store their credential provider on each
-	// generated tool config. A top-level connectionLabel is legacy metadata.
-	delete nextMcpConfig.connectionLabel;
-
 	return withoutUndefined({
 		...appMetadata,
 		mcpConfig: {
-			...nextMcpConfig,
+			...mcpConfig,
 			openApiSync,
 		},
 	}) as AppMetadata;

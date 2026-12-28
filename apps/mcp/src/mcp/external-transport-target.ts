@@ -8,7 +8,6 @@ import {
 	resolveEmbeddedHostDelegation,
 	toolRequiresEmbeddedSession,
 } from "./embedded-host-delegation";
-import { readToolConfigExtension } from "./tool-config-extensions";
 
 import {
 	buildCredentialErrorData,
@@ -142,19 +141,11 @@ export async function resolveExternalTransportTarget(
 		};
 	} else if (config.auth) {
 		if (config.auth.type === "connection" && config.auth.connectionId) {
-			// _aggregateConnectionLabel is a legacy routing hint for stored
-			// aggregator metadata. New apps should use project-specific outbound
-			// app IDs in auth.connectionId.
-			const effectiveLabel =
-				(readToolConfigExtension(config, "_aggregateConnectionLabel") as
-					| string
-					| undefined) ?? ctx.connectionLabel;
 			const credentialResult = await credentials.fetchConnectionToken(
 				ctx,
 				config.auth.connectionId,
 				config.auth.credentialScope ?? config.auth.scope,
 				config.auth.scopes,
-				effectiveLabel,
 				config.auth.credentialPreference,
 				params,
 			);
@@ -191,7 +182,6 @@ export async function resolveExternalTransportTarget(
 						"",
 					config.auth.connectionId,
 					config.auth.clientCredentials.tokenUrl,
-					effectiveLabel,
 				);
 				const result = await resolveClientCredentialsToken(
 					credentialResult.token,

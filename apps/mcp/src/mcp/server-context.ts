@@ -261,9 +261,6 @@ export interface ServerContext {
 	/** Request routing loaded the whole configured surface without degradation. */
 	readonly codeModeCatalogComplete?: boolean;
 
-	/** Legacy per-project connection label forwarded via X-Tedix-Connection-Label. */
-	readonly connectionLabel: string | undefined;
-
 	/** Original bearer token from the authenticated request. Forwarded to
 	 *  upstream service bindings for auth proxy. */
 	readonly bearerToken: string | undefined;

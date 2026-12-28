@@ -186,7 +186,6 @@ export async function executeWithHandler(
 		appMetadata: agent.appMetadata as Record<string, unknown> | null,
 		callerIdentity: agent.callerIdentity,
 		operationIdempotencyKey: agent.operationIdempotencyKey,
-		connectionLabel: agent.connectionLabel,
 		bearerToken: agent.bearerToken,
 		clientSupportsTasks,
 		onStage: saveLap,

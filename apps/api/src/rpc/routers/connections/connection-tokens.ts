@@ -153,7 +153,6 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 				scope?: CredentialScope;
 				preference?: CredentialPreference;
 				userId?: string;
-				label?: string;
 			};
 			context: BaseContext;
 		}) => {
@@ -209,7 +208,6 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 					scope: input.scope,
 					preference: input.preference,
 					callerUserId: input.userId,
-					label: input.label,
 					// no ownerUserId — this endpoint skips the tedi-owner step by design
 				});
 			} catch (error) {

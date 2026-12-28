@@ -32,14 +32,11 @@ export type AggregateAppEntry = {
 	organizationId?: string;
 	/** The selected organization's own gateway, mounted by a Connect selection. */
 	organizationMount?: boolean;
-	connectionLabel?: string;
 	/**
 	 * CMS site of the authoring app this entry was reached through. Runtime
 	 * only: the gateway takes it from the resolved app, never from stored metadata.
 	 */
 	cmsSite?: string;
-	/** Runtime-only routing default; discarded at a provider-bound child. */
-	inheritedRoutingLabel?: string;
 	connectionProviderId?: string;
 	connectionScope?: "tenant" | "user" | "hybrid";
 	connectionScopes?: string[];
@@ -85,7 +82,6 @@ export interface InternalResolveResult {
 	/** Slug of the resolved app's organization, set when it mounts other apps. */
 	organizationSlug?: string | null;
 	upstreamMcpUrl: string | null;
-	connectionLabel: string | null;
 	connectionProviderId: string | null;
 	connectionScope: "tenant" | "user" | "hybrid" | null;
 	connectionScopes: string[] | null;
@@ -103,7 +99,6 @@ export interface InternalResolveResult {
 		endpointPrefixes?: string[];
 		toolIds?: string[];
 		readOnly?: boolean;
-		connectionLabel?: string;
 		connectionProviderId?: string;
 		connectionScope?: "tenant" | "user" | "hybrid";
 		connectionScopes?: string[];

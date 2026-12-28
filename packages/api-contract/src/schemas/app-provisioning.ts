@@ -22,7 +22,6 @@ export const ProvisionAppInputSchema = z.object({
 				slug: z.string(),
 				appId: z.string().uuid().describe("Stable app id this entry links to."),
 				prefix: z.string().optional(),
-				connectionLabel: z.string().optional(),
 				connectionProviderId: z.string().optional(),
 				connectionScope: z.enum(["tenant", "user", "hybrid"]).optional(),
 				connectionScopes: z.array(z.string()).optional(),

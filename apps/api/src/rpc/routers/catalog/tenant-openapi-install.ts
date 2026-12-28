@@ -244,17 +244,13 @@ export function openApiSyncMetadataFromInput(
 ): Record<string, unknown> {
 	const metadata = metadataRecord(existingMetadata);
 	const mcpConfig = mcpConfigRecord(metadata);
-	const nextMcpConfig = {
-		...mcpConfig,
-	};
-	delete nextMcpConfig.connectionLabel;
 	return {
 		...metadata,
 		mcpConfig: {
-			...nextMcpConfig,
+			...mcpConfig,
 			authMode:
-				typeof nextMcpConfig.authMode === "string"
-					? nextMcpConfig.authMode
+				typeof mcpConfig.authMode === "string"
+					? mcpConfig.authMode
 					: "authenticated",
 			openApiSync: {
 				enabled: true,

@@ -299,7 +299,6 @@ const TenantMcpAggregateEntrySchema = z.object({
 	prefix: z.string().optional(),
 	toolIds: z.array(z.string()).optional(),
 	endpointPrefixes: z.array(z.string()).optional(),
-	connectionLabel: z.string().optional(),
 	connectionProviderId: z.string().optional(),
 	connectionInstanceId: z.string().uuid().optional(),
 	connectionScope: z.enum(["tenant", "user", "hybrid"]).optional(),

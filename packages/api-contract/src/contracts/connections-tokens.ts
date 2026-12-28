@@ -127,14 +127,6 @@ export const connectionTokensProcedures = {
 				preference: z.enum(["user-first", "tenant-first"]).optional(),
 				/** Calling user's Descope userId — enables per-user credential resolution */
 				userId: z.string().optional(),
-				/**
-				 * Optional connection label (e.g. per-project routing hint from
-				 * X-Tedix-Connection-Label). When set, the label-scoped credential
-				 * (project-specific outbound app such as `promptwatch-{label}`) is
-				 * preferred; resolution falls back to the default provider
-				 * credential when no labeled credential exists.
-				 */
-				label: z.string().min(1).max(64).optional(),
 			}),
 		)
 		.output(

@@ -179,7 +179,6 @@ export interface BuildAggregateTaskHandlersInput extends BuildHomeTaskHandlersIn
 	includeHomeSurface?: boolean;
 	callerIdentity?: CallerIdentity;
 	bearerToken?: string;
-	connectionLabel?: string;
 	/** Loaded tools for this surface — `upstream-` task polls rebuild auth
 	 * from the owning tool row's config. */
 	tools?: ReadonlyArray<UpstreamTaskToolDescriptor>;
@@ -332,7 +331,6 @@ export function buildAggregateTaskHandlers(
 			appId,
 			callerIdentity: input.callerIdentity,
 			bearerToken: input.bearerToken,
-			connectionLabel: input.connectionLabel,
 			tools: input.tools,
 			resolveTool: input.resolveTool,
 		};

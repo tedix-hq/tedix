@@ -62,8 +62,6 @@ export type CredentialChainArgs = {
 	preference?: CredentialPreference;
 	callerUserId?: string;
 	ownerUserId?: string | null;
-	/** Connection label — prefers the label-scoped credential when set. */
-	label?: string;
 	connectionInstanceId?: string;
 	requireExactAccount?: true;
 	includeAccountRevision?: true;

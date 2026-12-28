@@ -31,7 +31,6 @@ export async function skillToolConsentMount(
 		auth?.type !== "connection" ||
 		(auth.credentialScope ?? auth.scope ?? "tenant") !== "tenant" ||
 		auth.clientCredentials ||
-		config._aggregateConnectionLabel ||
 		!auth.connectionId
 	)
 		return null;

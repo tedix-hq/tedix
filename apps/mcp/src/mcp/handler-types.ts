@@ -141,9 +141,6 @@ export interface ToolExecutionContext<TConfig = unknown> {
 	/** Key of the approved personal agent operation this call performs. */
 	operationIdempotencyKey?: string;
 
-	/** Legacy per-project routing hint from X-Tedix-Connection-Label. */
-	connectionLabel?: string;
-
 	/** Original bearer token from the authenticated request. Forwarded to
 	 *  upstream service bindings via X-Forwarded-Authorization so they can
 	 *  proxy authenticated calls to third-party services. */

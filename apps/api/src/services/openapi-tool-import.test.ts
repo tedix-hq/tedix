@@ -184,12 +184,11 @@ paths:
 		]);
 	});
 
-	it("scrubs stale connectionLabel when provider-backed sync owns credentials", () => {
+	it("saves the explicit provider for later OpenAPI syncs", () => {
 		const metadata = buildOpenApiSyncMetadata(
 			{
 				mcpConfig: {
 					authMode: "authenticated",
-					connectionLabel: "globex",
 				},
 			},
 			{
@@ -201,7 +200,6 @@ paths:
 			baseResult,
 		);
 
-		expect(metadata.mcpConfig).not.toHaveProperty("connectionLabel");
 		expect(metadata.mcpConfig?.openApiSync?.connectionProviderId).toBe(
 			"globex-api-key",
 		);

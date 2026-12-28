@@ -52,7 +52,6 @@ export async function prefixAggregateEntry({
 		upstreamMcpUrl,
 		aggregateApps: nestedAggregateApps,
 		tenantMcpBinding,
-		connectionLabel: appConnectionLabel,
 		connectionInstanceId: appConnectionInstanceId,
 		connectionProviderId: appConnectionProviderId,
 		connectionScope: appConnectionScope,
@@ -74,9 +73,6 @@ export async function prefixAggregateEntry({
 		};
 	}
 	const prefix = entry.prefix ?? entry.slug;
-	const routingLabel = !appConnectionProviderId
-		? (entry.inheritedRoutingLabel ?? appConnectionLabel ?? undefined)
-		: undefined;
 
 	// A tool with no recorded write capability is withheld, not exposed:
 	// the rule only ever admits what is positively known to be a read.
@@ -138,12 +134,6 @@ export async function prefixAggregateEntry({
 			prefix: entry.organizationMount
 				? organizationAppNamespace(prefix, sub)
 				: prefix,
-			connectionLabel:
-				entry.connectionLabel ??
-				sub.connectionLabel ??
-				(appProviderMatches ? appConnectionLabel : undefined) ??
-				undefined,
-			inheritedRoutingLabel: routingLabel,
 			cmsSite: appCmsSite ?? entry.cmsSite,
 			connectionProviderId: providerId ?? undefined,
 			connectionInstanceId:
@@ -283,7 +273,6 @@ export async function prefixAggregateEntry({
 			mountable,
 			prefix,
 			sourceSlug,
-			routingLabel,
 			capturePolicyMountPath,
 		});
 		// A selected organization's unified gateway can own tools and also
@@ -321,9 +310,8 @@ export async function prefixAggregateEntry({
 
 	// Nested-aggregate fallback: upstream has no tools and no upstreamMcpUrl,
 	// but uses its own aggregateApps. Recurse, preserving this entry's prefix
-	// (so all chained tools group under the top-level app's namespace) and
-	// passing through the entry's connectionLabel (defaults to upstream's own
-	// label if the entry didn't override). E.g. tedix-unified → cloudflare-tedix
+	// (so all chained tools group under the top-level app's namespace).
+	// E.g. tedix-unified → cloudflare-tedix
 	// (aggregateApps:[cloudflare]) → cloudflare D1 tools, prefixed cloudflare-tedix__*.
 	if (nestedEntries.length > 0) {
 		const nested = await loadNestedSurface();

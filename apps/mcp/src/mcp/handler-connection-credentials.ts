@@ -23,7 +23,6 @@ import {
 import type { ToolExecutionContext } from "./handler-types";
 import { homeConnectionBinding } from "./home-connection-binding";
 import { summarizeRpcErrorResponse } from "./handler-log-redaction";
-import { readToolConfigExtension } from "./tool-config-extensions";
 
 /**
  * Connection credential resolution for tool execution: picks the Poppy, tedi
@@ -88,7 +87,6 @@ export async function fetchConnectionToken(
 	connectionId: string,
 	scope?: CredentialResolutionScope,
 	authScopes?: string[],
-	label?: string,
 	preference?: CredentialPreference,
 	providerArguments?: Record<string, unknown>,
 ): Promise<CredentialFetchResult> {
@@ -101,9 +99,6 @@ export async function fetchConnectionToken(
 	const approved = ctx.callerIdentity?.verifiedHomeConnection;
 	if (approved) {
 		const auth = ctx.config.auth;
-		const configuredLabel =
-			readToolConfigExtension(ctx.config, "_aggregateConnectionLabel") ??
-			undefined;
 		if (
 			approved.organizationId !== organizationId ||
 			approved.organizationId !== tenantOrganizationId ||
@@ -111,7 +106,6 @@ export async function fetchConnectionToken(
 			connectionId !== auth?.connectionId ||
 			resolvedScope !== (auth.credentialScope ?? auth.scope ?? "tenant") ||
 			preference !== auth.credentialPreference ||
-			label !== configuredLabel ||
 			JSON.stringify(authScopes ?? []) !== JSON.stringify(auth.scopes ?? []) ||
 			ctx.requestedConnectionInstanceId
 		) {
@@ -130,7 +124,6 @@ export async function fetchConnectionToken(
 			approved.organizationId,
 			resolvedScope,
 			authScopes,
-			label,
 			preference,
 			providerArguments,
 			true,
@@ -239,7 +232,6 @@ export async function fetchConnectionToken(
 					connectionId,
 					resolvedScope,
 					authScopes,
-					label,
 					preference,
 					providerArguments,
 				);
@@ -251,7 +243,6 @@ export async function fetchConnectionToken(
 			organizationId!,
 			resolvedScope,
 			authScopes,
-			label,
 			preference,
 			providerArguments,
 		);
@@ -264,7 +255,6 @@ export async function fetchConnectionToken(
 			tenantOrganizationId,
 			resolvedScope,
 			authScopes,
-			label,
 			preference,
 			providerArguments,
 		);
@@ -276,7 +266,6 @@ export async function fetchConnectionToken(
 		connectionId,
 		resolvedScope,
 		authScopes,
-		label,
 		preference,
 		providerArguments,
 	);

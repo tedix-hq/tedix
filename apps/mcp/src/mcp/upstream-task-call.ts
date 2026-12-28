@@ -57,11 +57,10 @@ export async function upstreamTaskCallTarget(
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
 	};
-	const connectionLabel = route.connectionLabel ?? input.connectionLabel;
 	let url = route.url;
 	let fetcher: typeof globalThis.fetch = globalThis.fetch.bind(globalThis);
 	let modernOnly = false;
-	const ctx = taskPollContext(input, config, route.toolId, connectionLabel);
+	const ctx = taskPollContext(input, config, route.toolId);
 	const isDev = env.ENVIRONMENT === "development";
 
 	switch (route.authKind) {
@@ -74,7 +73,6 @@ export async function upstreamTaskCallTarget(
 				config.auth.connectionId,
 				config.auth.credentialScope ?? config.auth.scope,
 				config.auth.scopes,
-				connectionLabel,
 				config.auth.credentialPreference,
 				{},
 			);
@@ -117,7 +115,6 @@ export async function upstreamTaskCallTarget(
 							"",
 						config.auth.connectionId,
 						config.auth.clientCredentials.tokenUrl,
-						connectionLabel,
 					),
 					isDev,
 				);
@@ -158,7 +155,7 @@ export async function upstreamTaskCallTarget(
 			headers.Authorization = `Bearer ${env.PLATFORM_SERVICE_TOKEN}`;
 			headers["X-Service-Binding"] = "true";
 			if (binding === env.CMS || binding === env.DOCS) {
-				const site = readToolSite(config, connectionLabel);
+				const site = readToolSite(config);
 				if (site) Object.assign(headers, cmsSiteHeaders(site));
 			}
 			const managedTediHost = getTedixManagedTediHost(route.url);
@@ -239,7 +236,6 @@ export async function upstreamTaskCallTarget(
 					config.auth.connectionId,
 					config.auth.credentialScope ?? config.auth.scope,
 					config.auth.scopes,
-					connectionLabel,
 					config.auth.credentialPreference,
 					{},
 				);

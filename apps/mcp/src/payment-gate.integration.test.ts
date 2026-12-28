@@ -113,7 +113,6 @@ function createCachedData(): CachedAppData {
 				capabilities: [],
 				enforcePolicies: false,
 				codeMode: false,
-				connectionLabel: "paymesh-demo",
 				autoAppendSkillInstructions: false,
 			},
 		} as CachedAppData["metadata"],
@@ -152,7 +151,6 @@ async function postRpc<T>(
 		undefined,
 		env,
 		ctx,
-		"paymesh-demo",
 		"payment-gate-test-trace",
 	);
 	const response = await mountMcp(

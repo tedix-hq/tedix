@@ -58,9 +58,8 @@ export function getClientCredentialsCacheKey(
 	tediOrOrgId: string,
 	connectionId: string,
 	tokenUrl: string,
-	label?: string,
 ): string {
-	return `cc::${tediOrOrgId}::${connectionId}::${tokenUrl}::${label ?? ""}`;
+	return `cc::${tediOrOrgId}::${connectionId}::${tokenUrl}`;
 }
 
 /** Exported for tests — production callers go through executeExternal/executeMcp. */

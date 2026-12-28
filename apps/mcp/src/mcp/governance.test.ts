@@ -443,7 +443,6 @@ function grantApprovalContext(input: {
 	authType?: "tedi" | "service" | "user" | "external_agent" | "oauth";
 	organizationId?: string | null;
 	appSlug?: string | null;
-	connectionLabel?: string;
 }): Pick<ServerContext, "server"> {
 	return {
 		server: { server: { elicitInput: input.elicitInput } },
@@ -457,7 +456,6 @@ function grantApprovalContext(input: {
 				? {}
 				: { organizationId: input.organizationId ?? "org-1" },
 		appSlug: input.appSlug === null ? undefined : (input.appSlug ?? "shop"),
-		connectionLabel: input.connectionLabel,
 		apiClient:
 			input.resolveToolApprovalGrant || input.resolveWorkItemAuthorization
 				? {
@@ -598,7 +596,6 @@ describe("destructive tool approval — Work Item authorization", () => {
 						mcpServerUrl: "https://builder.tedix.dev/mcp",
 						mcpToolName: action,
 						_aggregateCmsSite: "example",
-						_aggregateConnectionLabel: "stale",
 						approvalPolicies: { [`shop:cms_example__${action}`]: "work_item" },
 					},
 				},
@@ -626,7 +623,6 @@ describe("destructive tool approval — Work Item authorization", () => {
 	it.each<Record<string, unknown>>([
 		{ _aggregateCmsSite: "tedix" },
 		{ _forwardedQueryParams: { org: "tedix" } },
-		{ _aggregateCmsSite: "other", _aggregateConnectionLabel: "tedix" },
 	])("keeps an owned site's publish gated for %o", (stamped) => {
 		expect(
 			readApprovalPolicy(grantApprovalContext({ elicitInput: vi.fn() }), {

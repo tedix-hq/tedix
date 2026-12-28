@@ -179,7 +179,6 @@ function buildTestServer(
 		undefined,
 		undefined,
 		undefined,
-		undefined,
 		tool,
 		undefined,
 		undefined,

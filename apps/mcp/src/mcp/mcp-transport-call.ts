@@ -10,7 +10,6 @@ import {
 import { recordAccountAnswer, refusedAccountData } from "./account-answer";
 import { connectionToolIdentity } from "./credential-identity";
 import { recordUpstreamOutcome } from "./upstream-health-recorder";
-import { readToolConfigExtension } from "./tool-config-extensions";
 import { auditConnectionAccountUse } from "./connection-account-audit";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
 import { readUpstreamCreateTaskResult } from "./upstream-task-ids";
@@ -65,7 +64,6 @@ export async function callMcpTransport(
 		usesInternalTediServiceBinding,
 		usesModernOnlyDocsServiceBinding,
 		callerTrustTier,
-		forwardLabel,
 		forwardedCredential,
 		probeCredential,
 		selectedCredential,
@@ -274,9 +272,6 @@ export async function callMcpTransport(
 						connectionId,
 						connectionAuth?.credentialScope ?? connectionAuth?.scope,
 						connectionAuth?.scopes,
-						(readToolConfigExtension(config, "_aggregateConnectionLabel") as
-							| string
-							| undefined) ?? ctx.connectionLabel,
 						connectionAuth?.credentialPreference,
 						params,
 					);
@@ -415,7 +410,6 @@ export async function callMcpTransport(
 								: config.auth?.type === "header"
 									? "static"
 									: "none",
-				connectionLabel: forwardLabel,
 				credentialOwner: forwardedCredential?.selectedCredential,
 				callerIdentity: ctx.callerIdentity,
 			});
