@@ -264,14 +264,15 @@ export function registerDesignWidgetUiTool(agent: ServerContext): void {
 			const elementCount = Object.keys(spec.elements).length;
 			const stateKeys = spec.state ? Object.keys(spec.state) : [];
 			const specJson = JSON.stringify(spec);
-			let specBinary = "";
-			for (const byte of new TextEncoder().encode(specJson)) {
-				specBinary += String.fromCharCode(byte);
+			const inlinePreview = specJson.length <= 8000;
+			const base = `${agent.getWidgetDomain()}/${agent.appSlug}/r/preview`;
+			let previewUrl =
+				base +
+				" (spec too large for URL — use preview_widget tool with the spec object)";
+			if (inlinePreview) {
+				const bytes = new TextEncoder().encode(specJson);
+				previewUrl = `${base}?spec=${encodeURIComponent(btoa(String.fromCharCode(...bytes)))}`;
 			}
-			const previewUrl =
-				specJson.length <= 8000
-					? `${agent.getWidgetDomain()}/${agent.appSlug}/r/preview?spec=${encodeURIComponent(btoa(specBinary))}`
-					: `${agent.getWidgetDomain()}/${agent.appSlug}/r/preview (spec too large for URL — use preview_widget tool with the spec object)`;
 
 			const summaryLines = [
 				"## Widget UI Designed",
@@ -301,16 +302,9 @@ export function registerDesignWidgetUiTool(agent: ServerContext): void {
 
 			summaryLines.push(
 				"### Preview",
-				previewUrl,
-				"",
-				"### Next Steps",
-				"1. Open the preview URL to see the rendered widget",
-				"2. Use `preview_widget` to analyze the spec structure",
-				"3. Refine the spec by calling this tool again with `currentSpec` and a new `designGoal` (YAML edit mode)",
-				"4. Attach the spec to the tool via `update_tool` with `config.layoutSpec`",
-				'5. Set `widgetKey: "render"` on the tool to enable widget rendering',
-				"",
-				"*Specs are generated in YAML format. Pass the returned spec as `currentSpec` for iterative refinement.*",
+				inlinePreview
+					? `Open ${previewUrl}`
+					: "Pass the returned spec to `preview_widget` to preview this large widget.",
 			);
 
 			return {
