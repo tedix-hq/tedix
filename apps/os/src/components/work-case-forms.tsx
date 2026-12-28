@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useContext, useMemo, useState } from "react";
 import * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
@@ -15,7 +15,7 @@ import {
 } from "@/components/work-cases-pages";
 import { osApi } from "@/lib/api";
 import { orpcErrorCode } from "@/lib/orpc-error";
-import { membersListQueryOptions } from "@/lib/query-options/admin";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { MutationError, OperationPicker } from "./work-operations-shared";
@@ -110,8 +110,8 @@ export function NewWorkStreamForm({
 	const currentUserId = useContext(WorkActorOwnerContext);
 	const context = useOsOperationalContext();
 	const organizationId = context.data?.organization?.id ?? "";
-	const members = useQuery({
-		...membersListQueryOptions({ organizationId, limit: 100, offset: 0 }),
+	const members = useInfiniteQuery({
+		...memberDirectoryQueryOptions(organizationId),
 		enabled: Boolean(organizationId),
 	});
 	const [ownerId, setOwnerId] = useState(currentUserId ?? "");
@@ -139,7 +139,9 @@ export function NewWorkStreamForm({
 		validateOn: "submit",
 		onSubmit: ({ value }) => create.mutate(value),
 	});
-	const ownerOptions = (members.data?.data ?? []).flatMap((member) =>
+	const ownerOptions = (
+		members.data?.pages.flatMap((page) => page.data) ?? []
+	).flatMap((member) =>
 		member.descopeUserId
 			? [{ value: member.descopeUserId, label: member.name || member.email }]
 			: [],
@@ -178,9 +180,42 @@ export function NewWorkStreamForm({
 					<OperationPicker
 						label="Choose owner"
 						options={ownerOptions}
-						value={ownerId}
+						value={ownerId || currentUserId || ""}
+						selectedLabel={
+							!ownerId || ownerId === currentUserId ? "You" : undefined
+						}
+						status={
+							context.isError ||
+							members.isError ||
+							(!organizationId && !context.isPending)
+								? "error"
+								: members.isPending
+									? "loading"
+									: "ready"
+						}
+						onRetry={() => {
+							if (!organizationId || context.isError) void context.refetch();
+							else if (members.isFetchNextPageError)
+								void members.fetchNextPage();
+							else void members.refetch();
+						}}
 						onSelect={setOwnerId}
 					/>
+					{members.hasNextPage && (
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							disabled={members.isFetching}
+							onClick={() => void members.fetchNextPage()}
+						>
+							{members.isFetchingNextPage
+								? "Loading owners…"
+								: members.isFetchNextPageError
+									? "Retry loading more owners"
+									: "Load more owners"}
+						</Button>
+					)}
 				</div>
 				<div className="grid min-w-0 gap-1">
 					<Text as="span" role="label" tone="secondary">

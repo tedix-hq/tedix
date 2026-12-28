@@ -787,3 +787,47 @@ it("shows both lead-time medians for the installed dashboard scope", async () =>
 	expect(label?.parentElement?.textContent).toContain("2h");
 	expect(label?.parentElement?.textContent).toContain("Previous 7 days · 3h");
 });
+
+it("keeps the default owner through a failed second page and resolves their name on retry", async () => {
+	const { NewWorkStreamForm } = await import("./work-case-forms");
+	const { WorkActorOwnerContext } = await import("./work-actor-avatar");
+	api.reads["userSettings.getContext"] = { organization: { id: "org" } };
+	let fail = true;
+	api.reads["members.listMembers"] = ({ offset }: { offset: number }) => {
+		if (offset === 100 && fail) return new Error("offline");
+		return {
+			data:
+				offset === 0
+					? [{ descopeUserId: "first", name: "First member" }]
+					: [{ descopeUserId: "me", name: "Later member" }],
+			pagination: { offset, limit: 100, hasMore: offset === 0 },
+		};
+	};
+	const { host, unmount } = await mount(
+		<WorkActorOwnerContext.Provider value="me">
+			<NewWorkStreamForm projects={new Map()} onCreated={async () => {}} />
+		</WorkActorOwnerContext.Provider>,
+	);
+	const click = async (label: string) => {
+		const button = [...host.querySelectorAll("button")].find(
+			(b) => b.textContent === label,
+		);
+		expect(button?.type).toBe("button");
+		act(() => button!.click());
+		await settle();
+	};
+	try {
+		await click("Load more owners");
+		expect(host.querySelector('[aria-label="Choose owner"]')?.textContent).toBe(
+			"You",
+		);
+		fail = false;
+		await click("Retry loading more owners");
+		expect(host.querySelector('[aria-label="Choose owner"]')?.textContent).toBe(
+			"Later member",
+		);
+		expect(host.textContent).not.toContain("Load more owners");
+	} finally {
+		await unmount();
+	}
+});
