@@ -320,7 +320,16 @@ export const BrowserCallSchema = z.strictObject({
 	request: BrowserActionSchema,
 	largePicture: z.literal(true).optional(),
 });
-export const browserSocketName = ".tedix-browser.sock";
+export const browserSocketNames = {
+	stable: ".tedix-browser.sock",
+	nightly: ".tedix-browser-nightly.sock",
+	local: ".tedix-browser-local.sock",
+} as const;
+// Route without disclosing the action, page URL or typed text to other builds.
+export const BrowserRouteSchema = z.strictObject({
+	route: browserChat,
+	tab: z.string().max(128).optional(),
+});
 export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	browser_tab: BrowserActionSchema,
 	read_file: z

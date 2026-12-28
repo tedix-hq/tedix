@@ -9,7 +9,8 @@ import {
 	BrowserCallSchema,
 	type BrowserChat,
 	BrowserChatSchema,
-	browserSocketName,
+	browserSocketNames,
+	BrowserRouteSchema,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { AskAnswer, AskFile } from "@tedix/api-contract/utils/browser-ask";
 import {
@@ -29,6 +30,7 @@ import {
 } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
+import { desktopChannel } from "./channel";
 import { computer } from "./computer";
 import type { WorkspaceFiles } from "./workspace-files";
 
@@ -43,7 +45,7 @@ export function startDesktopBrowser(
 	log: (message: string) => void,
 	{ enableAgentSocket = true, allowsPage = isOsPage } = {},
 ) {
-	const path = join(homedir(), browserSocketName);
+	const path = join(homedir(), browserSocketNames[desktopChannel]);
 	const tabs = new Map<
 		string,
 		{
@@ -545,7 +547,30 @@ export function startDesktopBrowser(
 			socket.pause();
 			void Promise.resolve()
 				.then(async () => {
-					const call = BrowserCallSchema.safeParse(JSON.parse(buffer));
+					const input = JSON.parse(buffer);
+					if (input?.route !== undefined) {
+						const { route, tab } = BrowserRouteSchema.parse(input);
+						const owns =
+							[...tabs].some(
+								([id, t]) => t.chat === route && (!tab || id === tab),
+							) ||
+							[...personTabs.values()].some(
+								(t) => t.share?.chat === route && (!tab || t.share.id === tab),
+							);
+						const focused = openChat === route && state.mainWindow?.isFocused();
+						return {
+							result: owns
+								? focused
+									? "active-owner"
+									: "owner"
+								: focused
+									? "focused"
+									: openChat === route
+										? "chat"
+										: "none",
+						};
+					}
+					const call = BrowserCallSchema.safeParse(input);
 					if (!call.success) return { error: BROWSER_REQUEST_UNKNOWN };
 					return { result: await handle(call.data, abort) };
 				})
@@ -557,7 +582,7 @@ export function startDesktopBrowser(
 	server = listener;
 	listener.on("error", unavailable);
 	try {
-		// The stable app holds the single-instance lock before starting this listener.
+		// Each channel holds its own single-instance lock before starting this listener.
 		const stale = lstatSync(path, { throwIfNoEntry: false });
 		if (stale) {
 			if (!stale.isSocket() || stale.uid !== process.getuid?.())

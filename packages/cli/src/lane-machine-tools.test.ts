@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, spyOn, test, vi } from "bun:test";
 import {
 	appendFileSync,
+	chmodSync,
 	copyFileSync,
 	existsSync,
 	mkdirSync,
@@ -11,6 +12,8 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { desktopBrowser } from "./machine-browser";
+import { browserSocketNames } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -387,6 +390,57 @@ test("the organization policy withholds machine writes even when the local runne
 		},
 	]);
 });
+
+test.skipIf(process.platform === "win32")(
+	"only the Desktop channel owning a tab receives the draft, even when another build has focus",
+	async () => {
+		const root = mkdtempSync("/tmp/td-");
+		roots.push(root);
+		const received: string[] = [];
+		const servers: ReturnType<typeof createServer>[] = [];
+		try {
+			for (const [channel, name] of Object.entries(browserSocketNames)) {
+				const path = join(root, name);
+				const server = createServer((socket) => {
+					socket.once("data", (data) => {
+						const input = JSON.parse(data.toString());
+						if (input.request) received.push(channel);
+						socket.end(
+							JSON.stringify({
+								result: input.request
+									? "ok"
+									: channel === "local"
+										? "owner"
+										: "focused",
+							}),
+						);
+					});
+				});
+				servers.push(server);
+				await new Promise<void>((resolve, reject) =>
+					server.once("error", reject).listen(path, resolve),
+				);
+				chmodSync(path, 0o600);
+			}
+			await desktopBrowser("org", root)(
+				{
+					action: "type",
+					tab: crypto.randomUUID(),
+					target: crypto.randomUUID(),
+					text: "draft",
+				},
+				{
+					callId: "test",
+					requestedBy: { type: "tedi", id: "iris" },
+					commandSession: "a".repeat(64),
+				},
+			);
+			expect(received).toEqual(["local"]);
+		} finally {
+			for (const server of servers) server.close();
+		}
+	},
+);
 
 test("forwards a large browser picture only when the server opted in", async () => {
 	const request = { action: "take_picture", tab: crypto.randomUUID() };

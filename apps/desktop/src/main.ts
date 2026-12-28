@@ -270,7 +270,7 @@ else {
 	void app.whenReady().then(async () => {
 		if (placesWindows())
 			startDesktopBrowser(windowState, log, {
-				enableAgentSocket: app.isPackaged && !isolatedDesktop,
+				enableAgentSocket: app.isPackaged,
 			});
 		log(`start: version ${app.getVersion()}`);
 		applyAppearance(settings().appearance ?? "system");
