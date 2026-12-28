@@ -161,15 +161,24 @@ async function test() {
 			: undefined;
 	const { tab } = JSON.parse(await call(open));
 	const first = tabsOf(parent)[0]!;
-	async function waitFor(check: () => boolean | Promise<boolean>, tries = 100) {
-		for (let i = 0; i < tries; i++) {
-			if (await check()) return;
+	/** Ends as soon as the check holds, so only a failing run uses the limit. */
+	async function waitFor(
+		check: () => boolean | Promise<boolean>,
+		seconds = 10,
+	) {
+		// Time, not a count of looks: a busy Mac can make one look slow.
+		const until = performance.now() + seconds * 1000;
+		while (!(await check())) {
+			// The check names the step that failed; the first tab closes early on.
+			if (performance.now() > until)
+				assert.fail(
+					`Not true after ${seconds} s: ${check}` +
+						(first.isDestroyed()
+							? ""
+							: `\nFirst tab: ${JSON.stringify(first.getBounds())}`),
+				);
 			await delay(20);
 		}
-		assert.fail(
-			"Browser layout did not settle: " +
-				JSON.stringify(first.isDestroyed() ? null : first.getBounds()),
-		);
 	}
 	await waitFor(() => first.getBounds().width === 350);
 	const area = parent.getContentBounds();
@@ -1018,6 +1027,8 @@ async function test() {
 		const { port } = server.address() as AddressInfo;
 		const read = (code: string) => page.executeJavaScript(code);
 		const width = () => read("innerWidth");
+		// DevTools is a second web app: on a busy 4-CPU Mac it takes over 20 s.
+		const devToolsOpened = () => waitFor(() => page.isDevToolsOpened(), 60);
 		/** What is painted can outgrow the frame while the page's own size is right. */
 		async function staysInFrame(load: string) {
 			await waitFor(() => !page.isLoading());
@@ -1084,7 +1095,7 @@ async function test() {
 		await waitFor(async () => (await width()) === 1024);
 
 		await choose("Toggle DevTools");
-		await waitFor(() => page.isDevToolsOpened());
+		await devToolsOpened();
 		await delay(1200);
 		assert(await read(dark), "The appearance outlasts opening DevTools");
 		page.reload();
@@ -1095,7 +1106,7 @@ async function test() {
 		await delay(1200);
 		assert(await read(dark), "and closing DevTools");
 		await choose("Toggle DevTools");
-		await waitFor(() => page.isDevToolsOpened());
+		await devToolsOpened();
 		assert.deepEqual(await list(), []);
 		allow = false;
 		await press("offer");
