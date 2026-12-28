@@ -214,6 +214,12 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 	chatModelRef,
 	conversationNotice,
 }) => {
+	// Time since the delegation started, per step.
+	const stepsStartedAtMs = Date.now();
+	const steps: Record<string, number> = {};
+	const markStep = (step: string) => {
+		steps[step] = Date.now() - stepsStartedAtMs;
+	};
 	let metadata = delegationMetadataForPick(
 		suppliedMetadata,
 		pickedByPerson,
@@ -236,6 +242,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 				note: "Workspace delegation",
 			});
 	}
+	markStep("workspaceRoleMs");
 	const order = nonNullRecord(metadata.delegationWorkOrder);
 	const originalTargets = await resolveDelegationWorkContext(
 		typeof order?.sourceContent === "string" ? order.sourceContent : content,
@@ -278,6 +285,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 			);
 		},
 	);
+	markStep("workContextMs");
 	if (originalTargets.length) {
 		metadata = { ...metadata, originalTargetWorkItems: originalTargets };
 	}
@@ -289,6 +297,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 		content,
 		attachments,
 	});
+	markStep("attachmentsMs");
 	const client = createRouterClient(cognitiveRuntimeContractRouter, {
 		context,
 	});
@@ -337,6 +346,8 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 					: 0) + 1,
 		},
 	});
+	markStep("enqueuedMs");
+	console.info({ event: "kernel.delegate_runner.steps", ...steps });
 	return {
 		childRunId: result.runId ?? childRunId,
 		childConversationId: result.conversationId,
