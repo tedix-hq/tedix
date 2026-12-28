@@ -5,6 +5,10 @@ import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
 	getSetup: vi.fn(),
+	getContext: vi.fn(),
+	listBehaviorChecks: vi.fn(),
+	listBehaviorCheckRuns: vi.fn(),
+	getBehaviorCheckRun: vi.fn(),
 	inspectRuntimeRecovery: vi.fn(),
 	listAgentRuns: vi.fn(),
 	listSessionStates: vi.fn(),
@@ -16,6 +20,12 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		workItems: { listAgentRuns: api.listAgentRuns },
+		userSettings: { getContext: api.getContext },
+		tenantBehavioralEvals: {
+			list: api.listBehaviorChecks,
+			listRuns: api.listBehaviorCheckRuns,
+			getRun: api.getBehaviorCheckRun,
+		},
 		tedis: {
 			getSetup: api.getSetup,
 			inspectRuntimeRecovery: api.inspectRuntimeRecovery,
@@ -61,6 +71,7 @@ vi.mock("@/components/kumo/link-provider", () => ({
 
 import { TediAgentRuns } from "./tedi-agent-runs";
 import { TediArtifacts } from "./tedi-artifacts";
+import { TediBehaviorChecks } from "./tedi-behavior-checks";
 import { TediRecoveryDiagnostic } from "./tedi-recovery-diagnostic";
 import { TediSessions } from "./tedi-sessions";
 import { TediSetupChecklist } from "./tedi-setup";
@@ -104,6 +115,60 @@ async function render(ui: ReactNode) {
 	);
 	return host;
 }
+
+it("names an ungraded behavior test and keeps its saved diagnostics under Advanced", async () => {
+	const run = {
+		id: RUN_ID,
+		status: "failed",
+		passed: null,
+		updatedAt: pinnedAt,
+		lastAdvanceError: "No terminal event",
+		lastAdvanceErrorPhase: "evidence",
+	};
+	api.getContext.mockResolvedValue({ organization: { id: "org" } });
+	api.listBehaviorChecks.mockResolvedValue([
+		{ id: "check", tediId: TEDI_ID, name: "Inbox checks", createdAt: pinnedAt },
+	]);
+	api.listBehaviorCheckRuns.mockResolvedValue([run]);
+	api.getBehaviorCheckRun.mockResolvedValue({
+		run,
+		caseRuns: [
+			{
+				id: "case",
+				caseId: "read_calendar",
+				status: "failed",
+				selectedRoute: "kernel_route",
+				error: "Stream closed early",
+			},
+		],
+		assertionResults: [],
+	});
+
+	const host = await render(<TediBehaviorChecks tediId={TEDI_ID} />);
+	await vi.waitFor(() => expect(button(host, "Details")).toBeDefined());
+	await act(async () => button(host, "Details")!.click());
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("Read calendar: Failed"),
+	);
+	for (const diagnostic of [
+		"read_calendar",
+		"kernel_route",
+		"Stream closed early",
+		"evidence",
+		"No terminal event",
+	]) {
+		expect(host.textContent).not.toContain(diagnostic);
+	}
+
+	await act(async () => button(host, "Advanced: run error")!.click());
+	expect(host.textContent).toContain("Failed step: evidence");
+	expect(host.textContent).toContain("No terminal event");
+
+	await act(async () => button(host, "Advanced")!.click());
+	expect(host.textContent).toContain("Case ID: read_calendar");
+	expect(host.textContent).toContain("Selected route: kernel_route");
+	expect(host.textContent).toContain("Stream closed early");
+});
 
 it("shows setup row details and capabilities without printing the requirement ID", async () => {
 	const requirementId = "connection:calendar:read";

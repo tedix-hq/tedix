@@ -34,7 +34,8 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { stripRawUuids } from "@/lib/approval-titles";
+import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
 import {
 	behaviorCheckRunQueryOptions,
 	behaviorCheckRunsQueryOptions,
@@ -252,12 +253,31 @@ function RunRow({ run, organizationId }: { run: Run; organizationId: string }) {
 				</Button>
 			</div>
 			{run.lastAdvanceError ? (
-				<Text as="p" role="label" tone="secondary" className="m-0 break-words">
-					Last error: {run.lastAdvanceError}
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					The run hit an error.
 				</Text>
 			) : null}
 			{open ? (
-				<RunDetail runId={run.id} organizationId={organizationId} />
+				<>
+					{(run.lastAdvanceError || run.lastAdvanceErrorPhase) && (
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								Advanced: run error
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<ul className="m-0 grid list-none gap-0.5 p-0 type-tedix-caption wrap-anywhere">
+									{run.lastAdvanceErrorPhase && (
+										<li>
+											Failed step: <code>{run.lastAdvanceErrorPhase}</code>
+										</li>
+									)}
+									{run.lastAdvanceError && <li>{run.lastAdvanceError}</li>}
+								</ul>
+							</CollapsibleDefaultContent>
+						</Collapsible>
+					)}
+					<RunDetail runId={run.id} organizationId={organizationId} />
+				</>
 			) : null}
 		</li>
 	);
@@ -296,20 +316,26 @@ function RunDetail({
 	return (
 		<ul className="m-0 grid list-none gap-1 border-s border-kumo-line ps-3">
 			{caseRuns.map((caseRun, index) => {
+				const name = sentenceCase(
+					stripRawUuids(caseRun.caseId)
+						.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+						.replace(/[-_]+/g, " ")
+						.trim(),
+				);
 				const assertions = assertionResults.filter(
 					(result) => result.caseRunId === caseRun.id,
 				);
 				return (
 					<li key={caseRun.id} className="grid min-w-0 gap-0.5">
 						<Text as="span" role="label" tone="strong">
-							Test {index + 1}:{" "}
+							{name || `Test ${index + 1}`}:{" "}
 							{caseRun.disposition
 								? CASE_RESULT[caseRun.disposition]
 								: CASE_STATUS[caseRun.status]}
 						</Text>
 						{caseRun.error ? (
 							<Text as="span" role="label" tone="secondary">
-								{caseRun.error}
+								This test hit an error.
 							</Text>
 						) : null}
 						{assertions.map((result) => (
@@ -318,20 +344,27 @@ function RunDetail({
 								{ASSERTION_LABEL[result.type]}
 							</Text>
 						))}
-						{assertions.length > 0 && (
-							<Collapsible>
-								<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent>
-									<ul className="m-0 grid list-none gap-0.5 p-0 type-tedix-caption">
-										{assertions.map((result) => (
-											<li key={result.id} className="break-words">
-												{ASSERTION_LABEL[result.type]}: {result.detail}
-											</li>
-										))}
-									</ul>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						)}
+						<Collapsible>
+							<CollapsibleDefaultTrigger>Advanced</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<ul className="m-0 grid list-none gap-0.5 p-0 type-tedix-caption wrap-anywhere">
+									<li>
+										Case ID: <code>{caseRun.caseId}</code>
+									</li>
+									{caseRun.selectedRoute && (
+										<li>
+											Selected route: <code>{caseRun.selectedRoute}</code>
+										</li>
+									)}
+									{caseRun.error && <li>{caseRun.error}</li>}
+									{assertions.map((result) => (
+										<li key={result.id}>
+											{ASSERTION_LABEL[result.type]}: {result.detail}
+										</li>
+									))}
+								</ul>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					</li>
 				);
 			})}
