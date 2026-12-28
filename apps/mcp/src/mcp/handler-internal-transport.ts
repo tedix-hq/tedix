@@ -17,7 +17,7 @@ const log = createMcpLogger("mcp.tool_handler");
 
 const MAX_ACCEPTED_FIELDS = 40;
 
-const readInputHints = new Map([
+const inputHints = new Map([
 	[
 		"workItems/listComments",
 		"Pass the Work Item UUID or unique prefix (at least 8 hex characters) in id. Use limit 1–20 and order newest or oldest. For the next page, pass commentsNextCursor as cursor with the same order.",
@@ -38,6 +38,26 @@ const readInputHints = new Map([
 		"osWorkspaces/workspaces/get",
 		"Pass the workspace UUID from list_os_workspaces in workspaceId.",
 	],
+	[
+		"osWorkspaces/workspaces/list",
+		"Use search for a name or description. Set status to active or archived, or omit it for both. Use limit 1–200 and a nonnegative offset.",
+	],
+	[
+		"cognitiveRuntime/listEvents",
+		"Pass tediId and a limit of 1–500. Use an ISO timestamp for since. For older events, pass the previous nextBefore value as before.",
+	],
+	[
+		"workInteractions/get",
+		"Use request.id from list_work_interactions or list_work_interaction_outbox as requestId. Omit responseCursor on the first page.",
+	],
+	[
+		"productionReports/run",
+		"Choose reportId from list_production_reports. Pass the full workItemId and your active attemptId for that Work Item. Only reuse a cursor from the same paged report.",
+	],
+	[
+		"osWorkspaces/resources/getFile",
+		"Pass workspaceId and resourceId as UUIDs. Use list_os_workspace_resources in that workspace to find the file's resource ID.",
+	],
 ]);
 
 /** The API names an unknown argument; the tool's schema knows the right ones. */
@@ -48,7 +68,7 @@ function explainInputError(
 ): unknown {
 	if (!isRecord(data) || typeof data.message !== "string") return data;
 	const hint =
-		data.code === "BAD_REQUEST" ? readInputHints.get(endpoint) : undefined;
+		data.code === "BAD_REQUEST" ? inputHints.get(endpoint) : undefined;
 	let message = data.message;
 	if (
 		message.includes("(root): Unrecognized key") &&
