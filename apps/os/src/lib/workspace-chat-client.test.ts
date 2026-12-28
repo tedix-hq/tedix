@@ -131,7 +131,7 @@ describe("createWorkspaceChatClient", () => {
 			text: "While away",
 		});
 		// A hidden tab draws no frames: the last opening message must do.
-		second.receive({ type: "caught_up", cursor: 0, conversationId: "c1" });
+		second.receive({ type: "caught_up", conversationId: "c1" });
 		expect(client.getSnapshot()).toMatchObject({
 			connection: { phase: "open" },
 			catchingUp: false,

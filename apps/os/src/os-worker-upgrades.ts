@@ -55,7 +55,7 @@ export async function handleWorkspaceChatUpgrade(
 	hostTenantId: string | null,
 	organizationId: string | null,
 	after: string | null,
-	/** The chat the page opens, so the object can send it with the socket. */
+	/** The chat the page opens, sent with the socket; empty for the list alone. */
 	conversation: string | null,
 	resolver: TenantResolver,
 	tenantMs: number,
@@ -227,7 +227,7 @@ export async function handleWorkspaceChatUpgrade(
 	const query =
 		after && /^\d+$/.test(after)
 			? `?after=${after}`
-			: conversation && /^[A-Za-z0-9_-]{1,48}$/.test(conversation)
+			: conversation !== null && /^[A-Za-z0-9_-]{0,48}$/.test(conversation)
 				? `?conversation=${conversation}`
 				: "";
 	const upstreamStartedAt = performance.now();

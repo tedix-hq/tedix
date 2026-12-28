@@ -135,7 +135,11 @@ describe("workspace chat organization routing", () => {
 
 	it("passes on the chat a page opens, and nothing that is not a chat id", async () => {
 		const { env, objectRequests } = chatEnv();
-		for (const query of ["conversation=chat-1", "conversation=a%26after%3D0"])
+		for (const query of [
+			"conversation=chat-1",
+			"conversation=",
+			"conversation=a%26after%3D0",
+		])
 			await handleOsRequest(chatRequest(query), env, async () => ({
 				provisioned: true,
 				organizationId,
@@ -143,6 +147,7 @@ describe("workspace chat organization routing", () => {
 			}));
 		expect(objectRequests.map(({ url }) => new URL(url).search)).toEqual([
 			"?conversation=chat-1",
+			"?conversation=",
 			"",
 		]);
 	});
