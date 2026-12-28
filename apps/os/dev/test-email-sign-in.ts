@@ -1,5 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { type Browser, chromium, type Page } from "playwright";
+import {
+	type Browser,
+	type BrowserContext,
+	chromium,
+	type Page,
+} from "playwright";
 
 // Bun's HTML parser does not load remote content. Keep its types local so
 // tooling globals do not change the OS app's DOM types.
@@ -299,13 +304,15 @@ export async function acceptTestInvitation(
 /**
  * Signs a clean browser in as the test account through the normal sign-in
  * form. `start` defaults to `login`; pass a signed-out page that redirects to
- * the form on `login`'s origin to come back to it after sign-in.
+ * the form on `login`'s origin to come back to it after sign-in. `prepare` can
+ * limit the browser before it opens any page.
  */
 export async function withTestEmailSession<T>(
 	inbox: TestInbox,
 	login: URL,
 	useSession: (page: Page) => Promise<T>,
 	start: URL = login,
+	prepare?: (context: BrowserContext) => Promise<void>,
 ): Promise<T> {
 	let stage = "launching the test browser";
 	// Descope's error code (e.g. E062115 for an unverified address) is safe to
@@ -315,6 +322,7 @@ export async function withTestEmailSession<T>(
 		const browser = await chromium.launch();
 		try {
 			const context = await newOrdinaryContext(browser);
+			await prepare?.(context);
 			context.on("response", (response) => {
 				if (!response.url().endsWith("/v1/flow/next")) return;
 				void response

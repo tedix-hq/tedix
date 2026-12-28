@@ -68,10 +68,10 @@ export function parseTestLink(
 
 /**
  * Confirms that this session holds a running Attempt on the Work named in
- * TEDIX_WORK_ITEM_ID, and returns that Work's own text. A Check also counts
- * the text of the Work it checks. Comments do not count: a run writes those.
+ * TEDIX_WORK_ITEM_ID, and returns that Work with its own text. A Check also
+ * counts the text of the Work it checks. Comments do not count: a run writes those.
  */
-export async function readAdmittedBrief(
+export async function readAdmittedRun(
 	gateway: AgentBrowserGateway,
 	authorization: string,
 ) {
@@ -79,7 +79,7 @@ export async function readAdmittedBrief(
 		.uuid({ error: "Set TEDIX_WORK_ITEM_ID to the ID of your own Work." })
 		.safeParse(process.env.TEDIX_WORK_ITEM_ID);
 	if (!id.success) throw new Error(id.error.issues[0]!.message);
-	const { attempts, brief } = z
+	const { attempts, ...run } = z
 		.object({
 			attempts: z.array(
 				z.object({
@@ -87,6 +87,8 @@ export async function readAdmittedBrief(
 					externalSessionKey: z.string().nullish(),
 				}),
 			),
+			id: z.uuid(),
+			isCheck: z.boolean(),
 			brief: z.string(),
 		})
 		.parse(
@@ -101,6 +103,8 @@ export async function readAdmittedBrief(
 						const checked = own.reviewOfWorkItemId ? await read(own.reviewOfWorkItemId) : null;
 						const { data } = await work.list_work_item_attempts({ id, limit: 5 });
 						return {
+							id: own.id,
+							isCheck: Boolean(own.reviewOfWorkItemId),
 							attempts: data.map(({ runtimeState, externalSessionKey }) =>
 								({ runtimeState, externalSessionKey })),
 							brief: [own, checked].filter(Boolean).flatMap((item) =>
@@ -121,7 +125,7 @@ export async function readAdmittedBrief(
 		throw new Error(
 			"This session does not hold a running Attempt on that Work.",
 		);
-	return brief;
+	return run;
 }
 
 const loginStaysWithAPerson = "Approving `tedix login` stays with a person.";

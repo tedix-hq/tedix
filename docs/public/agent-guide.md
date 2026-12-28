@@ -598,7 +598,9 @@ These limits are the same for every run, including independent Checks:
   `https://work-store-check-test.os.tedix.dev`. Another organization opens only
   at a workspace that the Work names in its title, description or accepted
   outcome, written as `Test workspace: <workspace link>`. A Check may also use
-  a workspace named by the Work it checks. Comments do not count.
+  a workspace named by the Work it checks. Comments do not count. The one
+  other exception is
+  [Work pages that a saved decision approves](#open-work-pages-that-a-saved-decision-approves).
 - **Only disposable content.** Delete what you create, unless the Work says to
   keep it.
 - **Tedix permission pages for the test organization only.** Signed in as one of
@@ -843,6 +845,44 @@ back. For an Output, `?view=read` shows the saved file without its editor.
 A Computer preview link works only while its server runs, so ask for a fresh
 one if the page says the preview is no longer available. The test account
 must be an owner or admin of the organization to open it.
+
+### Open Work pages that a saved decision approves
+
+A Check sometimes has to see whether the test admin can open certain Work pages
+of the Check's own organization. An owner or admin decides that. Ask them with
+a request on the Check, and give the approving option this text, which becomes
+the saved answer:
+
+```text
+The test account may open Work pages <id>, <id> and <id>, read-only.
+```
+
+Use full Work IDs or their first eight characters. Once the request is
+answered, run this from the Check:
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --sign-in --approved-work [screenshot-dir]
+```
+
+There is no link to pass: the command opens every page the decision names, and
+only those. It stops before sign-in unless all of this holds:
+
+- `TEDIX_WORK_ITEM_ID` names a Check, and your session holds its running Attempt.
+- The newest answer about Work pages on that Check approves them in the words
+  above. "Yes." or "For this Check only," may come first, and "CTO test account"
+  is the same account. A later "No" takes the approval back.
+- An active owner or admin of the organization gave the answer. A comment does
+  not count.
+
+From before sign-in, the browser refuses every other page of that organization,
+every call that is not a read, and all live connections. The decision covers
+the test admin, so `--member` is refused.
+
+For each page the command prints `opened`, which is `true` only when Tedix
+returned that Work Item and its title appeared. It also prints `readStatus`, the
+HTTP status of that read, `blockedCalls`, `failedReads` and a screenshot.
+`opened: false` is a result to report, not an error. `decision` holds the
+request ID and the answer; record both with the result.
 
 ### Check a Work request page in headless Playwright
 

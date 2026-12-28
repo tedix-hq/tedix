@@ -39,6 +39,7 @@ async function checkOsView() {
 	const providers = signIn && process.argv[2] === "--providers";
 	const apps = signIn && process.argv[2] === "--apps";
 	const openLink = signIn && process.argv[2] === "--open";
+	const approvedWork = signIn && process.argv[2] === "--approved-work";
 	const permissionPage = signIn && process.argv[2] === "--permission-page";
 	const machineAnswers =
 		signIn && account === "admin" && process.argv[2] === "--machine-answers";
@@ -76,6 +77,7 @@ async function checkOsView() {
 		providers ||
 		apps ||
 		openLink ||
+		approvedWork ||
 		permissionPage ||
 		machineAnswers ||
 		acceptInvitation
@@ -101,12 +103,13 @@ async function checkOsView() {
 		await resolveAgentSession();
 	if (signIn) {
 		const usage =
-			"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --permission-page <link> minimal|read-only|run-tasks [screenshot-dir]\n       check-workspace-view.ts --sign-in --machine-answers\n       check-workspace-view.ts --sign-in --payments-budget [screenshot-dir]\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.";
+			"Usage: check-workspace-view.ts --sign-in --work <work-item-id> [screenshot-dir]\n       check-workspace-view.ts --sign-in --providers admin|member [screenshot-dir]\n       check-workspace-view.ts --sign-in --apps [screenshot-dir]\n       check-workspace-view.ts --sign-in --open <os-link> [screenshot-dir]\n       check-workspace-view.ts --sign-in --approved-work [screenshot-dir]\n       check-workspace-view.ts --sign-in --permission-page <link> minimal|read-only|run-tasks [screenshot-dir]\n       check-workspace-view.ts --sign-in --machine-answers\n       check-workspace-view.ts --sign-in --payments-budget [screenshot-dir]\n       check-workspace-view.ts --sign-in --ask <workspace-id> <question> [screenshot-dir]\n       check-workspace-view.ts --sign-in --accept-invitation\n       Add --member after --sign-in to use the test member instead of the test admin.";
 		const [command, first, second, third] = process.argv.slice(2);
 		const known =
 			acceptInvitation ||
 			ask ||
 			openLink ||
+			approvedWork ||
 			permissionPage ||
 			(machineAnswers && !first) ||
 			paymentsBudget ||
@@ -125,6 +128,7 @@ async function checkOsView() {
 			"--ask": () =>
 				signedIn.ask(id, z.string().trim().min(1).parse(second), dir(third)),
 			"--open": () => signedIn.open(first, dir(second)),
+			"--approved-work": () => signedIn.approvedWork(dir(first)),
 			"--permission-page": () =>
 				signedIn.permissionPage(
 					first,

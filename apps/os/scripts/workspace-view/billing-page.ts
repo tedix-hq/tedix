@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
 import type { Page, Response } from "playwright";
 import * as z from "zod";
-import { agentBillingLedgerPath } from "../../src/auth/agent-browser-reads";
+import { agentBillingLedgerPath } from "../../src/auth/agent-browser-read-paths";
 import { fetchWithAgent } from "./agent-session";
 
 const billingLedgerReceipt = z.object({

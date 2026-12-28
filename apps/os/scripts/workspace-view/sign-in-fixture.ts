@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { Page } from "playwright";
+import { buildSurfaceUrl } from "@tedix/tenant-directory";
+import type { BrowserContext, Page } from "playwright";
 import * as z from "zod";
 import {
 	acceptTestInvitation,
@@ -14,6 +15,11 @@ import {
 } from "../../../../packages/cli/src/lane-test-signin";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import type { resolveAgentSession } from "./agent-session";
+import {
+	checkApprovedWork,
+	limitToApprovedPages,
+	readApprovedWorkPages,
+} from "./approved-work";
 import { checkSignedInApps } from "./apps-page";
 import { askWorkspace } from "./ask-workspace";
 import { readGateway } from "./gateway";
@@ -27,7 +33,7 @@ import {
 	namedTestWorkspaces,
 	parsePermissionLink,
 	parseTestLink,
-	readAdmittedBrief,
+	readAdmittedRun,
 	testOsUrl,
 	withoutAddress,
 } from "./sign-in-limits";
@@ -109,9 +115,8 @@ export async function testSignIn(
 		tenantSlug: slug!,
 		organizationId: z.string().parse(claims.organizationId),
 	};
-	const named = namedTestWorkspaces(
-		await readAdmittedBrief(gateway, authorization),
-	);
+	const run = await readAdmittedRun(gateway, authorization);
+	const named = namedTestWorkspaces(run.brief);
 	const variable = TEST_SIGNIN_ENV[account];
 	const email = laneTestSignInEnv()?.[variable]?.toLowerCase();
 	if (!email)
@@ -130,6 +135,7 @@ export async function testSignIn(
 		path: string,
 		useSession: (page: Page) => Promise<T>,
 		osUrl = testOsUrl,
+		prepare?: (context: BrowserContext) => Promise<void>,
 	): Promise<T> => {
 		let signedIn = false;
 		const attempt = () =>
@@ -148,6 +154,7 @@ export async function testSignIn(
 				// A signed-out page on the organization's host leads to /login and
 				// back, so the session ends up on that host.
 				new URL(path, osUrl),
+				prepare,
 			);
 		// Runs share two accounts. When two sign in at the same moment, each can
 		// see the other's email and stop; wait a different time and ask again.
@@ -185,6 +192,32 @@ export async function testSignIn(
 				"/work",
 				(page) => checkSignedInLink(page, link, screenshotDir),
 				link.origin,
+			);
+		},
+		/**
+		 * The Work pages of this Check's own organization that a saved decision
+		 * approves, and no other page there. It names the CTO test account, which
+		 * is the test admin.
+		 */
+		approvedWork: async (screenshotDir: string) => {
+			if (account !== "admin")
+				throw new Error("A saved decision covers the test admin only.");
+			const osUrl = buildSurfaceUrl("os", slug)!;
+			const { decision, pages } = await readApprovedWorkPages(
+				gateway,
+				authorization,
+				run,
+				osUrl,
+			);
+			const links = pages.map(({ link }) => link);
+			return check(
+				links[0]!.pathname,
+				async (page) => ({
+					decision,
+					pages: await checkApprovedWork(page.context(), pages, screenshotDir),
+				}),
+				osUrl,
+				(context) => limitToApprovedPages(context, links),
 			);
 		},
 		/** Tedix's permission page for one application; test organization only. */
