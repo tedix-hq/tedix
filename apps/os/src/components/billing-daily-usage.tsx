@@ -23,6 +23,13 @@ const WINDOWS = [
 	{ value: "7d", label: "7 days", ariaLabel: "Last 7 days" },
 ] as const;
 
+/** How the chosen range reads in a sentence. */
+const RANGE_NAMES: Record<BillingUsageWindow, string> = {
+	month: "this month",
+	"30d": "the last 30 days",
+	"7d": "the last 7 days",
+};
+
 // Kumo categorical slots 0, 5 and 3 (blue, orange, purple): the dataviz
 // validator passes this order in light and dark; slot 1 (yellow) is too light.
 const SERIES = [
@@ -86,7 +93,7 @@ export function BillingDailyUsage({
 			}
 			actions={
 				<SegmentedControl
-					ariaLabel="Usage window"
+					ariaLabel="Time range"
 					compact
 					value={usageWindow}
 					onValueChange={setUsageWindow}
@@ -113,13 +120,26 @@ export function BillingDailyUsage({
 					/>
 				)
 			) : (
-				<DailyUsageChart days={usage.data} unit={unit} />
+				<DailyUsageChart
+					days={usage.data}
+					unit={unit}
+					range={RANGE_NAMES[usageWindow]}
+				/>
 			)}
 		</BillingCard>
 	);
 }
 
-function DailyUsageChart({ days, unit }: { days: DailyUsage; unit: Unit }) {
+function DailyUsageChart({
+	days,
+	unit,
+	range,
+}: {
+	days: DailyUsage;
+	unit: Unit;
+	/** The chosen range as it reads mid-sentence, such as "the last 7 days". */
+	range: string;
+}) {
 	const { theme } = useTheme();
 	const [active, setActive] = useState<string | null>(null);
 	const uses = days.map((day) => amounts(day, unit));
@@ -129,7 +149,7 @@ function DailyUsageChart({ days, unit }: { days: DailyUsage; unit: Unit }) {
 			<Text tone="secondary">
 				{days.length === 0
 					? "This billing period has just started, so there are no days to show yet."
-					: "No credits were used in this window."}
+					: `No credits were used in ${range}.`}
 			</Text>
 		);
 	}
@@ -155,8 +175,10 @@ function DailyUsageChart({ days, unit }: { days: DailyUsage; unit: Unit }) {
 		<div className="grid gap-3">
 			<p className="type-tedix-body tabular-nums" aria-live="polite">
 				<span className="font-medium">
-					{activeIndex < 0 ? "This window" : dayLabel(days[activeIndex]!.day)}:{" "}
-					{format(total(shown))}
+					{activeIndex < 0
+						? `${range.charAt(0).toUpperCase()}${range.slice(1)}`
+						: dayLabel(days[activeIndex]!.day)}
+					: {format(total(shown))}
 					{unit === "Percent" && " of the monthly allowance"}
 				</span>
 				<span className="text-kumo-subtle"> · {describe(shown)}</span>

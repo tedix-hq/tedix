@@ -71,7 +71,11 @@ export function ActiveAgentsCard({
 	return (
 		<BillingCard
 			title="Active agents this period"
-			description="Each tedi or registered external agent with a run or tool call in this period is billed at the plan's agent price."
+			description={
+				agents.unitPriceMicros > 0
+					? "Each tedi or connected agent that did work in this period is billed at the plan's price per agent."
+					: "Tedis and connected agents that did work in this period."
+			}
 			bodyClassName="grid gap-3 p-0"
 		>
 			<div className="grid gap-1">
@@ -81,9 +85,7 @@ export function ActiveAgentsCard({
 						` × ${formatBillingAmount(agents.unitPriceMicros, agents.currency)} = ${formatBillingAmount(agents.amountMicros, agents.currency)}`}
 				</Text>
 				{agents.unitPriceMicros === 0 && (
-					<Text tone="secondary">
-						The plan does not set an agent price yet.
-					</Text>
+					<Text tone="secondary">Agents cost nothing extra on this plan.</Text>
 				)}
 			</div>
 			<BillingDataTable
