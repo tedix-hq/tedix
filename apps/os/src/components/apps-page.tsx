@@ -1,3 +1,4 @@
+import { LIMITED_ACCESS } from "@/components/account-list-model";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
 import { AppWindow, MagnifyingGlass, Plugs } from "@phosphor-icons/react";
@@ -76,7 +77,11 @@ export function AppsPage({
 	const rowsByFilter = {
 		all: matchingRows,
 		setup: matchingRows.filter((row) => row.needsSetup),
-		connected: matchingRows.filter((row) => row.connection.tone === "done"),
+		connected: matchingRows.filter(
+			(row) =>
+				row.connection.tone === "done" ||
+				row.connection.label === LIMITED_ACCESS,
+		),
 	};
 	const filteredRows = rowsByFilter[filter];
 	const displayedRows = filteredRows.slice(0, visibleLimit);
