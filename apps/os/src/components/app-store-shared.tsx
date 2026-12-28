@@ -9,7 +9,7 @@ import { Badge } from "@/components/kumo/badge";
 
 export const CATALOG_HEALTH = {
 	healthy: {
-		label: "Catalog check passed",
+		label: "Checked and working",
 		variant: "success" as const,
 		icon: CheckCircle,
 	},

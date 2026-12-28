@@ -18,7 +18,7 @@ const groups: CapabilityGroup[] = [
 		key: "protected",
 		label: "Approval required",
 		suffix:
-			"Tedix asks before running these tools, even for read requests they can handle.",
+			"Tedix asks you before it does any of these, even when it only looks something up.",
 	},
 ];
 
@@ -78,8 +78,8 @@ export function ConnectionToolSummary({
 			)}
 			{safetyNote && (
 				<Text role="body" tone="secondary">
-					Tedix keeps your {providerName} key; your tedis and AI tools never see
-					it. Anything risky waits for a person to approve. Every action is
+					Tedix stores your {providerName} sign-in; agents and AI models never
+					see it. Anything risky waits for a person to approve. Every action is
 					logged.
 				</Text>
 			)}

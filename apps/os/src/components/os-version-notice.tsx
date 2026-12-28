@@ -36,8 +36,8 @@ export function installOsVersionNotice(): () => void {
 		osToastManager.close(NOTICE_ID);
 		osToastManager.add({
 			id: NOTICE_ID,
-			title: "New Tedix OS version available",
-			description: "Save your work, then reload to load the latest version.",
+			title: "A newer version of Tedix is ready",
+			description: "Save your work, then reload to get it.",
 			variant: "info",
 			timeout: 0,
 			actions: [
