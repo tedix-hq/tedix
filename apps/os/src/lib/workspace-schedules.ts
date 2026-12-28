@@ -1,3 +1,4 @@
+import { joinWithAnd } from "./join-with-and";
 import type {
 	OsWorkspaceSchedule,
 	OsWorkspaceSchedulePersonalRead,
@@ -58,11 +59,6 @@ function minuteOfDay(iso: string, options: ClockOptions): number {
 	const value = (type: string) =>
 		Number(parts.find((part) => part.type === type)?.value ?? 0);
 	return value("hour") * 60 + value("minute");
-}
-
-function joinWithAnd(items: readonly string[]): string {
-	if (items.length <= 1) return items[0] ?? "";
-	return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /**

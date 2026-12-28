@@ -1,3 +1,4 @@
+import { joinWithAnd } from "./join-with-and";
 import type { CardReviewConfig } from "@tedix/api-contract/schemas/os-card-review";
 import type {
 	OsGadget,
@@ -32,11 +33,6 @@ export function appPurpose(
 		return `Decide on today's ${joinWithAnd(labels)} cards`;
 	}
 	return null;
-}
-
-function joinWithAnd(items: readonly string[]): string {
-	if (items.length <= 1) return items[0] ?? "";
-	return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** What kind of app an entry selects, in words a person reading the card understands. */
