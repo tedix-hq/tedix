@@ -78,6 +78,7 @@ export function PendingConnectDialog({
 					<ConnectionToolSummary
 						providerName={friendlyProviderName(pendingConnect.provider)}
 						capabilities={pendingConnect.toolCapabilities}
+						incomplete={pendingConnect.toolCapabilitiesComplete === false}
 						safetyNote
 					/>
 				)}

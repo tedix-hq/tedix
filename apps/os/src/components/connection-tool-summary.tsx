@@ -17,8 +17,7 @@ const groups: CapabilityGroup[] = [
 	{
 		key: "protected",
 		label: "Approval required",
-		suffix:
-			"Tedix asks you before it does any of these, even when it only looks something up.",
+		suffix: "Tedix asks you before each of these.",
 	},
 ];
 
@@ -47,10 +46,13 @@ function shortList(labels: readonly string[]): string {
 export function ConnectionToolSummary({
 	providerName,
 	capabilities = [],
+	incomplete = false,
 	safetyNote = false,
 }: {
 	providerName: string;
 	capabilities?: readonly ConnectionToolCapability[];
+	/** Some of the app's tools have no recorded risk, so they are not listed. */
+	incomplete?: boolean;
 	safetyNote?: boolean;
 }) {
 	const visibleGroups = groups.flatMap((group) => {
@@ -59,7 +61,7 @@ export function ConnectionToolSummary({
 			.map((capability) => capability.label);
 		return labels.length ? [{ ...group, capabilities: shortList(labels) }] : [];
 	});
-	if (!visibleGroups.length && !safetyNote) return null;
+	if (!visibleGroups.length && !incomplete && !safetyNote) return null;
 
 	return (
 		<section className="grid gap-2" aria-label="What Tedix can do with it">
@@ -75,6 +77,15 @@ export function ConnectionToolSummary({
 						))}
 					</ul>
 				</>
+			)}
+			{incomplete && (
+				<Text role="body">
+					{visibleGroups.length > 0
+						? "This list is not complete. "
+						: "The list of actions is not available. "}
+					The app may do more with this account, such as read what is in it. Its
+					page under Apps shows its tools.
+				</Text>
 			)}
 			{safetyNote && (
 				<Text role="body" tone="secondary">
