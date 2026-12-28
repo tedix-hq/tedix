@@ -1,11 +1,7 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { workAttempts, workItems } from "../schema-pg/tables/work";
-import type {
-	WorkItemDisposition,
-	WorkItemReadiness,
-} from "../schema/work-item-enums";
-import { deriveWorkItemsReadiness } from "./work-items/readiness";
+import type { WorkItemDisposition } from "../schema/work-item-enums";
 import {
 	type ScannedItem,
 	type WorkGraphDuplicateCluster,
@@ -45,7 +41,6 @@ export interface WorkGraphIdleAcceptedFinding {
 	workItemId: string;
 	title: string;
 	disposition: WorkItemDisposition;
-	readiness: WorkItemReadiness;
 	lastActivityAt: string;
 	idleDays: number;
 	suggestedAction: "review_idle";
@@ -93,7 +88,7 @@ export interface GetWorkGraphHealthParams {
 	idleThresholdDays?: number;
 	dupThreshold?: number;
 	scanCap?: number;
-	/** Cap for the expensive idle-readiness and expired-attempt detectors. */
+	/** Cap for the idle-Work and expired-attempt detectors. */
 	detectorCap?: number;
 	now?: string;
 }
@@ -104,8 +99,7 @@ export interface GetWorkGraphHealthParams {
 
 /**
  * Long-idle accepted WorkSpecs. This is an observation, not a business-state
- * transition: disposition remains accepted and readiness is derived by the
- * canonical readiness evaluator. Capped + `truncated` reported.
+ * transition: disposition remains accepted. Capped + `truncated` reported.
  */
 export async function findIdleAcceptedWorkItems(
 	db: DbClient,
@@ -144,23 +138,16 @@ export async function findIdleAcceptedWorkItems(
 		.limit(limit + 1);
 
 	const truncated = rows.length > limit;
-	const readinessRows = await deriveWorkItemsReadiness(db, {
-		orgId: params.orgId,
-		workItemIds: rows.slice(0, limit).map((row) => row.id),
-		derivedAt: params.now,
-	});
-	const findings = rows.slice(0, limit).map((row, index) => {
+	const findings = rows.slice(0, limit).map((row) => {
 		const lastActivityAt = row.updatedAt ?? row.createdAt;
 		const idleDays = Math.max(
 			0,
 			Math.floor((nowMs - Date.parse(lastActivityAt)) / DAY_MS),
 		);
-		const readiness = readinessRows[index]!;
 		return {
 			workItemId: row.id,
 			title: row.title,
 			disposition: row.disposition,
-			readiness: readiness.state,
 			lastActivityAt,
 			idleDays,
 			suggestedAction: "review_idle" as const,

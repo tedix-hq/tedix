@@ -113,7 +113,7 @@ describe("work graph steward canonical detectors", () => {
 		).toEqual([]);
 	});
 
-	it("reports idle accepted Work and its readiness within the requested org and project", async () => {
+	it("reports idle accepted Work within the requested org and project", async () => {
 		const { engine, db, seed } = await fixture();
 		const project = { projectId: "p1" };
 		const old = { ...project, createdAt: OLD };
@@ -138,8 +138,8 @@ describe("work graph steward canonical detectors", () => {
 		});
 		expect(report.scannedCount).toBe(4);
 		expect(report.idleAccepted).toMatchObject([
-			{ workItemId: "ready", readiness: "ready" },
-			{ workItemId: "blocked", readiness: "dependencies_blocked" },
+			{ workItemId: "ready" },
+			{ workItemId: "blocked" },
 		]);
 	});
 

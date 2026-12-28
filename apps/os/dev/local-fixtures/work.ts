@@ -545,7 +545,6 @@ export const WORK_GRAPH_HEALTH = {
 			workItemId: workItemId(3),
 			title: "Wire the investor deck into the owner sync brief",
 			disposition: "accepted" as const,
-			readiness: "ready" as const,
 			lastActivityAt: T1,
 			idleDays: 21,
 			suggestedAction: "review_idle" as const,

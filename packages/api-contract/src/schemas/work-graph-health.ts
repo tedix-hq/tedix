@@ -1,6 +1,5 @@
 import * as z from "zod";
 import { WorkItemDispositionSchema } from "@tedix/api-contract/schemas/work-item-fields";
-import { WorkItemReadinessStateSchema } from "@tedix/api-contract/schemas/work-readiness";
 
 // =============================================================================
 // Work-graph steward — coherence report + gated repair (deterministic, no LLM)
@@ -19,7 +18,6 @@ export const WorkGraphIdleAcceptedFindingSchema = z.object({
 	workItemId: z.string(),
 	title: z.string(),
 	disposition: WorkItemDispositionSchema,
-	readiness: WorkItemReadinessStateSchema,
 	lastActivityAt: z.string(),
 	idleDays: z.number(),
 	suggestedAction: z.literal("review_idle"),
