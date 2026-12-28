@@ -215,7 +215,7 @@ describe("Docs build output staging", () => {
 
 describe("Docs native build outcomes", () => {
 	function setup(
-		build: { timedOut?: boolean; truncated?: boolean },
+		build: { timedOut?: boolean; truncated?: boolean; stdout?: string },
 		cloneTruncated = false,
 		verification?: { stdout: string; exitCode: number },
 	) {
@@ -285,6 +285,14 @@ describe("Docs native build outcomes", () => {
 			} as unknown as AppBindings,
 		};
 	}
+	it("names the pages the build titled from a heading in its manifest", async () => {
+		const warning = '[WARN] docs-title-from-heading "guides/untitled.md"';
+		const f = setup({ stdout: `${warning}\n${warning}\n` });
+		await checkoutAndBuild(f.env, f.site, "build");
+		expect(JSON.parse(f.put.mock.lastCall?.[1] as string)).toMatchObject({
+			pagesTitledFromHeading: ["guides/untitled.md"],
+		});
+	});
 	it("rejects native timeout even if the root process exits zero", async () => {
 		const f = setup({ timedOut: true });
 		await expect(checkoutAndBuild(f.env, f.site, "build")).rejects.toThrow(

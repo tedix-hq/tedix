@@ -42,6 +42,8 @@ interface DocsManifest {
 	entryPath: "/index" | "/readme";
 	files: string[];
 	builtAt: string;
+	/** Pages with no title in their header, named by their first heading. */
+	pagesTitledFromHeading?: string[];
 }
 
 type DocsEntryPath = DocsManifest["entryPath"];
@@ -387,6 +389,18 @@ fi`;
 		);
 	}
 
+	// The template's content config prints one of these for each untitled page.
+	const pagesTitledFromHeading = [
+		...new Set(
+			Array.from(
+				`${completed.stdout}\n${completed.stderr}`.matchAll(
+					/docs-title-from-heading ("(?:[^"\\]|\\.)*")/g,
+				),
+				(match) => String(JSON.parse(match[1] as string)),
+			),
+		),
+	].sort();
+
 	const listed = await sandbox.listFiles(`${workspace}/dist`, {
 		recursive: true,
 		includeHidden: true,
@@ -442,6 +456,7 @@ esac`,
 		entryPath,
 		files: files.map((file) => file.relativePath),
 		builtAt: new Date().toISOString(),
+		...(pagesTitledFromHeading.length ? { pagesTitledFromHeading } : {}),
 	};
 	await env.DOCS_BUILDS.put(manifestKey, JSON.stringify(manifest), {
 		httpMetadata: { contentType: "application/json" },

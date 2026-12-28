@@ -26,7 +26,8 @@ export TEDIX_DOCS_TITLE="Customer Handbook"
 export TEDIX_DOCS_DESCRIPTION="Nimbus image contract fixture"
 export TEDIX_DOCS_LOCALE=en
 export TEDIX_DOCS_REPOSITORY_URL=""
-bun x astro check
+# Build before checking, as a site build does: a check caches the pages, and the
+# build would then not warn about them again.
 build_output="$(bun run build 2>&1)"
 printf "%s\n" "$build_output"
 if grep -Fq "conflicts with higher priority route \`/\`" <<<"$build_output"; then
@@ -35,6 +36,8 @@ if grep -Fq "conflicts with higher priority route \`/\`" <<<"$build_output"; the
 fi
 test -f dist/index.html
 test -f dist/guides/visible/index.html
+grep -Fq "docs-title-from-heading \"guides/untitled.md\"" <<<"$build_output"
+grep -Eq "<title>Restore a backup[ <|]" dist/guides/untitled/index.html
 test -f dist/guides/hidden/index.html
 test -f dist/guides/visible/index.md
 test -f dist/guides/hidden/index.md
@@ -51,5 +54,6 @@ if grep -Fq "/guides/hidden" dist/sitemap-0.xml; then
 	echo "noindex page leaked into sitemap" >&2
 	exit 1
 fi
+bun x astro check
 echo "Nimbus image contract passed"
 '

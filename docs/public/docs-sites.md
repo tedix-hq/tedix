@@ -132,6 +132,10 @@ tedix -w acme code 'async () => ({
 })'
 ```
 
+A page with no `title` in its header does not fail the build. Its first heading
+becomes the title, and `get_docs_build` lists the page under
+`pagesTitledFromHeading` so you can add one.
+
 Review the private preview links returned by
 `content.get_docs_preview_link({ buildId })`. Publishing is an explicit mutation;
 publish the exact completed builds only after review:

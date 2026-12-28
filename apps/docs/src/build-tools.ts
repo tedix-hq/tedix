@@ -1,5 +1,6 @@
 import type { McpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
+import { getBuildPagesTitledFromHeading } from "./preview";
 import { createPreviewAccess } from "./preview-access";
 import { publicationReceipt } from "./publication";
 import { queueBuild } from "./queue-build";
@@ -148,7 +149,8 @@ export function registerBuildTools(server: McpServer, ctx: DocsToolContext) {
 		"get_docs_build",
 		{
 			title: "Get Documentation Build",
-			description: "Get preview phase, source revision, and failure details.",
+			description:
+				"Get preview phase, source revision, failure details, and any pages named by their first heading because their header has no title.",
 			inputSchema: schema(z.object({ buildId: z.string().uuid() })),
 			annotations: { readOnlyHint: true },
 		},
@@ -157,7 +159,15 @@ export function registerBuildTools(server: McpServer, ctx: DocsToolContext) {
 				const build = await getBuild(ctx.env, buildId);
 				if (!build) throw new Error("Documentation build not found");
 				await ownedSite(ctx, build.siteId);
-				return { build };
+				const pagesTitledFromHeading = build.manifestKey
+					? await getBuildPagesTitledFromHeading(
+							ctx.env.DOCS_BUILDS,
+							build.manifestKey,
+						)
+					: [];
+				return pagesTitledFromHeading.length
+					? { build, pagesTitledFromHeading }
+					: { build };
 			}),
 	);
 

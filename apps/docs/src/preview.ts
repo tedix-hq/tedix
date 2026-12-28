@@ -51,6 +51,19 @@ async function getBuildEntryPath(
 	}
 }
 
+/** The build report's list of pages that need a title in their header. */
+export async function getBuildPagesTitledFromHeading(
+	bucket: R2Bucket,
+	manifestKey: string,
+): Promise<string[]> {
+	const manifest = await bucket.get(manifestKey);
+	if (!manifest) return [];
+	const { pagesTitledFromHeading } = await manifest.json<{
+		pagesTitledFromHeading?: string[];
+	}>();
+	return pagesTitledFromHeading ?? [];
+}
+
 export function rewritePreviewHtml(html: string, buildId: string): string {
 	const prefix = `/preview/${buildId}/`;
 	return html.replace(
