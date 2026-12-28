@@ -7,6 +7,7 @@ import {
 	UserCircle,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/kumo/avatar";
 import {
 	DropdownMenu,
@@ -46,9 +47,12 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	const canManageBilling =
 		!isLocalSession() &&
 		(context.data?.authority.permissions.includes("billing:manage") ?? false);
+	// The bill adds up every stored file, so it is not read on each page load,
+	// only once someone reaches for the menu.
+	const [reached, setReached] = useState(false);
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
-		enabled: canManageBilling,
+		enabled: canManageBilling && reached,
 		// Only the open menu shows this, so each opening reads again, not a timer.
 		staleTime: 300_000,
 	});
@@ -79,8 +83,12 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 			<SidebarMenuItem className="relative flex flex-col gap-1">
 				<DropdownMenu
 					onOpenChange={(open) => {
-						// A chat a minute ago already used credits: show them now.
-						if (open && canManageBilling) void overview.refetch();
+						if (!open) return;
+						setReached(true);
+						// A chat a minute ago already used credits: show them now. A read
+						// started on the way to the menu is recent enough.
+						if (canManageBilling)
+							void overview.refetch({ cancelRefetch: false });
 					}}
 				>
 					<DropdownMenuTrigger
@@ -93,6 +101,8 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 								}
 								tooltip="Account"
 								className="pr-14 font-medium! data-[popup-open]:bg-kumo-tint"
+								onPointerEnter={() => setReached(true)}
+								onFocus={() => setReached(true)}
 								icon={
 									<span
 										aria-hidden="true"
