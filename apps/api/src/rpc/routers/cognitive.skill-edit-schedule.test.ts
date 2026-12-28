@@ -242,6 +242,26 @@ describe("skills.improve keeps a scheduled skill running", () => {
 		expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
 	});
 
+	it.each(["error", "warn", "skip"] as const)(
+		"refuses a second SKILL.md among the files with validate: %s",
+		async (validate) => {
+			useSkill(skillFixture());
+			const files = { ...RUN_FILES, "SKILL.md": SCHEDULED_DOC };
+			await expect(
+				skillsClient().improve({ ...EDIT, files, validate }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			await expect(
+				skillsClient().record({
+					title: "Second copy",
+					content: "# Second copy",
+					files,
+					validate,
+				}),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expectNoWrite();
+		},
+	);
+
 	it("gives a skill its first schedule for an owner, and refuses a member and a tedi", async () => {
 		useSkill(
 			skillFixture({

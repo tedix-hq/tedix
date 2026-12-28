@@ -37,7 +37,10 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-async function fixture(sourceSessionKey: string) {
+async function fixture(
+	sourceSessionKey: string,
+	source = "tedi.start_agent_run",
+) {
 	const core = await migratedCoreFixture();
 	const db = core.db;
 	await seedCoreOrganizations(db, "org");
@@ -61,7 +64,7 @@ async function fixture(sourceSessionKey: string) {
 		title: "Rename the button",
 		sourceSessionKey,
 		provenance: {
-			source: "tedi.start_agent_run",
+			source,
 			sessionKey: sourceSessionKey,
 		},
 		stewardType: "tedi",
@@ -141,11 +144,15 @@ async function fixture(sourceSessionKey: string) {
 }
 
 describe("settling an agent run started from a tedi chat", () => {
-	it.each(["agent:main:chat-1", "message-api-chat"])(
-		"messages %s once, and a repeated settle does not send again",
-		async (sessionKey) => {
+	it.each([
+		["agent:main:chat-1", "tedi.start_agent_run"],
+		["message-api-chat", "tedi.start_agent_run"],
+		["agent:main:chat-1", "tedi.open_work_item"],
+	])(
+		"messages %s once for Work from %s, and a repeated settle does not send again",
+		async (sessionKey, source) => {
 			enqueueMessage.mockResolvedValue({ status: "queued" });
-			const { settle, settleEvents } = await fixture(sessionKey);
+			const { settle, settleEvents } = await fixture(sessionKey, source);
 			const settled = await settle("cancelled");
 			expect(settled).toMatchObject({ attempt: { outcome: "cancelled" } });
 			expect(enqueueMessage).toHaveBeenCalledTimes(1);

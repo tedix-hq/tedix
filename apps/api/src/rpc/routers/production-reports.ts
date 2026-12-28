@@ -14,6 +14,7 @@ import {
 	runProductionReport,
 } from "../../services/production-reports";
 import { PRODUCTION_REPORTS } from "../../services/production-reports-catalog";
+import { ProductionReportCursorError } from "../../services/production-reports-types";
 import {
 	listProductionWorkers,
 	productionLogsUnavailableReason,
@@ -190,6 +191,8 @@ export const productionReportsContractRouter = {
 					now,
 				});
 			} catch (error) {
+				if (error instanceof ProductionReportCursorError)
+					throw createError(ErrorCodes.BAD_REQUEST, error.message);
 				console.warn(
 					JSON.stringify({
 						signal: "production_report.failed",

@@ -8,6 +8,9 @@ export interface ProductionReportRun {
 	store: string | null;
 }
 
+/** A caller sent a cursor this version did not make, so the position is unknown. */
+export class ProductionReportCursorError extends Error {}
+
 export interface ProductionReportRunInput {
 	context: BaseContext;
 	organizationId: string;

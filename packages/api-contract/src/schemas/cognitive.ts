@@ -152,12 +152,27 @@ export const WorkspaceSkillDraftGrantInputSchema =
 		expiresAt: z.string().datetime(),
 	}).strict();
 
+/**
+ * Every input that saves a skill's files refuses a `SKILL.md` among them, in
+ * every validation mode: readers take the instructions and the capability
+ * manifest from `content`, so a second copy would be saved and ignored.
+ */
+export function withoutSkillDoc<T extends z.ZodType<Record<string, string>>>(
+	files: T,
+) {
+	return files.refine((value) => !Object.hasOwn(value, "SKILL.md"), {
+		message: "SKILL.md goes in content, not files",
+	});
+}
+
 export const WorkspaceSkillDraftInputSchema =
 	WorkspaceSkillDraftTargetSchema.extend({
 		requestId: z.string().uuid(),
 		expectedSourceRevision: z.number().int().min(1),
 		content: z.string().min(1).max(200_000),
-		files: z.record(z.string(), z.string().max(500_000)).optional(),
+		files: withoutSkillDoc(
+			z.record(z.string(), z.string().max(500_000)),
+		).optional(),
 		reason: z.string().min(8).max(2000),
 	}).strict();
 

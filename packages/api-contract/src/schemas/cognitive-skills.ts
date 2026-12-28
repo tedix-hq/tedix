@@ -6,7 +6,10 @@ import {
 } from "@tedix/api-contract/contracts/cognitive";
 import { CognitiveVisibilitySchema } from "@tedix/api-contract/schemas/knowledge-entry";
 import { FactoryLaneTemplateParamsSchema } from "@tedix/api-contract/schemas/factory-lane-template";
-import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
+import {
+	SkillEntrySchema,
+	withoutSkillDoc,
+} from "@tedix/api-contract/schemas/cognitive";
 import {
 	SkillFolderPathSchema,
 	SkillLifecycleStateSchema,
@@ -91,8 +94,7 @@ export const SkillRecordInputSchema = z.object({
 		.describe(
 			"Full procedure markdown. Optional when template is factory-lane.",
 		),
-	files: z
-		.record(z.string(), z.string())
+	files: withoutSkillDoc(z.record(z.string(), z.string()))
 		.optional()
 		.describe("Supporting files (path → content) for folder-style skills"),
 	domain: z.string().optional().describe("Domain name (defaults to general)"),
@@ -195,8 +197,7 @@ export const SkillImproveInputSchema = z.object({
 		),
 	title: z.string().optional(),
 	content: z.string().optional(),
-	files: z
-		.record(z.string(), z.string())
+	files: withoutSkillDoc(z.record(z.string(), z.string()))
 		.optional()
 		.describe(
 			"Supporting files (path → content) for folder-style skills. Full overwrite — caller sends the entire desired files map.",
@@ -459,8 +460,9 @@ export const ProposeWorkflowImprovementInputSchema = z.object({
 		.min(1)
 		.max(200_000)
 		.describe("Candidate SKILL.md content"),
-	files: z
-		.record(z.string().min(1).max(300), z.string().max(500_000))
+	files: withoutSkillDoc(
+		z.record(z.string().min(1).max(300), z.string().max(500_000)),
+	)
 		.refine((files) => Object.keys(files).length <= 50, {
 			message: "At most 50 files",
 		})

@@ -22,9 +22,10 @@ import * as z from "zod";
 import type { BaseContext } from "../rpc/context";
 import { SAVED_RESULTS_TRACK } from "./billing-answer-census-state";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
-import type {
-	ProductionReportRun,
-	ProductionReportRunInput,
+import {
+	ProductionReportCursorError,
+	type ProductionReportRun,
+	type ProductionReportRunInput,
 } from "./production-reports-types";
 
 export function cloudflareReportCredentials(env: BaseContext["env"]) {
@@ -122,14 +123,19 @@ export async function runDurableObjectInventory(
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const cursor = input.cursor ?? "";
-	const pageCursor = /^page:(\d+)\|/.exec(cursor);
-	let page = Number(pageCursor?.[1] ?? 1);
-	if (!Number.isSafeInteger(page) || page < 1)
-		throw new Error("Invalid namespace page cursor");
-	let [namespaceId = "", resumeObjectCursor] = cursor
-		.slice(pageCursor?.[0].length ?? 0)
-		.split("|", 2) as [string?, string?];
+	// A caller can hold a cursor for as long as it likes, so any other form,
+	// such as the one made before 28 December 2026, is refused before counting.
+	const resume =
+		input.cursor === undefined
+			? null
+			: /^page:([1-9]\d{0,8})\|([^|]*)\|([^|]*)$/.exec(input.cursor);
+	if (input.cursor !== undefined && !resume)
+		throw new ProductionReportCursorError(
+			"This cursor was made by an earlier version of durable_object_inventory. Run the report again without a cursor.",
+		);
+	let page = Number(resume?.[1] ?? 1);
+	let namespaceId = resume?.[2] ?? "";
+	let resumeObjectCursor: string | undefined = resume?.[3];
 	const rows: ProductionReportRow[] = [];
 	const incomplete = (): ProductionReportRun => ({
 		rows,

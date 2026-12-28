@@ -614,6 +614,44 @@ describe("production reports", () => {
 		});
 	});
 
+	it("resumes an inventory only from a cursor this version made", async () => {
+		const { clientFor } = await fixture();
+		const client = clientFor({
+			...operatorEnv,
+			PRODUCTION_REPORT_CF_API_TOKEN: "test-token",
+			CF_ACCOUNT_ID: "test-account",
+		});
+		const read: string[] = [];
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (value) => {
+			const url = new URL(String(value));
+			read.push(url.pathname);
+			return Response.json(
+				url.pathname.endsWith("/objects")
+					? { success: true, result: [] }
+					: {
+							success: true,
+							result: [{ id: "namespace-a" }, { id: "namespace-b" }],
+							result_info: { page: 1, total_pages: 1 },
+						},
+			);
+		});
+		const input = reportInput("durable_object_inventory");
+		await expect(
+			client.run({ ...input, cursor: "page:1|namespace-b|" }),
+		).resolves.toMatchObject({
+			complete: true,
+			rows: [{ namespaceId: "namespace-b" }],
+		});
+
+		read.length = 0;
+		for (const cursor of ["page:1|||namespace-b|", "namespace-b|next"])
+			await expect(client.run({ ...input, cursor })).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: expect.stringContaining("without a cursor"),
+			});
+		expect(read).toEqual([]);
+	});
+
 	it("adds tool calls up across mounts and never reports an unread day as zero", async () => {
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) =>
 			Response.json({
