@@ -4,6 +4,7 @@ import { getDescopeManagement } from "../../lib/descope-management";
 import { descopeProjectUserIdentity } from "@tedix/auth/external-identity";
 import type { JWTPayload } from "@tedix/auth/types";
 import { getTenantId, getTenantRoles } from "@tedix/auth/types";
+import { coreStoreStats } from "@tedix/db/core-store/scope";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
@@ -37,6 +38,33 @@ import {
 	filterGrantableOverrides,
 	mapOrgToContract,
 } from "./organizations-base";
+
+/** Durations of one bootstrap in ms, for its log line; never account data. */
+class BootstrapTimings {
+	private readonly startedAt = Date.now();
+	private readonly database = { ...coreStoreStats() };
+	private readonly steps: Record<string, number> = {};
+
+	async time<T>(step: string, work: Promise<T>): Promise<T> {
+		const startedAt = Date.now();
+		try {
+			return await work;
+		} finally {
+			this.steps[`${step}Ms`] = Date.now() - startedAt;
+		}
+	}
+
+	log(): void {
+		const now = coreStoreStats();
+		console.info({
+			event: "organization_bootstrap",
+			totalMs: Date.now() - this.startedAt,
+			databaseMs: (now?.statementMs ?? 0) - (this.database.statementMs ?? 0),
+			databaseCalls: (now?.calls ?? 0) - (this.database.calls ?? 0),
+			...this.steps,
+		});
+	}
+}
 
 async function ensureBootstrapTediAndGateway(
 	db: BaseContext["db"],
@@ -161,6 +189,7 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			throw createError(ErrorCodes.BAD_REQUEST, "Email claim missing from JWT");
 		}
 
+		const timings = new BootstrapTimings();
 		const tenantId = getTenantId(user);
 		// A Connect (agentic app) token names the same human by an app issuer;
 		// bind under the project issuer like every other login, or the lookup
@@ -172,18 +201,21 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 
 		// Ensure personal org exists for this user (bootstrap for new users,
 		// idempotent for returning users)
-		const personalResult = await ensurePersonalOrg(
-			db,
-			user.sub,
-			user.name ?? undefined,
-			user.email,
-			identityIssuer,
-			{
-				settlementMode: resolveBillingSettlementMode(context.env),
-				runtimeEntitlementGrants: resolveInstallationEntitlementGrants(
-					context.env,
-				),
-			},
+		const personalResult = await timings.time(
+			"personalOrganization",
+			ensurePersonalOrg(
+				db,
+				user.sub,
+				user.name ?? undefined,
+				user.email,
+				identityIssuer,
+				{
+					settlementMode: resolveBillingSettlementMode(context.env),
+					runtimeEntitlementGrants: resolveInstallationEntitlementGrants(
+						context.env,
+					),
+				},
+			),
 		);
 
 		// Someone invited by email can sign in without the invitation link. The
@@ -192,7 +224,10 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 		if (
 			userId &&
 			(await hasPendingInvitation(db, user.email)) &&
-			(await isDescopeEmailVerified(context.env, user.sub, user.email))
+			(await timings.time(
+				"providerEmailCheck",
+				isDescopeEmailVerified(context.env, user.sub, user.email),
+			))
 		) {
 			await acceptPendingInvitations(db, {
 				userId,
@@ -217,7 +252,10 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			const mgmt = getDescopeManagement(context.env);
 			if (mgmt) {
 				try {
-					const loaded = await mgmt.management.tenant.load(tenantId);
+					const loaded = await timings.time(
+						"providerTenantName",
+						mgmt.management.tenant.load(tenantId),
+					);
 					if (loaded.ok && loaded.data?.name) {
 						tenantName = loaded.data.name;
 					}
@@ -230,20 +268,23 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			}
 
 			// Standard flow: user belongs to a Descope tenant, sync to D1
-			const syncResult = await ensureOrgAndMember(db, {
-				settlementMode: resolveBillingSettlementMode(context.env),
-				runtimeEntitlementGrants: resolveInstallationEntitlementGrants(
-					context.env,
-				),
-				descopeTenantId: tenantId,
-				identityIssuer,
-				descopeUserId: user.sub,
-				email: user.email,
-				name: user.name ?? undefined,
-				organizationName: tenantName ?? undefined,
-				// First member is owner, others default to member
-				role: memberRoleFromTenantRoles(getTenantRoles(user)),
-			});
+			const syncResult = await timings.time(
+				"organization",
+				ensureOrgAndMember(db, {
+					settlementMode: resolveBillingSettlementMode(context.env),
+					runtimeEntitlementGrants: resolveInstallationEntitlementGrants(
+						context.env,
+					),
+					descopeTenantId: tenantId,
+					identityIssuer,
+					descopeUserId: user.sub,
+					email: user.email,
+					name: user.name ?? undefined,
+					organizationName: tenantName ?? undefined,
+					// First member is owner, others default to member
+					role: memberRoleFromTenantRoles(getTenantRoles(user)),
+				}),
+			);
 			orgResult = syncResult;
 			createdFlags = syncResult.created;
 		} else {
@@ -270,12 +311,15 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 					: "Personal organization";
 
 				try {
-					await ensurePersonalDescopeTenantMembership(mgmt, {
-						fallbackLoginId: user.email,
-						name: personalName,
-						tenantId: personalTenantId,
-						userId: user.sub,
-					});
+					await timings.time(
+						"providerMembership",
+						ensurePersonalDescopeTenantMembership(mgmt, {
+							fallbackLoginId: user.email,
+							name: personalName,
+							tenantId: personalTenantId,
+							userId: user.sub,
+						}),
+					);
 				} catch (error) {
 					console.error(
 						"[Organizations] Personal Descope membership provisioning failed",
@@ -289,13 +333,17 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 			}
 		}
 
-		await ensureBootstrapTediAndGateway(
-			db,
-			context.env,
-			orgResult.organization,
-			user.name,
-			user.sub,
+		await timings.time(
+			"tediAndGateway",
+			ensureBootstrapTediAndGateway(
+				db,
+				context.env,
+				orgResult.organization,
+				user.name,
+				user.sub,
+			),
 		);
+		timings.log();
 
 		return {
 			organization: {
