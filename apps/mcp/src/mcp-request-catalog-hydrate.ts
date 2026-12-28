@@ -80,26 +80,6 @@ export async function hydrateMcpRequestCatalog({
 		: (preparedAppData?.metadata?.mcpConfig?.aggregateTedis as
 				| AggregateTediEntry[]
 				| undefined);
-	const aggregate = await hydrateRequestAggregateApps({
-		cachedData: preparedAppData,
-		resolvedApp,
-		env,
-		ctx,
-		multiOrgResource,
-		multiOrgSelection,
-		requestedToolName,
-		connectTaskRequest,
-		taskBody,
-		readBody,
-		requestedCodeModeNamespaces,
-		aggregateNamespaces,
-		directHomeKernelCall,
-		defaultOrganizationId:
-			callerIdentity?.connectDefaultOrganization?.organizationId,
-	});
-	if (aggregate instanceof Response) return aggregate;
-	let { cachedData, codeModeCatalogComplete } = aggregate;
-
 	const configuredAggregateTedis =
 		aggregateNamespaces?.size === 0 && requestedToolName !== "code"
 			? configuredTediEntries
@@ -112,6 +92,33 @@ export async function hydrateMcpRequestCatalog({
 		configuredAggregateTedis,
 		aggregateNamespaces,
 	);
+	// Configured agents need only the selected namespaces. Fetch their runtime
+	// metadata alongside the app catalog. Default agents still need its tools.
+	const [aggregate, configuredRuntimes] = await Promise.all([
+		hydrateRequestAggregateApps({
+			cachedData: preparedAppData,
+			resolvedApp,
+			env,
+			ctx,
+			multiOrgResource,
+			multiOrgSelection,
+			requestedToolName,
+			connectTaskRequest,
+			taskBody,
+			readBody,
+			requestedCodeModeNamespaces,
+			aggregateNamespaces,
+			directHomeKernelCall,
+			defaultOrganizationId:
+				callerIdentity?.connectDefaultOrganization?.organizationId,
+		}),
+		!directHomeKernelCall && aggregateTedis?.length
+			? hydrateAggregateRuntimeKinds(aggregateTedis, env, ctx)
+			: [],
+	]);
+	if (aggregate instanceof Response) return aggregate;
+	let { cachedData, codeModeCatalogComplete } = aggregate;
+
 	// Tedis not on the explicit list, already hydrated by the API. Resolved only
 	// for a Code Mode program that calls a namespace nothing else serves.
 	const defaultCallableTedis =
@@ -135,14 +142,7 @@ export async function hydrateMcpRequestCatalog({
 		(aggregateTedis?.length || defaultCallableTedis.length) &&
 		!directHomeKernelCall
 	) {
-		// Hydrate runtime_kind from D1 so the aggregator can hide
-		// container-only tools when an isolate tedi is in the surface.
-		// Operators don't annotate runtime_kind in metadata — it's
-		// authoritative in the `tedis` table.
-		const hydratedTedis = [
-			...(await hydrateAggregateRuntimeKinds(aggregateTedis ?? [], env, ctx)),
-			...defaultCallableTedis,
-		];
+		const hydratedTedis = [...configuredRuntimes, ...defaultCallableTedis];
 		hydratedAggregateTedis = hydratedTedis;
 		codeModeCatalogComplete &&=
 			hydratedTedis.length ===
