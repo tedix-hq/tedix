@@ -30,19 +30,23 @@ export function recordExternalAgentValidation(input: {
 			: "validation_unavailable"
 		: "success";
 
-	trackMcpEvent(input.env, {
-		timestamp: new Date().toISOString(),
-		eventType: "auth_validation",
-		appId: input.appId,
-		appSlug: input.appSlug,
-		organizationId: input.organizationId,
-		authType: "external_agent",
-		toolName: "external_agent_session",
-		durationMs: input.durationMs,
-		success: !input.error,
-		errorCode: input.error ? outcome : undefined,
-		metadata: { validationOutcome: outcome },
-	});
+	trackMcpEvent(
+		input.env,
+		{
+			timestamp: new Date().toISOString(),
+			eventType: "auth_validation",
+			appId: input.appId,
+			appSlug: input.appSlug,
+			organizationId: input.organizationId,
+			authType: "external_agent",
+			toolName: "external_agent_session",
+			durationMs: input.durationMs,
+			success: !input.error,
+			errorCode: input.error ? outcome : undefined,
+			metadata: { validationOutcome: outcome },
+		},
+		{ logOnlyFailure: true },
+	);
 }
 
 function safeErrorCode(error: unknown): string {

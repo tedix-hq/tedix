@@ -82,10 +82,7 @@ describe("CMS tenant production Loader boundary", () => {
 			);
 			const events = log.mock.calls.map(([s]) => JSON.parse(String(s)));
 			expect(events).toEqual(
-				Array.from({ length: 3 }, () => [
-					event("attempted"),
-					event("returned"),
-				]).flat(),
+				Array.from({ length: 3 }, () => event("returned")),
 			);
 		},
 	);
@@ -112,7 +109,6 @@ describe("CMS tenant production Loader boundary", () => {
 		}
 		expect(thrown).toBe(failure);
 		expect(log.mock.calls.map(([s]) => JSON.parse(String(s)))).toEqual([
-			event("attempted"),
 			event("threw"),
 		]);
 	});

@@ -226,7 +226,7 @@ assert.match(
 						event.reason === "tedi_browser_authored_invocation",
 				)
 				.map((event) => event.phase),
-			["attempted", "returned", "attempted", "threw"],
+			["returned", "threw"],
 		);
 	} finally {
 		console.log = originalLog;

@@ -41,7 +41,6 @@ export async function loadDiscoveryShards(
 	hydrate: AggregateAppEntry[];
 	rebuild: AggregateAppEntry[];
 	refresh?: AggregateAppEntry;
-	mountReadCount: number;
 	tools: InternalAppTool[];
 	toolScopes: Record<string, string[]>;
 	degraded?: boolean;
@@ -150,7 +149,6 @@ export async function loadDiscoveryShards(
 		],
 		rebuild,
 		...(refresh ? { refresh: refresh.entry } : {}),
-		mountReadCount,
 		tools,
 		degraded,
 		toolScopes: Object.assign({}, ...present.map((shard) => shard.toolScopes)),

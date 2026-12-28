@@ -326,8 +326,4 @@ export function registerResourceTemplates(agent: ServerContext): void {
 			};
 		},
 	);
-
-	console.log(
-		"[MCP] Registered 4 resource templates: tedi-status, app-health, tool-schema, generated-mcp-app-widget",
-	);
 }

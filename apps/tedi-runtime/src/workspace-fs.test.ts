@@ -940,7 +940,7 @@ assert.equal(isolationUnavailable.escalate, "workstation");
 		assert.equal(disposals, 2);
 		assert.deepEqual(
 			events.map((event) => event.phase),
-			["attempted", "returned", "attempted", "returned"],
+			["returned", "returned"],
 		);
 		assert.equal(JSON.stringify(events).includes("fictional-workspace"), false);
 		assert.throws(

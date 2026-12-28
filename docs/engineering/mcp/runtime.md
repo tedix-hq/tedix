@@ -340,7 +340,9 @@ registered in `apps/tedi-runtime/src/platform-tools.ts` (conversation tools,
 
 - Inbound tool metrics go to Analytics Engine (`session_init`, `tool_call`,
   `prompt_get`, `code_exec`, `resource_read`, `access_denied` and the `auth_*`
-  measurements); Code Mode runs share an `executionId` between `code_exec` and inner `tool_call`s.
+  measurements). They are logged too, except `session_init` and successful
+  external-agent session checks. Code Mode runs share an `executionId` between
+  `code_exec` and inner `tool_call`s.
 - `tool_call`, `prompt_get`, `code_exec`, `resource_read` and `access_denied` also
   become audit events through `apps/api` (`emitMcpAuditEvent()`), including risk tier, blast radius, and denial reason.
 - A tedi's outbound calls are `tool.*` events in `tedi_runtime_events`

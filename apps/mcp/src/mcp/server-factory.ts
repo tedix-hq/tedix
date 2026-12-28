@@ -563,17 +563,21 @@ export async function buildMcpServer(
 		}
 	}
 
-	trackMcpEvent(env, {
-		timestamp: new Date().toISOString(),
-		eventType: "session_init",
-		appId: cachedData.app.id,
-		appSlug: cachedData.app.slug,
-		organizationId: cachedData.organizationId,
-		...buildCallerTelemetryFields(callerIdentity, personalAgentSession),
-		traceId: serverCtx.traceId,
-		success: true,
-		durationMs: Date.now() - startTime,
-	});
+	trackMcpEvent(
+		env,
+		{
+			timestamp: new Date().toISOString(),
+			eventType: "session_init",
+			appId: cachedData.app.id,
+			appSlug: cachedData.app.slug,
+			organizationId: cachedData.organizationId,
+			...buildCallerTelemetryFields(callerIdentity, personalAgentSession),
+			traceId: serverCtx.traceId,
+			success: true,
+			durationMs: Date.now() - startTime,
+		},
+		{ logOnlyFailure: true },
+	);
 
 	return Object.assign(server, {
 		toolResponseTimeoutMs: (name: string, args?: Record<string, unknown>) =>

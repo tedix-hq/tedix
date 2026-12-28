@@ -89,18 +89,17 @@ const { ScopedComputerWorkspace } = await import("./computer-workspace-scope");
 			false,
 			"diagnostics must not add anonymous loading to a named-only loader",
 		);
-		assert.deepEqual(
-			events,
-			["attempted", "returned"].map((phase) => ({
+		assert.deepEqual(events, [
+			{
 				event: "tedix.dynamic_worker.loader_call",
 				version: 1,
 				surface: "tedi_workspace_shell",
 				reason: "tedi_workspace_shell_invocation",
 				method: "get",
 				identity: "named",
-				phase,
-			})),
-		);
+				phase: "returned",
+			},
+		]);
 	} finally {
 		console.log = originalLog;
 	}

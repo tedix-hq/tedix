@@ -160,9 +160,6 @@ export async function hydrateMcpRequestCatalog({
 				// The policy mount resolver reads these from the request context.
 				...(defaultCallableTedis.length > 0 ? { defaultCallableTedis } : {}),
 			};
-			console.log(
-				`[MCP] Aggregated ${tediTools.length} tedi tools from ${hydratedTedis.length} tedis into ${resolvedApp.app.slug}`,
-			);
 		}
 	}
 
@@ -184,9 +181,6 @@ export async function hydrateMcpRequestCatalog({
 				...cachedData,
 				tools: [...cachedData.tools, ...homeSurfaceTools],
 			};
-			console.log(
-				`[MCP] Added ${homeSurfaceTools.length} first-class home__* tools to ${resolvedApp.app.slug}`,
-			);
 		}
 	}
 

@@ -132,7 +132,7 @@ function emitLoaderCall(
 	host: DynamicWorkerLoaderHost | undefined,
 	method: "load" | "get",
 	identity: "anonymous" | "named",
-	phase: "attempted" | "returned" | "threw",
+	phase: "returned" | "threw",
 ): void {
 	if (!host) return;
 	try {
@@ -187,7 +187,6 @@ export function withDynamicWorkerLoaderDiagnostics<
 		...(loader.load
 			? {
 					load: (code: WorkerLoaderWorkerCode) => {
-						emitLoaderCall(fixed, "load", "anonymous", "attempted");
 						try {
 							const stub = loader.load!(code);
 							emitLoaderCall(fixed, "load", "anonymous", "returned");
@@ -204,7 +203,6 @@ export function withDynamicWorkerLoaderDiagnostics<
 			getCode: () => WorkerLoaderWorkerCode | Promise<WorkerLoaderWorkerCode>,
 		) => {
 			const identity = name === null ? "anonymous" : "named";
-			emitLoaderCall(fixed, "get", identity, "attempted");
 			try {
 				const stub = loader.get(name, getCode);
 				emitLoaderCall(fixed, "get", identity, "returned");
@@ -244,7 +242,6 @@ export function withModelAuthoredCodeIsolation(
 					return hardened;
 				});
 			}
-			emitLoaderCall(fixed, "load", "anonymous", "attempted");
 			try {
 				const stub = loader.load(hardened);
 				onLoad?.({ method: "load", identity: "anonymous" });
@@ -258,7 +255,6 @@ export function withModelAuthoredCodeIsolation(
 		get: (name, getCode) => {
 			const wrapped = async () => hardenWorkerCode(await getCode());
 			const identity = name === null ? "anonymous" : "named";
-			emitLoaderCall(fixed, "get", identity, "attempted");
 			try {
 				const stub = loader.get(name, wrapped);
 				onLoad?.({ method: "get", identity });

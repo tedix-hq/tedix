@@ -81,10 +81,14 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 		markUnmatchedRoute(c.json({ error: "Not Found", path: c.req.path }, 404)),
 	);
 
-	// Logger middleware (request/response logging)
+	// One line per answered request. Hono's arrival line ("<--") only repeats the
+	// method and path; a request that never answers still has its invocation row.
 	app.use(
 		"*",
-		logger((message) => console.log(redactRequestLogMessage(message))),
+		logger((message) => {
+			if (message.startsWith("<--")) return;
+			console.log(redactRequestLogMessage(message));
+		}),
 	);
 
 	/**

@@ -358,12 +358,6 @@ export async function hydrateRequestAggregateApps({
 							...aggregatedSurface.prompts,
 						],
 			};
-			const shardSources = shardDiscovery
-				? ` and ${shardDiscovery.mountReadCount} discovery shard mounts`
-				: "";
-			console.log(
-				`[MCP] Aggregated ${aggregatedSurface.tools.length} tools, ${aggregatedSurface.resources.length} resources, ${aggregatedSurface.resourceTemplates.length} resource templates from ${hydratedAggregateApps.length} apps${shardSources} into ${resolvedApp.app.slug}`,
-			);
 		}
 	}
 

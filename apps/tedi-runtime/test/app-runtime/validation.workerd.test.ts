@@ -89,7 +89,7 @@ describe("app dry-load", () => {
 			expect(keys[1]).not.toBe(keys[0]);
 			expect(factories).toHaveLength(2);
 			expect(log.mock.calls.map(([value]) => JSON.parse(value))).toEqual(
-				["attempted", "returned", "attempted", "returned"].map((phase) => ({
+				["returned", "returned"].map((phase) => ({
 					event: "tedix.dynamic_worker.loader_call",
 					version: 1,
 					surface: "workspace_app_validation",

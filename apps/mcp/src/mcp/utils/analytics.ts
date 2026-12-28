@@ -1,5 +1,7 @@
 /**
  * MCP Analytics — two-layer tracking (Workers Logs + Analytics Engine).
+ * Successful `session_init` and external-agent session checks go to Analytics
+ * Engine only.
  *
  * Event types: session_init, tool_call, prompt_get, code_exec, resource_read.
  * All writes async and non-blocking. No PII stored.
@@ -145,13 +147,20 @@ export function buildCallerTelemetryFields(
 
 /**
  * Track MCP event across two layers:
- * 1. Workers Logs (JSON) - Always written
+ * 1. Workers Logs (JSON) - every event except successful ones marked
+ *    `logOnlyFailure`
  * 2. Analytics Engine - Always written (if binding exists)
  *
  * @param env - Cloudflare environment with bindings
  * @param event - MCP event to track
+ * @param options.logOnlyFailure - for frequent events whose successes are read
+ *   from Analytics Engine only
  */
-export function trackMcpEvent(env: CloudflareEnv, event: McpEvent): void {
+export function trackMcpEvent(
+	env: CloudflareEnv,
+	event: McpEvent,
+	{ logOnlyFailure = false }: { logOnlyFailure?: boolean } = {},
+): void {
 	const isDev = env.ENVIRONMENT === "development";
 
 	// Layer 1: Structured logging for Workers Logs (always enabled)
@@ -164,6 +173,7 @@ export function trackMcpEvent(env: CloudflareEnv, event: McpEvent): void {
 	};
 
 	writeAnalyticsLog(() => {
+		if (logOnlyFailure && event.success) return;
 		if (isDev) {
 			return console.log(
 				`[MCP Analytics] ${event.eventType}:`,
