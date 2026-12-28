@@ -605,7 +605,10 @@ export function openPersonBrowser(
 		setDevice(null);
 		const { name } = offered.tedi;
 		const control = controlPage(page, origin, {
-			onTransfer: renderShare,
+			onTransfer() {
+				renderShare();
+				requests.controlChanged();
+			},
 			onClose() {
 				endShare(`${name} is done with this tab.`);
 				return "Your access ended. The person's tab stays open.";
@@ -642,6 +645,7 @@ export function openPersonBrowser(
 		};
 		showStatus("");
 		renderShare();
+		requests.controlChanged();
 	}
 
 	function showStatus(message: string) {

@@ -177,6 +177,7 @@ export function guardSiteRequests(session: Electron.Session) {
 			.decide(permission, {
 				mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
 				externalURL: "externalURL" in details ? details.externalURL : undefined,
+				frame: details.isMainFrame ? undefined : details.requestingUrl,
 			})
 			.then(callback, () => callback(false));
 	});
@@ -193,6 +194,9 @@ export function guardSiteRequests(session: Electron.Session) {
 				page?.getURL() || details.embeddingOrigin || requestingOrigin,
 			)?.origin;
 			if (!feature || !origin) return false;
+			// A tedi's use is asked for each time. Until then the page must not
+			// learn the names of the person's devices either.
+			if (page && tabs.get(page)?.tediUses) return false;
 			return (
 				siteAccessOf(session).get(origin, feature) === true &&
 				(process.platform !== "darwin" ||
@@ -228,6 +232,9 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 	/** The check below runs; its own request comes first and asks nobody. */
 	let locating = false;
 	let ownRequest = false;
+	/** What the page got while the person used it, and may still be using. */
+	const inUse = new Set<SiteFeature>();
+	let useNote: Row | null = null;
 
 	/** Answers belong to the site in the address field, also for its frames. */
 	const site = () => {
@@ -306,6 +313,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			setTimeout(() => {
 				if (note === one) clearNote();
 			}, seconds * 1000);
+		return one;
 	}
 	function clearNote() {
 		if (!note) return;
@@ -408,7 +416,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		);
 	}
 	/** The site may; now macOS has to let Tedix. */
-	async function grant(features: SiteFeature[]) {
+	async function grant(features: SiteFeature[], forPerson: boolean) {
 		const from = pages;
 		const blocked = await blockedByMac(features);
 		if (from !== pages || page.isDestroyed()) return false;
@@ -419,16 +427,48 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			);
 			return false;
 		}
+		if (forPerson)
+			for (const one of features) if (one !== "clipboard") inUse.add(one);
 		if (features.includes("location")) void checkLocation();
 		return true;
 	}
-	async function decide(features: SiteFeature[]) {
+	/**
+	 * Whether the page lets a frame, such as one from another site, use its camera or
+	 * microphone. Chromium refuses the frame anyway, but only after this app has
+	 * answered, so the person would be asked for nothing. When in doubt, ask.
+	 */
+	async function frameMay(address: string, features: SiteFeature[]) {
+		const origin = URL.parse(address)?.origin;
+		const frames = page.mainFrame.frames;
+		// Of a frame in a frame, the page only knows the outer one.
+		const direct = frames.some((frame) => frame.origin === origin);
+		const names = JSON.stringify(features);
+		const code = `(() => {
+			const roots = [document], frames = [];
+			for (const root of roots)
+				for (const node of root.querySelectorAll("*")) {
+					if (node.shadowRoot) roots.push(node.shadowRoot);
+					if (node instanceof HTMLIFrameElement) frames.push(node);
+				}
+			return frames.length < ${frames.length} || frames.some((frame) =>
+				${names}.every((name) => frame.featurePolicy.allowsFeature(name${direct ? `, ${JSON.stringify(origin)}` : ""})));
+		})()`;
+		return Promise.race([
+			page.executeJavaScriptInIsolatedWorld(102, [{ code }]).catch(() => true),
+			new Promise((resolve) => setTimeout(resolve, 2000, true)),
+		]);
+	}
+	async function decide(features: SiteFeature[], frame?: string) {
 		const url = site();
 		if (!url || !features.length) {
 			setNote("This page has no web address, so it cannot ask for access.");
 			return false;
 		}
 		const { origin, host: name } = url;
+		if (frame !== undefined) {
+			const from = pages;
+			if (!(await frameMay(frame, features)) || from !== pages) return false;
+		}
 		const having = (answer: boolean | undefined) =>
 			features.filter((one) => access.get(origin, one) === answer);
 		if (having(false).length) {
@@ -444,7 +484,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		}
 		// What the person allowed for themselves is not allowed for a tedi's use.
 		const again = host.tedi() !== null;
-		if (!again && !having(undefined).length) return grant(features);
+		if (!again && !having(undefined).length) return grant(features, true);
 		return withPerson(async () => {
 			let asked: SiteFeature[] = [];
 			const allowed = await ask(() => {
@@ -465,7 +505,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			});
 			if (allowed === null) return false;
 			if (allowed !== undefined) answer(origin, asked, allowed);
-			return !having(false).length && grant(features);
+			return !having(false).length && grant(features, !again);
 		});
 	}
 	/** Every time: what the other app is told differs from link to link. */
@@ -652,6 +692,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 	});
 	page.on("did-navigate", () => {
 		pages++;
+		inUse.clear();
 		locating = ownRequest = false;
 		note = null;
 		question?.drop();
@@ -676,6 +717,23 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		/** The tedi acts, which can open a tab like a person's click. */
 		tediActs() {
 			gestureAt = Date.now();
+		},
+		get tediUses() {
+			return host.tedi() !== null;
+		},
+		/** A tedi got or lost control. Says what the page may still be using. */
+		controlChanged() {
+			const tedi = host.tedi();
+			if (tedi === null) {
+				if (note && note === useNote) clearNote();
+				return;
+			}
+			const used = siteFeatures.filter((one) => inUse.has(one));
+			if (!used.length) return;
+			useNote = setNote(
+				`${siteName()} may still have your ${new Intl.ListFormat("en").format(used)} while ${tedi} uses this tab.`,
+				{ label: "Reload to stop", run: () => page.reload() },
+			);
 		},
 		renderSite,
 		/** Explains a link that the tab does not follow. */
@@ -708,7 +766,12 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 		/** Answers a request that reached the session. */
 		async decide(
 			permission: string,
-			details: { mediaTypes?: string[]; externalURL?: string },
+			details: {
+				mediaTypes?: string[];
+				externalURL?: string;
+				/** The address of the frame that asks, if it is not the page. */
+				frame?: string;
+			},
 		) {
 			const tedi = host.tedi();
 			if (permission === "openExternal") {
@@ -721,6 +784,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 					siteFeatures.filter((one) =>
 						details.mediaTypes?.some((type) => mediaFeature(type) === one),
 					),
+					details.frame,
 				);
 			const feature = featureOf(permission);
 			if (feature) return decide([feature]);

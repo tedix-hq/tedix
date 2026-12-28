@@ -164,6 +164,7 @@ export async function openBrowserWindow(
 		drawn: surface.drawn,
 		onTransfer() {
 			render();
+			requests.controlChanged();
 			if (!control.human) return;
 			bringForward();
 			if (!requests.asking) page.focus();

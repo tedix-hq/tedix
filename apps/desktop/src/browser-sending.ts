@@ -80,8 +80,35 @@ export function holdSending(
 	let allowed: { form: FormContent; until: number; used: () => void } | null =
 		null;
 	let applied: Promise<boolean> = Promise.resolve(true);
-	const send = (method: string, params?: object) =>
-		page.debugger.sendCommand(method, params);
+	const send = (method: string, params?: object, frame?: string) =>
+		page.debugger.sendCommand(method, params, frame);
+	/** Frames of other sites that are not watched yet. */
+	const joining = new Set<Promise<unknown>>();
+	/** Watches the page, or a frame of another site, and the frames in it. */
+	async function watch(frame?: string) {
+		await send(
+			"Fetch.enable",
+			{ patterns: [{ resourceType: "Document", requestStage: "Request" }] },
+			frame,
+		);
+		// Chromium keeps those frames apart, so each has its own connection. It
+		// waits until it is watched.
+		await send(
+			"Target.setAutoAttach",
+			{
+				autoAttach: true,
+				waitForDebuggerOnStart: true,
+				flatten: true,
+				filter: [{ type: "iframe" }],
+			},
+			frame,
+		);
+	}
+	async function join(frame: string) {
+		// It can be gone by now, and then it sends nothing.
+		await watch(frame).catch(() => {});
+		await send("Runtime.runIfWaitingForDebugger", {}, frame).catch(() => {});
+	}
 	function forget() {
 		allowed?.used();
 		allowed = null;
@@ -97,15 +124,31 @@ export function holdSending(
 		forget();
 		return true;
 	}
-	function onMessage(_event: unknown, method: string, params: any) {
+	function onMessage(
+		_event: unknown,
+		method: string,
+		params: any,
+		frame?: string,
+	) {
+		if (method === "Target.attachedToTarget") {
+			const joined = join(params.sessionId).finally(() =>
+				joining.delete(joined),
+			);
+			joining.add(joined);
+			return;
+		}
 		if (method !== "Fetch.requestPaused") return;
 		const { requestId, request } = params;
 		const go = (allowed: boolean) => {
 			if (page.isDestroyed() || !page.debugger.isAttached()) return;
 			void (
 				allowed
-					? send("Fetch.continueRequest", { requestId })
-					: send("Fetch.failRequest", { requestId, errorReason: "Aborted" })
+					? send("Fetch.continueRequest", { requestId }, frame || undefined)
+					: send(
+							"Fetch.failRequest",
+							{ requestId, errorReason: "Aborted" },
+							frame || undefined,
+						)
 			).catch(() => {});
 		};
 		if (!on || /^(GET|HEAD)$/.test(request.method)) return go(true);
@@ -117,12 +160,18 @@ export function holdSending(
 			if (next) {
 				holdDebugger(page, user);
 				page.debugger.on("message", onMessage);
-				await send("Fetch.enable", {
-					patterns: [{ resourceType: "Document", requestStage: "Request" }],
-				});
+				await watch();
 			} else {
 				page.debugger.off("message", onMessage);
-				if (page.debugger.isAttached()) await send("Fetch.disable");
+				if (page.debugger.isAttached()) {
+					// The frames' own connections end with this.
+					await send("Target.setAutoAttach", {
+						autoAttach: false,
+						waitForDebuggerOnStart: false,
+						flatten: true,
+					});
+					await send("Fetch.disable");
+				}
 				releaseDebugger(page, user);
 			}
 			return true;
@@ -144,7 +193,11 @@ export function holdSending(
 			forget();
 			applied = applied.then(() => apply(next));
 		},
-		ready: () => applied,
+		async ready() {
+			const watched = await applied;
+			while (joining.size) await Promise.all(joining);
+			return watched;
+		},
 		passes,
 		/**
 		 * The person allowed a step; `form` is what it sends, if that is known.
