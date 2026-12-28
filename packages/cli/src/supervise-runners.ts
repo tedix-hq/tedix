@@ -735,6 +735,24 @@ export class RunnerDuties {
 		});
 	}
 
+	/** Stops tracked dispatchers and drains verified dispatchers left by a previous supervisor. */
+	pause(): void {
+		this.stop();
+		this.pruneStopping();
+		const logs = readRunnerDuties(this.deps.env).map((runner) => ({
+			runner,
+			path: runnerLogPath(this.deps.env, runner),
+		}));
+		const owners = (this.deps.runnerLogOwners ?? runnerLogOwners)(
+			logs.map(({ path }) => path),
+		);
+		const now = this.now();
+		for (const { runner, path } of logs)
+			this.predecessors.reconcile(runner, now, owners?.get(path) ?? [], {
+				adopt: false,
+			});
+	}
+
 	/** Stops every dispatcher this supervisor runs; called when the supervisor exits. */
 	stop(): void {
 		for (const [key, entry] of [...this.running]) {

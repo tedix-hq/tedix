@@ -43,11 +43,12 @@ export class RunnerPredecessors {
 
 	constructor(private readonly deps: PredecessorDeps) {}
 
-	/** Adopt a current runner or wait for confirmed predecessors to exit. */
+	/** Adopt a current runner when allowed, or wait for confirmed predecessors to exit. */
 	reconcile(
 		runner: RunnerDuty,
 		now: number,
 		logPids: number[],
+		{ adopt = true } = {},
 	): Reconciliation | undefined {
 		const {
 			env,
@@ -89,6 +90,7 @@ export class RunnerPredecessors {
 		if (verified) {
 			const directory = join(configDir(env), "dispatchers", key);
 			if (
+				adopt &&
 				!retained.stopRequestedAt &&
 				!pending &&
 				(predecessors.size === 0 ||

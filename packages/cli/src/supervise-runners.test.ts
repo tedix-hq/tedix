@@ -34,6 +34,7 @@ import { changeRunner, listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
 import { SuperviseDuties } from "./supervise-duties";
 import { MachineToolsDuty } from "./supervise-machine-tools";
+import { readRunnersPause, runnersPausePath } from "./runners-pause";
 import {
 	readRunnerChildRecord,
 	readRunnerDuties,
@@ -394,6 +395,63 @@ describe("running the dispatchers", () => {
 		}
 	}, 60_000);
 
+	test("a saved pause stops a live dispatcher left by the previous supervisor", async () => {
+		const duty = runner({ repo: config });
+		writeDuties(duty);
+		// Keep the real dispatcher local while it waits for the executor lock.
+		const lock = beginFileLock(
+			join(config, "dispatchers", runnerKey(duty), "lock"),
+		);
+		const previous = new RunnerDuties({
+			env,
+			program: () => [process.execPath, [join(import.meta.dir, "index.ts")]],
+			spawn: spawnAtOwnPriority,
+			log: () => {},
+		});
+		const spawn = vi.fn(() => {
+			throw new Error("a paused supervisor must not start a runner");
+		});
+		const signalRunner = vi.fn((pid: number, signal: NodeJS.Signals) => {
+			process.kill(pid, signal);
+		});
+		const replacement = new SuperviseDuties({
+			runners: new RunnerDuties({ env, spawn, signalRunner, log: () => {} }),
+			readInstalled: async () => undefined,
+			canRestart: () => false,
+			restart: () => false,
+			appGone: () => false,
+			paused: () => Boolean(readRunnersPause(config)),
+			log: () => {},
+		});
+		const deadline = Date.now() + 50_000;
+		const until = async (done: () => boolean) => {
+			while (!done() && Date.now() < deadline) await sleep(10);
+		};
+		try {
+			previous.tick();
+			const pid = previous.status()[0]?.pid;
+			if (pid == null || pid <= 1) throw new Error("dispatcher did not start");
+			const log = runnerLogPath(env, duty);
+			const waiting = () =>
+				readFileSync(log, "utf8").includes(
+					`Dispatcher waiting for ${process.pid} to finish draining`,
+				);
+			await until(waiting);
+			expect(waiting()).toBe(true);
+			writeFileSync(runnersPausePath(config), new Date().toISOString());
+			await replacement.check();
+			expect(signalRunner.mock.calls).toEqual([[pid, "SIGTERM"]]);
+			await until(() => previous.status().length === 0);
+			expect(previous.status()).toEqual([]);
+			await replacement.check();
+			await sleep(0);
+			expect(spawn).not.toHaveBeenCalled();
+		} finally {
+			previous.stop();
+			lock.release();
+		}
+	}, 60_000);
+
 	test("backs off repeated exits and reports the restart countdown alongside disabled runners", () => {
 		const f = setup();
 		const active = runner();
@@ -487,6 +545,11 @@ describe("running the dispatchers", () => {
 			join(config, "dispatchers", runnerKey(duty), "lock"),
 		);
 		try {
+			const paused = setup();
+			paused.duties.pause();
+			expect(paused.signals).toEqual([[process.pid, "SIGTERM"]]);
+			expect(paused.duties.status()).toEqual([]);
+
 			f.duties.tick();
 			expect(f.duties.status()).toHaveLength(1);
 		} finally {
@@ -603,7 +666,7 @@ describe("running the dispatchers", () => {
 			expect(f.spawned).toHaveLength(0);
 			expect(f.duties.status()).toEqual([]);
 			expect(readDutyStatuses(env)[0]?.state).toBe("unknown");
-			f.duties.stop();
+			f.duties.pause();
 			expect(f.signals).toEqual([]);
 		}
 	});

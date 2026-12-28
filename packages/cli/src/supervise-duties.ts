@@ -100,26 +100,23 @@ export class SuperviseDuties {
 			if (this.halted) return;
 			// Before a restart too, so the next supervisor finds them running.
 			machineTools?.tick(this.installed);
+			// Paused by the person: no runner runs, the read-only machine tools do.
+			const isPaused = paused();
+			if (isPaused && !this.pauseLogged)
+				log("runners: paused by the person; stopping runners");
+			this.pauseLogged = isPaused;
+			if (isPaused) runners?.pause();
 			if (this.restartDeadline !== undefined) this.tryRestart();
 			else if (this.installed && !this.observedUpgrade && !waitsForApp)
 				this.requestRestart();
-			if (this.halted) return;
-			// Paused by the person: no runner runs, the read-only machine tools do.
-			if (paused()) {
-				if (!this.pauseLogged)
-					log("runners: paused by the person; stopping runners");
-				this.pauseLogged = true;
-				runners?.stop();
-				return;
-			}
-			this.pauseLogged = false;
+			if (this.halted || isPaused) return;
 			this.policyRefresh ??= runners
 				?.refreshPolicies()
 				.catch((error) =>
 					log(`runners: policy refresh failed: ${String(error).slice(0, 200)}`),
 				)
 				.then(() => {
-					if (!this.halted) runners.tick(this.installed);
+					if (!this.halted && !paused()) runners.tick(this.installed);
 				})
 				.finally(() => {
 					this.policyRefresh = undefined;
