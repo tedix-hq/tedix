@@ -1,20 +1,28 @@
 import * as z from "zod";
 
-// Automatic turns use the IDs from workspace-chat-schedules and workspace-run-reports.
-const chatTurnId = z.union([
-	z.uuid(),
-	z.templateLiteral([
-		"chat-schedule:",
-		z.uuid(),
-		":",
-		z.string().regex(/^[0-9]{13}$/),
-	]),
-	z.templateLiteral([
-		z.enum(["review", "checkout", "command-investigation", "command-file"]),
-		"-reply:",
-		z.uuid(),
-	]),
-]);
+const UUID = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+/**
+ * Every id a workspace gives to a turn it starts. A person's message has a
+ * plain UUID. Automatic turns are named in workspace-chat-schedules,
+ * workspace-run-reports, workspace-investigation-offers and
+ * workspace-conversation-work-reports. A command follow-up is named after the
+ * turn that started the command, which can itself be an automatic one.
+ */
+const chatTurnId = z
+	.string()
+	.max(500)
+	.regex(
+		new RegExp(
+			`^(?:command-(?:investigation|file|summary)-reply:)*(?:${[
+				UUID,
+				`chat-schedule:${UUID}:[0-9]{13}`,
+				`(?:review|checkout|investigation-offer)-reply:${UUID}`,
+				`agent-run-ended:(?:evt_machine_command_)?${UUID}`,
+				`work-report:${UUID}:[0-9]{16}:${UUID}`,
+			].join("|")})$`,
+		),
+		"Give a chat turn's id as activity shows it",
+	);
 
 export const WorkspaceChatTurnReadInputSchema = z.strictObject({
 	workspaceId: z.uuid().describe("The workspace the chat belongs to."),
