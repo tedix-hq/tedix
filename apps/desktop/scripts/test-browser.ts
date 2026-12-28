@@ -28,7 +28,15 @@ import {
 	desktopBrowser,
 	desktopBrowserAvailable,
 } from "../../../packages/cli/src/machine-browser";
+import { browserTabViews } from "../src/browser-surface";
 import { startDesktopBrowser } from "../src/desktop-browser";
+import { registerDesktopIpc } from "../src/desktop-ipc";
+import {
+	fromLocalPage,
+	localPagePreferences,
+} from "../src/desktop-window-preload";
+import { windowState } from "../src/desktop-window-state";
+import { createDesktopWindows } from "../src/desktop-windows";
 import { computer } from "../src/platform";
 import { machineGrantCovers } from "@tedix/api-contract/schemas/machine-grants";
 
@@ -1108,11 +1116,11 @@ async function test() {
 		saved.webContents.executeJavaScript(
 			`document.querySelector("#${id}").click()`,
 		);
-	await waitFor(() =>
+	const canOfferSaved = () =>
 		saved.webContents.executeJavaScript(
 			'document.querySelector("#offer").checkVisibility()',
-		),
-	);
+		);
+	await waitFor(canOfferSaved);
 	remember = true;
 	await pressSaved("offer");
 	await waitFor(async () => (await list()).length === 1);
@@ -1125,33 +1133,146 @@ async function test() {
 	assert.deepEqual(browserPermissions.list("another person"), []);
 	await pressSaved("stop");
 	await waitFor(async () => !(await list()).length);
+	await evaluate('document.querySelector("#chat").remove()');
+	await waitFor(async () => !(await canOfferSaved()));
+	await openChat("b");
+	await waitFor(canOfferSaved);
+	const laterChat = ["tester", "studio", "b".repeat(64)] as const;
 	const prompts = asked.length;
 	await pressSaved("offer");
-	await waitFor(async () => (await list()).length === 1);
+	await waitFor(async () => (await list(...laterChat)).length === 1);
 	assert.equal(asked.length, prompts);
-	const active = (await list())[0].tab;
-	const view = await call({ action: "snapshot", tab: active });
+	const active = (await list(...laterChat))[0].tab;
+	const view = await call({ action: "snapshot", tab: active }, ...laterChat);
 	assert.match(view, /first.fixture.invalid/);
 	assert.match(
-		await call({
-			action: "click",
-			tab: active,
-			target: JSON.parse(view).controls[0].target,
-		}),
+		await call(
+			{
+				action: "click",
+				tab: active,
+				target: JSON.parse(view).controls[0].target,
+			},
+			...laterChat,
+		),
 		/reading and scrolling only/,
 	);
 	await pageIn(saved).executeJavaScript(
 		'document.querySelector("input[type=password]").focus()',
 	);
-	assert.match(await call({ action: "snapshot", tab: active }), /Access ended/);
-	assert.deepEqual(await list(), []);
+	assert.match(
+		await call({ action: "snapshot", tab: active }, ...laterChat),
+		/Access ended/,
+	);
+	assert.deepEqual(await list(...laterChat), []);
 	await pageIn(saved).executeJavaScript("document.activeElement.blur()");
 	await pressSaved("offer");
-	await waitFor(async () => (await list()).length === 1);
-	const reopened = (await list())[0].tab;
-	browserPermissions.remove(owner, grant.id);
-	assert.deepEqual(await list(), []);
-	await assert.rejects(call({ action: "snapshot", tab: reopened }));
+	await waitFor(async () => (await list(...laterChat)).length === 1);
+	const reopened = (await list(...laterChat))[0].tab;
+	await saved.webContents.executeJavaScript(
+		`document.querySelector('a[href$="/float"]').click()`,
+	);
+	await waitFor(() => !saved.docked() && saved.isVisible());
+	const floating = BaseWindow.getAllWindows().find(
+		(window) => browserTabViews(window)?.[0]?.webContents === saved.webContents,
+	);
+	assert(floating);
+	Object.assign(windowState, state);
+	const root = homedir();
+	const account = {
+		state: "in" as const,
+		name: "Fixture",
+		email: "",
+		waiting: false,
+	};
+	const idle = async () => {};
+	const windows = createDesktopWindows({
+		root,
+		localPage: localPagePreferences(root),
+		getAppSignIn: () => account,
+		refresh: idle,
+		refreshSetupAndResume: idle,
+		readAppSignIn: idle,
+		updates: {},
+	} as Parameters<typeof createDesktopWindows>[0]);
+	registerDesktopIpc({
+		root,
+		windows: { ...windows, fromLocalPage },
+		panel: {
+			state: () => ({
+				status: { runners: [] },
+				setup: { app: account },
+				app: {},
+			}),
+		},
+		runners: {},
+	} as unknown as Parameters<typeof registerDesktopIpc>[0]);
+	// The system can withhold native window focus while the test Mac is locked.
+	const getFocusedWindow = BaseWindow.getFocusedWindow;
+	BaseWindow.getFocusedWindow = () => floating;
+	try {
+		windows.openSettings();
+	} finally {
+		BaseWindow.getFocusedWindow = getFocusedWindow;
+	}
+	const settings = windowState.localSettings;
+	assert(
+		settings,
+		"Settings opened in its own window while the tab was floating",
+	);
+	const settingsPage = (code: string) =>
+		settings.webContents.executeJavaScript(code);
+	await waitFor(() =>
+		settingsPage('!!document.querySelector("main .setting")'),
+	);
+	await settingsPage(`[...document.querySelectorAll("nav button")]
+		.find((button) => button.textContent.trim() === "This Mac").click()`);
+	assert.match(
+		await settingsPage('document.querySelector("main").innerText'),
+		/Browser permissions/,
+	);
+	await settingsPage(`{
+		const search = document.querySelector("input[type=search]");
+		search.value = "Browser permissions";
+		search.dispatchEvent(new Event("input"));
+	}`);
+	const remove =
+		"document.querySelector('button[aria-label^=\"Remove Iris\"]')";
+	await waitFor(() => settingsPage(`!!${remove} && !${remove}.disabled`));
+	assert.match(
+		await settingsPage('document.querySelector("main").innerText'),
+		/https:\/\/first\.fixture\.invalid/,
+	);
+	assert.equal((await list(...laterChat))[0].tab, reopened);
+	await settingsPage(`${remove}.click()`);
+	await waitFor(() =>
+		settingsPage(
+			'document.querySelector("main").innerText.includes("No saved sites on this Mac.")',
+		),
+	);
+	assert.deepEqual(browserPermissions.list(owner), []);
+	assert.deepEqual(await list(...laterChat), []);
+	await assert.rejects(
+		call({ action: "snapshot", tab: reopened }, ...laterChat),
+	);
+	await waitFor(() =>
+		saved.webContents.executeJavaScript(
+			'document.querySelector("#status").textContent.includes("Permission removed")',
+		),
+	);
+	await settingsPage('document.querySelector("header button").click()');
+	await waitFor(() => settings.isDestroyed());
+	await saved.webContents.executeJavaScript(
+		`document.querySelector('a[href$="/dock"]').click()`,
+	);
+	await waitFor(() => saved.docked());
+	const promptsAfterRemoval = asked.length;
+	const previousAllow = allow;
+	allow = false;
+	await pressSaved("offer");
+	await waitFor(() => asked.length === promptsAfterRemoval + 1);
+	assert.match(asked.at(-1)!, /Iris.*first\.fixture\.invalid/);
+	assert.deepEqual(await list(...laterChat), []);
+	allow = previousAllow;
 	await evaluate('document.querySelector("#chat").remove()');
 	await clickProfile("private");
 	await waitFor(() =>

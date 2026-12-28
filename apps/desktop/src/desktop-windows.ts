@@ -3,6 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	app,
+	BaseWindow,
 	BrowserWindow,
 	type WebPreferences,
 	WebContentsView,
@@ -174,7 +175,8 @@ export function createDesktopWindows({
 	 */
 	function openSettings(section?: "this-mac" | "coding-tools"): void {
 		const main = windowState.mainWindow;
-		const focused = BrowserWindow.getFocusedWindow();
+		const focused =
+			BaseWindow.getFocusedWindow() ?? BrowserWindow.getFocusedWindow();
 		if (
 			!main ||
 			main.isDestroyed() ||
@@ -242,12 +244,13 @@ export function createDesktopWindows({
 	 * the window's close button bring back the window that was in front;
 	 * opening another window from it does not.
 	 */
-	let returnTo: BrowserWindow | undefined;
+	let returnTo: BaseWindow | undefined;
 	function openLocalSettings(section?: "this-mac" | "coding-tools"): void {
 		const page =
 			section === "coding-tools" ? "account" : (section ?? "general");
 		const open = windowState.localSettings;
-		const focused = BrowserWindow.getFocusedWindow();
+		const focused =
+			BaseWindow.getFocusedWindow() ?? BrowserWindow.getFocusedWindow();
 		if (focused !== open) returnTo = focused ?? undefined;
 		if (open && !open.isDestroyed()) {
 			if (section)

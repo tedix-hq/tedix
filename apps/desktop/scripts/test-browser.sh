@@ -22,6 +22,12 @@ run() {
 	bun build "scripts/$1.ts" --target=node --format=cjs --external electron --outfile="$home/test.cjs"
 	mkdir "$home/out"
 	bun build src/browser-passkeys-preload.ts --target=node --format=cjs --external electron --outfile="$home/out/browser-passkeys-preload.cjs"
+	if [ "$1" = test-browser ]; then
+		cp settings.html "$home/"
+		bun build src/preload.ts --target=node --format=cjs --external electron --outfile="$home/out/preload.cjs"
+		bun build src/local-settings.ts --target=browser --outdir="$home/out"
+		bun build ui.css --target=browser --outdir="$home/out"
+	fi
 	HOME="$home" "$electron" --user-data-dir="$home/data" "${flags[@]}" "$home/test.cjs"
 }
 # On Linux with Weston and weston-screenshooter, run:

@@ -26,6 +26,9 @@ const search = Object.assign(el("input", "search"), {
 });
 const progress = el("div", "panel-progress");
 let state: PanelState | undefined;
+let permissions: Awaited<ReturnType<PanelApi["browserPermissions"]>> = [];
+let updatingPermissions = false;
+let permissionError = false;
 let advancedOpen = false;
 let current: SectionId =
 	SECTIONS.find(([id]) => `#${id}` === location.hash)?.[0] ?? "general";
@@ -39,6 +42,64 @@ function row({ title, note, control }: Setting): HTMLElement {
 		el("div", "", el("div", "title", title), note && el("small", "", note)),
 		el("div", "control", ...control),
 	);
+}
+
+async function updatePermissions(removeId?: string): Promise<void> {
+	if (updatingPermissions) return;
+	updatingPermissions = true;
+	permissionError = false;
+	if (!removeId) permissions = [];
+	draw();
+	try {
+		permissions = await tedixShell.browserPermissions(removeId);
+	} catch {
+		permissionError = true;
+	} finally {
+		updatingPermissions = false;
+		draw();
+	}
+}
+
+const permissionsTitle = "Browser permissions";
+function browserPermissionSettings(): Setting[] {
+	return [
+		{
+			section: "this-mac",
+			title: permissionsTitle,
+			note: permissionError
+				? "Couldn’t update saved permissions. Try again."
+				: updatingPermissions
+					? "Checking saved sites…"
+					: permissions.length
+						? undefined
+						: "No saved sites on this Mac.",
+			control: permissionError
+				? [
+						button("Retry", "plain", () => updatePermissions(), false, {
+							key: "browser-permissions-retry",
+						}),
+					]
+				: [],
+		},
+		...permissions.map(({ id, name, origin }): Setting => ({
+			section: "this-mac",
+			title: name,
+			note: origin,
+			searchTerms: permissionsTitle,
+			control: [
+				Object.assign(
+					button(
+						"Remove",
+						"plain",
+						() => updatePermissions(id),
+						updatingPermissions,
+						{ key: `remove-permission-${id}` },
+					),
+					{ ariaLabel: `Remove ${name}’s access to ${origin}` },
+				),
+			],
+		})),
+	];
 }
 
 search.setAttribute("aria-keyshortcuts", "/");
@@ -75,10 +136,13 @@ function draw(): void {
 		main.replaceChildren(header, progress);
 		return;
 	}
-	const all = settingsFor(state, tedixShell);
+	const all = [
+		...settingsFor(state, tedixShell),
+		...browserPermissionSettings(),
+	];
 	const shown = query
-		? all.filter(({ title, note, section }) =>
-				[title, note, SECTIONS.find(([id]) => id === section)![1]]
+		? all.filter(({ title, note, section, searchTerms }) =>
+				[title, note, SECTIONS.find(([id]) => id === section)![1], searchTerms]
 					.join(" ")
 					.toLowerCase()
 					.includes(query),
@@ -143,7 +207,8 @@ document.addEventListener("keydown", (event) => {
 	else close();
 });
 onButtonsChange(draw);
-draw();
+window.addEventListener("focus", () => void updatePermissions());
+void updatePermissions();
 startPanel(tedixShell, progress, (next) => {
 	state = next;
 	draw();

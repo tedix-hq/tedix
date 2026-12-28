@@ -14,6 +14,7 @@ export interface Setting {
 	title: string;
 	/** One line under the title: the current value, or why it is unavailable. */
 	note?: string;
+	searchTerms?: string;
 	control: Child[];
 }
 
