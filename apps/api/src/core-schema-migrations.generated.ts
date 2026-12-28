@@ -215,4 +215,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261227225112_memory-fact-vectors",
 	"20261227231720_memory-audience-date-indexes",
 	"20261228014123_provider-execution-transport-check",
+	"20261228022829_drop-duplicate-unique-indexes",
 ];

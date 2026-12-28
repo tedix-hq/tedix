@@ -744,7 +744,6 @@ export const apiKeys = pgTable(
 		index("idx_api_key_org").on(t.organizationId),
 		index("idx_api_key_status").on(t.status),
 		index("idx_api_key_env").on(t.environment),
-		index("idx_api_key_hash").on(t.keyHash),
 		foreignKey({
 			name: "api_keys_organization_id_organizations_id_fk",
 			columns: [t.organizationId],
@@ -7397,7 +7396,6 @@ export const mcpTasks = pgTable(
 		expiresAt: text("expires_at"),
 	},
 	(t) => [
-		index("idx_mcp_tasks_task_id").on(t.taskId),
 		index("idx_mcp_tasks_org_app_status").on(t.orgId, t.appId, t.status),
 		index("idx_mcp_tasks_org_subject_user").on(t.orgId, t.subjectUserId),
 		index("idx_mcp_tasks_expires_at").on(t.expiresAt),
@@ -10305,10 +10303,6 @@ export const runtimeSubmissionAttempts = pgTable(
 		completedAt: text("completed_at"),
 	},
 	(t) => [
-		index("idx_runtime_submission_attempts_submission").on(
-			t.submissionId,
-			t.attemptNo,
-		),
 		uniqueIndex("uniq_runtime_submission_attempts_no").on(
 			t.submissionId,
 			t.attemptNo,
@@ -13114,7 +13108,6 @@ export const tedis = pgTable(
 		uniqueIndex("uniq_tedi_object_name").on(
 			sql`COALESCE(isolate_agent_id, slug)`,
 		),
-		index("idx_tedis_slug").on(t.slug),
 		index("tedis_descope_user_id_idx").on(t.descopeUserId),
 		uniqueIndex("tedis_body_generation_token_hash_idx").on(
 			t.bodyGenerationTokenHash,
@@ -13880,7 +13873,6 @@ export const users = pgTable(
 	},
 	(t) => [
 		uniqueIndex("uniq_users_email").on(t.email),
-		index("idx_users_email").on(t.email),
 		index("idx_users_last_login").on(t.lastLoginAt),
 	],
 );

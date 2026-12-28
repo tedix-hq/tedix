@@ -150,7 +150,6 @@ export const appCatalog = catalogSchema.table(
 	(t) => [
 		index("app_catalog_name_idx").on(t.name),
 		index("app_catalog_vendor_key_idx").on(t.vendorKey),
-		index("app_catalog_slug_idx").on(t.slug),
 		index("app_catalog_connector_type_idx").on(t.connectorType),
 		index("app_catalog_category_idx").on(t.category),
 		index("app_catalog_distribution_channel_idx").on(t.distributionChannel),
@@ -207,8 +206,6 @@ export const organizations = pgTable(
 	},
 	(t) => [
 		uniqueIndex("organizations_slug_unique").on(t.slug),
-		index("idx_org_slug").on(t.slug),
-		index("idx_org_descope").on(t.descopeTenantId),
 		index("organizations_type_idx").on(t.type),
 		uniqueIndex("organizations_descope_tenant_id_unique")
 			.on(t.descopeTenantId)
@@ -326,7 +323,6 @@ export const apps = pgTable(
 	(t) => [
 		uniqueIndex("uniq_app_org_slug").on(t.organizationId, t.slug),
 		index("idx_app_slug").on(t.slug),
-		index("idx_app_domain").on(t.customMcpDomain),
 		index("idx_app_primary_domain").on(t.primaryDomain),
 		index("idx_app_discovery").on(t.discoveryStatus),
 		index("idx_app_visibility").on(t.visibility),

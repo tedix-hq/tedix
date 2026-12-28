@@ -1,0 +1,212 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "9215a9b9-d270-4e59-984e-f69bac21600e",
+	"prevIds": ["0efac092-8660-42fd-9d34-58abb7596c85"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": ["index", "public", "api_keys", "idx_api_key_hash"],
+			"writes": [
+				"s|idx|public.idx_api_key_hash",
+				"n|idx|public.idx_api_key_hash",
+				"e|idx|public.idx_api_key_hash",
+				"n|rel|public.idx_api_key_hash"
+			],
+			"reads": [
+				"e|tbl|public.api_keys",
+				"n|sch|public",
+				"e|col|public.api_keys.key_hash"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"catalog",
+				"app_catalog",
+				"app_catalog_slug_idx"
+			],
+			"writes": [
+				"s|idx|catalog.app_catalog_slug_idx",
+				"n|idx|catalog.app_catalog_slug_idx",
+				"e|idx|catalog.app_catalog_slug_idx",
+				"n|rel|catalog.app_catalog_slug_idx"
+			],
+			"reads": [
+				"e|tbl|catalog.app_catalog",
+				"n|sch|catalog",
+				"e|col|catalog.app_catalog.slug"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": ["index", "public", "apps", "idx_app_domain"],
+			"writes": [
+				"s|idx|public.idx_app_domain",
+				"n|idx|public.idx_app_domain",
+				"e|idx|public.idx_app_domain",
+				"n|rel|public.idx_app_domain"
+			],
+			"reads": [
+				"e|tbl|public.apps",
+				"n|sch|public",
+				"e|col|public.apps.custom_mcp_domain"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"mcp_tasks",
+				"idx_mcp_tasks_task_id"
+			],
+			"writes": [
+				"s|idx|public.idx_mcp_tasks_task_id",
+				"n|idx|public.idx_mcp_tasks_task_id",
+				"e|idx|public.idx_mcp_tasks_task_id",
+				"n|rel|public.idx_mcp_tasks_task_id"
+			],
+			"reads": [
+				"e|tbl|public.mcp_tasks",
+				"n|sch|public",
+				"e|col|public.mcp_tasks.task_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": ["index", "public", "organizations", "idx_org_slug"],
+			"writes": [
+				"s|idx|public.idx_org_slug",
+				"n|idx|public.idx_org_slug",
+				"e|idx|public.idx_org_slug",
+				"n|rel|public.idx_org_slug"
+			],
+			"reads": [
+				"e|tbl|public.organizations",
+				"n|sch|public",
+				"e|col|public.organizations.slug"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"organizations",
+				"idx_org_descope"
+			],
+			"writes": [
+				"s|idx|public.idx_org_descope",
+				"n|idx|public.idx_org_descope",
+				"e|idx|public.idx_org_descope",
+				"n|rel|public.idx_org_descope"
+			],
+			"reads": [
+				"e|tbl|public.organizations",
+				"n|sch|public",
+				"e|col|public.organizations.descope_tenant_id"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"runtime_submission_attempts",
+				"idx_runtime_submission_attempts_submission"
+			],
+			"writes": [
+				"s|idx|public.idx_runtime_submission_attempts_submission",
+				"n|idx|public.idx_runtime_submission_attempts_submission",
+				"e|idx|public.idx_runtime_submission_attempts_submission",
+				"n|rel|public.idx_runtime_submission_attempts_submission"
+			],
+			"reads": [
+				"e|tbl|public.runtime_submission_attempts",
+				"n|sch|public",
+				"e|col|public.runtime_submission_attempts.submission_id",
+				"e|col|public.runtime_submission_attempts.attempt_no"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": ["index", "public", "tedis", "idx_tedis_slug"],
+			"writes": [
+				"s|idx|public.idx_tedis_slug",
+				"n|idx|public.idx_tedis_slug",
+				"e|idx|public.idx_tedis_slug",
+				"n|rel|public.idx_tedis_slug"
+			],
+			"reads": [
+				"e|tbl|public.tedis",
+				"n|sch|public",
+				"e|col|public.tedis.slug"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "drop_index",
+			"statementTarget": ["index", "public", "users", "idx_users_email"],
+			"writes": [
+				"s|idx|public.idx_users_email",
+				"n|idx|public.idx_users_email",
+				"e|idx|public.idx_users_email",
+				"n|rel|public.idx_users_email"
+			],
+			"reads": [
+				"e|tbl|public.users",
+				"n|sch|public",
+				"e|col|public.users.email"
+			],
+			"sharedWrites": []
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_api_key_hash\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"catalog\",\"app_catalog_slug_idx\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_app_domain\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_mcp_tasks_task_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_org_slug\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_org_descope\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_runtime_submission_attempts_submission\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_tedis_slug\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_users_email\"]"
+		}
+	]
+}
