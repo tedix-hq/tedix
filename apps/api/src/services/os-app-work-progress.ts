@@ -51,15 +51,23 @@ export async function computeWorkProgress(
 ) {
 	const now = Date.now();
 	const readAt = new Date(now).toISOString();
+	const progressRead = readWorkProgress(db, { orgId, projectId, epicId });
 	const [progress, snapshot, active] = await Promise.all([
-		readWorkProgress(db, { orgId, projectId, epicId }),
+		progressRead,
 		readWorkMapSnapshot(db, {
 			orgId,
 			now: readAt,
 			excludeProjectId,
 			preferProjectId: projectId,
 		}),
-		listLiveWorkAttemptHolders(db, { orgId }),
+		// Naming the items keeps the count exact: the org-wide read stops at the
+		// newest 200 live Attempts.
+		progressRead.then((read) =>
+			listLiveWorkAttemptHolders(db, {
+				orgId,
+				workItemIds: read?.openItems.map((item) => item.id) ?? [],
+			}),
+		),
 	]);
 	if (!progress)
 		throw createError(

@@ -7,9 +7,12 @@ import {
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { createApiPostgresFixture } from "../rpc/routers/__tests__/api-postgres";
 import { installDefaultWorkApps } from "./default-work-apps";
+import { computeWorkProgress } from "./os-app-work-progress";
 
 async function fixture(definition = blueprint) {
 	const { db, engine } = await createWorkspaceTestCore(
@@ -162,4 +165,34 @@ it("requires published configuration for a new install but preserves an existing
 			)
 		).rows,
 	).toHaveLength(0);
+});
+
+it("counts an epic's moving item while over 200 newer attempts run elsewhere", async () => {
+	const { db, pg } = await createApiPostgresFixture();
+	const early = "2026-12-01T08:00:00.000Z";
+	const late = "2026-12-01T09:00:00.000Z";
+	for (const statement of [
+		sql`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')`,
+		sql`INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('p1','org','ONE','One',${early}),('p2','org','TWO','Two',${early})`,
+		sql`INSERT INTO work_items(id,org_id,project_id,title,disposition,created_at,admission_spec_revision)
+			SELECT 'other-' || n, 'org', 'p2', 'Other', 'accepted', ${early}, 'test' FROM generate_series(1,201) n
+			UNION ALL SELECT id, 'org', 'p1', 'Item', 'accepted', ${early}, 'test' FROM unnest(ARRAY['moving','idle','outside']) id`,
+		sql`INSERT INTO work_cases(id,org_id,project_id,title,kind,accountable_owner_type,accountable_owner_id,opened_at,created_at,updated_at)
+			VALUES ('epic','org','p1','Epic','delivery','system','tedix',${early},${early},${early})`,
+		sql`INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
+			VALUES ('m1','org','epic','moving',${early}),('m2','org','epic','idle',${early})`,
+		sql`ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard`,
+		sql`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
+			SELECT 'attempt-' || id, id, 'org', 'tedi', 'runner', 'running', 1,
+				CASE WHEN id = 'moving' THEN ${early} ELSE ${late} END, ${late}
+			FROM work_items WHERE id <> 'idle'`,
+	])
+		await pg.execute(statement);
+
+	const { counts } = await computeWorkProgress(db, {
+		orgId: "org",
+		projectId: "p1",
+		epicId: "epic",
+	});
+	expect(counts).toMatchObject({ open: 2, moving: 1 });
 });
