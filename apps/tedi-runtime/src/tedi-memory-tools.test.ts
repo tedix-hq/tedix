@@ -108,6 +108,33 @@ const platformWith = (over: Partial<PlatformClient>) =>
 	);
 }
 
+// A slow earlier read that returns after a newer one leaves the newer copy.
+{
+	const answers: ((value: TediCoreMemory) => void)[] = [];
+	const getPlatform = platformWith({
+		readTediCoreMemory: () =>
+			new Promise<TediCoreMemory>((resolve) => answers.push(resolve)),
+	});
+	const block = (budgetMs: number) =>
+		coreMemoryPromptBlock({
+			trust: "trusted",
+			sessionKey: "agent:main:chat-7",
+			tediId: "tedi-overlap",
+			getPlatform,
+			budgetMs,
+		});
+	await block(5); // A: loses the budget, still in flight.
+	const second = block(60_000); // B
+	await new Promise((resolve) => setImmediate(resolve));
+	answers[1]?.(memory({ people: "Newer." }));
+	assert.match(await second, /Newer\./);
+	answers[0]?.(memory({ people: "Older." }));
+	await new Promise((resolve) => setImmediate(resolve));
+	const later = await block(5);
+	assert.match(later, /Newer\./);
+	assert.doesNotMatch(later, /Older\./);
+}
+
 // The tools pass an edit to the API under the tedi's own id and hand a
 // refusal back as the reason.
 {

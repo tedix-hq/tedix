@@ -31,7 +31,12 @@ export function renderCoreMemoryBlock(memory: TediCoreMemory): string {
 }
 
 /** Cache the source so a failed read still ranks memory for the current turn. */
-const lastMemory = new Map<string, TediCoreMemory>();
+const lastMemory = new Map<
+	string,
+	{ memory: TediCoreMemory; request: number }
+>();
+/** Orders reads by when they were sent: a slow read can return after a later one. */
+let memoryReads = 0;
 
 function renderGuestMemory(memory: TediCoreMemory, query: string): string {
 	const intro =
@@ -82,8 +87,10 @@ export async function coreMemoryPromptBlock(input: {
 		const read = (async () => {
 			const platform = await input.getPlatform();
 			if (!platform) return null;
+			const request = ++memoryReads;
 			const memory = await platform.readTediCoreMemory({ tediId });
-			lastMemory.set(tediId, memory);
+			if (request > (lastMemory.get(tediId)?.request ?? 0))
+				lastMemory.set(tediId, { memory, request });
 			return memory;
 		})();
 		read.catch(() => undefined);
@@ -96,9 +103,9 @@ export async function coreMemoryPromptBlock(input: {
 				);
 			}),
 		]);
-		return render(memory ?? lastMemory.get(tediId));
+		return render(memory ?? lastMemory.get(tediId)?.memory);
 	} catch {
-		return render(lastMemory.get(tediId));
+		return render(lastMemory.get(tediId)?.memory);
 	} finally {
 		clearTimeout(timer);
 	}
