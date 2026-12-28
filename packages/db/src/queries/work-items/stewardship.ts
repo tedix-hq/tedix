@@ -1,3 +1,4 @@
+import { anyIds } from "../../core-store/pg-sql";
 import { organizations } from "../../schema-pg/tables/access";
 import { tedis } from "../../schema-pg/tables/tedis";
 import { projects, workItems } from "../../schema-pg/tables/work";
@@ -111,44 +112,47 @@ export async function resolveDecisionSteward(
 					.limit(1)
 			: [];
 	const projectId = params.projectId ?? work?.projectId ?? null;
-	const [project] = projectId
-		? await db
-				.select({ leadTediId: projects.leadTediId })
-				.from(projects)
-				.where(
-					and(eq(projects.orgId, params.orgId), eq(projects.id, projectId)),
-				)
-				.limit(1)
-		: [];
+	const [project] =
+		projectId && policy.useProjectLead
+			? await db
+					.select({ leadTediId: projects.leadTediId })
+					.from(projects)
+					.where(
+						and(eq(projects.orgId, params.orgId), eq(projects.id, projectId)),
+					)
+					.limit(1)
+			: [];
 	const candidates = [
 		projectId ? policy.projectStewards[projectId] : undefined,
-		policy.useProjectLead ? project?.leadTediId : undefined,
+		project?.leadTediId,
 		policy.defaultTediId,
 	].filter((id): id is string => Boolean(id));
-	for (const candidate of candidates) {
-		const [tedi] = await db
-			.select({
-				id: tedis.id,
-				slug: tedis.slug,
-				name: tedis.name,
-				displayName: tedis.displayName,
-			})
-			.from(tedis)
-			.where(
-				and(
-					eq(tedis.id, candidate),
-					eq(tedis.organizationId, params.orgId),
-					eq(tedis.status, "active"),
-					isNull(tedis.retiredAt),
-				),
-			)
-			.limit(1);
-		if (tedi)
-			return {
-				id: tedi.id,
-				slug: tedi.slug,
-				name: tedi.displayName ?? tedi.name,
-			};
-	}
-	return null;
+	if (!candidates.length) return null;
+	const eligible = await db
+		.select({
+			id: tedis.id,
+			slug: tedis.slug,
+			name: tedis.name,
+			displayName: tedis.displayName,
+		})
+		.from(tedis)
+		.where(
+			and(
+				anyIds(tedis.id, [...new Set(candidates)]),
+				eq(tedis.organizationId, params.orgId),
+				eq(tedis.status, "active"),
+				isNull(tedis.retiredAt),
+			),
+		);
+	// The rows come back in any order; the candidates carry the priority.
+	const steward = candidates
+		.map((id) => eligible.find((tedi) => tedi.id === id))
+		.find((tedi) => tedi !== undefined);
+	return steward
+		? {
+				id: steward.id,
+				slug: steward.slug,
+				name: steward.displayName ?? steward.name,
+			}
+		: null;
 }

@@ -12,7 +12,10 @@ const projectId = "44444444-4444-4444-8444-444444444444";
 const now = "2026-10-18T00:00:00.000Z";
 
 async function fixture(policy?: Partial<WorkStewardshipPolicy>) {
-	const { db, engine, close } = await createMigratedPostgres();
+	const queries: string[] = [];
+	const { db, engine, close } = await createMigratedPostgres((query) =>
+		queries.push(query),
+	);
 	onTestFinished(close);
 	const config = policy ? { enabled: true, ...policy } : undefined;
 	await engine.query(
@@ -42,7 +45,7 @@ async function fixture(policy?: Partial<WorkStewardshipPolicy>) {
 			createdAt: now,
 			...input,
 		});
-	return { engine, db, create };
+	return { engine, db, create, queries };
 }
 
 describe("organization Work stewardship on creation", () => {
@@ -152,5 +155,53 @@ describe("the designated steward tedi for an ask", () => {
 		expect(
 			await resolveDecisionSteward(empty.db, { orgId, projectId }),
 		).toBeNull();
+	});
+
+	it("reads no lead when leads are off and looks up every candidate at once", async () => {
+		const reads = (queries: string[], table: string) =>
+			queries.filter((query) => query.includes(`from "${table}"`)).length;
+		const leadless = await fixture({
+			useProjectLead: false,
+			defaultTediId: fallback,
+		});
+		leadless.queries.length = 0;
+		expect(
+			(await resolveDecisionSteward(leadless.db, { orgId, projectId }))?.id,
+		).toBe(fallback);
+		expect(reads(leadless.queries, "projects")).toBe(0);
+		expect(reads(leadless.queries, "tedis")).toBe(1);
+
+		const { engine, db, queries } = await fixture({
+			projectStewards: { [projectId]: area },
+			defaultTediId: area,
+		});
+		await engine.query("UPDATE tedis SET display_name='Lead' WHERE id=$1", [
+			lead,
+		]);
+		queries.length = 0;
+		// The project steward is also the default, and stays ahead of the lead.
+		expect((await resolveDecisionSteward(db, { orgId, projectId }))?.id).toBe(
+			area,
+		);
+		expect(reads(queries, "tedis")).toBe(1);
+		await engine.query("UPDATE tedis SET status='paused' WHERE id=$1", [area]);
+		queries.length = 0;
+		expect(await resolveDecisionSteward(db, { orgId, projectId })).toEqual({
+			id: lead,
+			slug: lead,
+			name: "Lead",
+		});
+		expect(reads(queries, "tedis")).toBe(1);
+		// A tedi of another organization never qualifies.
+		await engine.query("DELETE FROM tedis WHERE id=$1", [area]);
+		await engine.query(
+			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES($1,'other',$1,$1,'active')",
+			[area],
+		);
+		await engine.query("UPDATE tedis SET retired_at=$2 WHERE id=$1", [
+			lead,
+			now,
+		]);
+		expect(await resolveDecisionSteward(db, { orgId, projectId })).toBeNull();
 	});
 });
