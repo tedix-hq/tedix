@@ -66,6 +66,7 @@ async function profileOutput(
 			? welcome?.completed === true
 			: true,
 		getStartedHidden: welcome?.checklistHidden === true,
+		computerStepSkipped: welcome?.computerSkipped === true,
 	};
 }
 
@@ -293,6 +294,7 @@ const completeWelcome = authed.completeWelcome
 				...current,
 				completed: true,
 				...(input.hideChecklist ? { checklistHidden: true } : {}),
+				...(input.skipComputerStep ? { computerSkipped: true } : {}),
 			},
 		});
 		return { completed: true };

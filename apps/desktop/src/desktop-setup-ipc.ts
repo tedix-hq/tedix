@@ -225,7 +225,7 @@ export function registerDesktopSetupIpc({
 					await dialog.showMessageBox(asking, {
 						type: "question",
 						message: `Remove Tedix from ${name}?`,
-						detail: `This signs ${name} out of Tedix and removes the Tedix plugin, so ${name} can’t use Tedix or add your team’s instructions to chats. It also stops ${name} from doing work your team assigns on this ${computer}. ${name} itself, its account and your other settings stay. You can choose Connect again at any time.`,
+						detail: `This signs ${name} out of Tedix and removes the Tedix plugin, so ${name} can’t use Tedix or add your saved instructions to chats. It also stops ${name} from doing assigned work on this ${computer}. ${name} itself, its account and your other settings stay. You can choose Connect again at any time.`,
 						buttons: ["Remove", "Cancel"],
 						defaultId: 1,
 						cancelId: 1,

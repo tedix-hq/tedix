@@ -25,6 +25,10 @@ export const UserProfileSchema = z.object({
 		.boolean()
 		.optional()
 		.describe("True once the human hid the Get started list"),
+	computerStepSkipped: z
+		.boolean()
+		.optional()
+		.describe("True once the human skipped setting up a computer"),
 	revision: z.number().int().min(1),
 	updatedAt: z.string(),
 });
@@ -66,6 +70,12 @@ export const userProfileContract = oc
 						.boolean()
 						.optional()
 						.describe("Also hide the Get started list for this account"),
+					skipComputerStep: z
+						.boolean()
+						.optional()
+						.describe(
+							"Count the optional computer step of Get started as done",
+						),
 				}),
 			)
 			.output(UserWelcomeStateSchema),

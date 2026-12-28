@@ -101,6 +101,11 @@ describe("self-service user profile", () => {
 		});
 		await first.completeWelcome({});
 		await first.completeWelcome({}); // Retrying must leave the welcome complete.
+		await first.completeWelcome({ skipComputerStep: true });
+		await expect(first.getMine({})).resolves.toMatchObject({
+			computerStepSkipped: true,
+			getStartedHidden: false,
+		});
 		const anotherOrganization = createRouterClient(userProfileContractRouter, {
 			context: { ...context, organizationId: "org-2" },
 		});

@@ -16,7 +16,7 @@ export function AgentInstallPage() {
 			description={
 				kind === "other"
 					? "Connect Tedix to your coding tools from a terminal."
-					: `Choose which apps Tedix can use on your ${computer} to do work for your team.`
+					: `Choose which apps Tedix can use on your ${computer} to do work.`
 			}
 		>
 			{kind === "other" ? (

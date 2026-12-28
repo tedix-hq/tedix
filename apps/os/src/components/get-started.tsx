@@ -33,6 +33,9 @@ interface GetStartedStep {
 	to: string;
 	search?: Record<string, unknown>;
 	done: boolean;
+	/** The person may skip it; a skipped step counts as done. */
+	optional?: boolean;
+	skipped?: boolean;
 }
 
 /**
@@ -95,6 +98,9 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 		(canInvite && members.isPending)
 	)
 		return null;
+	const hasComputer = (computers.data?.data.length ?? 0) > 0;
+	const computerSkipped =
+		!hasComputer && profile.data?.computerStepSkipped === true;
 	const steps: GetStartedStep[] = [
 		{
 			id: "question",
@@ -134,11 +140,13 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 			: []),
 		{
 			id: "computer",
-			title: "Set up this computer",
+			title: "Set up this computer (optional)",
 			description:
-				"Choose which apps can do work for your team on this computer.",
+				"Choose which apps can do work on this computer. Skip this if you use none of them.",
 			to: "/install",
-			done: (computers.data?.data.length ?? 0) > 0,
+			done: hasComputer || computerSkipped,
+			optional: true,
+			skipped: computerSkipped,
 		},
 	];
 	return steps.every((step) => step.done) ? null : steps;
@@ -149,7 +157,7 @@ export const OpenGetStartedContext = createContext<(() => void) | null>(null);
 export function useFirstStep() {
 	const open = useContext(OpenGetStartedContext);
 	const steps = useGetStartedSteps();
-	return steps?.every((step) => !step.done) ? open : null;
+	return steps?.every((step) => !step.done || step.skipped) ? open : null;
 }
 
 /** The sidebar entry that reopens the list until every step is done. */
@@ -187,6 +195,15 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 			onClose();
 		},
 	});
+	const skip = useMutation({
+		mutationFn: () =>
+			osApi.userProfile.completeWelcome({ skipComputerStep: true }),
+		onSuccess: () => {
+			queryClient.setQueryData(userProfileQueryOptions().queryKey, (profile) =>
+				profile ? { ...profile, computerStepSkipped: true } : profile,
+			);
+		},
+	});
 	// Reopening continues at the first step that still needs action.
 	const next = steps?.find((step) => !step.done);
 	return (
@@ -202,16 +219,16 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 				</DialogHeader>
 				<ul className="m-0 grid list-none gap-1 p-0">
 					{steps?.map((step) => (
-						<li key={step.id}>
+						<li className="flex items-center gap-2" key={step.id}>
 							<OsRouterLink
-								className="flex items-start gap-3 rounded-md px-2 py-2 text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
+								className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2 text-kumo-default no-underline hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus"
 								onClick={onClose}
 								to={step.to}
 								search={step.search}
 							>
 								{step.done ? (
 									<CheckCircle
-										aria-label="Done"
+										aria-label={step.skipped ? "Skipped" : "Done"}
 										className="mt-0.5 shrink-0 text-kumo-success"
 										size={18}
 										weight="fill"
@@ -232,9 +249,24 @@ export function GetStartedChecklist({ onClose }: { onClose: () => void }) {
 									</Text>
 								</span>
 							</OsRouterLink>
+							{step.optional && !step.done ? (
+								<Button
+									aria-label={`Skip: ${step.title}`}
+									disabled={skip.isPending}
+									onClick={() => skip.mutate()}
+									variant="ghost"
+								>
+									Skip
+								</Button>
+							) : null}
 						</li>
 					))}
 				</ul>
+				{skip.isError ? (
+					<p role="alert">
+						The step was not skipped. Check your connection and try again.
+					</p>
+				) : null}
 				{hide.isError ? (
 					<p role="alert">
 						The list was not hidden. Check your connection and try again.

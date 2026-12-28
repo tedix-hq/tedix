@@ -3,13 +3,17 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-const { getConnectionsOverview, getUserConnections, recentChats } = vi.hoisted(
-	() => ({
-		getConnectionsOverview: vi.fn(),
-		getUserConnections: vi.fn(),
-		recentChats: vi.fn(),
-	}),
-);
+const {
+	completeWelcome,
+	getConnectionsOverview,
+	getUserConnections,
+	recentChats,
+} = vi.hoisted(() => ({
+	completeWelcome: vi.fn(async () => ({ completed: true })),
+	getConnectionsOverview: vi.fn(),
+	getUserConnections: vi.fn(),
+	recentChats: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -17,7 +21,10 @@ vi.mock("@/lib/api", () => ({
 		members: { listMembers: async () => ({ data: [] }) },
 		workspaceUnread: { recentChats },
 		osWorkspaces: { workspaces: { list: async () => ({ items: [] }) } },
-		userProfile: { getMine: async () => ({ welcomeCompleted: true }) },
+		userProfile: {
+			completeWelcome,
+			getMine: async () => ({ welcomeCompleted: true }),
+		},
 		userSettings: {
 			getContext: async () => ({
 				organization: { id: "org-1", type: "personal" },
@@ -155,3 +162,36 @@ it.each([
 		}
 	},
 );
+
+it("lets the person skip the computer step and counts it as done", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<SidebarProvider>
+						<GetStartedEntry onOpen={() => {}} />
+					</SidebarProvider>
+					<GetStartedChecklist onClose={() => {}} />
+				</QueryClientProvider>,
+			);
+		});
+		const skip = () =>
+			document.querySelector<HTMLButtonElement>('[aria-label^="Skip:"]');
+		await vi.waitFor(() => expect(skip()).not.toBeNull());
+		await act(async () => skip()?.click());
+		await vi.waitFor(() =>
+			expect(stepMark("Set up this computer")).toBe("Skipped"),
+		);
+		expect(completeWelcome).toHaveBeenCalledWith({ skipComputerStep: true });
+		expect(host.textContent).toContain("1 of 4");
+		expect(skip()).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});

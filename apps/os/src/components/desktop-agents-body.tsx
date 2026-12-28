@@ -127,8 +127,8 @@ export function AgentsBody({
 		<>
 			<p className="type-tedix-body text-kumo-subtle">
 				Choose which apps Tedix can use on this {computer}. Once approved, they
-				can automatically start work your team assigns. Connect lets you use
-				Tedix inside an app.
+				can automatically start assigned work. Connect lets you use Tedix inside
+				an app.
 			</p>
 			{Boolean(organizations?.length) && (
 				<PanelGroup>
