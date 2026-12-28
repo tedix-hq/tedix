@@ -22,7 +22,6 @@ import type {
 import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
-import { tenantStoreDefinition } from "@tedix/db/tenant-store/store";
 import type {
 	ChangeRecord,
 	MemoryRevision,
@@ -52,7 +51,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 	protected readonly svc: WorkspaceServices;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
-		super(ctx, env, tenantStoreDefinition);
+		super(ctx, env, env.WORKSPACE);
 		this.svc = wireWorkspaceDo(ctx, env, {
 			db: this.db as TenantStoreDb,
 			bindScope: this.bindScope.bind(this),
@@ -111,6 +110,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			objectId: this.ctx.id.toString(),
 			...readWorkspaceSchemaVersion(this.svc.store),
 			withheldTitles: countWithheldTitles(this.svc.store),
+			servesItsStoredOwner: this.servesItsStoredOwner(),
 		};
 	}
 

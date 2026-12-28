@@ -97,12 +97,11 @@ describe("TenantStore", () => {
 		expect(await failure(() => named.describe(b))).toContain(
 			"TenantStore scope does not match this object",
 		);
-		// Without a name, the stored identity is the guard.
+		// An object that no workspace names serves none of them.
 		const unnamed = bindings.TENANT_STORE.get(
 			bindings.TENANT_STORE.newUniqueId(),
 		);
-		await unnamed.describe(a);
-		expect(await failure(() => unnamed.describe(b))).toContain(
+		expect(await failure(() => unnamed.describe(a))).toContain(
 			"TenantStore scope does not match this object",
 		);
 		expect(

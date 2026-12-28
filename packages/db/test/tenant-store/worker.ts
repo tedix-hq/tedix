@@ -5,13 +5,22 @@
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { tenantStoreMigrations } from "../../src/tenant-store/migrations";
 import {
-	TenantStore,
+	TenantStore as BaseTenantStore,
 	type TenantStoreDefinition,
 	type TenantStoreImportBatch,
 } from "../../src/tenant-store/store";
 import type { TenantScope } from "../../src/tenant-scope";
 
-export { TenantStore };
+interface FixtureEnv {
+	TENANT_STORE: DurableObjectNamespace;
+	TENANT_STORE_FIXTURE: DurableObjectNamespace;
+}
+
+export class TenantStore extends BaseTenantStore<FixtureEnv> {
+	constructor(ctx: DurableObjectState, env: FixtureEnv) {
+		super(ctx, env, env.TENANT_STORE);
+	}
+}
 
 const fixtureNotes = sqliteTable("fixture_notes", {
 	id: text("id").primaryKey(),
@@ -31,9 +40,9 @@ const fixtureDefinition: TenantStoreDefinition = {
 	importTables: { fixture_notes: fixtureNotes },
 };
 
-export class TenantStoreFixture extends TenantStore {
-	constructor(ctx: DurableObjectState, env: unknown) {
-		super(ctx, env, fixtureDefinition);
+export class TenantStoreFixture extends BaseTenantStore<FixtureEnv> {
+	constructor(ctx: DurableObjectState, env: FixtureEnv) {
+		super(ctx, env, env.TENANT_STORE_FIXTURE, fixtureDefinition);
 	}
 
 	/** Test entry to the protected loader, which production calls in-object. */

@@ -106,6 +106,8 @@ export interface WorkspaceRpc
 		version: number;
 		appliedAt: string | null;
 		withheldTitles: { replaced: number; restored: number; kept: number };
+		/** Null when the store has no owner yet. */
+		servesItsStoredOwner: boolean | null;
 	};
 	savedTurnCounts(after?: string): ReturnType<typeof countWorkspaceSavedTurns>;
 	rehearseStorageRecovery(

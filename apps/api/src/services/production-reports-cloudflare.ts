@@ -424,6 +424,7 @@ interface WorkspaceSchemaSweep {
 					objectId: string;
 					version: number;
 					withheldTitles: { replaced: number; restored: number; kept: number };
+					servesItsStoredOwner: boolean | null;
 			  }
 			| { objectId: string; error: "unavailable" }
 		>;
@@ -459,6 +460,8 @@ export async function runWorkspaceStoreLegacyShapes(
 		chatTitlesReplaced: 0,
 		chatTitlesPutBack: 0,
 		chatTitlesKeptWithShare: 0,
+		storesWithOwner: 0,
+		storesHoldingAnotherOwner: 0,
 	};
 	for (;;) {
 		if (Date.now() + CF_TIMEOUT_MS * 2 >= input.deadline)
@@ -503,8 +506,11 @@ export async function runWorkspaceStoreLegacyShapes(
 				counts.storesRead++;
 				if (store.version < sweep.expectedVersion)
 					counts.storesBelowExpectedVersion++;
-				if (!store.withheldTitles)
-					throw new Error("The workspace Worker does not report titles yet");
+				if (store.servesItsStoredOwner === undefined)
+					throw new Error("The workspace Worker does not report owners yet");
+				if (store.servesItsStoredOwner !== null) counts.storesWithOwner++;
+				if (store.servesItsStoredOwner === false)
+					counts.storesHoldingAnotherOwner++;
 				counts.chatTitlesReplaced += store.withheldTitles.replaced;
 				counts.chatTitlesPutBack += store.withheldTitles.restored;
 				counts.chatTitlesKeptWithShare += store.withheldTitles.kept;

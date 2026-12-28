@@ -3,7 +3,9 @@ import {
 	countBillingReads,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { memoryStoreName } from "@tedix/db/tenant-store/memory-owner";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
+import type { TenantStore } from "@tedix/db/tenant-store/store";
 import { expect, test } from "vite-plus/test";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import type { WorkspaceEnv } from "../src/env";
@@ -143,16 +145,35 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
+			servesItsStoredOwner: null,
 		},
 		{
 			objectId: fresh.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
 			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
+			servesItsStoredOwner: null,
 		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);
 });
+
+/** Open the object by its raw ID, as reports do, so that it has no name. */
+async function sweepStore(store: DurableObjectStub) {
+	const { stores } = await sweepWorkspaceSchemaVersions(testEnv, [
+		store.id.toString(),
+	]);
+	expect(stores[0]).not.toHaveProperty("error");
+	await runInDurableObject(store, (_instance, { id }) => {
+		expect(id.name).toBeUndefined();
+	});
+}
+
+const refusal = (call: () => Promise<unknown>) =>
+	call().then(
+		() => "no error",
+		(error: unknown) => String(error),
+	);
 
 test("a chat index first opened by a sweep still serves only its own person", async () => {
 	const owner = { organizationId: "org_test", userId: crypto.randomUUID() };
@@ -163,24 +184,10 @@ test("a chat index first opened by a sweep still serves only its own person", as
 		title: "Launch plan",
 		lastMessageAt: "2026-12-27T20:42:00.000Z",
 	};
-	const sweep = async () => {
-		const { stores } = await sweepWorkspaceSchemaVersions(testEnv, [
-			index.id.toString(),
-		]);
-		expect(stores[0]).not.toHaveProperty("error");
-		await runInDurableObject(index, (_instance, { id }) => {
-			expect(id.name).toBeUndefined();
-		});
-	};
-	const refusal = (call: () => Promise<unknown>) =>
-		call().then(
-			() => "no error",
-			(error: unknown) => String(error),
-		);
 	const other = { ...owner, userId: "someone-else" };
 
 	// Nothing is stored yet, so only the object's ID can refuse another person.
-	await sweep();
+	await sweepStore(index);
 	expect(await refusal(async () => rpc.listPersonChats(other))).toContain(
 		"does not match this object",
 	);
@@ -193,12 +200,92 @@ test("a chat index first opened by a sweep still serves only its own person", as
 	).toBe(true);
 
 	await evictDurableObject(index);
-	await sweep();
+	await sweepStore(index);
 	expect(await rpc.listPersonChats(owner)).toEqual([
 		{ workspaceId: "space", ...chat },
 	]);
 	expect(await refusal(async () => rpc.listPersonChats(other))).toContain(
 		"does not match this object",
+	);
+});
+
+test("a memory store first opened by a sweep still serves only its own owner", async () => {
+	const organizationId = `org_${crypto.randomUUID()}`;
+	const owner = {
+		kind: "personal",
+		organizationId,
+		principalId: "person",
+	} as const;
+	const other = { ...owner, principalId: "someone-else" };
+	const workspace = { organizationId, workspaceId: "space" };
+	const store = testEnv.WORKSPACE.getByName(memoryStoreName(owner));
+	const rpc = store as unknown as TenantStore;
+	const read = {
+		operation: "getFact",
+		input: { factId: "decision" },
+	} as const;
+
+	// Nothing is stored yet, so only the object's ID can refuse someone else.
+	await sweepStore(store);
+	expect(await refusal(async () => rpc.ownedMemory(other, read))).toContain(
+		"does not match this object",
+	);
+	expect(await refusal(async () => rpc.memory(workspace, read))).toContain(
+		"does not match this object",
+	);
+	await rpc.ownedMemory(owner, {
+		operation: "createFact",
+		input: {
+			id: "decision",
+			content: "Launch on Monday",
+			factType: "technical",
+			visibility: "org",
+			reviewStatus: "confirmed",
+			memoryScope: "org",
+			usePolicy: "can_use_as_evidence",
+			tediId: "tedi",
+			validFrom: "2026-12-27T10:00:00.000Z",
+			createdAt: "2026-12-27T10:00:00.000Z",
+		},
+	});
+
+	await evictDurableObject(store);
+	await sweepStore(store);
+	expect(await rpc.ownedMemory(owner, read)).toMatchObject({
+		content: "Launch on Monday",
+	});
+	const report = store as unknown as WorkspaceRpc;
+	expect((await report.readOwnSchemaVersion()).servesItsStoredOwner).toBe(true);
+	expect(await refusal(async () => rpc.ownedMemory(other, read))).toContain(
+		"does not match this object",
+	);
+});
+
+test("an empty workspace store first opened by a sweep refuses another workspace", async () => {
+	const scope = {
+		organizationId: `org_${crypto.randomUUID()}`,
+		workspaceId: "space",
+	};
+	const store = tenantStoreStub(testEnv.WORKSPACE, testEnv, scope);
+	const rpc = store as unknown as TenantStore;
+	await sweepStore(store);
+	expect(
+		await refusal(async () =>
+			rpc.describe({ ...scope, workspaceId: "another-space" }),
+		),
+	).toContain("does not match this object");
+	expect(await rpc.describe(scope)).toMatchObject(scope);
+
+	// The sweep tells a store that holds another workspace's identity apart.
+	const report = store as unknown as WorkspaceRpc;
+	expect((await report.readOwnSchemaVersion()).servesItsStoredOwner).toBe(true);
+	await runInDurableObject(store, (_instance, { storage }) => {
+		storage.sql.exec(
+			"UPDATE tenant_store_identity SET workspace_id = 'another-space'",
+		);
+	});
+	expect((await report.readOwnSchemaVersion()).servesItsStoredOwner).toBe(
+		false,
 	);
 });
 

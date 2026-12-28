@@ -1,3 +1,4 @@
+import { WorkspaceDO as ShippedWorkspace } from "../src/index";
 import type { WorkspaceGenerateImage } from "@tedix/api-contract/schemas/workspace-image";
 import type {
 	WorkspaceFileActionResult,
@@ -61,11 +62,17 @@ import type {
 export { WorkspaceBindingLoopback } from "../src/workspace-binding-loopback";
 export { OrganizationLogStore } from "../src/organization-log";
 export { OrganizationInteractionStore } from "../src/organization-interaction-store";
-export {
-	InternalEntrypoint,
-	WorkspaceDO as ShippedWorkspaceDO,
-	WorkspaceSandboxRunner,
-} from "../src/index";
+export { InternalEntrypoint, WorkspaceSandboxRunner } from "../src/index";
+
+/** The shipped class in a namespace of its own, which it checks its ID against. */
+export class ShippedWorkspaceDO extends ShippedWorkspace {
+	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
+		const { SHIPPED_WORKSPACE } = env as WorkspaceEnv & {
+			SHIPPED_WORKSPACE: WorkspaceEnv["WORKSPACE"];
+		};
+		super(ctx, { ...env, WORKSPACE: SHIPPED_WORKSPACE });
+	}
+}
 
 export type ScriptStep =
 	| {

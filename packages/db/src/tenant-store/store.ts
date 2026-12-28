@@ -3,10 +3,10 @@
  *
  * The object migrates its own database when it wakes, binds itself to the
  * first scope it serves, and rejects any other scope afterwards. Domain RPC
- * methods must validate scope before touching data. Use `bindScope` for normal
- * operations and `assertReadScope` for inspection that must not create an identity.
+ * methods must validate scope with `bindScope` before touching data.
  */
 import { DurableObject } from "cloudflare:workers";
+import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { eq } from "drizzle-orm";
 import {
 	drizzle,
@@ -26,11 +26,7 @@ import {
 	type TediMemoryMoveOperation,
 } from "../queries/tedi-memory-owner";
 import type { TediMemoryQuery } from "../queries/tedi-memory-store";
-import {
-	requireWorkspaceScope,
-	tenantStoreName,
-	type WorkspaceTenantScope,
-} from "./router";
+import { requireWorkspaceScope, tenantStoreName } from "./router";
 import {
 	tenantStoreIdentity,
 	tenantStoreImportBatches,
@@ -74,14 +70,18 @@ export const tenantStoreDefinition: TenantStoreDefinition = {
 
 export class TenantStore<Env = unknown> extends DurableObject<Env> {
 	protected readonly db: DrizzleSqliteDODatabase;
+	readonly #namespace: Pick<DurableObjectNamespace, "idFromName">;
 	readonly #definition: TenantStoreDefinition;
 
 	constructor(
 		ctx: DurableObjectState,
 		env: Env,
+		/** The namespace this object lives in, to check whose object it is. */
+		namespace: Pick<DurableObjectNamespace, "idFromName">,
 		definition: TenantStoreDefinition = tenantStoreDefinition,
 	) {
 		super(ctx, env);
+		this.#namespace = namespace;
 		this.#definition = definition;
 		this.db = drizzle(ctx.storage);
 		// Migrate on wake; no request runs against an old schema.
@@ -164,9 +164,40 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 		return executeTediMemoryMove(db, owner.organizationId, operation);
 	}
 
+	/**
+	 * Whether this is the object that `name` addresses. Compares IDs: an object
+	 * first opened by its raw ID, as reports do, has no name.
+	 */
+	private isObjectNamed(name: string): boolean {
+		return durableObjectIdFromName(this.#namespace, this.env, name).equals(
+			this.ctx.id,
+		);
+	}
+
+	/**
+	 * Whether every owner saved here is the one this object belongs to; null
+	 * when none is saved. For reports: it returns no owner and binds nothing.
+	 */
+	protected servesItsStoredOwner(): boolean | null {
+		const workspace = this.db.select().from(tenantStoreIdentity).get();
+		const memory = this.db.select().from(memoryStoreIdentity).get();
+		if (!workspace && !memory) return null;
+		if (workspace && !this.isObjectNamed(tenantStoreName(workspace)))
+			return false;
+		if (!memory) return true;
+		const { organizationId, ownerId } = memory;
+		const owner: MemoryOwnerScope =
+			memory.kind === "workspace"
+				? { kind: "workspace", organizationId, workspaceId: ownerId }
+				: memory.kind === "personal"
+					? { kind: "personal", organizationId, principalId: ownerId }
+					: { kind: "organization", organizationId };
+		return this.isObjectNamed(memoryStoreName(owner));
+	}
+
 	private bindMemoryOwner(requested: MemoryOwnerScope): MemoryOwnerScope {
 		const owner = MemoryOwnerScopeSchema.parse(requested);
-		if (this.ctx.id.name !== memoryStoreName(owner))
+		if (!this.isObjectNamed(memoryStoreName(owner)))
 			throw new Error("Memory owner does not match this object");
 		if (this.db.select().from(tenantStoreIdentity).get())
 			throw new Error("Workspace data cannot be reclassified as owned memory");
@@ -266,7 +297,15 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 	 */
 	protected bindScope(scope: TenantScope): TenantStoreIdentity {
 		const requested = requireWorkspaceScope(scope);
-		let identity = this.readIdentityForScope(requested);
+		if (!this.isObjectNamed(tenantStoreName(requested)))
+			throw new Error("TenantStore scope does not match this object");
+		let identity = this.db.select().from(tenantStoreIdentity).get();
+		if (
+			identity &&
+			(identity.organizationId !== requested.organizationId ||
+				identity.workspaceId !== requested.workspaceId)
+		)
+			throw new Error("TenantStore scope does not match this object");
 		if (!identity) {
 			identity = {
 				slot: 1,
@@ -280,31 +319,5 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 			workspaceId: identity.workspaceId,
 			createdAt: identity.createdAt,
 		};
-	}
-
-	protected assertReadScope(scope: TenantScope): void {
-		const identity = this.readIdentityForScope(requireWorkspaceScope(scope));
-		if (!identity && this.ctx.id.name === undefined) {
-			throw new Error("TenantStore read requires a named or bound object");
-		}
-	}
-
-	private readIdentityForScope(requested: WorkspaceTenantScope) {
-		const expectedName = this.ctx.id.name;
-		if (
-			expectedName !== undefined &&
-			expectedName !== tenantStoreName(requested)
-		) {
-			throw new Error("TenantStore scope does not match this object");
-		}
-		const identity = this.db.select().from(tenantStoreIdentity).get();
-		if (
-			identity &&
-			(identity.organizationId !== requested.organizationId ||
-				identity.workspaceId !== requested.workspaceId)
-		) {
-			throw new Error("TenantStore scope does not match this object");
-		}
-		return identity;
 	}
 }
