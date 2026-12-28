@@ -23,6 +23,13 @@ export type BrowserViewFrame = {
 export type WireControlFrame =
 	| BrowserViewFrame
 	| {
+			/** Sent to the person who asked, after their reply; never in the ledger. */
+			type: "next_message.suggested";
+			conversationId: string;
+			turnId: string;
+			text: string;
+	  }
+	| {
 			type: "staged.output";
 			approvalId: string;
 			requestId?: string;

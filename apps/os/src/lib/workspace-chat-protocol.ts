@@ -703,6 +703,12 @@ export type WorkspaceChatControlMessage =
 			requestId?: string;
 			preview: StagedOutputPreview | null;
 	  }
+	| {
+			type: "next_message.suggested";
+			conversationId: string;
+			turnId: string;
+			text: string;
+	  }
 	| { type: "pong" }
 	| { type: "error"; code: string; message: string; clientTurnId?: string };
 

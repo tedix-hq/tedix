@@ -185,6 +185,23 @@ export function DisplayPreferencesSection({
 					/>
 				</SettingsRow>
 				<SettingsRow
+					title="Suggest next message"
+					description="After a reply, an empty chat box offers one next message. Tab uses it."
+				>
+					<SegmentedControl
+						ariaLabel="Suggest next message"
+						compact
+						options={[
+							{ value: "on", label: "On" },
+							{ value: "off", label: "Off" },
+						]}
+						value={draft.suggestNextMessage === false ? "off" : "on"}
+						onValueChange={(choice) =>
+							onChange({ suggestNextMessage: choice === "on" })
+						}
+					/>
+				</SettingsRow>
+				<SettingsRow
 					title="Motion"
 					description="System follows your device’s motion preference."
 				>

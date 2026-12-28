@@ -58,6 +58,7 @@ const CONTROL_TYPES = new Set<WorkspaceChatControlMessage["type"]>([
 	"approval_mode",
 	"command_rules",
 	"staged.output",
+	"next_message.suggested",
 	"pong",
 	"error",
 ]);

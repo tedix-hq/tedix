@@ -298,6 +298,17 @@ function handle(
 		case "turn.accepted":
 			handleTurnAccepted(core, message);
 			return;
+		case "next_message.suggested":
+			core.state = {
+				...core.state,
+				nextMessage: {
+					conversationId: message.conversationId,
+					turnId: message.turnId,
+					text: message.text,
+				},
+			};
+			publish(core);
+			return;
 		case "staged.output":
 			handleStagedOutput(core, message);
 			return;

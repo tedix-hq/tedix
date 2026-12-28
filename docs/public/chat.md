@@ -41,6 +41,16 @@ Text you have typed but not sent stays in its chat while the browser tab is
 open. In the Mac app it also stays when you quit or restart to update. Signing
 out removes it.
 
+To set a draft and its files aside, press **Cmd+S** (**Ctrl+S** on Windows and
+Linux) in a workspace chat or side chat. Press it again in an empty box to
+bring the draft back, or to choose one if you set several aside. The stash
+stays in this browser after a reload, and signing out removes it.
+
+After a reply, an empty box can show one suggested next message. Press **Tab**
+to use it or **Escape** to dismiss it. Nothing is sent until you send it. To
+turn suggestions off, open your account preferences and set **Suggest next
+message** to **Off**.
+
 Each new chat is saved in your private workspace, so only you can see it
 unless you move it. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
@@ -200,6 +210,9 @@ Select **Attach files** in the message box. You can also paste
 files or drop them onto the chat. A message can include up to 5 attachments.
 Each file shows its name with an **×** button; select it to remove the file
 before you send.
+
+Pasting 32 KiB of text or more attaches it as a text file. Press
+**Cmd+Shift+V** (**Ctrl+Shift+V**) to paste it into the message instead.
 
 In an older Home conversation that belongs to a workspace, **Upload to this
 workspace** saves a file there and adds a link to your message. Some models

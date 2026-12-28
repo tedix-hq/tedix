@@ -299,6 +299,8 @@ export type WorkspaceChatState = {
 	conversationId: string | null;
 	turns: ChatTurn[];
 	browserView?: ChatBrowserViewFrame;
+	/** A predicted next message, for the reply that ends `turnId`. */
+	nextMessage?: { conversationId: string; turnId: string; text: string };
 	/**
 	 * Every request in the workspace still waiting for a person, oldest
 	 * first, whichever conversation asked.

@@ -1,4 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
+import { ComposerStashMenu, useComposerStash } from "./workspace-chat-stash";
 import { toast } from "@/components/kumo/toast";
 import { osDirectReadApi } from "@/lib/api";
 import { directReadIntent, type DirectReadRequest } from "./chat-direct-read";
@@ -54,6 +56,9 @@ import {
 } from "@/lib/workspace-chat-state";
 import { useReturnedMessages } from "./workspace-chat-queued";
 import { BackgroundTask } from "./workspace-chat-task";
+
+/** Turns whose suggestion was dismissed, for every composer on this page. */
+const dismissedSuggestions = new Set<string>();
 
 export function Composer({
 	client,
@@ -349,6 +354,34 @@ export function Composer({
 		retry: false,
 	});
 	const command = directReadIntent(draft, selected.length > 0);
+	const stash = useComposerStash({
+		workspaceId,
+		draft,
+		setDraft,
+		attachments,
+	});
+	const preferences = useQuery(userPreferencesQueryOptions());
+	const lastTurn = state.turns.at(-1);
+	const next = state.nextMessage;
+	const [, setDismissals] = useState(0);
+	const suggestion =
+		preferences.data &&
+		preferences.data.preferences.suggestNextMessage !== false &&
+		next &&
+		next.conversationId === state.conversationId &&
+		next.turnId === lastTurn?.turnId &&
+		lastTurn.status === "done" &&
+		!busy &&
+		!selected.length &&
+		!dismissedSuggestions.has(next.turnId)
+			? {
+					text: next.text,
+					dismiss: () => {
+						dismissedSuggestions.add(next.turnId);
+						setDismissals((count) => count + 1);
+					},
+				}
+			: null;
 	const [heldReady, setHeldReady] = useState(false);
 	const submit = () => {
 		if (read.isPending || uploadingHeld) return;
@@ -428,6 +461,8 @@ export function Composer({
 			<ChatMessageBox
 				draft={draft}
 				setDraft={setDraft}
+				suggestion={suggestion}
+				onStash={stash.shortcut}
 				promptHistory={() => composerPromptHistory(state, draftConversationId)}
 				textarea={textarea}
 				fillRef={fillRef}
@@ -486,6 +521,7 @@ export function Composer({
 							attachments={attachments}
 							disabledReason={disabledReason}
 						/>
+						<ComposerStashMenu stash={stash} />
 						{draft.trim() &&
 						!disabledReason &&
 						!recipientLoading &&

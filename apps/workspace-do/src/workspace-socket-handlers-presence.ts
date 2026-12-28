@@ -19,6 +19,7 @@ import { workspaceLog } from "./log";
 import type { BrowserViewFrame, WireControlFrame } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 import { control } from "./workspace-socket-frames";
+import { type NextMessage, nextMessageKey } from "./workspace-next-message";
 import type { WorkspaceSocketHost } from "./workspace-socket-host";
 
 type HelloSettings = Pick<
@@ -187,6 +188,16 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 			control(ws, { type: "replay.more", cursor: last, conversationId });
 		} else {
 			control(ws, { type: "caught_up", cursor: latest, conversationId });
+			const next =
+				conversationId &&
+				host.store.get<NextMessage>(nextMessageKey(conversationId));
+			if (next && next.userId === viewerId && session.scopes === null)
+				control(ws, {
+					type: "next_message.suggested",
+					conversationId: conversationId!,
+					turnId: next.turnId,
+					text: next.text,
+				});
 			const browser = conversationId && browserViews.get(conversationId);
 			if (
 				browser &&

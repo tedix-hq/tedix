@@ -268,6 +268,12 @@ export const OsUserPreferencesSchema = z.object({
 	conversationModelRef: ModelRefSchema.nullable().describe(
 		"Preferred model for this operator's own conversations, as `<provider>/<model-id>`. A REQUEST, not a grant: the runtime's admission path still applies the organization and tedi model policy, so a stored ref can be refused at turn time. Null defers to the workspace default.",
 	),
+	suggestNextMessage: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether chat suggests this person's next message after a reply. Unset means on.",
+		),
 	favoriteModelRefs: z
 		.array(ModelRefSchema)
 		.max(50)

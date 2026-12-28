@@ -33,7 +33,7 @@ export function personalReadIn(host: Pick<Host, "store">, id: string) {
 	);
 }
 
-function messageText({ content }: Message) {
+export function messageText({ content }: Message) {
 	return typeof content === "string"
 		? content
 		: content

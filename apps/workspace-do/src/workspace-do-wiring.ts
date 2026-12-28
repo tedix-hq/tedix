@@ -43,6 +43,7 @@ import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WaitingApproval, WireControlFrame } from "./wire-control-frames";
 import { createWorkspaceChatImports } from "./workspace-chat-imports";
+import { createNextMessageSuggester } from "./workspace-next-message";
 import { createWorkspaceSocket } from "./workspace-socket";
 import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 import { createWorkspaceTurnServices } from "./workspace-do-turns";
@@ -554,6 +555,12 @@ export function wireWorkspaceDo(
 			approvals,
 			showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 			nameConversation: conversations.nameConversation,
+			suggestNextMessage: createNextMessageSuggester({
+				env,
+				ctx,
+				store,
+				titleModelFor: (plan) => host.titleModelFor(plan),
+			}),
 			queueRunReportRetry: runReports.queueRunReportRetry,
 			reconcileConversationWork: conversationWork.reconcileConversationWork,
 			readCommandFile: runReports.readCommandFile,

@@ -74,3 +74,14 @@ export function pastedFiles(clipboard: DataTransfer): File[] {
 	if (files.length === 0 || clipboard.getData("text/plain")) return [];
 	return files;
 }
+
+/** A paste this large becomes a file, so it does not fill the message. */
+export const LARGE_PASTE_BYTES = 32 * 1024;
+
+export function largePasteFile(clipboard: DataTransfer): File | null {
+	const text = clipboard.getData("text/plain");
+	// A character takes at most three bytes, so short text is never encoded.
+	if (text.length * 3 < LARGE_PASTE_BYTES) return null;
+	const file = new File([text], "pasted-text.txt", { type: "text/plain" });
+	return file.size >= LARGE_PASTE_BYTES ? file : null;
+}

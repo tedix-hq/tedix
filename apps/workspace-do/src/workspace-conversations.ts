@@ -1,3 +1,4 @@
+import { nextMessageKey } from "./workspace-next-message";
 import type { ConversationAddress } from "./conversation-transfer";
 import type { WorkspaceScope } from "./env";
 import { sumUsageTotals } from "./event-ledger";
@@ -271,6 +272,7 @@ export function createWorkspaceConversations(host: Host) {
 			host.store.run("DELETE FROM conversations WHERE id = ?", conversationId);
 			host.store.delete(`decision-notes:${conversationId}`);
 			host.store.delete(`compaction:${conversationId}`);
+			host.store.delete(nextMessageKey(conversationId));
 			for (const prefix of [
 				"approval-mode",
 				"image-generations",

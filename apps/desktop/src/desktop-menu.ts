@@ -226,7 +226,20 @@ export function createDesktopMenu({
 				checkThisMac,
 				quitFrom,
 			}),
-			{ label: "File", submenu: [newChatItem(openInputBar)] },
+			{
+				label: "File",
+				submenu: [
+					newChatItem(openInputBar),
+					// The message box keeps a large paste in the text on this
+					// shortcut; macOS only pastes for a shortcut in the menu.
+					{
+						role: "pasteAndMatchStyle",
+						accelerator: "CmdOrCtrl+Shift+V",
+						visible: false,
+						acceleratorWorksWhenHidden: true,
+					},
+				],
+			},
 			{ role: "editMenu" },
 			viewMenu(openOsPage, zoomItems),
 			{ role: "windowMenu" },

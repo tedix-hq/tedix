@@ -11,6 +11,17 @@ const DRAFTS = [
 /** The account whose drafts this window holds. */
 const OWNER = "tedix.workspace-chat.owner";
 const SAVED = "tedix.workspace-chat.saved.";
+/** Drafts the person set aside, kept across reloads under their account. */
+const STASHED = "tedix.workspace-chat.stash.";
+
+const stashPrefix = (owner: string) =>
+	`${STASHED}${encodeURIComponent(owner)}.`;
+
+/** Where this account's stash of one workspace is kept in local storage. */
+export function chatStashKey(workspaceId: string) {
+	const owner = sessionStorage.getItem(OWNER) ?? "";
+	return stashPrefix(owner) + workspaceId;
+}
 
 const savedPrefix = (owner: string) => `${SAVED}${encodeURIComponent(owner)}.`;
 
@@ -40,7 +51,9 @@ export function openChatDrafts(next: string) {
 		sessionStorage.setItem(OWNER, next);
 		removeKeys(
 			localStorage,
-			(key) => key.startsWith(SAVED) && !key.startsWith(savedPrefix(next)),
+			(key) =>
+				(key.startsWith(SAVED) && !key.startsWith(savedPrefix(next))) ||
+				(key.startsWith(STASHED) && !key.startsWith(stashPrefix(next))),
 		);
 	} catch {
 		// Without storage there are no drafts to remove.
@@ -77,7 +90,10 @@ export function setChatDraftItem(key: string, value: string) {
 export function clearChatDrafts() {
 	try {
 		removeKeys(sessionStorage, isDraft);
-		removeKeys(localStorage, (key) => key.startsWith(SAVED));
+		removeKeys(
+			localStorage,
+			(key) => key.startsWith(SAVED) || key.startsWith(STASHED),
+		);
 	} catch {
 		// Without storage there is nothing to remove.
 	}

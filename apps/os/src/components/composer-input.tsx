@@ -15,11 +15,14 @@ import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference"
 import { ChatSkillPills } from "@/components/chat-skill-picker";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Textarea } from "@/components/kumo/textarea";
+import { Button } from "@/components/kumo/button";
+import { Kbd } from "@/components/kumo/kbd";
 import type { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import {
 	type FillComposer,
 	type SetDraft,
+	largePasteFile,
 	pastedFiles,
 } from "./composer-input-controls";
 import type { ComposerPrompt } from "./composer-history";
@@ -60,6 +63,8 @@ export function ComposerInput({
 	label,
 	busy,
 	placeholder,
+	suggestion,
+	onStash,
 }: {
 	/** Shown above the field: the files and what else goes with the message. */
 	children?: ReactNode;
@@ -87,6 +92,10 @@ export function ComposerInput({
 	label: string;
 	busy: boolean;
 	placeholder: string;
+	/** A predicted next message, offered while the box is empty. */
+	suggestion?: { text: string; dismiss: () => void } | null;
+	/** Cmd or Ctrl+S. */
+	onStash?: () => void;
 }) {
 	const [selection, setSelection] = useState<{
 		draft: string;
@@ -100,6 +109,15 @@ export function ComposerInput({
 	const [composerScrollTop, setComposerScrollTop] = useState(0);
 	const historyPosition = useRef<ComposerPrompt | null>(null);
 	const historyCaret = useRef<number | null>(null);
+	/** Set by Cmd or Ctrl+Shift+V: the paste that follows stays in the text. */
+	const inlinePasteUntil = useRef(0);
+	const offered = draft === "" && disabledReason === null ? suggestion : null;
+	const acceptSuggestion = () => {
+		if (!offered) return;
+		historyCaret.current = offered.text.length;
+		setDraft(offered.text);
+		textarea.current?.focus();
+	};
 	// Opening the keyboard can shrink a full draft without a new input event.
 	// Keep the last line visible only if the reader was already at the bottom.
 	useLayoutEffect(() => {
@@ -280,6 +298,35 @@ export function ComposerInput({
 				return;
 			}
 		}
+		const mod = event.metaKey || event.ctrlKey;
+		const key = event.key.toLowerCase();
+		if (mod && event.shiftKey && key === "v")
+			inlinePasteUntil.current = Date.now() + 1_000;
+		if (onStash && mod && !event.shiftKey && !event.altKey && key === "s") {
+			event.preventDefault();
+			if (!event.repeat && dictation.phase === "idle" && !readOnly) onStash();
+			return;
+		}
+		if (
+			offered &&
+			!commandOpen &&
+			!mod &&
+			!event.shiftKey &&
+			!event.altKey &&
+			!isImeComposing(event)
+		) {
+			if (event.key === "Tab" || event.key === "ArrowRight") {
+				event.preventDefault();
+				acceptSuggestion();
+				return;
+			}
+			if (event.key === "Escape") {
+				event.preventDefault();
+				event.stopPropagation();
+				offered.dismiss();
+				return;
+			}
+		}
 		const backward = event.key === "ArrowUp";
 		if (
 			(backward || event.key === "ArrowDown") &&
@@ -413,13 +460,20 @@ export function ComposerInput({
 					setComposerScrollTop(event.currentTarget.scrollTop)
 				}
 				onPaste={(event) => {
-					const files = pastedFiles(event.clipboardData);
+					const inline = Date.now() < inlinePasteUntil.current;
+					inlinePasteUntil.current = 0;
+					let files = pastedFiles(event.clipboardData);
+					if (files.length === 0 && !inline && !readOnly) {
+						const file = largePasteFile(event.clipboardData);
+						if (file) files = [file];
+					}
 					if (files.length === 0) return;
 					event.preventDefault();
 					addFiles(files);
 				}}
 				placeholder={
 					disabledReason ??
+					offered?.text ??
 					(busy ? "Queue a follow-up in this chat…" : placeholder)
 				}
 				ref={textarea}
@@ -427,6 +481,18 @@ export function ComposerInput({
 				value={draft}
 				hidden={dictation.phase !== "idle"}
 			/>
+			{offered && dictation.phase === "idle" ? (
+				<Button
+					type="button"
+					size="sm"
+					variant="ghost"
+					className="justify-self-start self-start text-kumo-subtle"
+					aria-label={`Use suggested message: ${offered.text}`}
+					onClick={acceptSuggestion}
+				>
+					<Kbd>Tab</Kbd> to use the suggestion
+				</Button>
+			) : null}
 		</>
 	);
 }

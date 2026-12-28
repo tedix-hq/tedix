@@ -1,6 +1,7 @@
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
 	OS_PREFERENCES_NAMESPACE,
+	type OsUserPreferences,
 	OsUserPreferencesSchema,
 } from "@tedix/api-contract/schemas/user-settings";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
@@ -9,8 +10,19 @@ import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/
 import { getUserConfig } from "@tedix/db/queries/user-configs";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 
-/** Workspace actors use the identity-provider subject; preferences use the canonical user id. */
 export async function memberAgentDefaults(
+	env: WorkspaceEnv,
+	scope: WorkspaceScope,
+	actorId: string,
+) {
+	return (await memberPreferences(env, scope, actorId))?.value.autonomy;
+}
+
+/**
+ * Workspace actors use the identity-provider subject; preferences use the
+ * canonical user id. Undefined for anyone but an active member.
+ */
+export async function memberPreferences(
 	env: WorkspaceEnv,
 	scope: WorkspaceScope,
 	actorId: string,
@@ -34,5 +46,7 @@ export async function memberAgentDefaults(
 		namespace: OS_PREFERENCES_NAMESPACE,
 		key: scope.organizationId,
 	});
-	return OsUserPreferencesSchema.safeParse(row?.value).data?.autonomy;
+	const stored = OsUserPreferencesSchema.safeParse(row?.value).data;
+	const value: Partial<OsUserPreferences> = stored ?? {};
+	return { value };
 }

@@ -117,6 +117,11 @@ interface WorkspaceTurnExecutionHost {
 	>;
 	readonly showOpenAppDrafts: (conversationId: string, turnId: string) => void;
 	readonly nameConversation: (plan: TurnPlan, reply: string) => Promise<void>;
+	readonly suggestNextMessage: (
+		scope: WorkspaceScope,
+		plan: TurnPlan,
+		userId: string,
+	) => Promise<void>;
 	readonly learnFromTurn: (
 		scope: WorkspaceScope,
 		turnId: string,
@@ -785,6 +790,16 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							trackWorkspaceWaitUntil(
 								host.ctx,
 								host.nameConversation(plan, result.text),
+							);
+						if (
+							!local &&
+							!report &&
+							input.actorKind === "user" &&
+							!isAgentBrowserTurn(input.actorKind, input.actorId)
+						)
+							trackWorkspaceWaitUntil(
+								host.ctx,
+								host.suggestNextMessage(scope, plan, input.actorId),
 							);
 						if (
 							!onRunner &&
