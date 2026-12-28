@@ -1,6 +1,45 @@
 import type { DecisionCardKind } from "@/components/decision-card-types";
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionEnvelope } from "@/lib/decision-deck";
+import {
+	ConnectionAccessRequestSchema,
+	type ConnectionAccessRequest,
+} from "@tedix/api-contract/schemas/connection-credentials";
+
+export function connectionAccessDecision(request: {
+	kind: string;
+	creatorType: string;
+	creatorId: string;
+	orgId: string;
+	requestedFromType: string;
+	requestedFromId: string;
+	metadata: Record<string, unknown>;
+}) {
+	if (
+		request.kind !== "handoff" ||
+		request.creatorType !== "system" ||
+		request.creatorId !== "tedix" ||
+		request.requestedFromType !== "user"
+	)
+		return;
+	const { data } = ConnectionAccessRequestSchema.safeParse(
+		request.metadata?.connectionAccess,
+	);
+	if (
+		data?.organizationId === request.orgId &&
+		data.ownerUserId === request.requestedFromId
+	)
+		return data;
+}
+
+export function personalConnectionGrantEffect(
+	request: ConnectionAccessRequest,
+) {
+	const recipient = request.skill
+		? "the requested skill revision"
+		: "the requesting tedi";
+	return `Approval gives ${recipient} permission on the app-wide list for your accounts in this organization${request.connectionInstanceId ? " and on the list for the requested account" : ""}. It can also allow use of your other accounts in the same app if their own restrictions allow it. Those restrictions stay in place.`;
+}
 
 export function connectorApproval(metadata?: Record<string, unknown> | null) {
 	return typeof metadata?.approvalOperation === "string" &&

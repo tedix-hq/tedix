@@ -1,5 +1,6 @@
+import { ConnectionInventoryRowSchema } from "@tedix/api-contract/schemas/connection-inventory";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	setConsumerGrants: vi.fn(),
 	listTedis: vi.fn(),
 	listSkills: vi.fn(),
+	listInbox: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -18,10 +20,12 @@ vi.mock("@/lib/api", () => ({
 		},
 		tedis: { list: mocks.listTedis },
 		skills: { listByOrg: mocks.listSkills },
+		workInteractions: { listInbox: mocks.listInbox },
 	},
 }));
 
 import { ConnectionConsumerGrantsEditor } from "./connection-consumer-grants";
+import { renderAccountGrants } from "./connections-account-grants";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -60,7 +64,18 @@ async function flush() {
 	});
 }
 
-async function mount(connectionInstanceId?: string) {
+async function mount(
+	connectionInstanceId?: string,
+	content: ReactNode = (
+		<ConnectionConsumerGrantsEditor
+			providerId={providerId}
+			connectionInstanceId={connectionInstanceId}
+			accountLabel="Work account"
+			canManage
+			scope="tenant"
+		/>
+	),
+) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, staleTime: Infinity },
@@ -72,15 +87,7 @@ async function mount(connectionInstanceId?: string) {
 	const root = createRoot(host);
 	await act(async () => {
 		root.render(
-			<QueryClientProvider client={client}>
-				<ConnectionConsumerGrantsEditor
-					providerId={providerId}
-					connectionInstanceId={connectionInstanceId}
-					accountLabel="Work account"
-					canManage
-					scope="tenant"
-				/>
-			</QueryClientProvider>,
+			<QueryClientProvider client={client}>{content}</QueryClientProvider>,
 		);
 	});
 	await flush();
@@ -99,6 +106,115 @@ async function mount(connectionInstanceId?: string) {
 	};
 	return { host, button, click };
 }
+
+it("shows an app-wide block even when the personal account switch is on and links only its pending decision", async () => {
+	const orgId = "40000000-0000-4000-8000-000000000001";
+	const requestId = "50000000-0000-4000-8000-000000000001";
+	const access = {
+		organizationId: orgId,
+		ownerUserId: "fictional-owner",
+		scope: "user",
+		providerId,
+		connectionInstanceId: accountId,
+		tediId,
+	};
+	const request = {
+		id: requestId,
+		orgId,
+		kind: "handoff",
+		creatorType: "system",
+		creatorId: "tedix",
+		requestedFromType: "user",
+		requestedFromId: access.ownerUserId,
+		subject: "Researcher requests connection access",
+		metadata: { connectionAccess: access },
+	};
+	mocks.getConsumerGrants.mockImplementation(({ connectionInstanceId }) =>
+		connectionInstanceId
+			? { mode: "all" }
+			: { mode: "selected", tediIds: [], skills: [] },
+	);
+	const cursor = { at: "2026-12-27T00:00:00.000Z", id: requestId };
+	mocks.listInbox.mockImplementation(({ cursor: pageCursor }) =>
+		pageCursor
+			? {
+					data: [{ request, canRespond: true, effectiveState: "open" }],
+					nextCursor: null,
+				}
+			: {
+					data: [
+						{
+							request: {
+								...request,
+								id: skillId,
+								metadata: {
+									connectionAccess: {
+										...access,
+										connectionInstanceId: skillId,
+									},
+								},
+							},
+							canRespond: true,
+							effectiveState: "open",
+						},
+						{
+							request: { ...request, id: tediId },
+							canRespond: false,
+							effectiveState: "resolved",
+						},
+					],
+					nextCursor: cursor,
+				},
+	);
+	const personal = renderAccountGrants({
+		scope: "personal",
+		canManageConnections: false,
+		canManagePersonalConnections: true,
+	});
+	const row = ConnectionInventoryRowSchema.parse({
+		provider: {
+			appId: providerId,
+			name: "Mail",
+			description: null,
+			enabled: true,
+			availableScopes: [],
+			logoUrl: null,
+			connectionType: "oauth",
+			registrationMode: "pre_registered",
+			tokenScope: "user",
+			supportedScopes: ["user"],
+			recommendedScope: "user",
+			accountMode: "multiple",
+			availableAccountModes: ["multiple"],
+		},
+		scope: "user",
+		connectionInstanceId: accountId,
+		instanceLabel: "Work account",
+		accountState: "present",
+		accountLabel: null,
+		connection: null,
+		references: [],
+		referencesComplete: true,
+		access: "not_evaluated",
+		health: "not_checked",
+	});
+	const { host } = await mount(accountId, personal(row));
+	expect(
+		host
+			.querySelector('[role="switch"][aria-label$="Work account"]')
+			?.getAttribute("aria-checked"),
+	).toBe("true");
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain(
+			"Blocked by “All accounts of this app”.",
+		),
+	);
+	expect(host.textContent).toContain("if their own restrictions allow it");
+	expect(
+		[...host.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+	).toEqual([`/work/interactions/${requestId}`]);
+	expect(mocks.setConsumerGrants).not.toHaveBeenCalled();
+});
 
 it("blocks access changes while the policy loads and after a failed read", async () => {
 	const firstRead = Promise.withResolvers<{ mode: "all" }>();

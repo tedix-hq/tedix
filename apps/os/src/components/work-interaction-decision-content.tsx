@@ -2,7 +2,10 @@ import { DecisionOutputSources } from "./cited-output";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import { CardFaceContext } from "@/components/deck-presentation-context";
 import { interactionActorReference } from "@/lib/work-actor";
-import { connectorApproval } from "@/lib/interaction-card-kind";
+import {
+	connectionAccessDecision,
+	connectorApproval,
+} from "@/lib/interaction-card-kind";
 import { decisionEnvelope, decisionDeadlinePassed } from "@/lib/decision-deck";
 import { decisionOutcome } from "@/lib/decision-outcome";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
@@ -159,7 +162,11 @@ export function WorkInteractionDecisionContent({
 			/>,
 		);
 	const choices = offeredChoices.parse(request.metadata ?? {});
-	const presentation = decisionCardPresentation(request, sourceCopy);
+	const access = connectionAccessDecision(request);
+	const presentation = decisionCardPresentation(
+		request,
+		sourceCopy || Boolean(access),
+	);
 	const unknownEffect =
 		presentation?.version === 2 && presentation.effectStatus === "unknown";
 	const capture = decisionCaptureSummary(request.metadata);
@@ -206,15 +213,20 @@ export function WorkInteractionDecisionContent({
 			(!approval &&
 				request.kind === "question" &&
 				effectiveState === "resolved"));
-	const offeredActions = decisionCardActions({
-		approval,
-		lane,
-		proposal,
-		replyHandoff: proposal && !plan,
-		choices,
-		draft,
-		decision,
-	});
+	const offeredActions = access
+		? [
+				{ id: "start", label: "Approve access", intent: "approve" as const },
+				{ id: "never", label: "Decline access", intent: "reject" as const },
+			]
+		: decisionCardActions({
+				approval,
+				lane,
+				proposal,
+				replyHandoff: proposal && !plan,
+				choices,
+				draft,
+				decision,
+			});
 	const actions = unknownEffect
 		? offeredActions.map((action) => ({
 				...action,
@@ -224,7 +236,7 @@ export function WorkInteractionDecisionContent({
 		: offeredActions;
 	return createElement(
 		CardFaceContext.Provider,
-		{ value: sourceCopy ? null : face },
+		{ value: sourceCopy || access ? null : face },
 		<div className="grid min-w-0 gap-3">
 			{readNotice}
 			{deliveryText ? <p className="text-kumo-subtle">{deliveryText}</p> : null}

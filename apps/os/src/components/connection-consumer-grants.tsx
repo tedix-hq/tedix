@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { skillCatalogPagesQueryOptions } from "@/lib/query-options/skills";
@@ -59,7 +60,10 @@ export function ConnectionConsumerGrantsEditor({
 		scope,
 		...(connectionInstanceId ? { connectionInstanceId } : {}),
 	};
-	const options = osQuery.connections.getConsumerGrants.queryOptions({ input });
+	const options = osQuery.connections.getConsumerGrants.queryOptions({
+		input,
+		...(personal ? { meta: LIVE_QUERY_META, staleTime: 0 } : {}),
+	});
 	const grants = useQuery(options);
 	const tedis = useInfiniteQuery(
 		tediRosterPagesQueryOptions(DIRECTORY_PAGE_SIZE),
@@ -71,7 +75,8 @@ export function ConnectionConsumerGrantsEditor({
 	useLoadRemainingPages(skills);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const current = draft?.source === grants.data ? draft : null;
-	const mode = current?.mode ?? grants.data?.mode ?? "all";
+	const mode =
+		current?.mode ?? grants.data?.mode ?? (personal ? "selected" : "all");
 	const tediIds =
 		current?.tediIds ??
 		(grants.data?.mode === "selected" ? grants.data.tediIds : []);
@@ -155,15 +160,17 @@ export function ConnectionConsumerGrantsEditor({
 				/>
 				<span>
 					{personal
-						? "Tedis, skills and connected agents working for you"
+						? "This list is open to tedis, skills and connected agents working for you"
 						: "Everyone in the organization"}
 				</span>
 			</div>
-			<p className="m-0 text-kumo-subtle type-tedix-label">
-				{mode === "all"
-					? `Turn this off to choose which tedis and skills may use ${subject}.`
-					: `Only the tedis and skills ticked below may use ${subject}. If none are ticked, none can. An updated skill stays ticked unless it needs more access.`}
-			</p>
+			{grants.isSuccess && (
+				<p className="m-0 text-kumo-subtle type-tedix-label">
+					{mode === "all"
+						? `Turn this off to choose who this list allows for ${subject}.`
+						: `This list allows only the tedis and skills ticked below for ${subject}. An updated skill stays ticked unless it needs more access.`}
+				</p>
+			)}
 			{!listsLoaded && !failedRead ? (
 				<div
 					role="status"

@@ -5,6 +5,7 @@ import {
 } from "@/lib/work-home-search";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { WorkMapReadInputSchema } from "@tedix/api-contract/schemas/work-map";
+import { CONNECTION_ACCESS_REQUEST_SUBJECT } from "@tedix/api-contract/schemas/connection-credentials";
 import { queryOptions } from "@tanstack/react-query";
 import * as z from "zod";
 import { osQuery } from "@/lib/os-query-options";
@@ -63,6 +64,21 @@ export const workNeedsYouInteractionsQueryOptions = () =>
 	osQuery.workInteractions.listInbox.queryOptions({
 		input: { limit: 100, states: ["open"] },
 		meta: LIVE_QUERY_META,
+	});
+
+export const connectionAccessInboxQueryOptions = () =>
+	osQuery.workInteractions.listInbox.infiniteOptions({
+		input: (cursor: { at: string; id: string } | undefined) => ({
+			limit: 50,
+			states: ["open"],
+			kinds: ["handoff"],
+			subjectSearch: CONNECTION_ACCESS_REQUEST_SUBJECT,
+			cursor,
+		}),
+		initialPageParam: undefined,
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
+		meta: LIVE_QUERY_META,
+		staleTime: 0,
 	});
 
 const inboxUrgencyMetadata = z.object({

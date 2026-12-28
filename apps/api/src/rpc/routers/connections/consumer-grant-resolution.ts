@@ -1,7 +1,7 @@
 import {
 	CONNECTION_ACCESS_LIST_NAMES,
+	connectionPolicyAllows,
 	type ConnectionAccessList,
-	type ConnectionConsumerGrants,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import {
@@ -35,20 +35,6 @@ type Consumer = {
 	skill?: { id: string; revision: number | null };
 };
 
-function allows(
-	policy: ConnectionConsumerGrants | null,
-	{ tediId, skill }: Consumer,
-) {
-	return (
-		!policy ||
-		policy.mode === "all" ||
-		Boolean(tediId && policy.tediIds.includes(tediId)) ||
-		policy.skills.some(
-			(item) => item.id === skill?.id && item.revision === skill.revision,
-		)
-	);
-}
-
 /**
  * The owner's lists that would still refuse this tedi and skill revision after
  * the owner's own consent. The same lists stop the run itself.
@@ -78,8 +64,8 @@ export async function personalListsRefusing(
 		read(input.connectionInstanceId),
 	]);
 	return [
-		...(allows(app, consumer) ? [] : ["app" as const]),
-		...(allows(account, consumer) ? [] : ["account" as const]),
+		...(connectionPolicyAllows(app, consumer) ? [] : ["app" as const]),
+		...(connectionPolicyAllows(account, consumer) ? [] : ["account" as const]),
 	];
 }
 
@@ -149,7 +135,8 @@ export async function enforceConnectionConsumerGrants(
 	if (policies.every((policy) => !policy || policy.mode === "all")) return;
 	const reviewed = input.personalUserId ? undefined : input.consentReview;
 	if (reviewed) {
-		if (policies.every((policy) => allows(policy, reviewed))) return;
+		if (policies.every((policy) => connectionPolicyAllows(policy, reviewed)))
+			return;
 		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
 			CONNECTION_CONSUMER_NOT_GRANTED,
@@ -186,7 +173,7 @@ export async function enforceConnectionConsumerGrants(
 			: {}),
 	};
 	const refusing = policies.flatMap((policy, index) =>
-		allows(policy, consumer)
+		connectionPolicyAllows(policy, consumer)
 			? []
 			: [CONNECTION_ACCESS_LIST_NAMES[index === 0 ? "app" : "account"]],
 	);

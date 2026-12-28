@@ -102,6 +102,27 @@ export type ConnectionConsumerGrants = z.infer<
 	typeof ConnectionConsumerGrantsSchema
 >;
 
+/** A selected list can allow either the tedi or the exact verified skill revision. */
+export function connectionPolicyAllows(
+	policy: ConnectionConsumerGrants | null,
+	{
+		tediId,
+		skill,
+	}: {
+		tediId?: string | null;
+		skill?: { id: string; revision: number | null };
+	},
+) {
+	return (
+		!policy ||
+		policy.mode === "all" ||
+		Boolean(tediId && policy.tediIds.includes(tediId)) ||
+		policy.skills.some(
+			(item) => item.id === skill?.id && item.revision === skill.revision,
+		)
+	);
+}
+
 /**
  * The two lists that can each refuse an account: one for every account of its
  * app, one for the account alone. Both must allow a tedi or skill.
@@ -132,6 +153,8 @@ export const ConnectionAccessRequestSchema = z.object({
 export type ConnectionAccessRequest = z.infer<
 	typeof ConnectionAccessRequestSchema
 >;
+
+export const CONNECTION_ACCESS_REQUEST_SUBJECT = "requests connection access";
 
 /** Opaque API key value stored in the token vault. */
 export const StoredApiKeySchema = z.string().min(1).max(8192);

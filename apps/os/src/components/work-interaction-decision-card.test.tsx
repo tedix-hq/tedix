@@ -110,6 +110,50 @@ const actionLabels = () =>
 		(button) => button.textContent,
 	);
 
+it("explains the scope of a pending personal access approval and sends the existing handoff response", async () => {
+	const request = {
+		...preview.request,
+		subject: "Researcher requests connection access",
+		prompt:
+			"Researcher needs your permission to use your personal Mail connection.",
+		kind: "handoff" as const,
+		creatorType: "system" as const,
+		creatorId: "tedix",
+		metadata: {
+			connectionAccess: {
+				scope: "user",
+				providerId: "fictional-mail",
+				organizationId: preview.request.orgId,
+				ownerUserId: preview.request.requestedFromId,
+				tediId: "33333333-3333-4333-8333-333333333333",
+			},
+		},
+	};
+	respond.mockResolvedValueOnce({ status: "recorded" });
+	await mount({ requestId: request.id }, (client) =>
+		client.setQueryData(
+			workInteractionDetailQueryOptions(request.id).queryKey,
+			detail(request),
+		),
+	);
+	expect(actionLabels()).toContain("Approve access");
+	expect(actionLabels()).toContain("Decline access");
+	expect(host.textContent).toContain("if their own restrictions allow it");
+	expect(host.textContent).not.toContain("It grants no access");
+	const approve = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+		(button) => button.textContent === "Approve access",
+	)!;
+	await act(async () => approve.click());
+	expect(respond).toHaveBeenCalledWith(
+		expect.objectContaining({
+			requestId: request.id,
+			expectedRequestVersion: request.version,
+			responseKind: "handoff_accepted",
+			resolvesRequest: true,
+		}),
+	);
+});
+
 it("shows an accessible skeleton while reading the full request for a preview", async () => {
 	await mount({ requestId: preview.request.id, preview });
 

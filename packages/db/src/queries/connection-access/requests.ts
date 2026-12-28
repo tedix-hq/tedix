@@ -1,6 +1,7 @@
 import { isMemberSubject } from "../member-subject";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import {
+	CONNECTION_ACCESS_REQUEST_SUBJECT,
 	ConnectionAccessRequestSchema,
 	type ConnectionAccessRequest,
 } from "@tedix/api-contract/schemas/connection-credentials";
@@ -169,7 +170,7 @@ export async function createConnectionAccessRequest(
 		orgId: request.organizationId,
 		workItemId: work.id,
 		kind: "handoff",
-		subject: `${tedi.name} requests connection access`,
+		subject: `${tedi.name} ${CONNECTION_ACCESS_REQUEST_SUBJECT}`,
 		prompt,
 		creator: { type: "system", id: "tedix" },
 		targetType: "user",

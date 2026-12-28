@@ -82,13 +82,14 @@ async function fixture(scope: "user" | "tenant" = "user") {
 	const seedAccount = (
 		tokenIds: string[] = [],
 		subject: string | null = null,
+		id = instanceId,
 	) =>
 		engine.query(
 			`INSERT INTO connection_instances
 				(id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at)
 			 VALUES ($1, 'owner-sub', $2, 'example', 'Sources', $3, $4, '2026-01-01', '2026-01-01')`,
 			[
-				instanceId,
+				id,
 				scope === "user" ? null : "org-1",
 				JSON.stringify(tokenIds),
 				subject,
@@ -485,11 +486,14 @@ it("lets a person's approved Home write use their own key that nobody else may u
 });
 
 it.each(["user", "tenant"] as const)(
-	"adds a named %s account approval to each policy that requires it",
+	"adds a named %s account approval without changing another account's restrictions",
 	async (scope) => {
 		const f = await fixture(scope);
+		const otherAccount = "00000000-0000-4000-8000-000000000005";
 		await f.seedAccount();
+		await f.seedAccount([], null, otherAccount);
 		await f.set(denied, instanceId);
+		await f.set(denied, otherAccount);
 		await expect(
 			f.resolve({ connectionInstanceId: instanceId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -498,6 +502,11 @@ it.each(["user", "tenant"] as const)(
 		const approved = { ...denied, tediIds: [tediId] };
 		expect(await f.read(instanceId)).toEqual(approved);
 		expect(await f.read()).toEqual(scope === "user" ? approved : allowed);
+		expect(await f.read(otherAccount)).toEqual(denied);
+		await expect(
+			f.resolve({ connectionInstanceId: otherAccount }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(f.fetch).not.toHaveBeenCalled();
 	},
 );
 
