@@ -1,11 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { completedT3MachineThread } from "./integrations/t3-code/t3-threads";
 import type { Receipt } from "./lane-receipts";
 import { claimSessionArchive } from "./lane-session-archive";
-import { archiveEndedT3Threads } from "./t3-thread-archive";
+import {
+	archiveEndedT3Threads,
+	T3_ARCHIVE_RETRY_MS,
+} from "./t3-thread-archive";
 
 const itemId = "00000000-0000-4000-8000-000000000001";
 const roots = "/home/runner/.tedix/dispatchers";
@@ -68,6 +71,77 @@ test("archive requires a uniquely owned, delivered, idle run in this dispatcher'
 		},
 	]);
 	expect(archived).toEqual(["machine"]);
+});
+
+test("a refused thread is archived once by a later sweep, never while pinned, active or held", async () => {
+	const directory = `${roots}/own`;
+	const row = delivered(directory);
+	const thread = { worktreePath: row.repo!, busy: false, pinned: false };
+	const heldItem = "00000000-0000-4000-8000-000000000002";
+	const held: Receipt = {
+		...row,
+		itemId: heldItem,
+		repo: `${directory}/runs/${heldItem}-1/repo`,
+		session: "t3:held",
+		oneOffSession: "t3:held",
+	};
+	const delegating = new Set(["machine", "late"]);
+	let lateListed = false;
+	const asked: string[] = [];
+	const archived = new Set<string>();
+	const refused = new Set<string>();
+	const sweep = () =>
+		archiveEndedT3Threads(
+			{
+				list: async () =>
+					[
+						{ ...thread, id: "machine" },
+						{ ...thread, id: "pinned", pinned: true },
+						{ ...thread, id: "active", busy: true },
+						{ ...thread, id: "held", worktreePath: held.repo! },
+						...(lateListed ? [{ ...thread, id: "late" }] : []),
+					].filter(({ id }) => !archived.has(id)),
+				archive: async (id) => {
+					asked.push(id);
+					if (delegating.has(id)) throw new Error("Thread is busy");
+					archived.add(id);
+					return true;
+				},
+			},
+			{
+				directory,
+				receipts: [
+					row,
+					{ ...row, session: "t3:pinned", oneOffSession: "t3:pinned" },
+					{ ...row, session: "t3:active", oneOffSession: "t3:active" },
+					held,
+					{ ...row, session: "t3:late", oneOffSession: "t3:late" },
+				],
+				holdsWork: (id) => id === heldItem,
+				refused,
+				claim: () => true,
+			},
+		);
+	const start = Date.now();
+	try {
+		setSystemTime(start);
+		expect((await sweep()).archived).toBe(0);
+		delegating.delete("machine");
+		setSystemTime(start + T3_ARCHIVE_RETRY_MS - 1);
+		lateListed = true;
+		expect((await sweep()).archived).toBe(0);
+		expect(asked).toEqual(["machine", "late"]);
+		delegating.clear();
+		setSystemTime(start + T3_ARCHIVE_RETRY_MS);
+		expect((await sweep()).archived).toBe(1);
+		expect((await sweep()).archived).toBe(0);
+		expect(asked).toEqual(["machine", "late", "machine"]);
+		setSystemTime(start + 2 * T3_ARCHIVE_RETRY_MS - 1);
+		expect((await sweep()).archived).toBe(1);
+		expect(asked).toEqual(["machine", "late", "machine", "late"]);
+	} finally {
+		setSystemTime();
+	}
 });
 
 test("preserves pinned, grouped, pending, unanswered, and human-led conversations", () => {

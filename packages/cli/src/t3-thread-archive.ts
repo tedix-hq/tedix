@@ -7,6 +7,10 @@ import type { T3ThreadRow } from "./t3";
 
 /** Archives per sweep; the T3 host's store fails statements under heavy write load. */
 export const T3_ARCHIVE_BATCH = 200;
+/** How long a refused thread waits before a later sweep asks the host again. */
+export const T3_ARCHIVE_RETRY_MS = 10 * 60_000;
+/** When the host refused each thread of a `refused` set. */
+const refusalTimes = new WeakMap<Set<string>, Map<string, number>>();
 
 function realPath(path: string) {
 	try {
@@ -33,7 +37,7 @@ function endedRunFolder(context: {
 /**
  * Archive ended runs' threads, at most one batch. An unavailable T3 host stops the
  * batch for a later sweep; a thread T3 refuses (one with running delegated
- * tasks) is added to `refused` and skipped until the runner restarts.
+ * tasks) is added to `refused` and skipped for `T3_ARCHIVE_RETRY_MS`.
  */
 export async function archiveEndedT3Threads(
 	store: {
@@ -59,6 +63,11 @@ export async function archiveEndedT3Threads(
 		const id = row.session.slice("t3:".length);
 		sessions.set(id, sessions.has(id) ? null : row);
 	}
+	const refusedAt =
+		refusalTimes.get(context.refused) ?? new Map<string, number>();
+	refusalTimes.set(context.refused, refusedAt);
+	for (const [id, at] of refusedAt)
+		if (Date.now() - at >= T3_ARCHIVE_RETRY_MS) context.refused.delete(id);
 	const ended = endedRunFolder(context);
 	const due = (await store.list()).flatMap((thread) => {
 		const row = sessions.get(thread.id);
@@ -88,6 +97,7 @@ export async function archiveEndedT3Threads(
 				archived++;
 		} catch (error) {
 			if (error instanceof AgentUnavailable) throw error;
+			refusedAt.set(thread.id, Date.now());
 			context.refused.add(thread.id);
 		}
 		tried++;
