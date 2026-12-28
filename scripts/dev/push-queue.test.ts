@@ -112,6 +112,7 @@ test.each([
 				"dev/push-ticket.ts",
 				"dev/push-timeout.py",
 				"dev/push-timeout.ts",
+				"dev/type_check_wait.py",
 				"dev/push-train-git.ts",
 				"dev/push-train-types.ts",
 				"dev/push-train.ts",

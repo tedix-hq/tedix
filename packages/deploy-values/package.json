@@ -14,7 +14,7 @@
 		"test:run": "vp test run",
 		"test:ci": "bun run test:run",
 		"test:watch": "vp test",
-		"type-check": "tsc --noEmit --checkers 1"
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"devDependencies": {
 		"@tedix/tsconfig": "workspace:*",

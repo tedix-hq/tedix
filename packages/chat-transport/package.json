@@ -31,7 +31,7 @@
 		"./composer-semantics": "./src/composer-semantics.ts"
 	},
 	"scripts": {
-		"type-check": "tsc --noEmit --checkers 1",
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1",
 		"test:run": "vp test run"
 	},
 	"dependencies": {

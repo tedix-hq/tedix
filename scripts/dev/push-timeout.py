@@ -5,7 +5,11 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+
+sys.dont_write_bytecode = True  # Keep __pycache__ out of checkouts.
+import type_check_wait  # noqa: E402
 
 
 def main():
@@ -15,20 +19,38 @@ def main():
     # Leave a nested command time to kill its children and report a verdict
     # before the enclosing command's own deadline.
     parent = int(env.get("TEDIX_PUSH_DEADLINE_MS") or "0")
-    deadline = int(time.time() * 1000) + int(limit)
+    now = time.time()
+    deadline = int(now * 1000) + int(limit)
+    # Waiting for a type-check slot does not count against any of these limits.
+    log = env.get(type_check_wait.ENV)
+    own_log = None
+    if not log:
+        fd, own_log = tempfile.mkstemp(prefix="tedix-type-check-wait-")
+        os.close(fd)
+        log = env[type_check_wait.ENV] = own_log
     if parent:
-        deadline = min(deadline, parent - 3000)
+        since = float(env.get("TEDIX_PUSH_STARTED_S") or now)
+        extra = type_check_wait.waited(log, since, now)
+        deadline = min(deadline, parent + int(extra * 1000) - 3000)
     env["TEDIX_PUSH_DEADLINE_MS"] = str(deadline)
+    env["TEDIX_PUSH_STARTED_S"] = str(now)
     remaining = (deadline / 1000) - time.time()
     status = 124
     if remaining > 0:
         try:
             child = subprocess.Popen(command, env=env, start_new_session=True)
             try:
-                code = child.wait(timeout=remaining)
-                status = code if code >= 0 else 128 - code
-            except subprocess.TimeoutExpired:
-                pass
+                while True:
+                    at = time.time()
+                    left = deadline / 1000 + type_check_wait.waited(log, now, at) - at
+                    if left <= 0:
+                        break
+                    try:
+                        code = child.wait(timeout=min(left, 1))
+                    except subprocess.TimeoutExpired:
+                        continue
+                    status = code if code >= 0 else 128 - code
+                    break
             finally:
                 try:
                     os.killpg(child.pid, signal.SIGKILL)
@@ -43,6 +65,8 @@ def main():
         except OSError as error:
             print(f"pre-push: {error}", file=sys.stderr)
             status = 125
+    if own_log:
+        os.unlink(own_log)
     if status == 124:
         print(f"pre-push: {name or command[0]} timed out", file=sys.stderr)
     if name and (parent or env.get("TEDIX_PUSH_TRAIN_RANGES")):

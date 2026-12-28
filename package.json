@@ -71,7 +71,7 @@
 		"bump:latest": "bun scripts/bump.ts",
 		"bump:verify": "bun scripts/bump.ts --verify",
 		"type-check": "vp run -r --concurrency-limit 4 type-check",
-		"type-check:scripts": "tsc -p scripts/tsconfig.json --noEmit --checkers 1",
+		"type-check:scripts": "python3 scripts/dev/tsc-slot.py -p scripts/tsconfig.json --noEmit --checkers 1",
 		"types:check": "bun scripts/generate-worker-types.ts --check",
 		"types:generate": "bun scripts/generate-worker-types.ts",
 		"verify": "bun scripts/ci/preflight-gates.mjs"

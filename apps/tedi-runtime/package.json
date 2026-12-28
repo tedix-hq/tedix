@@ -13,7 +13,7 @@
 		"dev": "bun run clear-port && bun ../../scripts/dev-local.ts -- wrangler dev",
 		"dev:local-launcher": "bun ../../scripts/dev-local.ts -- wrangler dev --port 0",
 		"deploy:production": "bun run types && wrangler deploy --env production --var GIT_SHA:${GIT_SHA:-${GITHUB_SHA:-unknown}} --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
-		"type-check": "tsc --noEmit --checkers 1",
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1",
 		"test": "bun run test:run",
 		"test:run": "bun scripts/run-tests.ts",
 		"test:related": "bun scripts/run-tests.ts",
@@ -23,7 +23,7 @@
 		"test:workers": "vp test run --config vitest.workers.config.ts --exclude test/chat-turn-callback.workerd.test.ts --exclude test/workspace-state.workerd.test.ts --exclude test/pi-runtime/execution-projection.workerd.test.ts --exclude test/pi-runtime/inert-runtime.workerd.test.ts --exclude test/pi-runtime/registry-restore.workerd.test.ts --exclude test/pi-runtime/turn-admission.workerd.test.ts && vp test run --config vitest.workers.config.ts test/chat-turn-callback.workerd.test.ts && vp test run --config vitest.workers.config.ts test/pi-runtime/registry-restore.workerd.test.ts && vp test run --config vitest.workers.config.ts test/pi-runtime/turn-admission.workerd.test.ts && bun run test:workers:startup && vp test run --config vitest.app-runtime.config.ts",
 		"test:workers:startup": "vp test run --config vitest.workers.config.ts test/workspace-state.workerd.test.ts && vp test run --config vitest.workers.config.ts test/pi-runtime/execution-projection.workerd.test.ts && vp test run --config vitest.workers.config.ts test/pi-runtime/inert-runtime.workerd.test.ts",
 		"test:app-runtime": "vp test run --config vitest.app-runtime.config.ts",
-		"type-check:workers": "tsc --noEmit --checkers 1 -p tsconfig.workers-test.json"
+		"type-check:workers": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1 -p tsconfig.workers-test.json"
 	},
 	"dependencies": {
 		"@ai-sdk/azure": "catalog:",

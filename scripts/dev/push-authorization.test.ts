@@ -123,6 +123,7 @@ describe.each(["ordinary", "stored-login"])(
 			"scripts/dev/push-authorization.ts",
 			"scripts/dev/push-timeout.py",
 			"scripts/dev/push-timeout.ts",
+			"scripts/dev/type_check_wait.py",
 			"scripts/oss/git-env.ts",
 		]) {
 			mkdirSync(dirname(join(repo, file)), { recursive: true });

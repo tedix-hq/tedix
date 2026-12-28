@@ -58,6 +58,14 @@ including test cases and commit messages. Findings print locations only.
 - The other gates have no baseline: fix the finding or add the script's typed,
   reasoned exemption.
 
+## Type-check slots
+
+Every `type-check*` script starts `tsc` through `dev/tsc-slot.py`, which waits
+until the computer has memory for it; `lint:repo` refuses a bare `tsc`. The
+slots are kernel locks in `/tmp/tedix-type-check-slots`, shared by every
+checkout, and `tsc` holds its own, so a killed check leaves nothing to clean
+up. `dev/push-timeout.py` adds the time spent waiting to its limits.
+
 ## Adding or changing a gate
 
 - Keep analysis in pure functions and let a thin runner own I/O and exit

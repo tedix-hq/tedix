@@ -8,7 +8,7 @@
  * Enforces Vite+ module specifiers in the same working-tree scan.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openCleanFiles } from "./clean-file-cache.ts";
 import { type AstNode, lineAt, parseModule, walk } from "./oxc-ast.ts";
@@ -299,6 +299,32 @@ export function findVitePlusImportViolations(
 	return findings;
 }
 
+/**
+ * A type-check script that starts tsc directly takes no slot, so enough of them
+ * can use up the computer's memory.
+ */
+function findUnslottedTypeChecks(): string[] {
+	const manifests = [
+		"package.json",
+		...["apps", "packages"].flatMap((root) =>
+			readdirSync(root)
+				.map((name) => join(root, name, "package.json"))
+				.filter((path) => existsSync(path)),
+		),
+	];
+	return manifests.flatMap((path) =>
+		Object.entries((readJson(path).scripts ?? {}) as Record<string, string>)
+			.filter(
+				([name, command]) =>
+					name.startsWith("type-check") && /(^|\s)tsc(\s|$)/.test(command),
+			)
+			.map(
+				([name]) =>
+					`${path}: script "${name}" must start tsc through scripts/dev/tsc-slot.py`,
+			),
+	);
+}
+
 /** The one-line message a finding prints. */
 export function formatVitePlusImportFinding(
 	finding: VitePlusImportFinding,
@@ -307,7 +333,7 @@ export function formatVitePlusImportFinding(
 }
 
 if (import.meta.main) {
-	const failures: string[] = [];
+	const failures: string[] = findUnslottedTypeChecks();
 	const packages: PackageInfo[] = [];
 
 	for (const dir of discoverExportingPackageDirs()) {

@@ -24,7 +24,7 @@
 		"test:workerd": "vp test run --config vitest.workerd.config.ts",
 		"test:watch": "vp test",
 		"test:ci": "bun run test:unit && bun run test:workerd",
-		"type-check": "tsc --noEmit --checkers 1",
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1",
 		"test:kernel": "vp test run src/rpc/routers/kernel/route-planner.test.ts",
 		"eval:filing": "bun run eval/request-filing/report.ts",
 		"eval:kernel:models": "bun run eval/kernel/route-eval-sweep.ts",

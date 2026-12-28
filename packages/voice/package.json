@@ -16,7 +16,7 @@
 		"clean": "true",
 		"test": "bun run test:run",
 		"test:run": "for f in src/*.test.ts; do bun run \"$f\" || exit 1; done",
-		"type-check": "tsc --noEmit --checkers 1"
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@tedix/workers-ai": "workspace:*",

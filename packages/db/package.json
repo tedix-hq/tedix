@@ -1108,7 +1108,7 @@
 	},
 	"scripts": {
 		"clean": "true",
-		"type-check": "tsc --noEmit --checkers 1 && tsc --noEmit --checkers 1 -p tsconfig.test.json",
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1 && python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1 -p tsconfig.test.json",
 		"test": "bun run test:run",
 		"test:run": "python3 scripts/admit-db-check.py vp test run",
 		"db:migrate:generate": "bun scripts/generate-migration.ts",

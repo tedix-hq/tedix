@@ -35,7 +35,7 @@
 		"test": "vp test run",
 		"test:run": "vp test run",
 		"test:ci": "bun run test:run",
-		"type-check": "tsc --noEmit --checkers 1"
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:",

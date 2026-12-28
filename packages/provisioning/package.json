@@ -15,7 +15,7 @@
 		"./cms-theme-candidate": "./src/cms-theme-candidate.ts"
 	},
 	"scripts": {
-		"type-check": "tsc --noEmit --checkers 1"
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@tedix/db": "workspace:*",

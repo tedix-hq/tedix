@@ -21,7 +21,7 @@
 		"test:render": "bun run templates:install && bun run --cwd templates/marketing vp test run --config ../../astro-render.config.mjs",
 		"test:ci": "bun run test:run && bun run test:render",
 		"test:watch": "vp test",
-		"type-check": "bun run snapshot:check && bun run templates:install && bun run types && tsc --noEmit --checkers 1"
+		"type-check": "bun run snapshot:check && bun run templates:install && bun run types && python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@cloudflare/sandbox": "catalog:",

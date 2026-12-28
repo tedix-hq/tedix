@@ -14,7 +14,7 @@
 		"./sheet-block-store": "./src/sheet-block-store.ts"
 	},
 	"scripts": {
-		"type-check": "tsc --noEmit --checkers 1 && tsc --noEmit --checkers 1 -p tsconfig.test.json",
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1 && python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1 -p tsconfig.test.json",
 		"test:run": "vp test run"
 	},
 	"dependencies": {

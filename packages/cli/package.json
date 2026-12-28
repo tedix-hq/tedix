@@ -10,7 +10,7 @@
 	"type": "module",
 	"scripts": {
 		"clean": "rm -rf node_modules",
-		"type-check": "tsc --noEmit --checkers 1",
+		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1",
 		"test": "bun test",
 		"test:run": "bun test --max-concurrency=1",
 		"test:related": "bun test --max-concurrency=1",
