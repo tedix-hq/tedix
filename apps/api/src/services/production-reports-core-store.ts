@@ -18,6 +18,7 @@ import {
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
 	readProviderExecutionTransportConstraintStatus,
+	readProviderExecutionTransportTraffic,
 	readProviderExecutionTransportPreflight,
 } from "@tedix/db/queries/provider-execution-transport-preflight";
 import {
@@ -190,7 +191,16 @@ export async function runProviderExecutionTransportConstraintStatus(
 	const rows = await withProviderExecutionTransportReplica(
 		input,
 		"provider_execution_transport_constraint",
-		readProviderExecutionTransportConstraintStatus,
+		async (readDb) => {
+			const [status, traffic] = await readDb.batch([
+				readProviderExecutionTransportConstraintStatus(readDb),
+				readProviderExecutionTransportTraffic(readDb, input.now),
+			]);
+			return [
+				...status.map((row) => ({ check: "constraint", ...row })),
+				...traffic.map((row) => ({ check: "traffic", ...row })),
+			];
+		},
 	);
 	return {
 		rows,

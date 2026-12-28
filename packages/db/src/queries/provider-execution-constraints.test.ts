@@ -12,6 +12,7 @@ import {
 import {
 	readProviderExecutionTransportConstraintStatus,
 	readProviderExecutionTransportPreflight,
+	readProviderExecutionTransportTraffic,
 } from "./provider-execution-transport-preflight";
 import { buildProviderExecutionInsertStatement } from "./provider-executions";
 
@@ -165,6 +166,20 @@ it("reports historical violations and enforces the NOT VALID migration on new wr
 			[typeSafeDirect.providerOrigin, typeSafeDirect.apiKind],
 		);
 		expect(await preflight()).toEqual([]);
+		expect(
+			await readProviderExecutionTransportTraffic(
+				db,
+				new Date("2026-09-20T13:00:30.000Z"),
+			),
+		).toEqual([
+			{
+				hour: "2026-09-20T07",
+				provider: "typesafe",
+				receipts: 1,
+				first_authorized_at: late.authorizedAt,
+				last_authorized_at: late.authorizedAt,
+			},
+		]);
 		await engine.exec(validateConstraint);
 		expect(
 			await readProviderExecutionTransportConstraintStatus(db),

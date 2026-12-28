@@ -191,7 +191,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	provider_execution_transport_constraint: {
 		title: "Provider execution transport constraint status",
 		description:
-			"Reads the Postgres catalog for the provider execution transport constraint. Returns its validation state, database time and replica status. A null validation state means the constraint is absent.",
+			"Reads the Postgres catalog for the provider execution transport constraint. Returns its validation state, database time and replica status. A null validation state means the constraint is absent. Also counts the Azure OpenAI and TypeSafe receipts it applies to, by UTC hour, for the last six hours.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,
