@@ -170,9 +170,11 @@ asks once.
 - **Forget all answers.** Choose **Clear cookies** in the **⋯** menu. A
   **Private** tab forgets them when you close it.
 - **macOS asks too.** The first time, macOS asks whether Tedix may use the
-  camera, the microphone or your location. If macOS refuses, the tab says so and
-  offers **Open System Settings**. This permission is for the whole app, so a
-  command that Tedix runs on your Mac can then use the device too.
+  camera or the microphone. It does not ask about your location: turn on Tedix
+  under **Location Services** in System Settings. When macOS keeps something
+  from Tedix, the tab says so and offers **Open System Settings**. This
+  permission is for the whole app, so a command that Tedix runs on your Mac can
+  then use the device too.
 - **Links to other apps.** A meeting or mail link asks each time before the
   other app opens.
 - **New tabs.** A window that a page opens becomes a tab beside it. A page that
