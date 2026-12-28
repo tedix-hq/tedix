@@ -237,22 +237,16 @@ export interface DeliverableRule {
 	subject: string;
 }
 
-/** A lesson's stored rules, keyed (derived for rules stored before keys). */
+/** A lesson's stored rules, or null when it has none or one is incomplete. */
 export function deliverableRules(metadata: unknown): DeliverableRule[] | null {
 	const rules = rec(rec(metadata).learningFeed).rules;
 	if (!Array.isArray(rules) || rules.length === 0) return null;
-	const taken = new Set<string>();
 	const out: DeliverableRule[] = [];
 	for (const value of rules) {
 		const rule = text(rec(value).rule);
-		const subject = text(rec(value).subject) as Subject;
-		if (!rule || !subject) return null;
-		const stored = text(rec(value).key);
-		const key =
-			KEY.test(stored) && !taken.has(stored)
-				? stored
-				: deriveRuleKey(rule, subject, taken);
-		taken.add(key);
+		const subject = text(rec(value).subject);
+		const key = text(rec(value).key);
+		if (!rule || !subject || !KEY.test(key)) return null;
 		out.push({ key, rule, subject });
 	}
 	return out;

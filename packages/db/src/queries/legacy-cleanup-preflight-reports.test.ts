@@ -6,7 +6,6 @@ import {
 	readDuplicateIndexes,
 } from "./duplicate-index-report";
 import {
-	readApiBranchPreflight,
 	readCmsDocsPreflight,
 	readLeftoverTablePreflight,
 } from "./legacy-cleanup-preflight-reports";
@@ -38,26 +37,6 @@ const byCheck = (rows: Array<Record<string, unknown>>, prefix: string) =>
 	rows.find((row) => String(row.check).startsWith(prefix));
 
 describe("legacy clean-up preflight reports", () => {
-	it("counts stored rows that reach older API branches", async () => {
-		const db = await fixture();
-		await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, valid_from, source, topic_key, metadata)
-			VALUES ('f1', 'org-a', 'F', 'preference', '2026-12-01', 'manual', 'learning-feed:decision:a', '{"learningFeed":{"rules":[{"rule":"a","key":"k","sessions":2,"eventIds":[],"createdAt":"2026-12-01"},{"rule":"b"}]}}')`);
-		const { rows, complete } = await readApiBranchPreflight(db, {
-			deadline: Date.now() + 60_000,
-		});
-		expect(rows.filter((row) => row.error)).toEqual([]);
-		expect(complete).toBe(true);
-		expect(byCheck(rows, "current learned")).toMatchObject({
-			lessons: 1,
-			withRules: 1,
-			withoutKey: 1,
-			withoutEvents: 1,
-			withoutSessions: 1,
-			withoutCreatedAt: 1,
-			withoutRevision: 1,
-		});
-	});
-
 	it("counts the leftover tables while they exist and reports them absent after the drop", async () => {
 		const db = await fixture();
 		const deadline = Date.now() + 60_000;

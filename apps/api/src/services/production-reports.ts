@@ -19,7 +19,6 @@ import {
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
-	runApiBranchPreflight,
 	runCmsDocsPreflight,
 	runDuplicateIndexes,
 	runLegacyAppMetadataShapes,
@@ -117,7 +116,6 @@ const RUNNERS: Record<
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
 	leftover_table_preflight: runLeftoverTablePreflight,
-	api_branch_preflight: runApiBranchPreflight,
 	duplicate_indexes: runDuplicateIndexes,
 	provider_execution_transport_constraint:
 		runProviderExecutionTransportConstraintStatus,

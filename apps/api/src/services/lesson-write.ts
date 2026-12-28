@@ -15,7 +15,6 @@ import {
 } from "./lesson-distiller";
 import { clip, rec, type RuleCandidate, subjectOf, text } from "./lesson-map";
 import {
-	evidenceOf,
 	type HistorySignature,
 	ownerLessons,
 	type PlannedLesson,
@@ -269,7 +268,6 @@ export function storedRules(row: {
 }): RuleCandidate[] | null {
 	const feed = rec(rec(row.metadata).learningFeed);
 	if (!Array.isArray(feed.rules)) return null;
-	const evidence = evidenceOf(row);
 	const rules: RuleCandidate[] = [];
 	for (const value of feed.rules) {
 		const stored = rec(value);
@@ -278,20 +276,22 @@ export function storedRules(row: {
 			? stored.repos.filter((r): r is string => typeof r === "string")
 			: [];
 		const rule = text(stored.rule);
+		const key = text(stored.key);
 		const newestAt = text(stored.newestAt);
-		if (!subject || !rule || !newestAt || repos.length === 0) return null;
+		const createdAt = text(stored.createdAt);
+		const complete = subject && rule && key && newestAt && createdAt;
+		if (!complete || repos.length === 0) return null;
 		const count =
 			typeof stored.sessions === "number" ? Math.max(1, stored.sessions) : 1;
-		const own = Array.isArray(stored.eventIds)
+		const eventIds = Array.isArray(stored.eventIds)
 			? stored.eventIds.filter((id): id is string => typeof id === "string")
 			: [];
 		rules.push({
 			rule,
 			subject,
-			// Its own decisions; for a rule stored before it kept them, the lesson's.
-			eventIds: own.length ? own : evidence,
-			...(text(stored.key) ? { key: text(stored.key) } : {}),
-			...(text(stored.createdAt) ? { createdAt: text(stored.createdAt) } : {}),
+			eventIds,
+			key,
+			createdAt,
 			// Stand-ins for the sessions behind it: only their count is kept.
 			sessions: Array.from({ length: count }, (_, i) => `prior:${rule}:${i}`),
 			repos,

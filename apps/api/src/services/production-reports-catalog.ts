@@ -178,17 +178,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
-	api_branch_preflight: {
-		title: "Stored rows older API code still handles",
-		description:
-			"For Work 1c63ae3f: how many stored rows can still reach each older-data branch in the API, such as an old priority, artifact bucket name, skill layout, delivery label or failure wording, with the newest date where it helps. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 12_000,
-		pages: false,
-		postgresOnly: true,
-	},
 	duplicate_indexes: {
 		title: "Indexes that repeat another index",
 		description:
