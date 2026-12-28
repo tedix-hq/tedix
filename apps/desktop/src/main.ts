@@ -290,10 +290,12 @@ else {
 		setDockMenu();
 
 		// Opened at login, Tedix starts in the menu bar without a window.
-		const atLogin = await openedAtLogin();
+		const atLogin = !clicked && (await openedAtLogin());
 		const first = firstRun();
 		settleMacNotifications(first);
 		createMainWindow();
+		// Another app can become active while Tedix is closed for the swap.
+		if (clicked && process.platform === "darwin") app.focus({ steal: true });
 		if (!isolatedDesktop) void removeOldRuntimes();
 		if (localLaunch) openLocalTedix(process.argv);
 		else if (first) {
