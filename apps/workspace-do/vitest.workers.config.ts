@@ -32,6 +32,24 @@ export default defineConfig({
 				compatibilityFlags: ["nodejs_compat"],
 				workerLoaders: { LOADER: {} },
 				r2Buckets: ["R2_BUCKET", "SKILL_ARTIFACTS"],
+				serviceBindings: { API_SERVICE: { name: "fixture-api" } },
+				workers: [
+					{
+						name: "fixture-api",
+						modules: true,
+						compatibilityDate: "2026-05-14",
+						script: `
+							import { WorkerEntrypoint } from "cloudflare:workers";
+							export default class extends WorkerEntrypoint {
+								readWorkspaceOrganization({ senderSubject, read }) {
+									if (senderSubject !== "u1" || read.action !== "searchMemory")
+										throw new Error("Unexpected organization memory request");
+									return { facts: [{ content: "Orchard launch phrase" }] };
+								}
+							}
+						`,
+					},
+				],
 				bindings: {
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",

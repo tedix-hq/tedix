@@ -29,6 +29,11 @@ import type {
 	WorkspaceSocketAttachment,
 	WorkspaceSocketHost,
 } from "./workspace-socket-host";
+import {
+	canReadPrivateMemoryChat,
+	privateMemoryViewer,
+	PRIVATE_MEMORY_CHAT,
+} from "./workspace-private-memory";
 
 const ChatHttpActionSchema = WorkspaceChatActionSchema.or(
 	WorkspaceCloudBrowserActionSchema,
@@ -77,6 +82,14 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						return new Response(busyFrameText(undefined), { status: 503 });
 					if (access === "denied")
 						return new Response("Workspace access denied", { status: 403 });
+					if (
+						!canReadPrivateMemoryChat(
+							host.store,
+							action.data.conversationId,
+							session.actorId,
+						)
+					)
+						return new Response(PRIVATE_MEMORY_CHAT, { status: 403 });
 					return action.data.type === "cloud_browser"
 						? chat.cloudBrowser(scope, session.actorId, action.data)
 						: chat.changeChatConversation(scope, action.data, session.actorId);
@@ -89,9 +102,9 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				if (access === "denied")
 					return new Response("Workspace access denied", { status: 403 });
 				if (url.pathname.endsWith("/search"))
-					return chat.searchConversations(scope, url);
+					return chat.searchConversations(scope, url, session.actorId);
 				if (url.pathname.endsWith("/conversations"))
-					return chat.olderConversations(scope, url);
+					return chat.olderConversations(scope, url, session.actorId);
 				if (request.headers.get("Upgrade") !== "websocket")
 					return new Response("Expected WebSocket", { status: 426 });
 				const pair = new WebSocketPair();
@@ -173,6 +186,14 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 							await authorize();
 							const result = await host.awaitTurn(scope, turnId, timeoutMs);
 							await authorize();
+							if (
+								!canReadPrivateMemoryChat(
+									host.store,
+									result.conversationId,
+									privateMemoryViewer(session),
+								)
+							)
+								throw new Error(PRIVATE_MEMORY_CHAT);
 							return result;
 						},
 						readChangeRecords: async (query) => {
@@ -181,7 +202,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						},
 						readEvents: async (input) => {
 							await authorize();
-							return host.visibleWorkEvents(
+							return host.visibleChatEvents(
 								session,
 								await host.readEvents(scope, input),
 							);
@@ -265,6 +286,16 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					...host.diagnostics(),
 				});
 			try {
+				if (
+					frame &&
+					"conversationId" in frame &&
+					!canReadPrivateMemoryChat(
+						host.store,
+						frame.conversationId,
+						privateMemoryViewer(attachment),
+					)
+				)
+					throw new Error(PRIVATE_MEMORY_CHAT);
 				switch (frame?.type) {
 					case "subscribe": {
 						// Read again: another frame may have come during the access check.

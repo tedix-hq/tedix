@@ -1,4 +1,4 @@
-import { and, desc, eq, like, or } from "drizzle-orm";
+import { and, desc, eq, inArray, like, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { knowledgeEntries } from "../../schema-pg/tables/memory";
 import type {
@@ -8,6 +8,9 @@ import type {
 } from "../../schema/cognitive";
 
 export type { KnowledgeEntryType };
+
+const organizationVisibility = () =>
+	inArray(knowledgeEntries.visibility, ["org", "shared"]);
 
 export async function createKnowledgeEntry(
 	db: DbClient,
@@ -43,7 +46,11 @@ export async function listKnowledgeByDomain(
 	db: DbClient,
 	orgId: string,
 	domainId: string,
-	options?: { limit?: number; entryType?: KnowledgeEntryType },
+	options?: {
+		limit?: number;
+		entryType?: KnowledgeEntryType;
+		organizationVisibleOnly?: boolean;
+	},
 ): Promise<KnowledgeEntry[]> {
 	const conditions = [
 		eq(knowledgeEntries.organizationId, orgId),
@@ -52,6 +59,8 @@ export async function listKnowledgeByDomain(
 	if (options?.entryType) {
 		conditions.push(eq(knowledgeEntries.entryType, options.entryType));
 	}
+	if (options?.organizationVisibleOnly)
+		conditions.push(organizationVisibility());
 	return db
 		.select()
 		.from(knowledgeEntries)
@@ -67,7 +76,11 @@ export async function listKnowledgeByTedi(
 	db: DbClient,
 	orgId: string,
 	tediId: string,
-	options?: { limit?: number; domainId?: string },
+	options?: {
+		limit?: number;
+		domainId?: string;
+		organizationVisibleOnly?: boolean;
+	},
 ): Promise<KnowledgeEntry[]> {
 	const conditions = [
 		eq(knowledgeEntries.organizationId, orgId),
@@ -76,6 +89,8 @@ export async function listKnowledgeByTedi(
 	if (options?.domainId) {
 		conditions.push(eq(knowledgeEntries.domainId, options.domainId));
 	}
+	if (options?.organizationVisibleOnly)
+		conditions.push(organizationVisibility());
 	return db
 		.select()
 		.from(knowledgeEntries)
@@ -91,7 +106,12 @@ export async function searchKnowledge(
 	db: DbClient,
 	orgId: string,
 	query: string,
-	options?: { tediId?: string; domainId?: string; limit?: number },
+	options?: {
+		tediId?: string;
+		domainId?: string;
+		limit?: number;
+		organizationVisibleOnly?: boolean;
+	},
 ): Promise<KnowledgeEntry[]> {
 	const searchTerm = `%${query}%`;
 	const conditions = [
@@ -107,6 +127,8 @@ export async function searchKnowledge(
 	if (options?.domainId) {
 		conditions.push(eq(knowledgeEntries.domainId, options.domainId));
 	}
+	if (options?.organizationVisibleOnly)
+		conditions.push(organizationVisibility());
 	return db
 		.select()
 		.from(knowledgeEntries)

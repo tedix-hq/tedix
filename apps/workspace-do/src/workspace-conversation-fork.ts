@@ -2,6 +2,10 @@ import type { SqlEventLedger } from "./event-ledger";
 import { conversationParticipants } from "./person-chats";
 import type { WorkspaceStorage } from "./runtime";
 import type { createWorkspaceConversations } from "./workspace-conversations";
+import {
+	privateMemoryKey,
+	privateMemoryReader,
+} from "./workspace-private-memory";
 
 /**
  * The events a fork shows. Cards that ask for a decision or follow a run stay
@@ -62,7 +66,9 @@ export function createWorkspaceConversationFork(host: Host) {
 		);
 		const id = crypto.randomUUID();
 		const now = new Date().toISOString();
+		const memoryReader = privateMemoryReader(host.store, conversationId);
 		host.ctx.storage.transactionSync(() => {
+			if (memoryReader) host.store.put(privateMemoryKey(id), memoryReader);
 			host.store.run(
 				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
 				id,

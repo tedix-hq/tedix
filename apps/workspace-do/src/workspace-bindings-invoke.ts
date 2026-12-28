@@ -20,6 +20,11 @@ import {
 import { handleBindingFailure } from "./workspace-binding-failure";
 import type { WorkspaceBindingHost } from "./workspace-bindings-types";
 import { respondingTediId } from "./workspace-chat-rows";
+import {
+	canReadPrivateMemoryChat,
+	privateMemoryKey,
+	PRIVATE_MEMORY_CHAT,
+} from "./workspace-private-memory";
 import { workspaceLog } from "./log";
 
 export function createWorkspaceBindingInvoker(
@@ -169,6 +174,22 @@ export function createWorkspaceBindingInvoker(
 			}
 			if (turn.callKey && host.codeRuns.get(turn.turnId)?.id !== turn.runId)
 				throw new Error("The script ended before this binding returned.");
+			if (
+				binding === "organization" &&
+				(method === "searchMemory" || method === "openMemory")
+			) {
+				const sender = host.turn(turn.turnId);
+				if (
+					sender?.actor_kind !== "user" ||
+					!canReadPrivateMemoryChat(
+						host.store,
+						turn.conversationId,
+						sender.actor_id,
+					)
+				)
+					throw new CallNotApplied(PRIVATE_MEMORY_CHAT);
+				host.store.put(privateMemoryKey(turn.conversationId), sender.actor_id);
+			}
 			const summary = stepSummary(binding, method, args[0], value);
 			const foundFile = stepFiles.after(
 				turn.conversationId,

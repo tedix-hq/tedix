@@ -112,6 +112,11 @@ export const conversationMove = authorOs.conversations.move.handler(
 			);
 		if (result.reason === "missing")
 			throw createError(ErrorCodes.NOT_FOUND, "Conversation not found");
+		if (result.reason === "private_memory")
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This chat read organization memory and cannot be moved to another workspace.",
+			);
 		throw createError(
 			ErrorCodes.CONFLICT,
 			result.reason === "busy"

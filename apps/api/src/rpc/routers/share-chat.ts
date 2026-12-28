@@ -31,7 +31,7 @@ import { resolveCreator } from "./workspace-request-context";
 
 const REFUSALS = {
 	personal_account:
-		"This chat read a personal account, so it cannot be shared.",
+		"This chat read information available only in a private chat, so it cannot be shared.",
 	archived: "Restore this chat before sharing it.",
 	gone: "This chat no longer exists.",
 	no_access: "You need to be able to send messages here to share this chat.",

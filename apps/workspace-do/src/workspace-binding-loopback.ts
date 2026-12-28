@@ -505,6 +505,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	getPurpose(...args: unknown[]) {
 		return this.#call("getPurpose", args);
 	}
+	searchMemory(...args: unknown[]) {
+		return this.#call("searchMemory", args);
+	}
+	openMemory(...args: unknown[]) {
+		return this.#call("openMemory", args);
+	}
 	listPurposeRevisions(...args: unknown[]) {
 		return this.#call("listPurposeRevisions", args);
 	}

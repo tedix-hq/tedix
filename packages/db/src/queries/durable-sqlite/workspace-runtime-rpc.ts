@@ -173,7 +173,12 @@ interface WorkspaceChatRuntime {
 		| { ok: true; destination: ChatAddress }
 		| {
 				ok: false;
-				reason: "missing" | "busy" | "different_destination" | "interrupted";
+				reason:
+					| "missing"
+					| "busy"
+					| "different_destination"
+					| "interrupted"
+					| "private_memory";
 		  }
 	>;
 	listConversationTurnIds(

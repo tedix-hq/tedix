@@ -11,6 +11,10 @@ import type { WireEvent } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
 import { parentChatAddress, personalReadIn } from "./workspace-side-chat";
 import { visibleTurnReply } from "./workspace-turn-history";
+import {
+	privateMemoryKey,
+	privateMemoryReader,
+} from "./workspace-private-memory";
 
 interface Host {
 	bindScope(scope: WorkspaceScope): void;
@@ -341,6 +345,7 @@ export function createWorkspaceConversationHistory(host: Host) {
 		);
 		const personalRead = personalReadIn(host, conversationId);
 		const rebuild = summarizedIn(later);
+		const memoryReader = privateMemoryReader(storage, conversationId);
 		const messages = rebuild
 			? rebuiltMessages(kept)
 			: storage
@@ -376,6 +381,7 @@ export function createWorkspaceConversationHistory(host: Host) {
 			);
 		let created!: WireEvent;
 		host.ctx.storage.transactionSync(() => {
+			if (memoryReader) storage.put(privateMemoryKey(id), memoryReader);
 			storage.run(
 				"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
 				id,

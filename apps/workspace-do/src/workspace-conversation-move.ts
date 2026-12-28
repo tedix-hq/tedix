@@ -24,6 +24,7 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { WireEvent } from "./wire-events";
+import { privateMemoryReader } from "./workspace-private-memory";
 
 interface Host {
 	bindScope(scope: WorkspaceScope): void;
@@ -83,6 +84,10 @@ export function createWorkspaceConversationMove(host: Host) {
 					ok: true,
 					destination: { workspaceId: scope.workspaceId, conversationId: id },
 				};
+			// Moving copies messages and derived summaries. Keep this chat in
+			// the workspace where its protected reader was established.
+			if (privateMemoryReader(host.store, id))
+				return { ok: false, reason: "private_memory" };
 			const key = `conversation-transfer:${id}`;
 			let pending = host.store.get<{
 				transfer: ConversationTransfer;

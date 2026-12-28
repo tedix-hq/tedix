@@ -60,6 +60,11 @@ import {
 	parentChatOf,
 	personalReadIn,
 } from "./workspace-side-chat";
+import {
+	canReadPrivateMemoryChat,
+	privateMemoryKey,
+	PRIVATE_MEMORY_CHAT,
+} from "./workspace-private-memory";
 
 const WORKSPACE_MEMORY_CANDIDATE_LIMIT = 200;
 
@@ -89,7 +94,7 @@ interface WorkspacePlanHost {
 	readonly diagnostics: (
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
-	readonly store: Pick<WorkspaceStorage, "exec" | "get">;
+	readonly store: Pick<WorkspaceStorage, "exec" | "get" | "put">;
 	readonly turn: (turnId: string) => TurnRow | undefined;
 	readonly dataPort: (
 		scope: WorkspaceScope,
@@ -282,6 +287,14 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 	): Promise<TurnPlan> {
+		if (
+			!canReadPrivateMemoryChat(
+				host.store,
+				conversationId,
+				input.actorKind === "user" ? input.actorId : undefined,
+			)
+		)
+			throw new Error(PRIVATE_MEMORY_CHAT);
 		const entries = host.modelCatalogEntries();
 		// A Workers AI model is offered by its bare id.
 		const entry = input.modelId
@@ -438,6 +451,16 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 					)
 				: null,
 		]);
+		if (
+			!canReadPrivateMemoryChat(
+				host.store,
+				conversationId,
+				input.actorKind === "user" ? input.actorId : undefined,
+			)
+		)
+			throw new Error(PRIVATE_MEMORY_CHAT);
+		if (parentChat?.organizationMemory)
+			host.store.put(privateMemoryKey(conversationId), input.actorId);
 		const { history, otherReplyAuthors, outcomeOffsets } =
 			await attributedHistory(
 				scope.organizationId,

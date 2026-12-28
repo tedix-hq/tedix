@@ -16,7 +16,12 @@ export type ConversationMoveResult =
 	| { ok: true; destination: ConversationAddress }
 	| {
 			ok: false;
-			reason: "missing" | "busy" | "different_destination" | "interrupted";
+			reason:
+				| "missing"
+				| "busy"
+				| "different_destination"
+				| "interrupted"
+				| "private_memory";
 	  };
 
 export type ConversationTransfer = {

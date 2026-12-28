@@ -4,6 +4,7 @@ import { workspaceLog } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import { workspaceSessionAccess } from "./session-access";
 import { workspaceStub } from "./workspace-service-stubs";
+import { privateMemoryReader } from "./workspace-private-memory";
 
 /** Latest text of the parent chat a side chat gets with each message. */
 const PARENT_MAX_CHARS = 24_000;
@@ -15,8 +16,9 @@ export interface ParentChat {
 	/** A summary of messages older than the ones below. */
 	summary: string | null;
 	messages: { role: "user" | "assistant"; text: string }[];
-	/** A tedi read the person's own account there. */
+	/** The chat read data that can only be used in private chat. */
 	personalRead: boolean;
+	organizationMemory?: true;
 }
 
 interface Host {
@@ -25,6 +27,7 @@ interface Host {
 }
 
 export function personalReadIn(host: Pick<Host, "store">, id: string) {
+	if (privateMemoryReader(host.store, id)) return true;
 	return (
 		host.store.exec(
 			// A rewind or fork keeps the mark of a read whose step it left behind.
@@ -56,6 +59,8 @@ export async function readParentChat(
 		scopes: null,
 	});
 	if (access !== "allowed") return null;
+	const memoryReader = privateMemoryReader(host.store, conversationId);
+	if (memoryReader && memoryReader !== userId) return null;
 	const [chat] = host.store.exec<{ title: string | null }>(
 		"SELECT title FROM conversations WHERE id = ?",
 		conversationId,
@@ -86,6 +91,7 @@ export async function readParentChat(
 		summary: host.store.get<string>(`compaction:${conversationId}`) ?? null,
 		messages,
 		personalRead: personalReadIn(host, conversationId),
+		...(memoryReader ? { organizationMemory: true as const } : {}),
 	};
 }
 

@@ -4,7 +4,8 @@ import {
 } from "./memory-entity-tables";
 import { memoryEntities } from "../schema-pg/tables/memory";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { containsWords } from "../core-store/pg-sql";
 import type { DbClient } from "../client";
 import type {
 	MemoryEntity,
@@ -158,6 +159,7 @@ export async function listMemoryEntities(
 	db: DbClient,
 	input: {
 		organizationId: string;
+		query?: string;
 		entityType?: MemoryEntityType;
 		status?: MemoryEntity["status"];
 		limit?: number;
@@ -172,6 +174,12 @@ export async function listMemoryEntities(
 		.where(
 			and(
 				eq(memoryEntities.organizationId, input.organizationId),
+				...(input.query
+					? containsWords(
+							sql`lower(${memoryEntities.displayName} || ' ' || ${memoryEntities.normalizedName})`,
+							input.query,
+						)
+					: []),
 				input.entityType
 					? eq(memoryEntities.entityType, input.entityType)
 					: undefined,

@@ -35,6 +35,10 @@ import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
+import {
+	canReadPrivateMemoryChat,
+	PRIVATE_MEMORY_CHAT,
+} from "./workspace-private-memory";
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -114,6 +118,14 @@ export function createWorkspaceTurnIntake(host: Host) {
 	}> {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			host.bindScope(scope);
+			if (
+				!canReadPrivateMemoryChat(
+					host.store,
+					input.conversationId,
+					input.actorKind === "user" ? input.actorId : undefined,
+				)
+			)
+				throw new Error(PRIVATE_MEMORY_CHAT);
 			const turnId = input.turnId ?? crypto.randomUUID();
 			if (input.backgroundTask !== undefined)
 				return host.dispatchTask(scope, input, turnId, input.backgroundTask);

@@ -40,7 +40,7 @@ export type WireEventBody =
 			type: "conversation.rewound";
 			conversationId: string;
 			turnIds: string[];
-			/** A removed or earlier turn read a personal account. */
+			/** A removed or earlier turn read data available only in private chat. */
 			personalRead?: true;
 			sideChatParentId?: string;
 	  }
@@ -208,7 +208,7 @@ export type WireEventBody =
 			detail?: string;
 			/** The start of what the step returned, as text; a few KB at most. */
 			result?: string;
-			/** The step read the sender's own personal account, such as Gmail. */
+			/** The step read data available only in the sender's private chat. */
 			personalRead?: true;
 	  }
 	| {

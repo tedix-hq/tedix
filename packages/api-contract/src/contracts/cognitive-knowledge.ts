@@ -69,6 +69,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 				tediId: z.string().optional(),
 				entryType: KnowledgeEntryTypeSchema.optional(),
 				query: z.string().optional().describe("Text search"),
+				organizationVisibleOnly: z.boolean().optional(),
 				limit: z.number().int().min(1).max(200).optional(),
 			}),
 		)

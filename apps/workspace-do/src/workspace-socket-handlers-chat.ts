@@ -14,6 +14,7 @@ import type {
 	WorkspaceSocketAttachment,
 	WorkspaceSocketHost,
 } from "./workspace-socket-host";
+import { canReadPrivateMemoryChat } from "./workspace-private-memory";
 
 export function createChatHandlers(host: WorkspaceSocketHost) {
 	async function changeChatConversation(
@@ -117,7 +118,11 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 	}
 
 	/** The list's next page after the rows a tab already shows. */
-	function olderConversations(scope: WorkspaceScope, url: URL): Response {
+	function olderConversations(
+		scope: WorkspaceScope,
+		url: URL,
+		viewer: string,
+	): Response {
 		host.bindScope(scope);
 		// Which of these conversations still exist: a side chat whose parent is
 		// gone is listed on its own.
@@ -131,7 +136,9 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				JSON.stringify(ids),
 			);
 			return Response.json(
-				rows.map((row) => row.id),
+				rows
+					.map((row) => row.id)
+					.filter((id) => canReadPrivateMemoryChat(host.store, id, viewer)),
 				{ headers: { "Cache-Control": "private, no-store" } },
 			);
 		}
@@ -146,9 +153,14 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				url.searchParams.get("archived") === "1" ? 1 : 0,
 				parent,
 			);
-			return Response.json(rows, {
-				headers: { "Cache-Control": "private, no-store" },
-			});
+			return Response.json(
+				rows.filter(({ id }) =>
+					canReadPrivateMemoryChat(host.store, id, viewer),
+				),
+				{
+					headers: { "Cache-Control": "private, no-store" },
+				},
+			);
 		}
 		const at = url.searchParams.get("before");
 		const id = url.searchParams.get("beforeId");
@@ -161,12 +173,21 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			201,
 		);
 		return Response.json(
-			{ conversations: rows.slice(0, 200), more: rows.length > 200 },
+			{
+				conversations: rows
+					.slice(0, 200)
+					.filter(({ id }) => canReadPrivateMemoryChat(host.store, id, viewer)),
+				more: rows.length > 200,
+			},
 			{ headers: { "Cache-Control": "private, no-store" } },
 		);
 	}
 
-	function searchConversations(scope: WorkspaceScope, url: URL): Response {
+	function searchConversations(
+		scope: WorkspaceScope,
+		url: URL,
+		viewer: string,
+	): Response {
 		host.bindScope(scope);
 		const search = url.searchParams.get("search")?.trim();
 		if (!search || search.length > 200)
@@ -192,13 +213,15 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			search,
 		);
 		return Response.json(
-			matches.map(({ id, title, updatedAt, pinnedAt, body }) => ({
-				id,
-				title,
-				updatedAt,
-				pinnedAt,
-				match: matchingChatSentence(body, search),
-			})),
+			matches
+				.filter(({ id }) => canReadPrivateMemoryChat(host.store, id, viewer))
+				.map(({ id, title, updatedAt, pinnedAt, body }) => ({
+					id,
+					title,
+					updatedAt,
+					pinnedAt,
+					match: matchingChatSentence(body, search),
+				})),
 			{ headers: { "Cache-Control": "private, no-store" } },
 		);
 	}

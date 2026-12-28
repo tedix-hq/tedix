@@ -20,6 +20,11 @@ import {
 	type WorkspaceConversationHelperHost,
 } from "./workspace-conversation-helpers";
 import { deleteWorkspacePiFacet } from "./workspace-pi-alarm";
+import {
+	canReadPrivateMemoryChat,
+	privateMemoryKey,
+	privateMemoryViewer,
+} from "./workspace-private-memory";
 
 interface Host extends WorkspaceConversationHelperHost {
 	runningTurnIn(conversationId: string): TurnRow | undefined;
@@ -117,7 +122,12 @@ export function createWorkspaceConversations(host: Host) {
 				if (
 					!attachment?.conversationId ||
 					attachment.conversationId === event.conversationId ||
-					!(await workspaceSessionAllowed(host.env, attachment))
+					!(await workspaceSessionAllowed(host.env, attachment)) ||
+					!canReadPrivateMemoryChat(
+						host.store,
+						event.conversationId,
+						privateMemoryViewer(attachment),
+					)
 				)
 					continue;
 				try {
@@ -324,6 +334,7 @@ export function createWorkspaceConversations(host: Host) {
 			host.store.run("DELETE FROM conversations WHERE id = ?", conversationId);
 			host.store.delete(`decision-notes:${conversationId}`);
 			host.store.delete(`compaction:${conversationId}`);
+			host.store.delete(privateMemoryKey(conversationId));
 			host.store.delete(nextMessageKey(conversationId));
 			for (const prefix of [
 				"approval-mode",

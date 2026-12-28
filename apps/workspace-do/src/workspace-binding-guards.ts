@@ -66,6 +66,8 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	machine: ["list", "read"],
 	memory: ["read", "list", "history"],
 	organization: [
+		"searchMemory",
+		"openMemory",
 		"getPurpose",
 		"listPurposeRevisions",
 		"getGovernance",

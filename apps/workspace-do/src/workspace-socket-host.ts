@@ -115,7 +115,7 @@ export interface WorkspaceSocketHost {
 		SqlEventLedger,
 		"historyPage" | "latestSeq" | "usageByConversation" | "replayPage"
 	>;
-	readonly visibleWorkEvents: (
+	readonly visibleChatEvents: (
 		session: WorkspaceSession,
 		events: WireEvent[],
 	) => Promise<WireEvent[]>;

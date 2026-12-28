@@ -30,6 +30,7 @@ const listEntities = authed.listEntities
 			await import("@tedix/db/queries/memory-entities");
 		const page = await listMemoryEntities(context.db, {
 			organizationId: requireOrgId(context),
+			query: input.query,
 			entityType: input.entityType,
 			status: input.status,
 			limit: input.limit,

@@ -252,16 +252,18 @@ export async function buildRpcToolHeaders(
 		headers["X-Tedix-Request-Work-Item-Id"] =
 			ctx.callerIdentity.requestWorkItemId;
 	}
-	// A workspace chat's tedi carries its signed sender the same way. The API
-	// verifies the signature; an unsigned or foreign value is refused there.
+	// Work reads verify the sender; memory and blueprint decisions use the
+	// proof's presence to reject the chat tool path.
 	const workspaceViewer = metaString(
 		ctx.requestMeta,
 		WORKSPACE_VIEWER_META_KEY,
 	);
 	if (
-		endpoint.startsWith("workItems/") &&
 		ctx.callerIdentity?.tediId &&
-		workspaceViewer
+		workspaceViewer &&
+		/^(?:workItems\/|memoryGraph\/|memoryEntities\/|knowledge\/|osWorkspaces\/collaboration\/)/.test(
+			endpoint,
+		)
 	)
 		headers[WORKSPACE_VIEWER_HEADER] = workspaceViewer;
 	// Tedix-private x-mcp-header: config-declared custom headers (rpc/rest).

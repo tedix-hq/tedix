@@ -7,6 +7,7 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { listAnalyticsOrganizationMembers } from "@tedix/db/queries/analytics-hydration";
 import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
@@ -285,6 +286,25 @@ type CollaborationDecisionInput = Parameters<
 	Parameters<typeof authorOs.collaboration.accept.handler>[0]
 >[0]["input"];
 
+function requireBlueprintReviewer(
+	context: BaseContext,
+	proposal: OsCollaborationProposalRow,
+) {
+	if (
+		proposal.documentType === "gadget" &&
+		OsAppDraftContentSchema.safeParse(JSON.parse(proposal.content)).data
+			?.sourceBlueprintRevisionId &&
+		(resolveCreator(context).kind !== "user" ||
+			context.externalAgentSessionId ||
+			context.ownerHostSessionId ||
+			context.headers.has(WORKSPACE_VIEWER_HEADER))
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A person must review and apply the blueprint update in the workspace.",
+		);
+}
+
 async function collaborationDecision(
 	context: BaseContext,
 	input: CollaborationDecisionInput,
@@ -295,6 +315,7 @@ async function collaborationDecision(
 		input.proposalId,
 	);
 	await requireAppDraftBuilder(context, proposal);
+	requireBlueprintReviewer(context, proposal);
 	if (
 		decision === "rejected" &&
 		proposal.documentType === "gadget" &&
@@ -360,6 +381,7 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 			input.proposalId,
 		);
 		await requireAppDraftBuilder(context, proposal);
+		requireBlueprintReviewer(context, proposal);
 		await validateProposalContent(
 			context,
 			proposal,

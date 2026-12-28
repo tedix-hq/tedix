@@ -14,10 +14,11 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 import { type ParentChat, readParentChat } from "./workspace-side-chat";
 import { workspaceStub } from "./workspace-service-stubs";
+import { privateMemoryKey } from "./workspace-private-memory";
 
 export interface ChatReferenceHost {
 	readonly env: WorkspaceEnv;
-	readonly store: Pick<WorkspaceStorage, "exec" | "get">;
+	readonly store: Pick<WorkspaceStorage, "exec" | "get" | "put">;
 	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
 }
 
@@ -84,5 +85,12 @@ export async function readReferencedChat(
 			)
 		: await readParentChat(host, source, wanted.conversationId, input.userId);
 	if (!chat) throw new CallNotApplied(UNAVAILABLE);
+	if (chat.organizationMemory) {
+		if (!(await host.onlyOpenableBy(scope, input.userId)))
+			throw new CallNotApplied(
+				"This reference contains organization memory read in a private chat. Open it there.",
+			);
+		host.store.put(privateMemoryKey(input.conversationId), input.userId);
+	}
 	return chat;
 }

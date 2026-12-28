@@ -324,6 +324,8 @@ export function stepLabel(
 		views: { show: "Showing a view" },
 		web: { fetch: "Reading a web page" },
 		organization: {
+			searchMemory: "Searching organization memory",
+			openMemory: "Opening an organization memory",
 			getPurpose: "Reading the Purpose Charter",
 			listPurposeRevisions: "Checking charter history",
 			getGovernance: "Checking decision rights",

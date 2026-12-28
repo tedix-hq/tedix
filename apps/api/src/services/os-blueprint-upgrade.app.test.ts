@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
-import { clients } from "../rpc/routers/__tests__/os-workspaces-clients";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
+import {
+	clients,
+	userContext,
+	workspaceClient,
+} from "../rpc/routers/__tests__/os-workspaces-clients";
 import { mergeBlueprintApp } from "./os-blueprint-upgrade";
 
 function app(client: string, server = "export default {};\n") {
@@ -35,7 +40,7 @@ describe("mergeBlueprintApp", () => {
 });
 
 it("reviews, discards and accepts a single-app update without changing other apps", async () => {
-	const { org1: os } = await clients();
+	const { env, org1: os } = await clients();
 	const { blueprint } = await os.blueprints.create({ name: "Planning" });
 	const installed = app("const label = 'original';\nconst count = 1;\n");
 	const personal = app("const label = 'mine';\nconst count = 1;\n");
@@ -120,7 +125,19 @@ it("reviews, discards and accepts a single-app update without changing other app
 		expectedSequence: next.proposal.sequence,
 		rationale: "Reviewed the update",
 	};
+	const chat = workspaceClient({
+		context: userContext({
+			env,
+			headers: { [WORKSPACE_VIEWER_HEADER]: "chat-proof" },
+		}),
+	});
+	await expect(chat.collaboration.accept(decision)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	await os.collaboration.accept(decision);
+	await expect(chat.collaboration.merge(decision)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	await os.collaboration.merge(decision);
 	expect((await os.gadgets.getCode(scope)).code?.files).toEqual(
 		app("const label = 'mine';\nconst count = 2;\n").files,

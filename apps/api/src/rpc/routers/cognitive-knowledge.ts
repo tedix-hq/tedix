@@ -101,6 +101,7 @@ export const knowledgeList = authedKnowledge.list
 				tediId: input.tediId,
 				domainId,
 				limit: input.limit,
+				organizationVisibleOnly: input.organizationVisibleOnly,
 			});
 			return { entries };
 		}
@@ -115,6 +116,7 @@ export const knowledgeList = authedKnowledge.list
 			const entries = await listKnowledgeByDomain(context.db, orgId, d.id, {
 				limit: input.limit,
 				entryType: input.entryType as KnowledgeEntryType,
+				organizationVisibleOnly: input.organizationVisibleOnly,
 			});
 			return { entries };
 		}
@@ -127,6 +129,7 @@ export const knowledgeList = authedKnowledge.list
 				input.tediId,
 				{
 					limit: input.limit,
+					organizationVisibleOnly: input.organizationVisibleOnly,
 				},
 			);
 			return { entries };
@@ -135,6 +138,7 @@ export const knowledgeList = authedKnowledge.list
 		// Default: search all
 		const entries = await searchKnowledge(context.db, orgId, "%", {
 			limit: input.limit,
+			organizationVisibleOnly: input.organizationVisibleOnly,
 		});
 		return { entries };
 	});

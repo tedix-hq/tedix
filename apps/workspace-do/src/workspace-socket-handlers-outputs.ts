@@ -25,7 +25,7 @@ export function createOutputHandlers(host: WorkspaceSocketHost) {
 			frame.before,
 			frame.limit ?? 500,
 		);
-		const visible = await host.visibleWorkEvents(attachment, page.events);
+		const visible = await host.visibleChatEvents(attachment, page.events);
 		control(ws, {
 			type: "ledger.page",
 			conversationId: frame.conversationId,

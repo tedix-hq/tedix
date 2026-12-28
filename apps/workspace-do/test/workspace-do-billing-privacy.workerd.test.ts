@@ -33,6 +33,111 @@ import {
 
 beforeEach(seedCore);
 
+test.each([undefined, "tedi1"])(
+	"organization memory stays with the sender after sharing the workspace (answerer: %s)",
+	async (tediId) => {
+		const own = await newWorkspaceScope();
+		await privateTo(own, "u1");
+		await fixtureSql(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
+		await fixtureSql(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('fixture-u2', ?, 'u2', 'u2@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
+			own.organizationId,
+		).run();
+		const ws = workspace(own);
+		const phrase = "Orchard launch phrase";
+		const { conversationId, turnId } = await runFinishedTurn(
+			ws,
+			own,
+			"Look up the launch note.",
+			[
+				{
+					code: `export default ({organization}) => organization.searchMemory({source: "facts", query: "launch"})`,
+				},
+				{ text: phrase },
+			],
+			{ tediId },
+		);
+		const events = JSON.stringify(await ws.readEvents(own, { conversationId }));
+		expect(events).toContain(phrase);
+		expect(events).toContain("<<<external_organization_memory>>>");
+		expect(await ws.readGuestChat(own, conversationId, "u1")).toEqual({
+			refusal: "personal_account",
+		});
+
+		await fixtureSql(
+			"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+			own.workspaceId,
+		).run();
+		const ownerSocket = await openWorkspaceSocket(ws, own);
+		const otherSocket = await openWorkspaceSocket(ws, own, "u2");
+		const owner = collectFrames(ownerSocket);
+		const other = collectFrames(otherSocket);
+		try {
+			owner.send({ type: "subscribe", conversationId, cursor: null });
+			await owner.got({ type: "caught_up", conversationId });
+			expect(JSON.stringify(owner.frames)).toContain(phrase);
+			owner.send({
+				type: "fork_chat",
+				conversationId,
+				requestId: "memory-fork",
+			});
+			await owner.got({ type: "history.changed", requestId: "memory-fork" });
+			const fork = String(
+				owner.frames.find((frame) => frame.requestId === "memory-fork")
+					?.conversationId,
+			);
+			expect(await ws.readParentChat(own, fork, "u1")).not.toBeNull();
+			expect(await ws.readParentChat(own, fork, "u2")).toBeNull();
+
+			other.send({ type: "subscribe", conversationId: null, cursor: 0 });
+			await other.got({ type: "caught_up" });
+			expect(JSON.stringify(other.frames)).not.toContain(phrase);
+			other.send({ type: "subscribe", conversationId, cursor: null });
+			await other.got({
+				type: "error",
+				message:
+					"This chat is private to the person who read organization memory here.",
+			});
+
+			const search = await ws.fetch(
+				new Request(
+					`https://workspace.test/search?search=${encodeURIComponent(phrase)}`,
+					{
+						headers: {
+							"X-Workspace-Org": own.organizationId,
+							"X-Workspace-Id": own.workspaceId,
+							"X-Workspace-Actor-Id": "u2",
+						},
+					},
+				),
+			);
+			expect(await search.json()).toEqual([]);
+			expect(await ws.readParentChat(own, conversationId, "u2")).toBeNull();
+			other.send({
+				type: "send_turn",
+				clientTurnId: "repeat-lookup",
+				conversationId,
+				text: "Repeat the lookup.",
+			});
+			await other.got({
+				type: "error",
+				clientTurnId: "repeat-lookup",
+				message:
+					"This chat is private to the person who read organization memory here.",
+			});
+			expect(await ws.awaitTurn(own, turnId, 20_000)).toMatchObject({
+				text: phrase,
+			});
+		} finally {
+			ownerSocket.close();
+			otherSocket.close();
+		}
+	},
+	60_000,
+);
+
 test("billing figures never reach a chat, its readers or its model, even for a sender who may read them", async () => {
 	const READ = `export default async ({usage, tedi}) => [
 		await usage.limits().catch(e => e.message),

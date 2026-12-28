@@ -47,6 +47,7 @@ import { isReadOnlyCommand } from "../read-only-commands";
 import { TEAM_UNAVAILABLE } from "../team";
 import { TEDI_UNAVAILABLE } from "../tedi";
 import { OrganizationReadSchema } from "@tedix/api-contract/schemas/workspace-organization";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { DiagnosticsReadSchema } from "@tedix/api-contract/schemas/workspace-diagnostics";
 import { USAGE_UNAVAILABLE } from "../usage-limits";
 import { readGithubCommit } from "../github-commit";
@@ -563,8 +564,17 @@ export function buildOrganizationBinding(
 		return deps.organizationRead(parseInput(OrganizationReadSchema, input));
 	};
 	const policy = { riskTier: "read", blastRadius: "none" } as const;
+	const readMemory = async (
+		action: "searchMemory" | "openMemory",
+		input: unknown,
+	) => {
+		const data = JSON.stringify(await run({ ...(input as object), action }));
+		return { data: wrapUntrustedInput(data, "organization_memory") };
+	};
 	return wrapBinding(
 		{
+			searchMemory: (input: unknown) => readMemory("searchMemory", input),
+			openMemory: (input: unknown) => readMemory("openMemory", input),
 			getPurpose: () => run({ action: "getPurpose" }),
 			listPurposeRevisions: (limit?: number) =>
 				run({ action: "listPurposeRevisions", limit }),
@@ -579,6 +589,8 @@ export function buildOrganizationBinding(
 			...common,
 			resource: "organization",
 			methods: {
+				searchMemory: policy,
+				openMemory: policy,
 				getPurpose: policy,
 				listPurposeRevisions: policy,
 				getGovernance: policy,

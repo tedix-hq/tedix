@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { WORKSPACE_VIEWER_HEADER } from "@tedix/auth/workspace-viewer-token";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { browse } from "./memory-graph/observations";
@@ -57,6 +58,25 @@ describe("Memory browser authorization and projection", () => {
 		await expect(client("tedi").browse({ view: "stale" })).rejects.toThrow(
 			"Authenticated tedi identity is required",
 		);
+		expect(mocks.browseMemory).not.toHaveBeenCalled();
+	});
+	it("does not let a guest fall back to the tedi's memory permissions", async () => {
+		await expect(
+			createRouterClient(
+				{ memoryGraph: { browse } },
+				{
+					context: {
+						authType: "tedi",
+						tediId: "self",
+						user: { sub: "tedi-user" } as BaseContext["user"],
+						env: { ENVIRONMENT: "test" },
+						headers: new Headers({ [WORKSPACE_VIEWER_HEADER]: "chat-proof" }),
+						organizationId: "orchard",
+						tediScopes: ["mcp:memory.read"],
+					} as BaseContext,
+				},
+			).memoryGraph.browse({ view: "observations" }),
+		).rejects.toThrow("Use the chat's organization memory reads");
 		expect(mocks.browseMemory).not.toHaveBeenCalled();
 	});
 	it("requires the memory-read machine scope", async () => {

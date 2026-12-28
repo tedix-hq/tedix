@@ -3,6 +3,10 @@ import { readWorkspaceDiagnostics } from "./workspace-diagnostics";
 import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { guestChatResourceId } from "@tedix/api-contract/schemas/os-guest-chat";
+import { createOsShareLink } from "@tedix/db/queries/os-shares";
+import { createKnowledgeEntry } from "@tedix/db/queries/cognitive/knowledge-entries";
+import { createMemoryEntity } from "@tedix/db/queries/memory-entities";
 import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
@@ -234,7 +238,7 @@ describe("Work interaction canonical actor projections", () => {
 			createdById: sender.senderSubject,
 			createdByKind: "user",
 		});
-		return { owner, env, sender };
+		return { core, owner, env, sender };
 	}
 	it("scopes diagnostics to the private desk and rejects credentials", async () => {
 		const { env, sender } = await privateDesk();
@@ -293,6 +297,98 @@ describe("Work interaction canonical actor projections", () => {
 		]) {
 			await expect(orgRead(read)).resolves.toBeDefined();
 		}
+	});
+	it("searches and opens only the sender's organization memory in an unshared chat", async () => {
+		const { core, env, sender } = await privateDesk();
+		const conversationId = crypto.randomUUID();
+		const entityId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await createMemoryEntity(core.db, {
+			id: entityId,
+			organizationId: ORG_ID,
+			entityType: "document",
+			displayName: "Launch checklist",
+			normalizedName: "launch checklist",
+			now,
+		});
+		for (const [id, organizationId, visibility] of [
+			["visible", ORG_ID, "org"],
+			["private", ORG_ID, "private"],
+			["foreign", OTHER_ORG_ID, "org"],
+		] as const) {
+			await createKnowledgeEntry(core.db, {
+				id,
+				organizationId,
+				visibility,
+				title: "Launch checklist",
+				content: "Release notes",
+				entryType: "insight",
+			});
+			await core.engine.query(
+				`INSERT INTO memory_facts (id, organization_id, visibility, content, fact_type, confidence)
+				 VALUES ($1, $2, $3, 'Launch checklist', 'technical', 0.9)`,
+				[id, organizationId, visibility],
+			);
+		}
+		const read = (input: object) =>
+			withCoreStore(env, () =>
+				readWorkspaceOrganization(
+					env,
+					{ ...sender, conversationId, read: input },
+					() => {},
+				),
+			);
+		const search = (source: string) =>
+			read({
+				action: "searchMemory",
+				source,
+				query: "Launch checklist",
+				limit: 1,
+			});
+		const open = (source: string, id: string) =>
+			read({ action: "openMemory", source, id });
+		await expect(search("facts")).resolves.toMatchObject({
+			facts: [{ id: "visible", content: "Launch checklist" }],
+		});
+		await expect(open("facts", "private")).resolves.toMatchObject({
+			facts: [],
+		});
+		await expect(open("facts", "foreign")).resolves.toMatchObject({
+			facts: [],
+		});
+		await expect(search("entities")).resolves.toMatchObject({
+			entities: [{ id: entityId }],
+		});
+		await expect(open("entities", entityId)).resolves.toMatchObject({
+			id: entityId,
+		});
+		await expect(search("knowledge")).resolves.toMatchObject({
+			entries: [{ id: "visible" }],
+		});
+		await expect(open("knowledge", "visible")).resolves.toMatchObject({
+			entry: { content: "Release notes" },
+		});
+		await expect(open("knowledge", "private")).resolves.toEqual({
+			entry: null,
+		});
+		await expect(open("knowledge", "foreign")).resolves.toEqual({
+			entry: null,
+		});
+		await createOsShareLink(core.db, {
+			id: crypto.randomUUID(),
+			publicId: "private-memory-chat-test",
+			organizationId: ORG_ID,
+			resourceType: "chat",
+			resourceId: guestChatResourceId(sender.workspaceId, conversationId),
+			tokenHash: "test-token-hash",
+			access: "anyone_with_link",
+			role: "viewer",
+			revisionMode: "living",
+			createdByKind: "user",
+			createdById: sender.senderSubject,
+			expiresAt: new Date(Date.now() + 60_000).toISOString(),
+		});
+		await expect(search("facts")).rejects.toThrow("nobody else can open");
 	});
 	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
 		const { owner, env, sender } = await privateDesk();

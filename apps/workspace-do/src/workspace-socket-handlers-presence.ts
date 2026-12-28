@@ -22,6 +22,10 @@ import type { WireEvent } from "./wire-events";
 import { control } from "./workspace-socket-frames";
 import { type NextMessage, nextMessageKey } from "./workspace-next-message";
 import type { WorkspaceSocketHost } from "./workspace-socket-host";
+import {
+	canReadPrivateMemoryChat,
+	privateMemoryViewer,
+} from "./workspace-private-memory";
 
 type HelloSettings = Pick<
 	Extract<WireControlFrame, { type: "hello" }>,
@@ -94,18 +98,28 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		const startedAt = Date.now();
 		const { scope } = session;
 		host.bindScope(scope);
+		const viewer = privateMemoryViewer(session);
+		const mayOpen = (id: string) =>
+			canReadPrivateMemoryChat(host.store, id, viewer);
+		if (conversationId && !mayOpen(conversationId))
+			return closeDenied(ws, "subscribe");
 		ws.serializeAttachment({ ...session, conversationId });
 		const viewerId = session.actorKind === "user" ? session.actorId : null;
 		const latest = host.events.latestSeq();
 		const sendHello = (settings: HelloSettings) => {
 			const usage = host.events.usageByConversation();
 			const workspaceUsage = sumUsageTotals(usage.values());
-			const conversations = host.listConversations(usage);
-			const archived = host.listConversations(usage, true);
+			const conversations = host
+				.listConversations(usage)
+				.filter(({ id }) => mayOpen(id));
+			const archived = host
+				.listConversations(usage, true)
+				.filter(({ id }) => mayOpen(id));
 			// The open chat may be past those pages; without its row the tab
 			// would name it after the next message sent in it.
 			if (
 				conversationId &&
+				mayOpen(conversationId) &&
 				![...conversations, ...archived].some(
 					(row) => row.id === conversationId,
 				)
@@ -132,7 +146,9 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 				serverTime: new Date().toISOString(),
 				conversations,
 				archived,
-				waiting: host.waitingApprovals(),
+				waiting: host
+					.waitingApprovals()
+					.filter(({ conversationId }) => mayOpen(conversationId)),
 				...(workspaceUsage ? { usage: workspaceUsage } : {}),
 				...(conversationId && conversationModelId
 					? {
@@ -162,7 +178,7 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 				: conversationId
 					? host.events.historyPage(conversationId, null, 1_000)
 					: { events: [], more: false };
-		const visibleEvents = await host.visibleWorkEvents(session, page.events);
+		const visibleEvents = await host.visibleChatEvents(session, page.events);
 		let replayEvents = 0;
 		let replayBytes = 0;
 		// A cursor replay streams the events it owes one by one. The opening
@@ -408,7 +424,7 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 					!event.automatic),
 		);
 		if (!followed.length) return;
-		const visible = await host.visibleWorkEvents(attachment, followed);
+		const visible = await host.visibleChatEvents(attachment, followed);
 		const current = ws.deserializeAttachment() as typeof attachment | null;
 		if (
 			current?.conversationId !== attachment.conversationId ||

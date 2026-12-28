@@ -53,6 +53,10 @@ import { createWorkspaceTurnServices } from "./workspace-do-turns";
 import { createFollowFile } from "./workspace-follow-file";
 import { createViewAppSlug } from "./workspace-view-app";
 import { createWorkspaceAlarmDeadlines } from "./workspace-pi-alarm";
+import {
+	canReadPrivateMemoryChat,
+	privateMemoryViewer,
+} from "./workspace-private-memory";
 const KEEPALIVE_MS = 60_000;
 
 export type WorkspaceServices = ReturnType<typeof wireWorkspaceDo>;
@@ -549,7 +553,15 @@ export function wireWorkspaceDo(
 		scheduleAlarm,
 		projection,
 		events,
-		visibleWorkEvents: conversationWork.visibleWorkEvents,
+		visibleChatEvents: async (session, events) =>
+			(await conversationWork.visibleWorkEvents(session, events)).filter(
+				(event) =>
+					canReadPrivateMemoryChat(
+						store,
+						event.conversationId,
+						privateMemoryViewer(session),
+					),
+			),
 		withTurnAuthors: turnReads.withTurnAuthors,
 		setApprovalMode: host.setApprovalMode.bind(host),
 		approvalDefaults: (...args) => policy.approvalDefaults(...args),

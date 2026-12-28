@@ -175,10 +175,26 @@ export function workspaceChatBindingDeps(
 								input: import("@tedix/api-contract/schemas/workspace-organization").OrganizationRequest,
 							): Promise<unknown>;
 						};
+						const memoryRead =
+							read.action === "searchMemory" || read.action === "openMemory";
+						if (
+							memoryRead &&
+							(startEvent.authorKind !== "person" ||
+								startEvent.authorId !== accountActor.id ||
+								startEvent.fromAppId ||
+								startEvent.importedFrom ||
+								startEvent.resumedWork ||
+								startEvent.retryOfTurnId ||
+								startEvent.continueOfTurnId)
+						)
+							throw new CallNotApplied(
+								"Ask for organization memory in a new message you send yourself.",
+							);
 						return api.readWorkspaceOrganization({
 							organizationId: scope.organizationId,
 							workspaceId: scope.workspaceId,
 							senderSubject: accountActor.id,
+							...(memoryRead ? { conversationId: turn.conversationId } : {}),
 							read,
 						});
 					}

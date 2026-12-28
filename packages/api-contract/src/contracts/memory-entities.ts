@@ -250,6 +250,7 @@ export const memoryEntitiesContract = oc
 			})
 			.input(
 				PageInputSchema.extend({
+					query: z.string().trim().min(1).max(500).optional(),
 					entityType: MemoryEntityTypeSchema.optional(),
 					status: z.enum(["active", "merged", "deprecated"]).optional(),
 				}).strict(),

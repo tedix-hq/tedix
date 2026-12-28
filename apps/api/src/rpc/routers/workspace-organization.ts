@@ -1,6 +1,11 @@
 import { call } from "@orpc/server";
-import { OrganizationRequestSchema } from "@tedix/api-contract/schemas/workspace-organization";
-import type { BaseContext } from "../orpc";
+import { guestChatResourceId } from "@tedix/api-contract/schemas/os-guest-chat";
+import {
+	OrganizationRequestSchema,
+	type OrganizationRequest,
+} from "@tedix/api-contract/schemas/workspace-organization";
+import { getLiveChatShareLink } from "@tedix/db/queries/os-share-chats";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { privateWorkspaceContext } from "./private-workspace-context";
 import { organizationPurposeContractRouter as purpose } from "./organization-purpose";
 import { searchAuditEvents } from "./audit";
@@ -20,6 +25,16 @@ export async function readWorkspaceOrganization(
 	const { context } = await privateWorkspaceContext(env, request, waitUntil);
 	const { read } = request;
 	switch (read.action) {
+		case "searchMemory":
+		case "openMemory": {
+			await requireUnsharedChat(context, request);
+			const result = await readMemory(context, read);
+			// Both the workspace audience and the chat's guest link can change
+			// while a read is in flight. Recheck before returning the data.
+			await privateWorkspaceContext(env, request, waitUntil);
+			await requireUnsharedChat(context, request);
+			return result;
+		}
 		case "getPurpose":
 			return call(
 				purpose.getActive,
@@ -80,6 +95,96 @@ export async function readWorkspaceOrganization(
 				),
 				nextCursor: pagination.nextCursor,
 			};
+		}
+	}
+}
+
+async function requireUnsharedChat(
+	context: BaseContext,
+	request: OrganizationRequest,
+) {
+	if (
+		!request.conversationId ||
+		(await getLiveChatShareLink(context.db, {
+			organizationId: request.organizationId,
+			resourceId: guestChatResourceId(
+				request.workspaceId,
+				request.conversationId,
+			),
+			now: new Date().toISOString(),
+		}))
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Organization memory is available only in a chat nobody else can open.",
+		);
+}
+
+async function readMemory(
+	context: BaseContext,
+	read: Extract<
+		OrganizationRequest["read"],
+		{ action: "searchMemory" | "openMemory" }
+	>,
+) {
+	const search = read.action === "searchMemory";
+	switch (read.source) {
+		case "facts": {
+			const { browse } = await import("./memory-graph/observations");
+			return call(
+				browse,
+				{
+					view: "observations",
+					...(search
+						? { search: read.query, limit: read.limit }
+						: { factId: read.id, limit: 1 }),
+				},
+				{ context, path: ["memoryGraph", "browse"] },
+			);
+		}
+		case "entities": {
+			const { memoryEntitiesContractRouter: entities } =
+				await import("./memory-entities");
+			return search
+				? call(
+						entities.listEntities,
+						{ query: read.query, limit: read.limit },
+						{
+							context,
+							path: ["memoryEntities", "listEntities"],
+						},
+					)
+				: call(
+						entities.getEntity,
+						{ entityId: read.id },
+						{
+							context,
+							path: ["memoryEntities", "getEntity"],
+						},
+					);
+		}
+		case "knowledge": {
+			const { knowledgeList, knowledgeGet } =
+				await import("./cognitive-knowledge");
+			if (search)
+				return call(
+					knowledgeList,
+					{
+						query: read.query,
+						limit: read.limit,
+						organizationVisibleOnly: true,
+					},
+					{ context, path: ["knowledge", "list"] },
+				);
+			const { entry } = await call(
+				knowledgeGet,
+				{ id: read.id },
+				{
+					context,
+					path: ["knowledge", "get"],
+				},
+			);
+			return { entry: entry?.visibility === "private" ? null : entry };
 		}
 	}
 }

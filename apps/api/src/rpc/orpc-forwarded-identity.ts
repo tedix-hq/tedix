@@ -95,6 +95,19 @@ export const withAuth = base.middleware(async (options, input) => {
 				"Bootstrap credentials are no longer accepted",
 			);
 		await noteMemberActivity(context);
+		const [namespace] = options.path;
+		// The answering tedi's connected tools run under its own identity.
+		// Workspace chats use the sender-scoped organization binding instead.
+		if (
+			context.headers.has(WORKSPACE_VIEWER_HEADER) &&
+			(namespace === "memoryGraph" ||
+				namespace === "memoryEntities" ||
+				namespace === "knowledge")
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Use the chat's organization memory reads. Memory reviews belong in Brain.",
+			);
 		const workspaceWork =
 			options.path[0] === "workItems" &&
 			options.path[1] !== "listActivity" &&
