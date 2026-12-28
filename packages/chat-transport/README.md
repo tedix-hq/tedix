@@ -22,7 +22,6 @@ The package owns socket sharing, explicit capability disposal, embedded-session 
 - `voice-composer-errors` classifies voice failures and provides composer messages.
 - `voice-composer-types` defines the shared dictation state and events.
 - `voice-recorder` captures browser audio as a recording.
-- `voice-socket-transport` provides a WebSocket transport for voice clients.
 - `voice-waveform` defines the waveform dimensions and sampling cadence.
 - `page-tools` defines and validates page tool descriptors, calls, and results.
 - `page-tool-broker` coordinates page tool calls, confirmations, and timeouts.

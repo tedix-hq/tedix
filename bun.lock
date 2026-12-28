@@ -773,7 +773,6 @@
       "name": "@tedix/chat-transport",
       "version": "0.1.0",
       "dependencies": {
-        "agents": "catalog:",
         "capnweb": "^0.13.1",
       },
       "devDependencies": {
