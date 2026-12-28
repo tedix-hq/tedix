@@ -1,3 +1,4 @@
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, expect, test } from "vite-plus/test";
@@ -775,6 +776,7 @@ test("a person's priorities are saved only after they agree, and only their priv
 		"UPDATE organization_members SET user_id = 'canonical-u1' WHERE organization_id = ?",
 		organizationId,
 	).run();
+	await fixtureSql(signInIdentities({ "canonical-u1": "u1" })).run();
 	await privateTo(own, "u1");
 	const [mine, shared] = [workspace(own), workspace(team)];
 	await seedWorkspaceApprovalPreference(mine, "auto");

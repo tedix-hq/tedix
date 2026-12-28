@@ -120,6 +120,8 @@ export interface BaseContext {
 		customPermissions?:
 			| import("@tedix/api-contract/schemas/user-settings").OrganizationPermission[]
 			| null;
+		/** When the member last used Tedix, where the membership read included it. */
+		lastActiveAt?: string | null;
 	};
 	/** The identity read timed out, so an earlier request's answer stands in. */
 	identityIsRemembered?: boolean;

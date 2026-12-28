@@ -38,9 +38,11 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 	await engine.exec(
 		"INSERT INTO principal_identities(id,principal_type,principal_id,provider,issuer,subject) VALUES ('reader-identity','user','reader','descope','https://auth.tedix.dev/P2fictional','reader')",
 	);
+	// Seen within the hour, so the hourly activity write is not due and cannot
+	// hide one extra read in the counts below.
 	await engine.query(
-		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind) VALUES ('member',$1,'reader','reader@example.test','owner','active','human')",
-		[orgId],
+		"INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind,last_active_at) VALUES ('member',$1,'reader','reader@example.test','owner','active','human',$2)",
+		[orgId, new Date().toISOString()],
 	);
 	await engine.query(
 		"INSERT INTO os_workspaces(id,organization_id,name,created_by_kind,created_by_id) VALUES ($1,$2,'Work','user','reader')",

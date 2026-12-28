@@ -52,6 +52,7 @@ const owner = {
 	role: "owner",
 	status: "active",
 	userId: "user-1",
+	descopeUserId: "descope-1",
 };
 const ownerToken = {
 	aud: "test",

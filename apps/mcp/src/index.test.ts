@@ -543,7 +543,17 @@ const grantPayload = {
 	azp: "fixture-client",
 	dci: "fixture-consent",
 	scope: "mcp:apps.read",
+	tedixConsentRevision: "fixture-revision",
+	tedixSelectedOrganizations: ["fixture-tenant"],
 };
+// Signing in again can skip the consent screen: no Tedix claims, so the check
+// needs the token's fingerprint to see whether this sign-in was ended.
+const {
+	tedixConsentRevision: _revision,
+	tedixSelectedOrganizations: _organizations,
+	...repeatGrantPayload
+} = grantPayload;
+const accessTokenDigest = "a".repeat(64);
 const grantConfig = {
 	audience: grantAudience,
 	mcpServerId: "fixture-resource",
@@ -553,20 +563,22 @@ const realHumanGrant = () =>
 	vi.importActual<typeof import("./human-mcp-grant")>("./human-mcp-grant");
 
 it.each([
-	["grant_store_busy", "2"],
-	["provider_timeout", "5"],
+	["grant_store_busy", "2", "signed", grantPayload],
+	["grant_store_busy", "2", "repeat", repeatGrantPayload],
+	["provider_timeout", "5", "signed", grantPayload],
+	["provider_timeout", "5", "repeat", repeatGrantPayload],
 ] as const)(
-	"backs off %s without issuing an OAuth challenge",
-	async (reason, retryAfter) => {
+	"backs off %s (Retry-After %s) for a %s sign-in without issuing an OAuth challenge",
+	async (reason, retryAfter, _signIn, payload) => {
 		const grant = await realHumanGrant();
 		const fetch = async () =>
 			Response.json({
 				json: { allowed: false, reason, organizations: [] },
 			});
 		const result = await grant.resolveHumanMcpSelection(
-			grantPayload,
+			{ ...payload },
 			createEnv({ GATEWAY_AUTH: { fetch } }),
-			grantConfig,
+			{ ...grantConfig, accessTokenDigest },
 		);
 		if (result.ok) throw new Error("Unavailable grant check allowed access");
 		const response = humanMcpGrantFailureResponse(

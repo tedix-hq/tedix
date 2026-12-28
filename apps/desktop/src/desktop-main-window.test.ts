@@ -64,6 +64,7 @@ mock.module("electron", () => ({
 		quit: changeRunnerLifecycle,
 	},
 	clipboard: { writeText },
+	Notification: class {},
 	shell: { openExternal },
 	dialog: {
 		showMessageBox: (_window: TestWindow, options: MessageBoxOptions) => {

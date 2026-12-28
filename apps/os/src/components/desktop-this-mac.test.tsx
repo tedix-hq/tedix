@@ -12,6 +12,14 @@ import { SessionsPanel } from "./desktop-sessions-panel";
 import { ThisMacBody } from "./desktop-this-mac";
 import { ThisMacAccess } from "./desktop-this-mac-access";
 
+// These pages say "computer" on Linux, where the hosted tests run.
+vi.hoisted(() =>
+	Object.defineProperty(navigator, "userAgent", {
+		configurable: true,
+		value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+	}),
+);
+
 const macState = {
 	status: {
 		runners: [],

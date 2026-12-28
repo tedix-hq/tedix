@@ -5,8 +5,10 @@ import { createHash } from "node:crypto";
 const fetch = mock(async (_url: string): Promise<Response> => new Response());
 mock.module("electron", () => ({
 	app: {},
+	dialog: {},
 	net: { fetch },
 	Notification: class {},
+	shell: {},
 }));
 
 const { fetchRelease } = await import("./cli");

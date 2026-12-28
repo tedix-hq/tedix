@@ -15,8 +15,10 @@ export async function noteMemberActivity(context: BaseContext): Promise<void> {
 		return;
 	const memberId = member.id;
 	const now = Date.now();
-	if (now - (recordedAt.get(memberId) ?? 0) < MEMBER_ACTIVITY_INTERVAL_MS)
-		return;
+	// The membership this request already read often shows that none is due.
+	const stored = member.lastActiveAt ? Date.parse(member.lastActiveAt) : 0;
+	const last = Math.max(recordedAt.get(memberId) ?? 0, stored || 0);
+	if (now - last < MEMBER_ACTIVITY_INTERVAL_MS) return;
 	if (recordedAt.size >= MAX_REMEMBERED) recordedAt.clear();
 	recordedAt.set(memberId, now);
 	const write = recordMemberActivity(context.db, memberId).catch((error) => {
