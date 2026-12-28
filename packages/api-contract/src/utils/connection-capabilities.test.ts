@@ -1,13 +1,16 @@
 import { expect, it } from "vite-plus/test";
 import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
-import { projectConnectionCapabilities } from "./connection-capabilities";
+import {
+	missingCapabilities,
+	projectConnectionCapabilities,
+} from "./connection-capabilities";
 import { missingConnectionScopes } from "./connection-scopes";
 
 const PROFILE_URL = "https://www.googleapis.com/auth/userinfo.profile";
 const GMAIL = "https://www.googleapis.com/auth/gmail.modify";
 const IDENTITY = ["openid", "email", "profile", PROFILE_URL];
 
-function identityState(granted: string[]) {
+function capabilities(granted: string[]) {
 	const row = {
 		provider: {
 			appId: "google-gmail",
@@ -24,8 +27,10 @@ function identityState(granted: string[]) {
 		accountState: "present",
 		connection: { status: "connected", scopes: granted },
 	} as unknown as ConnectionInventoryRow;
-	return projectConnectionCapabilities(row).map(({ state }) => state);
+	return projectConnectionCapabilities(row);
 }
+const identityState = (granted: string[]) =>
+	capabilities(granted).map(({ state }) => state);
 
 it.each([["profile"], [PROFILE_URL]])(
 	"treats a Google grant holding %s as complete",
@@ -44,6 +49,11 @@ it("reports only identity as incomplete when Google omitted profile", () => {
 		"profile",
 		PROFILE_URL,
 	]);
+	// The account still does everything, so it is not called limited.
+	expect(missingCapabilities(capabilities(granted))).toEqual([]);
+	expect(
+		missingCapabilities(capabilities(IDENTITY)).map(({ id }) => id),
+	).toEqual(["mail"]);
 });
 
 it("compares a Google app without declared permissions with what sign-in asks for", () => {

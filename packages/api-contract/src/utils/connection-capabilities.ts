@@ -2,6 +2,7 @@ import type { ConnectionCapability } from "../schemas/connections";
 import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
 import {
 	isGoogleDataScope,
+	isIdentityScope,
 	missingConnectionScopes,
 } from "@tedix/api-contract/utils/connection-scopes";
 
@@ -20,14 +21,21 @@ export function buildConnectionSetupUrl(input: {
 	return `${input.scope === "user" ? "/account" : "/admin"}/connections?${params}`;
 }
 
-/** What a checked account was not allowed to do. */
+/**
+ * What a checked account was not allowed to do. An account that kept back the
+ * person's name or picture still does everything.
+ */
 export function missingCapabilities(
 	capabilities: readonly ConnectionCapability[] = [],
 ): ConnectionCapability[] {
 	return capabilities.filter(
 		(capability) =>
 			capability.verified &&
-			(capability.state === "not_configured" ||
+			((capability.state === "not_configured" &&
+				!(
+					capability.requiredScopes.length &&
+					capability.requiredScopes.every(isIdentityScope)
+				)) ||
 				capability.state === "needs_reauth"),
 	);
 }

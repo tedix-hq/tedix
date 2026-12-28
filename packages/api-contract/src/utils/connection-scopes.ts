@@ -63,22 +63,25 @@ export function isGoogleApiScope(scope: string): boolean {
 	);
 }
 
+/** Permission only to know who the person is, such as their name and picture. */
+export function isIdentityScope(scope: string): boolean {
+	return GOOGLE_IDENTITY_SCOPES.includes(canonicalScope(scope));
+}
+
 /** Google permissions beyond knowing who the person is, such as Docs or Drive. */
 export function isGoogleDataScope(scope: string): boolean {
-	return (
-		isGoogleApiScope(scope) &&
-		!GOOGLE_IDENTITY_SCOPES.includes(canonicalScope(scope))
-	);
+	return isGoogleApiScope(scope) && !isIdentityScope(scope);
 }
 
 /**
  * Does a granted scope satisfy a required one?
  *
  * Either both name the same permission, the granted scope is the read/write
- * parent of a required `.readonly` scope, or Google accepts it instead. Google issues `.../auth/documents`
- * for an app that asked for `.../auth/documents.readonly`; rejecting that
- * strictly broader grant makes every tool fail "Connection credential not
- * found" although the person already consented to more.
+ * parent of a required `.readonly` scope, or Google accepts it instead.
+ * Google issues `.../auth/documents` for an app that asked for
+ * `.../auth/documents.readonly`; rejecting that strictly broader grant makes
+ * every tool fail "Connection credential not found" although the person
+ * already consented to more.
  */
 function scopeSatisfies(granted: string, required: string): boolean {
 	const requiredScope = canonicalScope(required);
@@ -106,7 +109,7 @@ export function missingConnectionScopes(
  *
  * The connection status checks the declared identity scopes, so a request that
  * leaves one out (for example `profile`) produces a sign-in that succeeds but
- * always shows "Limited access". Other providers are returned unchanged.
+ * never shows its identity as complete. Other providers are returned unchanged.
  */
 export function withGoogleIdentityScopes(
 	scopes: readonly string[],
