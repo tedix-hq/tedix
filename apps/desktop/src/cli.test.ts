@@ -14,7 +14,7 @@ mock.module("electron", () => ({
 const { fetchRelease } = await import("./cli");
 
 const version = "1.2.3";
-const asset = `tedix-${version}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`;
+const asset = `tedix-${version}-${process.platform === "linux" ? "linux" : "darwin"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
 const binary = Buffer.from("tedix binary");
 const sha256 = createHash("sha256").update(binary).digest("hex");
 const sums = `${sha256} *${asset}\n`;
