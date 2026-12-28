@@ -41,6 +41,9 @@ import {
 } from "./policy-normalization";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 
+const HOME_RUN_NOT_FOUND =
+	"Home run not found in this organization. Call home.read_home_run_set with the conversationId and use an id from runSet.runs.";
+
 export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 	.use(AUTHZ.tedisRead)
 	.use(withToolFiguresWithheld)
@@ -63,7 +66,7 @@ export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 			childRunId: input.childRunId,
 		});
 		if (!dispatched) {
-			throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
+			throw createError(ErrorCodes.NOT_FOUND, HOME_RUN_NOT_FOUND);
 		}
 		await ensureHomeConversationAccess(context, {
 			conversationId: dispatched.conversationId,
@@ -268,12 +271,12 @@ export const readRunRoute = authed.readRun
 					homeRunId: input.runId,
 					error: errorMessage(error),
 				});
-				throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
+				throw createError(ErrorCodes.NOT_FOUND, HOME_RUN_NOT_FOUND);
 			}
 			throw error;
 		}
 		if (!row) {
-			throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
+			throw createError(ErrorCodes.NOT_FOUND, HOME_RUN_NOT_FOUND);
 		}
 		await ensureHomeConversationAccess(context, {
 			conversationId: row.conversationId,
@@ -310,7 +313,7 @@ export const readRunTraceRoute = authed.readRunTrace
 			organizationId,
 		});
 		if (!row) {
-			throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
+			throw createError(ErrorCodes.NOT_FOUND, HOME_RUN_NOT_FOUND);
 		}
 		await ensureHomeConversationAccess(context, {
 			conversationId: row.conversationId,

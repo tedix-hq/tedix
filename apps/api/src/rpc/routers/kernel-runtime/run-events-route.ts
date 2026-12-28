@@ -38,6 +38,9 @@ import {
 	resolveDelegatedChildRunRef,
 } from "./run-event-stream";
 
+const HOME_RUN_NOT_FOUND =
+	"Home run not found in this organization. Call home.read_home_run_set with the conversationId and use an id from runSet.runs.";
+
 export const readRunEventsRoute = authed.readRunEvents
 	.use(AUTHZ.tedisRead)
 	.use(withToolFiguresWithheld)
@@ -77,12 +80,12 @@ export const readRunEventsRoute = authed.readRunEvents
 					homeRunId: input.runId,
 					error: errorMessage(error),
 				});
-				throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
+				throw createError(ErrorCodes.NOT_FOUND, HOME_RUN_NOT_FOUND);
 			}
 			throw error;
 		}
 		if (!runRow) {
-			throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
+			throw createError(ErrorCodes.NOT_FOUND, HOME_RUN_NOT_FOUND);
 		}
 		const homeRunId = runRow.id;
 		await ensureHomeConversationAccess(context, {
