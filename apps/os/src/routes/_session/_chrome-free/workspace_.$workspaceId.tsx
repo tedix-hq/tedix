@@ -58,7 +58,12 @@ export const Route = createFileRoute(
 			throw redirect({ to: "/account/organizations" });
 		}
 		const { workspaceId } = params;
-		if (cause !== "enter" || !isUuidRouteParam(workspaceId)) return;
+		if (!isUuidRouteParam(workspaceId)) return;
+		// Warm only the reader code on link intent. Opening the socket waits for navigation.
+		if (cause === "preload" && search.conversation) {
+			void import("@/lib/workspace-chat-early").catch(() => undefined);
+		}
+		if (cause !== "enter") return;
 		// The page waits for the access check and the chat. Both start at the
 		// click, not after the page's code has loaded and drawn.
 		void context.queryClient.prefetchQuery(
