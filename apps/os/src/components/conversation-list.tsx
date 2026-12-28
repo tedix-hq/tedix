@@ -40,7 +40,7 @@ type ConversationGroupLabel =
 	| "Older";
 
 const DAY_MS = 86_400_000;
-/** More rows than a tall screen shows; the rest is drawn right after them. */
+/** More rows than a tall screen shows; more of them are drawn right after. */
 const FIRST_ROWS = 40;
 
 /**
@@ -418,16 +418,21 @@ function ConversationSections({
 	) => ReactNode;
 }) {
 	const headingPrefix = useId();
-	// A long list first draws what fits a screen, without holding it back for
-	// the rows below.
-	const complete = useDeferredValue(true, false);
-	const shown: RowGroup[] = [];
-	let room = complete ? Number.POSITIVE_INFINITY : FIRST_ROWS;
-	for (const group of groups) {
-		if (room <= 0) break;
-		shown.push({ ...group, rows: group.rows.slice(0, room) });
-		room -= group.rows.length;
-	}
+	// Many new rows first draw what fits a screen, without holding it back for
+	// the rows below. The closed sections always stay, so an open one stays open.
+	const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+	const drawn = useDeferredValue(total, 0);
+	let room =
+		total - drawn > FIRST_ROWS
+			? Math.max(drawn, FIRST_ROWS)
+			: Number.POSITIVE_INFINITY;
+	const shown = groups
+		.map((group) => {
+			const rows = group.rows.filter((row) => !folded(row)).slice(0, room);
+			room -= rows.length;
+			return { ...group, rows, foldedRows: group.rows.filter(folded) };
+		})
+		.filter((group) => group.rows.length > 0 || group.foldedRows.length > 0);
 	return (
 		<div className="grid min-w-0 grid-cols-1 gap-4">
 			{shown.map((group) => {
@@ -450,32 +455,28 @@ function ConversationSections({
 								{group.label}
 							</Text>
 						)}
-						{renderRows(
-							group.rows.filter((row) => !folded(row)),
-							true,
-						)}
-						{group.rows.some(folded) && (
+						{renderRows(group.rows, true)}
+						{group.foldedRows.length > 0 && (
 							<Collapsible>
 								<CollapsibleDefaultTrigger className="w-full">
 									Imported side chats
 								</CollapsibleDefaultTrigger>
 								<CollapsibleContent>
-									{renderRows(group.rows.filter(folded))}
+									{renderRows(group.foldedRows)}
 								</CollapsibleContent>
 							</Collapsible>
 						)}
 					</section>
 				);
 			})}
-			{complete &&
-				shelves.map((shelf) => (
-					<Collapsible key={shelf.key}>
-						<CollapsibleDefaultTrigger className="w-full">
-							{`${shelf.label} (${shelf.rows.length})`}
-						</CollapsibleDefaultTrigger>
-						<CollapsibleContent>{renderRows(shelf.rows)}</CollapsibleContent>
-					</Collapsible>
-				))}
+			{shelves.map((shelf) => (
+				<Collapsible key={shelf.key}>
+					<CollapsibleDefaultTrigger className="w-full">
+						{`${shelf.label} (${shelf.rows.length})`}
+					</CollapsibleDefaultTrigger>
+					<CollapsibleContent>{renderRows(shelf.rows)}</CollapsibleContent>
+				</Collapsible>
+			))}
 		</div>
 	);
 }
