@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Button } from "@/components/kumo/button";
 import { formatDurationMs } from "@/lib/time";
 import { formatPercent } from "@/lib/format";
 import type { PrincipalDescriptor } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
@@ -61,6 +63,7 @@ export function HumanActivityReviewSection({
 }: {
 	review: HumanActivityReview;
 }) {
+	const [limit, setLimit] = useState(8);
 	const warningText = review.coverage.warnings.length
 		? `${review.coverage.warnings.length} coverage ${review.coverage.warnings.length === 1 ? "flag" : "flags"}`
 		: "fully hydrated";
@@ -180,7 +183,7 @@ export function HumanActivityReviewSection({
 					</div>
 				</div>
 				<Collection appearance="inline" aria-label="Activity review episodes">
-					{review.groups.slice(0, 8).map((group) => (
+					{review.groups.slice(0, limit).map((group) => (
 						<ActivityReviewRow
 							key={group.id}
 							group={group}
@@ -188,6 +191,27 @@ export function HumanActivityReviewSection({
 						/>
 					))}
 				</Collection>
+				{review.groups.length > 8 && (
+					<div className="flex flex-wrap items-center gap-2">
+						<Text role="label" tone="secondary">
+							Showing {Math.min(limit, review.groups.length)} of{" "}
+							{review.groups.length} episodes
+						</Text>
+						{limit < review.groups.length ? (
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => setLimit((n) => n + 8)}
+							>
+								Show more episodes
+							</Button>
+						) : (
+							<Button variant="outline" size="sm" onClick={() => setLimit(8)}>
+								Show fewer episodes
+							</Button>
+						)}
+					</div>
+				)}
 			</CardContent>
 		</Card>
 	);
