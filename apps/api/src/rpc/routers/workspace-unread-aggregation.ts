@@ -175,7 +175,10 @@ export async function unreadByWorkspace(
 ) {
 	const { scope, readerIds } = reader(context);
 	const db = queryDb(context);
-	const markers = await listWorkspaceReadMarkers(db, scope);
+	const [markers, [saved]] = await Promise.all([
+		listWorkspaceReadMarkers(db, scope),
+		listPushConfigs(db, scope, "preferences"),
+	]);
 	const entries: Array<{ workspace: OsWorkspaceRow; unread: WorkspaceUnread }> =
 		[];
 	let partial = markers.size === WORKSPACE_READ_MARKER_LIMIT;
@@ -186,7 +189,6 @@ export async function unreadByWorkspace(
 		([id, marker]) => (positions.get(id) ?? 0) > marker.floor,
 	);
 	if (moved.length === 0) return { entries, partial };
-	const [saved] = await listPushConfigs(db, scope, "preferences");
 	const preferences = WebPushPreferencesSchema.safeParse(saved?.value);
 	// Read markers do not move while a workspace is muted, so what arrived in
 	// the meantime is counted again as soon as the mute ends.
@@ -228,17 +230,25 @@ export async function unreadByWorkspace(
 				);
 			}),
 		);
+		const reachedRowLimit = batch.map(
+			(_, index) => results[index]?.length === WORKSPACE_UNREAD_ROW_LIMIT,
+		);
+		// Access is checked now, not when the marker was written: a workspace
+		// made private or archived since then drops out.
+		const workspaces = await Promise.all(
+			batch.map(([workspaceId], index) => {
+				const found = unreadInBatch[index];
+				return reachedRowLimit[index] ||
+					(found && found.chat.length + found.files.length > 0)
+					? visibleWorkspace(context, workspaceId)
+					: null;
+			}),
+		);
 		for (const [index, [workspaceId]] of batch.entries()) {
-			const rows = results[index] ?? [];
 			const found = unreadInBatch[index] ?? { chat: [], files: [] };
-			const rowLimitReached = rows.length === WORKSPACE_UNREAD_ROW_LIMIT;
-			if (!rowLimitReached && found.chat.length + found.files.length === 0)
-				continue;
-			// Access is checked now, not when the marker was written: a workspace
-			// made private or archived since then drops out.
-			const workspace = await visibleWorkspace(context, workspaceId);
+			const workspace = workspaces[index];
 			if (workspace?.status !== "active") continue;
-			partial ||= rowLimitReached;
+			partial ||= reachedRowLimit[index] ?? false;
 			if (view === "list") {
 				const files: WorkspaceUnreadItem[] = [];
 				for (const item of found.files) {
