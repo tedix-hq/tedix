@@ -163,7 +163,7 @@ export function SettingsPage({
 							}}
 						/>
 					) : operationalContext.isPending ? (
-						<ListSkeleton rows={3} />
+						<ListSkeleton label={`Loading ${page.label}`} />
 					) : (
 						operationalContextError
 					)}
@@ -185,7 +185,7 @@ export function SettingsPage({
 				) : (
 					<SettingsSection heading="Agents" aria-label="Agents">
 						{operationalContext.isPending ? (
-							<ListSkeleton rows={3} />
+							<ListSkeleton label="Loading connected agents" />
 						) : (
 							operationalContextError
 						)}

@@ -8,14 +8,22 @@ import { Skeleton } from "@/components/kumo/skeleton";
  * state.
  */
 export function ListSkeleton({
+	label,
 	rows = 3,
 	rowClassName = "h-14",
 }: {
+	label?: string;
 	rows?: number;
 	rowClassName?: string;
 }) {
 	return (
-		<div className="grid gap-2" aria-hidden>
+		<div
+			className="grid gap-2"
+			role={label ? "status" : undefined}
+			aria-label={label}
+			aria-busy={label ? true : undefined}
+			aria-hidden={label ? undefined : true}
+		>
 			{Array.from({ length: rows }, (_, index) => (
 				<Skeleton key={index} className={rowClassName} />
 			))}

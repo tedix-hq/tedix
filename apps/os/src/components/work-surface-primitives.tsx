@@ -65,11 +65,7 @@ export function WorkListSkeleton({
 	rows?: number;
 	label?: string;
 }) {
-	return (
-		<div role="status" aria-busy="true" aria-label={label}>
-			<ListSkeleton rows={rows} rowClassName="h-11" />
-		</div>
-	);
+	return <ListSkeleton label={label} rows={rows} rowClassName="h-11" />;
 }
 
 export const PROJECTION_FAILURE_FALLBACK =

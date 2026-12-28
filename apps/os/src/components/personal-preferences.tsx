@@ -159,7 +159,9 @@ export function PersonalPreferences({
 				</SettingsRows>
 			</SettingsSection>
 
-			{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
+			{query.isPending && (
+				<ListSkeleton label="Loading preferences" rowClassName="h-16" />
+			)}
 			{draft && (
 				<>
 					<DisplayPreferencesSection draft={draft} onChange={patch} />
