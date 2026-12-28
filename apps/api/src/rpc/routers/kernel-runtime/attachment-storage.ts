@@ -91,6 +91,10 @@ export function validateHomeAttachment(
 	};
 }
 
+function prefix(orgId: string): string {
+	return `private/chat-attachments/${orgId}/`;
+}
+
 function key(orgId: string, ref: string): string {
 	const digest = ref.slice(CHAT_ATTACHMENT_REF_PREFIX.length);
 	if (
@@ -98,7 +102,24 @@ function key(orgId: string, ref: string): string {
 		!/^[a-f0-9]{64}$/.test(digest)
 	)
 		throw createError(ErrorCodes.BAD_REQUEST, "Invalid attachment reference");
-	return `private/chat-attachments/${orgId}/${digest}.json`;
+	return `${prefix(orgId)}${digest}.json`;
+}
+
+/** Files stored for one organization's Home chats, sent or not; null when unread. */
+export async function countHomeAttachments(
+	bucket: R2Bucket,
+	orgId: string,
+	deadline: number,
+): Promise<number | null> {
+	let count = 0;
+	let cursor: string | undefined;
+	do {
+		if (Date.now() >= deadline) return null;
+		const page = await bucket.list({ prefix: prefix(orgId), cursor });
+		count += page.objects.length;
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
+	return count;
 }
 
 /** Immutable, organization-scoped objects; references are never public URLs. */

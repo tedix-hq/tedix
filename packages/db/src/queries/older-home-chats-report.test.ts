@@ -27,10 +27,6 @@ it("counts each chat once and pages by organization", async () => {
 			('3', 'org-0', 'home:cli:b', 'u1', 'owner')`);
 	await db.run(sql`INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, status)
 		VALUES ('r1', 'org-0', 'home:os:a', 'requires_approval'), ('r2', 'org-0', 'home:os:a', 'requires_approval')`);
-	await db.run(sql`INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, payload)
-		VALUES ('e1', 'org-0', 'home:os:a', 'message.received', '{"attachments":[{},{}]}'),
-			('e2', 'org-0', 'home:os:a', 'message.received', '{"text":"hello"}'),
-			('e3', 'org-0', 'home:os:d', 'message.received', '{"attachments":[{}]}')`);
 
 	const first = await readOlderHomeChats(db, {});
 	expect(first.rows).toHaveLength(8);
@@ -40,7 +36,6 @@ it("counts each chat once and pages by organization", async () => {
 		chats: 3,
 		messages: 6,
 		archived: 0,
-		files: 2,
 		waiting: 1,
 		sharedWithNamedPeople: 1,
 		withoutSharingRecord: 1,
@@ -52,7 +47,7 @@ it("counts each chat once and pages by organization", async () => {
 	expect(
 		await readOlderHomeChats(db, { afterOrganizationId: "org-7" }),
 	).toMatchObject({
-		rows: [{ organizationId: "org-8", chats: 1, files: 0 }],
+		rows: [{ organizationId: "org-8", chats: 1 }],
 		complete: true,
 		nextCursor: null,
 	});

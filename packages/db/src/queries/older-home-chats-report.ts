@@ -1,5 +1,4 @@
 import { sql } from "drizzle-orm";
-import { pgTextArray } from "../core-store/pg-sql";
 import { withinStatementBudget } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 
@@ -8,8 +7,6 @@ export type OlderHomeChatCounts = {
 	chats: number;
 	messages: number;
 	archived: number;
-	/** Files attached to messages; null when that read did not finish. */
-	files: number | null;
 	/** A run or a passed-on approval is open. */
 	waiting: number;
 	sharedWithNamedPeople: number;
@@ -25,7 +22,6 @@ export type OlderHomeChatCounts = {
 /** Organizations per call: their rows fit in one receipt on the Work Item. */
 const ORGANIZATIONS_PER_PAGE = 8;
 const COUNT_BUDGET_MS = 5_000;
-const FILE_BUDGET_MS = 5_000;
 
 /**
  * Counts of the chats kept in the core store, one row per organization that
@@ -116,53 +112,10 @@ export async function readOlderHomeChats(
 		COUNT_BUDGET_MS,
 	);
 	const page = counted.slice(0, ORGANIZATIONS_PER_PAGE);
-	const files = await readFileCounts(
-		db,
-		page.map((row) => row.organizationId),
-	);
 	const more = counted.length > ORGANIZATIONS_PER_PAGE;
 	return {
-		rows: page.map((row) => ({
-			...row,
-			files: files ? (files.get(row.organizationId) ?? 0) : null,
-		})),
-		complete: !more && files !== null,
+		rows: page,
+		complete: !more,
 		nextCursor: more ? page.at(-1)!.organizationId : null,
 	};
-}
-
-/** Null when the read failed or ran out of time, so it never reads as zero. */
-async function readFileCounts(
-	db: DbQueryClient,
-	organizationIds: readonly string[],
-): Promise<Map<string, number> | null> {
-	try {
-		const rows = await withinStatementBudget(
-			db,
-			db
-				.select({
-					organizationId: sql<string>`organization_id`,
-					files: sql<number>`files`,
-				})
-				.from(
-					sql`(SELECT e.organization_id,
-						sum(CASE WHEN jsonb_typeof(e.payload -> 'attachments') = 'array'
-							THEN jsonb_array_length(e.payload -> 'attachments') ELSE 0 END)::int AS files
-					FROM kernel_runtime_events e
-					JOIN kernel_conversations c ON c.organization_id = e.organization_id
-						AND c.conversation_id = e.conversation_id
-					WHERE e.organization_id = ANY(${pgTextArray(organizationIds)}::text[])
-						AND e.kind = 'message.received'
-						AND c.deleted_at IS NULL AND c.conversation_id NOT LIKE 'ws:%'
-					GROUP BY e.organization_id) AS counted`,
-				),
-			FILE_BUDGET_MS,
-		);
-		return new Map(rows.map((row) => [row.organizationId, row.files]));
-	} catch (error) {
-		console.warn("[production-report] older chat file count failed", {
-			error: error instanceof Error ? error.message.slice(0, 200) : "unknown",
-		});
-		return null;
-	}
 }
