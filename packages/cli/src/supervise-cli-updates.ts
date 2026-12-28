@@ -11,7 +11,7 @@ const CLI_UPDATE_RETRY_MS = 5 * 60_000;
  * Install the latest stable release each hour. An explicit `tedix update`
  * can install an urgent release immediately. Runners pause pickup and wait
  * for active runs. A launchd supervisor reloads onto the new binary, and one the
- * Tedix app started exits for the app to start it again.
+ * Tedix app started replaces itself in place.
  * Set TEDIX_AUTO_UPDATE=0 to turn this off.
  */
 export function startCliUpdates(

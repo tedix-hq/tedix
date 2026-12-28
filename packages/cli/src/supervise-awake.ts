@@ -7,7 +7,7 @@ type Spawn = (
 ) => {
 	pid?: number;
 	kill(): boolean;
-	on(event: "error" | "spawn", listener: () => void): unknown;
+	on(event: "error" | "spawn" | "close", listener: () => void): unknown;
 };
 
 /**
@@ -20,9 +20,9 @@ type Spawn = (
 export function holdAwake(
 	log: (message: string) => void,
 	options: { platform?: NodeJS.Platform; pid?: number; spawn?: Spawn } = {},
-): () => void {
+): () => Promise<void> {
 	const platform = options.platform ?? process.platform;
-	if (platform !== "darwin") return () => undefined;
+	if (platform !== "darwin") return async () => {};
 	const spawn = options.spawn ?? (nodeSpawn as unknown as Spawn);
 	const pid = options.pid ?? process.pid;
 	const child = spawn("/usr/bin/caffeinate", ["-i", "-s", "-w", String(pid)], {
@@ -36,7 +36,10 @@ export function holdAwake(
 			"keep-awake: holding idle sleep off (and lid-close sleep while on power)",
 		),
 	);
+	// An in-place reload keeps the parent PID but loses its child handles.
+	const closed = new Promise<void>((resolve) => child.on("close", resolve));
 	return () => {
 		child.kill();
+		return closed;
 	};
 }

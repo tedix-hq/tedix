@@ -170,7 +170,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 					return startLaunchAgentReload(env, () => duties.restartFailed());
 				supervisorLog(
 					env,
-					"update: stopping so the Tedix app starts the supervisor on the new CLI",
+					"update: restarting the supervisor in place on the new CLI",
 				);
 				exitCode = SUPERVISOR_RELOAD_EXIT_CODE;
 				stop(true);
@@ -247,11 +247,26 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 			}
 		}
 		clearInterval(beatTimer);
-		releaseAwake();
+		const awakeReleased = releaseAwake();
+		if (exitCode === SUPERVISOR_RELOAD_EXIT_CODE)
+			await Promise.race([awakeReleased, pause(2000)]);
 		supervisorLog(env, "supervisor stopped");
 		// A pass still in progress would keep this process alive until it
 		// ends, and whoever asked it to stop is waiting.
 		release();
+		if (exitCode === SUPERVISOR_RELOAD_EXIT_CODE) {
+			// Desktop may be suspended. Keep its child PID and parent relationship
+			// while loading the replacement at the original executable path.
+			try {
+				process.execve?.(process.execPath, [process.execPath, "supervise"], {
+					...env,
+					TEDIX_SUPERVISOR_PARENT: String(parent),
+				});
+			} catch (error) {
+				supervisorLog(env, `update: could not restart in place: ${error}`);
+			}
+			// If exec is unavailable or fails, Desktop handles the reload exit.
+		}
 		process.exit(exitCode);
 	} finally {
 		release();
