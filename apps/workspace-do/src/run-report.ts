@@ -67,7 +67,7 @@ const RUN_NOTICE: Record<EndedReport["outcome"], string> = {
 	landed_unverified:
 		"is on main, but nobody has confirmed yet that it works. Open the Work Item to see what is left to check.",
 	failed:
-		"did not finish. The reason is in Details. You can ask here for another try.",
+		"did not finish. Read the result in Details and check what already changed before trying again.",
 	cancelled: "was stopped before it finished. You can ask here to start again.",
 };
 
@@ -81,8 +81,8 @@ export function runEndedNotice(report: EndedReport) {
 		...(report.commits.length ? [`Commits: ${report.commits.join(", ")}`] : []),
 	];
 	const said =
-		report.outcome === "failed" && !details.length
-			? "did not finish and gave no reason. You can ask here for another try."
+		report.outcome === "failed" && !result
+			? "did not finish. No reason was reported. Open the Work Item and check what already changed before trying again."
 			: RUN_NOTICE[report.outcome];
 	return {
 		text: `“${report.title}” ${said}`,
@@ -96,7 +96,7 @@ export function runEndedNotice(report: EndedReport) {
  */
 export function runReportPrompt(report: EndedReport): string {
 	return [
-		`The agent run "${report.title}" that was started from this conversation has ended: ${report.outcome === "landed_unverified" ? "landed, not verified" : report.outcome}. Tell the person in a short reply, without being asked: the outcome, what changed and what is still unverified.${report.outcome === "failed" ? " Give the real reason it failed, from the result." : ""} This reply only reports: do not run code, call tools, ask for approval or start new work. If the person wants more, they will ask.`,
+		`The agent run "${report.title}" that was started from this conversation has ended: ${report.outcome === "landed_unverified" ? "landed, not verified" : report.outcome}. Tell the person in a short reply, without being asked: the outcome, what changed and what is still unverified.${report.outcome === "failed" ? " Explain the failure from the result, or say the reason is unknown. Name the next safe check and any partial changes. Never recommend repeating an action whose effects are unknown." : ""} This reply only reports: do not run code, call tools, ask for approval or start new work.`,
 		FINISHED_WORK_REPLY_GUIDANCE,
 		RUN_LESSON_INSTRUCTION,
 		`Work Item: /work/items/${report.workItemId}`,
