@@ -68,7 +68,9 @@ export function bindingApprovalCard(
 					: stepLabel(binding, method, undefined, appStepEffect).label)),
 		reason: error.decision.reason,
 		reviewExplanation: review
-			? "This uses your Claude plan to review the supplied text. Claude cannot run commands or change files."
+			? policy.shared
+				? "Because this workspace is shared, Tedix asks before using the computer owner’s Claude plan to review this text. Claude cannot run commands or change files."
+				: "This uses the computer owner’s Claude plan to review this text. Claude cannot run commands or change files."
 			: cls === "always"
 				? "This action needs a person's decision in every approval mode."
 				: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
