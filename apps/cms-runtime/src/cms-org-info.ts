@@ -1,8 +1,4 @@
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
-import {
-	buildSurfaceUrl,
-	platformDomainForEnvironment,
-} from "@tedix/tenant-directory";
 import { cmsDb } from "./core-store";
 import type { Env } from "./env";
 import {
@@ -39,7 +35,6 @@ export interface OrgInfo {
 	 * Public origin/base URL. Collection paths are owned by native Emdash
 	 * urlPattern, so reverse-proxy prefixes such as /ratgeber should be modeled
 	 * on the collection, not encoded into this base URL.
-	 * Falls back to the cms.tedix.dev URL when unset.
 	 */
 	publicSiteUrl: string;
 	/**
@@ -112,15 +107,6 @@ export async function lookupOrg(
 
 	const branding = config.branding ?? null;
 	const socialLinks = config.socialLinks ?? null;
-	const cmsFallbackUrl =
-		buildSurfaceUrl("cms", slug, {
-			platformDomain: platformDomainForEnvironment(env.ENVIRONMENT),
-		}) ?? `https://${slug}.cms.tedix.dev`;
-	const cmsDomain = site.customDomain;
-	const publicSiteUrl =
-		site.canonicalUrl.replace(/\/+$/, "") ??
-		(cmsDomain ? `https://${cmsDomain}` : null) ??
-		cmsFallbackUrl;
 	const publicPathPrefix = normalizePublicPathPrefix(site.publicPathPrefix);
 	const webMcpConfig = (
 		blogConfig as
@@ -146,8 +132,8 @@ export async function lookupOrg(
 			typeof blogConfig.humanAssertionBundleEtag === "string"
 				? blogConfig.humanAssertionBundleEtag
 				: null,
-		cmsDomain: cmsDomain ?? null,
-		publicSiteUrl,
+		cmsDomain: site.customDomain ?? null,
+		publicSiteUrl: site.canonicalUrl.replace(/\/+$/, ""),
 		publicPathPrefix,
 		webMcpToolPacks,
 		sitemapTrailingSlash:
