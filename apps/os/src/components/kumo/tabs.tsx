@@ -18,6 +18,27 @@ import { cn } from "@/lib/utils";
 
 import { Button } from "./button";
 
+function scrollTabs(
+	group: HTMLElement,
+	list: HTMLElement,
+	direction: -1 | 1,
+	keyboard: boolean,
+) {
+	const distance = Math.max(list.clientWidth * 0.75, 160);
+	// At either end the pressed arrow disappears. Keep focus on the named
+	// group so Tab reaches the selected tab without activating a different one.
+	const position = Math.abs(list.scrollLeft);
+	const remaining =
+		direction < 0 ? position : list.scrollWidth - list.clientWidth - position;
+	if (keyboard && remaining <= distance + 1)
+		group.focus({ preventScroll: true });
+	const rtl = getComputedStyle(list).direction === "rtl";
+	list.scrollBy({
+		behavior: "auto",
+		left: (rtl ? -direction : direction) * distance,
+	});
+}
+
 function revealSelectedTab(list: HTMLElement) {
 	if (list.scrollWidth <= list.clientWidth) return;
 	const tab = list.querySelector('[role="tab"][aria-selected="true"]');
@@ -68,26 +89,20 @@ function KumoTabs({
 			observer.observe(tab);
 		return () => observer.disconnect();
 	}, [variant, props.value, tabs?.length]);
-	// Same direction handling as Kumo's own overflow controls: in RTL,
-	// scrollLeft runs negative toward the end.
-	const scroll = (direction: -1 | 1) => {
-		const list = groupRef.current?.querySelector('[role="tablist"]');
-		if (!list) return;
-		const rtl = getComputedStyle(list).direction === "rtl";
-		list.scrollBy({
-			behavior: "auto",
-			left:
-				(rtl ? -direction : direction) * Math.max(list.clientWidth * 0.75, 160),
-		});
+	const scroll = (direction: -1 | 1, keyboard: boolean) => {
+		const group = groupRef.current;
+		const list = group?.querySelector<HTMLElement>('[role="tablist"]');
+		if (group && list) scrollTabs(group, list, direction, keyboard);
 	};
 	const isUnderline = variant === "underline";
 	return (
 		<div
 			ref={groupRef}
+			tabIndex={-1}
 			role="group"
 			aria-label={ariaLabel}
 			className={cn(
-				"group/routed-tabs relative min-w-0 max-w-full [&_[data-kumo-part=overflow-control][aria-hidden=true]]:hidden max-sm:[&_[data-kumo-part=overflow-control]]:min-h-11 max-sm:[&_[data-kumo-part=overflow-control]]:min-w-11 coarse:[&_[data-kumo-part=overflow-control]]:min-h-11 coarse:[&_[data-kumo-part=overflow-control]]:min-w-11",
+				"group/routed-tabs focus-visible:ring-2 focus-visible:ring-kumo-brand relative min-w-0 max-w-full [&_[data-kumo-part=overflow-control][aria-hidden=true]]:hidden max-sm:[&_[data-kumo-part=overflow-control]]:min-h-11 max-sm:[&_[data-kumo-part=overflow-control]]:min-w-11 coarse:[&_[data-kumo-part=overflow-control]]:min-h-11 coarse:[&_[data-kumo-part=overflow-control]]:min-w-11",
 				className,
 			)}
 		>
@@ -132,7 +147,7 @@ function KumoTabs({
 						className="absolute start-0 top-0 z-10 hidden !rounded-none bg-gradient-to-r from-kumo-canvas from-60% to-transparent rtl:bg-gradient-to-l group-has-[[role=tablist][data-overflow-start]]/routed-tabs:flex"
 						size="icon-sm"
 						variant="ghost"
-						onClick={() => scroll(-1)}
+						onClick={(event) => scroll(-1, event.detail === 0)}
 					>
 						<CaretLeft aria-hidden size={14} className="rtl:-scale-x-100" />
 					</Button>
@@ -143,7 +158,7 @@ function KumoTabs({
 						className="absolute end-0 top-0 z-10 hidden !rounded-none bg-gradient-to-l from-kumo-canvas from-60% to-transparent rtl:bg-gradient-to-r group-has-[[role=tablist][data-overflow-end]]/routed-tabs:flex"
 						size="icon-sm"
 						variant="ghost"
-						onClick={() => scroll(1)}
+						onClick={(event) => scroll(1, event.detail === 0)}
 					>
 						<CaretRight aria-hidden size={14} className="rtl:-scale-x-100" />
 					</Button>
@@ -186,16 +201,18 @@ function TabsList({
 	const overflow = useTabsOverflow(listRef);
 	const accessibleName =
 		typeof props["aria-label"] === "string" ? props["aria-label"] : "tabs";
-	const scroll = (direction: -1 | 1) => {
-		const element = listRef.current;
-		if (!element) return;
-		element.scrollBy({
-			behavior: "auto",
-			left: direction * Math.max(element.clientWidth * 0.75, 160),
-		});
+	const scroll = (direction: -1 | 1, keyboard: boolean) => {
+		const list = listRef.current;
+		if (list?.parentElement)
+			scrollTabs(list.parentElement, list, direction, keyboard);
 	};
 	return (
-		<div className="relative min-w-0 max-w-full">
+		<div
+			role="group"
+			aria-label={accessibleName}
+			tabIndex={-1}
+			className="relative min-w-0 max-w-full focus-visible:ring-2 focus-visible:ring-kumo-brand"
+		>
 			<TabsPrimitive.List
 				ref={listRef}
 				data-kumo-part="list"
@@ -230,7 +247,7 @@ function TabsList({
 						className="pointer-events-auto bg-kumo-canvas"
 						size="icon-sm"
 						variant="ghost"
-						onClick={() => scroll(-1)}
+						onClick={(event) => scroll(-1, event.detail === 0)}
 					>
 						<CaretLeft aria-hidden size={14} />
 					</Button>
@@ -244,7 +261,7 @@ function TabsList({
 						className="pointer-events-auto bg-kumo-canvas"
 						size="icon-sm"
 						variant="ghost"
-						onClick={() => scroll(1)}
+						onClick={(event) => scroll(1, event.detail === 0)}
 					>
 						<CaretRight aria-hidden size={14} />
 					</Button>
