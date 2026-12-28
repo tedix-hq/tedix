@@ -37,6 +37,7 @@ type PreparedSearchTerm = {
 	term: string;
 	variants: string[];
 	patterns: RegExp[];
+	word: RegExp;
 	cacheKey: string;
 };
 
@@ -75,10 +76,15 @@ function prepareSearchTerms(
 	if (cached?.query === query) return cached.terms;
 	const prepared = terms.map((term) => {
 		const variants = searchTermVariants(term);
+		const patterns = variants.map(termPattern);
 		return {
 			term,
 			variants,
-			patterns: variants.map(termPattern),
+			patterns,
+			word: new RegExp(
+				`(?:^|[^a-z0-9])(?:${patterns.map((p) => p.source).join("|")})s?(?:$|[^a-z0-9])`,
+				"i",
+			),
 			cacheKey: variants.join("\0"),
 		};
 	});
@@ -208,6 +214,22 @@ export function scoreCatalogSearch(
 	return match;
 }
 
+// A leading action can distinguish a lookup from a mutation even when
+// both descriptions mention the same objects. Never expand the candidate set.
+const actionNames = new Map<string, RegExp>([
+	["show", /^(list|get|read|search)_/],
+	["find", /^(search|list|get)_/],
+	["look", /^(search|list|get)_/],
+	["view", /^(get|read|list)_/],
+	["open", /^(get|read|open)_/],
+	["make", /^(create|add)_/],
+	["new", /^create_/],
+	["change", /^(update|set|patch)_/],
+	["edit", /^(update|edit|patch)_/],
+	["remove", /^(remove|delete)_/],
+	["download", /^(download|export)_/],
+]);
+
 function computeCatalogSearch(
 	terms: string[],
 	query: string,
@@ -217,6 +239,7 @@ function computeCatalogSearch(
 	scoreSchema: boolean,
 ): CatalogSearchMatch | null {
 	let score = 0;
+	let nameHits = 0;
 	// Most rows match no term; they allocate no term lists.
 	let matchedTerms: string[] | undefined;
 	let unmatchedTerms: string[] | undefined;
@@ -226,6 +249,12 @@ function computeCatalogSearch(
 		let best = namespaceWeight(namespace, term.variants, term.patterns);
 		best = scoringFieldWeight(toolName, meta, term, best, scoreSchema);
 		if (best > 0) {
+			// A partial name hit still helps discovery, but "all" inside
+			// "install" should not outweigh the description of a list tool.
+			if (best >= 12) {
+				if (term.word.test(toolName)) nameHits++;
+				else if (best === 12) best = 3;
+			}
 			score += best;
 			if (!matchedTerms) {
 				matchedTerms = [];
@@ -238,6 +267,22 @@ function computeCatalogSearch(
 	}
 	if (!matchedTerms || !unmatchedTerms) return null;
 	score += Math.round((matchedTerms.length / terms.length) * 20);
+	if (terms.length > 1) {
+		const action = terms[0]!;
+		if (
+			matchedTerms.length > 1 &&
+			toolName.startsWith(action) &&
+			toolName[action.length] === "_"
+		)
+			score += 14;
+		else if (actionNames.get(action)?.test(toolName)) score += 12;
+		if (nameHits) {
+			let words = 1;
+			for (let i = 0; i < toolName.length; i++)
+				if (toolName[i] === "_") words++;
+			score += (16 * nameHits) / words;
+		}
+	}
 	// A name token equal to a term contains it, so a name that misses any term
 	// as a substring cannot earn either bonus below. Most matched rows miss one;
 	// testing first skips tokenizing their names.

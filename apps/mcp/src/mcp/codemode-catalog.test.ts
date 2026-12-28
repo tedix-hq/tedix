@@ -202,6 +202,19 @@ it("answers a plain question with Tedix's own tool on a tie", async () => {
 	expect(created.results[0]!.callable).toBe("work.create_work_items");
 });
 
+it("prefers a collection read over a mutation containing a partial word", async () => {
+	const discover = discovery(
+		contextFor([
+			tool({ toolId: "service__install_plugins" }),
+			tool({ toolId: "service__list_plugins" }),
+		]),
+	);
+	const result = await search(discover, "show all plugins");
+	expect(result.results[0]?.callable).toBe("service.list_plugins");
+	const exact = await search(discover, "install_plugins");
+	expect(exact.results[0]?.callable).toBe("service.install_plugins");
+});
+
 it("sends only authorized descriptions for ranking and uses the returned order", async () => {
 	const rankDiscovery = vi.fn<DiscoveryRanker>(async () => ({
 		rankedIds: ["work.list_items", "work.get_item"],
