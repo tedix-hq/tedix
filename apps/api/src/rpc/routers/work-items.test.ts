@@ -369,9 +369,18 @@ describe("Work Item router canonical specification reads and writes", () => {
 				ownAttempt,
 				`That id is an Attempt of Work Item ${ITEM}; pass the Work Item id`,
 			],
-			[foreignAttempt, "Work Item not found"],
-			[PARENT, "Work Item not found"],
-			[unknown, "Work Item not found"],
+			[
+				foreignAttempt,
+				"Work Item not found in this organization. Search by title with work.list_work_items using titleContains, then use the returned id.",
+			],
+			[
+				PARENT,
+				"Work Item not found in this organization. Search by title with work.list_work_items using titleContains, then use the returned id.",
+			],
+			[
+				unknown,
+				"Work Item not found in this organization. Search by title with work.list_work_items using titleContains, then use the returned id.",
+			],
 		];
 		for (const [id, message] of cases) {
 			const result = await handler.handle(

@@ -44,7 +44,7 @@ export async function assertWorkItemAccess(context: BaseContext, id: string) {
 		ErrorCodes.NOT_FOUND,
 		workItemId
 			? `That id is an Attempt of Work Item ${workItemId}; pass the Work Item id`
-			: "Work Item not found",
+			: "Work Item not found in this organization. Search by title with work.list_work_items using titleContains, then use the returned id.",
 	);
 }
 
