@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
 import {
 	Collapsible,
@@ -35,6 +36,9 @@ export function TediHealth({ tediId }: { tediId: string }) {
 		}),
 	);
 	const snapshot = query.data;
+	const [expanded, setExpanded] = useState(false);
+	const visibleTraces =
+		snapshot?.traces.slice(0, expanded ? undefined : 5) ?? [];
 
 	return (
 		<PageSection aria-labelledby="tedi-health-title">
@@ -81,7 +85,7 @@ export function TediHealth({ tediId }: { tediId: string }) {
 						</Text>
 					) : (
 						<ul className="divide-y divide-kumo-line">
-							{snapshot.traces.slice(0, 5).map((trace) => (
+							{visibleTraces.map((trace) => (
 								<li
 									key={trace.traceId}
 									className="grid gap-1 py-2 [overflow-wrap:anywhere]"
@@ -102,6 +106,18 @@ export function TediHealth({ tediId }: { tediId: string }) {
 							))}
 						</ul>
 					)}
+					{snapshot.traces.length > 5 && (
+						<Button
+							variant="outline"
+							size="sm"
+							aria-expanded={expanded}
+							onClick={() => setExpanded(!expanded)}
+						>
+							{expanded
+								? "Show fewer activities"
+								: `Show all ${snapshot.traces.length} activities`}
+						</Button>
+					)}
 					{snapshot.traces.length > 0 && (
 						<Collapsible>
 							<CollapsibleDefaultTrigger>
@@ -109,7 +125,7 @@ export function TediHealth({ tediId }: { tediId: string }) {
 							</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
 								<dl className="m-0 grid gap-2 pt-2">
-									{snapshot.traces.slice(0, 5).map((trace) => (
+									{visibleTraces.map((trace) => (
 										<div key={trace.traceId} className="min-w-0">
 											<dt className="type-tedix-label text-kumo-subtle">
 												{formatDateTime(trace.lastAt)}
