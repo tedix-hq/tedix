@@ -350,6 +350,9 @@ const support = {
 async function mountTopics(path: string, preference?: string | null) {
 	// The test controls when the reads settle by setting their query data.
 	onlineManager.setOnline(false);
+	// Finish hooks run in reverse order. Unmount and clear paused queries
+	// before going online, or they issue real requests during teardown.
+	onTestFinished(() => onlineManager.setOnline(true));
 	const desktopDraft = fakeWorkspaceChatClient(null);
 	const supportDraft = fakeWorkspaceChatClient(null);
 	createChatClient.mockImplementation(({ workspaceId }) =>
@@ -376,7 +379,6 @@ async function mountTopics(path: string, preference?: string | null) {
 		});
 	if (preference !== undefined) setPreference(preference);
 	const { host, router } = await mountChat(cache, path);
-	onTestFinished(() => onlineManager.setOnline(true));
 	const recipient = (label: string) =>
 		host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
 	const setWorkspace = (workspace: typeof desktop) =>

@@ -152,11 +152,14 @@ function workspace() {
 			},
 			access: { workspaceId, userId: "member", role: "build" },
 		};
+		const deliveries = new Set<ReturnType<typeof setTimeout>>();
+		let closed = false;
 		const socket: CollabSocket = {
 			send(data) {
 				const frame = parseServerFrame(data as string);
-				if (!frame) return;
-				setTimeout(() => {
+				if (closed || !frame) return;
+				const timer = setTimeout(() => {
+					deliveries.delete(timer);
 					if ("id" in frame && typeof frame.id === "number")
 						return pending.get(frame.id)?.(frame);
 					if (frame.t === "output")
@@ -166,12 +169,21 @@ function workspace() {
 					else if (frame.t.startsWith("live."))
 						post("tedix/output-live", { ...frame, slot });
 				}, lag.down);
+				deliveries.add(timer);
 			},
-			close() {},
+			close() {
+				if (closed) return;
+				closed = true;
+				sockets.splice(sockets.indexOf(socket), 1);
+				for (const timer of deliveries) clearTimeout(timer);
+				deliveries.clear();
+				pending.clear();
+			},
 			serializeAttachment: (value) => void (attachment = value),
 			deserializeAttachment: () => attachment,
 		};
 		sockets.push(socket);
+		cleanups.push(() => socket.close());
 		/** Extra delay on this window alone, as a stalled one has. */
 		const stall = { up: 0, read: 0, stamp: 0 };
 		let sending: Promise<unknown> = Promise.resolve();
@@ -182,7 +194,9 @@ function workspace() {
 						lag.up + stall.up + (frame.t === "live.stamp" ? stall.stamp : 0),
 					),
 				)
-				.then(() => room.webSocketMessage(socket, encodeFrame(frame))));
+				.then(() => {
+					if (!closed) return room.webSocketMessage(socket, encodeFrame(frame));
+				}));
 		const bridge = {
 			call: async (method: string, args?: unknown) => {
 				const input = args as Record<string, unknown>;
