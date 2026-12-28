@@ -40,7 +40,7 @@ export async function listOsGadgetRevisionsByIds(
 		.where(
 			and(
 				eq(osGadgetRevisions.organizationId, params.organizationId),
-				// bound-params: callers pass at most one revision id per listed gadget (limit 50)
+				// bound-params: callers pass at most one revision id per listed gadget (limit 200)
 				inArray(osGadgetRevisions.id, params.revisionIds),
 			),
 		);

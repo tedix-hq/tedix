@@ -1,7 +1,7 @@
 /** What a workspace share link shows and leaves out, as the Share dialog summarizes it. */
 
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import { listOsGadgetRevisionsByIds } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import type { DbQueryClient } from "@tedix/db/query-client";
@@ -133,14 +133,15 @@ export async function workspaceShareSummary(
 				"files",
 			);
 	}
+	const revisions = await listOsGadgetRevisionsByIds(db, {
+		organizationId: scope.organizationId,
+		revisionIds: gadgets.flatMap(({ currentRevisionId }) =>
+			currentRevisionId ? [currentRevisionId] : [],
+		),
+	});
 	const runs = await Promise.all(
 		gadgets.map(async (gadget) => {
-			const revision = gadget.currentRevisionId
-				? await getOsGadgetRevision(db, {
-						organizationId: scope.organizationId,
-						revisionId: gadget.currentRevisionId,
-					})
-				: null;
+			const revision = revisions.get(gadget.currentRevisionId ?? "");
 			if (!revision) return false;
 			const manifest = parseJson(revision.manifest);
 			const parsed = OsGadgetManifestSchema.safeParse(manifest);

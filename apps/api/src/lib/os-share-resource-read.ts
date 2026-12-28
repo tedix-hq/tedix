@@ -6,7 +6,10 @@ import {
 	getOsGadget,
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import {
+	getOsGadgetRevision,
+	listOsGadgetRevisionsByIds,
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
@@ -155,6 +158,12 @@ async function readWorkspace(
 			status: "active",
 			limit: 200,
 		});
+		const revisions = await listOsGadgetRevisionsByIds(db, {
+			organizationId: link.organizationId,
+			revisionIds: gadgets.flatMap(({ currentRevisionId }) =>
+				currentRevisionId ? [currentRevisionId] : [],
+			),
+		});
 		snapshot = {
 			workspace: {
 				id: workspace.id,
@@ -164,28 +173,21 @@ async function readWorkspace(
 				sourceBlueprintRevisionNumber: workspace.sourceBlueprintRevisionNumber,
 				createdByKind: workspace.createdByKind,
 			},
-			gadgets: await Promise.all(
-				gadgets.map(async (gadget) => {
-					const revision = gadget.currentRevisionId
-						? await getOsGadgetRevision(db, {
-								organizationId: link.organizationId,
-								revisionId: gadget.currentRevisionId,
-							})
-						: null;
-					return {
-						id: gadget.id,
-						name: gadget.name,
-						description: gadget.description,
-						revision: revision
-							? {
-									id: revision.id,
-									revision: revision.revision,
-									manifest: parseJson(revision.manifest),
-								}
-							: null,
-					};
-				}),
-			),
+			gadgets: gadgets.map((gadget) => {
+				const revision = revisions.get(gadget.currentRevisionId ?? "");
+				return {
+					id: gadget.id,
+					name: gadget.name,
+					description: gadget.description,
+					revision: revision
+						? {
+								id: revision.id,
+								revision: revision.revision,
+								manifest: parseJson(revision.manifest),
+							}
+						: null,
+				};
+			}),
 		};
 	}
 	const files =

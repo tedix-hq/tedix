@@ -18,7 +18,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/blueprints";
 import {
 	getOsGadgetCode,
-	getOsGadgetRevision,
+	listOsGadgetRevisionsByIds,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
@@ -112,14 +112,15 @@ export const saveWorkspaceBlueprint = os
 				ErrorCodes.BAD_REQUEST,
 				"Workspace exceeds the blueprint limit of 100 apps or 25 resource slots",
 			);
+		const revisions = await listOsGadgetRevisionsByIds(db, {
+			organizationId,
+			revisionIds: apps.flatMap(({ currentRevisionId }) =>
+				currentRevisionId ? [currentRevisionId] : [],
+			),
+		});
 		const gadgets = await Promise.all(
 			apps.map(async (app) => {
-				const revision = app.currentRevisionId
-					? await getOsGadgetRevision(db, {
-							organizationId,
-							revisionId: app.currentRevisionId,
-						})
-					: undefined;
+				const revision = revisions.get(app.currentRevisionId ?? "");
 				if (!revision || revision.gadgetId !== app.id)
 					throw createError(
 						ErrorCodes.BAD_REQUEST,

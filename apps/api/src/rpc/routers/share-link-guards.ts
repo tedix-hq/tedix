@@ -7,7 +7,10 @@ import {
 	getOsGadget,
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import {
+	getOsGadgetRevision,
+	listOsGadgetRevisionsByIds,
+} from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";
@@ -233,28 +236,27 @@ export async function pinnedWorkspaceSnapshot(
 		status: "active",
 		limit: 200,
 	});
-	const items = await Promise.all(
-		gadgets.map(async (gadget) => {
-			const revision = gadget.currentRevisionId
-				? await getOsGadgetRevision(db, {
-						organizationId,
-						revisionId: gadget.currentRevisionId,
-					})
-				: null;
-			return {
-				id: gadget.id,
-				name: gadget.name,
-				description: gadget.description,
-				revision: revision
-					? {
-							id: revision.id,
-							revision: revision.revision,
-							manifest: JSON.parse(revision.manifest),
-						}
-					: null,
-			};
-		}),
-	);
+	const revisions = await listOsGadgetRevisionsByIds(db, {
+		organizationId,
+		revisionIds: gadgets.flatMap(({ currentRevisionId }) =>
+			currentRevisionId ? [currentRevisionId] : [],
+		),
+	});
+	const items = gadgets.map((gadget) => {
+		const revision = revisions.get(gadget.currentRevisionId ?? "");
+		return {
+			id: gadget.id,
+			name: gadget.name,
+			description: gadget.description,
+			revision: revision
+				? {
+						id: revision.id,
+						revision: revision.revision,
+						manifest: JSON.parse(revision.manifest),
+					}
+				: null,
+		};
+	});
 	return JSON.stringify({
 		workspace: {
 			id: workspace.id,
