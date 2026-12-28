@@ -23,11 +23,11 @@ export const STARTER_MARKER_PATH = ".cms-starter.json";
 const MAIN_BRANCH = "main";
 const MAX_STARTER_SCAN_COMMITS = 200;
 
-export function starterRepoName(templateSlug: string): string {
+function starterRepoName(templateSlug: string): string {
 	return `${STARTER_REPO_PREFIX}${normalizeCmsTemplateSlug(templateSlug)}`;
 }
 
-export function starterRemote(
+function starterRemote(
 	accountId: string,
 	namespace: string,
 	templateSlug: string,
@@ -36,7 +36,7 @@ export function starterRemote(
 }
 
 /** Content hash covering every file a template snapshot ships. */
-export async function starterEntriesHash(
+async function starterEntriesHash(
 	entries: Readonly<Record<string, string>>,
 ): Promise<string> {
 	const parts = await Promise.all(
@@ -62,7 +62,7 @@ export interface StarterMarker {
 	upstreamStarterRevision?: string;
 }
 
-export function starterMarkerContent(marker: StarterMarker): string {
+function starterMarkerContent(marker: StarterMarker): string {
 	return `${JSON.stringify(marker, null, 2)}\n`;
 }
 
