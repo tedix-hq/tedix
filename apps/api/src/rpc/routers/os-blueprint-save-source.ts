@@ -112,7 +112,7 @@ export async function carrySheetShapes(
 	if (seedBytes > SEED_MAX_BYTES)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			"Seeded sheet rows exceed the blueprint limit of 512 KB",
+			"Seeded sheet rows exceed the template limit of 512 KB",
 		);
 	return carried;
 }

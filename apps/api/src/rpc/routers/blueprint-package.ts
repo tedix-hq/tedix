@@ -189,7 +189,7 @@ export const blueprintsImport = authorOs.blueprints.import.handler(
 		} catch (error) {
 			rethrowNameConflict(
 				error,
-				"A blueprint with this name already exists in the organization; import it under a different name",
+				"A template with this name already exists in the organization; import it under a different name",
 			);
 		}
 	},

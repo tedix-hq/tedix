@@ -86,7 +86,7 @@ export function WorkshopDraftActions({
 				disabled={disabled}
 				onClick={() => show("quarantine")}
 			>
-				Quarantine
+				Set aside
 			</Button>
 			<Dialog
 				open={open}

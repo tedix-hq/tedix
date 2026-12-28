@@ -8,7 +8,7 @@ import {
 import { ListPending } from "@/routes/-pending";
 import { BlueprintsPage } from "@/components/blueprints-page";
 
-/** `?install=<id>` arrives from a shared blueprint page's "Use this blueprint". */
+/** `?install=<id>` arrives from a shared blueprint page's "Use this template". */
 function validateBlueprintsSearch(search: Record<string, unknown>): {
 	install?: string;
 	view?: "explore";

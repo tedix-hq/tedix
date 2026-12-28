@@ -106,7 +106,7 @@ export function WorkspaceTemplateSettingsApp({
 												)
 											}
 										>
-											{expanded ? "Hide revisions" : "Revisions"}
+											{expanded ? "Hide versions" : "Earlier versions"}
 										</Button>
 										{editable && set.status === "active" && (
 											<ArchiveDefinitionButton

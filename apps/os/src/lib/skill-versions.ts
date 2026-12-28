@@ -30,10 +30,10 @@ export function plainChangeMessage(
 	if (/^(?:Switched on|Adopted) from the .+ after test run \S+$/i.test(text))
 		return "Adopted after a passed test";
 	const restored = /^Roll back to revision (\d+)\b/i.exec(text);
-	if (restored) return `Restored revision ${restored[1]}`;
+	if (restored) return `Restored version ${restored[1]}`;
 	const adopted =
 		/^Activated into canonical skill \S+ revision (\d+)\.?$/i.exec(text);
-	if (adopted) return `Adopted as revision ${adopted[1]}`;
+	if (adopted) return `Adopted as version ${adopted[1]}`;
 	text = text
 		.replace(/\s*\([^()]*\)/g, (group) => (group.match(ID) ? "" : group))
 		.replace(ID, "")

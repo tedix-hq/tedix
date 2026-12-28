@@ -178,7 +178,7 @@ export function TemplateSetRevisions({
 					)}
 				</div>
 			)}
-			<Collection aria-label="Revisions">
+			<Collection aria-label="Earlier versions">
 				{list.map((revision) => (
 					<li className="grid min-w-0 gap-2 px-3 py-2" key={revision.id}>
 						<div className="flex flex-wrap items-start justify-between gap-3">

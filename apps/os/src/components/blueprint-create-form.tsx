@@ -14,7 +14,7 @@ import { osQueryKeys } from "@/lib/os-query-options";
 import { EditorLabel } from "./blueprint-definition-editor";
 
 const createBlueprintSchema = z.object({
-	name: z.string().trim().min(1, "Enter a Template name.").max(120),
+	name: z.string().trim().min(1, "Enter a template name.").max(120),
 	description: z.string().trim().max(2_000),
 });
 

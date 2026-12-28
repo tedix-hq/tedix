@@ -20,7 +20,7 @@ import { readBlueprintPackageFile } from "./blueprint-package";
 
 const importBlueprintSchema = z.object({
 	file: z.custom<File | null>((value) => value instanceof File, {
-		message: "Choose a portable Template package.",
+		message: "Choose a template file.",
 	}),
 	name: z.string().trim().max(120),
 });
@@ -45,7 +45,7 @@ export function BlueprintImportForm({
 			const parsed = OsBlueprintExportSchema.safeParse(submitted);
 			if (!parsed.success) {
 				throw new Error(
-					"The selected file is not a valid Tedix Template package.",
+					"The selected file is not a valid Tedix template file.",
 				);
 			}
 			return osApi.osWorkspaces.blueprints.import({
@@ -71,7 +71,7 @@ export function BlueprintImportForm({
 
 	const importError = importPackage.isError
 		? isConflictError(importPackage.error)
-			? "A Template with that name already exists. Enter a different imported name."
+			? "A template with that name already exists. Enter a different imported name."
 			: errorMessage(
 					importPackage.error,
 					"Could not import the template package.",
@@ -93,12 +93,12 @@ export function BlueprintImportForm({
 				Tedix checks the file before saving a private draft. Check the setup to
 				see whether its apps and connections are available to your team.
 			</Text>
-			<FormField form={form} name="file" label="Portable Template package">
+			<FormField form={form} name="file" label="Template file">
 				{(field, meta) => (
 					<Input
 						accept="application/json,.json,.tedix-blueprint.json"
 						aria-describedby={meta.errorId ?? meta.descriptionId}
-						aria-label="Portable Template package"
+						aria-label="Template file"
 						aria-invalid={meta.invalid}
 						id={meta.id}
 						onBlur={field.handleBlur}
@@ -113,14 +113,14 @@ export function BlueprintImportForm({
 			<FormField
 				form={form}
 				name="name"
-				label="Imported Template name"
+				label="Name for the imported template"
 				optional
 			>
 				{(field, meta) => (
 					<FormInput
 						field={field}
 						{...meta}
-						aria-label="Imported Template name"
+						aria-label="Name for the imported template"
 						maxLength={120}
 						placeholder="Optional name override"
 					/>

@@ -112,7 +112,7 @@ export const workItemGraphProcedures = {
 			method: "GET",
 			path: "/activity",
 			summary:
-				"Get the six Desktop Work Insights totals by date (Work marked live, Changes landed, Tasks closed, Runs started, Reviews failed, Tasks reopened), including zeros and a scoped report link. Also lists Work history or polls after a checkpoint.",
+				"Get the six Desktop Work Insights totals by date (Changes released, Changes saved, Tasks closed, Runs started, Reviews failed, Tasks reopened), including zeros and a scoped report link. Also lists Work history or polls after a checkpoint.",
 		})
 		.input(ListWorkActivityInputSchema)
 		.output(ListWorkActivityResultSchema),

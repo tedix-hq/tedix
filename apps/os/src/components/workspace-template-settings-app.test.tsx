@@ -222,7 +222,7 @@ it("resends a failed restore from the confirmation dialog", async () => {
 	const { container, cleanup } = render();
 	try {
 		await flush();
-		await act(async () => button(container, "Revisions").click());
+		await act(async () => button(container, "Earlier versions").click());
 		await flush();
 		await act(async () => button(container, "Restore version 1").click());
 		await act(async () => button(document.body, "Restore").click());

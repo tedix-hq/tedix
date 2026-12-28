@@ -323,12 +323,12 @@ export function WorkInsights({
 												({
 													"work.went_live":
 														t.count === 1
-															? "One task was marked live."
-															: t.count + " updates were marked live.",
+															? "One change was released."
+															: t.count + " changes were released.",
 													"work.landed":
 														t.count === 1
-															? "One change landed."
-															: t.count + " changes landed.",
+															? "One change was saved."
+															: t.count + " changes were saved.",
 													"work.completed":
 														t.count === 1
 															? "One task closed."

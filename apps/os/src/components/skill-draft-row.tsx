@@ -208,8 +208,8 @@ export function SkillWorkflowDraftRow({
 					<AlertTitle>This draft cannot be adopted</AlertTitle>
 					<AlertDescription>
 						It was based on version {draft.sourceRevision ?? "unknown"}, but the
-						current version is now revision {baseline.revision}. Make a new
-						draft from the current version.
+						current version is now version {baseline.revision}. Make a new draft
+						from the current version.
 					</AlertDescription>
 				</Alert>
 			) : loadingTest ? (

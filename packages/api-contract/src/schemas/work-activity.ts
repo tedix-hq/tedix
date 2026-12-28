@@ -119,8 +119,8 @@ export const WorkActivityEventSchema = z.object({
 export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
 
 export const WORK_INSIGHT_METRICS = {
-	"work.went_live": "Work marked live",
-	"work.landed": "Changes landed",
+	"work.went_live": "Changes released",
+	"work.landed": "Changes saved",
 	"work.completed": "Tasks closed",
 	"attempt.started": "Runs started",
 	"work.review_failed": "Reviews failed",
@@ -170,7 +170,7 @@ const InsightRangeSchema = z
 export const ListWorkActivityInputSchema = z
 	.object({
 		insights: InsightRangeSchema.optional().describe(
-			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. If insightCountsScope is returned, include its wording when reporting counts and use insightReportUrl as a link when available. If insightReportNotice is returned, explain it and always include insightReportUrl as a link, so chat can show the person their own chart; do not state, estimate or add up counts. Link each example with its event workItemUrl, and a Work marked live example with its sourceRevision.url when present. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
+			"Work Insights uses UTC timestamps: from is inclusive, until is exclusive, up to 32 days. Use insightCards for the six named Desktop totals, including zeros, and insightReportUrl to link to a whole-day report. If insightCountsScope is returned, include its wording when reporting counts and use insightReportUrl as a link when available. If insightReportNotice is returned, explain it and always include insightReportUrl as a link, so chat can show the person their own chart; do not state, estimate or add up counts. Link each example with its event workItemUrl, and a Changes released example with its sourceRevision.url when present. Leave eventTypes unset for all six cards. Filter by projectId, objectiveId or insights.actorId. Counts are events, not unique tasks, and are independent of the evidence page limit.",
 		),
 		cursor: WorkActivityCursorSchema.optional(),
 		afterSequence: z

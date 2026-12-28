@@ -109,7 +109,7 @@ export function SkillRunTable({
 								</span>
 								{run.skillRevision != null ? (
 									<Text role="label" tone="secondary">
-										Revision {run.skillRevision}
+										Version {run.skillRevision}
 									</Text>
 								) : null}
 							</TableCell>

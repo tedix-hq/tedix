@@ -57,7 +57,7 @@ export function taskNoticeText(notice: TaskNotice): {
 } {
 	const title = {
 		finished: "Task finished",
-		landed: "Task landed, waiting for a check",
+		landed: "Change saved, waiting for a check",
 		"needs-you": "A task needs your answer",
 		failed: "Task didn’t finish",
 	}[notice.end];

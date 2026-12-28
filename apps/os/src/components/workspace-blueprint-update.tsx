@@ -287,10 +287,10 @@ export function BlueprintAppUpdateDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Update {gadget.name} from its blueprint?</DialogTitle>
+					<DialogTitle>Update {gadget.name} from its template?</DialogTitle>
 					<DialogDescription>
 						{missingBase
-							? "We couldn't find the version this app was made from. You can review a replacement from the blueprint or keep your app."
+							? "We couldn't find the version this app was made from. You can review a replacement from the template or keep your app."
 							: "Review the update in a draft before applying it to your app."}
 					</DialogDescription>
 				</DialogHeader>

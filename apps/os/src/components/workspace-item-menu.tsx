@@ -210,7 +210,7 @@ export function WorkspaceItemMenu({
 				) : null}
 				{update && (
 					<Item onClick={() => setUpdateOpen(true)}>
-						Update from blueprint <Badge variant="info">Update available</Badge>
+						Update from template <Badge variant="info">Update available</Badge>
 					</Item>
 				)}
 				{canRename && (

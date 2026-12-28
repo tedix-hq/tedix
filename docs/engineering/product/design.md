@@ -161,6 +161,18 @@ this list covers the internal words that leak into screens most often.
 | lease, heartbeat, fence, idempotency      | leave out; say what the person sees happen     |
 | raw ids, JSON, key names                  | a name and a link; details behind "Advanced"   |
 
+Two names that are easy to mix up:
+
+- **Template**, never "blueprint", for a saved workspace setup that others can
+  reuse. The code, the API, tool names and page addresses keep `blueprint`, so
+  nothing that calls them changes.
+- **Tedi** for an assistant the organization owns: it has a name, a role, a
+  memory and permissions, and it is listed under Team. **Agent** for anything
+  else that does work with tools, such as Claude Code, Codex or a workspace's
+  own chat assistant, and where a line covers both ("the agent that picked up
+  this task"). Do not call a named tedi "agent", and do not call a coding agent
+  "tedi".
+
 - Buttons start with a verb and name the result: "Start a new chat", not
   "Fresh chat"; "Try again", not "Retry".
 - An empty state says what is true in a full sentence: "Nothing is waiting

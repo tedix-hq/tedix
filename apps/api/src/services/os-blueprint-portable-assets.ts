@@ -280,7 +280,7 @@ export async function captureWorkspacePortableAssets(
 		if (!skill.slug)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				`Give skill ${skill.title} a slug before saving a blueprint`,
+				`Give skill ${skill.title} a slug before saving a template`,
 			);
 		const { "SKILL.md": _skillMd, ...files } = (skill.files ?? {}) as Record<
 			string,
@@ -307,7 +307,7 @@ export async function captureWorkspacePortableAssets(
 	if (skills.length > OS_BLUEPRINT_MAX_SKILL_ASSETS)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			`Workspace exceeds the blueprint limit of ${OS_BLUEPRINT_MAX_SKILL_ASSETS} skills`,
+			`Workspace exceeds the template limit of ${OS_BLUEPRINT_MAX_SKILL_ASSETS} skills`,
 		);
 
 	let steward = params.inheritedSteward;

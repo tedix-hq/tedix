@@ -106,7 +106,7 @@ as `<slot>`", the allowed operations and whether its account is connected.
 **Connect** opens the workspace's connected apps. A slot is filled when the
 app is installed from its blueprint.
 
-To reuse a workspace, choose **Workspace actions → Save as blueprint** and
+To reuse a workspace, choose **Workspace actions → Save as template** and
 name the draft. Agents use `save_workspace_as_blueprint` with `workspaceId`
 and `name` (API: `osWorkspaces.blueprints.saveWorkspace`). This captures active
 apps at their committed revisions, including runtime source files, manifests,
@@ -116,7 +116,7 @@ starts with the same header, even in another organization. Its rows stay
 behind unless you list the sheet's slot in `seedSheetSlots`, for example a
 Setup sheet of public starter values. A sheet built from connected or private
 sources cannot be seeded. It excludes app storage, other documents and chats.
-Publish the draft in **Blueprints**
+Publish the draft in **Templates**
 when it is ready; each installation creates fresh apps with independent storage
 and asks for new resource selections. Uncommitted drafts are not captured.
 

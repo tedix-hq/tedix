@@ -283,7 +283,7 @@ export function addActivityEvents(
 		events.push({
 			id: event.id,
 			at: event.createdAt,
-			label: "Commit landed",
+			label: "Change saved",
 			description: event.workItemTitle,
 			workItemId: event.workItemId,
 		});
@@ -292,7 +292,7 @@ export function addActivityEvents(
 		events.push({
 			id: `live:${event.id}:${event.liveAt}`,
 			at: event.liveAt,
-			label: "Went live",
+			label: "Change released",
 			description: event.title,
 			workItemId: event.id,
 		});

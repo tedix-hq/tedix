@@ -11,6 +11,24 @@ export type TestableChannel = "telegram";
 export type TelegramDmPolicy = "pairing" | "open" | "disabled";
 export type TelegramGroupPolicy = "open" | "allowlist" | "disabled";
 
+export const TELEGRAM_DM_POLICY_OPTIONS: Array<{
+	value: TelegramDmPolicy;
+	label: string;
+}> = [
+	{ value: "pairing", label: "Approve each person (recommended)" },
+	{ value: "open", label: "Anyone" },
+	{ value: "disabled", label: "Off" },
+];
+
+export const TELEGRAM_GROUP_POLICY_OPTIONS: Array<{
+	value: TelegramGroupPolicy;
+	label: string;
+}> = [
+	{ value: "open", label: "Anyone in the group" },
+	{ value: "allowlist", label: "Only people I list" },
+	{ value: "disabled", label: "Off" },
+];
+
 export type ValidationResult = {
 	valid: boolean;
 	botUsername?: string;

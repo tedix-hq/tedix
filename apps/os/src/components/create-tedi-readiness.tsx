@@ -1,8 +1,10 @@
 import { CheckCircle, XCircle } from "@phosphor-icons/react";
-import type {
-	LaunchState,
-	TestableChannel,
-	ValidationResult,
+import {
+	type LaunchState,
+	TELEGRAM_DM_POLICY_OPTIONS,
+	TELEGRAM_GROUP_POLICY_OPTIONS,
+	type TestableChannel,
+	type ValidationResult,
 } from "@/components/create-tedi-form";
 import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
@@ -36,7 +38,7 @@ export function ChannelTestButton({
 						Testing…
 					</>
 				) : (
-					"Test Connection"
+					"Test connection"
 				)}
 			</Button>
 			{result ? (
@@ -49,7 +51,7 @@ export function ChannelTestButton({
 						<>
 							<CheckCircle className="h-3.5 w-3.5" />
 							Connected as{" "}
-							{result.botUsername ? `@${result.botUsername}` : "verified bot"}
+							{result.botUsername ? `@${result.botUsername}` : "your bot"}
 						</>
 					) : (
 						<>
@@ -86,8 +88,7 @@ export function CreateTediReadiness({
 					Ready to add your tedi?
 				</SectionTitle>
 				<Text role="body" tone="secondary" className="mt-1">
-					Check the model, connection, and channel details before you add this
-					tedi.
+					Check the model and the connection before you add this tedi.
 				</Text>
 			</div>
 			<div className="grid gap-3">
@@ -108,9 +109,23 @@ export function CreateTediReadiness({
 					</Text>
 					{state.channel === "telegram" ? (
 						<Text role="label" tone="secondary" className="mt-1">
-							DMs: {state.telegramDmPolicy} · Groups:{" "}
-							{state.telegramGroupPolicy} · Mention-only:{" "}
-							{state.telegramRequireMention ? "on" : "off"}
+							Direct messages:{" "}
+							{
+								TELEGRAM_DM_POLICY_OPTIONS.find(
+									({ value }) => value === state.telegramDmPolicy,
+								)?.label
+							}
+							. Groups:{" "}
+							{
+								TELEGRAM_GROUP_POLICY_OPTIONS.find(
+									({ value }) => value === state.telegramGroupPolicy,
+								)?.label
+							}
+							{state.telegramGroupPolicy === "disabled"
+								? "."
+								: state.telegramRequireMention
+									? ", only when mentioned."
+									: ", every message."}
 						</Text>
 					) : null}
 				</div>
@@ -123,22 +138,22 @@ export function CreateTediReadiness({
 					<div className="mt-1 space-y-1 text-kumo-subtle type-tedix-label">
 						<p>Name: {state.name.trim() ? "ready" : "missing"}</p>
 						<p>
-							Channel inputs:{" "}
-							{channelPresenceReady ? "ready" : "needs attention"}
+							Connection details:{" "}
+							{channelPresenceReady ? "ready" : "something is missing"}
 						</p>
 						<p>
-							Token test:{" "}
+							Connection test:{" "}
 							{state.channel === "none" || state.channel === "webchat"
-								? "not required"
+								? "not needed"
 								: validation?.valid
-									? "verified"
-									: "not verified"}
+									? "passed"
+									: "not done yet"}
 						</p>
 					</div>
 				</div>
 				<div>
 					<Text role="label" tone="secondary">
-						Secrets to store
+						Tokens Tedix will store
 					</Text>
 					<Text weight="medium">{secretCount}</Text>
 				</div>

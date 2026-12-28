@@ -64,7 +64,7 @@ export const blueprintsCreate = authorOs.blueprints.create.handler(
 		} catch (error) {
 			rethrowNameConflict(
 				error,
-				"A blueprint with this name already exists in the organization",
+				"A template with this name already exists in the organization",
 			);
 		}
 	},

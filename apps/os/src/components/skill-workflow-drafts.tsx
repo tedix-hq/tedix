@@ -110,7 +110,7 @@ export function SkillWorkflowDrafts({ skillId }: { skillId: string }) {
 				</Text>
 				<CardDescription>
 					Try a change without touching the current version. Once its test
-					passes, adopt it as revision {baseline.revision + 1}.
+					passes, adopt it as version {baseline.revision + 1}.
 				</CardDescription>
 				<CardAction>
 					<Button
@@ -140,7 +140,7 @@ export function SkillWorkflowDrafts({ skillId }: { skillId: string }) {
 				{activated ? (
 					<Alert variant="info">
 						<AlertTitle>
-							Adopted: revision {activated.revision} is live
+							Adopted: version {activated.revision} is now in use
 						</AlertTitle>
 						<AlertDescription>
 							The previous version stays in the list below, where you can make

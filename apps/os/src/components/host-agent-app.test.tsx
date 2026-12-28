@@ -196,7 +196,7 @@ it("folds a full run before filtering or paginating recent events", async () => 
 	await render();
 	expect(eventLabels()).toEqual([
 		"Tedix chose codex ×41",
-		"Went live",
+		"Change released",
 		"Tedix chose codex",
 	]);
 	const [groupedRow] = eventRows();

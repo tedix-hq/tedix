@@ -95,7 +95,7 @@ export function SkillVersionSourceDialog({
 		>
 			<DialogContent size="xl">
 				<DialogHeader>
-					<DialogTitle>Source of revision {revision ?? "unknown"}</DialogTitle>
+					<DialogTitle>Source of version {revision ?? "unknown"}</DialogTitle>
 					<DialogDescription>
 						{files
 							? "The instructions and automation in use now."
@@ -261,11 +261,11 @@ export function SkillVersionCompareDialog({
 			<DialogContent size="xl">
 				<DialogHeader>
 					<DialogTitle>
-						Revision {revision ?? "unknown"} compared with revision{" "}
+						Version {revision ?? "unknown"} compared with version{" "}
 						{previousRevision ?? "unknown"}
 					</DialogTitle>
 					<DialogDescription>
-						Lines marked + were added in revision {revision ?? "unknown"}; lines
+						Lines marked + were added in version {revision ?? "unknown"}; lines
 						marked − were removed.
 					</DialogDescription>
 				</DialogHeader>

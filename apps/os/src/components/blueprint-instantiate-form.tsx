@@ -203,7 +203,7 @@ export function InstantiateForm({
 					<EditorLabel>Setup check</EditorLabel>
 					{preflight.isPending && (
 						<Text role="label" tone="secondary" className="m-0">
-							Checking this Template against your organization…
+							Checking this template against your organization…
 						</Text>
 					)}
 					{preflight.isError && (
@@ -218,8 +218,8 @@ export function InstantiateForm({
 						preflight.data?.preflight &&
 						!currentPreflight && (
 							<Text role="label" tone="error" className="m-0">
-								The Template revision changed. Reload this Template before
-								creating a workspace.
+								This template has changed. Reload it before creating a
+								workspace.
 							</Text>
 						)}
 					{currentPreflight && (

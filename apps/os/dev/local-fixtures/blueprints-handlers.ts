@@ -123,7 +123,7 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 		if (state.blueprints.some((row) => row.name === input.name)) {
 			throw new RpcError(
 				"CONFLICT",
-				"A blueprint with this name already exists",
+				"A template with this name already exists",
 			);
 		}
 		const gadgets = state.gadgets
@@ -138,7 +138,7 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 				if (!revision)
 					throw new RpcError(
 						"BAD_REQUEST",
-						`Commit a revision of ${gadget.name} before saving a blueprint`,
+						`Commit a revision of ${gadget.name} before saving a template`,
 					);
 				const files = state.gadgetCode[revision.id];
 				if (revision.manifest.entry === APP_RUNTIME_ENTRY && !files) {
@@ -339,7 +339,7 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 		if (state.blueprints.some((row) => row.name === name)) {
 			throw new RpcError(
 				"CONFLICT",
-				"A blueprint with this name already exists in the organization",
+				"A template with this name already exists in the organization",
 			);
 		}
 		const createdAt = now();

@@ -46,7 +46,7 @@ export function RoutingModeApp() {
 				<TabsTrigger value="preferences">Preferences</TabsTrigger>
 				<TabsTrigger value="results">Results</TabsTrigger>
 				<TabsTrigger value="decisions">Decisions</TabsTrigger>
-				<TabsTrigger value="history">Policy history</TabsTrigger>
+				<TabsTrigger value="history">Change history</TabsTrigger>
 			</TabsList>
 			<TabsContent value="rules">
 				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="rules" />

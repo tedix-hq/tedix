@@ -33,7 +33,7 @@ ask someone with that permission to add one for you.
    allowed models. You can also enter a **Display name**.
 3. Choose a **Connection**. Pick **Chat in Tedix only** to chat in Tedix, or
    **Connect later** to start without a channel. For **Telegram**, enter
-   the bot token, use **Test Connection**, and review who can message the
+   the bot token, use **Test connection**, and review who can message the
    bot in direct messages and groups.
 4. To set its working style, open **Advanced options** and fill in
    **Personality**. You can also choose a language and time zone there.

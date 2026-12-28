@@ -191,7 +191,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "blueprint-landing",
 		path: "/blueprint/$blueprintId",
-		label: "Shared blueprint",
+		label: "Shared template",
 	},
 	{
 		id: "shared-workspace",

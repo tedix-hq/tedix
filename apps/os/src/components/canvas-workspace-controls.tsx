@@ -145,7 +145,7 @@ export function CanvasWorkspaceControls({
 						</DropdownMenuItem>
 					) : null}
 					<DropdownMenuItem onClick={() => setBlueprintOpen(true)}>
-						<Copy size={14} /> Save as blueprint
+						<Copy size={14} /> Save as template
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setEditOpen(true)}>
 						<PencilSimple size={14} /> Edit workspace

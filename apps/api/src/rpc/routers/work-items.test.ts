@@ -1478,8 +1478,8 @@ describe("Work Item router collaboration ledgers", () => {
 		expect(
 			result.insightCards?.map(({ label, count }) => [label, count]),
 		).toEqual([
-			["Work marked live", 0],
-			["Changes landed", 0],
+			["Changes released", 0],
+			["Changes saved", 0],
 			["Tasks closed", 2],
 			["Runs started", 0],
 			["Reviews failed", 0],

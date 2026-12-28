@@ -110,7 +110,7 @@ export const saveWorkspaceBlueprint = os
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Workspace exceeds the blueprint limit of 100 apps or 25 resource slots",
+				"Workspace exceeds the template limit of 100 apps or 25 resource slots",
 			);
 		const revisions = await listOsGadgetRevisionsByIds(db, {
 			organizationId,
@@ -124,12 +124,12 @@ export const saveWorkspaceBlueprint = os
 				if (!revision || revision.gadgetId !== app.id)
 					throw createError(
 						ErrorCodes.BAD_REQUEST,
-						`Commit a revision of ${app.name} before saving a blueprint`,
+						`Commit a revision of ${app.name} before saving a template`,
 					);
 				const manifest = parseBlueprintSource(
 					revision.manifest,
 					OsGadgetManifestSchema,
-					`App ${app.name} has invalid saved settings. Repair and commit its revision before saving a blueprint.`,
+					`App ${app.name} has invalid saved settings. Repair and commit its revision before saving a template.`,
 				);
 				if (!isAppRuntimeManifest(manifest))
 					return { name: app.name, manifest };
@@ -148,7 +148,7 @@ export const saveWorkspaceBlueprint = os
 					files: parseBlueprintSource(
 						code.files,
 						AppRuntimeFilesSchema,
-						`App ${app.name} has invalid saved source files. Repair and commit its revision before saving a blueprint.`,
+						`App ${app.name} has invalid saved source files. Repair and commit its revision before saving a template.`,
 					),
 				};
 			}),
@@ -174,7 +174,7 @@ export const saveWorkspaceBlueprint = os
 				scopes: parseBlueprintSource(
 					resource.requiredScopes ?? "[]",
 					OsBlueprintResourceRequirementSchema.shape.scopes,
-					`Resource slot ${resource.slot} has invalid saved permissions. Update the slot before saving a blueprint.`,
+					`Resource slot ${resource.slot} has invalid saved permissions. Update the slot before saving a template.`,
 				),
 				resourceType: resource.resourceType,
 				label: resource.slot,
@@ -206,7 +206,7 @@ export const saveWorkspaceBlueprint = os
 		if (outputs.length > 50)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Workspace exceeds the blueprint limit of 50 declared outputs",
+				"Workspace exceeds the template limit of 50 declared outputs",
 			);
 		const carried = await captureWorkspacePortableAssets(context.db, {
 			organizationId,
@@ -273,7 +273,7 @@ export const saveWorkspaceBlueprint = os
 		} catch (error) {
 			return rethrowNameConflict(
 				error,
-				"A blueprint with this name already exists",
+				"A template with this name already exists",
 			);
 		}
 	});

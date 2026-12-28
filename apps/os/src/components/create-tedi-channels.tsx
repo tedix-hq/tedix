@@ -12,14 +12,14 @@ import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import type {
-	CreateTediChannel,
-	CreateTediForm,
-	LaunchState,
-	TelegramDmPolicy,
-	TelegramGroupPolicy,
-	TestableChannel,
-	ValidationResult,
+import {
+	type CreateTediChannel,
+	type CreateTediForm,
+	type LaunchState,
+	TELEGRAM_DM_POLICY_OPTIONS,
+	TELEGRAM_GROUP_POLICY_OPTIONS,
+	type TestableChannel,
+	type ValidationResult,
 } from "@/components/create-tedi-form";
 
 export { CreateTediReadiness } from "@/components/create-tedi-readiness";
@@ -28,24 +28,6 @@ const CHANNEL_OPTIONS: Array<{ value: CreateTediChannel; label: string }> = [
 	{ value: "telegram", label: "Telegram" },
 	{ value: "webchat", label: "Chat in Tedix only" },
 	{ value: "none", label: "Connect later" },
-];
-
-const TELEGRAM_DM_POLICY_OPTIONS: Array<{
-	value: TelegramDmPolicy;
-	label: string;
-}> = [
-	{ value: "pairing", label: "Approve each person (recommended)" },
-	{ value: "open", label: "Anyone" },
-	{ value: "disabled", label: "Off" },
-];
-
-const TELEGRAM_GROUP_POLICY_OPTIONS: Array<{
-	value: TelegramGroupPolicy;
-	label: string;
-}> = [
-	{ value: "open", label: "Anyone in the group" },
-	{ value: "allowlist", label: "Only people I list" },
-	{ value: "disabled", label: "Off" },
 ];
 
 export function CreateTediChannelSelect({

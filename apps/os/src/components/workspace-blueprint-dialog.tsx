@@ -40,11 +40,11 @@ export function WorkspaceBlueprintDialog({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>
-						{save.isSuccess ? "Blueprint saved" : "Save as blueprint"}
+						{save.isSuccess ? "Template saved" : "Save as template"}
 					</DialogTitle>
 					<DialogDescription>
 						{save.isSuccess
-							? "Your draft is in Blueprints. Publish it there when it is ready to install."
+							? "Your draft is in Templates. Publish it there when it is ready to install."
 							: "Save this workspace's apps and setup as a draft others can install. Your app data, documents and chats stay here and are not copied."}
 					</DialogDescription>
 				</DialogHeader>
@@ -61,9 +61,9 @@ export function WorkspaceBlueprintDialog({
 						}}
 					>
 						<Label className="grid gap-2">
-							Blueprint name
+							Template name
 							<Input
-								aria-label="Blueprint name"
+								aria-label="Template name"
 								autoFocus
 								value={name}
 								maxLength={120}
@@ -73,7 +73,7 @@ export function WorkspaceBlueprintDialog({
 						</Label>
 						{save.isError ? (
 							<Alert variant="destructive">
-								<AlertTitle>Blueprint not saved</AlertTitle>
+								<AlertTitle>Template not saved</AlertTitle>
 								<AlertDescription>
 									{errorMessage(save.error, "Try saving again.")}
 								</AlertDescription>
@@ -92,7 +92,7 @@ export function WorkspaceBlueprintDialog({
 								loading={save.isPending}
 								disabled={!name.trim()}
 							>
-								Save blueprint
+								Save template
 							</Button>
 						</DialogFooter>
 					</form>

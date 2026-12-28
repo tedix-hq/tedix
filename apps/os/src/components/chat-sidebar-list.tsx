@@ -235,7 +235,7 @@ export function useConversationList({
 					) : tediId ? (
 						<EntityAvatar
 							id={tediId}
-							name={tedi?.name ?? "Agent"}
+							name={tedi?.name ?? "Tedi"}
 							image={tedi?.avatar}
 							kind="tedi"
 							className="size-5 shrink-0"
@@ -246,7 +246,7 @@ export function useConversationList({
 							className="size-4 shrink-0 text-kumo-subtle"
 						/>
 					),
-				answeredBy: tediId ? (tedi?.name ?? "Agent") : null,
+				answeredBy: tediId ? (tedi?.name ?? "Tedi") : null,
 				automated: isAutomated(conversation),
 				match: conversation.match,
 				markedUnread: !!extra?.unreadAt,

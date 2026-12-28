@@ -80,7 +80,7 @@ function BlueprintLanding({
 		<main className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-8 sm:py-12">
 			<header className="grid gap-2">
 				<Text as="p" role="label" tone="secondary" className="m-0">
-					Tedix blueprint
+					Tedix template
 					{blueprint.featured ? " · Featured" : ""}
 				</Text>
 				<Text as="h1" role="title" tone="strong" className="m-0 break-words">
@@ -98,7 +98,7 @@ function BlueprintLanding({
 					render={<a href={blueprintInstallPath(blueprint.id)} />}
 					className="w-full sm:w-auto"
 				>
-					Use this blueprint
+					Use this template
 				</Button>
 			</div>
 			<Text as="p" role="label" tone="secondary" className="m-0">
@@ -211,14 +211,14 @@ export function BlueprintLandingPage({ blueprintId }: { blueprintId: string }) {
 	if (state.status === "loading")
 		return (
 			<main className="mx-auto w-full max-w-2xl p-4">
-				<LoadingArea className="min-h-dvh" label="Loading the blueprint" />
+				<LoadingArea className="min-h-dvh" label="Loading the template" />
 			</main>
 		);
 	if (state.status === "unavailable")
 		return (
 			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center p-4">
 				<Alert variant="destructive">
-					<AlertTitle>This blueprint is not available</AlertTitle>
+					<AlertTitle>This template is not available</AlertTitle>
 					<AlertDescription>
 						It may have been removed from the gallery. Ask the person who sent
 						the link for a new one.

@@ -47,9 +47,9 @@ organization or your own account can access.
 ## Save a workspace as a template
 
 1. Open the workspace you want to reuse. In its header, open the
-   three-dot **Workspace actions** menu and choose **Save as blueprint**.
-2. Enter a **Blueprint name** and click **Save blueprint**. When you
-   see **Blueprint saved**, click **Done**.
+   three-dot **Workspace actions** menu and choose **Save as template**.
+2. Enter a **Template name** and click **Save template**. When you
+   see **Template saved**, click **Done**.
 3. Go to **Templates → My templates**, open the draft, and check what
    it includes. Click **Publish** to make it available in your organization.
 
@@ -71,7 +71,7 @@ action, ask your organization admin who can do it.
    can now find the template in **Explore**.
 3. To send it to someone, copy the **Share link** from its card in
    **Explore**. They can open the link to preview it, then choose
-   **Use this blueprint** and sign in to create a workspace.
+   **Use this template** and sign in to create a workspace.
 
 **Remove from gallery** takes the listing down. It does not remove copies
 people have already created in their own organizations.

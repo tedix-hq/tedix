@@ -4,6 +4,7 @@ import type {
 	SkillSchedule,
 } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
+import { splitChangeNotes } from "@/lib/skill-versions";
 import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-workflow-source";
 import { normalizeD1Timestamp, shortDeadline } from "@/lib/time";
 
@@ -128,9 +129,11 @@ export function skillDraftReason(input: {
 		(onThisRevision[0]?.status !== "completed" || testUnreported);
 	const error = plainRunErrorReason(input.lastError);
 	const errorLine = error ? [`Last error: ${error}`] : [];
-	const note = plainRunError(skill.revisionReasoning);
+	const note = plainRunError(
+		splitChangeNotes(skill.revisionReasoning).messages[0],
+	);
 	const noteLine = note
-		? [`Note saved with revision ${skill.revision}: ${note}`]
+		? [`Note saved with version ${skill.revision}: ${note}`]
 		: [];
 	const changedSinceRuns =
 		settled.length > 0 && onThisRevision.length === 0
@@ -172,9 +175,9 @@ export function skillDraftReason(input: {
 		];
 	} else if (onThisRevision.length === 0) {
 		kind = "changed";
-		title = `Draft since revision ${skill.revision} was saved`;
+		title = `Draft since version ${skill.revision} was saved`;
 		why = [
-			`Someone changed this skill or turned it off after its latest run${on(latestAt)}. A changed skill stays a draft until it is turned on again, and revision ${skill.revision} has not run yet.`,
+			`Someone changed this skill or turned it off after its latest run${on(latestAt)}. A changed skill stays a draft until it is turned on again, and version ${skill.revision} has not run yet.`,
 			...noteLine,
 		];
 	} else if (testUnreported && latest?.status === "completed") {

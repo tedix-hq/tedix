@@ -54,7 +54,9 @@ export function ConnectionsStatusSummary({
 				<CheckCircle aria-hidden />
 				<AlertTitle>
 					{unchecked === 0
-						? `All ${used.length} ${used.length === 1 ? "account is" : "accounts are"} connected`
+						? used.length === 1
+							? "1 account is connected"
+							: `All ${used.length} accounts are connected`
 						: `${used.length - unchecked} of ${used.length} accounts are connected`}
 				</AlertTitle>
 				{uncheckedNote && (

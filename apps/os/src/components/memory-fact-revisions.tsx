@@ -52,7 +52,7 @@ export function MemoryFactRevisions({ factId }: { factId: string }) {
 
 	return (
 		<div className="grid gap-2">
-			<Text weight="medium">Revisions</Text>
+			<Text weight="medium">Earlier versions</Text>
 			{history.isPending && <ListSkeleton rows={2} />}
 			{history.isError &&
 				(isNotFoundError(history.error) ? (
