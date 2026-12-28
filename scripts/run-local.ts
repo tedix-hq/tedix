@@ -456,7 +456,7 @@ export function removeDemoState(statePath: string): void {
 async function waitUntilReady(
 	isReady: (signal: AbortSignal) => Promise<boolean>,
 	timeoutMs: number,
-	label: string,
+	label: string | (() => string),
 ): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
@@ -466,7 +466,9 @@ async function waitUntilReady(
 		if (await isReady(signal)) return;
 		await Bun.sleep(Math.max(0, Math.min(500, deadline - Date.now())));
 	}
-	throw new Error(`${label} did not become ready within ${timeoutMs}ms`);
+	throw new Error(
+		`${typeof label === "string" ? label : label()} did not become ready within ${timeoutMs}ms`,
+	);
 }
 
 export function waitForLocalApi(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
@@ -510,13 +512,32 @@ export function waitForLocalWorkspaceStorage(
 }
 
 export function waitForLocalDemo(timeoutMs = READY_TIMEOUT_MS): Promise<void> {
+	// The API has already booted alone. Probe the running services together
+	// so a slow gateway cannot consume the OS check's entire five seconds.
+	const checks = {
+		API: isApiReady,
+		"MCP gateway": isMcpReady,
+		"Tedix OS": isOsReady,
+	};
+	let pending: string[] = [];
 	return waitUntilReady(
-		async (signal) =>
-			(await isApiReady(signal)) &&
-			(await isMcpReady(signal)) &&
-			(await isOsReady(signal)),
+		async (signal) => {
+			const results = await Promise.all(
+				Object.entries(checks).map(async ([name, check]) => ({
+					name,
+					ready: await check(signal),
+				})),
+			);
+			const missing = results
+				.filter((result) => !result.ready)
+				.map((result) => result.name);
+			// A shortened final probe can time out even for healthy services.
+			if (!signal.aborted || !pending.length) pending = missing;
+			return missing.length === 0;
+		},
 		timeoutMs,
-		"Local Tedix",
+		() =>
+			pending.length ? `Local Tedix (${pending.join(", ")})` : "Local Tedix",
 	);
 }
 
