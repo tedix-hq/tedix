@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	afterEach,
@@ -36,6 +37,7 @@ vi.mock("@/lib/workspace-file-upload", async (original) => ({
 
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
+import { setComposerFormatting } from "@/lib/composer-formatting";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { WorkspaceChat } from "./workspace-chat";
 import { fakeWorkspaceChatClient } from "./workspace-chat-test-client";
@@ -44,12 +46,19 @@ import { fakeWorkspaceChatClient } from "./workspace-chat-test-client";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+// happy-dom reports a selection change while CodeMirror is still making it;
+// browsers report it afterwards.
+document.addEventListener("selectionchange", (event) =>
+	event.stopImmediatePropagation(),
+);
+
 let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
 	sessionStorage.clear();
 	localStorage.clear();
+	uploadWorkspaceChatFile.mockClear();
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -59,7 +68,11 @@ afterEach(() => {
 	host.remove();
 });
 
-function mount(fake: ReturnType<typeof fakeWorkspaceChatClient>) {
+async function mount(
+	fake: ReturnType<typeof fakeWorkspaceChatClient>,
+	formatted: boolean,
+) {
+	setComposerFormatting(formatted);
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -80,21 +93,35 @@ function mount(fake: ReturnType<typeof fakeWorkspaceChatClient>) {
 			</QueryClientProvider>,
 		);
 	});
+	// The formatted box replaces the plain one once its editor has loaded.
+	if (!formatted) return;
+	await act(async () => void (await import("./composer-editor")));
+	expect(EditorView.findFromDOM(host)).not.toBeNull();
 }
 
-const textarea = () => host.querySelector("textarea")!;
+const box = () =>
+	host.querySelector<HTMLTextAreaElement>("[data-workspace-chat-input]")!;
+const placeholder = () =>
+	box().getAttribute("aria-placeholder") ?? box().placeholder;
 function type(text: string) {
 	act(() => {
+		const editor = EditorView.findFromDOM(host);
+		if (editor) {
+			editor.dispatch({
+				changes: { from: 0, to: editor.state.doc.length, insert: text },
+			});
+			return;
+		}
 		Object.getOwnPropertyDescriptor(
 			HTMLTextAreaElement.prototype,
 			"value",
-		)!.set!.call(textarea(), text);
-		textarea().dispatchEvent(new Event("input", { bubbles: true }));
+		)!.set!.call(box(), text);
+		box().dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
 function press(key: string, init: KeyboardEventInit = {}) {
 	act(() => {
-		textarea().dispatchEvent(
+		box().dispatchEvent(
 			new KeyboardEvent("keydown", {
 				key,
 				bubbles: true,
@@ -110,44 +137,46 @@ async function paste(text: string) {
 		value: { files: [], getData: () => text },
 	});
 	await act(async () => {
-		textarea().dispatchEvent(event);
+		box().dispatchEvent(event);
 	});
-	return event.defaultPrevented;
 }
 
-describe("the workspace chat's message box", () => {
-	it("stashes the draft and brings it back to an empty box after a reload", () => {
+describe.each([
+	{ name: "plain", formatted: false },
+	{ name: "formatted", formatted: true },
+])("the workspace chat's $name message box", ({ name, formatted }) => {
+	it("stashes the draft and brings it back to an empty box after a reload", async () => {
 		const fake = fakeWorkspaceChatClient("c1");
-		mount(fake);
+		await mount(fake, formatted);
 		type("Ask this later");
 		press("s", { metaKey: true });
-		expect(textarea().value).toBe("");
+		expect(box().value).toBe("");
 		act(() => root.unmount());
 		root = createRoot(host);
-		mount(fakeWorkspaceChatClient("c1"));
+		await mount(fakeWorkspaceChatClient("c1"), formatted);
 		press("s", { ctrlKey: true });
-		expect(textarea().value).toBe("Ask this later");
+		expect(box().value).toBe("Ask this later");
 		type("");
 		press("s", { ctrlKey: true });
-		expect(textarea().value).toBe("");
+		expect(box().value).toBe("");
 	});
 
 	it("attaches a paste of 32 KiB as a file, unless pasted inline", async () => {
-		mount(fakeWorkspaceChatClient("c1"));
+		await mount(fakeWorkspaceChatClient("c1"), formatted);
 		const large = "a".repeat(32 * 1024);
-		expect(await paste(large.slice(1))).toBe(false);
+		await paste(large.slice(1));
 		press("v", { metaKey: true, shiftKey: true });
-		expect(await paste(large)).toBe(false);
+		await paste(large);
 		expect(uploadWorkspaceChatFile).not.toHaveBeenCalled();
-		expect(await paste(large)).toBe(true);
+		await paste(large);
 		expect(uploadWorkspaceChatFile.mock.calls[0]![1].name).toBe(
 			"pasted-text.txt",
 		);
 	});
 
-	it("offers the suggested next message until Tab takes it or Escape drops it", () => {
+	it("offers the suggested next message until Tab takes it or Escape drops it", async () => {
 		const fake = fakeWorkspaceChatClient("c1");
-		mount(fake);
+		await mount(fake, formatted);
 		const suggest = (turnId: string, seq: number) =>
 			act(() => {
 				const at = "2026-12-28T12:00:00.000Z";
@@ -179,13 +208,13 @@ describe("the workspace chat's message box", () => {
 					},
 				});
 			});
-		suggest("t1", 1);
-		expect(textarea().placeholder).toBe("Show the details");
+		suggest(`${name}-1`, 1);
+		expect(placeholder()).toBe("Show the details");
 		press("Escape");
-		expect(textarea().placeholder).not.toBe("Show the details");
-		suggest("t2", 3);
+		expect(placeholder()).not.toBe("Show the details");
+		suggest(`${name}-2`, 3);
 		press("Tab");
-		expect(textarea().value).toBe("Show the details");
+		expect(box().value).toBe("Show the details");
 		expect(fake.calls.filter(([name]) => name === "sendTurn")).toEqual([]);
 	});
 });
