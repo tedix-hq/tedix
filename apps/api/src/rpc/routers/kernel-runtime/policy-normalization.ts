@@ -10,9 +10,7 @@ import {
 import type {
 	TediArtifact,
 	TediRuntimeEvent,
-	TediRuntimeRef,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { TediMessageRole } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { TediArtifactRow } from "@tedix/db/queries/kernel-runtime-events/artifact-reads";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
@@ -25,13 +23,18 @@ import {
 	HOME_PLAN_ASSIGNMENT_SCOPE_INSTRUCTIONS,
 	previewPlanContent,
 } from "../kernel/plan-dispatch";
+import {
+	readPayloadAttachments,
+	readPayloadRole,
+	readPayloadText,
+} from "../cognitive-runtime/runtime-event-cursors";
+import { normalizeRuntimeRef } from "../cognitive-runtime/runtime-event-normalize";
 import { normalizeRuntime } from "../kernel/kernel-event-rows";
 import {
 	childRunStatusKey,
 	errorMessage,
 	isTerminalHomeRunStatus,
 	nonNullRecord,
-	numberFromPayload,
 	shouldFailSoftHomeRunSetRead,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
@@ -71,39 +74,6 @@ export function explicitDelegationNeedsEmbodiedSurface(
 	if (record.requireWorkstation === true) return true;
 	if (record.effortClass === "embodied") return true;
 	return false;
-}
-
-export function normalizeAttachmentContent(input: {
-	content: string;
-	mimeType: string;
-	type: string;
-}): string {
-	if (input.type !== "audio") return input.content;
-	if (
-		input.content.startsWith("data:") ||
-		input.content.startsWith("blob:") ||
-		input.content.startsWith("http://") ||
-		input.content.startsWith("https://")
-	) {
-		return input.content;
-	}
-	return `data:${input.mimeType};base64,${input.content}`;
-}
-
-export function normalizeMessageAttachments<
-	T extends
-		| Array<{
-				content: string;
-				mimeType: string;
-				type: string;
-		  }>
-		| undefined,
->(attachments: T): T {
-	if (!attachments) return attachments;
-	return attachments.map((attachment) => ({
-		...attachment,
-		content: normalizeAttachmentContent(attachment),
-	})) as T;
 }
 
 export type KernelCorrectionSignal = {
@@ -232,95 +202,6 @@ export function kernelPlanWorkItemDescription(input: {
 	].join("\n");
 }
 
-export function readPayloadText(
-	payload: Record<string, unknown> | undefined,
-): string {
-	return (
-		stringFromPayload(payload?.content) ??
-		stringFromPayload(payload?.text) ??
-		stringFromPayload(nonNullRecord(payload?.message)?.content) ??
-		""
-	);
-}
-
-export function readPayloadAttachments(
-	payload: Record<string, unknown> | undefined,
-): HomeMessage["attachments"] {
-	if (!Array.isArray(payload?.attachments)) return undefined;
-	const attachments: NonNullable<HomeMessage["attachments"]> =
-		payload.attachments.flatMap((attachment) => {
-			const record = nonNullRecord(attachment);
-			const content = stringFromPayload(record?.content);
-			const durationMs = numberFromPayload(record?.durationMs);
-			const fileName = stringFromPayload(record?.fileName);
-			const mimeType = stringFromPayload(record?.mimeType);
-			const size = numberFromPayload(record?.size);
-			const type = stringFromPayload(record?.type);
-			if (
-				!content ||
-				!fileName ||
-				!mimeType ||
-				(type !== "audio" && type !== "file" && type !== "image")
-			) {
-				return [];
-			}
-			return [
-				{
-					content: normalizeAttachmentContent({
-						content,
-						mimeType,
-						type,
-					}),
-					...(durationMs && durationMs > 0
-						? {
-								durationMs,
-							}
-						: {}),
-					fileName,
-					mimeType,
-					...(size !== undefined && size >= 0
-						? {
-								size,
-							}
-						: {}),
-					type,
-				},
-			];
-		});
-	return attachments.length > 0 ? attachments : undefined;
-}
-
-export function readPayloadRole(
-	payload: Record<string, unknown> | undefined,
-	kind: string,
-): TediMessageRole {
-	const role = stringFromPayload(payload?.role);
-	if (
-		role === "system" ||
-		role === "user" ||
-		role === "assistant" ||
-		role === "tool" ||
-		role === "runtime"
-	) {
-		return role;
-	}
-	return kind === "message.received" ? "user" : "assistant";
-}
-
-export function normalizeChildRuntime(row: {
-	runtimeBackend: string;
-	runtimeExternalId?: string | null;
-	runtimeExternalUrl?: string | null;
-	runtimeMetadata?: Record<string, unknown> | null;
-}): TediRuntimeRef {
-	return {
-		backend: row.runtimeBackend as TediRuntimeRef["backend"],
-		externalId: row.runtimeExternalId ?? undefined,
-		externalUrl: row.runtimeExternalUrl ?? undefined,
-		metadata: nonNullRecord(row.runtimeMetadata),
-	};
-}
-
 export function normalizeChildRuntimeEvent(
 	row: TediRuntimeEventRow,
 ): TediRuntimeEvent {
@@ -337,7 +218,7 @@ export function normalizeChildRuntimeEvent(
 		sequence: row.sequence ?? undefined,
 		delta: row.delta ?? undefined,
 		payload: nonNullRecord(row.payload),
-		runtime: normalizeChildRuntime(row),
+		runtime: normalizeRuntimeRef(row),
 		createdAt: row.createdAt,
 	};
 }

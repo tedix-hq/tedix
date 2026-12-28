@@ -16,10 +16,8 @@ import {
 } from "../kernel/runtime-shared";
 import { unresolvedSkillReferences } from "../kernel/context-skill-references";
 import { activeTranscribeAudio } from "./kernel-test-hooks";
-import {
-	buildKernelCorrectionSignal,
-	normalizeMessageAttachments,
-} from "./policy-normalization";
+import { normalizeMessageAttachments } from "../cognitive-runtime/runtime-event-normalize";
+import { buildKernelCorrectionSignal } from "./policy-normalization";
 import {
 	detectOperatorSlashCommand,
 	operatorSlashCommandRefusal,

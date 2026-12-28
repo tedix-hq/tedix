@@ -3,7 +3,7 @@ import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conver
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
-import { readPayloadText } from "./policy-normalization";
+import { readPayloadText } from "../cognitive-runtime/runtime-event-cursors";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";

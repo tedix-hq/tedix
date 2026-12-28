@@ -30,7 +30,7 @@ import { requireOrgId } from "../../org-scope";
 import type { BaseContext } from "../../orpc";
 import type { KernelDO } from "../../../kernel/kernel-do";
 import { resolveHomeAttachments } from "./attachment-storage";
-import { readPayloadAttachments } from "./policy-normalization";
+import { readPayloadAttachments } from "../cognitive-runtime/runtime-event-cursors";
 import { controlHomeRunSteering } from "./run-steering";
 
 // Bounded-recovery ceiling: at most this many operator-gated retry dispatches per
