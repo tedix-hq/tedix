@@ -305,6 +305,8 @@ export function operatePage(
 	const state = globalThis as typeof globalThis & {
 		targets?: Map<string, HTMLElement>;
 		epoch?: number;
+		/** The controls as last counted, so that reading on skips none. */
+		counted?: HTMLElement[];
 		/** Tells this document from the next one on the same site. */
 		documentId?: string;
 		moved?: { times: number };
@@ -426,28 +428,31 @@ export function operatePage(
 		range.selectNodeContents(node);
 		return range;
 	};
-	/** The page's text; on a long page, from what is on screen onwards. */
+	/** The page's text, and where what is on screen starts in a long one. */
 	function pageText() {
 		const all = document.body.innerText;
-		if (all.length <= 5000) return all;
+		if (all.length <= 5000) return { all, shown: 0 };
 		const walker = document.createTreeWalker(
 			document.body,
 			NodeFilter.SHOW_TEXT,
 		);
 		let text = "";
-		while (text.length < 5000 && walker.nextNode()) {
+		let shown = -1;
+		while (walker.nextNode()) {
 			const parent = walker.currentNode.parentElement;
 			const part = plain(walker.currentNode.textContent);
 			if (
-				part &&
-				parent &&
-				!parent.closest("script,style,noscript,textarea,select") &&
-				visible(parent) &&
-				(text || onScreen(rangeOf(walker.currentNode)))
+				!part ||
+				!parent ||
+				parent.closest("script,style,noscript,textarea,select") ||
+				!visible(parent)
 			)
-				text += `${part}\n`;
+				continue;
+			if (shown < 0 && onScreen(rangeOf(walker.currentNode)))
+				shown = text.length;
+			text += `${part}\n`;
 		}
-		return text || all;
+		return { all: text || all, shown: Math.max(0, shown) };
 	}
 	/** The one visible place that shows exactly this text. */
 	function placeOf(text: string): HTMLElement | string {
@@ -493,14 +498,36 @@ export function operatePage(
 	}
 
 	if (action.action === "snapshot") {
-		const targets = new Map<string, HTMLElement>();
+		const { textFrom, controlsFrom } = action;
+		const whole = textFrom === undefined && controlsFrom === undefined;
+		const readsText = whole || textFrom !== undefined;
+		const readsControls = whole || controlsFrom !== undefined;
+		// Reading on keeps the targets and the order of the first part.
+		const goesOn =
+			!whole && state.epoch === epoch && Boolean(state.targets?.size);
+		const targets = (goesOn && state.targets) || new Map();
 		state.targets = targets;
 		state.epoch = epoch;
-		const listed = [];
-		for (const node of controls().slice(0, 60)) {
+		const usable = controls();
+		const counted = (goesOn && state.counted) || usable;
+		state.counted = counted;
+
+		const { all, shown } = readsText ? pageText() : { all: "", shown: 0 };
+		const textStart = Math.min(textFrom ?? shown, all.length);
+		let text = all.slice(
+			textStart,
+			textStart + (readsControls ? 5000 : 15_000),
+		);
+		const firstControl = Math.min(controlsFrom ?? 0, counted.length);
+		let nextControl = Math.min(firstControl + 60, counted.length);
+		const listed: { at: number; control: object }[] = [];
+		for (let at = firstControl; readsControls && at < nextControl; at++) {
+			const node = counted[at]!;
+			// It may have gone, or become a password field, since it was counted.
+			if (!usable.includes(node)) continue;
 			const target = crypto.randomUUID();
 			targets.set(target, node);
-			listed.push({
+			const control = {
 				target,
 				kind: node.matches("input[type=file]")
 					? "file"
@@ -513,6 +540,9 @@ export function operatePage(
 							options: Array.from(node.options)
 								.slice(0, 30)
 								.map((option) => plain(option.label).slice(0, 60)),
+							...(node.options.length > 30
+								? { optionsNotListed: node.options.length - 30 }
+								: {}),
 							...(secret(node)
 								? {}
 								: {
@@ -522,18 +552,51 @@ export function operatePage(
 									}),
 						}
 					: {}),
-			});
+			};
+			listed.push({ at, control });
 		}
-		const snapshot = {
-			origin,
-			text: pageText().slice(0, 5000),
-			controls: listed,
+		/** What is missing, and how to read it. */
+		const missing = () => {
+			const textEnd = textStart + text.length;
+			return [
+				...(readsText && text.length < all.length
+					? [
+							`Text ${textStart} to ${textEnd} of ${all.length} characters.`,
+							...(textEnd < all.length
+								? [`Read on with textFrom ${textEnd}.`]
+								: []),
+							...(textStart && textFrom === undefined
+								? ["Read what is above it with textFrom 0."]
+								: []),
+						]
+					: []),
+				...(readsControls && (firstControl || nextControl < counted.length)
+					? [
+							`Controls ${firstControl} to ${nextControl} of ${counted.length}.`,
+							...(nextControl < counted.length
+								? [`Read on with controlsFrom ${nextControl}.`]
+								: []),
+						]
+					: []),
+			].join(" ");
 		};
-		while (JSON.stringify(snapshot).length > 19500 && listed.length)
-			listed.pop();
-		while (JSON.stringify(snapshot).length > 19500)
-			snapshot.text = snapshot.text.slice(0, -500);
-		return JSON.stringify(snapshot);
+		const snapshot = () => {
+			const incomplete = missing();
+			return JSON.stringify({
+				origin,
+				...(incomplete
+					? { incomplete: `This is only part of the page. ${incomplete}` }
+					: {}),
+				...(readsText ? { text } : {}),
+				...(readsControls
+					? { controls: listed.map(({ control }) => control) }
+					: {}),
+			});
+		};
+		while (snapshot().length > 19500 && listed.length)
+			nextControl = listed.pop()!.at;
+		while (snapshot().length > 19500) text = text.slice(0, -500);
+		return snapshot();
 	}
 	if (action.action === "wait_for") {
 		const { text, control } = action;

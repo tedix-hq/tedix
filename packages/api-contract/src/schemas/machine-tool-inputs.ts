@@ -113,6 +113,7 @@ const BROWSER_WAIT_MAX_SECONDS = 20;
 const tab = z.uuid();
 const target = z.uuid();
 const shownText = z.string().trim().min(1).max(200);
+const readFrom = z.number().int().min(0).max(100_000_000).optional();
 const scrollBy = z.number().int().min(-10_000).max(10_000).optional();
 const BROWSER_KEY =
 	/^(?:(?:Alt|Control|Meta|Shift)\+){0,4}(?:Enter|Tab|Escape|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|F(?:[1-9]|1[0-2])|[^\s\p{C}])$/u;
@@ -154,7 +155,14 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 		tab,
 		failedOnly: z.boolean().optional(),
 	}),
-	z.strictObject({ action: z.enum(["snapshot", "handoff", "close"]), tab }),
+	z.strictObject({
+		action: z.literal("snapshot"),
+		tab,
+		/** Reads on where an incomplete snapshot says its text or controls end. */
+		textFrom: readFrom,
+		controlsFrom: readFrom,
+	}),
+	z.strictObject({ action: z.enum(["handoff", "close"]), tab }),
 	z.strictObject({ action: z.literal("click"), tab, target }),
 	z.strictObject({
 		action: z.literal("type"),

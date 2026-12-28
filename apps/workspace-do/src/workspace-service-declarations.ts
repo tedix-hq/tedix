@@ -384,6 +384,8 @@ interface Web {
  *   on the Mac, where they have two minutes to answer. Open one https URL, then snapshot to read the page text
  *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
  *   on the opened site. A click, key, choice, drag, upload or download uses up the targets: snapshot again after it.
+ *   A snapshot with incomplete holds only part of the page. Before you say what the page does or does not
+ *   have, read the rest: snapshot with the textFrom or controlsFrom it names. Earlier targets stay valid.
  *   scroll moves the page, or the area a target is in, by x and y pixels. hover takes a target or the exact
  *   text shown there, for menus that open under the pointer. press sends one key, such as Enter, Escape,
  *   ArrowDown, Shift+Tab or Meta+a, to a target or to what has the focus; copy and paste are not available.
@@ -436,7 +438,7 @@ interface Machine {
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
-   * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
+   * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot", tab, textFrom?, controlsFrom?} | {action: "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
    *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
    *   | {action: "drag", tab, target, to? | toText?} | {action: "confirm", tab, target, key? | to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "take_picture", tab} | {action: "upload" | "download", tab, target};
    * read_command_output {callId}; stop_command {callId};
