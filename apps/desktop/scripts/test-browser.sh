@@ -5,11 +5,16 @@ node node_modules/electron/install.js
 electron="node_modules/electron/dist/$(cat node_modules/electron/path.txt)"
 # The flag lets the test run while the screen is locked.
 flags=(--disable-backgrounding-occluded-windows)
-# As the installed app starts. On a computer without a screen, run this script
-# under xvfb-run with a window manager such as openbox.
-if [ "$(uname)" = Linux ]; then flags+=(--ozone-platform=x11); fi
 dir=$(mktemp -d "${TMPDIR:-/tmp}/browser-test.XXXXXX")
-trap 'rm -rf "$dir"' EXIT
+weston_pid=
+cleanup() {
+	if [ -n "$weston_pid" ]; then
+		kill "$weston_pid" 2>/dev/null || true
+		wait "$weston_pid" 2>/dev/null || true
+	fi
+	rm -rf "$dir"
+}
+trap cleanup EXIT
 run() {
 	# A short name: macOS limits the length of a socket's path.
 	home="$dir/$2"
@@ -19,6 +24,35 @@ run() {
 	bun build src/browser-passkeys-preload.ts --target=node --format=cjs --external electron --outfile="$home/out/browser-passkeys-preload.cjs"
 	HOME="$home" "$electron" --user-data-dir="$home/data" "${flags[@]}" "$home/test.cjs"
 }
+# On Linux with Weston and weston-screenshooter, run:
+# bun run test:browser --wayland
+# Use a private compositor so other test windows cannot cover the screenshot.
+if [ "${1:-}" = --wayland ]; then
+	command -v weston >/dev/null && command -v weston-screenshooter >/dev/null || {
+		echo "The Wayland browser test needs weston and weston-screenshooter." >&2
+		exit 1
+	}
+	export XDG_RUNTIME_DIR="$dir/w" WAYLAND_DISPLAY=wayland-test
+	mkdir -m 700 "$XDG_RUNTIME_DIR"
+	weston --backend=headless --renderer=pixman --debug --no-config --idle-time=0 \
+		--socket="$WAYLAND_DISPLAY" --width=1280 --height=900 >"$dir/weston.log" 2>&1 &
+	weston_pid=$!
+	for ((i=0; i<100; i++)); do
+		[ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] || break
+		kill -0 "$weston_pid" 2>/dev/null || break
+		sleep 0.05
+	done
+	if [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
+		cat "$dir/weston.log" >&2
+		exit 1
+	fi
+	flags+=(--ozone-platform=wayland)
+	run test-browser b
+	exit
+fi
+# As the installed Linux app starts. On a computer without a screen, use
+# xvfb-run with a window manager such as openbox.
+if [ "$(uname)" = Linux ]; then flags+=(--ozone-platform=x11); fi
 # They share no folder, socket or profile, so they run side by side. More than
 # three at a time make a video miss its pictures.
 run test-browser-actions a &

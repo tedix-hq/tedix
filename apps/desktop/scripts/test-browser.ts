@@ -1,5 +1,6 @@
 // Run with bun run test:browser on a Mac or on Linux. All pages and approvals are local fixtures.
 import { type TestTab, tabsOf } from "./browser-test-tabs";
+import { captureDockSlot, dockColors } from "./browser-test-wayland";
 import {
 	browserPermissions,
 	browserPerson,
@@ -88,7 +89,8 @@ async function test() {
 	os.webContents.setZoomFactor(1.25);
 	const evaluate = (code: string) => os.webContents.executeJavaScript(code);
 	await evaluate(
-		`document.body.innerHTML='<div data-tedix-desktop-browser-slot style="position:absolute;left:300px;top:40px;width:280px;height:300px"></div>'`,
+		`document.body.innerHTML='<div data-tedix-desktop-browser-slot style="position:absolute;left:300px;top:40px;width:280px;height:300px;background:${dockColors.slot}"></div>';
+		document.documentElement.style.background = "${dockColors.surround}";`,
 	);
 	const state: Parameters<typeof startDesktopBrowser>[0] = {
 		mainWindow: parent,
@@ -142,6 +144,11 @@ async function test() {
 	}
 	assert.equal(tabsOf(parent).length, 0);
 	assert.deepEqual(JSON.parse(await call({ action: "list" })).tabs, []);
+	const assertGuestPlacement =
+		process.platform === "linux" &&
+		app.commandLine.getSwitchValue("ozone-platform") === "wayland"
+			? await captureDockSlot()
+			: undefined;
 	const { tab } = JSON.parse(await call(open));
 	const first = tabsOf(parent)[0]!;
 	async function waitFor(check: () => boolean | Promise<boolean>, tries = 100) {
@@ -163,8 +170,6 @@ async function test() {
 		height: 375,
 	});
 	assert(!first.isResizable());
-	// A window laid over its place can land beside it, and its own bounds
-	// would not show that. A view of the Tedix window cannot.
 	assert(first.docked(), "A docked tab is a view of the Tedix window");
 	assert(
 		BaseWindow.getAllWindows().every(
@@ -177,11 +182,17 @@ async function test() {
 			'document.documentElement.hasAttribute("data-tedix-desktop-browser")',
 		),
 	);
+	const guest = first.contentView.children[0] as Electron.WebContentsView;
+	if (assertGuestPlacement) {
+		await guest.webContents.insertCSS(
+			`html { background: ${dockColors.guest}; }`,
+		);
+		await assertGuestPlacement();
+	}
 	await evaluate('document.querySelector("div").style.width="250px"');
 	await waitFor(() => first.getBounds().width === 313);
 	await evaluate('document.querySelector("div").hidden=true');
 	await waitFor(() => first.isResizable() && first.getBounds().width === 560);
-	const guest = first.contentView.children[0] as Electron.WebContentsView;
 	assert.notEqual(guest.webContents.session, parent.webContents.session);
 	await guest.webContents.executeJavaScript(
 		"document.cookie='fixture=1';localStorage.fixture='one'",
