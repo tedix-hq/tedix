@@ -14,12 +14,9 @@ import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requi
 import { WorkRunBlockSchema } from "@tedix/api-contract/schemas/work-run-block";
 import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
 import { buildBlockInteraction } from "./run-block-statements";
+import { deployWaitDetail, workAccountableHuman } from "./run-block-waits";
 import {
-	deployWaitDetail,
-	workAccountableHuman,
-	workVerificationTarget,
-} from "./run-block-waits";
-import {
+	checkHelpTarget,
 	checkSupplierOf,
 	missingKey,
 	ownerCheckDecision,
@@ -352,7 +349,9 @@ async function supplierWait(
 	const person =
 		supplierKind === "person" ? await workAccountableHuman(db, check) : null;
 	const target =
-		person ?? shared?.target ?? (await workVerificationTarget(db, check));
+		supplierKind === "person"
+			? person
+			: (shared?.target ?? (await checkHelpTarget(db, check, named?.name)));
 	const asked = target
 		? await requestTargetName(db, check.orgId, target)
 		: null;
@@ -387,7 +386,13 @@ async function supplierWait(
 			missing,
 			supplier,
 			supplierKind,
-			detail: shared?.detail ?? supplierDetail({ supplier, asked, missing }),
+			detail:
+				shared?.detail ??
+				(supplierKind === "person"
+					? supplierDetail({ supplier, asked, missing })
+					: asked
+						? `Unanswered — asked ${asked} for ${supplier}: ${missing.slice(0, 900)}`
+						: `Unanswered — request not sent. No single active agent could be identified for ${supplier}: ${missing.slice(0, 900)}`),
 			target,
 			interactionId:
 				shared?.interactionId ??
@@ -454,6 +459,11 @@ function waitCheckStatements(
 								missing: wait.missing,
 								supplier: wait.supplier,
 								supplierKind: wait.supplierKind,
+								...(wait.target?.type === "tedi"
+									? { helpDelivery: "pending" }
+									: wait.supplierKind !== "person" && !wait.target
+										? { helpDelivery: "refused" }
+										: {}),
 							}
 						: wait),
 					...(person?.shared

@@ -14,6 +14,7 @@ import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-bl
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
+import { checkHelpTarget } from "./check-suppliers";
 import { preferredVerificationDelegate } from "./approval-actors";
 import {
 	isEvidenceCheckQuestion,
@@ -245,7 +246,7 @@ export async function routeRunQuestion(
 		? await workAccountableHuman(db, item)
 		: triaged
 			? checkPrerequisite
-				? await workVerificationTarget(db, item)
+				? await checkHelpTarget(db, item)
 				: await workAnswerer(db, item)
 			: null;
 	const answerer = target && !reserved;

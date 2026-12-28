@@ -922,6 +922,7 @@
 		"./queries/work-items/purpose": "./src/queries/work-items/purpose.ts",
 		"./queries/work-items/relations": "./src/queries/work-items/relations.ts",
 		"./queries/work-items/hand-in": "./src/queries/work-items/hand-in.ts",
+		"./queries/work-items/check-help": "./src/queries/work-items/check-help.ts",
 		"./queries/work-items/check-statements": "./src/queries/work-items/check-statements.ts",
 		"./queries/work-items/cited-machine-calls": "./src/queries/work-items/cited-machine-calls.ts",
 		"./queries/work-items/landed-work-close": "./src/queries/work-items/landed-work-close.ts",

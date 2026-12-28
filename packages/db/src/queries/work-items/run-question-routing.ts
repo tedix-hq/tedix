@@ -93,6 +93,8 @@ export async function reconcileUnassignedRunQuestions(
 			const check =
 				item.metadata?.reviewStep === "check" &&
 				block.checkPrerequisite === true;
+			// Do not turn a refused Check request into an owner question on the next sweep.
+			if (check && block.helpDelivery === "refused") continue;
 			const route = question
 				? await routeRunQuestion(db, item, question, at, check, judge)
 				: null;
@@ -110,8 +112,11 @@ export async function reconcileUnassignedRunQuestions(
 					: route?.detail) ??
 				`Waiting for the ${target.type === "user" ? "Work steward" : "verification delegate"} to review this blocker: ${handoff}`;
 			const id = crypto.randomUUID();
+			const notify = check && target.type === "tedi";
 			const updatedBlock = jsonWrite(
-				items.metadata,
+				notify
+					? jsonWrite(items.metadata, ["runBlock", "helpDelivery"], "pending")
+					: items.metadata,
 				["runBlock", "interactionId"],
 				id,
 			);
@@ -119,7 +124,11 @@ export async function reconcileUnassignedRunQuestions(
 				db
 					.update(items)
 					.set({
-						metadata: jsonWrite(updatedBlock, ["runBlock", "detail"], detail),
+						metadata: jsonWrite(
+							updatedBlock,
+							["runBlock", "detail"],
+							notify ? `Unanswered — ${detail}` : detail,
+						),
 					})
 					.where(
 						and(
@@ -255,8 +264,7 @@ export async function rerouteOwnerRunQuestions(
 				ownerOnlyAskClass({ subject: block.question }) !== null
 			)
 				continue;
-			const target = await workAnswerer(db, row);
-			if (!target) continue;
+
 			const route = await routeRunQuestion(
 				db,
 				row,
@@ -265,8 +273,13 @@ export async function rerouteOwnerRunQuestions(
 				check,
 				async () => "investigate",
 			);
-			if (route.target?.type !== target.type || route.target.id !== target.id)
+			const target = route.target;
+			if (
+				!target ||
+				(target.type === "user" && target.id === row.accountableOwnerId)
+			)
 				continue;
+			const notify = check && target.type === "tedi";
 			const id = crypto.randomUUID();
 			const fence = crypto.randomUUID();
 			const [, updated] = await db.batch([
@@ -290,9 +303,19 @@ export async function rerouteOwnerRunQuestions(
 					.update(items)
 					.set({
 						metadata: jsonWrite(
-							jsonWrite(items.metadata, ["runBlock", "interactionId"], id),
+							jsonWrite(
+								notify
+									? jsonWrite(
+											items.metadata,
+											["runBlock", "helpDelivery"],
+											"pending",
+										)
+									: items.metadata,
+								["runBlock", "interactionId"],
+								id,
+							),
 							["runBlock", "detail"],
-							route.detail,
+							notify ? `Unanswered — ${route.detail}` : route.detail,
 						),
 					})
 					.where(

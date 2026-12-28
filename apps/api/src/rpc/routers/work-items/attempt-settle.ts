@@ -304,7 +304,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				block.kind === "person" &&
 				block.version === settled.workItem.version &&
 				block.settledAt === settledAt &&
-				block.interactionId === null
+				(block.interactionId === null || block.helpDelivery === "pending")
 			) {
 				context.waitUntil(
 					import("../agent-turn-attention")

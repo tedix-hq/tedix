@@ -4,6 +4,7 @@ import { machineAttemptWorkspace } from "@tedix/api-contract/schemas/machine-gra
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { pendingCheckHelp, recordCheckHelpDelivery } from "./check-help";
 import { addWorkItemComment } from "./comments";
 import { readSavedCloudPush } from "./cloud-push-handoff";
 import { getWorkItemById } from "./work-item-reads";
@@ -1273,7 +1274,7 @@ describe("Work review on hand-in", () => {
 			{ number: 2 },
 		);
 		expect(await getWorkRunBlockWait(db, "org", checkId, until)).toContain(
-			"nobody is set up to be asked",
+			"request not sent",
 		);
 	});
 
@@ -1323,6 +1324,41 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
 	});
 
+	it("refuses ambiguous Check help instead of silently picking the first agent", async () => {
+		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		await addTedi(engine, "support");
+		await addTedi(engine, "cto");
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({ verdict: "cannot_judge", missing: "A receipt" }),
+		);
+		expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(0);
+		expect(await db.select().from(workInteractions)).toEqual([]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"request not sent",
+		);
+	});
+	it("queues the named agent and keeps failed delivery visible", async () => {
+		const { settleCheck, db, engine, checkId } = await handedInCheck();
+		await addTedi(engine, "a-support");
+		await addTedi(engine, "cto");
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "A receipt",
+				suppliedBy: { kind: "agent", name: "CTO" },
+			}),
+		);
+		const rows = await pendingCheckHelp(db, "org", checkId);
+		expect(rows).toMatchObject([{ targetId: "cto" }]);
+		await recordCheckHelpDelivery(db, rows[0]!, "Agent unavailable");
+		await recordCheckHelpDelivery(db, rows[0]!, null);
+		expect(await pendingCheckHelp(db, "org")).toEqual([]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"Unanswered — Agent unavailable",
+		);
+	});
 	it("asks the delegate, not the owner, for what an agent can supply", async () => {
 		const { settleCheck, db, engine, checkId } = await handedInCheck();
 		await addTedi(engine, "verifier");
@@ -1338,7 +1374,7 @@ describe("Work review on hand-in", () => {
 			{ targetType: "tedi", targetId: "verifier" },
 		]);
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBe(
-			"Waiting for an agent with gateway logs (asked verifier): The owner's sign-in log",
+			"Unanswered — asked verifier for an agent with gateway logs: The owner's sign-in log",
 		);
 	});
 

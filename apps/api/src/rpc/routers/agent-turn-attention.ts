@@ -208,6 +208,8 @@ export async function triageHeldWorkQuestions(
 		{ deadlineMs: input.deadlineMs, workItemId: input.workItemId },
 	);
 	if (Date.now() >= input.deadlineMs) return attached + grouped;
+	const { notifyCheckHelpers } = await import("../../services/check-help");
+	await notifyCheckHelpers(context, input);
 	return (
 		attached +
 		grouped +

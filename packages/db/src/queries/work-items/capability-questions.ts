@@ -10,7 +10,7 @@ import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { closedRequestNote } from "./closed-work-requests";
 import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
 import { buildBlockInteraction } from "./run-block-statements";
-import { workVerificationTarget } from "./run-block-waits";
+import { checkHelpTarget } from "./check-suppliers";
 
 const knownCapability = (name: string) =>
 	reportedRunnerCapability(name) ??
@@ -60,7 +60,7 @@ export async function capabilityQuestion(
 		.orderBy(asc(workItems.createdAt), asc(workItems.id))
 		.limit(1);
 	if (!work) return null;
-	const target = await workVerificationTarget(db, work);
+	const target = await checkHelpTarget(db, work);
 	if (!target) return null;
 	const [open] = await db
 		.select({ id: workInteractions.id })
@@ -69,6 +69,8 @@ export async function capabilityQuestion(
 			and(
 				eq(workInteractions.orgId, orgId),
 				eq(workInteractions.workItemId, work.id),
+				eq(workInteractions.targetType, target.type),
+				eq(workInteractions.targetId, target.id),
 				eq(workInteractions.status, "open"),
 				eq(workInteractions.creatorType, "system"),
 				sql`${jsonRead(workInteractions.metadata, ["source"])} = 'work-run-block'`,
@@ -85,7 +87,7 @@ export async function capabilityQuestion(
 		prompt: open
 			? null
 			: `Independent Checks are waiting because no available runner offers ${capability}. Work ${work.id} (${work.title}) provides it. Reply with evidence once a runner has it, or complete that Work; every waiting Check then runs again. New Checks that miss ${capability} join this question.`,
-		detail: `Waiting for a runner with ${capability}, asked once for every Check on Work ${work.id} (${work.title})`,
+		detail: `Unanswered — waiting for a runner with ${capability}, asked once for every Check on Work ${work.id} (${work.title})`,
 	};
 }
 
@@ -217,6 +219,7 @@ export async function groupCapabilityPrerequisites(
 						metadata: jsonWrite(workItems.metadata, ["runBlock"], {
 							...block,
 							detail: question.detail,
+							helpDelivery: "pending",
 							interactionId: question.interactionId,
 							capability: question.capability,
 							capabilityWorkItemId: question.workItemId,

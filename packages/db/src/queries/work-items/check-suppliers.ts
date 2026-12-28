@@ -33,6 +33,63 @@ export function checkSupplierOf(value: unknown): CheckSupplier | undefined {
 		: undefined;
 }
 
+/** Only wake a tedi entrusted with this Work. A supplier description is
+ * not permission to send project evidence to another owner's agent. */
+export async function checkHelpTarget(
+	db: DbQueryClient,
+	item: Pick<
+		WorkItem,
+		| "orgId"
+		| "accountableOwnerType"
+		| "accountableOwnerId"
+		| "stewardType"
+		| "stewardId"
+	>,
+	name?: string,
+) {
+	const owner = item.accountableOwnerId;
+	if (
+		!owner ||
+		(item.accountableOwnerType !== "user" &&
+			item.accountableOwnerType !== "tedi")
+	)
+		return null;
+	const steward = item.stewardType === "tedi" ? item.stewardId : null;
+	const candidates = await db
+		.select({
+			id: tedis.id,
+			name: tedis.name,
+			slug: tedis.slug,
+			status: tedis.status,
+			retiredAt: tedis.retiredAt,
+		})
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, item.orgId),
+				item.accountableOwnerType === "tedi"
+					? eq(tedis.id, owner)
+					: steward
+						? sql`(${tedis.id} = ${steward} OR ${tedis.ownerUserId} = ${owner})`
+						: eq(tedis.ownerUserId, owner),
+			),
+		);
+	const key = name?.trim().toLowerCase();
+	const active = (t: (typeof candidates)[number]) =>
+		t.status === "active" && !t.retiredAt;
+	const eligible = candidates.filter(active);
+	const named = candidates.filter(
+		(t) => t.slug.toLowerCase() === key || t.name.toLowerCase() === key,
+	);
+	const chosen = named.length
+		? named.length === 1
+			? named.find(active)
+			: null
+		: (eligible.find((t) => t.id === steward) ??
+			(eligible.length === 1 ? eligible[0] : null));
+	return chosen ? { type: "tedi" as const, id: chosen.id } : null;
+}
+
 /** The name people know a request's recipient by. */
 export async function requestTargetName(
 	db: DbQueryClient,
