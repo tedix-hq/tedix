@@ -235,8 +235,7 @@ export function openPersonBrowser(
 
 	/** The chat open beside this tab, which it can be shared with. */
 	let chat: BrowserChat | null = null;
-	/** This app can take a tedi's calls at all. */
-	let shareable = false;
+	let sharing: "unavailable" | "computer-off" | "ready" = "unavailable";
 	let share: {
 		id: string;
 		chat: BrowserChat;
@@ -974,17 +973,33 @@ export function openPersonBrowser(
 	/** Says why the toolbar offers no sharing. */
 	function shareItems(): Electron.MenuItemConstructorOptions[] {
 		const url = personBrowserUrl(page.getURL());
-		if (!shareable || !url || share) return [];
+		if (!url || share) return [];
+		if (siteOrigin() && sharing === "computer-off")
+			return [
+				{ type: "separator" },
+				{
+					label:
+						"Can’t share this tab. Computer access is off for this workspace.",
+					enabled: false,
+				},
+				{ label: "Open Workspace actions → Edit workspace", enabled: false },
+				{
+					label: "Turn on “Let the agent and tedis use your computer here”",
+					enabled: false,
+				},
+			];
 		const label = !siteOrigin()
 			? `${isLocalHost(url.hostname) ? `Pages on this ${computer}` : "Tedix pages"} cannot be shared with a tedi`
-			: chat
-				? `Let ${chat.tedi.name} use this tab`
-				: `To share this tab, open a chat with a tedi that can use this ${computer}`;
+			: sharing === "unavailable"
+				? `This ${computer} is unavailable for tab sharing`
+				: chat
+					? `Let ${chat.tedi.name} use this tab`
+					: `To share this tab, open a chat with a tedi that can use this ${computer}`;
 		return [
 			{ type: "separator" },
 			{
 				label,
-				enabled: Boolean(siteOrigin() && chat),
+				enabled: Boolean(sharing === "ready" && siteOrigin() && chat),
 				click: () => void offerTab().catch(() => {}),
 			},
 		];
@@ -1370,8 +1385,8 @@ export function openPersonBrowser(
 		leaveChat,
 		setWorkspace: downloads.setWorkspace,
 		/** Names the open chat. Opening another one ends a running share. */
-		setChat(next: BrowserChat | null, canShare: boolean) {
-			shareable = canShare;
+		setChat(next: BrowserChat | null, availability: typeof sharing) {
+			sharing = availability;
 			if (!ready || JSON.stringify(next) === JSON.stringify(chat)) return;
 			if (
 				next?.chat !== chat?.chat ||

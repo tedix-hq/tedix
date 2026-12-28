@@ -178,7 +178,8 @@ export function offerToChat(files: string) {
 export function readBrowserChat() {
 	// Two names would leave open which chat the person means.
 	const chats = document.querySelectorAll("[data-tedix-person-browser-chat]");
-	return chats.length === 1
-		? chats[0]!.getAttribute("data-tedix-person-browser-chat")!.slice(0, 2000)
-		: null;
+	if (chats.length !== 1) return null;
+	const chat = chats[0]!;
+	if (chat.hasAttribute("data-tedix-computer-off")) return "computer-off";
+	return chat.getAttribute("data-tedix-person-browser-chat")!.slice(0, 2000);
 }

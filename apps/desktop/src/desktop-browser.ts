@@ -159,8 +159,15 @@ export function startDesktopBrowser(
 	function offerChat(marker: string | null) {
 		const chat = parseChat(marker);
 		for (const tab of personTabs.values()) {
-			if (marker === "none") tab.leaveChat();
-			tab.setChat(chat, Boolean(server?.listening));
+			if (marker === "none" || marker === "computer-off") tab.leaveChat();
+			tab.setChat(
+				chat,
+				!server?.listening
+					? "unavailable"
+					: marker === "computer-off"
+						? "computer-off"
+						: "ready",
+			);
 		}
 		openChat = chat?.chat ?? null;
 	}

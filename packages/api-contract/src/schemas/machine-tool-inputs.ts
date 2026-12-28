@@ -314,7 +314,11 @@ export const BrowserChatSchema = z.strictObject({
 	}),
 });
 export type BrowserChat = z.infer<typeof BrowserChatSchema>;
+export const ReadBrowserChatResultSchema = BrowserChatSchema.or(
+	z.literal("computer-off"),
+).nullable();
 export const ReadBrowserChatInputSchema = z.strictObject({
+	includeUnavailableReason: z.boolean().optional(),
 	workspaceId: z.uuid(),
 	conversationId: z.string().min(1).max(500),
 	/** Null when the chat names no tedi, so the workspace's default answers. */

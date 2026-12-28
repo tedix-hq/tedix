@@ -181,7 +181,9 @@ export function PersonBrowserChat(chat: {
 	const { selected, floating } = usePersonBrowserTabs();
 	const open = selected !== null || floating;
 	const read = useQuery({
-		...osQuery.machines.browserChat.queryOptions({ input: chat }),
+		...osQuery.machines.browserChat.queryOptions({
+			input: { ...chat, includeUnavailableReason: true },
+		}),
 		enabled: open,
 		staleTime: 60_000,
 	});
@@ -189,8 +191,11 @@ export function PersonBrowserChat(chat: {
 		<span
 			hidden
 			data-tedix-person-browser-chat={
-				read.data ? JSON.stringify(read.data) : "none"
+				read.data && read.data !== "computer-off"
+					? JSON.stringify(read.data)
+					: "none"
 			}
+			data-tedix-computer-off={read.data === "computer-off" ? "" : undefined}
 		/>
 	) : null;
 }

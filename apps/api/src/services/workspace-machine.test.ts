@@ -636,7 +636,11 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 	);
 	const read = (
 		context: Partial<BaseContext>,
-		input: { conversationId: string; tediId: string | null },
+		input: {
+			conversationId: string;
+			tediId: string | null;
+			includeUnavailableReason?: boolean;
+		},
 	) =>
 		withCoreStore(env, () =>
 			createRouterClient(machinesContractRouter, {
@@ -673,8 +677,31 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		tedi: { id: "tedi-research", name: "Research Tedi" },
 	});
 	const other = await read({}, { ...mine, conversationId: "chat-2" });
-	expect(other?.chat).not.toBe(commandSession);
+	expect(other).toMatchObject({
+		chat: expect.not.stringMatching(commandSession),
+	});
 	expect(await read({ user: { sub: "member-kai" } }, mine)).toBeNull();
+	const named = {
+		...mine,
+		tediId: "tedi-research",
+		includeUnavailableReason: true,
+	};
+	await sql("UPDATE os_workspaces SET machine_access = false WHERE id = $1", [
+		workspaceId,
+	]);
+	expect(await read({}, mine)).toBeNull();
+	expect(await read({}, named)).toBe("computer-off");
+	expect(await read({ user: { sub: "member-kai" } }, named)).toBeNull();
+	expect(await read({}, { ...named, tediId: "missing" })).toBeNull();
+	await sql(
+		"UPDATE os_workspaces SET visibility = 'org', machine_access = NULL WHERE id = $1",
+		[workspaceId],
+	);
+	expect(await read({}, named)).toBe("computer-off");
+	await sql("UPDATE os_workspaces SET machine_access = true WHERE id = $1", [
+		workspaceId,
+	]);
+	expect(await read({}, named)).toMatchObject({ chat: commandSession });
 	for (const agent of [
 		{ externalAgentPrincipalId: "agent-1" },
 		{ tediId: "tedi-research" },

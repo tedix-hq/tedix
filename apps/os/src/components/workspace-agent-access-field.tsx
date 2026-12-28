@@ -19,7 +19,7 @@ import { Text } from "@/components/kumo/text";
 import { APPROVAL_MODE_TEXT } from "@tedix/api-contract/utils/approval-holds";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 /**
  * What the agent and tedis may do in this workspace's chat. Saves straight
@@ -42,11 +42,17 @@ export function WorkspaceAgentAccessField({
 				workspaceId: workspace.id,
 				...change,
 			}),
-		onSuccess: async () => {
+		onSuccess: async (_, change) => {
 			setFailure(null);
-			await queryClient.invalidateQueries({
-				queryKey: osQueryKeys.workspaces(),
-			});
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.workspaces() }),
+				"machineAccess" in change &&
+					queryClient.invalidateQueries({
+						queryKey: osQuery.machines.browserChat.key({
+							input: { workspaceId: workspace.id },
+						}),
+					}),
+			]);
 		},
 		onError: (error) =>
 			setFailure(errorMessage(error, "The setting could not be saved.")),

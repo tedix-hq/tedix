@@ -55,8 +55,7 @@ export const browserChatProcedure = machinesOs.browserChat
 			organizationId: orgId,
 			workspaceId,
 		});
-		if (workspace?.status !== "active" || !workspaceMachineAccess(workspace))
-			return null;
+		if (workspace?.status !== "active") return null;
 		const role = await readWorkspaceSessionRole(
 			context.db,
 			workspace.id,
@@ -75,6 +74,8 @@ export const browserChatProcedure = machinesOs.browserChat
 			),
 		]);
 		if (!tedi || tedi.retiredAt || !allowed) return null;
+		if (!workspaceMachineAccess(workspace))
+			return input.includeUnavailableReason ? ("computer-off" as const) : null;
 		return {
 			organization: orgId,
 			chat: await browserChatKey(context.env, {
