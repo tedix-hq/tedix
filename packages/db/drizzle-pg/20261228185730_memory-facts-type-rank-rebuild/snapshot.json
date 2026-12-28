@@ -1,0 +1,133 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "38b18efd-1d9d-448b-9571-1173fcf83ccd",
+	"prevIds": ["a3d05c2d-e5c9-4931-a821-d44ccde9ed48"],
+	"footprints": [
+		{
+			"statementType": "drop_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_type_rank"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_type_rank",
+				"n|idx|public.idx_memory_facts_org_type_rank",
+				"e|idx|public.idx_memory_facts_org_type_rank",
+				"n|rel|public.idx_memory_facts_org_type_rank"
+			],
+			"reads": [
+				"e|tbl|public.memory_facts",
+				"n|sch|public",
+				"e|col|public.memory_facts.organization_id",
+				"e|col|public.memory_facts.fact_type",
+				"e|col|public.memory_facts.archived_at",
+				"e|col|public.memory_facts.valid_to",
+				"e|col|public.memory_facts.confidence",
+				"e|col|public.memory_facts.last_accessed_at",
+				"e|col|public.memory_facts.created_at"
+			],
+			"sharedWrites": []
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_type_live_rank"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_type_live_rank",
+				"n|idx|public.idx_memory_facts_org_type_live_rank",
+				"e|idx|public.idx_memory_facts_org_type_live_rank",
+				"n|rel|public.idx_memory_facts_org_type_live_rank"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id",
+				"n|col|public.memory_facts.fact_type",
+				"n|col|public.memory_facts.archived_at",
+				"n|col|public.memory_facts.valid_to",
+				"n|col|public.memory_facts.confidence",
+				"n|col|public.memory_facts.last_accessed_at",
+				"n|col|public.memory_facts.created_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_type_live_rank",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "fact_type",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "archived_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "valid_to",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "confidence",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "last_accessed_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_memory_facts_org_type_rank\"]"
+		}
+	]
+}

@@ -8,6 +8,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
+import { buildProducerQualityRead } from "./flywheel/producer-quality";
 import { buildMemoryHealthReads } from "./memory-graph/health";
 import { buildAttentionSourceStatements } from "./work-attention";
 import { buildWorkMapReads } from "./work-items/map";
@@ -62,6 +63,17 @@ export async function explainPageReads(
 		["brain_edges", edges],
 		["brain_facts", facts],
 		["brain_lifecycle", buildFactLifecycleRead(db, input.orgId)],
+		[
+			"brain_producers",
+			// The report has no signed-in tedi, so it reads for the oldest one.
+			buildProducerQualityRead(
+				{
+					orgId: input.orgId,
+					tediId: sql`(SELECT id FROM tedis WHERE organization_id = ${input.orgId} ORDER BY created_at LIMIT 1)`,
+				},
+				new Date(input.now.getTime() - 14 * 86_400_000).toISOString(),
+			),
+		],
 	] as const)
 		brain.push({ name, plan: await measureReportQuery(db, query) });
 	const queries = buildRunnerUsageQueries(db, {

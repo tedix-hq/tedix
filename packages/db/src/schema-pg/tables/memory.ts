@@ -649,7 +649,7 @@ export const memoryFacts = pgTable(
 			t.source,
 			t.id,
 		),
-		index("idx_memory_facts_org_type_rank").on(
+		index("idx_memory_facts_org_type_live_rank").on(
 			t.organizationId,
 			t.factType,
 			t.archivedAt,

@@ -222,4 +222,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261228045128_validate-provider-execution-transport",
 	"20261228175426_memory-facts-early-vacuum",
 	"20261228182405_memory-facts-lifecycle-index",
+	"20261228185730_memory-facts-type-rank-rebuild",
 ];

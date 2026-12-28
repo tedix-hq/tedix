@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
 
 interface FlywheelAccess {
@@ -57,15 +57,11 @@ export interface BrainProducerQuality {
 	};
 }
 
-export async function getBrainProducerQuality(
-	db: DbClient,
-	access: FlywheelAccess,
-	windowDays = 14,
-): Promise<BrainProducerQuality> {
-	const since = new Date(
-		Date.now() - windowDays * 24 * 60 * 60 * 1000,
-	).toISOString();
-
+/** The page passes its tedi's id; the plan report passes a lookup for one. */
+export function buildProducerQualityRead(
+	access: { orgId: string; tediId: string | SQL },
+	since: string,
+): SQL {
 	const citedFactIds = sql`tree(key, path, fullkey, value) AS (
 				SELECT NULL::text, '$', '$', rationale.evidence
 				FROM tedi_rationale_records rationale
@@ -98,8 +94,7 @@ export async function getBrainProducerQuality(
 					)
 			)`;
 	// Stays raw: the producer classification and citation walk.
-	const rows = await db.all<BrainProducerQualityRow>(
-		sql`WITH RECURSIVE facts AS (
+	return sql`WITH RECURSIVE facts AS (
 				SELECT
 					id,
 					confidence,
@@ -151,7 +146,20 @@ export async function getBrainProducerQuality(
 			FROM facts
 			LEFT JOIN cited_fact_ids ON cited_fact_ids.id = facts.id
 			GROUP BY producer
-			ORDER BY "factsLearned" DESC`,
+			ORDER BY "factsLearned" DESC`;
+}
+
+export async function getBrainProducerQuality(
+	db: DbClient,
+	access: FlywheelAccess,
+	windowDays = 14,
+): Promise<BrainProducerQuality> {
+	const since = new Date(
+		Date.now() - windowDays * 24 * 60 * 60 * 1000,
+	).toISOString();
+
+	const rows = await db.all<BrainProducerQualityRow>(
+		buildProducerQualityRead(access, since),
 	);
 
 	const producers = rows.map((row) => {
