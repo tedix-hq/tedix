@@ -1,12 +1,32 @@
+import {
+	workTitleFilter,
+	workGroupScopeFilters,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { WorkMapReadInputSchema } from "@tedix/api-contract/schemas/work-map";
 import { queryOptions } from "@tanstack/react-query";
 import * as z from "zod";
 import { osQuery } from "@/lib/os-query-options";
 import {
+	workItemListQueryOptions,
 	WORK_INTERACTIONS_LIMIT,
 	WORK_CAPACITY_LIMIT,
 } from "@/lib/query-options/work";
+
+export const recentlyFinishedQueryOptions = ({
+	project,
+	group,
+	q,
+}: Pick<WorkHomeSearch, "project" | "group" | "q">) =>
+	workItemListQueryOptions({
+		projectId: project,
+		...workGroupScopeFilters(group),
+		titleContains: workTitleFilter(q),
+		disposition: "completed",
+		sortBy: "completion",
+		limit: 3,
+	});
 
 export type WorkInteractionListView = "inbox" | "outbox" | "audit";
 
@@ -160,6 +180,16 @@ export const workMapQueryOptions = (
 	> = {},
 ) =>
 	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours, ...scope } });
+
+export function progressMapQueryOptions(search: WorkHomeSearch) {
+	const titleContains = workTitleFilter(search.q);
+	const filterReasons = search.tab === "in-progress" && search.show === "stuck";
+	return workMapQueryOptions(STALLED_AFTER_HOURS, {
+		...workGroupScopeFilters(search.group),
+		...(titleContains && !filterReasons ? { titleContains } : {}),
+		...(search.project ? { projectId: search.project } : {}),
+	});
+}
 
 type OfficeCursor = { at: string; id: string } | undefined;
 

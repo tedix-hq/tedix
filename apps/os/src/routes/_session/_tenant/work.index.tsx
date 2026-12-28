@@ -2,21 +2,33 @@ import { createFileRoute } from "@tanstack/react-router";
 import { WorkPage } from "@/components/work-page";
 import {
 	firstDecisionPageOptions,
-	STALLED_AFTER_HOURS,
-	workMapQueryOptions,
+	recentlyFinishedQueryOptions,
+	progressMapQueryOptions,
 } from "@/lib/query-options/work-operations";
 import { workAppsQueryOptions } from "@/lib/query-options/workspace-apps";
+import { runningWorkQueryOptions } from "@/lib/running-work";
 import { workHomeSearch } from "@/lib/work-home-search";
 
 export const Route = createFileRoute("/_session/_tenant/work/")({
 	validateSearch: workHomeSearch,
-	// Start the reads shared by the Work summary and queues.
-	loader: ({ context }) => {
+	loaderDeps: ({ search: { tab, project, group, q, show } }) => ({
+		tab,
+		project,
+		group,
+		q,
+		show,
+	}),
+	loader: ({ context, deps }) => {
+		if (!deps.tab || deps.tab === "overview")
+			void context.queryClient.prefetchQuery(
+				recentlyFinishedQueryOptions(deps),
+			);
+		void context.queryClient.prefetchQuery(
+			runningWorkQueryOptions(deps.project),
+		);
 		void context.queryClient.prefetchQuery(workAppsQueryOptions());
 		void context.queryClient.prefetchQuery(firstDecisionPageOptions());
-		void context.queryClient.prefetchQuery(
-			workMapQueryOptions(STALLED_AFTER_HOURS),
-		);
+		void context.queryClient.prefetchQuery(progressMapQueryOptions(deps));
 	},
 	component: WorkIndex,
 });

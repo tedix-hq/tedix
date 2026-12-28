@@ -40,7 +40,7 @@ import { WorkGraphHealth } from "./work-graph-health";
 import { WorkRoleApp } from "./work-role-app";
 import { WorkContinuityPanel } from "./work-continuity-panel";
 import { RecentlyFinishedWork } from "./recently-finished-work";
-import { WorkRightNow } from "./work-right-now";
+import { WorkRightNow, WorkBlockers } from "./work-right-now";
 import { WorkViewControls } from "./work-view-controls";
 import { WorkQueueBack } from "./work-queue-back";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
@@ -296,23 +296,24 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 						<WorkInsights search={search} navigate={navigate} />
 					</Suspense>
 				</ListLayout>
-			) : tab === "overview" || tab === "updates" ? (
+			) : tab === "overview" ? (
+				<ListLayout>
+					<RecentlyFinishedWork
+						project={search.project}
+						group={search.group}
+						q={search.q}
+					/>
+					<WorkBlockers progress={progress} search={search} />
+					<WorkGraphHealth>
+						<ActivityOwnerOverview
+							projectIds={search.project ? [search.project] : undefined}
+						/>
+					</WorkGraphHealth>
+				</ListLayout>
+			) : tab === "updates" ? (
 				<ListLayout>
 					<WorkGraphHealth>
-						{tab === "overview" ? (
-							<div className="grid w-full min-w-0 gap-4">
-								<RecentlyFinishedWork
-									project={search.project}
-									group={search.group}
-									q={search.q}
-								/>
-								<ActivityOwnerOverview
-									projectIds={search.project ? [search.project] : undefined}
-								/>
-							</div>
-						) : (
-							<WorkRoleApp role="feed" />
-						)}
+						<WorkRoleApp role="feed" />
 					</WorkGraphHealth>
 				</ListLayout>
 			) : tab === "needs-you" ? (

@@ -31,12 +31,8 @@ import {
 } from "@/components/work-surface-primitives";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemsReadinessQueryOptions } from "@/lib/query-options/work";
+import { progressMapQueryOptions } from "@/lib/query-options/work-operations";
 import {
-	STALLED_AFTER_HOURS,
-	workMapQueryOptions,
-} from "@/lib/query-options/work-operations";
-import {
-	workGroupScopeFilters,
 	workTitleFilter,
 	type ProgressView,
 	type WorkHomeSearch,
@@ -100,11 +96,7 @@ export function useInProgress(search: WorkHomeSearch = {}) {
 			: undefined;
 	const scoped = Boolean(search.group || titleContains || search.project);
 	const query = useQuery({
-		...workMapQueryOptions(STALLED_AFTER_HOURS, {
-			...workGroupScopeFilters(search.group),
-			...(titleContains && !stuckText ? { titleContains } : {}),
-			...(search.project ? { projectId: search.project } : {}),
-		}),
+		...progressMapQueryOptions(search),
 		meta: LIVE_QUERY_META,
 	});
 	const viewer = useQuery(userProfileQueryOptions());

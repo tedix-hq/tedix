@@ -8,14 +8,9 @@ import {
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { workItemListQueryOptions } from "@/lib/query-options/work";
+import { recentlyFinishedQueryOptions } from "@/lib/query-options/work-operations";
 import { relativeTime } from "@/lib/time";
-import {
-	workGroupScopeFilters,
-	workHref,
-	type WorkHomeSearch,
-	workTitleFilter,
-} from "@/lib/work-home-search";
+import { workHref, type WorkHomeSearch } from "@/lib/work-home-search";
 
 export function RecentlyFinishedWork({
 	project,
@@ -23,14 +18,7 @@ export function RecentlyFinishedWork({
 	q,
 }: Pick<WorkHomeSearch, "project" | "group" | "q">) {
 	const completed = useQuery(
-		workItemListQueryOptions({
-			projectId: project,
-			...workGroupScopeFilters(group),
-			titleContains: workTitleFilter(q),
-			disposition: "completed",
-			sortBy: "completion",
-			limit: 3,
-		}),
+		recentlyFinishedQueryOptions({ project, group, q }),
 	);
 	return (
 		<LayerCard>

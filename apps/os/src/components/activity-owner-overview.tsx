@@ -1,5 +1,5 @@
 import { SegmentedControl } from "./kumo/segmented-control";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { ActivityAreaUpdateSchema } from "@tedix/api-contract/schemas/os-activity-feed";
@@ -15,9 +15,6 @@ import { absoluteTime } from "@/lib/time";
 import { attentionTimestamp } from "@/lib/attention";
 import { lastStepSentence, useRunningWork } from "@/lib/running-work";
 import { DecidedForYou } from "./decided-for-you";
-import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
-import { WorkApprovalDecisionCard } from "./work-approval-decision-card";
-import { ApprovalDecisionCard } from "./work-decision-stack";
 import { WorkReadFailure } from "./work-surface-primitives";
 import { Badge } from "./kumo/badge";
 import { Button } from "./kumo/button";
@@ -30,6 +27,22 @@ import { Progress } from "./kumo/progress";
 import { Text } from "./kumo/text";
 import { Link } from "./kumo/link";
 import { ListSkeleton } from "./list-skeleton";
+
+const WorkInteractionDecisionCard = lazy(() =>
+	import("./work-interaction-decision-card").then((m) => ({
+		default: m.WorkInteractionDecisionCard,
+	})),
+);
+const WorkApprovalDecisionCard = lazy(() =>
+	import("./work-approval-decision-card").then((m) => ({
+		default: m.WorkApprovalDecisionCard,
+	})),
+);
+const ApprovalDecisionCard = lazy(() =>
+	import("./work-decision-stack").then((m) => ({
+		default: m.ApprovalDecisionCard,
+	})),
+);
 
 const healthVariants = {
 	on_track: "success",
@@ -96,10 +109,12 @@ export function ActivityOwnerOverview({
 		...workAttentionQueryOptions(undefined, "activity"),
 		...workRefreshOptions,
 	});
+	const [section, setSection] = useState<(typeof sections)[number]>("By area");
 	const deck = useQuery({
 		...osQuery.attention.listDeckCards.queryOptions({
 			input: { limit: 100, presentation: "stored" },
 		}),
+		enabled: section === "Needs you",
 		...workRefreshOptions,
 	});
 	const questions = (deck.data?.cards ?? []).filter(ownerQuestion);
@@ -131,7 +146,7 @@ export function ActivityOwnerOverview({
 	const groups = [
 		...new Set(running.rows.map((row) => row.workItem.projectId)),
 	];
-	const [section, setSection] = useState<(typeof sections)[number]>("By area");
+
 	return (
 		<div className="min-w-0 break-words" aria-label="Owner overview">
 			<SegmentedControl
@@ -189,31 +204,33 @@ export function ActivityOwnerOverview({
 								>
 									{answering === card.id ? "Close answer" : "Answer"}
 								</Button>
-								{answering !== card.id ? null : !deck.data?.complete ? (
-									<Link href="/work?tab=needs-you&type=decisions">
-										{card.label}
-									</Link>
-								) : card.interaction ? (
-									<WorkInteractionDecisionCard
-										requestId={card.interaction.request.id}
-										preview={card.interaction}
-										onNext={() => void deck.refetch()}
-									/>
-								) : card.workApproval ? (
-									<WorkApprovalDecisionCard
-										row={card.workApproval}
-										onNext={() => void deck.refetch()}
-									/>
-								) : card.runtimeApproval ? (
-									<ApprovalDecisionCard
-										id={card.runtimeApproval.id}
-										onNext={() => void deck.refetch()}
-									/>
-								) : (
-									<Link href="/work?tab=needs-you&type=decisions">
-										{card.label}
-									</Link>
-								)}
+								<Suspense fallback={<PendingRows label="Loading answer" />}>
+									{answering !== card.id ? null : !deck.data?.complete ? (
+										<Link href="/work?tab=needs-you&type=decisions">
+											{card.label}
+										</Link>
+									) : card.interaction ? (
+										<WorkInteractionDecisionCard
+											requestId={card.interaction.request.id}
+											preview={card.interaction}
+											onNext={() => void deck.refetch()}
+										/>
+									) : card.workApproval ? (
+										<WorkApprovalDecisionCard
+											row={card.workApproval}
+											onNext={() => void deck.refetch()}
+										/>
+									) : card.runtimeApproval ? (
+										<ApprovalDecisionCard
+											id={card.runtimeApproval.id}
+											onNext={() => void deck.refetch()}
+										/>
+									) : (
+										<Link href="/work?tab=needs-you&type=decisions">
+											{card.label}
+										</Link>
+									)}
+								</Suspense>
 							</div>
 						))}
 					{questions.length > shown && (

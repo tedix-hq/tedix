@@ -130,9 +130,6 @@ export function WorkRightNow({
 	const { query, viewer, running } = progress;
 	// Until the reader is known, work waiting for them would count as stuck.
 	const rows = viewer.data ? progress.rows : undefined;
-	const blockedRows = (rows ?? []).filter(
-		(row) => row.group === "stuck" || row.blocked,
-	);
 	const failed = !rows && (query.isError || viewer.isError || running.error);
 	const truncated = query.data?.truncated === true;
 	const count = (view: ProgressView): Count =>
@@ -247,16 +244,6 @@ export function WorkRightNow({
 					onRetry={refresh}
 					retrying={refreshing}
 				/>
-			) : !rows ? (
-				<Text
-					as="p"
-					tone="secondary"
-					role="caption"
-					className="px-2"
-					aria-live="polite"
-				>
-					Checking task progress…
-				</Text>
 			) : null}
 			<div className="grid min-w-0 grid-cols-3 gap-1">
 				<CountLink
@@ -341,31 +328,18 @@ export function WorkRightNow({
 					No accepted tasks{" "}
 					{progress.scoped ? "match these filters" : "are in progress"}.
 				</Text>
+			) : !failed ? (
+				// Reserve the progress strip and its wrapping touch targets.
+				<Text
+					as="p"
+					tone="secondary"
+					role="caption"
+					className="min-h-[1.625rem] px-2 max-sm:min-h-[4.375rem]"
+					aria-live="polite"
+				>
+					Checking task progress…
+				</Text>
 			) : null}
-			{search.tab === "overview" && blockedRows.length > 0 && (
-				<div className="grid min-w-0 gap-2 border-t border-kumo-hairline px-2 pt-2">
-					<Text as="h3" role="label" weight="semibold">
-						What’s holding up work
-					</Text>
-					<ul className="m-0 grid min-w-0 list-none gap-2 p-0 sm:grid-cols-2">
-						{blockedRows.slice(0, 2).map((row) => (
-							<li key={row.id} className="min-w-0 wrap-anywhere">
-								<Link href={`/work/items/${row.id}`} variant="record">
-									{row.title}
-								</Link>
-								<Text as="p" role="caption" tone="secondary">
-									{row.summary ?? row.reason}
-								</Text>
-							</li>
-						))}
-					</ul>
-					{blockedRows.length > 2 && (
-						<Link href={progressHref()} variant="navigation">
-							See more in progress
-						</Link>
-					)}
-				</div>
-			)}
 			{search.tab === "overview" && narrowedBy.length > 0 ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-2 px-2">
 					<Text as="span" role="caption" tone="secondary">
@@ -392,5 +366,52 @@ export function WorkRightNow({
 				</div>
 			) : null}
 		</Surface>
+	);
+}
+
+// Keep late blocker details below the list so they cannot move a visible row.
+export function WorkBlockers({
+	progress,
+	search,
+}: {
+	progress: ReturnType<typeof useInProgress>;
+	search: WorkHomeSearch;
+}) {
+	const rows = progress.viewer.data ? progress.rows : undefined;
+	const blockedRows = (rows ?? []).filter(
+		(row) => row.group === "stuck" || row.blocked,
+	);
+	if (!blockedRows.length) return null;
+	return (
+		<div className="grid min-w-0 gap-2 px-2">
+			<Text as="h3" role="label" weight="semibold">
+				What’s holding up work
+			</Text>
+			<ul className="m-0 grid min-w-0 list-none gap-2 p-0 sm:grid-cols-2">
+				{blockedRows.slice(0, 2).map((row) => (
+					<li key={row.id} className="min-w-0 wrap-anywhere">
+						<Link href={`/work/items/${row.id}`} variant="record">
+							{row.title}
+						</Link>
+						<Text as="p" role="caption" tone="secondary">
+							{row.summary ?? row.reason}
+						</Text>
+					</li>
+				))}
+			</ul>
+			{blockedRows.length > 2 && (
+				<Link
+					href={workHref({
+						tab: "in-progress",
+						project: search.project,
+						group: search.group,
+						q: search.q,
+					})}
+					variant="navigation"
+				>
+					See more in progress
+				</Link>
+			)}
+		</div>
 	);
 }
