@@ -1,10 +1,8 @@
 import { OrgIdParamSchema } from "@tedix/api-contract/schemas/common";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import { z } from "zod";
+import { WorkItemIdOrPrefixSchema } from "@tedix/api-contract/schemas/work-item-id";
 import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { enforceContextParams } from "./handler-context-params";
-
-const workItemIdSchema = z.uuid();
 
 export function mapRpcToolParams(
 	input: Record<string, unknown>,
@@ -32,14 +30,14 @@ export function mapRpcToolParams(
 	if (
 		transport === "rpc" &&
 		endpoint === "workItems/listEvents" &&
-		!workItemIdSchema.safeParse(params.id).success
+		!WorkItemIdOrPrefixSchema.safeParse(params.id).success
 	) {
 		return {
 			status: 400,
 			data: {
 				code: "BAD_REQUEST",
 				error:
-					"Pass the full Work Item UUID in the id field to list its events.",
+					"Pass the Work Item UUID or an unambiguous prefix of at least 8 hex characters in the id field.",
 				retryable: false,
 			},
 		};

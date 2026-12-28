@@ -215,12 +215,12 @@ it("resolves an exact tedi slug beyond the first page in the served app organiza
 	expect(result.data).not.toHaveProperty("slug");
 });
 
-it("keeps Work event reads without a valid id off the API binding", async () => {
+it("passes Work prefixes through to the API while rejecting missing or short ids", async () => {
 	const apiFetch = vi.fn(() => Response.json({ json: { events: [] } }));
 	const context = ctx({ endpoint: "workItems/listEvents" }, apiFetch);
 	const handler = new ToolHandler();
 
-	for (const args of [{}, { id: "e6b2feb1" }]) {
+	for (const args of [{}, { id: "e6b2feb" }]) {
 		expect(await handler.execute(args, context)).toMatchObject({
 			status: 400,
 			data: {
@@ -231,6 +231,32 @@ it("keeps Work event reads without a valid id off the API binding", async () => 
 		});
 	}
 	expect(apiFetch).not.toHaveBeenCalled();
+	expect(await handler.execute({ id: "e6b2feb1" }, context)).toMatchObject({
+		status: 200,
+	});
+	expect(apiFetch).toHaveBeenCalledOnce();
+});
+
+it("adds paging guidance to invalid comment reads and preserves access refusals", async () => {
+	const handler = new ToolHandler();
+	const context = ctx({ endpoint: "workItems/listComments" }, async () =>
+		Response.json(
+			{ json: { code: "BAD_REQUEST", message: "Invalid limit" } },
+			{ status: 400 },
+		),
+	);
+	const result = await handler.execute({ id: "e6b2feb1", limit: 100 }, context);
+	const text = handler.buildTextContent(result, context);
+	expect(text).toContain("Invalid limit");
+	expect(text).toContain("commentsNextCursor");
+	const denied = { code: "FORBIDDEN", message: "Access denied" };
+	const restricted = ctx({ endpoint: "workItems/listComments" }, async () =>
+		Response.json({ json: denied }, { status: 403 }),
+	);
+	expect(await handler.execute({ id: "e6b2feb1" }, restricted)).toMatchObject({
+		status: 403,
+		data: denied,
+	});
 });
 
 it("uses the selected organization for member lists and keeps invalid targets off the API binding", async () => {

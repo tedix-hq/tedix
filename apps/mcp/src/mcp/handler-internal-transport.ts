@@ -17,27 +17,53 @@ const log = createMcpLogger("mcp.tool_handler");
 
 const MAX_ACCEPTED_FIELDS = 40;
 
+const readInputHints = new Map([
+	[
+		"workItems/listComments",
+		"Pass the Work Item UUID or unique prefix (at least 8 hex characters) in id. Use limit 1–20 and order newest or oldest. For the next page, pass commentsNextCursor as cursor with the same order.",
+	],
+	[
+		"workItems/listEvents",
+		"Pass the Work Item UUID or unique prefix (at least 8 hex characters) in id. Use limit 1–200. Pass nextSequence as afterSequence for oldest_first or beforeSequence for newest_first.",
+	],
+	[
+		"apps/get",
+		"Pass the app UUID in appId. If you have a slug, use get_app_by_slug with slug.",
+	],
+	[
+		"catalog/getBySlug",
+		"Pass the catalog app's slug from list_catalog_apps in slug.",
+	],
+	[
+		"osWorkspaces/workspaces/get",
+		"Pass the workspace UUID from list_os_workspaces in workspaceId.",
+	],
+]);
+
 /** The API names an unknown argument; the tool's schema knows the right ones. */
-function nameAcceptedFields(
+function explainInputError(
+	endpoint: string,
 	data: unknown,
 	schema: Record<string, unknown> | undefined,
 ): unknown {
+	if (!isRecord(data) || typeof data.message !== "string") return data;
+	const hint =
+		data.code === "BAD_REQUEST" ? readInputHints.get(endpoint) : undefined;
+	let message = data.message;
 	if (
-		!isRecord(data) ||
-		typeof data.message !== "string" ||
-		!data.message.includes("(root): Unrecognized key") ||
-		!isRecord(schema?.properties)
-	)
-		return data;
-	const names = Object.keys(schema.properties).filter(
-		(name) => !name.startsWith("_"),
-	);
-	if (names.length === 0) return data;
-	const shown = names.slice(0, MAX_ACCEPTED_FIELDS).join(", ");
-	return {
-		...data,
-		message: `${data.message}. This tool accepts: ${shown}${names.length > MAX_ACCEPTED_FIELDS ? ", …" : ""}`,
-	};
+		message.includes("(root): Unrecognized key") &&
+		isRecord(schema?.properties)
+	) {
+		const names = Object.keys(schema.properties).filter(
+			(name) => !name.startsWith("_"),
+		);
+		if (names.length) {
+			const shown = names.slice(0, MAX_ACCEPTED_FIELDS).join(", ");
+			message += `. This tool accepts: ${shown}${names.length > MAX_ACCEPTED_FIELDS ? ", …" : ""}`;
+		}
+	}
+	if (hint) message += `\n${hint}`;
+	return message === data.message ? data : { ...data, message };
 }
 
 export async function executeInternalTransport(
@@ -193,7 +219,8 @@ export async function executeInternalTransport(
 			const extracted = getByPath(data, responsePath);
 			if (extracted !== undefined) data = extracted;
 		}
-		if (status === 400) data = nameAcceptedFields(data, ctx.toolInputSchema);
+		if (status === 400)
+			data = explainInputError(endpoint, data, ctx.toolInputSchema);
 		if (status < 400) {
 			if (homeRead.compact || homeRead.projection === "title")
 				data = projectHomeRead(homeRead.projection, data, input);

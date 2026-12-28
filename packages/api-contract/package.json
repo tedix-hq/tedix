@@ -681,6 +681,7 @@
 		"./schemas/local-executor": "./src/schemas/local-executor.ts",
 		"./schemas/work-item-verification": "./src/schemas/work-item-verification.ts",
 		"./schemas/work-item-record": "./src/schemas/work-item-record.ts",
+		"./schemas/work-item-id": "./src/schemas/work-item-id.ts",
 		"./schemas/work-item-comments": "./src/schemas/work-item-comments.ts",
 		"./schemas/work-item-marketing": "./src/schemas/work-item-marketing.ts",
 		"./schemas/work-item-input": "./src/schemas/work-item-input.ts",
