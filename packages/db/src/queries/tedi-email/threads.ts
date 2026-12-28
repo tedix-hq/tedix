@@ -86,27 +86,27 @@ export async function listTediEmailThreads(
 		.limit(limit + 1);
 
 	const page = rows.slice(0, limit);
-	const latestMessage = alias(tediEmailMessages, "latest");
+	const candidate = alias(tediEmailMessages, "candidate");
+	// Rank each thread's messages once. A subquery per message re-read its whole
+	// thread, so one long thread made the inbox take two seconds.
 	const latest = page.length
 		? await db
 				.select()
 				.from(tediEmailMessages)
 				.where(
-					and(
-						eq(tediEmailMessages.organizationId, input.organizationId),
-						eq(tediEmailMessages.tediId, input.tediId),
-						anyIds(
-							tediEmailMessages.threadId,
-							page.map((thread) => thread.id),
-						),
-						sql`${tediEmailMessages.id} = (
-							SELECT latest.id FROM tedi_email_messages latest
-							WHERE latest.thread_id = ${tediEmailMessages.threadId}
-							  AND latest.organization_id = ${tediEmailMessages.organizationId}
-							  AND latest.tedi_id = ${tediEmailMessages.tediId}
-								ORDER BY ${newestEmailMessageOrder(latestMessage)} LIMIT 1
-						)`,
-					),
+					sql`${tediEmailMessages.id} IN (
+						SELECT DISTINCT ON (candidate.thread_id) candidate.id
+						FROM tedi_email_messages candidate
+						WHERE ${and(
+							eq(candidate.organizationId, input.organizationId),
+							eq(candidate.tediId, input.tediId),
+							anyIds(
+								candidate.threadId,
+								page.map((thread) => thread.id),
+							),
+						)}
+						ORDER BY candidate.thread_id, ${newestEmailMessageOrder(candidate)}
+					)`,
 				)
 		: [];
 	const messages = await attachMessages(db, latest);
