@@ -372,8 +372,10 @@ For steps without an account, choose **Try on this Mac**.
   after two hours.
 - The script refuses any Mac it did not create. Do not work around that, and
   do not use it to see the host's own screen.
-- Do not sign in or accept permissions there. If a check needs that, say so in
-  its result and name who can do the step.
+- You may sign in there as one of the two test accounts, within the
+  [limits for test sign-ins](../../docs/public/live-checks.md#limits-for-test-sign-ins),
+  and answer what macOS asks about the Tedix app. Never sign in as a real
+  person or to an Apple Account.
 - The image has its own security settings, so it does not show how macOS
   treats a downloaded app on a normal Mac.
 
