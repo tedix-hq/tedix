@@ -31,6 +31,8 @@ interface AvailableConnection {
   connectionScope: "personal" | "organization"; hybrid: boolean;
   connectionInstanceId?: string; connectedForYou: boolean | null;
   grantedScopes?: string[];
+  /** Permissions the connected account was not given. Reads that need them fail until the person reconnects. */
+  missingAccess?: string[];
   /** Recorded tool capabilities; empty means unknown. These do not grant authority. */
   access: Array<{ label: string; riskTier: string }>;
 }
@@ -55,7 +57,7 @@ interface Resources {
   /** Read up to 8192 bytes. For a folder, use a listed fileId. For a linked file, omit fileId. Pass file.version if set, contentMimeType for an export and nextByteOffset to continue. */
   readDriveFile(input: { resourceId: string; fileId?: string; byteOffset?: number; byteLimit?: number; expectedVersion?: string; exportMimeType?: string }): Promise<{ resourceId: string; file: DriveFile; contentMimeType: string; encoding: "base64"; data: string; byteOffset: number; byteLength: number; nextByteOffset: number | null }>;
   /**
-   * Show the person a "Connect <service>" card for a source whose connectedForYou is false. Never needs approval; changes nothing.
+   * Show the person a "Connect <service>" card for a source whose connectedForYou is false, or a connected account with missingAccess the task needs. Never needs approval; changes nothing.
    * reason: one short sentence on what the account is needed for, shown on the card.
    * requested: false means no card was shown; message says why.
    */

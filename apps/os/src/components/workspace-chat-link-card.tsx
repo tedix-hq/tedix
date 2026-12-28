@@ -2,9 +2,11 @@ import { Plugs } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
+import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { Link } from "@/components/kumo/link";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
@@ -108,6 +110,22 @@ export function ConnectionLinkCard({
 						{connection.connectedForYou !== true ? (
 							<Text role="caption" tone="secondary">
 								Connect this account first
+							</Text>
+						) : connection.missingAccess?.length ? (
+							<Text role="caption" tone="secondary">
+								Missing permissions: {connection.missingAccess.join(", ")}.{" "}
+								<Link
+									href={buildConnectionSetupUrl({
+										providerId: connection.providerId,
+										scope:
+											connection.connectionScope === "personal"
+												? "user"
+												: "tenant",
+										connectionInstanceId: connection.connectionInstanceId,
+									})}
+								>
+									Reconnect
+								</Link>
 							</Text>
 						) : null}
 					</div>

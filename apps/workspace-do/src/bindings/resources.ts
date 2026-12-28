@@ -1,6 +1,7 @@
 import { CallNotApplied } from "../call-failure";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import type { WorkspaceChatDriveInput } from "@tedix/api-contract/schemas/os-workspace-resources";
+import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 import type { BindingDeps } from "../bindings";
 import { fileActionWrite } from "../file-actions";
 import { ACCOUNTS_UNAVAILABLE } from "../prompt";
@@ -8,6 +9,18 @@ import { bindingCommon, fileActionFor } from "./common";
 
 /** The longest reason shown on a "Connect" card. */
 export const CONNECTION_REASON_MAX_CHARS = 240;
+
+/** Signing in again to the exact account that lacks a permission. */
+function reconnectFor(account?: AvailableWorkspaceConnection) {
+	return account
+		? {
+				reconnect: true as const,
+				...(account.connectionInstanceId
+					? { connectionInstanceId: account.connectionInstanceId }
+					: {}),
+			}
+		: {};
+}
 
 export function buildResourcesBinding(deps: BindingDeps) {
 	const common = bindingCommon(deps);
@@ -118,24 +131,26 @@ export function buildResourcesBinding(deps: BindingDeps) {
 				const choices = (await deps.availableConnections()).filter(
 					(choice) => choice.providerId === input.providerId,
 				);
-				const connection = choices.find(
+				const first = choices.find(
 					(choice) =>
-						choice.providerId === input.providerId &&
-						(!input.connectionScope ||
-							choice.connectionScope === input.connectionScope),
+						!input.connectionScope ||
+						choice.connectionScope === input.connectionScope,
 				);
+				const connected = choices.filter(
+					(choice) =>
+						choice.connectionScope === first?.connectionScope &&
+						choice.connectedForYou,
+				);
+				// Every connected account lacks a permission: signing in again adds it.
+				const limited = connected.every((choice) => choice.missingAccess)
+					? connected[0]
+					: undefined;
+				const connection = limited ?? first;
 				if (!connection)
 					throw new CallNotApplied(
 						"This provider or connection scope is unavailable",
 					);
-				if (
-					choices.some(
-						(choice) =>
-							choice.providerId === connection.providerId &&
-							choice.connectionScope === connection.connectionScope &&
-							choice.connectedForYou,
-					)
-				)
+				if (connected.length && !limited)
 					return {
 						requested: false,
 						message:
@@ -147,6 +162,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 					providerId: connection.providerId,
 					service: connection.service,
 					connectionScope: connection.connectionScope,
+					...reconnectFor(limited),
 					...(typeof input.reason === "string"
 						? {
 								reason: input.reason
@@ -173,7 +189,17 @@ export function buildResourcesBinding(deps: BindingDeps) {
 					requested: false as const,
 					message: `${resource.name} needs no account, so there is nothing to connect.`,
 				};
-			if (resource.connectedForYou)
+			const limited = resource.connectedForYou
+				? (await deps.availableConnections?.())?.find(
+						(choice) =>
+							choice.providerId === resource.providerId &&
+							choice.connectionScope === resource.connectionScope &&
+							(choice.connectionInstanceId ?? null) ===
+								resource.connectionInstanceId &&
+							choice.missingAccess,
+					)
+				: undefined;
+			if (resource.connectedForYou && !limited)
 				return {
 					requested: false as const,
 					message: `The ${resource.service} account for ${resource.name} is already connected.`,
@@ -192,6 +218,7 @@ export function buildResourcesBinding(deps: BindingDeps) {
 				providerId: resource.providerId,
 				service: resource.service,
 				connectionScope: resource.connectionScope,
+				...reconnectFor(limited),
 				...(reason ? { reason } : {}),
 			});
 			return {

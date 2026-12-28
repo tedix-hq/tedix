@@ -1,5 +1,6 @@
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { missingCapabilities } from "@tedix/api-contract/utils/connection-capabilities";
 import {
 	WorkspaceConnectionDiscoveryInputSchema,
 	type AvailableWorkspaceConnection,
@@ -56,41 +57,49 @@ export async function discoverWorkspaceConnections(
 	return Promise.all(
 		inventories
 			.flatMap((inventory) => inventory.rows)
-			.map(async (row) => ({
-				// An organization account is the same for every member, so its id
-				// must be too; only a personal account belongs to one person.
-				id: await sha256Hex(
-					JSON.stringify([
-						context.organizationId,
-						row.scope === "user" ? context.user?.sub : null,
-						row.provider.appId,
-						row.scope,
-						row.connectionInstanceId ?? "default",
-					]),
-				),
-				providerId: row.provider.appId,
-				service: row.provider.name,
-				label: row.instanceLabel ?? row.provider.name,
-				connectionScope:
-					row.scope === "user"
-						? ("personal" as const)
-						: ("organization" as const),
-				hybrid:
-					row.provider.supportedScopes.includes("user") &&
-					row.provider.supportedScopes.includes("tenant"),
-				...(row.connectionInstanceId
-					? { connectionInstanceId: row.connectionInstanceId }
-					: {}),
-				connectedForYou: ["unknown", "restricted"].includes(row.accountState)
-					? null
-					: row.accountState === "present" &&
-						row.connection?.status === "connected",
-				grantedScopes: row.connection?.scopes ?? [],
-				access: (row.toolCapabilities ?? []).map(({ label, riskTier }) => ({
-					label,
-					riskTier,
-				})),
-			})),
+			.map(async (row) => {
+				const connected =
+					row.accountState === "present" &&
+					row.connection?.status === "connected";
+				const missing = connected
+					? missingCapabilities(row.capabilities).map(({ label }) => label)
+					: [];
+				return {
+					// An organization account is the same for every member, so its id
+					// must be too; only a personal account belongs to one person.
+					id: await sha256Hex(
+						JSON.stringify([
+							context.organizationId,
+							row.scope === "user" ? context.user?.sub : null,
+							row.provider.appId,
+							row.scope,
+							row.connectionInstanceId ?? "default",
+						]),
+					),
+					providerId: row.provider.appId,
+					service: row.provider.name,
+					label: row.instanceLabel ?? row.provider.name,
+					connectionScope:
+						row.scope === "user"
+							? ("personal" as const)
+							: ("organization" as const),
+					hybrid:
+						row.provider.supportedScopes.includes("user") &&
+						row.provider.supportedScopes.includes("tenant"),
+					...(row.connectionInstanceId
+						? { connectionInstanceId: row.connectionInstanceId }
+						: {}),
+					connectedForYou: ["unknown", "restricted"].includes(row.accountState)
+						? null
+						: connected,
+					...(missing.length ? { missingAccess: missing } : {}),
+					grantedScopes: row.connection?.scopes ?? [],
+					access: (row.toolCapabilities ?? []).map(({ label, riskTier }) => ({
+						label,
+						riskTier,
+					})),
+				};
+			}),
 	);
 }
 

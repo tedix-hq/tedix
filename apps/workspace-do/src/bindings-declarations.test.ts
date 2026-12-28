@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
+import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 import { buildWorkspaceBindings, type BindingDeps } from "./bindings";
 import { workspaceTedi, type TediGuestService } from "./tedi";
 import type { buildAppsBinding } from "./bindings/apps";
@@ -196,16 +197,18 @@ test("Connect cards are only offered in chat for sources that need an account", 
 });
 
 test("connection proposals validate the whole selection before showing a card", async () => {
-	const choices = ["mail", "calendar"].map((id) => ({
-		id,
-		providerId: id,
-		service: id,
-		label: id,
-		connectionScope: "personal" as const,
-		hybrid: true,
-		connectedForYou: true,
-		access: [],
-	}));
+	const choices: AvailableWorkspaceConnection[] = ["mail", "calendar"].map(
+		(id) => ({
+			id,
+			providerId: id,
+			service: id,
+			label: id,
+			connectionScope: "personal" as const,
+			hybrid: true,
+			connectedForYou: true,
+			access: [],
+		}),
+	);
 	const requestLink = mock<NonNullable<BindingDeps["requestLink"]>>();
 	const requestConnection =
 		mock<NonNullable<BindingDeps["requestConnection"]>>();
@@ -239,6 +242,15 @@ test("connection proposals validate the whole selection before showing a card", 
 			resourceId: "provider:new",
 			providerId: "new-service",
 		}),
+	);
+	expect(
+		(await resources.requestConnection({ providerId: "mail" })).requested,
+	).toBe(false);
+	// Connected, but the person left a permission out: they can sign in again.
+	choices[0]!.missingAccess = ["Mail"];
+	await resources.requestConnection({ providerId: "mail" });
+	expect(requestConnection).toHaveBeenLastCalledWith(
+		expect.objectContaining({ providerId: "mail", reconnect: true }),
 	);
 });
 

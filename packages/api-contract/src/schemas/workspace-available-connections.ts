@@ -11,6 +11,8 @@ export const AvailableWorkspaceConnectionSchema = z.object({
 	connectionInstanceId: z.string().optional(),
 	connectedForYou: z.boolean().nullable(),
 	grantedScopes: z.array(z.string()).optional(),
+	/** Permissions a connected account was not given, by name; absent when none are known to be missing. */
+	missingAccess: z.array(z.string()).optional(),
 	/** Configured tool capabilities, not permission to execute them. */
 	access: z.array(z.object({ label: z.string(), riskTier: z.string() })),
 });
