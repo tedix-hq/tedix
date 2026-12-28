@@ -58,12 +58,13 @@ const HOME_CHILD_TREE_NODE_KEYS = [
 ];
 
 function pick(source: unknown, keys: string[]): Record<string, unknown> {
-	if (!isRecord(source)) return {};
-	return Object.fromEntries(
-		keys
-			.filter((key) => source[key] !== undefined)
-			.map((key) => [key, source[key]]),
-	);
+	const result: Record<string, unknown> = {};
+	if (!isRecord(source)) return result;
+	for (const key of keys) {
+		const value = source[key];
+		if (value !== undefined) result[key] = value;
+	}
+	return result;
 }
 function clip(value: unknown, max: number): unknown {
 	return typeof value === "string" && value.length > max
