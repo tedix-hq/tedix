@@ -34,6 +34,7 @@ import { osDirectReadApi } from "@/lib/api";
 import { useCanManageApps } from "@/lib/app-permissions";
 import { errorMessage } from "@/lib/orpc-error";
 import {
+	appAccountFact,
 	appConnectionRows,
 	LifecycleExplanation,
 	LifecycleFact,
@@ -77,14 +78,6 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 		app,
 		personalConnections.data?.rows ?? [],
 	);
-	const connectedOrg = orgRows.some(
-		(row) =>
-			row.accountState === "present" && row.connection?.status === "connected",
-	);
-	const connectedPersonal = personalRows.some(
-		(row) =>
-			row.accountState === "present" && row.connection?.status === "connected",
-	);
 	const governance = eligibility.data?.find((entry) => entry.appId === app.id);
 	const providerQuery =
 		app.metadata?.mcpConfig?.aggregateApps?.[0]?.slug ?? app.slug;
@@ -117,20 +110,12 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 		}
 	};
 
-	const connectionValue =
+	const account: ReturnType<typeof appAccountFact> =
 		organizationConnections.isPending || personalConnections.isPending
-			? "Checking accounts"
+			? { value: "Checking accounts" }
 			: organizationConnections.isError || personalConnections.isError
-				? "Account state unavailable"
-				: connectedOrg
-					? connectedPersonal
-						? "Organization and personal accounts connected"
-						: "Organization account connected"
-					: connectedPersonal
-						? "Personal account connected"
-						: orgRows.length + personalRows.length > 0
-							? "Connection needs attention"
-							: "No account requirement discovered";
+				? { value: "Account state unavailable" }
+				: appAccountFact(orgRows, personalRows);
 	const isGateway = membership.data?.gateway?.id === app.id;
 	const gatewayValue = membership.isPending
 		? "Checking membership"
@@ -143,7 +128,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 					: "Not in unified gateway";
 	// Readiness covers required connections, so a "ready" badge cannot read as
 	// met while the account state above says the connection needs attention.
-	const accountNeedsSetup = connectionValue === "Connection needs attention";
+	const accountNeedsSetup = Boolean(account.hint);
 	const governanceValue = eligibility.isPending
 		? "Checking readiness"
 		: eligibility.isError
@@ -186,12 +171,8 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 						/>
 						<LifecycleFact
 							label="Account"
-							value={connectionValue}
-							hint={
-								connectionValue === "Connection needs attention"
-									? "Reconnect the account in Connections."
-									: null
-							}
+							value={account.value}
+							hint={account.hint}
 							className="border-kumo-hairline border-t md:border-t-0"
 						/>
 						<LifecycleFact

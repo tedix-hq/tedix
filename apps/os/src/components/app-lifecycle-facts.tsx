@@ -3,6 +3,7 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import type { ReactNode } from "react";
 import { cn } from "@/components/kumo/cn";
 import { Text } from "@/components/kumo/text";
+import { missingPermissions } from "@/components/account-list-model";
 
 export function appConnectionRows(
 	app: Pick<App, "id" | "slug" | "metadata">,
@@ -21,6 +22,39 @@ export function appConnectionRows(
 				aggregateSlugs.has(reference.appSlug.trim().toLowerCase()),
 		),
 	);
+}
+
+/** The app page's Account line. A hint means someone has to act. */
+export function appAccountFact(
+	organization: readonly ConnectionInventoryRow[],
+	personal: readonly ConnectionInventoryRow[],
+): { value: string; hint?: string } {
+	const connected = (rows: readonly ConnectionInventoryRow[]) =>
+		rows.filter(
+			(row) =>
+				row.accountState === "present" &&
+				row.connection?.status === "connected",
+		);
+	const complete = (rows: readonly ConnectionInventoryRow[]) =>
+		connected(rows).some((row) => !missingPermissions(row).length);
+	if (complete(organization))
+		return {
+			value: complete(personal)
+				? "Organization and personal accounts connected"
+				: "Organization account connected",
+		};
+	if (complete(personal)) return { value: "Personal account connected" };
+	if (connected([...organization, ...personal]).length)
+		return {
+			value: "Connected · Limited access",
+			hint: "Some permissions were left out. Reconnect the account in Connections and allow them.",
+		};
+	if (organization.length + personal.length)
+		return {
+			value: "Connection needs attention",
+			hint: "Reconnect the account in Connections.",
+		};
+	return { value: "No account requirement discovered" };
 }
 
 export function LifecycleFact({

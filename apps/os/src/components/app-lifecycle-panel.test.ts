@@ -1,5 +1,6 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { expect, it } from "vite-plus/test";
+import { appAccountFact } from "./app-lifecycle-facts";
 import { appConnectionRows } from "./app-lifecycle-panel";
 
 it("keeps direct and aggregate account references through the panel export", () => {
@@ -27,4 +28,19 @@ it("keeps direct and aggregate account references through the panel export", () 
 	expect(
 		appConnectionRows(app, [directId, unrelated, aggregate, directSlug]),
 	).toEqual([directId, aggregate, directSlug]);
+});
+
+it("does not call an account without a needed permission connected", () => {
+	const account = (state: "connected" | "not_configured") =>
+		({
+			accountState: "present",
+			connection: { status: "connected" },
+			capabilities: [{ verified: true, state }],
+		}) as ConnectionInventoryRow;
+
+	expect(appAccountFact([], [account("not_configured")])).toMatchObject({
+		value: "Connected · Limited access",
+		hint: expect.stringContaining("permissions"),
+	});
+	expect(appAccountFact([], [account("connected")]).hint).toBeUndefined();
 });
