@@ -844,6 +844,11 @@ The command prints:
   `failedReads` and look at the screenshot.
 - `screenshot`: the path of `link.png`, with the account's address covered.
 - `blockedCalls`: what the page tried to do that was not a read.
+- `load`: how the page loaded on a first visit, with nothing cached: how many
+  code and style files it fetched (`codeFiles`), their compressed size
+  (`codeCompressedBytes`), when the last one arrived (`lastCodeFileMs`), and
+  when the page first and last painted its main content (`firstPaintMs`,
+  `largestPaintMs`).
 
 The check only reads. It blocks every call that the API does not mark as a
 read, and all live connections. Chat history, shared editing and apps that

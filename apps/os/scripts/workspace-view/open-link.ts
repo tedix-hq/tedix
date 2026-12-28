@@ -52,6 +52,40 @@ export function onlyReads(method: string, url: URL, link: URL) {
 }
 
 /**
+ * How the page loaded, read from the browser's own timing records: the code
+ * and style files it fetched, their compressed size, and when the page first
+ * and last painted its main content. Runs inside the page.
+ */
+function readPageLoad() {
+	const code = (
+		performance.getEntriesByType("resource") as PerformanceResourceTiming[]
+	).filter((entry) => /\.(js|css)(\?|$)/.test(entry.name));
+	const paints = (type: string) =>
+		new Promise<number | undefined>((resolve) => {
+			new PerformanceObserver((list, observer) => {
+				observer.disconnect();
+				resolve(Math.round(list.getEntries().at(-1)!.startTime));
+			}).observe({ type, buffered: true });
+			setTimeout(() => resolve(undefined), 500);
+		});
+	return Promise.all([
+		paints("paint"),
+		paints("largest-contentful-paint"),
+	]).then(([firstPaintMs, largestPaintMs]) => ({
+		codeFiles: code.length,
+		codeCompressedBytes: code.reduce(
+			(sum, entry) => sum + entry.encodedBodySize,
+			0,
+		),
+		lastCodeFileMs: Math.round(
+			Math.max(0, ...code.map((entry) => entry.responseEnd)),
+		),
+		firstPaintMs,
+		largestPaintMs,
+	}));
+}
+
+/**
  * Opens one link in the signed-in test browser and reports where it ended.
  * The browser blocks every request that could change something, and live
  * connections, which can carry changes too.
@@ -67,8 +101,12 @@ export async function checkSignedInLink(
 	const session = await readBrowserSession(page, link.origin);
 	if (!session.authenticated)
 		throw new Error("The browser was not signed in on the OS host.");
-	// Leave the page sign-in ended on, so only the link's own requests count.
+	// Leave the page sign-in ended on, so only the link's own requests count,
+	// and drop the files sign-in cached, so the link loads as on a first visit.
 	await page.goto("about:blank");
+	const devtools = await page.context().newCDPSession(page);
+	await devtools.send("Network.clearBrowserCache");
+	await devtools.detach();
 
 	const blocked = new Set<string>();
 	const failedReads = new Set<string>();
@@ -124,6 +162,7 @@ export async function checkSignedInLink(
 	}
 	if (!document) throw new Error("The link returned no page.");
 
+	const load = await page.evaluate(readPageLoad).catch(() => undefined);
 	const screenshot = join(screenshotDir, "link.png");
 	const email = session.user?.email;
 	await page.screenshot({
@@ -141,6 +180,7 @@ export async function checkSignedInLink(
 		readOnly: true,
 		blockedCalls: [...blocked],
 		failedReads: [...failedReads],
+		load,
 		screenshot,
 	};
 }
