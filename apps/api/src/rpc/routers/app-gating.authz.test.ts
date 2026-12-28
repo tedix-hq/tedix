@@ -6,48 +6,10 @@ import { bindTestContexts } from "../test-context";
 import { appGatingContractRouter } from "./app-gating";
 
 const ORGANIZATION_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
-const APP_ID = "53146845-24c0-4e89-b681-9309a98156a3";
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	organizationId: ORGANIZATION_ID,
 	url: "https://api.tedix.test/rpc/app-gating",
-});
-
-it("reads eligibility through the request's Postgres client", async () => {
-	const { db, engine, close } = await createMigratedPostgres();
-	try {
-		await engine.exec(`
-				INSERT INTO organizations (id, name, slug)
-				VALUES ('${ORGANIZATION_ID}', 'Organization', 'test-org');
-				INSERT INTO apps (id, organization_id, name, slug)
-				VALUES ('${APP_ID}', '${ORGANIZATION_ID}', 'App', 'fixture-app');
-				INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, enabled, review_state)
-				VALUES
-					('live', 'fixture', 'Live', '${APP_ID}', 'live_tool', true, 'live'),
-					('disabled', 'fixture', 'Disabled', '${APP_ID}', 'disabled_tool', false, 'live'),
-					('pending', 'fixture', 'Pending', '${APP_ID}', 'unapproved_tool', true, 'pending');
-			`);
-		const client = createRouterClient(appGatingContractRouter, {
-			context: userContext({
-				permissions: ["apps:read"],
-				db,
-				env: {
-					CORE_STORE: "postgres",
-					DB: {
-						prepare() {
-							throw new Error("Use the request client, not env.DB");
-						},
-					},
-				} as CloudflareEnv,
-			}),
-		});
-		await expect(client.eligibility({ appId: APP_ID })).resolves.toMatchObject({
-			eligible: true,
-			availableTools: ["live_tool"],
-		});
-	} finally {
-		await close();
-	}
 });
 
 it("returns runtime tools only for a tedi in the caller's organization", async () => {
@@ -104,7 +66,7 @@ describe("app-gating authorization-plane composition", () => {
 			context: userContext({ permissions: [] }),
 		});
 
-		await expect(client.eligibility({ appId: APP_ID })).rejects.toMatchObject({
+		await expect(client.installedEligibility({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 	});

@@ -54,27 +54,6 @@ export async function getInstalledToolIdsForOrg(
 // =============================================================================
 
 /**
- * Fetch gating metadata for a single app of the organization. Another
- * organization's app reads as missing.
- */
-export async function getAppGatingMetadata(
-	db: DbQueryClient,
-	params: { appId: string; organizationId: string },
-) {
-	return db
-		.select({ gatingMetadata: apps.gatingMetadata })
-		.from(apps)
-		.where(
-			and(
-				eq(apps.id, params.appId),
-				eq(apps.organizationId, params.organizationId),
-			),
-		)
-		.limit(1)
-		.then((rows) => rows[0] ?? null);
-}
-
-/**
  * Fetch enabled tool IDs for an app. The caller has already resolved the app
  * within its organization.
  */

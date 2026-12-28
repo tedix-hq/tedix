@@ -127,13 +127,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		retired: true,
 		scope: "mcp:apps.write",
 	},
-	"appGating/eligibility": {
-		hidden: true,
-		retired: true,
-		tool: "check_app_eligibility",
-		renameFrom: "eligibility_app_gating",
-		scope: "mcp:apps.read",
-	},
 	"appGating/installedEligibility": {
 		hidden: true,
 		retired: true,
@@ -144,11 +137,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"appGating/runtimeTools": {
 		tool: "list_eligible_runtime_tools",
 		renameFrom: "runtime_tools",
-		scope: "mcp:apps.read",
-	},
-	"appGating/installCheck": {
-		hidden: true,
-		retired: true,
 		scope: "mcp:apps.read",
 	},
 	"appSecrets/list": { scope: "mcp:apps.read" },

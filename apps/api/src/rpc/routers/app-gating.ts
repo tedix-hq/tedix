@@ -3,19 +3,13 @@
  * Eligibility checking endpoints for apps and tools.
  *
  * REST Endpoints:
- * GET /app-gating/eligibility/{appId}       - Check single app eligibility
  * GET /app-gating/installed                  - Batch check all installed apps
  * GET /app-gating/runtime-tools/{tediId}     - Get eligible tools for tedi
- * GET /app-gating/install-check/{appId}      - Install-time eligibility check
  */
 
 import { implement } from "@orpc/server";
 import { appGatingContract } from "@tedix/api-contract/contracts/app-gating";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import {
-	checkAppEligibilityById,
-	checkInstallEligibility,
-} from "../../lib/app-gating-by-id";
 import { getEligibilityBadge } from "../../lib/app-gating-evaluation";
 import { checkInstalledAppsEligibility } from "../../lib/app-gating-installed-apps";
 import { getRuntimeTools } from "../../lib/app-gating-runtime-tools";
@@ -43,23 +37,6 @@ function getDescopeGatingEnv(context: BaseContext) {
 // =============================================================================
 // PROCEDURES
 // =============================================================================
-
-const eligibility = readOs.eligibility
-	.use(withOrg)
-	.handler(async ({ input, context }) => {
-		const orgId = context.organizationId;
-		const result = await checkAppEligibilityById(
-			context.db,
-			input.appId,
-			orgId,
-			getDescopeGatingEnv(context),
-			context.user?.sub,
-		);
-		return {
-			...result,
-			badge: getEligibilityBadge(result),
-		};
-	});
 
 const installedEligibility = readOs.installedEligibility
 	.use(withOrg)
@@ -98,30 +75,11 @@ const runtimeToolsProc = readOs.runtimeTools
 		);
 	});
 
-const installCheck = readOs.installCheck
-	.use(withOrg)
-	.handler(async ({ input, context }) => {
-		const orgId = context.organizationId;
-		const result = await checkInstallEligibility(
-			context.db,
-			input.appId,
-			orgId,
-			getDescopeGatingEnv(context),
-			context.user?.sub,
-		);
-		return {
-			...result,
-			badge: getEligibilityBadge(result),
-		};
-	});
-
 // =============================================================================
 // ROUTER EXPORT
 // =============================================================================
 
 export const appGatingContractRouter = gatingOs.router({
-	eligibility,
 	installedEligibility,
 	runtimeTools: runtimeToolsProc,
-	installCheck,
 });

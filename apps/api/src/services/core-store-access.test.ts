@@ -1,5 +1,5 @@
 import { createCoreStore } from "@tedix/db/core-store/client";
-import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { readAuthContextCacheVersion } from "@tedix/db/queries/auth-context-cache";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
@@ -12,8 +12,6 @@ import {
 	requireUnrestrictedModelEgress,
 } from "./unrouted-model-egress";
 import * as residency from "@tedix/db/queries/data-residency";
-import * as gatingQueries from "@tedix/db/queries/app-gating";
-import { checkAppEligibilityById } from "../lib/app-gating-by-id";
 
 vi.mock("@tedix/db/core-store/client", async (original) => ({
 	...(await original<typeof import("@tedix/db/core-store/client")>()),
@@ -49,26 +47,6 @@ it("uses the Postgres store for fleet access, model policy reads and logout inva
 				await readAuthContextCacheVersion(resolveFleetAuthorityDb(env)),
 			).toBe("before");
 			expect(resolveFleetAuthorityDb(env)).toBe(pg.db);
-			const gating = vi
-				.spyOn(gatingQueries, "getAppGatingMetadata")
-				.mockImplementation(async (db) => {
-					expect(await readAuthContextCacheVersion(db)).toBe("before");
-					return { gatingMetadata: null };
-				});
-			const tools = vi
-				.spyOn(gatingQueries, "getEnabledToolIdsForApp")
-				.mockResolvedValue(["example-tool"]);
-			try {
-				await expect(
-					checkAppEligibilityById(coreDb(env), "app-example", "org-example"),
-				).resolves.toMatchObject({
-					eligible: true,
-					availableTools: ["example-tool"],
-				});
-			} finally {
-				gating.mockRestore();
-				tools.mockRestore();
-			}
 			const policy = vi
 				.spyOn(residency, "getOrganizationResidencyPolicy")
 				.mockImplementation(async (db) => {

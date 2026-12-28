@@ -13,38 +13,11 @@ import {
 	EligibilityResultSchema,
 	RuntimeToolInfoSchema,
 } from "../schemas/app-gating";
-import { AppIdParamSchema } from "../schemas/common";
 
 export const appGatingContract = oc
 	.route({ tags: ["app-gating"], prefix: "/app-gating" })
 	.errors(baseErrors)
 	.router({
-		/**
-		 * Check eligibility for a single app
-		 * GET /app-gating/eligibility/{appId}
-		 */
-		eligibility: oc
-			.route({
-				method: "GET",
-				path: "/eligibility/{appId}",
-				summary: "Check app eligibility",
-				description:
-					"Check whether an app's requirements are met by the current org. Returns missing requirements with actionable resolution steps.",
-				mcp: {
-					hidden: true,
-					retired: true,
-					tool: "check_app_eligibility",
-					renameFrom: "eligibility_app_gating",
-					scope: "mcp:apps.read",
-				},
-			})
-			.input(AppIdParamSchema)
-			.output(
-				EligibilityResultSchema.extend({
-					badge: EligibilityBadgeSchema,
-				}),
-			),
-
 		/**
 		 * Batch check eligibility for all installed apps
 		 * GET /app-gating/installed
@@ -94,25 +67,4 @@ export const appGatingContract = oc
 			})
 			.input(z.object({ tediId: z.string() }))
 			.output(z.array(RuntimeToolInfoSchema)),
-
-		/**
-		 * Check install-time eligibility
-		 * GET /app-gating/install-check/{appId}
-		 */
-		installCheck: oc
-			.route({
-				method: "GET",
-				path: "/install-check/{appId}",
-				summary: "Check install eligibility",
-				description:
-					"Install-time eligibility check with setup guidance. Returns whether the app can be installed and what steps are needed.",
-				mcp: { hidden: true, retired: true, scope: "mcp:apps.read" },
-			})
-			.input(AppIdParamSchema)
-			.output(
-				EligibilityResultSchema.extend({
-					installable: z.boolean(),
-					badge: EligibilityBadgeSchema,
-				}),
-			),
 	});
