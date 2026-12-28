@@ -27,6 +27,7 @@ export interface StepRun {
 interface Settings {
 	pendingAppUpdate?: { version: string; reason: string };
 	host?: string;
+	lastOsPage?: string;
 	organization?: string;
 	repo?: string;
 	organizationRepos?: Record<string, string>;

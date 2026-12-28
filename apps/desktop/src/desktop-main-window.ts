@@ -20,7 +20,12 @@ import type { createWindowNavigation } from "./desktop-window-navigation";
 import { osOrigin, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { askingNotifications } from "./mac-notifications";
-import { isOsHost, isOsPage, recoveryPage } from "./navigation";
+import {
+	isOsHost,
+	isOsPage,
+	recoveryPage,
+	reopenableOsPage,
+} from "./navigation";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
 import { setupState } from "./setup-state";
@@ -400,10 +405,25 @@ export function createMainWindow({
 		desktopUserAgent(view.webContents.getUserAgent(), app.getVersion()),
 	);
 	navigation.configureOsNavigation(view.webContents);
+	function rememberPage(url: string, host?: string): void {
+		if (windowState.quitting) return;
+		const lastOsPage = reopenableOsPage(url);
+		if (!lastOsPage && !host) return;
+		const saved = settings();
+		const change = {
+			host: host ?? saved.host,
+			lastOsPage: lastOsPage ?? saved.lastOsPage,
+		};
+		if (change.host !== saved.host || change.lastOsPage !== saved.lastOsPage)
+			saveSettings(change);
+	}
 	view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
 		if (!isMainFrame) return;
 		emailSignIns.opened(url);
-		if (!recoveryReason) lastPage = recoveryPage(url) ?? lastPage;
+		if (!recoveryReason) {
+			lastPage = recoveryPage(url) ?? lastPage;
+			rememberPage(url);
+		}
 		openSetupChecklist(url);
 		taskPageOpened(url);
 	});
@@ -423,9 +443,9 @@ export function createMainWindow({
 		log(`page: ${page?.host}${page?.pathname} (${status})`);
 		// A new page has lost the room made for the update entry.
 		restoreSidebarRoom();
-		// Remembered so the next launch opens the same organization.
-		if (page?.protocol === "https:" && isOsHost(page.host) && status < 400)
-			if (settings().host !== page.host) saveSettings({ host: page.host });
+		// Remember the organization and its page together.
+		if (status < 400 && page?.protocol === "https:" && isOsHost(page.host))
+			rememberPage(url, page.host);
 		void readAppSignIn();
 		if (status < 400) {
 			openSetupChecklist(url);
@@ -441,7 +461,14 @@ export function createMainWindow({
 		view.webContents.once("did-fail-load", hideRestarting);
 		setTimeout(hideRestarting, 20_000);
 	}
-	const start = page && isOsPage(page) ? page : `${osOrigin()}/chat`;
+	const origin = osOrigin();
+	const savedPage = reopenableOsPage(settings().lastOsPage ?? "");
+	const start =
+		page && isOsPage(page)
+			? page
+			: savedPage && URL.parse(savedPage)?.origin === origin
+				? savedPage
+				: `${origin}/chat`;
 	// Any page loaded in the meantime, such as a sign-in, replaces it.
 	view.webContents.on("did-start-navigation", (details) => {
 		if (details.isMainFrame) windowState.osPageOnShow = undefined;

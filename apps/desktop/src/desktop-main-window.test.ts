@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test, vi } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { MessageBoxOptions, WebPreferences } from "electron";
+import type { UpdateClick } from "./cli";
 import type { RunOptions, RunResult } from "./shell";
 
-const savedPage = "https://example.os.tedix.dev/work/items/test-job";
+const orgOrigin = "https://example.os.tedix.dev";
+const savedPage = `${orgOrigin}/work/items/test-job`;
 const noop = () => {};
 class Contents extends EventEmitter {
 	crashed = false;
@@ -54,7 +56,10 @@ const run =
 	mock<
 		(command: string, args: string[], opts?: RunOptions) => Promise<RunResult>
 	>();
-const windowState = { quitting: false };
+const windowState: { quitting: boolean; restoring?: UpdateClick } = {
+	quitting: false,
+};
+let storedSettings: { host?: string; lastOsPage?: string };
 mock.module("electron", () => ({
 	BrowserWindow: TestWindow,
 	WebContentsView: View,
@@ -83,7 +88,7 @@ mock.module("electron", () => ({
 }));
 mock.module("./desktop-window-state", () => ({
 	windowState,
-	osOrigin: () => "https://os.tedix.dev",
+	osOrigin: () => `https://${storedSettings.host ?? "os.tedix.dev"}`,
 }));
 mock.module("./window-bounds", () => ({
 	savedBounds: () => undefined,
@@ -94,8 +99,10 @@ mock.module("./setup-login-recovery", () => ({
 	loginRecoveryState: () => ({}),
 }));
 mock.module("./setup-runtime", () => ({
-	settings: () => ({}),
-	saveSettings: noop,
+	settings: () => storedSettings,
+	saveSettings: (change: typeof storedSettings) => {
+		storedSettings = { ...storedSettings, ...change };
+	},
 }));
 mock.module("./setup-state", () => ({
 	setupState: () => ({ report: "test diagnostics" }),
@@ -121,6 +128,8 @@ beforeEach(() => {
 	vi.useFakeTimers({ now: 1 });
 	prompts.length = 0;
 	windowState.quitting = false;
+	windowState.restoring = undefined;
+	storedSettings = {};
 	for (const spy of [
 		openExternal,
 		writeText,
@@ -139,11 +148,11 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-function openWindow(localPage: WebPreferences = {}) {
+function openWindow(localPage: WebPreferences = {}, cloudWaits = true) {
 	createMainWindow({
 		root: import.meta.dir,
 		localPage,
-		cloudWaits: () => true,
+		cloudWaits: () => cloudWaits,
 		updateDock: noop,
 		clearTrayCount: noop,
 		readAppSignIn: asyncNoop,
@@ -178,7 +187,8 @@ function openWindow(localPage: WebPreferences = {}) {
 	});
 	const [os, ...otherViews] = window.views;
 	const contents = os!.webContents;
-	contents.emit("did-navigate-in-page", {}, savedPage + "?filter=test", true);
+	if (cloudWaits)
+		contents.emit("did-navigate-in-page", {}, savedPage + "?filter=test", true);
 	return { contents, otherViews };
 }
 
@@ -188,6 +198,48 @@ async function choose(label: string) {
 	prompt.answer({ response: prompt.options.buttons!.indexOf(label) });
 	await Promise.resolve();
 }
+
+test("a normal launch reopens the last chat, workspace file or Home", () => {
+	const chat = `${orgOrigin}/chat?conversation=ws%3A00000000-0000-4000-8000-000000000001%3Asoup`;
+	const file = `${orgOrigin}/workspace/00000000-0000-4000-8000-000000000002?workpiece=output%3A00000000-0000-4000-8000-000000000003`;
+	const { contents } = openWindow({}, false);
+	expect(contents.loadURL.mock.calls).toEqual([["https://os.tedix.dev/chat"]]);
+	contents.emit("did-navigate", {}, `${orgOrigin}/chat`, 200);
+	contents.emit(
+		"did-navigate-in-page",
+		{},
+		`${chat}&intent=discard#discard`,
+		true,
+	);
+
+	function reopen(page: string): Contents {
+		windowState.quitting = true;
+		window.emit("closed");
+		windowState.quitting = false;
+		const launch = openWindow({}, false).contents;
+		expect(launch.loadURL.mock.calls).toEqual([[page]]);
+		return launch;
+	}
+
+	const chatWindow = reopen(chat);
+	chatWindow.emit("did-navigate", {}, file, 200);
+	chatWindow.emit(
+		"did-navigate",
+		{},
+		`${orgOrigin}/oauth/desktop#authorize=secret`,
+		200,
+	);
+	chatWindow.emit("did-navigate-in-page", {}, `${orgOrigin}/`, false);
+	chatWindow.emit("did-navigate", {}, `${orgOrigin}/`, 500);
+	const fileWindow = reopen(file);
+	fileWindow.emit("did-navigate-in-page", {}, `${orgOrigin}/`, true);
+	reopen(`${orgOrigin}/`);
+
+	storedSettings.host = "other.os.tedix.dev";
+	reopen("https://other.os.tedix.dev/chat");
+	windowState.restoring = { page: chat, dark: true };
+	reopen(chat);
+});
 
 test("only local overlays receive the preload and both block navigation and popups", () => {
 	const preload = "/app/out/preload.cjs";

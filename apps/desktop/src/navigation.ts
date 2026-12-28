@@ -11,6 +11,41 @@ export function isOsPage(url: string): boolean {
 	return target?.protocol === "https:" && isOsHost(target.host);
 }
 
+/** A main-window destination to keep across launches, without sign-in data. */
+export function reopenableOsPage(url: string): string | undefined {
+	const page = URL.parse(url);
+	if (!page || !isOsPage(url) || page.username || page.password) return;
+	const { pathname, origin } = page;
+	const search = new URLSearchParams();
+	const keys =
+		pathname === "/chat"
+			? ["conversation", "workspace"]
+			: /^\/workspace\/[^/]+\/?$/.test(pathname)
+				? [
+						"conversation",
+						"chatFile",
+						"workpiece",
+						"workpieces",
+						"pane",
+						"view",
+						"focus",
+						"workView",
+						"workProject",
+					]
+				: [];
+	if (
+		!keys.length &&
+		pathname !== "/" &&
+		!/^\/(?:workspaces|work|outputs|account\/settings)(?:\/|$)/.test(pathname)
+	)
+		return;
+	for (const key of keys) {
+		const value = page.searchParams.get(key);
+		if (value) search.set(key, value);
+	}
+	return `${origin}${pathname}${search.size ? `?${search}` : ""}`;
+}
+
 /** The one page the OS view opens as a window of its own: a single chat. */
 export function isChatPopOut(url: string, opener: string): boolean {
 	const target = URL.parse(url);
