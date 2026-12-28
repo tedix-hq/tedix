@@ -17,7 +17,7 @@
 		"test": "bun run test:run",
 		"test:run": "sh -c 'case \"$1\" in src/*) bun test \"$@\" ;; *) bun run test:unit && bun run test:workers \"$@\" ;; esac' --",
 		"test:unit": "bun test ./src && vp test run test/core-store.test.ts test/data-port-tenant.core-store.test.ts",
-		"test:workers": "vp test run --config vitest.workers.config.ts",
+		"test:workers": "sh -c 'if [ \"$#\" -gt 0 ]; then exec vp test run --config vitest.workers.config.ts \"$@\"; fi; pids=; for shard in 1 2 3 4; do vp test run --config vitest.workers.config.ts --shard=$shard/4 & pids=\"$pids $!\"; done; status=0; for pid in $pids; do wait $pid || status=1; done; exit $status' --",
 		"test:ci": "bun run test:run"
 	},
 	"dependencies": {

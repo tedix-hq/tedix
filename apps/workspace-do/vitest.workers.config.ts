@@ -65,7 +65,8 @@ export default defineConfig({
 	],
 	test: {
 		globalSetup: ["../../packages/db/src/test/worker-postgres-global-setup.ts"],
-		// The files share one core database.
+		// The files of one run share one core database. `test:workers` starts
+		// four runs side by side, each with a database of its own.
 		fileParallelism: false,
 		setupFiles: ["./test/storage-fence-setup.ts"],
 		include: ["test/**/*.workerd.test.ts"],

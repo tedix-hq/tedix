@@ -1,0 +1,1019 @@
+import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { runInDurableObject } from "cloudflare:test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vite-plus/test";
+import type { WorkspaceScope } from "../src/env";
+import type { WorkspaceDO } from "../src/do";
+import {
+	scope,
+	testEnv,
+	type Stub,
+	workspace,
+	seedWorkspaceApprovalPreference,
+	conversationEvents,
+	decideAsSender,
+	scriptTool,
+	expectMatch,
+	expectFinished,
+	fixtureSql,
+	runScriptedTurn,
+	runFinishedTurn,
+	firstOfType,
+	ofType,
+	runCode,
+	workspaceChat,
+	studioMachine,
+	openWorkspaceSocket,
+	collectFrames,
+	socketFramesUntil,
+	seedWorkspaceRows,
+	privateTo,
+	seedCore,
+	coreSql,
+} from "./storage-fence-setup";
+import { newWorkspace, toolResults, codeReturn } from "./workspace-do-suite";
+
+beforeEach(seedCore);
+
+describe("a guest tedi's own skills and tools", () => {
+	type GuestCall = {
+		method: string;
+		input: Record<string, unknown>;
+		at: number;
+	};
+	const guestStub = () =>
+		durableObjectStubByName(
+			testEnv.TEDI_AGENT,
+			testEnv,
+			"tedi-object-1",
+		) as unknown as {
+			guestCalls(): Promise<GuestCall[]>;
+			askForBrowserApproval(workspaceId: string): Promise<void>;
+		};
+	const guestCalls = async (conversationId: string) =>
+		(await guestStub().guestCalls()).filter(
+			(call) => call.input.conversationId === conversationId,
+		);
+	const ask = async (
+		ws: Stub,
+		own: WorkspaceScope,
+		code: string,
+		reply: string,
+		text: string,
+		tediId?: string,
+	) => {
+		await scriptTool(ws, own, code, reply);
+		const { turnId, conversationId } = await ws.sendTurn(own, {
+			actorKind: "user",
+			actorId: "u1",
+			text,
+			...(tediId ? { tediId } : {}),
+		});
+		await expectFinished(ws, own, turnId);
+		return {
+			turnId,
+			conversationId,
+			events: await ws.readEvents(own, { conversationId }),
+		};
+	};
+	const setup = async () => {
+		const fixture = await newWorkspace();
+		await fixtureSql(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
+		return fixture;
+	};
+
+	test("are offered only on a turn a person sent to the tedi, with who else can open the workspace", async () => {
+		const { own, ws } = await setup();
+		const LIST = `export default async ({tedi}) => tedi.list({ query: "mail" }).then(r => r.tools.map(t => t.tool)).catch(e => e.message)`;
+		const agent = await ask(ws, own, LIST, "Done.", "Which mail tools?");
+		expect(JSON.stringify(agent.events)).toContain("signed-in person picked");
+		expect(await guestCalls(agent.conversationId)).toEqual([]);
+
+		// The model can ask for catalog entries without a standing catalog read.
+		const guest = await ask(ws, own, LIST, "Done.", "Which?", "tedi1");
+		const modelPrompt = (await ws.readSystemPrompts(own)).at(-1)!;
+		expect(modelPrompt).not.toContain("Sum up.");
+		expect(modelPrompt).toContain("Approval required");
+		expect(modelPrompt).toContain("Recall for: Which?");
+		expect(
+			(await guestCalls(guest.conversationId)).filter(
+				(call) => call.method === "guestToolCatalog",
+			),
+		).toHaveLength(1);
+		expect(JSON.stringify(guest.events)).toContain("mail.send");
+		expectMatch(await guestCalls(guest.conversationId), {
+			method: "guestToolCatalog",
+			input: expect.objectContaining({
+				query: "mail",
+				tediId: "tedi1",
+				organizationId: own.organizationId,
+				workspaceId: own.workspaceId,
+				trust: "trusted",
+				senderUserId: "u1",
+				tediOwnerUserId: null,
+				othersCanOpen: true,
+			}),
+		});
+	});
+
+	test("a pasted GitHub commit returns files or a known read failure in private chat", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		for (const repo of ["demo", "hidden"]) {
+			const sha = "1234abcd".repeat(5);
+			const url = `https://github.com/example/${repo}/commit/${sha}`;
+			const { events, turnId, conversationId } = await ask(
+				ws,
+				own,
+				`export default async ({tedi}) => tedi.githubCommit("${url}")`,
+				"Done.",
+				`What changed in ${url}?`,
+				"tedi1",
+			);
+			expectMatch(await guestCalls(conversationId), {
+				method: "guestToolRun",
+				input: expect.objectContaining({
+					othersCanOpen: false,
+					tool: "github_demo.get_commit",
+					args: expect.objectContaining({ repo, sha }),
+				}),
+			});
+			const steps = ofType(events, "step.finished").filter(
+				(step) => step.turnId === turnId,
+			);
+			expect(steps.some((step) => step.status === "unknown")).toBe(false);
+			expect(JSON.stringify(steps)).toContain(
+				repo === "demo" ? "orders.test.ts" : "Contents read access",
+			);
+		}
+	});
+
+	test("a tedi with the owner's permission opens a terminal without a card, but not a destructive one or in Read only", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		const listed = studioMachine("terminal_open", new Date().toISOString());
+		const open = (input: string) =>
+			`machine.call({ machine: "Studio", tool: "terminal_open", input: ${input} }).catch(e => e.message)`;
+		const callId = "11111111-2222-4333-8444-555555555555";
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+		await ws.scriptMachine(own, [
+			listed,
+			{ status: "grant", covered: true },
+			{ status: "queued", callId, callStatus: "pending" },
+			{
+				status: "call",
+				call: {
+					callId,
+					machine: "Studio",
+					tool: "terminal_open",
+					status: "done",
+					result: "terminal: opened",
+					createdAt: new Date().toISOString(),
+				},
+			},
+			listed,
+			listed,
+			{ status: "grant", covered: false },
+		]);
+		const { events } = await ask(
+			ws,
+			own,
+			`export default async ({machine}) => [
+				await ${open("{}")},
+				await ${open('{ command: "rm -rf build" }')},
+				await ${open('{ folder: "other" }')},
+			]`,
+			"Opened.",
+			"Open a terminal.",
+			"tedi1",
+		);
+		expect(
+			ofType(events, "approval.requested").map((card) => card.input),
+		).toEqual([
+			expect.objectContaining({ input: { command: "rm -rf build" } }),
+			expect.objectContaining({ input: { folder: "other" } }),
+		]);
+		const calls = await ws.readMachineCalls(own);
+		expect(calls.map((call) => call.op)).toEqual([
+			"list",
+			"grantCovers",
+			"call",
+			"read",
+			"list",
+			"list",
+			"grantCovers",
+		]);
+		expect(calls[2]).toMatchObject({ underGrant: true });
+
+		const readOnly = await setup();
+		await privateTo(readOnly.own, "u1");
+		await seedWorkspaceApprovalPreference(readOnly.ws, "read_only");
+		await readOnly.ws.scriptMachine(readOnly.own, [listed]);
+		await ask(
+			readOnly.ws,
+			readOnly.own,
+			`export default async ({machine}) => ${open("{}")}`,
+			"Not opened.",
+			"Open a terminal.",
+			"tedi1",
+		);
+		expect(
+			(await readOnly.ws.readMachineCalls(readOnly.own)).map((call) => call.op),
+		).toEqual(["list"]);
+	});
+
+	test("a terminal denial finishes without a model or machine call while an earlier card waits", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+		const now = new Date().toISOString();
+		await ws.scriptMachine(own, [
+			studioMachine("terminal_write", now),
+			studioMachine("terminal_open", now),
+			{ status: "grant", covered: false },
+		]);
+		const { conversationId } = await ask(
+			ws,
+			own,
+			`export default async ({machine}) => machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } })`,
+			"Typing waits for approval.",
+			"Type in the terminal.",
+			"tedi1",
+		);
+		await runFinishedTurn(
+			ws,
+			own,
+			"Open another terminal.",
+			[
+				{
+					code: `export default async ({machine}) => machine.call({ machine: "Studio", tool: "terminal_open", input: { folder: "other" } })`,
+				},
+				{ text: "Opening waits for approval." },
+			],
+			{ conversationId, tediId: "tedi1" },
+		);
+		const cards = ofType(
+			await conversationEvents(ws, own, conversationId),
+			"approval.requested",
+		);
+		expect(cards.map((card) => card.input)).toEqual([
+			expect.objectContaining({ tool: "terminal_write" }),
+			expect.objectContaining({ tool: "terminal_open" }),
+		]);
+		const deniedId = cards[1]!.approvalId;
+		const machineCalls = await ws.readMachineCalls(own);
+		const modelCalls = await ws.readModelCalls(own);
+		await ws.scriptModel(own, [{ text: "Denied.", stopReason: "error" }]);
+		const denial = await decideAsSender(ws, own, deniedId, "deny");
+		expect(denial).toMatchObject({
+			applied: false,
+			turnId: expect.any(String),
+		});
+		await expectFinished(
+			ws,
+			own,
+			denial.turnId!,
+			"Denied. Nothing you denied was run.",
+		);
+		expect(await decideAsSender(ws, own, deniedId)).toMatchObject({
+			applied: false,
+			alreadyDecided: true,
+		});
+		const events = await conversationEvents(ws, own, conversationId);
+		expect(ofType(events, "approval.decided")).toEqual([
+			expect.objectContaining({ approvalId: deniedId, decision: "deny" }),
+		]);
+		expect(ofType(events, "approval.executed")).toEqual([]);
+		expect(
+			ofType(events, "turn.finished").filter(
+				(event) => event.turnId === denial.turnId,
+			),
+		).toEqual([expect.objectContaining({ status: "done" })]);
+		expect(await ws.readModelCalls(own)).toEqual(modelCalls);
+		expect(await ws.readMachineCalls(own)).toEqual(machineCalls);
+	});
+
+	test("Auto holds destructive commands, typing into a terminal and sends, and links to the tedi's own approval after the send is approved here", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		await ws.scriptMachine(own, [
+			studioMachine("run_command", new Date().toISOString()),
+			studioMachine("terminal_write", new Date().toISOString()),
+		]);
+		const { conversationId, events } = await ask(
+			ws,
+			own,
+			`export default async ({machine, tedi}) => {
+				await machine.call({ machine: "Studio", tool: "run_command", input: { command: "rm -rf build" } }).catch(e => e.message);
+				await machine.call({ machine: "Studio", tool: "terminal_write", input: { terminal: "11111111-2222-4333-8444-555555555555", text: "ls" } }).catch(e => e.message);
+				return tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } });
+			}`,
+			"Waiting for approval.",
+			"Send Sam the notes.",
+			"tedi1",
+		);
+		const [command, typed, send] = ofType(events, "approval.requested");
+		expect(command?.input).toMatchObject({
+			tool: "run_command",
+			input: { command: "rm -rf build" },
+		});
+		expect(typed?.input).toMatchObject({ tool: "terminal_write" });
+		expect(send?.input).toMatchObject({ tool: "mail.send" });
+		expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+			"list",
+			"list",
+		]);
+		expect(
+			(await guestCalls(conversationId)).some(
+				(call) => call.method === "guestToolRun",
+			),
+		).toBe(false);
+		await ws.scriptModel(own, [{ text: "Waiting for approval." }]);
+		const decided = await decideAsSender(ws, own, send!.approvalId);
+		if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+		expect(
+			ofType(
+				await ws.readEvents(own, { conversationId }),
+				"tedi_approval.requested",
+			),
+		).toEqual([
+			expect.objectContaining({
+				approvalId: "11111111-2222-4333-8444-555555555555",
+				tediId: "tedi1",
+				tool: "mail.send",
+				description: "Run mail.send with this tedi's connected account.",
+				url: "https://os.example.test/work/approvals/11111111",
+			}),
+		]);
+	});
+
+	test("approving a chat reminder cancellation updates the original step", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const { conversationId } = await ask(
+			ws,
+			own,
+			`export default ({chat}) => chat.remind({ text: "Take a break", delayMinutes: 60 })`,
+			"Scheduled.",
+			"Remind me to take a break in an hour.",
+			"tedi1",
+		);
+		await ws.setApprovalMode(own, {
+			conversationId,
+			userId: "u1",
+			mode: "ask_every_time",
+		});
+		const { turnId } = await runCode(
+			ws,
+			own,
+			"Cancel that reminder.",
+			`export default async ({chat}) => {
+				const [reminder] = await chat.listSchedules();
+				return chat.cancelSchedule({ id: reminder.id });
+			}`,
+			{ conversationId, tediId: "tedi1" },
+		);
+		const events = await ws.readEvents(own, { conversationId });
+		const card = events.find(
+			(event) => event.type === "approval.requested" && event.turnId === turnId,
+		);
+		if (!card || card.type !== "approval.requested")
+			throw new Error("Missing chat reminder cancellation card");
+		const listSchedules = () =>
+			runInDurableObject(ws, (_instance, state) =>
+				state.storage.sql.exec("SELECT id FROM chat_schedules").toArray(),
+			);
+		expect(await listSchedules()).toEqual([card.input]);
+		await ws.scriptModel(own, [{ text: "Cancelled." }]);
+		const decided = await decideAsSender(ws, own, card.approvalId);
+		if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+		expect(await listSchedules()).toEqual([]);
+		const settled = await ws.readEvents(own, { conversationId });
+		expect(
+			settled.findLast(
+				(event) =>
+					event.type === "step.finished" && event.stepId === card.stepId,
+			),
+		).toMatchObject({ status: "ok", summary: "Chat schedule cancelled" });
+		expect(
+			settled.find(
+				(event) =>
+					event.type === "step.started" && event.tool === "chat.remind",
+			),
+		).toMatchObject({ kind: "write" });
+	});
+
+	test("cancelling a tedi reminder reuses the held step in the same chat", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		const cancel = (id: string) => ({
+			tool: "cron",
+			args: { action: "remove", id },
+		});
+		const call = (id: string) =>
+			`export default async ({tedi}) => tedi.call(${JSON.stringify(cancel(id))})`;
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+		for (const [id, expected] of [
+			["reminder", "applied"],
+			["missing", "failed"],
+			["interrupted", "unknown"],
+		] as const) {
+			const held = await ask(
+				ws,
+				own,
+				call(id),
+				"Waiting.",
+				"Cancel it.",
+				"tedi1",
+			);
+			const card = firstOfType(held.events, "approval.requested");
+			if (!card || card.type !== "approval.requested")
+				throw new Error("Missing reminder card");
+			expect(card).toMatchObject({
+				turnId: held.turnId,
+				title: "Cancelling a reminder",
+				input: cancel(id),
+			});
+			const runs = async () =>
+				(await guestCalls(held.conversationId)).filter(
+					(entry) => entry.method === "guestToolRun",
+				);
+			expect(await runs()).toHaveLength(0);
+			await ws.scriptModel(own, [{ text: "Done." }]);
+			const decided = await decideAsSender(ws, own, card.approvalId);
+			if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+			const events = await conversationEvents(ws, own, held.conversationId);
+			expectMatch(events, {
+				type: "approval.executed",
+				approvalId: card.approvalId,
+				status: expected,
+			});
+			const step = events.findLast(
+				(event) =>
+					event.type === "step.finished" && event.stepId === card.stepId,
+			);
+			expect(step).toMatchObject(
+				expected === "applied"
+					? { status: "ok", summary: "Reminder cancelled" }
+					: { status: "error" },
+			);
+			expect(await runs()).toHaveLength(1);
+		}
+	});
+
+	test.each([false, true])(
+		"streams sender-only browser changes without storing live links (approval required: %s)",
+		async (requiresApproval) => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			if (requiresApproval)
+				await guestStub().askForBrowserApproval(own.workspaceId);
+			const { conversationId } = await runCode(
+				ws,
+				own,
+				"Get ready to browse",
+				'export default async () => "ready"',
+				{ tediId: "tedi1" },
+			);
+			const url = `https://workspace.test/subscribe?conversation=${conversationId}&after=0`;
+			const socket = await openWorkspaceSocket(ws, own, "u1", url);
+			onTestFinished(() => socket.close(1000, "test complete"));
+			const delivered = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "browser.view" && frame.view === null,
+			);
+			const args = { code: "browser flow" };
+			const { turnId } = await runCode(
+				ws,
+				own,
+				"Open example.com and example.org",
+				`export default async ({tedi}) => tedi.call({
+					tool: "browser_execute", args: ${JSON.stringify(args)}, browserApprovalId: "11111111-2222-4333-8444-555555555555",
+				})`,
+				{ tediId: "tedi1", conversationId },
+			);
+			const events = () => conversationEvents(ws, own, conversationId);
+			const runs = async () =>
+				(await guestCalls(conversationId)).filter(
+					(call) => call.method === "guestToolRun",
+				);
+			let approved: string | undefined;
+			if (requiresApproval) {
+				const card = ofType(await events(), "approval.requested").find(
+					(event) => event.turnId === turnId,
+				);
+				expect(card?.input).toMatchObject({ tool: "browser_execute", args });
+				expect(
+					(await runs()).map((call) => call.input.browserApprovalId),
+				).toEqual([undefined]);
+				approved = card!.approvalId;
+				await ws.scriptModel(own, [{ text: "Browsed both pages." }]);
+				await decideAsSender(ws, own, approved);
+			}
+
+			const frames = await delivered;
+			expect(
+				(await runs()).map((call) => [
+					call.input.args,
+					call.input.browserApprovalId,
+				]),
+			).toEqual(
+				approved
+					? [
+							[args, undefined],
+							[args, approved],
+						]
+					: [[args, undefined]],
+			);
+			const views = ofType(frames, "browser.view");
+			expect(views.map((view) => [view.conversationId, view.turnId])).toEqual(
+				Array.from({ length: 3 }, () => [conversationId, turnId]),
+			);
+			expect(views.map((frame) => frame.view)).toEqual([
+				{ host: "example.com", url: "https://live.browser.run/ui/view?tab=1" },
+				{ host: "example.org", url: "https://live.browser.run/ui/view?tab=2" },
+				null,
+			]);
+			expect(JSON.stringify(await events())).not.toContain("live.browser.run");
+		},
+	);
+
+	test("the tedi's branch push waits for the person's approval in Auto", async () => {
+		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const input = {
+			machine: "Studio",
+			tool: "push_branch" as const,
+			input: {
+				folder: "second",
+				commit: "a".repeat(40),
+				branch: "review",
+				remote: "https://example.test/team/repo.git",
+			},
+		};
+		const callId = crypto.randomUUID();
+		const studio = studioMachine("push_branch", new Date().toISOString());
+		await ws.scriptMachine(own, [
+			studio,
+			studio,
+			{ status: "queued", callId, callStatus: "pending" },
+			{
+				status: "call",
+				call: {
+					callId,
+					machine: "Studio",
+					tool: "push_branch",
+					status: "done",
+					result: "Pushed",
+					createdAt: new Date().toISOString(),
+				},
+			},
+		]);
+		const { events } = await ask(
+			ws,
+			own,
+			`export default async ({machine}) => machine.call(${JSON.stringify(input)})`,
+			"Waiting for approval.",
+			"Push the review branch.",
+			"tedi1",
+		);
+		const held = firstOfType(events, "approval.requested");
+		if (held?.type !== "approval.requested")
+			throw new Error("Missing branch push card");
+		expect(held.input).toEqual(input);
+		expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+			"list",
+		]);
+		await ws.scriptModel(own, [{ text: "Pushed the branch." }]);
+		const decided = await decideAsSender(ws, own, held.approvalId);
+		expect(decided).toMatchObject({ applied: true });
+		expect(
+			(await ws.readMachineCalls(own)).filter((call) => call.op === "call"),
+		).toMatchObject([{ tediId: "tedi1", call: input }]);
+	});
+});
+
+test.each(["restart", "timeout"])(
+	"a lost approval reply on %s is unknown and never resent",
+	async (fault) => {
+		const { ws, run, chatEvents, decide } = workspaceChat(scope);
+		const { conversationId } = await run(
+			"Read the prices",
+			'export default ({ web }) => web.fetch("https://example.com/prices")',
+		);
+		const [request] = ofType(
+			await chatEvents(conversationId),
+			"approval.requested",
+		);
+		const id = request!.approvalId;
+		await runInDurableObject(ws, (instance, state) => {
+			const { bindingCalls, store } = (instance as WorkspaceDO)["svc"];
+			const invoke = bindingCalls.invokeBinding;
+			bindingCalls.invokeBinding = async (...args) => {
+				store.put(
+					"test:sent",
+					store.exec<{ status: string }>(
+						"SELECT status FROM approvals WHERE approval_id = ?",
+						id,
+					)[0]?.status,
+				);
+				const result = await invoke(...args);
+				if (!result.ok) return result;
+				await state.storage.sync();
+				if (fault === "restart") state.abort("restart");
+				throw new Error("Timed out waiting for reply");
+			};
+		});
+		if (fault === "restart") {
+			await runInDurableObject(ws, (instance) =>
+				(instance as WorkspaceDO).decideApproval(scope, {
+					approvalId: id,
+					decision: "approve",
+					by: "u1",
+				}),
+			).catch(() => {});
+		} else {
+			await ws.scriptModel(scope, [{ text: "Please check first." }]);
+			expect(await decide(id)).toMatchObject({
+				stopped: { reason: "unknown" },
+			});
+		}
+		const fresh = workspaceChat(scope);
+		const events = await fresh.chatEvents(conversationId);
+		if (fault === "timeout")
+			expectMatch(events, {
+				type: "turn.started",
+				text: expect.stringContaining("Do not retry automatically"),
+			});
+		expect(ofType(events, "approval.executed")).toMatchObject([
+			{
+				approvalId: id,
+				status: "unknown",
+				error: expect.stringContaining("Check"),
+			},
+		]);
+		await runInDurableObject(fresh.ws, (instance) => {
+			const { store } = (instance as WorkspaceDO)["svc"];
+			expect(store.get("test:sent")).toBe("sending");
+			if (fault === "restart")
+				expect(store.get(`decision-notes:${conversationId}`)).toMatchObject([
+					{ text: expect.stringContaining("may have") },
+				]);
+		});
+		expect(await fresh.decide(id)).toMatchObject({
+			alreadyDecided: true,
+			stopped: { reason: "unknown" },
+		});
+		expect(
+			ofType(await fresh.chatEvents(conversationId), "step.started").filter(
+				(step) => step.tool === "web.fetch",
+			),
+		).toHaveLength(2);
+	},
+);
+
+test("a workspace approval resumes the held web read, which fetches only once approved", async () => {
+	const { ws, run, chatEvents, decide, finished } = workspaceChat(scope);
+	const { conversationId } = await run(
+		"Read the prices",
+		'export default ({ web }) => web.fetch("https://example.com/prices")',
+	);
+	const [request] = ofType(
+		await chatEvents(conversationId),
+		"approval.requested",
+	);
+	expect(await ws.webFetchCount(scope)).toBe(0);
+	await ws.scriptModel(scope, [{ text: "Read the price." }]);
+	const receipt = await decide(request!.approvalId);
+	expect(receipt.applied).toBe(true);
+	await finished(receipt.turnId!);
+	expectMatch(await chatEvents(conversationId), {
+		type: "turn.started",
+		turnId: receipt.turnId,
+		text: expect.stringContaining("Team plan costs 12 euros a month."),
+	});
+	expect(await ws.webFetchCount(scope)).toBe(1);
+});
+
+test("filing a Work Item stages it; a comment on it depends on it, and rejecting it rejects the comment", async () => {
+	const { ws, run, chatEvents, decide } = workspaceChat(scope);
+	const FILE = `export default async (env) => { const item = await env.work.create({ title: "Make the Work tab live", description: "Show live Work in the monitor app." }); const comment = await env.work.comment({ workItemId: item.id, body: "Start with the board" }); const read = await env.work.get(item.id); return { id: item.id, comment, disposition: read.disposition }; }`;
+	const { turnId, conversationId } = await run(
+		"File a Work Item to make the Work tab live",
+		FILE,
+	);
+	const events = await chatEvents(conversationId);
+	const [create, comment] = ofType(events, "approval.requested");
+	if (
+		create?.type !== "approval.requested" ||
+		comment?.type !== "approval.requested"
+	)
+		throw new Error("not staged");
+	expect(create).toMatchObject({
+		title: "New Work Item “Make the Work tab live”",
+		input: { title: "Make the Work tab live" },
+		staged: { kind: "work" },
+	});
+	expect(comment).toMatchObject({
+		title: "Comment on “Make the Work tab live”: Start with the board",
+		staged: { kind: "work", dependsOn: create.approvalId },
+	});
+	const approvalsIn = async (userId: string) =>
+		(await ws.personChatApprovals(scope, userId)).filter(
+			(row) => row.conversationId === conversationId,
+		);
+	expect(await approvalsIn("u1")).toEqual([
+		expect.objectContaining({
+			conversationId,
+			approvalId: comment.approvalId,
+			title: comment.title,
+			count: 2,
+		}),
+	]);
+	expect(await approvalsIn("u2")).toEqual([]);
+	// The agent read its staged item back; nothing was filed.
+	const results = await toolResults(ws, scope, conversationId);
+	expect(results).toContain('\\"disposition\\": \\"staged\\"');
+	expect(results).not.toContain("Approval required");
+	const filed = () =>
+		fixtureSql(
+			"SELECT id, project_id, objective_id, disposition, steward_type, steward_id FROM work_items WHERE title = ?",
+			"Make the Work tab live",
+		).all();
+	expect((await filed()).results).toHaveLength(0);
+	// The comment cannot land before the item it is on.
+	expect(await decide(comment.approvalId)).toMatchObject({
+		applied: false,
+		stopped: { reason: "failed", error: expect.stringContaining("first") },
+	});
+	// Rejecting the item rejects the comment with it, flagged.
+	const rejected = await decide(create.approvalId, "deny");
+	expect(rejected).toEqual({ applied: false });
+	expect(
+		(await chatEvents(conversationId)).find(
+			(event) =>
+				event.type === "approval.decided" &&
+				event.approvalId === comment.approvalId,
+		),
+	).toMatchObject({ decision: "deny", dependsOnRejected: true });
+	expect((await filed()).results).toHaveLength(0);
+
+	// An item that could not be filed is refused before the person is asked.
+	const unfit = await run(
+		"File it with a made-up priority",
+		`export default async (env) => env.work.create({ title: "Make the Work tab live", priority: "medium" }).catch((e) => e.message)`,
+	);
+	expect(await toolResults(ws, scope, unfit.conversationId)).toContain(
+		"Unknown Work priority medium. Use one of: urgent, high, normal, low",
+	);
+	expect(
+		ofType(await chatEvents(unfit.conversationId), "approval.requested"),
+	).toHaveLength(0);
+
+	expect(await approvalsIn("u1")).toEqual([]);
+
+	// Staged again and accepted, the item is filed as the person.
+	const again = await run(
+		"File it after all",
+		`export default async (env) => { const item = await env.work.create({ title: "Make the Work tab live", description: "Show live Work on the board." }); return env.work.comment({ workItemId: item.id, body: "Board first" }); }`,
+	);
+	const staged = (await chatEvents(again.conversationId)).flatMap((event) =>
+		event.type === "approval.requested" ? [event.approvalId] : [],
+	);
+	expect(staged).toHaveLength(2);
+	// Accept all: the item first, then the comment lands on the filed item.
+	const decided = await ws.decideApprovals(scope, {
+		approvalIds: staged,
+		decision: "approve",
+		by: "u1",
+	});
+	expect(decided).toEqual([{ applied: true }, { applied: true }]);
+	const rows = (await filed()).results as Array<Record<string, unknown>>;
+	expect(rows).toHaveLength(1);
+	expect(rows[0]).toMatchObject({
+		project_id: "proj1",
+		objective_id: "obj1",
+		disposition: "proposed",
+		steward_type: "user",
+		steward_id: "u1",
+	});
+	const created = await fixtureSql(
+		"SELECT actor_type, actor_id FROM work_events WHERE work_item_id = ? AND event_type = 'work.created'",
+		rows[0]?.id,
+	).first();
+	expect(created).toMatchObject({ actor_type: "user", actor_id: "u1" });
+	await fixtureSql("DELETE FROM work_items WHERE id = ?", rows[0]?.id).run();
+});
+
+test("desktop runs identify the lease holder and limit only visible projects", async () => {
+	const prefix = "live-run-" + crypto.randomUUID();
+	const now = new Date().toISOString();
+	const expires = new Date(Date.now() + 3_600_000).toISOString();
+	onTestFinished(async () => {
+		await coreSql.batch([
+			fixtureSql("DELETE FROM work_attempts WHERE id LIKE ?", prefix + "%"),
+			fixtureSql("DELETE FROM work_items WHERE id LIKE ?", prefix + "%"),
+			fixtureSql("DELETE FROM external_agent_sessions WHERE id = ?", prefix),
+		]);
+	});
+	async function addRun(index: number, project: string, started: string) {
+		const id = prefix + index;
+		await coreSql.batch([
+			fixtureSql(
+				"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, executor_id, created_at) VALUES ('seed', ?, ?, ?, ?, 'claude-code', ?)",
+				id,
+				scope.organizationId,
+				project,
+				id,
+				now,
+			),
+			fixtureSql(
+				"INSERT INTO work_attempts (id, org_id, work_item_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES (?, ?, ?, 'external_agent', 'actual-principal', ?, 'codex:fixture', 'running', 1, ?, ?, ?)",
+				id,
+				scope.organizationId,
+				id,
+				prefix,
+				started,
+				now,
+				expires,
+			),
+		]);
+	}
+	await fixtureSql(
+		"INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key, harness, harness_version, model_provider, model_id, model_version, identity_source, started_at, last_seen_at) VALUES (?, ?, 'actual-principal', 'codex:fixture', 'codex', '1.0', 'openai', 'fixture-model', 'fixture-version', 'native', ?, ?)",
+		prefix,
+		scope.organizationId,
+		now,
+		now,
+	).run();
+	// Hidden newer runs must neither appear nor consume the visible limit.
+	for (let i = 0; i < 51; i++) await addRun(i, "hidden-project", now);
+	await addRun(51, "proj1", "2026-01-01T00:00:00.000Z");
+	const ws = workspace();
+	async function readRuns() {
+		const sent = await runCode(
+			ws,
+			scope,
+			"Which sessions hold the live runs?",
+			`export default async (env) => {
+				const page = await env.work.runs();
+				return { complete: page.complete, limit: page.limit, count: page.runs.length,
+					runs: page.runs.slice(0, 1),
+					allVisible: page.runs.every(run => run.projectId === "proj1"),
+					allUnknown: page.runs.every(run => run.verifiedHarness === null) };
+			}`,
+		);
+		return codeReturn(ws, scope, sent.conversationId);
+	}
+	const visible = await readRuns();
+	expect(visible).toMatchObject({
+		complete: true,
+		limit: 50,
+		runs: [
+			{
+				workItemId: prefix + 51,
+				attemptId: prefix + 51,
+				requestedExecutor: "claude-code",
+				executor: "actual-principal",
+				actualExecutor: { type: "external_agent", id: "actual-principal" },
+				executorSessionId: prefix,
+				externalSessionKey: "codex:fixture",
+				verifiedHarness: { name: "codex", version: "1.0" },
+				canSteer: false,
+			},
+		],
+	});
+	expect(visible.count).toBe(1);
+	for (let i = 52; i < 101; i++) await addRun(i, "proj1", now);
+	const exact = await readRuns();
+	expect(exact.complete).toBe(true);
+	expect(exact.count).toBe(50);
+	await addRun(101, "proj1", now);
+	const truncated = await readRuns();
+	expect(truncated.complete).toBe(false);
+	expect(truncated.count).toBe(50);
+	expect(truncated.allVisible).toBe(true);
+	// A session belonging to a different principal cannot verify this holder's harness.
+	await fixtureSql(
+		"UPDATE external_agent_sessions SET principal_id = 'other-principal' WHERE id = ?",
+		prefix,
+	).run();
+	const unmatched = await readRuns();
+	expect(unmatched.allUnknown).toBe(true);
+});
+
+test("resuming linked Work keeps its recipient and deduplicates delivery within its workspace", async () => {
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
+	const ws = workspace();
+	const { conversationId } = await runScriptedTurn(
+		ws,
+		scope,
+		"Link Open one",
+		[
+			{ code: 'export default async (env) => env.work.link("w1")' },
+			{ text: "Linked." },
+		],
+		{ tediId: "tedi1" },
+	);
+	const socket = await openWorkspaceSocket(ws, scope);
+	onTestFinished(() => socket.close());
+	const { send, got, frames } = collectFrames(socket);
+	send({ type: "subscribe", conversationId, cursor: null });
+	await got({ type: "caught_up", conversationId });
+	await ws.scriptModel(scope, [
+		{
+			code: `export default async (env) => {
+				const item = await env.work.get("w1");
+				try {
+					await env.work.startRun({ title: "Duplicate", brief: "Duplicate", doneWhen: "Duplicate", executor: "codex" });
+					return "A duplicate was allowed";
+				} catch (error) { return { id: item.id, refused: String(error) }; }
+			}`,
+		},
+		{ text: "Continuing the linked task." },
+	]);
+	const turnId = crypto.randomUUID();
+	const resume = {
+		type: "send_turn",
+		clientTurnId: turnId,
+		conversationId,
+		text: "Ignored client text",
+		resumeWorkItemId: "w1",
+		answerer: "agent",
+	};
+	send(resume);
+	send(resume);
+	await vi.waitFor(() =>
+		expect(frames.filter((frame) => frame.type === "turn.accepted")).toEqual([
+			expect.objectContaining({ turnId, conversationId }),
+			expect.objectContaining({ turnId, conversationId }),
+		]),
+	);
+	await expectFinished(ws, scope, turnId);
+	const events = await ws.readEvents(scope, { conversationId });
+	expect(
+		ofType(events, "turn.started").filter((event) => event.resumedWork),
+	).toEqual([
+		expect.objectContaining({
+			turnId,
+			text: "Resume linked task",
+			respondingTediId: "tedi1",
+		}),
+	]);
+	const lastCall = (await ws.readModelCalls(scope)).at(-1)?.join("\n");
+	expect(lastCall).toContain('Resume the existing Work Item "w1"');
+	const step = ofType(events, "step.finished").find(
+		(event) => event.turnId === turnId && event.stepId.startsWith("tool:"),
+	);
+	expect(step?.status).toBe("ok");
+	expect(
+		JSON.parse(step!.result!.replace("return value:\n", "")),
+	).toMatchObject({
+		id: "w1",
+		refused: expect.stringContaining(
+			"Use that item instead of creating another task",
+		),
+	});
+
+	const otherScope = { ...scope, workspaceId: crypto.randomUUID() };
+	await seedWorkspaceRows([otherScope]);
+	const other = workspace(otherScope);
+	const foreign = await runScriptedTurn(
+		other,
+		otherScope,
+		"Another conversation",
+		[{ text: "Ready." }],
+	);
+	const foreignSocket = await openWorkspaceSocket(other, otherScope);
+	onTestFinished(() => foreignSocket.close());
+	const foreignFrames = collectFrames(foreignSocket);
+	foreignFrames.send({
+		type: "subscribe",
+		conversationId: foreign.conversationId,
+		cursor: null,
+	});
+	await foreignFrames.got({
+		type: "caught_up",
+		conversationId: foreign.conversationId,
+	});
+	foreignFrames.send({ ...resume, conversationId: foreign.conversationId });
+	await foreignFrames.got({
+		type: "error",
+		clientTurnId: turnId,
+		message: "This task is not linked to this conversation.",
+	});
+});

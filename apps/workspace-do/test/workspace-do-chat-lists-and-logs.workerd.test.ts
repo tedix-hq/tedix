@@ -1,0 +1,488 @@
+import { runInDurableObject } from "cloudflare:test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vite-plus/test";
+import type { WorkspaceDO } from "../src/do";
+import {
+	scope,
+	type Stub,
+	insertRows,
+	workspace,
+	sendUserTurn,
+	expectMatch,
+	fixtureSql,
+	runScriptedTurn,
+	ofType,
+	openWorkspaceSocket,
+	collectFrames,
+	newWorkspaceScope,
+	seedCore,
+} from "./storage-fence-setup";
+import { newWorkspace, personIndex } from "./workspace-do-suite";
+
+beforeEach(seedCore);
+
+describe("Home lists each person's workspace chats", () => {
+	async function listed(userId: string, conversationId: string) {
+		const { owner, index } = personIndex(userId);
+		for (let attempt = 0; attempt < 50; attempt++) {
+			const chats = await index.listPersonChats(owner);
+			if (chats.some((chat) => chat.conversationId === conversationId))
+				return chats;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		return index.listPersonChats(owner);
+	}
+
+	test("rebuilds after a producer restore behind the index, then removes deleted chats", async () => {
+		const ws = workspace();
+		const turn = await runScriptedTurn(ws, scope, "Plan the launch checklist", [
+			{ text: "Noted." },
+		]);
+		const chats = await listed("u1", turn.conversationId);
+		expectMatch(chats, {
+			workspaceId: scope.workspaceId,
+			conversationId: turn.conversationId,
+		});
+		// Someone who never posted there gets no entry.
+		const other = personIndex("u2");
+		expect(
+			(await other.index.listPersonChats(other.owner)).map(
+				(chat) => chat.conversationId,
+			),
+		).not.toContain(turn.conversationId);
+
+		const { owner, index } = personIndex("u1");
+		const stale = {
+			conversationId: "deleted-before-restore",
+			title: "Deleted title",
+			lastMessageAt: "2026-11-21",
+		};
+		await index.recordPersonChats(owner, {
+			workspaceId: scope.workspaceId,
+			seq: 1_000_000,
+			chats: [stale],
+		});
+		await other.index.recordPersonChats(other.owner, {
+			workspaceId: scope.workspaceId,
+			seq: 1_000_000,
+			chats: [stale],
+		});
+		// Simulate restored producer state with no pending delivery and a low sequence.
+		await runInDurableObject(ws, (_instance, state) => {
+			state.storage.kv.put("person-chats-seq", 1);
+			state.storage.kv.put("person-chats-pending", {});
+		});
+		await ws.rebuildPersonChats(scope, ["u2"]);
+		expect(await index.listPersonChats(owner)).toEqual(chats);
+		// u2 did post in this workspace earlier in the file, so their index
+		// rebuilds to their own chats — never u1's conversation or the stale
+		// pre-restore entry recorded above.
+		const rebuiltOther = await other.index.listPersonChats(other.owner);
+		expect(rebuiltOther.map((chat) => chat.conversationId)).not.toContain(
+			turn.conversationId,
+		);
+		expect(rebuiltOther.map((chat) => chat.conversationId)).not.toContain(
+			"deleted-before-restore",
+		);
+		// A delayed pre-restore payload cannot reintroduce a deleted title.
+		expect(
+			await index.recordPersonChats(owner, {
+				workspaceId: scope.workspaceId,
+				seq: 999_999,
+				chats: [stale],
+			}),
+		).toBe(false);
+
+		await runInDurableObject(ws, (instance: WorkspaceDO) =>
+			instance.deleteConversation(scope, turn.conversationId),
+		);
+		let after = await index.listPersonChats(owner);
+		for (
+			let attempt = 0;
+			attempt < 50 &&
+			after.some((chat) => chat.conversationId === turn.conversationId);
+			attempt++
+		) {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			after = await index.listPersonChats(owner);
+		}
+		expect(after.map((chat) => chat.conversationId)).not.toContain(
+			turn.conversationId,
+		);
+	});
+
+	test("an older snapshot never replaces a newer one, and the index serves one person only", async () => {
+		const { owner, index } = personIndex(`u-${crypto.randomUUID()}`);
+		const chat = (id: string, at: string) => ({
+			conversationId: id,
+			title: id,
+			lastMessageAt: at,
+		});
+		expect(
+			await index.recordPersonChats(owner, {
+				workspaceId: "w1",
+				seq: 2,
+				chats: [chat("kept", "2026-11-21T10:00:00Z")],
+			}),
+		).toBe(true);
+		expect(
+			await index.recordPersonChats(owner, {
+				workspaceId: "w1",
+				seq: 1,
+				chats: [chat("stale", "2026-11-21T11:00:00Z")],
+			}),
+		).toBe(false);
+		await index.recordPersonChats(owner, {
+			workspaceId: "w2",
+			seq: 1,
+			chats: [chat("newer", "2026-11-21T12:00:00Z")],
+		});
+		expect(
+			(await index.listPersonChats(owner)).map((row) => row.conversationId),
+		).toEqual(["newer", "kept"]);
+		await index.forgetPersonChatWorkspace(owner, "w2");
+		expect(
+			(await index.listPersonChats(owner)).map((row) => row.conversationId),
+		).toEqual(["kept"]);
+
+		/** Await an RPC that must fail; `expect().rejects` leaks RPC rejections. */
+		const failure = async (call: () => Promise<unknown>) => {
+			try {
+				await call();
+			} catch (error) {
+				return error instanceof Error ? error.message : String(error);
+			}
+			return "no error";
+		};
+		expect(
+			await failure(() =>
+				index.listPersonChats({ ...owner, userId: "someone-else" }),
+			),
+		).toContain("does not match this object");
+		// A workspace store never serves as an index.
+		expect(
+			await failure(() =>
+				workspace().listPersonChats({
+					organizationId: scope.organizationId,
+					userId: "u1",
+				}),
+			),
+		).toContain("does not match this object");
+		// And the index never serves workspace calls.
+		expect(
+			await failure(() => (index as unknown as Stub).listConversations(scope)),
+		).toContain("does not match this object");
+	});
+});
+
+test("the chat list pages past its newest 200 chats without skipping or repeating one", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await ws.listConversations(own);
+	// 450 chats: two pinned, the rest sharing a few times of day, so the pages
+	// split between chats that only their id orders.
+	await insertRows(ws, {
+		table: "conversations",
+		rows: Array.from({ length: 450 }, (_, index) => ({
+			id: `c${String(index).padStart(3, "0")}`,
+			title: `Chat ${index}`,
+			created_at: "2026-01-01T00:00:00.000Z",
+			updated_at: `2026-01-0${1 + (index % 3)}T00:00:00.000Z`,
+			pinned_at: index < 2 ? "2026-01-01T00:00:00.000Z" : null,
+		})),
+	});
+	type Row = { id: string; updatedAt: string; pinnedAt?: string };
+	const seen: Row[] = await ws.listConversations(own);
+	expect(seen).toHaveLength(200);
+	for (let more = true; more;) {
+		const last = seen.at(-1)!;
+		const page = await ws.fetch(
+			new Request(
+				`https://workspace.test/conversations?${new URLSearchParams({
+					before: last.updatedAt,
+					beforeId: last.id,
+					...(last.pinnedAt ? { pinned: "1" } : {}),
+				})}`,
+				{
+					headers: {
+						"X-Workspace-Org": own.organizationId,
+						"X-Workspace-Id": own.workspaceId,
+						"X-Workspace-Actor-Id": "u1",
+					},
+				},
+			),
+		);
+		const body = (await page.json()) as {
+			conversations: Row[];
+			more: boolean;
+		};
+		seen.push(...body.conversations);
+		more = body.more;
+	}
+	expect(seen).toHaveLength(450);
+	expect(new Set(seen.map((row) => row.id)).size).toBe(450);
+});
+
+test("opening a chat past the newest 200 sends its stored name", async () => {
+	const { own, ws } = await newWorkspace();
+	await runInDurableObject(ws, (_instance, state) => {
+		for (let index = 0; index <= 200; index += 1) {
+			const at = new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString();
+			state.storage.sql.exec(
+				"INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+				`chat-${index}`,
+				`Name ${index}`,
+				at,
+				at,
+			);
+		}
+	});
+	const socket = await openWorkspaceSocket(ws, own);
+	onTestFinished(() => socket.close(1000, "test complete"));
+	const { frames, got, send } = collectFrames(socket, 20_000);
+	send({ type: "subscribe", conversationId: "chat-0", cursor: null });
+	await got({ type: "caught_up" });
+	const hello = frames.findLast((frame) => frame.type === "hello");
+	expect((hello?.conversations as unknown[]).at(-1)).toMatchObject({
+		id: "chat-0",
+		title: "Name 0",
+		olderThanPage: true,
+	});
+});
+
+test("a reply after cancelling a busy facet is not logged as failed", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const lines: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			lines.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await ws.scriptModel(own, [
+		{
+			code: "export default async () => { await new Promise(r => setTimeout(r, 9000)); return 42; }",
+		},
+		{ text: "Second reply finished" },
+	]);
+	const first = await sendUserTurn(ws, own, "Slow reply");
+	await new Promise((resolve) => setTimeout(resolve, 2500));
+	expect(await ws.cancelTurn(own, first.turnId)).toBe(true);
+	await ws.scriptModel(own, [{ text: "Second reply finished" }]);
+	const second = await sendUserTurn(ws, own, "Next reply", {
+		conversationId: first.conversationId,
+	});
+	expect(await ws.awaitTurn(own, second.turnId, 15000)).toMatchObject({
+		status: "finished",
+	});
+	expect(
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_failed" &&
+				line.traceId === second.turnId,
+		),
+	).toEqual([]);
+	expect(
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_retry" && line.traceId === second.turnId,
+		).length,
+	).toBeLessThanOrEqual(1);
+});
+test("an unavailable continuation access check logs service without changing the reply", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await ws.scriptModel(own, [{ text: "First reply" }]);
+	const first = await sendUserTurn(ws, own, "Hello");
+	expect(await ws.awaitTurn(own, first.turnId, 2000)).toMatchObject({
+		status: "finished",
+	});
+	const lines: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			lines.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await fixtureSql("ALTER TABLE os_workspaces RENAME TO offline_access").run();
+	try {
+		const second = await sendUserTurn(ws, own, "Continue", {
+			conversationId: first.conversationId,
+			checkoutContinuation: true,
+		});
+		expect(await ws.awaitTurn(own, second.turnId, 2000)).toMatchObject({
+			status: "failed",
+			error:
+				"Chat could not resume because workspace access could not be verified.",
+		});
+		expect(
+			lines.filter(
+				(line) =>
+					line.event === "workspace.turn_failed" &&
+					line.traceId === second.turnId,
+			),
+		).toEqual([
+			expect.objectContaining({ reason: "service", stage: "prepare" }),
+		]);
+	} finally {
+		await fixtureSql(
+			"ALTER TABLE offline_access RENAME TO os_workspaces",
+		).run();
+	}
+});
+
+for (const recovered of [false, true]) {
+	test(
+		recovered
+			? "a recovered model retry does not mislabel a later stalled code step"
+			: "a busy facet retry keeps the latest missing model reason",
+		async () => {
+			const own = await newWorkspaceScope();
+			const ws = workspace(own);
+			const lines: Record<string, unknown>[] = [];
+			const warn = vi
+				.spyOn(console, "warn")
+				.mockImplementation((line: unknown) => {
+					if (line && typeof line === "object")
+						lines.push(line as Record<string, unknown>);
+				});
+			onTestFinished(() => warn.mockRestore());
+			let conversationId: string | undefined;
+			if (!recovered) {
+				await ws.scriptModel(own, [
+					{
+						code: "export default async () => { await new Promise(r => setTimeout(r, 9000)); return 42; }",
+					},
+				]);
+				const first = await sendUserTurn(ws, own, "Slow reply");
+				await new Promise((resolve) => setTimeout(resolve, 2500));
+				expect(await ws.cancelTurn(own, first.turnId)).toBe(true);
+				conversationId = first.conversationId;
+			}
+			await ws.scriptModel(own, [
+				{ text: "test:model-preparation-unavailable" },
+			]);
+			const turn = await sendUserTurn(ws, own, "Next reply", {
+				conversationId,
+			});
+			const retryLines = () =>
+				lines.filter(
+					(line) =>
+						line.event === "workspace.turn_retry" &&
+						line.traceId === turn.turnId,
+				);
+			await expect
+				.poll(
+					() =>
+						retryLines().some((line) => line.reason === "model_unavailable"),
+					{ timeout: 15000 },
+				)
+				.toBe(true);
+			if (recovered) {
+				await ws.scriptModel(own, [
+					{
+						code: "export default async () => { await new Promise(r => setTimeout(r, 20000)); return 42; }",
+					},
+				]);
+				await expect
+					.poll(
+						async () =>
+							ofType(await ws.readEvents(own), "step.started").some(
+								(event) => event.turnId === turn.turnId,
+							),
+						{ timeout: 10000 },
+					)
+					.toBe(true);
+			} else {
+				expect(retryLines().map((line) => line.reason)).toEqual([
+					"other",
+					"model_unavailable",
+				]);
+				await new Promise((resolve) => setTimeout(resolve, 2500));
+				expect(retryLines().map((line) => line.reason)).toEqual([
+					"other",
+					"model_unavailable",
+				]);
+			}
+			expect(
+				lines.filter(
+					(line) =>
+						line.event === "workspace.turn_failed" &&
+						line.traceId === turn.turnId,
+				),
+			).toEqual([]);
+			await runInDurableObject(ws, (instance, state) => {
+				state.storage.sql.exec(
+					"UPDATE events SET at = ? WHERE turn_id = ?",
+					new Date(Date.now() - 16 * 60000).toISOString(),
+					turn.turnId,
+				);
+				return (instance as WorkspaceDO).alarm();
+			});
+			expect(await ws.awaitTurn(own, turn.turnId, 1000)).toMatchObject({
+				status: "failed",
+				error: "Stopped: no progress for 15 minutes.",
+			});
+			expect(
+				lines.filter(
+					(line) =>
+						line.event === "workspace.turn_failed" &&
+						line.traceId === turn.turnId,
+				),
+			).toEqual([
+				expect.objectContaining({
+					reason: recovered ? "other" : "model_unavailable",
+				}),
+			]);
+		},
+	);
+}
+
+test("alternating retry reasons are logged once each and retain the latest cause", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const lines: Record<string, unknown>[] = [];
+	const warn = vi.spyOn(console, "warn").mockImplementation((line: unknown) => {
+		if (line && typeof line === "object")
+			lines.push(line as Record<string, unknown>);
+	});
+	onTestFinished(() => warn.mockRestore());
+	await ws.scriptModel(own, [{ text: "test:model-preparation-unavailable" }]);
+	const turn = await sendUserTurn(ws, own, "Hello");
+	const retries = () =>
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_retry" && line.traceId === turn.turnId,
+		);
+	await expect.poll(() => retries().length).toBe(1);
+	for (const marker of ["forbidden", "unavailable", "forbidden"]) {
+		await ws.scriptModel(own, [{ text: "test:model-preparation-" + marker }]);
+		await new Promise((resolve) => setTimeout(resolve, 2500));
+	}
+	expect(retries().map((line) => line.reason)).toEqual([
+		"model_unavailable",
+		"permission_refused",
+	]);
+	await runInDurableObject(ws, (instance, state) => {
+		state.storage.sql.exec(
+			"UPDATE events SET at = ? WHERE turn_id = ?",
+			new Date(Date.now() - 16 * 60000).toISOString(),
+			turn.turnId,
+		);
+		return (instance as WorkspaceDO).alarm();
+	});
+	expect(await ws.awaitTurn(own, turn.turnId, 1000)).toMatchObject({
+		status: "failed",
+	});
+	expect(
+		lines.filter(
+			(line) =>
+				line.event === "workspace.turn_failed" && line.traceId === turn.turnId,
+		),
+	).toEqual([expect.objectContaining({ reason: "permission_refused" })]);
+});
