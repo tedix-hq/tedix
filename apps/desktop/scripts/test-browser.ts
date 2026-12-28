@@ -381,8 +381,9 @@ async function test() {
 		);
 		assert.deepEqual(await list(), []);
 		allow = false;
+		const unasked = asked.length;
 		await press("offer");
-		await delay(100);
+		await waitFor(() => asked.length > unasked);
 		assert.match(asked.at(-1)!, /Iris.*second\.fixture\.invalid/);
 		assert.deepEqual(await list(), [], "Declining shares nothing");
 		allow = true;
@@ -1109,8 +1110,9 @@ async function test() {
 		await devToolsOpened();
 		assert.deepEqual(await list(), []);
 		allow = false;
+		const unasked = asked.length;
 		await press("offer");
-		await delay(200);
+		await waitFor(() => asked.length > unasked);
 		assert.match(asked.at(-1)!, /closes DevTools/);
 		assert(page.isDevToolsOpened(), "Declining keeps DevTools");
 		assert.deepEqual(await list(), []);

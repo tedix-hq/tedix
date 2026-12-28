@@ -122,7 +122,9 @@ export function agentCursor(
 			if (!seen()) return hide();
 			const mine = ++glide;
 			const shown = open();
-			await ready;
+			// The view is still hidden, so a busy Mac may give its process no time to
+			// load. The step must not wait for that, and showing it lets it run.
+			await Promise.race([ready, delay(FIRST_DRAW_MS)]);
 			if (mine !== glide || !seen()) return;
 			const to = inWindow(place);
 			const area = view.getBounds();

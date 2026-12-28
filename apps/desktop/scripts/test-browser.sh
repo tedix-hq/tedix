@@ -3,8 +3,10 @@ set -eu
 unset ELECTRON_RUN_AS_NODE
 node node_modules/electron/install.js
 electron="node_modules/electron/dist/$(cat node_modules/electron/path.txt)"
-# The flag lets the test run while the screen is locked.
-flags=(--disable-backgrounding-occluded-windows)
+# The first flag lets the test run while the screen is locked. The second keeps
+# pages that are not on screen, DevTools among them, loading on a busy Mac: macOS
+# otherwise gives their processes next to no time while every CPU is taken.
+flags=(--disable-backgrounding-occluded-windows --disable-renderer-backgrounding)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/browser-test.XXXXXX")
 weston_pid=
 cleanup() {
