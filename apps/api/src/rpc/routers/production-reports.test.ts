@@ -116,7 +116,7 @@ async function fixture() {
 	);
 	runner.agent.mockResolvedValue(agent);
 	const clientFor = (
-		env: Record<string, string> = {},
+		env: Record<string, string | Pick<Hyperdrive, "connectionString">> = {},
 		orgId = ORG_ID,
 		scopes = "mcp:work.read mcp:work.write",
 	) =>
@@ -303,26 +303,41 @@ describe("production reports", () => {
 		});
 	});
 
-	it("requires a separate read-only Postgres connection for the transport preflight", async () => {
+	it("requires the replica binding and verifies the transport preflight's local settings", async () => {
 		const { clientFor, url } = await fixture();
-		const platformEnv = { ...operatorEnv, CORE_STORE: "postgres" };
+		const platformEnv = {
+			...operatorEnv,
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: url,
+		};
 		const input = reportInput("provider_execution_transport_preflight");
-		await expect(
-			clientFor({ ...platformEnv, CORE_DATABASE_URL: url }).run(input),
-		).rejects.toMatchObject({
+		await expect(clientFor(platformEnv).run(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: expect.stringContaining("read-only Postgres report connection"),
+			message: expect.stringContaining("read-only Postgres replica binding"),
 		});
 
-		const readUrl = new URL(url);
-		readUrl.searchParams.set("options", "-c default_transaction_read_only=on");
 		await expect(
 			clientFor({
 				...platformEnv,
-				PRODUCTION_REPORT_POSTGRES_READ_URL: readUrl.href,
+				CORE_HYPERDRIVE_CACHED: { connectionString: "postgres://127.0.0.1:1" },
+			}).run(input),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+
+		await expect(
+			clientFor({
+				...platformEnv,
+				CORE_HYPERDRIVE_CACHED: { connectionString: url },
 			}).run(input),
 		).resolves.toMatchObject({
-			rows: [],
+			rows: [
+				{
+					check: "database",
+					database_time: expect.any(String),
+					is_replica: false,
+					read_only: true,
+					statement_timeout_ms: 6_000,
+				},
+			],
 			complete: true,
 			receipt: { workItemId: WORK_ID, commentId: expect.any(String) },
 		});

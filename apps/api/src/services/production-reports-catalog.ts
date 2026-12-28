@@ -201,7 +201,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	provider_execution_transport_preflight: {
 		title: "Provider execution transport preflight",
 		description:
-			"Counts existing Azure OpenAI and TypeSafe receipts that fail the proposed Postgres transport constraint. Groups violations by provider, transport kind and API kind and returns the earliest and latest authorization times in each group. A complete report with no groups means zero violations. Reads through the production report's read-only Postgres role, with a statement timeout.",
+			"Counts existing Azure OpenAI and TypeSafe receipts that fail the proposed Postgres transport constraint. Groups violations by provider, transport kind and API kind and returns the earliest and latest authorization times in each group. A complete report with no groups means zero violations. Reads through the read-only Postgres replica binding and reports database time, replica status and the applied statement timeout.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,

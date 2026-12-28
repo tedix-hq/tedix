@@ -90,11 +90,8 @@ it("reports historical transport violations and enforces the candidate CHECK on 
 		await engine.exec(
 			"UPDATE provider_execution_attempts SET api_kind = 'azure-chat' WHERE id = 'legacy-api'",
 		);
-		const preflight = () =>
-			readProviderExecutionTransportPreflight(db, {
-				limit: 201,
-				statementTimeoutMs: 1_000,
-			});
+		const preflight = async () =>
+			(await readProviderExecutionTransportPreflight(db, 200)).groups;
 		expect(await preflight()).toEqual([
 			{
 				provider: "typesafe",

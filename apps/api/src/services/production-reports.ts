@@ -19,7 +19,6 @@ import {
 	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
-	productionReportPostgresReadUrl,
 	runCmsDocsPreflight,
 	runDuplicateIndexes,
 	runIdentityPreflight,
@@ -91,9 +90,9 @@ export function productionReportUnavailableReason(
 		return "The installation has no read-only Cloudflare report token (PRODUCTION_REPORT_CF_API_TOKEN) or account id.";
 	if (
 		id === "provider_execution_transport_preflight" &&
-		!productionReportPostgresReadUrl(env)
+		!env.CORE_HYPERDRIVE_CACHED?.connectionString
 	)
-		return "The installation has no dedicated read-only Postgres report connection (PRODUCTION_REPORT_POSTGRES_READ_URL).";
+		return "The installation has no read-only Postgres replica binding (CORE_HYPERDRIVE_CACHED).";
 	return null;
 }
 

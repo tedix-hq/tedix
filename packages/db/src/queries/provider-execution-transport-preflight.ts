@@ -1,5 +1,4 @@
 import { sql } from "drizzle-orm";
-import { withinStatementBudget } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 import { providerExecutionAttempts } from "../schema-pg/core";
 
@@ -37,10 +36,10 @@ export const providerExecutionTransportMatches = `(CASE provider
 	ELSE TRUE
 END) IS TRUE`;
 
-/** Counts and time bounds for violating groups on a dedicated read-only client. */
-export function readProviderExecutionTransportPreflight(
+/** Counts and time bounds for violating groups on the read-only replica client. */
+export async function readProviderExecutionTransportPreflight(
 	db: DbQueryClient,
-	input: { limit: number; statementTimeoutMs: number },
+	limit: number,
 ) {
 	const { provider, transportKind, apiKind, authorizedAt } =
 		providerExecutionAttempts;
@@ -63,9 +62,27 @@ export function readProviderExecutionTransportPreflight(
 		)
 		.groupBy(provider, transportKind, apiKind)
 		.orderBy(provider, transportKind, apiKind)
-		.limit(input.limit);
-	return withinStatementBudget(db, query, input.statementTimeoutMs, {
-		serial: true,
-		noJit: true,
-	});
+		.limit(limit);
+	// Hyperdrive keeps these statements on one origin connection for the transaction.
+	const [, , , , [database], groups] = await db.batch([
+		db.run(sql`BEGIN READ ONLY`),
+		db.run(sql`SET LOCAL statement_timeout = '6s'`),
+		db.run(sql`SET LOCAL max_parallel_workers_per_gather = 0`),
+		db.run(sql`SET LOCAL jit = off`),
+		db.all<{
+			database_time: string;
+			is_replica: boolean;
+			read_only: boolean;
+			statement_timeout_ms: number;
+		}>(sql`SELECT clock_timestamp()::text AS database_time,
+			pg_is_in_recovery() AS is_replica,
+			current_setting('transaction_read_only') = 'on' AS read_only,
+			(extract(epoch FROM current_setting('statement_timeout')::interval) * 1000)::int
+				AS statement_timeout_ms`),
+		query,
+		db.run(sql`COMMIT`),
+	]);
+	if (!database?.read_only || database.statement_timeout_ms !== 6_000)
+		throw new Error("Postgres did not apply the preflight transaction limits");
+	return { database, groups };
 }
