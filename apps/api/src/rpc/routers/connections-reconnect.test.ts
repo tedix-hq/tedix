@@ -38,6 +38,15 @@ it.each([
 		"reconnect_needed",
 	],
 	[{ lastRefreshTime: "100", accessTokenExpiry: "200" }, "reconnect_needed"],
+	// The provider was briefly unavailable; the access is still valid.
+	[
+		{ lastRefreshError: "status 503", accessTokenExpiry: "4102444800" },
+		"connected",
+	],
+	[
+		{ lastRefreshError: "status 503", accessTokenExpiry: "200" },
+		"reconnect_needed",
+	],
 	[
 		{
 			lastRefreshTime: "100",

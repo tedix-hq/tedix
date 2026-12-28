@@ -107,9 +107,17 @@ export function connectionRefreshState(
 ): { reconnectNeeded?: boolean } {
 	const expiresAt = Number(token.accessTokenExpiry);
 	const lastRefreshTime = Number(token.lastRefreshTime);
+	const refreshError =
+		typeof token.lastRefreshError === "string"
+			? token.lastRefreshError.trim()
+			: "";
+	// The provider ended the sign-in (OAuth's `invalid_grant`), or renewal failed
+	// and the access is used up. Renewal can also fail because the provider was
+	// briefly unavailable; the access a person still has then keeps working.
 	const refreshFailed =
-		typeof token.lastRefreshError === "string" &&
-		token.lastRefreshError.trim().length > 0;
+		refreshError.length > 0 &&
+		(/invalid_grant/i.test(refreshError) ||
+			!(Number.isSafeInteger(expiresAt) && expiresAt > now));
 	// A fetched token still expired after its last refresh has exhausted that
 	// refreshed token's lifetime. No provider-specific lifetime is assumed.
 	const staleRefresh =
