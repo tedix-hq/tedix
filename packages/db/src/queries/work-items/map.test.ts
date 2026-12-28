@@ -30,6 +30,9 @@ describe("readWorkMapSnapshot", () => {
 				('hidden','org','Private seam','accepted','epic','private','${T0}','r1'),
 				('old','org','Finished epic','completed',NULL,'p1','${T0}','r1'),
 				('c3','org','Finished child','completed','old','p1','${T0}','r1');
+			INSERT INTO tedis(id,organization_id,name,display_name,slug)
+				VALUES('assigned','org','Worker','My Tedi','worker');
+			UPDATE work_items SET executor_type='tedi', executor_id='assigned', start_at='${T1}' WHERE id='c1';
 			INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
 				VALUES('group','org','Delivery','delivery','executing','system','tedix','${T0}','${T0}');
 			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
@@ -47,6 +50,11 @@ describe("readWorkMapSnapshot", () => {
 			"cross",
 			"epic",
 		]);
+		expect(snapshot.items.find((row) => row.id === "c1")).toMatchObject({
+			executorType: "tedi",
+			tediName: "My Tedi",
+			startAt: T1,
+		});
 		// Only parents of live Work, with the children the reader may see.
 		expect(snapshot.epics).toMatchObject([
 			{ id: "epic", childCounts: { accepted: 1, completed: 1 } },

@@ -8,6 +8,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-map";
 import { runnerProblemDetail } from "@tedix/api-contract/utils/runner-problem";
 import { workExecutorAgents } from "@tedix/api-contract/utils/work-executor-label";
+import { workNotBefore } from "@tedix/db/queries/work-items/readiness-details";
 import type { WorkMapSnapshot } from "@tedix/db/queries/work-items/map";
 import { buildWorkMapLanes, iso, principal } from "./work-map-lanes";
 
@@ -21,6 +22,37 @@ const NOT_MOVING: ReadonlySet<WorkMapSignal["kind"]> = new Set([
 
 type Row = WorkMapSnapshot["items"][number];
 
+function stalledReason(
+	row: Row,
+	up: ReadonlySet<string>,
+	down: ReadonlySet<string>,
+): string {
+	const { executor, attemptState } = row;
+	if (row.executorType === "tedi" && executor !== "tedi")
+		return `${row.tediName || "The assigned tedi"} has not reported recent progress on this task.`;
+	if (
+		attemptState &&
+		["running", "waiting", "queued", "retrying"].includes(attemptState)
+	)
+		return "An agent started it but has not reported anything since.";
+	if (
+		executor &&
+		executor !== "human" &&
+		executor !== "tedi" &&
+		!up.has(executor)
+	) {
+		const agents = workExecutorAgents(executor);
+		return down.has(executor)
+			? `The computer that runs ${agents} is offline, so no agent can pick it up.`
+			: `No computer that runs ${agents} is online, so no agent picks it up.`;
+	}
+	if (row.lastComment)
+		return `No progress since the last note: “${row.lastComment.slice(0, 240)}”`;
+	if (row.lastEventType)
+		return `No progress since its last event (${row.lastEventType.replaceAll("_", " ")}).`;
+	return "Accepted but never started.";
+}
+
 const HELD_COMMENT = /held|holds? /i;
 
 export function buildWorkMap(
@@ -33,6 +65,7 @@ export function buildWorkMap(
 	},
 ): WorkMap {
 	const { now } = p;
+	const nowIso = new Date(now).toISOString();
 	// Withheld rows (a private review project) must not leak through a kept
 	// row's parent reference either; detach them instead of dropping the row.
 	const hidden = new Set(snapshot.excludedIds);
@@ -162,26 +195,13 @@ export function buildWorkMap(
 				since: iso(row.createdAt),
 				actor: owner,
 			});
-		if (row.disposition === "accepted" && quiet && !signals.length) {
-			const executor = row.executor;
-			const reason =
-				row.attemptState &&
-				["running", "waiting", "queued", "retrying"].includes(row.attemptState)
-					? "An agent started it but has not reported anything since."
-					: executor &&
-						  downExecutors.has(executor) &&
-						  !upExecutors.has(executor)
-						? `The computer that runs ${workExecutorAgents(executor)} is offline, so no agent can pick it up.`
-						: executor &&
-							  !upExecutors.has(executor) &&
-							  executor !== "human" &&
-							  executor !== "tedi"
-							? `No computer that runs ${workExecutorAgents(executor)} is online, so no agent picks it up.`
-							: row.lastComment
-								? `No progress since the last note: “${row.lastComment.slice(0, 240)}”`
-								: row.lastEventType
-									? `No progress since its last event (${row.lastEventType.replaceAll("_", " ")}).`
-									: "Accepted but never started.";
+		if (
+			row.disposition === "accepted" &&
+			quiet &&
+			!signals.length &&
+			!workNotBefore(row, nowIso)
+		) {
+			const reason = stalledReason(row, upExecutors, downExecutors);
 			signals.push({ kind: "stalled", reason, since: lastAt, actor: owner });
 		}
 		for (const other of duplicates.get(row.id) ?? [])

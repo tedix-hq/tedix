@@ -25,6 +25,9 @@ function item(
 		stewardId: null,
 		createdAt: at(86_400 * 3),
 		acceptedAt: at(86_400 * 3),
+		startAt: null,
+		executorType: "external_agent",
+		tediName: null,
 		executor: "codex",
 		laneState: null,
 		lastEventAt: at(3600),
@@ -101,6 +104,34 @@ describe("buildWorkMap", () => {
 		expect(lanes.map((lane) => lane.reason).join(" ")).not.toMatch(
 			/unknown|admission|dependencies_blocked|no live lease/i,
 		);
+	});
+
+	it("names a quiet tedi and waits for scheduled work to become eligible", () => {
+		const quiet = { lastEventAt: at(86_400) };
+		const { items } = buildWorkMap(
+			{
+				...empty,
+				items: [
+					item("named", {
+						...quiet,
+						executorType: "tedi",
+						executor: "private-id",
+						tediName: "My Tedi",
+					}),
+					item("scheduled", { ...quiet, startAt: at(-60) }),
+					item("due", { ...quiet, startAt: at(0) }),
+				],
+			},
+			{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
+		);
+		const stalled = (id: string) =>
+			items
+				.find((row) => row.id === id)
+				?.signals.find((signal) => signal.kind === "stalled");
+		expect(stalled("named")?.reason).toContain("My Tedi");
+		expect(stalled("named")?.reason).not.toMatch(/computer|private-id/);
+		expect(stalled("scheduled")).toBeUndefined();
+		expect(stalled("due")).toBeDefined();
 	});
 
 	it("does not call an executor offline while one of its runner lanes is up", () => {

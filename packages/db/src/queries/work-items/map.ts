@@ -2,6 +2,7 @@ import {
 	dispatcherHealthReports,
 	projects,
 	tediObjectives,
+	tedis,
 	workAttempts,
 	workEvents,
 	workInteractions,
@@ -80,7 +81,14 @@ export function buildWorkMapReads(db: DbQueryClient, p: WorkMapReadParams) {
 				stewardId: workItems.stewardId,
 				createdAt: workItems.createdAt,
 				acceptedAt: workItems.acceptedAt,
+				startAt: workItems.startAt,
+				executorType: workItems.executorType,
 				executor: workItems.executorId,
+				tediName: sql<
+					string | null
+				>`coalesce(nullif(trim(${tedis.displayName}), ''), ${tedis.name})`.as(
+					"tedi_name",
+				),
 				laneState: sql<string | null>`${workItems.dispatchState}`.as(
 					"lane_state",
 				),
@@ -104,6 +112,14 @@ export function buildWorkMapReads(db: DbQueryClient, p: WorkMapReadParams) {
 					.limit(1)})`.as("attempt_state"),
 			})
 			.from(workItems)
+			.leftJoin(
+				tedis,
+				and(
+					eq(workItems.executorType, "tedi"),
+					eq(tedis.organizationId, workItems.orgId),
+					eq(tedis.id, workItems.executorId),
+				),
+			)
 			.leftJoin(
 				latest,
 				eq(
