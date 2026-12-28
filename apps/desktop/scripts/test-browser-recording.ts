@@ -214,6 +214,32 @@ async function test() {
 			seen.seconds > 2 && seen.seconds < lasted - 0.5,
 			`${seen.seconds} seconds of ${lasted}`,
 		);
+		// A picture right after a scroll may still show the page where it was, so
+		// the page scrolls just before each of these.
+		const capture = page.capturePage;
+		for (let i = 0; i < 20; i++) {
+			// Only the picture taken before the first look scrolls the page.
+			page.capturePage = async (...options) => {
+				page.capturePage = capture;
+				const picture = await page.capturePage(...options);
+				await page.executeJavaScript(`scrollTo(0,${i % 2 ? 0 : 60})`);
+				return picture;
+			};
+			const shot = await act("screenshot");
+			assert(shot.startsWith("data:image/jpeg"), shot);
+			const red = await player.webContents.executeJavaScript(`(async () => {
+				const image = await createImageBitmap(await (await fetch(${JSON.stringify(shot)})).blob());
+				const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+				context.drawImage(image, 0, 0);
+				const { data } = context.getImageData(0, 0, image.width, image.height);
+				let red = 0;
+				for (let i = 0; i < data.length; i += 4)
+					if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) red++;
+				return red > data.length / 4000;
+			})()`);
+			assert(!red, `A hidden field shows in screenshot ${i}`);
+		}
+		await page.executeJavaScript("scrollTo(0,0)");
 		await act("start_recording");
 		await delay(500);
 		await act("close");

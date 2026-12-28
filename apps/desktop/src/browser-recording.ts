@@ -12,7 +12,7 @@ const MAX_MS = 30 * 60_000;
 const START_MS = 15_000;
 const LOOK_MS = 100;
 /** A picture can still show the page as it was this long before a look. */
-const SETTLE_MS = 300;
+export const SETTLE_MS = 300;
 /** How long the last picture of a guarded recording stays on. */
 const LAST_MS = 300;
 /** The most a stop waits for that picture. */

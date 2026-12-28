@@ -15,7 +15,11 @@ import type { TabDownloads } from "./browser-downloads";
 import type { AgentCursor } from "./browser-cursor";
 import type { PagePasskeys } from "./browser-passkeys";
 import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
-import type { SavedRecording, TabRecorder } from "./browser-recording";
+import {
+	SETTLE_MS,
+	type SavedRecording,
+	type TabRecorder,
+} from "./browser-recording";
 import { tabDiagnostics } from "./browser-diagnostics";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 import { computer } from "./computer";
@@ -307,9 +311,17 @@ export function controlPage(
 		native(async (access) => {
 			const look = () => lookWith(access, action.tab);
 			await painted();
-			for (let attempt = 0; attempt < 4; attempt++) {
+			// A picture can still show the page where it was just before, so it
+			// counts only once the page has looked the same for a while.
+			let seen = "";
+			for (let attempt = 0; attempt < 5; attempt++) {
 				const before = await look();
 				if (typeof before === "string") return before;
+				if (JSON.stringify(before) !== seen) {
+					seen = JSON.stringify(before);
+					await delay(SETTLE_MS);
+					continue;
+				}
 				const picture = await Promise.race([
 					page.capturePage(undefined, { stayHidden: true }),
 					delay(5000).then(() => undefined),
@@ -319,10 +331,7 @@ export function controlPage(
 				if (stop) return stop;
 				if (!picture) break;
 				// What moved meanwhile may be somewhere else in the picture.
-				if (JSON.stringify(before) !== JSON.stringify(after)) {
-					await delay(200);
-					continue;
-				}
+				if (JSON.stringify(after) !== seen) continue;
 				const masked = maskedPicture(picture, before.hidden, before.width);
 				if (masked) return masked;
 				break;
