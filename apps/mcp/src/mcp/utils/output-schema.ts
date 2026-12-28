@@ -158,15 +158,19 @@ export function withoutUndeclaredUpstreamFields(
 		!isRecord(structuredContent)
 	)
 		return { structuredContent, dropped: [] };
-	const dropped = Object.keys(structuredContent).filter(
-		(key) => !Object.hasOwn(properties, key),
-	);
-	if (dropped.length === 0) return { structuredContent, dropped };
+	const keys = Object.keys(structuredContent);
+	const dropped: string[] = [];
+	// Compact the local key list without copying the result on a schema match.
+	let kept = 0;
+	for (const key of keys) {
+		if (Object.hasOwn(properties, key)) keys[kept++] = key;
+		else dropped.push(key);
+	}
+	if (!dropped.length) return { structuredContent, dropped };
+	keys.length = kept;
 	return {
 		structuredContent: Object.fromEntries(
-			Object.entries(structuredContent).filter(([key]) =>
-				Object.hasOwn(properties, key),
-			),
+			keys.map((key) => [key, structuredContent[key]]),
 		),
 		dropped,
 	};
