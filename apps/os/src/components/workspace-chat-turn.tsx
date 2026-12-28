@@ -26,6 +26,7 @@ import {
 } from "@/components/workspace-chat-staged-changes";
 import { Text } from "@/components/kumo/text";
 import { AgentRunCard } from "@/components/agent-run-card";
+import { ChatQuestionCard } from "@/components/chat-question";
 import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions";
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
 import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
@@ -116,6 +117,8 @@ export function TurnView({
 	onResumeWork,
 	onSelectInvestigationOffer,
 	investigationReplyStatus,
+	questionAnswered,
+	onAnswer,
 	reports,
 	repeatedReports,
 	unreadDivider,
@@ -148,6 +151,10 @@ export function TurnView({
 	onResumeWork?: (conversationId: string, workItemId: string) => void;
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	investigationReplyStatus?: ChatTurn["status"];
+	/** A message after this reply answered its question. */
+	questionAnswered: boolean;
+	/** Sends an answer to this reply's question; `null` while busy. */
+	onAnswer: ((turn: ChatTurn, choice: string) => void) | null;
 	reports: ReadonlyMap<string, ChatTurn[]>;
 	repeatedReports: ReadonlyMap<string, ChatTurn[]>;
 	unreadDivider: ReactNode;
@@ -516,6 +523,13 @@ export function TurnView({
 								? onSelectInvestigationOffer
 								: undefined
 						}
+					/>
+				) : null}
+				{turn.question ? (
+					<ChatQuestionCard
+						question={turn.question}
+						answered={questionAnswered}
+						onAnswer={onAnswer && ((choice) => onAnswer(turn, choice))}
 					/>
 				) : null}
 				{turn.agentRunAsk ? (

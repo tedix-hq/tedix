@@ -361,6 +361,13 @@ export function workspaceChatBindingDeps(
 										return { id: chat.id, title: chat.title };
 									}
 								: undefined,
+						showQuestion: (question) => {
+							host.events.append(turn.conversationId, {
+								type: "question.asked",
+								turnId: turn.turnId,
+								question,
+							});
+						},
 						// One card per target, also when the agent asks again.
 						showMoveProposal: ({ targetWorkspaceId, reason, otherChat }) => {
 							if (otherChat) {

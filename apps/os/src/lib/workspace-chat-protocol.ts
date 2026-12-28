@@ -15,6 +15,7 @@
  * ends together.
  */
 
+import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type {
 	WorkspaceChatPersonState,
 	WorkspaceChatStateChange,
@@ -415,6 +416,12 @@ export type WorkspaceChatLedgerEvent =
 			workItemId: string;
 			title: string;
 			executor: string;
+	  })
+	| (Stamped & {
+			/** The agent asks the person; their next message is the answer. */
+			type: "question.asked";
+			turnId: string;
+			question: ChatQuestion;
 	  })
 	| (Stamped & {
 			type: "step.started";

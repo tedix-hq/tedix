@@ -13,6 +13,7 @@ type TurnCardEvent = Extract<
 			| `agent_run.${string}`
 			| `investigation.${string}`
 			| "reminder.posted"
+			| "question.asked"
 			| "schedule.registered"
 			| "view.shown"
 			| "image.shown"
@@ -129,6 +130,11 @@ export function reduceTurnCardEvent(
 				finishedAt: event.at,
 			}));
 		}
+		case "question.asked":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				question: event.question,
+			}));
 		case "agent_run.question":
 			return place(event.turnId)((turn) => ({
 				...turn,

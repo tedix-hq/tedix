@@ -8,6 +8,7 @@ import type {
 	WorkspaceChatGoal,
 	WorkspaceChatGoalEnd,
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
+import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 import type {
@@ -141,6 +142,8 @@ export type WireEventBody =
 			title: string;
 			executor: string;
 	  }
+	/** The agent asks the person; the person's next message is the answer. */
+	| { type: "question.asked"; turnId: string; question: ChatQuestion }
 	| { type: "work.card"; turnId: string; card: ConversationWorkCard }
 	| {
 			type: "work.offer";

@@ -32,6 +32,11 @@ export const WorkAttemptStepKindSchema = z.enum([
 ]);
 export type WorkAttemptStepKind = z.infer<typeof WorkAttemptStepKindSchema>;
 
+const QuestionChoicesSchema = z
+	.array(z.string().trim().min(1).max(100))
+	.min(2)
+	.max(5);
+
 export const WorkAttemptStepSchema = z.object({
 	seq: z
 		.number()
@@ -50,16 +55,33 @@ export const WorkAttemptStepSchema = z.object({
 		.string()
 		.max(500)
 		.describe("Short summary of the step. Never tool output or file contents."),
-	choices: z
-		.array(z.string().trim().min(1).max(100))
-		.min(2)
-		.max(5)
-		.optional()
-		.describe(
-			"Only on a question step: the short answers the agent offers. The person may also answer in their own words.",
-		),
+	choices: QuestionChoicesSchema.optional().describe(
+		"Only on a question step: the short answers the agent offers. The person may also answer in their own words.",
+	),
 });
 export type WorkAttemptStep = z.infer<typeof WorkAttemptStepSchema>;
+
+/** A question a chat agent asks: a run's question step, always with choices. */
+export const ChatQuestionSchema = z
+	.object({
+		text: z.string().trim().min(1).max(500),
+		choices: QuestionChoicesSchema,
+		/** The choice the agent would pick, word for word. */
+		recommended: z.string().trim().optional(),
+	})
+	.refine(({ choices }) => new Set(choices).size === choices.length, {
+		message: "Each choice must be different.",
+		path: ["choices"],
+	})
+	.refine(
+		({ choices, recommended }) =>
+			recommended === undefined || choices.includes(recommended),
+		{
+			message: "recommended must be one of the choices, word for word.",
+			path: ["recommended"],
+		},
+	);
+export type ChatQuestion = z.infer<typeof ChatQuestionSchema>;
 
 export const WorkAttemptMessageKindSchema = z.enum(["follow_up", "stop"]);
 

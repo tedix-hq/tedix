@@ -1,3 +1,4 @@
+import type { ChatQuestion } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type { WorkspaceChatPersonState } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type {
 	WorkspaceChatGoal,
@@ -212,6 +213,8 @@ export type ChatTurn = {
 	earlierNotice?: string;
 	/** A newer notice about the same Work follows further down. */
 	supersededNotice?: true;
+	/** What the agent asks in this reply; the next message is the answer. */
+	question?: ChatQuestion;
 	/** A run started here asks a question: its card, to answer it here. */
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
 	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;

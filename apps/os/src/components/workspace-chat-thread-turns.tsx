@@ -106,6 +106,7 @@ type TurnListProps = Pick<
 	| "onPreview"
 	| "tediNames"
 	| "onRetry"
+	| "onAnswer"
 	| "onOpenChat"
 > & {
 	firstDrawn: number;
@@ -168,6 +169,12 @@ export function renderThreadTurns(
 			<TurnView
 				{...turnProps}
 				latest={last}
+				questionAnswered={
+					Boolean(turn.question) &&
+					visibleTurns
+						.slice(index + 1)
+						.some((later) => later.text && !later.runReport)
+				}
 				investigationReplyStatus={investigationReply?.status}
 				foldedReply={foldedReplies.has(turn.turnId)}
 				onToggleReply={

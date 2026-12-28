@@ -5,6 +5,10 @@ import type {
 	WorkspaceChatDestinationsResult,
 } from "@tedix/api-contract/schemas/workspace-chat-destinations";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import {
+	type ChatQuestion,
+	ChatQuestionSchema,
+} from "@tedix/api-contract/schemas/work-attempt-steps";
 import type { ParentChat } from "./workspace-side-chat";
 
 export const CHAT_UNAVAILABLE =
@@ -12,6 +16,9 @@ export const CHAT_UNAVAILABLE =
 
 export const MOVE_UNAVAILABLE =
 	"Workspace destinations and move proposals work only in a turn a signed-in person sent themself.";
+
+export const ASK_UNAVAILABLE =
+	"A question card works only in a turn a signed-in person sent themself. Ask in your reply instead.";
 
 export const OTHER_MOVE_UNAVAILABLE =
 	"Proposing a move for another chat works only in a private workspace that only the sender can open.";
@@ -52,6 +59,8 @@ export function workspaceChat(deps: {
 	}) => void;
 	/** Another of the sender's chats here, null for this one; throws a refusal. */
 	otherChat?: (chatId: string) => Promise<OtherChat | null>;
+	/** Puts the question card in the answer; a later one replaces it. */
+	showQuestion?: (question: ChatQuestion) => void;
 	/** A chat the sender linked; throws a refusal. */
 	readChat?: (link: unknown) => Promise<ParentChat>;
 }) {
@@ -70,6 +79,22 @@ export function workspaceChat(deps: {
 					text: outside(text),
 				})),
 				...(chat.personalRead ? { personalRead: true as const } : {}),
+			};
+		},
+		async ask(input: unknown) {
+			if (!deps.showQuestion) throw new CallNotApplied(ASK_UNAVAILABLE);
+			const parsed = ChatQuestionSchema.safeParse(input);
+			if (!parsed.success)
+				throw new CallNotApplied(
+					parsed.error.issues
+						.map(({ path, message }) => `${path.join(".")}: ${message}`)
+						.join("\n"),
+				);
+			deps.showQuestion(parsed.data);
+			return {
+				asked: true,
+				message:
+					"The person sees the question and its choices on a card under your reply, and can also answer in their own words or with files. Do not repeat the choices. End your reply now with at most one short sentence; their next message is the answer.",
 			};
 		},
 		async handTo(input: { tedi?: unknown; message?: unknown }) {

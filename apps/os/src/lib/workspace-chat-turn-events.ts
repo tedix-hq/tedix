@@ -117,6 +117,7 @@ function reduceSelectedConversationEvent(
 		case "reminder.posted":
 		case "agent_run.ended":
 		case "agent_run.question":
+		case "question.asked":
 		case "schedule.registered":
 		case "view.shown":
 		case "image.shown":

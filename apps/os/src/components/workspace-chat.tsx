@@ -596,6 +596,18 @@ export function WorkspaceChat({
 									turn.turnId,
 								)
 				}
+				onAnswer={
+					!client || chatOff || viewOnly || running || state.pendingSend
+						? null
+						: (turn, choice) =>
+								void send(
+									choice,
+									undefined,
+									turn.respondingTediId === null
+										? WORKSPACE_AGENT
+										: turn.respondingTediId,
+								)
+				}
 				onEdit={
 					!client || chatOff || viewOnly || running || state.pendingSend
 						? null

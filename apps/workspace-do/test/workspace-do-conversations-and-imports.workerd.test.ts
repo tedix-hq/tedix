@@ -1190,6 +1190,28 @@ test("a saved read and a quick chat thread are chats that keep their given id", 
 	expect(await ws.listConversations(own)).toHaveLength(2);
 });
 
+test("a question the agent asks stays with its reply", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const question = {
+		text: "Who is this for?",
+		choices: ["Customers", "The team"],
+		recommended: "Customers",
+	};
+	const { conversationId } = await runCode(
+		ws,
+		own,
+		"Write a launch note",
+		`export default async ({chat}) => chat.ask(${JSON.stringify(question)})`,
+	);
+	expect(
+		firstOfType(
+			await conversationEvents(ws, own, conversationId),
+			"question.asked",
+		),
+	).toMatchObject({ question });
+});
+
 test("a newer export adds only what is new and keeps replies, pin and files", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);

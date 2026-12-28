@@ -16,6 +16,7 @@ import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { attemptModel, attemptUsageSoFar } from "@/lib/work-dashboard-metrics";
+import { QuestionChoices } from "@/components/chat-question";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { attemptCommits } from "@/components/work-attempt-commits";
 import {
@@ -271,11 +272,64 @@ export function AgentRunCardView({
 	const focusTrigger = (interrupt: boolean) => {
 		(interrupt ? interruptTrigger : followUpTrigger).current?.focus();
 	};
+	const sendMessage = async (
+		body: string,
+		attemptId: string,
+		interrupt: boolean,
+	) => {
+		if (!onInterrupt || !body || busy || writeInFlight.current) return;
+		const prior = lastRequest.current;
+		const request =
+			prior?.attemptId === attemptId &&
+			prior.interrupt === interrupt &&
+			prior.body === body
+				? prior
+				: {
+						body,
+						attemptId,
+						interrupt,
+						clientRequestId: crypto.randomUUID(),
+					};
+		lastRequest.current = request;
+		writeInFlight.current = true;
+		setSending(true);
+		setSendError(undefined);
+		try {
+			await onInterrupt(request);
+			lastRequest.current = undefined;
+			setSent(request);
+			setCompose(undefined);
+			focusTrigger(interrupt);
+		} catch (error) {
+			setSendError(
+				isAuthorizationError(error)
+					? "You don’t have permission to send a message to this run."
+					: errorMessage(
+							error,
+							"Delivery unconfirmed. Retry to check or send this message.",
+						),
+			);
+		} finally {
+			writeInFlight.current = false;
+			setSending(false);
+		}
+	};
 	const startMessage = (target: string, interrupt: boolean) => {
 		setCompose({ attemptId: target, interrupt });
 		setDraft("");
 		setSendError(undefined);
 	};
+
+	const lastStep = steps?.at(-1);
+	const offered =
+		activeAttempt && canFollowUp && !composing && lastStep?.kind === "question"
+			? lastStep
+			: undefined;
+	const sendErrorNote = sendError ? (
+		<Text as="p" role="caption" tone="error" className="m-0">
+			<span role="alert">{sendError}</span>
+		</Text>
+	) : null;
 
 	return (
 		<li
@@ -346,6 +400,18 @@ export function AgentRunCardView({
 						</Text>
 						<WorkRunResult text={progress.text} />
 					</div>
+				) : null}
+				{activeAttempt && offered?.choices ? (
+					<>
+						<QuestionChoices
+							question={offered}
+							disabled={busy}
+							onAnswer={(choice) =>
+								void sendMessage(choice, activeAttempt, false)
+							}
+						/>
+						{sendErrorNote}
+					</>
 				) : null}
 				{hidden ? (
 					<div>
@@ -502,46 +568,11 @@ export function AgentRunCardView({
 						className="grid gap-2"
 						onSubmit={(event) => {
 							event.preventDefault();
-							const body = draft.trim();
-							if (!body || busy || writeInFlight.current) return;
-							const { interrupt, attemptId } = composing;
-							const prior = lastRequest.current;
-							const request =
-								prior?.attemptId === attemptId &&
-								prior.interrupt === interrupt &&
-								prior.body === body
-									? prior
-									: {
-											body,
-											attemptId,
-											interrupt,
-											clientRequestId: crypto.randomUUID(),
-										};
-							lastRequest.current = request;
-							writeInFlight.current = true;
-							setSending(true);
-							setSendError(undefined);
-							void (async () => {
-								try {
-									await onInterrupt(request);
-									lastRequest.current = undefined;
-									setSent(request);
-									setCompose(undefined);
-									focusTrigger(interrupt);
-								} catch (error) {
-									setSendError(
-										isAuthorizationError(error)
-											? "You don’t have permission to send a message to this run."
-											: errorMessage(
-													error,
-													"Delivery unconfirmed. Retry to check or send this message.",
-												),
-									);
-								} finally {
-									writeInFlight.current = false;
-									setSending(false);
-								}
-							})();
+							void sendMessage(
+								draft.trim(),
+								composing.attemptId,
+								composing.interrupt,
+							);
 						}}
 					>
 						<Label htmlFor={fieldId}>
@@ -562,11 +593,7 @@ export function AgentRunCardView({
 								? "Ask the agent to interrupt its current turn and apply this message."
 								: "The agent can apply the message after its current turn."}
 						</Text>
-						{sendError ? (
-							<Text as="p" role="caption" tone="error" className="m-0">
-								<span role="alert">{sendError}</span>
-							</Text>
-						) : null}
+						{sendErrorNote}
 						<div className="flex flex-wrap gap-2">
 							<Button type="submit" size="sm" disabled={!draft.trim() || busy}>
 								{sendBusy

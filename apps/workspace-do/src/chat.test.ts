@@ -92,3 +92,23 @@ describe("chat move proposals", () => {
 		).rejects.toThrow(MOVE_UNAVAILABLE);
 	});
 });
+
+describe("chat questions", () => {
+	it("shows choices to pick from, and refuses a recommendation that is not one of them", async () => {
+		const showQuestion = mock();
+		const api = workspaceChat({ showQuestion });
+		const question = {
+			text: "Who is this for?",
+			choices: ["Customers", "The team"],
+			recommended: "Customers",
+		};
+		expect((await api.ask(question)).asked).toBe(true);
+		expect(showQuestion).toHaveBeenCalledWith(question);
+		expect(api.ask({ ...question, recommended: "Both" })).rejects.toThrow(
+			"must be one of the choices",
+		);
+		expect(workspaceChat({}).ask(question)).rejects.toThrow(
+			"Ask in your reply instead",
+		);
+	});
+});

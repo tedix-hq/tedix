@@ -30,7 +30,12 @@ import {
 	toolAlwaysAsks,
 	tediSchedulerAction,
 } from "../approval-modes";
-import { CHAT_UNAVAILABLE, MOVE_UNAVAILABLE, READ_UNAVAILABLE } from "../chat";
+import {
+	ASK_UNAVAILABLE,
+	CHAT_UNAVAILABLE,
+	MOVE_UNAVAILABLE,
+	READ_UNAVAILABLE,
+} from "../chat";
 import type {
 	CreateWorkInput,
 	WorkListOptions,
@@ -871,6 +876,10 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		pauseSchedule: (input: unknown) => schedules().pauseSchedule(input),
 		resumeSchedule: (input: unknown) => schedules().resumeSchedule(input),
 		runScheduleNow: (input: unknown) => schedules().runScheduleNow(input),
+		ask: (input: unknown) => {
+			if (!deps.chat) throw new CallNotApplied(ASK_UNAVAILABLE);
+			return deps.chat.ask(input);
+		},
 		handTo: (input: { tedi?: unknown; message?: unknown }) => {
 			if (!deps.chat) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
@@ -954,6 +963,7 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
 			},
+			ask: { riskTier: "read", blastRadius: "none" },
 			handTo: { riskTier: "read", blastRadius: "none" },
 			readChat: { riskTier: "read", blastRadius: "none" },
 			destinations: { riskTier: "read", blastRadius: "none" },

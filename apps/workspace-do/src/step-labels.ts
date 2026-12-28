@@ -397,6 +397,7 @@ export function stepLabel(
 			pauseSchedule: "Pausing a chat schedule",
 			resumeSchedule: "Resuming a chat schedule",
 			runScheduleNow: "Running a chat schedule now",
+			ask: "Asking a question",
 			handTo: "Handing the conversation to a tedi",
 			readChat: "Reading a linked chat",
 			destinations: "Checking where this chat could move",

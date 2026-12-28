@@ -112,7 +112,14 @@ function turnAnswer(turn: ChatTurn, chatId: string): string | null {
 		: hasCards(turn)
 			? chatLink("Open this in Chat", chatId)
 			: null;
-	return [reply, link].filter(Boolean).join("\n\n") || null;
+	// Without the card, the answer is typed; the choices say what fits.
+	const question = turn.question
+		? [
+				turn.question.text,
+				...turn.question.choices.map((choice) => `- ${choice}`),
+			].join("\n")
+		: null;
+	return [reply, question, link].filter(Boolean).join("\n\n") || null;
 }
 
 export function createQuickChatHome(deps: QuickChatHomeDeps) {

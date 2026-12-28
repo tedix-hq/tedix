@@ -593,6 +593,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	handTo(...args: unknown[]) {
 		return this.#call("handTo", args);
 	}
+	/** `chat.ask`. */
+	ask(...args: unknown[]) {
+		return this.#call("ask", args);
+	}
 	/** `chat.readChat`. */
 	readChat(...args: unknown[]) {
 		return this.#call("readChat", args);
