@@ -133,6 +133,7 @@ export function ComposerInput({
 	mentions,
 	dictation,
 	disabledReason,
+	disabledNotice,
 	readOnly = false,
 	hasAttachments,
 	uploadsBusy,
@@ -174,6 +175,8 @@ export function ComposerInput({
 	fillRef?: { current: FillComposer | null };
 	dictation: ReturnType<typeof useComposerDictation>;
 	disabledReason: string | null;
+	/** Visible explanation in place of the field's disabled placeholder. */
+	disabledNotice?: ReactNode;
 	/** The text cannot change while a message is on its way; focus stays. */
 	readOnly?: boolean;
 	hasAttachments: boolean;
@@ -620,10 +623,11 @@ export function ComposerInput({
 				}
 			: {}),
 	};
-	const shownPlaceholder =
-		disabledReason ??
-		offered?.text ??
-		(busy ? "Queue a follow-up in this chat…" : placeholder);
+	const shownPlaceholder = disabledNotice
+		? ""
+		: (disabledReason ??
+			offered?.text ??
+			(busy ? "Queue a follow-up in this chat…" : placeholder));
 	const filesFromPaste = (clipboard: DataTransfer) => {
 		const inline = Date.now() < inlinePasteUntil.current;
 		inlinePasteUntil.current = 0;
@@ -662,6 +666,7 @@ export function ComposerInput({
 				}}
 			/>
 			{children}
+			{disabledNotice}
 			{dictation.error ? (
 				<Alert variant="destructive">
 					<WarningCircle aria-hidden />

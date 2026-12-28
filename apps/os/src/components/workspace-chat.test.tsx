@@ -1051,14 +1051,14 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
-	it("blocks the composer before send when the plan has lapsed, and says what to do", () => {
+	it("blocks the composer when the plan has ended and shows member guidance outside the input", () => {
 		queryClient.setQueryData<unknown>(
 			runtimeEntitlementsQueryOptions().queryKey,
 			{
 				entitlement: {
 					planKey: "growth",
 					planName: "Growth",
-					status: "active",
+					status: "cancelled",
 					periodStart: "2026-11-01T00:00:00.000Z",
 					periodEnd: "2026-12-01T00:00:00.000Z",
 					active: false,
@@ -1072,10 +1072,15 @@ describe("WorkspaceChat", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
 		const input = host.querySelector("textarea")!;
-		expect(input.placeholder).toContain("billing period has ended");
-		expect(input.placeholder).toContain(
-			"connected provider does not change this",
+		expect(input.placeholder).toBe("");
+		const notice = host.querySelector(
+			'[data-slot="chat-message-box"] [data-plan-ended]',
 		);
+		expect(notice?.textContent).toContain("Your plan has ended");
+		expect(notice?.textContent).toContain(
+			"Ask an owner to choose a plan in Billing.",
+		);
+		expect(notice?.querySelector("a")).toBeNull();
 		expect(input.disabled).toBe(true);
 		expect(sendTurns(fake)).toEqual([]);
 	});

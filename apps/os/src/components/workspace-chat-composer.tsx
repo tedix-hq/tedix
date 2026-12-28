@@ -11,7 +11,9 @@ import {
 	WORKSPACE_CHAT_COMMANDS,
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import { toast } from "@/components/kumo/toast";
+import { PlanEndedNotice } from "@/components/plan-ended-notice";
 import { osApi, osDirectReadApi } from "@/lib/api";
+import { PLAN_ENDED_TITLE } from "@/lib/plan-ended";
 import {
 	composerFormattingSetting,
 	followUpSetting,
@@ -681,6 +683,9 @@ export function Composer({
 				readOnly={read.isPending || uploadingHeld || shareCheck !== undefined}
 				sendBlocked={read.isPending || shareCheck !== undefined}
 				disabledReason={disabledReason}
+				disabledNotice={
+					disabledReason === PLAN_ENDED_TITLE ? <PlanEndedNotice /> : undefined
+				}
 				hasAttachments={selected.length > 0}
 				uploadsBusy={uploads.busy || uploadingHeld}
 				addFiles={uploads.addFiles}

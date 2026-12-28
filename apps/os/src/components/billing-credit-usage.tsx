@@ -20,6 +20,7 @@ import {
 	latestCreditNotice,
 } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
+import { PLAN_ENDED_TITLE } from "@/lib/plan-ended";
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import { formatCount, formatCredits } from "@/lib/format";
 
@@ -145,7 +146,7 @@ export function PlanEndedAlert({
 			}
 		>
 			<Warning aria-hidden />
-			<AlertTitle>Your plan has ended</AlertTitle>
+			<AlertTitle>{PLAN_ENDED_TITLE}</AlertTitle>
 			<AlertDescription>
 				<span className="block">
 					Stopped until you choose a plan: {PLAN_END_STOPS}
@@ -320,7 +321,7 @@ export function BillingCreditUsage({
 					value={formatCredits(left.plan)}
 					description={
 						account.status === "cancelled"
-							? "Your plan has ended"
+							? PLAN_ENDED_TITLE
 							: noneIncluded
 								? "None included in your plan"
 								: creditPeriodLabel(

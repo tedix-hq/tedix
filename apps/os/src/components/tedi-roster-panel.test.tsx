@@ -16,6 +16,11 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		tedis: { list: listTedis },
 		runtimeEntitlements: { get: getEntitlement },
+		userSettings: {
+			getContext: async () => ({
+				authority: { permissions: ["billing:manage"] },
+			}),
+		},
 	},
 }));
 
@@ -89,21 +94,20 @@ it("renders the tedi link, role and actions in both roster layouts", async () =>
 	});
 });
 
-it("shows the billing link when the runtime plan is inactive", async () => {
+it("shows owners where to choose a plan when it has ended", async () => {
 	listTedis.mockResolvedValue({ data: [], pagination: { total: 0 } });
 	getEntitlement.mockResolvedValue({
-		entitlement: { active: false, planName: "Team" },
+		entitlement: { active: false, status: "cancelled" },
 	});
 
 	await mountRoster(async (host) => {
 		await vi.waitFor(async () => {
 			await act(async () => {});
-			expect(host.textContent).toContain(
-				"Team is inactive, so tedis cannot use models.",
-			);
-			expect(host.querySelector('a[href="/admin/billing"]')?.textContent).toBe(
-				"Review billing",
-			);
+			const notice = host.querySelector("[data-plan-ended]");
+			expect(notice?.textContent).toContain("Your plan has ended");
+			expect(
+				notice?.querySelector('a[href="/admin/billing?tab=plan"]')?.textContent,
+			).toBe("Choose a plan in Billing");
 		});
 	});
 });

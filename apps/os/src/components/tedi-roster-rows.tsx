@@ -16,6 +16,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
 import { OsRouterLink } from "@/components/kumo/link-provider";
+import { PlanEndedNotice } from "@/components/plan-ended-notice";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { TediAvatar } from "@/components/tedi-avatar";
@@ -23,6 +24,7 @@ import { TediLastActive } from "@/components/tedi-last-active";
 import { TediStatusBadge } from "@/components/tedi-status-badge";
 import { copyText } from "@/hooks/use-copy-text";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { planHasEnded } from "@/lib/plan-ended";
 import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import { tediRoleLabel } from "@/lib/tedi-description";
 
@@ -192,6 +194,7 @@ export function RuntimeGateNotice() {
 		);
 	}
 	const plan = runtime.data?.entitlement;
+	if (planHasEnded(plan)) return <PlanEndedNotice />;
 	if (!runtime.data || plan?.active) return null;
 
 	return (
@@ -199,8 +202,8 @@ export function RuntimeGateNotice() {
 			<AlertTitle>Tedis cannot run</AlertTitle>
 			<AlertDescription>
 				{plan
-					? `${plan.planName} is inactive, so tedis cannot use models.`
-					: "This organization has no plan, so tedis cannot use models."}{" "}
+					? `${plan.planName} is inactive.`
+					: "This organization has no plan."}{" "}
 				<OsRouterLink to="/admin/billing">Review billing</OsRouterLink>
 			</AlertDescription>
 		</Alert>

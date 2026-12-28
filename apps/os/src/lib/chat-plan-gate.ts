@@ -1,4 +1,5 @@
 import type { RuntimeEntitlementSummary } from "@tedix/api-contract/contracts/runtime-entitlements";
+import { PLAN_ENDED_TITLE, planHasEnded } from "./plan-ended";
 
 const PROVIDER_NOTE =
 	" A connected provider does not change this; the organization's plan decides whether chat can use AI.";
@@ -20,7 +21,8 @@ export function chatPlanBlockReason(
 	if (plan.status === "past_due") {
 		return `Your ${plan.planName} plan's payment needs attention, so chat can't use AI. An organization owner can review Billing.${PROVIDER_NOTE}`;
 	}
-	if (plan.status === "cancelled" || plan.status === "suspended") {
+	if (planHasEnded(plan)) return PLAN_ENDED_TITLE;
+	if (plan.status === "suspended") {
 		return `Your ${plan.planName} plan is ${plan.status}, so chat can't use AI. An organization owner can review Billing.${PROVIDER_NOTE}`;
 	}
 	return `Your ${plan.planName} plan's billing period has ended, so chat can't use AI. An organization owner can renew it in Billing.${PROVIDER_NOTE}`;

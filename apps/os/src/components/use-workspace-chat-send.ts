@@ -4,6 +4,7 @@ import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-c
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { useQuery } from "@tanstack/react-query";
 import { chatPlanBlockReason } from "@/lib/chat-plan-gate";
+import { planHasEnded } from "@/lib/plan-ended";
 import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import {
 	desktopDemoChatOff,
@@ -76,19 +77,22 @@ export function useWorkspaceChatSend({
 	onSelectConversation: (conversationId: string | null) => void;
 	onSendMessageReady?: (send: (content: string) => void) => void;
 }) {
+	const local = isLocalSession();
 	const plan = useQuery({
 		...runtimeEntitlementsQueryOptions(),
 		staleTime: 60_000,
-		enabled: !isLocalSession(),
+		enabled: !local,
 	});
-	const planOff = isLocalSession() ? null : chatPlanBlockReason(plan.data);
+	const planOff = local ? null : chatPlanBlockReason(plan.data);
+	const planEnded = !local && planHasEnded(plan.data?.entitlement);
 	const localAiOff = isLocalAiUnavailable()
 		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
 		: null;
 	const chatOff =
 		localAiOff ?? (loadingRecipient ? "Loading recipient…" : planOff);
 	// The message box stays open while the recipient loads: it holds the message.
-	const composerOff = localAiOff ?? (loadingRecipient ? null : planOff);
+	const composerOff =
+		localAiOff ?? (loadingRecipient && !planEnded ? null : planOff);
 	/** One new chat for each picked model; the pane follows the first pick. */
 	const sendToEachModel = useCallback(
 		(message: Parameters<WorkspaceChatClient["sendTurn"]>[0]) => {

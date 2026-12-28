@@ -40,7 +40,7 @@ describe("chatPlanBlockReason", () => {
 			chatPlanBlockReason(
 				plan({ active: false, status: "cancelled" }) as never,
 			),
-		).toContain("plan is cancelled");
+		).toBe("Your plan has ended");
 	});
 
 	it("says when the organization has no plan at all", () => {
