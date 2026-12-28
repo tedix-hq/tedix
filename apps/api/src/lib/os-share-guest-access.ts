@@ -43,6 +43,8 @@ const ROLE_RANK: Record<OsShareRole, number> = {
 
 export function isActive(link: OsShareLinkRow, now: string): boolean {
 	return (
+		// A chat link opens only through the guest chat routes, never these.
+		link.resourceType !== "chat" &&
 		link.revokedAt === null &&
 		link.disabledAt === null &&
 		(link.expiresAt === null || link.expiresAt > now)

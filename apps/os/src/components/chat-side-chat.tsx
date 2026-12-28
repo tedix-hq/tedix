@@ -29,6 +29,8 @@ export type SideChatSession = {
 	conversationId?: string;
 	title?: string | null;
 	workspaceId: string;
+	/** A question to send as soon as the side chat opens. */
+	ask?: string;
 	/** Absent for a side chat started from the side panel, not from a message. */
 	appendToParent?: (text: string) => boolean;
 	trigger: HTMLElement | null;
@@ -158,6 +160,7 @@ export function SideChatBody({
 								onSelectConversation={setConversationId}
 								onConversations={onConversations}
 								sideChatParentId={session.parentId}
+								askOnOpen={session.ask}
 								onConversationCreated={(id) => {
 									setConversationId(id);
 									onCreated(session.id, id);

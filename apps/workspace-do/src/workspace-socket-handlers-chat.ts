@@ -19,6 +19,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 	async function changeChatConversation(
 		scope: WorkspaceScope,
 		action: WorkspaceChatAction,
+		actorId: string,
 	): Promise<Response> {
 		try {
 			switch (action.type) {
@@ -34,13 +35,17 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				case "delete":
 					host.deleteConversation(scope, action.conversationId);
 					break;
+				case "state":
+					host.setConversationState(scope, actorId, action);
+					break;
 			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "";
 			if (
 				message === "Unknown conversation" ||
 				message === "This conversation is being moved" ||
-				message === "Stop the reply before you delete this conversation"
+				message === "Stop the reply before you delete this conversation" ||
+				message === "Choose a snooze time in the future"
 			) {
 				return new Response(message, { status: 409 });
 			}
@@ -271,6 +276,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			text: resumeWork ? "Resume linked task" : frame.text,
 			...(resumeWork ? { resumeWorkItemId: frame.resumeWorkItemId } : {}),
 			modelId: frame.modelId,
+			...(frame.delivery === "queue" ? { delivery: "queue" as const } : {}),
 			attachments: resumeWork ? undefined : frame.attachments,
 			focus: resumeWork ? undefined : frame.focus,
 			backgroundTask: frame.backgroundTask,

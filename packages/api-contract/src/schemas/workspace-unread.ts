@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { WorkspaceChatStateFields } from "./workspace-chat-state";
 
 /**
  * What is new for one person in the workspaces they have opened: chat
@@ -148,6 +149,7 @@ export const WorkspaceRecentChatSchema = z.object({
 	pinnedAt: z.string().optional(),
 	/** The tedi that answers the chat; absent for the workspace agent. */
 	tediId: z.string().optional(),
+	...WorkspaceChatStateFields,
 });
 export type WorkspaceRecentChat = z.infer<typeof WorkspaceRecentChatSchema>;
 

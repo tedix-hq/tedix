@@ -1863,6 +1863,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "reviews_save_gadget_feedback",
 		scope: "mcp:apps.write",
 	},
+	"osShares/shares/chats/get": { hidden: true },
+	"osShares/shares/chats/create": { hidden: true },
+	"osShares/shares/chats/stop": { hidden: true },
+	"osShares/shares/chats/decide": { hidden: true },
 	"osShares/shares/create": {
 		tool: "create_os_share_link",
 		kind: "write",
@@ -2940,6 +2944,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "recent_chats",
 		scope: "mcp:apps.read",
 	},
+	"workspaceUnread/chatReferenceAudience": { hidden: true },
 	"workspaceUnread/hasChats": { hidden: true },
 	"workspaceUnread/chatApprovals": { hidden: true },
 	"workspaceUnread/markAllRead": {

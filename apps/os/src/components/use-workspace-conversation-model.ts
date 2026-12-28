@@ -9,6 +9,9 @@ import {
 } from "@/lib/use-chat-model-preference";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 
+/** One message starts at most this many chats beyond the first. */
+const MAX_EXTRA_MODELS = 3;
+
 export function useWorkspaceConversationModel({
 	conversationId: paneConversationId,
 	personChat,
@@ -49,10 +52,26 @@ export function useWorkspaceConversationModel({
 					: picked,
 			);
 	}, [paneConversationId, assignedId]);
+	// Shift-click in a new chat picks further models to ask as well.
+	const [extraModels, setExtraModels] = useState<string[]>([]);
+	useEffect(() => {
+		if (paneConversationId !== null) setExtraModels([]);
+	}, [paneConversationId]);
+	const toggleModel = useCallback(
+		(value: string) =>
+			setExtraModels((ids) =>
+				ids.includes(value)
+					? ids.filter((id) => id !== value)
+					: [...ids, value].slice(-MAX_EXTRA_MODELS),
+			),
+		[],
+	);
+	const clearExtraModels = useCallback(() => setExtraModels([]), []);
 	const saveModelPreference = modelPreference.save;
 	const selectModel = useCallback(
 		(value: string) => {
 			setPickedModel({ conversationId, id: value });
+			setExtraModels([]);
 			// A pick in a person's chat stays in that chat: the remembered
 			// model belongs to the ordinary workspace chats.
 			if (!personChat) saveModelPreference(refForWorkspaceModelId(value));
@@ -98,5 +117,19 @@ export function useWorkspaceConversationModel({
 	// model instead of the first offered one.
 	const shownModelId =
 		personChat && !sentModelId && modelCatalog.isPending ? undefined : modelId;
-	return { shownModelId, sentModelId, selectModel };
+	// The first pick is the one the box names; a new chat only.
+	const extraModelIds =
+		conversationId === null
+			? extraModels.filter(
+					(id) => id !== modelId && models.some((model) => model.id === id),
+				)
+			: [];
+	return {
+		shownModelId,
+		sentModelId: extraModelIds.length ? modelId : sentModelId,
+		selectModel,
+		extraModelIds,
+		toggleModel: conversationId === null ? toggleModel : undefined,
+		clearExtraModels,
+	};
 }

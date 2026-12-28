@@ -62,6 +62,8 @@ export type WorkspaceChatCore = {
 	 * Keep sends until acceptance, including when the socket drops after commit.
 	 * The object uses clientTurnId as its idempotent turn id on a retry.
 	 */
+	/** Sends whose chat the pane does not follow. */
+	readonly alongside: Set<string>;
 	readonly outbox: Map<
 		string,
 		Extract<WorkspaceChatClientMessage, { type: "send_turn" }>

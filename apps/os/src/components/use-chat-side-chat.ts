@@ -159,7 +159,12 @@ export function useChatSideChat({
 		);
 	const startSideChat =
 		parentId && openPrivateWorkspace && !nested
-			? async (text: string, appendToParent?: (text: string) => boolean) => {
+			? async (
+					text: string,
+					appendToParent?: (text: string) => boolean,
+					options?: { ask: true },
+				) => {
+					const ask = options?.ask && text ? text : undefined;
 					const trigger =
 						document.activeElement instanceof HTMLElement
 							? document.activeElement
@@ -171,7 +176,7 @@ export function useChatSideChat({
 							writeWorkspaceChatDraft(
 								id,
 								null,
-								`Discuss this from my parent chat:\n\n${text}`,
+								ask ?? `Discuss this from my parent chat:\n\n${text}`,
 							);
 						const draftKey = draftListKey(workspace.id, parentId);
 						try {
@@ -190,6 +195,7 @@ export function useChatSideChat({
 								workspaceId: workspace.id,
 								appendToParent,
 								trigger,
+								...(ask ? { ask } : {}),
 							},
 						]);
 						show(id);

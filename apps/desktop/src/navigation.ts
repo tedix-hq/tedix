@@ -10,6 +10,18 @@ export function isOsPage(url: string): boolean {
 	return target?.protocol === "https:" && isOsHost(target.host);
 }
 
+/** The one page the OS view opens as a window of its own: a single chat. */
+export function isChatPopOut(url: string, opener: string): boolean {
+	const target = URL.parse(url);
+	return (
+		!!target &&
+		isOsPage(url) &&
+		target.origin === URL.parse(opener)?.origin &&
+		target.pathname === "/chat" &&
+		target.searchParams.get("popout") === "1"
+	);
+}
+
 /** Never replay a sign-in handoff or carry its query into the browser. */
 export function recoveryPage(url: string): string | undefined {
 	const page = URL.parse(url);

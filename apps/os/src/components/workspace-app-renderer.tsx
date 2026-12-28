@@ -123,6 +123,11 @@ const FetchApprovalSettingsApp = lazy(() =>
 		default: m.FetchApprovalSettingsApp,
 	})),
 );
+const ChatGuestLinkSettingsApp = lazy(() =>
+	import("./chat-guest-link-settings-app").then((m) => ({
+		default: m.ChatGuestLinkSettingsApp,
+	})),
+);
 const AgentRequestApprovalSettingsApp = lazy(() =>
 	import("./agent-request-approval-settings-app").then((m) => ({
 		default: m.AgentRequestApprovalSettingsApp,
@@ -474,6 +479,16 @@ function InstalledApp({
 	)
 		return (
 			<FetchApprovalSettingsApp
+				key={manifest.config.organizationId}
+				organizationId={manifest.config.organizationId}
+			/>
+		);
+	if (
+		entry === "tedix:app/chat-guest-link-settings" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<ChatGuestLinkSettingsApp
 				key={manifest.config.organizationId}
 				organizationId={manifest.config.organizationId}
 			/>

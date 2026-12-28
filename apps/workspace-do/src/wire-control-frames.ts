@@ -1,3 +1,4 @@
+import type { WorkspaceChatPersonState } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -63,6 +64,8 @@ export type WireControlFrame =
 			/** The model last asked for in the subscribed conversation. */
 			conversationModel?: { conversationId: string; modelId: string };
 			commandRules?: WorkspaceCommandRule[];
+			/** The reader's own snooze, settle and unread state. */
+			chatStates?: WorkspaceChatPersonState[];
 			/**
 			 * The id this connection's turns are written under; a turn whose
 			 * `authorId` matches is the reader's own. Absent for anyone but a person.
@@ -75,6 +78,8 @@ export type WireControlFrame =
 			conversationId: string;
 	  } & ApprovalModeState)
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
+	/** The reader's whole chat state, after it changed anywhere. */
+	| { type: "chat_states"; states: WorkspaceChatPersonState[] }
 	| {
 			/** A rewind or fork is done; `conversationId` is the chat to show. */
 			type: "history.changed";

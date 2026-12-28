@@ -15,6 +15,14 @@ import {
 	WORKSPACE_CLOUD_BROWSER_ENTRY,
 	WorkspaceCloudBrowserApp,
 } from "./workspace-cloud-browser-app";
+import type { ChatPanel, ChatPanelItems } from "./chat-panel-context";
+import {
+	ChatPanelMenuItems,
+	ChatPanelTabBody,
+	ChatPanelTabButton,
+	chatPanelTabKey,
+	useChatPanelTabs,
+} from "./chat-panel-tabs";
 import type { ChatRailControls } from "./chat-reading-context";
 import {
 	agentTabFloats,
@@ -89,7 +97,8 @@ export function useBrowserDock() {
 
 /**
  * The tabbed panel beside a chat on a wide screen. It holds the live browser
- * when the person docks it and the side chat when one is open. Where the chat
+ * when the person docks it, the side chat when one is open, and the runs, files
+ * and changes of the chat the person opens. Where the chat
  * and the panel cannot both fit, the panel covers the chat until it closes. A
  * narrow screen has the panel only for the person's own browser tabs, and opens
  * the cloud browser over the whole screen instead.
@@ -101,7 +110,10 @@ export function useChatRail({
 	sideChat,
 	onNewSideChat,
 	returnFocus,
+	chatKey = null,
 }: {
+	/** The open chat, whose run, file and changes tabs are kept. */
+	chatKey?: string | null;
 	desktop: boolean;
 	/** Width the chat and this panel share; null until it is measured. */
 	room: number | null;
@@ -119,6 +131,8 @@ export function useChatRail({
 	panel: ReactNode;
 	/** The panel lies over the chat. */
 	covers: boolean;
+	/** Opens tabs beside the chat; null where no panel can. */
+	chatPanel: ChatPanel | null;
 } {
 	const [browserTarget, setBrowserTarget] = useState<HTMLDivElement | null>(
 		null,
@@ -154,9 +168,15 @@ export function useChatRail({
 		"browser",
 	);
 	const personBrowser = usePersonBrowserTabs();
+	const chatTabs = useChatPanelTabs(chatKey);
+	const [published, setPublished] = useState<{
+		chat: string | null;
+		items: ChatPanelItems;
+	}>({ chat: null, items: { runs: [], files: [] } });
 	useEffect(() => {
 		if (personBrowser.selected === null) return;
 		setActive("person");
+		chatTabs.select(null);
 		// Coming back to a chat leaves a panel closed that the person closed.
 		if (!personTabFloats(personBrowser.selected)) setOpen(true);
 	}, [personBrowser.selected]);
@@ -179,7 +199,10 @@ export function useChatRail({
 	const seenRequest = useRef(0);
 	useEffect(() => {
 		if (!sideShown) return;
-		if (sideRequest !== seenRequest.current) setOpen(true);
+		if (sideRequest !== seenRequest.current) {
+			setOpen(true);
+			chatTabs.select(null);
+		}
 		seenRequest.current = sideRequest;
 		setActive("side");
 	}, [sideShown, sideRequest]);
@@ -189,6 +212,7 @@ export function useChatRail({
 		if (!cloudLive && agentTabFloats()) return;
 		setOpen(true);
 		setActive("browser");
+		chatTabs.select(null);
 	}, [browserDocked, browserLive, cloudLive]);
 	const [fullScreenFor, setFullScreenFor] = useState<string | null>(null);
 	const hasPanel = desktop || personBrowser.selected !== null;
@@ -218,6 +242,7 @@ export function useChatRail({
 		if (docked) {
 			setOpen(true);
 			setActive("browser");
+			chatTabs.select(null);
 		} else if (sideShown) setActive("side");
 	};
 	if (!hasPanel) {
@@ -258,6 +283,7 @@ export function useChatRail({
 				</Sheet>
 			) : null,
 			covers: false,
+			chatPanel: null,
 		};
 	}
 	const covers =
@@ -268,10 +294,14 @@ export function useChatRail({
 		...(showsBrowser ? (["browser"] as const) : []),
 		...(sideChat?.tabs.map((tab) => tab.id) ?? []),
 	];
+	// Opening a tab leaves "person", and a person tab picked later drops it.
+	const tabShown = desktop ? chatTabs.active : undefined;
 	const personShown =
-		active === "person" || !desktop ? personBrowser.selected : null;
+		(active === "person" && !tabShown) || !desktop
+			? personBrowser.selected
+			: null;
 	const shown =
-		personShown !== null
+		personShown !== null || tabShown
 			? undefined
 			: active === "browser" && showsBrowser
 				? "browser"
@@ -296,6 +326,17 @@ export function useChatRail({
 			),
 		);
 	};
+	const chatPanel: ChatPanel | null =
+		desktop && chatKey
+			? {
+					open: (tab) => {
+						if (active === "person") setActive("browser");
+						chatTabs.open(tab);
+						setOpen(true);
+					},
+					publish: (items) => setPublished({ chat: chatKey, items }),
+				}
+			: null;
 	const panel = (
 		<aside
 			aria-label="Side panel"
@@ -342,7 +383,10 @@ export function useChatRail({
 							key={tab.key}
 							tab={tab}
 							active={tab.key === personShown}
-							onSelect={() => setActive("person")}
+							onSelect={() => {
+								setActive("person");
+								chatTabs.select(null);
+							}}
 						/>
 					))}
 					leadingItems={
@@ -351,13 +395,35 @@ export function useChatRail({
 					canOpenBrowser={Boolean(cloudBrowser) && !personBrowser.available}
 					onDockBrowser={() => dockBrowser(true)}
 					onFloatBrowser={() => dockBrowser(false)}
-					onShowBrowser={() => setActive("browser")}
+					onShowBrowser={() => {
+						setActive("browser");
+						chatTabs.select(null);
+					}}
 					onNewSideChat={onNewSideChat}
 					onShowSideChat={(id) => {
 						sideChat?.show(id);
 						setActive("side");
+						chatTabs.select(null);
 					}}
 					onCloseSideChat={(id) => sideChat?.close(id)}
+					trailingTabs={
+						desktop
+							? chatTabs.tabs.map((tab) => (
+									<ChatPanelTabButton
+										key={chatPanelTabKey(tab)}
+										tab={tab}
+										active={tab === tabShown}
+										onSelect={() => chatTabs.select(chatPanelTabKey(tab))}
+										onClose={() => chatTabs.close(chatPanelTabKey(tab))}
+									/>
+								))
+							: null
+					}
+					trailingItems={
+						chatPanel && published.chat === chatKey ? (
+							<ChatPanelMenuItems panel={chatPanel} items={published.items} />
+						) : null
+					}
 				/>
 				<span className="flex-1" />
 				<Button
@@ -396,6 +462,9 @@ export function useChatRail({
 					cramped={personBrowser.cramped}
 				/>
 			) : null}
+			{tabShown && open ? (
+				<ChatPanelTabBody key={chatPanelTabKey(tabShown)} tab={tabShown} />
+			) : null}
 			{sideChat?.active ? (
 				<div
 					role="tabpanel"
@@ -406,7 +475,9 @@ export function useChatRail({
 					{sideChat.body}
 				</div>
 			) : null}
-			{tabs.length === 0 && personBrowser.tabs.length === 0 ? (
+			{tabs.length === 0 &&
+			personBrowser.tabs.length === 0 &&
+			chatTabs.tabs.length === 0 ? (
 				<div className="grid flex-1 place-content-center justify-items-center gap-3 p-6 text-center">
 					<Text role="caption" tone="secondary">
 						Watch the browser while it works, or ask something on the side
@@ -453,5 +524,6 @@ export function useChatRail({
 		openBrowser: null,
 		panel,
 		covers,
+		chatPanel,
 	};
 }

@@ -56,6 +56,9 @@ function holdsInput(element: Element): boolean {
 			!element.hasAttribute(OS_FRAME_RELOAD_SAFE_ATTRIBUTE) ||
 			element.getAttribute(OS_FRAME_DIRTY_ATTRIBUTE) === "true"
 		);
+	// The formatted message box says what it holds, like a textarea.
+	if (element.matches("[data-workspace-chat-input]") && "value" in element)
+		return element.value !== "" && element.ariaReadOnly !== "true";
 	return Boolean(element.textContent?.trim());
 }
 

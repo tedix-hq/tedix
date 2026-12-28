@@ -52,6 +52,12 @@ export type ConversationListRow = {
 	/** A request in it waits for the person. */
 	needsYou?: boolean;
 	unread?: number;
+	/** The person marked it unread. */
+	markedUnread?: boolean;
+	/** Kept under a closed section of the list, out of the way. */
+	shelf?: "snoozed" | "settled";
+	/** Why it is there, shown where a search lists it among the others. */
+	shelfNote?: string;
 	/** Shows a change the server has not confirmed yet. */
 	pending?: boolean;
 	/** False leaves Rename out of this row's menu. */
@@ -166,6 +172,16 @@ export function ConversationRowView({
 									Archived
 								</Text>
 							) : null}
+							{row.shelfNote ? (
+								<Text
+									as="span"
+									className="shrink-0"
+									role="label"
+									tone="secondary"
+								>
+									{row.shelfNote}
+								</Text>
+							) : null}
 							{row.needsYou ? (
 								<Badge className="shrink-0" variant="warning">
 									Needs you
@@ -179,6 +195,13 @@ export function ConversationRowView({
 								>
 									<Loader aria-hidden size={12} />
 								</span>
+							) : null}
+							{row.markedUnread && !row.unread ? (
+								<span
+									aria-label="Marked unread"
+									className="size-2 shrink-0 rounded-full bg-kumo-brand"
+									role="img"
+								/>
 							) : null}
 							<UnreadBadge count={row.unread ?? 0} label="unread" />
 						</span>

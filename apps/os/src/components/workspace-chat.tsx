@@ -20,8 +20,15 @@ import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { useChatHistoryActions } from "./use-chat-history-actions";
 import { quoteMarkdown } from "./chat-selection-actions";
 import { FollowUps } from "./workspace-chat-follow-ups";
+import { ReadAloudBar } from "./workspace-chat-read-aloud";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
+import { Empty } from "@/components/kumo/empty";
+import { bringChatBack, useChatPoppedOut } from "@/lib/desktop-pop-out";
+import {
+	GuestRequests,
+	GuestShareDialog,
+} from "@/components/workspace-chat-guest-share";
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -44,6 +51,7 @@ import { useWorkspaceConversation } from "./use-workspace-conversation";
 import { useWorkspaceConversationModel } from "./use-workspace-conversation-model";
 import { useWorkspaceChatSend } from "./use-workspace-chat-send";
 import { useWorkspaceChatPreview } from "./use-workspace-chat-preview";
+import { useChatPanelItems } from "./use-chat-panel-items";
 
 export type WorkspaceChatProps = {
 	workspaceId: string;
@@ -119,6 +127,8 @@ export type WorkspaceChatProps = {
 	/** Storage namespace for both fresh and established drafts. */
 	draftScope?: string;
 	sideChatParentId?: string;
+	/** A new chat's draft that is sent once, without a press on Send. */
+	askOnOpen?: string;
 	newDraftScope?: string;
 	initialDraft?: string;
 	isolateNewDraftFiles?: boolean;
@@ -175,6 +185,7 @@ export function WorkspaceChat({
 	composerSlot,
 	draftScope,
 	sideChatParentId,
+	askOnOpen,
 	newDraftScope,
 	initialDraft,
 	isolateNewDraftFiles,
@@ -197,6 +208,7 @@ export function WorkspaceChat({
 		currentConversation,
 		title,
 		changeConversation,
+		changeChatState,
 		loadingConversations,
 	} = useWorkspaceConversation({
 		workspaceId,
@@ -228,12 +240,18 @@ export function WorkspaceChat({
 	const pinnedTediId = useWorkspaceAgent ? WORKSPACE_AGENT : tediId;
 
 	// Tedi chats and private workspaces use the administrator's personal-chat default.
-	const { shownModelId, sentModelId, selectModel } =
-		useWorkspaceConversationModel({
-			conversationId,
-			personChat: Boolean(tediId) || modelDefault === "personChat",
-			state,
-		});
+	const {
+		shownModelId,
+		sentModelId,
+		selectModel,
+		extraModelIds,
+		toggleModel,
+		clearExtraModels,
+	} = useWorkspaceConversationModel({
+		conversationId,
+		personChat: Boolean(tediId) || modelDefault === "personChat",
+		state,
+	});
 	const { chatOff, composerOff, send, sendNewConversation, continueTurn } =
 		useWorkspaceChatSend({
 			sideChatParentId,
@@ -246,6 +264,8 @@ export function WorkspaceChat({
 			loadingRecipient,
 			pinnedTediId,
 			sentModelId,
+			extraModelIds,
+			onSentToEachModel: clearExtraModels,
 			embedded,
 			onSelectConversation,
 			onSendMessageReady,
@@ -266,6 +286,8 @@ export function WorkspaceChat({
 			offered={state.models}
 			selectedId={shownModelId}
 			onSelect={selectModel}
+			extraIds={extraModelIds}
+			onToggle={toggleModel}
 			disabled={connection.phase !== "open"}
 		/>
 	) : null;
@@ -284,6 +306,31 @@ export function WorkspaceChat({
 		</p>
 	) : null;
 	const [movingChat, setMovingChat] = useState(false);
+	const [sharingChat, setSharingChat] = useState(false);
+	const poppedChat = conversationId
+		? tediChatConversationId(workspaceId, conversationId)
+		: null;
+	const poppedOut = useChatPoppedOut(poppedChat);
+	// A side chat hands its conclusion back into this draft.
+	const appendConclusion = (conclusion: string) =>
+		fillComposer.current?.((draft) => {
+			if (!draft.trim()) return conclusion;
+			const parent = draft.replace(/\r?\n(?:[^\S\r\n]*\r?\n)*[^\S\r\n]*$/, "");
+			return `${parent}\n\n${conclusion}`;
+		}) ?? false;
+	const fork =
+		conversationId && client?.forkConversation && !viewOnly
+			? () =>
+					void client.forkConversation!(conversationId).then(
+						onSelectConversation,
+						(error: Error) => toast.error(error.message),
+					)
+			: undefined;
+	const askInSideChat =
+		conversationId && onStartSideChat && !viewOnly
+			? (question: string) =>
+					onStartSideChat(question, appendConclusion, { ask: true })
+			: undefined;
 	const composerProps = {
 		onDirectReadCreated,
 		client,
@@ -301,7 +348,9 @@ export function WorkspaceChat({
 		placeholder,
 		label: composerLabel,
 		recipientLoading: loadingRecipient,
+		askOnOpen,
 	};
+	useChatPanelItems(state.turns, !sideChatParentId && !catchingUp);
 	useRememberSeenReplies(
 		workspaceId,
 		state,
@@ -357,6 +406,8 @@ export function WorkspaceChat({
 					unread={unreadByConversation}
 					notifications={chatNotifications}
 					brief={brief}
+					chatStates={state.chatStates}
+					onStateChange={changeChatState}
 				/>
 				{viewOnlyNote}
 				<Composer
@@ -372,6 +423,21 @@ export function WorkspaceChat({
 		);
 	}
 
+	// The chat is in its own window; closing that window brings it back.
+	if (poppedOut && poppedChat)
+		return (
+			<div className="workspace-chat" data-testid="workspace-chat-popped-out">
+				<Empty
+					title="This chat is open in its own window"
+					contents={
+						<Button onClick={() => bringChatBack(poppedChat)} variant="outline">
+							Bring back here
+						</Button>
+					}
+				/>
+			</div>
+		);
+
 	return (
 		<WorkspaceChatDropZone
 			className="workspace-chat relative"
@@ -381,6 +447,7 @@ export function WorkspaceChat({
 			{hideHeader ? null : (
 				<ChatTopbar>
 					<WorkspaceChatHeader
+						workspaceId={workspaceId}
 						conversationId={conversationId}
 						embedded={embedded}
 						title={title}
@@ -396,6 +463,7 @@ export function WorkspaceChat({
 						onOpenSideChat={onOpenSideChat}
 						onMove={() => setMovingChat(true)}
 						onDelete={() => setConfirmingDelete(true)}
+						onShare={viewOnly ? undefined : () => setSharingChat(true)}
 					/>
 				</ChatTopbar>
 			)}
@@ -409,9 +477,17 @@ export function WorkspaceChat({
 					/>
 				</ChatDetails>
 			) : null}
+			{sharingChat && conversationId ? (
+				<GuestShareDialog
+					key={`share:${conversationId}`}
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					onClose={() => setSharingChat(false)}
+				/>
+			) : null}
 			{movingChat && conversationId ? (
 				<ChatMoveDialog
-					key={conversationId}
+					key={`move:${conversationId}`}
 					workspaceId={workspaceId}
 					conversationId={conversationId}
 					onClose={() => setMovingChat(false)}
@@ -463,19 +539,7 @@ export function WorkspaceChat({
 				}
 				onStartSideChat={
 					onStartSideChat && !viewOnly
-						? (text) =>
-								onStartSideChat(
-									text,
-									(conclusion) =>
-										fillComposer.current?.((draft) => {
-											if (!draft.trim()) return conclusion;
-											const parent = draft.replace(
-												/\r?\n(?:[^\S\r\n]*\r?\n)*[^\S\r\n]*$/,
-												"",
-											);
-											return `${parent}\n\n${conclusion}`;
-										}) ?? false,
-								)
+						? (text) => onStartSideChat(text, appendConclusion)
 						: undefined
 				}
 				onUseReply={onUseReply}
@@ -621,12 +685,37 @@ export function WorkspaceChat({
 					onOpenConversation={onSelectConversation}
 				/>
 			)}
+			{viewOnly || !conversationId ? null : (
+				<GuestRequests
+					key={`guest:${conversationId}`}
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					canSend={!chatOff && connected && !catchingUp && !state.pendingSend}
+					onSend={(text) => {
+						const message = `A guest asked, and I approved sending it:\n\n${text}`;
+						// A send the chat refuses now stays in the composer.
+						if (!send(message))
+							fillComposer.current?.((draft) =>
+								draft.trim() ? `${draft}\n\n${message}` : message,
+							);
+					}}
+				/>
+			)}
 			{viewOnlyNote}
+			<ReadAloudBar replyIds={state.turns.map((turn) => turn.turnId)} />
 			<Composer
 				key="composer"
 				{...composerProps}
-				onSend={(text, attachments, tediId, files, focus, backgroundTask) =>
-					send(
+				onSend={(
+					text,
+					attachments,
+					tediId,
+					files,
+					focus,
+					backgroundTask,
+					delivery,
+				) => {
+					const id = send(
 						text,
 						attachments,
 						tediId,
@@ -634,10 +723,14 @@ export function WorkspaceChat({
 						files,
 						focus,
 						backgroundTask,
-					)
-				}
+						delivery,
+					);
+					return id;
+				}}
 				fillRef={fillComposer}
 				restoreRef={restoreComposer}
+				onFork={fork}
+				onSideQuestion={askInSideChat}
 				disabledReason={
 					viewOnly
 						? VIEW_ONLY_CHAT_REASON

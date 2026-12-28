@@ -16,6 +16,14 @@
  */
 
 import type {
+	WorkspaceChatPersonState,
+	WorkspaceChatStateChange,
+} from "@tedix/api-contract/schemas/workspace-chat-state";
+import type {
+	WorkspaceChatGoal,
+	WorkspaceChatGoalEnd,
+} from "@tedix/api-contract/schemas/workspace-chat-commands";
+import type {
 	ChatImportPartLink,
 	ChatImportProvider,
 } from "@tedix/api-contract/schemas/chat-import";
@@ -74,6 +82,8 @@ export type WorkspaceChatClientMessage =
 			/** The person chose the workspace agent: no default tedi answers. */
 			answerer?: "agent";
 			modelId?: string;
+			/** Wait for the next turn instead of joining the working one. */
+			delivery?: "queue";
 			attachments?: WorkspaceChatAttachmentInput[];
 			focus?: WorkspaceChatFocus;
 			backgroundTask?: StartWorkspaceRun;
@@ -137,6 +147,11 @@ export type WorkspaceChatClientMessage =
 			requestId: string;
 	  }
 	| {
+			type: "set_chat_state";
+			conversationId: string;
+			change: WorkspaceChatStateChange;
+	  }
+	| {
 			type: "read_ledger";
 			conversationId: string;
 			/** Return events with seq below this one. */
@@ -144,6 +159,7 @@ export type WorkspaceChatClientMessage =
 			limit: number;
 	  }
 	| { type: "set_approval_mode"; conversationId: string; mode: ApprovalMode }
+	| { type: "fork_chat"; conversationId: string; requestId: string }
 	| { type: "read_staged"; approvalId: string; requestId?: string }
 	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
@@ -194,6 +210,10 @@ export type ConversationSummary = {
 	pendingApprovals?: number;
 	/** Set while the conversation is archived. */
 	archivedAt?: string;
+	/** The reader's own state, laid over the row by the lists that show it. */
+	settledAt?: string;
+	snoozedUntil?: string;
+	unreadAt?: string;
 	pinnedAt?: string;
 	/** An imported side conversation or a continuation of an import. */
 	importedSideChat?: true;
@@ -248,6 +268,7 @@ type QueuedMessage = Stamped & {
 	focus?: WorkspaceChatFocus;
 	authorId: string;
 	authorKind: "person" | "tedi";
+	delivery?: "queue";
 };
 
 export type QueuedMessageChange = { messageId: string } & (
@@ -436,6 +457,19 @@ export type WorkspaceChatLedgerEvent =
 			/** Earlier messages of the conversation were summarised to fit the model. */
 			type: "conversation.summarized";
 			turnId: string;
+	  })
+	| (Stamped & {
+			/** `/clear`: the agent starts fresh; messages above stay visible. */
+			type: "conversation.cleared";
+			turnId: string;
+	  })
+	| (Stamped & {
+			/** The chat's goal as it now stands; null once it has ended. */
+			type: "goal.updated";
+			turnId: string;
+			goal: WorkspaceChatGoal | null;
+			ended?: WorkspaceChatGoalEnd;
+			reason?: string;
 	  })
 	| (Stamped & {
 			type: "approval.requested";
@@ -652,6 +686,8 @@ export type WorkspaceChatControlMessage =
 			/** The model last asked for in the subscribed conversation. */
 			conversationModel?: { conversationId: string; modelId: string };
 			commandRules?: WorkspaceCommandRule[];
+			/** The reader's own snooze, settle and unread state. */
+			chatStates?: WorkspaceChatPersonState[];
 			/**
 			 * The id this connection's turns are written under; a turn whose
 			 * `authorId` matches is the reader's own.
@@ -664,6 +700,7 @@ export type WorkspaceChatControlMessage =
 			conversationId: string;
 	  } & ApprovalModeState)
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
+	| { type: "chat_states"; states: WorkspaceChatPersonState[] }
 	| {
 			/** A rewind or fork is done; `conversationId` is the chat to show. */
 			type: "history.changed";

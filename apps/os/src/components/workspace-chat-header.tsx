@@ -1,8 +1,10 @@
 import {
 	ArrowLeft,
+	ArrowSquareOut,
 	ChatCircleDots,
 	DotsThree,
 	DownloadSimple,
+	ShareNetwork,
 	Trash,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -11,6 +13,7 @@ import {
 	conversationToMarkdown,
 	downloadMarkdownFile,
 } from "@/lib/conversation-markdown";
+import { canPopOutChat, popOutChat } from "@/lib/desktop-pop-out";
 import type {
 	ConversationChange,
 	WorkspaceChatClient,
@@ -31,10 +34,12 @@ import {
 } from "./kumo/dropdown-menu";
 
 import { UnreadBadge } from "./unread-badge";
+import { offerUndo } from "@/lib/undo-toast";
 import { ConversationTitle } from "./workspace-chat-conversations";
 import { ConnectionChip } from "./workspace-chat-meta";
 
 export function WorkspaceChatHeader({
+	workspaceId,
 	conversationId,
 	embedded,
 	title,
@@ -50,7 +55,9 @@ export function WorkspaceChatHeader({
 	onOpenSideChat,
 	onMove,
 	onDelete,
+	onShare,
 }: {
+	workspaceId: string;
 	conversationId: string | null;
 	embedded: boolean;
 	title: string | null;
@@ -66,6 +73,8 @@ export function WorkspaceChatHeader({
 	onOpenSideChat?: () => void;
 	onMove: () => void;
 	onDelete: () => void;
+	/** Absent where this chat cannot be shared with a guest. */
+	onShare?: () => void;
 }) {
 	return (
 		<div
@@ -127,6 +136,13 @@ export function WorkspaceChatHeader({
 									Download loaded messages (.md)
 								</DropdownMenuItem>
 							) : null}
+							{conversationId ? (
+								<ChatWindowItems
+									workspaceId={workspaceId}
+									conversationId={conversationId}
+									onShare={onShare}
+								/>
+							) : null}
 							{conversationId && changeConversation ? (
 								<DropdownMenuItem variant="destructive" onClick={onDelete}>
 									<Trash aria-hidden />
@@ -158,16 +174,25 @@ export function WorkspaceChatHeader({
 									<DropdownMenuSeparator />
 								</>
 							) : null}
+							<ChatWindowItems
+								workspaceId={workspaceId}
+								conversationId={conversationId}
+								onShare={onShare}
+							/>
 							<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
 							{currentConversation ? (
 								<DropdownMenuItem
-									onClick={() =>
-										changeConversation({
-											type: "archive_conversation",
-											conversationId,
-											archived: !currentConversation.archivedAt,
-										})
-									}
+									onClick={() => {
+										const archived = !currentConversation.archivedAt;
+										const set = (next: boolean) =>
+											changeConversation({
+												type: "archive_conversation",
+												conversationId,
+												archived: next,
+											});
+										set(archived);
+										if (archived) offerUndo("Chat archived", () => set(false));
+									}}
 								>
 									{currentConversation.archivedAt
 										? "Restore chat"
@@ -183,6 +208,36 @@ export function WorkspaceChatHeader({
 				) : null}
 			</div>
 		</div>
+	);
+}
+
+/** Share with a guest, and in the desktop app, open the chat in a window. */
+function ChatWindowItems({
+	workspaceId,
+	conversationId,
+	onShare,
+}: {
+	workspaceId: string;
+	conversationId: string;
+	onShare?: () => void;
+}) {
+	return (
+		<>
+			{onShare ? (
+				<DropdownMenuItem onClick={onShare}>
+					<ShareNetwork aria-hidden />
+					Share with guest…
+				</DropdownMenuItem>
+			) : null}
+			{canPopOutChat() ? (
+				<DropdownMenuItem
+					onClick={() => popOutChat(workspaceId, conversationId)}
+				>
+					<ArrowSquareOut aria-hidden />
+					Pop out into window
+				</DropdownMenuItem>
+			) : null}
+		</>
 	);
 }
 

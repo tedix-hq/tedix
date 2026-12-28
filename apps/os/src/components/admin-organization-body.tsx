@@ -304,6 +304,18 @@ export function AdminOrganizationBody({
 			</div>
 
 			{isOwner && (
+				<div id="organization-guest-links" className="scroll-mt-24">
+					<WorkspaceAppRenderer
+						manifest={{
+							entry: "tedix:app/chat-guest-link-settings",
+							capabilities: [],
+							config: { organizationId },
+						}}
+					/>
+				</div>
+			)}
+
+			{isOwner && (
 				<div id="organization-agent-request-approvals" className="scroll-mt-24">
 					<WorkspaceAppRenderer
 						manifest={{

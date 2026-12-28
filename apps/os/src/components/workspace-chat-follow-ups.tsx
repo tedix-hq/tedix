@@ -308,7 +308,13 @@ function FollowUp({
 			{editing ? null : (
 				<div className="workspace-chat-follow-up-tag">
 					<Badge variant={isNext ? "secondary" : "outline"}>
-						{message.editing ? "Editing" : isNext ? "Next" : "Waiting"}
+						{message.editing
+							? "Editing"
+							: message.delivery
+								? "After this reply"
+								: isNext
+									? "Next"
+									: "Waiting"}
 					</Badge>
 					{ownMessage(message, viewerId) ? null : (
 						<WorkspaceChatAuthor
@@ -337,14 +343,14 @@ function FollowUp({
 			) : null}
 			{onChangeMessage && !editing ? (
 				<div className="workspace-chat-follow-up-actions">
-					{isNext ? null : (
-						<WithTooltip label="Send next">
+					{isNext && !message.delivery ? null : (
+						<WithTooltip label={message.delivery ? "Send now" : "Send next"}>
 							<Button
 								type="button"
 								size="icon-sm"
 								variant="ghost"
 								icon={<PaperPlaneRight aria-hidden />}
-								aria-label={`Send next: ${name}`}
+								aria-label={`${message.delivery ? "Send now" : "Send next"}: ${name}`}
 								disabled={disabled}
 								onClick={() => {
 									if (onChangeMessage({ action: "send_next", messageId }))

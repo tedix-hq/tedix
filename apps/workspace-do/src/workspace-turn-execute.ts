@@ -5,6 +5,8 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import { runChatControl } from "./workspace-chat-controls";
+import type { WorkspaceGoals } from "./workspace-goal";
 import {
 	type TurnRequest,
 	type WorkspaceEnv,
@@ -96,6 +98,7 @@ interface WorkspaceTurnExecutionHost {
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
 	readonly ctx: DurableObjectState;
+	readonly goals: WorkspaceGoals;
 	readonly turn: (turnId: string) => TurnRow | undefined;
 	readonly env: WorkspaceEnv;
 	readonly models: Pick<
@@ -330,6 +333,16 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 									},
 								),
 							);
+					if (!next && !controller.signal.aborted)
+						await host.goals
+							.proceed(scope, conversationId)
+							.catch((error: unknown) =>
+								workspaceLog.warn("A goal could not continue", {
+									event: "workspace.goal_not_continued",
+									error,
+									...host.diagnostics(),
+								}),
+							);
 				}
 				try {
 					if (recoveredPi) await resumeChecks.get(turnId);
@@ -415,6 +428,72 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							messageId: turnId,
 							text,
 							model,
+						});
+						host.events.append(conversationId, {
+							type: "turn.finished",
+							turnId,
+							status: "done",
+							durationMs: Date.now() - startedAt,
+						});
+						answered = true;
+						return;
+					}
+					if (input.control) {
+						stage = "chat_control";
+						const reply = await runChatControl(host, {
+							conversationId,
+							turnId,
+							command: input.control,
+							signal: controller.signal,
+							stillRunning,
+							planTurn: async () => {
+								const plan = await host.plan(
+									scope,
+									turnId,
+									conversationId,
+									input,
+								);
+								const onRunner =
+									isLocalChatModelId(plan.modelId) ||
+									usesMemberRunnerForWorkspaceTurn(
+										await creditsOff(scope.organizationId),
+										explicitModelPick,
+									);
+								return {
+									plan,
+									model: onRunner
+										? runnerModelFor(plan, conversationId)
+										: host.modelFor(plan),
+								};
+							},
+						});
+						if (!reply || !stillRunning()) return;
+						const usage = reply.usage
+							? {
+									...toTurnUsage(reply.usage),
+									...(await priceTurn(
+										coreQueryDb(host.env),
+										host.env,
+										reply.model,
+										reply.usage,
+										new Date().toISOString(),
+									)),
+								}
+							: null;
+						persist(conversationId, turnId, {
+							text: reply.text,
+							model: reply.model,
+							appended: [],
+							usage: null,
+							stopReason: "answered",
+						});
+						host.events.append(conversationId, {
+							type: "assistant.done",
+							turnId,
+							messageId: turnId,
+							text: reply.text,
+							model: reply.model,
+							...(usage ? { usage } : {}),
 						});
 						host.events.append(conversationId, {
 							type: "turn.finished",
@@ -776,6 +855,8 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							: {}),
 						durationMs: Date.now() - startedAt,
 					});
+					if (!report && result.stopReason !== "aborted")
+						host.goals.settle(conversationId, turnId, result.text);
 					if (result.stopReason === "answered") {
 						answered = true;
 						// Never delays the reply; a failure is logged and dropped. Naming
@@ -895,6 +976,14 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							...(cancelled ? { error: message } : failure),
 							durationMs: Date.now() - startedAt,
 						});
+					// A goal never runs on past a Stop or a failure, a credit cap included.
+					if (!report)
+						host.goals.end(
+							conversationId,
+							turnId,
+							cancelled ? "stopped" : "failed",
+							cancelled ? undefined : failure.error,
+						);
 				} finally {
 					resumeChecks.delete(turnId);
 					host.running.delete(turnId);
@@ -918,7 +1007,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						for (const wake of host.waiters.get(turnId) ?? []) wake();
 						host.waiters.delete(turnId);
 					}
-					if (answered && input.denialAcknowledgment)
+					if (answered && (input.denialAcknowledgment || input.control))
 						await continueConversation();
 				}
 				// A hand-off answers next; what the person sent too late for this turn

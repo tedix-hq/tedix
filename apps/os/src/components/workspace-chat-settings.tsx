@@ -1,11 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
 	WORKSPACE_AGENT,
 	type useComposerRecipients,
 } from "./composer-recipients";
 import { ChatModelSetting, ChatSettingsPopover } from "./chat-message-box";
 import { Button } from "@/components/kumo/button";
+import { Switch } from "@/components/kumo/switch";
+import {
+	setComposerFormatting,
+	useComposerFormatting,
+} from "@/lib/composer-formatting";
 import { ApprovalModePicker } from "./workspace-chat-approval-mode";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -24,6 +29,10 @@ import {
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import {
+	setFollowUpBehavior,
+	useFollowUpBehavior,
+} from "@/lib/chat-follow-up-setting";
 import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -51,8 +60,11 @@ export function WorkspaceChatSettings({
 	>;
 }) {
 	const composerQueryClient = useQueryClient();
+	const followUp = useFollowUpBehavior();
 	const [raisingMode, setRaisingMode] = useState(false);
 	const conversationId = state.conversationId;
+	const formatting = useComposerFormatting();
+	const formattingId = useId();
 	// Picking a mode above the workspace's limit raises the limit first; the
 	// server refuses it for someone who may not change the workspace.
 	const raiseApprovalMode = (mode: ApprovalMode) => {
@@ -73,12 +85,6 @@ export function WorkspaceChatSettings({
 			)
 			.finally(() => setRaisingMode(false));
 	};
-	if (
-		!modelControl &&
-		(disabledReason !== null ||
-			(!state.approvalMode && (pinnedTediId || recipients.length === 0)))
-	)
-		return null;
 	return (
 		<ChatSettingsPopover>
 			{!pinnedTediId && recipients.length > 0 && disabledReason === null ? (
@@ -164,7 +170,49 @@ export function WorkspaceChatSettings({
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			) : null}
+			{disabledReason === null ? (
+				<>
+					<span className="type-tedix-label text-kumo-subtle">
+						Enter while the agent works
+					</span>
+					<Select
+						value={followUp}
+						onValueChange={(next) =>
+							setFollowUpBehavior(next === "queue" ? "queue" : "steer")
+						}
+					>
+						<SelectTrigger
+							aria-label="Enter while the agent works"
+							className="workspace-chat-meta-button"
+							size="sm"
+						>
+							<SelectValue>
+								{followUp === "queue" ? "Queue" : "Send now"}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="steer">Send now</SelectItem>
+							<SelectItem value="queue">Queue</SelectItem>
+						</SelectContent>
+					</Select>
+					<Text role="caption" tone="secondary">
+						Send now reaches the running reply; Queue waits for it to finish.
+						Ctrl or ⌘+Enter does the other.
+					</Text>
+				</>
+			) : null}
 			{modelControl && <ChatModelSetting>{modelControl}</ChatModelSetting>}
+			<div className="flex items-center justify-between gap-3">
+				<span className="type-tedix-label text-kumo-subtle" id={formattingId}>
+					Format as you type
+				</span>
+				<Switch
+					aria-labelledby={formattingId}
+					checked={formatting}
+					onCheckedChange={setComposerFormatting}
+					size="sm"
+				/>
+			</div>
 		</ChatSettingsPopover>
 	);
 }

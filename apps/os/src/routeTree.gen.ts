@@ -13,6 +13,7 @@ import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as CliSessionRouteImport } from './routes/_cli-session'
 import { Route as SessionRouteImport } from './routes/_session'
 import { Route as GuestRouteImport } from './routes/guest'
+import { Route as GuestChatRouteImport } from './routes/guest-chat'
 import { Route as AuthInviteRouteImport } from './routes/_auth.invite'
 import { Route as AuthLoginRouteImport } from './routes/_auth.login'
 import { Route as SessionChromeFreeRouteImport } from './routes/_session/_chrome-free'
@@ -113,6 +114,11 @@ const SessionRoute = SessionRouteImport.update({
 const GuestRoute = GuestRouteImport.update({
   id: '/guest',
   path: '/guest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GuestChatRoute = GuestChatRouteImport.update({
+  id: '/guest-chat',
+  path: '/guest-chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthInviteRoute = AuthInviteRouteImport.update({
@@ -586,6 +592,7 @@ const SessionTenantWorkRunsRunIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof SessionTenantIndexRoute
   '/guest': typeof GuestRoute
+  '/guest-chat': typeof GuestChatRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
   '/account': typeof SessionAccountRouteWithChildren
@@ -671,6 +678,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof SessionTenantIndexRoute
   '/guest': typeof GuestRoute
+  '/guest-chat': typeof GuestChatRoute
   '/invite': typeof AuthInviteRoute
   '/login': typeof AuthLoginRoute
   '/account': typeof SessionAccountRouteWithChildren
@@ -753,6 +761,7 @@ export interface FileRoutesById {
   '/_cli-session': typeof CliSessionRouteWithChildren
   '/_session': typeof SessionRouteWithChildren
   '/guest': typeof GuestRoute
+  '/guest-chat': typeof GuestChatRoute
   '/_auth/invite': typeof AuthInviteRoute
   '/_auth/login': typeof AuthLoginRoute
   '/_session/_chrome-free': typeof SessionChromeFreeRouteWithChildren
@@ -843,6 +852,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/guest'
+    | '/guest-chat'
     | '/invite'
     | '/login'
     | '/account'
@@ -928,6 +938,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/guest'
+    | '/guest-chat'
     | '/invite'
     | '/login'
     | '/account'
@@ -1009,6 +1020,7 @@ export interface FileRouteTypes {
     | '/_cli-session'
     | '/_session'
     | '/guest'
+    | '/guest-chat'
     | '/_auth/invite'
     | '/_auth/login'
     | '/_session/_chrome-free'
@@ -1100,6 +1112,7 @@ export interface RootRouteChildren {
   CliSessionRoute: typeof CliSessionRouteWithChildren
   SessionRoute: typeof SessionRouteWithChildren
   GuestRoute: typeof GuestRoute
+  GuestChatRoute: typeof GuestChatRoute
   BlueprintBlueprintIdRoute: typeof BlueprintBlueprintIdRoute
   OauthDesktopRoute: typeof OauthDesktopRoute
   SIdRoute: typeof SIdRouteWithChildren
@@ -1133,6 +1146,13 @@ declare module '@tanstack/react-router' {
       path: '/guest'
       fullPath: '/guest'
       preLoaderRoute: typeof GuestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guest-chat': {
+      id: '/guest-chat'
+      path: '/guest-chat'
+      fullPath: '/guest-chat'
+      preLoaderRoute: typeof GuestChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_auth/invite': {
@@ -2033,6 +2053,7 @@ const rootRouteChildren: RootRouteChildren = {
   CliSessionRoute: CliSessionRouteWithChildren,
   SessionRoute: SessionRouteWithChildren,
   GuestRoute: GuestRoute,
+  GuestChatRoute: GuestChatRoute,
   BlueprintBlueprintIdRoute: BlueprintBlueprintIdRoute,
   OauthDesktopRoute: OauthDesktopRoute,
   SIdRoute: SIdRouteWithChildren,

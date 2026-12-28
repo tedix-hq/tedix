@@ -117,6 +117,42 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		);
 	});
 
+	// authz: public — the link secret, good for one browser only.
+	app.post("/os-shared/chat/open", async (c) => {
+		const [{ handleChatGuestOpen }, { coreQueryDb }] = await Promise.all([
+			import("../lib/os-share-chat"),
+			import("@tedix/db/core-store/scope"),
+		]);
+		const body = await readShareBody(c.req);
+		return handleChatGuestOpen(coreQueryDb(c.env), bodyString(body, "token"));
+	});
+	// authz: public — the share session token; rechecks the link and the chat on every read.
+	app.post("/os-shared/chat/read", async (c) => {
+		const [{ handleChatGuestRead }, { coreQueryDb }] = await Promise.all([
+			import("../lib/os-share-chat"),
+			import("@tedix/db/core-store/scope"),
+		]);
+		const body = await readShareBody(c.req);
+		return handleChatGuestRead(
+			c.env,
+			coreQueryDb(c.env),
+			bodyString(body, "sessionToken"),
+		);
+	});
+	// authz: public — the share session token; only holds a message for the sharer to approve.
+	app.post("/os-shared/chat/send", async (c) => {
+		const [{ handleChatGuestSend }, { coreQueryDb }] = await Promise.all([
+			import("../lib/os-share-chat"),
+			import("@tedix/db/core-store/scope"),
+		]);
+		const body = await readShareBody(c.req);
+		return handleChatGuestSend(
+			c.env,
+			coreQueryDb(c.env),
+			bodyString(body, "sessionToken"),
+			bodyString(body, "text"),
+		);
+	});
 	app.post("/os-shared/session", async (c) => {
 		const [{ handleOsShareSessionRead }, { coreQueryDb }, recipient] =
 			await Promise.all([

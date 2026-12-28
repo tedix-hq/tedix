@@ -1,6 +1,7 @@
 import { OpenGetStartedContext } from "@/components/get-started";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
+import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useConnectionCompleteListener } from "@/lib/connections-hooks";
@@ -207,8 +208,11 @@ export function OsShell({
 	// An open workspace keeps the main navigation as an icon rail until the
 	// screen has room for the full sidebar. Phones open it from the
 	// workspace's bottom bar instead.
+	// A chat's own window shows the chat and no way around the app.
 	const showNavigation =
-		!settingsOpen && (!workspaceWorkbench || tabletWorkspace);
+		!isPoppedOutWindow() &&
+		!settingsOpen &&
+		(!workspaceWorkbench || tabletWorkspace);
 	const compactNavigation = workspaceWorkbench && !wideWorkspace;
 
 	useEffect(() => {

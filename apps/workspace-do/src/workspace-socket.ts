@@ -1,3 +1,4 @@
+import { WorkspaceChatStateChangeSchema } from "@tedix/api-contract/schemas/workspace-chat-state";
 import {
 	WorkspaceChatActionSchema,
 	WorkspaceCloudBrowserActionSchema,
@@ -66,14 +67,19 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					const action = ChatHttpActionSchema.safeParse(data);
 					if (!action.success)
 						return new Response("Invalid conversation action", { status: 400 });
-					const access = await workspaceSessionAccess(host.env, session, true);
+					// A person's own snooze or unread mark needs no right to edit.
+					const access = await workspaceSessionAccess(
+						host.env,
+						session,
+						action.data.type !== "state",
+					);
 					if (access === "unknown")
 						return new Response(busyFrameText(undefined), { status: 503 });
 					if (access === "denied")
 						return new Response("Workspace access denied", { status: 403 });
 					return action.data.type === "cloud_browser"
 						? chat.cloudBrowser(scope, session.actorId, action.data)
-						: chat.changeChatConversation(scope, action.data);
+						: chat.changeChatConversation(scope, action.data, session.actorId);
 				}
 				const accessStartedAt = Date.now();
 				const access = await workspaceSessionAccess(host.env, session);
@@ -213,6 +219,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				frame?.type !== "subscribe" &&
 				frame?.type !== "read_ledger" &&
 				frame?.type !== "read_staged" &&
+				frame?.type !== "set_chat_state" &&
 				frame?.type !== "ping";
 			const accessStartedAt = Date.now();
 			const access = await workspaceSessionAccess(host.env, attachment, write);
@@ -315,12 +322,35 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 							archived: frame.archived === true,
 						});
 						return;
+					case "set_chat_state": {
+						const change = WorkspaceChatStateChangeSchema.safeParse(
+							frame.change,
+						);
+						if (
+							!change.success ||
+							attachment.actorKind !== "user" ||
+							attachment.scopes !== null
+						)
+							throw new Error("Change your own chats in the app.");
+						host.setConversationState(scope, attachment.actorId, {
+							conversationId: String(frame.conversationId),
+							change: change.data,
+						});
+						return;
+					}
 					case "delete_conversation":
 						host.deleteConversation(scope, frame.conversationId);
 						return;
 					case "rewind_conversation":
 					case "fork_conversation":
 						chat.changeHistory(ws, attachment, frame);
+						return;
+					case "fork_chat":
+						control(ws, {
+							type: "history.changed",
+							requestId: frame.requestId,
+							conversationId: host.forkChat(frame.conversationId),
+						});
 						return;
 					case "read_staged":
 						await outputs.readStaged(ws, attachment, frame);

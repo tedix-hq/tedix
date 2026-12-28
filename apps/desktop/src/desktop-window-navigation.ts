@@ -1,10 +1,12 @@
 import { homedir } from "node:os";
 import { Menu, shell } from "electron";
+import { desktopName } from "./channel";
 import { recentChats } from "./recent-chats";
 import { isSignInFinish } from "./desktop-sign-in-state";
 import { osOrigin, tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import {
+	isChatPopOut,
 	isDesktopOauthHandoff,
 	isOsHost,
 	isOsPage,
@@ -114,7 +116,7 @@ export function createWindowNavigation({
 
 	function configureOsNavigation(contents: Electron.WebContents): void {
 		contents.setUserAgent(
-			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1`,
+			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1 TedixPopOut/1`,
 		);
 		contents.on("will-navigate", (event, url) => {
 			const page = contents.getURL();
@@ -153,6 +155,19 @@ export function createWindowNavigation({
 	/** Editors and other sites belong in the browser, outside the OS view. */
 	function configureWindowOpen(contents: Electron.WebContents): void {
 		contents.setWindowOpenHandler(({ url }) => {
+			// One chat in its own window, in the same signed-in session.
+			if (isChatPopOut(url, contents.getURL()))
+				return {
+					action: "allow",
+					overrideBrowserWindowOptions: {
+						width: 560,
+						height: 760,
+						minWidth: 400,
+						minHeight: 480,
+						title: desktopName,
+						autoHideMenuBar: true,
+					},
+				};
 			if (isSignInFinish(url))
 				log("page: sign-in step refused, not opened by this app");
 			else if (url.startsWith("tedix:")) openAppLink(url);
@@ -160,6 +175,11 @@ export function createWindowNavigation({
 			else if (isOsPage(url)) void contents.loadURL(url);
 			else if (/^https?:/.test(url)) void shell.openExternal(url);
 			return { action: "deny" };
+		});
+		// The chat's window follows the same rules about where it may go.
+		contents.on("did-create-window", (window) => {
+			configureOsNavigation(window.webContents);
+			configureWindowOpen(window.webContents);
 		});
 	}
 

@@ -25,6 +25,8 @@ import type {
 } from "@/lib/workspace-chat-state";
 import { WORKSPACE_AGENT } from "./composer-recipients";
 
+const NO_MODELS: readonly string[] = [];
+
 /**
  * Who a send names to answer: a tedi, the workspace agent, or nobody, when
  * the workspace's default tedi answers.
@@ -51,10 +53,15 @@ export function useWorkspaceChatSend({
 	loadingRecipient,
 	pinnedTediId,
 	sentModelId,
+	extraModelIds = NO_MODELS,
+	onSentToEachModel,
 	embedded,
 	onSelectConversation,
 	onSendMessageReady,
 }: {
+	/** Further models picked for a new chat; each gets a chat of its own. */
+	extraModelIds?: readonly string[];
+	onSentToEachModel?: () => void;
 	workspaceId: string;
 	conversationId: string | null;
 	sideChatParentId?: string;
@@ -82,6 +89,25 @@ export function useWorkspaceChatSend({
 		localAiOff ?? (loadingRecipient ? "Loading recipient…" : planOff);
 	// The message box stays open while the recipient loads: it holds the message.
 	const composerOff = localAiOff ?? (loadingRecipient ? null : planOff);
+	/** One new chat for each picked model; the pane follows the first pick. */
+	const sendToEachModel = useCallback(
+		(message: Parameters<WorkspaceChatClient["sendTurn"]>[0]) => {
+			if (!client) return;
+			if (message.backgroundTask || !extraModelIds.length)
+				return client.sendTurn(message);
+			for (const modelId of extraModelIds)
+				client.sendTurn({
+					...message,
+					newConversation: true,
+					alongside: true,
+					modelId,
+				});
+			const first = client.sendTurn({ ...message, newConversation: true });
+			onSentToEachModel?.();
+			return first;
+		},
+		[client, extraModelIds, onSentToEachModel],
+	);
 	const send = useCallback(
 		(
 			text: string,
@@ -91,12 +117,18 @@ export function useWorkspaceChatSend({
 			files?: PendingChatFile[],
 			focus?: WorkspaceChatFocus,
 			backgroundTask?: StartWorkspaceRun,
+			delivery?: "queue",
 		) => {
 			const trimmed =
 				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
 			if (!trimmed || !client || viewOnly || chatOff) return;
 			notePost(trimmed);
-			return client.sendTurn({
+			const asSeveral =
+				conversationId === null &&
+				!retryOfTurnId &&
+				!backgroundTask &&
+				!client.getConversationId();
+			const message = {
 				text: trimmed,
 				...(sideChatParentId ? { sideChatParentId } : {}),
 				...(backgroundTask
@@ -106,15 +138,19 @@ export function useWorkspaceChatSend({
 							...answererFields(pinnedTediId, tediId),
 							...(sentModelId ? { modelId: sentModelId } : {}),
 						}),
+				...(delivery ? { delivery } : {}),
 				...(attachments?.length ? { attachments } : {}),
 				...(files?.length ? { pendingFiles: files } : {}),
 				...(focus ? { focus } : {}),
-			});
+			};
+			return asSeveral ? sendToEachModel(message) : client.sendTurn(message);
 		},
 		[
 			sideChatParentId,
+			conversationId,
 			client,
 			sentModelId,
+			sendToEachModel,
 			notePost,
 			pinnedTediId,
 			viewOnly,
@@ -176,11 +212,12 @@ export function useWorkspaceChatSend({
 		files?: PendingChatFile[],
 		focus?: WorkspaceChatFocus,
 		backgroundTask?: StartWorkspaceRun,
+		delivery?: "queue",
 	) => {
-		if (viewOnly || chatOff) return undefined;
+		if (viewOnly || chatOff || !client) return undefined;
 		onSelectConversation(null);
 		notePost(text);
-		return client?.sendTurn({
+		return sendToEachModel({
 			text,
 			newConversation: true,
 			...(sideChatParentId ? { sideChatParentId } : {}),
@@ -190,6 +227,7 @@ export function useWorkspaceChatSend({
 						...answererFields(pinnedTediId, tediId),
 						...(sentModelId ? { modelId: sentModelId } : {}),
 					}),
+			...(delivery ? { delivery } : {}),
 			...(attachments?.length ? { attachments } : {}),
 			...(files?.length ? { pendingFiles: files } : {}),
 			...(focus ? { focus } : {}),

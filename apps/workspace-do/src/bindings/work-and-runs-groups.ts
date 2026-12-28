@@ -30,7 +30,7 @@ import {
 	toolAlwaysAsks,
 	tediSchedulerAction,
 } from "../approval-modes";
-import { CHAT_UNAVAILABLE, MOVE_UNAVAILABLE } from "../chat";
+import { CHAT_UNAVAILABLE, MOVE_UNAVAILABLE, READ_UNAVAILABLE } from "../chat";
 import type {
 	CreateWorkInput,
 	WorkListOptions,
@@ -726,6 +726,10 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			if (!deps.chat) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
 		},
+		readChat: (input: { link?: unknown }) => {
+			if (!deps.chat) throw new CallNotApplied(READ_UNAVAILABLE);
+			return deps.chat.readChat(input);
+		},
 		destinations: (input?: { name?: string }) => {
 			if (!deps.chat) throw new CallNotApplied(MOVE_UNAVAILABLE);
 			return deps.chat.destinations(input);
@@ -798,6 +802,7 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 				blastRadius: "single_resource",
 			},
 			handTo: { riskTier: "read", blastRadius: "none" },
+			readChat: { riskTier: "read", blastRadius: "none" },
 			destinations: { riskTier: "read", blastRadius: "none" },
 			// Only puts a card in the chat; the person's click is what moves it.
 			proposeMove: { riskTier: "read", blastRadius: "none" },

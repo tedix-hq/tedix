@@ -38,6 +38,7 @@ import {
 	changeQueuedMessage,
 	decide,
 	dismissApprovalNotice,
+	forkConversation,
 	readStaged,
 	sendTurn,
 	trackWork,
@@ -123,6 +124,9 @@ export type WorkspaceChatClient = {
 		/** The person chose the workspace agent over the default tedi. */
 		answerer?: "agent";
 		modelId?: string;
+		delivery?: "queue";
+		/** Another chat starts after this one; say so if this one fails. */
+		alongside?: true;
 		attachments?: WorkspaceChatAttachmentInput[];
 		/** The same files with titles, shown while the message sends. */
 		pendingFiles?: PendingChatFile[];
@@ -153,11 +157,13 @@ export type WorkspaceChatClient = {
 	/** The person has read what the last decision reported. */
 	dismissApprovalNotice(): void;
 	cancelTurn(turnId: string): void;
+	/** A new chat with this one through its last reply; resolves to its id. */
+	forkConversation?(conversationId: string): Promise<string>;
 	changeQueuedMessage(change: QueuedMessageChange): boolean;
 	trackWork(offerId: string, doneWhen: string, projectId?: string): boolean;
 	/** Choose a blocked investigation's read-only file search; runs once. */
 	selectInvestigationOffer(offerId: string): boolean;
-	/** Rename, archive, restore or delete a conversation of this workspace. */
+	/** Rename, archive, restore, delete, snooze or settle a conversation. */
 	changeConversation(change: ConversationChange): void;
 	/**
 	 * "Edit from here" (`rewind`) or "Fork from here" (`fork`) at one turn of
@@ -176,7 +182,8 @@ export type ConversationChange = Extract<
 		type:
 			| "rename_conversation"
 			| "archive_conversation"
-			| "delete_conversation";
+			| "delete_conversation"
+			| "set_chat_state";
 	}
 >;
 
@@ -236,6 +243,7 @@ export function createWorkspaceChatClient(
 		livenessTimer: null,
 		pongTimer: null,
 		outbox: new Map(),
+		alongside: new Set(),
 		draftEvents: [],
 		runs: new Map(),
 		historyRequests: new Map(),
@@ -273,6 +281,8 @@ export function createWorkspaceChatClient(
 		},
 		dismissApprovalNotice: () => dismissApprovalNotice(core),
 		cancelTurn: (turnId) => cancelTurn(core, turnId),
+		forkConversation: (conversationId) =>
+			forkConversation(core, conversationId),
 		changeQueuedMessage: (change) => changeQueuedMessage(core, change),
 		trackWork: (offerId, doneWhen, projectId) =>
 			trackWork(core, offerId, doneWhen, projectId),

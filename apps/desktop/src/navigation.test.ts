@@ -6,6 +6,7 @@ import {
 	mainPageAllowed,
 	recoveryPage,
 	workLinkPage,
+	isChatPopOut,
 } from "./navigation";
 import { taskNoticeDestination } from "./task-notifications";
 
@@ -124,4 +125,16 @@ test("a task alert binds the runner organization regardless of the open organiza
 		]),
 		undefined,
 	);
+});
+
+test("only the open organization's chat pops out into a window", () => {
+	const opener = "https://acme.os.tedix.dev/chat";
+	const chat = "/chat?conversation=ws%3Aw%3Ac&popout=1";
+	assert.equal(isChatPopOut(`https://acme.os.tedix.dev${chat}`, opener), true);
+	assert.equal(
+		isChatPopOut(`https://other.os.tedix.dev${chat}`, opener),
+		false,
+	);
+	assert.equal(isChatPopOut(`https://example.com${chat}`, opener), false);
+	assert.equal(isChatPopOut("https://acme.os.tedix.dev/chat", opener), false);
 });

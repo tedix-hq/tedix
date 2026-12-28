@@ -637,6 +637,7 @@
 		"./queries/tenant-tool-policy/subject-key": "./src/queries/tenant-tool-policy/subject-key.ts",
 		"./queries/provider-probe-receipts": "./src/queries/provider-probe-receipts.ts",
 		"./queries/os-review-batches": "./src/queries/os-review-batches.ts",
+		"./queries/os-share-chats": "./src/queries/os-share-chats.ts",
 		"./queries/os-share-guests": "./src/queries/os-share-guests.ts",
 		"./queries/os-shares": "./src/queries/os-shares.ts",
 		"./queries/os-collaborators/permission-graph": "./src/queries/os-collaborators/permission-graph.ts",

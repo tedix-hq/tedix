@@ -50,6 +50,7 @@ const APP_ROUTE_SEGMENTS = new Set(
 		"desktop-sign-in": true,
 		explore: true,
 		guest: true,
+		"guest-chat": true,
 		inbox: true,
 		install: true,
 		invite: true,

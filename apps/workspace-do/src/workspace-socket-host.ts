@@ -1,4 +1,5 @@
 import type { createWorkspaceConversationHistory } from "./workspace-conversation-history";
+import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type { createWorkspaceGuestProfile } from "./workspace-guest-profile";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
@@ -44,6 +45,11 @@ export interface WorkspaceSocketHost {
 		},
 	) => void;
 	readonly archiveConversation: WorkspaceDoHost["archiveConversation"];
+	readonly setConversationState: (
+		scope: WorkspaceScope,
+		userId: string,
+		input: { conversationId: string; change: WorkspaceChatStateChange },
+	) => void;
 	readonly deleteConversation: WorkspaceDoHost["deleteConversation"];
 	readonly activity: Pick<
 		ReturnType<typeof createWorkspaceActivity>,
@@ -94,6 +100,7 @@ export interface WorkspaceSocketHost {
 		conversationId: string,
 	) => Promise<void>;
 	readonly cancelTurn: WorkspaceDoHost["cancelTurn"];
+	forkChat(conversationId: string): string;
 	readonly queue: Pick<
 		ReturnType<typeof createWorkspaceMessageQueue>,
 		"changeQueuedMessage"

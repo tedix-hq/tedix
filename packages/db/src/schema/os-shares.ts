@@ -28,7 +28,7 @@ export const osShareLinks = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		resourceType: text("resource_type", {
-			enum: ["output", "gadget", "workspace"],
+			enum: ["output", "gadget", "workspace", "chat"],
 		}).notNull(),
 		resourceId: text("resource_id").notNull(),
 		/**

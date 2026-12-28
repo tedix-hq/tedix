@@ -20,6 +20,7 @@ import {
 	TooltipTrigger,
 	WithTooltip,
 } from "@/components/kumo/tooltip";
+import type { FollowUpBehavior } from "@/lib/chat-follow-up-setting";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import { dictationSupported } from "@/lib/use-composer-dictation";
 import { ComposerInput } from "./composer-input";
@@ -38,6 +39,7 @@ export function ChatMessageBox({
 	usage,
 	stop,
 	steering = false,
+	followUp,
 	sendBlocked = false,
 	onSubmit,
 	...input
@@ -53,16 +55,18 @@ export function ChatMessageBox({
 	stop: { runId: string; onStop: () => void; disabled?: boolean } | null;
 	/** A message sent now reaches the agent while it works. */
 	steering?: boolean;
+	/** What Enter does while the agent works, where a message can also wait. */
+	followUp?: FollowUpBehavior;
 	/** The message cannot go out yet, whatever is typed. */
 	sendBlocked?: boolean;
-	onSubmit: () => void;
+	onSubmit: (alternate?: boolean) => void;
 }) {
 	const { draft, dictation, disabledReason, readOnly, hasAttachments } = input;
 	const [canDictate] = useState(dictationSupported);
 	const localAiRoute = localWorkersAiRouteLabel();
 	const empty = !draft.trim() && !hasAttachments;
-	const submit = () => {
-		if (dictation.phase === "idle") onSubmit();
+	const submit = (alternate?: boolean) => {
+		if (dictation.phase === "idle") onSubmit(alternate);
 		else if (dictation.phase === "recording") dictation.stop();
 	};
 	return (
@@ -118,9 +122,13 @@ export function ChatMessageBox({
 						) : (
 							<WithTooltip
 								label={
-									steering
-										? "Send to the agent while it works (Enter). It reads this at its next step."
-										: "Send (Enter). Shift+Enter adds a line."
+									!steering
+										? "Send (Enter). Shift+Enter adds a line."
+										: followUp === "queue"
+											? "Queue for after this reply (Enter). Ctrl or ⌘+Enter sends it into the reply now."
+											: followUp === "steer"
+												? "Send to the agent while it works (Enter). Ctrl or ⌘+Enter queues it for after this reply."
+												: "Send to the agent while it works (Enter). It reads this at its next step."
 								}
 							>
 								<Button

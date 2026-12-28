@@ -9,6 +9,19 @@ import { receiveWorkspaceChatDrafts } from "@/lib/workspace-chat-draft-handoff";
 export type SetDraft = (next: string | ((text: string) => string)) => void;
 export type FillComposer = (next: Parameters<SetDraft>[0]) => boolean;
 
+/** The message box: a plain textarea, or the formatted editor posing as one. */
+export type ComposerField = HTMLElement & {
+	value: string;
+	selectionStart: number;
+	selectionEnd: number;
+	disabled: boolean;
+	setSelectionRange(start: number, end: number): void;
+	/** Only the editor: where the text at an offset is drawn. */
+	caretRect?(offset: number): DOMRect;
+	/** Only the editor: Enter here adds a line, as inside a code block. */
+	enterStaysInEditor?(): boolean;
+};
+
 export function useComposerInputControls({
 	canFocus,
 	workspaceId,
@@ -24,7 +37,7 @@ export function useComposerInputControls({
 	setDraft: SetDraft;
 	setDraftText: SetDraft;
 }) {
-	const textarea = useRef<HTMLTextAreaElement | null>(null);
+	const textarea = useRef<ComposerField | null>(null);
 	useEffect(() => {
 		if (!canFocus) return;
 		const previousFocus = document.activeElement;

@@ -30,6 +30,8 @@ export function SidePanelTabs({
 	compact = false,
 	leadingTabs,
 	leadingItems,
+	trailingTabs,
+	trailingItems,
 	canOpenBrowser = false,
 	onDockBrowser,
 	onFloatBrowser,
@@ -54,6 +56,9 @@ export function SidePanelTabs({
 	/** Tabs and menu items of the host, before these. */
 	leadingTabs?: ReactNode;
 	leadingItems?: ReactNode;
+	/** Tabs and menu items of the host, after these. */
+	trailingTabs?: ReactNode;
+	trailingItems?: ReactNode;
 	/** The Browser tab can start a browser, so it is offered without a live one. */
 	canOpenBrowser?: boolean;
 	onDockBrowser: () => void;
@@ -104,9 +109,11 @@ export function SidePanelTabs({
 						onClose={() => onCloseSideChat(tab.id)}
 					/>
 				))}
+				{trailingTabs}
 			</div>
 			<SidePanelMenu
 				leadingItems={leadingItems}
+				trailingItems={trailingItems}
 				onDockBrowser={
 					!browser && (browserLive || canOpenBrowser)
 						? onDockBrowser
@@ -124,6 +131,7 @@ export function SidePanelTabs({
 /** The plus menu that opens a browser or a side chat in the panel. */
 export function SidePanelMenu({
 	leadingItems,
+	trailingItems,
 	onDockBrowser,
 	browserLive = false,
 	closedSideChats,
@@ -132,6 +140,8 @@ export function SidePanelMenu({
 }: {
 	/** Menu items of the host, before these. */
 	leadingItems?: ReactNode;
+	/** Menu items of the host, after these. */
+	trailingItems?: ReactNode;
 	/** Absent while there is no tedi browser to add. */
 	onDockBrowser?: () => void;
 	browserLive?: boolean;
@@ -166,12 +176,13 @@ export function SidePanelMenu({
 						Reopen {tab.title || "Side chat"}
 					</DropdownMenuItem>
 				))}
+				{trailingItems}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
 }
 
-function PanelTab({
+export function PanelTab({
 	active,
 	icon,
 	iconOnly,

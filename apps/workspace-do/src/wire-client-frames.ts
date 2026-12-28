@@ -1,3 +1,4 @@
+import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
@@ -23,6 +24,7 @@ export type ClientFrame =
 			/** The person chose the workspace agent: no default tedi answers. */
 			answerer?: "agent";
 			modelId?: string;
+			delivery?: "queue";
 			attachments?: WorkspaceChatAttachmentInput[];
 			focus?: WorkspaceChatFocus;
 			backgroundTask?: StartWorkspaceRun;
@@ -80,6 +82,8 @@ export type ClientFrame =
 			archived: boolean;
 	  }
 	| { type: "delete_conversation"; conversationId: string }
+	/** `/fork`: a new conversation with this one through its last reply. */
+	| { type: "fork_chat"; conversationId: string; requestId: string }
 	| {
 			/** "Edit from here" or "Fork from here" at one turn of a chat. */
 			type: "rewind_conversation" | "fork_conversation";
@@ -87,6 +91,12 @@ export type ClientFrame =
 			turnId: string;
 			/** Echoed in the `history.changed` or `error` answer. */
 			requestId: string;
+	  }
+	| {
+			/** The person's own snooze, settle and unread state. */
+			type: "set_chat_state";
+			conversationId: string;
+			change: WorkspaceChatStateChange;
 	  }
 	| {
 			type: "read_ledger";

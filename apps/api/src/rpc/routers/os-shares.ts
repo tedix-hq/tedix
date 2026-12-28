@@ -1,3 +1,4 @@
+import { chatsCreate, chatsDecide, chatsGet, chatsStop } from "./share-chat";
 import { osShareReviewsRouter } from "./os-share-reviews";
 import { inviteesAdd, inviteesList, inviteesRemove } from "./share-invitees";
 import {
@@ -18,6 +19,12 @@ import {
 export const osSharesContractRouter = osSharesOs.router({
 	reviews: osShareReviewsRouter,
 	shares: {
+		chats: {
+			get: chatsGet,
+			create: chatsCreate,
+			stop: chatsStop,
+			decide: chatsDecide,
+		},
 		create: sharesCreate,
 		list: sharesList,
 		update: sharesUpdate,

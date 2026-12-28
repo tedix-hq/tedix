@@ -181,6 +181,30 @@ describe("a guest tedi's own skills and tools", () => {
 		);
 		expect(await learned(side.conversationId)).toBe(0);
 		expect(await ws.readParentChat(own, read.conversationId, "u2")).toBe(null);
+
+		// A guest link never shows a personal read, not even through a side chat.
+		for (const id of [read.conversationId, side.conversationId])
+			expect(await ws.readGuestChat(own, id, "u1")).toEqual({
+				refusal: "personal_account",
+			});
+		// A guest's message is held, and one decision alone can take it.
+		expect(
+			await ws.submitGuestChatMessage(own, other.conversationId, "u1", "More?"),
+		).toBe("held");
+		const shown = await ws.readGuestChat(own, other.conversationId, "u1");
+		if (shown.refusal !== null) throw new Error(shown.refusal);
+		expect(shown.messages.map(({ role, text }) => `${role}:${text}`)).toEqual([
+			"user:Hello",
+			"assistant:Hi.",
+		]);
+		const [waiting] = shown.pending;
+		expect(shown.working).toBe(false);
+		expect(
+			await ws.takeGuestChatRequest(own, other.conversationId, waiting!.id),
+		).toMatchObject({ text: "More?" });
+		expect(
+			await ws.takeGuestChatRequest(own, other.conversationId, waiting!.id),
+		).toBeNull();
 	});
 
 	test("a pasted GitHub commit returns files or a known read failure in private chat", async () => {

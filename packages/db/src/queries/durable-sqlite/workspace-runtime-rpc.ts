@@ -26,6 +26,11 @@ import type {
 	OsChatScheduleChange,
 	OsScheduleRow,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	GuestChatMessage,
+	GuestChatRefusal,
+	GuestChatRequest,
+} from "@tedix/api-contract/schemas/os-guest-chat";
 import type { WorkspaceRecoveryDrillResult } from "@tedix/api-contract/schemas/os-workspaces";
 import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
@@ -67,6 +72,9 @@ type PersonChatRow = {
 	lastMessageAt: string;
 	pinnedAt?: string;
 	tediId?: string;
+	settledAt?: string;
+	snoozedUntil?: string;
+	unreadAt?: string;
 };
 
 /** The per-person chat index (apps/workspace-do person-chats.ts). */
@@ -104,7 +112,47 @@ export interface TediMemoryRuntime {
 	): Promise<unknown>;
 }
 
+/** What a guest link reads of a chat; `refusal` says why it shows nothing. */
+export type WorkspaceGuestChatRead =
+	| { refusal: GuestChatRefusal }
+	| {
+			refusal: null;
+			title: string;
+			messages: GuestChatMessage[];
+			working: boolean;
+			pending: GuestChatRequest[];
+	  };
+
 interface WorkspaceChatRuntime {
+	guestChatRefusal(
+		scope: WorkspaceScope,
+		conversationId: string,
+		userId: string,
+	): Promise<GuestChatRefusal | null>;
+	readGuestChat(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+	): Promise<WorkspaceGuestChatRead>;
+	submitGuestChatMessage(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+		text: string,
+	): Promise<"held" | "full" | GuestChatRefusal>;
+	guestChatRequests(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<GuestChatRequest[]>;
+	takeGuestChatRequest(
+		scope: WorkspaceScope,
+		conversationId: string,
+		requestId: string,
+	): Promise<GuestChatRequest | null>;
+	clearGuestChatRequests(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<void>;
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,

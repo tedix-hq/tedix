@@ -1,8 +1,25 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { ComposerStashMenu, useComposerStash } from "./workspace-chat-stash";
+import {
+	markChatReferences,
+	parseChatReferences,
+} from "@tedix/api-contract/utils/chat-reference";
+import {
+	parseWorkspaceChatCommand,
+	type WorkspaceChatCommand,
+	WORKSPACE_CHAT_COMMANDS,
+} from "@tedix/api-contract/schemas/workspace-chat-commands";
 import { toast } from "@/components/kumo/toast";
-import { osDirectReadApi } from "@/lib/api";
+import { osApi, osDirectReadApi } from "@/lib/api";
+import { useFollowUpBehavior } from "@/lib/chat-follow-up-setting";
+import {
+	addChatMention,
+	clearChatMentions,
+	expandChatMentions,
+	readChatMentions,
+} from "@/lib/chat-mentions";
+import { ConfirmDialog } from "./confirm-dialog";
 import { directReadIntent, type DirectReadRequest } from "./chat-direct-read";
 import { newHomeConversationId } from "./chat-draft";
 import {
@@ -29,6 +46,7 @@ import {
 } from "./composer-attachments";
 import { ChatMessageBox } from "./chat-message-box";
 import { composerPromptHistory } from "./composer-history";
+import { useComposerFormatting } from "@/lib/composer-formatting";
 import {
 	type FillComposer,
 	useComposerInputControls,
@@ -57,10 +75,10 @@ import {
 } from "@/lib/workspace-chat-state";
 import { useReturnedMessages } from "./workspace-chat-queued";
 import { BackgroundTask } from "./workspace-chat-task";
+import { WorkspaceChatGoalStrip } from "./workspace-chat-goal";
 
 /** Turns whose suggestion was dismissed, for every composer on this page. */
 const dismissedSuggestions = new Set<string>();
-
 /** A sent message handed back to the message box. */
 export type RestoredMessage = Pick<ChatQueuedMessage, "text" | "attachments">;
 
@@ -90,7 +108,15 @@ export function Composer({
 	usage,
 	fillRef,
 	restoreRef,
+	askOnOpen,
+	onFork,
+	onSideQuestion,
 }: {
+	askOnOpen?: string;
+	/** `/fork`; absent where this chat cannot be forked. */
+	onFork?: () => void;
+	/** `/side`; absent where no side chat can open. */
+	onSideQuestion?: (question: string) => void;
 	onDirectReadCreated?: (id: string) => void;
 	/** Updates the message box without submitting it. */
 	fillRef?: { current: FillComposer | null };
@@ -118,6 +144,7 @@ export function Composer({
 		files?: PendingChatFile[],
 		focus?: WorkspaceChatFocus,
 		backgroundTask?: StartWorkspaceRun,
+		delivery?: "queue",
 	) => string | undefined;
 	state: WorkspaceChatState;
 	client: WorkspaceChatClient | null;
@@ -137,6 +164,7 @@ export function Composer({
 	modelControl: ReactNode;
 }) {
 	const appSelection = useWorkspaceChatFocus();
+	const formatting = useComposerFormatting();
 	type Submission = {
 		text: string;
 		files: WorkspaceChatComposerFile[];
@@ -148,6 +176,9 @@ export function Composer({
 		answererUnread?: "recipient" | "mention";
 		focus?: WorkspaceChatFocus;
 		backgroundTask?: StartWorkspaceRun;
+		/** Picked `@` chats written as links; the box keeps `text`. */
+		sendText?: string;
+		delivery?: "queue";
 	};
 	const waitingToSend = useRef<Submission[]>([]);
 	const [waitingCount, setWaitingCount] = useState(0);
@@ -302,12 +333,13 @@ export function Composer({
 		};
 	const sendSubmission = (submission: Submission) => {
 		const id = onSend(
-			submission.text,
+			submission.sendText ?? submission.text,
 			toChatAttachmentInputs(submission.files),
 			submission.answerer,
 			submission.files,
 			submission.focus,
 			submission.backgroundTask,
+			submission.delivery,
 		);
 		if (!id) return false;
 		returnedMessages.sent(id);
@@ -397,8 +429,54 @@ export function Composer({
 				}
 			: null;
 	const [heldReady, setHeldReady] = useState(false);
-	const submit = () => {
-		if (read.isPending || uploadingHeld) return;
+	const heldAlternate = useRef(false);
+	const followUp = useFollowUpBehavior();
+	const mentionsKey = `${textScope}:${draftConversationId ?? "new"}`;
+	// A linked private chat in a shared workspace waits for the person's answer.
+	const [shareCheck, setShareCheck] = useState<
+		| {
+				alternate: boolean;
+				/** The private chats' workspaces; absent while asking. */
+				privateWorkspaceIds?: string[];
+				text: string;
+		  }
+		| undefined
+	>();
+	/** Why this control cannot run now; `/side` and `/fork` run here. */
+	const refusedControl = ({ name, argument }: WorkspaceChatCommand) => {
+		if (selected.length) return `Remove attachments before using /${name}.`;
+		if (name === "fork")
+			return onFork ? null : "Send a message first, then /fork.";
+		if (name === "side")
+			return onSideQuestion
+				? null
+				: draftConversationId
+					? "A side chat can't open from here."
+					: "Send a message first, then /side.";
+		const setsGoal = name === "goal" && argument !== "" && argument !== "clear";
+		if (!setsGoal && !draftConversationId)
+			return `Send a message first, then /${name}.`;
+		if (busy && !(name === "goal" && argument === "clear" && state.goal))
+			return `Wait for the reply to finish, or press Stop, before /${name}.`;
+		return null;
+	};
+	const submit = (alternate = false, shared?: string) => {
+		if (read.isPending || uploadingHeld || (shareCheck && !shared)) return;
+		const control = parseWorkspaceChatCommand(draft);
+		if (control) {
+			if (disabledReason) return;
+			const refused = refusedControl(control);
+			if (refused) {
+				toast.error(refused);
+				return;
+			}
+			if (control.name === "fork" || control.name === "side") {
+				setDraft("");
+				if (control.name === "fork") onFork!();
+				else onSideQuestion!(control.argument);
+				return;
+			}
+		}
 		if (command) {
 			if (typeof command === "string") {
 				toast.error(command);
@@ -428,6 +506,7 @@ export function Composer({
 		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
 			return;
 		if (selected.some((file) => file.held)) {
+			heldAlternate.current = alternate;
 			void attachments.uploadHeld().then(setHeldReady);
 			return;
 		}
@@ -440,10 +519,29 @@ export function Composer({
 			: mentionUnread
 				? "mention"
 				: undefined;
+		let sendText = shared;
+		if (sendText === undefined) {
+			const expanded = expandChatMentions(draft, readChatMentions(mentionsKey));
+			// A confirmation is this send's answer, never text typed or pasted.
+			sendText = markChatReferences(expanded, () => false);
+			const elsewhere = parseChatReferences(sendText).filter(
+				(reference) => reference.workspaceId !== workspaceId,
+			);
+			if (elsewhere.length) {
+				checkSharing(alternate, sendText, elsewhere);
+				return;
+			}
+		}
+		const delivery =
+			busy && (followUp === "queue") !== alternate
+				? ("queue" as const)
+				: undefined;
 		const focus = appSelection.read();
 		const submission: Submission = {
 			text: draft,
 			files: selected,
+			...(sendText === draft ? {} : { sendText }),
+			...(delivery ? { delivery } : {}),
 			...(focus ? { focus } : {}),
 			...(answererUnread
 				? { answererUnread }
@@ -453,6 +551,7 @@ export function Composer({
 		if (submitted || answererUnread || waitingToSend.current.length)
 			waitingToSend.current.push(submission);
 		else if (!sendSubmission(submission)) return;
+		clearChatMentions(mentionsKey);
 		appSelection.clear?.(focus);
 		setDraft("");
 		setSelected(() => []);
@@ -463,37 +562,113 @@ export function Composer({
 			textarea.current?.blur();
 		else textarea.current?.focus({ preventScroll: true });
 	};
+	const checkSharing = (
+		alternate: boolean,
+		text: string,
+		references: ReturnType<typeof parseChatReferences>,
+	) => {
+		setShareCheck({ alternate, text });
+		void osApi.workspaceUnread
+			.chatReferenceAudience({
+				workspaceId,
+				sourceWorkspaceIds: [
+					...new Set(references.map((reference) => reference.workspaceId)),
+				].slice(0, 20),
+			})
+			.then(
+				({ privateWorkspaceIds }) =>
+					setShareCheck({ alternate, text, privateWorkspaceIds }),
+				() => {
+					setShareCheck(undefined);
+					toast.error(
+						"Couldn't check who would see the linked chat, so your message was not sent. Send it again to retry.",
+					);
+				},
+			);
+	};
+	// Nothing to warn about: the answer sends the message.
+	useEffect(() => {
+		if (shareCheck?.privateWorkspaceIds?.length !== 0) return;
+		setShareCheck(undefined);
+		submit(shareCheck.alternate, shareCheck.text);
+	}, [shareCheck]);
+	const asked = useRef(false);
+	useEffect(() => {
+		if (
+			asked.current ||
+			!askOnOpen ||
+			draft !== askOnOpen ||
+			draftConversationId !== null ||
+			disabledReason
+		)
+			return;
+		asked.current = true;
+		submit();
+	}, [askOnOpen, disabledReason, draft, draftConversationId]);
 	// Send was pressed; the files it waited for are uploaded now.
 	useEffect(() => {
 		if (!heldReady) return;
 		setHeldReady(false);
-		submit();
+		submit(heldAlternate.current);
 	}, [heldReady]);
 	return (
 		<>
 			{renderFollowUps?.(waitingFor ? 0 : waitingCount)}
+			<ConfirmDialog
+				open={Boolean(shareCheck?.privateWorkspaceIds?.length)}
+				onOpenChange={(open) => {
+					if (!open) setShareCheck(undefined);
+				}}
+				title="Share a private chat here?"
+				description="Your message links a chat only you can open. Others can open this workspace. If you send it, the agent can read that chat and what it says can appear here for them."
+				confirmLabel="Send and share"
+				pendingLabel="Sending…"
+				isPending={false}
+				onConfirm={() => {
+					if (!shareCheck?.privateWorkspaceIds) return;
+					const { alternate, text, privateWorkspaceIds } = shareCheck;
+					setShareCheck(undefined);
+					submit(
+						alternate,
+						markChatReferences(text, (reference) =>
+							privateWorkspaceIds.includes(reference.workspaceId),
+						),
+					);
+				}}
+			/>
 			<ChatMessageBox
 				draft={draft}
 				setDraft={setDraft}
 				suggestion={suggestion}
 				onStash={stash.shortcut}
+				commands={WORKSPACE_CHAT_COMMANDS}
 				promptHistory={() => composerPromptHistory(state, draftConversationId)}
 				textarea={textarea}
+				formatting={formatting}
 				fillRef={fillRef}
 				mentions={{
 					tedis: recipientPicker.recipients,
 					label: recipientPicker.tediLabel,
 					people: true,
 					onPickTedi: setPickedTediId,
+					chats: {
+						currentId: draftConversationId,
+						onPick: (chat) =>
+							addChatMention(mentionsKey, chat.name, {
+								workspaceId: chat.workspaceId,
+								conversationId: chat.id,
+							}),
+					},
 				}}
 				dictation={dictation}
-				readOnly={read.isPending || uploadingHeld}
-				sendBlocked={read.isPending}
+				readOnly={read.isPending || uploadingHeld || shareCheck !== undefined}
+				sendBlocked={read.isPending || shareCheck !== undefined}
 				disabledReason={disabledReason}
 				hasAttachments={selected.length > 0}
 				uploadsBusy={uploads.busy || uploadingHeld}
 				addFiles={uploads.addFiles}
 				onSubmit={submit}
+				followUp={followUp}
 				label={label}
 				busy={busy}
 				placeholder={placeholder}
@@ -540,6 +715,7 @@ export function Composer({
 						!disabledReason &&
 						!recipientLoading &&
 						!command &&
+						!parseWorkspaceChatCommand(draft) &&
 						!submitted &&
 						!uploads.busy &&
 						!selected.length &&
@@ -572,6 +748,14 @@ export function Composer({
 							? "Your message goes out as soon as the recipient has loaded."
 							: "Your message goes out as soon as the list of agents has loaded."}
 					</p>
+				) : null}
+				{state.goal ? (
+					<WorkspaceChatGoalStrip
+						goal={state.goal}
+						onClear={
+							disabledReason ? undefined : () => void onSend("/goal clear")
+						}
+					/>
 				) : null}
 				<WorkspaceChatFocusChip
 					focus={disabledReason ? null : appSelection.focus}

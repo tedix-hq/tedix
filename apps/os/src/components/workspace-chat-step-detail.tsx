@@ -17,6 +17,7 @@ import {
 } from "@/components/kumo/tooltip";
 import { useCopyText } from "@/hooks/use-copy-text";
 import type { ChatStep } from "@/lib/workspace-chat-state";
+import { ReadAloudButton } from "./workspace-chat-read-aloud";
 
 /** What a step ran: its code, or the request it made. */
 function stepRequest(
@@ -113,13 +114,15 @@ export function StepDetail({ step }: { step: ChatStep }) {
  */
 export function ReplyActions({
 	replyActions,
+	replyId,
 	text,
 	startedAt,
 	details,
 	onRetry,
 }: {
+	replyId: string;
 	replyActions?: ReactNode;
-	/** The finished reply; `null` offers no copy. */
+	/** The finished reply; `null` offers no copy or reading. */
 	text: string | null;
 	startedAt: number;
 	details: string[];
@@ -162,6 +165,7 @@ export function ReplyActions({
 				</Text>
 			) : null}
 			{text ? <MessageCopyButton text={text} /> : null}
+			{text ? <ReadAloudButton id={replyId} text={text} /> : null}
 			{onRetry ? (
 				<Button
 					aria-label="Try again"
@@ -279,6 +283,27 @@ export function OpenCreatedApp({
 		>
 			Open preview
 		</Button>
+	);
+}
+
+/** Where `/clear` ran: the agent reads nothing above this line. */
+export function NewSessionMarker() {
+	return (
+		<div
+			className="workspace-chat-summarised"
+			data-testid="workspace-chat-new-session"
+			role="note"
+		>
+			<Tooltip>
+				<TooltipTrigger render={<span tabIndex={0} />}>
+					New session
+				</TooltipTrigger>
+				<TooltipContent>
+					The agent starts fresh here. Earlier messages are still shown, but it
+					no longer reads them.
+				</TooltipContent>
+			</Tooltip>
+		</div>
 	);
 }
 

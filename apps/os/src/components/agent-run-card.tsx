@@ -1,6 +1,13 @@
+import { GitDiff } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { AgentRunCardView } from "@/components/agent-run-card-view";
+import {
+	chatPanelTabHref,
+	openInPanel,
+	useChatPanel,
+} from "@/components/chat-panel-context";
+import { buttonVariants } from "@/components/kumo/button";
 import { useWorkItemRun } from "@/components/work-item-run";
 import type { AgentRunRef } from "@/lib/agent-run-result";
 import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
@@ -27,6 +34,13 @@ export function AgentRunCard({
 		send,
 		stop,
 	} = useWorkItemRun(agentRun.workItemId);
+	const panel = useChatPanel();
+	const title = agentRun.title || "Agent run";
+	const changes = {
+		kind: "changes" as const,
+		id: agentRun.workItemId,
+		title,
+	};
 	const denied = isAuthorizationError(runError);
 	const showRun = !denied && !isNotFoundError(runError);
 	const targetChanged = Boolean(
@@ -68,6 +82,24 @@ export function AgentRunCard({
 			onStop={stop.mutateAsync}
 			stopping={stop.isPending}
 			stopError={stop.error}
+			onOpenTask={openInPanel(panel, {
+				kind: "run",
+				id: agentRun.workItemId,
+				title,
+				executor: agentRun.executor,
+			})}
+			actions={
+				panel && showRun && attempt?.metadata?.repository ? (
+					<a
+						href={chatPanelTabHref(changes)}
+						onClick={openInPanel(panel, changes)}
+						className={buttonVariants({ variant: "link", size: "sm" })}
+					>
+						<GitDiff size={11} aria-hidden />
+						Changes
+					</a>
+				) : null
+			}
 		/>
 	);
 }

@@ -1,3 +1,4 @@
+import type { OsShareResourceType } from "@tedix/api-contract/schemas/os-share-links";
 /** The resource a Tedix OS share link shows: its output, app or workspace. */
 
 import type { OsShareRole } from "@tedix/api-contract/schemas/os-share-links";
@@ -29,7 +30,8 @@ export function shareEnvelope(link: OsShareLinkRow) {
 		// move an old `#token` link to its permanent `/s/<id>` address.
 		publicId: link.publicId ?? "",
 		access: link.access,
-		resourceType: link.resourceType,
+		// Callers pass links `isActive` admitted, so never a chat link.
+		resourceType: link.resourceType as OsShareResourceType,
 		role: link.role,
 		effectiveRole: effectiveRole(link),
 		revisionMode: link.revisionMode,

@@ -4,6 +4,10 @@ import type {
 } from "@tedix/api-contract/schemas/chat-import";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	WorkspaceChatGoal,
+	WorkspaceChatGoalEnd,
+} from "@tedix/api-contract/schemas/workspace-chat-commands";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 import type {
@@ -206,6 +210,20 @@ export type WireEventBody =
 			result?: string;
 			/** The step read the sender's own personal account, such as Gmail. */
 			personalRead?: true;
+	  }
+	| {
+			/** `/clear`: the agent starts fresh; messages above stay visible. */
+			type: "conversation.cleared";
+			turnId: string;
+	  }
+	| {
+			/** The chat's goal as it now stands; null once it has ended. */
+			type: "goal.updated";
+			turnId: string;
+			goal: WorkspaceChatGoal | null;
+			ended?: WorkspaceChatGoalEnd;
+			/** With `failed`: the reply's own failure in plain words. */
+			reason?: string;
 	  }
 	| {
 			/** Earlier messages of the conversation were summarised to fit the model. */

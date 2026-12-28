@@ -38,6 +38,7 @@ import { AddedMessages } from "./workspace-chat-queued";
 import {
 	OpenCreatedApp,
 	formatDayAwareTimestamp,
+	NewSessionMarker,
 	SummarisedMarker,
 } from "@/components/workspace-chat-step-detail";
 import { type DecideApproval, ApprovalCard } from "./workspace-chat-approval";
@@ -53,6 +54,7 @@ import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
 import { ForkFromHereButton } from "./fork-from-here-button";
 import { ForkedFromMarker } from "./workspace-chat-forked-from";
 import { StartSideChatButton } from "./start-side-chat-button";
+import { goalEndText } from "./workspace-chat-goal";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
 import { WorkspaceChatNotice } from "./workspace-chat-notice";
@@ -262,6 +264,23 @@ export function TurnView({
 			</article>
 		);
 	}
+	if (turn.cleared)
+		return (
+			<article
+				className="workspace-chat-turn"
+				data-chat-turn-id={turn.turnId}
+				data-chat-find-id={turn.turnId}
+				data-testid="workspace-chat-turn"
+			>
+				{unreadDivider}
+				<NewSessionMarker />
+				{turn.goalEnd ? (
+					<Text role="caption" tone="secondary">
+						{goalEndText(turn.goalEnd)}
+					</Text>
+				) : null}
+			</article>
+		);
 	const sendAgain =
 		onRetry &&
 		(turn.text || turn.attachments?.length) &&
@@ -609,6 +628,11 @@ export function TurnView({
 					onContinue={onContinue}
 					onRetry={sendAgain}
 				/>
+				{turn.goalEnd ? (
+					<Text role="caption" tone="secondary">
+						{goalEndText(turn.goalEnd)}
+					</Text>
+				) : null}
 			</div>
 			{turn.forkedFrom ? (
 				<ForkedFromMarker {...turn.forkedFrom} onOpen={onOpenChat} />

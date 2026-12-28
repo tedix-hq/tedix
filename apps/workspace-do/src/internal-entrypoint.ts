@@ -327,6 +327,64 @@ export class InternalEntrypoint
 			workspaceId,
 		);
 	}
+	guestChatRefusal(
+		scope: WorkspaceScope,
+		conversationId: string,
+		userId: string,
+	) {
+		return workspaceStub(this.env, scope).guestChatRefusal(
+			scope,
+			conversationId,
+			userId,
+		);
+	}
+	readGuestChat(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+	) {
+		return workspaceStub(this.env, scope).readGuestChat(
+			scope,
+			conversationId,
+			sharerId,
+		);
+	}
+	submitGuestChatMessage(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+		text: string,
+	) {
+		return workspaceStub(this.env, scope).submitGuestChatMessage(
+			scope,
+			conversationId,
+			sharerId,
+			text,
+		);
+	}
+	guestChatRequests(scope: WorkspaceScope, conversationId: string) {
+		return workspaceStub(this.env, scope).guestChatRequests(
+			scope,
+			conversationId,
+		);
+	}
+	takeGuestChatRequest(
+		scope: WorkspaceScope,
+		conversationId: string,
+		requestId: string,
+	) {
+		return workspaceStub(this.env, scope).takeGuestChatRequest(
+			scope,
+			conversationId,
+			requestId,
+		);
+	}
+	clearGuestChatRequests(scope: WorkspaceScope, conversationId: string) {
+		return workspaceStub(this.env, scope).clearGuestChatRequests(
+			scope,
+			conversationId,
+		);
+	}
 	hasConversation(scope: WorkspaceScope, conversationId: string) {
 		return workspaceStub(this.env, scope).hasConversation(
 			scope,

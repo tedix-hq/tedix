@@ -91,6 +91,7 @@ export function ChatSidebar({
 		normalizedSearch,
 		activeAutomatedId: list.activeAutomated?.id,
 		extras: list.extras,
+		now: list.now,
 	});
 	const topics = useChatTopics(topicId, personalWorkspace);
 	const rows = list
@@ -160,7 +161,10 @@ export function ChatSidebar({
 			onRename={(conversationId, title) =>
 				actions.rename.mutate({ conversationId, title })
 			}
-			onSelect={onSelect}
+			onSelect={(conversationId) => {
+				actions.read(conversationId);
+				onSelect(conversationId);
+			}}
 			placeholder={
 				listPending || conversations.isPending || messageSearch.isFetching ? (
 					<SidebarLoading label="Loading chats" />

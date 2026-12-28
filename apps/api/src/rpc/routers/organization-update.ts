@@ -125,6 +125,14 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 				);
 		}
 		if (
+			updates.metadata?.chatGuestLinks !== undefined &&
+			(context.userRole !== "owner" || !isPersonWithCurrentRole(context))
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the organization owner turns guest links on or off",
+			);
+		if (
 			updates.metadata?.agentRequestApprovals !== undefined &&
 			(context.userRole !== "owner" || !isPersonWithCurrentRole(context))
 		)
@@ -224,6 +232,7 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 		const actor = auditActor(context);
 		const policyAuditActions = [
 			["agentRequestApprovals", "organization.agent_request_approvals_changed"],
+			["chatGuestLinks", "organization.chat_guest_links_changed"],
 			["workProposalTriage", "organization.work_proposal_triage_changed"],
 			["agentBrowserChat", "organization.agent_browser_chat_changed"],
 			["gatewayVerification", "organization.gateway_verification_changed"],

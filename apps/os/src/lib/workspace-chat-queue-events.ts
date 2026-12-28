@@ -113,6 +113,7 @@ function queuedMessage(
 		authorId: event.authorId,
 		authorKind: event.authorKind,
 		focus: event.focus,
+		...(event.delivery ? { delivery: event.delivery } : {}),
 		...(event.type === "message.queued" ||
 		event.type === "message.queue_updated"
 			? { queueSeq: event.seq }

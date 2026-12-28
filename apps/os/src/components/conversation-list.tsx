@@ -121,15 +121,29 @@ export function ConversationListView({
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const headingPrefix = useId();
 	const searched = query?.trim();
+	// A search lists every match together.
+	const shelved = (shelf: "snoozed" | "settled") =>
+		searched ? [] : rows.filter((row) => row.shelf === shelf);
+	const listed = searched ? rows : rows.filter((row) => !row.shelf);
+	const shelves = [
+		{ key: "snoozed", label: "Snoozed", rows: shelved("snoozed") },
+		{ key: "settled", label: "Settled", rows: shelved("settled") },
+	].filter((shelf) => shelf.rows.length > 0);
 	const folded = (row: ConversationListRow) =>
 		!searched && row.importedSideChat && !row.pinned && row.id !== activeId;
-	const groups = suppliedGroups ?? [
+	const groups = suppliedGroups
+		?.map((group) =>
+			searched
+				? group
+				: { ...group, rows: group.rows.filter((row) => !row.shelf) },
+		)
+		.filter((group) => group.rows.length > 0) ?? [
 		...groupConversationRows(
-			rows.filter((row) => !folded(row)),
+			listed.filter((row) => !folded(row)),
 			now,
 		).map((group) => ({ ...group, key: group.label })),
-		...(rows.some(folded)
-			? [{ key: "imported-side-chats", label: "", rows: rows.filter(folded) }]
+		...(listed.some(folded)
+			? [{ key: "imported-side-chats", label: "", rows: listed.filter(folded) }]
 			: []),
 	];
 	const renderRows = (items: readonly ConversationListRow[]) => (
@@ -232,6 +246,14 @@ export function ConversationListView({
 							</section>
 						);
 					})}
+					{shelves.map((shelf) => (
+						<Collapsible key={shelf.key}>
+							<CollapsibleDefaultTrigger className="w-full">
+								{`${shelf.label} (${shelf.rows.length})`}
+							</CollapsibleDefaultTrigger>
+							<CollapsibleContent>{renderRows(shelf.rows)}</CollapsibleContent>
+						</Collapsible>
+					))}
 				</div>
 			)}
 			{footer}

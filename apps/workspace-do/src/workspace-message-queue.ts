@@ -51,6 +51,7 @@ export interface QueuedRequest {
 		| "authorId"
 		| "authorKind"
 		| "fromAppId"
+		| "delivery"
 	>;
 }
 
@@ -142,7 +143,8 @@ export function createWorkspaceMessageQueue(host: Host) {
 			now,
 			working.conversation_id,
 		);
-		wakeIfParked(working);
+		// A message that waits for the next turn leaves the parked one alone.
+		if (!message.request.input.delivery) wakeIfParked(working);
 		return row;
 	}
 
@@ -248,12 +250,23 @@ export function createWorkspaceMessageQueue(host: Host) {
 					});
 					return false;
 				case "send_next": {
-					if (message.status === "next") return false;
+					const request = readQueuedRequest(message);
+					const waits = request.input.delivery === "queue";
+					if (message.status === "next" && !waits) return false;
+					if (waits) {
+						delete request.input.delivery;
+						delete request.shown.delivery;
+						host.store.run(
+							"UPDATE queued_messages SET request = ? WHERE message_id = ?",
+							JSON.stringify(request),
+							message.message_id,
+						);
+					}
 					const [previous] = host.store.exec<QueuedMessageRow>(
 						"SELECT * FROM queued_messages WHERE conversation_id = ? AND status = 'next'",
 						message.conversation_id,
 					);
-					if (previous) {
+					if (previous && previous.message_id !== message.message_id) {
 						host.store.run(
 							"UPDATE queued_messages SET status = 'queued' WHERE message_id = ?",
 							previous.message_id,
@@ -268,7 +281,12 @@ export function createWorkspaceMessageQueue(host: Host) {
 						"UPDATE queued_messages SET status = 'next' WHERE message_id = ?",
 						message.message_id,
 					);
-					publishQueuedChange(message, readQueuedRequest(message), "next");
+					publishQueuedChange(message, request, "next");
+					// Sent into the working turn, it may be waiting on an approval.
+					const working = waits
+						? host.runningTurnIn(message.conversation_id)
+						: undefined;
+					if (working) wakeIfParked(working);
 					return false;
 				}
 				default:
@@ -292,6 +310,8 @@ export function createWorkspaceMessageQueue(host: Host) {
 		const taken: AddedMessage[] = [];
 		for (const message of queuedMessages(turn.conversation_id)) {
 			const request = readQueuedRequest(message);
+			// It waits for a turn of its own; later ones may still join this one.
+			if (request.input.delivery === "queue") continue;
 			// A denial needs its own acknowledgment. Explicit model picks and
 			// local defaults also need a separate turn.
 			if (

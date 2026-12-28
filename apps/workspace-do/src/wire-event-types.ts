@@ -63,4 +63,6 @@ export interface QueuedMessageBody {
 	authorKind: AuthorKind;
 	/** The workspace app the person asked from. */
 	fromAppId?: string;
+	/** It waits for the next turn; the working one does not read it. */
+	delivery?: "queue";
 }

@@ -139,6 +139,7 @@ export function TurnFooter({
 				<Working label={openingLine(turn)} since={startedAt} />
 			) : (
 				<ReplyActions
+					replyId={turn.turnId}
 					replyActions={replyActions}
 					text={
 						reviewText ?? (turn.reply && turn.replyDone ? turn.reply : null)

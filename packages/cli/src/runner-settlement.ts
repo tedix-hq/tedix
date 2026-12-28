@@ -61,6 +61,9 @@ export class RunnerSettlement {
 		return settlement;
 	}
 
+	renewQueuedPush(receipt: Receipt) {
+		this.push.renewQueuedPush(receipt);
+	}
 	private async settleOnce(receipt: Receipt) {
 		const lease = { stop: () => {} };
 		try {

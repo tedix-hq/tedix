@@ -14,8 +14,13 @@ export function WorkspaceModelPicker({
 	offered,
 	selectedId,
 	onSelect,
+	extraIds,
+	onToggle,
 	disabled,
 }: {
+	/** Further picks of a new chat, and Shift-click to change them. */
+	extraIds?: readonly string[];
+	onToggle?: (id: string) => void;
 	offered: readonly { id: string; label: string }[];
 	selectedId: string | undefined;
 	onSelect: (id: string) => void;
@@ -46,6 +51,8 @@ export function WorkspaceModelPicker({
 			catalog={details.data?.models}
 			selectedRef={selectedId ?? null}
 			onSelect={onSelect}
+			extraRefs={extraIds}
+			onToggle={onToggle}
 			disabled={disabled}
 			formatLabel={shortModelName}
 		/>

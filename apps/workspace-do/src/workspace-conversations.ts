@@ -1,4 +1,6 @@
 import { nextMessageKey } from "./workspace-next-message";
+import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
+import { listChatStates, setChatState } from "./chat-states";
 import type { ConversationAddress } from "./conversation-transfer";
 import type { WorkspaceScope } from "./env";
 import { sumUsageTotals } from "./event-ledger";
@@ -203,6 +205,54 @@ export function createWorkspaceConversations(host: Host) {
 	}
 
 	/**
+	 * Snooze, settle or mark unread for one person. Only that person's open
+	 * chats hear it.
+	 */
+	function setConversationState(
+		scope: WorkspaceScope,
+		userId: string,
+		input: { conversationId: string; change: WorkspaceChatStateChange },
+	): void {
+		host.bindScope(scope);
+		conversationRow(input.conversationId);
+		setChatState(host.store, userId, input.conversationId, input.change);
+		announceChatStates([userId]);
+	}
+
+	/** Sends each person their state again, to their own open chats. */
+	function announceChatStates(userIds: readonly string[]) {
+		if (!userIds.length) return;
+		host.markPersonChats(userIds);
+		host.flushPersonChatsSoon();
+		host.afterPushes(async () => {
+			const frames = new Map<string, string>();
+			for (const ws of host.ctx.getWebSockets()) {
+				const session = ws.deserializeAttachment() as WorkspaceSession | null;
+				if (
+					session?.actorKind !== "user" ||
+					session.scopes !== null ||
+					!userIds.includes(session.actorId) ||
+					!(await workspaceSessionAllowed(host.env, session))
+				)
+					continue;
+				let frame = frames.get(session.actorId);
+				if (!frame) {
+					frame = JSON.stringify({
+						type: "chat_states",
+						states: listChatStates(host.store, session.actorId),
+					} satisfies WireControlFrame);
+					frames.set(session.actorId, frame);
+				}
+				try {
+					ws.send(frame);
+				} catch {
+					/* a closed socket is dropped by the runtime */
+				}
+			}
+		});
+	}
+
+	/**
 	 * Delete a conversation with its messages, replies and waiting changes.
 	 * This cannot be undone. Files the conversation saved stay in the
 	 * workspace. A conversation that is still working is refused, so no reply
@@ -242,6 +292,7 @@ export function createWorkspaceConversations(host: Host) {
 				conversationId,
 			))
 				host.store.delete(`create-origins:${turn.turn_id}`);
+			host.store.delete(`goal:${conversationId}`);
 			for (const approval of host.store.exec<{ approval_id: string }>(
 				"SELECT approval_id FROM approvals WHERE conversation_id = ?",
 				conversationId,
@@ -258,6 +309,7 @@ export function createWorkspaceConversations(host: Host) {
 				"web_domain_grants",
 				"chat_schedules",
 				"chat_imports",
+				"chat_states",
 			])
 				host.store.run(
 					`DELETE FROM ${table} WHERE conversation_id = ?`,
@@ -341,6 +393,8 @@ export function createWorkspaceConversations(host: Host) {
 		nameConversation,
 		archiveConversation,
 		pinConversation,
+		setConversationState,
+		announceChatStates,
 		deleteConversation,
 		removeConversation,
 	};

@@ -128,6 +128,19 @@ export const workspaceUnreadContract = oc
 				}),
 			)
 			.output(WorkspaceRecentChatsSchema),
+		/**
+		 * Which of the linked chats' workspaces only the caller can open while
+		 * the destination can be opened by others. The composer warns first.
+		 */
+		chatReferenceAudience: oc
+			.route({ mcp: { hidden: true } })
+			.input(
+				z.strictObject({
+					workspaceId: z.string().max(64),
+					sourceWorkspaceIds: z.array(z.string().max(64)).min(1).max(20),
+				}),
+			)
+			.output(z.object({ privateWorkspaceIds: z.array(z.string()) })),
 		/** Whether the caller has any chat they can still open, archived or not. */
 		hasChats: oc
 			.route({ mcp: { hidden: true } })

@@ -8,7 +8,13 @@ import {
 	Trash,
 } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
+import type {
+	WorkspaceChatPersonState,
+	WorkspaceChatStateChange,
+} from "@tedix/api-contract/schemas/workspace-chat-state";
 import { type ReactNode, useState } from "react";
+import { ChatSnoozeDialog } from "@/components/chat-snooze-dialog";
+import { chatStateActions, snoozeChat } from "@/components/chat-state-actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConversationListView } from "@/components/conversation-list";
 import type { ConversationListRow } from "@/components/conversation-list-row";
@@ -31,7 +37,10 @@ import {
 	olderChatsQueryKey,
 } from "@/lib/recent-workspace-chats-cache";
 import type { ConversationChange } from "@/lib/workspace-chat-client";
+import { chatShelf, useSnoozeClock, withChatStates } from "@/lib/chat-state";
+import { shortDeadline } from "@/lib/time";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { offerUndo } from "@/lib/undo-toast";
 import { agentConversations, ownConversations } from "@/lib/workspace-agents";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { cn } from "@/lib/utils";
@@ -123,6 +132,8 @@ export function ConversationList({
 	unread,
 	notifications,
 	brief,
+	chatStates = [],
+	onStateChange,
 }: {
 	workspaceId: string;
 	/** The newest conversations the object named, the archived ones included. */
@@ -147,6 +158,12 @@ export function ConversationList({
 	/** Left out while it is not known; the menu then has no notification item. */
 	notifications?: ConversationNotifications;
 	brief?: ReactNode;
+	/** The reader's own snooze, settle and unread state. */
+	chatStates?: readonly WorkspaceChatPersonState[];
+	/** Null or absent: their state cannot be changed now. */
+	onStateChange?:
+		| ((conversationId: string, change: WorkspaceChatStateChange) => void)
+		| null;
 }) {
 	const queryClient = useQueryClient();
 	const [showArchived, setShowArchived] = useState(false);
@@ -156,12 +173,17 @@ export function ConversationList({
 	const olderArchived = useOlderConversations(workspace, newest, true);
 	const older = showArchived ? olderArchived : olderActive;
 	const named = new Set(newest.map((conversation) => conversation.id));
-	const all = [
-		...newest,
-		...[...olderActive.rows, ...olderArchived.rows].filter(
-			(conversation) => !named.has(conversation.id),
-		),
-	];
+	const all = withChatStates(
+		[
+			...newest,
+			...[...olderActive.rows, ...olderArchived.rows].filter(
+				(conversation) => !named.has(conversation.id),
+			),
+		],
+		chatStates,
+	);
+	const now = useSnoozeClock(all);
+	const [snoozing, setSnoozing] = useState<string | null>(null);
 	/** A change the connection reports only for the conversations it named. */
 	const change =
 		onChange &&
@@ -197,6 +219,15 @@ export function ConversationList({
 		const active = conversation.id === activeId;
 		const working = (active && activeRunning) || conversation.running === true;
 		const notifying = notifications?.on.has(conversation.id) ?? false;
+		const setArchived = (archived: boolean) =>
+			change?.({
+				type: "archive_conversation",
+				conversationId: conversation.id,
+				archived,
+			});
+		const shelf = conversation.archivedAt
+			? undefined
+			: chatShelf(conversation, now);
 		return {
 			id: conversation.id,
 			title: conversation.title ?? UNTITLED,
@@ -208,7 +239,23 @@ export function ConversationList({
 				? activePendingApprovals > 0
 				: (conversation.pendingApprovals ?? 0) > 0,
 			unread: unread?.get(conversation.id) ?? 0,
+			markedUnread: !!conversation.unreadAt,
+			shelf,
+			shelfNote:
+				searched && shelf
+					? shelf === "settled"
+						? "Settled"
+						: `Snoozed until ${shortDeadline(conversation.snoozedUntil!)}`
+					: undefined,
 			actions: [
+				...(onStateChange && !conversation.archivedAt
+					? chatStateActions({
+							state: conversation,
+							now,
+							change: (next) => onStateChange(conversation.id, next),
+							onSnooze: () => setSnoozing(conversation.id),
+						})
+					: []),
 				{
 					label: conversation.archivedAt ? "Restore" : "Archive",
 					icon: conversation.archivedAt ? (
@@ -216,12 +263,11 @@ export function ConversationList({
 					) : (
 						<Archive aria-hidden size={14} />
 					),
-					onSelect: () =>
-						change?.({
-							type: "archive_conversation",
-							conversationId: conversation.id,
-							archived: !conversation.archivedAt,
-						}),
+					onSelect: () => {
+						const archived = !conversation.archivedAt;
+						setArchived(archived);
+						if (archived) offerUndo("Chat archived", () => setArchived(false));
+					},
 				},
 				...(notifications
 					? [
@@ -337,6 +383,19 @@ export function ConversationList({
 								? null
 								: older.load
 						}
+					/>
+					<ChatSnoozeDialog
+						onOpenChange={(open) => {
+							if (!open) setSnoozing(null);
+						}}
+						onSnooze={(until) => {
+							const conversation = all.find((row) => row.id === snoozing);
+							if (conversation && onStateChange)
+								snoozeChat(conversation, until, (next) =>
+									onStateChange(conversation.id, next),
+								);
+						}}
+						open={snoozing !== null}
 					/>
 					<ConfirmDialog
 						confirmLabel="Delete"

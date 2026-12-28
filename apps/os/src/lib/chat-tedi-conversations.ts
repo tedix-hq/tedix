@@ -6,6 +6,7 @@
  */
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { WorkspaceRecentChat } from "@tedix/api-contract/schemas/workspace-unread";
+import type { ChatStateFields } from "./chat-state";
 import type { ConversationSummary } from "./workspace-chat-protocol";
 
 const TEDI_CHAT_ID = /^ws:([0-9a-f-]{36}):([A-Za-z0-9_-]{1,48})$/i;
@@ -26,17 +27,18 @@ export function parseTediChatConversationId(
 		: null;
 }
 
-export type TediChatListRow = HomeConversation & {
-	workspaceId: string;
-	tediId?: string | null;
-	workspaceName?: string;
-	sideChatParentId?: string;
-	importedSideChat?: true;
-	/** A turn in it is still working. */
-	running?: boolean;
-	/** Requests in it that wait for the person. */
-	pendingApprovals?: number;
-};
+export type TediChatListRow = HomeConversation &
+	ChatStateFields & {
+		workspaceId: string;
+		tediId?: string | null;
+		workspaceName?: string;
+		sideChatParentId?: string;
+		importedSideChat?: true;
+		/** A turn in it is still working. */
+		running?: boolean;
+		/** Requests in it that wait for the person. */
+		pendingApprovals?: number;
+	};
 
 /**
  * The private workspace's conversations as rows of the /chat list. Runs an agent
@@ -65,6 +67,9 @@ export function tediChatListRows(
 						running: conversation.running,
 						pendingApprovals: conversation.pendingApprovals,
 						tediId: conversation.tediId,
+						settledAt: conversation.settledAt,
+						snoozedUntil: conversation.snoozedUntil,
+						unreadAt: conversation.unreadAt,
 					},
 				]
 			: [],
@@ -101,6 +106,9 @@ export function recentWorkspaceChatRows(
 				workspaceId: chat.workspaceId,
 				workspaceName: chat.workspaceName,
 				tediId: chat.tediId,
+				settledAt: chat.settledAt,
+				snoozedUntil: chat.snoozedUntil,
+				unreadAt: chat.unreadAt,
 			},
 		];
 	});

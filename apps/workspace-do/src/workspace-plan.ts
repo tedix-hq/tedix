@@ -52,6 +52,7 @@ import {
 	repeatsPriority,
 	type TurnPriorities,
 } from "./person-priorities";
+import { goalKey, goalPrompt, type StoredGoal } from "./workspace-goal";
 import { INTERRUPTION_CHECK_PROMPT } from "./test-chat-interruption";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import {
@@ -507,6 +508,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						: undefined,
 				);
 		const actorKind: ActorKind = input.tediId ? "tedi" : input.actorKind;
+		const goal = host.store.get<StoredGoal>(goalKey(conversationId));
 		return {
 			scope,
 			turnId,
@@ -525,7 +527,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				!!input.modelId &&
 				resolveModelImageInput(input.modelId, host.modelCatalogEntries()) ===
 					"supported",
-			systemPrompt,
+			systemPrompt: goal
+				? `${systemPrompt}\n\n${goalPrompt(goal.criterion)}`
+				: systemPrompt,
 			priorSummary: host.store.get<string>(`compaction:${conversationId}`),
 			history,
 			...(outcomeOffsets.length ? { outcomeOffsets } : {}),

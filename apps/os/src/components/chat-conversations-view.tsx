@@ -16,6 +16,7 @@ import { useChatListRows } from "@/components/use-chat-list-rows";
 import { useChatPersonalWorkspace } from "@/components/use-chat-personal-workspace";
 import { useChatSideChat } from "@/components/use-chat-side-chat";
 import { DETAILS_DESKTOP } from "@/components/chat-reading-context";
+import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { useChatWebMcpTools } from "@/components/use-chat-webmcp";
 import { WORKSPACE_AGENT } from "@/components/composer-recipients";
@@ -291,7 +292,7 @@ export function ChatConversations() {
 				<h1 className="sr-only">Chat</h1>
 				<ChatDirectoryPanel
 					mobileListOpen={mobileListOpen}
-					desktopListOpen={desktopListOpen}
+					desktopListOpen={desktopListOpen && !isPoppedOutWindow()}
 					onCloseMobileList={closeMobileList}
 					topicId={topicId}
 					onSelectTopic={(id) => selectTopic(id, true)}
@@ -316,6 +317,7 @@ export function ChatConversations() {
 					className={`${mobileListOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}
 				>
 					<ChatReadingLayout
+						chatKey={activeConversationId}
 						desktopSidebarOpen={desktopListOpen}
 						cloudBrowser={tediChat}
 						onResumeSideChat={

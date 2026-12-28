@@ -84,6 +84,9 @@ export class SettlementPush {
 		return { storeDir, renewal: entry.renewal };
 	}
 
+	renewQueuedPush(receipt: Receipt) {
+		void this.queuedPushCredential(receipt)?.renewal.tick();
+	}
 	private runDirectory(receipt: Receipt) {
 		return join(
 			this.host.directory,

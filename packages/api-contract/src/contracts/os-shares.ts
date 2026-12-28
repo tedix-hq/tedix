@@ -4,6 +4,11 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
+	GuestChatAddressSchema,
+	GuestChatDecideSchema,
+	GuestChatStateSchema,
+} from "@tedix/api-contract/schemas/os-guest-chat";
+import {
 	OsShareAccessSchema,
 	OsShareAudienceSchema,
 	OsShareChangeSchema,
@@ -273,6 +278,64 @@ export const osSharesContract = oc
 				.output(z.object({ feedback: OsReviewFeedbackSchema })),
 		}),
 		shares: oc.router({
+			chats: oc.router({
+				get: oc
+					.route({
+						method: "GET",
+						path: "/chats",
+						mcp: { hidden: true },
+						summary: "Read one chat's guest link and waiting messages",
+					})
+					.input(GuestChatAddressSchema)
+					.output(GuestChatStateSchema),
+				create: oc
+					.route({
+						method: "POST",
+						path: "/chats",
+						mcp: { hidden: true },
+						summary: "Share one chat with a guest for 24 hours",
+					})
+					.input(GuestChatAddressSchema)
+					.output(
+						z.object({
+							shareId: z.string().uuid(),
+							url: z.string().url(),
+							expiresAt: z.string(),
+						}),
+					),
+				stop: oc
+					.route({
+						method: "POST",
+						path: "/chats/stop",
+						mcp: { hidden: true },
+						summary: "Stop sharing a chat",
+					})
+					.input(GuestChatAddressSchema)
+					.output(
+						z.object({
+							stopped: z.boolean(),
+							shareId: z.string().uuid().nullable(),
+						}),
+					),
+				decide: oc
+					.route({
+						method: "POST",
+						path: "/chats/decide",
+						mcp: { hidden: true },
+						summary: "Approve or dismiss a guest's message",
+					})
+					.input(GuestChatDecideSchema)
+					.output(
+						z.object({
+							shareId: z.string().uuid(),
+							decision: z.enum(["send", "dismiss"]),
+							text: z
+								.string()
+								.nullable()
+								.describe("The approved message; null when dismissed"),
+						}),
+					),
+			}),
 			create: oc
 				.route({
 					method: "POST",

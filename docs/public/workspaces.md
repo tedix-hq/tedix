@@ -77,6 +77,14 @@ details** lists the chat's side chats and its automations: the reminders and
 repeating tasks you or a tedi set there. You can edit, pause, run or remove
 each one.
 
+On a wide screen, the agent runs a chat started and the files it made or changed
+open in tabs in the side panel, so you stay in the chat. Choose **Open task** on
+a run card, **Changes** on a coding run, or a file link in a reply, or pick any
+of them from the **+** menu. A run tab shows its steps and status and lets you
+stop it. Cmd-click (Ctrl-click on Windows and Linux) opens the full page
+instead. The tabs of each chat are kept in your browser and are still there
+after you reload. Reviewing changes needs the same access as on the task page.
+
 You can ask a tedi about your own Gmail or another personal account in a
 chat only you can open. Your message is the permission for that one request:
 the tedi may read, but not send or change anything, and the reply's steps show
@@ -114,6 +122,31 @@ until you turn it on from the Skills page.
 Do these on their own pages: decide a tedi's approval requests, add secrets or
 channel sign-ins, change a tedi's tool policy, model or budget, give a member
 extra permissions, start a skill that deletes or overwrites, and delete a tedi.
+
+## Chat commands
+
+Type `/` at the start of the message box to see these, above the commands
+that come from your skills and apps.
+
+| Command           | What it does                                                                   |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `/side question`  | Opens a side chat and asks it the question.                                    |
+| `/fork`           | Starts a new chat with the conversation up to the last finished reply.         |
+| `/compact`        | Summarizes older messages for the agent. The latest exchange stays as written. |
+| `/clear`          | The agent starts fresh. Earlier messages stay visible above a divider.         |
+| `/goal criterion` | The agent keeps working, one turn after another, until the criterion is met.   |
+| `/goal`           | Shows the current goal. `/goal clear` removes it and stops its work.           |
+
+Wait for a reply to finish, or press Stop, before using a command; only
+`/goal clear` works while the agent is replying. `/compact` calls a model
+and is billed like a reply.
+
+A goal gets at most 10 turns. It ends when the agent reports the goal met,
+when you clear it or press Stop, at the turn limit, or when a reply fails,
+including when your credit limit refuses the next model call. The agent
+pauses a goal when it needs something from you or a change waits for your
+approval; answer or decide, and the goal goes on. A met goal is the agent's
+own report, so check the result.
 
 ## Work access in chat
 

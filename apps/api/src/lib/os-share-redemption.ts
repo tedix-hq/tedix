@@ -5,7 +5,10 @@ import {
 	getOrganizationGuestProfile,
 	getOrganizationProfile,
 } from "@tedix/db/queries/organizations/records";
-import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/schemas/os-share-links";
+import {
+	OS_SHARE_PUBLIC_ID_PATTERN,
+	type OsShareResourceType,
+} from "@tedix/api-contract/schemas/os-share-links";
 import type {
 	OsShareOpenResult,
 	OsSharePreview,
@@ -433,7 +436,7 @@ export async function handleOsSharePreview(
 		kind: "content",
 		title: named.title,
 		description: named.description,
-		resourceType: link.resourceType,
+		resourceType: link.resourceType as OsShareResourceType,
 		organizationName: organization.name,
 	};
 	return noStoreJson(preview);

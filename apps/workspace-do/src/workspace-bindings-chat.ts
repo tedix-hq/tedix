@@ -13,6 +13,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-chat-attention";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { workspaceChat } from "./chat";
+import { readReferencedChat } from "./workspace-chat-reference";
 import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
 import { savePriorities } from "./person-priorities";
@@ -276,6 +277,12 @@ export function workspaceChatBindingDeps(
 									return handOff;
 								}
 							: undefined,
+						readChat: (link) =>
+							readReferencedChat(host, scope, {
+								conversationId: turn.conversationId,
+								userId: accountActor.id,
+								link,
+							}),
 						destinations: async () => {
 							const result = await host
 								.chatDestinationService()

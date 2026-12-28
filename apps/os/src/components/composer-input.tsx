@@ -1,9 +1,10 @@
 import { WarningCircle } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import {
-	type KeyboardEvent,
+	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
 	type RefObject,
+	useCallback,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -19,7 +20,9 @@ import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";
 import type { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
+import type { ComposerEditorProps } from "./composer-editor";
 import {
+	type ComposerField,
 	type FillComposer,
 	type SetDraft,
 	largePasteFile,
@@ -38,15 +41,69 @@ import {
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
 } from "@/lib/query-options/skills";
+import { osQuery } from "@/lib/os-query-options";
 import {
+	type ChatMentionChoice,
 	WorkspaceChatCommandMenu,
 	chatMentionMatches,
 	insertChatMention,
 	workspaceChatCommand,
 } from "./workspace-chat-command-menu";
 
+const NO_COMMANDS: readonly { name: string; description: string }[] = [];
+type ComposerKeyEvent = Pick<
+	ReactKeyboardEvent,
+	| "key"
+	| "shiftKey"
+	| "altKey"
+	| "ctrlKey"
+	| "metaKey"
+	| "repeat"
+	| "nativeEvent"
+	| "preventDefault"
+	| "stopPropagation"
+> & { currentTarget: ComposerField };
+
+type Editor = (props: ComposerEditorProps) => ReactNode;
+let loadedEditor: Editor | null = null;
+
+/**
+ * The formatted editor, fetched when the first chat opens. Until it arrives,
+ * and if it cannot, the plain field takes the message.
+ */
+function useComposerEditor(
+	wanted: boolean,
+	textarea: RefObject<ComposerField | null>,
+) {
+	const takeover = useRef<ComposerEditorProps["takeover"]>(null);
+	const [editor, setEditor] = useState<Editor | null>(() => loadedEditor);
+	useEffect(() => {
+		if (!wanted || editor) return;
+		let current = true;
+		void import("./composer-editor").then(
+			(module) => {
+				loadedEditor = module.ComposerEditor;
+				if (!current) return;
+				const field = textarea.current;
+				takeover.current =
+					field && document.activeElement === field
+						? { from: field.selectionStart, to: field.selectionEnd }
+						: null;
+				setEditor(() => module.ComposerEditor);
+			},
+			() => undefined,
+		);
+		return () => {
+			current = false;
+		};
+	}, [wanted, editor, textarea]);
+	return { Editor: wanted ? editor : null, takeover: takeover.current };
+}
+
 export function ComposerInput({
+	formatting = false,
 	children,
+	commands = NO_COMMANDS,
 	draft,
 	setDraft,
 	promptHistory,
@@ -66,20 +123,31 @@ export function ComposerInput({
 	suggestion,
 	onStash,
 }: {
+	/** Markdown is formatted as it is typed. */
+	formatting?: boolean;
 	/** Shown above the field: the files and what else goes with the message. */
 	children?: ReactNode;
+	/** The chat's own controls, offered first for a `/` that starts the message. */
+	commands?: readonly { name: string; description: string }[];
 	/** Who `@` offers. Without `people` it lists tedis only. */
 	mentions: {
 		tedis: readonly { id: string; name: string }[];
 		label?: (tedi: { id: string; name: string }) => string;
 		people: boolean;
 		onPickTedi: (tediId: string) => void;
+		/** `@` also finds the person's other chats. */
+		chats?: {
+			/** The open chat, which is not offered. */
+			currentId: string | null;
+			/** Remembers the pick; returns the name to write after `@`. */
+			onPick: (chat: ChatMentionChoice) => string;
+		};
 	};
 	draft: string;
 	setDraft: SetDraft;
 	/** The person's earlier messages, oldest first, for Arrow Up. */
 	promptHistory: () => readonly ComposerPrompt[];
-	textarea: RefObject<HTMLTextAreaElement | null>;
+	textarea: RefObject<ComposerField | null>;
 	fillRef?: { current: FillComposer | null };
 	dictation: ReturnType<typeof useComposerDictation>;
 	disabledReason: string | null;
@@ -88,7 +156,8 @@ export function ComposerInput({
 	hasAttachments: boolean;
 	uploadsBusy: boolean;
 	addFiles: (files: File[]) => void;
-	submit: () => void;
+	/** `alternate`: Cmd/Ctrl+Enter, the other way to send while the agent works. */
+	submit: (alternate?: boolean) => void;
 	label: string;
 	busy: boolean;
 	placeholder: string;
@@ -118,11 +187,20 @@ export function ComposerInput({
 		setDraft(offered.text);
 		textarea.current?.focus();
 	};
+	const { Editor, takeover } = useComposerEditor(formatting, textarea);
+	const fieldRef = useCallback(
+		(field: ComposerField | null) => {
+			textarea.current = field;
+		},
+		[textarea],
+	);
 	// Opening the keyboard can shrink a full draft without a new input event.
 	// Keep the last line visible only if the reader was already at the bottom.
 	useLayoutEffect(() => {
 		const field = textarea.current;
-		if (!field || typeof ResizeObserver === "undefined") return;
+		// The editor keeps its own caret in view.
+		if (!(field instanceof HTMLTextAreaElement)) return;
+		if (typeof ResizeObserver === "undefined") return;
 		let previous = field.clientHeight;
 		const observer = new ResizeObserver(() => {
 			const height = field.clientHeight;
@@ -136,7 +214,7 @@ export function ComposerInput({
 		});
 		observer.observe(field);
 		return () => observer.disconnect();
-	}, [textarea]);
+	}, [textarea, Editor]);
 	useLayoutEffect(() => {
 		// Sending, or another conversation's draft, ends the walk through history.
 		if (historyPosition.current?.text !== draft) historyPosition.current = null;
@@ -192,15 +270,42 @@ export function ComposerInput({
 				: filterComposerSkills(reachableSkills, skillTrigger),
 		[reachableSkills, skillTrigger],
 	);
+	const chatCommands =
+		skillTrigger !== null && command?.start === 0
+			? commands.filter(({ name }) => name.startsWith(skillTrigger))
+			: [];
 	const mentionPeople = useChatMentionPeople(
 		mentions.people && command?.kind === "mention" && !commandDismissed,
 	);
+	const recentChats = useQuery({
+		...osQuery.workspaceUnread.recentChats.queryOptions({
+			input: { limit: 100 },
+		}),
+		enabled:
+			mentions.chats !== undefined &&
+			command?.kind === "mention" &&
+			!commandDismissed,
+		staleTime: 30_000,
+		retry: false,
+	});
+	const mentionChats =
+		command?.kind === "mention" && mentions.chats
+			? (recentChats.data?.chats ?? [])
+					.filter((chat) => chat.conversationId !== mentions.chats?.currentId)
+					.map((chat) => ({
+						id: chat.conversationId,
+						name: chat.title ?? "Untitled chat",
+						workspaceId: chat.workspaceId,
+						workspaceName: chat.workspaceName,
+					}))
+			: [];
 	const mentionMatches =
 		command?.kind === "mention"
 			? chatMentionMatches(
 					command.query,
 					mentions.tedis,
 					mentions.people ? mentionPeople : [],
+					mentionChats,
 				)
 			: [];
 	const commandItems =
@@ -211,11 +316,29 @@ export function ComposerInput({
 						recipient.kind === "tedi"
 							? (mentions.label?.(recipient) ?? recipient.name)
 							: recipient.name,
-					detail: recipient.kind === "person" ? "Person" : "Tedi",
+					detail:
+						recipient.kind === "chat"
+							? `Chat · ${recipient.workspaceName}`
+							: recipient.kind === "person"
+								? "Person"
+								: "Tedi",
 				}))
-			: skillMatches.map((skill) => ({ ...skill, detail: skill.slug }));
-	const commandLoading = command?.kind === "skill" && skillCatalog.isPending;
-	const commandError = command?.kind === "skill" && skillCatalog.isError;
+			: [
+					...chatCommands.map(({ name, description }) => ({
+						id: `command:${name}`,
+						title: `/${name}`,
+						summary: description,
+					})),
+					...skillMatches.map((skill) => ({ ...skill, detail: skill.slug })),
+				];
+	const commandLoading =
+		command?.kind === "skill" &&
+		skillCatalog.isPending &&
+		chatCommands.length === 0;
+	const commandError =
+		command?.kind === "skill" &&
+		skillCatalog.isError &&
+		chatCommands.length === 0;
 	const commandOpen =
 		command !== null &&
 		!commandDismissed &&
@@ -241,16 +364,24 @@ export function ComposerInput({
 			const { draft: nextDraft, caret: nextCaret } = insertChatMention(
 				draft,
 				command,
-				recipient.name,
+				recipient.kind === "chat" && mentions.chats
+					? mentions.chats.onPick(recipient)
+					: recipient.name,
 			);
 			historyCaret.current = nextCaret;
 			setSelection({ draft: nextDraft, caret: nextCaret });
 			setDraft(nextDraft);
 			if (recipient.kind === "tedi") mentions.onPickTedi(recipient.id);
+		} else if (index < chatCommands.length) {
+			const inserted = `/${chatCommands[index]!.name} `;
+			const nextDraft = inserted + draft.slice(command.end);
+			historyCaret.current = inserted.length;
+			setSelection({ draft: nextDraft, caret: inserted.length });
+			setDraft(nextDraft);
 		} else {
 			const before = draft.slice(0, command.start);
 			const after = draft.slice(command.end);
-			const skill = skillMatches[index];
+			const skill = skillMatches[index - chatCommands.length];
 			if (!skill) return;
 			setDraft(insertSkillReference(before + after, skill.slug));
 		}
@@ -258,7 +389,7 @@ export function ComposerInput({
 		setCommandIndex(-1);
 		textarea.current?.focus();
 	};
-	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+	const onKeyDown = (event: ComposerKeyEvent) => {
 		if (commandOpen && !isImeComposing(event)) {
 			const forward =
 				event.key === "ArrowDown" ||
@@ -368,15 +499,75 @@ export function ComposerInput({
 		}
 		if (
 			event.key === "Enter" &&
-			!event.shiftKey &&
 			!isImeComposing(event) &&
-			!enterAddsLine(event)
+			!enterAddsLine(event) &&
+			(event.metaKey ||
+				event.ctrlKey ||
+				!event.currentTarget.enterStaysInEditor?.())
 		) {
+			const modified = event.metaKey || event.ctrlKey;
+			// Where Return adds a line, Cmd/Ctrl+Return is the ordinary send,
+			// so adding Shift is the other way.
+			const touch = enterAddsLine({
+				key: "Enter",
+				metaKey: false,
+				ctrlKey: false,
+			});
+			const alternate = modified && (!touch || event.shiftKey);
+			if (event.shiftKey && !(touch && modified)) return;
 			event.preventDefault();
 			// A held key repeats Enter; only the first press sends.
-			if (!event.repeat) submit();
+			if (!event.repeat) submit(alternate);
 		}
 	};
+	const changed = (input: ComposerField) => {
+		historyPosition.current = null;
+		setSelection({ draft: input.value, caret: input.selectionStart });
+		setCommandDismissed(false);
+		setCommandIndex(-1);
+		setDraft(input.value);
+	};
+	const selected = (input: ComposerField) => {
+		const next =
+			input.selectionStart === input.selectionEnd ? input.selectionStart : null;
+		if (next === caret && input.value === draft) return;
+		setSelection({ draft: input.value, caret: next });
+		setCommandDismissed(false);
+		setCommandIndex(-1);
+	};
+	const blurred = (next: EventTarget | null) => {
+		if (
+			!(next instanceof Element) ||
+			!next.closest("[data-workspace-chat-command-menu]")
+		)
+			setCommandDismissed(true);
+	};
+	const fieldAttributes = {
+		"data-workspace-chat-input": "",
+		"aria-label": label,
+		"aria-autocomplete": "list" as const,
+		...(commandOpen && commandItems.length
+			? { "aria-controls": commandListId }
+			: {}),
+		...(commandOpen && activeCommandIndex >= 0
+			? {
+					"aria-activedescendant": `${commandListId}-option-${activeCommandIndex}`,
+				}
+			: {}),
+	};
+	const shownPlaceholder =
+		disabledReason ??
+		offered?.text ??
+		(busy ? "Queue a follow-up in this chat…" : placeholder);
+	const filesFromPaste = (clipboard: DataTransfer) => {
+		const inline = Date.now() < inlinePasteUntil.current;
+		inlinePasteUntil.current = 0;
+		const files = pastedFiles(clipboard);
+		if (files.length || inline || readOnly) return files;
+		const file = largePasteFile(clipboard);
+		return file ? [file] : [];
+	};
+
 	return (
 		<>
 			{commandOpen && textarea.current && caret !== null ? (
@@ -389,6 +580,7 @@ export function ComposerInput({
 					kind={command.kind}
 					error={commandError}
 					listId={commandListId}
+					label={chatCommands.length ? "Commands and skills" : undefined}
 					loading={commandLoading}
 					onDismiss={() => setCommandDismissed(true)}
 					onRetry={() => void skillCatalog.refetch()}
@@ -414,73 +606,67 @@ export function ComposerInput({
 			{dictation.phase !== "idle" ? (
 				<DictationCapture dictation={dictation} className="px-0" />
 			) : null}
-			<Textarea
-				data-workspace-chat-input=""
-				aria-label={label}
-				aria-autocomplete="list"
-				aria-controls={
-					commandOpen && commandItems.length ? commandListId : undefined
-				}
-				aria-activedescendant={
-					commandOpen && activeCommandIndex >= 0
-						? `${commandListId}-option-${activeCommandIndex}`
-						: undefined
-				}
-				className="workspace-chat-composer-input"
-				disabled={disabledReason !== null}
-				readOnly={readOnly}
-				onChange={(event) => {
-					historyPosition.current = null;
-					const input = event.currentTarget;
-					setSelection({ draft: input.value, caret: input.selectionStart });
-					setCommandDismissed(false);
-					setCommandIndex(-1);
-					setDraft(input.value);
-				}}
-				onSelect={(event) => {
-					const input = event.currentTarget;
-					const next =
-						input.selectionStart === input.selectionEnd
-							? input.selectionStart
-							: null;
-					if (next === caret && input.value === draft) return;
-					setSelection({ draft: input.value, caret: next });
-					setCommandDismissed(false);
-					setCommandIndex(-1);
-				}}
-				onBlur={(event) => {
-					if (
-						!(event.relatedTarget instanceof Element) ||
-						!event.relatedTarget.closest("[data-workspace-chat-command-menu]")
-					)
-						setCommandDismissed(true);
-				}}
-				onKeyDown={onKeyDown}
-				onScroll={(event) =>
-					setComposerScrollTop(event.currentTarget.scrollTop)
-				}
-				onPaste={(event) => {
-					const inline = Date.now() < inlinePasteUntil.current;
-					inlinePasteUntil.current = 0;
-					let files = pastedFiles(event.clipboardData);
-					if (files.length === 0 && !inline && !readOnly) {
-						const file = largePasteFile(event.clipboardData);
-						if (file) files = [file];
+			{Editor ? (
+				<Editor
+					value={draft}
+					fieldRef={fieldRef}
+					takeover={takeover}
+					attributes={{
+						...fieldAttributes,
+						"aria-placeholder": shownPlaceholder,
+						"aria-readonly": String(readOnly),
+						role: "textbox",
+					}}
+					disabled={disabledReason !== null}
+					readOnly={readOnly}
+					hidden={dictation.phase !== "idle"}
+					onChange={changed}
+					onSelect={selected}
+					onBlur={blurred}
+					onKeyDown={(event, field) =>
+						onKeyDown({
+							key: event.key,
+							shiftKey: event.shiftKey,
+							altKey: event.altKey,
+							ctrlKey: event.ctrlKey,
+							metaKey: event.metaKey,
+							repeat: event.repeat,
+							nativeEvent: event,
+							preventDefault: () => event.preventDefault(),
+							stopPropagation: () => event.stopPropagation(),
+							currentTarget: field,
+						})
 					}
-					if (files.length === 0) return;
-					event.preventDefault();
-					addFiles(files);
-				}}
-				placeholder={
-					disabledReason ??
-					offered?.text ??
-					(busy ? "Queue a follow-up in this chat…" : placeholder)
-				}
-				ref={textarea}
-				rows={1}
-				value={draft}
-				hidden={dictation.phase !== "idle"}
-			/>
+					onFiles={addFiles}
+					pastedFiles={filesFromPaste}
+					onScroll={setComposerScrollTop}
+				/>
+			) : (
+				<Textarea
+					{...fieldAttributes}
+					className="workspace-chat-composer-input"
+					disabled={disabledReason !== null}
+					readOnly={readOnly}
+					onChange={(event) => changed(event.currentTarget)}
+					onSelect={(event) => selected(event.currentTarget)}
+					onBlur={(event) => blurred(event.relatedTarget)}
+					onKeyDown={onKeyDown}
+					onScroll={(event) =>
+						setComposerScrollTop(event.currentTarget.scrollTop)
+					}
+					onPaste={(event) => {
+						const files = filesFromPaste(event.clipboardData);
+						if (files.length === 0) return;
+						event.preventDefault();
+						addFiles(files);
+					}}
+					placeholder={shownPlaceholder}
+					ref={fieldRef}
+					rows={1}
+					value={draft}
+					hidden={dictation.phase !== "idle"}
+				/>
+			)}
 			{offered && dictation.phase === "idle" ? (
 				<Button
 					type="button"

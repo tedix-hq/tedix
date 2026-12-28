@@ -397,6 +397,7 @@ export class WorkRunner {
 			path: this.path.bind(this),
 			maintenance: this.maintenance,
 			watchLease: this.watchLease,
+			renewQueuedPush: (row) => this.settlement.renewQueuedPush(row),
 			extendCheckout: extendAttemptCheckout.bind(
 				undefined,
 				tedixConfigDir(this.ownerEnv),

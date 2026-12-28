@@ -18,6 +18,16 @@ import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
 import type { WorkspaceServices } from "./workspace-do-wiring";
 import type { ApprovalResult } from "./workspace-rpc";
 import { type ParentChat, readParentChat } from "./workspace-side-chat";
+import {
+	clearGuestChatRequests,
+	type GuestChatRead,
+	guestChatRefusal,
+	guestChatRequests,
+	readGuestChat,
+	submitGuestChatMessage,
+	takeGuestChatRequest,
+} from "./workspace-guest-chat";
+import type { GuestChatRefusal } from "@tedix/api-contract/schemas/os-guest-chat";
 
 /** Conversation and turn RPCs shared by the internal API and chat transport. */
 export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
@@ -99,6 +109,73 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 			conversationId,
 			userId,
 		);
+	}
+
+	#guestChat() {
+		return {
+			env: this.env,
+			store: this.svc.store,
+			events: this.svc.events,
+		};
+	}
+
+	guestChatRefusal(
+		scope: WorkspaceScope,
+		conversationId: string,
+		userId: string,
+	): Promise<GuestChatRefusal | null> {
+		this.bindScope(scope);
+		return guestChatRefusal(
+			this.#guestChat(),
+			scope,
+			conversationId,
+			userId,
+			true,
+		);
+	}
+
+	readGuestChat(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+	): Promise<GuestChatRead> {
+		this.bindScope(scope);
+		return readGuestChat(this.#guestChat(), scope, conversationId, sharerId);
+	}
+
+	submitGuestChatMessage(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+		text: string,
+	) {
+		this.bindScope(scope);
+		return submitGuestChatMessage(
+			this.#guestChat(),
+			scope,
+			conversationId,
+			sharerId,
+			text,
+		);
+	}
+
+	guestChatRequests(scope: WorkspaceScope, conversationId: string) {
+		this.bindScope(scope);
+		return guestChatRequests(this.#guestChat(), conversationId);
+	}
+
+	takeGuestChatRequest(
+		scope: WorkspaceScope,
+		conversationId: string,
+		requestId: string,
+	) {
+		this.bindScope(scope);
+		return takeGuestChatRequest(this.#guestChat(), conversationId, requestId);
+	}
+
+	clearGuestChatRequests(scope: WorkspaceScope, conversationId: string) {
+		this.bindScope(scope);
+		clearGuestChatRequests(this.#guestChat(), conversationId);
 	}
 
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {

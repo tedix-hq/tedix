@@ -30,7 +30,7 @@ approvals you can use.
 
 1. Open **Chat**. Opening `/chat` starts a new conversation.
 2. Type your request in the **Message** box. Press **Enter** to send, or
-   **Shift+Enter** for a new line.
+   **Shift+Enter** for a new line. See [Format a message](#format-a-message).
 3. Check the name on the send-target button at the right of the box, such as
    **Home (picks for you)** or a tedi's name. Your message goes to that agent.
 
@@ -74,6 +74,23 @@ earlier reply instead.
 Choose **Fork from here** above any reply. Tedix opens a new chat that holds
 the conversation up to that reply, with a link back to the chat it came from.
 The original chat stays as it is.
+
+## Format a message
+
+In a workspace chat, the message box shows Markdown formatting as you type:
+headings, bold, lists, quotes and code blocks. The marks you typed appear again
+when the cursor reaches them, and the agent receives the text exactly as typed.
+
+- **Shift+Enter** starts the next list item or quoted line. On an empty one it
+  leaves the list or quote.
+- **Tab** and **Shift+Tab** nest a list item or bring it back.
+- Inside a code block, **Enter** adds a line. Type the closing three backticks
+  and press **Enter**, or leave two blank lines, to continue below the block.
+  **Cmd+Enter** or **Ctrl+Enter** sends from inside it.
+
+To type in a plain text box instead, open **Chat settings** (the gear in the
+message box) and turn off **Format as you type**. The choice is kept in this
+browser.
 
 ## Carry an answer into a new chat
 
@@ -393,6 +410,16 @@ send meanwhile go out when chat reconnects.
 
 If a run fails, a **Retry** control appears on that run.
 
+## Hear a reply read aloud
+
+Under a finished reply in a workspace chat, choose **Read aloud** (the speaker
+icon). A small player above the message box lets you pause, stop and change the
+speed. Code blocks are skipped. Leaving the chat stops the reading.
+
+Your device's own voices do the reading, so the reply's text is not sent to a
+speech service. If your device has no voice of its own, Tedix says so instead
+of reading.
+
 ## Find past conversations
 
 - **Search:** Type in the search box above the conversation list. Search looks
@@ -420,6 +447,20 @@ Each chat's menu also has these actions:
 
 Home's main conversation cannot be deleted or archived.
 
+Workspace chats also have actions that change only your own view. They follow
+you to your other devices:
+
+- **Snooze…** hides a chat until a time you pick. It comes back then, or
+  sooner when there is a new message, a reply, an error or a request waiting
+  for a decision. Choose **Wake chat** under **Snoozed** to bring it back
+  yourself.
+- **Settle** moves a finished chat under **Settled**. Search still finds it, and
+  new activity brings it back.
+- **Mark unread** puts a dot on a chat until you open it again.
+
+After you settle, snooze, archive or unpin a chat, **Undo** is offered for five
+seconds.
+
 ## Related guides
 
 - [Answer what needs you](./needs-you.md) for approvals and questions that
@@ -428,3 +469,26 @@ Home's main conversation cannot be deleted or archived.
 - [What an agent may do and who approves](./workers-and-governance.md) for
   permissions.
 - [Look up Tedix terms](./concepts.md) for the words used here.
+
+## Share a chat with a guest
+
+Open **Chat actions** (the three dots) and choose **Share with guest…**, then
+**Create link** and copy it. Send it to one person. The link works in one
+browser for 24 hours and needs no account.
+
+The guest sees the messages, the replies as they arrive and the names of the
+steps taken. Share only chats you are happy for them to read.
+
+What they send waits above your message box. **Send** runs it as your own
+message, so read it first. **Dismiss** drops it. **Stop sharing** in the same
+menu ends the link at once, and so does archiving the chat.
+
+A chat that has read one of your personal accounts cannot be shared, and a
+shared chat closes to the guest if it reads one later. The organization owner
+can turn guest links off under **Guest links** in organization settings.
+
+## Pop a chat out into its own window
+
+In the desktop app, choose **Pop out into window** from **Chat actions**. The
+chat opens in its own window. Close that window, or choose **Bring back
+here**, to return it to the main window.

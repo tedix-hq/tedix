@@ -15,6 +15,8 @@ export const FRAME_TYPES = new Set([
 	"delete_conversation",
 	"rewind_conversation",
 	"fork_conversation",
+	"set_chat_state",
+	"fork_chat",
 	"read_ledger",
 	"read_staged",
 	"set_approval_mode",
@@ -31,7 +33,8 @@ function frameWhat(type: string | undefined) {
 	if (type === "change_queued_message")
 		return "The queued message was not changed";
 	if (type === "rewind_conversation") return "The chat was not rewound";
-	if (type === "fork_conversation") return "The chat was not forked";
+	if (type === "fork_conversation" || type === "fork_chat")
+		return "The chat was not forked";
 	return type === "send_turn"
 		? "Your message was not sent"
 		: type === "decide_approval" || type === "decide_approvals"
@@ -42,7 +45,8 @@ function frameWhat(type: string | undefined) {
 					? "Your approval mode was not saved"
 					: type === "rename_conversation" ||
 						  type === "archive_conversation" ||
-						  type === "delete_conversation"
+						  type === "delete_conversation" ||
+						  type === "set_chat_state"
 						? "The conversation was not changed"
 						: "This chat could not be opened";
 }

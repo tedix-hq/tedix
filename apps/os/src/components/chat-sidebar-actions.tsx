@@ -10,6 +10,8 @@ import {
 	changeConversation,
 	conversationMutationCallbacks,
 } from "@/components/chat-sidebar-mutations";
+import { ChatSnoozeDialog } from "@/components/chat-snooze-dialog";
+import { chatStateActions, snoozeChat } from "@/components/chat-state-actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
@@ -22,6 +24,7 @@ import {
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
+import { offerUndo } from "@/lib/undo-toast";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import { refreshUnread } from "@/lib/workspace-unread";
 import {
@@ -35,6 +38,7 @@ import {
 	Trash,
 } from "@phosphor-icons/react";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -48,6 +52,7 @@ export function useConversationActions({
 	normalizedSearch,
 	activeAutomatedId,
 	extras,
+	now = Date.now(),
 }: {
 	activeConversationId: string | null;
 	onSelect: (conversationId: string | null) => void;
@@ -58,6 +63,7 @@ export function useConversationActions({
 	normalizedSearch: string | undefined;
 	activeAutomatedId: string | undefined;
 	extras: ReadonlyMap<string, TediChatListRow>;
+	now?: number;
 }) {
 	const queryClient = useQueryClient();
 	const [deleteTarget, setDeleteTarget] = useState<HomeConversation | null>(
@@ -136,6 +142,21 @@ export function useConversationActions({
 				? undefined
 				: afterChange(output, error, variables),
 	});
+	const [snoozing, setSnoozing] = useState<string | null>(null);
+	// Snooze, settle and unread exist for workspace chats only.
+	const chatState = useMutation({
+		mutationFn: (input: {
+			conversationId: string;
+			change: WorkspaceChatStateChange;
+		}) =>
+			changeConversation({ type: "state", ...input }, () =>
+				Promise.reject(new Error("This older chat cannot be changed.")),
+			),
+		onSettled: afterChange,
+	});
+	const changeState =
+		(conversationId: string) => (change: WorkspaceChatStateChange) =>
+			chatState.mutate({ conversationId, change });
 	const archive = useMutation({
 		mutationFn: (input: { conversationId: string; archived: boolean }) =>
 			changeConversation({ type: "archive", ...input }, () =>
@@ -156,7 +177,20 @@ export function useConversationActions({
 	): ConversationAction[] => {
 		const actions = conversationMenuActions(conversation);
 		const address = parseTediChatConversationId(conversation.id);
+		const extra = extras.get(conversation.id);
+		const setArchived = (archived: boolean) =>
+			archive.mutate({ conversationId: conversation.id, archived });
+		const setPinned = (pinned: boolean) =>
+			pin.mutate({ conversationId: conversation.id, pinned });
 		return [
+			...(address && extra && conversation.status !== "archived"
+				? chatStateActions({
+						state: extra,
+						now,
+						change: changeState(conversation.id),
+						onSnooze: () => setSnoozing(conversation.id),
+					})
+				: []),
 			...(actions.archive
 				? [
 						{
@@ -167,11 +201,12 @@ export function useConversationActions({
 								) : (
 									<ArrowCounterClockwise size={14} />
 								),
-							onSelect: () =>
-								archive.mutate({
-									conversationId: conversation.id,
-									archived: actions.archive === "archive",
-								}),
+							onSelect: () => {
+								const archived = actions.archive === "archive";
+								setArchived(archived);
+								if (archived)
+									offerUndo("Chat archived", () => setArchived(false));
+							},
 						},
 					]
 				: []),
@@ -216,11 +251,11 @@ export function useConversationActions({
 					) : (
 						<PushPinSlash size={14} />
 					),
-				onSelect: () =>
-					pin.mutate({
-						conversationId: conversation.id,
-						pinned: actions.pin === "pin",
-					}),
+				onSelect: () => {
+					const pinned = actions.pin === "pin";
+					setPinned(pinned);
+					if (!pinned) offerUndo("Chat unpinned", () => setPinned(true));
+				},
 			},
 			...(address
 				? [
@@ -276,6 +311,24 @@ export function useConversationActions({
 					</Text>
 				</div>
 			)}
+			{chatState.isError && (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{errorMessage(chatState.error, "Could not update the chat.")}
+					</Text>
+				</div>
+			)}
+			<ChatSnoozeDialog
+				onOpenChange={(open) => {
+					if (!open) setSnoozing(null);
+				}}
+				onSnooze={(until) => {
+					const state = snoozing ? extras.get(snoozing) : undefined;
+					if (snoozing && state)
+						snoozeChat(state, until, changeState(snoozing));
+				}}
+				open={snoozing !== null}
+			/>
 			{moveTarget && (
 				<ChatMoveDialog
 					{...moveTarget}
@@ -331,6 +384,11 @@ export function useConversationActions({
 	);
 	return {
 		rename,
+		/** Opening a chat marked unread reads it, wherever it runs. */
+		read: (conversationId: string) => {
+			if (extras.get(conversationId)?.unreadAt)
+				changeState(conversationId)({ unread: false });
+		},
 		menuActions,
 		isConversationPending,
 		footer,

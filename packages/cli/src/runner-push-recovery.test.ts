@@ -239,6 +239,10 @@ describe("push recovery after an agent turn ends", () => {
 		};
 		await f.recheck();
 		expect(renewals).toContain(`${waiting.session}:${store}`);
+		// No settlement pass runs while a slow queue holds the ticket.
+		renewals.length = 0;
+		await f.renewOnce();
+		await until(() => renewals.includes(`${waiting.session}:${store}`));
 
 		f.control.recoveryPush = async (_repo, env) => {
 			expect(env).toMatchObject({

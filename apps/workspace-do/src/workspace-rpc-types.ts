@@ -1,3 +1,8 @@
+import type {
+	GuestChatRefusal,
+	GuestChatRequest,
+} from "@tedix/api-contract/schemas/os-guest-chat";
+import type { GuestChatRead } from "./workspace-guest-chat";
 import type { ParentChat } from "./workspace-side-chat";
 import type {
 	OsChatScheduleChange,
@@ -284,6 +289,35 @@ export interface WorkspaceRpc
 	forgetPersonChatWorkspace(
 		owner: PersonChatsOwner,
 		workspaceId: string,
+	): Promise<void>;
+	guestChatRefusal(
+		scope: WorkspaceScope,
+		conversationId: string,
+		userId: string,
+	): Promise<GuestChatRefusal | null>;
+	readGuestChat(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+	): Promise<GuestChatRead>;
+	submitGuestChatMessage(
+		scope: WorkspaceScope,
+		conversationId: string,
+		sharerId: string,
+		text: string,
+	): Promise<"held" | "full" | GuestChatRefusal>;
+	guestChatRequests(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<GuestChatRequest[]>;
+	takeGuestChatRequest(
+		scope: WorkspaceScope,
+		conversationId: string,
+		requestId: string,
+	): Promise<GuestChatRequest | null>;
+	clearGuestChatRequests(
+		scope: WorkspaceScope,
+		conversationId: string,
 	): Promise<void>;
 	/** Its latest messages, or null for a person who cannot open the chat. */
 	readParentChat(

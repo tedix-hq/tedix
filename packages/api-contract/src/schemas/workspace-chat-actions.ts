@@ -1,5 +1,6 @@
 import * as z from "zod";
 import type { GuestBrowserView } from "./tedi-guest-turn";
+import { WorkspaceChatStateChangeSchema } from "./workspace-chat-state";
 
 const conversationId = z.string().regex(/^[A-Za-z0-9_-]{1,48}$/);
 
@@ -81,6 +82,12 @@ export const WorkspaceChatActionSchema = z.discriminatedUnion("type", [
 		archived: z.boolean(),
 	}),
 	z.object({ type: z.literal("delete"), conversationId }),
+	/** The signed-in person's own snooze, settle and unread state. */
+	z.object({
+		type: z.literal("state"),
+		conversationId,
+		change: WorkspaceChatStateChangeSchema,
+	}),
 ]);
 
 export type WorkspaceChatAction = z.infer<typeof WorkspaceChatActionSchema>;

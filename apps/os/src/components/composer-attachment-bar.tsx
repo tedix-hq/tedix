@@ -1,4 +1,5 @@
 import { Paperclip } from "@phosphor-icons/react";
+import type { ComposerField } from "./composer-input-controls";
 import { type RefObject, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -48,7 +49,7 @@ export function ComposerAttachmentPicker({
 	workspaceId: string;
 	attachments: Attachments;
 	onBrowseResources?: () => void;
-	textarea: RefObject<HTMLTextAreaElement | null>;
+	textarea: RefObject<ComposerField | null>;
 	disabledReason: string | null;
 }) {
 	return onBrowseResources ? (

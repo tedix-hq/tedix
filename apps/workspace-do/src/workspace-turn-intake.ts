@@ -1,4 +1,8 @@
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import {
+	parseWorkspaceChatCommand,
+	WORKSPACE_GOAL_MAX_CHARS,
+} from "@tedix/api-contract/schemas/workspace-chat-commands";
 import { WorkspaceChatFocusSchema } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
@@ -20,6 +24,7 @@ import type { WorkspaceStorage } from "./runtime";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import type { createWorkspaceConversations } from "./workspace-conversations";
+import type { WorkspaceGoals } from "./workspace-goal";
 import {
 	type QueuedRequest,
 	createWorkspaceMessageQueue,
@@ -55,6 +60,8 @@ interface Host {
 		| "hasConversation"
 	>;
 	readonly running: Map<string, AbortController>;
+	readonly goals: Pick<WorkspaceGoals, "read" | "set" | "end">;
+	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	bindScope(scope: WorkspaceScope): void;
 	dispatchTask(
 		scope: WorkspaceScope,
@@ -230,9 +237,49 @@ export function createWorkspaceTurnIntake(host: Host) {
 					input.actorKind === "tedi" ? ("tedi" as const) : ("person" as const),
 				...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
 			};
-			const working = input.conversationId
+			// Controls are a signed-in person's own; anyone else's text stays text.
+			const typed =
+				input.actorKind === "user" &&
+				!input.fromAppId &&
+				!input.scheduledTask &&
+				!input.handedFrom &&
+				!input.runReport &&
+				!input.commandReport &&
+				!input.denialAcknowledgment &&
+				!input.resumeWorkItemId
+					? parseWorkspaceChatCommand(text)
+					: null;
+			// The composer runs `/side` and `/fork`; here they are ordinary text.
+			const command =
+				typed?.name === "side" || typed?.name === "fork" ? null : typed;
+			const goalClear =
+				command?.name === "goal" && command.argument === "clear";
+			const criterion =
+				command?.name === "goal" && !goalClear ? command.argument : "";
+			if (criterion.length > WORKSPACE_GOAL_MAX_CHARS)
+				throw new Error(
+					`A goal can be at most ${WORKSPACE_GOAL_MAX_CHARS} characters.`,
+				);
+			input = {
+				...input,
+				control: criterion ? undefined : (command ?? undefined),
+			};
+			let working = input.conversationId
 				? host.runningTurnIn(input.conversationId)
 				: undefined;
+			if (working && command) {
+				// `/goal clear` stops the goal's own work at once.
+				if (
+					!goalClear ||
+					!host.goals.end(input.conversationId!, working.turn_id, "cleared")
+				)
+					throw new Error(
+						`Wait for the reply to finish, or press Stop, before /${command.name}.`,
+					);
+				await host.cancelTurn(scope, working.turn_id);
+				working = host.runningTurnIn(input.conversationId!);
+				if (working) throw new Error("The reply is still stopping. Try again.");
+			}
 			const retried = input.retryOfTurnId
 				? host.events.ofTurn(input.retryOfTurnId, "turn.started")[0]
 				: undefined;
@@ -264,6 +311,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 					...(selected.attachments.length
 						? { attachments: selected.attachments }
 						: {}),
+					...(input.delivery ? { delivery: input.delivery } : {}),
 					...author,
 				};
 				const request: QueuedRequest = {
@@ -359,9 +407,17 @@ export function createWorkspaceTurnIntake(host: Host) {
 				started.seq,
 				turnId,
 			);
+			if (criterion)
+				host.goals.set(conversationId, turnId, {
+					criterion,
+					actorId: input.actorId,
+					...(input.tediId ? { tediId: input.tediId } : {}),
+					...(input.memberChat ? { memberChat: true as const } : {}),
+				});
 			// Decisions made while an earlier turn worked reach the model with
 			// this message; the chat shows only what the person wrote.
 			const decisions =
+				input.control ||
 				input.commandInvestigation ||
 				input.readOnlyInvestigation ||
 				input.denialAcknowledgment
@@ -385,9 +441,11 @@ export function createWorkspaceTurnIntake(host: Host) {
 						modelId,
 						text:
 							decisions +
-							(input.resumeWorkItemId
-								? `Resume the existing Work Item ${JSON.stringify(input.resumeWorkItemId)} in this conversation. Read it with env.work.get before acting. Use its saved brief, done-when and latest progress. Continue only what is still needed on that Work Item. If it is already running or waiting for someone, report its status and next action rather than starting another run.`
-								: (continuation ?? text)) +
+							(criterion
+								? `Start working toward the goal of this chat: ${criterion}`
+								: input.resumeWorkItemId
+									? `Resume the existing Work Item ${JSON.stringify(input.resumeWorkItemId)} in this conversation. Read it with env.work.get before acting. Use its saved brief, done-when and latest progress. Continue only what is still needed on that Work Item. If it is already running or waiting for someone, report its status and next action rather than starting another run.`
+									: (continuation ?? text)) +
 							selected.context,
 						imageAttachments: selected.images,
 					},

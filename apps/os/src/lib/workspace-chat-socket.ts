@@ -234,6 +234,7 @@ function handleHello(
 					}
 				: core.state.approvalMode,
 		commandRules: message.commandRules ?? [],
+		chatStates: message.chatStates ?? [],
 		viewerId: message.viewerId ?? null,
 	};
 	if (core.state.lastError?.code === "not_connected")
@@ -267,6 +268,10 @@ function handle(
 			return;
 		case "command_rules":
 			core.state = { ...core.state, commandRules: message.rules };
+			publish(core);
+			return;
+		case "chat_states":
+			core.state = { ...core.state, chatStates: message.states };
 			publish(core);
 			return;
 		case "approval_mode":

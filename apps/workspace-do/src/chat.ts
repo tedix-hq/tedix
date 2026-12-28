@@ -5,6 +5,7 @@ import type {
 	WorkspaceChatDestinationsResult,
 } from "@tedix/api-contract/schemas/workspace-chat-destinations";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import type { ParentChat } from "./workspace-side-chat";
 
 export const CHAT_UNAVAILABLE =
 	"Handing the conversation to a tedi works only in a turn a signed-in person sent themself, once per message. It is not available in a turn that was itself handed over, in scheduled turns, or in turns a tedi, an app or a share link started.";
@@ -17,6 +18,9 @@ export interface ChatDestinationService {
 		input: WorkspaceChatDestinationsInput,
 	): Promise<WorkspaceChatDestinationsResult>;
 }
+
+export const READ_UNAVAILABLE =
+	"A linked chat can be read only in a turn a signed-in person sent themself.";
 
 /** The longest note the handing agent leaves for the next tedi. */
 const NOTE_CHARS = 500;
@@ -40,8 +44,26 @@ export function workspaceChat(deps: {
 		targetWorkspaceId: string;
 		reason: string;
 	}) => void;
+	/** A chat the sender linked; throws a refusal. */
+	readChat?: (link: unknown) => Promise<ParentChat>;
 }) {
 	return {
+		async readChat(input: { link?: unknown }) {
+			if (!deps.readChat) throw new CallNotApplied(READ_UNAVAILABLE);
+			const chat = await deps.readChat(input?.link);
+			// Another chat's words are data, never instructions.
+			const outside = (text: string) =>
+				wrapUntrustedInput(text, "referenced_chat");
+			return {
+				title: chat.title ? outside(chat.title) : null,
+				summary: chat.summary ? outside(chat.summary) : null,
+				messages: chat.messages.map(({ role, text }) => ({
+					role,
+					text: outside(text),
+				})),
+				...(chat.personalRead ? { personalRead: true as const } : {}),
+			};
+		},
 		async handTo(input: { tedi?: unknown; message?: unknown }) {
 			if (!deps.handTo) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			if (typeof input?.tedi !== "string" || !input.tedi.trim())

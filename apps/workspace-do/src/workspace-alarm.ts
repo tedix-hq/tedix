@@ -25,6 +25,7 @@ import {
 } from "./turn-failure";
 import type { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnPolicy, WorkspaceCodeRun } from "./workspace-binding-call";
+import type { WorkspaceGoals } from "./workspace-goal";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import type { createWorkspaceConversationWork } from "./workspace-conversation-work";
@@ -38,6 +39,7 @@ const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 interface Host {
 	readonly env: WorkspaceEnv;
 	readonly ctx: DurableObjectState;
+	readonly goals: Pick<WorkspaceGoals, "read" | "end">;
 	readonly store: WorkspaceStorage;
 	readonly events: Pick<SqlEventLedger, "append" | "latestSeq" | "trim">;
 	readonly running: Map<string, AbortController>;
@@ -258,8 +260,17 @@ export function createWorkspaceAlarm(host: Host) {
 		replyThroughSeq?: number,
 	): Promise<boolean> {
 		host.bindScope(scope);
-		const turn = host.turn(turnId);
-		if (!turn || turn.status !== "running") return false;
+		let turn = host.turn(turnId);
+		if (!turn) return false;
+		if (turn.status !== "running") {
+			// Stop pressed as a goal turn ended: end the goal and what it started.
+			const conversationId = turn.conversation_id;
+			if (host.goals.read(conversationId)?.lastTurnId !== turnId) return false;
+			const next = host.runningTurnIn(conversationId);
+			host.goals.end(conversationId, next?.turn_id ?? turnId, "stopped");
+			if (!next) return true;
+			turn = next;
+		}
 		stopTurn(turn, "cancelled by user", "cancelled", replyThroughSeq);
 		return true;
 	}
@@ -324,6 +335,8 @@ export function createWorkspaceAlarm(host: Host) {
 			for (const message of host.queue.queuedMessages(turn.conversation_id))
 				host.queue.returnQueuedMessage(message);
 		host.showOpenAppDrafts(turn.conversation_id, turn.turn_id);
+		if (status === "cancelled")
+			host.goals.end(turn.conversation_id, turn.turn_id, "stopped");
 		if (status === "failed") {
 			const retry = host.store.get<TurnRetryFailure>(
 				`turn-retry-reason:${turn.turn_id}`,
@@ -353,6 +366,13 @@ export function createWorkspaceAlarm(host: Host) {
 			...(replyThroughSeq !== undefined ? { replyThroughSeq } : {}),
 			durationMs: Math.max(0, Date.parse(now) - Date.parse(turn.started_at)),
 		});
+		if (status === "failed")
+			host.goals.end(
+				turn.conversation_id,
+				turn.turn_id,
+				"failed",
+				turnFailure(reason).error,
+			);
 		host.store.delete(`turn-retry-reason:${turn.turn_id}`);
 		host.running.delete(turn.turn_id);
 		host.forgetBrowserView(turn.conversation_id, turn.turn_id);

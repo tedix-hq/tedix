@@ -127,6 +127,7 @@ export interface OrganizationMetadata {
 	secretEgressMode?: "block" | "warn";
 	/** Personal-data masking on sensitive_data tool results; absent means off. */
 	personalDataRedaction?: { enabled: boolean };
+	chatGuestLinks?: boolean;
 	agentRequestApprovals?: OrganizationContractMetadata["agentRequestApprovals"];
 	sessionProjectBindings?: OrganizationContractMetadata["sessionProjectBindings"];
 	modelFallback?: OrganizationContractMetadata["modelFallback"];

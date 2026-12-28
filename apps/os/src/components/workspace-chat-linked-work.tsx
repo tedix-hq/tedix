@@ -13,6 +13,7 @@ import { agentRunFromToolResult } from "@/lib/agent-run-result";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { absoluteTime } from "@/lib/time";
 import { AgentRunCard } from "@/components/agent-run-card";
+import { openInPanel, useChatPanel } from "@/components/chat-panel-context";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { OperationPicker } from "@/components/work-operations-shared";
 import { workRunStateLabel } from "@/components/work-executor-labels";
@@ -90,6 +91,7 @@ export function LinkedWorkCard({
 		cannot_judge: "Could not judge",
 	};
 	const attemptId = status ? status.attemptId : card.attempt?.id;
+	const panel = useChatPanel();
 	const [selectedRun, setSelectedRun] = useState<string>();
 	const runOpen = Boolean(attemptId && selectedRun === attemptId);
 	const runLabel = outcome
@@ -124,7 +126,19 @@ export function LinkedWorkCard({
 	return (
 		<ChatCard
 			title={
-				<a href={`/work/items/${encodeURIComponent(card.workItemId)}`}>
+				<a
+					href={`/work/items/${encodeURIComponent(card.workItemId)}`}
+					onClick={
+						attemptId
+							? openInPanel(panel, {
+									kind: "run",
+									id: card.workItemId,
+									title: card.title,
+									executor: "",
+								})
+							: undefined
+					}
+				>
 					{card.title}
 				</a>
 			}

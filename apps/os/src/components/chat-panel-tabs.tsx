@@ -1,0 +1,337 @@
+import {
+	ArrowSquareOut,
+	FileText,
+	GitDiff,
+	Robot,
+	X,
+} from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { AgentRunCard } from "@/components/agent-run-card";
+import { FileOutputView } from "@/components/file-output-view";
+import { LoadError } from "@/components/kumo/alert";
+import { buttonVariants } from "@/components/kumo/button";
+import {
+	DropdownMenuLinkItem,
+	DropdownMenuSeparator,
+} from "@/components/kumo/dropdown-menu";
+import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
+import { SavedOutputContentView } from "@/components/saved-output-content";
+import { WorkRepositoryReview } from "@/components/work-repository-review";
+import { workItemAttemptsQueryOptions } from "@/lib/query-options/work";
+import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	type ChatPanel,
+	ChatPanelContext,
+	type ChatPanelItems,
+	type ChatPanelTab,
+	chatPanelTabHref,
+	openInPanel,
+} from "./chat-panel-context";
+import { PanelTab } from "./side-panel-tabs";
+
+const KEY = "tedix-chat-panel-tabs:";
+/** The newest runs and files the plus menu lists. */
+const MENU_LIMIT = 8;
+
+type Saved = { tabs: ChatPanelTab[]; active: string | null };
+const EMPTY: Saved = { tabs: [], active: null };
+
+export function chatPanelTabKey(tab: ChatPanelTab) {
+	return `${tab.kind}:${tab.id}`;
+}
+
+function read(chat: string | null): Saved {
+	if (!chat) return EMPTY;
+	try {
+		const saved = JSON.parse(localStorage.getItem(KEY + chat) ?? "null");
+		const tabs = (Array.isArray(saved?.tabs) ? saved.tabs : []).filter(
+			(tab: Partial<ChatPanelTab> | null) =>
+				(tab?.kind === "run" ||
+					tab?.kind === "changes" ||
+					tab?.kind === "file") &&
+				typeof tab.id === "string" &&
+				typeof tab.title === "string",
+		) as ChatPanelTab[];
+		return {
+			tabs,
+			active: typeof saved?.active === "string" ? saved.active : null,
+		};
+	} catch {
+		return EMPTY;
+	}
+}
+
+function write(chat: string, saved: Saved) {
+	try {
+		if (saved.tabs.length)
+			localStorage.setItem(KEY + chat, JSON.stringify(saved));
+		else localStorage.removeItem(KEY + chat);
+	} catch {
+		// The current page still shows the tabs.
+	}
+}
+
+/** The run, file and changes tabs of one chat, kept across reloads. */
+export function useChatPanelTabs(chat: string | null) {
+	const [state, setState] = useState(() => ({ chat, ...read(chat) }));
+	const current = state.chat === chat ? state : { chat, ...read(chat) };
+	if (current !== state) setState(current);
+	const change = (next: (saved: Saved) => Saved) => {
+		if (!chat) return;
+		setState((previous) => {
+			const from = previous.chat === chat ? previous : { chat, ...read(chat) };
+			const saved = next(from);
+			if (saved === from) return previous;
+			write(chat, { tabs: saved.tabs, active: saved.active });
+			return { chat, tabs: saved.tabs, active: saved.active };
+		});
+	};
+	const active = current.tabs.find(
+		(tab) => chatPanelTabKey(tab) === current.active,
+	);
+	return {
+		tabs: current.tabs,
+		/** The tab in front of the browser and side chats, if any. */
+		active,
+		open: (tab: ChatPanelTab) => {
+			const key = chatPanelTabKey(tab);
+			change((saved) => ({
+				tabs: saved.tabs.some((item) => chatPanelTabKey(item) === key)
+					? saved.tabs
+					: [...saved.tabs, tab],
+				active: key,
+			}));
+		},
+		select: (key: string | null) => {
+			change((saved) =>
+				saved.active === key ? saved : { ...saved, active: key },
+			);
+		},
+		close: (key: string) => {
+			change((saved) => {
+				const index = saved.tabs.findIndex(
+					(tab) => chatPanelTabKey(tab) === key,
+				);
+				const tabs = saved.tabs.filter((tab) => chatPanelTabKey(tab) !== key);
+				const neighbour = tabs[Math.min(index, tabs.length - 1)];
+				return {
+					tabs,
+					active:
+						saved.active !== key
+							? saved.active
+							: neighbour
+								? chatPanelTabKey(neighbour)
+								: null,
+				};
+			});
+		},
+	};
+}
+
+/** A file's own title, which a reply that only links it does not carry. */
+function useFileTitle(tab: ChatPanelTab) {
+	const detail = useQuery({
+		...outputDetailQueryOptions(tab.id),
+		enabled: tab.kind === "file",
+	});
+	return (tab.kind === "file" && detail.data?.output.title) || tab.title;
+}
+
+const TAB_ICON = { run: Robot, changes: GitDiff, file: FileText };
+
+function tabLabel(tab: ChatPanelTab, title: string) {
+	return tab.kind === "changes" ? `Changes: ${title}` : title;
+}
+
+export function ChatPanelTabButton({
+	tab,
+	active,
+	onSelect,
+	onClose,
+}: {
+	tab: ChatPanelTab;
+	active: boolean;
+	onSelect: () => void;
+	onClose: () => void;
+}) {
+	const label = tabLabel(tab, useFileTitle(tab));
+	const Icon = TAB_ICON[tab.kind];
+	return (
+		<PanelTab
+			active={active}
+			icon={<Icon aria-hidden />}
+			iconOnly={false}
+			label={label}
+			closeLabel={`Close ${label}`}
+			closeIcon={<X aria-hidden />}
+			onSelect={onSelect}
+			onClose={onClose}
+		/>
+	);
+}
+
+/** The plus menu's entries for the runs and files of this chat. */
+export function ChatPanelMenuItems({
+	panel,
+	items,
+}: {
+	panel: ChatPanel;
+	items: ChatPanelItems;
+}) {
+	const runs = items.runs.slice(-MENU_LIMIT).reverse();
+	const files = items.files.slice(-MENU_LIMIT).reverse();
+	if (!runs.length && !files.length) return null;
+	return (
+		<>
+			<DropdownMenuSeparator />
+			{runs.map((run) => (
+				<RunMenuItems key={run.workItemId} panel={panel} run={run} />
+			))}
+			{files.map((file) => (
+				<MenuLink key={file.id} panel={panel} tab={{ kind: "file", ...file }} />
+			))}
+		</>
+	);
+}
+
+function MenuLink({ panel, tab }: { panel: ChatPanel; tab: ChatPanelTab }) {
+	const title = useFileTitle(tab);
+	const Icon = TAB_ICON[tab.kind];
+	return (
+		<DropdownMenuLinkItem
+			closeOnClick
+			render={
+				<a href={chatPanelTabHref(tab)} onClick={openInPanel(panel, tab)} />
+			}
+		>
+			<Icon aria-hidden />
+			{tabLabel(tab, title)}
+		</DropdownMenuLinkItem>
+	);
+}
+
+function RunMenuItems({
+	panel,
+	run,
+}: {
+	panel: ChatPanel;
+	run: ChatPanelItems["runs"][number];
+}) {
+	const title = run.title || "Agent run";
+	const attempts = useQuery(workItemAttemptsQueryOptions(run.workItemId));
+	const coding = attempts.data?.data.some((row) => row.metadata?.repository);
+	return (
+		<>
+			<MenuLink
+				panel={panel}
+				tab={{
+					kind: "run",
+					id: run.workItemId,
+					title,
+					executor: run.executor,
+				}}
+			/>
+			{coding ? (
+				<MenuLink
+					panel={panel}
+					tab={{ kind: "changes", id: run.workItemId, title }}
+				/>
+			) : null}
+		</>
+	);
+}
+
+/** What the shown tab holds: the same views their full pages use. */
+export function ChatPanelTabBody({ tab }: { tab: ChatPanelTab }) {
+	return (
+		// Links inside a tab open their pages; the tab is already beside the chat.
+		<ChatPanelContext.Provider value={null}>
+			<div
+				role="tabpanel"
+				aria-label={tabLabel(tab, tab.title)}
+				className="min-h-0 flex-1 overflow-auto p-3"
+			>
+				<div className="mb-2 flex justify-end">
+					<Link
+						href={chatPanelTabHref(tab)}
+						className={buttonVariants({ variant: "ghost", size: "sm" })}
+					>
+						<ArrowSquareOut aria-hidden />
+						Open page
+					</Link>
+				</div>
+				{tab.kind === "run" ? (
+					<ul className="m-0 list-none p-0">
+						<AgentRunCard
+							key={tab.id}
+							agentRun={{
+								workItemId: tab.id,
+								title: tab.title,
+								executor: tab.executor,
+							}}
+						/>
+					</ul>
+				) : tab.kind === "changes" ? (
+					<ChangesTab key={tab.id} workItemId={tab.id} />
+				) : (
+					<FileTab key={tab.id} outputId={tab.id} />
+				)}
+			</div>
+		</ChatPanelContext.Provider>
+	);
+}
+
+function ChangesTab({ workItemId }: { workItemId: string }) {
+	const attempts = useQuery(workItemAttemptsQueryOptions(workItemId));
+	if (attempts.isPending)
+		return <LoadingArea className="h-40" label="Loading changes" />;
+	if (attempts.isError)
+		return (
+			<LoadError
+				title="The changes could not be loaded"
+				error={attempts.error}
+				onRetry={() => void attempts.refetch()}
+				retrying={attempts.isFetching}
+			/>
+		);
+	const attempt = attempts.data.data.find((row) => row.metadata?.repository);
+	if (!attempt)
+		return (
+			<Text role="caption" tone="secondary">
+				This run has no repository changes.
+			</Text>
+		);
+	return (
+		<WorkRepositoryReview
+			key={attempt.id}
+			workItemId={workItemId}
+			attempt={attempt}
+			initialOpen
+		/>
+	);
+}
+
+function FileTab({ outputId }: { outputId: string }) {
+	const detail = useQuery(outputDetailQueryOptions(outputId));
+	if (detail.isPending)
+		return <LoadingArea className="h-60" label="Loading file" />;
+	if (detail.isError)
+		return (
+			<LoadError
+				title="This file could not be loaded"
+				help="It may be unavailable or you may no longer have access."
+				error={detail.error}
+				onRetry={() => void detail.refetch()}
+				retrying={detail.isFetching}
+			/>
+		);
+	const { content, outputId: id } = detail.data.currentRevision;
+	return content.kind === "document" && content.file ? (
+		<FileOutputView {...content.file} />
+	) : (
+		<SavedOutputContentView outputId={id} content={content} />
+	);
+}

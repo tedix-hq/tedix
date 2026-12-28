@@ -67,7 +67,13 @@ export function ChatModelPicker({
 	catalog = [],
 	disabled = false,
 	formatLabel,
+	extraRefs = [],
+	onToggle,
 }: {
+	/** Further picks, each asked in a chat of its own. */
+	extraRefs?: readonly string[];
+	/** Shift-click: add or remove a further pick. */
+	onToggle?: (ref: string) => void;
 	disabled?: boolean;
 	formatLabel?: (label: string) => string;
 	/** models.dev models; each row shows its context size and price when listed. */
@@ -86,8 +92,9 @@ export function ChatModelPicker({
 }) {
 	const details = useMemo(() => indexModelsDev(catalog), [catalog]);
 	const selected = models.find((model) => model.ref === selectedRef);
-	const label =
-		selected?.presentation?.displayName ?? selected?.label ?? "Auto";
+	const label = extraRefs.length
+		? `${extraRefs.length + 1} models`
+		: (selected?.presentation?.displayName ?? selected?.label ?? "Auto");
 	const [query, setQuery] = useState("");
 	const matches = chatModelFilter(query);
 	const visibleUnavailable = unavailable.filter(matches);
@@ -112,6 +119,12 @@ export function ChatModelPicker({
 			<div key={model.ref} className="flex min-w-0">
 				<DropdownMenuRadioItem
 					closeOnClick
+					onClick={(event) => {
+						if (!onToggle || !event.shiftKey) return;
+						// The menu stays open and the first pick stays.
+						event.preventBaseUIHandler();
+						if (model.ref !== selectedRef) onToggle(model.ref);
+					}}
 					disabled={unavailable}
 					className="min-w-0 flex-1"
 					value={model.ref}
@@ -121,6 +134,7 @@ export function ChatModelPicker({
 						<span className="truncate">
 							{name}
 							{unavailable && " (unavailable)"}
+							{extraRefs.includes(model.ref) && " · also asked"}
 						</span>
 						{[model.presentation?.note, facts, model.reason].map(
 							(line, index) =>
@@ -212,6 +226,11 @@ export function ChatModelPicker({
 							{visibleUnavailable.map(renderChoice)}
 						</DropdownMenuRadioGroup>
 					</DropdownMenuList>
+					{onToggle && (
+						<span className="px-2 py-1 text-kumo-subtle type-tedix-caption">
+							Shift-click to ask several models, each in its own chat.
+						</span>
+					)}
 					<DropdownMenuEmpty className="px-2 py-1.5 text-kumo-subtle type-tedix-control">
 						No models match
 					</DropdownMenuEmpty>

@@ -34,6 +34,7 @@ export function initialWorkspaceChatState(
 		conversationModelId: null,
 		approvalMode: null,
 		commandRules: [],
+		chatStates: [],
 		viewerId: null,
 		hasEarlier: false,
 		queued: [],

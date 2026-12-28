@@ -1,3 +1,8 @@
+import type { WorkspaceChatPersonState } from "@tedix/api-contract/schemas/workspace-chat-state";
+import type {
+	WorkspaceChatGoal,
+	WorkspaceChatGoalEnd,
+} from "@tedix/api-contract/schemas/workspace-chat-commands";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
@@ -142,6 +147,8 @@ export type ChatQueuedMessage = {
 	queueSeq?: number;
 	next?: boolean;
 	editing?: boolean;
+	/** It waits for the next turn. */
+	delivery?: "queue";
 	attachments?: ChatTurn["attachments"];
 	focus?: WorkspaceChatFocus;
 	attachmentSeq?: number;
@@ -234,6 +241,10 @@ export type ChatTurn = {
 	tediApprovals?: ChatTediApproval[];
 	/** Before this turn, earlier messages were summarised to fit the model. */
 	summarizedEarlier?: boolean;
+	/** `/clear` ran here: the agent no longer reads what is above. */
+	cleared?: boolean;
+	/** A goal ended on this turn. */
+	goalEnd?: { ended: WorkspaceChatGoalEnd; reason?: string };
 	status: "running" | "retrying" | TurnStatus;
 	/** Tedix credits are off and the sender's own computer answers this turn. */
 	runner?: { machine: string; state: "waiting" | "answering" };
@@ -322,7 +333,13 @@ export type WorkspaceChatState = {
 	conversationModelId: string | null;
 	/** This person's approval mode here; null until the object says. */
 	approvalMode: ApprovalModeState | null;
+	/** The goal the agent is working toward in this conversation. */
+	goal?: WorkspaceChatGoal | null;
+	/** The event `goal` came from. */
+	goalSeq?: number;
 	commandRules: WorkspaceCommandRule[];
+	/** The reader's own snooze, settle and unread state, by conversation. */
+	chatStates: WorkspaceChatPersonState[];
 	/** The id the object writes this person's turns under; null until hello. */
 	viewerId: string | null;
 	/** Older events exist before the first turn shown. */

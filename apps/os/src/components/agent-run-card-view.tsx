@@ -2,6 +2,7 @@ import { CaretRight, Check, Robot, Warning } from "@phosphor-icons/react";
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {
 	type ComponentType,
+	type MouseEvent,
 	type ReactNode,
 	useId,
 	useMemo,
@@ -69,6 +70,7 @@ export type AgentRunTaskLinkProps = {
 	params: { workItemId: string };
 	className?: string;
 	children?: ReactNode;
+	onClick?: (event: MouseEvent) => void;
 };
 const DefaultTaskLink: ComponentType<AgentRunTaskLinkProps> = OsRouterLink;
 
@@ -97,6 +99,8 @@ export function AgentRunCardView({
 	stopError,
 	permissionHold,
 	children,
+	onOpenTask,
+	actions,
 	LinkComponent = DefaultTaskLink,
 }: {
 	agentRun: AgentRunRef;
@@ -117,6 +121,10 @@ export function AgentRunCardView({
 	stopError?: unknown;
 	permissionHold?: string;
 	children?: ReactNode;
+	/** Takes a plain click on "Open task", to show the run beside the chat. */
+	onOpenTask?: (event: MouseEvent) => void;
+	/** More links after "Open task". */
+	actions?: ReactNode;
 	LinkComponent?: ComponentType<AgentRunTaskLinkProps>;
 }) {
 	useOsFormattingPreferences();
@@ -413,10 +421,12 @@ export function AgentRunCardView({
 						to="/work/items/$workItemId"
 						params={{ workItemId: agentRun.workItemId }}
 						className={buttonVariants({ variant: "link", size: "sm" })}
+						onClick={onOpenTask}
 					>
 						Open task
 						<CaretRight size={11} aria-hidden />
 					</LinkComponent>
+					{actions}
 					{activeAttempt && canFollowUp ? (
 						<Button
 							ref={followUpTrigger}

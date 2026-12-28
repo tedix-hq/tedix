@@ -1,3 +1,4 @@
+import { wakeChat, wakesChat } from "./chat-states";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
@@ -15,6 +16,8 @@ interface EventDependencies {
 	push(events: readonly WireEvent[]): Promise<void>;
 	markPersonChats(userIds: string[]): void;
 	flushPersonChatsSoon(): void;
+	/** Tells these people their snooze or settle ended. */
+	announceChatStates(userIds: string[]): void;
 	flushActivity(): Promise<void>;
 }
 
@@ -80,6 +83,10 @@ export function createWorkspaceEvents(deps: EventDependencies) {
 				conversationParticipants(store, event.conversationId),
 			);
 		pushSoon(event);
+		if (wakesChat(event)) {
+			const woken = wakeChat(store, event.conversationId);
+			if (woken.length) deps.announceChatStates(woken);
+		}
 		// Unread badges and chat notifications read the activity feed. A
 		// post, a finished turn and a question go there now instead of
 		// waiting for the next keepalive alarm.

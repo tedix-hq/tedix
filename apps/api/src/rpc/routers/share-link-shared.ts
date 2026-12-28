@@ -97,6 +97,9 @@ export function mapShareLink(
 	// Every row has a permanent id after the backfill migration; the create
 	// path always sets one.
 	const publicId = row.publicId ?? "";
+	// Chat guest links have their own routes and are never listed here.
+	if (row.resourceType === "chat")
+		throw createError(ErrorCodes.NOT_FOUND, "OS share link not found");
 	return {
 		id: row.id,
 		publicId,

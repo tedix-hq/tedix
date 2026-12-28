@@ -1,3 +1,4 @@
+import { listChatStates } from "./chat-states";
 import { RpcTarget } from "cloudflare:workers";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
@@ -142,7 +143,10 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 						}
 					: {}),
 				...(viewerId && session.scopes === null
-					? { commandRules: new CommandRules(host.store).list(viewerId) }
+					? {
+							commandRules: new CommandRules(host.store).list(viewerId),
+							chatStates: listChatStates(host.store, viewerId),
+						}
 					: {}),
 				...(viewerId ? { viewerId } : {}),
 				...settings,

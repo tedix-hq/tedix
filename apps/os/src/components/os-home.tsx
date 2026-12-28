@@ -26,6 +26,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { NeedsYouCard } from "@/components/needs-you-card";
 import { RecentlyFinishedWork } from "@/components/recently-finished-work";
 import { RunningNowSummary } from "@/components/running-now-summary";
+import { isSnoozed } from "@/lib/chat-state";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import {
@@ -97,16 +98,19 @@ function useRecentItems() {
 			at: preference?.lastOpenedAt ?? workspace.updatedAt,
 			href: `/workspace/${workspace.id}`,
 		}));
-	const recentChats = (chats.data?.chats ?? []).map((chat): RecentItem => ({
-		id: `chat:${chat.workspaceId}:${chat.conversationId}`,
-		kind: "Chat",
-		title: chat.title || "Untitled chat",
-		context: chat.workspaceName,
-		at: chat.lastMessageAt,
-		href: `/chat?conversation=${encodeURIComponent(
-			tediChatConversationId(chat.workspaceId, chat.conversationId),
-		)}`,
-	}));
+	// A snoozed chat stays out until it wakes.
+	const recentChats = (chats.data?.chats ?? [])
+		.filter((chat) => !isSnoozed(chat, Date.now()))
+		.map((chat): RecentItem => ({
+			id: `chat:${chat.workspaceId}:${chat.conversationId}`,
+			kind: "Chat",
+			title: chat.title || "Untitled chat",
+			context: chat.workspaceName,
+			at: chat.lastMessageAt,
+			href: `/chat?conversation=${encodeURIComponent(
+				tediChatConversationId(chat.workspaceId, chat.conversationId),
+			)}`,
+		}));
 	const recentFiles = [...(files.data?.items ?? [])]
 		.sort((a, b) => b.output.updatedAt.localeCompare(a.output.updatedAt))
 		.slice(0, PER_KIND_LIMIT)

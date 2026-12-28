@@ -3,7 +3,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const TERMINAL_STATUSES = [401, 403, 404, 410];
 
-class ShareRequestError extends Error {
+export class ShareRequestError extends Error {
 	constructor(readonly status: number) {
 		super("Share unavailable");
 	}

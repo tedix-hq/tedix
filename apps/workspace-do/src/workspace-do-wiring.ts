@@ -23,6 +23,8 @@ import {
 import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import { createWorkspaceOutputServices } from "./workspace-do-outputs";
 import { createWorkspaceMessageQueue } from "./workspace-message-queue";
+import { createWorkspaceConversationFork } from "./workspace-conversation-fork";
+import { createWorkspaceGoals } from "./workspace-goal";
 import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
 import { createWorkspaceExplicitTask } from "./workspace-explicit-task";
 import { createWorkspaceActivity } from "./workspace-activity";
@@ -127,6 +129,7 @@ export function wireWorkspaceDo(
 		push: (events) => socket.push(events),
 		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
 		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
+		announceChatStates: (userIds) => conversations.announceChatStates(userIds),
 		flushActivity: () => activity.flushActivity(),
 	});
 	const productSha = env.GIT_SHA;
@@ -398,6 +401,21 @@ export function wireWorkspaceDo(
 		serializeActivity: activity.serializeActivity,
 		conversationTediId: conversations.conversationTediId,
 	});
+	const goals = createWorkspaceGoals({
+		env,
+		store,
+		events,
+		runningTurnIn,
+		sendTurn: host.sendTurn,
+	});
+	const forks = createWorkspaceConversationFork({
+		store,
+		ctx,
+		events,
+		conversations,
+		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
+		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
+	});
 	const queue = createWorkspaceMessageQueue({
 		store,
 		events,
@@ -498,6 +516,7 @@ export function wireWorkspaceDo(
 		diagnostics,
 		renameConversation: host.renameConversation.bind(host),
 		pinConversation: conversations.pinConversation,
+		setConversationState: conversations.setConversationState,
 		archiveConversation: host.archiveConversation.bind(host),
 		deleteConversation: host.deleteConversation.bind(host),
 		activity,
@@ -521,6 +540,7 @@ export function wireWorkspaceDo(
 		selectInvestigationOffer: investigationOffers.selectInvestigationOffer,
 		reconcileConversationWork: conversationWork.reconcileConversationWork,
 		cancelTurn: host.cancelTurn.bind(host),
+		forkChat: forks.forkConversation,
 		queue,
 		runningTurnIn,
 		scheduleAlarm,
@@ -563,6 +583,7 @@ export function wireWorkspaceDo(
 			running,
 			diagnostics,
 			ctx,
+			goals,
 			turn: host.turn,
 			env,
 			memoryCuration,
@@ -610,6 +631,8 @@ export function wireWorkspaceDo(
 		queue,
 		chatSchedules,
 		conversations,
+		goals,
+		cancelTurn: (scope, turnId) => host.cancelTurn(scope, turnId),
 		dispatchTask: createWorkspaceExplicitTask({
 			env,
 			ctx,
@@ -639,6 +662,7 @@ export function wireWorkspaceDo(
 	});
 	const alarm = createWorkspaceAlarm({
 		...workspace,
+		goals,
 		events,
 		running,
 		codeRuns,
@@ -686,6 +710,7 @@ export function wireWorkspaceDo(
 		workspaceSkillCollaboration,
 		transfers,
 		queue,
+		forks,
 		moves,
 		approvals,
 		stagedCalls,

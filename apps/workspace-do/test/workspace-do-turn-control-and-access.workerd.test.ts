@@ -44,6 +44,7 @@ import {
 	personIndex,
 	toolResults,
 	sharedPrivateWorkspace,
+	newWorkspace,
 } from "./workspace-do-suite";
 
 beforeEach(seedCore);
@@ -1126,6 +1127,36 @@ describe("a message sent while the agent works", () => {
 	const events = (ws: Stub, conversationId: string) =>
 		conversationEvents(ws, midTurnScope, conversationId);
 
+	test("leaves a queued message for a turn of its own", async () => {
+		const ws = workspace(midTurnScope);
+		await scriptTool(ws, midTurnScope, SLOW_STEP, "Done.");
+		const turn = await sendUserTurn(ws, midTurnScope, "Total the invoices");
+		const messageId = crypto.randomUUID();
+		await ws.sendTurn(midTurnScope, {
+			turnId: messageId,
+			conversationId: turn.conversationId,
+			actorId: "u1",
+			actorKind: "user",
+			text: "Then list them",
+			delivery: "queue",
+		});
+
+		await expectFinished(ws, midTurnScope, turn.turnId, "Done.");
+		// It starts once the first turn has finished.
+		await vi.waitFor(async () =>
+			expect(
+				ofType(await events(ws, turn.conversationId), "turn.started"),
+			).toHaveLength(2),
+		);
+		await ws.awaitTurn(midTurnScope, messageId, 10_000);
+
+		const ledger = await events(ws, turn.conversationId);
+		expect(ofType(ledger, "message.read")).toHaveLength(0);
+		expect(ofType(ledger, "turn.started").map((event) => event.turnId)).toEqual(
+			[turn.turnId, messageId],
+		);
+	});
+
 	test("reaches the working turn before its next model call and starts no second turn", async () => {
 		const ws = workspace(midTurnScope);
 		const callsBefore = (await ws.readModelCalls(midTurnScope)).length;
@@ -1413,6 +1444,51 @@ describe("a message sent while the agent works", () => {
 		expect(
 			JSON.stringify(await ws.readMessages(midTurnScope, turn.conversationId)),
 		).not.toContain("Skip the odd numbers");
+	});
+});
+
+describe("reading a mentioned chat", () => {
+	const secret = "The harbour budget is twelve boats.";
+
+	test("opens it only for a sender who linked it, can open it and confirmed sharing", async () => {
+		const source = await newWorkspace("private");
+		const { conversationId } = await source.answered(secret, [
+			{ text: "Noted." },
+		]);
+		const href = `/chat?conversation=ws:${source.own.workspaceId}:${conversationId}`;
+		const shared = await newWorkspace();
+		await fixtureSql(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('fixture-reader', ?, 'u2', 'u2@example.test', 'member', 'active', 'human') ON CONFLICT DO NOTHING",
+			shared.own.organizationId,
+		).run();
+		/** The model's tool result when the agent reads `href` for `actorId`. */
+		const read = async (message: string, actorId = "u1") => {
+			await shared.toolScript(
+				`export default (env) => env.chat.readChat({ link: ${JSON.stringify(href)} })`,
+				"Done.",
+			);
+			const turn = await shared.ws.sendTurn(shared.own, {
+				actorId,
+				actorKind: "user",
+				text: message,
+			});
+			await shared.finished(turn.turnId);
+			return toolResults(shared.ws, shared.own, turn.conversationId);
+		};
+
+		// The agent cannot open a chat nobody linked.
+		expect(await read("What did we budget?")).not.toContain(secret);
+		// A private chat stays out of a shared workspace without the warning.
+		const unconfirmed = await read(`See [@Budget](${href})`);
+		expect(unconfirmed).not.toContain(secret);
+		expect(unconfirmed).toContain("confirm sharing");
+		// Another member cannot open it, whatever their message says.
+		const other = await read(`See [@Budget](${href}&share=confirmed)`, "u2");
+		expect(other).not.toContain(secret);
+		expect(other).toContain("can't open it");
+		expect(await read(`See [@Budget](${href}&share=confirmed)`)).toContain(
+			secret,
+		);
 	});
 });
 
@@ -1805,6 +1881,64 @@ describe("managing conversations", () => {
 		]);
 	});
 
+	test("snooze, settle and unread stay with one person, and new activity brings the chat back", async () => {
+		const { ws, privateScope, say } = await fixture();
+		const target = await say("Plan the launch");
+		const mine = await chat(ws, privateScope, null);
+		const theirs = await chat(ws, privateScope, null, "u1");
+		onTestFinished(() => {
+			mine.close();
+			theirs.close();
+		});
+		const change = (state: Record<string, unknown>) =>
+			ws.fetch(
+				new Request("https://workspace.test/chat-actions", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Workspace-Org": privateScope.organizationId,
+						"X-Workspace-Id": privateScope.workspaceId,
+						"X-Workspace-Actor-Id": "fictional-builder",
+					},
+					body: JSON.stringify({
+						type: "state",
+						conversationId: target,
+						change: state,
+					}),
+				}),
+			);
+		expect(
+			(await change({ snoozedUntil: "2020-01-01T00:00:00.000Z" })).status,
+		).toBe(409);
+		const until = "2099-01-01T00:00:00.000Z";
+		expect((await change({ snoozedUntil: until, unread: true })).status).toBe(
+			204,
+		);
+		await mine.got({
+			type: "chat_states",
+			states: [
+				{
+					conversationId: target,
+					snoozedUntil: until,
+					unreadAt: expect.any(String),
+				},
+			],
+		});
+		expect(await theirs.hello()).toMatchObject({ chatStates: [] });
+		await runScriptedTurn(ws, privateScope, "Any news?", [{ text: "Yes." }], {
+			conversationId: target,
+		});
+		expect(await mine.hello()).toMatchObject({
+			chatStates: [{ conversationId: target, unreadAt: expect.any(String) }],
+		});
+		expect(
+			((await mine.hello()) as { chatStates?: object[] }).chatStates?.[0],
+		).not.toHaveProperty("snoozedUntil");
+		expect(
+			theirs.frames.filter((frame) => frame.type === "chat_states"),
+		).toEqual([]);
+	});
+
 	test("a delete removes the conversation for good and tells every open chat", async () => {
 		const { ws, privateScope, say } = await fixture();
 		const kept = await say("Draft the budget");
@@ -1878,5 +2012,140 @@ describe("managing conversations", () => {
 		expect(await ws.listConversations(privateScope)).toEqual([
 			expect.objectContaining({ id: conversationId, title: "Plan the launch" }),
 		]);
+	});
+});
+
+describe("chat controls", () => {
+	async function chat() {
+		const own = await newWorkspaceScope();
+		const controls = workspaceChat(own);
+		const events = (id: string) => controls.chatEvents(id);
+		const goalEnd = async (id: string) =>
+			ofType(await events(id), "goal.updated").find((event) => event.ended);
+		return { own, ...controls, events, goalEnd };
+	}
+
+	test("a goal keeps taking turns until the agent reports it met or the limit", async () => {
+		const met = await chat();
+		const done = await met.answered("/goal the tests pass", [
+			{ text: "Ran them.\nGoal met." },
+		]);
+		expect(await met.goalEnd(done.conversationId)).toMatchObject({
+			ended: "met",
+			goal: null,
+		});
+		expect(
+			ofType(await met.events(done.conversationId), "turn.started"),
+		).toHaveLength(1);
+
+		const unmet = await chat();
+		const started = await unmet.answered("/goal the tests pass", [
+			{ text: "Still working." },
+		]);
+		await expect
+			.poll(async () => (await unmet.goalEnd(started.conversationId))?.ended, {
+				timeout: 20_000,
+			})
+			.toBe("turn_limit");
+		const turns = ofType(
+			await unmet.events(started.conversationId),
+			"turn.started",
+		);
+		expect(turns).toHaveLength(10);
+		expect(turns[1]).toMatchObject({
+			displayText: "Working toward the goal, turn 2 of 10",
+		});
+	});
+
+	test("Stop and a failed reply end a goal and start nothing", async () => {
+		const stopped = await chat();
+		await stopped.ws.scriptModel(stopped.own, [
+			{ text: "one two three four five six seven eight", tokensPerSecond: 1 },
+		]);
+		const turn = await stopped.send("/goal count to a hundred");
+		expect(await stopped.ws.cancelTurn(stopped.own, turn.turnId)).toBe(true);
+		expect(await stopped.goalEnd(turn.conversationId)).toMatchObject({
+			ended: "stopped",
+		});
+
+		const failed = await chat();
+		await failed.ws.scriptModel(failed.own, [
+			{ text: "", stopReason: "error" },
+		]);
+		const refused = await failed.send("/goal count to a hundred");
+		await failed.ws.awaitTurn(failed.own, refused.turnId, 20_000);
+		expect(await failed.goalEnd(refused.conversationId)).toMatchObject({
+			ended: "failed",
+		});
+
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		for (const [at, id] of [
+			[stopped, turn.conversationId],
+			[failed, refused.conversationId],
+		] as const)
+			expect(ofType(await at.events(id), "turn.started")).toHaveLength(1);
+	});
+
+	test("/compact, /clear and /fork change what the agent reads, not what is shown", async () => {
+		const { own, ws, send, answered, events } = await chat();
+		const first = await answered("Remember apples", [{ text: "Apples." }]);
+		const conversationId = first.conversationId;
+		await answered("Remember pears", [{ text: "Pears." }], { conversationId });
+
+		await answered("/compact", [{ text: "They asked about apples." }], {
+			conversationId,
+		});
+		expect(
+			JSON.stringify(await ws.readMessages(own, conversationId)),
+		).not.toContain("Apples.");
+		expect(
+			ofType(await events(conversationId), "conversation.summarized"),
+		).toHaveLength(1);
+
+		const socket = collectFrames(await openWorkspaceSocket(ws, own));
+		socket.send({
+			type: "fork_chat",
+			conversationId,
+			requestId: "fork-1",
+		});
+		await socket.got({ type: "history.changed", requestId: "fork-1" });
+		const forked = String(
+			socket.frames.find((frame) => frame.type === "history.changed")
+				?.conversationId,
+		);
+		expect(forked).not.toBe(conversationId);
+		expect(await ws.readMessages(own, forked)).toEqual(
+			await ws.readMessages(own, conversationId),
+		);
+		expect(
+			ofType(await events(forked), "turn.started").map((event) => event.text),
+		).toEqual(["Remember apples", "Remember pears", "/compact"]);
+
+		await answered("/clear", [], { conversationId });
+		expect(await ws.readMessages(own, conversationId)).toEqual([]);
+		await answered("What did I ask?", [{ text: "Nothing yet." }], {
+			conversationId,
+		});
+		const call = JSON.stringify((await ws.readModelCalls(own)).at(-1));
+		expect(call).not.toMatch(/apples|pears/);
+		expect(ofType(await events(conversationId), "turn.started")).toHaveLength(
+			5,
+		);
+		expect(await ws.readMessages(own, forked)).not.toEqual([]);
+
+		// While a reply works, only `/goal clear` may act.
+		await ws.scriptModel(own, [{ text: "slow slow slow", tokensPerSecond: 1 }]);
+		const working = await send("Think", { conversationId });
+		await runInDurableObject(ws, async (instance) => {
+			await expect(
+				(instance as WorkspaceDO).sendTurn(own, {
+					actorId: "u1",
+					actorKind: "user",
+					text: "/clear",
+					conversationId,
+				}),
+			).rejects.toThrow(/before \/clear/);
+		});
+		await ws.cancelTurn(own, working.turnId);
 	});
 });

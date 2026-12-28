@@ -15,6 +15,7 @@ import {
 	type WorkspaceReadMarker,
 } from "@tedix/db/queries/workspace-unread";
 import type { PersonChatsRuntime } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
+import { privateChatSources } from "../../services/workspace-chat-audience";
 import { recordChatsTakenPartIn } from "../../services/workspace-chat-follow";
 import { notifyWorkspaceChat } from "../../services/workspace-chat-push";
 import {
@@ -183,6 +184,23 @@ export const workspaceUnreadRouter = os.router({
 			),
 		};
 	}),
+	chatReferenceAudience: os.chatReferenceAudience.handler(
+		async ({ context, input }) => {
+			const { scope } = reader(context);
+			const userId = context.user?.sub;
+			await requireWorkspace(context, input.workspaceId);
+			return {
+				privateWorkspaceIds: userId
+					? await privateChatSources(
+							queryDb(context),
+							{ organizationId: scope.organizationId, userId },
+							input.workspaceId,
+							input.sourceWorkspaceIds,
+						)
+					: input.sourceWorkspaceIds,
+			};
+		},
+	),
 	hasChats: os.hasChats.handler(async ({ context }) => {
 		const { scope } = reader(context);
 		const userId = context.user?.sub;

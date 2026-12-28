@@ -558,6 +558,21 @@
 	padding: 8px 12px;
 }
 
+.workspace-chat-read-aloud {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	/* The same edges as the composer card below it. */
+	width: calc(100% - 32px);
+	margin: 0 auto 4px;
+}
+
+.workspace-chat-read-aloud-label {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
 .workspace-chat-tray-list {
 	display: flex;
 	flex-direction: column;

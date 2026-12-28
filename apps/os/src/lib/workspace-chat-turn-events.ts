@@ -82,6 +82,16 @@ function reduceSelectedConversationEvent(
 				pendingSend: state.pendingSend,
 			};
 		}
+		case "goal.updated":
+			return {
+				// An earlier history page must not bring an old goal back.
+				...(event.seq > (state.goalSeq ?? -1)
+					? { goal: event.goal, goalSeq: event.seq }
+					: {}),
+				...(event.ended
+					? { turns: reduceTurnCardEvent(state.turns, event) }
+					: {}),
+			};
 		case "turn.finished":
 			return {
 				turns: reduceTurnProgressEvent(state.turns, event),
@@ -116,6 +126,7 @@ function reduceSelectedConversationEvent(
 		case "connection.requested":
 		case "conversation.forked":
 		case "conversation.summarized":
+		case "conversation.cleared":
 			return { turns: reduceTurnCardEvent(state.turns, event) };
 		case "tedi_approval.requested":
 		case "approval.requested":

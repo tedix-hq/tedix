@@ -14,6 +14,8 @@ import {
 	tediChatConversationId,
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
+import { chatShelf, useSnoozeClock } from "@/lib/chat-state";
+import { shortDeadline } from "@/lib/time";
 import {
 	activeWorkspacesQueryOptions,
 	workspaceDetailQueryOptions,
@@ -180,6 +182,7 @@ export function useConversationList({
 		if (id) tediIds.set(row.id, id);
 	}
 	const tediProfiles = useTediProfiles(tediIds.values());
+	const now = useSnoozeClock([...merged.extras.values()]);
 	const isAutomated = (conversation: HomeConversation) =>
 		conversation.origin === "agent";
 	const buildRows = (
@@ -201,6 +204,10 @@ export function useConversationList({
 			const privateWorkspace = workspace?.visibility === "private";
 			const tediId = tediIds.get(conversation.id);
 			const tedi = tediId ? tediProfiles[tediId] : undefined;
+			const shelf =
+				extra && conversation.status !== "archived"
+					? chatShelf(extra, now)
+					: undefined;
 			return {
 				id: conversation.id,
 				workspaceId: conversation.workspaceId,
@@ -242,6 +249,14 @@ export function useConversationList({
 				answeredBy: tediId ? (tedi?.name ?? "Agent") : null,
 				automated: isAutomated(conversation),
 				match: conversation.match,
+				markedUnread: !!extra?.unreadAt,
+				shelf,
+				shelfNote:
+					normalizedSearch && shelf
+						? shelf === "settled"
+							? "Settled"
+							: `Snoozed until ${shortDeadline(extra!.snoozedUntil!)}`
+						: undefined,
 				working: extra?.running === true,
 				needsYou: (extra?.pendingApprovals ?? 0) > 0,
 				pending: isConversationPending(conversation.id),
@@ -258,6 +273,7 @@ export function useConversationList({
 		messageSearch,
 		activeAutomated,
 		extras: merged.extras,
+		now,
 		buildRows,
 	};
 }

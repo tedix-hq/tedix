@@ -34,7 +34,7 @@ export function WorkspaceChatResources({
 	onUploadFiles: (files: File[]) => void;
 	selectedIds: string[];
 	/** Typing continues here once a file is added or the panel closes. */
-	messageBox?: RefObject<HTMLTextAreaElement | null>;
+	messageBox?: RefObject<HTMLElement | null>;
 }) {
 	const [open, setOpen] = useState(false);
 	const picker = useRef<HTMLInputElement>(null);

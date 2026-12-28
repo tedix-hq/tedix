@@ -20,7 +20,9 @@ type TurnCardEvent = Extract<
 			| "app_draft.staged"
 			| "connection.requested"
 			| "conversation.forked"
-			| "conversation.summarized";
+			| "conversation.summarized"
+			| "conversation.cleared"
+			| "goal.updated";
 	}
 >;
 
@@ -274,5 +276,19 @@ export function reduceTurnCardEvent(
 				...turn,
 				summarizedEarlier: true,
 			}));
+		case "conversation.cleared":
+			return place(event.turnId)((turn) => ({ ...turn, cleared: true }));
+		case "goal.updated":
+			return place(event.turnId)((turn) =>
+				event.ended
+					? {
+							...turn,
+							goalEnd: {
+								ended: event.ended,
+								...(event.reason ? { reason: event.reason } : {}),
+							},
+						}
+					: turn,
+			);
 	}
 }

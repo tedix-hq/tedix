@@ -1,3 +1,4 @@
+import type { WorkspaceChatCommand } from "@tedix/api-contract/schemas/workspace-chat-commands";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
@@ -32,6 +33,8 @@ export interface TurnRequest {
 	actorId: string;
 	actorKind: ActorKind;
 	text: string;
+	/** Internal: this message is a chat control the workspace carries out itself. */
+	control?: WorkspaceChatCommand;
 	/** Internal reply to a decision that denied all the actions it resolved. */
 	denialAcknowledgment?: true;
 	/** Internal alarm delivery. Wait for a separate turn with service permissions. */
@@ -50,6 +53,8 @@ export interface TurnRequest {
 	defaultTedi?: boolean;
 	/** The previous answerer handed this turn over; it cannot hand over again. */
 	handedFrom?: { tediId: string | null };
+	/** Sent while a turn works: wait for the next turn instead of joining it. */
+	delivery?: "queue";
 	/** The workspace app the person asked from; shown under their message. */
 	fromAppId?: string;
 	/** The sender's time zone as their browser named it. */

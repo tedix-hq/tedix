@@ -167,12 +167,14 @@ export function sendTurn(
 		tediId: input.tediId,
 		...(input.answerer ? { answerer: input.answerer } : {}),
 		...(input.modelId !== undefined ? { modelId: input.modelId } : {}),
+		...(input.delivery ? { delivery: input.delivery } : {}),
 		attachments: input.attachments,
 		...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
 		...(input.focus ? { focus: input.focus } : {}),
 		...(input.backgroundTask ? { backgroundTask: input.backgroundTask } : {}),
 		timeZone: osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 	};
+	if (input.alongside) core.alongside.add(clientTurnId);
 	core.outbox.set(clientTurnId, message);
 	if (!send(core, message)) {
 		core.state = {
@@ -234,6 +236,19 @@ export function trackWork(
 			...(projectId ? { projectId } : {}),
 		})
 	);
+}
+
+export function forkConversation(
+	core: WorkspaceChatCore,
+	conversationId: string,
+): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const requestId = core.newId();
+		core.historyRequests.set(requestId, { resolve, reject });
+		if (send(core, { type: "fork_chat", conversationId, requestId })) return;
+		core.historyRequests.delete(requestId);
+		reject(new Error("The chat is not connected. Try again in a moment."));
+	});
 }
 
 export function selectInvestigationOffer(
@@ -368,6 +383,17 @@ export function handleServerError(
 	}
 	if (message.clientTurnId) {
 		core.outbox.delete(message.clientTurnId);
+		if (core.alongside.delete(message.clientTurnId)) {
+			core.state = {
+				...core.state,
+				lastError: {
+					code: message.code,
+					message: `One of the chats did not start: ${message.message}`,
+				},
+			};
+			publish(core);
+			return;
+		}
 		if (
 			messageAccepted(core.state, message.clientTurnId) ||
 			(core.state.pendingSend &&

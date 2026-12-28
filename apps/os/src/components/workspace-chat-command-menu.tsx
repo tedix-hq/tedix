@@ -4,6 +4,7 @@ import { PopoverContent, PopoverRoot } from "@/components/kumo/popover";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { skillPickerTrigger } from "@/lib/chat-skill-picker";
+import type { ComposerField } from "./composer-input-controls";
 
 type CommandTrigger = {
 	kind: "mention" | "skill";
@@ -12,10 +13,19 @@ type CommandTrigger = {
 	end: number;
 };
 
+export type ChatMentionChoice = {
+	id: string;
+	/** The chat's title. */
+	name: string;
+	workspaceId: string;
+	workspaceName: string;
+};
+
 export function chatMentionMatches(
 	query: string,
 	tedis: readonly { id: string; name: string }[],
 	people: readonly { id: string; name: string }[],
+	chats: readonly ChatMentionChoice[] = [],
 ) {
 	const prefix = query.toLowerCase();
 	const matchesPrefix = (recipient: { name: string }) =>
@@ -26,6 +36,10 @@ export function chatMentionMatches(
 		namedTedis.length,
 		6 - Math.min(3, namedPeople.length),
 	);
+	// Any part of a chat's title finds it; names match from their start.
+	const namedChats = chats
+		.filter((chat) => chat.name.toLowerCase().includes(prefix))
+		.slice(0, 5);
 	return [
 		...namedTedis
 			.slice(0, tediCount)
@@ -33,6 +47,7 @@ export function chatMentionMatches(
 		...namedPeople
 			.slice(0, 6 - tediCount)
 			.map((person) => ({ ...person, kind: "person" as const })),
+		...namedChats.map((chat) => ({ ...chat, kind: "chat" as const })),
 	];
 }
 
@@ -77,6 +92,12 @@ export function workspaceChatCommand(
 	return query !== null && /^[a-z0-9-]*$/.test(lineTail)
 		? { kind: "skill", query, start, end: caret + lineTail.length }
 		: null;
+}
+
+function commandCaretRect(input: ComposerField, offset: number): DOMRect {
+	return (
+		input.caretRect?.(offset) ?? caretRect(input as HTMLTextAreaElement, offset)
+	);
 }
 
 // A textarea has no DOM range for its value. Mirror its wrapping and measure
@@ -155,6 +176,7 @@ export function WorkspaceChatCommandMenu({
 	scrollTop,
 	kind,
 	listId,
+	label = "Skills",
 	items,
 	activeIndex,
 	loading,
@@ -164,12 +186,14 @@ export function WorkspaceChatCommandMenu({
 	onHighlight,
 	onSelect,
 }: {
-	input: HTMLTextAreaElement;
+	input: ComposerField;
 	caret: number;
 	draft: string;
 	scrollTop: number;
 	kind: CommandTrigger["kind"];
 	listId: string;
+	/** Names the list of a `/` trigger. */
+	label?: string;
 	items: readonly WorkspaceChatCommandItem[];
 	activeIndex: number;
 	loading: boolean;
@@ -182,7 +206,7 @@ export function WorkspaceChatCommandMenu({
 	const anchor = useMemo(
 		() => ({
 			contextElement: input,
-			getBoundingClientRect: () => caretRect(input, caret),
+			getBoundingClientRect: () => commandCaretRect(input, caret),
 		}),
 		[input, caret, draft, scrollTop],
 	);
@@ -249,7 +273,7 @@ export function WorkspaceChatCommandMenu({
 							ref={list}
 							role="listbox"
 							aria-label={
-								kind === "mention" ? "Mention a person or tedi" : "Skills"
+								kind === "mention" ? "Mention a person or tedi" : label
 							}
 						>
 							{items.map((item, index) => (

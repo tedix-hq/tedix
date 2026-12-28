@@ -272,6 +272,7 @@ export function stepLabel(
 			resumeSchedule: "Resuming a chat schedule",
 			runScheduleNow: "Running a chat schedule now",
 			handTo: "Handing the conversation to a tedi",
+			readChat: "Reading a linked chat",
 			destinations: "Checking where this chat could move",
 			proposeMove: "Proposing a workspace for this chat",
 		},

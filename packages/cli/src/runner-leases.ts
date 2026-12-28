@@ -43,6 +43,7 @@ type LeaseHost = {
 	path: (item: Pick<DispatchItem, "id" | "version">) => string;
 	maintenance: Pick<RunMaintenance, "scheduleCleanup">;
 	watchLease: LeaseWatch;
+	renewQueuedPush: (receipt: Receipt) => void;
 	/** Receipts of interrupted runs that wait for memory to come back. */
 	waitingResumes: () => ReadonlySet<string>;
 	/** Keeps the checkout a tedi works in open for as long as its lease. */
@@ -331,7 +332,18 @@ export class RunnerLeases {
 				if (event.kind === "lost") lost(event.missingSession);
 				else if (event.kind === "log")
 					this.host.log(event.event, receipt.itemId, event.detail);
-				else this.extendCheckout(receipt, event.expiry);
+				else {
+					this.extendCheckout(receipt, event.expiry);
+					// Settlement can wait behind other runs longer than a lane token lasts.
+					// Only a confirmed live Attempt may renew its pending push.
+					if (
+						receipt.phase === "settling" &&
+						receipt.waitingForLanding &&
+						!leaseWritesStopped(receipt) &&
+						event.expiry > Date.now()
+					)
+						this.host.renewQueuedPush(receipt);
+				}
 			},
 		).stop;
 	}

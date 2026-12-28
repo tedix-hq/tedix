@@ -14,6 +14,8 @@ import {
 	type RailSideChat,
 	useChatRail,
 } from "./chat-rail";
+import { type ChatPanel, ChatPanelContext } from "./chat-panel-context";
+import { ChatOutputLinkContext } from "./chat-markdown-links";
 import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import {
 	ChatRailContext,
@@ -35,7 +37,10 @@ export function ChatReadingLayout({
 	sideChat,
 	onNewSideChat,
 	sideChats,
+	chatKey,
 }: {
+	/** The open chat, whose tabs beside it are kept across reloads. */
+	chatKey?: string | null;
 	children: ReactNode;
 	desktopSidebarOpen: boolean;
 	onResumeSideChat?: () => void;
@@ -101,7 +106,22 @@ export function ChatReadingLayout({
 		sideChat,
 		onNewSideChat,
 		returnFocus: detailsTrigger,
+		chatKey,
 	});
+	const chatPanel: ChatPanel | null = rail.chatPanel && {
+		...rail.chatPanel,
+		open: (tab) => {
+			makeRoom();
+			rail.chatPanel?.open(tab);
+		},
+	};
+	/** A file linked in a reply opens beside the chat too. */
+	const outputLinks = chatPanel
+		? {
+				openOutput: (id: string) =>
+					chatPanel.open({ kind: "file", id, title: "File" }),
+			}
+		: {};
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			const root = frame.current;
@@ -174,26 +194,30 @@ export function ChatReadingLayout({
 				openBrowser: rail.openBrowser,
 			}}
 		>
-			<ChatRailContext.Provider value={rail.controls}>
-				<div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
-					<div
-						ref={frame}
-						inert={rail.covers}
-						data-chat-width={wide ? "wide" : "standard"}
-						className="flex min-h-0 min-w-0 flex-1 flex-col"
-					>
-						<MiniPlayerPanelContext.Provider value={rail.miniPanel}>
-							{children}
-						</MiniPlayerPanelContext.Provider>
-					</div>
-					<div
-						ref={setDetailsTarget}
-						inert={rail.covers}
-						className="contents"
-					/>
-					{rail.panel}
-				</div>
-			</ChatRailContext.Provider>
+			<ChatPanelContext.Provider value={chatPanel}>
+				<ChatOutputLinkContext.Provider value={outputLinks}>
+					<ChatRailContext.Provider value={rail.controls}>
+						<div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
+							<div
+								ref={frame}
+								inert={rail.covers}
+								data-chat-width={wide ? "wide" : "standard"}
+								className="flex min-h-0 min-w-0 flex-1 flex-col"
+							>
+								<MiniPlayerPanelContext.Provider value={rail.miniPanel}>
+									{children}
+								</MiniPlayerPanelContext.Provider>
+							</div>
+							<div
+								ref={setDetailsTarget}
+								inert={rail.covers}
+								className="contents"
+							/>
+							{rail.panel}
+						</div>
+					</ChatRailContext.Provider>
+				</ChatOutputLinkContext.Provider>
+			</ChatPanelContext.Provider>
 		</ChatReadingContext.Provider>
 	);
 }

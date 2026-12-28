@@ -10,6 +10,8 @@ import {
 	userProfileQueryOptions,
 } from "@/lib/query-options/admin";
 import { refreshUnread } from "@/lib/workspace-unread";
+import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
+import { withChatStates } from "@/lib/chat-state";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import {
 	isConversationListLoading,
@@ -76,14 +78,38 @@ export function useWorkspaceConversation({
 	const { state, connection, catchingUp } = snapshot;
 	const loadingConversations = isConversationListLoading(snapshot);
 	useEffect(() => {
-		if (!loadingConversations) onConversations?.(state.conversations);
-	}, [loadingConversations, onConversations, state.conversations]);
+		if (!loadingConversations)
+			onConversations?.(withChatStates(state.conversations, state.chatStates));
+	}, [
+		loadingConversations,
+		onConversations,
+		state.conversations,
+		state.chatStates,
+	]);
+	// Opening a chat reads it: once per visit, so marking the open chat unread
+	// keeps the mark until it is opened again.
+	const readVisit = useRef<string | null>(null);
 	const running = activeTurn(state);
 	const approval = pendingApproval(running);
 	// Approvals from across the workspace sit above the composer. Staged
 	// changes stay on their conversation's review card.
 	const waiting = waitingForDecision(state);
 	const connected = connection.phase === "open";
+	useEffect(() => {
+		if (!connected || catchingUp || readVisit.current === conversationId)
+			return;
+		readVisit.current = conversationId;
+		if (
+			state.chatStates.some(
+				(row) => row.conversationId === conversationId && row.unreadAt,
+			)
+		)
+			client?.changeConversation({
+				type: "set_chat_state",
+				conversationId: conversationId!,
+				change: { unread: false },
+			});
+	}, [client, connected, catchingUp, conversationId, state.chatStates]);
 	useEffect(() => {
 		const edits = state.turns.flatMap((turn) =>
 			turn.approvals.flatMap((item) => {
@@ -167,6 +193,19 @@ export function useWorkspaceConversation({
 				: null,
 		[client, connected, queryClient, viewOnly],
 	);
+	// Someone who may only view still keeps their own snooze and unread marks.
+	const changeChatState = useMemo(
+		() =>
+			client && connected
+				? (id: string, change: WorkspaceChatStateChange) =>
+						client.changeConversation({
+							type: "set_chat_state",
+							conversationId: id,
+							change,
+						})
+				: null,
+		[client, connected],
+	);
 	// The open conversation was deleted, here or by someone else.
 	const deleted = state.lastError?.code === "conversation_deleted";
 	const leftDeleted = useRef<WorkspaceChatClient | null>(null);
@@ -201,6 +240,7 @@ export function useWorkspaceConversation({
 		currentConversation,
 		title,
 		changeConversation,
+		changeChatState,
 		loadingConversations,
 	};
 }

@@ -55,6 +55,12 @@ export const OrganizationMetadataSchema = z.object({
 		.describe(
 			"When enabled, the MCP gateway masks email addresses, phone numbers and national identifiers in results of tools declared sensitive_data; absent means off.",
 		),
+	chatGuestLinks: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether people may share a chat with a guest link; absent means on. The organization owner changes it in Tedix OS; off also stops open links.",
+		),
 	agentRequestApprovals: z
 		.strictObject({ approver: z.literal("org_admin") })
 		.nullable()

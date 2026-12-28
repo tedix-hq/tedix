@@ -43,6 +43,7 @@ const postgresTests = [
 	"src/lib/audit-metadata-spill.test.ts",
 	"src/lib/blueprint-landing.test.ts",
 	"src/lib/os-share-app-runtime.test.ts",
+	"src/lib/os-share-chat.test.ts",
 	"src/lib/os-share-files.test.ts",
 	"src/lib/os-share-redemption.test.ts",
 	"src/oidc-login.test.ts",

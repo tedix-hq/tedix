@@ -39,6 +39,38 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 	// `output.token` is the link's plaintext share secret and is
 	// deliberately NOT in metadata — an audit table is readable by every
 	// analytics:read principal.
+	// Never the link secret or what a guest wrote.
+	"shares.chats.create": {
+		action: "os.share_link.created",
+		resourceType: "os_share_link",
+		resourceId: ({ output }) => optionalString(output.shareId),
+		metadata: ({ input, output }) => ({
+			sharedResourceType: "chat",
+			workspaceId: input.workspaceId,
+			conversationId: input.conversationId,
+			expiresAt: output.expiresAt,
+		}),
+	},
+	"shares.chats.stop": {
+		action: "os.share_link.revoked",
+		resourceType: "os_share_link",
+		resourceId: ({ output }) => optionalString(output.shareId),
+		metadata: ({ input }) => ({
+			sharedResourceType: "chat",
+			workspaceId: input.workspaceId,
+			conversationId: input.conversationId,
+		}),
+	},
+	"shares.chats.decide": {
+		action: "os.share_link.guest_message_decided",
+		resourceType: "os_share_link",
+		resourceId: ({ output }) => optionalString(output.shareId),
+		metadata: ({ input }) => ({
+			workspaceId: input.workspaceId,
+			conversationId: input.conversationId,
+			decision: input.decision,
+		}),
+	},
 	"shares.create": {
 		action: "os.share_link.created",
 		resourceType: "os_share_link",

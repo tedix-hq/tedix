@@ -1,4 +1,5 @@
 import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { EditorView } from "@codemirror/view";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -23,6 +24,7 @@ import type {
 import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
+import { setComposerFormatting } from "@/lib/composer-formatting";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
@@ -172,6 +174,8 @@ let root: Root;
 let queryClient: QueryClient;
 
 beforeEach(() => {
+	// These drive the plain field; the formatted one has its own test.
+	setComposerFormatting(false);
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -217,6 +221,65 @@ function mount(
 
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
+
+it("formats as you type and sends the Markdown exactly as typed", async () => {
+	setComposerFormatting(true);
+	// Browsers queue selection changes. happy-dom reports them in the middle
+	// of the editor's own update, which the editor refuses.
+	const dispatch = document.dispatchEvent.bind(document);
+	const queued = vi
+		.spyOn(document, "dispatchEvent")
+		.mockImplementation((event) => {
+			if (event.type !== "selectionchange") return dispatch(event);
+			setTimeout(() => dispatch(event));
+			return true;
+		});
+	onTestFinished(() => queued.mockRestore());
+	const fake = fakeClient("c1");
+	mount(fake);
+	const content = await vi.waitFor(async () => {
+		await act(async () => {});
+		const found = host.querySelector<HTMLElement>(".cm-content");
+		expect(found).not.toBeNull();
+		return found!;
+	});
+	const view = EditorView.findFromDOM(content)!;
+	const type = (text: string) =>
+		act(async () => view.dispatch(view.state.replaceSelection(text)));
+	const press = (key: string, shiftKey = false) =>
+		act(async () => {
+			content.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key,
+					shiftKey,
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		});
+	await type("- **one**");
+	await press("Enter", true);
+	await type("two");
+	await press("Enter", true);
+	await press("Enter", true);
+	await type("```");
+	await press("Enter");
+	await type("run()");
+	await press("Enter");
+	expect(sendTurns(fake)).toEqual([]);
+	await press("ArrowDown");
+	await act(async () =>
+		host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+	);
+	expect(sendTurns(fake)).toEqual([
+		[
+			"sendTurn",
+			expect.objectContaining({
+				text: "- **one**\n- two\n```\nrun()\n\n```",
+			}),
+		],
+	]);
+});
 
 it("keeps the live browser mounted across player changes and removes it when the stream ends", () => {
 	const fake = fakeClient("c1");

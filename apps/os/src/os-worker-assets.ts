@@ -17,6 +17,8 @@ import type { OsRouterEnv } from "./worker";
 
 /** The share-link guest's document and the API calls it makes without an account. */
 const GUEST_DOCUMENT_PATH = "/guest";
+/** A chat guest link; its secret sits after "#". */
+const GUEST_CHAT_DOCUMENT_PATH = "/guest-chat";
 /**
  * A permanent share address: `/s/<22-char id>`, with an optional readable
  * suffix that is ignored. The page mounts for a signed-out visitor; the open
@@ -80,6 +82,7 @@ export async function serveOsAsset({
 		!isSandboxProxy &&
 		// The guest document holds no tenant data. Its calls carry the share session.
 		url.pathname !== GUEST_DOCUMENT_PATH &&
+		url.pathname !== GUEST_CHAT_DOCUMENT_PATH &&
 		// The default browser must read and clear Desktop's fragment before
 		// the broker navigates away. This document reads no tenant data.
 		url.pathname !== "/oauth/desktop" &&
