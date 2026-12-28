@@ -27,6 +27,7 @@ import { PageLane } from "@/components/kumo/page";
 import {
 	Sidebar,
 	SidebarContent,
+	SidebarFooter,
 	SidebarGroup,
 	SidebarGroupLabel,
 	SidebarHeader,
@@ -235,7 +236,8 @@ function SettingsNavigation({
 	useEffect(() => {
 		if (!activePath) return;
 		// Scrolls only the rail's own viewport, never the page around it.
-		const reveal = () => scrollItemIntoView(activePath);
+		// Centred, because the menu fades out at its bottom edge.
+		const reveal = () => scrollItemIntoView(activePath, { align: "center" });
 		// Authority reads can prepend links after the pathname commits.
 		reveal();
 		// Router history restoration runs onRendered and can overwrite the reveal.
@@ -283,6 +285,9 @@ function SettingsNavigation({
 					)}
 				</nav>
 			</SidebarContent>
+			{/* Takes no space until the desktop app has an update to offer: it
+			    pads the sidebar footer and puts its update button there. */}
+			<SidebarFooter className="h-auto border-0" />
 		</Sidebar>
 	);
 }
