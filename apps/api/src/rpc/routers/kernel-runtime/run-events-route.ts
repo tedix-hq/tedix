@@ -107,7 +107,7 @@ export const readRunEventsRoute = authed.readRunEvents
 		if (childRunId && !childRef) {
 			throw createError(
 				ErrorCodes.NOT_FOUND,
-				"Delegated child run not found for Home run",
+				"Delegated child run not found for Home run. Call home.read_home_run with the parent runId and use its childRunId and delegatedTediId.",
 			);
 		}
 		const waitMs = Math.min(Math.max(input.waitMs ?? 0, 0), 30_000);
