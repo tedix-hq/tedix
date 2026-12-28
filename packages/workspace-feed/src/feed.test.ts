@@ -1,68 +1,46 @@
-import { DatabaseSync } from "node:sqlite";
-import type {
-	WorkspaceChangeInput,
-	WorkspaceChangeQueueMessage,
-} from "@tedix/api-contract/schemas/workspace-feed";
+import type { WorkspaceChangeEvent } from "@tedix/api-contract/schemas/workspace-feed";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it } from "vite-plus/test";
 import {
 	createWorkspaceFeedConsumer,
+	WORKSPACE_FEED_GAP_RETRY_SECONDS,
 	type WorkspaceFeedMessage,
 } from "./consumer";
-import { createWorkspaceFeed, type WorkspaceFeedQueue } from "./feed";
-import {
-	createWorkspaceFeedLedger,
-	type WorkspaceFeedSqlStorage,
-} from "./ledger";
-import { reconcileWorkspaceFeed } from "./reconcile";
+import { toWorkspaceChangeMessage } from "./event";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const WS = "00000000-0000-4000-8000-000000000002";
 const OUTPUT = "00000000-0000-4000-8000-000000000010";
 
-/** `node:sqlite` driven through the Durable Object `SqlStorage` shape. */
-function sqlStorage(db: DatabaseSync): WorkspaceFeedSqlStorage {
-	return {
-		exec(query, ...bindings) {
-			const statement = db.prepare(query);
-			const rows = /^\s*select/i.test(query)
-				? (statement.all(...(bindings as never[])) as never[])
-				: (statement.run(...(bindings as never[])), []);
-			return { toArray: () => rows };
-		},
-	};
-}
-
-function fakeQueue() {
-	const sent: WorkspaceChangeQueueMessage[] = [];
-	const queue: WorkspaceFeedQueue = {
-		async send(message) {
-			sent.push(message);
-		},
-	};
-	return { queue, sent };
-}
-
-function change(revision: number): WorkspaceChangeInput {
+function change(seq: number): WorkspaceChangeEvent {
 	return {
 		workspaceId: WS,
 		organizationId: ORG,
 		kind: "output",
 		id: OUTPUT,
-		revision,
+		revision: seq,
 		actor: { kind: "tedi", id: "tedi-1" },
-		changeRecordId: `rev-${revision}`,
-		at: `2026-11-07T10:00:0${revision}.000Z`,
+		changeRecordId: `rev-${seq}`,
+		at: `2026-11-07T10:00:0${seq}.000Z`,
+		seq,
+		summary: {},
 	};
 }
 
-function asMessages(bodies: unknown[]): WorkspaceFeedMessage[] {
-	return bodies.map((body) => ({ body, ack: () => {}, retry: () => {} }));
+/** Queue messages for these sequence numbers, recording how each one is settled. */
+function deliver(...seqs: number[]) {
+	const settled: string[] = [];
+	const messages = seqs.map((seq): WorkspaceFeedMessage => ({
+		body: toWorkspaceChangeMessage(change(seq)),
+		ack: () => settled.push(`ack ${seq}`),
+		retry: (options) =>
+			settled.push(`retry ${seq} after ${options?.delaySeconds}s`),
+	}));
+	return { messages, settled };
 }
 
-it("reports missing history below the cursor as requiring rebuild, not successful replay", async () => {
+it("applies changes in order, retries early ones and acknowledges repeats", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
-	using sqlite = new DatabaseSync(":memory:");
 	try {
 		await engine.query(
 			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Fixture', 'fixture')",
@@ -73,27 +51,38 @@ it("reports missing history below the cursor as requiring rebuild, not successfu
 			 VALUES ($1, $2, 'Fixture', 'user', 'fixture-user')`,
 			[WS, ORG],
 		);
-		const ledger = createWorkspaceFeedLedger(sqlStorage(sqlite), {
-			workspaceId: WS,
+		const consumer = createWorkspaceFeedConsumer({ db });
+
+		const early = deliver(3);
+		expect(await consumer.consume(early.messages)).toEqual({
+			applied: 0,
+			outcomes: ["gap"],
 		});
-		const { queue, sent } = fakeQueue();
-		const feed = createWorkspaceFeed({ ledger, queue });
-		await feed.emit(change(1));
-		await feed.emit(change(2));
-		expect(
-			await createWorkspaceFeedConsumer({ db }).consume(asMessages(sent)),
-		).toEqual({
+		expect(early.settled).toEqual([
+			`retry 3 after ${WORKSPACE_FEED_GAP_RETRY_SECONDS}s`,
+		]);
+
+		const shuffled = deliver(2, 1, 2);
+		expect(await consumer.consume(shuffled.messages)).toEqual({
 			applied: 2,
-			outcomes: ["applied", "applied"],
+			outcomes: ["applied", "applied", "duplicate"],
 		});
-		await engine.query(
-			"DELETE FROM workspace_activity WHERE workspace_id = $1",
+		expect(shuffled.settled).toEqual(["ack 2", "ack 1", "ack 2"]);
+
+		const redelivered = deliver(3, 1);
+		expect(await consumer.consume(redelivered.messages)).toEqual({
+			applied: 1,
+			outcomes: ["applied", "duplicate"],
+		});
+		expect(redelivered.settled).toEqual(["ack 3", "ack 1"]);
+
+		const { rows } = await engine.query(
+			"SELECT seq FROM workspace_activity WHERE workspace_id = $1 ORDER BY seq",
 			[WS],
 		);
-		const report = await reconcileWorkspaceFeed(db, ORG, await feed.snapshot());
-		expect(report.drift.length).toBeGreaterThan(0);
-		expect(report.rebuildRequired).toBe(true);
-		expect(report.replayFromSeq).toBeNull();
+		expect(rows.map((row) => Number((row as { seq: unknown }).seq))).toEqual([
+			1, 2, 3,
+		]);
 	} finally {
 		await close();
 	}

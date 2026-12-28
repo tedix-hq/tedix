@@ -62,41 +62,6 @@ or `status`; the projection keeps every field the event leaves out.
 
 The zod schemas live in `@tedix/api-contract/schemas/workspace-feed`.
 
-## Emitting from a workspace object
-
-No Worker uses `ledger.ts` or `feed.ts` yet, so the package does not export
-them. Add the two exports when a workspace object starts emitting.
-
-```ts
-// In the Durable Object constructor:
-const ledger = createWorkspaceFeedLedger(ctx.storage.sql, { workspaceId });
-const feed = createWorkspaceFeed({ ledger, queue: env.AUTOMATION_EVENTS });
-
-// After a write (the ledger append is synchronous; call it inside the same
-// transactionSync as the write so both commit together, then send after):
-const event = await feed.emit({
-	workspaceId,
-	organizationId,
-	kind: "output",
-	id: outputId,
-	revision: 3,
-	actor: { kind: "tedi", id: tediId },
-	changeRecordId: revisionRowId,
-	at: new Date().toISOString(),
-	summary: { title, outputKind: "document", excerpt },
-});
-
-// Backfill or repair: re-send everything from a sequence number.
-await feed.replayFrom(1);
-
-// The object's side of the reconciler comparison.
-const snapshot = await feed.snapshot();
-```
-
-`feed.emit(input)` returns the event with its `seq`. The queue is the
-existing `AUTOMATION_EVENTS` binding; the message is
-`{ kind: "workspace_change", event }`.
-
 ## Consuming in the core
 
 `apps/api` routes `workspace_change` messages from the automation-events
@@ -106,8 +71,9 @@ which applies them through `@tedix/db/queries/workspace-feed/projection`:
 - `(workspaceId, seq)` is the idempotency key. A seq at or below the
   workspace cursor is acknowledged without effect.
 - Events apply strictly in `seq` order per workspace. One that arrives ahead
-  of a missing predecessor is retried after 5 s; `replayFrom` closes a hole
-  that never fills.
+  of a missing predecessor is retried after 5 s. The workspace object's next
+  output or recorded action also applies whatever the core ledger holds past
+  the cursor, which closes a hole that redelivery did not.
 - Each contiguous run of events and the cursor advance go in one `db.batch()`.
 
 Projections (all in `packages/db/src/schema/workspace-feed.ts`):
@@ -117,29 +83,13 @@ Projections (all in `packages/db/src/schema/workspace-feed.ts`):
 | `workspace_activity`     | one row per event                                       | `os.workspaces.activity`             |
 | `workspace_output_index` | one row per output revision, `is_current` on the newest | `os.outputs.library` (with `search`) |
 | `kernel_conversations`   | chat events bump the Home conversation index            | Home conversation list               |
-| `workspace_feed_cursors` | last applied seq per workspace                          | the consumer, the reconciler         |
+| `workspace_feed_cursors` | last applied seq per workspace                          | the consumer                         |
 
-## Reconciling
-
-`reconcile.ts` is not exported: no Worker runs it yet.
-
-```ts
-const report = await reconcileWorkspaceFeed(db, orgId, await feed.snapshot());
-report.drift; // [] when the projection matches the object
-report.replayFromSeq; // missing tail, or null when ordinary replay cannot repair it
-report.rebuildRequired; // drift below the applied cursor needs a rebuild
-```
-
-Both sides fold their records into the same `WorkspaceFeedSnapshot`
-(sequence position, per-kind record and event counts, latest revision per
-record), so the diff is exact.
-
-## Today, before the workspace object owns the writes
+## Sending from the core
 
 The core API still writes outputs. `apps/api/src/services/workspace-feed.ts`
 appends to the core-side ledger (`workspace_feed_ledger`) and sends the same
-message after each output write, so the projections fill now and the
-workspace object only has to switch the ledger to its own SQLite.
+message through the `AUTOMATION_EVENTS` queue after each output write.
 
 ## Recorded workspace activity
 
