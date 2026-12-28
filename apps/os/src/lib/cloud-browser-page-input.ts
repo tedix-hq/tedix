@@ -19,6 +19,7 @@ import {
 	type AskPoint,
 	elementAt,
 	pickElement,
+	rememberAskFrame,
 } from "@tedix/api-contract/utils/browser-ask";
 
 /** What the page's focused element takes. A frame of another site is unknown. */
@@ -45,7 +46,8 @@ export type ElementChoice = {
 	width: number;
 	height: number;
 	outline: (point: AskPoint) => Promise<AskArea | null>;
-	pick: (point: AskPoint) => Promise<AskFile[] | string>;
+	/** A stale click returns null so the picker can show a fresh frame. */
+	pick: (point: AskPoint) => Promise<AskFile[] | string | null>;
 };
 
 const TIMEOUT_MS = 6_000;
@@ -288,15 +290,36 @@ export function createCloudBrowserPageInput(
 					});
 					return `data:image/jpeg;base64,${String(data)}`;
 				};
+				const matches = await rememberAskFrame(send);
+				const picture = await takePicture();
 				return use({
-					picture: await takePicture(),
+					picture,
 					width,
 					height,
 					outline: (point) => elementAt(send, point),
-					pick: (point) =>
-						pickElement(send, point, async (look, area) =>
-							cutOut(await takePicture(), look, area),
-						),
+					pick: async (point) => {
+						let same = false;
+						const files = await pickElement(send, point, async (look, area) => {
+							const current = await takePicture();
+							const crop = await cutOut(current, look, area);
+							// Ignore animation elsewhere, but never attach a changed crop.
+							same =
+								!!crop &&
+								look.width === width &&
+								look.height === height &&
+								(current === picture ||
+									crop === (await cutOut(picture, look, area)));
+							return crop;
+						});
+						if (
+							!same ||
+							typeof files === "string" ||
+							files.length < 2 ||
+							!(await matches(point))
+						)
+							return null;
+						return files;
+					},
 				});
 			}),
 		/** Sizes the page to a Live View of this size, so all of it shows. */

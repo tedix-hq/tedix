@@ -28,6 +28,7 @@ import type {
 } from "@/lib/cloud-browser-page-input";
 
 type Choosing = {
+	frame: number;
 	choice: ElementChoice;
 	/** Ends the choice, with the clicked place unless it was cancelled. */
 	onEnd: (point?: AskPoint) => void;
@@ -92,19 +93,22 @@ export function useCloudBrowserAsk(
 		choosing,
 		about: (kind: "page" | "selection") => take(() => input.ask(kind)),
 		choose: () =>
-			take(() => {
+			take(async () => {
 				const mine = running.current;
-				return input.chooseElement(async (choice) => {
-					if (mine !== running.current) return undefined;
-					const point = await new Promise<AskPoint | undefined>((onEnd) =>
-						setChoosing({ choice, onEnd }),
-					);
-					try {
-						return point && (await choice.pick(point));
-					} finally {
-						setChoosing(undefined);
+				try {
+					for (let frame = 0; mine === running.current; frame++) {
+						const result = await input.chooseElement(async (choice) => {
+							if (mine !== running.current) return undefined;
+							const point = await new Promise<AskPoint | undefined>((onEnd) =>
+								setChoosing({ choice, onEnd, frame }),
+							);
+							return point && choice.pick(point);
+						});
+						if (result !== null) return result;
 					}
-				});
+				} finally {
+					if (mine === running.current) setChoosing(undefined);
+				}
 			}),
 	};
 }
@@ -145,9 +149,10 @@ export function CloudBrowserAskMenu({
 }
 
 /** A still of the page to click in, so the page itself gets no click. */
-export function CloudBrowserElementChoice({ choice, onEnd }: Choosing) {
+export function CloudBrowserElementChoice({ choice, onEnd, frame }: Choosing) {
 	const [area, setArea] = useState<AskArea | null>(null);
 	const [picked, setPicked] = useState(false);
+	const [loaded, setLoaded] = useState(false);
 	const pointer = useRef<AskPoint | null>(null);
 	const outlining = useRef(false);
 
@@ -194,7 +199,9 @@ export function CloudBrowserElementChoice({ choice, onEnd }: Choosing) {
 					<span role="status">
 						{picked
 							? "Adding it to your message…"
-							: "Click what you want to ask about"}
+							: frame
+								? "The page changed. Click again on the updated page."
+								: "Click what you want to ask about"}
 					</span>
 				</Text>
 				<Button
@@ -226,7 +233,7 @@ export function CloudBrowserElementChoice({ choice, onEnd }: Choosing) {
 						if (!picked) setArea(null);
 					}}
 					onPointerUp={(event) => {
-						if (picked || event.button !== 0) return;
+						if (!loaded || picked || event.button !== 0) return;
 						pointer.current = null;
 						setPicked(true);
 						onEnd(placeOf(event));
@@ -234,6 +241,7 @@ export function CloudBrowserElementChoice({ choice, onEnd }: Choosing) {
 				>
 					<img
 						src={choice.picture}
+						onLoad={() => setLoaded(true)}
 						alt="The page as it is now"
 						draggable={false}
 						className="size-full select-none"

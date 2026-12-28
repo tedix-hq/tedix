@@ -47,6 +47,8 @@ type PickedElement = PageText & {
 };
 type AskRequest =
 	| { kind: AskKind | "look" }
+	| { kind: "frame"; id: string }
+	| { kind: "matches"; id: string; x: number; y: number }
 	| { kind: "at" | "pick"; x: number; y: number };
 /** Why there is nothing to take, in words for the person. */
 type AskRefusal = { refused: string };
@@ -106,20 +108,37 @@ export function isSecretField(
 function readForAsk(
 	request: AskRequest,
 	isSecret: typeof isSecretField,
-): PageText | PickedElement | AskRefusal | AskLook | AskArea | null {
+): PageText | PickedElement | AskRefusal | AskLook | AskArea | boolean | null {
 	const MAX_CHARS = 200_000;
 	const FRAMES = "iframe,frame,object,embed,fencedframe";
 	const world = globalThis as typeof globalThis & {
 		passwords?: WeakSet<Element>;
 		picked?: Element;
+		frame?: { id: string; nodes: WeakMap<Element, string>; url: string };
 	};
 	const passwords = (world.passwords ??= new WeakSet());
+	const nodes =
+		request.kind === "frame" ? new WeakMap<Element, string>() : undefined;
+	function placement(node: Element) {
+		const { x, y, width, height } = node.getBoundingClientRect();
+		return JSON.stringify([x, y, width, height, node.id]);
+	}
 	const roots: Array<Document | ShadowRoot> = [document];
 	for (const root of roots)
 		for (const node of root.querySelectorAll("*")) {
+			if (nodes) {
+				const { left, top, right, bottom } = node.getBoundingClientRect();
+				if (right > 0 && bottom > 0 && left < innerWidth && top < innerHeight)
+					nodes.set(node, placement(node));
+			}
 			if (node.shadowRoot) roots.push(node.shadowRoot);
 			if (node.matches("input[type=password]")) passwords.add(node);
 		}
+	if (request.kind === "frame" && nodes) {
+		world.frame = { id: request.id, nodes, url: location.href };
+		world.picked = undefined;
+		return true;
+	}
 	const isField = (
 		node: Element | null | undefined,
 	): node is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
@@ -273,6 +292,14 @@ function readForAsk(
 	// A shape inside an icon says less than the icon.
 	const node = found?.closest("svg") ?? found;
 	if (!node) return null;
+	if (request.kind === "matches") {
+		return (
+			world.frame?.id === request.id &&
+			world.frame.url === location.href &&
+			world.picked === node &&
+			world.frame.nodes.get(node) === placement(node)
+		);
+	}
 	if (request.kind === "at") return areaOf(node);
 	world.picked = node;
 
@@ -490,6 +517,14 @@ export async function askAbout(
 			]),
 		},
 	];
+}
+
+/** Remember node identities in the isolated page world, without retaining removed nodes. */
+export async function rememberAskFrame(send: PageSend) {
+	const id = crypto.randomUUID();
+	await ask(send, { kind: "frame", id });
+	return (point: AskPoint) =>
+		ask<boolean | null>(send, { kind: "matches", id, ...point });
 }
 
 /** The element at this place, to outline it before the person clicks. */
