@@ -243,12 +243,6 @@ export interface KernelEnv extends BedrockEnv, LocalModelEnv {
 	 * See `@tedix/workers-ai/gateway-transport`.
 	 */
 	AI_GATEWAY_BINDING_PROVIDERS?: string;
-	/**
-	 * Loopback-only maintainer bridge used by `bun run-local --inference`.
-	 * The bridge owns the Gateway token resolved from the secret provider; it is never written to
-	 * generated Wrangler config or exposed to the local Worker.
-	 */
-	TEDIX_LOCAL_INFERENCE_PROXY_URL?: string;
 	TEDIX_LOCAL_DEMO_ENABLED?: string;
 	DESCOPE_PROJECT_ID?: string;
 	/** Authenticated Workers AI binding used by the provider transport. */

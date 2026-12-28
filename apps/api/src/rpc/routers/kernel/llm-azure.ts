@@ -1,6 +1,5 @@
 import { createAzure } from "@ai-sdk/azure";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { isLocalDemoProject, isLoopbackUrl } from "@tedix/auth/local-demo";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
@@ -81,38 +80,20 @@ export function azureGatewayByokHeaders(
 	return headers;
 }
 
-function localInferenceProxyUrl(env: KernelEnv): string | null {
-	const value = env.TEDIX_LOCAL_INFERENCE_PROXY_URL?.trim();
-	return value &&
-		env.TEDIX_LOCAL_DEMO_ENABLED === "true" &&
-		isLocalDemoProject(env.DESCOPE_PROJECT_ID) &&
-		isLoopbackUrl(value)
-		? value.replace(/\/+$/, "")
-		: null;
-}
-
 export function kernelGatewayFetch(
 	env: KernelEnv,
 	gatewayContext?: KernelGatewayContext | string,
 ): typeof fetch | undefined {
-	const accountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
-	const localProxy = localInferenceProxyUrl(env);
-	// The loopback maintainer bridge terminates a public-shaped gateway URL, so
-	// it is HTTPS-only by construction and never resolves a binding transport.
-	const transport = localProxy
-		? null
-		: resolveAiGatewayTransport(env, gatewayId ?? "", "azure-openai");
+	const transport = resolveAiGatewayTransport(
+		env,
+		gatewayId ?? "",
+		"azure-openai",
+	);
 	const ownsAzure =
 		typeof gatewayContext === "object" &&
 		gatewayContext.ownKeyVendors?.has("azure-openai");
-	const prefix = transport
-		? `${transport.providerRoot}/`
-		: localProxy && accountId && gatewayId
-			? `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/azure-openai/`
-			: null;
-	if (!prefix && !ownsAzure) return undefined;
-	const aigToken = transport?.authorization;
+	if (!transport && !ownsAzure) return undefined;
 	const send = transport?.fetch ?? fetch;
 	return async (input, init) => {
 		const original =
@@ -158,8 +139,8 @@ export function kernelGatewayFetch(
 			});
 		}
 		const model = payload.model;
-		const gatewayUrl = prefix
-			? `${prefix}${resource}/openai/v1/responses`
+		const gatewayUrl = transport
+			? `${transport.providerRoot}/${resource}/openai/v1/responses`
 			: null;
 		const reservedContext = await reserveKernelBilling(env, {
 			context: gatewayContext,
@@ -183,28 +164,19 @@ export function kernelGatewayFetch(
 				body as string,
 				init?.signal ?? (input instanceof Request ? input.signal : undefined),
 			);
-		if (!gatewayUrl)
+		if (!transport || !gatewayUrl)
 			throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
-		const rewritten = localProxy
-			? `${localProxy}${new URL(gatewayUrl).pathname}`
-			: gatewayUrl;
 		const sourceHeaders =
 			init?.headers ?? (input instanceof Request ? input.headers : undefined);
-		const headers = aigToken
-			? azureGatewayByokHeaders(sourceHeaders, aigToken, reservedContext)
-			: new Headers(sourceHeaders);
-		if (!aigToken) {
-			headers.set(
-				"cf-aig-metadata",
-				JSON.stringify(kernelGatewayMetadata(reservedContext)),
-			);
-			headers.delete("api-key");
-			headers.delete("cf-aig-authorization");
-		}
+		const headers = azureGatewayByokHeaders(
+			sourceHeaders,
+			transport.authorization,
+			reservedContext,
+		);
 		applyAiGatewayCustomCost(headers, kernelProviderRate(reservedContext));
 		const providerUrl = regionalExecution
-			? regionalAzureGatewayUrl(rewritten, regionalExecution)
-			: rewritten;
+			? regionalAzureGatewayUrl(gatewayUrl, regionalExecution)
+			: gatewayUrl;
 		if (applyKernelProviderCredential(reservedContext, headers))
 			init = { ...init, redirect: "manual" };
 		// Unrestricted requests keep Gateway BYOK; regional requests use the organization key.

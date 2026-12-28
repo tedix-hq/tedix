@@ -49,28 +49,21 @@ const localWorkersAiAccountId =
 	process.env.TEDIX_LOCAL_WORKERS_AI_ACCOUNT_ID?.trim();
 if (
 	localInferenceBackend !== null &&
-	localInferenceBackend !== "gateway" &&
 	localInferenceBackend !== "local" &&
 	localInferenceBackend !== "workers-ai"
 ) {
 	throw new Error(
-		`Unsupported TEDIX_LOCAL_INFERENCE_BACKEND: ${localInferenceBackend || "(missing)"}. Set local, workers-ai or gateway`,
+		`Unsupported TEDIX_LOCAL_INFERENCE_BACKEND: ${localInferenceBackend || "(missing)"}. Set local or workers-ai`,
 	);
 }
 const localAiGatewayId = process.env.TEDIX_LOCAL_AI_GATEWAY_ID?.trim();
 const directWorkersAi = process.env.TEDIX_LOCAL_WORKERS_AI_ROUTE === "direct";
 if (
-	(localInferenceBackend === "workers-ai" ||
-		localInferenceBackend === "gateway") &&
+	localInferenceBackend === "workers-ai" &&
 	(!localWorkersAiAccountId || !/^[a-f\d]{32}$/i.test(localWorkersAiAccountId))
 ) {
 	throw new Error(
-		`TEDIX_LOCAL_INFERENCE_BACKEND=${localInferenceBackend} requires a 32-character TEDIX_LOCAL_WORKERS_AI_ACCOUNT_ID`,
-	);
-}
-if (localInferenceBackend === "gateway" && !localAiGatewayId) {
-	throw new Error(
-		"TEDIX_LOCAL_INFERENCE_BACKEND=gateway requires TEDIX_LOCAL_AI_GATEWAY_ID",
+		"TEDIX_LOCAL_INFERENCE_BACKEND=workers-ai requires a 32-character TEDIX_LOCAL_WORKERS_AI_ACCOUNT_ID",
 	);
 }
 const explicitLocalPersistTo = process.env.TEDIX_LOCAL_PERSIST_TO?.trim();
@@ -172,9 +165,6 @@ const NEVER_OVERRIDABLE_VARS = new Set(
 		"PUBLIC_URL",
 		"ASSETS_URL",
 		"DOCS_BASE_DOMAIN",
-		// Added by the local-inference opt-in rather than LOCAL_VARS, but it is the
-		// address every local prompt is sent to, so it is endpoint identity too.
-		"TEDIX_LOCAL_INFERENCE_PROXY_URL",
 		// Telemetry destinations: repointing one writes local dev traffic into a
 		// production dataset, which is the same hazard wearing a different name.
 		"ANALYTICS_ENGINE_DATASET",
@@ -437,21 +427,7 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 			);
 		}
 	}
-	if (localInferenceBackend === "gateway" && isApi) {
-		// Narrow through a local binding: `config` is a JsonObject, so writing
-		// through `config.vars` keeps the `unknown` property type even after the
-		// isObject guard above.
-		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
-		config.vars = vars;
-		vars.AI_GATEWAY_ACCOUNT_ID = localWorkersAiAccountId as string;
-		vars.AI_GATEWAY_LLM_ID = localAiGatewayId as string;
-		vars.TEDIX_LOCAL_INFERENCE_PROXY_URL = "http://127.0.0.1:8791";
-		if (Array.isArray(config.compatibility_flags)) {
-			config.compatibility_flags = config.compatibility_flags.filter(
-				(flag) => flag !== "global_fetch_strictly_public",
-			);
-		}
-	} else if (localInferenceBackend === "workers-ai" && isApi) {
+	if (localInferenceBackend === "workers-ai" && isApi) {
 		// The account id targets the one paid remote capability explicitly. Every
 		// data binding was already sanitized above: D1 remains the zero-id local
 		// database with `remote: false`, and no production secret enters the Worker.

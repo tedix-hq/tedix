@@ -128,7 +128,7 @@ INSERT INTO os_workspaces (
 ON CONFLICT DO NOTHING;
 
 -- Provider-neutral local entitlement. This admits an operator-supplied model
--- only when the launcher separately enables its paid inference bridge; the
+-- only when the launcher separately enables paid inference; the
 -- default credential-free lane still has no model transport.
 INSERT INTO billing_accounts (
 	organization_id, plan_version_id, status, billing_mode,

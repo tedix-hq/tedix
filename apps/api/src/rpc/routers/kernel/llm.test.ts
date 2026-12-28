@@ -174,33 +174,6 @@ describe("kernelModel provider selection", () => {
 		expect(headers.get("x-test")).toBe("kept");
 	});
 
-	it("allows the tokenless bridge only for the exact loopback local-demo lane", () => {
-		const local = {
-			AZURE_OPENAI_RESOURCE: "tedix-resource",
-			AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
-			AI_GATEWAY_ACCOUNT_ID: "account",
-			AI_GATEWAY_LLM_ID: "gateway",
-			TEDIX_LOCAL_INFERENCE_PROXY_URL: "http://127.0.0.1:8791",
-			TEDIX_LOCAL_DEMO_ENABLED: "true",
-			DESCOPE_PROJECT_ID: "local-development-disabled",
-		} satisfies KernelEnv;
-		expect(
-			kernelModel(local, { modelRef: "azure-openai/gpt-5.6-luna" }),
-		).not.toBeNull();
-		expect(
-			kernelModel({
-				...local,
-				TEDIX_LOCAL_INFERENCE_PROXY_URL: "https://evil.test",
-			}),
-		).toBeNull();
-		expect(
-			kernelModel({ ...local, DESCOPE_PROJECT_ID: "real-project" }),
-		).toBeNull();
-		expect(
-			kernelModel({ ...local, TEDIX_LOCAL_DEMO_ENABLED: "false" }),
-		).toBeNull();
-	});
-
 	it("routes governed judgment through the authorized default", () => {
 		const selected = kernelModel(AZURE_ENV, undefined, {
 			source: "kernel:goal-judge",
