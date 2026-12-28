@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Permission } from "@tedix/auth/rbac-definitions";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -12,7 +13,7 @@ import { TeamMembersPanel } from "./team-members";
 
 const { listMembers, inviteMember, removeMember, permissions, refetch } =
 	vi.hoisted(() => ({
-		permissions: ["team:read", "team:manage"],
+		permissions: ["team:read", "team:manage"] as Permission[],
 		refetch: vi.fn(),
 		listMembers: vi.fn(),
 		inviteMember: vi.fn(),
@@ -177,7 +178,7 @@ it("shows the first page after removing the only member on page two", async () =
 	}
 });
 
-it("skips restricted reads and honors a new read grant without enabling invites", async () => {
+it("separates member read, management, and platform diagnostic access", async () => {
 	const client = new QueryClient();
 	const host = document.createElement("div");
 	const root = createRoot(host);
@@ -192,9 +193,23 @@ it("skips restricted reads and honors a new read grant without enabling invites"
 			),
 		);
 	try {
-		listMembers
-			.mockReset()
-			.mockResolvedValue({ data: [], pagination: { total: 0 } });
+		listMembers.mockReset().mockResolvedValue({
+			data: [
+				{
+					id: "owner",
+					email: "admin@example.com",
+					role: "owner",
+					status: "active",
+				},
+				{
+					id: "teammate",
+					email: "teammate@example.com",
+					role: "member",
+					status: "active",
+				},
+			],
+			pagination: { total: 2 },
+		});
 		permissions.length = 0;
 		await render();
 		expect(listMembers).not.toHaveBeenCalled();
@@ -209,9 +224,20 @@ it("skips restricted reads and honors a new read grant without enabling invites"
 		await vi.waitFor(async () => {
 			await act(async () => {});
 			expect(listMembers).toHaveBeenCalledOnce();
+			expect(host.textContent).toContain("admin@example.com");
+			expect(host.textContent).toContain("teammate@example.com");
 		});
 		expect(document.querySelector("#invite-recipients")).toBeNull();
 		expect(host.textContent).not.toContain("Invite member");
+
+		permissions.push("team:manage");
+		await render();
+		expect(host.textContent).toContain("Invite member");
+		expect(host.textContent).not.toContain("Membership check");
+
+		permissions.push("platform:admin");
+		await render();
+		expect(host.textContent).toContain("Membership check");
 	} finally {
 		permissions.splice(0, permissions.length, "team:read", "team:manage");
 		await act(async () => root.unmount());

@@ -40,8 +40,8 @@ export function MembershipReconciliationSummary({
 			<CardHeader>
 				<CardTitle>Membership check</CardTitle>
 				<CardDescription>
-					Compares this team's members with its Descope sign-in accounts. Read
-					only.
+					Compares team membership and roles with the team's sign-in accounts.
+					Read only.
 				</CardDescription>
 			</CardHeader>
 			<CardContent>
@@ -95,8 +95,8 @@ function Body({
 	}
 	const stats: Array<[string, number | undefined]> = [
 		["Matched", report.matchedCount],
-		["Missing in Descope", missing],
-		["Extra in Descope", extra],
+		["Missing sign-in accounts", missing],
+		["Sign-in accounts without a team member", extra],
 	];
 	return (
 		<div className="space-y-2">
@@ -110,9 +110,14 @@ function Body({
 			</dl>
 			{other > 0 ? (
 				<Text tone="secondary">
-					{other} more with a role or status difference.
+					{other} more with a difference in identity, role, or status.
 				</Text>
 			) : null}
+			<Text tone="secondary">
+				Use <code>members.getMembershipReconciliation</code> to find the
+				affected accounts. Confirm their team access before running a membership
+				repair.
+			</Text>
 		</div>
 	);
 }

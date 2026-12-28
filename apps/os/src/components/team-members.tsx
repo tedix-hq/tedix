@@ -164,6 +164,9 @@ export function TeamMembersPanel({
 		<TeamMembersPanelBody
 			key={filters.q}
 			canManage={context.data.authority.permissions.includes("team:manage")}
+			showMembershipCheck={context.data.authority.permissions.includes(
+				"platform:admin",
+			)}
 			showActivity
 			identityEmail={identity.email}
 			isPersonalOrg={context.data.organization.type === "personal"}
@@ -181,6 +184,7 @@ export function TeamMembersPanel({
 function TeamMembersPanelBody({
 	organizationId,
 	canManage,
+	showMembershipCheck = false,
 	showActivity,
 	isPersonalOrg,
 	identityEmail,
@@ -197,6 +201,7 @@ function TeamMembersPanelBody({
 	onFiltersChange: (filters: MemberFilters) => void;
 	organizationId: string;
 	canManage: boolean;
+	showMembershipCheck?: boolean;
 	showActivity: boolean;
 	isPersonalOrg: boolean;
 	identityEmail: string;
@@ -481,7 +486,7 @@ function TeamMembersPanelBody({
 					)}
 				</div>
 			</ListLayout>
-			{canManage ? (
+			{canManage && showMembershipCheck ? (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
 						Membership check

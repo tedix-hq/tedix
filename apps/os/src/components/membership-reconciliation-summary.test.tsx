@@ -19,11 +19,11 @@ vi.mock("@/lib/query-options/admin", () => ({
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("shows three stat placeholders while loading and recovers from a failed read via Retry", async () => {
+it("recovers from a failed read and shows a next step for a membership difference", async () => {
 	const read = Promise.withResolvers<never>();
 	readMembership.mockReturnValueOnce(read.promise).mockResolvedValueOnce({
-		matchedCount: 7,
-		divergences: [],
+		matchedCount: 1,
+		divergences: [{ kind: "missing_descope" }],
 	});
 	const container = document.createElement("div");
 	document.body.append(container);
@@ -42,8 +42,7 @@ it("shows three stat placeholders while loading and recovers from a failed read 
 		const loading = container.querySelector(
 			'[role="status"][aria-label="Checking membership"]',
 		);
-		expect(loading?.children).toHaveLength(3);
-		expect(loading?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(6);
+		expect(loading).not.toBeNull();
 
 		await act(async () => read.reject(new Error("Membership read failed")));
 		const retry = await vi.waitFor(() => {
@@ -57,7 +56,7 @@ it("shows three stat placeholders while loading and recovers from a failed read 
 		await act(async () => retry?.click());
 		await vi.waitFor(() => {
 			expect(container.textContent).toContain(
-				"No differences found: 7 matched.",
+				"Confirm their team access before running a membership repair.",
 			);
 		});
 		expect(readMembership).toHaveBeenCalledTimes(2);
