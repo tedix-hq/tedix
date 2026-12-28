@@ -9,6 +9,8 @@ export class OsCallError extends Error {
 	}
 }
 
+const unreadable = "Tedix sent a reply that couldn’t be read. Try again.";
+
 /** Calls Tedix as the person, through the signed-in OS page's own session. */
 export async function osCall<T>(
 	session: Session,
@@ -37,13 +39,11 @@ export async function osCall<T>(
 			typeof error.code === "string" ? error.code : String(response.status),
 			typeof error.message === "string"
 				? error.message
-				: `Tedix answered ${response.status}`,
+				: response.status >= 500
+					? "Tedix is unavailable right now. Try again in a few minutes."
+					: unreadable,
 		);
 	}
-	if (!isObject)
-		throw new OsCallError(
-			"BAD_RESPONSE",
-			`Tedix sent an invalid ${path} reply`,
-		);
+	if (!isObject) throw new OsCallError("BAD_RESPONSE", unreadable);
 	return payload as T;
 }

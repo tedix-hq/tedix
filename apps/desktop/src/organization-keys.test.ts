@@ -11,7 +11,7 @@ mock.module("./setup-runtime", () => ({
 }));
 
 const { moveKey } = await import("./organization-keys");
-const { OsCallError } = await import("./os-call");
+const { osCall, OsCallError } = await import("./os-call");
 
 const origin = "https://example.test";
 
@@ -85,3 +85,37 @@ test.each([
 		);
 	},
 );
+
+const page = "<!doctype html><title>503</title>upstream connect error";
+const unreadable = "Tedix sent a reply that couldn’t be read. Try again.";
+
+test.each([
+	[
+		"a 503 HTML page",
+		new Response(page, { status: 503 }),
+		"503",
+		"Tedix is unavailable right now. Try again in a few minutes.",
+	],
+	["a 404 HTML page", new Response(page, { status: 404 }), "404", unreadable],
+	[
+		"200 malformed JSON",
+		new Response('{"json":{"id":'),
+		"BAD_RESPONSE",
+		unreadable,
+	],
+	[
+		"a server error message",
+		Response.json(
+			{ json: { code: "CONFLICT", message: "Read it again." } },
+			{ status: 409 },
+		),
+		"CONFLICT",
+		"Read it again.",
+	],
+])("a call answered with %s", async (_label, reply, code, message) => {
+	const { session } = stubSession({ "/api/rpc/secrets/set": reply });
+
+	await expect(
+		osCall(session, origin, "secrets/set", {}),
+	).rejects.toMatchObject({ code, message });
+});
