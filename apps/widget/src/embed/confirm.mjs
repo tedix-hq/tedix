@@ -1,3 +1,5 @@
+const PREVIEW_LIMIT = 4000;
+
 export const confirmPortableWrite = (root, tool, preview, signal) =>
 	new Promise((resolve) => {
 		if (
@@ -13,7 +15,16 @@ export const confirmPortableWrite = (root, tool, preview, signal) =>
 			dialog.querySelectorAll("strong,pre,button");
 		title.textContent = tool.action.confirmationTitle;
 		dialog.setAttribute("aria-label", tool.action.confirmationTitle);
-		summary.textContent = JSON.stringify(preview, null, 2).slice(0, 4000);
+		const serialized = JSON.stringify(preview, null, 2);
+		summary.textContent = serialized.slice(0, PREVIEW_LIMIT);
+		if (serialized.length > PREVIEW_LIMIT) {
+			const notice = document.createElement("p");
+			notice.id = "tedix-portable-confirmation-notice";
+			notice.textContent =
+				"This preview is cut off. It shows only the first 4,000 characters, but the action uses the full content.";
+			summary.after(notice);
+			dialog.setAttribute("aria-describedby", notice.id);
+		}
 		confirm.textContent = tool.action.confirmationLabel;
 		let settled = false;
 		const finish = (accepted) => {
