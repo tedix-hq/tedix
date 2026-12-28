@@ -9,11 +9,7 @@ import {
 	emailedLinkTarget,
 	resolveProductLoginIntent,
 } from "@/account/product-login-routing";
-import {
-	buildBrokerStartPath,
-	isDescopeFlowContinuation,
-} from "@/shared/session-status";
-import { BrokerLoginPage } from "@/account/account-login";
+import { buildBrokerStartPath } from "@/shared/session-status";
 import { postSessionTokenForm } from "@/account/identity-journey";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import {
@@ -101,17 +97,10 @@ function FinishDesktopSignIn({ token }: { token: string }) {
 }
 
 /**
- * An emailed link signs in only the window that opens it. The sign-in flow is
- * not mounted here, so the link stays unused until the app or this browser
- * finishes it.
+ * The Tedix app asked for this link, so only the app can finish it. The
+ * sign-in flow is not mounted here, which leaves the link unused for the app.
  */
-function OpenDesktopApp({
-	appLink,
-	onContinueHere,
-}: {
-	appLink: string;
-	onContinueHere: () => void;
-}) {
+function OpenDesktopApp({ appLink }: { appLink: string }) {
 	const lastAttempt = useRef<string | undefined>(undefined);
 	useEffect(() => {
 		if (lastAttempt.current === appLink) return;
@@ -128,8 +117,8 @@ function OpenDesktopApp({
 			>
 				Open the Tedix app
 			</Button>
-			<Button variant="link" onClick={onContinueHere}>
-				Continue in this browser instead
+			<Button variant="link" onClick={() => window.location.replace("/")}>
+				Use this browser instead
 			</Button>
 		</main>
 	);
@@ -140,7 +129,6 @@ export function ProductLoginPage() {
 	// Whoever signs in here next does not start with app files the previous
 	// session left on this device.
 	useEffect(() => void clearStoredAppFiles(), []);
-	const [continueHere, setContinueHere] = useState(false);
 	const [desktopToken, setDesktopToken] = useState(desktopSignInToken);
 	// When this page is already open at /login, the app's hand-over changes
 	// only the part after "#", which does not reload the page.
@@ -175,33 +163,10 @@ export function ProductLoginPage() {
 			</main>
 		);
 	const appLink =
-		!continueHere &&
-		!inDesktopApp() &&
-		emailedDesktopAppLink(window.location.href);
-	if (appLink)
-		return (
-			<OpenDesktopApp
-				appLink={appLink}
-				onContinueHere={() => setContinueHere(true)}
-			/>
-		);
+		!inDesktopApp() && emailedDesktopAppLink(window.location.href);
+	if (appLink) return <OpenDesktopApp appLink={appLink} />;
 	const intent = resolveProductLoginIntent(window.location.href);
-	if (!intent) {
-		// A magic-link email lands on the static `/login` with only the
-		// `descope-login-flow` continuation. The flow must still mount so the
-		// pending execution verifies (which also unblocks the sender tab's
-		// waiting flow); the session resumed here continues through the
-		// account broker instead of being discarded.
-		if (isDescopeFlowContinuation(window.location.href)) {
-			return (
-				<BrokerLoginPage
-					brokerPrefix="/auth/session-broker"
-					redirectTo="/account/organizations"
-				/>
-			);
-		}
-		return <IntentlessLoginRedirect />;
-	}
+	if (!intent) return <IntentlessLoginRedirect />;
 	return (
 		<AccountAuthProvider>
 			<CredentialPostLoginScreen

@@ -103,8 +103,22 @@ export class SessionIntentOwner extends DurableObject<Cloudflare.Env> {
 	 * intent remains pending, preserving its tenant, callback, redirect, and
 	 * state bindings while the browser visits the central Tedix login surface.
 	 */
-	async beginReauthentication(now = Date.now()): Promise<boolean> {
-		return beginSessionIntentReauthentication(this.db, now);
+	async beginReauthentication(
+		browser: string,
+		now = Date.now(),
+	): Promise<boolean> {
+		if (!beginSessionIntentReauthentication(this.db, now)) return false;
+		this.ctx.storage.kv.put("formBrowser", browser);
+		return true;
+	}
+
+	/**
+	 * The browser that was sent to the sign-in form for this intent: `null`
+	 * while none was, otherwise the digest it must present with the form's
+	 * result.
+	 */
+	async formBrowser(): Promise<string | null> {
+		return this.ctx.storage.kv.get<string>("formBrowser") ?? null;
 	}
 
 	/**

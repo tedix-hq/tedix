@@ -158,6 +158,18 @@ function authorizeRequest(
 	);
 }
 
+async function sendToForm(
+	intentId: string,
+	brokerEnv: BrokerEnv = env as BrokerEnv,
+): Promise<string> {
+	const sent = await authorize(authorizeRequest(intentId), brokerEnv);
+	expect(sent.headers.get("Location")).toContain("/login?intent=");
+	return sent.headers
+		.getSetCookie()
+		.find((cookie) => cookie.startsWith("TEDIX_SIGN_IN_BROWSER="))!
+		.split(";")[0]!;
+}
+
 function authorizeIntent(
 	intentId: string,
 	headers?: Record<string, string>,
@@ -572,7 +584,7 @@ describe("public Worker isolation", () => {
 		);
 
 		const started = await authorizeIntent(intentId, {
-			Cookie: "DSR=refresh-outbound",
+			Cookie: "TEDIX_DSR=refresh-outbound",
 		});
 		expect(started.status).toBe(302);
 		expect(started.headers.get("Location")).toBe(
@@ -616,7 +628,7 @@ describe("public Worker isolation", () => {
 			const fetchMock = stubFetch(outcome);
 
 			const response = await authorizeIntent(intentId, {
-				Cookie: "DSR=refresh-outbound",
+				Cookie: "TEDIX_DSR=refresh-outbound",
 			});
 			expect(response.status).toBe(302);
 			expect(response.headers.get("Location")).toBe(
@@ -637,7 +649,7 @@ describe("public Worker isolation", () => {
 		const { intentId } = await pendingIntent(namedAccount);
 		const fetchMock = stubFetch();
 		const response = await authorizeIntent(intentId, {
-			Cookie: `DSR=${jwt({ sub: "bob" })}`,
+			Cookie: `TEDIX_DSR=${jwt({ sub: "bob" })}`,
 		});
 		expect(response.status).toBe(302);
 		expect(response.headers.get("Location")).toContain("account_mismatch");
@@ -661,7 +673,7 @@ describe("public Worker isolation", () => {
 			Response.json({ url: "https://provider.example/authorize" }),
 		);
 		await authorizeIntent(intentId, {
-			Cookie: `DSR=${jwt({ sub: "alice" })}`,
+			Cookie: `TEDIX_DSR=${jwt({ sub: "alice" })}`,
 		});
 		expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
 			appId: "google-gmail",
@@ -693,7 +705,7 @@ describe("public Worker isolation", () => {
 		);
 
 		const response = await authorizeIntent(intentId, {
-			Cookie: "DSR=refresh-first",
+			Cookie: "TEDIX_DSR=refresh-first",
 		});
 
 		expect(response.status).toBe(302);
@@ -731,7 +743,7 @@ describe("public Worker isolation", () => {
 		);
 		const intents = await Promise.all([pendingIntent(), pendingIntent()]);
 		const pending = intents.map(({ intentId }) =>
-			authorizeIntent(intentId, { Cookie: "DSR=refresh-coalesce" }),
+			authorizeIntent(intentId, { Cookie: "TEDIX_DSR=refresh-coalesce" }),
 		);
 
 		try {
@@ -772,7 +784,7 @@ describe("public Worker isolation", () => {
 			);
 
 			const response = await authorizeIntent(intentId, {
-				Cookie: `DSR=refresh-resume-${descopeTenant}`,
+				Cookie: `TEDIX_DSR=refresh-resume-${descopeTenant}`,
 			});
 			await expect(
 				exchangeCode(owner, intent, callbackCode(response)),
@@ -818,13 +830,13 @@ describe("public Worker isolation", () => {
 			stubFetch(async () =>
 				selectedSession(sessionToken, "rotated-" + signInId),
 			);
-			const refreshCookie = `DSR=custom-${signInId}`;
+			const refreshCookie = `TEDIX_DSR=custom-${signInId}`;
 			const issued = await authorize(
 				previousFamily
 					? authorizeRequest(
 							intentId,
 							{
-								Cookie: `${refreshCookie}; ${previousFamily}`,
+								Cookie: `${refreshCookie}; ${previousFamily}; ${await sendToForm(intentId, brokerEnv)}`,
 								Origin: "https://os.tedix.dev",
 							},
 							{
@@ -976,7 +988,7 @@ describe("public Worker isolation", () => {
 		const { intentId, intent } = await pendingIntent();
 
 		const response = await authorizeIntent(intentId, {
-			Cookie: "DSR=host; DSR=parent",
+			Cookie: "TEDIX_DSR=host; TEDIX_DSR=parent",
 		});
 
 		expect(response.status).toBe(302);
@@ -1073,7 +1085,7 @@ describe("public Worker isolation", () => {
 		const response = await authorizeIntent(
 			intentId,
 			{
-				Cookie: `DSR=${oldRefresh}; DSR=${currentRefresh}; DS=session-old; DS=session-current; TEDIX_AUTH_SESSION_ID=browser_session_old_123; TEDIX_AUTH_SESSION_ID=browser_session_other_456`,
+				Cookie: `${await sendToForm(intentId)}; DSR=${oldRefresh}; DSR=${currentRefresh}; DS=session-old; DS=session-current; TEDIX_AUTH_SESSION_ID=browser_session_old_123; TEDIX_AUTH_SESSION_ID=browser_session_other_456`,
 				Origin: "https://os.tedix.dev",
 			},
 			{
@@ -1086,6 +1098,67 @@ describe("public Worker isolation", () => {
 		expect(cookieHeader(fetchMock.mock.calls[0]!)).toBe(
 			`DSR=${currentRefresh}`,
 		);
+	});
+
+	it("takes a sign-in form's result only from the browser it sent to the form", async () => {
+		const post = (intentId: string, cookie: string, sessionToken: string) =>
+			authorizeIntent(
+				intentId,
+				{ Cookie: cookie, Origin: "https://os.tedix.dev" },
+				{
+					body: new URLSearchParams({ session_token: sessionToken }),
+					method: "POST",
+				},
+			);
+		const user = "user-form-browser";
+		const refresh = jwt({ exp: now() + 2_400, iat: now(), sub: user });
+		const { fetchMock, sessionToken } = stubSession(
+			user,
+			"refresh-form-next",
+			"org_tedix",
+		);
+
+		const { intentId, owner } = await pendingIntent();
+		const browser = await sendToForm(intentId);
+		const refused = await post(
+			intentId,
+			`TEDIX_DSR=own-session; DSR=${refresh}`,
+			sessionToken,
+		);
+		expect(
+			new URL(refused.headers.get("Location")!).searchParams.get("error"),
+		).toBe("invalid_request");
+		const cleared = refused.headers.getSetCookie();
+		expect(cleared).toContainEqual(expect.stringMatching(/^DSR=;/));
+		expect(cleared.join("\n")).not.toContain("TEDIX_DSR=");
+		await expect(owner.readPending()).resolves.not.toBeNull();
+
+		// A request without a form gets one.
+		const unasked = await pendingIntent();
+		const formOpened = await post(
+			unasked.intentId,
+			`DSR=${refresh}`,
+			sessionToken,
+		);
+		expect(formOpened.headers.get("Location")).toContain("/login?intent=");
+		expect(formOpened.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^DSR=;/),
+		);
+
+		// Descope's cookie counts beside the broker's own.
+		const later = await pendingIntent();
+		const laterPage = await authorizeIntent(later.intentId, {
+			Cookie: `DSR=${refresh}`,
+		});
+		expect(laterPage.headers.get("Location")).toContain("/login?intent=");
+		expect(fetchMock).not.toHaveBeenCalled();
+
+		const accepted = await post(
+			intentId,
+			`DSR=${refresh}; ${browser}`,
+			sessionToken,
+		);
+		expect(callbackCode(accepted)).toBeTruthy();
 	});
 
 	it.each(["session", "logout"] as const)(

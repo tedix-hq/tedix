@@ -42,11 +42,14 @@ import {
 	AUTH_SESSION_MAX_AGE_SECONDS,
 	MAX_REFRESH_TOKEN_LENGTH,
 	SESSION_ID_PATTERN,
+	SIGN_IN_BROWSER_COOKIE,
+	SIGN_IN_BROWSER_MAX_AGE_SECONDS,
 	TENANT_ID_PATTERN,
 } from "./session-constants";
 import {
 	BROKER_REFRESH_COOKIE,
 	appendRotatedRefreshCookie,
+	expireProviderCookies,
 	expireRefreshAndSessionCookies,
 } from "./session-cookies";
 
@@ -75,16 +78,19 @@ async function authorizeFailure(
 }
 
 async function authorizeThroughCentralLogin(
+	request: Request,
 	intentOwner: DurableObjectStub<SessionIntentOwner>,
 	intent: SessionBrokerIntent,
 	clearRefresh: boolean,
 	brokerHostname: string,
 	osOrigin?: string,
 ): Promise<Response> {
+	const browser =
+		signInBrowser(request.headers.get("Cookie")) ?? randomReference();
 	if (
 		intent.renewalSubject ||
 		intent.silent ||
-		!(await intentOwner.beginReauthentication())
+		!(await intentOwner.beginReauthentication(await digestReference(browser)))
 	) {
 		return authorizeFailure(
 			intentOwner,
@@ -101,11 +107,28 @@ async function authorizeThroughCentralLogin(
 			osOrigin,
 		}),
 	});
+	headers.append(
+		"Set-Cookie",
+		serializeCookie(SIGN_IN_BROWSER_COOKIE, browser, {
+			httpOnly: true,
+			maxAge: SIGN_IN_BROWSER_MAX_AGE_SECONDS,
+			path: "/",
+			sameSite: "Lax",
+			secure: true,
+		}),
+	);
 	if (clearRefresh) {
 		expireRefreshAndSessionCookies(headers, brokerHostname);
 		expireAuthSessionCookie(headers);
 	}
 	return new Response(null, { status: 302, headers });
+}
+
+function signInBrowser(cookieHeader: string | null): string | undefined {
+	const values = distinctCookieValues(cookieHeader, SIGN_IN_BROWSER_COOKIE);
+	return values.length === 1 && SESSION_ID_PATTERN.test(values[0]!)
+		? values[0]
+		: undefined;
 }
 
 export async function authorize(
@@ -194,11 +217,52 @@ export async function authorize(
 		return unavailableIntentResponse(osOrigin ?? SESSION_BROKER_LOGIN_ORIGIN);
 	}
 	const cookieHeader = request.headers.get("Cookie");
+	// A sign-in form's result counts only from the browser that was sent to that
+	// form. The desktop app's hand-over from the normal browser opens no form.
+	const formBrowser = authenticatedSessionToken
+		? await intentOwner.formBrowser()
+		: null;
+	const desktopHandOver =
+		!formBrowser &&
+		request.headers.get("User-Agent")?.includes("TedixDesktop/");
+	if (authenticatedSessionToken && !desktopHandOver) {
+		const browser = signInBrowser(cookieHeader);
+		if (!formBrowser) {
+			// No form was opened for this request: open one now.
+			const response = await authorizeThroughCentralLogin(
+				request,
+				intentOwner,
+				intent,
+				false,
+				brokerHostname,
+				osOrigin,
+			);
+			expireProviderCookies(response.headers, brokerHostname);
+			return response;
+		}
+		if (!browser || (await digestReference(browser)) !== formBrowser) {
+			// The browser that asked can still finish, and a session this browser
+			// already has stays.
+			const headers = noStoreHeaders({
+				Location: buildSessionBrokerErrorCallbackUrl(
+					intent,
+					"invalid_request",
+					undefined,
+					osOrigin,
+				),
+			});
+			expireProviderCookies(headers, brokerHostname);
+			return new Response(null, { status: 302, headers });
+		}
+	}
 	const brokerRefreshValues = cookieValues(cookieHeader, BROKER_REFRESH_COOKIE);
-	const descopeRefreshValues = cookieValues(
-		cookieHeader,
-		DESCOPE_REFRESH_COOKIE,
-	);
+	// Without a form result, Descope's cookie counts beside the broker's own.
+	const descopeRefreshValues =
+		authenticatedSessionToken ||
+		brokerRefreshValues.length > 0 ||
+		intent.operation === "logout"
+			? cookieValues(cookieHeader, DESCOPE_REFRESH_COOKIE)
+			: [];
 	if (brokerRefreshValues.length > 1 || descopeRefreshValues.length > 1) {
 		console.info(
 			JSON.stringify({
@@ -231,6 +295,7 @@ export async function authorize(
 			}),
 		);
 		return authorizeThroughCentralLogin(
+			request,
 			intentOwner,
 			intent,
 			refreshValues.length > 1,
@@ -396,6 +461,7 @@ export async function authorize(
 				});
 	if (!rotated.ok) {
 		return authorizeThroughCentralLogin(
+			request,
 			intentOwner,
 			intent,
 			rotated.clearRefreshCookie,

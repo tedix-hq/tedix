@@ -23,7 +23,7 @@ vi.mock("@descope/react-sdk/flows", () => ({
 	},
 }));
 
-import { BrokerLoginPage } from "./account-login";
+import { AccountAuthProvider } from "./account-login-primitives";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -48,7 +48,7 @@ afterEach(() => {
 
 it("leaves credential persistence and rotation exclusively to the broker", () => {
 	act(() => {
-		root.render(<BrokerLoginPage brokerPrefix="/auth/session-broker" />);
+		root.render(<AccountAuthProvider>{null}</AccountAuthProvider>);
 	});
 
 	const props = descope.authProviderProps;

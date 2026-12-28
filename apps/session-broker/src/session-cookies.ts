@@ -13,12 +13,28 @@ export function expireRefreshAndSessionCookies(
 	headers: Headers,
 	brokerHostname: string,
 ): void {
-	const domains = [undefined, brokerHostname];
-	for (const name of [
+	expireProviderCookies(headers, brokerHostname);
+	expireCookies(headers, brokerHostname, [BROKER_REFRESH_COOKIE]);
+}
+
+/** Expire what a Descope flow left behind; the broker's own cookie stays. */
+export function expireProviderCookies(
+	headers: Headers,
+	brokerHostname: string,
+): void {
+	expireCookies(headers, brokerHostname, [
 		DESCOPE_REFRESH_COOKIE,
-		BROKER_REFRESH_COOKIE,
 		DESCOPE_SESSION_COOKIE,
-	]) {
+	]);
+}
+
+function expireCookies(
+	headers: Headers,
+	brokerHostname: string,
+	names: string[],
+): void {
+	const domains = [undefined, brokerHostname];
+	for (const name of names) {
 		for (const domain of domains) {
 			headers.append(
 				"Set-Cookie",
