@@ -15,7 +15,9 @@ import { needsYouLabel } from "@/lib/use-needs-you";
 import { useOmitRefused } from "@/lib/use-omit-refused";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { workHref, type NeedsYouType } from "@/lib/work-home-search";
-import { useNeedsYouList } from "./use-needs-you-list";
+import { formatCount } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
+import { needsYouPriority, useNeedsYouList } from "./use-needs-you-list";
 
 const needsYouHref = workHref({ tab: "needs-you" });
 
@@ -28,18 +30,42 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 	};
 
 /** Home and Inbox show pending chat approvals alongside the Work queue. */
-export function NeedsYouCard({ limit }: { limit: number }) {
+export function NeedsYouCard({
+	limit,
+	prioritize = false,
+}: {
+	limit: number;
+	prioritize?: boolean;
+}) {
 	const list = useNeedsYouList();
 	const chatApprovals = useOmitRefused()(
 		useQuery(workspaceChatApprovalsQueryOptions()),
 	);
 	const chats = chatApprovals.data?.chats ?? [];
-	const shown = list.rows.slice(0, limit);
+	const now = new Date(useNow(prioritize && list.rows.length > 0, 60_000));
+	// The queue is newest first. Stable sorting preserves recency within a rank.
+	const ranked = prioritize
+		? list.rows
+				.map((row) => needsYouPriority(row, now))
+				.sort((a, b) => a.rank - b.rank)
+				.slice(0, limit)
+		: null;
+	const shown = ranked
+		? ranked.map(({ row, reason }) => {
+				const count = row.blockedWorkItems?.length ?? 0;
+				const blocks = count
+					? `Blocks ${formatCount(count)} ${count === 1 ? "task" : "tasks"}`
+					: null;
+				return { ...row, detail: [reason, blocks].filter(Boolean).join(" · ") };
+			})
+		: list.rows.slice(0, limit).map((row) => ({ ...row, detail: null }));
+	const first = ranked?.filter((item) => item.priority).length ?? 0;
 	const total = list.total + chats.length;
 	const pending = !list.ready || list.settling || chatApprovals.isPending;
 	const failed = list.failed || list.partial || chatApprovals.isError;
 	const more = list.more || chatApprovals.data?.partial;
 	const rows = [
+		...shown.slice(0, first),
 		...chats.map((chat) => ({
 			key: `chat-approval:${chat.workspaceId}:${chat.conversationId}`,
 			title: chat.title,
@@ -55,7 +81,7 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 			})}`,
 			type: "approvals" as const,
 		})),
-		...shown.map((row) => ({ ...row, detail: null })),
+		...shown.slice(first),
 	];
 	// One kind of request needs no pill on every row; the heading says it.
 	const mixed = new Set(rows.map((row) => row.type)).size > 1;

@@ -138,6 +138,38 @@ async function chooseOption(label: string, name: string) {
 	await act(async () => option.click());
 }
 
+it("promotes a question blocking work before the Home cutoff and keeps Inbox chronological", async () => {
+	client.setDefaultOptions({ queries: { enabled: false } });
+	const requests = Array.from({ length: 6 }, (_, i) => ({
+		request: {
+			id: String(i),
+			kind: "question",
+			subject: `Question ${i}?`,
+			metadata: {},
+			requestedAt: new Date(2020, 0, i + 1).toISOString(),
+			dueAt: i === 0 ? "2020-01-02T00:00:00Z" : null,
+		},
+		blockedWorkItems:
+			i === 0
+				? [
+						{ id: "a", title: "A" },
+						{ id: "b", title: "B" },
+					]
+				: [],
+	}));
+	useDeckCount.mockReturnValue({ ...emptyQueue, requests });
+	const links = () =>
+		Array.from(host.querySelectorAll("li a"), (a) => a.getAttribute("href"));
+	await render(<NeedsYouCard limit={5} prioritize />);
+	expect(links()).toEqual(
+		[0, 5, 4, 3, 2].map((id) => `/work/interactions/${id}`),
+	);
+	expect(host.textContent).toContain("Overdue · Blocks 2 tasks");
+	await render(<NeedsYouCard limit={10} />);
+	expect(links()[0]).toBe("/work/interactions/5");
+	expect(host.textContent).not.toContain("Overdue");
+});
+
 function rowTitles() {
 	return Array.from(
 		host.querySelectorAll("tbody tr"),
