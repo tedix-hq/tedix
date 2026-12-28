@@ -37,7 +37,6 @@ export async function listLearningInteractions(
 		withIssueKey?: boolean;
 		/** Only events on these producer surfaces. */
 		surfaces?: string[];
-		excludeFeedImpressions?: boolean;
 		since?: string;
 		until?: string;
 		limit: number;
@@ -69,14 +68,6 @@ export async function listLearningInteractions(
 		// bound-params: callers pass a fixed list of producer surfaces
 		conditions.push(inArray(learningInteractionEvents.surface, input.surfaces));
 	}
-	if (input.excludeFeedImpressions) {
-		conditions.push(
-			or(
-				ne(learningInteractionEvents.surface, "focus_feed"),
-				ne(learningInteractionEvents.eventKind, "delivered"),
-			)!,
-		);
-	}
 	if (input.since) {
 		conditions.push(gte(learningInteractionEvents.occurredAt, input.since));
 	}
@@ -90,8 +81,7 @@ export async function listLearningInteractions(
 		!input.scopeId &&
 		!input.issueKey &&
 		!input.withIssueKey &&
-		!input.surfaces &&
-		!input.excludeFeedImpressions
+		!input.surfaces
 	) {
 		// Limit each visible scope before merging. A tenant-time walk can read
 		// every other person's private event before finding this person's history.

@@ -22,7 +22,7 @@ export async function listDueSkillSchedules(
 		.limit(Math.min(Math.max(limit, 1), 200));
 }
 
-/** Move a legacy timer to its local slot without inventing a run or erasing its history. */
+/** Move a timer whose slot expired or left its local time, without inventing a run or erasing its history. */
 export async function advanceSkillScheduleToSlot(
 	db: DbClient,
 	schedule: SkillSchedule,

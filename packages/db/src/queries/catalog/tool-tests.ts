@@ -118,44 +118,6 @@ export interface GetToolTestsOptions {
 }
 
 /**
- * Get tool test history for a specific tool
- */
-export async function getToolTests(
-	db: Database,
-	catalogAppId: string,
-	toolName: string,
-	options: GetToolTestsOptions = {},
-): Promise<CatalogToolTest[]> {
-	const { limit = 100, offset = 0, testType, successOnly, days } = options;
-
-	const conditions = [
-		eq(appCatalogToolTests.catalogAppId, catalogAppId),
-		eq(appCatalogToolTests.toolName, toolName),
-	];
-
-	if (testType) {
-		conditions.push(eq(appCatalogToolTests.testType, testType));
-	}
-
-	if (successOnly) {
-		conditions.push(eq(appCatalogToolTests.success, true));
-	}
-
-	if (days) {
-		const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-		conditions.push(gte(appCatalogToolTests.testedAt, cutoff.toISOString()));
-	}
-
-	return db
-		.select()
-		.from(appCatalogToolTests)
-		.where(and(...conditions))
-		.orderBy(desc(appCatalogToolTests.testedAt))
-		.limit(limit)
-		.offset(offset);
-}
-
-/**
  * Update aggregated test metrics on the tool record
  * Call this after inserting a test to keep metrics current
  */

@@ -1,10 +1,5 @@
 import { eq, type SQL, sql } from "drizzle-orm";
-import * as z from "zod";
-import type { DbClient } from "../../client";
 import { skillRuns } from "../../schema-pg/core";
-import { SKILL_RUN_STATUSES } from "../../schema/cognitive";
-
-export const SkillRunStatusSchema = z.enum(SKILL_RUN_STATUSES);
 
 const normalizedError = sql`translate(${skillRuns.error}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 export const skillRunAdmissionError = sql`(

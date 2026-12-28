@@ -8,14 +8,6 @@ import {
 	workspaceOutputIndex,
 } from "../../schema-pg/core";
 
-export async function emptyAutoCreatedProjects(
-	db: DbQueryClient,
-	orgId: string,
-	now: string,
-) {
-	return buildEmptyAutoCreatedProjectsStatement(db, orgId, now);
-}
-
 export function buildEmptyAutoCreatedProjectsStatement(
 	db: DbQueryClient,
 	orgId: string,
@@ -37,14 +29,6 @@ export function buildEmptyAutoCreatedProjectsStatement(
 			),
 		)
 		.limit(100);
-}
-
-export async function emptyAutoCreatedWorkspaces(
-	db: DbQueryClient,
-	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
-	now: string,
-) {
-	return buildEmptyAutoCreatedWorkspacesStatement(db, owner, now);
 }
 
 export function buildEmptyAutoCreatedWorkspacesStatement(

@@ -6,7 +6,6 @@ import type { NewTediCallCost } from "../schema/tedi-usage";
 import {
 	createPinnedSkillRun,
 	createPinnedSkillRunWithinCap,
-	createSkillRun,
 } from "./skill-runs/create";
 import {
 	getLatestReportedSkillRun,
@@ -633,7 +632,7 @@ it("preserves an admitted personal source envelope through canonical Postgres qu
 			},
 		],
 	};
-	await createSkillRun(db, {
+	await db.insert(skillRuns).values({
 		id,
 		organizationId: "org-1",
 		skillId: id,

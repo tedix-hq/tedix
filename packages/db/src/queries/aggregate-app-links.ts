@@ -2,10 +2,10 @@
  * Identity rules for `mcpConfig.aggregateApps` links.
  *
  * An aggregate entry links one app to another. The stable link is the target
- * app's id (`appId`); `slug` is a display name that may be renamed. Entries
- * written before ids were stored carry only a slug, so matching prefers the id
- * when both sides have one and falls back to the slug otherwise. Writers always
- * store both.
+ * app's id (`appId`); `slug` is a display name that may be renamed. A CMS
+ * authoring app registered while the platform CMS app is absent stores only the
+ * slug, so matching prefers the id when both sides have one and falls back to
+ * the slug otherwise.
  */
 
 import { or, type SQL, sql } from "drizzle-orm";

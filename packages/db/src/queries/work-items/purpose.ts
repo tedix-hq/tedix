@@ -16,7 +16,6 @@ import {
 export {
 	acceptanceRenewedPurposeExpiry,
 	activePurposeContext,
-	DEFAULT_PURPOSE_EXCEPTION_TTL_MS,
 	hasActivePurposeContext,
 	purposeBoundingParent,
 	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,
@@ -117,21 +116,6 @@ export async function resolveWorkItemPurpose(
 		purposeExceptionExpiresAt?: string | null;
 		parent?: PurposeParent | null;
 		project?: { key?: string; objectiveId: string | null } | null;
-		/**
-		 * Accept an already-stored expiry that has lapsed, instead of re-asserting
-		 * it. Set ONLY when the caller supplied no purpose field and the value is
-		 * therefore the row's own, carried forward unchanged.
-		 *
-		 * Freshness is an assertion about work someone is presenting for admission NOW.
-		 * Re-judging a value the caller never touched turns every later edit into a
-		 * purpose renewal, and combined with the children-immutability rule it made
-		 * a parent with a lapsed window permanently uneditable — not even
-		 * `projectId` could be set on it (4 rows stranded during the org-wide
-		 * project backfill: 924d699c, 219e0688, cdd862b0, 6863dd81). A lapsed
-		 * window still keeps the item out of the admission queue because
-		 * `activePurposeContext` is the purpose eligibility predicate.
-		 */
-		allowStoredExpiry?: boolean;
 	},
 ): Promise<{
 	objectiveId: string | null;
@@ -240,12 +224,8 @@ export async function resolveWorkItemPurpose(
 	}
 	const nowMs = Date.parse(params.now);
 	const expiryMs = Date.parse(purposeExceptionExpiresAt);
-	// A malformed value is always rejected; only the WINDOW bounds are waived for
-	// a carried-forward expiry, because those bounds judge a fresh assertion.
 	const boundsViolated =
-		!params.allowStoredExpiry &&
-		(expiryMs <= nowMs ||
-			expiryMs > nowMs + WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS);
+		expiryMs <= nowMs || expiryMs > nowMs + WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS;
 	if (!Number.isFinite(nowMs) || !Number.isFinite(expiryMs) || boundsViolated) {
 		throw new WorkItemPurposeError(
 			"exception_invalid",

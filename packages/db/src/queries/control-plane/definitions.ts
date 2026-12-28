@@ -20,11 +20,6 @@ import {
 	normalizeSlug,
 	visibleDefinitionHead,
 } from "./definition-helpers";
-import {
-	publishPolicyPackRevision,
-	publishRuntimeProfileRevision,
-	publishWorkspaceTemplateSetRevision,
-} from "./revisions";
 import { invalidateSystemPolicySnapshot } from "./system-policy";
 
 export async function listRuntimeProfiles(
@@ -237,42 +232,6 @@ export async function createWorkspaceTemplateSet(
 	if (!created)
 		throw new Error(`Failed to create workspace template set: ${id}`);
 	return created;
-}
-
-export async function deleteRuntimeProfile(
-	db: DbClient,
-	id: string,
-): Promise<boolean> {
-	const published = await publishRuntimeProfileRevision(db, {
-		revisionId: id,
-		status: "archived",
-		changeSummary: "Archived definition",
-	});
-	return published.ok;
-}
-
-export async function deletePolicyPack(
-	db: DbClient,
-	id: string,
-): Promise<boolean> {
-	const published = await publishPolicyPackRevision(db, {
-		revisionId: id,
-		status: "archived",
-		changeSummary: "Archived definition",
-	});
-	return published.ok;
-}
-
-export async function deleteWorkspaceTemplateSet(
-	db: DbClient,
-	id: string,
-): Promise<boolean> {
-	const published = await publishWorkspaceTemplateSetRevision(db, {
-		revisionId: id,
-		status: "archived",
-		changeSummary: "Archived definition",
-	});
-	return published.ok;
 }
 
 export interface EffectiveActiveAppConfig {

@@ -13,14 +13,9 @@ import type {
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { pgTextArray } from "../../core-store/pg-sql";
-import type { CatalogToolSource } from "../../schema/catalog";
 import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";
 import { appCatalog, appCatalogMcpTools } from "../../schema-pg/core";
-import {
-	catalogToolSourcePolicy as getSchemaPolicy,
-	fallbackCatalogSchemaSource as getFallbackSchemaSource,
-} from "./catalog-tool-schema-policy";
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,
@@ -34,19 +29,6 @@ import {
 	withUpstreamAnnotationsMeta,
 } from "./tool-metadata";
 import type { ToolDriftReportItem } from "./drift-reports";
-
-// Keep the existing catalog-tool-sync entry points for callers of this subpath.
-export function catalogToolSourcePolicy(
-	app: Parameters<typeof getSchemaPolicy>[0],
-) {
-	return getSchemaPolicy(app);
-}
-
-export function fallbackCatalogSchemaSource(
-	toolSource: CatalogToolSource,
-): ToolSchemaSource {
-	return getFallbackSchemaSource(toolSource);
-}
 
 interface CatalogMcpToolSyncInput {
 	name: string;

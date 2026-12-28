@@ -24,10 +24,6 @@ import { findWorkspaceOutputResource } from "../../services/workspace-resource-s
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
 import {
-	type CreateSkillRunArgs,
-	createSkillRun,
-} from "@tedix/db/queries/skill-runs/create";
-import {
 	afterEach,
 	beforeEach,
 	describe,
@@ -235,7 +231,7 @@ describe("outputs", () => {
 			"INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('shop-readiness','org-1',$1,'Shop readiness','Test workflow')",
 			[tediId],
 		);
-		await createSkillRun(db, {
+		await db.insert(skillRuns).values({
 			id: runId,
 			organizationId: "org-1",
 			skillId: "shop-readiness",
@@ -358,7 +354,7 @@ describe("outputs", () => {
  INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','Producer','producer');
  INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('skill-1','org-1','tedi-1','Producer','Test workflow');
  `);
-		await createSkillRun(c.env.db, {
+		await c.env.db.insert(skillRuns).values({
 			id: runId,
 			organizationId: "org-1",
 			skillId: "skill-1",
@@ -366,7 +362,7 @@ describe("outputs", () => {
 			workflowInstanceId: `wf-${runId}`,
 			skillRevision: 1,
 			runtimeEnvironment: c.env
-				.ENVIRONMENT as CreateSkillRunArgs["runtimeEnvironment"],
+				.ENVIRONMENT as (typeof skillRuns.$inferInsert)["runtimeEnvironment"],
 			status: "running",
 		});
 	}

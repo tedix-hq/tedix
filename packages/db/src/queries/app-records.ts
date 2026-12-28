@@ -3,7 +3,7 @@
 import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { pgTextArray } from "../core-store/pg-sql";
 import { getInstallationTrustPolicy } from "./installation-trust";
-import { and, desc, eq, exists, or, sql } from "drizzle-orm";
+import { and, eq, exists, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { AppMetadata, NewApp } from "../schema/apps";
 import { apps, appTools, providerInstallations } from "../schema-pg/core";
@@ -300,25 +300,6 @@ export async function getAppByDomain(db: DbClient, domain: string) {
 	});
 }
 
-/**
- * List all apps with pagination
- */
-export async function listApps(
-	db: DbClient,
-	opts?: { limit?: number; offset?: number },
-) {
-	return db
-		.select()
-		.from(apps)
-		.orderBy(desc(apps.createdAt))
-		.limit(opts?.limit ?? 50)
-		.offset(opts?.offset ?? 0);
-}
-
-/**
- * List apps by visibility
- * Used by TedixMcpAgent to get public apps for cross-app search
- */
 /**
  * Create a new app
  */

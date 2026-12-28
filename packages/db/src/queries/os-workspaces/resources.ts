@@ -599,16 +599,3 @@ export async function projectOsWorkspaceResource(
 		.values(row)
 		.onConflictDoUpdate({ target: osWorkspaceResources.id, set: row });
 }
-
-/** A confirmed upload or replayed Blueprint retains the original resource row. */
-export async function ensureOsWorkspaceResource(
-	db: DbQueryClient,
-	resource: NewOsWorkspaceResourceRow,
-) {
-	await db.insert(osWorkspaceResources).values(resource).onConflictDoNothing();
-	return getOsWorkspaceResource(db, {
-		organizationId: resource.organizationId,
-		workspaceId: resource.workspaceId,
-		resourceId: resource.id,
-	});
-}

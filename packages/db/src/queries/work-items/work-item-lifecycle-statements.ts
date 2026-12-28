@@ -39,7 +39,6 @@ export function lifecycleEventInsert(
 		expectedVersion: number;
 		specificationUpdateId?: string;
 		proposalDecisionId?: string;
-		requiresPreviousWrite?: boolean;
 		after?: SQL;
 		eventId?: string;
 		eventType: string;
@@ -86,7 +85,6 @@ export function lifecycleEventInsert(
 					eq(storeWorkItems.id, params.workItemId),
 					eq(storeWorkItems.disposition, params.disposition),
 					eq(storeWorkItems.version, params.expectedVersion),
-					params.requiresPreviousWrite ? sql`changes() = 1` : undefined,
 					params.after,
 					params.proposalDecisionId === undefined
 						? undefined

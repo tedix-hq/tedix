@@ -3,8 +3,8 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { recordAgentSessionRequests } from "./agent-session-requests";
 import { getAgentSessionRequest } from "./agent-session-turn-reads";
 import {
-	emptyAutoCreatedProjects,
-	emptyAutoCreatedWorkspaces,
+	buildEmptyAutoCreatedProjectsStatement,
+	buildEmptyAutoCreatedWorkspacesStatement,
 } from "./request-filings/cleanup";
 import {
 	listRequestFilings,
@@ -179,14 +179,14 @@ it("shares only explicitly chosen correction examples inside the same organizati
 it("lists empty auto-created containers only after 14 days and preserves populated ones", async () => {
 	const { db, row, project } = await fixture();
 	expect(
-		await emptyAutoCreatedProjects(
+		await buildEmptyAutoCreatedProjectsStatement(
 			db,
 			owner.organizationId,
 			"2026-10-23T10:00:00.000Z",
 		),
 	).toEqual([]);
 	expect(
-		await emptyAutoCreatedProjects(
+		await buildEmptyAutoCreatedProjectsStatement(
 			db,
 			owner.organizationId,
 			"2026-10-24T10:00:00.000Z",
@@ -194,7 +194,11 @@ it("lists empty auto-created containers only after 14 days and preserves populat
 	).toEqual([{ id: project.id, name: project.name }]);
 	const workspaceId = await seedFilingWorkspace(db, project);
 	expect(
-		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
+		await buildEmptyAutoCreatedWorkspacesStatement(
+			db,
+			owner,
+			"2026-10-24T10:00:00.000Z",
+		),
 	).toEqual([{ id: workspaceId, name: project.name }]);
 	await recordRequestFiling(db, {
 		...owner,
@@ -206,14 +210,18 @@ it("lists empty auto-created containers only after 14 days and preserves populat
 		now,
 	});
 	expect(
-		await emptyAutoCreatedProjects(
+		await buildEmptyAutoCreatedProjectsStatement(
 			db,
 			owner.organizationId,
 			"2026-10-24T10:00:00.000Z",
 		),
 	).toEqual([]);
 	expect(
-		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
+		await buildEmptyAutoCreatedWorkspacesStatement(
+			db,
+			owner,
+			"2026-10-24T10:00:00.000Z",
+		),
 	).toEqual([]);
 });
 
@@ -241,7 +249,11 @@ it("preserves a workspace with only an archived, non-current output revision of 
 	};
 	await db.insert(workspaceOutputIndex).values(output);
 	expect(
-		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
+		await buildEmptyAutoCreatedWorkspacesStatement(
+			db,
+			owner,
+			"2026-10-24T10:00:00.000Z",
+		),
 	).toEqual([{ id: workspaceId, name: project.name }]);
 	await db.insert(workspaceOutputIndex).values({
 		...output,
@@ -252,6 +264,10 @@ it("preserves a workspace with only an archived, non-current output revision of 
 		status: "archived",
 	});
 	expect(
-		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
+		await buildEmptyAutoCreatedWorkspacesStatement(
+			db,
+			owner,
+			"2026-10-24T10:00:00.000Z",
+		),
 	).toEqual([]);
 });

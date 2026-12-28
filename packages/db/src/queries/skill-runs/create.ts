@@ -26,8 +26,6 @@ import {
 	type SkillRunRuntimeEnvironment,
 } from "./shared";
 
-type SkillRun = typeof skillRuns.$inferSelect;
-
 export interface CreatePinnedSkillRunParams {
 	runId: string;
 	skillId: string;
@@ -265,49 +263,4 @@ export async function listOpenSkillRunsForSkill(
 		.where(openSkillRunCondition(input))
 		.orderBy(desc(skillRuns.startedAt))
 		.limit(boundedRunLimit(input.limit, 20));
-}
-
-export interface CreateSkillRunArgs {
-	id?: string;
-	organizationId: string;
-	skillId: string;
-	tediId: string;
-	workflowInstanceId: string;
-	skillRevision: number;
-	executionEpoch?: number;
-	runtimeEnvironment: "development" | "staging" | "production";
-	status?: SkillRun["status"];
-	params?: Record<string, JsonValue> | null;
-	capabilityManifest?: Record<string, JsonValue> | null;
-	resourceAccessEnvelope?: OsDerivedAccessEnvelope | null;
-	createdBy?: string | null;
-	workItemId?: string | null;
-}
-
-export async function createSkillRun(
-	db: DbClient,
-	args: CreateSkillRunArgs,
-): Promise<SkillRun> {
-	const id = args.id ?? crypto.randomUUID();
-	const [created] = await db
-		.insert(skillRuns)
-		.values({
-			id,
-			organizationId: args.organizationId,
-			skillId: args.skillId,
-			tediId: args.tediId,
-			workflowInstanceId: args.workflowInstanceId,
-			skillRevision: args.skillRevision,
-			executionEpoch: args.executionEpoch ?? 0,
-			runtimeEnvironment: args.runtimeEnvironment,
-			status: args.status ?? "queued",
-			params: args.params ?? null,
-			capabilityManifest: args.capabilityManifest ?? null,
-			resourceAccessEnvelope: args.resourceAccessEnvelope ?? null,
-			createdBy: args.createdBy ?? null,
-			workItemId: args.workItemId ?? null,
-		})
-		.returning();
-	if (!created) throw new Error(`Failed to create skill run: ${id}`);
-	return created;
 }

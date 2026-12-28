@@ -78,21 +78,6 @@ export async function getEnabledAdapters(
 		);
 }
 
-/**
- * Get the primary (highest priority enabled) adapter for an app
- * Used when adapterScope is "primary" for a tool
- *
- * @param db - Database client
- * @param appId - App ID
- */
-export async function getPrimaryAdapter(
-	db: DbClient,
-	appId: string,
-): Promise<AppAdapter | undefined> {
-	const adapters = await getEnabledAdapters(db, appId);
-	return adapters[0]; // First is highest priority
-}
-
 // ============================================================================
 // Write Operations
 // ============================================================================

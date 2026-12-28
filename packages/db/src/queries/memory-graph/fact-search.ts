@@ -54,7 +54,6 @@ export interface FactSearchParams extends TenantScope {
 	factType?: MemoryFactType;
 	minConfidence?: number;
 	includeArchived?: boolean;
-	includeInvalidated?: boolean;
 	includeGraphAnchors?: boolean;
 	limit?: number;
 	offset?: number;
@@ -92,10 +91,8 @@ export async function searchFacts(
 	if (!params.includeArchived) {
 		conditions.push(isNull(memoryFacts.archivedAt));
 	}
-	// By default, exclude invalidated facts (validTo IS NOT NULL)
-	if (!params.includeInvalidated) {
-		conditions.push(sql`${memoryFacts.validTo} IS NULL`);
-	}
+	// Invalidated facts have a validTo.
+	conditions.push(sql`${memoryFacts.validTo} IS NULL`);
 	if (!params.includeGraphAnchors) {
 		conditions.push(
 			not(eq(memoryFacts.memoryScope, "graph"))!,
@@ -240,9 +237,7 @@ export async function searchFactsWithVisibility(
 	if (!params.includeArchived) {
 		conditions.push(isNull(memoryFacts.archivedAt));
 	}
-	if (!params.includeInvalidated) {
-		conditions.push(sql`${memoryFacts.validTo} IS NULL`);
-	}
+	conditions.push(sql`${memoryFacts.validTo} IS NULL`);
 	if (!params.includeGraphAnchors) {
 		conditions.push(
 			not(eq(memoryFacts.memoryScope, "graph"))!,

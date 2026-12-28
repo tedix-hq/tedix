@@ -2,11 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { withD1Ledger } from "../../d1-ledger";
-import {
-	createPolicyPack,
-	deletePolicyPack,
-	getRuntimeProfileById,
-} from "./definitions";
+import { createPolicyPack, getRuntimeProfileById } from "./definitions";
 import {
 	publishPolicyPackRevision,
 	publishRuntimeProfileRevision,
@@ -69,7 +65,12 @@ describe("immutable control-plane revisions", () => {
 				version: 3,
 				definition: { marker: "second" },
 			});
-			expect(await deletePolicyPack(db, published.revision.id)).toBe(true);
+			const archived = await publishPolicyPackRevision(db, {
+				revisionId: published.revision.id,
+				status: "archived",
+				changeSummary: "Archived definition",
+			});
+			expect(archived.ok).toBe(true);
 			expect(await read()).toBeNull();
 		});
 	});

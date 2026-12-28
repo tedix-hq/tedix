@@ -244,18 +244,6 @@ describe("canonical Work Item purpose", () => {
 		},
 	);
 
-	it("allows a stored lapsed expiry only for a non-purpose update", async () => {
-		const { db } = await fixture();
-		expect(
-			await resolveWorkItemPurpose(db, {
-				...REQUEST,
-				workClass: "maintenance",
-				purposeExceptionExpiresAt: LAPSED,
-				allowStoredExpiry: true,
-			}),
-		).toMatchObject({ purposeExceptionExpiresAt: LAPSED });
-	});
-
 	it("prevents a child exception from outliving its parent", async () => {
 		const { db } = await fixture();
 		await expect(
