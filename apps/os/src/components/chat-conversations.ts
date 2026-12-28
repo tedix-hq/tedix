@@ -3,6 +3,7 @@ import type {
 	HomeMessage,
 	ListHomeConversationsInput,
 } from "@tedix/api-contract/schemas/kernel-conversations";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import {
 	conversationMarkdownFilename,
@@ -14,7 +15,7 @@ import { pollingBackoff } from "@/lib/polling-backoff";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 
 /** The org's durable operator thread — implicit, undeletable (contract §6). */
-export const MAIN_HOME_CONVERSATION_ID = "home:main";
+const MAIN_HOME_CONVERSATION_ID = "home:main";
 
 export const CONVERSATION_TITLE_FALLBACK = "New chat";
 
@@ -43,32 +44,13 @@ export function conversationActivityAt(conversation: HomeConversation): string {
 	);
 }
 
-/**
- * Which overflow actions a conversation offers. `home:main` cannot be deleted
- * (the API refuses with BAD_REQUEST), so its menu hides Delete entirely.
- */
-export function conversationMenuActions(conversation: HomeConversation): {
-	rename: true;
-	pin: "pin" | "unpin";
-	archive: "archive" | "restore" | null;
-	delete: boolean;
-} {
-	return {
-		rename: true,
-		pin: isPinned(conversation) ? "unpin" : "pin",
-		archive:
-			conversation.id === MAIN_HOME_CONVERSATION_ID
-				? null
-				: conversation.status === "archived"
-					? "restore"
-					: "archive",
-		delete: conversation.id !== MAIN_HOME_CONVERSATION_ID,
-	};
-}
+/** The main Home chat can be neither archived nor deleted; the API refuses. */
+export const isFixedConversation = (id: string) =>
+	id === MAIN_HOME_CONVERSATION_ID;
 
 const EXPORT_PAGE_LIMIT = 40;
 const EXPORT_PAGE_SIZE = 500;
-export const CONVERSATION_EXPORT_TRUNCATION_NOTE = `Transcript truncated after ${formatNumber(EXPORT_PAGE_LIMIT * EXPORT_PAGE_SIZE, undefined, "en-US")} messages`;
+const CONVERSATION_EXPORT_TRUNCATION_NOTE = `Transcript truncated after ${formatNumber(EXPORT_PAGE_LIMIT * EXPORT_PAGE_SIZE, undefined, "en-US")} messages`;
 
 /** Downloads a Markdown transcript and reports whether more messages remained. */
 export async function downloadConversationMarkdown(
@@ -97,6 +79,19 @@ export async function downloadConversationMarkdown(
 		),
 	);
 	return truncated;
+}
+
+/** The same, and says when the file is incomplete or could not be made. */
+export function saveConversationMarkdown(
+	conversationId: string,
+	title: string,
+) {
+	void downloadConversationMarkdown(conversationId, title).then(
+		(truncated) => {
+			if (truncated) toast.warning(CONVERSATION_EXPORT_TRUNCATION_NOTE);
+		},
+		() => toast.error("Could not download the chat. Try again."),
+	);
 }
 
 const CONVERSATIONS_PAGE_LIMIT = 50;

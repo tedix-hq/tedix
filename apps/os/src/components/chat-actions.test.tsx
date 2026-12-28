@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { useBulkChatActions } from "./chat-bulk-actions";
+import { useChatActions } from "./chat-actions";
 
 const deleteSideChats = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/components/use-side-chats-to-delete", () => ({
@@ -26,19 +26,16 @@ it("deletes the selected chats, but never one whose reply is running", async () 
 	const chat = (id: string, running = false) => ({
 		id,
 		fullId: id,
+		title: id,
 		archived: false,
 		running,
 	});
 	function Menu() {
-		const { actions, dialogs } = useBulkChatActions({
+		const { actions, dialogs } = useChatActions({
 			run,
 			onDone,
-			deleteNote: "",
 		});
-		const menu = actions(
-			[chat("parent"), chat("busy", true), chat("side")],
-			() => {},
-		);
+		const menu = actions([chat("parent"), chat("busy", true), chat("side")]);
 		return (
 			<>
 				<button
@@ -67,7 +64,9 @@ it("deletes the selected chats, but never one whose reply is running", async () 
 	await act(async () => confirm.click());
 	expect(run.mock.calls).toEqual([["parent", { type: "delete" }]]);
 	expect(deleteSideChats.mock.calls).toEqual([["parent"]]);
-	expect(onDone).toHaveBeenCalledWith(["parent", "side"], "delete");
+	expect(onDone).toHaveBeenCalledWith(["parent", "side"], {
+		type: "delete",
+	});
 	act(() => root.unmount());
 	host.remove();
 });

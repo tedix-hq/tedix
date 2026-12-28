@@ -17,7 +17,6 @@ import { Text } from "@/components/kumo/text";
 import { SidebarLoading } from "@/components/kumo/sidebar";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { conversationMenuActions } from "@/components/chat-conversations";
 import { dropFilesOnChat } from "@/lib/chat-dropped-files";
 import {
 	parseTediChatConversationId,
@@ -97,7 +96,6 @@ export function ChatSidebar({
 		normalizedSearch,
 		activeAutomatedId: list.activeAutomated?.id,
 		extras: list.extras,
-		now: list.now,
 	});
 	const topics = useChatTopics(topicId, personalWorkspace);
 	const rows = list
@@ -188,17 +186,7 @@ export function ChatSidebar({
 				onSelect(conversationId);
 			}}
 			selectionActions={(ids, clear) =>
-				actions.bulkActions(
-					list.conversationsById(ids).map((conversation) => ({
-						id: conversation.id,
-						fullId: conversation.id,
-						state: list.extras.get(conversation.id),
-						archived: conversation.status === "archived",
-						fixed: !conversationMenuActions(conversation).delete,
-						running: list.extras.get(conversation.id)?.running === true,
-					})),
-					clear,
-				)
+				actions.selectionActions(list.conversationsById(ids), clear)
 			}
 			rows={rows}
 			groups={groupedRows}

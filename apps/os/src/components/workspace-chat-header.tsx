@@ -1,12 +1,10 @@
 import {
 	ArrowLeft,
 	ArrowSquareOut,
+	ArrowsLeftRight,
 	ChatCircleDots,
-	DotsThree,
 	DownloadSimple,
 	ShareNetwork,
-	Sparkle,
-	Trash,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import {
@@ -23,24 +21,20 @@ import type {
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { ChatActionsMenu } from "./chat-actions-menu";
-import { useRegenerateTitle } from "./chat-sidebar-mutations";
+import { useChatActions } from "./chat-actions";
 import { ChatFindButton } from "./chat-find";
 import { ChatSidebarToggle } from "./chat-sidebar-toggle";
 import { Button } from "./kumo/button";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "./kumo/dropdown-menu";
-
+	ChatActionItems,
+	type ConversationAction,
+} from "./conversation-list-row";
+import { ConversationTitle } from "./conversation-rename-field";
 import { UnreadBadge } from "./unread-badge";
 import { useQueryClient } from "@tanstack/react-query";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { osQuery } from "@/lib/os-query-options";
-import { offerUndo } from "@/lib/undo-toast";
-import { ConversationTitle } from "./workspace-chat-conversations";
+import { TITLE_LIMIT } from "./workspace-chat-conversations";
 import { ConnectionChip } from "./workspace-chat-meta";
 
 export function WorkspaceChatHeader({
@@ -59,7 +53,7 @@ export function WorkspaceChatHeader({
 	onOpenList,
 	onOpenSideChat,
 	onMove,
-	onDelete,
+	running,
 	onShare,
 }: {
 	workspaceId: string;
@@ -77,20 +71,99 @@ export function WorkspaceChatHeader({
 	onOpenList: () => void;
 	onOpenSideChat?: () => void;
 	onMove: () => void;
-	onDelete: () => void;
+	running: boolean;
 	/** Absent where this chat cannot be shared with a guest. */
 	onShare?: () => void;
 }) {
 	const queryClient = useQueryClient();
-	const newTitle = useRegenerateTitle(() =>
-		queryClient.invalidateQueries({
-			queryKey: osQuery.workspaceUnread.recentChats.key(),
-		}),
-	);
-	const regenerateTitle = () => {
-		if (conversationId && !newTitle.isPending)
-			newTitle.mutate(tediChatConversationId(workspaceId, conversationId));
-	};
+	const chatActions = useChatActions({
+		shared: true,
+		run: (id, change) => {
+			if (change.type === "archive")
+				changeConversation?.({
+					type: "archive_conversation",
+					conversationId: id,
+					archived: change.archived,
+				});
+			else if (change.type === "delete")
+				changeConversation?.({
+					type: "delete_conversation",
+					conversationId: id,
+				});
+		},
+		onNewTitle: () =>
+			void queryClient.invalidateQueries({
+				queryKey: osQuery.workspaceUnread.recentChats.key(),
+			}),
+	});
+	const actions: ConversationAction[] = conversationId
+		? [
+				...(onOpenSideChat
+					? [
+							{
+								label: "Side chat",
+								icon: <ChatCircleDots aria-hidden />,
+								onSelect: onOpenSideChat,
+							},
+						]
+					: []),
+				...(onShare
+					? [
+							{
+								label: "Share with guest…",
+								icon: <ShareNetwork aria-hidden />,
+								onSelect: onShare,
+							},
+						]
+					: []),
+				...(canPopOutChat()
+					? [
+							{
+								label: "Pop out into window",
+								icon: <ArrowSquareOut aria-hidden />,
+								onSelect: () => popOutChat(workspaceId, conversationId),
+							},
+						]
+					: []),
+				...(!catchingUp && state.turns.length
+					? [
+							{
+								label: "Download loaded messages (.md)",
+								icon: <DownloadSimple aria-hidden />,
+								onSelect: () =>
+									downloadLoadedMessages(
+										title ?? "Chat",
+										state.turns,
+										state.hasEarlier,
+									),
+							},
+						]
+					: []),
+				...(changeConversation
+					? chatActions.actions(
+							[
+								{
+									id: conversationId,
+									fullId: tediChatConversationId(workspaceId, conversationId),
+									title: title ?? "Chat",
+									archived: !!currentConversation?.archivedAt,
+									running,
+								},
+							],
+							{
+								extra: [
+									{
+										label: "Move to…",
+										icon: <ArrowsLeftRight aria-hidden />,
+										disabled: running,
+										onSelect: onMove,
+									},
+								],
+							},
+						)
+					: []),
+			]
+		: [];
 	return (
 		<div
 			className={
@@ -101,9 +174,7 @@ export function WorkspaceChatHeader({
 			data-embedded={embedded || undefined}
 		>
 			{embedded ? (
-				<>
-					<ChatSidebarToggle onClick={onOpenList} />
-				</>
+				<ChatSidebarToggle onClick={onOpenList} />
 			) : (
 				<Button
 					aria-label="All chats"
@@ -118,6 +189,7 @@ export function WorkspaceChatHeader({
 			<ConversationTitle
 				key={conversationId ?? "new"}
 				fallback={conversationId ? "Chat" : "New chat"}
+				maxLength={TITLE_LIMIT}
 				onRename={
 					conversationId && changeConversation
 						? (next) =>
@@ -133,136 +205,15 @@ export function WorkspaceChatHeader({
 			<div className="workspace-chat-header-actions">
 				<ConnectionChip client={client} connection={connection} />
 				{brief}
-				{embedded ? (
-					<>
-						{conversationId ? <ChatFindButton /> : null}
-						<ChatActionsMenu showDetails={!!conversationId}>
-							{conversationId && !catchingUp && state.turns.length ? (
-								<DropdownMenuItem
-									onClick={() =>
-										downloadLoadedMessages(
-											title ?? "Chat",
-											state.turns,
-											state.hasEarlier,
-										)
-									}
-								>
-									<DownloadSimple aria-hidden />
-									Download loaded messages (.md)
-								</DropdownMenuItem>
-							) : null}
-							{conversationId ? (
-								<ChatWindowItems
-									workspaceId={workspaceId}
-									conversationId={conversationId}
-									onShare={onShare}
-								/>
-							) : null}
-							{conversationId && changeConversation ? (
-								<DropdownMenuItem onClick={regenerateTitle}>
-									<Sparkle aria-hidden />
-									Regenerate title
-								</DropdownMenuItem>
-							) : null}
-							{conversationId && changeConversation ? (
-								<DropdownMenuItem variant="destructive" onClick={onDelete}>
-									<Trash aria-hidden />
-									Delete chat
-								</DropdownMenuItem>
-							) : null}
-						</ChatActionsMenu>
-					</>
-				) : conversationId && changeConversation ? (
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button
-									aria-label="Chat actions"
-									size="icon-sm"
-									variant="ghost"
-								>
-									<DotsThree aria-hidden />
-								</Button>
-							}
-						/>
-						<DropdownMenuContent>
-							{onOpenSideChat ? (
-								<>
-									<DropdownMenuItem onClick={onOpenSideChat}>
-										<ChatCircleDots aria-hidden />
-										Side chat
-									</DropdownMenuItem>
-									<DropdownMenuSeparator />
-								</>
-							) : null}
-							<ChatWindowItems
-								workspaceId={workspaceId}
-								conversationId={conversationId}
-								onShare={onShare}
-							/>
-							<DropdownMenuItem onClick={regenerateTitle}>
-								<Sparkle aria-hidden />
-								Regenerate title
-							</DropdownMenuItem>
-							<DropdownMenuItem onClick={onMove}>Move to…</DropdownMenuItem>
-							{currentConversation ? (
-								<DropdownMenuItem
-									onClick={() => {
-										const archived = !currentConversation.archivedAt;
-										const set = (next: boolean) =>
-											changeConversation({
-												type: "archive_conversation",
-												conversationId,
-												archived: next,
-											});
-										set(archived);
-										if (archived) offerUndo("Chat archived", () => set(false));
-									}}
-								>
-									{currentConversation.archivedAt
-										? "Restore chat"
-										: "Archive chat"}
-								</DropdownMenuItem>
-							) : null}
-							<DropdownMenuItem variant="destructive" onClick={onDelete}>
-								<Trash aria-hidden />
-								Delete chat
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
+				{embedded && conversationId ? <ChatFindButton /> : null}
+				{embedded || actions.length ? (
+					<ChatActionsMenu showDetails={embedded && !!conversationId}>
+						{actions.length ? <ChatActionItems actions={actions} /> : null}
+					</ChatActionsMenu>
 				) : null}
 			</div>
+			{chatActions.dialogs}
 		</div>
-	);
-}
-
-/** Share with a guest, and in the desktop app, open the chat in a window. */
-function ChatWindowItems({
-	workspaceId,
-	conversationId,
-	onShare,
-}: {
-	workspaceId: string;
-	conversationId: string;
-	onShare?: () => void;
-}) {
-	return (
-		<>
-			{onShare ? (
-				<DropdownMenuItem onClick={onShare}>
-					<ShareNetwork aria-hidden />
-					Share with guest…
-				</DropdownMenuItem>
-			) : null}
-			{canPopOutChat() ? (
-				<DropdownMenuItem
-					onClick={() => popOutChat(workspaceId, conversationId)}
-				>
-					<ArrowSquareOut aria-hidden />
-					Pop out into window
-				</DropdownMenuItem>
-			) : null}
-		</>
 	);
 }
 

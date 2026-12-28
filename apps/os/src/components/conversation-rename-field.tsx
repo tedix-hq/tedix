@@ -1,5 +1,13 @@
+import "./workspace-chat-conversations.css";
 import { type FormEvent, useState } from "react";
+import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Text } from "@/components/kumo/text";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/kumo/tooltip";
 
 /** A name field that saves on Enter or when focus leaves, and gives up on Escape. */
 export function RenameField({
@@ -44,5 +52,61 @@ export function RenameField({
 				value={value}
 			/>
 		</form>
+	);
+}
+
+/**
+ * The open conversation's name in the thread header. Someone who may change
+ * the conversation clicks it to rename; `onRename` is null while they may not.
+ */
+export function ConversationTitle({
+	title,
+	fallback,
+	maxLength,
+	onRename,
+}: {
+	title: string | null;
+	fallback: string;
+	maxLength: number;
+	onRename: ((title: string) => void) | null;
+}) {
+	const [editing, setEditing] = useState(false);
+	if (editing && onRename)
+		return (
+			<RenameField
+				maxLength={maxLength}
+				title={title}
+				onCancel={() => setEditing(false)}
+				onSave={(next) => {
+					onRename(next);
+					setEditing(false);
+				}}
+			/>
+		);
+	if (!onRename)
+		return (
+			<Text as="strong" role="label" className="truncate">
+				{title ?? fallback}
+			</Text>
+		);
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<Button
+						className="workspace-chat-title"
+						onClick={() => setEditing(true)}
+						size="sm"
+						type="button"
+						variant="ghost"
+					/>
+				}
+			>
+				<Text as="strong" role="label" className="truncate">
+					{title ?? fallback}
+				</Text>
+			</TooltipTrigger>
+			<TooltipContent>Rename chat</TooltipContent>
+		</Tooltip>
 	);
 }

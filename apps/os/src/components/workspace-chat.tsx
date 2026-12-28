@@ -11,8 +11,6 @@ import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";
 import { WarningCircle } from "@phosphor-icons/react";
 import { type ReactNode, useRef, useState } from "react";
-import { ConfirmDialog } from "@/components/confirm-dialog";
-import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -275,12 +273,6 @@ export function WorkspaceChat({
 		restoreComposer,
 		onSelectConversation,
 	});
-	const [confirmingDelete, setConfirmingDelete] = useState(false);
-	const sideChats = useSideChatsToDelete(
-		confirmingDelete && conversationId
-			? tediChatConversationId(workspaceId, conversationId)
-			: null,
-	);
 	const modelControl = state.models.length ? (
 		<WorkspaceModelPicker
 			offered={state.models}
@@ -462,7 +454,7 @@ export function WorkspaceChat({
 						onOpenList={onOpenList}
 						onOpenSideChat={onOpenSideChat}
 						onMove={() => setMovingChat(true)}
-						onDelete={() => setConfirmingDelete(true)}
+						running={running !== null}
 						onShare={viewOnly ? undefined : () => setSharingChat(true)}
 					/>
 				</ChatTopbar>
@@ -493,33 +485,6 @@ export function WorkspaceChat({
 					onClose={() => setMovingChat(false)}
 				/>
 			) : null}
-			<ConfirmDialog
-				key={`delete:${conversationId ?? "new"}`}
-				confirmLabel="Delete"
-				description={`“${title ?? "Chat"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.${sideChats.note}`}
-				destructive
-				isPending={sideChats.deleting}
-				confirmDisabled={sideChats.checking || sideChats.error !== null}
-				error={sideChats.error ?? sideChats.deleteError}
-				onConfirm={() => {
-					void sideChats.deleteSideChats().then(
-						() => {
-							if (conversationId)
-								changeConversation?.({
-									type: "delete_conversation",
-									conversationId,
-								});
-							setConfirmingDelete(false);
-						},
-						// The dialog shows why.
-						() => {},
-					);
-				}}
-				onOpenChange={setConfirmingDelete}
-				open={confirmingDelete}
-				pendingLabel="Deleting…"
-				title="Delete chat"
-			/>
 			{history.confirmRewind}
 			<Thread
 				workspaceId={workspaceId}

@@ -10,9 +10,7 @@ import {
 	homeConversationsQueryKey,
 	workspaceChatSearchKey,
 } from "@/lib/query-options/home";
-import { type QueryClient, useMutation } from "@tanstack/react-query";
-import { toast } from "@/components/kumo/toast";
-import { errorMessage } from "@/lib/orpc-error";
+import type { QueryClient } from "@tanstack/react-query";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 
@@ -56,21 +54,6 @@ export async function changeConversation(
 	const address = parseTediChatConversationId(action.conversationId);
 	if (address) await changeWorkspaceChat(address, action);
 	else await changeHome();
-}
-
-/** Has a model write a new title for a workspace chat; a failure says why. */
-export function useRegenerateTitle(
-	onSettled?: (conversationId: string) => unknown,
-) {
-	return useMutation({
-		mutationFn: (conversationId: string) =>
-			changeConversation({ type: "regenerate_title", conversationId }, () =>
-				Promise.reject(new Error("This older chat cannot be changed.")),
-			),
-		onError: (error) =>
-			toast.error(errorMessage(error, "Could not write a new title.")),
-		onSettled: (_output, _error, conversationId) => onSettled?.(conversationId),
-	});
 }
 
 export function conversationMutationCallbacks(

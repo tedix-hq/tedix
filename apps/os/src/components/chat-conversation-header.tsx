@@ -1,37 +1,29 @@
 import {
-	CONVERSATION_EXPORT_TRUNCATION_NOTE,
 	CONVERSATION_TITLE_FALLBACK,
 	conversationListQueryOptions,
 	conversationTitle,
-	downloadConversationMarkdown,
+	isFixedConversation,
+	saveConversationMarkdown,
 } from "@/components/chat-conversations";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useChatActions } from "@/components/chat-actions";
 import { ChatActionsMenu } from "@/components/chat-actions-menu";
 import { ChatFindButton } from "@/components/chat-find";
 import { ChatSidebarToggle } from "@/components/chat-sidebar-toggle";
-import { Button } from "@/components/kumo/button";
-import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
-import { Input } from "@/components/kumo/input";
-import { Text } from "@/components/kumo/text";
+import { ChatActionItems } from "@/components/conversation-list-row";
+import { ConversationTitle } from "@/components/conversation-rename-field";
 import { toast } from "@/components/kumo/toast";
-import { useSideChatsToDelete } from "@/components/use-side-chats-to-delete";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
-import {
-	Check,
-	DownloadSimple,
-	PencilSimple,
-	Trash,
-	X,
-} from "@phosphor-icons/react";
+import { DownloadSimple } from "@phosphor-icons/react";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import {
 	useInfiniteQuery,
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
 
+/** The header of an older Home chat. */
 export function ChatConversationHeader({
 	conversationId,
 	workspaceId,
@@ -44,10 +36,6 @@ export function ChatConversationHeader({
 	onDeleted: () => void;
 }) {
 	const queryClient = useQueryClient();
-	const [editing, setEditing] = useState(false);
-	const [titleInput, setTitleInput] = useState("");
-	const [confirmingDelete, setConfirmingDelete] = useState(false);
-
 	// The list query is the title's source of truth, so a rename made from the
 	// list is reflected here without a second fetch.
 	const conversations = useInfiniteQuery({
@@ -65,166 +53,79 @@ export function ChatConversationHeader({
 					.find(
 						(candidate: HomeConversation) => candidate.id === conversationId,
 					) ?? null);
-	const title = conversation
-		? conversationTitle(conversation)
-		: CONVERSATION_TITLE_FALLBACK;
-
+	const saved = conversation ? conversationTitle(conversation) : null;
+	const title = saved === CONVERSATION_TITLE_FALLBACK ? null : saved;
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: homeConversationsQueryKey() });
-
 	const rename = useMutation({
 		mutationFn: (input: { conversationId: string; title: string }) =>
 			osApi.kernelRuntime.renameConversation(input),
-		onSuccess: () => setEditing(false),
+		onError: (error) =>
+			toast.error(errorMessage(error, "Could not rename the chat.")),
 		onSettled: invalidate,
 	});
-	const sideChats = useSideChatsToDelete(
-		confirmingDelete ? conversationId : null,
-	);
-	const remove = useMutation({
-		mutationFn: async (input: { conversationId: string }) => {
-			await sideChats.deleteSideChats();
-			return osApi.kernelRuntime.deleteConversation(input);
+	const chatActions = useChatActions({
+		run: async (id, change) => {
+			if (change.type === "archive")
+				await osApi.kernelRuntime.archiveConversation({
+					conversationId: id,
+					archived: change.archived,
+				});
+			else await osApi.kernelRuntime.deleteConversation({ conversationId: id });
 		},
-		onSuccess: () => {
-			setConfirmingDelete(false);
-			onDeleted();
+		onDone: (_ids, change) => {
+			void invalidate();
+			if (change.type !== "archive" || change.archived) onDeleted();
 		},
-		onSettled: invalidate,
 	});
-
-	const startEditing = () => {
-		setTitleInput(title === CONVERSATION_TITLE_FALLBACK ? "" : title);
-		setEditing(true);
-	};
-	const saveTitle = () => {
-		const next = titleInput.trim();
-		if (!conversationId || !next || next === title) {
-			setEditing(false);
-			return;
-		}
-		rename.mutate({ conversationId, title: next });
-	};
 
 	return (
-		<div className="canvas-chat-chat-header flex min-w-0 flex-1 items-center gap-1">
+		<div className="flex min-w-0 flex-1 items-center gap-1">
 			<ChatSidebarToggle onClick={onBack} />
 			<span className="chat-header-context">Home /</span>
-			{editing ? (
-				<div className="flex min-w-0 flex-1 flex-col">
-					<div className="flex items-center gap-1">
-						<Input
-							aria-label="Chat title"
-							autoFocus
-							className="min-w-0 flex-1"
-							size="sm"
-							maxLength={200}
-							onChange={(event) => setTitleInput(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") saveTitle();
-								if (event.key === "Escape") setEditing(false);
-							}}
-							placeholder={CONVERSATION_TITLE_FALLBACK}
-							value={titleInput}
-						/>
-						<Button
-							aria-label="Save chat title"
-							disabled={!titleInput.trim() || rename.isPending}
-							onClick={saveTitle}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<Check size={13} />
-						</Button>
-						<Button
-							aria-label="Cancel title edit"
-							onClick={() => setEditing(false)}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<X size={13} />
-						</Button>
-					</div>
-					{rename.isError && (
-						<Text role="label" tone="error">
-							Could not rename. Try again.
-						</Text>
-					)}
-				</div>
-			) : (
-				<>
-					<Text
-						as="strong"
-						role="control"
-						weight="medium"
-						truncate
-						className={conversationId ? "flex-1 max-md:hidden" : "flex-1"}
-					>
-						{title}
-					</Text>
-					{conversationId === null ? null : (
-						<Button
-							aria-label="Rename chat"
-							className="max-md:flex-1 max-md:min-w-0! max-md:justify-start"
-							onClick={startEditing}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<span className="truncate md:hidden">{title}</span>
-							<PencilSimple className="max-md:hidden" size={14} />
-						</Button>
-					)}
-				</>
-			)}
+			<ConversationTitle
+				fallback={CONVERSATION_TITLE_FALLBACK}
+				maxLength={200}
+				onRename={
+					conversationId
+						? (next) => rename.mutate({ conversationId, title: next })
+						: null
+				}
+				title={rename.isPending ? rename.variables.title : title}
+			/>
 			{conversationId ? <ChatFindButton /> : null}
 			<ChatActionsMenu showDetails={!!conversationId}>
 				{conversationId ? (
-					<>
-						<DropdownMenuItem
-							onClick={() =>
-								void downloadConversationMarkdown(conversationId, title)
-									.then((truncated) => {
-										if (truncated)
-											toast.warning(CONVERSATION_EXPORT_TRUNCATION_NOTE);
-									})
-									.catch(() =>
-										toast.error("Could not download the chat. Try again."),
-									)
-							}
-						>
-							<DownloadSimple aria-hidden />
-							Download as Markdown
-						</DropdownMenuItem>
-						<DropdownMenuItem
-							variant="destructive"
-							onClick={() => setConfirmingDelete(true)}
-						>
-							<Trash aria-hidden />
-							Delete chat
-						</DropdownMenuItem>
-					</>
+					<ChatActionItems
+						actions={chatActions.actions(
+							[
+								{
+									id: conversationId,
+									fullId: conversationId,
+									title: title ?? CONVERSATION_TITLE_FALLBACK,
+									archived: conversation?.status === "archived",
+									fixed: isFixedConversation(conversationId),
+									running: false,
+								},
+							],
+							{
+								extra: [
+									{
+										label: "Download as Markdown",
+										icon: <DownloadSimple aria-hidden />,
+										onSelect: () =>
+											saveConversationMarkdown(
+												conversationId,
+												title ?? CONVERSATION_TITLE_FALLBACK,
+											),
+									},
+								],
+							},
+						)}
+					/>
 				) : null}
 			</ChatActionsMenu>
-			<ConfirmDialog
-				onOpenChange={setConfirmingDelete}
-				open={confirmingDelete}
-				title="Delete this chat?"
-				description={
-					<>
-						"{title}" and its messages are permanently deleted. Anything still
-						working is stopped first. You can’t undo this.{sideChats.note}
-					</>
-				}
-				confirmLabel="Delete"
-				pendingLabel="Deleting…"
-				destructive
-				isPending={remove.isPending}
-				confirmDisabled={sideChats.checking || sideChats.error !== null}
-				error={sideChats.error ?? remove.error}
-				onConfirm={() => {
-					if (conversationId) remove.mutate({ conversationId });
-				}}
-			/>
+			{chatActions.dialogs}
 		</div>
 	);
 }

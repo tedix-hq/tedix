@@ -1,6 +1,7 @@
 import { DotsThree, X } from "@phosphor-icons/react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import {
+	ChatActionItems,
 	type ConversationAction,
 	type ConversationListRow,
 	ConversationRowView,
@@ -16,7 +17,6 @@ import {
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { SearchInput } from "@/components/kumo/search-input";
@@ -317,18 +317,7 @@ export function ConversationListView({
 							}
 						/>
 						<DropdownMenuContent align="end">
-							{bulkActions.map((action) => (
-								<DropdownMenuItem
-									disabled={action.disabled}
-									key={action.label}
-									onClick={action.onSelect}
-									title={action.title}
-									variant={action.destructive ? "destructive" : undefined}
-								>
-									{action.icon}
-									{action.label}
-								</DropdownMenuItem>
-							))}
+							<ChatActionItems actions={bulkActions} />
 						</DropdownMenuContent>
 					</DropdownMenu>
 					<Button

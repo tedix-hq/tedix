@@ -46,6 +46,26 @@ export type ConversationAction = {
 	title?: string;
 };
 
+/** A chat's actions as items of the "…" menu. */
+export function ChatActionItems({
+	actions,
+}: {
+	actions: readonly ConversationAction[];
+}) {
+	return actions.map((action) => (
+		<DropdownMenuItem
+			disabled={action.disabled}
+			key={action.label}
+			onClick={action.onSelect}
+			title={action.title}
+			variant={action.destructive ? "destructive" : undefined}
+		>
+			{action.icon}
+			{action.label}
+		</DropdownMenuItem>
+	));
+}
+
 export type ConversationListRow = {
 	id: string;
 	title: string;
@@ -334,18 +354,7 @@ export function ConversationRowView({
 						</DropdownMenuTrigger>
 					</WithTooltip>
 					<DropdownMenuContent align="end">
-						{actions.map((action) => (
-							<DropdownMenuItem
-								disabled={action.disabled}
-								key={action.label}
-								onClick={action.onSelect}
-								title={action.title}
-								variant={action.destructive ? "destructive" : undefined}
-							>
-								{action.icon}
-								{action.label}
-							</DropdownMenuItem>
-						))}
+						<ChatActionItems actions={actions} />
 					</DropdownMenuContent>
 				</DropdownMenu>
 			) : null}
