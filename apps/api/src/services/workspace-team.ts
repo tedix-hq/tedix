@@ -17,6 +17,7 @@ import {
 	ErrorCodes,
 } from "../rpc/orpc";
 import { workspaceSenderContext } from "./workspace-sender";
+import { readTeamRecords } from "./workspace-team-records";
 
 const PAGE = 50;
 
@@ -422,6 +423,8 @@ async function read(
 				),
 			};
 		}
+		default:
+			return readTeamRecords(context, organizationId, input);
 	}
 }
 
@@ -501,6 +504,15 @@ async function change(
 				rpc,
 			);
 			return { runId: run.runId, status: run.status };
+		}
+		case "cancelSkillRun": {
+			const { runId, status, cancellation } = await call(
+				(await routers.skills()).runWorkflowCancel,
+				{ runId: input.runId, confirmDestructive: true, reason: input.reason },
+				rpc,
+			);
+			// "stopping" is recorded but not confirmed; read the run again.
+			return { runId, status, stopping: cancellation !== undefined };
 		}
 		case "createGoal": {
 			const { action: _, ...goal } = input;
@@ -583,6 +595,23 @@ async function changeAccess(
 		const { entry } = await call((await routers.skills()).get, { id }, rpc);
 		requireNamed("skill", shown, [entry?.title, entry?.slug]);
 	};
+	/** A mailbox by the address on the card, among this tedi's own. */
+	const tediAddress = async (tediId: string, shown: string) => {
+		const { addresses } = await call(
+			(await routers.email()).listAddresses,
+			{ tediId, status: "all" },
+			rpc,
+		);
+		const found = addresses.find(
+			({ address }) => address.toLowerCase() === shown.toLowerCase(),
+		);
+		if (!found)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				`Nothing was changed: this tedi has no address ${shown}.`,
+			);
+		return found.id;
+	};
 	switch (input.action) {
 		case "inviteMember": {
 			const { data, inviteUrl } = await call(
@@ -633,6 +662,80 @@ async function changeAccess(
 			return call(
 				(await routers.assignments()).delete,
 				{ assignmentId: `fga:${input.tediId}:${input.appId}` },
+				rpc,
+			);
+		}
+		case "changeAppRole": {
+			await Promise.all([
+				namedTedi(input.tediId, input.tediName),
+				namedApp(input.appId, input.appName),
+			]);
+			const { appId, tediId, role, aihClientSync } = await call(
+				(await routers.assignments()).updateRole,
+				{
+					assignmentId: `fga:${input.tediId}:${input.appId}`,
+					role: input.role,
+				},
+				rpc,
+			);
+			return { appId, tediId, role, appAccessUpdate: aihClientSync };
+		}
+		case "addTediEmail": {
+			await namedTedi(input.tediId, input.tediName);
+			const { address } = await call(
+				(await routers.email()).createAddress,
+				{
+					tediId: input.tediId,
+					address: input.address,
+					kind: input.address.includes("+") ? "plus" : "primary",
+				},
+				rpc,
+			);
+			return { address: address.address, status: address.status };
+		}
+		case "setTediEmailStatus": {
+			await namedTedi(input.tediId, input.tediName);
+			const { address } = await call(
+				(await routers.email()).updateAddress,
+				{
+					tediId: input.tediId,
+					addressId: await tediAddress(input.tediId, input.address),
+					status: input.status,
+				},
+				rpc,
+			);
+			return { address: address.address, status: address.status };
+		}
+		case "removeTediEmail": {
+			await namedTedi(input.tediId, input.tediName);
+			const { deleted, address } = await call(
+				(await routers.email()).deleteAddress,
+				{
+					tediId: input.tediId,
+					addressId: await tediAddress(input.tediId, input.address),
+				},
+				rpc,
+			);
+			return { deleted, address };
+		}
+		case "setSkillSchedule": {
+			await namedSkill(input.skillId, input.skillTitle);
+			return call(
+				(await routers.skills()).updateSchedule,
+				{
+					id: input.skillId,
+					cron: input.cron,
+					enabled: true,
+					...(input.runsAt ? { runsAt: input.runsAt } : {}),
+				},
+				rpc,
+			);
+		}
+		case "removeSkillSchedule": {
+			await namedSkill(input.skillId, input.skillTitle);
+			return call(
+				(await routers.skills()).removeSchedule,
+				{ id: input.skillId },
 				rpc,
 			);
 		}

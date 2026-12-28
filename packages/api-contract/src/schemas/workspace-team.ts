@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { MemberRoleSchema } from "./organization";
+import { WorkspaceSkillRunsAtSchema } from "./os-workspace-schedules";
 
 /**
  * The Team, tedi and skill actions a workspace chat offers its sender. Each
@@ -13,7 +14,52 @@ const name = z.string().trim().min(1).max(200);
 const appRole = z.enum(["operator", "observer"]);
 const what = <T extends string>(value: T) => z.literal(value);
 
+/** Past records: mail, skill runs, decisions with reasons and suggestions. */
+const WorkspaceTeamRecordReadSchema = z.discriminatedUnion("what", [
+	z.strictObject({
+		what: what("tediInbox"),
+		tediId: id,
+		search,
+		unread: z.boolean().optional(),
+		status: z.enum(["open", "archived", "spam", "all"]).optional(),
+		cursor: z.string().max(500).optional(),
+	}),
+	z.strictObject({ what: what("tediEmailThread"), tediId: id, threadId: id }),
+	z.strictObject({
+		what: what("skillRuns"),
+		tediId: id.optional(),
+		skillId: id.optional(),
+		offset,
+	}),
+	z.strictObject({ what: what("skillRunTimeline"), runId: id }),
+	z.strictObject({
+		what: what("skillRevisions"),
+		skillId: id,
+		tediId: id.optional(),
+	}),
+	z.strictObject({ what: what("skillRevision"), runId: id }),
+	z.strictObject({
+		what: what("skillRevisionChanges"),
+		baselineRunId: id,
+		candidateRunId: id,
+	}),
+	z.strictObject({
+		what: what("reasons"),
+		tediId: id.optional(),
+		search,
+		offset,
+	}),
+	z.strictObject({ what: what("reason"), reasonId: id }),
+	z.strictObject({ what: what("decisionHistory"), cardId: id }),
+	z.strictObject({ what: what("suggestions"), tediId: id.optional() }),
+	z.strictObject({ what: what("membershipCheck") }),
+]);
+export type WorkspaceTeamRecordRead = z.infer<
+	typeof WorkspaceTeamRecordReadSchema
+>;
+
 export const WorkspaceTeamReadSchema = z.discriminatedUnion("what", [
+	...WorkspaceTeamRecordReadSchema.options,
 	z.strictObject({ what: what("members"), search, offset }),
 	z.strictObject({ what: what("tedis"), search, offset }),
 	z.strictObject({ what: what("tedi"), tediId: id }),
@@ -87,6 +133,11 @@ export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
 		params: z.record(z.string(), z.json()).optional(),
 	}),
 	z.strictObject({
+		action: action("cancelSkillRun"),
+		runId: id,
+		reason: z.string().trim().min(1).max(300),
+	}),
+	z.strictObject({
 		action: action("createGoal"),
 		title: z.string().trim().min(1).max(500),
 		tediId: id.optional(),
@@ -111,7 +162,7 @@ export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
 export type WorkspaceTeamChange = z.infer<typeof WorkspaceTeamChangeSchema>;
 
 /**
- * Who and what may act in the organization. A person decides each one, so a
+ * Who and what may act in the organization, and when. A person decides each one, so a
  * target always carries the name shown on the card; the API refuses the call
  * when that name is not the target's own.
  */
@@ -152,6 +203,46 @@ export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
 		tediName: name,
 		appId: id,
 		appName: name,
+	}),
+	z.strictObject({
+		action: action("changeAppRole"),
+		tediId: id,
+		tediName: name,
+		appId: id,
+		appName: name,
+		role: appRole,
+	}),
+	z.strictObject({
+		action: action("addTediEmail"),
+		tediId: id,
+		tediName: name,
+		address: z.email(),
+	}),
+	z.strictObject({
+		action: action("setTediEmailStatus"),
+		tediId: id,
+		tediName: name,
+		address: z.email(),
+		status: z.enum(["active", "paused"]),
+	}),
+	z.strictObject({
+		action: action("removeTediEmail"),
+		tediId: id,
+		tediName: name,
+		address: z.email(),
+	}),
+	z.strictObject({
+		action: action("setSkillSchedule"),
+		skillId: id,
+		skillTitle: name,
+		/** Five fields, UTC. */
+		cron: z.string().trim().min(1).max(200),
+		runsAt: WorkspaceSkillRunsAtSchema.optional(),
+	}),
+	z.strictObject({
+		action: action("removeSkillSchedule"),
+		skillId: id,
+		skillTitle: name,
 	}),
 	z.strictObject({
 		action: action("editSkill"),

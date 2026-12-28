@@ -197,7 +197,11 @@ interface Settings {
  * changeAccess always waits for the person's decision on a card and runs once: do not call it again. Copy the
  * name or email from read(); a name that does not match the ID is refused.
  * proposeSkill saves a draft; the person turns it on from the Skills page. runSkill refuses skills that delete or
- * overwrite; the person starts those from the skill's page. Approval requests, secrets, channel sign-ins, tool
+ * overwrite; the person starts those from the skill's page. reasons are decisions a tedi recorded with why; decisions
+ * are the ones agents made on their own; decisionHistory takes a Decisions card's ID. setSkillSchedule takes a UTC
+ * cron and turns the schedule on; add runsAt (HH:MM, 0 is Sunday) to keep a local time. A tedi's address is
+ * <slug>@tedix.tech or <slug>+<tag>@tedix.tech. To delete a goal set its status to failed; its page does the same.
+ * The person reviews learning suggestions on the tedi's Learning page. Approval requests, secrets, channel sign-ins, tool
  * policy, model, budget, extra permissions and deleting a tedi are not here: send the person to that page.
  */
 interface Team {
@@ -207,13 +211,22 @@ interface Team {
     | { what: "skill"; skillId: string } | { what: "skillRun"; runId: string }
     | { what: "skillSchedules"; tediId?: string; skillId?: string }
     | { what: "goals"; tediId?: string; offset?: number } | { what: "feedback"; tediId?: string }
-    | { what: "capabilities"; offset?: number } | { what: "decisions" }): Promise<any>;
+    | { what: "capabilities"; offset?: number } | { what: "decisions" }
+    | { what: "tediInbox"; tediId: string; search?: string; unread?: boolean; status?: "open" | "archived" | "spam" | "all"; cursor?: string }
+    | { what: "tediEmailThread"; tediId: string; threadId: string }
+    | { what: "skillRuns"; tediId?: string; skillId?: string; offset?: number } | { what: "skillRunTimeline"; runId: string }
+    | { what: "skillRevisions"; skillId: string; tediId?: string } | { what: "skillRevision"; runId: string }
+    | { what: "skillRevisionChanges"; baselineRunId: string; candidateRunId: string }
+    | { what: "reasons"; tediId?: string; search?: string; offset?: number } | { what: "reason"; reasonId: string }
+    | { what: "decisionHistory"; cardId: string } | { what: "suggestions"; tediId?: string }
+    | { what: "membershipCheck" }): Promise<any>;
   change(input: { action: "updateTedi"; tediId: string; displayName?: string; personality?: string; timezone?: string; language?: string; status?: "active" | "paused" }
     | { action: "editTediMemory"; tediId: string; section: "people" | "project" | "lessons" | "open_threads"; mode: "replace" | "append"; text: string }
     | { action: "proposeSkill"; title: string; description: string; content: string; tediId?: string }
     | { action: "archiveSkill" | "restoreSkill" | "pauseSkillSchedule" | "resumeSkillSchedule"; skillId: string }
     | { action: "moveSkill"; skillId: string; folderPath: string | null }
     | { action: "runSkill"; skillId: string; tediId: string; params?: Record<string, unknown> }
+    | { action: "cancelSkillRun"; runId: string; reason: string }
     | { action: "createGoal"; title: string; tediId?: string; description?: string; successCriteria?: string }
     | { action: "updateGoal"; goalId: string; title?: string; status?: "active" | "paused" | "completed" | "failed"; description?: string; successCriteria?: string }
     | { action: "giveFeedback"; verdict: "accepted" | "edited" | "rejected"; targetType: "tedi" | "skill" | "skill_run" | "work_item"; targetId: string; tediId?: string; note: string }): Promise<any>;
@@ -223,6 +236,11 @@ interface Team {
     | { action: "createTedi"; name: string; personality?: string; scope: "personal" | "organization" }
     | { action: "assignApp"; tediId: string; tediName: string; appId: string; appName: string; role: "operator" | "observer" }
     | { action: "unassignApp"; tediId: string; tediName: string; appId: string; appName: string }
+    | { action: "changeAppRole"; tediId: string; tediName: string; appId: string; appName: string; role: "operator" | "observer" }
+    | { action: "addTediEmail" | "removeTediEmail"; tediId: string; tediName: string; address: string }
+    | { action: "setTediEmailStatus"; tediId: string; tediName: string; address: string; status: "active" | "paused" }
+    | { action: "setSkillSchedule"; skillId: string; skillTitle: string; cron: string; runsAt?: { timeZone: string; times: string[]; days?: number[] } }
+    | { action: "removeSkillSchedule"; skillId: string; skillTitle: string }
     | { action: "editSkill"; skillId: string; skillTitle: string; title?: string; content?: string; reason: string }
     | { action: "moveSkillToTedi"; skillId: string; skillTitle: string; tediId: string; tediName: string }): Promise<any>;
 }`.trim(),

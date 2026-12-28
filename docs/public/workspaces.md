@@ -114,14 +114,20 @@ look up members, tedis, skills, app assignments, goals and feedback for you,
 and change them when you ask. For example, "Invite sam@example.com as a
 member" or "Draft a skill from what we just did and give it to Finance".
 
+It can also read a tedi's email inbox, past runs and versions of a skill, the
+reasons tedis recorded for their decisions, and suggestions from the feedback
+you gave. For example, "What came into Support's inbox today?" or "Why did last
+night's report run fail?". Reading an email here does not mark it as read.
+
 It acts with your role, so it can do only what you could do on the Team and
-Skills pages. Invitations, role changes, new tedis and app assignments always
-show a card first, and only you can approve it. A drafted skill does nothing
+Skills pages. Invitations, role changes, new tedis, app assignments, a tedi's
+email addresses and setting or removing a skill's schedule always show a card
+first, and only you can approve it. A drafted skill does nothing
 until you turn it on from the Skills page.
 
 Do these on their own pages: decide a tedi's approval requests, add secrets or
-channel sign-ins, change a tedi's tool policy, model or budget, give a member
-extra permissions, start a skill that deletes or overwrites, and delete a tedi.
+channel sign-ins, change a tedi's tool policy, model or budget, review a
+learning suggestion, give a member extra permissions, start a skill that deletes or overwrites, and delete a tedi.
 
 ## Chat commands
 
@@ -272,7 +278,7 @@ links and access to each resource still apply.
 | Edit, write or restore app source in a chat draft                                                                                                                                                                                  | Block     | Draft          | Draft           | Draft                         |
 | Delete or remove content, delete a file for good, remove a folder, request a change in another organization, answer a Work request reserved for the person, save priorities the chat has not shown you, or review workspace memory | Block     | Ask            | Ask             | Ask                           |
 | Set up a tedi, draft, run or archive a skill, change a goal, or record feedback on work, from your own private workspace                                                                                                           | Block     | Ask            | Ask             | Run                           |
-| Invite, remove or change the role of a member, create a tedi, change which apps a tedi can use, or edit or hand over a skill                                                                                                       | Block     | Ask            | Ask             | Ask                           |
+| Invite, remove or change the role of a member, create a tedi, change which apps a tedi can use, its email addresses or when a skill runs, or edit or hand over a skill                                                             | Block     | Ask            | Ask             | Ask                           |
 | Start, steer or stop a local Work run when the initiating person's access permits it                                                                                                                                               | Block     | Run            | Run             | Run                           |
 | Read a computer in a private workspace                                                                                                                                                                                             | Run       | Run            | Run             | Run                           |
 | Read a computer in a shared workspace                                                                                                                                                                                              | Ask       | Ask            | Ask             | Ask                           |

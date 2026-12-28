@@ -1,3 +1,7 @@
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
 import type { WorkspaceTeamInput } from "@tedix/api-contract/schemas/workspace-team";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
@@ -35,6 +39,30 @@ it("acts within the sender's own role, organization and private workspace", asyn
 			('ws-gone', '${org}', 'Gone', 'private', 'gone', 'user', 'gone', '2026-11-01', '2026-11-01'),
 			('ws-shared', '${org}', 'Team', 'org', 'admin', 'user', 'admin', '2026-11-01', '2026-11-01');
 	`);
+	const tedi = "44444444-4444-4444-8444-444444444441";
+	const otherTedi = "44444444-4444-4444-8444-444444444442";
+	const thread = "55555555-5555-4555-8555-555555555551";
+	await engine.exec(`
+		INSERT INTO tedis (id, organization_id, name, slug, status)
+		VALUES ('${tedi}', '${org}', 'Support', 'support', 'active'),
+			('${otherTedi}', '${otherOrg}', 'Other', 'other', 'active');
+		INSERT INTO tedi_email_threads (id, organization_id, tedi_id, subject_norm, last_message_at, unread_count, sender_trust)
+		VALUES ('${thread}', '${org}', '${tedi}', 'invoice', '2026-11-02', 1, 'untrusted');
+		INSERT INTO tedi_email_messages (id, thread_id, organization_id, tedi_id, direction, from_addr, from_json, to_json, subject, text_body, status)
+		VALUES ('55555555-5555-4555-8555-555555555552', '${thread}', '${org}', '${tedi}', 'inbound', 'sam@example.test',
+			'{"email":"sam@example.test"}', '[{"email":"support@tedix.tech"}]', 'Invoice', 'Please pay invoice 7.', 'received');
+	`);
+	// Reading a tedi needs the published models.
+	await engine.query(
+		"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES ('registry','Registry','model-catalog','system','shared','active',1,'2026-01-01T00:00:00Z','operator',$1)",
+		[
+			JSON.stringify({
+				modelCatalog: modelCatalogConfig([
+					modelCatalogEntry("cloudflare/auto"),
+				]),
+			}),
+		],
+	);
 	const ask = (userId: string, workspaceId: string, request: Request) =>
 		withCoreStore(env, () =>
 			workspaceTeam(env, {
@@ -96,6 +124,28 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		["admin", "ws-admin", setRole(member(2), "admin@example.test", "viewer")],
 		["admin", "ws-admin", setRole(member(5), "other@example.test", "viewer")],
 	];
+	const inbox = (tediId: string): Request => ({
+		kind: "read",
+		input: { what: "tediInbox", tediId },
+	});
+	const addEmail = (tediId: string, tediName: string): Request => ({
+		kind: "access",
+		input: {
+			action: "addTediEmail",
+			tediId,
+			tediName,
+			address: "support@tedix.tech",
+		},
+	});
+	refusals.push(
+		// A shared workspace, and a tedi of another organization.
+		["admin", "ws-shared", inbox(tedi)],
+		["admin", "ws-admin", inbox(otherTedi)],
+		["admin", "ws-admin", addEmail(otherTedi, "Other")],
+		// The card named another tedi; a member manages no mailbox.
+		["admin", "ws-admin", addEmail(tedi, "Finance")],
+		["robin", "ws-robin", addEmail(tedi, "Support")],
+	);
 	for (const [userId, workspaceId, request] of refusals)
 		expect(
 			await ask(userId, workspaceId, request),
@@ -115,4 +165,31 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		"SELECT actor_id FROM audit_delivery_outbox WHERE action = 'member.role_changed'",
 	);
 	expect(audit.rows).toEqual([{ actor_id: "admin" }]);
+
+	// The sender manages a mailbox by its address, and reading marks nothing read.
+	expect(
+		await ask("admin", "ws-admin", addEmail(tedi, "Support")),
+	).toMatchObject({ status: "ok", result: { status: "active" } });
+	expect(
+		await ask("admin", "ws-admin", {
+			kind: "access",
+			input: {
+				action: "setTediEmailStatus",
+				tediId: tedi,
+				tediName: "Support",
+				address: "support@tedix.tech",
+				status: "paused",
+			},
+		}),
+	).toMatchObject({ status: "ok", result: { status: "paused" } });
+	const read = await ask("admin", "ws-admin", {
+		kind: "read",
+		input: { what: "tediEmailThread", tediId: tedi, threadId: thread },
+	});
+	expect(read.status).toBe("ok");
+	expect(JSON.stringify(read)).toContain("Please pay invoice 7.");
+	expect(await ask("admin", "ws-admin", inbox(tedi))).toMatchObject({
+		status: "ok",
+		result: { threads: [{ id: thread, unread: 1 }] },
+	});
 }, 60_000);
