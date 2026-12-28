@@ -51,7 +51,7 @@
 		},
 		"apps/desktop": {
 			"entry": [
-				"src/{main,preload,onboarding,update-button,question-window,input-bar,login-banner,local-settings}.ts!",
+				"src/{main,preload,browser-passkeys-preload,onboarding,update-button,question-window,input-bar,login-banner,local-settings}.ts!",
 				"src/integrations/*/desktop-target.ts!"
 			],
 			"project": ["src/**/*.ts!"],
@@ -203,6 +203,8 @@
 				"@orpc/client",
 				"@emdash-cms/plugin-forms",
 				"@emdash-cms/admin",
+				"@lingui/core",
+				"@lingui/react",
 				"kysely"
 			]
 		},
