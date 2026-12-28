@@ -64,6 +64,13 @@ export const OS_PAGES: readonly OsPage[] = [
 		settings: true,
 		description: "What each budget has spent and how much is left.",
 	},
+	{
+		id: "usage-details",
+		path: "/usage/details",
+		label: "Details",
+		parentId: "compute",
+		settings: true,
+	},
 	...ACCOUNT_PAGES,
 	{
 		id: "tedi",

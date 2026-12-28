@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { matchOsPage, osPageParents, osPagePath } from "./os-navigation";
+import { SIDEBAR_PAGES } from "./sidebar-pages";
 
 it("binds only exact managed tenant hosts and rejects unrelated or malformed ones", () => {
 	expect(resolveOsTenant("acme.os.tedix.dev")).toEqual({
@@ -30,6 +31,15 @@ it("builds parent links for a parameterized route from the matched URL", () => {
 		osPageParents(page).map((parent) => osPagePath(parent, params)),
 	).toEqual(["/apps", "/apps/example-app", "/apps/example-app/settings"]);
 });
+
+it.each(SIDEBAR_PAGES.usage.sections)(
+	"keeps Usage › %s in Settings",
+	(section) => {
+		const page = matchOsPage(`/usage/${section}`)?.page;
+		expect(page?.settings).toBe(true);
+		expect(osPageParents(page!).at(-2)?.path).toBe("/usage");
+	},
+);
 
 it("uses the named settings section in navigation", () => {
 	expect(matchOsPage("/account/settings/notifications")?.page.label).toBe(
