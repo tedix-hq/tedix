@@ -1,18 +1,26 @@
 import * as z from "zod";
 
+// Machine follow-ups use the stable turn IDs from workspace-run-reports.
+const chatTurnId = z.union([
+	z.uuid(),
+	z.templateLiteral([
+		z.enum(["review", "checkout", "command-investigation", "command-file"]),
+		"-reply:",
+		z.uuid(),
+	]),
+]);
+
 export const WorkspaceChatTurnReadInputSchema = z.strictObject({
 	workspaceId: z.uuid().describe("The workspace the chat belongs to."),
-	turnId: z
-		.uuid()
-		.describe(
-			"The chat turn's id; a workspace chat turn's id is also the runId on its ledger rows.",
-		),
+	turnId: chatTurnId.describe(
+		"The chat turn's id; a workspace chat turn's id is also the runId on its ledger rows.",
+	),
 });
 
 export const WorkspaceChatTurnSchema = z.object({
 	workspaceId: z.uuid(),
 	conversationId: z.uuid(),
-	turnId: z.uuid(),
+	turnId: chatTurnId,
 	status: z.enum(["running", "finished", "failed", "cancelled", "waiting"]),
 	senderKind: z
 		.string()
