@@ -23,6 +23,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"gateway_tool_calls",
 	"stored_tool_references",
 	"leftover_table_preflight",
+	"api_branch_preflight",
 	"duplicate_indexes",
 	"provider_execution_transport_constraint",
 	"repair_catalog_links",

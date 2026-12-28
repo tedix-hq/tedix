@@ -8,6 +8,7 @@
 
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { apiBranchChecks } from "./legacy-cleanup-preflight/api-branches";
 import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
 import { leftoverTableChecks } from "./legacy-cleanup-preflight/leftover-tables";
 import type { PreflightCheck } from "./legacy-cleanup-preflight/types";
@@ -92,6 +93,13 @@ export function readCmsDocsPreflight(
 	input: { deadline: number },
 ) {
 	return runChecks(db, cmsDocsPreflightChecks(), input.deadline);
+}
+
+export function readApiBranchPreflight(
+	db: DbQueryClient,
+	input: { deadline: number },
+) {
+	return runChecks(db, apiBranchChecks(), input.deadline);
 }
 
 export function readLeftoverTablePreflight(
