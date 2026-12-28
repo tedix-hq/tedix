@@ -9,6 +9,7 @@ import type { InteractionActor } from "@tedix/db/queries/work-items/interaction-
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { listWorkOwnershipRecipients } from "@tedix/db/queries/work-items/route-ownership-request";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type * as z from "zod";
 import type { BaseContext } from "../orpc";
 import {
@@ -99,6 +100,16 @@ export async function readWorkInteractionDetail(
 	const last = data.at(-1);
 	const observedAt = new Date().toISOString();
 	const state = effectiveState(request, observedAt);
+	// The person asked can close a request its finished Work no longer needs.
+	const closedWork =
+		state === "open" &&
+		!isCreator &&
+		request.targetType === actor.type &&
+		request.targetId === actor.id &&
+		!!request.workItemId &&
+		["completed", "cancelled"].includes(
+			(await getWorkItemById(db, request.workItemId, orgId))?.disposition ?? "",
+		);
 	const ownershipRecipients =
 		isCreator &&
 		actor.type === "user" &&
@@ -149,7 +160,7 @@ export async function readWorkInteractionDetail(
 			(await decisionSourcesReview(db, orgId, request).then(
 				(review) => review.current || Boolean(review.reviewable),
 			)),
-		canCancel: isCreator && state === "open",
+		canCancel: state === "open" && (isCreator || closedWork),
 		ownershipRecipients,
 		latestDraft: latestDraft
 			? {

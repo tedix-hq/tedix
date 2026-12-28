@@ -1109,6 +1109,26 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await openIds(owner)).toEqual([valid]);
 	});
 
+	it("lets the asked person close a protected request of cancelled Work without an answer", async () => {
+		const { core, owner, target } = await fixture();
+		const request = await ask(owner, { metadata: { protected: true } });
+		const read = () => target.get({ requestId: request.id });
+		expect((await read()).canCancel).toBe(false);
+		await core.engine.exec(
+			`UPDATE work_items SET disposition='cancelled', cancelled_at='${new Date().toISOString()}' WHERE id='${WORK_ITEM_ID}'`,
+		);
+		expect((await read()).canCancel).toBe(true);
+		await target.cancel({
+			requestId: request.id,
+			expectedRequestVersion: request.version,
+		});
+		expect(await read()).toMatchObject({
+			effectiveState: "cancelled",
+			canCancel: false,
+			responses: { data: [] },
+		});
+	});
+
 	it("refuses unrelated and cross-tenant readers while projecting participant actions", async () => {
 		const { owner, target, other, crossTenant } = await fixture();
 		const request = await ask(owner);
