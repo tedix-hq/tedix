@@ -229,11 +229,6 @@
 			"licenseClass": "agpl-product"
 		},
 		{
-			"path": "packages/selfhost-providers",
-			"decision": "public-ecosystem",
-			"licenseClass": "apache-ecosystem"
-		},
-		{
 			"path": "packages/ssrf-guard",
 			"decision": "public-ecosystem",
 			"licenseClass": "apache-ecosystem"

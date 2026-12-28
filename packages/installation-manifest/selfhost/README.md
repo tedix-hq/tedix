@@ -184,7 +184,7 @@ tokens). Each change that is not a drop is in `adjustments`.
 
 For an organization whose residency policy is `eu`, `AI` and `EMAIL` are
 served by the `tedix-eu-providers` Worker (`selfhost/eu-providers`, logic in
-`@tedix/selfhost-providers`). The profile turns each `ai` and `send_email`
+`src/eu-providers`). The profile turns each `ai` and `send_email`
 binding into a service binding to it. The Worker sends a request only to an
 origin listed in its `EU_PROVIDER_CATALOG` variable. With no matching entry
 the call fails with `EU_PROVIDER_POOL_REQUIRED`, `EU_PROVIDER_ROUTE_REQUIRED`

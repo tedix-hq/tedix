@@ -1,14 +1,14 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { createEuAiBinding } from "@tedix/selfhost-providers/ai";
+import { createEuAiBinding } from "../../../src/eu-providers/ai";
 import {
 	type AdapterContext,
 	parseEuCatalog,
-} from "@tedix/selfhost-providers/catalog";
+} from "../../../src/eu-providers/catalog";
 import {
 	createEuEmailBinding,
 	type EuEmailMessage,
-} from "@tedix/selfhost-providers/email";
-import { createEuVectorIndex } from "@tedix/selfhost-providers/vector";
+} from "../../../src/eu-providers/email";
+import { createEuVectorIndex } from "../../../src/eu-providers/vector";
 
 /**
  * Self-host stand-in for the Workers AI, Email and Vectorize bindings. A core
