@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { BillingCard } from "@/components/billing-card";
+import { Link } from "@/components/kumo/link";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Meter } from "@/components/kumo/meter";
 import {
@@ -335,6 +336,36 @@ export function BillingCreditUsage({
 					value={usage.percent}
 					getAriaValueText={() => usage.label}
 				/>
+			)}
+			{account.status === "trial" && account.billingMode === "trial" && (
+				<div className="space-y-1 type-tedix-body">
+					{Date.parse(periodEnd) > Date.now() && (
+						<p>
+							When trial and pack credits run out, new chat replies and other
+							work that uses credits pause. To keep going during the trial,{" "}
+							{onAddCredits ? (
+								<Link variant="prose" href="/admin/billing?tab=credit-packs">
+									buy a credit pack
+								</Link>
+							) : (
+								"ask an owner to buy a credit pack"
+							)}
+							.
+						</p>
+					)}
+					<p>
+						After your trial ends on {formatResetDate(periodEnd)}, you need to{" "}
+						{onAddCredits ? (
+							<Link variant="prose" href="/admin/billing?tab=plan">
+								choose a plan
+							</Link>
+						) : (
+							"ask an owner to choose a plan"
+						)}{" "}
+						to keep using AI chat and tool runs, even with pack credits left.
+						The trial ends without a charge. Your files and past chats stay.
+					</p>
+				</div>
 			)}
 			<PlanEndedAlert overview={overview} onAddCredits={onAddCredits} />
 			<CreditNoticeAlert overview={overview} onAddCredits={onAddCredits} />
