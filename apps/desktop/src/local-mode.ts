@@ -610,6 +610,8 @@ export function openLocalTedix(
 			width: 1120,
 			height: 820,
 			minWidth: 610,
+			// The first click from a browser tab acts here.
+			acceptFirstMouse: true,
 			webPreferences: {
 				contextIsolation: true,
 				nodeIntegration: false,

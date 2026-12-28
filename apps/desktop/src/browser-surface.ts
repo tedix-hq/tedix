@@ -62,6 +62,14 @@ export function createBrowserSurface(
 	page.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.contentView.addChildView(view);
+	// While the Tedix window has focus, Chromium counts this window as covered
+	// and stops drawing it. Keep drawing for as long as it is on screen.
+	const keepDrawing = (on: boolean) => {
+		for (const contents of [win.webContents, page])
+			if (!contents.isDestroyed()) contents.setBackgroundThrottling(!on);
+	};
+	win.on("show", () => keepDrawing(true));
+	win.on("hide", () => keepDrawing(false));
 	let toolbarHeight = TOOLBAR_HEIGHT;
 	let fitPage = (area: Electron.Rectangle) => area;
 	function layout() {
