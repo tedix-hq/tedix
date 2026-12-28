@@ -410,7 +410,9 @@ export function ChatConversations() {
 									}}
 									onDirectReadCreated={(id) => {
 										if (currentDraft.current === draftInstance)
-											selectConversation(id);
+											selectConversation(
+												tediChatConversationId(tediWorkspaceId, id),
+											);
 									}}
 									onConversationCreated={(conversationId) => {
 										if (currentDraft.current !== draftInstance) return;

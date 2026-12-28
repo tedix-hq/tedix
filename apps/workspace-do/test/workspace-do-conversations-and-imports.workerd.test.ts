@@ -1148,6 +1148,48 @@ test("an imported part keeps its source, senders and links on reload and continu
 	]);
 });
 
+test("a saved read and a quick chat thread are chats that keep their given id", async () => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	const read = {
+		conversationId: crypto.randomUUID(),
+		tool: "garden.list_beds",
+		text: "/read garden.list_beds",
+		reply: "- **bed**: Silver Fern",
+		status: "ok" as const,
+		durationMs: 12,
+	};
+	expect(await ws.saveChatRead(own, "u1", read)).toBe(false);
+	await privateTo(own, "u1");
+	expect(await ws.saveChatRead(own, "u1", read)).toBe(true);
+	// A retried request finds the chat and adds nothing.
+	expect(await ws.saveChatRead(own, "u1", read)).toBe(true);
+	const saved = await conversationEvents(ws, own, read.conversationId);
+	expect(ofType(saved, "assistant.done").map(({ text }) => text)).toEqual([
+		read.reply,
+	]);
+	await ws.scriptModel(own, [{ text: "Water it." }]);
+	const followUp = await sendUserTurn(ws, own, "What now?", {
+		conversationId: read.conversationId,
+		modelId: "faux",
+	});
+	await expectFinished(ws, own, followUp.turnId, "Water it.");
+	const [first] = await ws.readMessages(own, read.conversationId);
+	expect(JSON.stringify(first)).toMatch(/read_result.*Silver Fern/s);
+
+	const newConversationId = crypto.randomUUID();
+	for (const text of ["First", "Second"]) {
+		await ws.scriptModel(own, [{ text: `${text} answer.` }]);
+		const turn = await sendUserTurn(ws, own, text, {
+			newConversationId,
+			modelId: "faux",
+		});
+		expect(turn.conversationId).toBe(newConversationId);
+		await expectFinished(ws, own, turn.turnId, `${text} answer.`);
+	}
+	expect(await ws.listConversations(own)).toHaveLength(2);
+});
+
 test("a newer export adds only what is new and keeps replies, pin and files", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);

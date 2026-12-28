@@ -1,45 +1,40 @@
-import { osApi, osChatMutationApi, osChatReadApi } from "@/lib/api";
+import { osApi } from "@/lib/api";
 import {
-	abortableSleep,
-	readQuickChatHomeOpenTurn,
-	readQuickChatHomeTranscript,
-	resumeQuickChatHomeTurn,
-	runQuickChatHomeTurn,
-} from "@/lib/quick-chat-home";
-import {
+	createQuickChatHome,
 	QUICK_CHAT_HOME_LABEL,
-	type QuickChatHomeDeps,
-} from "@/lib/quick-chat-home-helpers";
+} from "@/lib/quick-chat-home";
+import { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 
-const quickChatHomeDeps: QuickChatHomeDeps = {
-	enqueueMessage: (input, options) =>
-		osChatMutationApi.kernelRuntime.enqueueMessage(input, options),
-	readRun: (input, options) =>
-		osChatReadApi.kernelRuntime.readRun(input, options),
-	readMessages: (input) => osApi.kernelRuntime.readMessages(input),
-	readRunEvents: (input, options) =>
-		osChatReadApi.kernelRuntime.readRunEvents(input, options),
-	randomUuid: () => crypto.randomUUID(),
-	sleep: abortableSleep,
-	now: () => Date.now(),
-};
+let privateWorkspace: Promise<string> | null = null;
+
+async function openPrivateWorkspace(): Promise<string> {
+	const { workspace } = await osApi.osWorkspaces.workspaces.personal({
+		create: true,
+		defaultChats: true,
+	});
+	if (workspace?.visibility !== "private" || !workspace.ownerUserId)
+		throw new Error("A private Chats workspace is required.");
+	return workspace.id;
+}
+
+const quickChatHome = createQuickChatHome({
+	workspaceId() {
+		privateWorkspace ??= openPrivateWorkspace().catch((error: unknown) => {
+			privateWorkspace = null;
+			throw error;
+		});
+		return privateWorkspace;
+	},
+	createClient: createWorkspaceChatClient,
+	readOlderMessages: async (conversationId) =>
+		(await osApi.kernelRuntime.readMessages({ conversationId, limit: 100 }))
+			.messages,
+});
 
 export function quickChatHomeOptions(
 	authority: { permissions?: readonly string[] } | undefined,
 ) {
-	if (authority?.permissions?.includes("os:run") !== true) return {};
-
-	return {
-		home: {
-			label: QUICK_CHAT_HOME_LABEL,
-			turn: (input: Parameters<typeof runQuickChatHomeTurn>[1]) =>
-				runQuickChatHomeTurn(quickChatHomeDeps, input),
-			transcript: ({ conversationId }: { conversationId: string }) =>
-				readQuickChatHomeTranscript(quickChatHomeDeps, conversationId),
-			openTurn: ({ conversationId }: { conversationId: string }) =>
-				readQuickChatHomeOpenTurn(quickChatHomeDeps, conversationId),
-			resume: (input: Parameters<typeof resumeQuickChatHomeTurn>[1]) =>
-				resumeQuickChatHomeTurn(quickChatHomeDeps, input),
-		},
-	};
+	return authority?.permissions?.includes("os:run") === true
+		? { home: { label: QUICK_CHAT_HOME_LABEL, ...quickChatHome } }
+		: {};
 }

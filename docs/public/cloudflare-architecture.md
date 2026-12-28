@@ -32,8 +32,8 @@ tool work → result → continued context.
 
 New chats in Tedix OS are workspace chats. They run in `apps/workspace-do`, in the
 Durable Object of the workspace that holds the chat, and do not follow the path
-above. CLI conversations, the quick chat in Tedix OS and older Home
-conversations use the Home chat router in `apps/api`. When Home delegates work,
+above. The quick chat in Tedix OS starts such a chat in the person's private
+workspace. CLI conversations and older Home conversations use the Home chat router in `apps/api`. When Home delegates work,
 the tedi runs in `apps/tedi-runtime`. The embedded widget instead uses that
 runtime's conversation path directly. Not every request passes through all
 these services: simple Home answers need no delegation or MCP tool call.

@@ -1,3 +1,4 @@
+import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 import type { Message } from "@earendil-works/pi-ai";
 import type {
 	AgentBrowserChatOperation,
@@ -211,6 +212,10 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		input: ChatImportRefreshInput,
 	) {
 		return this.svc.chatImports.refreshChatImport(scope, userId, input);
+	}
+
+	saveChatRead(scope: WorkspaceScope, userId: string, read: SavedChatRead) {
+		return this.svc.saveChatRead(scope, userId, read);
 	}
 
 	importExternalConversation(

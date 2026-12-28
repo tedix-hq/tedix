@@ -30,6 +30,8 @@ export interface TurnRequest {
 	resumeWorkItemId?: string;
 	/** Conversation to continue; null or absent creates one. */
 	conversationId?: string | null;
+	/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
+	newConversationId?: string;
 	actorId: string;
 	actorKind: ActorKind;
 	text: string;

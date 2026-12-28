@@ -14,7 +14,8 @@ export const AppRuntimeFocusSchema = z.object({
 });
 
 export const WorkspaceChatFocusSchema = AppRuntimeFocusSchema.extend({
-	appId: z.uuid(),
+	/** Absent for a page of Tedix OS, which the anchor names. */
+	appId: z.uuid().optional(),
 });
 
 export type WorkspaceChatFocus = z.infer<typeof WorkspaceChatFocusSchema>;

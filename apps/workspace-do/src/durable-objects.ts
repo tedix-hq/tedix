@@ -91,6 +91,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		reportAgentRun: true,
 		reviewBriefMemory: true,
 		savedTurnCounts: true,
+		saveChatRead: true,
 		saveTurnProgress: true,
 		scheduleWorkspacePiWake: true,
 		seedLocalDemo: true,

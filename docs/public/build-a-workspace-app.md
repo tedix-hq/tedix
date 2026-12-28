@@ -513,8 +513,8 @@ screen. `respond_decision_card` submits only an option already selected with
 to submit it. Cards that ask for confirmation still open the dialog for the
 person.
 
-The OS quick chat can use the same tools for the person, with Home or a
-directly chosen tedi. When Decisions is on screen the chat's status reads
+The OS quick chat can use the same tools for the person, with a directly
+chosen tedi. When Decisions is on screen the chat's status reads
 **Can act on this page**; elsewhere it reads **Can see this page**. The chat
 sends the tool descriptions with each turn, and the model's calls come back
 to the page, which runs them: the server never does. Each action shows a

@@ -222,6 +222,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		confirmImport,
 		findImport,
 		refreshImport,
+		startRead: deferred(async () => (await import("./os-chat-read")).startRead),
 		declineMove: conversationDeclineMove,
 		move: conversationMove,
 		moveTargets: conversationMoveTargets,

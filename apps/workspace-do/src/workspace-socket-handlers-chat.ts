@@ -297,6 +297,11 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				? { continueOfTurnId: frame.continueOfTurnId }
 				: {}),
 			conversationId: frame.conversationId,
+			...(!frame.conversationId &&
+			typeof frame.newConversationId === "string" &&
+			/^[0-9a-f-]{36}$/i.test(frame.newConversationId)
+				? { newConversationId: frame.newConversationId }
+				: {}),
 			actorId: attachment.actorId,
 			actorKind: "user",
 			...(attachment.scopes === null &&

@@ -25,7 +25,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { auditActor } from "../../audit-helpers";
 import { retainKernelToolResult } from "../../../services/kernel-tool-result-retention";
 import { AUTHZ } from "../../orpc-authorization";
-import { ErrorCodes, createError } from "../../orpc";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
 	insertKernelRuntimeEvent,
@@ -163,6 +163,111 @@ export const listReadOnlyToolsRoute = authed.listReadOnlyTools
 		};
 	});
 
+/** Runs one tool the live catalog declares read-only, on the caller's connections. */
+export async function callReadOnlyTool(
+	context: BaseContext,
+	organizationId: string,
+	input: {
+		appSlug: string;
+		toolName: string;
+		arguments: Record<string, unknown>;
+	},
+): Promise<McpToolResult> {
+	const actingUserId = context.descopeUserId ?? context.user?.sub;
+	const [storedSurface] = await getAppsBySlugsWithTools(context.db, [
+		{
+			slug: input.appSlug,
+			hostOrganizationId: organizationId,
+			toolIds: [input.toolName],
+		},
+	]);
+	if (!storedSurface || storedSurface.app.organizationId !== organizationId) {
+		throw new DirectReadFailure(
+			`App "${input.appSlug}" is unavailable`,
+			"policy",
+			false,
+		);
+	}
+	const storedTool = storedSurface.tools.find(
+		(tool) => tool.toolId === input.toolName,
+	);
+	if (!storedTool || !storedReadOnly(storedTool.annotations)) {
+		throw new DirectReadFailure(
+			`Tool "${input.toolName}" is not declared read-only`,
+			"policy",
+			false,
+		);
+	}
+	// The result stays in a conversation, which others may open.
+	if (endpointReturnsBillingFigures(asRecord(storedTool.config)?.endpoint)) {
+		throw new DirectReadFailure(
+			`Billing figures are not saved in a conversation. Open ${BILLING_FIGURES_PATH} to see them.`,
+			"policy",
+			false,
+		);
+	}
+	const connection = await resolveDirectReadConnectionState({
+		context,
+		organizationId,
+		actingUserId: actingUserId ?? null,
+		requirement: directReadConnectionRequirement({
+			appMetadata: storedSurface.app.metadata,
+			toolConfig: storedTool.config,
+		}),
+	});
+	if (connection.connectionState !== "connected") {
+		throw new DirectReadFailure(
+			connection.connectionReason ?? "The app connection is unavailable",
+			connection.connectionState === "connection_required"
+				? "connection_required"
+				: "connection_unavailable",
+			false,
+			connection.connectProviderId,
+		);
+	}
+	const listed = await listLiveTools({
+		context,
+		organizationId,
+		appSlug: input.appSlug,
+		actingUserId,
+	});
+	const tool = listed.items.find(
+		(candidate) => candidate.name === input.toolName,
+	);
+	if (tool?.annotations?.readOnlyHint !== true) {
+		// A tool absent from a truncated catalog was never judged: refusing it
+		// as "not declared read-only" would blame the provider for our bound.
+		// Still fails closed — the read does not run — but as a retryable
+		// upstream fault instead of a permanent policy verdict.
+		if (!tool && listed.truncated) {
+			throw new DirectReadFailure(
+				`The live MCP catalog for "${input.appSlug}" exceeded its pagination bound before "${input.toolName}" was verified`,
+				"upstream",
+				true,
+			);
+		}
+		if (!tool) {
+			throw new DirectReadFailure(
+				`"${input.appSlug}" does not offer "${input.toolName}" for direct reads`,
+				"policy",
+				false,
+			);
+		}
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			`Tool "${input.toolName}" is not declared read-only`,
+		);
+	}
+	return (await callDirectReadMcp({
+		context,
+		organizationId,
+		appSlug: input.appSlug,
+		actingUserId,
+		method: "tools/call",
+		params: { name: input.toolName, arguments: input.arguments },
+	})) as McpToolResult;
+}
+
 export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 	.use(AUTHZ.tedisWrite)
 	.handler(
@@ -271,105 +376,8 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				directRead: { appSlug: input.appSlug, toolName: input.toolName },
 			};
 			try {
-				const actingUserId = context.descopeUserId ?? context.user?.sub;
 				const actor = auditActor(context);
-				const [storedSurface] = await getAppsBySlugsWithTools(context.db, [
-					{
-						slug: input.appSlug,
-						hostOrganizationId: organizationId,
-						toolIds: [input.toolName],
-					},
-				]);
-				if (
-					!storedSurface ||
-					storedSurface.app.organizationId !== organizationId
-				) {
-					throw new DirectReadFailure(
-						`App "${input.appSlug}" is unavailable`,
-						"policy",
-						false,
-					);
-				}
-				const storedTool = storedSurface.tools.find(
-					(tool) => tool.toolId === input.toolName,
-				);
-				if (!storedTool || !storedReadOnly(storedTool.annotations)) {
-					throw new DirectReadFailure(
-						`Tool "${input.toolName}" is not declared read-only`,
-						"policy",
-						false,
-					);
-				}
-				// The receipt stays in the Home transcript, which others may open.
-				if (
-					endpointReturnsBillingFigures(asRecord(storedTool.config)?.endpoint)
-				) {
-					throw new DirectReadFailure(
-						`Billing figures are not saved in a conversation. Open ${BILLING_FIGURES_PATH} to see them.`,
-						"policy",
-						false,
-					);
-				}
-				const connection = await resolveDirectReadConnectionState({
-					context,
-					organizationId,
-					actingUserId: actingUserId ?? null,
-					requirement: directReadConnectionRequirement({
-						appMetadata: storedSurface.app.metadata,
-						toolConfig: storedTool.config,
-					}),
-				});
-				if (connection.connectionState !== "connected") {
-					throw new DirectReadFailure(
-						connection.connectionReason ?? "The app connection is unavailable",
-						connection.connectionState === "connection_required"
-							? "connection_required"
-							: "connection_unavailable",
-						false,
-						connection.connectProviderId,
-					);
-				}
-				const listed = await listLiveTools({
-					context,
-					organizationId,
-					appSlug: input.appSlug,
-					actingUserId,
-				});
-				const tool = listed.items.find(
-					(candidate) => candidate.name === input.toolName,
-				);
-				if (tool?.annotations?.readOnlyHint !== true) {
-					// A tool absent from a truncated catalog was never judged: refusing it
-					// as "not declared read-only" would blame the provider for our bound.
-					// Still fails closed — the read does not run — but as a retryable
-					// upstream fault instead of a permanent policy verdict.
-					if (!tool && listed.truncated) {
-						throw new DirectReadFailure(
-							`The live MCP catalog for "${input.appSlug}" exceeded its pagination bound before "${input.toolName}" was verified`,
-							"upstream",
-							true,
-						);
-					}
-					if (!tool) {
-						throw new DirectReadFailure(
-							`"${input.appSlug}" does not offer "${input.toolName}" for direct reads`,
-							"policy",
-							false,
-						);
-					}
-					throw createError(
-						ErrorCodes.FORBIDDEN,
-						`Tool "${input.toolName}" is not declared read-only`,
-					);
-				}
-				const result = (await callDirectReadMcp({
-					context,
-					organizationId,
-					appSlug: input.appSlug,
-					actingUserId,
-					method: "tools/call",
-					params: { name: input.toolName, arguments: input.arguments },
-				})) as McpToolResult;
+				const result = await callReadOnlyTool(context, organizationId, input);
 				const data = unwrapDirectReadToolResult(result, input.toolName);
 				const readObservation = ownedHomeReadObservation(result, {
 					organizationId,

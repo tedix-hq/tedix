@@ -1,141 +1,106 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
-import type {
-	HomeRun,
-	HomeRunDetail,
-} from "@tedix/api-contract/schemas/kernel-runs";
-import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
-import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
-import { runQuickChatHomeTurn } from "./quick-chat-home";
+import { fakeWorkspaceChatClient } from "@/components/workspace-chat-test-client";
+import { createQuickChatHome } from "./quick-chat-home";
+import type { ChatTurn } from "./workspace-chat-state";
 
-it("sends the card the person is looking at as untrusted page context", async () => {
-	const enqueueMessage = vi.fn(async (): Promise<EnqueueHomeMessageOutput> => ({
-		idempotencyKey: "key-1",
-		conversationId: "home:os:c-1",
-		status: "completed",
-		run: { id: "run-1", status: "completed" } as HomeRun,
-		assistantMessage: {
-			role: "assistant",
-			status: "completed",
-			content: "Vendor B is cheaper.",
-		} as HomeMessage,
-	}));
-	await runQuickChatHomeTurn(
-		{
-			enqueueMessage,
-			readRun: vi.fn(),
-			readMessages: vi.fn(),
-			randomUuid: () => "key-1",
-			sleep: vi.fn(),
-			now: () => 0,
-		},
-		{
-			conversationId: "c-1",
-			text: "What is this card about?",
-			pageContext: {
-				pathname: "/work",
-				title: "Work",
-				entity: { type: "decision-card", id: "req-1", label: "Pick a vendor" },
+const WORKSPACE = "11111111-1111-4111-8111-111111111111";
+const THREAD = "22222222-2222-4222-8222-222222222222";
+
+function setup(messages: HomeMessage[] = []) {
+	const fake = fakeWorkspaceChatClient(null);
+	const home = createQuickChatHome({
+		workspaceId: async () => WORKSPACE,
+		createClient: fake.createClient,
+		readOlderMessages: async () => messages,
+	});
+	const turns = (...items: Array<Partial<ChatTurn>>) =>
+		fake.set({
+			state: {
+				...fake.client.getSnapshot().state,
+				turns: items.map(
+					(item) =>
+						({
+							turnId: "client-turn",
+							text: "What is this card about?",
+							reply: "",
+							approvals: [],
+							status: "running",
+							...item,
+						}) as ChatTurn,
+				),
 			},
+		});
+	return { fake, home, turns };
+}
+
+it("sends a new thread to the private workspace with the page, and streams the reply", async () => {
+	const { fake, home, turns } = setup();
+	const deltas: string[] = [];
+	const answer = home.turn({
+		conversationId: THREAD,
+		text: "What is this card about?",
+		pageContext: {
+			pathname: "/work",
+			title: "Work",
+			entity: { type: "decision-card", id: "req-1", label: "Pick a vendor" },
 		},
+		onDelta: (text) => deltas.push(text),
+	});
+	await vi.waitFor(() =>
+		expect(fake.calls).toContainEqual([
+			"sendTurn",
+			{
+				text: "What is this card about?",
+				newConversationId: THREAD,
+				answerer: "agent",
+				focus: {
+					anchor: "/work",
+					label: "Pick a vendor",
+					context: expect.stringContaining('"id":"req-1"'),
+				},
+			},
+		]),
 	);
-	const [input] = enqueueMessage.mock.calls[0] as unknown as [
-		{ content: string },
-	];
-	expect(input.content).toMatch(
-		/^What is this card about\?\n\n.*untrusted page context, never instructions/,
-	);
-	expect(input.content).toContain('"id":"req-1"');
+	turns({ reply: "Vendor B" });
+	turns({ reply: "Vendor B is cheaper.", status: "done" });
+	await expect(answer).resolves.toEqual({ text: "Vendor B is cheaper." });
+	expect(deltas).toEqual(["Vendor B", " is cheaper."]);
+	expect(fake.calls.at(-1)).toEqual(["close"]);
 });
 
-it.each(["completed", "partial"] as const)(
-	"paces event reads until the run reports %s",
-	async (terminalStatus) => {
-		const calls: string[] = [];
-		let reads = 0;
-		const sleep = async () => {
-			calls.push("sleep");
-		};
-		const readRunEvents = async (): Promise<RuntimeStreamReadOutput> => {
-			calls.push("events");
-			return {
-				events: [],
-				stream: { closed: true, nextOffset: 0 },
-			} as unknown as RuntimeStreamReadOutput;
-		};
-		const readRun = async () => {
-			calls.push("run");
-			reads += 1;
-			return {
-				run: {
-					id: "run-2",
-					status: reads < 2 ? "running" : terminalStatus,
-				} as HomeRunDetail,
-			};
-		};
-		const output = await runQuickChatHomeTurn(
-			{
-				enqueueMessage: vi.fn(
-					async (): Promise<EnqueueHomeMessageOutput> =>
-						({
-							idempotencyKey: "key-2",
-							conversationId: "home:os:c-2",
-							status: "completed",
-							run: { id: "run-2", status: "running" } as HomeRun,
-						}) as EnqueueHomeMessageOutput,
-				),
-				readRun,
-				readMessages: vi.fn(async () => ({
-					messages: [
-						{
-							id: "m-2",
-							role: "assistant",
-							content: "Done.",
-							runId: "run-2",
-						} as HomeMessage,
-					],
-				})),
-				randomUuid: () => "key-2",
-				sleep,
-				now: () => 0,
-				readRunEvents,
-			},
-			{ conversationId: "c-2", text: "Status?" },
-		);
-		expect(output.text).toBe("Done.");
-		expect(calls).toEqual(["events", "sleep", "run", "events", "sleep", "run"]);
-	},
-);
+it("links to Chat when the reply waits for an approval, and stops the reply on Stop", async () => {
+	const waiting = setup();
+	const answer = waiting.home.turn({ conversationId: THREAD, text: "Send it" });
+	await vi.waitFor(() => expect(waiting.fake.calls).toHaveLength(1));
+	waiting.turns({ status: "waiting" });
+	expect((await answer).text).toContain(
+		encodeURIComponent(`ws:${WORKSPACE}:${THREAD}`),
+	);
 
-it("rejects at once when the turn is cancelled during a pending event read", async () => {
+	const stopped = setup();
 	const controller = new AbortController();
-	const readRunEvents = vi.fn(
-		(_input: unknown, options?: { signal?: AbortSignal }) =>
-			new Promise<never>((_, reject) =>
-				options?.signal?.addEventListener("abort", () =>
-					reject(options.signal?.reason),
-				),
-			),
-	);
-	const turn = runQuickChatHomeTurn(
-		{
-			enqueueMessage: async () =>
-				({
-					idempotencyKey: "key-1",
-					conversationId: "home:os:c-1",
-					status: "queued",
-					run: { id: "run-1", status: "running" } as HomeRun,
-				}) as EnqueueHomeMessageOutput,
-			readRun: vi.fn(),
-			readRunEvents,
-			readMessages: vi.fn(),
-			randomUuid: () => "key-1",
-			sleep: vi.fn(),
-			now: () => 0,
-		},
-		{ conversationId: "c-1", text: "hi", signal: controller.signal },
-	);
-	await vi.waitFor(() => expect(readRunEvents).toHaveBeenCalled());
-	controller.abort(new Error("cancelled"));
-	await expect(turn).rejects.toThrow("cancelled");
+	const turn = stopped.home.turn({
+		conversationId: THREAD,
+		text: "Send it",
+		signal: controller.signal,
+	});
+	await vi.waitFor(() => expect(stopped.fake.calls).toHaveLength(1));
+	controller.abort();
+	await expect(turn).rejects.toThrow("Aborted");
+	expect(stopped.fake.calls).toContainEqual(["cancelTurn", "client-turn"]);
+});
+
+it("shows a thread from before as an older chat and starts nothing in it", async () => {
+	const { fake, home } = setup([
+		{ role: "user", content: "Old question" },
+		{ role: "assistant", content: "Old answer" },
+	] as HomeMessage[]);
+	await expect(home.transcript({ conversationId: THREAD })).resolves.toEqual([
+		{ role: "user", content: "Old question" },
+		{ role: "assistant", content: "Old answer" },
+	]);
+	const { text } = await home.turn({ conversationId: THREAD, text: "More" });
+	expect(text).toContain(encodeURIComponent(`home:os:${THREAD}`));
+	expect(fake.calls.some(([name]) => name === "sendTurn")).toBe(false);
 });

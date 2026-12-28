@@ -17,6 +17,8 @@ export type ClientFrame =
 			clientTurnId: string;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
+			/** With no `conversationId`: the id a new chat takes, or the chat that has it. */
+			newConversationId?: string;
 			resumeWorkItemId?: string;
 			conversationId: string | null;
 			text: string;

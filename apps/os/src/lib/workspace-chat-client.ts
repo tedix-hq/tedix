@@ -119,6 +119,8 @@ export type WorkspaceChatClient = {
 		continueOfTurnId?: string;
 		resumeWorkItemId?: string;
 		text: string;
+		/** The id a new chat takes, or the chat that already has it. */
+		newConversationId?: string;
 		newConversation?: boolean;
 		tediId?: string;
 		/** The person chose the workspace agent over the default tedi. */

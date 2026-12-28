@@ -20,6 +20,7 @@ import {
 	ChatImportFindResultSchema,
 	ChatImportRefreshInputSchema,
 } from "../schemas/chat-import";
+import { ChatReadStartInputSchema } from "../schemas/chat-read";
 import {
 	OsConversationAddressSchema,
 	DeclineOsConversationMoveInputSchema,
@@ -42,6 +43,11 @@ export const conversationsContract = oc.router({
 	refreshImport: oc
 		.route({ method: "POST" })
 		.input(ChatImportRefreshInputSchema)
+		.output(OsConversationAddressSchema),
+	/** `/read`: runs one read-only tool and saves it as a new private chat. */
+	startRead: oc
+		.route({ method: "POST" })
+		.input(ChatReadStartInputSchema)
 		.output(OsConversationAddressSchema),
 	readChatTurn: oc
 		.route({

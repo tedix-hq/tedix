@@ -1,3 +1,4 @@
+import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 import type {
 	GuestChatRefusal,
 	GuestChatRequest,
@@ -241,6 +242,11 @@ export interface WorkspaceRpc
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,
+	): Promise<boolean>;
+	saveChatRead(
+		scope: WorkspaceScope,
+		userId: string,
+		read: SavedChatRead,
 	): Promise<boolean>;
 	importExternalConversation(
 		scope: WorkspaceScope,

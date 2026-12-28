@@ -94,7 +94,7 @@ type TedixWidgetApi = {
 		product: string;
 		portableTool: PortableToolCaller;
 		requireSignedPortableRoute?: boolean;
-		/** Home as the first, default target; its turns use the Home path. */
+		/** The first, default target: the agent in the private workspace. */
 		home?: {
 			label: string;
 			turn(input: {
@@ -386,7 +386,7 @@ function OsQuickChatWidget() {
 					portableTool,
 					requireSignedPortableRoute: true,
 					...(preferenceKey ? { preferenceKey } : {}),
-					// Home runs under os:run; without it the chat opens on a tedi.
+					// The agent runs under os:run; without it the chat opens on a tedi.
 					...quickChatHomeOptions(context.authority),
 					conversationStarters: config.conversationStarters,
 					locale: config.locale ?? "en-US",

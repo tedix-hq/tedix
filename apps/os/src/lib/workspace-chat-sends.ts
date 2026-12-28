@@ -163,6 +163,9 @@ export function sendTurn(
 			? { resumeWorkItemId: input.resumeWorkItemId }
 			: {}),
 		conversationId: core.conversationId,
+		...(!core.conversationId && input.newConversationId
+			? { newConversationId: input.newConversationId }
+			: {}),
 		text: input.text,
 		tediId: input.tediId,
 		...(input.answerer ? { answerer: input.answerer } : {}),

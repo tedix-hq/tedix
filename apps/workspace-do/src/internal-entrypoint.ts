@@ -1,3 +1,4 @@
+import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
@@ -417,6 +418,9 @@ export class InternalEntrypoint
 			userId,
 			input,
 		);
+	}
+	saveChatRead(scope: WorkspaceScope, userId: string, read: SavedChatRead) {
+		return workspaceStub(this.env, scope).saveChatRead(scope, userId, read);
 	}
 	importExternalConversation(
 		scope: WorkspaceScope,

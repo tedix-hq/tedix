@@ -1,3 +1,4 @@
+import type { SavedChatRead } from "@tedix/api-contract/schemas/chat-read";
 /**
  * The calls the API makes on the workspace Worker's service binding. That
  * Worker's `InternalEntrypoint` implements this interface, so a changed method
@@ -241,6 +242,11 @@ interface WorkspaceChatRuntime {
 	deliverConversationWorkChanges(
 		link: ConversationWorkLink,
 	): Promise<"linked" | "more" | "gone">;
+	saveChatRead(
+		scope: WorkspaceScope,
+		userId: string,
+		read: SavedChatRead,
+	): Promise<boolean>;
 	importExternalConversation(
 		scope: WorkspaceScope,
 		userId: string,

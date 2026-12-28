@@ -119,6 +119,11 @@ export function createWorkspaceTurnIntake(host: Host) {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			host.bindScope(scope);
 			if (
+				input.newConversationId &&
+				host.conversations.hasConversation(scope, input.newConversationId)
+			)
+				input = { ...input, conversationId: input.newConversationId };
+			if (
 				!canReadPrivateMemoryChat(
 					host.store,
 					input.conversationId,
@@ -373,7 +378,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 				text,
 				now,
 				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
-				undefined,
+				input.newConversationId,
 				input.sideChatParentId,
 			);
 			host.store.run(

@@ -10,7 +10,7 @@ import {
 } from "./workspace-library-guards";
 import { workspaceRuntime } from "../../services/workspace-runtime";
 
-async function importOwner(context: BaseContext, organizationId: string) {
+async function privateChatsOwner(context: BaseContext, organizationId: string) {
 	if (
 		context.authType !== "user" ||
 		!context.user?.sub ||
@@ -19,7 +19,7 @@ async function importOwner(context: BaseContext, organizationId: string) {
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Sign in as a member to import a chat.",
+			"Sign in as a member to use private Chats.",
 		);
 	const member = await getRequestOrganizationMembership(
 		context,
@@ -29,15 +29,15 @@ async function importOwner(context: BaseContext, organizationId: string) {
 	if (member?.status !== "active")
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Only an active member can import a chat.",
+			"Only an active member can use private Chats.",
 		);
 	return requirePrivateOwner(context);
 }
 
-/** The caller's private Chats workspace, the only place imports live. */
-async function importTarget(context: BaseContext) {
+/** The caller's private Chats workspace, the only place imports and reads live. */
+export async function privateChatsTarget(context: BaseContext) {
 	const organizationId = requireOrgId(context);
-	const userId = await importOwner(context, organizationId);
+	const userId = await privateChatsOwner(context, organizationId);
 	const runtime = workspaceRuntime(context.env);
 	if (!runtime)
 		throw createError(
@@ -62,7 +62,7 @@ async function importTarget(context: BaseContext) {
 
 const REFUSALS = {
 	not_private:
-		"Your Chats workspace must be private to you before you can import a conversation.",
+		"Your Chats workspace must be private to you before you can do this.",
 	already_imported:
 		"This conversation was just imported. Choose the file again to update that chat.",
 	missing:
@@ -74,13 +74,13 @@ const REFUSALS = {
 		"A chosen file is no longer available. Choose it again, or continue without it.",
 } as const;
 
-function refused(reason: keyof typeof REFUSALS) {
+export function refused(reason: keyof typeof REFUSALS) {
 	return createError(ErrorCodes.CONFLICT, REFUSALS[reason]);
 }
 
 export const confirmImport = authorOs.conversations.confirmImport.handler(
 	async ({ context, input }) => {
-		const { runtime, scope, userId } = await importTarget(context);
+		const { runtime, scope, userId } = await privateChatsTarget(context);
 		const saved = await runtime.importExternalConversation(
 			scope,
 			userId,
@@ -93,7 +93,7 @@ export const confirmImport = authorOs.conversations.confirmImport.handler(
 
 export const findImport = authorOs.conversations.findImport.handler(
 	async ({ context, input }) => {
-		const { runtime, scope, userId } = await importTarget(context);
+		const { runtime, scope, userId } = await privateChatsTarget(context);
 		const imports = await runtime.findChatImports(
 			scope,
 			userId,
@@ -106,7 +106,7 @@ export const findImport = authorOs.conversations.findImport.handler(
 
 export const refreshImport = authorOs.conversations.refreshImport.handler(
 	async ({ context, input }) => {
-		const { runtime, scope, userId } = await importTarget(context);
+		const { runtime, scope, userId } = await privateChatsTarget(context);
 		const outcome = await runtime.refreshChatImport(scope, userId, input);
 		if (outcome !== "saved") throw refused(outcome);
 		return {

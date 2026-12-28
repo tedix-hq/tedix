@@ -19,7 +19,7 @@ export function WorkspaceChatFocusChip({
 				title={focus.label}
 				icon={<Selection aria-hidden />}
 			>
-				<span className="sr-only">App selection: </span>
+				<span className="sr-only">Shown to the agent: </span>
 				<span className="truncate">{focus.label}</span>
 			</Badge>
 			{onRemove ? (

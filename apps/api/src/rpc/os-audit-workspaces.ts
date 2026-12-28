@@ -33,6 +33,17 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 			conversationId: optionalString(output.conversationId),
 		}),
 	},
+	// Which app was asked; what came back stays in the chat.
+	"conversations.startRead": {
+		action: "os.conversation.read_started",
+		resourceType: "os_workspace",
+		resourceId: ({ output }) => optionalString(output.workspaceId),
+		metadata: ({ input, output }) => ({
+			appSlug: optionalString(fields(input).appSlug),
+			toolName: optionalString(fields(input).toolName),
+			conversationId: optionalString(output.conversationId),
+		}),
+	},
 	"conversations.refreshImport": {
 		action: "os.conversation.import_refreshed",
 		resourceType: "os_workspace",

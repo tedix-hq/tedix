@@ -23,8 +23,7 @@ import {
 	readChatMentions,
 } from "@/lib/chat-mentions";
 import { ConfirmDialog } from "./confirm-dialog";
-import { directReadIntent, type DirectReadRequest } from "./chat-direct-read";
-import { newHomeConversationId } from "./chat-draft";
+import { directReadIntent, type DirectReadCommand } from "./chat-direct-read";
 import {
 	type ReactNode,
 	type RefObject,
@@ -412,8 +411,8 @@ export function Composer({
 	});
 
 	const read = useMutation({
-		mutationFn: (input: DirectReadRequest) =>
-			osDirectReadApi.kernelRuntime.executeReadOnlyTool(input),
+		mutationFn: (input: DirectReadCommand & { requestId: string }) =>
+			osDirectReadApi.osWorkspaces.conversations.startRead(input),
 		retry: false,
 	});
 	const command = directReadIntent(draft, selected.length > 0);
@@ -504,11 +503,10 @@ export function Composer({
 				return;
 			}
 			if (disabledReason || uploads.busy) return;
-			const conversationId = newHomeConversationId();
 			read.mutate(
-				{ ...command, conversationId, idempotencyKey: crypto.randomUUID() },
+				{ ...command, requestId: crypto.randomUUID() },
 				{
-					onSuccess: () => {
+					onSuccess: ({ conversationId }) => {
 						setDraft("");
 						onDirectReadCreated(conversationId);
 					},
