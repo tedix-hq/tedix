@@ -24,6 +24,8 @@ import {
 } from "@tedix/db/queries/workspace-unread";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../test-context";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { workspaceChatAttention } from "./workspace-chat-attention";
 import { workspaceUnreadRouter } from "./workspace-unread";
 
 const WS = "00000000-0000-4000-8000-0000000000a1";
@@ -539,6 +541,66 @@ describe("workspace unread API", () => {
 		});
 		await expect(machine.summary({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
+		});
+	});
+
+	it("lets only the person in their own private chat workspace change their read state and mutes", async () => {
+		const { addWorkspace, bindings, db } = await setup();
+		await addWorkspace(PRIVATE, "Mine", reader.userId);
+		await addWorkspace(SECOND, "Theirs", "person-b");
+		await db.insert(organizationMembers).values({
+			id: "member-a",
+			organizationId: reader.organizationId,
+			userId: reader.userId,
+			email: "person-a@example.test",
+			role: "member",
+			status: "active",
+			kind: "human",
+		});
+		const call = (
+			action: Parameters<typeof workspaceChatAttention>[1]["action"],
+			from: { workspaceId?: string; senderSubject?: string } = {},
+		) =>
+			withCoreStore(bindings, () =>
+				workspaceChatAttention(
+					bindings,
+					{
+						organizationId: reader.organizationId,
+						workspaceId: from.workspaceId ?? PRIVATE,
+						senderSubject: from.senderSubject ?? reader.userId,
+						action,
+					},
+					() => {},
+				),
+			);
+
+		await expect(call({ type: "settings" }, { workspaceId: WS })).rejects.toThrow(
+			"private workspace",
+		);
+		await expect(
+			call({ type: "settings" }, { senderSubject: "person-b" }),
+		).rejects.toThrow("private workspace");
+		for (const type of ["mute", "mark_read"] as const)
+			await expect(
+				call(
+					type === "mute"
+						? { type, workspaceId: SECOND, muted: true }
+						: { type, workspaceId: SECOND },
+				),
+			).rejects.toThrow("not found");
+
+		await call({ type: "mute", workspaceId: WS, muted: true, hours: 1 });
+		await call({ type: "mute", muted: true });
+		await call({ type: "mute", muted: false });
+		expect(await call({ type: "settings" })).toMatchObject({
+			preferences: {
+				mutedWorkspaceIds: [WS],
+				mutedWorkspaceUntil: { [WS]: expect.any(String) },
+			},
+		});
+		await call({ type: "chat_notifications", chatId: "chat-1", on: true });
+		expect(await call({ type: "unread", workspaceId: PRIVATE })).toMatchObject({
+			notifyingConversationIds: ["chat-1"],
 		});
 	});
 });

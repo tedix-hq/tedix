@@ -324,6 +324,19 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** The sender's own read state and notification controls. */
+	async workspaceChatAttention(
+		input: import("@tedix/api-contract/schemas/workspace-chat-attention").WorkspaceChatAttentionInput,
+	) {
+		return this.withStore(async () => {
+			const { workspaceChatAttention } =
+				await import("./rpc/routers/workspace-chat-attention");
+			return workspaceChatAttention(this.env, input, (promise) =>
+				this.ctx.waitUntil(promise),
+			);
+		});
+	}
+
 	/** Usage > Limits, when the sender has billing access in the organization. */
 	async readUsageLimits(
 		input: import("@tedix/api-contract/schemas/billing-usage-limits").WorkspaceUsageLimitsInput,

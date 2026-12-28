@@ -1,3 +1,4 @@
+import type { WorkspaceChatAttentionAction } from "@tedix/api-contract/schemas/workspace-chat-attention";
 import { CallNotApplied } from "./call-failure";
 import type {
 	WorkspaceGenerateImage,
@@ -164,9 +165,7 @@ export interface BindingDeps {
 	chat?: ReturnType<typeof workspaceChat>;
 	/** Direct messages in a workspace only the sender can open. */
 	chatManagement?: {
-		listChats(
-			input?: unknown,
-		): Promise<
+		listChats(input?: unknown): Promise<
 			Array<{
 				id: string;
 				title: string | null;
@@ -180,6 +179,10 @@ export interface BindingDeps {
 			Array<{ id: string; title: string | null; current: boolean }>
 		>;
 		unpin(id: unknown): Promise<{ unpinApplied: boolean }>;
+		attention(
+			type: WorkspaceChatAttentionAction["type"],
+			input?: unknown,
+		): Promise<unknown>;
 	};
 	chatSchedules?: ReturnType<typeof chatSchedules>;
 }

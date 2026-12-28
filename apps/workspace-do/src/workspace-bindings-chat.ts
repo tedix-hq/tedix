@@ -7,6 +7,10 @@ import {
 	UnfollowWorkSchema,
 	WatchWorkCommentSchema,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	WorkspaceChatAttentionActionSchema,
+	type WorkspaceChatAttentionInput,
+} from "@tedix/api-contract/schemas/workspace-chat-attention";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { workspaceChat } from "./chat";
 import { chatSchedules } from "./chat-schedules";
@@ -33,7 +37,7 @@ const organizeInput = z.union([
 	}),
 	z.strictObject({
 		id: chatTarget,
-		action: z.enum(["pin", "archive", "restore"]),
+		action: z.enum(["pin", "archive", "restore", "stop_reply"]),
 	}),
 ]);
 
@@ -306,7 +310,17 @@ export function workspaceChatBindingDeps(
 								throw new CallNotApplied(
 									"Check the chat list and choose a matching chat.",
 								);
-							if (change.action === "rename")
+							if (change.action === "stop_reply") {
+								const [running] = host.store.exec<{ turn_id: string }>(
+									"SELECT turn_id FROM turns WHERE conversation_id = ? AND status = 'running' LIMIT 1",
+									conversationId,
+								);
+								if (conversationId === turn.conversationId || !running)
+									throw new CallNotApplied(
+										"Choose another chat that has a reply running.",
+									);
+								await host.cancelTurn(scope, running.turn_id);
+							} else if (change.action === "rename")
 								host.renameConversation(scope, {
 									conversationId,
 									title: change.title,
@@ -319,6 +333,41 @@ export function workspaceChatBindingDeps(
 									archived: action === "archive",
 								});
 							return { id: conversationId, action };
+						},
+						async attention(type, input) {
+							const action = parseInput(WorkspaceChatAttentionActionSchema, {
+								...(input as object | undefined),
+								type,
+							});
+							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+								throw new CallNotApplied(
+									"Read state and notifications require a private workspace.",
+								);
+							if (
+								"chatId" in action &&
+								action.chatId &&
+								(("workspaceId" in action &&
+									action.workspaceId &&
+									action.workspaceId !== scope.workspaceId) ||
+									!host.store.exec(
+										"SELECT 1 FROM conversations WHERE id = ?",
+										action.chatId,
+									).length)
+							)
+								throw new CallNotApplied(
+									"Choose a chat from env.chat.listChats in this workspace.",
+								);
+							const api = host.env.API_SERVICE as unknown as {
+								workspaceChatAttention(
+									input: WorkspaceChatAttentionInput,
+								): Promise<unknown>;
+							};
+							return api.workspaceChatAttention({
+								organizationId: scope.organizationId,
+								workspaceId: scope.workspaceId,
+								senderSubject: accountActor.id,
+								action,
+							});
 						},
 						async list() {
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))

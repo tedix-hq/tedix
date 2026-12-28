@@ -525,6 +525,14 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		scheduleTask: (input: unknown) => schedules().scheduleTask(input),
 		listChats: (input?: unknown) => chatManagement().listChats(input),
 		organize: (input: unknown) => chatManagement().organize(input),
+		unread: (input?: unknown) => chatManagement().attention("unread", input),
+		markRead: (input?: unknown) =>
+			chatManagement().attention("mark_read", input),
+		setChatNotifications: (input: unknown) =>
+			chatManagement().attention("chat_notifications", input),
+		notificationSettings: () => chatManagement().attention("settings"),
+		mute: (input: unknown) => chatManagement().attention("mute", input),
+		sendTestNotification: () => chatManagement().attention("test_notification"),
 		listPins: () => chatManagement().list(),
 		unpin: (input: { id?: unknown }) => chatManagement().unpin(input?.id),
 		listSchedules: () => schedules().listSchedules(),
@@ -573,6 +581,18 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			},
 			listChats: { riskTier: "read", blastRadius: "none" },
 			organize: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			unread: { riskTier: "read", blastRadius: "none" },
+			markRead: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			setChatNotifications: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			notificationSettings: { riskTier: "read", blastRadius: "none" },
+			mute: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			sendTestNotification: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
 			listPins: { riskTier: "read", blastRadius: "none" },
 			unpin: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			listSchedules: { riskTier: "read", blastRadius: "none" },

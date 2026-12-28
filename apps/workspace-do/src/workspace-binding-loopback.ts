@@ -315,6 +315,30 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	limits(...args: unknown[]) {
 		return this.#call("limits", args);
 	}
+	/** `chat.unread`. */
+	unread(...args: unknown[]) {
+		return this.#call("unread", args);
+	}
+	/** `chat.markRead`. */
+	markRead(...args: unknown[]) {
+		return this.#call("markRead", args);
+	}
+	/** `chat.setChatNotifications`. */
+	setChatNotifications(...args: unknown[]) {
+		return this.#call("setChatNotifications", args);
+	}
+	/** `chat.notificationSettings`. */
+	notificationSettings(...args: unknown[]) {
+		return this.#call("notificationSettings", args);
+	}
+	/** `chat.mute`. */
+	mute(...args: unknown[]) {
+		return this.#call("mute", args);
+	}
+	/** `chat.sendTestNotification`. */
+	sendTestNotification(...args: unknown[]) {
+		return this.#call("sendTestNotification", args);
+	}
 	/** `chat.handTo`. */
 	handTo(...args: unknown[]) {
 		return this.#call("handTo", args);

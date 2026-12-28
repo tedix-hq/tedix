@@ -455,6 +455,7 @@ export function wireWorkspaceDo(
 			renameConversation: conversations.renameConversation,
 			archiveConversation: conversations.archiveConversation,
 			pinConversation: conversations.pinConversation,
+			cancelTurn: (...args) => host.cancelTurn(...args),
 			conversationRow: conversations.conversationRow,
 			compliance,
 			ledger,

@@ -169,6 +169,7 @@ export interface WorkspaceBindingHost {
 		scope: WorkspaceScope,
 		input: { conversationId: string; archived: boolean },
 	): void;
+	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	pinConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; pinned: boolean },
