@@ -49,13 +49,13 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 		profile.data?.welcomeCompleted === true &&
 		profile.data.getStartedHidden !== true;
 	const read = { enabled, staleTime: 60_000, retry: false };
-	// The chats Home and Chat list. A send refreshes this read; it stops once
-	// there is a chat, because the step is done then.
+	// Counts archived chats, which the recent lists leave out. A send refreshes
+	// this read; it stops once there is a chat, because the step is done then.
 	const chats = useQuery({
-		...osQuery.workspaceUnread.recentChats.queryOptions({ input: {} }),
+		...osQuery.workspaceUnread.hasChats.queryOptions({ input: {} }),
 		...read,
 		meta: LIVE_QUERY_META,
-		enabled: (query) => enabled && !query.state.data?.chats.length,
+		enabled: (query) => enabled && !query.state.data?.hasChats,
 	});
 	const personalAccounts = useQuery({
 		...storedAccountsQueryOptions("personal"),
@@ -107,7 +107,7 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 			title: "Ask your first question",
 			description: "Start a chat and ask Tedix to research, draft or plan.",
 			to: "/chat",
-			done: (chats.data?.chats.length ?? 0) > 0,
+			done: chats.data?.hasChats === true,
 		},
 		{
 			id: "workspace",

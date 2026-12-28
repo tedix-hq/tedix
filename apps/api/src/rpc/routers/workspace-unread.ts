@@ -18,6 +18,7 @@ import type { PersonChatsRuntime } from "@tedix/db/queries/durable-sqlite/worksp
 import { recordChatsTakenPartIn } from "../../services/workspace-chat-follow";
 import { notifyWorkspaceChat } from "../../services/workspace-chat-push";
 import {
+	hasWorkspaceChats,
 	listOlderWorkspaceChats,
 	listRecentWorkspaceChats,
 	listWorkspaceChatApprovals,
@@ -178,6 +179,20 @@ export const workspaceUnreadRouter = os.router({
 				runtime,
 				{ organizationId: scope.organizationId, userId },
 				input.limit ?? 50,
+				(work) => context.waitUntil?.(work),
+			),
+		};
+	}),
+	hasChats: os.hasChats.handler(async ({ context }) => {
+		const { scope } = reader(context);
+		const userId = context.user?.sub;
+		const runtime = workspaceRuntime(env);
+		if (!userId || !runtime) return { hasChats: false };
+		return {
+			hasChats: await hasWorkspaceChats(
+				queryDb(context),
+				runtime,
+				{ organizationId: scope.organizationId, userId },
 				(work) => context.waitUntil?.(work),
 			),
 		};

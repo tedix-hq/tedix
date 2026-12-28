@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/os-workspace-access/batch-reads", () => ({
 	},
 }));
 
-const { listOlderWorkspaceChats, listRecentWorkspaceChats } =
+const { hasWorkspaceChats, listOlderWorkspaceChats, listRecentWorkspaceChats } =
 	await import("./workspace-recent-chats");
 
 const owner = { organizationId: "org-fictional", userId: "person-1" };
@@ -38,7 +38,43 @@ const entry = (workspaceId: string, conversationId: string, at: string) => ({
 const unused = {
 	listPersonChatWorkspaces: async () => [],
 	listPersonChatsBefore: async () => [],
+	hasPersonChat: async () => false,
 };
+
+describe("hasWorkspaceChats", () => {
+	beforeEach(() => roles.clear());
+
+	it("counts archived chats, but never asks a workspace the person cannot chat in", async () => {
+		roles.set("open", "build");
+		roles.set("revoked", null);
+		const asked: string[] = [];
+		let archived: boolean | Error = true;
+		const read = () =>
+			hasWorkspaceChats(
+				{} as DbQueryClient,
+				{
+					...unused,
+					listPersonChats: async () => [],
+					// Only the wider list names a workspace whose chats are all archived.
+					listPersonChatWorkspaces: async (_owner, withoutListed) =>
+						withoutListed ? ["revoked", "open"] : [],
+					hasPersonChat: async ({ workspaceId }) => {
+						asked.push(workspaceId);
+						if (archived instanceof Error) throw archived;
+						return archived;
+					},
+					forgetPersonChatWorkspace: async () => {},
+				},
+				owner,
+			);
+		expect(await read()).toBe(true);
+		expect(asked).toEqual(["open"]);
+		archived = false;
+		expect(await read()).toBe(false);
+		archived = new Error("Workspace unavailable");
+		await expect(read()).rejects.toThrow("Workspace unavailable");
+	});
+});
 
 describe("listOlderWorkspaceChats", () => {
 	beforeEach(() => roles.clear());

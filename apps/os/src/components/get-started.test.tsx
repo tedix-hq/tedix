@@ -7,19 +7,19 @@ const {
 	completeWelcome,
 	getConnectionsOverview,
 	getUserConnections,
-	recentChats,
+	hasChats,
 } = vi.hoisted(() => ({
 	completeWelcome: vi.fn(async () => ({ completed: true })),
 	getConnectionsOverview: vi.fn(),
 	getUserConnections: vi.fn(),
-	recentChats: vi.fn(),
+	hasChats: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		connections: { getConnectionsOverview, getUserConnections },
 		members: { listMembers: async () => ({ data: [] }) },
-		workspaceUnread: { recentChats },
+		workspaceUnread: { hasChats },
 		osWorkspaces: { workspaces: { list: async () => ({ items: [] }) } },
 		userProfile: {
 			completeWelcome,
@@ -64,7 +64,7 @@ const stepMark = (title: string) =>
 		?.getAttribute("aria-label");
 
 beforeEach(() => {
-	recentChats.mockReset().mockResolvedValue({ chats: [] });
+	hasChats.mockReset().mockResolvedValue({ hasChats: false });
 	getConnectionsOverview.mockReset().mockResolvedValue({ rows: [], total: 0 });
 });
 
@@ -89,17 +89,7 @@ it("ticks the first question and counts it once the first chat is sent", async (
 		);
 		expect(host.textContent).toContain("0 of 4");
 
-		recentChats.mockResolvedValue({
-			chats: [
-				{
-					workspaceId: "private",
-					workspaceName: "Private",
-					conversationId: "first",
-					title: null,
-					lastMessageAt: "2026-12-28T09:00:00.000Z",
-				},
-			],
-		});
+		hasChats.mockResolvedValue({ hasChats: true });
 		// What a sent message and the server's "unread" notice both do.
 		await act(() =>
 			client.invalidateQueries({ queryKey: osQuery.workspaceUnread.key() }),

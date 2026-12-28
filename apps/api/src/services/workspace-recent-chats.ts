@@ -116,6 +116,46 @@ export async function listOlderWorkspaceChats(
 	};
 }
 
+/**
+ * Whether the person has a chat in a workspace they can still open, archived
+ * or not. The index lists no archived chats, so when it has none the
+ * workspaces themselves are asked.
+ */
+export async function hasWorkspaceChats(
+	db: DbQueryClient,
+	runtime: PersonChatsRuntime,
+	owner: PersonChatsOwner,
+	defer?: (work: Promise<unknown>) => void,
+): Promise<boolean> {
+	const recent = await listRecentWorkspaceChats(db, runtime, owner, 50, defer);
+	if (recent.length) return true;
+	const workspaceIds = await runtime.listPersonChatWorkspaces(owner, true);
+	const access = await readWorkspaceUserAccessMany(
+		db,
+		owner.organizationId,
+		owner.userId,
+		workspaceIds,
+	);
+	const results = await Promise.allSettled(
+		workspaceIds
+			.filter((id) =>
+				operationAllowed(access.get(id)?.role ?? null, "app.chat"),
+			)
+			.map((workspaceId) =>
+				runtime.hasPersonChat(
+					{ organizationId: owner.organizationId, workspaceId },
+					owner.userId,
+				),
+			),
+	);
+	if (results.some((result) => result.status === "fulfilled" && result.value))
+		return true;
+	// A workspace that did not answer may hold the only chat; do not say "none".
+	const failed = results.find((result) => result.status === "rejected");
+	if (failed) throw failed.reason;
+	return false;
+}
+
 /** Discover the person's workspaces from the chat index and read current approvals there. */
 export async function listWorkspaceChatApprovals(
 	db: DbQueryClient,

@@ -128,6 +128,11 @@ export const workspaceUnreadContract = oc
 				}),
 			)
 			.output(WorkspaceRecentChatsSchema),
+		/** Whether the caller has any chat they can still open, archived or not. */
+		hasChats: oc
+			.route({ mcp: { hidden: true } })
+			.input(z.strictObject({}))
+			.output(z.object({ hasChats: z.boolean() })),
 		chatApprovals: oc
 			.route({ mcp: { hidden: true } })
 			.input(z.strictObject({}))

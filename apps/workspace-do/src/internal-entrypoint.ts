@@ -285,8 +285,14 @@ export class InternalEntrypoint
 	listPersonChats(owner: PersonChatsOwner, limit?: number) {
 		return personChatsStub(this.env, owner).listPersonChats(owner, limit);
 	}
-	listPersonChatWorkspaces(owner: PersonChatsOwner) {
-		return personChatsStub(this.env, owner).listPersonChatWorkspaces(owner);
+	listPersonChatWorkspaces(owner: PersonChatsOwner, withoutListed?: boolean) {
+		return personChatsStub(this.env, owner).listPersonChatWorkspaces(
+			owner,
+			withoutListed,
+		);
+	}
+	hasPersonChat(scope: WorkspaceScope, userId: string) {
+		return workspaceStub(this.env, scope).hasPersonChat(scope, userId);
 	}
 	listPersonChatsBefore(
 		scope: WorkspaceScope,

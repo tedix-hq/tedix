@@ -117,6 +117,40 @@ describe("Home lists each person's workspace chats", () => {
 		);
 	});
 
+	test("a person whose only chat is archived still has one, though none is listed", async () => {
+		const own = await newWorkspaceScope();
+		const ws = workspace(own);
+		await ws.listConversations(own);
+		const at = "2026-12-28T09:00:00.000Z";
+		const userId = `u-${crypto.randomUUID()}`;
+		await insertRows(ws, {
+			table: "conversations",
+			rows: [{ id: "only", created_at: at, updated_at: at, archived_at: at }],
+		});
+		await insertRows(ws, {
+			table: "turns",
+			rows: [
+				{
+					turn_id: "first",
+					conversation_id: "only",
+					started_at: at,
+					status: "completed",
+					actor_id: userId,
+					actor_kind: "user",
+				},
+			],
+		});
+		await ws.rebuildPersonChats(own);
+		const { owner, index } = personIndex(userId);
+		expect(await index.listPersonChats(owner)).toEqual([]);
+		expect(await index.listPersonChatWorkspaces(owner)).toEqual([]);
+		expect(await index.listPersonChatWorkspaces(owner, true)).toEqual([
+			own.workspaceId,
+		]);
+		expect(await ws.hasPersonChat(own, userId)).toBe(true);
+		expect(await ws.hasPersonChat(own, "someone-else")).toBe(false);
+	});
+
 	test("an older snapshot never replaces a newer one, and the index serves one person only", async () => {
 		const { owner, index } = personIndex(`u-${crypto.randomUUID()}`);
 		const chat = (id: string, at: string) => ({

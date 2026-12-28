@@ -72,7 +72,13 @@ export interface PersonChatsRuntime {
 		owner: PersonChatsOwner,
 		limit?: number,
 	): Promise<PersonChatRow[]>;
-	listPersonChatWorkspaces(owner: PersonChatsOwner): Promise<string[]>;
+	/** With `withoutListed`, also workspaces whose chats are all archived. */
+	listPersonChatWorkspaces(
+		owner: PersonChatsOwner,
+		withoutListed?: boolean,
+	): Promise<string[]>;
+	/** Whether the person posted in a chat there, archived or not. */
+	hasPersonChat(scope: WorkspaceScope, userId: string): Promise<boolean>;
 	listPersonChatsBefore(
 		scope: WorkspaceScope,
 		userId: string,

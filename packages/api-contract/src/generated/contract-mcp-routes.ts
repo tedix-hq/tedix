@@ -2930,6 +2930,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "recent_chats",
 		scope: "mcp:apps.read",
 	},
+	"workspaceUnread/hasChats": { hidden: true },
 	"workspaceUnread/chatApprovals": { hidden: true },
 	"workspaceUnread/markAllRead": {
 		hidden: true,

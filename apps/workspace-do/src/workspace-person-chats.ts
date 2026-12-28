@@ -12,6 +12,7 @@ import {
 	personChatsIn,
 	personChatsName,
 	personChatWorkspaces,
+	personHasChatIn,
 	queuePersonChats,
 	type PersonChat,
 	type PersonChatEntry,
@@ -84,8 +85,17 @@ export function createWorkspacePersonChats(host: Host) {
 		);
 	}
 
-	function listPersonChatWorkspaces(owner: PersonChatsOwner): string[] {
-		return personChatWorkspaces(personChatsStore(owner));
+	function listPersonChatWorkspaces(
+		owner: PersonChatsOwner,
+		withoutListed = false,
+	): string[] {
+		return personChatWorkspaces(personChatsStore(owner), withoutListed);
+	}
+
+	/** Counts archived chats too; the caller checks access. */
+	function hasPersonChat(scope: WorkspaceScope, userId: string): boolean {
+		host.bindScope(scope);
+		return personHasChatIn(host.store, userId);
 	}
 
 	const withTedi = (chat: PersonChatEntry): PersonChatEntry => {
@@ -221,6 +231,7 @@ export function createWorkspacePersonChats(host: Host) {
 		recordPersonChats,
 		listPersonChats,
 		listPersonChatWorkspaces,
+		hasPersonChat,
 		listPersonChatsBefore,
 		forgetPersonChatWorkspace,
 		personChatSequence,

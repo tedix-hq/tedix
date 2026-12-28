@@ -131,11 +131,19 @@ export function forgetPersonChatWorkspace(
 	store.run("DELETE FROM person_chats WHERE workspace_id = ?", workspaceId);
 }
 
-/** The workspaces that sent this person chats. */
-export function personChatWorkspaces(store: WorkspaceStorage): string[] {
+/**
+ * The workspaces that sent this person chats. With `withoutListed`, also those
+ * with none listed now, where the person may still have archived chats.
+ */
+export function personChatWorkspaces(
+	store: WorkspaceStorage,
+	withoutListed = false,
+): string[] {
 	return store
 		.exec<{ workspace_id: string }>(
-			"SELECT DISTINCT workspace_id FROM person_chats",
+			withoutListed
+				? "SELECT workspace_id FROM person_chat_workspaces"
+				: "SELECT DISTINCT workspace_id FROM person_chats",
 		)
 		.map((row) => row.workspace_id);
 }
@@ -173,6 +181,19 @@ export function personChatsIn(
 			lastMessageAt: row.last_message_at,
 			...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
 		}));
+}
+
+/** Whether the person ever posted in a chat kept here, archived or not. */
+export function personHasChatIn(
+	store: WorkspaceStorage,
+	userId: string,
+): boolean {
+	return (
+		store.exec(
+			"SELECT 1 FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE t.actor_kind = 'user' AND t.actor_id = ? LIMIT 1",
+			userId,
+		).length > 0
+	);
 }
 
 /** Queues these people's chat lists for Home, which are sent after a change. */
