@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { app, WebContentsView } from "electron";
 import type { PageLook } from "./browser-page";
 import { saveInDownloads } from "./downloads-folder";
+import { pageCaughtUp, scrollInputs } from "./page-drawn";
 
 // A secure origin that needs no server: only the recorder's own session has it.
 const RECORDER = "http://localhost";
@@ -17,6 +18,14 @@ export const SETTLE_MS = 300;
 const LAST_MS = 300;
 /** The most a stop waits for that picture. */
 const LAST_WAIT_MS = 10_000;
+/** Why no picture could be kept, as the person or tedi reads it. */
+const NO_PICTURE = "no picture of the page arrived in time.";
+const MOVING =
+	"the page kept moving, so its password and code fields could not be blacked out for certain.";
+const UNCONFIRMED =
+	"the page was too slow to confirm where its password and code fields were, so no picture was kept. This computer may be very busy.";
+const EMPTY = "no picture of the page could be taken.";
+const NO_LOOK = "the page did not say what to black out.";
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A JPEG: a PNG of a large page would hold up the app for much longer. */
 const dataUrl = (picture: Electron.NativeImage) =>
@@ -220,6 +229,7 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 	let ending = false;
 	let result: SavedRecording | null | undefined;
 	const started = Promise.withResolvers<boolean>();
+	let why = NO_PICTURE;
 	const saved = Promise.withResolvers<SavedRecording | null>();
 
 	/** Also saves what there is when the app quits in the middle. */
@@ -255,27 +265,37 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 	async function lookNow() {
 		const found = JSON.stringify(await look!().catch(() => null));
 		if (found !== seen) since = Date.now();
+		if (seen && found !== seen) why = MOVING;
 		seen = found;
 		return found;
 	}
 	/**
 	 * Takes a picture of a guarded page. It is recorded only when the page has
 	 * looked the same from a while before it until after it, so the areas to
-	 * black out are where the picture has them. False while the page moves.
+	 * black out are where the picture has them. False while the page moves, or
+	 * when the look after it cannot be trusted to be as new as the picture.
 	 */
 	async function takePicture() {
+		const inputs = scrollInputs(page);
 		const before = await lookNow();
 		if (before !== "null" && Date.now() - since < SETTLE_MS) return false;
 		const picture =
 			before !== "null" &&
 			(await page.capturePage(undefined, { stayHidden: true }));
+		if (picture && !(await pageCaughtUp(page))) {
+			why = UNCONFIRMED;
+			return false;
+		}
 		const after = picture && (await lookNow());
 		if (!picture || after === "null") {
+			why = NO_LOOK;
 			await run("globalThis.recorder?.pause()");
 			return true;
 		}
-		const same = before === after;
-		if (same && !picture.isEmpty())
+		const same = before === after && inputs === scrollInputs(page);
+		if (!same) why = MOVING;
+		else if (picture.isEmpty()) why = EMPTY;
+		else
 			await run(`globalThis.recorder?.show("${dataUrl(picture)}", ${after})`);
 		return same;
 	}
@@ -284,6 +304,8 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 	/** The page as it is now ends the video, so the last step is in it. */
 	async function takeLastPicture() {
 		await taking;
+		// The last step may have happened but not been drawn yet.
+		await pageCaughtUp(page);
 		if (look)
 			for (let tries = 0; tries < 6 && !(await takePicture()); tries++)
 				await delay(200);
@@ -363,7 +385,7 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 		})
 		.then(finish, quit);
 	return {
-		/** False when no picture of the page could be taken. */
+		/** False when no picture of the page could be kept; `why` says why. */
 		started: Promise.race([
 			started.promise,
 			delay(START_MS).then(() => {
@@ -372,6 +394,9 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 			}),
 		]),
 		saved: saved.promise,
+		get why() {
+			return why;
+		},
 		/** Until the next picture. */
 		pause: () => void run("globalThis.recorder?.pause()"),
 		stop() {
@@ -394,7 +419,8 @@ export function tabRecorder(
 		},
 		/**
 		 * Records until stopped, for 30 minutes at most. With `look`, it leaves
-		 * out what a tedi must not see. Null when nothing could be recorded.
+		 * out what a tedi must not see. When nothing could be recorded it gives
+		 * the reason as a sentence, or null while another recording runs.
 		 */
 		async start(look?: Look) {
 			if (current) return null;
@@ -405,7 +431,7 @@ export function tabRecorder(
 				current = null;
 				onChange(saved);
 			});
-			return (await recording.started) ? recording : null;
+			return (await recording.started) ? recording : recording.why;
 		},
 		stop: () => current?.stop(),
 	};

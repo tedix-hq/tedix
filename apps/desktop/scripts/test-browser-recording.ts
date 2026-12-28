@@ -214,6 +214,17 @@ async function test() {
 			seen.seconds > 2 && seen.seconds < lasted - 0.5,
 			`${seen.seconds} seconds of ${lasted}`,
 		);
+		const showsRed = (shot: string) =>
+			player.webContents.executeJavaScript(`(async () => {
+				const image = await createImageBitmap(await (await fetch(${JSON.stringify(shot)})).blob());
+				const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+				context.drawImage(image, 0, 0);
+				const { data } = context.getImageData(0, 0, image.width, image.height);
+				let red = 0;
+				for (let i = 0; i < data.length; i += 4)
+					if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) red++;
+				return red > data.length / 4000;
+			})()`);
 		// A picture right after a scroll may still show the page where it was, so
 		// the page scrolls just before each of these.
 		const capture = page.capturePage;
@@ -227,23 +238,71 @@ async function test() {
 			};
 			const shot = await act("screenshot");
 			assert(shot.startsWith("data:image/jpeg"), shot);
-			const red = await player.webContents.executeJavaScript(`(async () => {
-				const image = await createImageBitmap(await (await fetch(${JSON.stringify(shot)})).blob());
-				const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
-				context.drawImage(image, 0, 0);
-				const { data } = context.getImageData(0, 0, image.width, image.height);
-				let red = 0;
-				for (let i = 0; i < data.length; i += 4)
-					if (data[i] > 150 && data[i + 1] < 90 && data[i + 2] < 90) red++;
-				return red > data.length / 4000;
-			})()`);
-			assert(!red, `A hidden field shows in screenshot ${i}`);
+			assert(
+				!(await showsRed(shot)),
+				`A hidden field shows in screenshot ${i}`,
+			);
 		}
-		await page.executeJavaScript("scrollTo(0,0)");
+		// The page's own thread is busy while the picture moves under it, so its
+		// next look can still be the one from before the picture.
+		const moves = ["wheel", "there and back", "animation"] as const;
+		const busyWhile = (move: (typeof moves)[number]) => {
+			const wheel = (deltaY: number) =>
+				page.sendInputEvent({
+					type: "mouseWheel",
+					x: 300,
+					y: 300,
+					deltaX: 0,
+					deltaY,
+					canScroll: true,
+					hasPreciseScrollingDeltas: true,
+				});
+			page.capturePage = async (...options) => {
+				page.capturePage = capture;
+				// An animation waits to start; the page keeps drawing until then.
+				await page.executeJavaScript(`
+					scrollTo(0,0);
+					document.getAnimations().forEach((a)=>a.id&&a.cancel());
+					${move === "animation" ? `for(const e of document.querySelectorAll(".secret,#vault"))e.animate([{transform:"translateY(70px)"},{transform:"translateY(70px)"}],{delay:250,duration:60000}).id="move";` : ""}
+					window.draws??=(function draw(){document.body.dataset.at=performance.now();requestAnimationFrame(draw)})()??1;
+					setTimeout(()=>{const until=Date.now()+900;while(Date.now()<until);},50);
+				`);
+				await delay(100);
+				if (move !== "animation") wheel(-60);
+				await delay(300);
+				const picture = await page.capturePage(...options);
+				if (move === "there and back") wheel(60);
+				return picture;
+			};
+		};
+		const still = () =>
+			page.executeJavaScript(
+				"document.getAnimations().forEach((a)=>a.id&&a.cancel());scrollTo(0,0)",
+			);
+		for (const move of moves) {
+			await still();
+			await delay(500);
+			busyWhile(move);
+			const shot = await act("screenshot");
+			assert(shot.startsWith("data:image/jpeg"), shot);
+			assert(!(await showsRed(shot)), `A hidden field shows after ${move}`);
+		}
+		await still();
+		await recording(() => act("start_recording"));
+		for (const move of moves) {
+			await still();
+			await delay(700);
+			busyWhile(move);
+			await waitFor(() => page.capturePage === capture);
+			await delay(1500);
+		}
+		await still();
+		const busy = await watch(pathIn(await act("stop_recording")));
+		assert.equal(busy.red, 0, "A hidden field shows on a busy page");
 		await act("start_recording");
 		await delay(500);
 		await act("close");
-		await waitFor(() => videos().length === 2);
+		await waitFor(() => videos().length === 3);
 	}
 
 	/** A tab the person opened: their own recordings, and a tedi's. */

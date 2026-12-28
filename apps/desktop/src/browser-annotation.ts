@@ -1,6 +1,7 @@
 import { lookForAsk } from "@tedix/api-contract/utils/browser-ask";
 import { maskedPicture } from "./browser-native";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
+import { pageCaughtUp, scrollInputs } from "./page-drawn";
 
 /** Only this redacted copy reaches the editor. The original stays in main. */
 export async function captureAnnotation(page: Electron.WebContents) {
@@ -16,11 +17,14 @@ export async function captureAnnotation(page: Electron.WebContents) {
 	}
 	try {
 		holdDebugger(page, user);
+		const inputs = scrollInputs(page);
 		const before = await look();
 		if (!before?.width || !before.height) return;
 		const picture = await page.capturePage(undefined, { stayHidden: true });
+		if (!(await pageCaughtUp(page))) return;
 		const after = await look();
 		if (JSON.stringify(before) !== JSON.stringify(after)) return;
+		if (inputs !== scrollInputs(page)) return;
 		const { width, height } = picture.getSize();
 		const scale = width / before.width;
 		if (Math.abs(height - before.height * scale) > Math.max(2, 2 * scale))

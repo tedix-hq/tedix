@@ -20,6 +20,7 @@ import {
 	type SavedRecording,
 	type TabRecorder,
 } from "./browser-recording";
+import { pageCaughtUp, scrollInputs } from "./page-drawn";
 import { tabDiagnostics } from "./browser-diagnostics";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 import { computer } from "./computer";
@@ -315,6 +316,7 @@ export function controlPage(
 			// counts only once the page has looked the same for a while.
 			let seen = "";
 			for (let attempt = 0; attempt < 5; attempt++) {
+				const inputs = scrollInputs(page);
 				const before = await look();
 				if (typeof before === "string") return before;
 				if (JSON.stringify(before) !== seen) {
@@ -326,12 +328,13 @@ export function controlPage(
 					page.capturePage(undefined, { stayHidden: true }),
 					delay(5000).then(() => undefined),
 				]);
+				if (!picture || !(await pageCaughtUp(page))) break;
 				const after = await look();
 				const stop = interrupted(started);
 				if (stop) return stop;
-				if (!picture) break;
 				// What moved meanwhile may be somewhere else in the picture.
-				if (JSON.stringify(after) !== seen) continue;
+				if (JSON.stringify(after) !== seen || inputs !== scrollInputs(page))
+					continue;
 				const masked = maskedPicture(picture, before.hidden, before.width);
 				if (masked) return masked;
 				break;
@@ -429,9 +432,11 @@ export function controlPage(
 				? null
 				: { ...look, turn: started };
 		});
-		if (!next) {
+		if (!next || typeof next === "string") {
 			releaseDebugger(page, user);
-			return "This page could not be recorded now. Try again when it stands still.";
+			return next
+				? `This page could not be recorded: ${next} Try again in a moment.`
+				: "This tab is being recorded already. One recording runs at a time.";
 		}
 		recording = next;
 		if (ended) void next.stop();

@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/utils/browser-ask";
 import { maskedPicture } from "./browser-native";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
+import { pageCaughtUp, scrollInputs } from "./page-drawn";
 
 /**
  * Takes the page, a selection or a clicked element from a tab the person opened
@@ -134,9 +135,12 @@ export function askFromPage(
 				return pickElement(send, at, async (look, area) => {
 					// Until the outline is off the screen.
 					await new Promise((resolve) => setTimeout(resolve, 100));
+					const inputs = scrollInputs(page);
 					const picture = await page.capturePage(undefined, {
 						stayHidden: true,
 					});
+					if (!(await pageCaughtUp(page)) || inputs !== scrollInputs(page))
+						return;
 					return maskedPicture(picture, look.hidden, look.width, area)?.slice(
 						MACHINE_IMAGE_DATA_PREFIX.length,
 					);
