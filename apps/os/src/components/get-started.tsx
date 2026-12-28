@@ -14,6 +14,7 @@ import { OsRouterLink } from "@/components/kumo/link-provider";
 import { SidebarMenu, SidebarMenuButton } from "@/components/kumo/sidebar";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -45,11 +46,13 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 		profile.data?.welcomeCompleted === true &&
 		profile.data.getStartedHidden !== true;
 	const read = { enabled, staleTime: 60_000, retry: false };
-	const conversations = useQuery({
-		...osQuery.kernelRuntime.listConversations.queryOptions({
-			input: { includeArchived: true, limit: 1 },
-		}),
+	// The chats Home and Chat list. A send refreshes this read; it stops once
+	// there is a chat, because the step is done then.
+	const chats = useQuery({
+		...osQuery.workspaceUnread.recentChats.queryOptions({ input: {} }),
 		...read,
+		meta: LIVE_QUERY_META,
+		enabled: (query) => enabled && !query.state.data?.chats.length,
 	});
 	const personalAccounts = useQuery({
 		...storedAccountsQueryOptions("personal"),
@@ -83,7 +86,7 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 	);
 	if (
 		!enabled ||
-		conversations.isPending ||
+		chats.isPending ||
 		personalAccounts.isPending ||
 		sharedAccounts.isPending ||
 		computers.isPending ||
@@ -98,7 +101,7 @@ function useGetStartedSteps(): GetStartedStep[] | null {
 			title: "Ask your first question",
 			description: "Start a chat and ask Tedix to research, draft or plan.",
 			to: "/chat",
-			done: (conversations.data?.conversations.length ?? 0) > 0,
+			done: (chats.data?.chats.length ?? 0) > 0,
 		},
 		{
 			id: "workspace",
