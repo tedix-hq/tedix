@@ -203,6 +203,10 @@ async function updateOsCollaborationProposalPreviewUnannounced(
 	db: DbQueryClient,
 	params: OsCollaborationProposalScope & {
 		expectedSequence: number;
+		appAuthor?: Pick<
+			OsCollaborationProposalRow,
+			"createdByKind" | "createdById"
+		>;
 		content: string;
 		sourceKind: OsCollaborationProposalRow["sourceKind"];
 		sourceId: string;
@@ -212,6 +216,8 @@ async function updateOsCollaborationProposalPreviewUnannounced(
 		.update(osCollaborationProposals)
 		.set({
 			content: appDraftPreviewContent(params.content),
+			createdByKind: params.appAuthor?.createdByKind,
+			createdById: params.appAuthor?.createdById,
 			sequence: sql`${osCollaborationProposals.sequence} + 1`,
 			updatedAt: new Date().toISOString(),
 		})
@@ -234,6 +240,10 @@ export async function updateOsCollaborationProposalPreview(
 	db: DbQueryClient,
 	params: OsCollaborationProposalScope & {
 		expectedSequence: number;
+		appAuthor?: Pick<
+			OsCollaborationProposalRow,
+			"createdByKind" | "createdById"
+		>;
 		content: string;
 		sourceKind: OsCollaborationProposalRow["sourceKind"];
 		sourceId: string;
@@ -359,4 +369,36 @@ export async function takeOverOsAppDraft(
 		.returning();
 	if (row) await announceOsWorkspaceChange(db, row.workspaceId, "drafts");
 	return row;
+}
+
+/** A tedi cannot supply a trigger identity. Only its exact merged draft can. */
+export async function getGadgetPublisher(
+	db: DbQueryClient,
+	scope: {
+		organizationId: string;
+		workspaceId: string;
+		gadgetId: string;
+		revisionId: string;
+		createdById: string;
+	},
+) {
+	const p = osCollaborationProposals;
+	const rows = await db
+		.select({ id: p.mergedById })
+		.from(p)
+		.where(
+			and(
+				eq(p.organizationId, scope.organizationId),
+				eq(p.workspaceId, scope.workspaceId),
+				eq(p.documentType, "gadget"),
+				eq(p.documentId, scope.gadgetId),
+				eq(p.resultRevisionId, scope.revisionId),
+				eq(p.status, "merged"),
+				eq(p.createdByKind, "tedi"),
+				eq(p.createdById, scope.createdById),
+				eq(p.mergedByKind, "user"),
+			),
+		)
+		.limit(2);
+	return rows.length === 1 ? rows[0]?.id : undefined;
 }

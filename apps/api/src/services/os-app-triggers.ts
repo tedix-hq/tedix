@@ -13,6 +13,7 @@
  * Every event derives its receipt id from what happened (fire time, skill run
  * id, signed webhook delivery, Work item and state), so a repeat is recognised and skipped.
  */
+import { getGadgetPublisher } from "@tedix/db/queries/os-workspaces/collaboration";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	AppRuntimeArgumentsSchema,
@@ -122,20 +123,24 @@ export async function fireAppTrigger(
 	return "ran";
 }
 
-/**
- * The person a trigger acts for: the author of the current revision while they
- * are an active member with build access to the workspace. Undefined once they
- * have left, so nothing runs with their authority.
- */
+/** Only a human publisher who still has build access can authorize a trigger. */
 export async function appTriggerActor(db: Db, app: TriggeredApp) {
-	const member =
+	const publisherId =
 		app.createdByKind === "user"
-			? await getMemberAccessByUserId(db, app.organizationId, app.createdById)
-			: undefined;
+			? app.createdById
+			: app.createdByKind === "tedi"
+				? await getGadgetPublisher(db, app)
+				: undefined;
+	if (!publisherId) return;
+	const member = await getMemberAccessByUserId(
+		db,
+		app.organizationId,
+		publisherId,
+	);
 	return member?.status === "active" &&
-		(await readWorkspaceSessionRole(db, app.workspaceId, app.createdById)) ===
+		(await readWorkspaceSessionRole(db, app.workspaceId, publisherId)) ===
 			"build"
-		? member
+		? { ...member, publisherId }
 		: undefined;
 }
 
@@ -179,7 +184,7 @@ export async function invokeAppTrigger(
 		grants: actor ? code.grants : [],
 		...(actor
 			? {
-					actorUserId: app.createdById,
+					actorUserId: actor.publisherId,
 					actorPermissions: [
 						...(ROLE_PERMISSION_GRANTS[actor.role as Role] ?? []),
 					],
@@ -202,7 +207,7 @@ export async function invokeAppTrigger(
 		createdBy: { kind: "service", id: `app-trigger:${input.trigger.id}` },
 		policy: {
 			trigger: input.trigger,
-			actorUserId: actor ? app.createdById : null,
+			actorUserId: actor?.publisherId ?? null,
 		},
 		executionId: input.executionId,
 		recordBeforeCalling: input.trigger.kind === "schedule",

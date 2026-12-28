@@ -457,7 +457,7 @@ test("a new app may read a sheet of its workspace once the person approves the c
 				await env.sheets.read({ outputId: sheet.id });
 				return env.apps.create({ ...${JSON.stringify(app)}, reads: { budget: sheet.id } }).catch(() => ({ sheetId: sheet.id }));
 			}`,
-		{ fromAppId: "notes" },
+		{ fromAppId: "notes", tediId: "tedi1" },
 	);
 	const events = await chatEvents(started.conversationId);
 	// The person sees which file is read, not only that one is.
@@ -502,9 +502,19 @@ test("a new app may read a sheet of its workspace once the person approves the c
 		outputs.find((file) => file.title === "Trip budget")?.id,
 	);
 	const saved = await fixtureSql(
-		"SELECT r.manifest FROM os_gadget_revisions r JOIN os_gadgets g ON g.current_revision_id = r.id WHERE g.workspace_id = ? AND g.name = 'Budget tracker'",
+		"SELECT r.manifest, r.created_by_kind, r.created_by_id, g.created_by_kind AS app_author FROM os_gadget_revisions r JOIN os_gadgets g ON g.current_revision_id = r.id WHERE g.workspace_id = ? AND g.name = 'Budget tracker'",
 		own.workspaceId,
-	).first<{ manifest: string }>();
+	).first<{
+		manifest: string;
+		created_by_kind: string;
+		created_by_id: string;
+		app_author: string;
+	}>();
+	expect(saved).toMatchObject({
+		created_by_kind: "tedi",
+		created_by_id: "tedi1",
+		app_author: "tedi",
+	});
 	expect(JSON.parse(saved!.manifest)).toMatchObject({
 		resourceGrants: [{ slot: bound!.slot, operations: ["outputs.read"] }],
 		config: { settings: { reads: { budget: bound!.slot } } },

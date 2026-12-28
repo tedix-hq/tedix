@@ -14,6 +14,7 @@ import { countOsAppDraftsFromElsewhere } from "./collaboration-app-edit";
 import {
 	createOsCollaborationProposal,
 	getOsCollaborationProposal,
+	getGadgetPublisher,
 	listOsCollaborationProposals,
 	updateOsCollaborationProposalPreview,
 	takeOverOsAppDraft,
@@ -468,13 +469,34 @@ describe("OS collaboration proposals", () => {
 			"client.js": "render()",
 		};
 		await seedAppProposal(db, {
+			createdByKind: "tedi",
+			createdById: "tedi-1",
+			sourceKind: "chat",
+			sourceId: "chat-1",
 			content: JSON.stringify({ manifest, files }),
 		});
 		const merged = await acceptAndMerge(db, { revisionId: "gadget-rev-2" });
 		expect(merged).toMatchObject({
 			ok: true,
-			revision: { id: "gadget-rev-2", revision: 2 },
+			revision: {
+				id: "gadget-rev-2",
+				revision: 2,
+				createdByKind: "tedi",
+				createdById: "tedi-1",
+			},
+			proposal: { mergedByKind: "user", mergedById: "u-1" },
 		});
+		const scope = {
+			organizationId: "org-1",
+			workspaceId: "ws-1",
+			gadgetId: "gadget-1",
+			revisionId: "gadget-rev-2",
+			createdById: "tedi-1",
+		};
+		expect(await getGadgetPublisher(db, scope)).toBe("u-1");
+		expect(
+			await getGadgetPublisher(db, { ...scope, revisionId: "gadget-rev-1" }),
+		).toBeUndefined();
 		expect(
 			(
 				await engine.query(

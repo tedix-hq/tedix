@@ -142,6 +142,13 @@ export async function proposeOsAppFileEdits(
 			organizationId: input.organizationId,
 			proposalId: pending.id,
 			expectedSequence: pending.sequence,
+			appAuthor:
+				pending.createdByKind === "tedi" || input.createdByKind === "tedi"
+					? {
+							createdByKind: input.createdByKind,
+							createdById: input.createdById,
+						}
+					: undefined,
 			sourceKind: input.sourceKind,
 			sourceId: input.sourceId,
 			content: JSON.stringify(updated),

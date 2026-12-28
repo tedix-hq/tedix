@@ -254,12 +254,18 @@ const collaborationUpdatePreview = authorOs.collaboration.updatePreview.handler(
 				"Only the attested proposal producer may update its preview",
 			);
 		}
+		const creator = resolveCreator(context);
 		const updated = await updateOsCollaborationProposalPreview(
 			queryDb(context),
 			{
 				organizationId: proposal.organizationId,
 				proposalId: proposal.id,
 				expectedSequence: input.expectedSequence,
+				appAuthor:
+					proposal.documentType === "gadget" &&
+					(proposal.createdByKind === "tedi" || creator.kind === "tedi")
+						? { createdByKind: creator.kind, createdById: creator.id }
+						: undefined,
 				sourceKind: source.sourceKind,
 				sourceId: source.sourceId,
 				content: JSON.stringify(content),

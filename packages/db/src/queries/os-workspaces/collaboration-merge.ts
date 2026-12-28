@@ -137,10 +137,17 @@ export async function mergeOsCollaborationProposalUnannounced(
 						sourceArtifactRef: sql<string | null>`null`.as(
 							"source_artifact_ref",
 						),
+						// A tedi writes the draft. The publication decision below records
+						// who authorized it, independently of the revision's authorship.
 						createdByKind: sql<
 							OsGadgetRevisionRow["createdByKind"]
-						>`${params.mergedByKind}`.as("created_by_kind"),
-						createdById: sql<string>`${params.mergedById}`.as("created_by_id"),
+						>`${proposal.createdByKind === "tedi" ? "tedi" : params.mergedByKind}`.as(
+							"created_by_kind",
+						),
+						createdById:
+							sql<string>`${proposal.createdByKind === "tedi" ? proposal.createdById : params.mergedById}`.as(
+								"created_by_id",
+							),
 						createdAt: sql<string>`${now}`.as("created_at"),
 					})
 					.from(osCollaborationProposals)
