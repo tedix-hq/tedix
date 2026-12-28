@@ -1,3 +1,5 @@
+import * as authClient from "@tedix/auth/client";
+import * as connections from "@tedix/auth/connections";
 import { createDbClient } from "@tedix/db/client";
 import * as gatingQueries from "@tedix/db/queries/app-gating";
 import * as entitlementQueries from "@tedix/db/queries/runtime-entitlements";
@@ -80,6 +82,54 @@ it("fails closed on malformed metadata and still checks the other installed apps
 					missing: [{ type: "entitlement", key: "browser-runtime" }],
 				},
 			},
+		]);
+	} finally {
+		for (const spy of spies) spy.mockRestore();
+	}
+});
+
+it("reads only the connections the installed apps require", async () => {
+	const app = (id: string, requires: object) => ({
+		id,
+		name: id,
+		gatingMetadata: JSON.stringify({ tedix: { ...metadata.tedix, requires } }),
+	});
+	const tenantToken = vi
+		.spyOn(connections, "fetchTenantConnectionToken")
+		.mockImplementation(async (_client, provider) =>
+			provider === "mail" ? { accessToken: "fixture", scopes: ["read"] } : null,
+		);
+	const spies = [
+		tenantToken,
+		vi.spyOn(authClient, "getManagementClient").mockReturnValue({} as never),
+		vi
+			.spyOn(gatingQueries, "getOrgForGating")
+			.mockResolvedValue({
+				features: null,
+				descopeTenantId: "tenant",
+			} as never),
+		vi
+			.spyOn(entitlementQueries, "getRuntimeEntitlement")
+			.mockResolvedValue(null),
+		vi.spyOn(gatingQueries, "getInstalledToolIdsForOrg").mockResolvedValue([]),
+		vi.spyOn(gatingQueries, "getEnabledToolIdsForApps").mockResolvedValue([]),
+		vi
+			.spyOn(gatingQueries, "getOrgAppsWithGating")
+			.mockResolvedValue([
+				app("connected", { connectors: ["mail"], scopes: { mail: ["read"] } }),
+				app("missing", { connectors: ["notes"] }),
+			] as never),
+	];
+	try {
+		const results = await checkInstalledAppsEligibility(
+			createDbClient({} as D1Database),
+			"org-1",
+			{ DESCOPE_PROJECT_ID: "project", DESCOPE_MANAGEMENT_KEY: "fixture" },
+		);
+		expect(results.map(({ result }) => result.eligible)).toEqual([true, false]);
+		expect(tenantToken.mock.calls.map(([, provider]) => provider)).toEqual([
+			"mail",
+			"notes",
 		]);
 	} finally {
 		for (const spy of spies) spy.mockRestore();

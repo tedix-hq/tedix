@@ -1,7 +1,8 @@
-import type {
-	ConnectorState,
-	OrgState,
-	PlanTier,
+import {
+	AppGatingMetadataSchema,
+	type ConnectorState,
+	type OrgState,
+	type PlanTier,
 } from "@tedix/api-contract/schemas/app-gating";
 import { getManagementClient } from "@tedix/auth/client";
 import {
@@ -56,27 +57,48 @@ function hasDescopeManagementEnv(
 	return Boolean(env?.DESCOPE_PROJECT_ID && env?.DESCOPE_MANAGEMENT_KEY);
 }
 
+/** The connections the apps' requirements name; malformed metadata names none. */
+function requiredConnections(
+	apps: readonly { gatingMetadata: unknown }[],
+): string[] {
+	return [
+		...new Set(
+			apps.flatMap(({ gatingMetadata }) => {
+				if (!gatingMetadata) return [];
+				try {
+					const { requires } = AppGatingMetadataSchema.parse(
+						parseJsonRecord(gatingMetadata),
+					).tedix;
+					return [
+						...(requires.connectors ?? []),
+						...Object.keys(requires.scopes ?? {}),
+					];
+				} catch {
+					return [];
+				}
+			}),
+		),
+	];
+}
+
 async function resolveDescopeConnectors(
 	env: GatingDescopeEnv | undefined,
+	required: readonly string[],
 	tenantId: string | null | undefined,
 	userId?: string,
 ): Promise<ConnectorState[]> {
-	if (!tenantId || !hasDescopeManagementEnv(env)) return [];
+	if (!required.length || !tenantId || !hasDescopeManagementEnv(env)) return [];
 
 	try {
 		const client = getManagementClient(env);
-		const response =
-			await client.management.outboundApplication.loadAllApplications();
-		if (!response.ok || !response.data) return [];
-
-		return Promise.all(
-			response.data.map(async (app) => {
+		return await Promise.all(
+			required.map(async (provider) => {
 				const [tenantToken, userToken] = await Promise.all([
-					fetchTenantConnectionToken(client, app.id, tenantId).catch(
+					fetchTenantConnectionToken(client, provider, tenantId).catch(
 						() => null,
 					),
 					userId
-						? fetchConnectionToken(client, app.id, userId, tenantId).catch(
+						? fetchConnectionToken(client, provider, userId, tenantId).catch(
 								() => null,
 							)
 						: Promise.resolve(null),
@@ -94,7 +116,7 @@ async function resolveDescopeConnectors(
 				);
 
 				return {
-					provider: app.id,
+					provider,
 					active: Boolean(token),
 					scopes,
 					tokenExpiresAt: expiresAt > 0 ? expiresAt : undefined,
@@ -112,12 +134,15 @@ async function resolveDescopeConnectors(
 export async function buildOrgState(
 	db: DbClient,
 	orgId: string,
+	/** The apps to check; only the connections they require are read. */
+	apps: readonly { gatingMetadata: unknown }[],
 	env?: GatingDescopeEnv,
 	descopeUserId?: string,
 ): Promise<OrgState> {
-	const [orgResult, entitlement] = await Promise.all([
+	const [orgResult, entitlement, installedTools] = await Promise.all([
 		getOrgForGating(db, orgId),
 		getRuntimeEntitlement(db, orgId),
+		getInstalledToolIdsForOrg(db, orgId),
 	]);
 	const entitlementActive = Boolean(
 		entitlement && runtimeEntitlementIsActive(entitlement, Date.now()),
@@ -146,10 +171,10 @@ export async function buildOrgState(
 
 	const connectors = await resolveDescopeConnectors(
 		env,
+		requiredConnections(apps),
 		orgResult?.descopeTenantId,
 		descopeUserId,
 	);
-	const installedTools = await getInstalledToolIdsForOrg(db, orgId);
 
 	return {
 		orgId,

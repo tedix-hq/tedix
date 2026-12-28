@@ -23,8 +23,6 @@ export async function getRuntimeTools(
 	env?: GatingDescopeEnv,
 	descopeUserId?: string,
 ): Promise<RuntimeToolInfo[]> {
-	const orgState = await buildOrgState(db, orgId, env, descopeUserId);
-
 	// Get apps assigned to this tedi via FGA.
 	let appIds: string[] = [];
 	if (descopeUserId && env?.DESCOPE_MANAGEMENT_KEY) {
@@ -41,6 +39,13 @@ export async function getRuntimeTools(
 		);
 	}
 	const assignmentsResult = await getAppsWithGatingByIds(db, appIds, orgId);
+	const orgState = await buildOrgState(
+		db,
+		orgId,
+		assignmentsResult,
+		env,
+		descopeUserId,
+	);
 	const toolsByApp = Map.groupBy(
 		await getEnabledToolDetailsForApps(
 			db,

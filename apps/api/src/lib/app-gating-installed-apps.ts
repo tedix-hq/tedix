@@ -19,8 +19,14 @@ export async function checkInstalledAppsEligibility(
 ): Promise<
 	Array<{ appId: string; appName: string; result: EligibilityResult }>
 > {
-	const orgState = await buildOrgState(db, orgId, env, descopeUserId);
 	const appsResult = await getOrgAppsWithGating(db, orgId);
+	const orgState = await buildOrgState(
+		db,
+		orgId,
+		appsResult,
+		env,
+		descopeUserId,
+	);
 
 	const toolsByApp = Map.groupBy(
 		await getEnabledToolIdsForApps(
