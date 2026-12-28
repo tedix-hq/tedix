@@ -3,18 +3,26 @@ import type { InspectBundle } from "./format-payloads";
 import { errorText } from "./format-trace-inspect";
 import type { TedixHomeClient } from "./home-client";
 import { summarizeHomePayload } from "./home-payload";
+import { inPool } from "./learn-context-candidates";
 import type { CliOptions } from "./shared";
 import type { ColorMode } from "./terminal";
 import { sendOne } from "./turn";
 
-async function readInspectLane<T>(
-	read: () => Promise<T>,
-): Promise<{ error?: string; payload?: T }> {
-	try {
-		return { payload: await read() };
-	} catch (error) {
-		return { error: errorText(error) };
-	}
+/** Reads in flight at once, so one slow trace holds a slot, not the inspection. */
+const INSPECT_READ_CONCURRENCY = 3;
+
+type InspectLaneName =
+	| "traceBundles"
+	| "convergedTrace"
+	| "childTree"
+	| "childEvidence"
+	| "tediTraceBundles";
+
+interface InspectLane {
+	name: InspectLaneName;
+	read: () => Promise<unknown>;
+	error?: string;
+	payload?: unknown;
 }
 
 async function inspectKernelRun(
@@ -26,69 +34,72 @@ async function inspectKernelRun(
 	const summary = summarizeHomePayload(run);
 	const bundle: InspectBundle = { homeRunId, run, summary };
 
-	const traceLane = await readInspectLane(() =>
-		client.listKernelTraceBundles({
-			limit: options.limit ?? 20,
-			runId: homeRunId,
-			...(options.harnessVersionId
-				? { harnessVersionId: options.harnessVersionId }
-				: {}),
-		}),
-	);
-	if (traceLane.payload !== undefined) bundle.traceBundles = traceLane.payload;
-	if (traceLane.error) bundle.traceBundlesError = traceLane.error;
-
-	const convergedTraceLane = await readInspectLane(() =>
-		client.readHomeTrace(homeRunId),
-	);
-	if (convergedTraceLane.payload !== undefined) {
-		bundle.convergedTrace = convergedTraceLane.payload;
-	}
-	if (convergedTraceLane.error) {
-		bundle.convergedTraceError = convergedTraceLane.error;
-	}
+	const lanes: InspectLane[] = [
+		{
+			name: "traceBundles",
+			read: () =>
+				client.listKernelTraceBundles({
+					limit: options.limit ?? 20,
+					runId: homeRunId,
+					...(options.harnessVersionId
+						? { harnessVersionId: options.harnessVersionId }
+						: {}),
+				}),
+		},
+		{ name: "convergedTrace", read: () => client.readHomeTrace(homeRunId) },
+	];
 
 	if (summary?.conversationId) {
 		const conversationId = summary.conversationId as string;
-		const treeLane = await readInspectLane(() =>
-			client.readChildRunTree({ conversationId, limit: options.limit }),
-		);
-		if (treeLane.payload !== undefined) bundle.childTree = treeLane.payload;
-		if (treeLane.error) bundle.childTreeError = treeLane.error;
+		lanes.push({
+			name: "childTree",
+			read: () =>
+				client.readChildRunTree({ conversationId, limit: options.limit }),
+		});
 	}
 
 	if (summary?.delegatedTediId && summary.childRunId) {
 		const childRunId = summary.childRunId as string;
 		const delegatedTediId = summary.delegatedTediId as string;
-		const evidenceLane = await readInspectLane(() =>
-			client.readChildRunEvidence({
-				childRunId,
-				delegatedTediId,
-				artifactLimit: options.artifactLimit,
-				limit: options.limit,
-			}),
+		lanes.push(
+			{
+				name: "childEvidence",
+				read: () =>
+					client.readChildRunEvidence({
+						childRunId,
+						delegatedTediId,
+						artifactLimit: options.artifactLimit,
+						limit: options.limit,
+					}),
+			},
+			// The delegated tedi's OWN trace bundles (per-step usage,
+			// rationale/artifact ids, bundleUri) — the tedi-side half of the chain.
+			// Served via the same gateway's Home MCP surface.
+			{
+				name: "tediTraceBundles",
+				read: () =>
+					client.readDelegatedTediTraces({
+						tediId: delegatedTediId,
+						runId: childRunId,
+						limit: options.limit ?? 10,
+					}),
+			},
 		);
-		if (evidenceLane.payload !== undefined) {
-			bundle.childEvidence = evidenceLane.payload;
-		}
-		if (evidenceLane.error) bundle.childEvidenceError = evidenceLane.error;
-
-		// Fifth lane: the delegated tedi's OWN trace bundles (per-step usage,
-		// rationale/artifact ids, bundleUri) — the tedi-side half of the chain.
-		// Served via the same gateway's Home MCP surface.
-		const tediTraceLane = await readInspectLane(() =>
-			client.readDelegatedTediTraces({
-				tediId: delegatedTediId,
-				runId: childRunId,
-				limit: options.limit ?? 10,
-			}),
-		);
-		if (tediTraceLane.payload !== undefined) {
-			bundle.tediTraceBundles = tediTraceLane.payload;
-		}
-		if (tediTraceLane.error) bundle.tediTraceBundlesError = tediTraceLane.error;
 	}
 
+	await inPool(lanes, INSPECT_READ_CONCURRENCY, async (lane) => {
+		try {
+			lane.payload = await lane.read();
+		} catch (error) {
+			lane.error = errorText(error);
+		}
+	});
+
+	// Copy in lane order, not completion order, so JSON output stays stable.
+	for (const { name, payload, error } of lanes) {
+		if (payload !== undefined) bundle[name] = payload;
+		if (error) bundle[`${name}Error`] = error;
+	}
 	return bundle;
 }
 
