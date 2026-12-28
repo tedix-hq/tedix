@@ -69,7 +69,6 @@ export async function settleMessageRun(
 	} = routing;
 	const { turnContent } = message;
 	const {
-		homePlan,
 		dispatchPolicy,
 		autoApprovedAttach,
 		workstationDispatchNow,
@@ -78,7 +77,7 @@ export async function settleMessageRun(
 	const { delegationWorkItemId, runtimeMetadata, delegationWorkOrder } =
 		delegation;
 	// Conversation auto-title: this branch (explicit delegateToTediId /
-	// workstation attach / home-plan) bypasses runKernelTurnWork entirely
+	// workstation attach) bypasses runKernelTurnWork entirely
 	// and settles its own terminal event above, so it must dispatch the
 	// SAME title generation runKernelTurnWork's settle path does —
 	// otherwise a conversation whose FIRST turn happens to delegate
@@ -168,9 +167,7 @@ export async function settleMessageRun(
 				? autoApprovedAttach
 					? "queued"
 					: "requires_approval"
-				: input.delegateToTediId
-					? "queued"
-					: "completed",
+				: "queued",
 		inputMessageId: userMessageId,
 		outputMessageId: assistantMessageId,
 		delegatedTediId: input.delegateToTediId ?? null,
@@ -184,7 +181,6 @@ export async function settleMessageRun(
 				delegationStatus: delegatedRun?.status,
 				delegationError: delegatedRun?.error,
 				delegationWorkOrder,
-				homePlanId: homePlan?.id,
 				...(delegationWorkItemId
 					? {
 							workItemId: delegationWorkItemId,
@@ -211,9 +207,8 @@ export async function settleMessageRun(
 						workItemId: delegationWorkItemId,
 					}
 				: {}),
-			homePlan,
-			// Kernel-eligible turns returned above — delegation/plan paths
-			// never produce a kernel route.
+			homePlan: null,
+			// Operator-selected delegates bypass the route planner.
 			kernelRoute: null,
 			kernelEvidence: null,
 			homeDispatchPolicy: dispatchPolicy,
@@ -226,9 +221,7 @@ export async function settleMessageRun(
 					? autoApprovedAttach
 						? "queued"
 						: "requires_approval"
-					: input.delegateToTediId
-						? "queued"
-						: "completed",
+					: "queued",
 		}),
 	};
 	return {
@@ -236,7 +229,6 @@ export async function settleMessageRun(
 		conversationId,
 		status: outputStatus,
 		run,
-		homePlan: homePlan ?? undefined,
 		assistantMessage: {
 			id: assistantMessageId,
 			organizationId,

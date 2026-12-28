@@ -44,7 +44,7 @@ export async function dispatchMessageKernelTurn(
 	const { chatModelRef, userMessageId, assistantMessageId, approvalRequestId } =
 		routing;
 	const { startOfferedWorkflow, turnContent, attachments } = message;
-	const { homePlan, governancePolicy, sessionWriteAllowlist } = governance;
+	const { governancePolicy, sessionWriteAllowlist } = governance;
 	const { runtimeMetadata, delegationWorkOrder } = delegation;
 	// ── Kernel path (no delegation, no plan). The route decision, direct
 	// read, completion patch, and transcript events live in
@@ -96,7 +96,7 @@ export async function dispatchMessageKernelTurn(
 		completedAt,
 		approvalRequestId,
 		delegationWorkOrder,
-		homePlan,
+		homePlan: null,
 		runRowMetadata,
 		runtimeMetadata,
 		governancePolicy,

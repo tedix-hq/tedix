@@ -14,7 +14,6 @@ import {
 	type ExecutionRequirement,
 	ExecutionRequirementSchema,
 } from "@tedix/api-contract/schemas/execution-requirement";
-import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import { existingRunStartedCause } from "../kernel/kernel-event-rows";
 import { homeDelegationReservedHighRiskActions } from "../kernel/delegation-approval-routing";
 import { classifyWorkstationDispatch } from "../kernel/dispatch-policy";
@@ -75,7 +74,6 @@ export async function applyMessageGovernance(
 ) {
 	// A plan across several tedis is never built from the wording of the
 	// message. Every Home message goes to Home's model as written.
-	const homePlan = null as HomePlan | null;
 	// Governance policy: read once per turn for the org (fail-soft — null
 	// when no active policy pack exists). Used for approval TTL and fan-out
 	// cap; defaults apply when absent.
@@ -85,7 +83,7 @@ export async function applyMessageGovernance(
 	// is registered with `context.waitUntil` (see `turnWork` below): a
 	// caller that disconnects mid-kernel (e.g. an MCP client's inner
 	// timeout) must not cancel the route decision or lose the turn.
-	const kernelEligible = !input.delegateToTediId && !homePlan;
+	const kernelEligible = !input.delegateToTediId;
 	const requestedDelegationWorkItemId = input.delegateToTediId
 		? stringFromPayload(metadata.workItemId)
 		: undefined;
@@ -243,7 +241,6 @@ export async function applyMessageGovernance(
 					"the operator explicitly selected the Agent-runtime delegation surface",
 			};
 	return {
-		homePlan,
 		governancePolicy,
 		sessionWriteAllowlist,
 		priorCauseRead,

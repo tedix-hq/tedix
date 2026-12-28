@@ -27,9 +27,7 @@ export async function prepareMessageDelegation(
 	}: MessageTargetRouting,
 	{ metadata, turnContent, kernelCorrection }: PreparedHomeMessage,
 	{
-		homePlan,
 		governancePolicy,
-		kernelEligible,
 		requestedDelegationWorkItemId,
 		autoApprovedAttach,
 		workstationDispatchNow,
@@ -38,18 +36,13 @@ export async function prepareMessageDelegation(
 		directExecutionRequirement,
 	}: MessageGovernance,
 ) {
-	// Work-Item auto-tracking (HYBRID, step 1): eager-create + claim the
-	// Work Item for a DIRECT delegation, keyed to the child run id. Only the
-	// direct isolate-delegate branch — the plan path (homePlan != null) is
-	// owned by approvePlanAssignments, which the `!homePlan` guard separates
-	// from this. Auto-created tracking is fail-soft; an explicit canonical
-	// item request is checked below and fails closed before dispatch.
+	// Claim the Work Item for a direct delegation, keyed to the child run id.
+	// A request naming an existing Work Item fails closed if it cannot be claimed.
 	const isAgentRunEndedNotice =
 		context.authType === "service-binding" && metadata.agentRunEnded === true;
 	const delegationWorkItemId =
 		input.delegateToTediId &&
 		!isAgentRunEndedNotice &&
-		!homePlan &&
 		(isolateDelegation ? childRunId : workstationChildRunId)
 			? await createDelegationWorkItem(context, {
 					autonomyClass: governancePolicy?.autonomy
@@ -101,11 +94,8 @@ export async function prepareMessageDelegation(
 			? "workstation_attach"
 			: input.delegateToTediId
 				? "explicit"
-				: homePlan
-					? "planned"
-					: "none",
+				: "none",
 		childRunId,
-		homePlanId: homePlan?.id,
 		...(workstationAttach && autoApprovedAttach
 			? {
 					dispatch: workstationDispatchNow
@@ -178,21 +168,14 @@ export async function prepareMessageDelegation(
 			: "requires_approval"
 		: input.delegateToTediId
 			? "queued"
-			: kernelEligible
-				? // Persisted before the kernel runs; patched to "completed" (with
-					// kernelRoute/kernelEvidence) by the protected kernel work below.
-					"running"
-				: "completed";
+			: "running";
 	// Operator-directed delegation (`input.delegateToTediId` set) never runs
 	// the kernel route planner (`kernelEligible = !delegateToTediId`), and the
 	// only route writer-back is gated `WHERE status="running"` — but a directed
 	// run is `queued`, so its `kernelRoute` would stay null forever and the Tedix OS
 	// rail decision chip would never render. Synthesize the route the operator's
 	// explicit choice implies (full-confidence delegate, `source:"explicit"`).
-	// MUST stay gated on `delegateToTediId`: the shared insert below is also hit
-	// by kernel-eligible `running` turns (route written later) and
-	// `homePlan`/`completed` turns (no route) — an unconditional stamp would
-	// forge a route on those.
+	// Kernel-eligible turns record their own route after the planner runs.
 	const directedKernelRoute = input.delegateToTediId
 		? {
 				routeKind: "delegate_tedi",

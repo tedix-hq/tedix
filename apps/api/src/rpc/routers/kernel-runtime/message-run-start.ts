@@ -66,10 +66,8 @@ export async function persistMessageRunStart(
 		kernelCorrection,
 	} = message;
 	const {
-		homePlan,
 		governancePolicy,
 		sessionWriteAllowlist,
-		kernelEligible,
 		dispatchPolicy,
 		autoApprovedAttach,
 	} = governance;
@@ -112,7 +110,7 @@ export async function persistMessageRunStart(
 			: {}),
 		delegatedTediId: input.delegateToTediId ?? null,
 		delegationWorkOrder,
-		homePlan,
+		homePlan: null,
 		homeDispatchPolicy: dispatchPolicy,
 		...(kernelCorrection
 			? {
@@ -146,7 +144,7 @@ export async function persistMessageRunStart(
 			completedAt,
 			approvalRequestId,
 			delegationWorkOrder,
-			homePlan,
+			homePlan: null,
 			runtimeMetadata,
 			governancePolicy,
 			sessionWriteAllowlist,
@@ -223,15 +221,9 @@ export async function persistMessageRunStart(
 				},
 				runtimeMetadata,
 				startedAt: createdAt,
-				completedAt:
-					input.delegateToTediId || workstationAttach || kernelEligible
-						? null
-						: completedAt,
+				completedAt: null,
 				createdAt,
-				updatedAt:
-					input.delegateToTediId || workstationAttach || kernelEligible
-						? createdAt
-						: completedAt,
+				updatedAt: createdAt,
 			},
 		});
 		// Routing retries share a run key. Only the first durable receipt may

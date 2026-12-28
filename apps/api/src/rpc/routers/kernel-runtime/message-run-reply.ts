@@ -1,6 +1,4 @@
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
-import { offsetIso } from "../kernel/runtime-shared";
-import { kernelPlanAssistantContent } from "../kernel/plan-dispatch";
 import {
 	EXPLICIT_DELEGATION_ACK,
 	homeNarrationMetadata,
@@ -18,14 +16,8 @@ export async function settleMessageRunReply(
 	{ scope, routing, message, governance, delegation }: MessageRunPreparation,
 	delegatedRun: KernelDelegateRunnerOutput | null,
 ): Promise<EnqueueHomeMessageOutput> {
-	const {
-		organizationId,
-		conversationId,
-		runId,
-		createdAt,
-		assistantAt,
-		completedAt,
-	} = scope;
+	const { organizationId, conversationId, runId, assistantAt, completedAt } =
+		scope;
 	const {
 		workstationAttach,
 		pickedByPerson,
@@ -34,12 +26,8 @@ export async function settleMessageRunReply(
 		childRunId,
 		approvalRequestId,
 	} = routing;
-	const {
-		homePlan,
-		autoApprovedAttach,
-		workstationDispatchNow,
-		workstationChildRunId,
-	} = governance;
+	const { autoApprovedAttach, workstationDispatchNow, workstationChildRunId } =
+		governance;
 	const { runtimeMetadata, delegationWorkOrder } = delegation;
 	const delegationFailed = delegatedRun?.status === "failed";
 	const outputStatus = delegationFailed
@@ -48,9 +36,7 @@ export async function settleMessageRunReply(
 			? autoApprovedAttach
 				? "queued"
 				: "requires_approval"
-			: input.delegateToTediId
-				? "queued"
-				: "needs_delegation";
+			: "queued";
 	const hideDispatchAck = pickedByPerson && !delegationFailed;
 	const assistantContent = delegationFailed
 		? `I recorded this Home turn, but delegated execution failed: ${delegatedRun?.error ?? "unknown error"}`
@@ -60,16 +46,9 @@ export async function settleMessageRunReply(
 					? "Low-risk workstation attachment auto-approved and dispatched to the workstation-backed tedi — progress will stream into this work card."
 					: "Low-risk workstation attachment: the dispatch policy auto-approved this workstation work order (explicit delegation to a running workstation adapter). It is queued for certified dispatch."
 				: "I drafted a workstation attachment work order. It is not dispatched yet; the selected workstation adapter needs the certified attachment path with progress events, timeout semantics, and commit/ack."
-			: input.delegateToTediId
-				? hideDispatchAck
-					? ""
-					: EXPLICIT_DELEGATION_ACK
-				: homePlan
-					? kernelPlanAssistantContent(homePlan)
-					: // Structurally unreachable: kernel-eligible turns (no
-						// delegateToTediId, no homePlan) return above via the LLM
-						// route. Deterministic honest fallback only — not a heuristic.
-						"This turn was recorded in the Home thread.";
+			: hideDispatchAck
+				? ""
+				: EXPLICIT_DELEGATION_ACK;
 	const assistantChildRunId =
 		delegatedRun?.childRunId ?? childRunId ?? workstationChildRunId;
 	const assistantEvent = await insertKernelRuntimeEvent(context, {
@@ -98,7 +77,7 @@ export async function settleMessageRunReply(
 				childRunId: assistantChildRunId,
 				delegationError: delegatedRun?.error ?? null,
 				delegationWorkOrder,
-				homePlan,
+				homePlan: null,
 			},
 		},
 		runtimeMetadata: {
@@ -107,31 +86,9 @@ export async function settleMessageRunReply(
 			delegationStatus: delegatedRun?.status,
 			delegationError: delegatedRun?.error,
 			delegationWorkOrder,
-			homePlanId: homePlan?.id,
 		},
 		createdAt: assistantAt,
 	});
-	if (homePlan) {
-		await insertKernelRuntimeEvent(context, {
-			organizationId,
-			kind: "decision.recorded",
-			conversationId,
-			runId,
-			messageId: assistantMessageId,
-			payload: {
-				status: "proposed",
-				action: "home.plan.proposed",
-				homePlan,
-				attentionRoutes: homePlan.attentionRoutes,
-			},
-			runtimeMetadata: {
-				...runtimeMetadata,
-				homePlanId: homePlan.id,
-				source: homePlan.source,
-			},
-			createdAt: offsetIso(createdAt, 1.5),
-		});
-	}
 	const terminalEvent = await insertKernelRuntimeEvent(context, {
 		organizationId,
 		kind: delegationFailed
@@ -160,7 +117,7 @@ export async function settleMessageRunReply(
 				delegatedRun?.childRunId ?? childRunId ?? workstationChildRunId,
 			error: delegatedRun?.error ?? null,
 			delegationWorkOrder,
-			homePlan,
+			homePlan: null,
 		},
 		runtimeMetadata: {
 			...runtimeMetadata,
@@ -168,7 +125,6 @@ export async function settleMessageRunReply(
 			delegationStatus: delegatedRun?.status,
 			delegationError: delegatedRun?.error,
 			delegationWorkOrder,
-			homePlanId: homePlan?.id,
 		},
 		createdAt: completedAt,
 	});
