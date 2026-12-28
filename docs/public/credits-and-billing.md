@@ -77,10 +77,12 @@ credits it includes before you choose it.
 | Enterprise | €1,000 a month   | €10 a month        | €15 a month, €12 above 100  | 0                           |
 | Group      | €5,000 a month   | €8 a month         | €12 a month                 | 0                           |
 
-Group also costs €500 a month for each organization in the group. Approvers
-and viewers are free. An active agent is a tedi or registered external agent
+Group also costs €500 a month for each organization in the group. A builder
+is a person who can create and change things: an owner, admin or member.
+Approvers and viewers are free. An active agent is a tedi or connected agent
 that ran at least once in the month. You can choose Solo, Startup or Agency
-yourself; contact your account team for Enterprise or Group.
+yourself; for Enterprise or Group, choose **Get help** in Tedix and say what
+you need.
 
 A new organization starts with a 14-day trial that includes 100 credits. Trial
 credits are given once and do not renew. When a plan you choose starts, any

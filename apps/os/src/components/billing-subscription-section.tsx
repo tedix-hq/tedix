@@ -254,12 +254,13 @@ export function SubscriptionSection({
 								<Text tone="secondary">
 									{[
 										freeRolesNote(plans.data),
-										"An active agent is a tedi or registered external agent that ran at least once in the month. AI use is charged in credits on top.",
+										"A builder is a person who can create and change things: an owner, admin or member.",
+										"An active agent is a tedi or connected agent that ran at least once in the month. AI use is charged in credits on top.",
 										account.status === "trial" &&
 											"Unused trial credits end when your plan starts.",
 										account.hasPaidPlan
 											? "Use the billing portal to manage your subscription."
-											: "Contact your account team for Enterprise or Group.",
+											: "For Enterprise or Group, choose Get help and tell us what you need.",
 									]
 										.filter(Boolean)
 										.join(" ")}
