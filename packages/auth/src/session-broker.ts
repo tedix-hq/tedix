@@ -13,6 +13,8 @@ export const SESSION_BROKER_ORIGIN = buildPlatformOrigin("auth");
 export const SESSION_BROKER_AUTHORIZE_PATH = "/tedix/session/authorize";
 export const SESSION_BROKER_LOGIN_ORIGIN = buildPlatformOrigin("os");
 export const SESSION_BROKER_LOGIN_PATH = "/login";
+/** Callback error: this browser holds no sign-in of its own to finish. */
+export const STARTED_ELSEWHERE_ERROR = "started_elsewhere";
 // The intent may pause once for an interactive sign-in. Authorization codes
 // remain short-lived; the longer opaque intent contains no credential.
 export const SESSION_BROKER_INTENT_TTL_SECONDS = 10 * 60;

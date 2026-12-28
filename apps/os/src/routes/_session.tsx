@@ -1,10 +1,17 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
+import { STARTED_ELSEWHERE_ERROR } from "@tedix/auth/session-broker";
 import { SessionBoundary } from "@/components/session-boundary";
 
 const BrokerLoginPage = lazy(() =>
 	import("@/account/account-login").then((module) => ({
 		default: module.BrokerLoginPage,
+	})),
+);
+
+const SignInStartedElsewhere = lazy(() =>
+	import("@/account/account-login").then((module) => ({
+		default: module.SignInStartedElsewhere,
 	})),
 );
 
@@ -29,7 +36,12 @@ function ProductSessionLayout() {
 		<SessionBoundary
 			renderLogin={(brokerPrefix) => (
 				<Suspense fallback={null}>
-					<BrokerLoginPage brokerPrefix={brokerPrefix} />
+					{new URL(window.location.href).searchParams.get("error") ===
+					STARTED_ELSEWHERE_ERROR ? (
+						<SignInStartedElsewhere />
+					) : (
+						<BrokerLoginPage brokerPrefix={brokerPrefix} />
+					)}
 				</Suspense>
 			)}
 		>

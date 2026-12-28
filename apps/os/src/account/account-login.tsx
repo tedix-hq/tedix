@@ -3,6 +3,8 @@ import {
 	buildBrokerStartPath,
 	buildOsAuthReturnUrl,
 } from "@/shared/session-status";
+import { Button } from "@/components/kumo/button";
+import { TedixBrandMark } from "@/shared/tedix-brand";
 import {
 	AccountAuthProvider,
 	CredentialPostLoginScreen,
@@ -38,5 +40,29 @@ export function BrokerLoginPage({
 				}}
 			/>
 		</AccountAuthProvider>
+	);
+}
+
+/**
+ * A sign-in link was opened in a browser that did not ask for it, such as a
+ * phone when the sign-in started on a computer. It names no account.
+ */
+export function SignInStartedElsewhere() {
+	return (
+		<main className="centered-state">
+			<TedixBrandMark />
+			<p role="status">
+				This link only works in the browser where you started. Open it there, or
+				sign in here instead.
+			</p>
+			<Button
+				className="max-w-full justify-center"
+				onClick={() =>
+					window.location.replace(buildOsAuthReturnUrl(window.location.href))
+				}
+			>
+				Sign in here
+			</Button>
+		</main>
 	);
 }

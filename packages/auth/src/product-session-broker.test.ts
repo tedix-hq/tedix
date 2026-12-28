@@ -173,7 +173,7 @@ describe("product session broker handoff", () => {
 		});
 		expect(rpc.exchangeCode).not.toHaveBeenCalled();
 		expect(response.headers.get("location")).toBe(
-			"/login?error=invalid_request",
+			"/login?error=started_elsewhere",
 		);
 		expect(
 			response.headers

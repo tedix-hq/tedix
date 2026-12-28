@@ -5,6 +5,7 @@ import {
 	type SessionBrokerOperation,
 	type SessionBrokerRpc,
 	type SessionBrokerSurface,
+	STARTED_ELSEWHERE_ERROR,
 } from "./session-broker";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 import { publicPageStyles } from "@tedix/design-tokens/public-page";
@@ -292,7 +293,9 @@ export async function finishProductSessionBroker(
 			input.correlationCookie,
 			failedSessionCookie,
 			correlation,
-			"invalid_request",
+			// No correlation at all: this browser never started the sign-in, as
+			// when an emailed link is opened on another device.
+			correlation ? "invalid_request" : STARTED_ELSEWHERE_ERROR,
 			input.failureRedirectPath,
 			url.origin,
 		);
