@@ -2,11 +2,7 @@ import {
 	listLegacyEntityImagesForPlatform,
 	updateEntityImageUrlForPlatform,
 } from "@tedix/db/queries/entity-images";
-import {
-	buildDeliveryUrl,
-	extractImageId,
-	importImageFromUrl,
-} from "../../lib/cf-images";
+import { buildDeliveryUrl, importImageFromUrl } from "../../lib/cf-images";
 import { createScopeMiddleware } from "../orpc-authorization";
 import {
 	assertPlatformImageAuthorization,
@@ -51,11 +47,6 @@ export const backfillContract = authOs.backfill
 			results[entityType].scanned = rows.length;
 
 			for (const { id, url } of rows) {
-				// Defensive: skip anything already on Cloudflare Images.
-				if (extractImageId(url)) {
-					results[entityType].skipped++;
-					continue;
-				}
 				if (dryRun) {
 					results[entityType].migrated++;
 					if (migrated.length < 50) {

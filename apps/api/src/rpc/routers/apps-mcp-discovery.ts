@@ -166,8 +166,8 @@ export const getBySlugsWithToolsProcedure =
 		// Positionally parallel to input.apps — an absent index is impossible, so a
 		// caller can always tell "no tools" from "not resolved".
 		return {
-			results: surfaces.map((result, index) => {
-				const slug = input.apps[index]?.slug ?? "";
+			results: input.apps.map(({ slug }, index) => {
+				const result = surfaces[index];
 				if (!result) return { slug, app: null, tools: [] };
 				const {
 					app,

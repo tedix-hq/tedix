@@ -90,7 +90,7 @@ export const searchListings = listingsOs.search
 			includeOffers,
 			priceDrop,
 			adapterScope,
-			resultStrategy,
+			resultStrategy: strategy,
 		} = input;
 		const orgId = context.organizationId;
 
@@ -238,9 +238,6 @@ export const searchListings = listingsOs.search
 			};
 		}
 
-		// Execute search based on resultStrategy
-		const strategy = resultStrategy ?? "merge";
-
 		if (strategy === "first_success") {
 			// Use fallback chain - try each adapter until one succeeds
 			console.log(
@@ -269,80 +266,71 @@ export const searchListings = listingsOs.search
 			};
 		}
 
-		if (strategy === "merge" || strategy === "parallel_all") {
-			// Use parallel search across all matching adapters
-			console.log(
-				`[Listings Search] Using ${strategy} strategy (parallel search)`,
-			);
+		// Use parallel search across all matching adapters
+		console.log(
+			`[Listings Search] Using ${strategy} strategy (parallel search)`,
+		);
 
-			const aggregatedResult = await registry.searchAll(
-				effectiveQ,
-				registryOptions,
-				adapterCtx,
-			);
+		const aggregatedResult = await registry.searchAll(
+			effectiveQ,
+			registryOptions,
+			adapterCtx,
+		);
 
-			// Format sources as comma-separated list
-			const sources = Array.from(
-				new Set(aggregatedResult.adapterResults.map((r) => r.source)),
-			).join("+");
+		// Format sources as comma-separated list
+		const sources = Array.from(
+			new Set(aggregatedResult.adapterResults.map((r) => r.source)),
+		).join("+");
 
-			// Collect all errors
-			const errorMessages =
-				aggregatedResult.errors.length > 0
-					? aggregatedResult.errors
-							.map((e) => `${e.adapter}: ${e.error}`)
-							.join("; ")
-					: undefined;
+		// Collect all errors
+		const errorMessages =
+			aggregatedResult.errors.length > 0
+				? aggregatedResult.errors
+						.map((e) => `${e.adapter}: ${e.error}`)
+						.join("; ")
+				: undefined;
 
-			const items = aggregatedResult.items;
-			// Note: Enrichment disabled until extractionConfig is set in D1 for all apps.
-			// Intentionally removed for now to keep type-safety intact.
+		const items = aggregatedResult.items;
+		// Note: Enrichment disabled until extractionConfig is set in D1 for all apps.
+		// Intentionally removed for now to keep type-safety intact.
 
-			// Debug: Validate items before returning to catch schema mismatches
-			if (items.length > 0) {
-				for (let i = 0; i < Math.min(items.length, 2); i++) {
-					const item = items[i];
-					if (!item) {
-						continue;
-					}
-					const result = LayoutItemSchema.safeParse(item);
-					if (!result.success) {
-						console.error(`[Listings Search] Item ${i} validation failed:`, {
-							itemId: item.id,
-							errors: result.error.issues.map((e) => ({
-								path: e.path.join("."),
-								message: e.message,
-								received:
-									e.code === "invalid_type"
-										? (e as { received?: unknown }).received
-										: undefined,
-							})),
-						});
-					}
+		// Debug: Validate items before returning to catch schema mismatches
+		if (items.length > 0) {
+			for (let i = 0; i < Math.min(items.length, 2); i++) {
+				const item = items[i];
+				if (!item) {
+					continue;
+				}
+				const result = LayoutItemSchema.safeParse(item);
+				if (!result.success) {
+					console.error(`[Listings Search] Item ${i} validation failed:`, {
+						itemId: item.id,
+						errors: result.error.issues.map((e) => ({
+							path: e.path.join("."),
+							message: e.message,
+							received:
+								e.code === "invalid_type"
+									? (e as { received?: unknown }).received
+									: undefined,
+						})),
+					});
 				}
 			}
-
-			return {
-				data: items,
-				query: effectiveQ,
-				source: sources || "none",
-				market: country,
-				pagination: {
-					limit,
-					offset: 0,
-					total: aggregatedResult.totalResults,
-					hasMore:
-						aggregatedResult.items.length < aggregatedResult.totalResults,
-				},
-				...(errorMessages && { error: errorMessages }),
-			};
 		}
 
-		// Fallback: shouldn't reach here but handle gracefully
-		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			`Unknown result strategy: ${strategy}`,
-		);
+		return {
+			data: items,
+			query: effectiveQ,
+			source: sources || "none",
+			market: country,
+			pagination: {
+				limit,
+				offset: 0,
+				total: aggregatedResult.totalResults,
+				hasMore: aggregatedResult.items.length < aggregatedResult.totalResults,
+			},
+			...(errorMessages && { error: errorMessages }),
+		};
 	});
 
 /**
