@@ -164,8 +164,7 @@ export async function findApiKeySources(): Promise<ApiKeySource[]> {
 		p.keyVariable,
 		p.modelVariable,
 	]);
-	const fromShell =
-		process.platform === "win32" ? {} : await shellVariables(names);
+	const fromShell = await shellVariables(names);
 	const value = (name: string) =>
 		process.env[name]?.trim() || fromShell[name] || undefined;
 	const found: ApiKeySource[] = [];

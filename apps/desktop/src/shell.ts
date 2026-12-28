@@ -27,7 +27,6 @@ export function loginShell(): string {
  */
 let shellPath: string | undefined;
 export function refreshShellPath(): Promise<void> {
-	if (process.platform === "win32") return Promise.resolve();
 	return new Promise((resolve) => {
 		execFile(
 			loginShell(),
@@ -92,10 +91,9 @@ export function findCommand(
 	name: string,
 	accept: (path: string) => boolean = () => true,
 ): string | undefined {
-	const file = process.platform === "win32" ? `${name}.exe` : name;
 	for (const folder of toolPath().split(delimiter)) {
 		try {
-			const path = join(folder, file);
+			const path = join(folder, name);
 			accessSync(path, constants.X_OK);
 			if (accept(path)) return path;
 		} catch {

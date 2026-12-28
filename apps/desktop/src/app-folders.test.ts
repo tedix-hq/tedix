@@ -36,7 +36,6 @@ function oldMac() {
 	mkdirSync(join(home, "Library", "Logs", "@tedix", "desktop"), {
 		recursive: true,
 	});
-	mkdirSync(join(appData, "Tedix dialog test"));
 	return { home, appData, old, folders: { appData, home, packaged: true } };
 }
 
@@ -60,7 +59,6 @@ test("the first start moves the app's data, logs and tool link into one folder",
 	for (const gone of [
 		join(f.appData, "@tedix"),
 		join(f.appData, "Tedix Dev"),
-		join(f.appData, "Tedix dialog test"),
 		join(f.home, "Library", "Logs", "Tedix"),
 		join(f.home, "Library", "Logs", "@tedix"),
 	])

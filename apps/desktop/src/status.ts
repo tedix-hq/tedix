@@ -222,9 +222,8 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 		notes: [],
 		activeRuns: 0,
 		activeTasks: [],
-		machineToolsUp:
-			process.platform !== "win32" &&
-			(await run("pgrep", ["-f", "--", "--machine-tools-only"])).ok,
+		machineToolsUp: (await run("pgrep", ["-f", "--", "--machine-tools-only"]))
+			.ok,
 		machineToolsEvent: await machineToolsEvent(),
 		machineToolsPaused: machineToolsPaused(configDir()),
 		machineToolCalls: await readMachineToolActivity(configDir()),

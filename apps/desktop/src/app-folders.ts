@@ -155,11 +155,11 @@ export function moveAppFolders(folders: AppFolders): string[] {
 	}
 	if (packaged)
 		step("old folders", () => {
-			// Electron's own default logs folder, and folders of test builds.
+			// Electron's own default logs folder, and the profile the first
+			// releases used for Tedix on this Mac.
 			for (const folder of [
 				join(home, "Library", "Logs", "@tedix"),
 				join(appData, "Tedix Local"),
-				join(appData, "Tedix dialog test"),
 			])
 				if (exists(folder)) {
 					rmSync(folder, { recursive: true, force: true });
