@@ -30,15 +30,23 @@ export function formatCell(
 				? new Intl.NumberFormat().format(value)
 				: String(value);
 		case "date":
-			return typeof value === "string"
-				? new Date(value).toLocaleDateString()
-				: String(value);
+			return typeof value === "string" ? formatDate(value) : String(value);
 		case "badge":
 			return renderBadge(value);
 		default:
 			if (isStatusColumn(column)) return renderBadge(value);
 			return renderTextCell(value);
 	}
+}
+
+function formatDate(value: string): string {
+	// JavaScript reads ISO dates without a time as UTC midnight, so format them
+	// in UTC to keep the supplied day. Timestamps stay in the viewer's zone.
+	const isCalendarDate = /^\d{4}(-\d{2}){0,2}$/.test(value);
+	return new Date(value).toLocaleDateString(
+		undefined,
+		isCalendarDate ? { timeZone: "UTC" } : undefined,
+	);
 }
 
 function isStatusColumn(column: NormalizedDataTableColumn): boolean {
