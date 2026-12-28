@@ -4,7 +4,10 @@ import {
 	attachConversationArtifactPin,
 	listConversationArtifactPins,
 } from "@tedix/db/queries/conversation-artifact-pins";
-import { getTediArtifact } from "@tedix/db/queries/cognitive-runtime";
+import {
+	getTediArtifact,
+	listTediArtifactsByIds,
+} from "@tedix/db/queries/cognitive-runtime";
 
 type ArtifactRow = NonNullable<Awaited<ReturnType<typeof getTediArtifact>>>;
 type PinRow = Awaited<ReturnType<typeof listConversationArtifactPins>>[number];
@@ -61,18 +64,19 @@ export async function readConversationArtifactPins(
 	input: { organizationId: string; conversationId: string },
 ): Promise<ConversationArtifactPin[]> {
 	const pins = await listConversationArtifactPins(db, input);
-	const views = await Promise.all(
-		pins.map(async (pin) =>
-			conversationArtifactPinView(
-				pin,
-				await getTediArtifact(db, {
-					organizationId: input.organizationId,
-					artifactId: pin.artifactId,
-				}),
-			),
-		),
+	const artifacts = new Map(
+		(
+			await listTediArtifactsByIds(db, {
+				organizationId: input.organizationId,
+				artifactIds: pins.map((pin) => pin.artifactId),
+			})
+		).map((artifact) => [artifact.id, artifact]),
 	);
-	return views.filter((view): view is ConversationArtifactPin => view !== null);
+	return pins.flatMap(
+		(pin) =>
+			conversationArtifactPinView(pin, artifacts.get(pin.artifactId) ?? null) ??
+			[],
+	);
 }
 
 export async function pinConversationArtifactRevision(

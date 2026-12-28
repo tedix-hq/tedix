@@ -9,11 +9,13 @@ import {
 
 const queries = vi.hoisted(() => ({
 	getTediArtifact: vi.fn(),
+	listTediArtifactsByIds: vi.fn(),
 	attachConversationArtifactPin: vi.fn(),
 	listConversationArtifactPins: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/cognitive-runtime", () => ({
 	getTediArtifact: queries.getTediArtifact,
+	listTediArtifactsByIds: queries.listTediArtifactsByIds,
 }));
 vi.mock("@tedix/db/queries/conversation-artifact-pins", () => ({
 	attachConversationArtifactPin: queries.attachConversationArtifactPin,
@@ -106,7 +108,7 @@ describe("conversation artifact pin revisions", () => {
 		};
 		expect(conversationArtifactPinView(pin, privateArtifact)).toBeNull();
 		queries.listConversationArtifactPins.mockResolvedValue([pin]);
-		queries.getTediArtifact.mockResolvedValue(privateArtifact);
+		queries.listTediArtifactsByIds.mockResolvedValue([privateArtifact]);
 		expect(
 			await readConversationArtifactPins({} as DbClient, {
 				organizationId: pin.organizationId,

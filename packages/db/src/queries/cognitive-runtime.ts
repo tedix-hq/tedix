@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { anyIds } from "../core-store/pg-sql";
 import {
 	chatDispatchIdempotency,
 	kernelRuntimeRuns,
@@ -222,6 +223,24 @@ export async function getTediArtifact(
 		.where(and(ownerCondition, eq(tediArtifacts.id, input.artifactId)))
 		.limit(1);
 	return row ?? null;
+}
+
+/** Several files of one organization in a single read; unknown ids are left out. */
+export async function listTediArtifactsByIds(
+	db: DbClient,
+	input: TenantScope & { artifactIds: string[] },
+): Promise<TediArtifactRow[]> {
+	if (input.artifactIds.length === 0) return [];
+	const { organizationId } = normalizeTenantScope(input);
+	return db
+		.select()
+		.from(tediArtifacts)
+		.where(
+			and(
+				eq(tediArtifacts.organizationId, organizationId),
+				anyIds(tediArtifacts.id, input.artifactIds),
+			),
+		);
 }
 
 /** Exact global-id lookup used only to fence create-only ownership claims. */
