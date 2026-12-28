@@ -90,9 +90,11 @@ function relativeLabel(
 	return formatter.format(value, unit);
 }
 
-/** D1 CURRENT_TIMESTAMP has no Z suffix; without it Date.parse reads local time. */
+/** A database time without a zone is UTC; Date.parse would read it as local time. */
 export function normalizeD1Timestamp(iso: string): string {
-	return iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`;
+	return /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(iso)
+		? `${iso.replace(" ", "T")}Z`
+		: iso;
 }
 
 /**
@@ -102,7 +104,7 @@ export function normalizeD1Timestamp(iso: string): string {
  * and read "in 5m", "in 17h" or "in 3d". Empty string for unparseable input.
  */
 export function relativeTime(iso: string, now: Date = new Date()): string {
-	const then = Date.parse(iso);
+	const then = Date.parse(normalizeD1Timestamp(iso));
 	if (Number.isNaN(then)) return "";
 	const delta = now.getTime() - then;
 	const elapsed = Math.abs(delta);
@@ -136,7 +138,7 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
 
 /** Full instant for detail rows and `title` attributes: "Aug 2, 2026, 10:47 PM". */
 export function absoluteTime(iso: string): string {
-	const date = new Date(iso);
+	const date = new Date(normalizeD1Timestamp(iso));
 	if (Number.isNaN(date.getTime())) return iso;
 	const timeZone = osTimeZone();
 	return formatDateTime(date, {

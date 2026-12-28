@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { formatNumber, setOsFormattingPreferences } from "@/lib/format";
 import {
+	absoluteTime,
 	dayHeading,
 	relativeTime,
 	startOfToday,
@@ -60,6 +61,15 @@ it("uses the same rollovers for localized past and future labels", () => {
 			date.format(dateInstant),
 		);
 	}
+});
+
+it("reads a database time without a zone as UTC", () => {
+	const utc = "2026-08-06T02:00:00Z";
+	for (const stored of ["2026-08-06 02:00:00", "2026-08-06T02:00:00"]) {
+		expect(relativeTime(stored, new Date(utc))).toBe("just now");
+		expect(absoluteTime(stored)).toBe(absoluteTime(utc));
+	}
+	expect(absoluteTime("2026-08-05T22:00:00-04:00")).toBe(absoluteTime(utc));
 });
 
 describe("operator calendar boundaries", () => {
