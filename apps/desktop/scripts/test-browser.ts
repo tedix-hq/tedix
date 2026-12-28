@@ -29,6 +29,7 @@ import {
 	desktopBrowserAvailable,
 } from "../../../packages/cli/src/machine-browser";
 import { browserTabViews } from "../src/browser-surface";
+import { computer } from "../src/computer";
 import { startDesktopBrowser } from "../src/desktop-browser";
 import { registerDesktopIpc } from "../src/desktop-ipc";
 import {
@@ -37,7 +38,6 @@ import {
 } from "../src/desktop-window-preload";
 import { windowState } from "../src/desktop-window-state";
 import { createDesktopWindows } from "../src/desktop-windows";
-import { computer } from "../src/platform";
 import { machineGrantCovers } from "@tedix/api-contract/schemas/machine-grants";
 
 async function test() {
