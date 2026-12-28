@@ -1,4 +1,4 @@
-import type { WorkstationProfileId } from "@tedix/db/queries/workstations";
+import type { WorkstationProfileId } from "./workstations";
 import {
 	and,
 	asc,

@@ -4,7 +4,7 @@
  * The core API still writes outputs today, so it is the "workspace object"
  * for those writes: it appends here, allocating the next per-workspace `seq`,
  * and sends the event through the queue. A workspace object with its own
- * SQLite uses `@tedix/workspace-feed/ledger` for its own change history.
+ * SQLite uses `packages/workspace-feed/src/ledger.ts` for its own change history.
  */
 
 import type {

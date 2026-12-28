@@ -1,6 +1,6 @@
 import { announceApprovalChange } from "../core-store/work-change";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { recordApprovalCardCreation } from "@tedix/db/queries/approval-internals";
+import { recordApprovalCardCreation } from "./approval-internals";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { selectedStoredColumns } from "./work-items/factory-state";

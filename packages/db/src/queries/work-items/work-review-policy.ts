@@ -9,12 +9,12 @@ import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
 import { type WorkItem } from "../../schema/work-items";
 import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
+import { reviewDue } from "./review-findings";
 import {
 	noOpenCheck,
 	createReviewStep,
 	reviewProjectStatements,
-} from "@tedix/db/queries/work-items/review-steps";
+} from "./review-steps";
 import { reviewEvent } from "./review-event";
 import {
 	settlementVerification,

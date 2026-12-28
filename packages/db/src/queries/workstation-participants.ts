@@ -4,7 +4,7 @@ import {
 	upsertWorkstationLeaseBundle,
 	type WorkstationLeaseRowBundle,
 } from "@tedix/db/queries/workstation-lease-bundle";
-import type { WorkstationProfileId } from "@tedix/db/queries/workstations";
+import type { WorkstationProfileId } from "./workstations";
 import type { DbClient } from "../client";
 import type {
 	WorkstationParticipantRow,

@@ -22,7 +22,7 @@ import {
 	ownerOnlyCompletionProblem,
 	workReviewPolicy,
 } from "@tedix/db/queries/work-items/work-review-policy";
-import { postedReviewFindings } from "@tedix/db/queries/work-items/review-findings";
+import { postedReviewFindings } from "./review-findings";
 import { reviewEvent } from "./review-event";
 import { settlementVerification } from "./review-verification";
 

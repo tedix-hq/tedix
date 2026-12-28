@@ -17,7 +17,7 @@ import {
 	type RunCatalogIntegrityOptions,
 } from "./catalog-quality-issues";
 import { resolveDriftReport, saveDriftReport } from "./drift-reports";
-import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
+import { checkCatalogIntegrity } from "./catalog-integrity";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 import { shouldProjectCatalogToolsFromBaseApp } from "./tool-source-policy";
 import {

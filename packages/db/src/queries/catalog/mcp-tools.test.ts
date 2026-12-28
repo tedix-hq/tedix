@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { NewCatalogApp } from "../../schema/catalog";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
+import { checkCatalogIntegrity } from "./catalog-integrity";
 import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResources,

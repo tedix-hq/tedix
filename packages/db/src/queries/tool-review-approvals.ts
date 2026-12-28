@@ -4,7 +4,7 @@ import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import {
 	recordApprovalCardCreation,
 	runtimePolicyResolutionGate,
-} from "@tedix/db/queries/approval-internals";
+} from "./approval-internals";
 import { recordDecisionResolutionEdges } from "./decision-graph-writers/card-resolution";
 import {
 	type AnyColumn,

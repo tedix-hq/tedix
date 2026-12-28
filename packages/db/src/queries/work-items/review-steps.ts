@@ -21,7 +21,7 @@ import {
 	reviewDue,
 	reviewRoundCap,
 	type ReviewFinding,
-} from "@tedix/db/queries/work-items/review-findings";
+} from "./review-findings";
 
 type ReviewStep = "check" | "fix";
 

@@ -2,7 +2,7 @@ import {
 	getWorkstationLeaseBundle,
 	type WorkstationLeaseRowBundle,
 } from "@tedix/db/queries/workstation-lease-bundle";
-import { sharedLeaseMetadata } from "@tedix/db/queries/workstation-lease-payload";
+import { sharedLeaseMetadata } from "./workstation-lease-payload";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {

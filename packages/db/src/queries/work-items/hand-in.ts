@@ -31,7 +31,7 @@ import {
 	reviewDue,
 	reviewRoundCap,
 	postedReviewFindings,
-} from "@tedix/db/queries/work-items/review-findings";
+} from "./review-findings";
 import { coveredCommits } from "./published-without-review";
 import { reviewEvent } from "./review-event";
 import {
@@ -39,7 +39,7 @@ import {
 	createReviewStep,
 	reviewProjectStatements,
 	latestReviewDelivery,
-} from "@tedix/db/queries/work-items/review-steps";
+} from "./review-steps";
 import { textOf } from "./review-verification";
 
 /**

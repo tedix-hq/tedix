@@ -7,7 +7,7 @@ import {
 	leasePayloadStore,
 	resolveLeaseBody,
 	sharedLeaseMetadata,
-} from "@tedix/db/queries/workstation-lease-payload";
+} from "./workstation-lease-payload";
 import {
 	and,
 	asc,

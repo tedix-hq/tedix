@@ -94,7 +94,7 @@ const TOOL_ANNOTATION_HINT_KEYS = [
  * path validates against it, and one foreign key makes the whole entry
  * unreadable.
  */
-export const UPSTREAM_TOOL_ANNOTATIONS_META_KEY = "tedix/upstreamAnnotations";
+const UPSTREAM_TOOL_ANNOTATIONS_META_KEY = "tedix/upstreamAnnotations";
 
 export interface SplitToolAnnotationsResult {
 	/** `title` (string) and the four boolean hints; null when none remain. */
