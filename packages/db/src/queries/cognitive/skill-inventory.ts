@@ -62,6 +62,50 @@ function improvementTag(): SQL {
 	return sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${skillEntries.tags}) = 'array' THEN ${skillEntries.tags} ELSE '[]'::jsonb END) AS tag(value) WHERE tag.value = 'workflow-improvement')`;
 }
 
+/**
+ * The ids on one page and the exact number of matches, from one scan.
+ *
+ * The window holds every match, so it carries ids and sort keys only: with
+ * whole skill rows it spills to disk in large organizations. Callers join the
+ * page back to `skill_entries` for its columns and repeat `orderBy`, which must
+ * end in a unique key.
+ */
+function buildSkillPageSubquery(
+	db: DbClient,
+	whereClause: SQL | undefined,
+	orderBy: SQL[],
+	options: { limit?: number; offset?: number } | undefined,
+) {
+	return db
+		.select({
+			id: sql<string>`${skillEntries.id}`.as("page_skill_id"),
+			total: sql<number>`count(*) over ()`.mapWith(Number).as("page_total"),
+		})
+		.from(skillEntries)
+		.where(whereClause)
+		.orderBy(...orderBy)
+		.limit(Math.min(options?.limit ?? 50, 200))
+		.offset(options?.offset ?? 0)
+		.as("skill_page");
+}
+
+async function splitSkillPage<T>(
+	db: DbClient,
+	whereClause: SQL | undefined,
+	options: { limit?: number; offset?: number } | undefined,
+	rows: { entry: T; total: number }[],
+): Promise<{ entries: T[]; total: number }> {
+	const entries = rows.map((row) => row.entry);
+	if (rows[0]) return { entries, total: rows[0].total };
+	// An empty first page means no matches. Any other empty page has no row to
+	// carry the total, so only then count separately.
+	const noMatches = !options?.offset && options?.limit !== 0;
+	return {
+		entries,
+		total: noMatches ? 0 : await db.$count(skillEntries, whereClause),
+	};
+}
+
 export async function listAllSkillsForOrg(
 	db: DbClient,
 	orgId: string,
@@ -181,34 +225,34 @@ export async function listAllSkillsForOrg(
 		);
 	}
 	const whereClause = and(...conditions);
-	const [entries, total] = await Promise.all([
-		db
-			.select(
-				options?.summary ? skillSummaryProjection() : getColumns(skillEntries),
-			)
-			.from(skillEntries)
-			.where(whereClause)
-			// id breaks ties so offset pages never repeat or skip a skill.
-			.orderBy(
-				// A short page of search results must not cut off the named skill.
-				...(query ? [nameMatchRank(skillEntries.title, query)] : []),
-				...(options?.catalogView
-					? [
-							sql`case
+	const orderBy = [
+		// A short page of search results must not cut off the named skill.
+		...(query ? [nameMatchRank(skillEntries.title, query)] : []),
+		...(options?.catalogView
+			? [
+					sql`case
 						when ${skillEntries.lifecycleState} in ('active', 'proven', 'crystallized') then 0
 						when ${skillEntries.lifecycleState} = 'archived' then 2
 						else 1 end`,
-						]
-					: []),
-				desc(skillEntries.updatedAt),
-				desc(skillEntries.successCount),
-				desc(skillEntries.id),
-			)
-			.limit(Math.min(options?.limit ?? 50, 200))
-			.offset(options?.offset ?? 0),
-		db.$count(skillEntries, whereClause),
-	]);
-	return { entries, total };
+				]
+			: []),
+		desc(skillEntries.updatedAt),
+		desc(skillEntries.successCount),
+		// id breaks ties so offset pages never repeat or skip a skill.
+		desc(skillEntries.id),
+	];
+	const page = buildSkillPageSubquery(db, whereClause, orderBy, options);
+	const rows = await db
+		.select({
+			entry: options?.summary
+				? skillSummaryProjection()
+				: getColumns(skillEntries),
+			total: page.total,
+		})
+		.from(page)
+		.innerJoin(skillEntries, eq(skillEntries.id, page.id))
+		.orderBy(...orderBy);
+	return splitSkillPage(db, whereClause, options, rows);
 }
 
 export type ExecutableSkillWorkflowDefinition = Pick<
@@ -265,9 +309,16 @@ export async function listExecutableSkillWorkflowsForOrg(
 		)`);
 	}
 	const whereClause = and(...conditions);
-	const [entries, total] = await Promise.all([
-		db
-			.select({
+	const orderBy = [
+		desc(skillEntries.updatedAt),
+		desc(skillEntries.revision),
+		// id breaks ties so offset pages never repeat or skip a skill.
+		desc(skillEntries.id),
+	];
+	const page = buildSkillPageSubquery(db, whereClause, orderBy, options);
+	const rows = await db
+		.select({
+			entry: {
 				id: skillEntries.id,
 				tediId: skillEntries.tediId,
 				title: skillEntries.title,
@@ -276,15 +327,13 @@ export async function listExecutableSkillWorkflowsForOrg(
 				revision: skillEntries.revision,
 				lifecycleState: skillEntries.lifecycleState,
 				updatedAt: skillEntries.updatedAt,
-			})
-			.from(skillEntries)
-			.where(whereClause)
-			.orderBy(desc(skillEntries.updatedAt), desc(skillEntries.revision))
-			.limit(Math.min(options?.limit ?? 50, 200))
-			.offset(options?.offset ?? 0),
-		db.$count(skillEntries, whereClause),
-	]);
-	return { entries, total };
+			},
+			total: page.total,
+		})
+		.from(page)
+		.innerJoin(skillEntries, eq(skillEntries.id, page.id))
+		.orderBy(...orderBy);
+	return splitSkillPage(db, whereClause, options, rows);
 }
 
 function escapeLikePattern(value: string): string {
@@ -321,19 +370,16 @@ export async function listSkillPromotionCandidates(
 		conditions.push(eq(skillEntries.appId, options.appId));
 	}
 	const whereClause = and(...conditions);
-	const [entries, total] = await Promise.all([
-		db
-			.select()
-			.from(skillEntries)
-			.where(whereClause)
-			.orderBy(
-				desc(skillEntries.successCount),
-				desc(skillEntries.updatedAt),
-				desc(skillEntries.id),
-			)
-			.limit(Math.min(options?.limit ?? 50, 200))
-			.offset(options?.offset ?? 0),
-		db.$count(skillEntries, whereClause),
-	]);
-	return { entries, total };
+	const orderBy = [
+		desc(skillEntries.successCount),
+		desc(skillEntries.updatedAt),
+		desc(skillEntries.id),
+	];
+	const page = buildSkillPageSubquery(db, whereClause, orderBy, options);
+	const rows = await db
+		.select({ entry: getColumns(skillEntries), total: page.total })
+		.from(page)
+		.innerJoin(skillEntries, eq(skillEntries.id, page.id))
+		.orderBy(...orderBy);
+	return splitSkillPage(db, whereClause, options, rows);
 }

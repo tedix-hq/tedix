@@ -10,13 +10,15 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listAllSkillsForOrg,
 	listExecutableSkillWorkflowsForOrg,
+	listSkillPromotionCandidates,
 } from "./skill-inventory";
 
 describe("skill inventory search", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+	const statements: string[] = [];
 
 	beforeEach(async () => {
-		fixture = await createMigratedPostgres();
+		fixture = await createMigratedPostgres((sql) => void statements.push(sql));
 		onTestFinished(fixture.close);
 		await fixture.engine.exec(`
 			INSERT INTO organizations (id, name, slug)
@@ -158,5 +160,77 @@ describe("skill inventory search", () => {
 			"skill-1",
 			"skill-2",
 		]);
+	});
+
+	it("reads each populated page and its exact total in one statement", async () => {
+		// Every sort key ties, so only the id orders these rows.
+		await fixture.engine.exec(`
+			INSERT INTO skill_entries (
+				id, organization_id, tedi_id, title, slug, content, files, visibility,
+				lifecycle_state, success_count, updated_at
+			) SELECT 'tie-' || n, 'org-1', 'tedi-1', 'Tied skill', 'tied-' || n, '# Tied',
+				'{"scripts/workflow.ts":"export default {}"}', 'org', 'active', 7,
+				'2026-08-31T10:00:00.000Z'
+			FROM generate_series(1, 5) AS n;
+		`);
+		const { db } = fixture;
+		type Page = { limit: number; offset: number };
+		const lists = {
+			full: (page: Page, query = "tied") =>
+				listAllSkillsForOrg(db, "org-1", { ...page, query }),
+			summary: (page: Page, query = "tied") =>
+				listAllSkillsForOrg(db, "org-1", {
+					...page,
+					query,
+					summary: true,
+					catalogView: "reusable",
+					tediId: "tedi-1",
+				}),
+			workflows: (page: Page, query = "tied") =>
+				listExecutableSkillWorkflowsForOrg(db, "org-1", { ...page, query }),
+			// Promotion has no text search; an unused app matches nothing.
+			promotion: (page: Page, query?: string) =>
+				listSkillPromotionCandidates(db, "org-1", {
+					...page,
+					minSuccessCount: 7,
+					appId: query,
+				}),
+		};
+		for (const [name, list] of Object.entries(lists)) {
+			const read = async (page: Page, query?: string) => {
+				statements.length = 0;
+				const { entries, total } = await list(page, query);
+				return {
+					ids: entries.map((entry) => entry.id),
+					keys: Object.keys(entries[0] ?? {}),
+					total,
+					statements: statements.length,
+				};
+			};
+			const first = await read({ limit: 2, offset: 0 });
+			expect(first, name).toMatchObject({
+				ids: ["tie-5", "tie-4"],
+				total: 5,
+				statements: 1,
+			});
+			expect(first.keys, name).toContain("title");
+			expect(
+				first.keys.filter((key) => /total|page|entry/i.test(key)),
+				name,
+			).toEqual([]);
+			expect(await read({ limit: 2, offset: 2 }), name).toMatchObject({
+				ids: ["tie-3", "tie-2"],
+				total: 5,
+				statements: 1,
+			});
+			expect(await read({ limit: 2, offset: 50 }), name).toMatchObject({
+				ids: [],
+				total: 5,
+				statements: 2,
+			});
+			expect(await read({ limit: 2, offset: 0 }, "absent"), name).toMatchObject(
+				{ ids: [], total: 0, statements: 1 },
+			);
+		}
 	});
 });
