@@ -45,6 +45,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { OrganizationOnboardingForm } from "@/account/organization-onboarding-form";
 import { cliWorkspacesDirectoryQueryOptions } from "@/account/query-options";
+import { computer } from "@/lib/this-computer";
 import { osApi } from "@/lib/api";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { useOsIdentity } from "@/lib/use-os-identity";
@@ -246,7 +247,7 @@ export function CliLoginPage() {
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.title
 					: step === "permissions"
 						? request.runTasks
-							? "Choose permissions for this Mac"
+							? `Choose permissions for this ${computer}`
 							: "Choose CLI permissions"
 						: step === "organizations"
 							? IDENTITY_JOURNEY_COPY.workspaceSelection.title
@@ -258,7 +259,7 @@ export function CliLoginPage() {
 					? IDENTITY_JOURNEY_COPY.workspaceSelection.description
 					: step === "permissions"
 						? request.runTasks
-							? "Run tasks lets agents on this Mac view data, make changes and use connected apps in the organizations you choose. They need it to do assigned work. A later page asks for the access level once more: choose Run tasks there too."
+							? `Run tasks lets agents on this ${computer} view data, make changes and use connected apps in the organizations you choose. They need it to do assigned work. A later page asks for the access level once more: choose Run tasks there too.`
 							: "Choose what the CLI can request in each selected organization."
 						: step === "organizations"
 							? "Choose where the CLI will request access."
@@ -343,7 +344,7 @@ export function CliLoginPage() {
 								? "Choose Custom there and select the same permissions."
 								: `Choose ${consentPresetName(preset)} there.`}{" "}
 							{request.runTasks && preset === "tasks"
-								? "Without Run tasks, this Mac can't do tasks."
+								? `Without Run tasks, this ${computer} can't do tasks.`
 								: "Your choice here isn't filled in for you."}
 						</AlertDescription>
 					</Alert>

@@ -1,4 +1,5 @@
 import type { PanelApi } from "./api";
+import { Computer, computer } from "./computer";
 
 /**
  * The New Chat launcher. Return sends the Cloud draft; On This Mac opens
@@ -33,7 +34,11 @@ form.addEventListener("submit", (event) => {
 document.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") void tedixShell.closeInputBar();
 });
-local.addEventListener("click", () => void tedixShell.openLocalChat());
+if (computer === "Mac") {
+	local.textContent = `On This ${Computer}`;
+	local.hidden = false;
+	local.addEventListener("click", () => void tedixShell.openLocalChat());
+}
 // The window is reused: each time it opens, the field is ready to type in.
 window.addEventListener("focus", () => message.focus());
 message.focus();

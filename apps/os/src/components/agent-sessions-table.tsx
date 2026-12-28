@@ -17,6 +17,7 @@ import {
 	RowActionsMenu,
 	type TableColumn,
 } from "@/components/kumo/data-table";
+import { Computer } from "@/lib/this-computer";
 import { cn } from "@/lib/utils";
 
 /** Only the two states that ask for a glance get colour; the rest stay neutral. */
@@ -25,8 +26,7 @@ const ROW_TINT: Partial<Record<BoardState, string>> = {
 	done: "bg-kumo-success-tint",
 };
 
-const NO_SESSIONS_HELP =
-	"In the Tedix app, open Settings → This Mac → Advanced. Switch on “Show my sessions in Tedix” for your project, then start a new session with the Tedix plugin enabled.";
+const NO_SESSIONS_HELP = `In the Tedix app, open Settings → This ${Computer} → Advanced. Switch on “Show my sessions in Tedix” for your project, then start a new session with the Tedix plugin enabled.`;
 
 export function AgentSessionsTable({
 	rows,

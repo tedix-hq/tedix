@@ -1,9 +1,10 @@
 import type { PanelApi, PanelState } from "./api";
+import { Computer, computer } from "./computer";
 import { button, type Child, el } from "./ui-dom";
 
 export const SECTIONS = [
 	["general", "General", "window"],
-	["this-mac", "This Mac", "laptop"],
+	["this-mac", `This ${Computer}`, "laptop"],
 	["account", "Account", "person"],
 	["advanced", "Advanced", "terminal"],
 ] as const;
@@ -71,6 +72,41 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			}),
 		],
 	});
+	const localSettings: Setting[] = [
+		{
+			section: "this-mac",
+			title: "Folder",
+			note: !local
+				? noLocal
+				: app.localFolder
+					? `${folderName(app.localFolder)} — change it in Folder options.`
+					: "No folder chosen yet.",
+			control: [
+				button(
+					"Open",
+					"plain",
+					() => tedixShell.action("local-workspace"),
+					!local,
+					{ key: "local-workspace" },
+				),
+			],
+		},
+		{
+			section: "this-mac",
+			title: "Models and API keys",
+			note: local
+				? `Choose a model on this ${computer} for chat, or keep an API key in the Keychain.`
+				: noLocal,
+			control: [
+				button(
+					"Choose model",
+					"plain",
+					() => tedixShell.action("local-workspace"),
+					!local,
+				),
+			],
+		},
+	];
 	return [
 		{
 			section: "general",
@@ -109,8 +145,10 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			title: "Task notifications",
 			note:
 				now.macNotifications === "on"
-					? "When a task on this Mac finishes, fails or needs you."
-					: "Turn on Mac notifications to hear about tasks while you use another app.",
+					? `When a task on this ${computer} finishes, fails or needs you.`
+					: computer === "Mac"
+						? "Turn on Mac notifications to hear about tasks while you use another app."
+						: "Turn on desktop notifications to hear about tasks while you use another app.",
 			control: [
 				now.macNotifications !== "on" &&
 					button(
@@ -146,7 +184,7 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			? [
 					{
 						section: "this-mac" as const,
-						title: "Work on this Mac",
+						title: `Work on this ${computer}`,
 						note: app.problem ?? "Reconnect the apps that do work here.",
 						control: [
 							button(
@@ -160,39 +198,7 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 					},
 				]
 			: []),
-		{
-			section: "this-mac",
-			title: "Folder",
-			note: !local
-				? noLocal
-				: app.localFolder
-					? `${folderName(app.localFolder)} — change it in Folder options.`
-					: "No folder chosen yet.",
-			control: [
-				button(
-					"Open",
-					"plain",
-					() => tedixShell.action("local-workspace"),
-					!local,
-					{ key: "local-workspace" },
-				),
-			],
-		},
-		{
-			section: "this-mac",
-			title: "Models and API keys",
-			note: local
-				? "Choose a model on this Mac for chat, or keep an API key in the Keychain."
-				: noLocal,
-			control: [
-				button(
-					"Choose model",
-					"plain",
-					() => tedixShell.action("local-workspace"),
-					!local,
-				),
-			],
-		},
+		...(computer === "Mac" || local ? localSettings : []),
 		{
 			section: "account",
 			title: "Tedix Cloud",
@@ -219,9 +225,9 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			"Name, language, time zone and memberships.",
 		),
 		account(
-			"Agents on this Mac",
+			`Agents on this ${computer}`,
 			"/account/settings/coding-tools",
-			"Choose which apps can do work on this Mac.",
+			`Choose which apps can do work on this ${computer}.`,
 		),
 		account(
 			"Providers and routing",
@@ -260,7 +266,7 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 		},
 		{
 			section: "advanced",
-			title: "Set up this Mac",
+			title: `Set up this ${computer}`,
 			note: "Run the first-run setup again.",
 			control: [
 				button(

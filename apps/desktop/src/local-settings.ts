@@ -5,6 +5,7 @@
  * under Advanced. Escape or Close returns to the window that was open.
  */
 import type { PanelApi, PanelState } from "./api";
+import { computer } from "./computer";
 import { icon } from "./icons";
 import {
 	SECTIONS,
@@ -72,7 +73,7 @@ function browserPermissionSettings(): Setting[] {
 					? "Checking saved sites…"
 					: permissions.length
 						? undefined
-						: "No saved sites on this Mac.",
+						: `No saved sites on this ${computer}.`,
 			control: permissionError
 				? [
 						button("Retry", "plain", () => updatePermissions(), false, {

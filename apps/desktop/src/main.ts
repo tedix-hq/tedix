@@ -63,6 +63,10 @@ for (const line of folderMoves) log(line);
 
 /** The app folder: this package in dev, the packed app otherwise. */
 const root = app.getAppPath();
+if (process.platform === "linux") {
+	const icon = join(root, "assets", "icon.png");
+	app.on("browser-window-created", (_event, window) => window.setIcon(icon));
+}
 const localPage = localPagePreferences(root);
 
 let routingLaunch = false;

@@ -277,10 +277,15 @@ export function ThisMacBody({
 				</p>
 				{state.taskNotificationMode && api.taskNotifications ? (
 					<SettingsRow
-						description="Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, allow Tedix in System Settings > Notifications."
+						description={
+							computer === "Mac"
+								? "Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, allow Tedix in System Settings > Notifications."
+								: "Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, check your desktop notification settings."
+						}
 						title="Task notifications"
 					>
-						{api.macNotifications &&
+						{computer === "Mac" &&
+							api.macNotifications &&
 							state.macNotifications &&
 							state.macNotifications !== "on" && (
 								<Button

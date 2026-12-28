@@ -17,14 +17,17 @@ const DESKTOP_LATEST_URL = "https://downloads.tedix.dev/desktop/latest.json";
 
 /**
  * What the desktop app's pages call the person's computer: "Mac", or
- * "computer" inside the desktop app on another system.
+ * "computer" on Linux and inside the desktop app on another system.
  */
 export const computer =
 	typeof navigator !== "undefined" &&
-	navigator.userAgent.includes("TedixDesktop/") &&
+	(navigator.userAgent.includes("Linux") ||
+		navigator.userAgent.includes("TedixDesktop/")) &&
 	!navigator.userAgent.includes("Macintosh")
 		? "computer"
 		: "Mac";
+
+export const Computer = computer === "Mac" ? "Mac" : "Computer";
 
 export type ThisComputer = "desktop-app" | "mac" | "other";
 

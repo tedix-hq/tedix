@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { Laptop } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MachineDevice } from "@tedix/api-contract/schemas/machines";
@@ -114,7 +115,7 @@ function LinkedMacRow({ device, now }: { device: MachineDevice; now: number }) {
 				open={confirming}
 				onOpenChange={setConfirming}
 				title={`Revoke ${name}?`}
-				description="Tedis and team members can no longer ask this Mac to read files or run commands until someone links it again in the Tedix app on that Mac."
+				description={`Tedis and team members can no longer ask this ${computer} to read files or run commands until someone links it again in the Tedix app on that ${computer}.`}
 				confirmLabel="Revoke"
 				pendingLabel="Revoking…"
 				destructive

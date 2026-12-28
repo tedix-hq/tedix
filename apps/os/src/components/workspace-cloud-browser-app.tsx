@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	ArrowClockwise,
 	CircleNotch,
@@ -456,8 +457,8 @@ export function WorkspaceCloudBrowserApp({
 			) : null}
 			<p className="type-tedix-caption shrink-0 border-kumo-line border-b px-3 py-1.5">
 				The cloud browser can’t save downloads. Open this workspace in Tedix
-				Desktop on your Mac. Download the file in a Desktop tab and choose{" "}
-				<strong>Save to workspace Files</strong>.
+				Desktop on your {computer}. Download the file in a Desktop tab and
+				choose <strong>Save to workspace Files</strong>.
 			</p>
 			{ask.note ? (
 				<p

@@ -47,7 +47,7 @@ import {
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
-import { computer } from "./computer";
+import { Computer, computer } from "./computer";
 import {
 	type Device,
 	devices,
@@ -450,7 +450,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		const answer = await dialog.showMessageBox(surface.host(), {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${person ? `Always allow lets this Tedi read and scroll on this exact site when you share a tab on this ${computer}. No clicks, typing, approvals, payments or passwords. Remove it in Settings → This Mac.\n\nAllow once: ` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			detail: `${person ? `Always allow lets this Tedi read and scroll on this exact site when you share a tab on this ${computer}. No clicks, typing, approvals, payments or passwords. Remove it in Settings → This ${Computer}.\n\nAllow once: ` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [
 				"Cancel",
 				"Allow once",

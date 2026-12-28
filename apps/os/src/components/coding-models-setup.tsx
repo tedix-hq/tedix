@@ -1,3 +1,4 @@
+import { Computer } from "@/lib/this-computer";
 import { CaretDown, Plus } from "@phosphor-icons/react";
 import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
 import { catalogForProvider } from "./coding-models-shared";
@@ -211,7 +212,9 @@ function SetupForm({
 					size="sm"
 					value={name}
 					onChange={(event) => setName(event.target.value)}
-					placeholder={kind === "local" ? "e.g. Studio Mac" : "e.g. Team Codex"}
+					placeholder={
+						kind === "local" ? `e.g. Studio ${Computer}` : "e.g. Team Codex"
+					}
 				/>
 			</label>
 			<DialogFooter>

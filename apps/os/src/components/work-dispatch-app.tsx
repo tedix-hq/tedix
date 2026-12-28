@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -112,7 +113,8 @@ export function WorkDispatchApp({
 				</Button>
 				<Text tone="secondary">
 					Accept a posted task to make it available to the person or agent you
-					chose. Codex and Claude Code start when a connected Mac has capacity.
+					chose. Codex and Claude Code start when a connected {computer} has
+					capacity.
 				</Text>
 				{create.isError ? (
 					<Text tone="error">

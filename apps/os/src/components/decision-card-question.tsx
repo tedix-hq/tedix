@@ -1,3 +1,4 @@
+import { computer } from "@/lib/this-computer";
 import {
 	replyOnly,
 	replyEffect,
@@ -128,7 +129,7 @@ export function DecisionCardQuestion({
 				</p>
 			) : loginRecovery ? (
 				<p>
-					Open the Tedix app on that Mac and sign in again to keep tasks
+					Open the Tedix app on that {computer} and sign in again to keep tasks
 					running.
 				</p>
 			) : lane ? (

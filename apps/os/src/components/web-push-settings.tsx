@@ -1,4 +1,4 @@
-import { computer } from "@/lib/this-computer";
+import { Computer, computer } from "@/lib/this-computer";
 import { useEffect, useState } from "react";
 import {
 	useInfiniteQuery,
@@ -123,7 +123,10 @@ export function WebPushSettings() {
 									<>
 										Push notifications are not available yet. To get alerts
 										about tasks on this {computer}, open{" "}
-										<Link href={settingsPagePath("this-mac")}>This Mac</Link>.
+										<Link href={settingsPagePath("this-mac")}>
+											This {Computer}
+										</Link>
+										.
 									</>
 								) : (
 									`Push notifications are not available yet. The Tedix desktop app can alert you about tasks on your ${computer}.`
