@@ -1,4 +1,4 @@
-import { Loader } from "@/components/kumo/loader";
+import { IdentityJourneyFrame } from "./identity-journey";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
 import { buildBrokerStartPath } from "@/shared/session-status";
 import { useDescope } from "@descope/react-sdk/flows";
@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import { TedixDescopeProvider } from "@/shared/descope-provider";
 import { getAuthenticatedOsApi, prepareFirstOsOrganization } from "@/lib/api";
 import { useDocumentTitle } from "@/lib/use-document-title";
-import { TedixBrandMark } from "@/shared/tedix-brand";
 import { TedixSignUpOrInFlow } from "./descope-sign-up-or-in-flow";
 
 function jwtSubject(token: string): string | undefined {
@@ -115,8 +114,9 @@ function InvitationAcceptanceContent() {
 				try {
 					await finishInvitation(target, result.data.sessionJwt, descopeUserId);
 				} catch {
+					setRecoveryTarget(target);
 					setError(
-						"Your invitation was verified, but joining the organization could not finish. Please sign in again to retry.",
+						"We verified your invitation. Sign in again to finish joining.",
 					);
 				}
 			},
@@ -128,51 +128,46 @@ function InvitationAcceptanceContent() {
 
 	if (recoveryTarget) {
 		return (
-			<main className="product-login-page">
-				<section className="product-login-panel" aria-label="Finish invitation">
-					<TedixBrandMark />
-					<h1>Finish joining your organization</h1>
-					<p>Sign in with the email address this invitation was sent to.</p>
-					<TedixSignUpOrInFlow
-						redirectUrl={recoveryUrl(recoveryTarget)}
-						onSuccess={(event) => {
-							const sessionJwt = event.detail.sessionJwt;
-							const descopeUserId = jwtSubject(sessionJwt);
-							if (!descopeUserId) {
-								setError(IDENTITY_JOURNEY_COPY.errors.invitedIdentity);
-								return;
-							}
-							setError(null);
-							void finishInvitation(
-								recoveryTarget,
-								sessionJwt,
-								descopeUserId,
-							).catch(() => {
-								setError(
-									"We could not finish joining the organization. Please sign in again to retry.",
-								);
-							});
-						}}
-					/>
-					{error ? <p role="alert">{error}</p> : null}
-				</section>
-			</main>
+			<IdentityJourneyFrame
+				title="Finish joining your organization"
+				description="Sign in with the email address that received the invitation."
+				error={error}
+			>
+				<TedixSignUpOrInFlow
+					redirectUrl={recoveryUrl(recoveryTarget)}
+					onSuccess={(event) => {
+						const sessionJwt = event.detail.sessionJwt;
+						const descopeUserId = jwtSubject(sessionJwt);
+						if (!descopeUserId) {
+							setError(IDENTITY_JOURNEY_COPY.errors.invitedIdentity);
+							return;
+						}
+						setError(null);
+						void finishInvitation(
+							recoveryTarget,
+							sessionJwt,
+							descopeUserId,
+						).catch(() => {
+							setError(
+								"We could not finish joining the organization. Please sign in again to retry.",
+							);
+						});
+					}}
+				/>
+			</IdentityJourneyFrame>
 		);
 	}
-
 	return (
-		<main className="centered-state" aria-busy={error ? undefined : true}>
-			<TedixBrandMark />
-			<h1>Accepting your invitation</h1>
+		<IdentityJourneyFrame
+			title={error ? "Unable to join" : "Accepting your invitation"}
+			description={error ?? "Signing you in…"}
+			loading={!error}
+			loadingLabel="Accepting your invitation…"
+		>
 			{error ? (
-				<p role="alert">{error}</p>
-			) : (
-				<>
-					<Loader size="base" />
-					<p>Signing you in…</p>
-				</>
-			)}
-		</main>
+				<a href="/account/organizations">View your organizations</a>
+			) : null}
+		</IdentityJourneyFrame>
 	);
 }
 

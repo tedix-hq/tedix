@@ -1,4 +1,3 @@
-import { descopeIssuer } from "@tedix/auth/external-identity";
 import { upsertUserForExternalIdentity } from "@tedix/db/queries/users";
 import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import { assertDescopeOk } from "@tedix/auth/descope";
@@ -222,7 +221,7 @@ export const acceptInvitationContract = authedMembersOs.acceptInvitation
 		const { db } = context;
 		const { memberId, descopeUserId, name, avatarUrl } = input;
 
-		assertInvitationLinkTarget(context, descopeUserId);
+		const identity = assertInvitationLinkTarget(context, descopeUserId);
 
 		// Get pending invitation
 		const invitation = await getMemberById(db, memberId);
@@ -255,14 +254,7 @@ export const acceptInvitationContract = authedMembersOs.acceptInvitation
 
 		try {
 			const user = await upsertUserForExternalIdentity(db, {
-				identity: {
-					provider: "descope",
-					issuer: descopeIssuer(
-						context.env.DESCOPE_PROJECT_ID,
-						context.env.DESCOPE_BASE_URL,
-					),
-					subject: descopeUserId,
-				},
+				identity,
 				email: invitation.email,
 				name: name ?? null,
 			});
@@ -281,7 +273,7 @@ export const acceptInvitationContract = authedMembersOs.acceptInvitation
 			if (isD1ConstraintError(error)) {
 				throw createError(
 					ErrorCodes.CONFLICT,
-					"This account is already a member of the workspace.",
+					"We could not link this invitation to your account. Sign in with the invited email address.",
 				);
 			}
 			throw createError(

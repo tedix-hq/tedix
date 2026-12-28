@@ -1,3 +1,4 @@
+import { descopeProjectUserIdentity } from "@tedix/auth/external-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 
@@ -46,20 +47,29 @@ export function effectiveMemberRole(
 export function assertInvitationLinkTarget(
 	context: BaseContext,
 	requestedDescopeUserId: string,
-): void {
+) {
 	const callerDescopeUserId = context.descopeUserId ?? context.user?.sub;
-	if (!callerDescopeUserId) {
+	if (!callerDescopeUserId || !context.user?.sub) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Accepting an invitation requires an authenticated user identity",
 		);
 	}
-	if (requestedDescopeUserId !== callerDescopeUserId) {
+	if (
+		requestedDescopeUserId !== callerDescopeUserId ||
+		context.user.sub !== requestedDescopeUserId
+	) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"An invitation can only be linked to the authenticated user's own account",
 		);
 	}
+	// Match normal sign-in. A project's configured API host can differ from
+	// the issuer on the verified session, even for an existing account.
+	return descopeProjectUserIdentity(context.user, {
+		projectId: context.env.DESCOPE_PROJECT_ID,
+		baseUrl: context.env.DESCOPE_BASE_URL,
+	});
 }
 
 /**

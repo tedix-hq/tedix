@@ -182,8 +182,13 @@ describe("invitation acceptance is bound to the authenticated caller", () => {
 	const caller = (over: Partial<{ sub: string; email: string }> = {}) =>
 		({
 			user: {
+				iss: "https://auth.example.com/Pexample",
 				sub: over.sub ?? "descope-user-1",
 				email: over.email ?? "invitee@example.com",
+			},
+			env: {
+				DESCOPE_PROJECT_ID: "Pexample",
+				DESCOPE_BASE_URL: "https://api.example.com",
 			},
 		}) as unknown as BaseContext;
 
@@ -194,10 +199,12 @@ describe("invitation acceptance is bound to the authenticated caller", () => {
 		).toThrow(forbidden);
 	});
 
-	test("accepts linking the caller's own account", () => {
-		expect(() =>
-			assertInvitationLinkTarget(caller(), "descope-user-1"),
-		).not.toThrow();
+	test("links the existing sign-in identity when the API host differs from the verified issuer", () => {
+		expect(assertInvitationLinkTarget(caller(), "descope-user-1")).toEqual({
+			provider: "descope",
+			issuer: "https://auth.example.com/Pexample",
+			subject: "descope-user-1",
+		});
 	});
 
 	test("a principal with no user identity cannot accept at all", () => {
