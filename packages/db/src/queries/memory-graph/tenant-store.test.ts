@@ -24,6 +24,7 @@ import {
 import {
 	hydrateRecall,
 	recordRecallAccess,
+	temporalRecall,
 } from "../tenant-memory/hybrid-recall";
 import { lexicalRecall } from "../tenant-memory/lexical-recall";
 import {
@@ -137,6 +138,23 @@ describe.each(["do-local-sqlite"] as const)(
 			).rejects.toThrow();
 			await db.run(sql`INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type)
 			VALUES ('local-edge','match','archived','related_to')`);
+		});
+
+		it("returns team memories of a date beside a busy tedi's newer notes", async () => {
+			const { db, add } = fixture(plane);
+			for (let i = 0; i < 60; i++)
+				await add(`own-${i}`, {
+					visibility: "private",
+					validFrom: "2026-11-04T11:00:00.000Z",
+				});
+			await add("team");
+			await add("peer", { visibility: "private", tediId: "other" });
+			const found = (await temporalRecall(db, scope, "yesterday")).map(
+				(row) => row.factId,
+			);
+			expect(found).toHaveLength(40);
+			expect(found.slice(0, 2)).toContain("team");
+			expect(found).not.toContain("peer");
 		});
 
 		it("lets only a rule that was in use put another memory out of use", async () => {

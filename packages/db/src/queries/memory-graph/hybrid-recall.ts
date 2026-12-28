@@ -165,41 +165,58 @@ export async function temporalRecall(
 	const toDay = dayText(window.to, 0);
 	const dates = (boundary: SQL) => {
 		const indexedTime = sql`(${boundary}) COLLATE "C"`;
-		const seek = (from: string, to: string, pool: number, ascending = false) =>
-			audiences.map(
-				(audience) =>
-					sql`(${db
-						.select({
-							factId: sql<string>`${memoryFacts.id}`.as("fact_id"),
-							startTime: time.as("start_time"),
-							boundary: boundary.as("boundary"),
-							eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
-								"eligible",
-							),
-						})
-						.from(memoryFacts)
-						.where(
-							and(
-								eq(memoryFacts.organizationId, scope.organizationId),
-								sql`${recallAudience()} = ${audience}`,
-								liveColumns(),
-								notWaitingRule(),
-								sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
-							),
-						)
-						.orderBy(ascending ? indexedTime : desc(indexedTime))
-						.limit(pool)})`,
-			);
-		const seeks = [
-			...seek(fromDay, toDay, POSTGRES_RECALL_POOL),
-			...seek(dayText(window.from, -1), fromDay, POSTGRES_RECALL_EDGE_POOL),
-			...seek(toDay, dayText(window.to, 1), POSTGRES_RECALL_EDGE_POOL, true),
-		];
-		return (
-			db
+		const seek = (
+			audience: SQL,
+			from: string,
+			to: string,
+			pool: number,
+			ascending = false,
+		) =>
+			sql`(${db
+				.select({
+					factId: sql<string>`${memoryFacts.id}`.as("fact_id"),
+					startTime: time.as("start_time"),
+					boundary: boundary.as("boundary"),
+					eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
+						"eligible",
+					),
+				})
+				.from(memoryFacts)
+				.where(
+					and(
+						eq(memoryFacts.organizationId, scope.organizationId),
+						sql`${recallAudience()} = ${audience}`,
+						liveColumns(),
+						notWaitingRule(),
+						sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
+					),
+				)
+				.orderBy(ascending ? indexedTime : desc(indexedTime))
+				.limit(pool)})`;
+		// Each audience keeps its own newest candidates, so a tedi's many
+		// newer notes never push the organization's memories out of the cap.
+		const newest = audiences.map((audience, place) => {
+			const seeks = [
+				seek(audience, fromDay, toDay, POSTGRES_RECALL_POOL),
+				seek(
+					audience,
+					dayText(window.from, -1),
+					fromDay,
+					POSTGRES_RECALL_EDGE_POOL,
+				),
+				seek(
+					audience,
+					toDay,
+					dayText(window.to, 1),
+					POSTGRES_RECALL_EDGE_POOL,
+					true,
+				),
+			];
+			return sql`(${db
 				.select({
 					factId: sql<string>`date_pool.fact_id`.as("fact_id"),
 					startTime: sql<string>`date_pool.start_time`.as("start_time"),
+					audience: sql<number>`${sql.raw(String(place))}`.as("audience"),
 				})
 				.from(sql`(${sql.join(seeks, sql` UNION ALL `)}) AS date_pool`)
 				.where(
@@ -208,16 +225,16 @@ export async function temporalRecall(
 						exactWindow(recallTime(db, sql`date_pool.boundary`)),
 					),
 				)
-				// Keep the newest of every audience, not the first one's rows.
 				.orderBy(desc(sql`date_pool.start_time COLLATE "C"`))
-				.limit(POSTGRES_RECALL_CANDIDATES)
-		);
+				.limit(POSTGRES_RECALL_CANDIDATES)})`;
+		});
+		return sql.join(newest, sql` UNION ALL `);
 	};
 	const starts = dates(time);
 	const candidates =
 		Date.parse(window.to) > Date.parse(now)
 			? sql`(${starts}) UNION (${dates(sql`${memoryFacts.validTo}`)})`
-			: sql`${starts}`;
+			: starts;
 	const started = recallTime(db, sql`recall_dates.start_time`);
 	const decay =
 		sql<number>`1.0 / (1.0 + greatest(0, extract(epoch FROM (${recallInstant(db, now)} - ${started})) / 86400.0))`.mapWith(
@@ -225,13 +242,24 @@ export async function temporalRecall(
 		);
 	// The score needs only the candidate's date. Rank first so the full
 	// eligibility check stops after the 40 best eligible candidates.
+	// Places alternate between the organization's memories and the asking
+	// tedi's own notes, newest first in each, so neither crowds out the
+	// other; when one runs out the other takes the remaining places.
 	const rankedDates = db
 		.select({
 			factId: sql<string>`recall_dates.fact_id`.as("ranked_fact_id"),
 			score: decay.as("ranked_score"),
+			place:
+				sql<number>`row_number() OVER (PARTITION BY recall_dates.audience ORDER BY ${decay} DESC, recall_dates.fact_id)`.as(
+					"ranked_place",
+				),
 		})
 		.from(sql`(${candidates}) AS recall_dates`)
-		.orderBy(desc(sql.identifier("ranked_score")), sql`recall_dates.fact_id`)
+		.orderBy(
+			sql`ranked_place`,
+			desc(sql.identifier("ranked_score")),
+			sql`recall_dates.fact_id`,
+		)
 		.as("ranked_dates");
 	return withinBudget(
 		db,
@@ -247,7 +275,11 @@ export async function temporalRecall(
 					SELECT 1 FROM memory_facts WHERE ${memoryFacts.id} = ${rankedDates.factId}
 					AND ${eligible(db, scope)} OFFSET 0
 				) AS eligible_date`)
-			.orderBy(desc(rankedDates.score), rankedDates.factId)
+			.orderBy(
+				sql`${rankedDates.place}`,
+				desc(rankedDates.score),
+				rankedDates.factId,
+			)
 			.limit(40),
 		budgetMs,
 	);

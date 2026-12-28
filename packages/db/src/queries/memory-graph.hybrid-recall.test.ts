@@ -280,6 +280,37 @@ describe("canonical hybrid recall queries", () => {
 		}
 	});
 
+	it("returns team memories of the period beside a busy tedi's newer notes", async () => {
+		const { db, add, engine } = await fixture();
+		// More newer notes of the asker than one date search keeps.
+		await engine.exec(`
+			INSERT INTO memory_facts (id, organization_id, tedi_id, content, fact_type, visibility, valid_from)
+			SELECT 'own-' || i, 'fictional-a', 'tedi-a', 'Own note', 'technical', 'private', '2026-10-18 11:00:00'
+			FROM generate_series(1, 700) i
+		`);
+		const earlier = { valid_from: "2026-10-18 01:00:00" };
+		const team = ["team-1", "team-2", "team-3"];
+		for (const id of team) await add(id, "Team decision", undefined, earlier);
+		await add("peer", "Peer note", undefined, {
+			...earlier,
+			visibility: "private",
+			tedi_id: "other",
+		});
+		for (const question of ["what did we do this week", "today"]) {
+			const found = recallIds(await temporalRecall(db, scope, question));
+			expect(found).toHaveLength(40);
+			// Places alternate, so the team memories are near the top.
+			expect(
+				found
+					.slice(0, 6)
+					.filter((id) => id.startsWith("team"))
+					.sort(),
+			).toEqual(team);
+			expect(found.filter((id) => id.startsWith("own-"))).toHaveLength(37);
+			expect(found).not.toContain("peer");
+		}
+	});
+
 	it("seeks tenant time ranges before canonical eligibility checks", async () => {
 		const { db, add, explain, reads } = await fixture();
 		await add("recent", "cobalt launch");

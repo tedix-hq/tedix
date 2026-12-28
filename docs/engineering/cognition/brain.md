@@ -114,7 +114,9 @@ projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
   search as it is.
 - A dated question ("this week") reads a bounded number of facts per audience,
   organization-wide and the asking tedi's own, so private facts of others never
-  use up the read (`recallAudience()` and its two indexes).
+  use up the read (`recallAudience()` and its two indexes). The 40 date results
+  alternate between organization-wide memories and the asking tedi's own notes,
+  newest first in each, and either side takes the places the other leaves.
 - Recall is untrusted input and cannot authorize actions. Context policy is
   independent of the selected model.
 - **Home** (`assembleHomeContext`) uses canonical D1 facts; it does not call

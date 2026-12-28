@@ -160,15 +160,23 @@ export async function temporalRecall(
 		UNION SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
 		AND ${exactWindow(recallTime(db, sql`valid_to`))}
 	)`;
-	return db
-		.select({
-			factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
-			score: decay.as("temporal_score"),
-		})
-		.from(factLookup())
-		.where(and(eligible(db, scope), candidates))
-		.orderBy(desc(decay), memoryFacts.id)
-		.limit(40);
+	return (
+		db
+			.select({
+				factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
+				score: decay.as("temporal_score"),
+			})
+			.from(factLookup())
+			.where(and(eligible(db, scope), candidates))
+			// Places alternate between the organization's memories and the asking
+			// tedi's own notes, so a busy tedi's notes never fill all of them.
+			.orderBy(
+				sql`row_number() OVER (PARTITION BY ${memoryFacts.visibility} = 'private' ORDER BY ${decay} DESC, ${memoryFacts.id})`,
+				desc(decay),
+				memoryFacts.id,
+			)
+			.limit(40)
+	);
 }
 
 export async function hydrateRecall(
