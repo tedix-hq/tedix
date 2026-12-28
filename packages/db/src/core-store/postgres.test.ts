@@ -67,7 +67,10 @@ it("does not resend a query once its pool closed", async () => {
 	expect(read).toHaveBeenCalledTimes(1);
 });
 
-function fakePool(connectMs: (index: number) => number = () => 5) {
+function fakePool(
+	connectMs: (index: number) => number = () => 5,
+	connectFails: (index: number) => boolean = () => false,
+) {
 	const connections: FakeClient[] = [];
 	class FakeClient extends EventEmitter {
 		_queryable = true;
@@ -77,7 +80,14 @@ function fakePool(connectMs: (index: number) => number = () => 5) {
 			connections.push(this);
 		}
 		connect(callback: (error?: Error) => void) {
-			setTimeout(() => callback(), connectMs(connections.indexOf(this)));
+			const index = connections.indexOf(this);
+			setTimeout(
+				() =>
+					callback(
+						connectFails(index) ? new Error("connect failed") : undefined,
+					),
+				connectMs(index),
+			);
 		}
 		query(
 			_text: string,
@@ -138,6 +148,30 @@ it("takes a freed connection while its own is still connecting", async () => {
 	expect(connections).toHaveLength(3);
 	await pool.drainAndEnd();
 });
+
+it.each([
+	["connects late", false, false],
+	["fails", true, false],
+	["is still connecting when the pool ends", false, true],
+])(
+	"leaves no connection open when a losing attempt %s",
+	async (_, fails, endFirst) => {
+		// The third connection wins; the first two are the slow losers.
+		const { pool, connections } = fakePool(
+			(index) => (index === 2 ? 5 : 900),
+			(index) => fails && index !== 2,
+		);
+		await pool.query("select 1");
+		expect(connections).toHaveLength(3);
+		if (endFirst) void pool.end();
+		else await pool.drainAndEnd();
+		await delay(1_000);
+		expect(pool.totalCount).toBe(0);
+		expect(pool.waitingCount).toBe(0);
+		// A connection that failed was never open.
+		expect(connections.filter((c) => !c._ending)).toHaveLength(fails ? 2 : 0);
+	},
+);
 
 it("does not race a connection that connects promptly", async () => {
 	const { pool, connections } = fakePool();
