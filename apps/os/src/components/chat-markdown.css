@@ -197,4 +197,50 @@
 		padding: 2px;
 		border-top: 1px solid var(--color-kumo-hairline);
 	}
+
+	/*
+	 * Diagrams: fitted to the message, opened large with a click. The colors
+	 * are the app's, so a diagram follows the light and dark appearance.
+	 */
+	.chat-markdown-diagram span {
+		display: block;
+		width: 100%;
+	}
+
+	.chat-markdown-diagram svg {
+		display: block;
+		margin-inline: auto;
+		max-width: 100%;
+		max-height: 32rem;
+	}
+
+	.chat-markdown .pele {
+		--pele-bg: var(--color-kumo-base);
+		--pele-fg: var(--text-color-kumo-default);
+		--pele-muted: var(--text-color-kumo-subtle);
+		--pele-line: var(--text-color-kumo-subtle);
+		--pele-surface: var(--color-kumo-tint);
+		--pele-surface-alt: var(--color-kumo-tint);
+		--pele-border: color-mix(
+			in srgb,
+			var(--text-color-kumo-default) 28%,
+			transparent
+		);
+		--pele-accent: var(--color-kumo-brand);
+		--pele-critical: var(--color-kumo-danger);
+	}
+
+	/* A wide formula scrolls on its own. */
+	.chat-markdown-formula {
+		margin-block: 0.75rem;
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding-block: 2px;
+	}
+
+	/* Roots and sums only stretch in a math font. */
+	.chat-markdown math {
+		font-family: "STIX Two Math", "Cambria Math", "Noto Sans Math", math;
+		font-size: 1.1em;
+	}
 }

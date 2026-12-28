@@ -6,6 +6,9 @@ interface MarkdownTreeNode {
 	value?: string;
 	url?: string;
 	children?: MarkdownTreeNode[];
+	lang?: string | null;
+	data?: Record<string, unknown>;
+	position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
 /**
@@ -119,8 +122,10 @@ export function remarkAppPaths() {
 	return (tree: MarkdownTreeNode) => linkAppPaths(tree);
 }
 
+const CODE_TEXT = new Set(["code", "inlineCode", "math", "inlineMath"]);
+
 function unescapeCodeText(node: MarkdownTreeNode): void {
-	if ((node.type === "code" || node.type === "inlineCode") && node.value) {
+	if (CODE_TEXT.has(node.type) && node.value) {
 		node.value = node.value.replaceAll("&lt;", "<").replaceAll("&gt;", ">");
 	}
 	node.children?.forEach(unescapeCodeText);
@@ -170,4 +175,70 @@ export function remarkLineBreaks() {
 		});
 	};
 	return (tree: MarkdownTreeNode) => visit(tree);
+}
+
+/** Reads as a formula, not as brackets someone escaped in a sentence. */
+const FORMULA = /[\\^_=+*<>|]|^\s*-?[A-Za-z0-9]{1,2}\s*$/;
+
+/**
+ * Models write formulas as `\\( x \\)` and `\\[ x \\]` as well as between `$$`.
+ * Markdown drops those backslashes, so they become `$$` before it is parsed.
+ * Code keeps them.
+ */
+export function formulaDelimiters(markdown: string): string {
+	if (!/\\[([]/.test(markdown)) return markdown;
+	return markdown.replace(
+		/(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|\\\(([^\n$]+?)\\\)|\\\[([^$]+?)\\\]/g,
+		(all: string, _fence: string, inline?: string, block?: string) => {
+			const formula = inline ?? block;
+			return formula !== undefined && FORMULA.test(formula)
+				? `$$${formula.trim().replace(/\s*\n[\s>]*/g, " ")}$$`
+				: all;
+		},
+	);
+}
+
+/** The last line of a block closes it; a reply still being written has none. */
+const CLOSING_FENCE = /\n[ \t>]*(?:`{3,}|~{3,}|\${2,})[ \t]*$/;
+
+/**
+ * Marks the blocks a reply shows drawn: finished Mermaid and formula blocks.
+ * A formula alone in its paragraph is a block as well.
+ */
+export function remarkDrawnBlocks() {
+	return (tree: MarkdownTreeNode, file: { value: unknown }) => {
+		const source = String(file.value);
+		const visit = (node: MarkdownTreeNode): void => {
+			const [only] = node.children ?? [];
+			if (
+				node.type === "paragraph" &&
+				node.children?.length === 1 &&
+				only?.type === "inlineMath"
+			) {
+				node.type = "code";
+				node.lang = "math";
+				node.value = only.value;
+				node.children = undefined;
+				node.data = { hProperties: { dataClosed: "true" } };
+			} else if (node.type === "inlineMath") {
+				node.data = {
+					hName: "code",
+					hProperties: { className: ["chat-formula"] },
+					hChildren: [{ type: "text", value: node.value }],
+				};
+			} else if (node.type === "math" || node.type === "code") {
+				if (node.type === "math") node.lang = "math";
+				node.type = "code";
+				const block = source.slice(
+					node.position?.start.offset,
+					node.position?.end.offset,
+				);
+				node.data = CLOSING_FENCE.test(block)
+					? { hProperties: { dataClosed: "true" } }
+					: undefined;
+			}
+			node.children?.forEach(visit);
+		};
+		visit(tree);
+	};
 }

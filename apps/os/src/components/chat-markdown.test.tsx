@@ -143,3 +143,33 @@ describe("ChatMarkdown direction controls", () => {
 		expect(html).toContain("&lt;img onerror=y&gt;");
 	});
 });
+
+describe("ChatMarkdown formulas and diagrams", () => {
+	it("keeps prices and brackets in a sentence as text", () => {
+		const html = render(
+			"It costs $5 or $10 \\(see the list\\), and `\\(x^2\\)` is code.",
+		);
+		expect(html).toContain("It costs $5 or $10 (see the list), and");
+		expect(html).toContain("\\(x^2\\)");
+	});
+
+	it("reads both ways models write a formula", () => {
+		for (const source of [
+			"$$\na < b\n$$",
+			"\\[\na < b\n\\]",
+			"```math\na < b\n```",
+		]) {
+			const html = render(source);
+			expect(html).toContain("chat-markdown-formula");
+			expect(html).toContain("a &lt; b");
+			expect(html).not.toContain("$$");
+		}
+		expect(render("So \\(a < b\\) holds.")).toContain("a &lt; b");
+	});
+
+	it("draws a diagram only once its block is finished", () => {
+		const open = "```mermaid\nflowchart LR\n  A --> B";
+		expect(render(open)).not.toContain("chat-markdown-diagram");
+		expect(render(`${open}\n\`\`\``)).toContain("chat-markdown-diagram");
+	});
+});

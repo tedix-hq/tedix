@@ -1,4 +1,4 @@
-import { Check, Copy } from "@phosphor-icons/react";
+import { Check, Code, Copy, FlowArrow } from "@phosphor-icons/react";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	Children,
@@ -17,6 +17,7 @@ import ReactMarkdown, {
 	type ExtraProps,
 } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock, CodeInline } from "@/components/kumo/code";
 import { Link } from "@/components/kumo/link";
@@ -28,8 +29,11 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { CHAT_DETAILS_LANGUAGE } from "@tedix/api-contract/utils/finished-work-reply";
+import { ChatDiagram } from "./chat-diagram";
+import { ChatFormula } from "./chat-formula";
 import { ChatReplyDetails } from "./chat-reply-details";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { outputIdFromHref } from "@/lib/output-navigation";
@@ -43,8 +47,10 @@ import {
 	resolveChatMarkdownHref,
 } from "./chat-markdown-links";
 import {
+	formulaDelimiters,
 	remarkAppPaths,
 	remarkCodeText,
+	remarkDrawnBlocks,
 	remarkFactoryRunTable,
 	remarkLineBreaks,
 } from "./chat-markdown-plugins";
@@ -59,7 +65,7 @@ interface MarkdownNode {
 	type: string;
 	tagName?: string;
 	value?: string;
-	properties?: { className?: unknown };
+	properties?: { className?: unknown; dataClosed?: unknown };
 	children?: MarkdownNode[];
 }
 
@@ -142,7 +148,7 @@ function markdownText(children: ReactNode): string {
  */
 function fencedCode(
 	node: MarkdownNode | undefined,
-): { code: string; lang: string } | null {
+): { code: string; lang: string; closed: boolean } | null {
 	const codeNode = node?.children?.find(
 		(child) => child.type === "element" && child.tagName === "code",
 	);
@@ -156,7 +162,11 @@ function fencedCode(
 		.map((child) => (child.type === "text" ? (child.value ?? "") : ""))
 		.join("")
 		.replace(/\n$/, "");
-	return { code, lang: lang || "text" };
+	return {
+		code,
+		lang: lang || "text",
+		closed: codeNode.properties?.dataClosed === "true",
+	};
 }
 
 /** A raw dump longer than this many lines starts folded. */
@@ -195,12 +205,18 @@ function ChatCodeBlock({
 	code,
 	lang,
 	fold,
+	diagram = false,
 }: {
 	code: string;
 	lang: string;
 	fold: boolean;
+	/** Shows the diagram the code describes; the code is a click away. */
+	diagram?: boolean;
 }) {
 	const [expanded, setExpanded] = useState(false);
+	const [drawn, setDrawn] = useState<"yes" | "failed" | null>(null);
+	const [showCode, setShowCode] = useState(false);
+	const drawing = diagram && drawn === "yes" && !showCode;
 	const lines = code.split("\n");
 	const foldable = fold && lines.length > FOLD_ABOVE_LINES;
 	const folded = foldable && !expanded;
@@ -212,14 +228,43 @@ function ChatCodeBlock({
 		>
 			<div className="chat-markdown-code-header">
 				<span className="chat-markdown-code-lang">{lang}</span>
-				<CopyCodeButton code={code} />
+				{diagram && drawn === "failed" ? (
+					<Text as="span" role="caption" tone="secondary">
+						This diagram could not be drawn
+					</Text>
+				) : null}
+				<span className="ml-auto flex items-center">
+					{diagram && drawn === "yes" ? (
+						<WithTooltip label={showCode ? "Show diagram" : "Show code"}>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								aria-label={showCode ? "Show diagram" : "Show code"}
+								icon={showCode ? <FlowArrow size={14} /> : <Code size={14} />}
+								onClick={() => setShowCode(!showCode)}
+							/>
+						</WithTooltip>
+					) : null}
+					<CopyCodeButton code={code} />
+				</span>
 			</div>
-			<CodeBlock
-				code={folded ? lines.slice(0, FOLDED_LINES).join("\n") : code}
-				lang={lang}
-				variant="plain"
-				className="chat-markdown-code-body rounded-none bg-transparent px-3 py-2.5"
-			/>
+			{diagram && drawn !== "failed" ? (
+				<ChatDiagram
+					source={code}
+					hidden={!drawing}
+					onDrawn={() => setDrawn("yes")}
+					onFail={() => setDrawn("failed")}
+				/>
+			) : null}
+			{drawing ? null : (
+				<CodeBlock
+					code={folded ? lines.slice(0, FOLDED_LINES).join("\n") : code}
+					lang={lang}
+					variant="plain"
+					className="chat-markdown-code-body rounded-none bg-transparent px-3 py-2.5"
+				/>
+			)}
 			{foldable ? (
 				<div className="chat-markdown-code-more">
 					<Button
@@ -278,8 +323,90 @@ function ReplyBlock({ node, children }: ComponentProps<"pre"> & ExtraProps) {
 				<ChatMarkdown content={fenced.code} />
 			</ChatReplyDetails>
 		);
-	return <ChatCodeBlock code={fenced.code} fold={false} lang={fenced.lang} />;
+	if (fenced.lang === "math" && fenced.closed)
+		return <ChatFormula display source={fenced.code} />;
+	return (
+		<ChatCodeBlock
+			code={fenced.code}
+			diagram={fenced.lang === "mermaid" && fenced.closed}
+			fold={false}
+			lang={fenced.lang}
+		/>
+	);
 }
+
+/** Stable across renders for the same reason as `ReplyBlock`. */
+function ReplyCode({ className, children }: ComponentProps<"code">) {
+	return className === "chat-formula" ? (
+		<ChatFormula source={markdownText(children)} />
+	) : (
+		<CodeInline>{children}</CodeInline>
+	);
+}
+
+/**
+ * The parts of a reply that do not depend on the chat around it. One object
+ * for every render: a component made during a render is a new one to React,
+ * which would draw a diagram in a list again with each word that arrives.
+ */
+const replyComponents: Components = {
+	// Lists stay components, not plain tags: only a component element
+	// carries its `node`, which a caller's `li` override reads to find
+	// a nested list.
+	ul: ({ className, children }) => <ul className={className}>{children}</ul>,
+	ol: ({ className, start, children }) => (
+		<ol className={className} start={start}>
+			{children}
+		</ol>
+	),
+	li: ({ className, children }) => {
+		const taskLabel = className?.includes("task-list-item")
+			? markdownText(children).trim()
+			: null;
+		let inputLabelled = false;
+		const renderedChildren = taskLabel
+			? Children.map(children, (child) => {
+					if (!inputLabelled && isValidElement(child)) {
+						inputLabelled = true;
+						return cloneElement(
+							child as ReactElement<{ "aria-label"?: string }>,
+							{ "aria-label": taskLabel },
+						);
+					}
+					return child;
+				})
+			: children;
+		return <li className={className}>{renderedChildren}</li>;
+	},
+	input: ({ type, checked, "aria-label": ariaLabel }) =>
+		type === "checkbox" ? (
+			<input
+				type="checkbox"
+				checked={checked}
+				aria-label={ariaLabel}
+				readOnly
+				disabled
+				className="mr-2 size-3.5 align-middle accent-[var(--primary)]"
+			/>
+		) : null,
+	table: ReplyTable,
+	thead: ({ children }) => <TableHeader>{children}</TableHeader>,
+	tbody: ({ children }) => <TableBody>{children}</TableBody>,
+	tr: ({ children }) => <TableRow>{children}</TableRow>,
+	th: ({ children, style }) => (
+		<TableHead
+			style={style}
+			className="h-auto py-2 whitespace-normal align-top"
+		>
+			{children}
+		</TableHead>
+	),
+	td: ReplyCell,
+	// `react-markdown` renders a fenced block as `pre > code`, so the
+	// block is claimed here and `ChatCodeBlock` brings its own `<pre>`.
+	pre: ReplyBlock,
+	code: ReplyCode,
+};
 
 /** Safe rich-text rendering for durable chat content. Raw HTML remains text. */
 export function ChatMarkdown({
@@ -306,7 +433,7 @@ export function ChatMarkdown({
 	// `rehypeStripDirectionControls` re-strips the decoded tree. Both halves
 	// stay — the string pass is what keeps a control out of the markdown
 	// grammar itself.
-	const markdown = sanitizeUntrustedMarkdown(content);
+	const markdown = sanitizeUntrustedMarkdown(formulaDelimiters(content));
 	const dump = jsonDump(content);
 	// Typography lives in `chat-markdown.css`; only behaviour stays here.
 	const className =
@@ -325,71 +452,17 @@ export function ChatMarkdown({
 				skipHtml
 				remarkPlugins={[
 					remarkGfm,
+					// One dollar sign is a price, not a formula.
+					[remarkMath, { singleDollarTextMath: false }],
 					remarkAppPaths,
 					remarkCodeText,
+					remarkDrawnBlocks,
 					remarkFactoryRunTable,
 					...(preserveLineBreaks ? [remarkLineBreaks] : []),
 				]}
 				rehypePlugins={[rehypeStripDirectionControls]}
 				components={{
-					// Lists stay components, not plain tags: only a component element
-					// carries its `node`, which a caller's `li` override reads to find
-					// a nested list.
-					ul: ({ className, children }) => (
-						<ul className={className}>{children}</ul>
-					),
-					ol: ({ className, start, children }) => (
-						<ol className={className} start={start}>
-							{children}
-						</ol>
-					),
-					li: ({ className, children }) => {
-						const taskLabel = className?.includes("task-list-item")
-							? markdownText(children).trim()
-							: null;
-						let inputLabelled = false;
-						const renderedChildren = taskLabel
-							? Children.map(children, (child) => {
-									if (!inputLabelled && isValidElement(child)) {
-										inputLabelled = true;
-										return cloneElement(
-											child as ReactElement<{ "aria-label"?: string }>,
-											{ "aria-label": taskLabel },
-										);
-									}
-									return child;
-								})
-							: children;
-						return <li className={className}>{renderedChildren}</li>;
-					},
-					input: ({ type, checked, "aria-label": ariaLabel }) =>
-						type === "checkbox" ? (
-							<input
-								type="checkbox"
-								checked={checked}
-								aria-label={ariaLabel}
-								readOnly
-								disabled
-								className="mr-2 size-3.5 align-middle accent-[var(--primary)]"
-							/>
-						) : null,
-					table: ReplyTable,
-					thead: ({ children }) => <TableHeader>{children}</TableHeader>,
-					tbody: ({ children }) => <TableBody>{children}</TableBody>,
-					tr: ({ children }) => <TableRow>{children}</TableRow>,
-					th: ({ children, style }) => (
-						<TableHead
-							style={style}
-							className="h-auto py-2 whitespace-normal align-top"
-						>
-							{children}
-						</TableHead>
-					),
-					td: ReplyCell,
-					// `react-markdown` renders a fenced block as `pre > code`, so the
-					// block is claimed here and `ChatCodeBlock` brings its own `<pre>`.
-					pre: ReplyBlock,
-					code: ({ children }) => <CodeInline>{children}</CodeInline>,
+					...replyComponents,
 					a: ({ href, children }) => {
 						const resolved = resolveChatMarkdownHref(href);
 						if (!resolved) return <span>{children}</span>;
