@@ -11,10 +11,7 @@ import {
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
-import {
-	createOsWorkspaceResource,
-	getOsWorkspaceResource,
-} from "../../services/workspace-resource-storage";
+import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 import {
 	createPersonalResourceDelegation,
 	revokePersonalResourceDelegation,
@@ -64,7 +61,7 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 				"Only the Workspace's owner, signed in, can let a skill read their account",
 			);
 		const db = coreQueryDb(context.env);
-		const link = await getOsWorkspaceResource(db, {
+		const link = await queryWorkspaceResource(db, "get", {
 			organizationId,
 			workspaceId: workspace.id,
 			resourceId: input.resourceId,
@@ -201,7 +198,7 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 		const timestamp = new Date().toISOString();
 		const resource =
 			attached ??
-			(await createOsWorkspaceResource(db, {
+			(await queryWorkspaceResource(db, "create", {
 				id: localActivity ? localResourceId : crypto.randomUUID(),
 				organizationId,
 				workspaceId: workspace.id,

@@ -7,7 +7,7 @@ import {
 
 const mocks = vi.hoisted(() => ({ resource: vi.fn(), availability: vi.fn() }));
 vi.mock("@tedix/db/queries/os-workspaces/resources", () => ({
-	getOsWorkspaceResource: mocks.resource,
+	getOsWorkspaceResourceCopy: mocks.resource,
 }));
 vi.mock("./os-workspace-resource-availability", () => ({
 	resolveWorkspaceResourceAvailability: mocks.availability,

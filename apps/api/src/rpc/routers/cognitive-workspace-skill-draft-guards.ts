@@ -1,5 +1,5 @@
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
@@ -42,7 +42,7 @@ export async function requireLinkedSkill(
 	const workspace = await requireWorkspace(context, target.workspaceId);
 	if (workspace.status !== "active")
 		throw createError(ErrorCodes.FORBIDDEN, "Workspace is not active");
-	const resource = await getOsWorkspaceResource(context.db, {
+	const resource = await getOsWorkspaceResourceCopy(context.db, {
 		organizationId: workspace.organizationId,
 		...target,
 	});

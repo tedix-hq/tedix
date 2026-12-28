@@ -147,7 +147,7 @@ beforeEach(async () => {
 	vi.spyOn(members, "getMemberByUserId").mockResolvedValue({
 		status: "active",
 	} as never);
-	vi.spyOn(resources, "getOsWorkspaceResource").mockImplementation(
+	vi.spyOn(resources, "getOsWorkspaceResourceCopy").mockImplementation(
 		async () => resource as never,
 	);
 	vi.spyOn(workspaces, "getOsWorkspace").mockResolvedValue({

@@ -132,7 +132,7 @@ export function kernelAcceptanceReader(
 			return { attemptId: attempt.id, receiptRef: response.id };
 		},
 		canonicalCommit: createCommitResolver(context.db).canonicalCommit,
-		async readOutputRevision(check) {
+		async readFullOutputRevision(check) {
 			await assertSourceAccess();
 			const output = await getOsOutput(context.db, {
 				organizationId: source.organizationId,

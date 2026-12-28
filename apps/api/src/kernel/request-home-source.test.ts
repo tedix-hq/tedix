@@ -1,6 +1,6 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
-import { createOsOutput } from "../services/workspace-output-revisions";
+import { saveNewOutput } from "../services/workspace-output-revisions";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
@@ -75,7 +75,7 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 		createdAt: now,
 		updatedAt: now,
 	});
-	await createOsOutput(
+	await saveNewOutput(
 		db,
 		{
 			id: "output-one",

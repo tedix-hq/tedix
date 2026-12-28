@@ -1,5 +1,5 @@
 import { osGadgets } from "@tedix/db/schema-pg/core";
-import { createOsOutput } from "../../services/workspace-output-revisions";
+import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
@@ -23,7 +23,7 @@ async function seedOutputWithoutEditor(
 		createdByKind: "user",
 		createdById: "user-1",
 	} as const;
-	await createOsOutput(
+	await saveNewOutput(
 		db,
 		{
 			...creator,

@@ -183,7 +183,7 @@ beforeEach(() => {
 describe("trusted request target readers", () => {
 	it("reads actual OS state under the current tenant and private workspace ACL", async () => {
 		const reader = kernelAcceptanceReader(context, source, policy);
-		expect((await reader.readOutputRevision(outputCheck)).revisionId).toBe(
+		expect((await reader.readFullOutputRevision(outputCheck)).revisionId).toBe(
 			"revision-one",
 		);
 		expect(mocks.output).toHaveBeenCalledWith(context.db, {
@@ -195,19 +195,19 @@ describe("trusted request target readers", () => {
 			visibility: "private",
 			ownerUserId: "user-other",
 		});
-		await expect(reader.readOutputRevision(outputCheck)).rejects.toThrow(
+		await expect(reader.readFullOutputRevision(outputCheck)).rejects.toThrow(
 			"denied",
 		);
 	});
 	it("rejects revoked membership and source conversation access before reading targets", async () => {
 		const reader = kernelAcceptanceReader(context, source, policy);
 		mocks.member.mockResolvedValue({ status: "inactive" });
-		await expect(reader.readOutputRevision(outputCheck)).rejects.toThrow(
+		await expect(reader.readFullOutputRevision(outputCheck)).rejects.toThrow(
 			"active member",
 		);
 		mocks.member.mockResolvedValue({ status: "active" });
 		mocks.access.mockResolvedValue({ allowed: false });
-		await expect(reader.readOutputRevision(outputCheck)).rejects.toThrow(
+		await expect(reader.readFullOutputRevision(outputCheck)).rejects.toThrow(
 			"revoked",
 		);
 		expect(mocks.output).not.toHaveBeenCalled();

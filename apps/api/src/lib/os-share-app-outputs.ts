@@ -17,7 +17,7 @@ import {
 	osOutputChangesSince,
 	saveOsOutputPatch,
 } from "../services/os-output-patch";
-import { getOsOutputRevisionByNumber } from "../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../services/workspace-output-revisions";
 import { field, noStoreJson, notFound } from "./os-share-app-http";
 import {
 	type GuestAppScope,
@@ -312,7 +312,7 @@ export async function handleGuestAppRevision(
 	if (!file) return notFound();
 	let revision: OsOutputRevisionRow | undefined = file.revision;
 	if (number !== undefined && Number(number) !== file.revision.revision) {
-		revision = await getOsOutputRevisionByNumber(db, {
+		revision = await readFullOutputRevision(db, {
 			organizationId: call.scope.organizationId,
 			outputId: file.output.id,
 			revision: Number(number),

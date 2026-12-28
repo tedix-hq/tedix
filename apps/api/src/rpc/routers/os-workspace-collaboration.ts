@@ -22,7 +22,7 @@ import {
 import { decideOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-decision";
 import {
 	mergeOsCollaborationProposal,
-	getOsOutputRevision,
+	readFullOutputRevision,
 } from "../../services/workspace-output-revisions";
 import {
 	getOsGadgetRevision,
@@ -186,7 +186,7 @@ const collaborationCreate = authorOs.collaboration.create.handler(
 					"OS output not found in workspace",
 				);
 			}
-			baseRevision = await getOsOutputRevision(queryDb(context), {
+			baseRevision = await readFullOutputRevision(queryDb(context), {
 				organizationId: output.organizationId,
 				revisionId: mapOsOutputRow(output).currentRevisionId,
 			});

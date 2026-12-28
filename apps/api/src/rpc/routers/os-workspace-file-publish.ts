@@ -9,7 +9,7 @@ import { confirmOsWorkspaceFile } from "../../services/os-workspace-outputs";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import {
 	ensureResourceProjection,
-	getOsWorkspaceResource,
+	queryWorkspaceResource,
 	retryResourceProjection,
 } from "../../services/workspace-resource-storage";
 import type { BaseContext } from "../orpc";
@@ -134,7 +134,7 @@ export async function publishWorkspaceFile(
 	parts?: WorkspaceFilePart[],
 ) {
 	const { organizationId, workspaceId, resourceId } = manifest;
-	const existing = await getOsWorkspaceResource(queryDb(context), {
+	const existing = await queryWorkspaceResource(queryDb(context), "get", {
 		organizationId: organizationId,
 		workspaceId: workspaceId,
 		resourceId: resourceId,
@@ -205,7 +205,7 @@ export async function publishWorkspaceFile(
 				)
 			: {}),
 	});
-	const resource = await getOsWorkspaceResource(queryDb(context), {
+	const resource = await queryWorkspaceResource(queryDb(context), "get", {
 		organizationId: organizationId,
 		workspaceId: workspaceId,
 		resourceId: resourceId,

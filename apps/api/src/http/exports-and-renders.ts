@@ -217,7 +217,7 @@ export function registerExportsAndRenders(
 
 		const { getOsOutput } =
 			await import("../services/workspace-output-storage-reads");
-		const { getOsOutputRevisionByNumber } =
+		const { readFullOutputRevision } =
 			await import("../services/workspace-output-revisions");
 		const db = coreQueryDb(c.env);
 		const output = await getOsOutput(db, {
@@ -240,7 +240,7 @@ export function registerExportsAndRenders(
 			)
 				return c.text("Not found", 404);
 		}
-		const revision = await getOsOutputRevisionByNumber(db, {
+		const revision = await readFullOutputRevision(db, {
 			organizationId: orgId,
 			outputId,
 			revision: Number(file.revision),

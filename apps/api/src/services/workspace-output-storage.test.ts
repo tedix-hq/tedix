@@ -175,20 +175,18 @@ describe("workspace output storage authority", () => {
 			"ALTER TABLE workspace_output_index RENAME TO workspace_output_index_unavailable",
 		);
 		const params = { ...scope, outputId: output.id };
-		expect(
-			await reads.getOsOutputWithCurrentRevision(core, params),
-		).toMatchObject({
+		expect(await reads.readCurrentOutputRow(core, params)).toMatchObject({
 			output: { id: output.id },
 			revision: { id: revision.id },
 		});
 		expect(
-			await reads.getOsOutputWithCurrentRevision(core, {
+			await reads.readCurrentOutputRow(core, {
 				...params,
 				organizationId: "other-org",
 			}),
 		).toBeUndefined();
 		expect(
-			await reads.getOsOutputWithCurrentRevision(core, {
+			await reads.readCurrentOutputRow(core, {
 				...params,
 				workspaceId: "other-workspace",
 			}),
@@ -197,16 +195,12 @@ describe("workspace output storage authority", () => {
 			.update(osOutputs)
 			.set({ currentRevisionId: "missing" })
 			.where(eq(osOutputs.id, output.id));
-		expect(
-			await reads.getOsOutputWithCurrentRevision(core, params),
-		).toBeUndefined();
+		expect(await reads.readCurrentOutputRow(core, params)).toBeUndefined();
 		await tenant
 			.update(osOutputs)
 			.set({ currentRevisionId: revision.id, status: "archived" })
 			.where(eq(osOutputs.id, output.id));
-		expect(
-			await reads.getOsOutputWithCurrentRevision(core, params),
-		).toBeUndefined();
+		expect(await reads.readCurrentOutputRow(core, params)).toBeUndefined();
 	});
 
 	it("does not look for a shared copy when the runtime is unavailable", async () => {
@@ -233,7 +227,7 @@ describe("workspace output storage authority", () => {
 			if (state === "missing-runtime") delete config.env.WORKSPACE_RUNTIME;
 			const writes = [
 				() =>
-					storage.createOsOutputRevision(core, {
+					storage.createOutputRevisionRow(core, {
 						...revision,
 						id: "revision-2",
 						expectedRevision: 1,
@@ -258,7 +252,7 @@ describe("workspace output storage authority", () => {
 	it("resolves object writes from the index and preserves CAS on browser edits", async () => {
 		const { core, output, revision, params, sharedCopyQueries } =
 			await fixture();
-		await storage.createOsOutput(core, scope, output, revision);
+		await storage.createOutputRow(core, scope, output, revision);
 		expect(sharedCopyQueries()).toEqual([]);
 		await storage.updateOsOutput(core, params, { title: "Object edit" });
 		expect(await reads.getOsOutput(core, params)).toMatchObject({
@@ -282,7 +276,7 @@ describe("workspace output storage authority", () => {
 		onTestFinished(() => installCoreChangeSink());
 		expect(
 			(
-				await storage.createOsOutputRevision(core, {
+				await storage.createOutputRevisionRow(core, {
 					...next,
 					skillRunId: "run-1",
 				})
@@ -292,14 +286,14 @@ describe("workspace output storage authority", () => {
 		const notice = { supervisorOrgId: "org-1", topic: "revisions" };
 		expect(announced).toContainEqual(notice);
 		expect(
-			await storage.createOsOutputRevision(core, {
+			await storage.createOutputRevisionRow(core, {
 				...next,
 				id: "revision-unchanged",
 				expectedRevision: 2,
 			}),
 		).toMatchObject({ ok: true, revision: { id: next.id } });
 		expect(
-			await storage.createOsOutputRevision(core, {
+			await storage.createOutputRevisionRow(core, {
 				...next,
 				id: "revision-stale",
 				contentSha256: "c".repeat(64),
@@ -310,7 +304,7 @@ describe("workspace output storage authority", () => {
 		});
 		const history = await reads.listOsOutputRevisions(core, params);
 		expect(history.map((row) => row.id)).toEqual([next.id, revision.id]);
-		const saved = await reads.getOsOutputRevision(core, {
+		const saved = await reads.readOutputRevisionRow(core, {
 			organizationId: scope.organizationId,
 			revisionId: next.id,
 		});
@@ -325,7 +319,7 @@ describe("workspace output storage authority", () => {
 	it("deletes only the owning object and retires its index row", async () => {
 		const { core, tenant, output, revision, params, sharedCopyQueries } =
 			await fixture();
-		await storage.createOsOutput(core, scope, output, revision);
+		await storage.createOutputRow(core, scope, output, revision);
 		expect(
 			(await core.select().from(workspaceOutputIndex)).filter(
 				(row) => row.isCurrent,
@@ -381,7 +375,7 @@ describe("workspace output storage authority", () => {
 
 async function collaborationFixture() {
 	const f = await fixture();
-	await storage.createOsOutput(f.core, scope, f.output, f.revision);
+	await storage.createOutputRow(f.core, scope, f.output, f.revision);
 	const proposal = await createOsCollaborationProposal(f.core, {
 		id: "proposal-1",
 		...scope,
@@ -467,7 +461,7 @@ describe("object-first collaboration merge", () => {
 			bodyR2Key: "later-body",
 			contentSha256: "c".repeat(64),
 		};
-		expect(await storage.createOsOutputRevision(core, later)).toMatchObject({
+		expect(await storage.createOutputRevisionRow(core, later)).toMatchObject({
 			ok: true,
 		});
 		expect(
@@ -546,9 +540,11 @@ describe("object-first collaboration merge", () => {
 			bodyR2Key: "racing-body",
 			contentSha256: "c".repeat(64),
 		};
-		expect(await storage.createOsOutputRevision(f.core, racing)).toMatchObject({
-			ok: true,
-		});
+		expect(await storage.createOutputRevisionRow(f.core, racing)).toMatchObject(
+			{
+				ok: true,
+			},
+		);
 		expect(
 			await mergeOsCollaborationProposal(
 				f.core,

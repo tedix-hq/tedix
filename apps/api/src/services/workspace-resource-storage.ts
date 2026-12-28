@@ -3,86 +3,36 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { announceOsWorkspaceChange } from "@tedix/db/queries/os-workspace-events";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
-import type { OutputQueryInputs } from "@tedix/db/queries/durable-sqlite/output-rpc";
+import type {
+	ResourceOperation,
+	ResourceQuery,
+	ResourceQueryResult,
+} from "@tedix/db/queries/durable-sqlite/workspace-resource-rpc";
+import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
 import { workspaceDocumentRuntime } from "./workspace-document-owner";
 
-type ResourceQuery = OutputQueryInputs["resources"]["query"];
+/** Reads, and `ensure`, whose callers write the shared copy themselves. */
+const UNPROJECTED: readonly ResourceOperation[] = ["get", "find", "ensure"];
 
-async function objectQuery(
+/**
+ * Runs one resource operation in the workspace's own store, where the
+ * functions in `durable-sqlite/workspace-resources` implement it. A write then
+ * updates the shared copy that list screens read.
+ */
+export async function queryWorkspaceResource<K extends ResourceOperation>(
 	db: DbQueryClient,
-	query: ResourceQuery,
-	write: boolean,
-) {
-	const scope = {
-		organizationId: query.params.organizationId,
-		workspaceId: query.params.workspaceId,
-	};
-	const row = await workspaceDocumentRuntime().outputQuery(scope, {
-		op: "resources",
-		query,
-	});
-	if (write && row) await resources.projectOsWorkspaceResource(db, row);
-	if (write && row)
+	operation: K,
+	params: ResourceQuery<K>["params"],
+): Promise<ResourceQueryResult<K>> {
+	const row = await workspaceDocumentRuntime().outputQuery(
+		{ organizationId: params.organizationId, workspaceId: params.workspaceId },
+		{ op: "resources", query: { operation, params } as ResourceQuery },
+	);
+	if (row && !UNPROJECTED.includes(operation)) {
+		await resources.projectOsWorkspaceResource(db, row);
 		await announceOsWorkspaceChange(db, row.workspaceId, "files");
-	return row;
-}
-
-export async function createOsWorkspaceResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.createOsWorkspaceResource>[1],
-) {
-	const row = await objectQuery(db, { operation: "create", params }, true);
-	if (!row) throw new Error("Workspace resource insert returned no row");
-	return row;
-}
-
-export async function getOsWorkspaceResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.getOsWorkspaceResource>[1],
-) {
-	return objectQuery(db, { operation: "get", params }, false);
-}
-
-export async function findOsWorkspaceTenantResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.findOsWorkspaceTenantResource>[1],
-) {
-	return objectQuery(db, { operation: "find", params }, false);
-}
-
-export async function renameOsWorkspaceResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.renameOsWorkspaceResource>[1],
-) {
-	return objectQuery(db, { operation: "rename", params }, true);
-}
-
-export async function rebindOsWorkspaceResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.rebindOsWorkspaceResource>[1],
-) {
-	return objectQuery(db, { operation: "rebind", params }, true);
-}
-
-export async function removeOsWorkspaceResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.removeOsWorkspaceResource>[1],
-) {
-	return objectQuery(db, { operation: "remove", params }, true);
-}
-
-export async function restoreOsWorkspaceResource(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.restoreOsWorkspaceResource>[1],
-) {
-	return objectQuery(db, { operation: "restore", params }, true);
-}
-
-export async function updateOsWorkspaceResourceMetadata(
-	db: DbQueryClient,
-	params: Parameters<typeof resources.updateOsWorkspaceResourceMetadata>[1],
-) {
-	return objectQuery(db, { operation: "metadata", params }, true);
+	}
+	return row as ResourceQueryResult<K>;
 }
 
 /**
@@ -93,13 +43,9 @@ export async function updateOsWorkspaceResourceMetadata(
  */
 export async function confirmWorkspaceFileResource(
 	db: DbQueryClient,
-	resource: Parameters<typeof resources.createOsWorkspaceResource>[1],
+	resource: ResourceQuery<"ensure">["params"],
 ) {
-	const row = await objectQuery(
-		db,
-		{ operation: "ensure", params: resource },
-		false,
-	);
+	const row = await queryWorkspaceResource(db, "ensure", resource);
 	if (!row) throw new Error("Workspace resource insert returned no row");
 	return {
 		pendingProjection: (await projectResource(db, row)) ? undefined : row,
@@ -143,7 +89,7 @@ export async function ensureResourceProjection(
 	row: ResourceRow,
 ) {
 	const projected = await resources
-		.getOsWorkspaceResource(db, {
+		.getOsWorkspaceResourceCopy(db, {
 			organizationId: row.organizationId,
 			workspaceId: row.workspaceId,
 			resourceId: row.id,
@@ -154,9 +100,9 @@ export async function ensureResourceProjection(
 
 export async function findWorkspaceOutputResource(
 	db: DbQueryClient,
-	scope: Parameters<typeof apps.findWorkspaceOutputResource>[1],
+	scope: OsWorkspaceScopeParams & { outputId: string },
 ) {
-	return findOsWorkspaceTenantResource(db, {
+	return queryWorkspaceResource(db, "find", {
 		...scope,
 		providerId: "tedix",
 		resourceType: "output",
@@ -183,7 +129,17 @@ export async function installWorkspaceApp(
 
 export async function linkWorkspaceOutputEditor(
 	db: DbQueryClient,
-	params: Parameters<typeof apps.linkWorkspaceOutputEditor>[1],
+	params: {
+		organizationId: string;
+		workspaceId: string;
+		resourceId: string;
+		outputId: string;
+		expectedSlot: string;
+		expectedGadgetRevisionId: string;
+		gadgetId: string;
+		kind: string;
+		now: string;
+	},
 ) {
 	const gadget = await getOsGadget(db, {
 		organizationId: params.organizationId,
@@ -196,7 +152,7 @@ export async function linkWorkspaceOutputEditor(
 		gadget.status !== "active"
 	)
 		return undefined;
-	const resource = await getOsWorkspaceResource(db, params);
+	const resource = await queryWorkspaceResource(db, "get", params);
 	if (
 		!resource ||
 		resource.providerId !== "tedix" ||
@@ -217,7 +173,7 @@ export async function linkWorkspaceOutputEditor(
 		parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
 			? parsed
 			: {};
-	const row = await updateOsWorkspaceResourceMetadata(db, {
+	const row = await queryWorkspaceResource(db, "metadata", {
 		...params,
 		metadata: JSON.stringify({
 			...metadata,

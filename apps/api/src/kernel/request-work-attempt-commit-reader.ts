@@ -73,7 +73,7 @@ export function workCommitDeliveryReader(
 	policy?: KernelRequestPolicy,
 ): KernelAcceptanceReader {
 	return {
-		readOutputRevision: notApplicable,
+		readFullOutputRevision: notApplicable,
 		readRepositoryDelivery: notApplicable,
 		async readWorkCommitDelivery(check) {
 			if (check.commitSha === null)

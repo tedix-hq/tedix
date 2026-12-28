@@ -101,7 +101,7 @@ vi.mock(
 		...(await importOriginal<
 			typeof import("@tedix/db/queries/os-workspaces/resources")
 		>()),
-		getOsWorkspaceResource: shareAuthMocks.getWorkspaceResource,
+		getOsWorkspaceResourceCopy: shareAuthMocks.getWorkspaceResource,
 	}),
 );
 

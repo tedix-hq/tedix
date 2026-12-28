@@ -5,9 +5,7 @@ import { type DbQueryClient } from "../../query-client";
 
 import {
 	findWorkspaceOutputEditor,
-	findWorkspaceOutputResource,
 	installWorkspaceApp,
-	linkWorkspaceOutputEditor,
 	publishWorkspaceAppTemplate,
 } from "./install-app";
 import {
@@ -36,17 +34,12 @@ import {
 	osGadgetCodeSha256,
 } from "./gadget-code";
 import {
-	createOsWorkspaceResource,
 	createOsWorkspaceSkillDraftProposal,
-	getOsWorkspaceResource,
+	getOsWorkspaceResourceCopy,
 	getOsWorkspaceSkillDraftGrant,
 	listOsWorkspaceResources,
 	listOsWorkspaceSkillDraftProposals,
-	rebindOsWorkspaceResource,
-	removeOsWorkspaceResource,
-	restoreOsWorkspaceResource,
 	setOsWorkspaceSkillDraftGrant,
-	updateOsWorkspaceResourceMetadata,
 	withdrawOsWorkspaceSkillDraftProposal,
 } from "./resources";
 import {
@@ -258,8 +251,8 @@ describe(`workspace core store`, () => {
 		).toEqual(["archived"]);
 	});
 
-	it("keeps resource CAS and output visibility scoped to the organization", async () => {
-		const resource = await createOsWorkspaceResource(db, {
+	it("keeps the resource copy and output visibility scoped to the organization", async () => {
+		const resource = {
 			id: "linked-output",
 			organizationId: "org",
 			workspaceId: "public",
@@ -272,14 +265,15 @@ describe(`workspace core store`, () => {
 			createdById: "owner",
 			createdAt: at,
 			updatedAt: at,
-		});
+		} as const;
+		await db.insert(osWorkspaceResources).values(resource);
 		const identity = {
 			organizationId: "org",
 			workspaceId: "public",
 			resourceId: resource.id,
 		};
 		expect(
-			await getOsWorkspaceResource(db, {
+			await getOsWorkspaceResourceCopy(db, {
 				...identity,
 				organizationId: "other",
 			}),
@@ -319,49 +313,6 @@ describe(`workspace core store`, () => {
 				})
 			).map((row) => row.id),
 		).toContain(resource.id);
-		const now = "2026-11-20T12:01:00.000Z";
-		const update = {
-			...identity,
-			expectedUpdatedAt: at,
-			now,
-			metadata: '{"title":"雪"}',
-		};
-		expect(
-			await updateOsWorkspaceResourceMetadata(db, {
-				...update,
-				organizationId: "other",
-			}),
-		).toBeUndefined();
-		expect(await updateOsWorkspaceResourceMetadata(db, update)).toMatchObject({
-			metadata: update.metadata,
-		});
-		expect(await updateOsWorkspaceResourceMetadata(db, update)).toBeUndefined();
-		const rebound = await rebindOsWorkspaceResource(db, {
-			...identity,
-			expectedUpdatedAt: now,
-			now: "2026-11-20T12:02:00.000Z",
-			connectionScope: "user",
-			personalOwnerUserId: "owner",
-			connectionInstanceId: "account",
-			providerAccess: { canRead: true, canWrite: false },
-		});
-		expect(rebound?.providerAccess).toEqual({
-			canRead: true,
-			canWrite: false,
-		});
-		expect(
-			await removeOsWorkspaceResource(db, {
-				...identity,
-				expectedUpdatedAt: rebound!.updatedAt,
-				now: "2026-11-20T12:03:00.000Z",
-			}),
-		).toMatchObject({ status: "removed" });
-		expect(
-			await restoreOsWorkspaceResource(db, {
-				...identity,
-				now: "2026-11-20T12:04:00.000Z",
-			}),
-		).toMatchObject({ status: "active", removedAt: null });
 	});
 
 	it("preserves draft grant booleans, proposal replay and exact withdrawal identity", async () => {
@@ -585,7 +536,7 @@ describe(`workspace core store`, () => {
 		).toEqual([]);
 	});
 
-	it("installs atomically, keeps newer template pins on replay and fences editor metadata", async () => {
+	it("installs atomically and keeps newer template pins on replay", async () => {
 		const base = {
 			organizationId: "org",
 			createdByKind: "user" as const,
@@ -691,29 +642,6 @@ describe(`workspace core store`, () => {
 				organizationId: "other",
 			}),
 		).toBeUndefined();
-		const link = {
-			...scope,
-			resourceId: "install-resource",
-			outputId: "install-output",
-			expectedSlot: "doc",
-			expectedGadgetRevisionId: "stale",
-			gadgetId: "install-app",
-			kind: "document",
-			now: at,
-		};
-		expect(await linkWorkspaceOutputEditor(db, link)).toBeUndefined();
-		expect(
-			await linkWorkspaceOutputEditor(db, {
-				...link,
-				expectedGadgetRevisionId: "install-rev",
-			}),
-		).toEqual({ id: "install-resource" });
-		const resource = await findWorkspaceOutputResource(db, link);
-		expect(JSON.parse(resource!.metadata)).toEqual({
-			retained: true,
-			gadgetId: "install-app",
-			kind: "document",
-		});
 		await expect(
 			installWorkspaceApp(db, {
 				...params,

@@ -20,7 +20,7 @@ import {
 } from "./os-workspace-drive-read";
 import { requireReadableWorkspaceResource } from "./os-workspace-resource-read-authority";
 import { requireWorkspaceConnectionReader } from "./workspace-connection-read";
-import { getOsWorkspaceResource } from "./workspace-resource-storage";
+import { queryWorkspaceResource } from "./workspace-resource-storage";
 
 const DRIVE_PROVIDER = "google-drive";
 const DRIVE_READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
@@ -157,7 +157,7 @@ export async function readWorkspaceChatDrive(
 		if (workspace?.status !== "active")
 			return { status: "refused", message: "This workspace is unavailable." };
 		await requireWorkspaceConnectionReader(context.db, scope, userId);
-		const row = await getOsWorkspaceResource(context.db, {
+		const row = await queryWorkspaceResource(context.db, "get", {
 			...scope,
 			resourceId: request.args.resourceId,
 		});

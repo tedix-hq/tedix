@@ -5,7 +5,7 @@ import {
 	workspaceFileReadAction,
 	workspaceMediaTypeFromFilename,
 } from "@tedix/api-contract/schemas/workspace-files";
-import { getOsWorkspaceResource as getResourceListCopy } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import {
 	readWorkspaceFileManifest,
 	workspaceFileMimeMatches,
@@ -92,7 +92,7 @@ async function requirePublishedFile(
 	workspaceId: string,
 	resourceId: string,
 ) {
-	const resource = await getResourceListCopy(queryDb(context), {
+	const resource = await getOsWorkspaceResourceCopy(queryDb(context), {
 		organizationId,
 		workspaceId,
 		resourceId,

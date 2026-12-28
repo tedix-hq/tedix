@@ -17,12 +17,7 @@ import type { OsWorkspaceProjectRow } from "@tedix/db/schema/os-workspaces";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
-import {
-	createOsWorkspaceResource,
-	findOsWorkspaceTenantResource,
-	restoreOsWorkspaceResource,
-	updateOsWorkspaceResourceMetadata,
-} from "../../services/workspace-resource-storage";
+import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { parseJsonColumn } from "./workspace-mappers";
 import { resolveCreator } from "./workspace-request-context";
@@ -101,7 +96,7 @@ async function ensureWorkspaceTenantLink(
 		resourceType: params.resourceType,
 		providerResourceId: params.providerResourceId,
 	};
-	const existing = await findOsWorkspaceTenantResource(db, identity);
+	const existing = await queryWorkspaceResource(db, "find", identity);
 	const now = new Date().toISOString();
 	let metadataUpdated = false;
 	if (existing && params.runsAt) {
@@ -109,7 +104,7 @@ async function ensureWorkspaceTenantLink(
 		const metadata =
 			raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 		if (!metadata.runsAt) {
-			const updated = await updateOsWorkspaceResourceMetadata(db, {
+			const updated = await queryWorkspaceResource(db, "metadata", {
 				...scope,
 				resourceId: existing.id,
 				expectedUpdatedAt: existing.updatedAt,
@@ -131,7 +126,7 @@ async function ensureWorkspaceTenantLink(
 			resourceId: existing.id,
 		};
 	if (existing) {
-		const restored = await restoreOsWorkspaceResource(db, {
+		const restored = await queryWorkspaceResource(db, "restore", {
 			...scope,
 			resourceId: existing.id,
 			now,
@@ -141,7 +136,7 @@ async function ensureWorkspaceTenantLink(
 	const creator = resolveCreator(context);
 	const resourceId = crypto.randomUUID();
 	try {
-		await createOsWorkspaceResource(db, {
+		await queryWorkspaceResource(db, "create", {
 			id: resourceId,
 			...scope,
 			slot: null,
@@ -166,7 +161,7 @@ async function ensureWorkspaceTenantLink(
 	} catch (error) {
 		if (!isUniqueConstraintError(error)) throw error;
 		// A concurrent link won the race; report the row it wrote.
-		const winner = await findOsWorkspaceTenantResource(db, identity);
+		const winner = await queryWorkspaceResource(db, "find", identity);
 		if (!winner) throw error;
 		return { created: false, resourceId: winner.id };
 	}

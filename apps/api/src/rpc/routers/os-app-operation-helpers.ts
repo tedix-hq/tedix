@@ -9,7 +9,7 @@ import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { parseOutputContentWithImages } from "../../services/os-output-assets";
-import { getOsOutputRevision } from "../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import { getRequestOrganizationMembership } from "../org-membership";
 import {
 	parseDerivedAccessEnvelope,
@@ -73,7 +73,7 @@ export async function readAppOutput(
 		!output.currentRevisionId
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "Granted Output unavailable");
-	const revision = await getOsOutputRevision(db, {
+	const revision = await readFullOutputRevision(db, {
 		organizationId: scope.organizationId,
 		revisionId: output.currentRevisionId,
 	});

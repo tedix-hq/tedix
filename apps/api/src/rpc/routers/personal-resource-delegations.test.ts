@@ -52,7 +52,7 @@ beforeEach(() => {
 				? ({ id, tokenSub: "subject", tokenIds: ["grant"] } as never)
 				: undefined,
 	);
-	vi.spyOn(resources, "getOsWorkspaceResource").mockResolvedValue({
+	vi.spyOn(resources, "getOsWorkspaceResourceCopy").mockResolvedValue({
 		status: "active",
 		connectionScope: "user",
 		personalOwnerUserId: "alice",

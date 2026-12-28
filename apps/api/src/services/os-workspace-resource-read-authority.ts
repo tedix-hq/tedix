@@ -13,7 +13,7 @@ import { getAssignedAppRoles } from "@tedix/auth/fga";
 import { listAppReferenceMetadataByOrganization } from "@tedix/db/queries/apps";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { assertOsWorkspaceVisible } from "./os-workspace-visibility";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
@@ -59,7 +59,7 @@ export async function authorizeWorkspaceResourceRead(
 		workspace,
 		"Active Workspace not found",
 	);
-	const row = await getOsWorkspaceResource(db, {
+	const row = await getOsWorkspaceResourceCopy(db, {
 		organizationId,
 		workspaceId: input.workspaceId,
 		resourceId: input.resourceId,

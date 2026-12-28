@@ -13,8 +13,8 @@ import {
 	revokeOsShareLink,
 } from "@tedix/db/queries/os-shares";
 import {
-	createOsOutput,
-	createOsOutputRevision,
+	saveNewOutput,
+	saveOutputRevision,
 } from "../services/workspace-output-revisions";
 import { describe, expect, it } from "vite-plus/test";
 import { handleOsShareFile, serveOsShareFile } from "./os-share-files";
@@ -127,7 +127,7 @@ async function fixture(verifiedEmail?: string) {
 			updatedAt: accountability.createdAt,
 		});
 		storeFile(r2, resourceId, title);
-		await createOsOutput(
+		await saveNewOutput(
 			db,
 			{
 				...accountability,
@@ -242,7 +242,7 @@ describe("share-scoped file endpoint", () => {
 
 	it("refuses a document whose file lives in another workspace", async () => {
 		const f = await fixture();
-		await createOsOutputRevision(f.db, {
+		await saveOutputRevision(f.db, {
 			...accountability,
 			id: "foreign-file-rev",
 			outputId: "out-video",

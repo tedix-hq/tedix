@@ -16,8 +16,8 @@ import {
 	getOsGadgetCode,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
-	createOsOutputRevision,
-	getActiveSheetByTitle,
+	saveOutputRevision,
+	readActiveSheet,
 } from "../services/workspace-output-revisions";
 import {
 	manifestWithWeights,
@@ -33,7 +33,7 @@ async function rulesSheet(
 	source: CardReviewSource,
 ) {
 	if (!source.rules) return null;
-	const sheet = await getActiveSheetByTitle(db, {
+	const sheet = await readActiveSheet(db, {
 		organizationId,
 		workspaceId: source.workspaceId,
 		title: source.rules.sheetTitle,
@@ -98,7 +98,7 @@ export async function proposeRule(
 		),
 	);
 	if (!next.success) return false;
-	const result = await createOsOutputRevision(db, {
+	const result = await saveOutputRevision(db, {
 		id: crypto.randomUUID(),
 		organizationId,
 		outputId: sheet.output.id,

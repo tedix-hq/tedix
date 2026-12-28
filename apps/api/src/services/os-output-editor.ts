@@ -25,7 +25,7 @@ import type {
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { getOsOutputRevision } from "./workspace-output-storage-reads";
+import { readOutputRevisionRow } from "./workspace-output-storage-reads";
 import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,
@@ -110,7 +110,7 @@ export async function installOutputEditor(
 	const [revision, resource] = known
 		? [known.revision, known.resource]
 		: await Promise.all([
-				getOsOutputRevision(db, {
+				readOutputRevisionRow(db, {
 					organizationId: workspace.organizationId,
 					revisionId: output.currentRevisionId,
 				}),

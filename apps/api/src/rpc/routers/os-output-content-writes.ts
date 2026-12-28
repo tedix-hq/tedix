@@ -10,12 +10,12 @@ import {
 } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	getOsOutput,
-	getOsOutputRevision,
+	readOutputRevisionRow,
 	listOsOutputRevisions,
 } from "../../services/workspace-output-storage-reads";
 import {
-	createOsOutput,
-	createOsOutputRevision,
+	saveNewOutput,
+	saveOutputRevision,
 } from "../../services/workspace-output-revisions";
 import { parseOutputContentWithImages } from "../../services/os-output-assets";
 import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
@@ -150,7 +150,7 @@ export const outputsCreate = authorOs.outputs.create.handler(
 			createdById: creator.id,
 			createdAt: now,
 		};
-		const created = await createOsOutput(
+		const created = await saveNewOutput(
 			queryDb(context),
 			{
 				...accountability,
@@ -226,7 +226,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 			createdById: creator.id,
 			createdAt: now,
 		};
-		const created = await createOsOutput(
+		const created = await saveNewOutput(
 			queryDb(context),
 			{
 				...accountability,
@@ -280,7 +280,7 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 		const base = await requireCurrentOutputRevision(context, output);
 		const db = queryDb(context);
 		if (input.expectedRevisionId && input.expectedRevisionId !== base.id) {
-			const expected = await getOsOutputRevision(db, {
+			const expected = await readOutputRevisionRow(db, {
 				organizationId: output.organizationId,
 				workspaceId: output.workspaceId ?? undefined,
 				revisionId: input.expectedRevisionId,
@@ -325,7 +325,7 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 			}
 		}
 		const revisionId = crypto.randomUUID();
-		const result = await createOsOutputRevision(db, {
+		const result = await saveOutputRevision(db, {
 			id: revisionId,
 			organizationId: output.organizationId,
 			outputId: output.id,

@@ -6,12 +6,7 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OsWorkspaceResourceSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
-import {
-	getOsWorkspaceResource,
-	removeOsWorkspaceResource,
-	rebindOsWorkspaceResource,
-	renameOsWorkspaceResource,
-} from "../../services/workspace-resource-storage";
+import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { requireOrgId } from "../org-scope";
@@ -59,7 +54,7 @@ export async function requireResource(
 	resourceId: string,
 ): Promise<OsWorkspaceResourceRow> {
 	const organizationId = requireOrgId(context);
-	const row = await getOsWorkspaceResource(queryDb(context), {
+	const row = await queryWorkspaceResource(queryDb(context), "get", {
 		organizationId,
 		workspaceId,
 		resourceId,
@@ -212,7 +207,7 @@ const rename = authorOs.resources.rename.handler(async ({ input, context }) => {
 	}
 	let row: OsWorkspaceResourceRow | undefined;
 	try {
-		row = await renameOsWorkspaceResource(queryDb(context), {
+		row = await queryWorkspaceResource(queryDb(context), "rename", {
 			organizationId: current.organizationId,
 			workspaceId: current.workspaceId,
 			resourceId: current.id,
@@ -293,7 +288,7 @@ const rebind = authorOs.resources.rebind.handler(async ({ input, context }) => {
 	).toISOString();
 	let row: OsWorkspaceResourceRow | undefined;
 	try {
-		row = await rebindOsWorkspaceResource(queryDb(context), {
+		row = await queryWorkspaceResource(queryDb(context), "rebind", {
 			organizationId: current.organizationId,
 			workspaceId: current.workspaceId,
 			resourceId: current.id,
@@ -333,7 +328,7 @@ const remove = authorOs.resources.remove.handler(async ({ input, context }) => {
 	if (current.status !== "active") {
 		return { resource: await projectWorkspaceResource(context, current) };
 	}
-	const row = await removeOsWorkspaceResource(queryDb(context), {
+	const row = await queryWorkspaceResource(queryDb(context), "remove", {
 		organizationId: current.organizationId,
 		workspaceId: current.workspaceId,
 		resourceId: current.id,

@@ -7,7 +7,7 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { resolveOsWorkspacePrincipal } from "./os-workspace-visibility";
-import { getOsWorkspaceResource } from "./workspace-resource-storage";
+import { queryWorkspaceResource } from "./workspace-resource-storage";
 
 export type WorkflowOutputOperation = "outputs.read" | "outputs.write";
 
@@ -91,7 +91,7 @@ export async function authorizeWorkflowOutput(
 		deny(`Missing outputs.read resourceAccessEnvelope grant for os.${tool}`);
 	const [workspace, resource] = await Promise.all([
 		getOsWorkspace(db, scope),
-		getOsWorkspaceResource(db, {
+		queryWorkspaceResource(db, "get", {
 			...scope,
 			resourceId: source.workspaceResourceId,
 		}),

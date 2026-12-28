@@ -60,7 +60,7 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: native.output,
-	getOsOutputRevision: native.revision,
+	readOutputRevisionRow: native.revision,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/gadgets", () => ({
 	getOsGadget: native.gadget,

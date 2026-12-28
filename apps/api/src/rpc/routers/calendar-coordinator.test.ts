@@ -150,7 +150,7 @@ vi.mock("@tedix/db/query-client", () => ({
 	createDbQueryClient: () => ({}),
 }));
 vi.mock("@tedix/db/queries/os-workspaces/resources", () => ({
-	getOsWorkspaceResource: mocks.resource,
+	getOsWorkspaceResourceCopy: mocks.resource,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: async () => ({ status: "active" }),

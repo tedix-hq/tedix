@@ -12,10 +12,10 @@ import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import type { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import {
-	getOsOutputRevision,
+	readFullOutputRevision,
 	getOsOutputWithCurrentRevision,
 	readStoredOutputRevision,
-	createOsOutputRevision,
+	saveOutputRevision,
 } from "../../services/workspace-output-revisions";
 import {
 	parseDerivedAccessEnvelope,
@@ -137,7 +137,7 @@ export async function invokeOutputCapability({
 		current?.revision ??
 		(await (
 			input.operation === "outputs.read" || output.kind !== "sheet"
-				? getOsOutputRevision
+				? readFullOutputRevision
 				: readStoredOutputRevision
 		)(queryDb(acting), {
 			organizationId: scope.organizationId,
@@ -206,7 +206,7 @@ export async function invokeOutputCapability({
 		.parse(input.args);
 	if (args.content.kind !== output.kind)
 		throw createError(ErrorCodes.BAD_REQUEST, "Output kind mismatch");
-	const result = await createOsOutputRevision(
+	const result = await saveOutputRevision(
 		queryDb(acting),
 		{
 			id: crypto.randomUUID(),

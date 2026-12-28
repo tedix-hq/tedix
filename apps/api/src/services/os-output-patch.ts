@@ -29,8 +29,8 @@ import type {
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { mapOsOutputRow } from "./os-output-library";
 import {
-	createOsOutputRevision,
-	getOsOutputRevisionByNumber,
+	saveOutputRevision,
+	readFullOutputRevision,
 	readStoredOutputRevision,
 } from "./workspace-output-revisions";
 import { env } from "cloudflare:workers";
@@ -41,7 +41,7 @@ import {
 } from "@tedix/workspace-feed/sheet-block-manifest";
 import { readSheetBlocks } from "@tedix/workspace-feed/sheet-blocks";
 import {
-	getOsOutputRevisionByNumber as readRevisionMetadata,
+	readOutputRevisionRow,
 	getOsOutput,
 } from "./workspace-output-storage-reads";
 import { saveSheetCellPatch } from "./os-sheet-cell-patch";
@@ -127,7 +127,7 @@ export async function saveOsOutputPatch(
 			// check, and never builds on a revision this caller cannot read.
 			if (current.accessEnvelope !== accessEnvelope)
 				throw conflict(current.revision);
-			const started = await getOsOutputRevisionByNumber(db, {
+			const started = await readFullOutputRevision(db, {
 				organizationId: output.organizationId,
 				outputId: output.id,
 				revision: input.baseRevision,
@@ -171,7 +171,7 @@ export async function saveOsOutputPatch(
 				skillRunId: producer.skillRunId ?? null,
 				createdAt: new Date().toISOString(),
 			});
-		const result = await createOsOutputRevision(db, {
+		const result = await saveOutputRevision(db, {
 			id: crypto.randomUUID(),
 			organizationId: output.organizationId,
 			outputId: output.id,
@@ -247,7 +247,7 @@ export async function osOutputChangesSince(
 		return { ...answer, patch: null };
 	const manifest = sheetBlockManifest(current.content);
 	if (manifest) {
-		const started = await readRevisionMetadata(db, {
+		const started = await readOutputRevisionRow(db, {
 			organizationId: output.organizationId,
 			outputId: output.id,
 			revision: input.sinceRevision,
@@ -277,7 +277,7 @@ export async function osOutputChangesSince(
 	const content = editableStoredContent(
 		manifest ? await hydrateOutputRevision(current) : current,
 	);
-	const started = await getOsOutputRevisionByNumber(db, {
+	const started = await readFullOutputRevision(db, {
 		organizationId: output.organizationId,
 		outputId: output.id,
 		revision: input.sinceRevision,

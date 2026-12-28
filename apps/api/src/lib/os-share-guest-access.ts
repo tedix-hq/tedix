@@ -21,10 +21,10 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	getOsOutput,
-	getOsOutputRevision as getOutputRevisionMetadata,
+	readOutputRevisionRow,
 } from "../services/workspace-output-storage-reads";
 import {
-	getOsOutputRevision,
+	readFullOutputRevision,
 	readStoredOutputRevision,
 } from "../services/workspace-output-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
@@ -212,9 +212,9 @@ export async function currentOutputSources(
 	// Access envelopes live on the row; checking access must not read or migrate bodies.
 	const revision = await (
 		readBody === "metadata"
-			? getOutputRevisionMetadata
+			? readOutputRevisionRow
 			: readBody || output.kind !== "sheet"
-				? getOsOutputRevision
+				? readFullOutputRevision
 				: readStoredOutputRevision
 	)(db, {
 		organizationId: scope.organizationId,
@@ -455,7 +455,7 @@ export async function recipientMayOpen(
 				? link.pinnedRevisionId
 				: output?.currentRevisionId;
 		const revision = revisionId
-			? await getOsOutputRevision(db, {
+			? await readFullOutputRevision(db, {
 					organizationId: link.organizationId,
 					revisionId,
 				})

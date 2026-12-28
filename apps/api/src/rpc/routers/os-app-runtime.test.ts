@@ -4,7 +4,7 @@ import {
 	createWorkspaceTestCore,
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
-import { createOsOutput } from "../../services/workspace-output-revisions";
+import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import * as gadgetRevisionQueries from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";
@@ -1127,7 +1127,7 @@ describe("workspace app runtime API under attack", () => {
 			| { kind: "sheet"; columns: string[]; rows: string[][] } = document,
 	) {
 		const f = await fixture(grants);
-		await createOsOutput(
+		await saveNewOutput(
 			f.db,
 			{
 				...appOwner,

@@ -8,7 +8,7 @@ import {
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";
 import {
@@ -20,7 +20,7 @@ import {
 	assertOsWorkspaceVisible,
 	resolveOsWorkspaceOwnerCandidate,
 } from "../../services/os-workspace-visibility";
-import { getOsOutputRevision } from "../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
@@ -200,7 +200,7 @@ export async function requirePinnedRevision(
 	const organizationId = requireOrgId(context);
 	const db = queryDb(context);
 	if (resourceType === "output") {
-		const revision = await getOsOutputRevision(db, {
+		const revision = await readFullOutputRevision(db, {
 			organizationId,
 			revisionId,
 		});
@@ -277,7 +277,7 @@ export async function requireShareableOutputRevision(
 	});
 	const selectedRevisionId = revisionId ?? output?.currentRevisionId;
 	const revision = selectedRevisionId
-		? await getOsOutputRevision(queryDb(context), {
+		? await readFullOutputRevision(queryDb(context), {
 				organizationId,
 				revisionId: selectedRevisionId,
 			})
@@ -303,7 +303,7 @@ export async function requireShareableOutputRevision(
 	}
 	await requireUnlatchedAuthoringRun(context, outputId, revision.id);
 	for (const source of parsed.data.sources) {
-		const resource = await getOsWorkspaceResource(queryDb(context), {
+		const resource = await getOsWorkspaceResourceCopy(queryDb(context), {
 			organizationId,
 			workspaceId: source.workspaceId,
 			resourceId: source.workspaceResourceId,

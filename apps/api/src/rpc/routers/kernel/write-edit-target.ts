@@ -3,7 +3,7 @@ import {
 	getOsOutput,
 	listOsOutputs,
 } from "../../../services/workspace-output-storage-reads";
-import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../../services/workspace-output-revisions";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,
@@ -78,7 +78,7 @@ export async function readEditTargetOutput(input: {
 			if (workspace && !isOsWorkspaceVisibleTo(workspace, input.viewer))
 				continue;
 		}
-		const revision = await getOsOutputRevision(input.db, {
+		const revision = await readFullOutputRevision(input.db, {
 			organizationId: input.organizationId,
 			revisionId: output.currentRevisionId,
 		}).catch(() => undefined);

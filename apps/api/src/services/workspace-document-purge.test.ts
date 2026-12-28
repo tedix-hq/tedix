@@ -9,7 +9,7 @@ import {
 import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
-import { createOsOutput } from "./workspace-output-storage-writes";
+import { createOutputRow } from "./workspace-output-storage-writes";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
 import { deleteOrganizationWorkspaceDocuments } from "./deletion-inventory";
 import { purgeArchivedOsItems } from "./os-archived-purge";
@@ -59,7 +59,7 @@ async function fixture() {
 			createdById: "user-1",
 		});
 		const scope = { organizationId, workspaceId: id };
-		await createOsOutput(
+		await createOutputRow(
 			db,
 			scope,
 			{

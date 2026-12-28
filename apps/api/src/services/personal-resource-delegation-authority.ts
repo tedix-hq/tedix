@@ -4,7 +4,7 @@ import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
@@ -101,7 +101,7 @@ export type PersonalDelegationLapse =
  */
 export async function personalDelegationLapse(
 	row: PersonalResourceDelegationRow,
-	resource: Awaited<ReturnType<typeof getOsWorkspaceResource>>,
+	resource: Awaited<ReturnType<typeof getOsWorkspaceResourceCopy>>,
 	account: Awaited<ReturnType<typeof getConnectionInstance>> | null,
 ): Promise<PersonalDelegationLapse | null> {
 	if (
@@ -155,7 +155,7 @@ export async function validateLivePersonalDelegation(
 				organizationId,
 				workspaceId: row.workspaceId,
 			}),
-			getOsWorkspaceResource(context.db, {
+			getOsWorkspaceResourceCopy(context.db, {
 				organizationId,
 				workspaceId: row.workspaceId,
 				resourceId: row.resourceId,

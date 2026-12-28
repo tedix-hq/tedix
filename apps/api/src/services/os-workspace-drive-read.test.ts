@@ -31,7 +31,7 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: async () => ({ status: "active" }),
 }));
 vi.mock("./workspace-resource-storage", () => ({
-	getOsWorkspaceResource: chat.resource,
+	queryWorkspaceResource: chat.resource,
 }));
 
 const context = { env: {} } as BaseContext;
@@ -231,14 +231,11 @@ describe("Workspace chat Drive", () => {
 				status: "read",
 				result: { data: btoa("o wo"), nextByteOffset: 8 },
 			});
-			expect(chat.resource).toHaveBeenCalledWith(
-				{},
-				{
-					organizationId: request.organizationId,
-					workspaceId,
-					resourceId: resource.id,
-				},
-			);
+			expect(chat.resource).toHaveBeenCalledWith({}, "get", {
+				organizationId: request.organizationId,
+				workspaceId,
+				resourceId: resource.id,
+			});
 			expect(chat.token).toHaveBeenCalledWith(
 				expect.objectContaining({ authType: "service-binding" }),
 				{ userId: "sender" },

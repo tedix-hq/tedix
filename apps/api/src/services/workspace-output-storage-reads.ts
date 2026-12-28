@@ -23,7 +23,7 @@ import {
 } from "./workspace-output-storage-runtime";
 
 /** The caller already checked workspace access; read its current file in one RPC. */
-export async function getOsOutputWithCurrentRevision(
+export async function readCurrentOutputRow(
 	db: DbQueryClient,
 	params: OsWorkspaceScopeParams & { outputId: string },
 ) {
@@ -121,56 +121,41 @@ export async function listOsOutputs(
 	return rows;
 }
 
-/**
- * A caller that already holds the output passes its `workspaceId`. The
- * revision index is filled by the feed publish, which a save no longer waits
- * for, so a save straight after another would miss it.
- */
-export async function getOsOutputRevision(
-	...args: [
-		db: DbQueryClient,
-		params: TenantScope & { revisionId: string; workspaceId?: string },
-	]
-) {
-	const store = getWorkspaceOutputRuntime();
-	const { organizationId, revisionId, workspaceId } = args[1];
-	const scope = workspaceId
-		? { organizationId, workspaceId }
-		: await getWorkspaceOutputIndexRevision(args[0], args[1]);
-	const row = scope
-		? await store.outputQuery(
-				{
-					organizationId: scope.organizationId,
-					workspaceId: scope.workspaceId,
-				},
-				{ op: "revision", revisionId },
-			)
-		: undefined;
-	if (row)
-		await markRowsRead(args[0], organizationId, "output", [row.outputId]);
-	return row;
-}
+/** One saved revision, by its id or by its number within a file. */
+export type OutputRevisionSelector =
+	| (TenantScope & { revisionId: string })
+	| (OutputScope & { revision: number });
 
-export async function getOsOutputRevisionByNumber(
-	...args: [db: DbQueryClient, params: OutputScope & { revision: number }]
+/**
+ * Finds the revision's workspace and reads its row there; the body stays in
+ * R2. A caller that already holds the output passes its `workspaceId` with the
+ * `revisionId`: the revision index is filled by the feed publish, which a save
+ * no longer waits for, so a save straight after another would miss it.
+ */
+export async function readOutputRevisionRow(
+	db: DbQueryClient,
+	params: OutputRevisionSelector,
 ) {
 	const store = getWorkspaceOutputRuntime();
-	const scope = await readWorkspaceOutputLocation(
-		args[0],
-		args[1].organizationId,
-		args[1].outputId,
+	const { organizationId } = params;
+	const byId = "revisionId" in params;
+	const scope = byId
+		? params.workspaceId
+			? { organizationId, workspaceId: params.workspaceId }
+			: await getWorkspaceOutputIndexRevision(db, params)
+		: await readWorkspaceOutputLocation(db, organizationId, params.outputId);
+	if (!scope) return undefined;
+	const row = await store.outputQuery(
+		{ organizationId: scope.organizationId, workspaceId: scope.workspaceId },
+		byId
+			? { op: "revision", revisionId: params.revisionId }
+			: {
+					op: "revisionByNumber",
+					outputId: params.outputId,
+					revision: params.revision,
+				},
 	);
-	const row = scope
-		? await store.outputQuery(scope, {
-				op: "revisionByNumber",
-				outputId: args[1].outputId,
-				revision: args[1].revision,
-			})
-		: undefined;
-	if (row)
-		await markRowsRead(args[0], args[1].organizationId, "output", [
-			args[1].outputId,
-		]);
+	if (row) await markRowsRead(db, organizationId, "output", [row.outputId]);
 	return row;
 }
 
@@ -206,24 +191,4 @@ export async function listOsOutputFolders(
 	...args: [db: DbQueryClient, params: OsWorkspaceScopeParams]
 ) {
 	return getWorkspaceOutputRuntime().outputQuery(args[1], { op: "folders" });
-}
-
-export async function getActiveSheetByTitle(
-	...args: [
-		db: DbQueryClient,
-		params: OsWorkspaceScopeParams & { title: string },
-	]
-) {
-	const row = await getWorkspaceOutputRuntime().outputQuery(
-		{
-			organizationId: args[1].organizationId,
-			workspaceId: args[1].workspaceId,
-		},
-		{ op: "activeSheet", title: args[1].title },
-	);
-	if (row)
-		await markRowsRead(args[0], args[1].organizationId, "output", [
-			row.output.id,
-		]);
-	return row;
 }

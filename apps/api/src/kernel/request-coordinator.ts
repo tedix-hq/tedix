@@ -21,7 +21,7 @@ export interface KernelAcceptanceReader {
 	/** Confirms source reply delivery only, never correctness or an outside action. */
 	readHomeResponse?(): Promise<{ attemptId: string; receiptRef: string }>;
 	/** Must enforce the source viewer's current workspace ACL. */
-	readOutputRevision(
+	readFullOutputRevision(
 		check: Extract<KernelAcceptanceCheck, { kind: "os_output_revision" }>,
 	): Promise<{ revisionId: string; evidenceRef: string }>;
 	/** Configured trusted target reader; never consumes a child's claimed success. */
@@ -67,7 +67,7 @@ export async function runKernelAcceptanceChecks(
 		const base = { checkerVersion: 1 as const, checkIndex, inputDigest };
 		try {
 			if (check.kind === "os_output_revision") {
-				const result = await reader.readOutputRevision(check);
+				const result = await reader.readFullOutputRevision(check);
 				observations.push({
 					...base,
 					status: result.revisionId === check.revisionId ? "pass" : "fail",

@@ -14,7 +14,7 @@ const check: KernelAcceptanceCheck = {
 	revisionId: "revision-one",
 };
 const reader: KernelAcceptanceReader = {
-	readOutputRevision: async () => ({
+	readFullOutputRevision: async () => ({
 		revisionId: "revision-one",
 		evidenceRef: "os:output-one:revision-one",
 	}),

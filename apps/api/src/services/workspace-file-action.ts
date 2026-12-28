@@ -32,7 +32,7 @@ import {
 	osWorkspaceResourceProcedures,
 	requireResource,
 } from "../rpc/routers/os-workspace-resources";
-import { restoreOsWorkspaceResource } from "./workspace-resource-storage";
+import { queryWorkspaceResource } from "./workspace-resource-storage";
 import {
 	agrees,
 	inverse,
@@ -276,11 +276,15 @@ export async function workspaceFileAction(
 					);
 					break;
 				case "restore": {
-					const row = await restoreOsWorkspaceResource(queryDb(context), {
-						...scope,
-						resourceId: id,
-						now: new Date().toISOString(),
-					});
+					const row = await queryWorkspaceResource(
+						queryDb(context),
+						"restore",
+						{
+							...scope,
+							resourceId: id,
+							now: new Date().toISOString(),
+						},
+					);
 					if (!row)
 						throw createError(
 							ErrorCodes.CONFLICT,

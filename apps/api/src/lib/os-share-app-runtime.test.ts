@@ -4,7 +4,7 @@ import {
 	createWorkspaceTestCore,
 	workspaceTestRequest,
 } from "../../test/workspace-test-core";
-import { createOsOutput } from "../services/workspace-output-revisions";
+import { saveNewOutput } from "../services/workspace-output-revisions";
 import { createRouterClient } from "@orpc/server";
 import { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { DbClient } from "@tedix/db/client";
@@ -99,7 +99,7 @@ async function seedSheet(
 	slot: string,
 ) {
 	const sheetRevisionId = crypto.randomUUID();
-	await createOsOutput(
+	await saveNewOutput(
 		db,
 		{
 			id: outputId,

@@ -30,7 +30,7 @@ vi.mock("./services/workspace-output-storage-reads", () => ({
 }));
 
 vi.mock("./services/workspace-output-revisions", () => ({
-	getOsOutputRevisionByNumber: mocks.revision,
+	readFullOutputRevision: mocks.revision,
 }));
 
 import worker from "./worker-app";

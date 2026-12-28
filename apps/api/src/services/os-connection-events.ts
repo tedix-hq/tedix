@@ -22,7 +22,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/executions";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -59,7 +59,7 @@ async function readSubscriptionTarget(
 	};
 	const [workspace, connection] = await Promise.all([
 		getOsWorkspace(db, scope),
-		getOsWorkspaceResource(db, {
+		getOsWorkspaceResourceCopy(db, {
 			...scope,
 			resourceId: subscription.connectionResourceId,
 		}),

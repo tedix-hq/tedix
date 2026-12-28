@@ -4,7 +4,7 @@ import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveWorkspaceResourceAvailability } from "./os-workspace-resource-availability";
 
@@ -36,7 +36,7 @@ export async function authorizeDerivedOutputSources(
 					return false;
 				continue;
 			}
-			const resource = await getOsWorkspaceResource(context.db, {
+			const resource = await getOsWorkspaceResourceCopy(context.db, {
 				organizationId: input.organizationId,
 				workspaceId: source.workspaceId,
 				resourceId: source.workspaceResourceId,

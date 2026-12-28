@@ -13,16 +13,16 @@ const operations = {
 	restore: resources.restoreOsWorkspaceResource,
 	metadata: resources.updateOsWorkspaceResourceMetadata,
 };
-type ResourceOperation = keyof typeof operations;
-export type ResourceQuery = {
-	[K in ResourceOperation]: {
-		operation: K;
-		params: Parameters<(typeof operations)[K]>[1];
+export type ResourceOperation = keyof typeof operations;
+export type ResourceQuery<K extends ResourceOperation = ResourceOperation> = {
+	[P in K]: {
+		operation: P;
+		params: Parameters<(typeof operations)[P]>[1];
 	};
-}[ResourceOperation];
-export type ResourceQueryResult = Awaited<
-	ReturnType<(typeof operations)[ResourceOperation]>
->;
+}[K];
+export type ResourceQueryResult<
+	K extends ResourceOperation = ResourceOperation,
+> = Awaited<ReturnType<(typeof operations)[K]>>;
 
 export async function executeWorkspaceResourceQuery(
 	db: TenantStoreDb,
@@ -34,24 +34,11 @@ export async function executeWorkspaceResourceQuery(
 		query.params.workspaceId !== scope.workspaceId
 	)
 		throw new Error("Resource is outside this workspace");
-	switch (query.operation) {
-		case "ensure":
-			return resources.ensureOsWorkspaceResource(db, query.params);
-		case "create":
-			return resources.createOsWorkspaceResource(db, query.params);
-		case "get":
-			return resources.getOsWorkspaceResource(db, query.params);
-		case "find":
-			return resources.findOsWorkspaceTenantResource(db, query.params);
-		case "rename":
-			return resources.renameOsWorkspaceResource(db, query.params);
-		case "rebind":
-			return resources.rebindOsWorkspaceResource(db, query.params);
-		case "remove":
-			return resources.removeOsWorkspaceResource(db, query.params);
-		case "restore":
-			return resources.restoreOsWorkspaceResource(db, query.params);
-		case "metadata":
-			return resources.updateOsWorkspaceResourceMetadata(db, query.params);
-	}
+	// `ResourceQuery` pairs each operation with its own params; TypeScript
+	// cannot follow that pairing through an indexed call.
+	const run = operations[query.operation] as (
+		db: TenantStoreDb,
+		params: ResourceQuery["params"],
+	) => Promise<ResourceQueryResult>;
+	return run(db, query.params);
 }

@@ -3,9 +3,9 @@ import { listOsOutputRevisions } from "./workspace-output-storage-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
-	createOsOutput,
-	createOsOutputRevision,
-	getOsOutputRevision,
+	saveNewOutput,
+	saveOutputRevision,
+	readFullOutputRevision,
 } from "./workspace-output-revisions";
 
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
@@ -73,7 +73,7 @@ async function fixture() {
 describe("output body persistence", () => {
 	it("writes R2 before object create/append, hydrates exact bytes and lists only metadata", async () => {
 		const f = await fixture();
-		const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
+		const first = await saveNewOutput(f.db, f.output, f.revision, f.storage);
 		const stored = JSON.stringify(
 			canonicalizeOutputContent(JSON.parse(f.revision.content)),
 		);
@@ -85,7 +85,7 @@ describe("output body persistence", () => {
 				blocks: [{ type: "paragraph", text: "Grüße 🌍" }],
 			}),
 		);
-		const next = await createOsOutputRevision(
+		const next = await saveOutputRevision(
 			f.db,
 			{ ...f.revision, id: "rev-2", content, expectedRevision: 1 },
 			f.storage,
@@ -112,7 +112,7 @@ describe("output body persistence", () => {
 			.run();
 		expect(
 			(
-				await getOsOutputRevision(
+				await readFullOutputRevision(
 					f.db,
 					{ organizationId: "org-1", revisionId: "rev-2" },
 					f.storage,
@@ -120,7 +120,7 @@ describe("output body persistence", () => {
 			)?.content,
 		).toBe(content);
 		expect(
-			await getOsOutputRevision(
+			await readFullOutputRevision(
 				f.db,
 				{ organizationId: "org-2", revisionId: "rev-2" },
 				f.storage,
@@ -130,17 +130,17 @@ describe("output body persistence", () => {
 
 	it("keeps revision ids and digests on no-op saves and leaves CAS conflicts uncommitted", async () => {
 		const f = await fixture();
-		const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
+		const first = await saveNewOutput(f.db, f.output, f.revision, f.storage);
 		const noticesBefore = notices.notifyOutputRevision.mock.calls.length;
 		await expect(
-			createOsOutputRevision(
+			saveOutputRevision(
 				f.db,
 				{ ...f.revision, id: "stale-unchanged", expectedRevision: 99 },
 				f.storage,
 				first.revision,
 			),
 		).resolves.toEqual({ ok: false, reason: "revision_conflict" });
-		const same = await createOsOutputRevision(
+		const same = await saveOutputRevision(
 			f.db,
 			{ ...f.revision, id: "unused", expectedRevision: 1 },
 			f.storage,
@@ -155,7 +155,7 @@ describe("output body persistence", () => {
 				contentSha256: first.revision.contentSha256,
 			},
 		});
-		const conflict = await createOsOutputRevision(
+		const conflict = await saveOutputRevision(
 			f.db,
 			{
 				...f.revision,
@@ -182,14 +182,14 @@ describe("output body persistence", () => {
 			},
 		};
 		await expect(
-			createOsOutput(f.db, f.output, f.revision, failed),
+			saveNewOutput(f.db, f.output, f.revision, failed),
 		).rejects.toThrow("R2 unavailable");
 		expect(
 			f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
 		).toBe(0);
-		await createOsOutput(f.db, f.output, f.revision, f.storage);
+		await saveNewOutput(f.db, f.output, f.revision, f.storage);
 		await expect(
-			createOsOutputRevision(
+			saveOutputRevision(
 				f.db,
 				{ ...f.revision, id: "rev-2", content: "changed" },
 				failed,

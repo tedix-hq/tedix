@@ -67,7 +67,7 @@ async function fixture() {
 		row = await applyKernelRequestEvent(db, row, event, policy, now());
 	}
 	const reader: KernelAcceptanceReader = {
-		readOutputRevision: vi.fn(async () => ({
+		readFullOutputRevision: vi.fn(async () => ({
 			revisionId: "revision-one",
 			evidenceRef: "output:one",
 		})),
@@ -114,12 +114,12 @@ describe("durable request driver", () => {
 			pending!.intentId,
 			pending!.intentId,
 		]);
-		expect(reader.readOutputRevision).toHaveBeenCalledTimes(1);
+		expect(reader.readFullOutputRevision).toHaveBeenCalledTimes(1);
 	});
 	it("keeps failed or unknown checks owned and due without success reports", async () => {
 		for (const wrong of [false, true]) {
 			const { drive, source, reader } = await fixture();
-			reader.readOutputRevision = async () => {
+			reader.readFullOutputRevision = async () => {
 				if (!wrong) throw new Error("unavailable");
 				return { revisionId: "wrong", evidenceRef: "output:wrong" };
 			};
@@ -138,7 +138,7 @@ describe("durable request driver", () => {
 			outcome: "succeeded",
 		});
 		expect((await drive())?.snapshot.state).toBe("running");
-		expect(reader.readOutputRevision).not.toHaveBeenCalled();
+		expect(reader.readFullOutputRevision).not.toHaveBeenCalled();
 	});
 });
 

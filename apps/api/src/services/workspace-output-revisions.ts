@@ -1,5 +1,8 @@
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { mergeOsCollaborationProposal as mergeProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
+import type { OsWorkspaceScopeParams } from "@tedix/db/queries/os-workspaces/workspaces";
+import { markRowsRead } from "@tedix/db/queries/read-marks";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import { env } from "cloudflare:workers";
@@ -15,27 +18,28 @@ import {
 	type OutputStorageBucket,
 } from "./workspace-output-revision-bodies";
 import * as outputs from "./workspace-output-storage-reads";
+import { getWorkspaceOutputRuntime } from "./workspace-output-storage-runtime";
 import * as writes from "./workspace-output-storage-writes";
 
 /** The body as stored: a sheet stays a chunk manifest until it is hydrated. */
 export async function readStoredOutputRevision(
-	db: Parameters<typeof outputs.getOsOutputRevision>[0],
-	params: Parameters<typeof outputs.getOsOutputRevision>[1],
+	db: DbQueryClient,
+	params: outputs.OutputRevisionSelector,
 	bucket?: OutputBodyBucket,
 	lap?: (stage: string) => void,
 ) {
-	const row = await outputs.getOsOutputRevision(db, params);
+	const row = await outputs.readOutputRevisionRow(db, params);
 	lap?.("baseLookupMs");
 	if (!row) return undefined;
 	return readOutputRevisionStorage(row, bucket);
 }
 
 export async function getOsOutputWithCurrentRevision(
-	db: Parameters<typeof outputs.getOsOutputWithCurrentRevision>[0],
-	params: Parameters<typeof outputs.getOsOutputWithCurrentRevision>[1],
+	db: Parameters<typeof outputs.readCurrentOutputRow>[0],
+	params: Parameters<typeof outputs.readCurrentOutputRow>[1],
 	bucket?: OutputBodyBucket,
 ) {
-	const result = await outputs.getOsOutputWithCurrentRevision(db, params);
+	const result = await outputs.readCurrentOutputRow(db, params);
 	if (!result) return undefined;
 	return {
 		output: result.output,
@@ -43,44 +47,40 @@ export async function getOsOutputWithCurrentRevision(
 	};
 }
 
-export async function getOsOutputRevision(
-	db: Parameters<typeof outputs.getOsOutputRevision>[0],
-	params: Parameters<typeof outputs.getOsOutputRevision>[1],
+/** The revision with its whole body, a sheet included. */
+export async function readFullOutputRevision(
+	db: DbQueryClient,
+	params: outputs.OutputRevisionSelector,
 	bucket?: OutputBodyBucket,
 	lap?: (stage: string) => void,
 ) {
-	const row = await outputs.getOsOutputRevision(db, params);
+	const row = await outputs.readOutputRevisionRow(db, params);
 	lap?.("baseLookupMs");
 	return row ? hydrateOutputRevision(row, bucket, lap) : undefined;
 }
 
-export async function getOsOutputRevisionByNumber(
-	db: Parameters<typeof outputs.getOsOutputRevisionByNumber>[0],
-	params: Parameters<typeof outputs.getOsOutputRevisionByNumber>[1],
+export async function readActiveSheet(
+	db: DbQueryClient,
+	params: OsWorkspaceScopeParams & { title: string },
 	bucket?: OutputBodyBucket,
 ) {
-	const row = await outputs.getOsOutputRevisionByNumber(db, params);
-	return row ? hydrateOutputRevision(row, bucket) : undefined;
+	const row = await getWorkspaceOutputRuntime().outputQuery(
+		{ organizationId: params.organizationId, workspaceId: params.workspaceId },
+		{ op: "activeSheet", title: params.title },
+	);
+	if (!row) return undefined;
+	await markRowsRead(db, params.organizationId, "output", [row.output.id]);
+	return {
+		...row,
+		revision: await hydrateOutputRevision(row.revision, bucket),
+	};
 }
 
-export async function getActiveSheetByTitle(
-	db: Parameters<typeof outputs.getActiveSheetByTitle>[0],
-	params: Parameters<typeof outputs.getActiveSheetByTitle>[1],
-	bucket?: OutputBodyBucket,
-) {
-	const row = await outputs.getActiveSheetByTitle(db, params);
-	return row
-		? {
-				...row,
-				revision: await hydrateOutputRevision(row.revision, bucket),
-			}
-		: undefined;
-}
-
-export async function createOsOutput(
-	db: Parameters<typeof writes.createOsOutput>[0],
-	output: Parameters<typeof writes.createOsOutput>[2],
-	revision: Parameters<typeof writes.createOsOutput>[3],
+/** Stores the body in R2, then commits the file and its first revision. */
+export async function saveNewOutput(
+	db: Parameters<typeof writes.createOutputRow>[0],
+	output: Parameters<typeof writes.createOutputRow>[2],
+	revision: Parameters<typeof writes.createOutputRow>[3],
 	bucket: OutputStorageBucket = env.R2_BUCKET,
 ) {
 	if (
@@ -92,7 +92,7 @@ export async function createOsOutput(
 		bucket,
 		revision,
 	);
-	const created = await writes.createOsOutput(
+	const created = await writes.createOutputRow(
 		db,
 		{
 			organizationId: output.organizationId,
@@ -110,12 +110,13 @@ export async function createOsOutput(
 	return { ...created, revision: { ...created.revision, content } };
 }
 
-export async function createOsOutputRevision(
-	db: Parameters<typeof writes.createOsOutputRevision>[0],
+/** Stores the body in R2, commits the revision and tells open windows. */
+export async function saveOutputRevision(
+	db: Parameters<typeof writes.createOutputRevisionRow>[0],
 	{
 		liveSeq,
 		...params
-	}: Parameters<typeof writes.createOsOutputRevision>[1] & {
+	}: Parameters<typeof writes.createOutputRevisionRow>[1] & {
 		/** The live room state this revision holds, for the room's notice. */
 		liveSeq?: number;
 	},
@@ -135,7 +136,7 @@ export async function createOsOutputRevision(
 	timing?.lap("storeBodyMs");
 	// The workspace publishes the save to its feed once, and decides itself
 	// whether it continues a burst of auto-saves.
-	const result = await writes.createOsOutputRevision(
+	const result = await writes.createOutputRevisionRow(
 		db,
 		{ ...params, ...body, content: INLINE_BODY_OFFLOADED },
 		excerptFromValue(parsedContent),

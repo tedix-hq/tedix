@@ -3,7 +3,7 @@ import {
 	createWorkspaceTestCore,
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
-import { createOsOutput } from "../../services/workspace-output-revisions";
+import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -68,7 +68,7 @@ async function fixture() {
 			createdById: "human-acme",
 		})),
 	);
-	await createOsOutput(
+	await saveNewOutput(
 		db,
 		{
 			id: "output-acme",

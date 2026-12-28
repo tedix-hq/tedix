@@ -65,7 +65,7 @@ export async function storeRevisionBody(
 			outputId: revision.outputId,
 		});
 		if (output?.currentRevisionId)
-			previous = await outputs.getOsOutputRevision(db, {
+			previous = await outputs.readOutputRevisionRow(db, {
 				organizationId: revision.organizationId,
 				workspaceId: output.workspaceId ?? undefined,
 				revisionId: output.currentRevisionId,

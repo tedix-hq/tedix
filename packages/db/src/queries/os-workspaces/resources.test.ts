@@ -1,26 +1,66 @@
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
+import { tableDdl } from "../../test/schema-ddl";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	createOsWorkspaceResource,
 	findOsWorkspaceTenantResource,
 	getOsWorkspaceResource,
-	listOsWorkspaceIdsLinkingSkill,
-	listOsWorkspaceResources,
-	listOsWorkspaceUserProviderIdsInSlots,
-	removeOsWorkspaceResource,
+	listWorkspaceResourceSummaries,
 	rebindOsWorkspaceResource,
+	removeOsWorkspaceResource,
 	renameOsWorkspaceResource,
 	restoreOsWorkspaceResource,
 	updateOsWorkspaceResourceMetadata,
+} from "../durable-sqlite/workspace-resources";
+import { createTenantStoreDb } from "../durable-sqlite/tenant-store";
+import {
+	getOsWorkspaceResourceCopy,
+	listOsWorkspaceIdsLinkingSkill,
+	listOsWorkspaceResources,
+	listOsWorkspaceUserProviderIdsInSlots,
 } from "./resources";
-import { osWorkspaces, workspaceOutputIndex } from "../../schema-pg/core";
+import {
+	osWorkspaceResources,
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "../../schema-pg/core";
+import { tenantOsWorkspaceResources } from "../../tenant-store/outputs-schema";
 
 const scope = { organizationId: "org-1", workspaceId: "ws-1" };
 const otherTenant = { ...scope, organizationId: "org-2" };
 const otherWorkspace = { ...scope, workspaceId: "ws-2" };
 const creator = { createdByKind: "user", createdById: "u-1" } as const;
 const createdAt = "2026-08-20T00:00:00.000Z";
+const RESOURCE = {
+	...scope,
+	...creator,
+	id: "resource-1",
+	providerId: "github",
+	connectionScope: "tenant" as const,
+	requiredScopes: '["contents:read"]',
+	resourceType: "repository",
+	providerResourceId: "example/product",
+	name: "Product repository",
+	createdAt,
+	updatedAt: createdAt,
+};
 
+/** The workspace's own store, where every resource write runs. */
+async function seedStore() {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	// The rule against linking one provider object twice is an expression index.
+	sqlite.exec(
+		tableDdl(tenantOsWorkspaceResources, { expressionIndexes: true }).join(";"),
+	);
+	const db = createTenantStoreDb(createDurableSqliteFixture(sqlite));
+	const resource = await createOsWorkspaceResource(db, RESOURCE);
+	return { db, resource, identity: { ...scope, resourceId: resource.id } };
+}
+
+/** The shared copy that list screens read. */
 async function seed() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
@@ -41,26 +81,16 @@ async function seed() {
 			name: "Other",
 		},
 	]);
-	const resource = await createOsWorkspaceResource(db, {
-		...scope,
-		...creator,
-		id: "resource-1",
-		providerId: "github",
-		connectionScope: "tenant",
-		requiredScopes: '["contents:read"]',
-		resourceType: "repository",
-		providerResourceId: "example/product",
-		name: "Product repository",
-		createdAt,
-		updatedAt: createdAt,
-	});
-	const identity = { ...scope, resourceId: resource.id };
-	return { db, resource, identity };
+	const add = (row: typeof osWorkspaceResources.$inferInsert) =>
+		db.insert(osWorkspaceResources).values(row);
+	await add(RESOURCE);
+	const identity = { ...scope, resourceId: RESOURCE.id };
+	return { db, add, resource: RESOURCE, identity };
 }
 
 describe("OS Workspace resources", () => {
 	it("enforces unique slots on create and update, preserves omitted slots and clears explicit null", async () => {
-		const { db, resource, identity } = await seed();
+		const { db, resource, identity } = await seedStore();
 		const slotted = await createOsWorkspaceResource(db, {
 			...resource,
 			id: "slotted",
@@ -119,7 +149,7 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("updates metadata only within the tenant and Workspace at the observed revision", async () => {
-		const { db, resource, identity } = await seed();
+		const { db, resource, identity } = await seedStore();
 		const params = {
 			...identity,
 			expectedUpdatedAt: resource.updatedAt,
@@ -147,13 +177,13 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("scopes reads and finds an exact slot before applying the list limit", async () => {
-		const { db, resource, identity } = await seed();
+		const { db, add, resource, identity } = await seed();
 		expect(
-			await getOsWorkspaceResource(db, { ...identity, ...otherTenant }),
+			await getOsWorkspaceResourceCopy(db, { ...identity, ...otherTenant }),
 		).toBeUndefined();
 		expect(await listOsWorkspaceResources(db, otherTenant)).toEqual([]);
 		expect(await listOsWorkspaceResources(db, otherWorkspace)).toEqual([]);
-		await createOsWorkspaceResource(db, {
+		await add({
 			...resource,
 			id: "planning-resource",
 			name: "Team planning",
@@ -170,7 +200,7 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("isolates provider objects by account and rejects a colliding tenant rebind", async () => {
-		const { db, resource } = await seed();
+		const { db, resource } = await seedStore();
 		await expect(
 			createOsWorkspaceResource(db, { ...resource, id: "tenant-duplicate" }),
 		).rejects.toThrow();
@@ -205,7 +235,7 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("rebinds only an active exact resource with a matching revision", async () => {
-		const { db, resource, identity } = await seed();
+		const { db, resource, identity } = await seedStore();
 		const requiredScopes = '["drive.readonly"]';
 		const params = {
 			...identity,
@@ -267,7 +297,7 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("removes and restores a tenant resource without losing its provider identity", async () => {
-		const { db, resource, identity } = await seed();
+		const { db, resource, identity } = await seedStore();
 		const find = {
 			...scope,
 			providerId: resource.providerId,
@@ -293,9 +323,7 @@ describe("OS Workspace resources", () => {
 			}),
 		).toBeUndefined();
 		await removeOsWorkspaceResource(db, removal);
-		expect(
-			await listOsWorkspaceResources(db, { ...scope, status: "active" }),
-		).toEqual([]);
+		expect(listWorkspaceResourceSummaries(db, scope)).toEqual([]);
 		expect(await findOsWorkspaceTenantResource(db, find)).toMatchObject({
 			id: resource.id,
 			status: "removed",
@@ -315,7 +343,7 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("hides Tedix file and output references whose Output is archived or gone, on request", async () => {
-		const { db, resource } = await seed();
+		const { db, add, resource } = await seed();
 		// Each file's current status comes from the workspace feed's index.
 		const output = (id: string, status: "active" | "archived") =>
 			db.insert(workspaceOutputIndex).values({
@@ -341,7 +369,7 @@ describe("OS Workspace resources", () => {
 		await output("output-archived", "archived");
 		await output("output-active", "active");
 		const tedix = (id: string, resourceType: "file" | "output") =>
-			createOsWorkspaceResource(db, {
+			add({
 				...resource,
 				id,
 				providerId: "tedix",
@@ -371,7 +399,7 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("lists the workspaces an active skill link points at", async () => {
-		const { db, resource } = await seed();
+		const { db, add, resource } = await seed();
 		const link = {
 			...resource,
 			providerId: "tedix",
@@ -379,12 +407,12 @@ describe("OS Workspace resources", () => {
 			resourceType: "skill",
 			name: "Inbox cards",
 		};
-		await createOsWorkspaceResource(db, {
+		await add({
 			...link,
 			id: "link-1",
 			providerResourceId: "skill-1",
 		});
-		await createOsWorkspaceResource(db, {
+		await add({
 			...link,
 			id: "link-removed",
 			providerResourceId: "skill-2",
@@ -398,9 +426,9 @@ describe("OS Workspace resources", () => {
 	});
 
 	it("finds user-scoped slot providers past the first 200 resources", async () => {
-		const { db, resource } = await seed();
+		const { db, add, resource } = await seed();
 		for (let index = 0; index < 200; index += 1) {
-			await createOsWorkspaceResource(db, {
+			await add({
 				...resource,
 				id: `filler-${index}`,
 				providerResourceId: `example/filler-${index}`,
@@ -408,7 +436,7 @@ describe("OS Workspace resources", () => {
 			});
 		}
 		const user = { ...resource, connectionScope: "user" as const };
-		await createOsWorkspaceResource(db, {
+		await add({
 			...user,
 			id: "granted",
 			providerId: "gmail",
@@ -416,7 +444,7 @@ describe("OS Workspace resources", () => {
 			name: "Z inbox",
 			slot: "mail",
 		});
-		await createOsWorkspaceResource(db, {
+		await add({
 			...user,
 			id: "removed",
 			providerId: "notion",
@@ -424,14 +452,14 @@ describe("OS Workspace resources", () => {
 			slot: "notes",
 			status: "removed",
 		});
-		await createOsWorkspaceResource(db, {
+		await add({
 			...resource,
 			id: "tenant",
 			providerId: "slack",
 			providerResourceId: "channel",
 			slot: "chat",
 		});
-		await createOsWorkspaceResource(db, {
+		await add({
 			...user,
 			id: "ungranted",
 			providerId: "linear",

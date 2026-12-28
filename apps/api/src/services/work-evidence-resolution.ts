@@ -5,10 +5,7 @@ import {
 	getArtifactReleaseReviewHead,
 } from "@tedix/db/queries/artifact-policy/releases";
 import { getOsOutput } from "./workspace-output-storage-reads";
-import {
-	getOsOutputRevision,
-	getOsOutputRevisionByNumber,
-} from "./workspace-output-revisions";
+import { readFullOutputRevision } from "./workspace-output-revisions";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,
@@ -410,11 +407,11 @@ async function resolveOutput(
 		outputId: input.outputId,
 	});
 	const revision = input.revisionId
-		? await getOsOutputRevision(context.db, {
+		? await readFullOutputRevision(context.db, {
 				organizationId: context.organizationId!,
 				revisionId: input.revisionId,
 			})
-		: await getOsOutputRevisionByNumber(context.db, {
+		: await readFullOutputRevision(context.db, {
 				organizationId: context.organizationId!,
 				outputId: input.outputId,
 				revision: input.revisionNumber!,

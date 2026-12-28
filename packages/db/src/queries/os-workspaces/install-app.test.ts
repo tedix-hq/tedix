@@ -1,13 +1,11 @@
 import { eq } from "drizzle-orm";
 import { createOsBlueprintRevision } from "./blueprints";
-import { createOsGadgetRevision } from "./gadget-revisions";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	installWorkspaceApp,
 	publishWorkspaceAppTemplate,
 	findWorkspaceOutputEditor,
-	linkWorkspaceOutputEditor,
 	type InstallWorkspaceAppParams,
 } from "./install-app";
 import {
@@ -198,54 +196,6 @@ describe("workspace app installation", () => {
 			reason: "revision_conflict",
 		});
 		expect(await currentTemplate(db)).toBe("custom-after-hidden-history");
-	});
-	it("links an output editor only from the current revision of an active gadget in the expected slot", async () => {
-		const { db, params } = await fixture();
-		await installWorkspaceApp(db, params);
-		const link = {
-			organizationId: "org",
-			workspaceId: "workspace",
-			resourceId: "resource",
-			outputId: "output",
-			expectedSlot: "document",
-			expectedGadgetRevisionId: "next-revision",
-			gadgetId: "app",
-			kind: "document",
-			now: new Date().toISOString(),
-		};
-		expect(
-			(
-				await createOsGadgetRevision(db, {
-					id: "next-revision",
-					organizationId: "org",
-					gadgetId: "app",
-					manifest: "{}",
-					createdByKind: "user",
-					createdById: "user",
-					expectedRevision: 1,
-				})
-			).ok,
-		).toBe(true);
-		expect(
-			await linkWorkspaceOutputEditor(db, {
-				...link,
-				expectedGadgetRevisionId: "revision",
-			}),
-		).toBeUndefined();
-		expect(
-			await linkWorkspaceOutputEditor(db, { ...link, expectedSlot: "renamed" }),
-		).toBeUndefined();
-		expect((await db.select().from(osWorkspaceResources))[0]?.metadata).toBe(
-			"{}",
-		);
-		expect(await linkWorkspaceOutputEditor(db, link)).toEqual({
-			id: "resource",
-		});
-		await db
-			.update(osGadgets)
-			.set({ status: "archived" })
-			.where(eq(osGadgets.id, "app"));
-		expect(await linkWorkspaceOutputEditor(db, link)).toBeUndefined();
 	});
 	it("installs the template, code and capability atomically, retries by stable identity, and finds the editor only in its tenant and slot", async () => {
 		const { db, params } = await fixture();

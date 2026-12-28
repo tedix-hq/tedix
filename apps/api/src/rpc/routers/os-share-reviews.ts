@@ -19,7 +19,7 @@ import {
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { touchOsShareSession } from "@tedix/db/queries/os-share-guests";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getOsOutputRevision } from "../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import type {
 	OsReviewBatchRow,
 	OsReviewFeedbackRow,
@@ -144,7 +144,7 @@ const create = author.reviews.create.handler(async ({ context, input }) => {
 		);
 	const output = await requireOutput(context, input.sourceOutputId);
 	if (output.workspaceId !== state.gadget.workspaceId) unavailable();
-	const revision = await getOsOutputRevision(state.db, {
+	const revision = await readFullOutputRevision(state.db, {
 		organizationId: state.organizationId,
 		revisionId: input.sourceRevisionId,
 	});

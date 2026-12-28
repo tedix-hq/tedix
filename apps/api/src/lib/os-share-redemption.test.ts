@@ -23,8 +23,8 @@ import { listOsShareEmailOpens } from "@tedix/db/queries/os-share-guests";
 import { createOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
-	createOsOutput,
-	createOsOutputRevision,
+	saveNewOutput,
+	saveOutputRevision,
 } from "../services/workspace-output-revisions";
 import { type NewOsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -106,7 +106,7 @@ async function seedOutput(
 	db: DbQueryClient,
 	accessEnvelope: string | null = JSON.stringify({ version: 1, sources: [] }),
 ) {
-	await createOsOutput(
+	await saveNewOutput(
 		db,
 		{
 			...accountability,
@@ -464,7 +464,7 @@ describe("handleOsShareRedemption", () => {
 		const opened = (await (
 			await handleOsShareRedemption(db, token)
 		).json()) as { sessionToken: string };
-		await createOsOutputRevision(db, {
+		await saveOutputRevision(db, {
 			id: "rev-protected",
 			organizationId: "org-1",
 			outputId: "out-1",

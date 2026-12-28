@@ -4,7 +4,7 @@ import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
 import { getOsOutput } from "../../../services/workspace-output-storage-reads";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../../services/workspace-output-revisions";
 import { readSavedToday } from "./today-context";
 
 vi.mock("../../../services/work-apps", () => ({
@@ -14,7 +14,7 @@ vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: vi.fn(),
 }));
 vi.mock("../../../services/workspace-output-revisions", () => ({
-	getOsOutputRevision: vi.fn(),
+	readFullOutputRevision: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: vi.fn(),
@@ -86,7 +86,7 @@ beforeEach(() => {
 		visibility: "org",
 		status: "active",
 	} as never);
-	vi.mocked(getOsOutputRevision).mockResolvedValue({
+	vi.mocked(readFullOutputRevision).mockResolvedValue({
 		outputId,
 		content: JSON.stringify(content),
 		accessEnvelope: '{"version":1,"sources":[]}',
@@ -122,10 +122,10 @@ it("excludes private workspaces even when the Feed refers to one", async () => {
 	expect(
 		await readSavedToday(db, "fictional-org", "fictional-person"),
 	).toBeNull();
-	expect(getOsOutputRevision).not.toHaveBeenCalled();
+	expect(readFullOutputRevision).not.toHaveBeenCalled();
 });
 it("does not inject content carrying derived resource restrictions", async () => {
-	vi.mocked(getOsOutputRevision).mockResolvedValue({
+	vi.mocked(readFullOutputRevision).mockResolvedValue({
 		outputId,
 		content: JSON.stringify(content),
 		accessEnvelope: '{"version":1,"sources":[{}]}',

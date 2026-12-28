@@ -4,14 +4,14 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
-import { getOsOutputRevision } from "../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { listWorkspaceOutputIndexRevisionAccess } from "@tedix/db/queries/workspace-feed/read";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
-import { getOsOutputRevision as getStoredOutputRevision } from "../../services/workspace-output-storage-reads";
+import { readOutputRevisionRow } from "../../services/workspace-output-storage-reads";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
@@ -166,7 +166,7 @@ export async function filterReadableListedOutputs(
 				projected?.outputId === row.id &&
 				workspaceIdOfFeedScope(projected.workspaceId) === workspaceId
 					? projected
-					: await getStoredOutputRevision(db, {
+					: await readOutputRevisionRow(db, {
 							organizationId,
 							workspaceId,
 							revisionId: currentRevisionId,
@@ -218,7 +218,7 @@ export async function readVisibleOutputRevision(
 			return mapOsOutputRevisionRow(hydrated);
 		}
 	}
-	const currentRevision = await getOsOutputRevision(queryDb(context), {
+	const currentRevision = await readFullOutputRevision(queryDb(context), {
 		organizationId: output.organizationId,
 		workspaceId: output.workspaceId,
 		revisionId: output.currentRevisionId,

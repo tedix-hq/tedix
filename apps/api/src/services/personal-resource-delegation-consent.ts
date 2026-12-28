@@ -2,7 +2,7 @@ import { SESSION_ACTIVITY_RESOURCE } from "@tedix/api-contract/schemas/agent-ses
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { NewPersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
@@ -31,7 +31,7 @@ export async function preparePersonalResourceDelegation(
 			organizationId: owner.organizationId,
 			workspaceId: input.workspaceId,
 		}),
-		getOsWorkspaceResource(context.db, {
+		getOsWorkspaceResourceCopy(context.db, {
 			organizationId: owner.organizationId,
 			workspaceId: input.workspaceId,
 			resourceId: input.resourceId,

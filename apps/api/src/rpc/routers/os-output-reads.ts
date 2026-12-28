@@ -6,10 +6,7 @@ import {
 	listOsOutputRevisions,
 	listOsOutputs,
 } from "../../services/workspace-output-storage-reads";
-import {
-	getOsOutputRevision,
-	getOsOutputRevisionByNumber,
-} from "../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import {
 	buildOsOutputLibrary,
 	mapOsOutputRevisionRow,
@@ -136,13 +133,13 @@ export const outputsHistory = readOs.outputs.history.handler(
 			outputId: output.id,
 		};
 		const selected = input.revisionId
-			? await getOsOutputRevision(queryDb(context), {
+			? await readFullOutputRevision(queryDb(context), {
 					organizationId: output.organizationId,
 					workspaceId: output.workspaceId ?? undefined,
 					revisionId: input.revisionId,
 				})
 			: input.revision
-				? await getOsOutputRevisionByNumber(queryDb(context), {
+				? await readFullOutputRevision(queryDb(context), {
 						...scope,
 						revision: input.revision,
 					})
@@ -166,7 +163,7 @@ export const outputsHistory = readOs.outputs.history.handler(
 			await import("../../services/factory-card-revisions");
 		const newest =
 			output.kind === "sheet" && !pinned && !input.beforeRevision && rows[0]
-				? await getOsOutputRevision(queryDb(context), {
+				? await readFullOutputRevision(queryDb(context), {
 						organizationId: output.organizationId,
 						revisionId: rows[0].id,
 					})

@@ -57,7 +57,7 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", async (load) => ({
 }));
 vi.mock("@tedix/db/queries/os-workspaces/resources", async (load) => ({
 	...(await load<object>()),
-	getOsWorkspaceResource: mocks.resource,
+	getOsWorkspaceResourceCopy: mocks.resource,
 }));
 vi.mock("@tedix/db/queries/os-workspace-access/roles", async (load) => ({
 	...(await load<object>()),

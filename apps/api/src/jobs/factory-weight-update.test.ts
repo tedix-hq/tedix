@@ -20,10 +20,10 @@ vi.mock("@tedix/db/queries/os-workspaces/work-apps", () => ({
 	listCardSourceApps: vi.fn(),
 }));
 vi.mock("../services/workspace-output-revisions", () => ({
-	getActiveSheetByTitle: vi.fn().mockResolvedValue({
+	readActiveSheet: vi.fn().mockResolvedValue({
 		revision: { content: "{" },
 	}),
-	createOsOutputRevision: vi.fn(),
+	saveOutputRevision: vi.fn(),
 }));
 
 it("saves other factory proposals when a rules sheet contains invalid JSON", async () => {

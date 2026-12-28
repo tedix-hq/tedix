@@ -2,7 +2,7 @@ import { workSourceManifest } from "@tedix/api-contract/assets/work-view-bluepri
 import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
 import { getOsOutput } from "../../../services/workspace-output-storage-reads";
-import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../../services/workspace-output-revisions";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
@@ -40,7 +40,7 @@ export async function readSavedToday(
 	});
 	if (workspace?.visibility !== "org" || workspace.status !== "active")
 		return null;
-	const revision = await getOsOutputRevision(db, {
+	const revision = await readFullOutputRevision(db, {
 		organizationId,
 		revisionId: output.currentRevisionId,
 	});

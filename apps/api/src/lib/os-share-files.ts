@@ -15,7 +15,7 @@ import {
 	getLiveOsShareSession,
 	touchOsShareSession,
 } from "@tedix/db/queries/os-share-guests";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
+import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
@@ -114,7 +114,7 @@ async function resolveShareFile(
 	)
 		return null;
 	const { resourceId } = content.data.file;
-	const resource = await getOsWorkspaceResource(db, {
+	const resource = await getOsWorkspaceResourceCopy(db, {
 		organizationId: link.organizationId,
 		workspaceId,
 		resourceId,

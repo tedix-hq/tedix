@@ -55,16 +55,18 @@ it("does not write the list index when the object rejects the write", async () =
 		},
 	);
 	await expect(
-		storage.createOsWorkspaceResource(f.db, resource),
+		storage.queryWorkspaceResource(f.db, "create", resource),
 	).rejects.toThrow("object unavailable");
 	expect(await f.db.select().from(f.resources)).toHaveLength(0);
 });
 it("does not fall back to an index row missing from its owner", async () => {
 	const f = await fixture(true);
 	await f.db.insert(f.resources).values(resource);
-	expect(await storage.getOsWorkspaceResource(f.db, identity)).toBeUndefined();
 	expect(
-		await storage.findOsWorkspaceTenantResource(f.db, resource),
+		await storage.queryWorkspaceResource(f.db, "get", identity),
+	).toBeUndefined();
+	expect(
+		await storage.queryWorkspaceResource(f.db, "find", resource),
 	).toBeUndefined();
 });
 it("rejects a resource from another workspace at the object boundary", async () => {
@@ -95,7 +97,7 @@ it.each([
 	"preserves editor link guards and links with metadata $metadata",
 	async ({ metadata, preserved }) => {
 		const f = await fixture(true);
-		const row = await storage.createOsWorkspaceResource(f.db, {
+		const row = await storage.queryWorkspaceResource(f.db, "create", {
 			...resource,
 			providerId: "tedix",
 			resourceType: "output",
@@ -123,7 +125,9 @@ it.each([
 		expect(
 			await storage.linkWorkspaceOutputEditor(f.db, params),
 		).toBeUndefined();
-		expect(await storage.getOsWorkspaceResource(f.db, identity)).toEqual(row);
+		expect(await storage.queryWorkspaceResource(f.db, "get", identity)).toEqual(
+			row,
+		);
 		expect(
 			await storage.linkWorkspaceOutputEditor(f.db, {
 				...params,
@@ -138,7 +142,7 @@ it.each([
 			}),
 		).toEqual({ id: row.id });
 		expect(
-			(await storage.getOsWorkspaceResource(f.db, identity))?.metadata,
+			(await storage.queryWorkspaceResource(f.db, "get", identity))?.metadata,
 		).toBe(
 			JSON.stringify({ ...preserved, gadgetId: "editor", kind: "document" }),
 		);
@@ -149,5 +153,12 @@ it.each([
 			.prepare("SELECT metadata FROM os_workspace_resources")
 			.get();
 		expect(local).toEqual(shared);
+		await f.db.update(osGadgets).set({ status: "archived" });
+		expect(
+			await storage.linkWorkspaceOutputEditor(f.db, {
+				...params,
+				expectedGadgetRevisionId: "current",
+			}),
+		).toBeUndefined();
 	},
 );

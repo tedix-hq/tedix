@@ -69,7 +69,8 @@ export function requireWorkspaceOutputScope(scope: {
 	};
 }
 
-export async function createOsOutput(...args: CreateOutputArgs) {
+/** Commits the row of a file whose body is already stored. */
+export async function createOutputRow(...args: CreateOutputArgs) {
 	const [, scope, output, revision, excerpt] = args;
 	const store = getWorkspaceOutputRuntime();
 	const bound = requireWorkspaceOutputScope({
@@ -98,8 +99,8 @@ export async function ensureOsOutput(...args: CreateOutputArgs) {
 		store.outputQuery(bound, { op: "get", outputId: output.id });
 	if (!(await existing())) {
 		try {
-			// createOsOutput already refreshes the projection after its insert.
-			await createOsOutput(...args);
+			// createOutputRow already refreshes the projection after its insert.
+			await createOutputRow(...args);
 			return;
 		} catch (error) {
 			// The object serializes inserts; another confirmation may have won.
@@ -109,7 +110,8 @@ export async function ensureOsOutput(...args: CreateOutputArgs) {
 	await refreshCommittedOutput(store, bound, output.id);
 }
 
-export async function createOsOutputRevision(
+/** Commits the row of a revision whose body is already stored. */
+export async function createOutputRevisionRow(
 	db: DbQueryClient,
 	params: RevisionParams,
 	excerpt?: string,

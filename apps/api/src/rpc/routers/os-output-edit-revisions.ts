@@ -16,9 +16,8 @@ import {
 	mapOsOutputRow,
 } from "../../services/os-output-library";
 import {
-	createOsOutputRevision,
-	getOsOutputRevision,
-	getOsOutputRevisionByNumber,
+	saveOutputRevision,
+	readFullOutputRevision,
 	readStoredOutputRevision,
 } from "../../services/workspace-output-revisions";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage-reads";
@@ -51,7 +50,7 @@ export async function mergeStaleSave(
 	accessEnvelope: string | null,
 ): Promise<OsOutputContent | null> {
 	if (current.accessEnvelope !== accessEnvelope) return null;
-	const started = await getOsOutputRevisionByNumber(queryDb(context), {
+	const started = await readFullOutputRevision(queryDb(context), {
 		organizationId: output.organizationId,
 		outputId: output.id,
 		revision: startedFrom,
@@ -90,7 +89,7 @@ export async function requireCurrentOutputRevision(
 	readBody = true,
 ): Promise<OsOutputRevisionRow> {
 	const revision = output.currentRevisionId
-		? await (readBody ? getOsOutputRevision : readStoredOutputRevision)(
+		? await (readBody ? readFullOutputRevision : readStoredOutputRevision)(
 				queryDb(context),
 				{
 					organizationId: output.organizationId,
@@ -125,13 +124,13 @@ export async function persistEditedOutputRevision(
 	baseRevision: OsOutputRevisionRow,
 	content: OsOutputContent,
 	note: string | undefined,
-	timing?: Parameters<typeof createOsOutputRevision>[4],
+	timing?: Parameters<typeof saveOutputRevision>[4],
 ): Promise<{ output: OsOutput; revision: OsOutputRevision }> {
 	const creator = resolveCreator(context);
 	const accessEnvelope = await resolveAccessEnvelope(context);
 	timing?.lap("writeAccessMs");
 	const db = queryDb(context);
-	const result = await createOsOutputRevision(
+	const result = await saveOutputRevision(
 		db,
 		{
 			id: crypto.randomUUID(),

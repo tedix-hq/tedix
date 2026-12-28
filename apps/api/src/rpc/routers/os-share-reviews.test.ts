@@ -13,8 +13,8 @@ import {
 } from "../../../test/workspace-test-core";
 import { handleOsShareRedemption } from "../../lib/os-share-redemption";
 import {
-	createOsOutput,
-	getOsOutputRevision,
+	saveNewOutput,
+	readFullOutputRevision,
 } from "../../services/workspace-output-revisions";
 import { bindTestContexts, type UserContextOptions } from "../test-context";
 import { osSharesContractRouter } from "./os-shares";
@@ -67,7 +67,7 @@ async function fixture() {
 		}),
 	});
 	await db.update(gadgets).set({ currentRevisionId: gadgetRevisionId });
-	await createOsOutput(
+	await saveNewOutput(
 		db,
 		{
 			...creator,
@@ -132,7 +132,7 @@ async function fixture() {
 		session: { shareId: share.id, sessionToken },
 		gadget: { workspaceId, gadgetId },
 		readSource: () =>
-			getOsOutputRevision(db, {
+			readFullOutputRevision(db, {
 				organizationId: "org-1",
 				revisionId: sourceRevisionId,
 			}),

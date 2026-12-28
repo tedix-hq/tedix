@@ -7,7 +7,7 @@ import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { workspacePlacementId } from "./workspace-document-placement";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
-import { createOsOutput } from "./workspace-output-storage-writes";
+import { createOutputRow } from "./workspace-output-storage-writes";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 
 vi.mock("./workspace-document-transfer", () => ({
@@ -44,7 +44,7 @@ async function firstWrite(
 	id = "first",
 ) {
 	const scope = { organizationId: row.organizationId, workspaceId };
-	return createOsOutput(
+	return createOutputRow(
 		db,
 		scope,
 		{

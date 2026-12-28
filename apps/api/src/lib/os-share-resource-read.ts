@@ -11,7 +11,7 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { parseOutputContentWithImages } from "../services/os-output-assets";
-import { getOsOutputRevision } from "../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../services/workspace-output-revisions";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
 import {
 	activeWorkspaceResources,
@@ -245,7 +245,7 @@ async function readOutput(
 			? link.pinnedRevisionId
 			: output.currentRevisionId;
 	const revision = revisionId
-		? await getOsOutputRevision(db, {
+		? await readFullOutputRevision(db, {
 				organizationId: link.organizationId,
 				revisionId,
 			})

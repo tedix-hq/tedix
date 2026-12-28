@@ -16,10 +16,7 @@ import {
 	listOsWorkspaceResources,
 	listOsWorkspaceSkillLinkCandidates,
 } from "@tedix/db/queries/os-workspaces/resources";
-import {
-	findOsWorkspaceTenantResource,
-	removeOsWorkspaceResource,
-} from "../../services/workspace-resource-storage";
+import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -68,7 +65,7 @@ export const runNow = authorOs.schedules.runNow.handler(
 				"Only a signed-in person can run a Workspace skill now",
 			);
 		const db = coreQueryDb(context.env);
-		const linked = await findOsWorkspaceTenantResource(db, {
+		const linked = await queryWorkspaceResource(db, "find", {
 			organizationId,
 			workspaceId: workspace.id,
 			...WORKSPACE_SKILL_RESOURCE,
@@ -210,14 +207,14 @@ export const unlink = authorOs.schedules.unlink.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
 		const db = coreQueryDb(context.env);
-		const current = await findOsWorkspaceTenantResource(db, {
+		const current = await queryWorkspaceResource(db, "find", {
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,
 			...WORKSPACE_SKILL_RESOURCE,
 			providerResourceId: input.skillId,
 		});
 		if (current?.status !== "active") return { removed: false };
-		const row = await removeOsWorkspaceResource(db, {
+		const row = await queryWorkspaceResource(db, "remove", {
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,
 			resourceId: current.id,

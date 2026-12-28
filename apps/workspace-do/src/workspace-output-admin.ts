@@ -18,7 +18,7 @@ import {
 import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ensureOsWorkspaceResource } from "@tedix/db/queries/durable-sqlite/workspace-resources";
-import { findOsWorkspaceTenantResource } from "@tedix/db/queries/os-workspaces/resources";
+import { findOsWorkspaceTenantResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
 import {
 	type TenantStoreImportBatch,
 	type TenantStoreImportResult,
@@ -131,7 +131,7 @@ export class WorkspaceOutputAdmin {
 					if (output?.status !== "active") continue;
 					// Keep the D1 seed's resource identity and slot in the store
 					// that editor attachment reads.
-					const resource = await findOsWorkspaceTenantResource(core, {
+					const resource = await findOsWorkspaceTenantResourceCopy(core, {
 						...scope,
 						providerId: "tedix",
 						resourceType: "output",

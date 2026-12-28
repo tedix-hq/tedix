@@ -23,11 +23,7 @@ import {
 	discoverWorkspaceConnections,
 	requireConnectionSender,
 } from "../../services/workspace-available-connections";
-import {
-	createOsWorkspaceResource,
-	findOsWorkspaceTenantResource,
-	restoreOsWorkspaceResource,
-} from "../../services/workspace-resource-storage";
+import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { adoptDefaultPersonalConnection } from "./connections/connection-candidates";
@@ -107,7 +103,7 @@ async function restoreRemovedTenantResource(
 	)
 		return undefined;
 	const db = queryDb(context);
-	const removed = await findOsWorkspaceTenantResource(db, {
+	const removed = await queryWorkspaceResource(db, "find", {
 		organizationId: params.organizationId,
 		workspaceId: params.workspaceId,
 		providerId: params.selection.providerId,
@@ -116,7 +112,7 @@ async function restoreRemovedTenantResource(
 	});
 	if (removed?.status !== "removed") return undefined;
 	try {
-		return await restoreOsWorkspaceResource(db, {
+		return await queryWorkspaceResource(db, "restore", {
 			organizationId: params.organizationId,
 			workspaceId: params.workspaceId,
 			resourceId: removed.id,
@@ -202,7 +198,7 @@ export async function createWorkspaceSource(
 			resource: await projectWorkspaceResource(context, restored, availability),
 		};
 	try {
-		const row = await createOsWorkspaceResource(queryDb(context), {
+		const row = await queryWorkspaceResource(queryDb(context), "create", {
 			id: crypto.randomUUID(),
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,

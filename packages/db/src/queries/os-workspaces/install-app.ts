@@ -1,7 +1,7 @@
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { jsonRead } from "../../core-store/pg-sql";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
@@ -17,27 +17,6 @@ import {
 	osGadgets,
 	osWorkspaceResources,
 } from "../../schema-pg/core";
-
-export async function findWorkspaceOutputResource(
-	db: DbQueryClient,
-	scope: { organizationId: string; workspaceId: string; outputId: string },
-) {
-	const [row] = await db
-		.select()
-		.from(osWorkspaceResources)
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, scope.organizationId),
-				eq(osWorkspaceResources.workspaceId, scope.workspaceId),
-				eq(osWorkspaceResources.providerId, "tedix"),
-				eq(osWorkspaceResources.resourceType, "output"),
-				eq(osWorkspaceResources.providerResourceId, scope.outputId),
-				eq(osWorkspaceResources.connectionScope, "tenant"),
-			),
-		)
-		.limit(1);
-	return row;
-}
 
 export interface InstallWorkspaceAppParams {
 	blueprint: typeof osBlueprints.$inferInsert;
@@ -139,52 +118,6 @@ export async function publishWorkspaceAppTemplate(
 	params: WorkspaceAppTemplate,
 ) {
 	await db.batch(templateStatements(db, params));
-}
-
-export async function linkWorkspaceOutputEditor(
-	db: DbQueryClient,
-	params: {
-		organizationId: string;
-		workspaceId: string;
-		resourceId: string;
-		outputId: string;
-		expectedSlot: string;
-		expectedGadgetRevisionId: string;
-		gadgetId: string;
-		kind: string;
-		now: string;
-	},
-) {
-	const [row] = await db
-		.update(osWorkspaceResources)
-		.set({
-			metadata: jsonWrite(
-				jsonWrite(
-					sql`${osWorkspaceResources.metadata}::jsonb`,
-					["gadgetId"],
-					params.gadgetId,
-				),
-				["kind"],
-				params.kind,
-			),
-			updatedAt: params.now,
-		})
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, params.organizationId),
-				eq(osWorkspaceResources.workspaceId, params.workspaceId),
-				eq(osWorkspaceResources.id, params.resourceId),
-				eq(osWorkspaceResources.providerId, "tedix"),
-				eq(osWorkspaceResources.resourceType, "output"),
-				eq(osWorkspaceResources.providerResourceId, params.outputId),
-				eq(osWorkspaceResources.slot, params.expectedSlot),
-				eq(osWorkspaceResources.connectionScope, "tenant"),
-				eq(osWorkspaceResources.status, "active"),
-				sql`exists (select 1 from ${osGadgets} where ${osGadgets.organizationId} = ${params.organizationId} and ${osGadgets.workspaceId} = ${params.workspaceId} and ${osGadgets.id} = ${params.gadgetId} and ${osGadgets.currentRevisionId} = ${params.expectedGadgetRevisionId} and ${osGadgets.status} = 'active')`,
-			),
-		)
-		.returning({ id: osWorkspaceResources.id });
-	return row;
 }
 
 export async function findWorkspaceOutputEditor(

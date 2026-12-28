@@ -179,19 +179,12 @@ export interface OsWorkspaceResourceIdentity extends OsWorkspaceResourceScope {
 	resourceId: string;
 }
 
-export async function createOsWorkspaceResource(
-	db: DbQueryClient,
-	resource: NewOsWorkspaceResourceRow,
-): Promise<OsWorkspaceResourceRow> {
-	const [row] = await db
-		.insert(osWorkspaceResources)
-		.values(resource)
-		.returning();
-	if (!row) throw new Error("OS workspace resource insert returned no row");
-	return row;
-}
-
-export async function getOsWorkspaceResource(
+/**
+ * The shared copy of one resource, which list screens and access checks read.
+ * The row itself lives in the workspace's own store; see
+ * `durable-sqlite/workspace-resources`.
+ */
+export async function getOsWorkspaceResourceCopy(
 	db: DbQueryClient,
 	params: OsWorkspaceResourceIdentity,
 ): Promise<OsWorkspaceResourceRow | undefined> {
@@ -323,121 +316,8 @@ export async function listOsWorkspaceIdsLinkingSkill(
 	return [...new Set(rows.map((row) => row.workspaceId))];
 }
 
-export async function updateOsWorkspaceResourceMetadata(
-	db: DbQueryClient,
-	params: OsWorkspaceResourceIdentity & {
-		metadata: string;
-		expectedUpdatedAt: string;
-		now: string;
-	},
-): Promise<OsWorkspaceResourceRow | undefined> {
-	const [row] = await db
-		.update(osWorkspaceResources)
-		.set({ metadata: params.metadata, updatedAt: params.now })
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, params.organizationId),
-				eq(osWorkspaceResources.workspaceId, params.workspaceId),
-				eq(osWorkspaceResources.id, params.resourceId),
-				eq(osWorkspaceResources.updatedAt, params.expectedUpdatedAt),
-			),
-		)
-		.returning();
-	return row;
-}
-
-export async function renameOsWorkspaceResource(
-	db: DbQueryClient,
-	params: OsWorkspaceResourceIdentity & {
-		name?: string;
-		slot?: string | null;
-		expectedUpdatedAt: string;
-		now: string;
-	},
-): Promise<OsWorkspaceResourceRow | undefined> {
-	const [row] = await db
-		.update(osWorkspaceResources)
-		.set({
-			...(params.name === undefined ? {} : { name: params.name }),
-			...(params.slot === undefined ? {} : { slot: params.slot }),
-			updatedAt: params.now,
-		})
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, params.organizationId),
-				eq(osWorkspaceResources.workspaceId, params.workspaceId),
-				eq(osWorkspaceResources.id, params.resourceId),
-				eq(osWorkspaceResources.status, "active"),
-				eq(osWorkspaceResources.updatedAt, params.expectedUpdatedAt),
-			),
-		)
-		.returning();
-	return row;
-}
-
-/** Change only the credential requirement for one active, exact provider object. */
-export async function rebindOsWorkspaceResource(
-	db: DbQueryClient,
-	params: OsWorkspaceResourceIdentity & {
-		connectionScope: OsWorkspaceResourceRow["connectionScope"];
-		personalOwnerUserId?: string | null;
-		connectionInstanceId?: string | null;
-		providerAccess?: { canRead: boolean; canWrite: boolean } | null;
-		requiredScopes?: string;
-		expectedUpdatedAt: string;
-		now: string;
-	},
-): Promise<OsWorkspaceResourceRow | undefined> {
-	const [row] = await db
-		.update(osWorkspaceResources)
-		.set({
-			connectionScope: params.connectionScope,
-			personalOwnerUserId: params.personalOwnerUserId ?? null,
-			connectionInstanceId: params.connectionInstanceId ?? null,
-			providerAccess: params.providerAccess ?? null,
-			...(params.requiredScopes === undefined
-				? {}
-				: { requiredScopes: params.requiredScopes }),
-			updatedAt: params.now,
-		})
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, params.organizationId),
-				eq(osWorkspaceResources.workspaceId, params.workspaceId),
-				eq(osWorkspaceResources.id, params.resourceId),
-				eq(osWorkspaceResources.status, "active"),
-				eq(osWorkspaceResources.updatedAt, params.expectedUpdatedAt),
-			),
-		)
-		.returning();
-	return row;
-}
-
-export async function removeOsWorkspaceResource(
-	db: DbQueryClient,
-	params: OsWorkspaceResourceIdentity & {
-		expectedUpdatedAt: string;
-		now: string;
-	},
-): Promise<OsWorkspaceResourceRow | undefined> {
-	const [row] = await db
-		.update(osWorkspaceResources)
-		.set({ status: "removed", removedAt: params.now, updatedAt: params.now })
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, params.organizationId),
-				eq(osWorkspaceResources.workspaceId, params.workspaceId),
-				eq(osWorkspaceResources.id, params.resourceId),
-				eq(osWorkspaceResources.status, "active"),
-				eq(osWorkspaceResources.updatedAt, params.expectedUpdatedAt),
-			),
-		)
-		.returning();
-	return row;
-}
-
-/** The organization-scoped reference to one provider object in a Workspace, in any status. */
-export async function findOsWorkspaceTenantResource(
+/** The shared copy of the organization-scoped reference to one provider object, in any status. */
+export async function findOsWorkspaceTenantResourceCopy(
 	db: DbQueryClient,
 	params: OsWorkspaceResourceScope & {
 		providerId: string;
@@ -461,41 +341,6 @@ export async function findOsWorkspaceTenantResource(
 			),
 		)
 		.limit(1);
-	return row;
-}
-
-/**
- * Make a removed reference active again, keeping its id. Name, slot,
- * metadata and scopes stay as they were unless given; a slot taken by
- * another reference fails the update as a unique constraint error.
- */
-export async function restoreOsWorkspaceResource(
-	db: DbQueryClient,
-	params: OsWorkspaceResourceIdentity & {
-		now: string;
-		replace?: Pick<
-			NewOsWorkspaceResourceRow,
-			"slot" | "name" | "metadata" | "requiredScopes" | "providerAccess"
-		>;
-	},
-): Promise<OsWorkspaceResourceRow | undefined> {
-	const [row] = await db
-		.update(osWorkspaceResources)
-		.set({
-			...params.replace,
-			status: "active",
-			removedAt: null,
-			updatedAt: params.now,
-		})
-		.where(
-			and(
-				eq(osWorkspaceResources.organizationId, params.organizationId),
-				eq(osWorkspaceResources.workspaceId, params.workspaceId),
-				eq(osWorkspaceResources.id, params.resourceId),
-				eq(osWorkspaceResources.status, "removed"),
-			),
-		)
-		.returning();
 	return row;
 }
 

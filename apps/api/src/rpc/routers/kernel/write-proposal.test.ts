@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 	getAppBySlugForOrg: vi.fn(),
 	selectJevAction: vi.fn(),
 	getOsOutput: vi.fn(async () => undefined),
-	getOsOutputRevision: vi.fn(async () => undefined),
+	readFullOutputRevision: vi.fn(async () => undefined),
 	readOpenWorkRequests: vi.fn(async () => [] as unknown[]),
 	readWorkCreateProjects: vi.fn(async (): Promise<string | null> => null),
 }));
@@ -43,7 +43,7 @@ vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: mocks.getOsOutput,
 }));
 vi.mock("../../../services/workspace-output-revisions", () => ({
-	getOsOutputRevision: mocks.getOsOutputRevision,
+	readFullOutputRevision: mocks.readFullOutputRevision,
 }));
 vi.mock("./jev-action-selection", () => ({
 	selectJevAction: mocks.selectJevAction,
@@ -478,7 +478,7 @@ describe("readEditTargetOutput", () => {
 	it("reads the current body once when the same output is named in different cases", async () => {
 		mocks.getOsOutput.mockClear();
 		mocks.getOsOutput.mockResolvedValueOnce(output as never);
-		mocks.getOsOutputRevision.mockResolvedValueOnce(revision([]) as never);
+		mocks.readFullOutputRevision.mockResolvedValueOnce(revision([]) as never);
 		const target = await readEditTargetOutput({
 			db: DB,
 			organizationId: "org-1",
@@ -501,7 +501,7 @@ describe("readEditTargetOutput", () => {
 		mocks.getOsOutput
 			.mockResolvedValueOnce(output as never)
 			.mockResolvedValueOnce({ ...output, id: otherId } as never);
-		mocks.getOsOutputRevision
+		mocks.readFullOutputRevision
 			.mockResolvedValueOnce({
 				...revision([]),
 				outputId: "different",
@@ -524,7 +524,7 @@ describe("readEditTargetOutput", () => {
 	});
 	it("never reads a protected revision", async () => {
 		mocks.getOsOutput.mockResolvedValueOnce(output as never);
-		mocks.getOsOutputRevision.mockResolvedValueOnce(
+		mocks.readFullOutputRevision.mockResolvedValueOnce(
 			revision([{ kind: "resource" }]) as never,
 		);
 		expect(
@@ -782,7 +782,7 @@ describe("planKernelWriteProposal — positive path", () => {
 				status: "active",
 				currentRevisionId: "rev-1",
 			} as never);
-			mocks.getOsOutputRevision.mockResolvedValueOnce({
+			mocks.readFullOutputRevision.mockResolvedValueOnce({
 				id: "rev-1",
 				outputId,
 				revision: 1,

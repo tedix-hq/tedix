@@ -144,7 +144,7 @@ it("backfills local slots on an existing skill resource without replacing it", a
 	const { ensureWorkspaceSkillLink } = await import("./os-workspaces-shared");
 	const { listOsWorkspaceResources } =
 		await import("@tedix/db/queries/os-workspaces/resources");
-	const { updateOsWorkspaceResourceMetadata } =
+	const { queryWorkspaceResource } =
 		await import("../../services/workspace-resource-storage");
 	const { db, url } = await createWorkspaceTestCore("org-1");
 	workspaceOutputFixture(db);
@@ -172,7 +172,7 @@ it("backfills local slots on an existing skill resource without replacing it", a
 		withCoreStore(env, () => ensureWorkspaceSkillLink(context, input));
 	await ensure(params);
 	const [original] = await listOsWorkspaceResources(db, params);
-	await updateOsWorkspaceResourceMetadata(db, {
+	await queryWorkspaceResource(db, "metadata", {
 		...params,
 		resourceId: original!.id,
 		expectedUpdatedAt: original!.updatedAt,

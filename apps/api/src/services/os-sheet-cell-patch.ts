@@ -30,8 +30,8 @@ import type { OsOutputPatchSave } from "./os-output-patch";
 import { mapOsOutputRow } from "./os-output-library";
 import { readStoredOutputRevision } from "./workspace-output-revisions";
 import { storeOutputRevisionBody } from "./os-output-revision-body-store";
-import { getOsOutputRevisionByNumber } from "./workspace-output-storage-reads";
-import { createOsOutputRevision } from "./workspace-output-storage-writes";
+import { readOutputRevisionRow } from "./workspace-output-storage-reads";
+import { createOutputRevisionRow } from "./workspace-output-storage-writes";
 
 /** Return null for structural edits, which assemble the sheet before changing its layout. */
 function cellSelection(input: OsOutputPatchSave, manifest: SheetBlockManifest) {
@@ -149,7 +149,7 @@ export async function saveSheetCellPatch(
 		let base = manifest;
 		if (!range && input.baseRevision < current.revision) {
 			if (current.accessEnvelope !== input.accessEnvelope) throw conflict();
-			const started = await getOsOutputRevisionByNumber(db, {
+			const started = await readOutputRevisionRow(db, {
 				organizationId: output.organizationId,
 				outputId: output.id,
 				revision: input.baseRevision,
@@ -251,7 +251,7 @@ export async function saveSheetCellPatch(
 		const note = input.autosave
 			? OS_OUTPUT_AUTOSAVE_NOTE
 			: (input.note ?? null);
-		const result = await createOsOutputRevision(db, {
+		const result = await createOutputRevisionRow(db, {
 			id: crypto.randomUUID(),
 			organizationId: output.organizationId,
 			outputId: output.id,

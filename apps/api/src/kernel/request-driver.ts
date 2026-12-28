@@ -180,8 +180,8 @@ export async function driveKernelRequest(
 			readHomeResponse: reader.readHomeResponse
 				? () => withDeadline(() => reader.readHomeResponse!(), timeout())
 				: undefined,
-			readOutputRevision: (check) =>
-				withDeadline(() => reader.readOutputRevision(check), timeout()),
+			readFullOutputRevision: (check) =>
+				withDeadline(() => reader.readFullOutputRevision(check), timeout()),
 			readRepositoryDelivery: (check) =>
 				withDeadline(() => reader.readRepositoryDelivery(check), timeout()),
 			readWorkCommitDelivery: reader.readWorkCommitDelivery

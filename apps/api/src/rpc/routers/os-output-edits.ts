@@ -9,7 +9,7 @@ import {
 	type OsOutputContent,
 	OsOutputContentSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
-import { getOsOutputRevision } from "../../services/workspace-output-revisions";
+import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { saveSheetCellPatch } from "../../services/os-sheet-cell-patch";
 import {
@@ -231,7 +231,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		if (blockSave) {
 			lap("saveMs");
 			// Range callers retain the full response; editor patch saves return only a receipt.
-			const revision = await getOsOutputRevision(queryDb(context), {
+			const revision = await readFullOutputRevision(queryDb(context), {
 				organizationId: output.organizationId,
 				workspaceId: output.workspaceId ?? undefined,
 				revisionId: blockSave.revision.id,
