@@ -29,7 +29,7 @@ import {
 	runAnswersStep,
 } from "../services/quoted-billing-answers";
 
-/** Below the two-minute interval, so ticks do not pile up. */
+/** Leaves room before the next two-minute tick starts. */
 const TICK_BUDGET_MS = 90_000;
 
 /** The part of a tick that goes to Work text until it holds no answer. */
@@ -114,7 +114,7 @@ async function countSavedAnswers(
 }
 
 /**
- * Moves billing figures out of saved agent runs, a few pages each tick, until
+ * Moves billing figures out of saved agent runs, a few pages each run, until
  * none are left. Remove this job once production reports it done.
  */
 export async function withholdSavedBillingFigures(

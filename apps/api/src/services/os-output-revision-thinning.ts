@@ -35,7 +35,7 @@ import type { OutputBodyBucket } from "./os-output-revision-body-store";
  * checked by the query. An operator arms it by writing the state object
  * (`OUTPUT_THINNING_STATE_KEY`) in the platform bucket with
  * `{"version":1,"mode":"dry_run"}` or `{"version":1,"mode":"apply"}`. Armed,
- * it runs on the two-minute tick, a few revisions per tick, and stops the tick
+ * it runs every ten minutes, a few revisions per run, and stops the run
  * when the database is busy. A dry run deletes nothing and reports what an
  * apply pass would remove. When a pass reaches the newest revision it writes
  * a report and, in dry-run mode, turns itself off. An apply pass starts over

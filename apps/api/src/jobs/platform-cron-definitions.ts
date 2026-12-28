@@ -43,7 +43,6 @@ export const PLATFORM_CRON_IDS = [
 	"interaction-review-dispatch",
 	"unread-lead-question",
 	"closed-work-requests",
-	"always-on-keepalive",
 	"billing-and-gateway-cost",
 	"workstation-lease-reaper",
 	"workstation-compute-metering",
@@ -102,7 +101,6 @@ const everyTwoMinuteIds = [
 	"delegated-run-deadline-sweep",
 	"approval-expiry",
 	"work-attempt-lease-sweep",
-	"expired-attempt-cost",
 	"work-due",
 	"lane-stale",
 	"outbound-review",
@@ -112,14 +110,11 @@ const everyTwoMinuteIds = [
 	"work-proposal-triage",
 	"audit-delivery",
 	"owner-tool-queue",
-	"orphan-workflow-cleanup",
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
 	"unread-lead-question",
 	"closed-work-requests",
-	"output-revision-thinning",
 	"routing-outcome-snapshots",
-	"billing-figure-withholding",
 ] as const;
 const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 	id,
@@ -129,6 +124,14 @@ const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 
 export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 	...everyTwoMinutes,
+	{ id: "orphan-workflow-cleanup", cron: "*/2 * * * *", intervalMinutes: 10 },
+	{ id: "output-revision-thinning", cron: "*/2 * * * *", intervalMinutes: 10 },
+	{ id: "expired-attempt-cost", cron: "*/2 * * * *", intervalMinutes: 30 },
+	{
+		id: "billing-figure-withholding",
+		cron: "*/2 * * * *",
+		intervalMinutes: 60,
+	},
 	{
 		id: "installation-health",
 		cron: "*/2 * * * *",
@@ -163,12 +166,6 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		cron: "*/15 * * * *",
 		intervalMinutes: 15,
 		requiresFleet: true,
-		requiresBinding: "TEDI_SERVICE",
-	},
-	{
-		id: "always-on-keepalive",
-		cron: "*/2 * * * *",
-		intervalMinutes: 2,
 		requiresBinding: "TEDI_SERVICE",
 	},
 	{

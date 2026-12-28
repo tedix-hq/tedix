@@ -57,13 +57,6 @@ export async function dispatchInstallationTick(
 		return dispatchDueAppTriggersTick(env, event);
 	});
 
-	if (env.TEDI_SERVICE) {
-		await trackPlatformCronPath(env, event, "always-on-keepalive", async () => {
-			const { runAlwaysOnKeepalive } = await import("./platform-tick");
-			return runAlwaysOnKeepalive(env, ctx);
-		});
-	}
-
 	await trackPlatformCronPath(env, event, "work-due", async () => {
 		const { dispatchWorkDue } = await import("./work-due");
 		return dispatchWorkDue(env, event.scheduledTime, (kind, run) =>
@@ -86,10 +79,18 @@ export async function dispatchInstallationTick(
 			await import("./work-attempt-lease-sweeper");
 		return runWorkMaintenanceTick(env, event.scheduledTime);
 	});
-	await trackPlatformCronPath(env, event, "expired-attempt-cost", async () => {
-		const { priceExpiredAttempts } = await import("./expired-attempt-cost");
-		return priceExpiredAttempts(env, event.scheduledTime);
-	});
+	// Looks back six hours, so half an hour between runs loses no Attempt.
+	if (minute % 30 < 2) {
+		await trackPlatformCronPath(
+			env,
+			event,
+			"expired-attempt-cost",
+			async () => {
+				const { priceExpiredAttempts } = await import("./expired-attempt-cost");
+				return priceExpiredAttempts(env, event.scheduledTime);
+			},
+		);
+	}
 	await trackPlatformCronPath(env, event, "owner-tool-queue", async () => {
 		const { createContext } = await import("../rpc/context");
 		const { runQueuedOwnerToolApprovals } =
@@ -100,17 +101,20 @@ export async function dispatchInstallationTick(
 			),
 		};
 	});
-	await trackPlatformCronPath(
-		env,
-		event,
-		"orphan-workflow-cleanup",
-		async () => {
-			const { coreDb } = await import("@tedix/db/core-store/scope");
-			const { cleanupOrphanWorkflows } =
-				await import("./orphan-workflow-cleanup");
-			return cleanupOrphanWorkflows(coreDb(env), env);
-		},
-	);
+	// A failed cleanup is retried after ten minutes at the earliest.
+	if (minute % 10 < 2) {
+		await trackPlatformCronPath(
+			env,
+			event,
+			"orphan-workflow-cleanup",
+			async () => {
+				const { coreDb } = await import("@tedix/db/core-store/scope");
+				const { cleanupOrphanWorkflows } =
+					await import("./orphan-workflow-cleanup");
+				return cleanupOrphanWorkflows(coreDb(env), env);
+			},
+		);
+	}
 	// Remote follow-through keeps its own receipts: a wedged tedi or
 	// Durable Object must fail these paths, not the pure-D1 lease reaper.
 	await trackPlatformCronPath(
@@ -139,19 +143,21 @@ export async function dispatchInstallationTick(
 	backgroundPaths.push(snapshots);
 	ctx.waitUntil(snapshots);
 
-	// Pages through saved events for most of a tick until its checkpoint is done.
-	const withholding = trackPlatformCronPath(
-		env,
-		event,
-		"billing-figure-withholding",
-		async () => {
-			const { withholdSavedBillingFigures } =
-				await import("./billing-figure-withholding");
-			return withholdSavedBillingFigures(env);
-		},
-	);
-	backgroundPaths.push(withholding);
-	ctx.waitUntil(withholding);
+	// Its clean-up is finished; hourly runs only pick up stores added since.
+	if (minute < 2) {
+		const withholding = trackPlatformCronPath(
+			env,
+			event,
+			"billing-figure-withholding",
+			async () => {
+				const { withholdSavedBillingFigures } =
+					await import("./billing-figure-withholding");
+				return withholdSavedBillingFigures(env);
+			},
+		);
+		backgroundPaths.push(withholding);
+		ctx.waitUntil(withholding);
+	}
 
 	if (fleetEnabled) {
 		const settlement = trackPlatformCronPath(
@@ -230,7 +236,7 @@ export async function dispatchInstallationTick(
 		);
 	}
 
-	await runOutputRevisionThinning(env, event);
+	if (minute % 10 < 2) await runOutputRevisionThinning(env, event);
 
 	// Deck sweep: every 15 minutes on the installation tick (not fleet-commercial).
 	if (minute % 15 < 2) {

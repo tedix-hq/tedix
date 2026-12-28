@@ -1,48 +1,6 @@
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	runtimeProfiles,
-	tediRuntimeLeases as leases,
-	tedis,
-} from "../schema-pg/core";
-
-/**
- * List tedis whose assigned runtime profile sets `runtimePolicy.alwaysOn=true`.
- *
- * Used by the keepalive cron in apps/api to wake any always-on tedi that
- * Cloudflare Sandbox has reaped (max_instances cap, placement migration,
- * region resync — anything that bypasses keepAlive). Returns id + slug only;
- * the cron probes health and calls TEDI_SERVICE.fetch to wake.
- *
- * Tedis without an assigned profile (FK NULL) are
- * excluded, and so are retired tedis — retirement keeps the row (and its
- * memory) alive, so without this predicate the keepalive cron would keep
- * resurrecting workers their organization has already retired.
- */
-export async function getAlwaysOnTedis(
-	db: DbClient,
-): Promise<Array<{ id: string; slug: string }>> {
-	const rows = await db
-		.select({ id: tedis.id, slug: tedis.slug })
-		.from(tedis)
-		.innerJoin(
-			runtimeProfiles,
-			and(
-				eq(tedis.runtimeProfileId, runtimeProfiles.id),
-				or(
-					eq(runtimeProfiles.organizationId, tedis.organizationId),
-					eq(runtimeProfiles.scope, "system"),
-				),
-			),
-		)
-		.where(
-			and(
-				sql`${runtimeProfiles.config} #> '{runtimePolicy,alwaysOn}' = 'true'::jsonb`,
-				isNull(tedis.retiredAt),
-			),
-		);
-	return rows;
-}
+import { tediRuntimeLeases as leases } from "../schema-pg/core";
 
 export interface TryAcquireTediRuntimeLeaseParams {
 	tediId: string;
