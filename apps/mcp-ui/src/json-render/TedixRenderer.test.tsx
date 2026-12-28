@@ -131,6 +131,35 @@ it.each([
 	},
 );
 
+it.each([
+	["EUR", "South€1,250Westabout 600North€12.50"],
+	["US$", "South1,250 US$Westabout 600North12.5 US$"],
+	["", "South1,250Westabout 600North12.5"],
+])(
+	"keeps BarList values and bars visible with currency %j",
+	async (currency, expected) => {
+		await render({
+			type: "BarList",
+			props: {
+				format: "currency",
+				currency,
+				sort: "desc",
+				items: [
+					{ label: "North", value: 12.5 },
+					{ label: "South", value: 1250 },
+					{ label: "West", value: 625, valueLabel: "about 600" },
+				],
+			},
+		});
+		expect(node.textContent).toBe(expected);
+		expect(
+			[...node.querySelectorAll<HTMLElement>('[style*="width"]')].map(
+				(bar) => bar.style.width,
+			),
+		).toEqual(["100%", "50%", "1%"]);
+	},
+);
+
 it("shows a rejected action, skips persistence, and allows a successful retry", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
 	host.call
