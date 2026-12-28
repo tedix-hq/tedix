@@ -30,8 +30,13 @@ import type {
 type Choosing = {
 	frame: number;
 	choice: ElementChoice;
-	/** Ends the choice, with the clicked place unless it was cancelled. */
-	onEnd: (point?: AskPoint) => void;
+	/** Where the person clicked before the page changed. */
+	last?: AskPoint;
+	/**
+	 * Ends the choice, with the clicked place unless it was cancelled. `asItIs`
+	 * takes what is there now, for a part that never stays the same.
+	 */
+	onEnd: (point?: AskPoint, asItIs?: boolean) => void;
 };
 
 /**
@@ -96,13 +101,23 @@ export function useCloudBrowserAsk(
 			take(async () => {
 				const mine = running.current;
 				try {
+					let last: AskPoint | undefined;
 					for (let frame = 0; mine === running.current; frame++) {
 						const result = await input.chooseElement(async (choice) => {
 							if (mine !== running.current) return undefined;
-							const point = await new Promise<AskPoint | undefined>((onEnd) =>
-								setChoosing({ choice, onEnd, frame }),
+							const { point, asItIs } = await new Promise<{
+								point?: AskPoint;
+								asItIs?: boolean;
+							}>((resolve) =>
+								setChoosing({
+									choice,
+									frame,
+									last,
+									onEnd: (point, asItIs) => resolve({ point, asItIs }),
+								}),
 							);
-							return point && choice.pick(point);
+							last = point;
+							return point && choice.pick(point, asItIs);
 						});
 						if (result !== null) return result;
 					}
@@ -149,7 +164,7 @@ export function CloudBrowserAskMenu({
 }
 
 /** A still of the page to click in, so the page itself gets no click. */
-export function CloudBrowserElementChoice({ choice, onEnd, frame }: Choosing) {
+export function CloudBrowserElementChoice({ choice, onEnd, last }: Choosing) {
 	const [area, setArea] = useState<AskArea | null>(null);
 	const [picked, setPicked] = useState(false);
 	const [loaded, setLoaded] = useState(false);
@@ -179,6 +194,12 @@ export function CloudBrowserElementChoice({ choice, onEnd, frame }: Choosing) {
 			outlining.current = false;
 		}
 	}
+	// Shows what "Add what is there now" would take.
+	const outlineLast = useEffectEvent(() => {
+		pointer.current = last ?? null;
+		void outline();
+	});
+	useEffect(() => outlineLast(), []);
 	const cancel = useEffectEvent(() => onEnd());
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
@@ -199,11 +220,25 @@ export function CloudBrowserElementChoice({ choice, onEnd, frame }: Choosing) {
 					<span role="status">
 						{picked
 							? "Adding it to your message…"
-							: frame
+							: last
 								? "The page changed. Click again on the updated page."
 								: "Click what you want to ask about"}
 					</span>
 				</Text>
+				{last ? (
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled={picked}
+						onClick={() => {
+							pointer.current = null;
+							setPicked(true);
+							onEnd(last, true);
+						}}
+					>
+						Add what is there now
+					</Button>
+				) : null}
 				<Button
 					size="sm"
 					variant="secondary"

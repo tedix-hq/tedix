@@ -311,7 +311,9 @@ bubble in its toolbar:
   your message.
 - **Ask about selection** adds the text you selected.
 - **Click an element to ask about** shows a still picture of the page. Click or
-  tap something in it to add its text and a small picture of it.
+  tap something in it to add its text and a small picture of it. Something that
+  does not hold still can come without the picture. If the page has changed, you
+  see a new picture: click again, or choose **Add what is there now**.
 
 Each one appears as a file in the message box. Open it to see exactly what it
 says, or remove it. Nothing is sent until you press Send. What you typed in

@@ -15,7 +15,7 @@ export type AskLook = {
 	height: number;
 	/** Password, code and card fields, and pages embedded in this one. */
 	hidden: AskArea[];
-	/** The element the person clicked, where it is now. */
+	/** The element the person clicked, where it is now, while it is still that. */
 	picked: AskArea | null;
 };
 export type AskFile =
@@ -48,10 +48,13 @@ type PickedElement = PageText & {
 type AskRequest =
 	| { kind: AskKind | "look" }
 	| { kind: "frame"; id: string }
-	| { kind: "matches"; id: string; x: number; y: number }
-	| { kind: "at" | "pick"; x: number; y: number };
+	| { kind: "at"; x: number; y: number }
+	/** With `frame`, the element that frame showed at this place. */
+	| { kind: "pick"; x: number; y: number; frame?: string };
 /** Why there is nothing to take, in words for the person. */
 type AskRefusal = { refused: string };
+/** `changed`: it may yet turn out to be a clock or a counter. */
+type AskStale = { stale: "gone" | "changed" };
 
 /**
  * Runs in the page. Whether a field takes a password, a one-time code or card
@@ -108,36 +111,162 @@ export function isSecretField(
 function readForAsk(
 	request: AskRequest,
 	isSecret: typeof isSecretField,
-): PageText | PickedElement | AskRefusal | AskLook | AskArea | boolean | null {
+):
+	| PageText
+	| PickedElement
+	| AskRefusal
+	| AskStale
+	| AskLook
+	| AskArea
+	| boolean
+	| null {
 	const MAX_CHARS = 200_000;
 	const FRAMES = "iframe,frame,object,embed,fencedframe";
 	const world = globalThis as typeof globalThis & {
 		passwords?: WeakSet<Element>;
 		picked?: Element;
-		frame?: { id: string; nodes: WeakMap<Element, string>; url: string };
+		ids?: WeakMap<Element, number>;
+		lastId?: number;
+		frame?: {
+			id: string;
+			url: string;
+			size: string;
+			parts: Map<number, Part>;
+			/** Parts that changed since, as they were when that was noticed. */
+			changed: Map<number, string>;
+			/** Parts that changed again after that, such as a clock. */
+			live: Set<number>;
+		};
+	};
+	/** An element as it was at one moment. */
+	type Part = AskArea & {
+		/** The page's background, which is wherever nothing else is. */
+		whole: boolean;
+		shown: boolean;
+		/** What decides which of two overlapping elements a click takes. */
+		layer: string;
+		clickable: boolean;
+		/** What it says and shows itself, and which elements are in it. */
+		own: string;
+		children: number[];
 	};
 	const passwords = (world.passwords ??= new WeakSet());
-	const nodes =
-		request.kind === "frame" ? new WeakMap<Element, string>() : undefined;
-	function placement(node: Element) {
-		const { x, y, width, height } = node.getBoundingClientRect();
-		return JSON.stringify([x, y, width, height, node.id]);
-	}
 	const roots: Array<Document | ShadowRoot> = [document];
 	for (const root of roots)
 		for (const node of root.querySelectorAll("*")) {
-			if (nodes) {
-				const { left, top, right, bottom } = node.getBoundingClientRect();
-				if (right > 0 && bottom > 0 && left < innerWidth && top < innerHeight)
-					nodes.set(node, placement(node));
-			}
 			if (node.shadowRoot) roots.push(node.shadowRoot);
 			if (node.matches("input[type=password]")) passwords.add(node);
 		}
-	if (request.kind === "frame" && nodes) {
-		world.frame = { id: request.id, nodes, url: location.href };
+
+	const ids = (world.ids ??= new WeakMap());
+	function idOf(node: Element) {
+		let id = ids.get(node);
+		if (id === undefined) {
+			id = world.lastId = (world.lastId ?? 0) + 1;
+			ids.set(node, id);
+		}
+		return id;
+	}
+	/** Every element as it is now. Ids stay with their element. */
+	function takeStock() {
+		const parts = new Map<number, Part>();
+		const nodes = new Map<number, Element>();
+		// Backwards, so that what is in an element comes before it.
+		for (const node of roots
+			.flatMap((root) => Array.from(root.querySelectorAll("*")))
+			.reverse()) {
+			const id = idOf(node);
+			const style = getComputedStyle(node);
+			const { x, y, width, height } = node.getBoundingClientRect();
+			const inside = [
+				...(node.shadowRoot?.childNodes ?? []),
+				...node.childNodes,
+			];
+			const children = inside.flatMap((child) =>
+				child instanceof Element && parts.get(idOf(child))?.shown
+					? [idOf(child)]
+					: [],
+			);
+			nodes.set(id, node);
+			parts.set(id, {
+				x,
+				y,
+				width,
+				height,
+				whole: node === document.documentElement || node === document.body,
+				shown:
+					style.display === "contents" ||
+					node.checkVisibility({
+						opacityProperty: true,
+						visibilityProperty: true,
+					}),
+				layer: `${style.zIndex} ${style.pointerEvents}`,
+				// A click on a shape inside an icon takes the icon.
+				clickable:
+					style.pointerEvents !== "none" &&
+					(node.closest("svg") ?? node) === node,
+				own: JSON.stringify([
+					...[
+						"id",
+						"href",
+						"src",
+						"alt",
+						"title",
+						"aria-label",
+						"placeholder",
+						"d",
+					].map((name) => node.getAttribute(name)),
+					node.matches("input[type=button],input[type=submit]") &&
+						node.getAttribute("value"),
+					node instanceof HTMLImageElement && node.currentSrc,
+					style.backgroundImage,
+					inside
+						.map((child) => (child instanceof Text ? child.data : " "))
+						.join("")
+						.replace(/\s+/g, " "),
+					children,
+				]),
+				children,
+			});
+		}
+		return { parts, nodes };
+	}
+	if (request.kind === "frame") {
+		world.frame = {
+			id: request.id,
+			url: location.href,
+			size: `${innerWidth} ${innerHeight}`,
+			parts: takeStock().parts,
+			changed: new Map(),
+			live: new Set(),
+		};
 		world.picked = undefined;
 		return true;
+	}
+	/**
+	 * Whether the element still says what it did in the frame. A part that keeps
+	 * changing is a clock or a counter; one that changed once is something else.
+	 */
+	function saysTheSame(
+		node: Element,
+		{ parts, changed, live }: NonNullable<typeof world.frame>,
+		now: Map<number, Part>,
+	) {
+		let same = true;
+		const queue = [idOf(node)];
+		for (const id of queue) {
+			const was = parts.get(id);
+			const is = now.get(id);
+			// A new or lost element shows in the element it is in.
+			if (!was || !is) continue;
+			queue.push(...is.children);
+			if (was.own === is.own || live.has(id)) continue;
+			const first = changed.get(id);
+			if (first === undefined) changed.set(id, is.own);
+			if (first === undefined || first === is.own) same = false;
+			else live.add(id);
+		}
+		return same;
 	}
 	const isField = (
 		node: Element | null | undefined,
@@ -276,31 +405,119 @@ function readForAsk(
 			width: innerWidth,
 			height: innerHeight,
 			hidden,
-			picked: world.picked?.isConnected ? areaOf(world.picked) : null,
+			picked:
+				world.picked?.isConnected &&
+				(!world.frame ||
+					saysTheSame(world.picked, world.frame, takeStock().parts))
+					? areaOf(world.picked)
+					: null,
 		};
 	}
 
 	if (!("x" in request)) return null;
 	const x = request.x * innerWidth;
 	const y = request.y * innerWidth;
-	let found = document.elementFromPoint(x, y);
-	while (found?.shadowRoot) {
-		const inner = found.shadowRoot.elementFromPoint(x, y);
-		if (!inner || inner === found) break;
-		found = inner;
+	function elementUnder(x: number, y: number) {
+		let found = document.elementFromPoint(x, y);
+		while (found?.shadowRoot) {
+			const inner = found.shadowRoot.elementFromPoint(x, y);
+			if (!inner || inner === found) break;
+			found = inner;
+		}
+		// A shape inside an icon says less than the icon.
+		return found?.closest("svg") ?? found;
 	}
-	// A shape inside an icon says less than the icon.
-	const node = found?.closest("svg") ?? found;
-	if (!node) return null;
-	if (request.kind === "matches") {
-		return (
-			world.frame?.id === request.id &&
-			world.frame.url === location.href &&
-			world.picked === node &&
-			world.frame.nodes.get(node) === placement(node)
+	function isIn(node: Element, outer: Element) {
+		let step: Node | null = node;
+		while (step && step !== outer)
+			step = step instanceof ShadowRoot ? step.host : step.parentNode;
+		return step !== null;
+	}
+	/**
+	 * The element the person saw at this place in the frame, also when it has
+	 * moved since. What is there now can be something they never saw.
+	 */
+	function elementSeen(
+		{ parts }: NonNullable<typeof world.frame>,
+		now: ReturnType<typeof takeStock>,
+	): Element | null {
+		const covers = (part: Part, at: AskPoint) =>
+			part.whole ||
+			(at.x >= part.x &&
+				at.y >= part.y &&
+				at.x < part.x + part.width &&
+				at.y < part.y + part.height);
+		const current = elementUnder(x, y);
+		const there: Array<{ node: Element; part: Part; at: AskPoint }> = [];
+		for (const [id, was] of parts) {
+			if (!was.shown || !was.clickable || !covers(was, { x, y })) continue;
+			const node = now.nodes.get(id);
+			const part = now.parts.get(id);
+			if (!node || !part || part.layer !== was.layer) return null;
+			// Something that blinks still takes the click.
+			if (!part.shown && !(current && isIn(current, node))) return null;
+			there.push({
+				node,
+				part,
+				at: was.whole
+					? { x, y }
+					: {
+							x: part.x + ((x - was.x) / was.width) * part.width,
+							y: part.y + ((y - was.y) / was.height) * part.height,
+						},
+			});
+		}
+		// Text can reach outside its element, so its area may not cover the place.
+		const was = current && parts.get(idOf(current));
+		const part = current && now.parts.get(idOf(current));
+		if (
+			was &&
+			part &&
+			!there.some(({ node }) => node === current) &&
+			was.shown === part.shown &&
+			was.layer === part.layer &&
+			was.x === part.x &&
+			was.y === part.y &&
+			was.width === part.width &&
+			was.height === part.height
+		)
+			there.push({ node: current, part, at: { x, y } });
+		const seen = there.filter(
+			({ node, at }) =>
+				elementUnder(at.x, at.y) === node &&
+				// Whatever else was at this place is still behind it.
+				there.every(
+					(other) => covers(other.part, at) || isIn(node, other.node),
+				),
 		);
+		const [innermost, another] = seen.filter(
+			({ node }) =>
+				!seen.some((other) => other.node !== node && isIn(other.node, node)),
+		);
+		return innermost && !another ? innermost.node : null;
 	}
-	if (request.kind === "at") return areaOf(node);
+
+	let node: Element | null;
+	if (request.kind === "pick" && request.frame) {
+		const { frame } = world;
+		if (
+			frame?.id !== request.frame ||
+			frame.url !== location.href ||
+			frame.size !== `${innerWidth} ${innerHeight}`
+		)
+			return { stale: "gone" };
+		const now = takeStock();
+		node = elementSeen(frame, now);
+		// Not even the page's background was, or is, there to click.
+		if (!node && !elementUnder(x, y)) return null;
+		if (!node) return { stale: "gone" };
+		if (!saysTheSame(node, frame, now.parts)) return { stale: "changed" };
+	} else {
+		node = elementUnder(x, y);
+		if (!node) return null;
+		if (request.kind === "at") return areaOf(node);
+		world.frame = undefined;
+	}
 	world.picked = node;
 
 	function selectorOf(element: Element): string {
@@ -519,12 +736,14 @@ export async function askAbout(
 	];
 }
 
-/** Remember node identities in the isolated page world, without retaining removed nodes. */
+/**
+ * Remembers what the page shows now, for a picture of it the person clicks in.
+ * Give the answer to `pickElement`. What it remembers stays in the page.
+ */
 export async function rememberAskFrame(send: PageSend) {
 	const id = crypto.randomUUID();
 	await ask(send, { kind: "frame", id });
-	return (point: AskPoint) =>
-		ask<boolean | null>(send, { kind: "matches", id, ...point });
+	return id;
 }
 
 /** The element at this place, to outline it before the person clicks. */
@@ -550,19 +769,47 @@ function around(area: AskArea, { width, height }: AskLook): AskArea | null {
 		: null;
 }
 
+type Shoot = (look: AskLook, area: AskArea) => Promise<string | undefined>;
+/** Long enough to see a clock that shows seconds tick again. */
+const CLOCK_MS = 1_500;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * The element the person clicked as a file and a small picture. `shoot` takes
  * the picture, blacks out `look.hidden` and cuts it to the area it is given.
+ * With `frame`, it is the element that frame showed at this place, or null when
+ * that is gone or says something else.
  */
 export async function pickElement(
 	send: PageSend,
 	point: AskPoint,
-	shoot: (look: AskLook, area: AskArea) => Promise<string | undefined>,
-): Promise<AskFile[] | string> {
-	const element = await ask<PickedElement | null>(send, {
-		kind: "pick",
-		...point,
-	});
+	shoot: Shoot,
+): Promise<AskFile[] | string>;
+export async function pickElement(
+	send: PageSend,
+	point: AskPoint,
+	shoot: Shoot,
+	frame: string | undefined,
+): Promise<AskFile[] | string | null>;
+export async function pickElement(
+	send: PageSend,
+	point: AskPoint,
+	shoot: Shoot,
+	frame?: string,
+): Promise<AskFile[] | string | null> {
+	const until = Date.now() + CLOCK_MS;
+	const read = () =>
+		ask<PickedElement | AskStale | null>(send, {
+			kind: "pick",
+			...point,
+			frame,
+		});
+	let element = await read();
+	while (element && "stale" in element) {
+		if (element.stale === "gone" || Date.now() > until) return null;
+		await pause(100);
+		element = await read();
+	}
 	if (!element) return "Nothing is there. Click something in the page.";
 	const files: AskFile[] = [
 		{
@@ -577,12 +824,17 @@ export async function pickElement(
 	];
 	for (let attempt = 0; attempt < 4; attempt++) {
 		const before = await lookForAsk(send);
+		if (!before.picked && frame) {
+			// A clock that ticked for the first time ticks again.
+			await pause(300);
+			continue;
+		}
 		const area = before.picked && around(before.picked, before);
 		if (!area) break;
 		const base64 = await shoot(before, area);
 		// What moved meanwhile may be somewhere else in the picture.
 		if (JSON.stringify(before) !== JSON.stringify(await lookForAsk(send))) {
-			await new Promise((resolve) => setTimeout(resolve, 200));
+			await pause(200);
 			continue;
 		}
 		if (base64)
