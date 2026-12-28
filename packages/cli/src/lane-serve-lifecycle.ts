@@ -198,6 +198,10 @@ export async function runServeLifecycle(
 ): Promise<number> {
 	const options = parseServeOptions(args);
 	const routingPolicy = readRoutingPolicy(options.routingConfig);
+	if (options.sharedBrowserOnly) {
+		const { serveSharedBrowser } = await import("./shared-browser");
+		return serveSharedBrowser(options.scope);
+	}
 	if (options.install) return installLaneService(options);
 	if (options.machineToolsOnly) {
 		const code = await serveMachineTools(options, installedVersion);

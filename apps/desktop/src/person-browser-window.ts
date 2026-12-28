@@ -1424,6 +1424,11 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		page,
 		/** The person signed out, or opened a chat without a tedi to share with. */
 		leaveChat,
+		connectionFailed() {
+			endShare(
+				"Sharing stopped. Tedix couldn’t connect to this organization. Check your Tedix sign-in and browser permissions, then share again.",
+			);
+		},
 		setWorkspace: downloads.setWorkspace,
 		/** Names the open chat. Opening another one ends a running share. */
 		setChat(next: BrowserChat | null, availability: typeof sharing) {

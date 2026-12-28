@@ -31,9 +31,12 @@ export function desktopBrowserAvailable() {
 export function desktopBrowser(
 	organization?: string,
 	home = homedir(),
+	channel?: keyof typeof browserSocketNames,
 ): MachineToolHandler {
 	return async (request, context) => {
-		const paths = sockets(home);
+		const paths = sockets(home).filter(
+			(path) => !channel || path === join(home, browserSocketNames[channel]),
+		);
 		if (!paths.length || !context?.requestedBy)
 			throw Error(
 				`A Tedi and a running Tedix Desktop on this ${computer} are required`,

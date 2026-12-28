@@ -12,6 +12,7 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { sharedBrowserHandler } from "./shared-browser";
 import { desktopBrowser } from "./machine-browser";
 import { browserSocketNames } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { createServer } from "node:net";
@@ -441,6 +442,51 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test("a second organization can only use the current chat's shared tabs", async () => {
+	const tab = crypto.randomUUID();
+	const share = {
+		chat: "a".repeat(64),
+		tedi: "iris",
+		channel: "local" as const,
+		tabs: [tab],
+	};
+	const ctx = {
+		callId: "one",
+		requestedBy: { type: "tedi" as const, id: "iris" },
+		commandSession: share.chat,
+	};
+	const run = mock(async () =>
+		JSON.stringify({
+			tabs: [
+				{ tab, sharedByPerson: true },
+				{ tab: "another", sharedByPerson: true },
+			],
+		}),
+	);
+	let active = true;
+	const handle = sharedBrowserHandler(() => (active ? share : undefined), run);
+	const read = { action: "snapshot", tab };
+	expect(JSON.parse(await handle({ action: "list" }, ctx)).tabs).toEqual([
+		{ tab, sharedByPerson: true },
+	]);
+	await handle(read, ctx);
+	await expect(
+		handle(read, { ...ctx, commandSession: "b".repeat(64) }),
+	).rejects.toThrow();
+	await expect(
+		handle(read, { ...ctx, requestedBy: { type: "tedi", id: "other" } }),
+	).rejects.toThrow();
+	await expect(
+		handle({ ...read, tab: crypto.randomUUID() }, ctx),
+	).rejects.toThrow();
+	await expect(
+		handle({ action: "open", url: "https://example.org" }, ctx),
+	).rejects.toThrow();
+	active = false;
+	await expect(handle(read, ctx)).rejects.toThrow();
+	expect(run).toHaveBeenCalledTimes(2);
+});
 
 test("forwards a large browser picture only when the server opted in", async () => {
 	const request = { action: "take_picture", tab: crypto.randomUUID() };

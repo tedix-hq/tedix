@@ -160,9 +160,18 @@ export interface MachineToolClaimInput {
  * that also reports this machine's runner health. A claim has no run, so it
  * cannot use a run's connection.
  */
-export function createMachineToolClaimer(scope: string[]) {
+export function machineToolConnection(
+	scope: string[],
+	organizationId?: string,
+) {
 	let context: NativeToolContext | undefined;
-	return async (input: MachineToolClaimInput): Promise<unknown> => {
+	return async (
+		tool:
+			| typeof MACHINE_TOOL_CLAIM
+			| "tedis.report_dispatcher_health"
+			| "tedis.get_runner_policy",
+		input: Record<string, unknown>,
+	): Promise<unknown> => {
 		if (!context) {
 			const { options } = parseOptions([...scope, "work"]);
 			const { workspace } = resolveCliSelectors(options);
@@ -187,6 +196,7 @@ export function createMachineToolClaimer(scope: string[]) {
 					auth.headers.Authorization?.replace(/^Bearer\s+/i, ""),
 			});
 			context = {
+				organizationId,
 				client: new TedixHomeClient({
 					url,
 					headers: { ...auth.headers, ...target.headers },
@@ -201,12 +211,13 @@ export function createMachineToolClaimer(scope: string[]) {
 				bootstrapCache: fileNativeBootstrapCache(),
 			};
 		}
-		return callConfiguredNativeTool(
-			context,
-			MACHINE_TOOL_CLAIM,
-			input as unknown as Record<string, unknown>,
-		);
+		return callConfiguredNativeTool(context, tool, input);
 	};
+}
+export function createMachineToolClaimer(scope: string[]) {
+	const call = machineToolConnection(scope);
+	return (input: MachineToolClaimInput) =>
+		call(MACHINE_TOOL_CLAIM, { ...input });
 }
 
 /** The part of a WebSocket the machine's connection uses. */

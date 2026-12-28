@@ -30,6 +30,7 @@ import {
 } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
+import { sharedBrowserConnection } from "./shared-browser-connection";
 import { desktopChannel } from "./channel";
 import { computer } from "./computer";
 import type { WorkspaceFiles } from "./workspace-files";
@@ -399,7 +400,17 @@ export function startDesktopBrowser(
 						: 120,
 			);
 	}
+	const connection = sharedBrowserConnection(log, (key) => {
+		for (const tab of personTabs.values())
+			if (tab.share?.chat === key) tab.connectionFailed();
+	});
 	function tick() {
+		if (enableAgentSocket && !stopped)
+			connection.sync(
+				[...personTabs.values()].flatMap((tab) =>
+					tab.share ? [tab.share] : [],
+				),
+			);
 		void layout().catch(() => {
 			if (!stopped) timer = setTimeout(tick, 500);
 		});
@@ -407,6 +418,7 @@ export function startDesktopBrowser(
 	timer = setTimeout(tick, 0);
 	function stopDock() {
 		stopped = true;
+		connection.sync([]);
 		clearTimeout(timer);
 		app.off("will-quit", stopDock);
 		for (const tab of personTabs.values()) tab.close();

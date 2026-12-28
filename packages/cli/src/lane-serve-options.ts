@@ -30,6 +30,7 @@ export interface ServeOptions {
 	once: boolean;
 	/** Answer machine tool calls only; the supervisor starts one per machine. */
 	machineToolsOnly?: boolean;
+	sharedBrowserOnly?: boolean;
 }
 
 /** Parses a `--checkout-cap-gb` value or its environment fallback. */
@@ -72,6 +73,10 @@ export function parseServeOptions(
 		}
 		if (key === "--once") {
 			result.once = true;
+			continue;
+		}
+		if (key === "--shared-browser-only") {
+			result.sharedBrowserOnly = true;
 			continue;
 		}
 		if (key === "--machine-tools-only") {
@@ -123,7 +128,8 @@ export function parseServeOptions(
 		if (["-w", "--workspace", "--organization"].includes(key))
 			result.scope.push(key === "-w" ? "--workspace" : key, value);
 	}
-	if (!args.includes("--executor")) throw new Error("--executor is required");
+	if (!result.sharedBrowserOnly && !args.includes("--executor"))
+		throw new Error("--executor is required");
 	if (result.acceptProposed && !result.project)
 		throw new Error("--accept-proposed requires --project");
 	if (
