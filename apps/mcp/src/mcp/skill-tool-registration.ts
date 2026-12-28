@@ -21,35 +21,28 @@ export function registerSkillTools(
 	// Register list_skills tool
 	const listSkillsCb: ToolCallback = async (args) => {
 		const { toolId } = args as { toolId?: string };
-		const entries = Array.from(skillIndex.values()).filter((skill) =>
-			protocolSkillPaths.has(computeSkillPath(skill, agent.appSlug ?? null)),
-		);
 		const toolUuid = toolId ? (toolIdToUuid.get(toolId) ?? toolId) : null;
-		const filtered = toolId
-			? entries.filter((s) => s.toolIds?.includes(toolUuid ?? toolId))
-			: entries;
-
-		const items = filtered.map((s) => ({
-			id: s.id,
-			title: s.title,
-			summary: s.summary ?? s.description ?? "No description",
-			toolIds: s.toolIds,
-			source: s.source,
-		}));
-
+		const items = [];
+		const lines: string[] = [];
+		for (const skill of skillIndex.values()) {
+			const path = computeSkillPath(skill, agent.appSlug ?? null);
+			if (!protocolSkillPaths.has(path)) continue;
+			if (toolUuid !== null && !skill.toolIds?.includes(toolUuid)) continue;
+			const { id, title, toolIds, source } = skill;
+			const summary = skill.summary ?? skill.description ?? "No description";
+			items.push({ id, title, summary, toolIds, source });
+			const tools = toolIds?.map((uuid) => uuidToToolId.get(uuid) ?? uuid);
+			const suffix = tools?.length ? ` [tools: ${tools.join(", ")}]` : "";
+			lines.push(`- **${title}** (${id}): ${summary}${suffix}`);
+		}
+		const empty = toolId
+			? "No skills found for this tool. Call list_skills without toolId to see all available skills."
+			: "No skills found.";
 		return {
 			content: [
 				{
 					type: "text" as const,
-					text:
-						items.length > 0
-							? items
-									.map(
-										(i) =>
-											`- **${i.title}** (${i.id}): ${i.summary}${i.toolIds?.length ? ` [tools: ${i.toolIds.map((id: string) => uuidToToolId.get(id) ?? id).join(", ")}]` : ""}`,
-									)
-									.join("\n")
-							: "No skills found.",
+					text: lines.length ? lines.join("\n") : empty,
 				},
 			],
 			structuredContent: { skills: items },
