@@ -185,16 +185,16 @@ From a file's menu you can also:
 You can ask the workspace chat agent, or a named tedi with access, for the
 file actions on this page. Both act within your organization's access rules.
 
-| Action                                                | Workspace chat agent                  | Named tedi                              |
-| ----------------------------------------------------- | ------------------------------------- | --------------------------------------- |
-| Create and edit documents, sheets and slides          | Yes                                   | Yes                                     |
-| Rename, duplicate, move, archive and restore          | Yes                                   | Yes                                     |
-| Put files in folders, rename or remove a folder, pin  | Yes; removing a folder asks you first | Yes                                     |
-| Read earlier versions and restore one                 | Yes                                   | Yes                                     |
-| Export                                                | Yes, and gives you a download link    | Makes the export; you download it in OS |
-| Save a file you attached to a workspace chat to Files | Yes                                   | No: ask in the workspace chat           |
-| Delete permanently                                    | Asks you first; needs an admin        | No                                      |
-| Sign in to or connect an account                      | No: this step is yours                | No: this step is yours                  |
+| Action                                                | Workspace chat agent                  | Named tedi                                               |
+| ----------------------------------------------------- | ------------------------------------- | -------------------------------------------------------- |
+| Create and edit documents, sheets and slides          | Yes                                   | Yes                                                      |
+| Rename, duplicate, move, archive and restore          | Yes                                   | Yes                                                      |
+| Put files in folders, rename or remove a folder, pin  | Yes; removing a folder asks you first | Yes, except removing a folder, which needs your approval |
+| Read earlier versions and restore one                 | Yes                                   | Yes                                                      |
+| Export                                                | Yes, and gives you a download link    | Makes the export; you download it in OS                  |
+| Save a file you attached to a workspace chat to Files | Yes                                   | No: ask in the workspace chat                            |
+| Delete permanently                                    | Asks you first; needs an admin        | No                                                       |
+| Sign in to or connect an account                      | No: this step is yours                | No: this step is yours                                   |
 
 A folder exists only while a file is in it, so filing a file creates the
 folder. Removing a folder keeps its files and moves them to the top level.
