@@ -341,7 +341,7 @@ function buildCard(
 			allApps.map((app) => ({
 				id: app.id,
 				name: app.name,
-				slug: app.slug ?? app.id,
+				slug: app.slug,
 				metadata: getAppMetadataJson(app),
 			})),
 			{

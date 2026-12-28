@@ -54,7 +54,7 @@ export const getAppBySlugProcedure = authedAppsOs.getBySlug
 			aiSearchSyncedAt: app.aiSearchSyncedAt,
 			createdAt: app.createdAt,
 			activeConfigVersionId: app.activeConfigVersionId ?? null,
-			latestConfigVersion: app.latestConfigVersion ?? null,
+			latestConfigVersion: app.latestConfigVersion,
 			updatedAt: app.updatedAt,
 		};
 	});

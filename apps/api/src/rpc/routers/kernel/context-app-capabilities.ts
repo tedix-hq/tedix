@@ -120,7 +120,7 @@ export function kernelContextApps(
 			| null
 			| undefined;
 		return {
-			slug: app.slug ?? app.id,
+			slug: app.slug,
 			name: app.name,
 			...(capabilities ? { capabilities } : {}),
 			...(mcpConfig?.codeMode === true ? { codeMode: true as const } : {}),

@@ -87,7 +87,7 @@ async function loadHydrationMaps(
 			apps.set(app.id, {
 				id: app.id,
 				label: app.name || app.slug || app.id,
-				slug: app.slug ?? null,
+				slug: app.slug,
 				unresolved: false,
 			});
 		}
@@ -111,7 +111,7 @@ async function loadHydrationMaps(
 			apps.set(app.id, {
 				id: app.id,
 				label: app.name || app.slug || app.id,
-				slug: app.slug ?? null,
+				slug: app.slug,
 				unresolved: false,
 			});
 		}
@@ -119,7 +119,7 @@ async function loadHydrationMaps(
 			const descriptor: AppDescriptor = {
 				id: app.id,
 				label: app.name || app.slug || app.id,
-				slug: app.slug ?? null,
+				slug: app.slug,
 				unresolved: false,
 			};
 			apps.set(app.id, descriptor);

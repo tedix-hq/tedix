@@ -167,7 +167,7 @@ export const listServers = os.listServers
 			}> = filteredApps.map((app) => ({
 				serverId: app.slug,
 				url: `https://${app.slug}.mcp.${baseDomain}/mcp`,
-				name: app.name ?? app.slug,
+				name: app.name,
 				transport: "streamable-http" as const,
 				authRequired: true,
 			}));

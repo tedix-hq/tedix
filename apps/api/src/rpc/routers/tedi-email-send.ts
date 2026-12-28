@@ -87,7 +87,7 @@ async function resolveSenderIdentity(
 		if (!app) return null;
 		assertOrganizationAccess(context, app.organizationId);
 		return {
-			name: app.name ?? capitalise(input.appSlug),
+			name: app.name,
 			email: NO_REPLY_EMAIL,
 			slug: input.appSlug,
 			organizationId: app.organizationId,
