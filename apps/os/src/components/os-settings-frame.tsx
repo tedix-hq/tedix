@@ -203,7 +203,10 @@ export function OsSettingsFrame({
 			/>
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<SettingsMenuTrigger label={active?.label} />
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+				<div
+					data-slot="settings-scroll"
+					className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+				>
 					<PageLane width="md">{children}</PageLane>
 				</div>
 			</div>

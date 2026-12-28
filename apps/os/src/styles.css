@@ -474,11 +474,25 @@ html:has(.canvas-route-shell) {
 	overscroll-behavior: none;
 }
 
+:root[data-quick-chat-launcher] .route-content {
+	--quick-chat-clearance: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Settings can scroll in the frame or the page. Reserve space once, but
+   keep focus and scrollIntoView clear of the launcher in either container. */
+:root[data-quick-chat-launcher]
+	.route-content
+	:is(
+		[data-slot="settings-scroll"],
+		[data-slot="page"]:not([data-full-height])
+	) {
+	scroll-padding-bottom: var(--quick-chat-clearance);
+}
+
 :root[data-quick-chat-launcher]
 	.route-content
 	[data-slot="page"]:not([data-full-height]) {
-	/* Keep the last content above the launcher without shrinking the scrollport. */
-	padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+	padding-bottom: var(--quick-chat-clearance);
 }
 
 /*
@@ -490,11 +504,8 @@ html:has(.canvas-route-shell) {
 .fd-work-shell [data-slot="page"]:not([data-full-height]) {
 	padding-bottom: calc(1.5rem + var(--viewport-tedix-bottom, 0px));
 }
-:root[data-quick-chat-launcher]
-	.route-content
-	.fd-work-shell
-	[data-slot="page"]:not([data-full-height]) {
-	padding-bottom: calc(
+:root[data-quick-chat-launcher] .route-content .fd-work-shell {
+	--quick-chat-clearance: calc(
 		5rem + env(safe-area-inset-bottom, 0px) + var(--viewport-tedix-bottom, 0px)
 	);
 }
