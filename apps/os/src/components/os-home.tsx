@@ -19,6 +19,7 @@ import {
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
 import { Link } from "@/components/kumo/link";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -274,13 +275,19 @@ export function OsHome() {
 			width="lg"
 			title={firstName ? `${salutation}, ${firstName}` : salutation}
 			description={
-				start
+				start?.untouched
 					? "Ask your first question, create a workspace or connect an app."
-					: "See what needs you and pick up where you left off."
+					: start
+						? "You have not asked Tedix anything yet. Start with a question."
+						: "See what needs you and pick up where you left off."
 			}
 			actions={
-				start ? (
-					<Button onClick={start}>Get started</Button>
+				start?.untouched ? (
+					<Button onClick={start.open}>Get started</Button>
+				) : start ? (
+					<Button render={<OsRouterLink to="/chat" />}>
+						Ask your first question
+					</Button>
 				) : openPalette ? (
 					<HomeSearch openPalette={openPalette} />
 				) : null

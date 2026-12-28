@@ -157,7 +157,12 @@ export const OpenGetStartedContext = createContext<(() => void) | null>(null);
 export function useFirstStep() {
 	const open = useContext(OpenGetStartedContext);
 	const steps = useGetStartedSteps();
-	return steps?.every((step) => !step.done || step.skipped) ? open : null;
+	if (!open || !steps) return null;
+	// Someone who joined an organization that is already set up still has
+	// their own first question ahead of them.
+	const untouched = steps.every((step) => !step.done || step.skipped);
+	const question = steps.some((step) => step.id === "question" && !step.done);
+	return untouched || question ? { open, untouched } : null;
 }
 
 /** The sidebar entry that reopens the list until every step is done. */
