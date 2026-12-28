@@ -163,6 +163,48 @@ describe("oauth callback correlation", () => {
 		}
 	});
 
+	it("stays open and names a permission the person left out", async () => {
+		vi.useFakeTimers();
+		const postMessage = vi.fn();
+		const close = vi.fn();
+		vi.stubGlobal("opener", { postMessage });
+		vi.stubGlobal("close", close);
+		redeem.mockResolvedValue({
+			appId: "provider",
+			scope: "user",
+			connectionInstanceId: null,
+			recorded: false,
+			leftOut: [
+				{ label: "Write", description: "Write notes", scopes: ["write"] },
+				{ label: "Admin", description: "Manage people", scopes: ["admin"] },
+			],
+		});
+		window.sessionStorage.setItem(
+			CONNECT_FLOW_KEY,
+			JSON.stringify({
+				nonce: "unique",
+				appId: "provider",
+				effectiveScope: "user",
+				ticket: "raw-ticket",
+				scopes: ["read", "write"],
+			}),
+		);
+		const { container, root } = await render();
+		try {
+			await actUntil(() => postMessage.mock.calls.length === 1);
+			expect(postMessage.mock.calls[0]?.[0]).toMatchObject({
+				type: CONNECTION_COMPLETE_MESSAGE,
+			});
+			expect(container.textContent).toContain("Write notes");
+			// This sign-in never asked for it.
+			expect(container.textContent).not.toContain("Manage people");
+			act(() => vi.advanceTimersByTime(5000));
+			expect(close).not.toHaveBeenCalled();
+		} finally {
+			act(() => root.unmount());
+		}
+	});
+
 	it("fails a popup that has no staged flow", async () => {
 		const postMessage = vi.fn();
 		vi.stubGlobal("opener", { postMessage });

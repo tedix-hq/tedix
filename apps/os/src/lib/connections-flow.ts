@@ -1,3 +1,5 @@
+import type { LeftOutPermission } from "@tedix/api-contract/schemas/connection-authorization";
+import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { osApi } from "@/lib/api";
 import { CONNECT_FLOW_KEY } from "@/lib/connections-messages";
@@ -13,6 +15,9 @@ export interface ConnectionFlow {
 	 * never completes a connection.
 	 */
 	ticket?: string;
+	/** What this sign-in asked for, when it asked for less than everything. */
+	scopes?: string[];
+	registrationMode?: ConnectionProvider["registrationMode"];
 }
 
 /**
@@ -67,18 +72,19 @@ export function takeConnectionFlow(): ConnectionFlow | null {
 
 /**
  * Redeem the staged ticket over this person's own signed-in session. Resolves
- * to the failure reason, or null once the connection is complete.
+ * to the failure reason, or to what the person left out at the provider.
  */
-export async function redeemConnectionFlow(
-	flow: ConnectionFlow,
-): Promise<
-	| "ticket_missing"
-	| "ticket_rejected"
-	| "grant_unverified"
-	| "account_identity_mismatch"
-	| null
+export async function redeemConnectionFlow(flow: ConnectionFlow): Promise<
+	| {
+			failure:
+				| "ticket_missing"
+				| "ticket_rejected"
+				| "grant_unverified"
+				| "account_identity_mismatch";
+	  }
+	| { leftOut: LeftOutPermission[] }
 > {
-	if (!flow.ticket) return "ticket_missing";
+	if (!flow.ticket) return { failure: "ticket_missing" };
 	try {
 		const result = await osApi.connections.redeemConnectTicket({
 			ticket: flow.ticket,
@@ -88,10 +94,19 @@ export async function redeemConnectionFlow(
 			result.scope !== flow.effectiveScope ||
 			result.connectionInstanceId !== (flow.connectionInstanceId ?? null)
 		)
-			return "ticket_rejected";
+			return { failure: "ticket_rejected" };
 		if (flow.connectionInstanceId && !result.recorded)
-			return "grant_unverified";
-		return null;
+			return { failure: "grant_unverified" };
+		const { scopes } = flow;
+		return {
+			// A sign-in that asked for less did not leave the rest out.
+			leftOut: (result.leftOut ?? []).flatMap((permission) => {
+				const missing = permission.scopes.filter(
+					(scope) => !scopes?.length || scopes.includes(scope),
+				);
+				return missing.length ? [{ ...permission, scopes: missing }] : [];
+			}),
+		};
 	} catch (error) {
 		if (
 			flow.connectionInstanceId &&
@@ -104,9 +119,9 @@ export async function redeemConnectionFlow(
 				reason === "account_identity_mismatch" ||
 				reason === "grant_unverified"
 			)
-				return reason;
+				return { failure: reason };
 		}
-		return "ticket_rejected";
+		return { failure: "ticket_rejected" };
 	}
 }
 

@@ -19,10 +19,12 @@ import type { SearchSchemaInput } from "@tanstack/react-router";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle, Warning } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import type { LeftOutPermission } from "@tedix/api-contract/schemas/connection-authorization";
 import * as z from "zod/mini";
 import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
+import { connectAgain } from "@/lib/connections-actions";
 import {
 	redeemConnectionFlow,
 	settleOutboundConnection,
@@ -34,6 +36,9 @@ import {
 	CONNECTION_FAILED_MESSAGE,
 	connectionFailureMessage,
 } from "@/lib/connections-messages";
+
+import { errorMessage } from "@/lib/orpc-error";
+import { missingGoogleConsentLines } from "@/shared/google-consent-wording";
 
 /**
  * The in-app path the connect started from, only ever an absolute same-origin
@@ -110,9 +115,9 @@ function OAuthCallbackPage() {
 	>(undefined);
 
 	// One redemption per page, whatever React's effect replay does.
-	const redemption = useRef<Promise<string | null> | undefined>(undefined);
+	const redemption = useRef<Promise<RedemptionResult> | undefined>(undefined);
 	const [redeemError, setRedeemError] = useState<string | undefined>();
-	const [redeemed, setRedeemed] = useState(false);
+	const [leftOut, setLeftOut] = useState<LeftOutPermission[] | undefined>();
 	const failure = callbackError ?? redeemError;
 
 	useEffect(() => {
@@ -165,26 +170,26 @@ function OAuthCallbackPage() {
 						...(cimdError ? { error: cimdError } : {}),
 					})
 				: Promise.resolve(null)
-		).then(
-			(settleFailure) =>
-				settleFailure ??
-				(flow
-					? redeemConnectionFlow(flow)
-					: cimdState
-						? null
-						: "ticket_missing"),
-		);
-		void redemption.current.then((reason) => {
+		).then(async (settleFailure): Promise<RedemptionResult> => {
+			if (settleFailure) return { failure: settleFailure };
+			if (flow) return redeemConnectionFlow(flow);
+			return cimdState ? { leftOut: [] } : { failure: "ticket_missing" };
+		});
+		void redemption.current?.then((result) => {
 			if (cancelled) return;
-			if (reason) {
+			if ("failure" in result) {
+				const reason = result.failure;
 				setRedeemError(reason);
 				if (flow)
 					notify({ type: CONNECTION_FAILED_MESSAGE, ...correlation, reason });
 				return;
 			}
-			setRedeemed(true);
-			if (isPopup) {
+			setLeftOut(result.leftOut);
+			if (isPopup)
 				notify({ type: CONNECTION_COMPLETE_MESSAGE, ...correlation });
+			// Something is missing: the person reads it and chooses what to do.
+			if (result.leftOut.length) return;
+			if (isPopup) {
 				// Auto-close after a brief delay so user sees the success state
 				timer = setTimeout(() => window.close(), 1500);
 				return;
@@ -232,7 +237,7 @@ function OAuthCallbackPage() {
 		);
 	}
 
-	if (!redeemed) {
+	if (!leftOut) {
 		return (
 			<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
 				<div
@@ -254,6 +259,9 @@ function OAuthCallbackPage() {
 		);
 	}
 
+	if (leftOut.length)
+		return <LeftOutNotice leftOut={leftOut} flow={completionFlow.current} />;
+
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
 			<div role="status" className="w-full max-w-md space-y-3 text-center">
@@ -267,6 +275,87 @@ function OAuthCallbackPage() {
 				<Text as="p" role="body" tone="secondary">
 					Tedix is refreshing the provider status. You can close this window.
 				</Text>
+			</div>
+		</main>
+	);
+}
+
+type RedemptionResult = { failure: string } | { leftOut: LeftOutPermission[] };
+
+/** The connection works, but the person left out something Tedix asked for. */
+function LeftOutNotice({
+	leftOut,
+	flow,
+}: {
+	leftOut: LeftOutPermission[];
+	flow: ReturnType<typeof takeConnectionFlow> | undefined;
+}) {
+	const [opening, setOpening] = useState(false);
+	const [problem, setProblem] = useState<string>();
+	const lines = [
+		...new Set(
+			leftOut.flatMap(({ label, description, scopes }) => {
+				const google = missingGoogleConsentLines(scopes, []);
+				return google.length ? google : [description ?? label];
+			}),
+		),
+	];
+	return (
+		<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
+			<div role="status" className="grid w-full max-w-md gap-3 px-6">
+				<Warning
+					className="mx-auto h-12 w-12 text-kumo-warning"
+					aria-hidden="true"
+				/>
+				<Text as="h1" role="title" weight="semibold" className="text-center">
+					Connected, but permissions are missing
+				</Text>
+				<Text as="p" role="body" tone="secondary">
+					You did not allow the following, so agents and apps cannot do it with
+					this account:
+				</Text>
+				<ul className="m-0 grid list-disc gap-1 ps-5 text-kumo-default type-tedix-body">
+					{lines.map((line) => (
+						<li key={line}>{line}</li>
+					))}
+				</ul>
+				<Text as="p" role="body" tone="secondary">
+					To add it, connect again and allow everything on the list. The rest
+					works without it.
+				</Text>
+				{problem ? (
+					<Text as="p" role="body" tone="error">
+						<span role="alert">{problem}</span>
+					</Text>
+				) : null}
+				<div className="flex flex-wrap justify-center gap-2">
+					{flow ? (
+						<Button
+							disabled={opening}
+							onClick={() => {
+								setOpening(true);
+								setProblem(undefined);
+								connectAgain(flow).catch((error: unknown) => {
+									setOpening(false);
+									setProblem(
+										errorMessage(error, "Could not start the sign-in again."),
+									);
+								});
+							}}
+						>
+							{opening ? "Opening…" : "Connect again"}
+						</Button>
+					) : null}
+					<Button
+						variant="outline"
+						onClick={() => {
+							if (window.opener != null) window.close();
+							else window.location.assign(takeConnectReturnTo());
+						}}
+					>
+						Continue without it
+					</Button>
+				</div>
 			</div>
 		</main>
 	);

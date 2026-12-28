@@ -1,3 +1,4 @@
+import { ConnectionProviderSchema } from "@tedix/api-contract/schemas/connections";
 import { base64UrlEncode } from "@tedix/auth/utils";
 import {
 	type ConnectionToken,
@@ -33,6 +34,11 @@ import {
 import { requireOrgId } from "../../org-scope";
 import { authedOs } from "./policy-resolution";
 import { requireUserId } from "./connection-tenant-resolution";
+import {
+	leftOutPermissions,
+	saveLeftOutPermissions,
+} from "./left-out-permissions";
+import { readConnectionProviders } from "./provider-read";
 import { saveNamedChecks } from "./personal-account-problems";
 
 /** Long enough for a provider consent round trip, short enough to bound replay. */
@@ -105,7 +111,7 @@ async function recordUnnamedAccount(
 	context: BaseContext,
 	owner: { organizationId: string } | { userId: string },
 	appId: string,
-) {
+): Promise<ConnectionToken | undefined> {
 	try {
 		const client = getDescopeManagement(context.env);
 		if (!client) return;
@@ -137,10 +143,48 @@ async function recordUnnamedAccount(
 			await updatePersonalConnections(context.db, owner.userId, change);
 		else
 			await updateSharedConnections(context.db, owner.organizationId, change);
+		return token;
 	} catch (error) {
 		console.error("[connections] Account record was not saved", {
 			exception: safeExceptionTopology(error),
 		});
+	}
+}
+
+/**
+ * What the person left out at the provider, also saved for lists that do not
+ * check accounts. The connection is complete, so nothing here may fail it.
+ */
+async function readLeftOut(
+	context: BaseContext,
+	owner: { organizationId: string } | { userId: string },
+	appId: string,
+	account: string,
+	token: ConnectionToken | undefined,
+) {
+	if (!token) return [];
+	try {
+		const { data } = await readConnectionProviders(context, {
+			forDisplay: true,
+		});
+		const provider = data.find((item) => item.appId === appId);
+		if (!provider) return [];
+		const leftOut = leftOutPermissions(
+			ConnectionProviderSchema.parse(provider),
+			"userId" in owner ? "user" : "tenant",
+			token.scopes ?? [],
+		);
+		await saveLeftOutPermissions(
+			context,
+			owner,
+			new Map([[account, leftOut.length > 0]]),
+		);
+		return leftOut;
+	} catch (error) {
+		console.warn("[connections] New account's permissions were not checked", {
+			exception: safeExceptionTopology(error),
+		});
+		return [];
 	}
 }
 
@@ -193,8 +237,18 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 			recorded: false,
 		};
 		if (!redeemed.connectionInstanceId) {
-			await recordUnnamedAccount(context, owner, redeemed.providerId);
-			return result;
+			const { providerId } = redeemed;
+			const token = await recordUnnamedAccount(context, owner, providerId);
+			return {
+				...result,
+				leftOut: await readLeftOut(
+					context,
+					owner,
+					providerId,
+					providerId,
+					token,
+				),
+			};
 		}
 		const instance = await getConnectionInstance(
 			context.db,
@@ -250,7 +304,17 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 				{ userId },
 				new Map([[instance.id, "present"]]),
 			);
-		return { ...result, recorded: true };
+		return {
+			...result,
+			recorded: true,
+			leftOut: await readLeftOut(
+				context,
+				owner,
+				redeemed.providerId,
+				instance.id,
+				token,
+			),
+		};
 	});
 
 function namedGrantConflict(

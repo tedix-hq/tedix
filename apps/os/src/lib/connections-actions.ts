@@ -41,6 +41,7 @@ export function continueDesktopOauth(target: Window): boolean {
 	const appId = parameters.get("appId");
 	const connectionInstanceId = parameters.get("connectionInstanceId");
 	const nonce = parameters.get("nonce");
+	const scopes = parameters.get("scopes")?.split(" ");
 	const ticket = parameters.get("ticket");
 	const returnPath = parameters.get("returnTo") ?? "";
 	const returnTo = URL.parse(returnPath, target.location.origin);
@@ -73,6 +74,7 @@ export function continueDesktopOauth(target: Window): boolean {
 				nonce,
 				ticket,
 				effectiveScope: "user",
+				...(scopes ? { scopes } : {}),
 			})
 		) {
 			target.sessionStorage.removeItem(CONNECT_RETURN_TO_KEY);
@@ -194,6 +196,10 @@ export async function startOauthConnect(input: {
 			? { connectionInstanceId: input.connectionInstanceId }
 			: {}),
 		nonce: crypto.randomUUID(),
+		...(input.scopes?.length ? { scopes: input.scopes } : {}),
+		...(input.registrationMode
+			? { registrationMode: input.registrationMode }
+			: {}),
 	};
 	if (
 		input.effectiveScope === "user" &&
@@ -215,6 +221,7 @@ export async function startOauthConnect(input: {
 			nonce: flow.nonce,
 			ticket: flow.ticket,
 			returnTo: `${pathname}${search}${hash}`,
+			...(input.scopes?.length ? { scopes: input.scopes.join(" ") } : {}),
 		});
 		window.location.href = `/oauth/desktop#${parameters}`;
 		return "external";
@@ -272,6 +279,7 @@ export async function startNamedOauthConnect(input: {
 		appId: input.appId,
 		effectiveScope: input.effectiveScope,
 		nonce: crypto.randomUUID(),
+		...(input.scopes?.length ? { scopes: input.scopes } : {}),
 	};
 	let popup = openConnectPopup(flow);
 	try {
@@ -314,6 +322,16 @@ export async function startNamedOauthConnect(input: {
 		popup?.close();
 		throw error;
 	}
+}
+
+/** Sign in to the same account again, in the window that just returned from it. */
+export async function connectAgain(previous: ConnectionFlow): Promise<void> {
+	const flow = { ...previous, nonce: crypto.randomUUID() };
+	await stageConnectTicket(flow);
+	const authorizeUrl = await resolveAuthorizeUrl(flow);
+	if (!keepConnectionFlow(window, flow))
+		throw new Error("Your browser did not let Tedix start the sign-in again.");
+	window.location.href = authorizeUrl;
 }
 
 /**
