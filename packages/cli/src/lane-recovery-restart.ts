@@ -95,6 +95,7 @@ export function resumeAfterRestart(
 	if (host.running.has(row.itemId)) return;
 	const wait = host.deps.machineAdmission.resumeStep(
 		host.path({ id: row.itemId, version: row.version }),
+		row.priority === "urgent",
 	);
 	if (wait) {
 		host.log(

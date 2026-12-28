@@ -47,10 +47,13 @@ import {
 	requestPause,
 } from "./scheduler-preemption";
 import {
+	endResumeTurn,
 	newWorkHold,
 	RESUME_STEP_MS,
 	resumeProgress,
+	resumeStepFor,
 	Resumes,
+	resumeTurn,
 	takeResumeStep,
 } from "./scheduler-resume-step";
 
@@ -389,6 +392,11 @@ export function machineAdmission(
 			sharedAccounts,
 			preparing,
 			memoryHold: memoryHoldReason(settings, sample),
+			stepMs: resumeStepFor(
+				resumeStepMs,
+				sample.availableBytes,
+				settings.minAvailableMemoryBytes,
+			),
 			status: checkMachineAdmission(settings, sample, availableDiskBytes, {
 				count: active.size,
 				held,
@@ -425,15 +433,16 @@ export function machineAdmission(
 		 * available is above the floor and the previous one had time to show
 		 * its use. Returns why it waits, or null when it may continue.
 		 */
-		resumeStep(receipt: string): string | null {
+		resumeStep(receipt: string, urgent = false): string | null {
 			checkStore();
 			receipt = resolve(receipt);
 			try {
-				return inspectLocked(undefined, ({ state, memoryHold }) => {
+				return inspectLocked(undefined, ({ state, memoryHold, stepMs }) => {
 					const wait = takeResumeStep(state.resumes, receipt, {
 						memoryHold,
 						now: Date.now(),
-						stepMs: resumeStepMs,
+						stepMs,
+						urgent,
 					});
 					save(state);
 					return wait;
@@ -448,6 +457,52 @@ export function machineAdmission(
 				return resumeProgress(readState().resumes, Date.now());
 			} catch {
 				return null;
+			}
+		},
+		/**
+		 * The receipt in this runner folder to start now, or null. A runner
+		 * asks between passes, so a step is not left until a pass reaches it.
+		 */
+		resumeTurn(runnerDirectory: string): string | null {
+			try {
+				checkStore();
+				const { resumes } = readState();
+				if (
+					![resumes.waiting, resumes.urgent].some(
+						(asked) => Object.keys(asked).length,
+					)
+				)
+					return null;
+				const folder = resolve(runnerDirectory);
+				return inspectLocked(undefined, ({ state, memoryHold, stepMs }) => {
+					const now = Date.now();
+					const turn = resumeTurn(state.resumes, {
+						mine: (receipt) => dirname(receipt) === folder,
+						gone: (receipt) => {
+							const { row } = readReceipt(checkPath(receipt));
+							return row?.phase === "settled";
+						},
+						open: !memoryHold && now - state.resumes.lastAt >= stepMs,
+						now,
+					});
+					save(state);
+					return turn;
+				});
+			} catch {
+				return null;
+			}
+		},
+		/** Ends a turn `resumeTurn` gave, after the runner tried to start it. */
+		endResumeTurn(receipt: string) {
+			try {
+				checkStore();
+				lock(() => {
+					const state = readState();
+					endResumeTurn(state.resumes, resolve(receipt));
+					save(state);
+				});
+			} catch {
+				// The pass asks again and the entry ages out on its own.
 			}
 		},
 		/** The receipts of interrupted runs still waiting for their step. */
@@ -491,6 +546,7 @@ export function machineAdmission(
 		reserve(
 			receipt: string,
 			continuing = false,
+			urgent = false,
 		):
 			| MachineRunReservation
 			| {
@@ -505,7 +561,7 @@ export function machineAdmission(
 			try {
 				return inspectLocked(
 					undefined,
-					({ state, active, preparing, status, memoryHold }) => {
+					({ state, active, preparing, status, memoryHold, stepMs }) => {
 						const row = readReceipt(receipt).row;
 						// A lapsed Attempt is an interrupted run coming back, unless
 						// its turn already runs.
@@ -514,27 +570,31 @@ export function machineAdmission(
 							row?.outcome === "expired" &&
 							!row.liveCheckouts?.some((live) => live.repo === row.repo);
 						const hold = status.holdReason;
+						// Urgent Work takes turns with returning runs instead of
+						// waiting behind all of them.
+						const returning = newWorkHold(state.resumes, Date.now());
+						const stepped =
+							!continuing &&
+							!row?.liveCheckouts?.length &&
+							(interrupted || (urgent && !!returning));
+						const step = (memory: string | null) =>
+							takeResumeStep(state.resumes, receipt, {
+								memoryHold: memory,
+								now: Date.now(),
+								stepMs,
+								urgent,
+								interrupted,
+							});
 						if (hold && !(continuing && active.has(receipt))) {
-							if (interrupted && hold === memoryHold)
-								takeResumeStep(state.resumes, receipt, {
-									memoryHold,
-									now: Date.now(),
-									stepMs: resumeStepMs,
-								});
+							if (stepped && hold === memoryHold) step(memoryHold);
 							save(state);
 							return { status };
 						}
-						const waits = continuing
-							? null
-							: interrupted
-								? takeResumeStep(state.resumes, receipt, {
-										memoryHold: null,
-										now: Date.now(),
-										stepMs: resumeStepMs,
-									})
-								: row?.liveCheckouts?.length
-									? null
-									: newWorkHold(state.resumes, Date.now());
+						const waits = stepped
+							? step(null)
+							: continuing || row?.liveCheckouts?.length
+								? null
+								: returning;
 						if (waits) {
 							save(state);
 							return { status: { ...status, holdReason: waits } };

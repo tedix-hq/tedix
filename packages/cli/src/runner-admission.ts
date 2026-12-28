@@ -168,6 +168,7 @@ export class RunnerAdmission {
 		const reservation = this.host.deps.machineAdmission.reserve(
 			this.host.path(candidate),
 			!!adopt,
+			candidate.priority === "urgent",
 		);
 		if (!reservation.release) {
 			const reason = reservation.status.holdReason!;

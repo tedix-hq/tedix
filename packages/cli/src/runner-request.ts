@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { policyExecutors } from "./lane-routing";
 import { readReceipt } from "./lane-receipt-io";
@@ -14,6 +15,47 @@ import { tickAdmissionHost } from "./tick-admission-host";
 import { admitListedWork } from "./tick-admission";
 import { selectAuto } from "./runner-reassignment";
 import { startOwnRun } from "./own-runs";
+
+/** How often a runner looks whether a waiting run's step came. */
+const RESUME_CHECK_MS = 2_000;
+
+/**
+ * Starts this runner's waiting runs as their steps come, until the signal
+ * aborts. A pass alone reaches each one only once, and takes minutes.
+ */
+export async function serveResumeSteps(
+	signal: AbortSignal,
+	startWaiting: () => Promise<void>,
+) {
+	while (!signal.aborted) {
+		await startWaiting();
+		await sleep(RESUME_CHECK_MS, undefined, { signal }).catch(() => {});
+	}
+}
+
+/** Starts the waiting run whose step came, if one of this runner's did. */
+export async function startWaitingRun(runner: WorkRunner): Promise<void> {
+	if (runner.admissionClosed) return;
+	const path = runner.deps.machineAdmission.resumeTurn(runner.directory);
+	if (!path) return;
+	const itemId = basename(path).slice(0, 36);
+	try {
+		if (runner.running.has(itemId)) return;
+		const row = existsSync(path) ? readReceipt(path) : undefined;
+		// A run whose Attempt is still live continues it; a lapsed or new one
+		// goes through admission like a request.
+		if (row?.attemptId && ["running", "admitted"].includes(row.phase)) {
+			if (!row.pid || !alive(row.pid))
+				await requestedRun.run({ direct: true }, () =>
+					runner.recovery.recoverOrphan(row),
+				);
+		} else await startRequestedWork(runner, itemId);
+	} catch (error) {
+		runner.log("request-deferred", itemId, String(error));
+	} finally {
+		runner.deps.machineAdmission.endResumeTurn(path);
+	}
+}
 
 /**
  * Starts the Work Item a person asked for in chat when its request arrives,

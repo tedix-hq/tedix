@@ -1,6 +1,7 @@
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { mkdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { serveResumeSteps } from "./runner-request";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -177,6 +178,7 @@ type ServeRunner = {
 	readonly hasActiveRuns: boolean;
 	reportThroughput(signal: AbortSignal): void;
 	startRequested(workItemId: string): Promise<boolean>;
+	startWaiting(): Promise<void>;
 	checkPolicyChange?(): Promise<void> | undefined;
 	tick(): Promise<void>;
 	nextTickDelayMs(): number;
@@ -314,6 +316,7 @@ export async function runServeLifecycle(
 			void serveDispatchRequests(requests, stopWaiting.signal, (workItemId) =>
 				lane.startRequested(workItemId),
 			);
+			void serveResumeSteps(stopWaiting.signal, () => lane.startWaiting());
 		}
 		let pass = Promise.resolve();
 		do {

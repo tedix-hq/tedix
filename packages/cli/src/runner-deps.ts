@@ -214,13 +214,16 @@ export const defaultDeps: RunnerDeps = {
 	machineAdmission: {
 		sharedAccountLoad: () => admission().sharedAccountLoad(),
 		status: (receipt) => admission().status(receipt),
-		reserve: (receipt, continuing) => admission().reserve(receipt, continuing),
+		reserve: (receipt, continuing, urgent) =>
+			admission().reserve(receipt, continuing, urgent),
 		requestPreemption: (urgent) => admission().requestPreemption(urgent),
 		preemptionFor: (receipt) => admission().preemptionFor(receipt),
 		answerPreemption: (receipt, paused) =>
 			admission().answerPreemption(receipt, paused),
 		canResume: (receipt) => admission().canResume(receipt),
-		resumeStep: (receipt) => admission().resumeStep(receipt),
+		resumeStep: (receipt, urgent) => admission().resumeStep(receipt, urgent),
+		resumeTurn: (directory) => admission().resumeTurn(directory),
+		endResumeTurn: (receipt) => admission().endResumeTurn(receipt),
 		resumeProgress: () => admission().resumeProgress(),
 		waitingResumes: () => admission().waitingResumes(),
 	},

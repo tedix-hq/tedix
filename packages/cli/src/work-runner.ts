@@ -53,7 +53,7 @@ import { createLaneServeLifecycle } from "./lane-serve-lifecycle";
 import { runDispatchPass } from "./runner-tick";
 import { leftToProjectRunner } from "./runner-placement-filters";
 import type { MissingSessionReads } from "./tick-receipt-eligibility";
-import { startRequestedWork } from "./runner-request";
+import { startRequestedWork, startWaitingRun } from "./runner-request";
 import { runnerServes, wakeRunner } from "./runner-reassignment";
 import { prepareAndRun } from "./runner-run";
 import {
@@ -576,6 +576,10 @@ export class WorkRunner {
 	 * On shutdown or update, return false so the request stays in the folder
 	 * for the replacement runner.
 	 */
+	startWaiting(): Promise<void> {
+		return startWaitingRun(this);
+	}
+
 	startRequested(workItemId: string): Promise<boolean> {
 		return startRequestedWork(this, workItemId);
 	}
