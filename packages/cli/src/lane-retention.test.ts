@@ -27,6 +27,7 @@ import {
 	restoreStoreEntries,
 	trimRestoreStore,
 } from "./lane-restore-store";
+import { archiveReceipt, activeReceiptPath } from "./lane-receipt-archive";
 import { readLaneReceipts } from "./lane-receipt-io";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
@@ -1431,6 +1432,45 @@ test("a settled receipt is kept without its brief; a running one keeps it", () =
 			corrections: [],
 		});
 		expect(rows[1]!.telemetry).toMatchObject(telemetry);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("weekly scans omit archived receipts while targeted resume restores the same session", () => {
+	const directory = mkdtempSync(join(tmpdir(), "lane-archive-"));
+	try {
+		const itemId = "0c3f7a2e-6c1d-4b8a-9f3e-2a5d8e1b7c40";
+		const path = activeReceiptPath(directory, itemId, 1);
+		const data = JSON.stringify({
+			itemId,
+			version: 1,
+			phase: "settled",
+			outcome: "succeeded",
+			session: "codex:fixture",
+		});
+		writeFileSync(path, data);
+		const row = readLaneReceipts(directory).receipts[0]!;
+		const now = Date.now();
+		expect(archiveReceipt(directory, row, false, now)).toBeUndefined();
+		const later = now + 8 * 86400000;
+		expect(
+			archiveReceipt(
+				directory,
+				{ ...row, completionPending: true },
+				false,
+				later,
+			),
+		).toBeUndefined();
+		expect(archiveReceipt(directory, row, false, later)).toBeTruthy();
+		expect(readLaneReceipts(directory).receipts).toHaveLength(0);
+		expect(
+			readLaneReceipts(directory, undefined, itemId).receipts[0]?.session,
+		).toBe("codex:fixture");
+		expect(readFileSync(activeReceiptPath(directory, itemId, 1), "utf8")).toBe(
+			data,
+		);
+		expect(readLaneReceipts(directory).receipts).toHaveLength(1);
 	} finally {
 		rmSync(directory, { recursive: true, force: true });
 	}

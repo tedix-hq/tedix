@@ -22,6 +22,7 @@ import {
 	readChangedReceipts,
 	receiptStamp,
 } from "./receipt-index";
+import { receiptArchive } from "./lane-receipt-archive";
 import { UUID_RE } from "./work-identity";
 import { lastLaneOutputTurn } from "./lane-output";
 
@@ -227,13 +228,27 @@ export function readLaneReceipts(
 ) {
 	const receipts: Receipt[] = [];
 	const invalid: InvalidLaneReceipt[] = [];
-	for (const file of readdirSync(directory)) {
+	const files = readdirSync(directory);
+	const folder =
+		itemId && UUID_RE.test(itemId)
+			? receiptArchive(directory, itemId)
+			: undefined;
+	const activeCount = files.length;
+	if (folder && existsSync(folder)) {
+		const active = new Set(files);
+		for (const name of readdirSync(folder))
+			if (!active.has(name)) files.push(name);
+	}
+	for (const [index, file] of files.entries()) {
 		if (!isReceiptFile(file)) continue;
 		const named = NAMED_RECEIPT.exec(file);
 		if (itemId && named?.[1] !== itemId) continue;
 		let receiptItemId: unknown;
 		try {
-			const path = join(directory, file);
+			const path = join(
+				index >= activeCount && folder ? folder : directory,
+				file,
+			);
 			const stamp = receiptStamp(statSync(path));
 			const cached = cache.get(file);
 			if (cached?.stamp === stamp) {

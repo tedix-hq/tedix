@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { activeReceiptPath } from "./lane-receipt-archive";
 import { recordDispatcherReliability } from "./dispatcher-health-record";
 import { readLaneReceipts, trimSettledReceipt } from "./lane-receipt-io";
 import type { Receipt } from "./lane-receipts";
@@ -55,7 +55,7 @@ export function createLaneStorage(host: ReturnType<WorkRunner["storageHost"]>) {
 	}
 
 	function path(item: Pick<DispatchItem, "id" | "version">) {
-		return join(host.directory, `${item.id}-${item.version}.json`);
+		return activeReceiptPath(host.directory, item.id, item.version);
 	}
 
 	function scanReceipts() {

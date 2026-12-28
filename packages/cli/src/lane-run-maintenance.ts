@@ -1,8 +1,7 @@
-import { existsSync, unlinkSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { alive } from "./lane-processes";
+import { archiveReceipt } from "./lane-receipt-archive";
 import type { Receipt } from "./lane-receipts";
-import { hasSettledOutcome } from "./lane-retry-state";
 import {
 	RunCheckoutCleanup,
 	runDirectories,
@@ -171,8 +170,8 @@ export class RunMaintenance {
 	 * The startup and interval sweep: every settled receipt, every orphaned
 	 * run directory and every checkout a retry left behind is revisited, the
 	 * retained total is trimmed to the configured cap, the archive is trimmed to
-	 * its newest folders, and inactive receipts superseded by a newer Work
-	 * revision are removed. It runs as one maintenance task so cleanup stays
+	 * its newest folders, and inactive receipts outside the weekly
+	 * routing window are archived. It runs as one maintenance task so cleanup stays
 	 * sequential; each candidate keeps the retry backoff the per-pass cleanup
 	 * uses.
 	 */
@@ -309,55 +308,46 @@ export class RunMaintenance {
 		});
 		this.sizes.save(runDirectories(runs));
 		await this.checkout.trimArchive();
-		this.pruneOldReceipts(
-			retained.filter(
-				(row) => !blockers.has(row.itemId) && !changed.has(row.itemId),
-			),
-		);
-	}
-	private pruneOldReceipts(retained: Receipt[]) {
 		const latestVersions = new Map<string, number>();
 		for (const row of retained)
 			latestVersions.set(
 				row.itemId,
 				Math.max(latestVersions.get(row.itemId) ?? 0, row.version),
 			);
-		let pruned = 0;
+		const now = Date.now();
+		let archived = 0;
+		let checked = 0;
+		// Yield between batches during the first sweep of a large backlog.
 		for (const row of retained) {
+			if (++checked % 64 === 0) await Bun.sleep(0);
+			if (this.runs.stopping()) break;
 			if (
-				row.version >= (latestVersions.get(row.itemId) ?? row.version) ||
-				// An expired run of an older revision is over too: its Attempt
-				// cannot report, and the Work moved on to a newer revision.
-				!(
-					hasSettledOutcome(row) ||
-					(row.phase === "deferred" && row.outcome === "expired")
-				) ||
+				blockers.has(row.itemId) ||
+				changed.has(row.itemId) ||
 				this.runs.running.has(row.itemId) ||
-				this.runs.preparing.has(row.itemId) ||
-				(!!row.pid && alive(row.pid)) ||
-				(row.pendingCommitProof !== undefined && row.outcome !== "expired") ||
-				row.pendingObservation !== undefined ||
-				row.completionPending === true ||
-				existsSync(
-					join(this.directory, "runs", `${row.itemId}-${row.version}`),
-				) ||
-				(!!row.repo && existsSync(row.repo))
+				this.runs.preparing.has(row.itemId)
 			)
 				continue;
-			const name = `${row.itemId}-${row.version}.json`;
 			try {
-				unlinkSync(join(this.directory, name));
-				this.runs.forgetReceipt(name);
-				pruned++;
+				const name = archiveReceipt(
+					this.directory,
+					row,
+					row.version < latestVersions.get(row.itemId)!,
+					now,
+				);
+				if (name) {
+					this.runs.forgetReceipt(name);
+					archived++;
+				}
 			} catch (error) {
-				this.log("receipt-prune-deferred", row.itemId, String(error));
+				this.log("receipt-archive-deferred", row.itemId, String(error));
 			}
 		}
-		if (pruned)
+		if (archived)
 			this.log(
-				"receipts-pruned",
+				"receipts-archived",
 				undefined,
-				`${pruned} receipts for superseded Work revisions deleted`,
+				archived + " inactive receipts moved out of regular scans",
 			);
 	}
 	/** Called when a run ends: its checkout and its T3 thread are both due. */
