@@ -143,4 +143,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	older_home_chats: {
+		title: "Older chats kept outside workspaces",
+		description:
+			"For Work 9c404a58: per organization, how many older Home chats exist, with their messages, attached files, archived chats, chats with a run or approval waiting, chats shared with named people, chats without a sharing record, and where they were made (Tedix OS, command line, a followed event, or an agent or script). Leaves out deleted chats and workspace chats. A file count that did not finish is null and makes the report incomplete. Pages by organization. Counts only, never titles or text.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: true,
+		postgresOnly: true,
+	},
 });

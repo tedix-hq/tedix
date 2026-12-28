@@ -23,6 +23,7 @@ import {
 	runUnreservedTokenCalls,
 } from "./production-reports-core-store";
 import { runUnapprovedRulesInGraph } from "./production-reports-graph";
+import { runOlderHomeChats } from "./production-reports-older-chats";
 import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
@@ -100,6 +101,7 @@ const RUNNERS: Record<
 	duplicate_indexes: runDuplicateIndexes,
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	catalog_link_health: runCatalogLinkHealth,
+	older_home_chats: runOlderHomeChats,
 };
 
 export async function runProductionReport(
