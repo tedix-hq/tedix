@@ -249,7 +249,6 @@ export function reduceTranscript(
 					...turn,
 					phase: phase.phase,
 					...(phase.detail ? { phaseDetail: phase.detail } : {}),
-					lastFrameAt: at,
 				});
 			}
 			const inputProgress = readChatToolInputProgress(event);
@@ -261,7 +260,6 @@ export function reduceTranscript(
 							? { ...activity, inputChars: inputProgress.chars }
 							: activity,
 					),
-					lastFrameAt: at,
 				});
 			}
 			if (event.kind === "delta") {
@@ -269,16 +267,15 @@ export function reduceTranscript(
 				return replaceTurn(state, {
 					...turn,
 					text: `${turn.text}${text}`,
-					lastFrameAt: at,
 				});
 			}
 			if (event.kind === "chunk") {
 				const chunk = parseChunkBody(event.body);
-				if (!chunk) return replaceTurn(state, { ...turn, lastFrameAt: at });
-				return replaceTurn(state, {
-					...applyChunk(turn, chunk, at, state.toolLabels),
-					lastFrameAt: at,
-				});
+				if (!chunk) return state;
+				return replaceTurn(
+					state,
+					applyChunk(turn, chunk, at, state.toolLabels),
+				);
 			}
 			if (event.kind === "done") {
 				const terminal = typeof event.text === "string" ? event.text : "";
@@ -300,7 +297,6 @@ export function reduceTranscript(
 					finalizedBy: "done",
 					phase: undefined,
 					phaseDetail: undefined,
-					lastFrameAt: at,
 				});
 			}
 			if (event.kind === "error") {
@@ -310,10 +306,9 @@ export function reduceTranscript(
 					finalizedBy: "error",
 					error:
 						typeof event.message === "string" ? event.message : "Turn failed",
-					lastFrameAt: at,
 				});
 			}
-			return replaceTurn(state, { ...turn, lastFrameAt: at });
+			return state;
 		}
 		case "fail": {
 			const turn = lastAssistantTurn(state);
@@ -333,7 +328,6 @@ export function reduceTranscript(
 							}
 						: activity,
 				),
-				lastFrameAt: at,
 			});
 		}
 		default:

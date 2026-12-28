@@ -42,8 +42,6 @@ export interface TranscriptTurn {
 	/** How the turn reached `finalized`. */
 	finalizedBy?: "done" | "error" | "history";
 	startedAt: number;
-	/** Wall-clock time of the last frame that touched this turn. */
-	lastFrameAt?: number;
 }
 
 export interface TranscriptState {
