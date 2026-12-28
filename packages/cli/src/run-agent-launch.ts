@@ -16,6 +16,8 @@ import {
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable } from "./agent-unavailable";
 import { unavailableBackoff } from "./scheduler-backoff";
+import { T3Unavailable } from "./integrations/t3-code/t3-connection-types";
+import { t3Silence } from "./integrations/t3-code/t3-silence";
 import { isDevinSessionBusy } from "./devin-lane-thread";
 import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import type { LaneObservation } from "./lane-telemetry";
@@ -146,31 +148,38 @@ export async function launchRunAgent(
 									? new RestartResumeFallback(reason)
 									: new RestartSessionLost(reason);
 							})
-					: previousSession
-						? resumeThenFresh(async () => {
-								try {
-									return await prepareThread(previousSession);
-								} catch (error) {
-									if (error instanceof ModelPinMismatchError) {
-										laneState.sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
-										return fresh();
-									}
-									// A held t3 thread never ran a turn, so one
-									// that can no longer be reused costs nothing to replace.
-									if (executorTraits.reusesUnstartedSession) {
-										laneState.sessionRecovery = `Retained ${executor} thread ${previousSession} could not be reused (${String(error).slice(0, 200)}); allocated a fresh thread before admission.`;
-										return fresh();
-									}
-									if (
-										!executorTraits.retriesBusySessionLock ||
-										!isDevinSessionBusy(error)
-									)
-										throw error;
-									laneState.sessionRecovery = `Devin session ${previousSession} is held by another process. Started a fresh session before admission; no Attempt retry was consumed and the other process was left running.`;
-									return fresh();
-								}
-							}, fresh)
-						: fresh()
+					: Promise.resolve().then(() => {
+							// A new task would only join the silent ones.
+							if (hosted && t3Silence.outage())
+								throw new T3Unavailable(
+									"The thread host is not responding: its running turns are all silent",
+								);
+							return previousSession
+								? resumeThenFresh(async () => {
+										try {
+											return await prepareThread(previousSession);
+										} catch (error) {
+											if (error instanceof ModelPinMismatchError) {
+												laneState.sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
+												return fresh();
+											}
+											// A held t3 thread never ran a turn, so one
+											// that can no longer be reused costs nothing to replace.
+											if (executorTraits.reusesUnstartedSession) {
+												laneState.sessionRecovery = `Retained ${executor} thread ${previousSession} could not be reused (${String(error).slice(0, 200)}); allocated a fresh thread before admission.`;
+												return fresh();
+											}
+											if (
+												!executorTraits.retriesBusySessionLock ||
+												!isDevinSessionBusy(error)
+											)
+												throw error;
+											laneState.sessionRecovery = `Devin session ${previousSession} is held by another process. Started a fresh session before admission; no Attempt retry was consumed and the other process was left running.`;
+											return fresh();
+										}
+									}, fresh)
+								: fresh();
+						})
 			).catch((error) => {
 				if (!adopted && selection.tiered && selectedProvider) {
 					// A session that came up on another model than its route

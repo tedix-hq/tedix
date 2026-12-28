@@ -532,7 +532,7 @@ export function watchT3Turn(
 						stop();
 						reject(
 							error instanceof T3Unavailable
-								? new Error(
+								? new T3Unavailable(
 										`T3 has not answered for ${Math.round(silent / 60_000)} minutes: ${error.message}`,
 									)
 								: error,

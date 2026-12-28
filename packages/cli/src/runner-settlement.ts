@@ -21,7 +21,7 @@ import { SettlementPush } from "./runner-settlement-push";
 import { recordSettlementRoute } from "./runner-settlement-receipt";
 import { resolveCredentialRefusal } from "./runner-settlement-refusals";
 
-function agentResultFailure(receipt: Receipt): RunnerFailure {
+export function agentResultFailure(receipt: Receipt): RunnerFailure {
 	return {
 		category: receipt.providerRecovery
 			? "provider_stall"

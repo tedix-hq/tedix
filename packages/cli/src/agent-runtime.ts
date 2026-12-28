@@ -249,6 +249,9 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 			...(session.confirmStallSafe && {
 				confirmStallSafe: session.confirmStallSafe.bind(session),
 			}),
+			...(session.stalledByOutage && {
+				stalledByOutage: session.stalledByOutage.bind(session),
+			}),
 			...(session.interrupt && { interrupt: session.interrupt.bind(session) }),
 			recover: session.recover.bind(session),
 			snapshot: session.snapshot.bind(session),
@@ -320,7 +323,7 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 	}
 }
 
-const AGENT_STALL_WARNING_MS = 15 * 60_000;
+export const AGENT_STALL_WARNING_MS = 15 * 60_000;
 const STALL_POLL_MS = 1000;
 const STALL_SLEEP_GAP_MS = STALL_POLL_MS * 3;
 

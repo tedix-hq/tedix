@@ -164,6 +164,8 @@ export interface AgentSession {
 	turnProcessId?(): number | undefined;
 	/** True only when the provider confirms the active turn has no open work. */
 	confirmStallSafe?(): Promise<boolean>;
+	/** True when the confirmed stall is the provider not responding, not the agent. */
+	stalledByOutage?(): boolean;
 	/**
 	 * "resend" authorizes the caller to checkpoint and send a continuation.
 	 * "absent" means the provider holds nothing from the send. A slow provider
