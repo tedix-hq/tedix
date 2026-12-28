@@ -390,13 +390,15 @@ describe("workspace collaborators", () => {
 				context: ctx,
 				interceptors: [workspaceTestRequest],
 			});
-			const read = () =>
+			const read = (waitMs = 2_000) =>
 				stream === "conversation"
 					? client.readConversationEvents({
 							conversationId: "chat-1",
-							waitMs: 2_000,
+							waitMs,
 						})
-					: client.readRunEvents({ runId: "chat-run-1", waitMs: 2_000 });
+					: client.readRunEvents({ runId: "chat-run-1", waitMs });
+			// The first call loads the route; the poll must be open before removal.
+			await read(0);
 			const poll = read();
 			await new Promise((resolve) => setTimeout(resolve, 50));
 			await as(env, ROBIN).remove({

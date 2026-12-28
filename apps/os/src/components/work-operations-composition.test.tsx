@@ -522,12 +522,18 @@ it("names the 101st project in the filed request receipt", async () => {
 		name: `Project ${index + 1}`,
 	}));
 	const destination = projects[100]!;
-	api.reads["projects.list"] = ({ limit }: { limit: number }) => ({
-		data: projects.slice(0, limit),
+	api.reads["projects.list"] = ({
+		ids,
+		limit,
+	}: {
+		ids?: string[];
+		limit?: number;
+	}) => ({
+		data: ids
+			? projects.filter(({ id }) => ids.includes(id))
+			: projects.slice(0, limit),
 		pagination: { total: projects.length },
 	});
-	api.reads["projects.get"] = ({ id }: { id: string }) =>
-		projects.find((project) => project.id === id);
 	const request = {
 		id: "55555555-5555-4555-8555-555555555555",
 		harness: "codex",

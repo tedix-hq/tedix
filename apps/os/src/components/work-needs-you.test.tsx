@@ -20,9 +20,9 @@ import { NeedsYouCard } from "./needs-you-card";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkPage } from "./work-page";
 
-const { access, getProject, useDeckCount, useWorkApps } = vi.hoisted(() => ({
+const { access, listProjects, useDeckCount, useWorkApps } = vi.hoisted(() => ({
 	access: { role: "member" },
-	getProject: vi.fn(),
+	listProjects: vi.fn(),
 	useDeckCount: vi.fn(),
 	useWorkApps: vi.fn<() => unknown>(() => ({ apps: [], pending: false })),
 }));
@@ -38,8 +38,7 @@ vi.mock("@/lib/api", async (original) => {
 		...actual,
 		osApi: new Proxy(actual.osApi, {
 			get: (target, key) => {
-				if (key === "projects")
-					return { get: getProject, list: actual.osApi.projects.list };
+				if (key === "projects") return { get: vi.fn(), list: listProjects };
 				if (key === "workItems")
 					return new Proxy(actual.osApi.workItems, {
 						get: (workItems, method) =>
@@ -105,7 +104,7 @@ afterEach(async () => {
 	await act(async () => root.unmount());
 	host.remove();
 	client.clear();
-	getProject.mockReset();
+	listProjects.mockReset();
 	for (const request of Object.values(graphApi)) request.mockReset();
 	useDeckCount.mockReset();
 	useWorkApps.mockReset();
@@ -383,10 +382,10 @@ it("shows the project name for Needs you rows outside the first 100 projects", a
 		archivedAt: null,
 		archivedFromStatus: null,
 	};
-	getProject.mockImplementation(async ({ id }: { id: string }) => {
-		if (id === project.id) return { ...project, objective: null };
-		throw new Error(`Unknown project: ${id}`);
-	});
+	listProjects.mockImplementation(async ({ ids }: { ids: string[] }) => ({
+		data: ids.includes(project.id) ? [project] : [],
+		pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
+	}));
 	client.setQueryData(projectListQueryOptions(100).queryKey, {
 		data: Array.from({ length: 100 }, (_, index) => ({
 			...project,
