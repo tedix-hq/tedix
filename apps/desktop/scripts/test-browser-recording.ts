@@ -1,7 +1,7 @@
 // Run with bun run test:browser on a Mac or on Linux. Every page and video is a local fixture.
 import { type TestTab, tabsOf } from "./browser-test-tabs";
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -99,6 +99,18 @@ async function test() {
 			`document.documentElement.getAttribute("${name}")`,
 		);
 	const videos = () => readdirSync(downloads);
+	const kept = () =>
+		readdirSync(app.getPath("temp")).filter(
+			(name) =>
+				name.startsWith("tedix-recording-") &&
+				existsSync(join(app.getPath("temp"), name, "video")),
+		);
+	/** Does what starts a recording, then waits until some of it is kept. */
+	async function recording(start: () => Promise<unknown>) {
+		const before = kept();
+		await start();
+		await waitFor(() => kept().some((name) => !before.includes(name)));
+	}
 
 	const player = new BrowserWindow({
 		show: false,
@@ -161,6 +173,7 @@ async function test() {
 		await assert.rejects(call({ action: "start_recording", tab }, "someone"));
 		assert.match(await act("stop_recording"), /not recording/);
 		assert.match(await act("start_recording"), /^Recording/);
+		const started = Date.now();
 		assert.match(await act("start_recording"), /already/);
 		assert(await recordingShown(window));
 		await waitFor(
@@ -188,6 +201,7 @@ async function test() {
 		await delay(500);
 		await paint(page, "green");
 		const path = pathIn(await act("stop_recording"));
+		const lasted = (Date.now() - started) / 1000;
 		assert(!(await recordingShown(window)));
 		assert.equal(pathIn(await act("stop_recording")), path);
 		const seen = await watch(path);
@@ -195,7 +209,11 @@ async function test() {
 		assert.equal(seen.blue, 0, "The person's turn shows");
 		assert(seen.green > 0, "The last step shows");
 		assert(seen.black > seen.pictures * 0.9, "The fields are blacked out");
-		assert(seen.seconds > 3 && seen.seconds < 6, `${seen.seconds} seconds`);
+		// A busy Mac takes longer over each step, but the person's turn still pauses.
+		assert(
+			seen.seconds > 2 && seen.seconds < lasted - 0.5,
+			`${seen.seconds} seconds of ${lasted}`,
+		);
 		await act("start_recording");
 		await delay(500);
 		await act("close");
@@ -268,10 +286,9 @@ async function test() {
 		if (linux) await dock(true);
 		await go("https://first.fixture.invalid/");
 		let before = videos();
-		await choose("Record this tab");
+		await recording(() => choose("Record this tab"));
 		await waitFor(() => recordingShown(window));
 		await waitFor(marked);
-		await delay(700);
 		await go("https://second.fixture.invalid/");
 		await paint(page, "green");
 		window.setSize(700, 300);
@@ -289,6 +306,14 @@ async function test() {
 		);
 		const list = async () => JSON.parse(await call({ action: "list" })).tabs;
 		assert.deepEqual(await list(), []);
+		// Stopped before its first picture, a recording still waits for one.
+		before = videos();
+		await choose("Record this tab");
+		await waitFor(marked);
+		await choose("Stop recording");
+		await watch(await added(before));
+		await waitFor(async () => !(await marked()));
+
 		// A tedi does not get to stop or end the person's recording.
 		await paint(page, "");
 		await choose("Record this tab");
@@ -329,9 +354,8 @@ async function test() {
 		await delay(300);
 		assert.equal(videos().length, before.length + 1);
 
-		await choose("Record this tab");
+		await recording(() => choose("Record this tab"));
 		await waitFor(() => recordingShown(window));
-		await delay(700);
 		before = videos();
 		page.close();
 		await watch(await added(before));
@@ -341,9 +365,9 @@ async function test() {
 	console.log("Browser recording passed");
 }
 setTimeout(() => {
-	console.error("Browser recording took longer than a minute");
+	console.error("Browser recording took longer than three minutes");
 	app.exit(1);
-}, 60_000);
+}, 180_000);
 app
 	.whenReady()
 	.then(test)

@@ -84,7 +84,10 @@ export function controlPage(
 	let ended = false;
 	let epoch = ++epochs;
 	/** The tedi's latest recording; the person's own never shows up here. */
-	let recording: { saved: Promise<SavedRecording | null> } | null = null;
+	let recording: {
+		saved: Promise<SavedRecording | null>;
+		pause: () => void;
+	} | null = null;
 	/** The tedi's own mouse step on its way to the page. */
 	let expected: (PagePoint & { type: string }) | null = null;
 	host.passkeys.setRefused(true);
@@ -135,6 +138,9 @@ export function controlPage(
 		diagnostics.clear();
 		epoch = ++epochs;
 		host.cursor.hide();
+		// At once: the next picture of a busy Mac can come after a short turn.
+		if (human && recording && recording === host.recorder.current)
+			recording.pause();
 		host.onTransfer();
 	}
 
@@ -409,9 +415,10 @@ export function controlPage(
 			if (human || interrupted(started)) return null;
 			holdDebugger(page, user);
 			const look = await lookWith({ send }, tab);
+			// `turn` tells apart two looks with the person's control in between.
 			return typeof look === "string" || human || interrupted(started)
 				? null
-				: look;
+				: { ...look, turn: started };
 		});
 		if (!next) {
 			releaseDebugger(page, user);

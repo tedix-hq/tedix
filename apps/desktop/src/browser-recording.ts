@@ -8,35 +8,38 @@ import { saveInDownloads } from "./downloads-folder";
 // A secure origin that needs no server: only the recorder's own session has it.
 const RECORDER = "http://localhost";
 const MAX_MS = 30 * 60_000;
-const START_MS = 5000;
+/** A busy Mac takes seconds to give the first picture. */
+const START_MS = 15_000;
 const LOOK_MS = 100;
-/** A picture can reach the recorder this much later than the page showed it. */
+/** A picture can still show the page as it was this long before a look. */
 const SETTLE_MS = 300;
+/** How long the last picture of a guarded recording stays on. */
+const LAST_MS = 300;
+/** The most a stop waits for that picture. */
+const LAST_WAIT_MS = 10_000;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A JPEG: a PNG of a large page would hold up the app for much longer. */
+const dataUrl = (picture: Electron.NativeImage) =>
+	`data:image/jpeg;base64,${picture.toJPEG(90).toString("base64")}`;
 
 export type SavedRecording = { path: string; seconds: number };
 /** What the page hides at this moment; null while it must not be recorded. */
-type Look = () => Promise<PageLook | null>;
+type Look = () => Promise<(PageLook & { turn?: number }) | null>;
 type Recorder = {
-	look: (from: number, to: number, page: PageLook | null) => void;
+	show: (picture: string, page?: PageLook) => Promise<void>;
+	pause: () => void;
 	stop: () => void;
 };
 
 /**
- * Runs in the recorder's own hidden page. It turns the pictures of the recorded
+ * Runs in the recorder's own hidden page. It turns pictures of the recorded
  * tab into one video and hands it over in pieces. Resolves to the seconds
  * recorded once the last piece is handed over.
  *
- * A guarded recording takes a picture only when the page looked the same just
- * before and after it, so the areas to black out are where the picture has them.
+ * A guarded recording is given each picture with the areas to black out in it.
+ * Otherwise the pictures come straight from the tab, and only the last is given.
  */
-async function recordVideo(guarded: boolean, settle: number) {
-	type Picture = {
-		image: ImageBitmap;
-		at: number;
-		/** When the next picture came; until then the page still looked so. */
-		until: number;
-	};
+async function recordVideo(guarded: boolean) {
 	const { MediaStreamTrackProcessor, MediaStreamTrackGenerator } =
 		globalThis as unknown as {
 			MediaStreamTrackProcessor: new (init: { track: MediaStreamTrack }) => {
@@ -48,18 +51,6 @@ async function recordVideo(guarded: boolean, settle: number) {
 		};
 	const send = (path: string, body?: ArrayBuffer) =>
 		fetch(path, { method: "POST", body });
-	const stream = await navigator.mediaDevices.getDisplayMedia({
-		audio: false,
-		video: {
-			width: { max: 1920 },
-			height: { max: 1920 },
-			frameRate: { max: guarded ? 10 : 30 },
-		},
-	});
-	const track = stream.getVideoTracks()[0]!;
-	const pictures = new MediaStreamTrackProcessor({
-		track,
-	}).readable.getReader();
 	const output = new MediaStreamTrackGenerator({ kind: "video" });
 	const writer = output.writable.getWriter();
 	let canvas: OffscreenCanvas | undefined;
@@ -86,7 +77,11 @@ async function recordVideo(guarded: boolean, settle: number) {
 	function draw(image: ImageBitmap, page?: PageLook) {
 		if (!canvas) {
 			// An MP4 video keeps the size it starts with, in even numbers.
-			canvas = new OffscreenCanvas(image.width & ~1, image.height & ~1);
+			const small = Math.min(1, 1920 / Math.max(image.width, image.height));
+			canvas = new OffscreenCanvas(
+				(image.width * small) & ~1,
+				(image.height * small) & ~1,
+			);
 			// Every picture is read back; without a real GPU that takes seconds.
 			context = canvas.getContext("2d", {
 				alpha: false,
@@ -134,70 +129,58 @@ async function recordVideo(guarded: boolean, settle: number) {
 			);
 	}
 
-	let waiting: Picture[] = [];
-	let known: string | null = null;
-	/** The page looks as it does now since then. */
-	let since = 0;
-	function look(from: number, to: number, page: PageLook | null) {
-		const next = page && JSON.stringify(page);
-		if (next !== known || !next) since = to;
-		known = next;
-		if (!page) pause();
-		let ready: Picture | undefined;
-		waiting = waiting.filter((picture) => {
-			const { image, at, until } = picture;
-			const start = Math.max(at, since + settle);
-			// A picture with bars around the page would not match the areas.
-			const whole =
-				page &&
-				Math.abs(
-					(image.width / image.height) * (page.height / page.width) - 1,
-				) < 0.02;
-			if (whole && start <= Math.min(until, from)) {
-				ready?.image.close();
-				ready = picture;
-				return false;
-			}
-			if (until > since + settle) return true;
-			image.close();
-			return false;
-		});
-		if (!ready) return;
-		draw(ready.image, page!);
-		// Without a newer one it still shows the page, also after a pause.
-		if (ready.until === Infinity) waiting.push(ready);
-		else ready.image.close();
+	/** The last picture of the tab is given; none from before may follow it. */
+	let given = false;
+	async function show(picture: string, page?: PageLook) {
+		const image = await createImageBitmap(await (await fetch(picture)).blob());
+		// A picture with bars around the page would not match the areas.
+		const shape =
+			page && (image.width / image.height) * (page.height / page.width);
+		given = true;
+		if (!shape || Math.abs(shape - 1) < 0.02) draw(image, page);
+		image.close();
 	}
-	let stop = () => track.stop();
+	let stop = () => {};
 	const stopped = new Promise<void>((resolve) => {
 		stop = resolve;
 	});
-	(globalThis as unknown as { recorder: Recorder }).recorder = { look, stop };
+	(globalThis as unknown as { recorder: Recorder }).recorder = {
+		show,
+		pause,
+		stop,
+	};
 
 	// A page that stands still sends no pictures. At a steady pace its time
 	// still counts, also in players that skip a gap between two pieces.
 	const pace = setInterval(() => void write(), 1000 / 30);
-	for (;;) {
-		const { value: frame } = await Promise.race([
-			pictures.read(),
-			stopped.then(() => ({ value: undefined })),
-		]);
-		if (!frame) break;
-		const at = Date.now();
-		const image = await createImageBitmap(frame);
-		frame.close();
-		if (!guarded) {
-			draw(image);
+	if (guarded) await stopped;
+	else {
+		const stream = await navigator.mediaDevices.getDisplayMedia({
+			audio: false,
+			video: {
+				width: { max: 1920 },
+				height: { max: 1920 },
+				frameRate: { max: 30 },
+			},
+		});
+		const track = stream.getVideoTracks()[0]!;
+		const pictures = new MediaStreamTrackProcessor({
+			track,
+		}).readable.getReader();
+		for (;;) {
+			const { value: frame } = await Promise.race([
+				pictures.read(),
+				stopped.then(() => ({ value: undefined })),
+			]);
+			if (!frame) break;
+			const image = await createImageBitmap(frame);
+			frame.close();
+			if (!given) draw(image);
 			image.close();
-			continue;
 		}
-		const last = waiting.at(-1);
-		if (last) last.until = Math.min(last.until, at);
-		waiting.push({ image, at, until: Infinity });
-		if (waiting.length > 10) waiting.shift()!.image.close();
+		track.stop();
 	}
 	clearInterval(pace);
-	track.stop();
 	if (!recorder) return 0;
 	await write();
 	await new Promise((resolve) => setTimeout(resolve, 100));
@@ -266,13 +249,69 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 		recorder.isDestroyed()
 			? Promise.resolve()
 			: recorder.executeJavaScript(code).catch(() => {});
-	function stop() {
-		if (ending) return;
+	/** What the last look found, and since when the page has looked so. */
+	let seen = "";
+	let since = 0;
+	async function lookNow() {
+		const found = JSON.stringify(await look!().catch(() => null));
+		if (found !== seen) since = Date.now();
+		seen = found;
+		return found;
+	}
+	/**
+	 * Takes a picture of a guarded page. It is recorded only when the page has
+	 * looked the same from a while before it until after it, so the areas to
+	 * black out are where the picture has them. False while the page moves.
+	 */
+	async function takePicture() {
+		const before = await lookNow();
+		if (before !== "null" && Date.now() - since < SETTLE_MS) return false;
+		const picture =
+			before !== "null" &&
+			(await page.capturePage(undefined, { stayHidden: true }));
+		const after = picture && (await lookNow());
+		if (!picture || after === "null") {
+			await run("globalThis.recorder?.pause()");
+			return true;
+		}
+		const same = before === after;
+		if (same && !picture.isEmpty())
+			await run(`globalThis.recorder?.show("${dataUrl(picture)}", ${after})`);
+		return same;
+	}
+	/** The picture the watch is taking now. */
+	let taking: Promise<unknown> = Promise.resolve();
+	/** The page as it is now ends the video, so the last step is in it. */
+	async function takeLastPicture() {
+		await taking;
+		if (look)
+			for (let tries = 0; tries < 6 && !(await takePicture()); tries++)
+				await delay(200);
+		else {
+			const picture = await page.capturePage(undefined, { stayHidden: true });
+			if (!picture.isEmpty())
+				await run(`globalThis.recorder?.show("${dataUrl(picture)}")`);
+		}
+		await delay(LAST_MS);
+	}
+	let stopping = false;
+	/** A stop that comes before the first picture waits for it, not for ever. */
+	async function stop() {
+		if (ending || stopping) return;
+		stopping = true;
+		if (!began && !page.isDestroyed())
+			await Promise.race([started.promise, delay(START_MS)]);
+		if (ending || result !== undefined) return;
 		if (!began) return finish();
 		ending = true;
-		void run("recorder.stop()");
-		// In case the recorder does not answer.
-		setTimeout(finish, 5000);
+		void Promise.race([
+			takeLastPicture().catch(() => {}),
+			delay(LAST_WAIT_MS),
+		]).then(() => {
+			void run("recorder.stop()");
+			// In case the recorder does not answer.
+			setTimeout(finish, 5000);
+		});
 	}
 	const limit = setTimeout(stop, MAX_MS);
 	app.once("will-quit", quit);
@@ -306,23 +345,21 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 	async function watch() {
 		while (!ending) {
 			const from = Date.now();
-			const seen = await look!().catch(() => null);
-			const to = Date.now();
-			await run(
-				`globalThis.recorder?.look(${from}, ${to}, ${JSON.stringify(seen)})`,
-			);
-			// A large page takes longer to look at, and needs time for itself.
-			await delay(Math.max(LOOK_MS, 2 * (to - from)));
+			taking = takePicture().catch(() => {});
+			await taking;
+			// A large page takes longer to picture, and needs time for itself.
+			await delay(Math.max(LOOK_MS, 2 * (Date.now() - from)));
 		}
 	}
 	void recorder
 		.loadURL(RECORDER)
 		.then(() => {
-			if (look) void watch();
-			return recorder.executeJavaScript(
-				`(${recordVideo.toString()})(${Boolean(look)}, ${SETTLE_MS})`,
+			const video = recorder.executeJavaScript(
+				`(${recordVideo.toString()})(${Boolean(look)})`,
 				true,
 			) as Promise<number>;
+			if (look) void watch();
+			return video;
 		})
 		.then(finish, quit);
 	return {
@@ -335,8 +372,10 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 			}),
 		]),
 		saved: saved.promise,
+		/** Until the next picture. */
+		pause: () => void run("globalThis.recorder?.pause()"),
 		stop() {
-			stop();
+			void stop();
 			return saved.promise;
 		},
 	};
