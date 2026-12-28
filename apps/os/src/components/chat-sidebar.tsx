@@ -127,6 +127,29 @@ export function ChatSidebar({
 				(topicOrder.get(b.key) ?? Infinity) || a.label.localeCompare(b.label),
 	);
 	const topicName = topicId ? topics.known.get(topicId)?.name : undefined;
+	const failure =
+		conversations.isError || messageSearch.isError ? (
+			<>
+				{messageSearch.isError && (
+					<LoadError
+						title="Messages could not be searched"
+						error={messageSearch.error}
+						onRetry={() => void messageSearch.refetch()}
+						retrying={messageSearch.isFetching}
+					/>
+				)}
+				{conversations.isError && (
+					<LoadError
+						title="Chats are unavailable"
+						error={conversations.error}
+						onRetry={() => {
+							void conversations.refetch();
+						}}
+						retrying={conversations.isFetching}
+					/>
+				)}
+			</>
+		) : null;
 
 	return (
 		<ConversationListView
@@ -141,7 +164,9 @@ export function ChatSidebar({
 			placeholder={
 				listPending || conversations.isPending || messageSearch.isFetching ? (
 					<SidebarLoading label="Loading chats" />
-				) : undefined
+				) : (
+					failure
+				)
 			}
 			query={search}
 			rows={rows}
@@ -218,24 +243,7 @@ export function ChatSidebar({
 			}
 			footer={
 				<>
-					{messageSearch.isError && (
-						<LoadError
-							title="Messages could not be searched"
-							error={messageSearch.error}
-							onRetry={() => void messageSearch.refetch()}
-							retrying={messageSearch.isFetching}
-						/>
-					)}
-					{conversations.isError && (
-						<LoadError
-							title="Chats are unavailable"
-							error={conversations.error}
-							onRetry={() => {
-								void conversations.refetch();
-							}}
-							retrying={conversations.isFetching}
-						/>
-					)}
+					{rows.length > 0 && failure}
 					{conversations.hasNextPage && (
 						<Button
 							size="sm"
