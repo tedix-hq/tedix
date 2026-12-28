@@ -10,6 +10,8 @@ export type PageLook = {
 	height: number;
 	/** Password, code and card fields, and pages embedded in this one. */
 	hidden: PageArea[];
+	/** Scrolls and resizes so far: the page can move and be back between looks. */
+	moves: number;
 };
 /** What the page found, for a step that needs real input or a picture. */
 export type PageAnswer =
@@ -40,6 +42,7 @@ export function operatePage(
 		epoch?: number;
 		/** Tells this document from the next one on the same site. */
 		documentId?: string;
+		moved?: { times: number };
 		/** Password fields seen so far: a page can show one as ordinary text. */
 		passwords?: WeakSet<Element>;
 	};
@@ -279,6 +282,11 @@ export function operatePage(
 			: "";
 	}
 	if (action.action === "screenshot") {
+		if (!state.moved) {
+			const moved = (state.moved = { times: 0 });
+			for (const type of ["scroll", "resize"])
+				addEventListener(type, () => moved.times++, true);
+		}
 		const hidden: PageArea[] = [];
 		for (const root of roots())
 			for (const node of root.querySelectorAll<HTMLElement>(
@@ -293,6 +301,7 @@ export function operatePage(
 			width: innerWidth,
 			height: innerHeight,
 			hidden,
+			moves: state.moved.times,
 		};
 	}
 
