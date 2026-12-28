@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { PerformanceObserverInit } from "node:perf_hooks";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import type { Page, Response } from "playwright";
 import { addressIn } from "../../../../scripts/chat-table-inspection";
@@ -62,10 +63,11 @@ function readPageLoad() {
 	).filter((entry) => /\.(js|css)(\?|$)/.test(entry.name));
 	const paints = (type: string) =>
 		new Promise<number | undefined>((resolve) => {
+			// Node's types, used by this script, leave out the browser's paint entries.
 			new PerformanceObserver((list, observer) => {
 				observer.disconnect();
 				resolve(Math.round(list.getEntries().at(-1)!.startTime));
-			}).observe({ type, buffered: true });
+			}).observe({ type, buffered: true } as PerformanceObserverInit);
 			setTimeout(() => resolve(undefined), 500);
 		});
 	return Promise.all([
