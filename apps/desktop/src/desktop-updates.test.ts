@@ -150,9 +150,7 @@ mock.module("./setup-runtime", () => ({
 	settings: () => preferences,
 	saveSettings: (change: object) => Object.assign(preferences, change),
 }));
-const localMode = await import("./local-mode");
 mock.module("./local-mode", () => ({
-	...localMode,
 	reloadLocalTedix: () => false,
 }));
 const runnerState = await import("./runner-state");

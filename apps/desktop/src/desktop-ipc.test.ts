@@ -40,6 +40,10 @@ mock.module("electron", () => ({
 	shell: {},
 	WebContentsView: {},
 }));
+mock.module("./local-mode", () => ({
+	openLocalTedix: mock(),
+	pickLocalFolder: mock(),
+}));
 const shell = await import("./shell");
 mock.module("./shell", () => ({ ...shell, configDir: () => folder }));
 
