@@ -7,7 +7,16 @@ import {
 	CREDIT_NOTICE_THRESHOLDS,
 	type CreditNoticeThreshold,
 } from "@tedix/api-contract/utils/credit-pricing";
-import { type AnyColumn, and, eq, exists, type SQL, sql } from "drizzle-orm";
+import {
+	type AnyColumn,
+	and,
+	eq,
+	exists,
+	notExists,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import {
@@ -86,6 +95,15 @@ export function buildCreditNoticeStatements(
 	const total = alias(billingCreditUsageTotals, "notice_total");
 	const noticeAccount = alias(billingAccounts, "notice_account");
 	const noticePlan = alias(billingPlanVersions, "notice_plan");
+	const priorNotice = db
+		.select({ one: sql`1` })
+		.from(billingCreditNotices)
+		.where(
+			and(
+				eq(billingCreditNotices.organizationId, input.organizationId),
+				eq(billingCreditNotices.periodStart, input.periodStart),
+			),
+		);
 	const raiseNotice = (threshold: CreditNoticeThreshold) =>
 		db
 			.insert(billingCreditNotices)
@@ -114,6 +132,10 @@ export function buildCreditNoticeStatements(
 									.select({ one: sql`1` })
 									.from(billingCreditConsumptions)
 									.where(eq(billingCreditConsumptions.id, input.id)),
+							),
+							or(
+								sql`${includedCreditsSql(noticeAccount, noticePlan)} > 0`,
+								notExists(priorNotice),
 							),
 							organizationNoticeReached(
 								threshold,
@@ -200,8 +222,10 @@ export function buildCreditNoticeStatements(
 			.onConflictDoNothing();
 
 	return [
-		raiseNotice(CREDIT_NOTICE_THRESHOLDS[0]),
+		// With no included credits, send only the first warning. If a single
+		// charge crosses both thresholds, report the exhausted limit.
 		raiseNotice(CREDIT_NOTICE_THRESHOLDS[1]),
+		raiseNotice(CREDIT_NOTICE_THRESHOLDS[0]),
 		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[0]),
 		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[1]),
 	] as const;

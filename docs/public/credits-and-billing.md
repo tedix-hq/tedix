@@ -151,9 +151,12 @@ expire soonest.
 
 Tedix tells you once each month when your organization has used 80% of its
 included credits, and again at 100%. The notice appears under **This month**
-at the top of **Billing**. If your plan includes no credits, the notices measure
-your [pay-as-you-go limit](#pay-as-you-go-with-a-monthly-cap) instead. With
-pay-as-you-go off there is nothing to measure, so no notice is sent, and
+at the top of **Billing**.
+
+If your plan includes no credits, you get one notice each month when you reach
+80% of your [pay-as-you-go limit](#pay-as-you-go-with-a-monthly-cap). If one
+charge takes you from below 80% to 100%, the notice says you reached the limit.
+With pay-as-you-go off, you get no notice and
 **Billing** shows **Add credits to use AI**.
 
 ## Credits set aside for replies in progress
