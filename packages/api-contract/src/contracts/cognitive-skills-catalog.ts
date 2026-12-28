@@ -4,7 +4,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
 import { SkillToolStatusSchema } from "@tedix/api-contract/schemas/mcp-governance";
-import { SkillImproveInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
+import {
+	SkillImproveInputSchema,
+	SkillMutationWarningsSchema,
+} from "@tedix/api-contract/schemas/cognitive-skills";
 import { CognitiveVisibilitySchema } from "@tedix/api-contract/schemas/knowledge-entry";
 import {
 	SkillFolderPathSchema,
@@ -35,10 +38,15 @@ export const skillCatalogProcedures = {
 			tags: ["cognitive"],
 			summary: "Restore an archived skill",
 			description:
-				"Owner/admin only. Restore the saved lifecycle, content, pace layer and schedule policy of an unchanged archive. Refuses legacy archives with no complete saved state.",
+				"Owner/admin only. Restore the saved lifecycle, content, pace layer and schedule policy of an unchanged archive. Refuses legacy archives with no complete saved state. Tools that no longer exist do not block the restore; they are named in warnings.",
 		})
 		.input(SkillImproveInputSchema.pick({ id: true }))
-		.output(z.object({ entry: SkillEntrySchema })),
+		.output(
+			z.object({
+				entry: SkillEntrySchema,
+				warnings: SkillMutationWarningsSchema,
+			}),
+		),
 
 	archiveMany: oc
 		.route({

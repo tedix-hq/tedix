@@ -60,6 +60,27 @@ export function isTitleOnlySkillEdit(
 	);
 }
 
+/** Retiring a skill changes only its state; its text and tools stay as saved. */
+export function isArchiveOnlySkillEdit(input: SkillImproveInput): boolean {
+	return (
+		input.lifecycleState === "archived" &&
+		Object.entries(input).every(
+			([key, value]) =>
+				value === undefined ||
+				[
+					"id",
+					"lifecycleState",
+					"acknowledgeUsedBy",
+					"revisionReasoning",
+					"premortem",
+					"skipPremortemReason",
+					"force",
+					"validate",
+				].includes(key),
+		)
+	);
+}
+
 export async function validateSkillSlugChange(
 	context: BaseContext,
 	orgId: string,

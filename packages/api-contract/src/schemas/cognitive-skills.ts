@@ -44,6 +44,10 @@ export const SkillValidationIssueSchema = z.object({
 	code: z.string(),
 	message: z.string(),
 	path: z.string().optional(),
+	missingTools: z
+		.array(z.string())
+		.optional()
+		.describe("Tools the skill names that its app no longer has"),
 });
 
 export const SkillMutationWarningsSchema = z

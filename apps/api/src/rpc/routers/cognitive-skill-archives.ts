@@ -87,6 +87,9 @@ export const skillsRestore = authedSkills.restore
 			content: from.content,
 			paceLayer: from.paceLayer,
 			force: true,
+			// A tool or app that has gone since must not keep the skill archived;
+			// the warnings name what is missing.
+			validate: "warn",
 			revisionReasoning:
 				"Restore the skill's saved archive state, including its schedule policy.",
 		});

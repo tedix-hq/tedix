@@ -20,6 +20,7 @@ import {
 	updateSkillEntryGated,
 } from "./skill-governance-checks";
 import {
+	isArchiveOnlySkillEdit,
 	isTitleOnlySkillEdit,
 	linkSkillToWorkspace,
 	validateSkillEditAndResolveTools,
@@ -219,22 +220,33 @@ export const skillsImprove = authedSkills.improve
 		// chicken-and-egg rejection (observed live: the combined call 400'd on
 		// "must have an owning tediId" while the row it was about to fix sat
 		// tedi-less).
-		const schedule = validatedSkillSchedule(
-			effectiveContent,
-			input.tediId ?? existing.tediId,
-		);
+		const archiveOnly = isArchiveOnlySkillEdit(input);
+		const schedule = archiveOnly
+			? null
+			: validatedSkillSchedule(
+					effectiveContent,
+					input.tediId ?? existing.tediId,
+				);
 		const priorSchedule = await getSkillSchedule(context.db, existing.id);
 		const scheduledBefore = Boolean(
 			priorSchedule?.organizationId === orgId && priorSchedule.enabled,
 		);
-		const { gateWarnings, toolIdsUpdate } =
-			await validateSkillEditAndResolveTools(
-				context,
-				input,
-				existing,
-				effectiveContent,
-				scopeAppId,
-			);
+		const { gateWarnings, toolIdsUpdate } = archiveOnly
+			? { gateWarnings: [], toolIdsUpdate: undefined }
+			: await validateSkillEditAndResolveTools(
+					context,
+					input,
+					existing,
+					effectiveContent,
+					scopeAppId,
+				);
+		// Bringing back the saved text keeps the tool list it was archived with.
+		const restoringSavedState =
+			restoring &&
+			input.content !== undefined &&
+			input.content === existing.archivedFrom?.content &&
+			input.toolIds === undefined &&
+			input.toolSlugs === undefined;
 
 		// Attach-only ownership. A tedi-less skill (every skill authored before
 		// the skill-native-scheduling ADR) cannot register a schedule — the
@@ -295,7 +307,9 @@ export const skillsImprove = authedSkills.improve
 					? { agentSkillsFormat: input.agentSkillsFormat }
 					: {}),
 				...(resolvedAppId !== null ? { appId: resolvedAppId } : {}),
-				...(toolIdsUpdate !== undefined ? { toolIds: toolIdsUpdate } : {}),
+				...(toolIdsUpdate !== undefined && !restoringSavedState
+					? { toolIds: toolIdsUpdate }
+					: {}),
 				...(input.summary !== undefined ? { summary: input.summary } : {}),
 				...(input.tags !== undefined
 					? { tags: coerceArrayOptional(input.tags) }

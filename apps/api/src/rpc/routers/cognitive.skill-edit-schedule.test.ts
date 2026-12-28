@@ -642,6 +642,41 @@ describe("archive persistence through skill actions", () => {
 		expect((await entry())?.lifecycleState).toBe("active");
 	});
 
+	it("archives and restores a skill whose tool is gone, keeping its text and tool list", async () => {
+		const { h, client, entry } = await useStoredSkill();
+		const content = SCHEDULED_DOC.replace(
+			"capabilities:",
+			"metadata:\n  io.modelcontextprotocol/tools: [removed_tool, present_tool]\ncapabilities:",
+		);
+		await h.core.engine.query(
+			"INSERT INTO apps (id, organization_id, name, slug) VALUES ('app-1', $1, 'App', 'app-one')",
+			[ORG_ID],
+		);
+		await h.core.engine.query(
+			"INSERT INTO app_tools (id, app_id, tool_id, title, tool_type_id) VALUES ('tool-1', 'app-1', 'present_tool', 'Present', 'mcp')",
+		);
+		await h.core.engine.query(
+			"UPDATE skill_entries SET content = $1, app_id = 'app-1', tool_ids = '[\"saved-tool\"]' WHERE id = 'skill-1'",
+			[content],
+		);
+
+		await client.archive({ id: "skill-1", acknowledgeUsedBy });
+		expect(await entry()).toMatchObject({
+			lifecycleState: "archived",
+			toolIds: ["saved-tool"],
+		});
+		const { warnings } = await client.restore({ id: "skill-1" });
+		expect(warnings).toContainEqual(
+			expect.objectContaining({ missingTools: ["removed_tool"] }),
+		);
+		expect(await entry()).toMatchObject({
+			lifecycleState: "active",
+			content,
+			toolIds: ["saved-tool"],
+			archivedFrom: null,
+		});
+	});
+
 	it.each([
 		{ action: "improve", legacy: false },
 		{ action: "rejectWorkshop", legacy: false },

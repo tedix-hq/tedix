@@ -21,6 +21,7 @@ import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { Pagination } from "@/components/kumo/pagination";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
+import { RestoredSkillMissingTools } from "@/components/skill-action-feedback";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { SkillPortfolioBalance } from "@/components/skill-portfolio-balance";
@@ -350,6 +351,7 @@ export function SkillsPage({
 								)}
 							</Text>
 						) : null}
+						<RestoredSkillMissingTools result={restore.data} />
 						{lowQuality ? (
 							context ? (
 								<WorkspaceAppRenderer

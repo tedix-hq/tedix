@@ -34,6 +34,7 @@ export interface SkillValidationIssue {
 	code: string;
 	message: string;
 	path?: string;
+	missingTools?: string[];
 }
 
 export interface SkillValidationResult {
@@ -328,6 +329,7 @@ export async function validateSkillInput(
 					code: "UNRESOLVED_TOOL_SLUGS",
 					message: `toolSlugs not found in app_tools for appId ${appId}: ${unresolved.join(", ")}`,
 					path: "metadata.io.modelcontextprotocol/tools",
+					missingTools: unresolved,
 				});
 			}
 		}
