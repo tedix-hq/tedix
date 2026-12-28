@@ -171,6 +171,65 @@ describe("runtime app frame", () => {
 		await act(async () => root.unmount());
 		node.remove();
 	});
+	it.each(["empty panel", "silent editor"])(
+		"offers retry for a %s and recovers when content arrives",
+		async (kind) => {
+			vi.useFakeTimers();
+			vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
+				() => {},
+			);
+			const node = document.createElement("div");
+			document.body.append(node);
+			const root = createRoot(node);
+			try {
+				const editor = kind === "silent editor";
+				await act(async () =>
+					root.render(
+						<AppRuntimeFrame
+							title="Example"
+							html="<div></div>"
+							layout="fill"
+							loadingContent={editor && <p>Opening</p>}
+							onCall={async () => ({ ok: true, value: null }) as never}
+						/>,
+					),
+				);
+				const proxy = node.querySelector("iframe")!.contentWindow!;
+				vi.spyOn(proxy, "postMessage").mockImplementation(() => {});
+				const send = (method: string, params: object) =>
+					act(async () => {
+						window.dispatchEvent(
+							new MessageEvent("message", {
+								source: proxy,
+								origin: window.location.origin,
+								data: { jsonrpc: "2.0", id: 1, method, params },
+							}),
+						);
+					});
+				await send("ui/notifications/sandbox-proxy-ready", {});
+				await send("tedix/resize", { height: 240, empty: !editor });
+				expect(node.querySelector('[role="alert"]')).toBeNull();
+				await act(async () => {
+					vi.advanceTimersByTime(15000);
+				});
+				expect(node.querySelector('[role="alert"]')?.textContent).toContain(
+					"Try again",
+				);
+				if (editor) {
+					await send("tedix/call", { method: "app.ready" });
+					await act(async () => {
+						vi.advanceTimersByTime(50);
+					});
+				} else await send("tedix/resize", { height: 240, empty: false });
+				expect(node.querySelector('[role="alert"]')).toBeNull();
+				expect(node.querySelector("iframe")?.contentWindow).toBe(proxy);
+			} finally {
+				await act(async () => root.unmount());
+				node.remove();
+				vi.useRealTimers();
+			}
+		},
+	);
 	it("tells its app about its own state changes and no other app's", async () => {
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(
 			() => {},

@@ -67,7 +67,7 @@ export interface AppRuntimeBridgeOptions {
 }
 
 /** How long one start may take before the frame is rebuilt. */
-const START_TIMEOUT_MS = 15_000;
+export const START_TIMEOUT_MS = 15_000;
 /** Quiet restarts before the person is told the app did not start. */
 const AUTO_RETRIES = 2;
 
@@ -244,12 +244,13 @@ export function useAppRuntimeFrameBridge({
 				if (alive) setPresenting(active);
 				return;
 			}
-			if (data.method === "tedix/resize" && layout !== "fill") {
+			if (data.method === "tedix/resize") {
 				const { height, empty } = (data.params ?? {}) as {
 					height?: unknown;
 					empty?: unknown;
 				};
 				if (alive) setContentEmpty(empty === true);
+				if (layout === "fill") return;
 				if (
 					typeof height === "number" &&
 					Number.isFinite(height) &&

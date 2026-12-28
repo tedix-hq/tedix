@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { AppLoading } from "@/components/app-loading";
 import {
 	Alert,
@@ -8,6 +8,7 @@ import {
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
+	START_TIMEOUT_MS,
 	useAppRuntimeFrameBridge,
 	type AppRuntimeBridgeOptions,
 } from "./app-runtime-frame-bridge";
@@ -45,6 +46,23 @@ export function AppRuntimeFrame({
 		retry,
 	} = useAppRuntimeFrameBridge(options);
 	const missingView = state === "ready" && contentEmpty && !hostDrawsView;
+	// The proxy can connect before the app draws or its editor signals readiness.
+	// Keep the guest alive so a late render can recover without losing edits.
+	const waiting =
+		state === "ready" &&
+		!hostDrawsView &&
+		(missingView || (Boolean(loadingContent) && !contentReady));
+	const [stalled, setStalled] = useState(false);
+	useEffect(() => {
+		if (!waiting) {
+			setStalled(false);
+			return;
+		}
+		const timer = setTimeout(() => setStalled(true), START_TIMEOUT_MS);
+		return () => clearTimeout(timer);
+	}, [waiting]);
+	const showError =
+		(waiting && stalled) || (missingView && Boolean(emptyError));
 
 	return (
 		<div
@@ -57,7 +75,11 @@ export function AppRuntimeFrame({
 			data-content-ready={contentReady || undefined}
 			style={layout === "fill" ? { flex: "1 1 0px" } : undefined}
 		>
-			{loadingContent && !contentReady && state !== "failed" && loadingContent}
+			{loadingContent &&
+				!contentReady &&
+				state !== "failed" &&
+				!showError &&
+				loadingContent}
 			{state === "loading" && !loadingContent && (
 				<AppLoading
 					className=""
@@ -67,8 +89,15 @@ export function AppRuntimeFrame({
 					}}
 				/>
 			)}
-			{emptyError && (state === "failed" || missingView) ? (
-				<LoadError title={emptyError} help={null} onRetry={retry} />
+			{(emptyError && state === "failed") || showError ? (
+				<LoadError
+					title={
+						emptyError ??
+						`${title} hasn’t opened. Try again or ask the app owner for help.`
+					}
+					help={null}
+					onRetry={retry}
+				/>
 			) : (
 				state === "failed" && (
 					<Alert variant="warning">
@@ -88,9 +117,7 @@ export function AppRuntimeFrame({
 				className="relative flex min-h-0 min-w-0 flex-col"
 				style={{
 					...(layout === "fill" ? { flex: "1 1 0px" } : {}),
-					...(state === "ready" && !(emptyError && missingView)
-						? {}
-						: { display: "none" }),
+					...(state === "ready" && !showError ? {} : { display: "none" }),
 					...(loadingContent && !contentReady && state !== "failed"
 						? { position: "absolute", inset: 0, visibility: "hidden" }
 						: {}),

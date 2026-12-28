@@ -115,8 +115,7 @@ export function AppRuntimePreview({
 			<Alert variant="warning">
 				<AlertTitle>{gadget.name} has no code yet</AlertTitle>
 				<AlertDescription>
-					Revision {revision.revision} carries no files. Record a revision with
-					server.js and client.js to run this app.
+					Ask the app owner to publish a version that includes the app files.
 				</AlertDescription>
 			</Alert>
 		);

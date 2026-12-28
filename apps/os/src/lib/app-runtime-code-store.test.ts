@@ -75,6 +75,21 @@ describe("app files kept by content hash", () => {
 		expect(read).toHaveBeenLastCalledWith(undefined);
 	});
 
+	it("opens verified files while the disk write is still pending", async () => {
+		const full = await code(true);
+		const cache = await store.caches.open();
+		const write = Promise.withResolvers<void>();
+		const put = vi.spyOn(cache, "put").mockReturnValue(write.promise);
+		try {
+			const result = await loadAppRuntimeCode(async () => ({ code: full }));
+			expect(put).toHaveBeenCalledOnce();
+			expect(result.code?.files).toEqual(files);
+			expect(await knownAppRuntimeFiles()).toContain(full.filesSha256);
+		} finally {
+			write.resolve();
+		}
+	});
+
 	it("forgets every stored file on sign-out, in memory and on disk", async () => {
 		const full = await code(true);
 		await loadAppRuntimeCode(async () => ({ code: full }));

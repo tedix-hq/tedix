@@ -91,6 +91,12 @@ async function storeFiles(
 	memory.set(sha256, files);
 	const store = await openStore();
 	if (!store) return;
+	// The verified files are usable now. Write only to this open cache so
+	// a pending save cannot reopen a cache removed by sign-out.
+	void persistFiles(store, sha256, text);
+}
+
+async function persistFiles(store: Cache, sha256: string, text: string) {
 	try {
 		await store.put(
 			entryUrl(sha256),
