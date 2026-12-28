@@ -21,7 +21,6 @@ import {
 import {
 	runCmsDocsPreflight,
 	runDuplicateIndexes,
-	runIdentityPreflight,
 	runLegacyAppMetadataShapes,
 	runLeftoverTablePreflight,
 	runRetentionBacklog,
@@ -113,7 +112,6 @@ const RUNNERS: Record<
 	usage_page_timings: runUsagePageTimings,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
 	unreserved_token_calls: runUnreservedTokenCalls,
-	legacy_identity_preflight: runIdentityPreflight,
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,

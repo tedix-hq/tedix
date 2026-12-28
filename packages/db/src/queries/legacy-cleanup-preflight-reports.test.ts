@@ -7,7 +7,6 @@ import {
 } from "./duplicate-index-report";
 import {
 	readCmsDocsPreflight,
-	readIdentityPreflight,
 	readLeftoverTablePreflight,
 } from "./legacy-cleanup-preflight-reports";
 
@@ -21,17 +20,6 @@ async function fixture() {
 		VALUES ('fact-1', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018', NULL),
 			('fact-2', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018:2', '2026-11-01'),
 			('fact-3', 'org-a', 'real', 'observation', 'fictional:orchard-memory-proof-2026101899', NULL)`);
-	await db.run(
-		sql`INSERT INTO users (id, email) VALUES ('user-1', 'owner@example.test')`,
-	);
-	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, email, status)
-		VALUES ('member', 'org-a', 'user-1', 'owner@example.test', 'active'),
-			('seat', 'org-a', NULL, 'tedi@example.test', 'deactivated')`);
-	await db.run(sql`INSERT INTO platform_cron_checkpoints (schedule_id, through, cursor)
-		VALUES ('member-sign-in-column-copy', '2026-12-28',
-			'{"memberships":[{"id":"member","descope_user_id":"subject-1"},{"id":"seat","descope_user_id":"subject-5"},{"id":"gone","descope_user_id":null}],"endedSeats":[{"id":"seat"}]}')`);
-	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug, descope_user_id, retired_at)
-		VALUES ('tedi-1', 'org-a', 'One', 'one', 'subject-5', NULL), ('tedi-2', 'org-a', 'Two', 'two', 'subject-6', '2026-11-01')`);
 	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
 		VALUES ('site-1', 'org-a', 'old-site', 'Old', 'https://old.example.test', 'marketing')`);
 	await db.run(sql`INSERT INTO tenant_bundles (id, slug, version, r2_prefix, main_module, etag, modules_json, source_revision, is_active, deployed_at)
@@ -117,37 +105,9 @@ describe("legacy clean-up preflight reports", () => {
 	it("plans and counts every check on the migrated Postgres schema", async () => {
 		const db = await fixture();
 		const deadline = Date.now() + 20_000;
-		const reports = {
-			identity: await readIdentityPreflight(db, { deadline }),
-			cmsDocs: await readCmsDocsPreflight(db, { deadline }),
-		};
-		for (const report of Object.values(reports)) {
-			expect(report.rows.filter((row) => row.error)).toEqual([]);
-			expect(report.complete).toBe(true);
-		}
-
-		const { identity, cmsDocs } = reports;
-		expect(byCheck(identity.rows, "stored sign-in subject")).toMatchObject({
-			columns: 0,
-			indexes: 0,
-			triggers: 0,
-			functions: 0,
-			views: 0,
-		});
-		expect(
-			identity.rows.filter((row) =>
-				String(row.check).startsWith("memberships by"),
-			),
-		).toMatchObject([
-			{ status: "active", linked: true, rows: 1, withoutIdentity: 1 },
-			{ status: "deactivated", linked: false, rows: 1, withoutIdentity: 0 },
-		]);
-		expect(byCheck(identity.rows, "old values")).toMatchObject({
-			values: 2,
-			memberships: 3,
-			seats: 1,
-			deactivated: 1,
-		});
+		const cmsDocs = await readCmsDocsPreflight(db, { deadline });
+		expect(cmsDocs.rows.filter((row) => row.error)).toEqual([]);
+		expect(cmsDocs.complete).toBe(true);
 		expect(cmsDocs.rows).toMatchObject([
 			{
 				bundles: 3,

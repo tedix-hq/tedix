@@ -17,7 +17,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"usage_page_timings",
 	"legacy_app_metadata_shapes",
 	"unreserved_token_calls",
-	"legacy_identity_preflight",
 	"legacy_cms_docs_preflight",
 	"billing_figure_stores",
 	"billing_figures_withheld",

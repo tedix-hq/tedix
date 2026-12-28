@@ -1,16 +1,14 @@
 /**
  * Read-only Postgres counts taken before an owner-approved legacy clean-up:
- * the stored sign-in subject of memberships (d55e2d5e), stored CMS bundles and docs
- * builds (0c96c33e) and leftover tables (6f22e035). Each check is one aggregate
- * statement. Its plan is read with EXPLAIN first and the statement runs only
- * when the planner's cost stays under a fixed bound. Returns counts only, never
- * a stored value.
+ * stored CMS bundles and docs builds (0c96c33e) and leftover tables (6f22e035).
+ * Each check is one aggregate statement. Its plan is read with EXPLAIN first
+ * and the statement runs only when the planner's cost stays under a fixed
+ * bound. Returns counts only, never a stored value.
  */
 
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
-import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
 import { leftoverTableChecks } from "./legacy-cleanup-preflight/leftover-tables";
 import type { PreflightCheck } from "./legacy-cleanup-preflight/types";
 import { explainReportQuery } from "./report-explain";
@@ -87,13 +85,6 @@ async function runChecks(
 		}
 	}
 	return { rows, complete: rows.every((row) => !row.error) };
-}
-
-export function readIdentityPreflight(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, identityPreflightChecks(), input.deadline);
 }
 
 export function readCmsDocsPreflight(
