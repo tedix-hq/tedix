@@ -35,6 +35,12 @@ export interface DispatcherHealthSource {
 	startedAt: string;
 	/** The CLI version this dispatcher process runs. */
 	cliVersion: string;
+	/**
+	 * Read by supervisors before 0.45.956, which stop a runner without it at
+	 * once instead of letting its active runs finish. A supervisor starts its
+	 * runners from the updated CLI file, so it can be older than they are.
+	 */
+	restartSignal?: "SIGUSR2";
 	lastAdmissionAt?: string;
 	latestAdmission?: DispatcherAdmissionReference;
 	nextCheckAt?: string;
@@ -88,6 +94,7 @@ export function writeDispatcherHealthSource(
 		pid,
 		startedAt,
 		cliVersion,
+		restartSignal: "SIGUSR2",
 		reliability: { coverageStartedAt: startedAt, events: [] },
 	};
 	if (
@@ -216,7 +223,11 @@ export function dispatcherCliVersion(
 	return source?.pid === pid ? source.cliVersion : undefined;
 }
 
-/** SIGUSR2 lets active runs finish, but ends a process that does not serve yet. */
+/**
+ * SIGUSR2 lets active runs finish, but ends a process that does not serve yet.
+ * The saved `restartSignal` is not consulted: runners from 0.45.956 handle
+ * SIGUSR2 without writing it.
+ */
 export function dispatcherRestartSignal(directory: string, pid: number) {
 	return readSource(directory)?.pid === pid ? "SIGUSR2" : "SIGTERM";
 }

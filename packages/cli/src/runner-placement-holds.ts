@@ -16,6 +16,13 @@ type RoutingHold = {
 	moveRefused?: boolean;
 };
 
+/** Runners from 14 and 15 December 2026 saved a refusal as `fenced` or `state`. */
+type SavedHold = RoutingHold & { fenced?: boolean; state?: string };
+
+function currentHold({ fenced, state, ...hold }: SavedHold): RoutingHold {
+	return fenced || state !== undefined ? { ...hold, moveRefused: true } : hold;
+}
+
 type HoldHost = {
 	directory: string;
 	call: DispatcherCall;
@@ -30,13 +37,14 @@ export class RoutingHolds {
 	get(item: DispatchItem): RoutingHold | undefined {
 		if (!this.holds) {
 			try {
-				this.holds = new Map(
-					JSON.parse(
-						readFileSync(
-							join(this.host.directory, "routing-holds.state"),
-							"utf8",
-						),
+				const saved: [string, SavedHold][] = JSON.parse(
+					readFileSync(
+						join(this.host.directory, "routing-holds.state"),
+						"utf8",
 					),
+				);
+				this.holds = new Map(
+					saved.map(([key, hold]) => [key, currentHold(hold)]),
 				);
 			} catch {
 				this.holds = new Map();

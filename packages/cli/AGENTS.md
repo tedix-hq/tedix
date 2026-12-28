@@ -31,6 +31,19 @@ Then:
   (`packages/api-contract/src/schemas/local-executor.ts`)
   and run `bun run --cwd packages/cli type-check`.
 
+## Files under `~/.tedix`
+
+Other CLI versions read and write these files too. A supervisor keeps running
+while the runners it starts already use the updated CLI, and other Macs update
+later. Check both directions before you remove something:
+
+- **A field you stop writing.** Look for readers in the oldest CLI version that
+  still reports in runner health (`git grep <field> cli-v<version> -- packages/cli/src`).
+  Keep writing it while one reads it.
+- **A field you stop reading.** Count the saved records that carry it. If one
+  exists, convert it where the file is loaded. A count from one Mac says nothing
+  about the others, so also state what happens to a record you could not count.
+
 ## The agent-name gate
 
 `bun run lint:agent-names` (part of `bun run lint:repo`) derives the registered

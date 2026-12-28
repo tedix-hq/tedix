@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	unlinkSync,
 	writeFileSync,
@@ -18,6 +19,7 @@ import {
 	recordDispatcherSkips,
 } from "./dispatcher-health-record";
 import {
+	dispatcherRestartSignal,
 	observeDispatcherSkip,
 	updateSource,
 	writeDispatcherHealthSource,
@@ -87,6 +89,38 @@ describe("local dispatcher health", () => {
 			duty: { latestAdmission: latest },
 		});
 		expect(restarted.duty?.appliedRoutingRevision).toBeUndefined();
+	});
+
+	test("a restart lets active runs finish when supervisor and runner versions differ", () => {
+		const { directory } = lane();
+		const path = join(directory, "health-source.json");
+		const pid = 4321;
+		// What supervisors before 0.45.956 read. They keep running while the
+		// runners they start already use the updated CLI.
+		const olderSupervisorSignal = () => {
+			const row = JSON.parse(readFileSync(path, "utf8"));
+			return row.pid === pid && row.restartSignal === "SIGUSR2"
+				? "SIGUSR2"
+				: "SIGTERM";
+		};
+		writeDispatcherHealthSource(
+			directory,
+			{
+				scope: ["--workspace", "fixture", "--organization", "org_fixture"],
+				executor: "t3",
+			},
+			pid,
+		);
+		updateSource(directory, { nextCheckAt: "2026-12-28T09:00:00.000Z" }, pid);
+		expect(olderSupervisorSignal()).toBe("SIGUSR2");
+
+		// Runners from 0.45.956 handle the signal but did not save the field.
+		const { restartSignal: _, ...unmarked } = JSON.parse(
+			readFileSync(path, "utf8"),
+		);
+		writeFileSync(path, JSON.stringify(unmarked));
+		expect(dispatcherRestartSignal(directory, pid)).toBe("SIGUSR2");
+		expect(dispatcherRestartSignal(directory, pid + 1)).toBe("SIGTERM");
 	});
 
 	test.each(["dispatcher.log", "dispatcher.log.1"])(
