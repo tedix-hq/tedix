@@ -436,7 +436,6 @@ export function bindMarkdownCopyButtons(
 	},
 	options: {
 		copiedLabel?: string;
-		resetAfterMs?: number;
 		write?: (text: string) => Promise<void>;
 	} = {},
 ): () => void {
@@ -468,7 +467,7 @@ export function bindMarkdownCopyButtons(
 				setTimeout(() => {
 					button.textContent = original;
 					delete button.dataset.copied;
-				}, options.resetAfterMs ?? 1600);
+				}, 1600);
 			});
 	};
 	root.addEventListener("click", handler);

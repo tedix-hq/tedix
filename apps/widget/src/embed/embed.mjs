@@ -2311,7 +2311,6 @@ import {
 						throw new Error("No speech was detected");
 					return payload.text;
 				},
-				transcriptionTimeoutMs: 30_000,
 			});
 			voiceController.subscribe((snapshot) => {
 				setVoiceState(snapshot.phase);

@@ -16,14 +16,12 @@ import {
 } from "./voice-recorder";
 import { VOICE_WAVE_BAR_COUNT } from "./voice-waveform";
 
-export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 15_000;
+const VOICE_TRANSCRIPTION_TIMEOUT_MS = 30_000;
 
 export interface RecordedVoiceComposerOptions {
 	onTranscript: (text: string) => void;
 	transcribeRecording: (recording: VoiceRecording) => Promise<string>;
 	onEvent?: (event: VoiceComposerEvent) => void;
-	transcriptionTimeoutMs?: number;
-	createRecorder?: (onAudioLevel: (level: number) => void) => VoiceRecorderLike;
 }
 
 /** Shared native + embedded controller for transient, file-based dictation. */
@@ -94,15 +92,14 @@ export function createRecordedVoiceComposerController(
 			startedAt = Date.now();
 			publish({ error: null, errorCode: null, phase: "connecting" });
 			emit("connecting");
-			recorder = (options.createRecorder ?? createBrowserVoiceRecorder)(
-				(value) =>
-					publish({
-						audioLevel: value,
-						audioHistory: [
-							...state.audioHistory.slice(-(VOICE_WAVE_BAR_COUNT - 1)),
-							Math.max(0, Number(value) || 0),
-						],
-					}),
+			recorder = createBrowserVoiceRecorder((value) =>
+				publish({
+					audioLevel: value,
+					audioHistory: [
+						...state.audioHistory.slice(-(VOICE_WAVE_BAR_COUNT - 1)),
+						Math.max(0, Number(value) || 0),
+					],
+				}),
 			);
 			try {
 				await recorder.start();
@@ -127,7 +124,7 @@ export function createRecordedVoiceComposerController(
 				if (state.phase !== "transcribing") return;
 				operationId += 1;
 				fail(createVoiceComposerError("transcription_timeout"));
-			}, options.transcriptionTimeoutMs ?? VOICE_TRANSCRIPTION_TIMEOUT_MS);
+			}, VOICE_TRANSCRIPTION_TIMEOUT_MS);
 			void activeRecorder
 				.stop()
 				.then(options.transcribeRecording)

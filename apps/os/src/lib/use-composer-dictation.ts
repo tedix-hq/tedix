@@ -98,7 +98,6 @@ export function useComposerDictation(
 			onTranscript: (text) => callbackRef.current(text),
 			onEvent: dispatchVoiceComposerEvent,
 			transcribeRecording: transcribeVoiceRecording,
-			transcriptionTimeoutMs: 30_000,
 		});
 		controllerRef.current = controller;
 		const unsubscribe = controller.subscribe(setState);
