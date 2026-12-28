@@ -1,5 +1,6 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import { missingCapabilities } from "@tedix/api-contract/utils/connection-capabilities";
 import { missingGoogleConsentLines } from "@/shared/google-consent-wording";
 
 export type Reference = ConnectionInventoryRow["references"][number];
@@ -59,12 +60,7 @@ export function appNames(references: readonly Reference[]): string[] {
 }
 
 export function missingPermissions(row: ConnectionInventoryRow) {
-	return (row.capabilities ?? []).filter(
-		(capability) =>
-			capability.verified &&
-			(capability.state === "not_configured" ||
-				capability.state === "needs_reauth"),
-	);
+	return missingCapabilities(row.capabilities);
 }
 
 function isGoogleProvider(provider: ConnectionProvider): boolean {

@@ -28,6 +28,14 @@ export function isGoogleApiScope(scope: string): boolean {
 	);
 }
 
+/** Google permissions beyond knowing who the person is, such as Docs or Drive. */
+export function isGoogleDataScope(scope: string): boolean {
+	return (
+		isGoogleApiScope(scope) &&
+		!GOOGLE_IDENTITY_SCOPES.includes(canonicalScope(scope))
+	);
+}
+
 /**
  * Does a granted scope satisfy a required one?
  *

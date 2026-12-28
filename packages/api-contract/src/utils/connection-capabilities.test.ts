@@ -45,3 +45,20 @@ it("reports only identity as incomplete when Google omitted profile", () => {
 		PROFILE_URL,
 	]);
 });
+
+it("compares a Google app without declared permissions with what sign-in asks for", () => {
+	const DOCS = "https://www.googleapis.com/auth/documents";
+	const DRIVE = "https://www.googleapis.com/auth/drive.readonly";
+	const state = (availableScopes: string[], scopes: string[]) =>
+		projectConnectionCapabilities({
+			provider: { enabled: true, supportedScopes: ["user"], availableScopes },
+			scope: "user",
+			accountState: "present",
+			connection: { status: "connected", scopes },
+		} as unknown as ConnectionInventoryRow)[0]?.state;
+	const google = [...IDENTITY, DOCS, DRIVE];
+	expect(state(google, ["openid", "email", DRIVE])).toBe("not_configured");
+	expect(state(google, ["openid", "email", DOCS, DRIVE])).toBe("connected");
+	// Notion reports no permissions, so nothing can be called missing.
+	expect(state(["default"], [])).toBe("connected");
+});

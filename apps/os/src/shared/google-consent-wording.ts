@@ -44,6 +44,18 @@ const GOOGLE_CONSENT_WORDING: Record<string, string> = {
 		"See and download all your Google Drive files",
 	"https://www.googleapis.com/auth/drive.file":
 		"See, edit, create, and delete only the specific Google Drive files you use with this app",
+	"https://www.googleapis.com/auth/documents":
+		"See, edit, create, and delete all your Google Docs documents",
+	"https://www.googleapis.com/auth/documents.readonly":
+		"See all your Google Docs documents",
+	"https://www.googleapis.com/auth/presentations":
+		"See, edit, create, and delete all your Google Slides presentations",
+	"https://www.googleapis.com/auth/presentations.readonly":
+		"See all your Google Slides presentations",
+	"https://www.googleapis.com/auth/spreadsheets":
+		"See, edit, create, and delete all your Google Sheets spreadsheets",
+	"https://www.googleapis.com/auth/spreadsheets.readonly":
+		"See all your Google Sheets spreadsheets",
 };
 
 /** Google's consent lines for the scopes still missing, in a stable order. */

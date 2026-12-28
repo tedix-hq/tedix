@@ -1,6 +1,9 @@
 import type { ConnectionCapability } from "../schemas/connections";
 import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
-import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
+import {
+	isGoogleDataScope,
+	missingConnectionScopes,
+} from "@tedix/api-contract/utils/connection-scopes";
 
 export function buildConnectionSetupUrl(input: {
 	providerId: string;
@@ -17,6 +20,18 @@ export function buildConnectionSetupUrl(input: {
 	return `${input.scope === "user" ? "/account" : "/admin"}/connections?${params}`;
 }
 
+/** What a checked account was not allowed to do. */
+export function missingCapabilities(
+	capabilities: readonly ConnectionCapability[] = [],
+): ConnectionCapability[] {
+	return capabilities.filter(
+		(capability) =>
+			capability.verified &&
+			(capability.state === "not_configured" ||
+				capability.state === "needs_reauth"),
+	);
+}
+
 /** Projects configured scope groups, never provider-name heuristics or execution authority. */
 export function projectConnectionCapabilities(
 	row: Pick<
@@ -30,13 +45,18 @@ export function projectConnectionCapabilities(
 ): ConnectionCapability[] {
 	const { provider, connection, accountState, scope } = row;
 	const groups = provider.credentialProfile?.scopeGroups;
+	const defaults = provider.credentialProfile?.defaultScopes;
 	const definitions = groups?.length
 		? groups
 		: [
 				{
 					id: "access",
 					label: "Access",
-					scopes: provider.credentialProfile?.defaultScopes ?? [],
+					// Sign-in asks for everything a provider without declared
+					// permissions offers, and Google lets people leave some out.
+					scopes: defaults?.length
+						? defaults
+						: provider.availableScopes.filter(isGoogleDataScope),
 				},
 			];
 	return definitions.map((group) => {
