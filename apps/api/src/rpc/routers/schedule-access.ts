@@ -6,10 +6,9 @@ import {
 	reviewedPersonalResourceReadScopes,
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { listActiveOwnerSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
+import { getAppToolsBySlugForOrganization } from "@tedix/db/queries/tools/app-tools";
 import type {
 	OsWorkspaceResourceRow,
 	OsWorkspaceRow,
@@ -104,20 +103,22 @@ export async function personalAccessNeed(
 			tools: [{ toolId: SESSION_ACTIVITY_RESOURCE.toolId, operation: "read" }],
 			requiredScopes: [],
 		};
-	for (const [namespace, toolIds] of Object.entries(manifest.mcp)) {
-		const app = await getAppBySlugForOrg(
-			context.db,
-			namespace.replace(/_/g, "-"),
-			organizationId,
-		);
+	const declared = Object.entries(manifest.mcp).map(([namespace, toolIds]) => ({
+		appSlug: namespace.replace(/_/g, "-").toLowerCase(),
+		toolIds,
+	}));
+	const apps = await getAppToolsBySlugForOrganization(context.db, {
+		organizationId,
+		tools: declared.flatMap(({ appSlug, toolIds }) =>
+			toolIds.map((toolId) => ({ appSlug, toolId })),
+		),
+	});
+	for (const { appSlug, toolIds } of declared) {
+		const app = apps.get(appSlug);
 		if (!app) continue;
 		let need: PersonalAccessNeed | null = null;
 		for (const toolId of toolIds) {
-			const tool = await getToolByAppAndToolIdForOrganization(context.db, {
-				organizationId,
-				appId: app.id,
-				toolId,
-			});
+			const tool = app.tools.get(toolId);
 			const config = (tool?.enabled ? tool.config : null) ?? {};
 			const auth = config.auth as Record<string, unknown> | undefined;
 			const providerId = auth?.connectionId;

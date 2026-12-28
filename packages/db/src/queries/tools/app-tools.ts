@@ -12,7 +12,7 @@ import {
 	scopePreviewColumns,
 	toolSearchCondition,
 } from "./app-tool-read-helpers";
-import { pgTextArray } from "../../core-store/pg-sql";
+import { anyIds, pgTextArray } from "../../core-store/pg-sql";
 
 /**
  * Get all tools for an app
@@ -227,6 +227,51 @@ export async function getToolByAppAndToolIdForOrganization(
 		)
 		.limit(1);
 	return row;
+}
+
+/**
+ * The named apps of one organization, each with the named tools it has, in one
+ * read. Keyed by the lowercase app slug, then by tool ID. An app the
+ * organization has without any of the named tools keeps an empty tool map.
+ */
+export async function getAppToolsBySlugForOrganization(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		tools: readonly { appSlug: string; toolId: string }[];
+	},
+) {
+	const found = new Map<
+		string,
+		{ name: string; tools: Map<string, AppTool> }
+	>();
+	if (!input.tools.length) return found;
+	const slugs = new Set(input.tools.map((tool) => tool.appSlug.toLowerCase()));
+	const toolIds = new Set(input.tools.map((tool) => tool.toolId));
+	const rows = await db
+		.select({
+			appSlug: sql<string>`${apps.slug}`.as("app_slug"),
+			appName: sql<string>`${apps.name}`.as("app_name"),
+			tool: prefixedColumns(appTools, "tool"),
+		})
+		.from(apps)
+		.leftJoin(
+			appTools,
+			and(eq(appTools.appId, apps.id), anyIds(appTools.toolId, [...toolIds])),
+		)
+		.where(
+			and(
+				eq(apps.organizationId, input.organizationId),
+				anyIds(apps.slug, [...slugs]),
+			),
+		);
+	for (const { appSlug, appName, tool } of rows) {
+		const app = found.get(appSlug) ?? { name: appName, tools: new Map() };
+		found.set(appSlug, app);
+		// An app with none of the tools comes back once, with every tool column null.
+		if (tool?.id) app.tools.set(tool.toolId, tool);
+	}
+	return found;
 }
 
 /**

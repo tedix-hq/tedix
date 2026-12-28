@@ -2,14 +2,13 @@ import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/wor
 import { WorkItemCapabilityBundleSchema } from "@tedix/api-contract/schemas/work-execution";
 import { resolveExecutionRequirement } from "@tedix/api-contract/utils/execution-requirement";
 import type { DbClient } from "@tedix/db/client";
-import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import {
 	getPolicyPackById,
 	getRuntimeProfileById,
 	getSystemDefaultPolicyPack,
 } from "@tedix/db/queries/control-plane/definitions";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
+import { getAppToolsBySlugForOrganization } from "@tedix/db/queries/tools/app-tools";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { getTediCapabilityCards } from "../rpc/routers/kernel/tedi-capabilities";
 import { deriveRequiresApproval } from "../rpc/routers/kernel/tedi-delegation-policy";
@@ -133,13 +132,13 @@ export async function resolveWorkItemExecutionPreflight(input: {
 		executionRequirement,
 	});
 
+	const apps = await getAppToolsBySlugForOrganization(input.db, {
+		organizationId: input.workItem.orgId,
+		tools: manifest.tools,
+	});
 	for (const requirement of manifest.tools) {
 		const subject = `${requirement.appSlug}:${requirement.toolId}`;
-		const app = await getAppBySlugForOrg(
-			input.db,
-			requirement.appSlug,
-			input.workItem.orgId,
-		);
+		const app = apps.get(requirement.appSlug.toLowerCase());
 		if (!app || !card?.apps.includes(requirement.appSlug)) {
 			const reason = app
 				? `app ${requirement.appSlug} is not in the tedi's config-driven assignment projection`
@@ -160,11 +159,7 @@ export async function resolveWorkItemExecutionPreflight(input: {
 			reason:
 				"the app is present in the tedi's config-driven assignment projection",
 		});
-		const tool = await getToolByAppAndToolIdForOrganization(input.db, {
-			organizationId: input.workItem.orgId,
-			appId: app.id,
-			toolId: requirement.toolId,
-		});
+		const tool = app.tools.get(requirement.toolId);
 		const decision = checkTool(subject, tool, requiresApproval);
 		decisions.push(decision);
 		if (decision.verdict === "denied" || decision.verdict === "missing") {

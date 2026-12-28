@@ -13,7 +13,7 @@ const GMAIL_SCOPES = [
 ];
 
 async function setup() {
-	const { db } = await createWorkspaceTestCore("org-1");
+	const { db, queries } = await createWorkspaceTestCore("org-1", "org-2");
 	await db.insert(apps).values([
 		{
 			id: "app-mail",
@@ -28,6 +28,7 @@ async function setup() {
 			name: "Calendar",
 			slug: "google-calendar",
 		},
+		{ id: "app-other", organizationId: "org-2", name: "Other", slug: "other" },
 	] as never);
 	const tool = (
 		id: string,
@@ -70,8 +71,15 @@ async function setup() {
 		tool("t3", "app-tedix", "list_os_outputs", {
 			endpoint: "osWorkspaces/outputs/list",
 		}),
+		// The same tool ID, switched off here and belonging to someone else there.
+		{
+			...tool("t5", "app-calendar", "search_threads", mail("search_threads")),
+			enabled: false,
+		},
+		tool("t6", "app-other", "search_threads", mail("search_threads")),
 	] as never);
-	return { db } as unknown as BaseContext;
+	queries.length = 0;
+	return { db, queries } as unknown as BaseContext & { queries: string[] };
 }
 
 function skill(frontmatterMcp: string) {
@@ -120,6 +128,19 @@ describe("a scheduled skill's personal account access", () => {
 			],
 			requiredScopes: [...GMAIL_SCOPES].sort(),
 		});
+	});
+	it("gives no access through a disabled tool or another organization's app, in one read", async () => {
+		const context = await setup();
+		await expect(
+			personalAccessNeed(
+				context,
+				"org-1",
+				skill(
+					"    google_gmail: [missing]\n    google_calendar: [search_threads]\n    other: [search_threads]",
+				),
+			),
+		).resolves.toBeNull();
+		expect(context.queries).toHaveLength(1);
 	});
 });
 
