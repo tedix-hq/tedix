@@ -19,6 +19,8 @@ import {
 import { browserPermissions } from "./desktop-browser-permissions";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
+import { pageIcon } from "./browser-icon";
+import type { RecentAddresses } from "./browser-recents";
 import { tabRecorder } from "./browser-recording";
 import {
 	createBrowserSurface,
@@ -29,11 +31,18 @@ import {
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
-import { type Device, devices, emulatePage } from "./page-emulation";
+import {
+	type Device,
+	devices,
+	emulatePage,
+	pageInMini,
+} from "./page-emulation";
 import type { WorkspaceFiles } from "./workspace-files";
 
 const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
+/** The start page shows this many; the address field suggests from all. */
+const START_RECENTS = 6;
 const toolbar = (privateTab: boolean) => `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${controls}">
 <style>${chromeStyles}</style>
@@ -42,7 +51,8 @@ const toolbar = (privateTab: boolean) => `<!doctype html>
 <form class="wide" action="${controls}/forward"><button class="icon" id="forward" aria-label="Forward" title="Forward" disabled>${icons.forward}</button></form>
 <form action="${controls}/reload"><button class="icon" id="reload" aria-label="Reload" title="Reload" disabled><span class="again">${icons.reload}</span><span class="halt">${icons.stop}</span></button></form>
 <form class="address" id="navigation" action="${controls}/navigate">
-<input id="address" name="url" aria-label="Address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+<input id="address" name="url" aria-label="Address" placeholder="Search or enter address" autocomplete="off" spellcheck="false"${privateTab ? "" : ' list="recent"'}>
+<datalist id="recent"></datalist>
 <div class="host" aria-hidden="true"><span id="lock" hidden>${icons.lock}</span><span id="globe" hidden>${icons.globe}</span><span id="host"></span></div>
 <span class="pill" id="zoom" role="status" hidden></span>
 <a class="icon" id="external" href="${controls}/external" aria-label="Open in system browser" title="Open in system browser" hidden>${icons.external}</a>
@@ -91,6 +101,7 @@ ${downloadRow}
 <h1>No page yet</h1>
 <p>Type an address above and press Enter. Sites running on this Mac work too, such as localhost:3000.</p>
 ${privateTab ? "<p>This private tab forgets everything when you close it.</p>" : ""}
+<ul class="recents" id="recents" hidden></ul>
 </div>
 <div class="error" id="error" role="alert" hidden>
 ${icons.unreachable}
@@ -133,6 +144,8 @@ export function openPersonBrowser(
 	addToChat: (files: AskFile[]) => Promise<AskAnswer>,
 	/** The Files of a chat's workspace. */
 	filesOf: (chat: string) => WorkspaceFiles | null,
+	/** The addresses opened in this tab's profile; a private tab has none. */
+	recents: RecentAddresses | null,
 ) {
 	const surface = createBrowserSurface(
 		parent,
@@ -218,7 +231,11 @@ export function openPersonBrowser(
 		},
 	});
 	win.once("closed", ask.stop);
+	const icon = pageIcon(page);
+	/** The address the person asked for, until its page has loaded. */
+	let asked: string | null = null;
 	const emulation = emulatePage(page);
+	const fitMini = pageInMini(emulation);
 	let device: Device | null = null;
 	/**
 	 * The site a tedi may be given. In Tedix it could approve its own requests,
@@ -232,16 +249,18 @@ export function openPersonBrowser(
 	}
 
 	function layoutToolbar() {
+		const { mini } = surface;
 		surface.setToolbarHeight(
-			TOOLBAR_HEIGHT +
+			(mini ? 0 : TOOLBAR_HEIGHT) +
 				(shareRow ? ROW_HEIGHT : 0) +
 				(downloads.shown ? ROW_HEIGHT : 0) +
-				(device ? ROW_HEIGHT : 0) +
-				(finding ? ROW_HEIGHT : 0) +
+				(device && !mini ? ROW_HEIGHT : 0) +
+				(finding && !mini ? ROW_HEIGHT : 0) +
 				(ask.picking ? ROW_HEIGHT : 0) +
 				(status ? STATUS_HEIGHT : 0),
 		);
 	}
+	surface.setOnMini(() => renderShare());
 	/** DevTools and device sizes are the person's, so a shared tab has neither. */
 	const personOnly = () => !share && !asking;
 	function setDevice(next: Device | null) {
@@ -251,11 +270,8 @@ export function openPersonBrowser(
 			document.querySelector("#device-name span").textContent = ${JSON.stringify(device?.name ?? "")};`);
 		layoutToolbar();
 	}
-	surface.setPageFit((area) => {
-		if (!device) {
-			emulation.setSize(null);
-			return area;
-		}
+	surface.setPageFit((area, mini) => {
+		if (!device) return fitMini(area, mini);
 		const margin = 8;
 		const scale = Math.max(
 			0.05,
@@ -306,7 +322,8 @@ export function openPersonBrowser(
 	});
 	function renderShare() {
 		if (win.isDestroyed()) return;
-		shareRow = Boolean(share || (chat && siteOrigin()));
+		// The mini player has no room for an offer, only for a tedi at work.
+		shareRow = Boolean(share || (chat && siteOrigin() && !surface.mini));
 		layoutToolbar();
 		const human = share?.control.human ?? false;
 		const text = share
@@ -478,6 +495,8 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			onInput: takeControl,
 			recorder,
 			downloads,
+			cursor: surface.cursor,
+			drawnWidth: () => surface.pageBounds().width,
 		});
 		share = {
 			id: randomUUID(),
@@ -526,6 +545,52 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			document.querySelector("#error-reason").textContent = ${JSON.stringify(failure ? loadFailure(failure.description) : "")};
 			document.querySelector("#error-code").textContent = ${JSON.stringify(failure?.description ?? "")};
 		}`);
+	}
+	/** Lists the addresses this profile opened lately, newest first. */
+	function renderRecents() {
+		if (!recents) return;
+		const all = recents.list();
+		updateChrome(`{
+			const entries = ${JSON.stringify(all)};
+			const make = (tag, parent, text, more) => {
+				const element = Object.assign(document.createElement(tag), more);
+				if (text) element.textContent = text;
+				parent.append(element);
+				return element;
+			};
+			const options = document.querySelector("#recent");
+			options.replaceChildren();
+			for (const { url, title } of entries)
+				make("option", options, "", { value: url, label: title });
+			const list = document.querySelector("#recents");
+			list.replaceChildren();
+			list.hidden = !entries.length;
+			make("h2", list, "Recent addresses");
+			for (const { url, title } of entries.slice(0, ${START_RECENTS})) {
+				const item = make("li", list);
+				const shown = url.replace("https://", "").replace(/[/]$/, "");
+				const link = make("a", item, "", {
+					className: "address-link",
+					href: "${controls}/open?url=" + encodeURIComponent(url),
+					title: url,
+				});
+				make("b", link, title || shown);
+				if (title) make("small", link, shown);
+				make("a", item, "", {
+					className: "icon",
+					href: "${controls}/forget?url=" + encodeURIComponent(url),
+					title: "Remove from recent addresses",
+					ariaLabel: "Remove " + shown,
+				}).innerHTML = ${JSON.stringify(icons.close)};
+			}
+		}`);
+	}
+	/** Only what the person asked for counts, not each link they follow. */
+	function openAddress(url: URL) {
+		if (!takeControl()) return;
+		updateChrome('document.querySelector("#address").blur()');
+		asked = url.href;
+		void page.loadURL(url.href).catch(() => {});
 	}
 	function updateAddress() {
 		const url = personBrowserUrl(failure?.url ?? page.getURL());
@@ -580,13 +645,22 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		updateAddress();
 	});
 	page.on("did-navigate-in-page", updateAddress);
+	page.on("did-navigate", (_event, _url, status) => {
+		if (status >= 400) asked = null;
+	});
 	page.on("did-stop-loading", () => {
+		if (asked && !failure && page.getURL()) {
+			recents?.add(asked, page.getTitle());
+			renderRecents();
+			asked = null;
+		}
 		renderLoading();
 		updateAddress();
 	});
 	page.on("did-fail-load", (_event, code, description, url, main) => {
 		if (!main || code === -3) return;
 		failure = { url, description };
+		asked = null;
 		if (share) showStatus("This page could not be loaded.");
 		updateAddress();
 	});
@@ -785,6 +859,18 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				label: `Profile: ${privateTab ? "Private" : "Default (saved sign-ins)"}`,
 				enabled: false,
 			},
+			...(recents
+				? [
+						{
+							label: "Clear recent addresses",
+							enabled: recents.list().length > 0,
+							click: () => {
+								recents.clear();
+								renderRecents();
+							},
+						},
+					]
+				: []),
 			{ label: "Clear cookies", click: () => clearProfile("cookies") },
 			{ label: "Clear cache", click: () => clearProfile("cache") },
 		]).popup({ window: win });
@@ -804,11 +890,18 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 					);
 					break;
 				}
-				if (!takeControl()) break;
-				updateChrome('document.querySelector("#address").blur()');
-				void page.loadURL(url.href).catch(() => {});
+				openAddress(url);
 				break;
 			}
+			case "/open": {
+				const url = personBrowserUrl(target.searchParams.get("url") ?? "");
+				if (url) openAddress(url);
+				break;
+			}
+			case "/forget":
+				recents?.remove(target.searchParams.get("url") ?? "");
+				renderRecents();
+				break;
 			case "/back":
 				if (history.canGoBack() && takeControl()) history.goBack();
 				break;
@@ -908,6 +1001,11 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		.then(() => {
 			ready = true;
 			renderPage();
+			renderRecents();
+			// A picked suggestion opens at once; typed text waits for Enter.
+			updateChrome(`document.querySelector("#address").addEventListener("input", (event) => {
+				if (event.inputType === "insertReplacementText") event.target.form.requestSubmit();
+			})`);
 		}, close);
 
 	return {
@@ -977,17 +1075,20 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				origin: personBrowserUrl(page.getURL())?.origin ?? "",
 				loading: page.isLoadingMainFrame(),
 				recording: Boolean(recorder.current),
+				icon: icon.current,
 			};
 		},
 		/** Returns whether the window just appeared, in front of the others. */
-		place(slot: Electron.Rectangle | null) {
+		place(slot: Electron.Rectangle | null, mini = false) {
 			if (!ready || floating || win.isDestroyed()) return false;
 			if (!slot) {
 				if (win.isVisible()) win.hide();
 				return false;
 			}
-			place(slot);
+			place(slot, mini);
 			if (win.isVisible()) return false;
+			// Another tab can have opened an address meanwhile.
+			renderRecents();
 			if (focusAddress) {
 				focusAddress = false;
 				win.show();

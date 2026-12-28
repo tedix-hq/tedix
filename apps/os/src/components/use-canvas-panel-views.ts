@@ -9,6 +9,7 @@ import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { canvasColumnView } from "./canvas-layout-state";
 import { useBrowserDock } from "./chat-rail";
 import type { ChatRailControls } from "./chat-reading-context";
+import { personTabFloats } from "./desktop-browser-mini";
 import { usePersonBrowserTabs } from "./person-browser-tabs";
 import { useWorkspaceSideChat } from "./use-workspace-side-chat";
 
@@ -130,7 +131,9 @@ export function useCanvasPanelViews({
 
 	const onPersonBrowserChange = useEffectEvent((selected: number | null) => {
 		if (selected === null) leaveView("person-browser");
-		else if (canvasView !== "person-browser") showPane("person-browser");
+		// Coming back to a chat leaves a panel closed that the person closed.
+		else if (canvasView !== "person-browser" && !personTabFloats(selected))
+			showPane("person-browser");
 	});
 	useEffect(() => {
 		if (personBrowser.available) onPersonBrowserChange(personBrowser.selected);

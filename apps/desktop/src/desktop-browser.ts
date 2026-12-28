@@ -17,6 +17,7 @@ import {
 	readBrowserDock,
 	readBrowserWorkspace,
 } from "./browser-dock-document";
+import { recentAddresses } from "./browser-recents";
 import { browserPerson } from "./desktop-browser-permissions";
 import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
@@ -42,6 +43,10 @@ export function startDesktopBrowser(
 			organization: string;
 			chat: string;
 			tedi: string;
+			/** Counts up, so the tab a tedi used last is the one on show. */
+			used: number;
+			/** Its chat was on screen here, so it shows only with that chat. */
+			seen: boolean;
 			browser: Exclude<Awaited<ReturnType<typeof openBrowserWindow>>, string>;
 		}
 	>();
@@ -49,6 +54,18 @@ export function startDesktopBrowser(
 	const personTabs = new Map<number, ReturnType<typeof openPersonBrowser>>();
 	let server: Server | undefined;
 	let nextKey = 0;
+	let uses = 0;
+	let opening = false;
+	/** The chat on screen, as the last look at the OS page found it. */
+	let openChat: string | null = null;
+	/** The tab a tedi opened that belongs on screen now. */
+	function frontTab() {
+		const all = [...tabs.values()];
+		const own = all.filter((tab) => tab.chat === openChat);
+		return (own.length ? own : all.filter((tab) => !tab.seen))
+			.toSorted((a, b) => a.used - b.used)
+			.at(-1);
+	}
 	let selected: number | null = null;
 	function updateSelection(preferred?: number) {
 		const docked = [...personTabs].filter(([, tab]) => !tab.floating);
@@ -73,6 +90,7 @@ export function startDesktopBrowser(
 				() => browserPerson(state),
 				addToChat,
 				filesOf,
+				action === "private" ? null : recentAddresses,
 			);
 			personTabs.set(key, tab);
 			updateSelection(key);
@@ -108,6 +126,7 @@ export function startDesktopBrowser(
 			if (marker === "none") tab.leaveChat();
 			tab.setChat(chat, Boolean(server?.listening));
 		}
+		openChat = chat?.chat ?? null;
 	}
 	/** The workspace of each chat that was open here, by the chat's key. */
 	const workspaces = new Map<string, string>();
@@ -176,6 +195,7 @@ export function startDesktopBrowser(
 	// Checks in a row without room, so an opening panel does not flash a notice.
 	let crampedChecks = 0;
 	let agentInFront: unknown = null;
+	let miniBefore = "";
 	let timer: ReturnType<typeof setTimeout>;
 	async function layout() {
 		const parent = state.mainWindow;
@@ -183,6 +203,9 @@ export function startDesktopBrowser(
 		const contents = view?.webContents;
 		let agentSlot: Electron.Rectangle | null = null;
 		let personSlot: Electron.Rectangle | null = null;
+		let agentMini = false;
+		let personMini = false;
+		let chatArea = false;
 		let cramped = false;
 		followOsPage(contents);
 		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL())) {
@@ -204,10 +227,21 @@ export function startDesktopBrowser(
 				tab.floating ? [] : [{ key, ...tab.metadata() }],
 			);
 			const keyBefore = selected;
+			const front = frontTab();
+			const dock: Parameters<typeof readBrowserDock>[0] = {
+				live: front !== undefined,
+				inChat: front !== undefined && front.chat === openChat,
+				recording: front?.browser.recording ?? false,
+				selected,
+				tabs: snapshot,
+				cramped: crampedChecks > 2,
+				// The page names its chat only while a tab needs it.
+				floating: snapshot.length < personTabs.size || tabs.size > 0 || opening,
+			};
 			const data = (await contents
 				.executeJavaScriptInIsolatedWorld(102, [
 					{
-						code: `({chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})(${tabs.size > 0}, ${[...tabs.values()].some(({ browser }) => browser.recording)}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2}, ${snapshot.length < personTabs.size})})`,
+						code: `({chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})(${JSON.stringify(dock)})})`,
 					},
 				])
 				.catch(() => null)) as
@@ -229,6 +263,7 @@ export function startDesktopBrowser(
 				for (const action of data.actions) personAction(parent, action);
 				offerChat(data.chat);
 				offerWorkspace(data.workspace, data.chat);
+				chatArea = data.chatArea;
 				const area = view.getBounds();
 				const screen = parent.getContentBounds();
 				const position = (rect: Electron.Rectangle & { covered: boolean }) => {
@@ -252,29 +287,83 @@ export function startDesktopBrowser(
 						height,
 					};
 				};
+				/** Stays inside the chat's own area, whatever the page asks for. */
+				const inArea = (player: NonNullable<typeof data.agentMini>) => {
+					const edges = (from: number, size: number, room: number) =>
+						[
+							Math.max(0, Math.ceil(from * zoom)),
+							Math.min(room, Math.floor((from + size) * zoom)),
+						] as const;
+					const [left, right] = edges(
+						player.area.x,
+						player.area.width,
+						area.width,
+					);
+					const [top, bottom] = edges(
+						player.area.y,
+						player.area.height,
+						area.height,
+					);
+					const x = Math.max(left, Math.round(player.x * zoom));
+					const y = Math.max(top, Math.round(player.y * zoom));
+					const width =
+						Math.min(right, Math.round((player.x + player.width) * zoom)) - x;
+					const height =
+						Math.min(bottom, Math.round((player.y + player.height) * zoom)) - y;
+					return player.covered || width < 120 || height < 68
+						? null
+						: {
+								x: screen.x + area.x + x,
+								y: screen.y + area.y + y,
+								width,
+								height,
+							};
+				};
 				if (data.agentSlot && !data.agentSlot.covered)
 					agentSlot = position(data.agentSlot);
+				if (!data.agentSlot && data.agentMini) {
+					agentSlot = inArea(data.agentMini);
+					agentMini = true;
+				}
 				if (selected === keyBefore && data.personSlot) {
 					const docked = position(data.personSlot);
 					cramped = !docked;
 					if (!data.personSlot.covered) personSlot = docked;
+				} else if (selected === keyBefore && data.personMini) {
+					personSlot = inArea(data.personMini);
+					personMini = true;
 				}
 			}
 		}
 		crampedChecks = cramped ? crampedChecks + 1 : 0;
-		const latest = Array.from(tabs.values()).at(-1);
-		for (const tab of tabs.values())
-			tab.browser.place(tab === latest ? agentSlot : null);
+		const latest = frontTab();
+		for (const tab of tabs.values()) {
+			// An older Tedix OS has no such area; its tabs keep their own window.
+			tab.seen ||= chatArea && tab.chat === openChat;
+			tab.browser.place(tab === latest ? agentSlot : null, agentMini, tab.seen);
+		}
 		const agentShown = agentSlot ? latest : null;
 		let appeared = Boolean(agentShown) && agentShown !== agentInFront;
 		agentInFront = agentShown;
 		for (const [key, tab] of personTabs)
-			if (tab.place(key === selected ? personSlot : null)) appeared = true;
+			if (tab.place(key === selected ? personSlot : null, personMini))
+				appeared = true;
 		if (appeared) for (const tab of personTabs.values()) tab.raise();
+		const miniNow = JSON.stringify([
+			agentMini && agentSlot,
+			personMini && personSlot,
+		]);
+		// The page follows a mini player closely while the person drags it.
+		const moving = miniNow !== miniBefore;
+		miniBefore = miniNow;
 		if (!stopped)
 			timer = setTimeout(
 				tick,
-				parent?.isDestroyed() === false && parent.isVisible() ? 120 : 500,
+				parent?.isDestroyed() !== false || !parent.isVisible()
+					? 500
+					: moving
+						? 16
+						: 120,
 			);
 	}
 	function tick() {
@@ -292,7 +381,6 @@ export function startDesktopBrowser(
 	app.once("will-quit", stopDock);
 	if (!enableAgentSocket) return stopDock;
 
-	let opening = false;
 	async function handle(input: unknown, abort: AbortController) {
 		const { signal } = abort;
 		const {
@@ -303,8 +391,10 @@ export function startDesktopBrowser(
 		} = BrowserCallSchema.parse(input);
 		if (request.action !== "open") {
 			const reachable = [
-				...[...tabs].map(([id, { browser, ...owner }]) => ({
-					...owner,
+				...[...tabs].map(([id, { browser, organization, chat, tedi }]) => ({
+					organization,
+					chat,
+					tedi,
 					id,
 					origin: browser.origin,
 					paused: browser.paused,
@@ -331,6 +421,8 @@ export function startDesktopBrowser(
 				});
 			const tab = reachable.find(({ id }) => id === request.tab);
 			if (!tab) throw Error();
+			const opened = tabs.get(tab.id);
+			if (opened) opened.used = ++uses;
 			return tab.run(request);
 		}
 		const { origin, hostname } = new URL(request.url);
@@ -370,7 +462,14 @@ export function startDesktopBrowser(
 				browser.close();
 				throw Error();
 			}
-			tabs.set(tab, { organization, chat, tedi, browser });
+			tabs.set(tab, {
+				organization,
+				chat,
+				tedi,
+				used: ++uses,
+				seen: false,
+				browser,
+			});
 			return JSON.stringify({ tab, origin });
 		} finally {
 			opening = false;

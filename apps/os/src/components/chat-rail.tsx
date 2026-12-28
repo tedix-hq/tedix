@@ -17,6 +17,11 @@ import {
 } from "./workspace-cloud-browser-app";
 import type { ChatRailControls } from "./chat-reading-context";
 import {
+	agentTabFloats,
+	type MiniPlayerPanel,
+	personTabFloats,
+} from "./desktop-browser-mini";
+import {
 	PersonBrowserMenu,
 	PersonBrowserSlot,
 	PersonBrowserTab,
@@ -108,6 +113,7 @@ export function useChatRail({
 }): {
 	controls: ChatRailControls | null;
 	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
+	miniPanel: MiniPlayerPanel;
 	/** Opens the cloud browser over a narrow screen; null where a panel has it. */
 	openBrowser: (() => void) | null;
 	panel: ReactNode;
@@ -150,8 +156,9 @@ export function useChatRail({
 	const personBrowser = usePersonBrowserTabs();
 	useEffect(() => {
 		if (personBrowser.selected === null) return;
-		setOpen(true);
 		setActive("person");
+		// Coming back to a chat leaves a panel closed that the person closed.
+		if (!personTabFloats(personBrowser.selected)) setOpen(true);
 	}, [personBrowser.selected]);
 	const [width, setWidth] = useState(
 		() => Number(stored(WIDTH_KEY)) || DEFAULT_WIDTH,
@@ -174,9 +181,11 @@ export function useChatRail({
 	}, [sideShown, sideChat?.request]);
 	useEffect(() => {
 		if (!browserDocked || !browserLive) return;
+		// A panel the person closed on a tedi's tab leaves it floating.
+		if (!cloudLive && agentTabFloats()) return;
 		setOpen(true);
 		setActive("browser");
-	}, [browserDocked, browserLive]);
+	}, [browserDocked, browserLive, cloudLive]);
 	const [fullScreenFor, setFullScreenFor] = useState<string | null>(null);
 	const hasPanel = desktop || personBrowser.selected !== null;
 	// Option-Command-B (Ctrl-Alt-B elsewhere) shows or hides the panel.
@@ -215,6 +224,13 @@ export function useChatRail({
 		return {
 			controls: null,
 			sidePanel: null,
+			miniPanel: {
+				open: false,
+				showsPerson: false,
+				showPerson: () => {},
+				showsAgent: false,
+				showAgent: null,
+			},
 			openBrowser: chat ? () => setFullScreenFor(chat) : null,
 			panel: browser ? (
 				<Sheet
@@ -420,6 +436,16 @@ export function useChatRail({
 	return {
 		controls: desktop ? controls : null,
 		sidePanel: { open, setOpen },
+		miniPanel: {
+			open,
+			showsPerson: open && personShown !== null,
+			showPerson: () => {
+				setOpen(true);
+				setActive("person");
+			},
+			showsAgent: macLive && open && shown === "browser",
+			showAgent: desktop ? () => dockBrowser(true) : null,
+		},
 		openBrowser: null,
 		panel,
 		covers,

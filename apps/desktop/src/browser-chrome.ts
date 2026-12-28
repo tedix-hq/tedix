@@ -90,6 +90,9 @@ a.pick{height:26px;padding:0 6px;font-size:12px;white-space:nowrap}
 [hidden]{display:none!important}
 body.docked .floating{display:none}
 body:not(.docked) .docked-only{display:none}
+/* The mini player over a chat: the page, and who uses it while a tedi does. */
+body.mini header,body.mini #device,body.mini #find{display:none}
+body:not(.mini) .mini-only{display:none}
 @media(max-width:${NARROW_WIDTH - 1}px){.wide{display:none!important}}
 #reload .halt,body.loading #reload .again{display:none}
 body.loading #reload .halt{display:block}
@@ -97,6 +100,7 @@ body.loading #reload .halt{display:block}
 .address:focus-within{outline:2px solid var(--primary);outline-offset:-1px;background:var(--surface)}
 .address input{width:100%;min-width:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;padding:0;user-select:text}
 .address input::placeholder{color:var(--muted)}
+.address input::-webkit-calendar-picker-indicator{display:none!important}
 .host{position:absolute;inset:0 32px 0 12px;display:flex;align-items:center;gap:6px;pointer-events:none;min-width:0}
 .host svg{flex:none;color:var(--muted)}
 .host span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -133,6 +137,16 @@ main{flex:1;min-height:0;overflow:auto;display:flex;user-select:text}
 .screen .media{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);margin-bottom:4px}
 .screen h1{margin:0;font-size:15px;font-weight:600}
 .screen p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.recents{align-self:stretch;margin:8px 0 0;padding:0;list-style:none;text-align:left}
+.recents h2{margin:0 0 4px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted)}
+.recents li{display:flex;align-items:center;border-radius:6px}
+.recents li:hover,.recents li:focus-within{background:var(--tint)}
+.recents a.address-link{display:flex;flex-direction:column;flex:1;min-width:0;padding:6px 8px;border-radius:6px;color:inherit;text-decoration:none;cursor:default}
+.recents b,.recents small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recents b{font-weight:500}
+.recents small{font-size:12px;color:var(--muted)}
+.recents li .icon{opacity:0;margin-right:4px}
+.recents li:hover .icon,.recents li .icon:focus-visible{opacity:1}
 .error{width:100%;max-width:520px;margin:0 auto;padding:40px 24px 24px;display:flex;flex-direction:column;min-height:100%}
 .error svg{color:var(--muted);margin-bottom:20px;flex:none}
 .error h1{margin:0 0 8px;font-size:20px;font-weight:600}

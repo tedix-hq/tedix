@@ -18,6 +18,7 @@ import {
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
 import type { WorkspaceFiles } from "./workspace-files";
+import { emulatePage, pageInMini } from "./page-emulation";
 
 /** In Tedix a tedi could approve its own requests as the person. */
 export const TEDIX_PAGE_REFUSED =
@@ -37,6 +38,7 @@ const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" conte
 <span class="banner-icon">${icons.bot}</span>
 <span class="banner-text" role="status"></span>
 <a class="action" id="control" href="https://controls.invalid/control">Take control</a>
+<a class="action mini-only" href="https://controls.invalid/close" title="Close this tab">Stop</a>
 </div>
 ${downloadRow}`;
 
@@ -58,9 +60,18 @@ export async function openBrowserWindow(
 	const { win, page, close, place } = surface;
 	function layoutToolbar() {
 		surface.setToolbarHeight(
-			TOOLBAR_HEIGHT + ROW_HEIGHT * (downloads.shown ? 2 : 1),
+			(surface.mini ? 0 : TOOLBAR_HEIGHT) +
+				ROW_HEIGHT * (downloads.shown ? 2 : 1),
 		);
 	}
+	surface.setOnMini(layoutToolbar);
+	surface.setPageFit(pageInMini(emulatePage(page)));
+	/** The tab belongs to the chat it was seen in, and hides outside of it. */
+	let inChat = false;
+	/** A tab that has its place in a chat does not jump in front of the rest. */
+	const bringForward = () => {
+		if (!inChat) win.show();
+	};
 	const timer = setTimeout(close, 30 * 60_000);
 	win.once("closed", () => clearTimeout(timer));
 	let refusedTedix = false;
@@ -90,9 +101,11 @@ export async function openBrowserWindow(
 	const control = controlPage(page, origin, {
 		recorder,
 		downloads,
+		cursor: surface.cursor,
+		drawnWidth: () => surface.pageBounds().width,
 		onTransfer() {
 			render();
-			win.show();
+			bringForward();
 			if (control.human) page.focus();
 		},
 		onClose() {
@@ -100,7 +113,7 @@ export async function openBrowserWindow(
 			return "Closed";
 		},
 		pickFiles(multiple) {
-			win.show();
+			bringForward();
 			return pickBrowserFiles(
 				win,
 				`The Tedi using this tab asks for a file. ${origin} receives what you pick.`,
@@ -172,7 +185,17 @@ export async function openBrowserWindow(
 	}
 	return {
 		close,
-		place,
+		/** Null means a window of its own, until the tab's chat was on screen. */
+		place(slot: Electron.Rectangle | null, mini = false, ownChat = false) {
+			if (win.isDestroyed()) return;
+			inChat ||= ownChat;
+			if (!slot && inChat) {
+				if (win.isVisible()) win.hide();
+				return;
+			}
+			place(slot, mini);
+			if (inChat && !win.isVisible()) win.showInactive();
+		},
 		origin,
 		setWorkspace: downloads.setWorkspace,
 		get paused() {

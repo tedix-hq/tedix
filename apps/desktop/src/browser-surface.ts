@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { BrowserWindow, dialog, screen, WebContentsView } from "electron";
 import { TOOLBAR_HEIGHT } from "./browser-chrome";
 import { guardDownloads } from "./browser-downloads";
+import { agentCursor } from "./browser-cursor";
 
 const guests = new WeakSet<Electron.WebContents>();
 const restrictedSessions = new WeakSet<Electron.Session>();
@@ -71,29 +72,49 @@ export function createBrowserSurface(
 	};
 	win.on("show", () => keepDrawing(true));
 	win.on("hide", () => keepDrawing(false));
+	const cursor = agentCursor(win, view);
 	let toolbarHeight = TOOLBAR_HEIGHT;
-	let fitPage = (area: Electron.Rectangle) => area;
+	let docked = false;
+	/** The small player over the chat, not the side panel. */
+	let mini = false;
+	let fitPage = (area: Electron.Rectangle, _mini: boolean) => area;
+	let onMini = () => {};
 	function layout() {
 		const [w, h] = win.getContentSize();
 		view.setBounds(
-			fitPage({
-				x: 0,
-				y: toolbarHeight,
-				width: w!,
-				height: Math.max(0, h! - toolbarHeight),
-			}),
+			fitPage(
+				{
+					x: 0,
+					y: toolbarHeight,
+					width: w!,
+					height: Math.max(0, h! - toolbarHeight),
+				},
+				mini,
+			),
 		);
+		// The place it points at has moved.
+		cursor.hide();
 	}
 	layout();
 	win.on("resize", layout);
-	let docked = false;
-	function place(slot: Electron.Rectangle | null) {
+	function place(slot: Electron.Rectangle | null, asMini = false) {
 		if (win.isDestroyed() || parent.isDestroyed()) return;
+		if (mini !== (Boolean(slot) && asMini)) {
+			mini = !mini;
+			void win.webContents
+				.executeJavaScript(`document.body.classList.toggle("mini", ${mini})`)
+				.catch(close);
+			if (docked && slot) setMinimum();
+			onMini();
+			// Only at its new size, so the page is not laid out twice.
+			if (slot) win.setBounds(slot);
+			layout();
+		}
 		if (docked !== Boolean(slot)) {
 			docked = Boolean(slot);
 			if (win.isMaximized()) win.unmaximize();
 			if (win.isMinimized()) win.restore();
-			win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
+			setMinimum();
 			win.setResizable(!docked);
 			win.setMinimizable(!docked);
 			win.setMaximizable(!docked);
@@ -124,6 +145,10 @@ export function createBrowserSurface(
 			current.height !== slot.height
 		)
 			win.setBounds(slot);
+	}
+	function setMinimum() {
+		if (mini) win.setMinimumSize(80, 45);
+		else win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
 	}
 	const close = () => {
 		if (!win.isDestroyed()) win.destroy();
@@ -166,6 +191,7 @@ export function createBrowserSurface(
 	parent.on("move", keepOnScreen);
 	parent.once("closed", close);
 	win.once("closed", () => {
+		cursor.end();
 		parent.off("closed", close);
 		parent.off("resize", keepOnScreen);
 		parent.off("move", keepOnScreen);
@@ -184,6 +210,14 @@ export function createBrowserSurface(
 		close,
 		place,
 		pageBounds: () => view.getBounds(),
+		cursor,
+		get mini() {
+			return mini;
+		},
+		/** Called when the tab enters or leaves the mini player. */
+		setOnMini(changed: () => void) {
+			onMini = changed;
+		},
 		/** Hides the page while the toolbar window draws something in its place. */
 		setPageShown(shown: boolean) {
 			if (!page.isDestroyed() && view.getVisible() !== shown)

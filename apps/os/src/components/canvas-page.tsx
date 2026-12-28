@@ -24,6 +24,7 @@ import {
 	PersonBrowserChat,
 	PersonBrowserWorkspace,
 } from "./person-browser-tabs";
+import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import { useCanvasPageState } from "./use-canvas-page-state";
 
 const OsCommandPalette = lazy(async () => ({
@@ -69,6 +70,11 @@ export function CanvasPage({
 		: stage.chatConversations.find(
 				({ id }) => id === header.activeConversationId,
 			);
+
+	const personShown =
+		stage.stageOpen &&
+		stage.canvasView === "person-browser" &&
+		(!stage.narrow || visibleMobilePane === "person-browser");
 
 	return (
 		<AppRuntimeDraftProvider scope={workspaceId ?? "none"}>
@@ -119,7 +125,17 @@ export function CanvasPage({
 									ref={pushVisibilityRef}
 								/>
 								<ChatRailContext.Provider value={rail}>
-									<CanvasChatColumn {...chat} />
+									<MiniPlayerPanelContext.Provider
+										value={{
+											open: stage.narrow ? personShown : stage.stageOpen,
+											showsPerson: personShown,
+											showPerson: () => stage.panel.onSelect("person-browser"),
+											showsAgent: false,
+											showAgent: null,
+										}}
+									>
+										<CanvasChatColumn {...chat} />
+									</MiniPlayerPanelContext.Provider>
 								</ChatRailContext.Provider>
 								{/* Stays in place while the pane is closed, so its width can animate. */}
 								<div

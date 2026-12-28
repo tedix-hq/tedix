@@ -150,6 +150,10 @@ record a video of it. It cannot read password fields, copy or paste, or run
 scripts in the page. In its pictures and videos, password, code and card fields
 and pages embedded from elsewhere are blacked out.
 
+A purple pointer shows you where the tedi works. It moves to a button or field
+before the tedi clicks or types there, and a ring marks the spot. Only you see
+it: the page, the tedi's pictures and its videos leave it out.
+
 Another tedi, or the same tedi in another chat, cannot reach the tab. The Mac
 must be linked, with file changes and commands turned on.
 
@@ -225,6 +229,23 @@ shows its name. Nothing is saved until you choose:
 Tedix refuses apps, installers and scripts, also when they carry another name,
 and files over 200 MB. It does not look inside archives such as ZIP files, so
 check what is in them before you open anything.
+
+## Keep a browser tab beside your chat
+
+In the Tedix Desktop app, each browser tab in the side panel shows the icon of
+its site.
+
+When you close the side panel, the tab you were looking at stays over the
+messages as a small player. Drag its title to move it, or a corner to resize it.
+It stays inside the chat and off the message box. Choose **Open browser in side
+panel** to put it back, or **Hide browser** to fold it away. In another chat or on
+another page of Tedix it is out of sight, and it returns with its chat. A tab a
+tedi opened for the chat does the same.
+
+A new tab suggests addresses you opened before from the address bar, and so does
+the address bar as you type. Only tabs that keep your sign-ins add to this list,
+never **Private** tabs. The list stays on your Mac. Remove one address with the
+**×** beside it, or all of them with **Clear recent addresses** in the **⋯** menu.
 
 ## Record a browser tab
 

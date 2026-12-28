@@ -111,6 +111,20 @@ async function test() {
 			await act("select", { target: await target("Size"), option: "large" }),
 			"Selected Large",
 		);
+		// The person sees where the tedi acts; the page has no trace of it.
+		const [shown, cursor] = window.contentView
+			.children as Electron.WebContentsView[];
+		const field = await js(
+			"(({x, y, width, height}) => ({x, y, width, height}))(document.querySelector('#size').getBoundingClientRect())",
+		);
+		const tip = {
+			x: cursor!.getBounds().x + 14,
+			y: cursor!.getBounds().y + 14,
+		};
+		const top = tip.y - shown!.getBounds().y;
+		assert(cursor!.getVisible());
+		assert(tip.x > field.x && tip.x < field.x + field.width);
+		assert(top > field.y && top < field.y + field.height);
 		assert.equal(await logged(), "size l");
 		const name = await target("Name");
 		assert.equal(await act("type", { target: name, text: "hello" }), "Typed");

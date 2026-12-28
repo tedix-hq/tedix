@@ -434,6 +434,7 @@ export function WorkspaceChat({
 			<Thread
 				workspaceId={workspaceId}
 				conversationId={conversationId}
+				createdId={conversationId === null ? state.conversationId : null}
 				onInput={(text) =>
 					fillComposer.current?.((draft) => draft + text) ?? false
 				}

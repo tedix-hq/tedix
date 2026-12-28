@@ -12,6 +12,7 @@ import {
 	type RailSideChat,
 	useChatRail,
 } from "./chat-rail";
+import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import {
 	ChatRailContext,
 	ChatReadingContext,
@@ -152,7 +153,9 @@ export function ChatReadingLayout({
 						data-chat-width={wide ? "wide" : "standard"}
 						className="flex min-h-0 min-w-0 flex-1 flex-col"
 					>
-						{children}
+						<MiniPlayerPanelContext.Provider value={rail.miniPanel}>
+							{children}
+						</MiniPlayerPanelContext.Provider>
 					</div>
 					<div
 						ref={setDetailsTarget}

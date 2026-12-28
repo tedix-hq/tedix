@@ -27,6 +27,7 @@ export const devices: Device[] = [
 export function emulatePage(page: Electron.WebContents) {
 	let size: Size | null = null;
 	let scale = 1;
+	let mobile = true;
 	let appearance: Appearance = "system";
 	const user = {};
 	function send(method: string, params: object = {}) {
@@ -80,21 +81,26 @@ export function emulatePage(page: Electron.WebContents) {
 			send("Network.setCacheDisabled", { cacheDisabled: false });
 			release();
 		},
-		/** Shows the page at this size, drawn smaller by `nextScale` to fit. */
-		setSize(next: Size | null, nextScale = 1) {
+		/**
+		 * Shows the page at this size, drawn smaller by `nextScale` to fit. A
+		 * device lays the page out as a phone would; a mini player does not.
+		 */
+		setSize(next: Size | null, nextScale = 1, asDevice = true) {
 			if (
 				next?.width === size?.width &&
 				next?.height === size?.height &&
-				nextScale === scale
+				nextScale === scale &&
+				asDevice === mobile
 			)
 				return;
 			size = next && { width: next.width, height: next.height };
 			scale = nextScale;
+			mobile = asDevice;
 			if (size)
 				send("Emulation.setDeviceMetricsOverride", {
 					...size,
 					deviceScaleFactor: 0,
-					mobile: true,
+					mobile,
 					scale,
 					// The frame keeps its own size. Otherwise each page load paints the
 					// page at the full device size, past the frame.
@@ -103,5 +109,30 @@ export function emulatePage(page: Electron.WebContents) {
 			else send("Emulation.clearDeviceMetricsOverride");
 			release();
 		},
+	};
+}
+
+/**
+ * In the mini player the page keeps the width it had in the panel and is drawn
+ * smaller, so it looks the same and a tedi at work in it sees no other layout.
+ */
+export function pageInMini(emulation: ReturnType<typeof emulatePage>) {
+	let width = 560;
+	return (area: Electron.Rectangle, mini: boolean) => {
+		if (!mini || !area.width || !area.height) {
+			if (area.width) width = area.width;
+			emulation.setSize(null);
+			return area;
+		}
+		const scale = Math.min(1, area.width / width);
+		emulation.setSize(
+			{
+				width: Math.round(area.width / scale),
+				height: Math.round(area.height / scale),
+			},
+			scale,
+			false,
+		);
+		return area;
 	};
 }

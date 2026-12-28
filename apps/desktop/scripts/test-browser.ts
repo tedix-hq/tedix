@@ -4,10 +4,11 @@ import {
 	browserPerson,
 } from "../src/desktop-browser-permissions";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	app,
@@ -43,8 +44,20 @@ async function test() {
 				return new Response("private-body", { status: 503 });
 			if (to && request.url.includes("/redirect"))
 				return new Response(null, { status: 302, headers: { Location: to } });
+			if (request.url.endsWith("/icon.png"))
+				return new Response(
+					new Uint8Array(
+						nativeImage
+							.createFromBitmap(Buffer.alloc(16 * 16 * 4, 200), {
+								width: 16,
+								height: 16,
+							})
+							.toPNG(),
+					),
+					{ headers: { "Content-Type": "image/png" } },
+				);
 			return new Response(
-				`<title>${new URL(request.url).hostname}</title><meta name="viewport" content="width=device-width"><body><button onclick="document.body.append(123)">Test</button><input type="text"><input type="password">${to ? `<script>location.href=${JSON.stringify(to)}</script>` : ""}</body>`,
+				`<title>${new URL(request.url).hostname}</title><link rel="icon" href="/icon.png"><meta name="viewport" content="width=device-width"><body><button onclick="document.body.append(123)">Test</button><input type="text"><input type="password">${to ? `<script>location.href=${JSON.stringify(to)}</script>` : ""}</body>`,
 				{ headers: { "Content-Type": "text/html" } },
 			);
 		});
@@ -127,8 +140,8 @@ async function test() {
 	assert.deepEqual(JSON.parse(await call({ action: "list" })).tabs, []);
 	const { tab } = JSON.parse(await call(open));
 	const first = parent.getChildWindows()[0]!;
-	async function waitFor(check: () => boolean | Promise<boolean>) {
-		for (let i = 0; i < 100; i++) {
+	async function waitFor(check: () => boolean | Promise<boolean>, tries = 100) {
+		for (let i = 0; i < tries; i++) {
 			if (await check()) return;
 			await delay(20);
 		}
@@ -661,6 +674,71 @@ async function test() {
 		assert.equal((await list())[0].paused, true);
 		await press("stop");
 	}
+	/** Small players over a chat stay in its area and go away with it. */
+	async function testMiniPlayer() {
+		const screenOf = () => {
+			const { x, y } = parent.getContentBounds();
+			const at = os.getBounds();
+			return { x: x + at.x, y: y + at.y };
+		};
+		await evaluate(`
+			document.querySelector("#person-slot").style.display = "none";
+			document.body.insertAdjacentHTML("beforeend", \`
+				<div id="area" data-tedix-browser-area style="position:absolute;left:200px;top:48px;width:300px;height:280px">
+					<div data-tedix-browser-mini="person" style="position:absolute;left:-80px;top:8px;width:240px;height:100px"></div>
+					<div data-tedix-browser-mini="agent" style="position:absolute;left:8px;top:160px;width:240px;height:100px"></div>
+				</div>\`);
+		`);
+		await waitFor(
+			() => privateWindow.isVisible() && privateWindow.getBounds().width < 300,
+		);
+		const { x, y } = screenOf();
+		assert.deepEqual(
+			privateWindow.getBounds(),
+			{ x: x + 250, y: y + 70, width: 200, height: 125 },
+			"The page is cut to the chat's area",
+		);
+		await openChat("a");
+		allow = true;
+		const before = parent.getChildWindows();
+		const { tab } = JSON.parse(
+			await call({ action: "open", url: "https://mini.fixture.invalid/" }),
+		);
+		const agent = parent
+			.getChildWindows()
+			.find((window) => !before.includes(window))!;
+		await waitFor(
+			() => agent.isVisible() && agent.getBounds().width === 240 * 1.25,
+		);
+		// The page is drawn smaller, and the tedi's pointer still finds its place.
+		await pageIn(agent).executeJavaScript(
+			'addEventListener("mousemove", (event) => { over = event.target.localName; })',
+		);
+		assert.match(
+			await call({ action: "hover", tab, text: "Test" }),
+			/Hovering/,
+		);
+		const drawn = await pageIn(agent).executeJavaScript(
+			"({ width: innerWidth, over })",
+		);
+		assert(drawn.width > 300);
+		assert.equal(drawn.over, "button");
+		await evaluate(
+			`document.body.insertAdjacentHTML("beforeend", '<div id="dialog" style="position:absolute;left:300px;top:0;width:300px;height:400px;z-index:9"></div>')`,
+		);
+		await waitFor(() => !agent.isVisible() && !privateWindow.isVisible());
+		await evaluate('document.querySelector("#dialog").remove()');
+		await waitFor(() => agent.isVisible() && privateWindow.isVisible());
+		await openChat("b");
+		await waitFor(() => !agent.isVisible());
+		await openChat("a");
+		await waitFor(() => agent.isVisible());
+		await evaluate('document.querySelector("#area").remove()');
+		await waitFor(() => !agent.isVisible() && !privateWindow.isVisible());
+		await call({ action: "close", tab });
+		await evaluate('document.querySelector("#person-slot").style.display = ""');
+		await waitFor(() => privateWindow.isVisible());
+	}
 	/** Developer tools are the person's: no tedi reaches a tab that has them. */
 	async function testDeveloperTools() {
 		const page = pageIn(privateWindow);
@@ -920,6 +998,38 @@ async function test() {
 	const report = await metadata();
 	assert.doesNotMatch(report, /secret|private-value|private\/path|Test/);
 	assert.equal(JSON.parse(report).tabs.length, 2);
+	await waitFor(
+		async () =>
+			JSON.parse(await metadata()).tabs.every(({ icon }: { icon: string }) =>
+				icon?.startsWith("data:image/png;base64,"),
+			),
+		400,
+	);
+	assert.deepEqual(Object.keys(JSON.parse(await metadata()).tabs[0]).sort(), [
+		"icon",
+		"key",
+		"loading",
+		"origin",
+		"recording",
+		"title",
+	]);
+	// Only what the saved profile opened is suggested, and only there.
+	const recents = join(
+		app.getPath("userData"),
+		"browser-recent-addresses.json",
+	);
+	assert.deepEqual(
+		JSON.parse(readFileSync(recents, "utf8")).map(
+			({ url }: { url: string }) => url,
+		),
+		["https://first.fixture.invalid/private/path?fixture=secret"],
+	);
+	const suggested = (window: BrowserWindow) =>
+		window.webContents.executeJavaScript(
+			'document.querySelectorAll("#recent option, #recents li").length',
+		);
+	assert.equal(await suggested(saved), 2);
+	assert.equal(await suggested(privateWindow), 0);
 	assert.equal(await evaluate("typeof window.tedixShell"), "undefined");
 	assert.notEqual(pageIn(saved).session, agentSession);
 	assert(!saved.isVisible());
@@ -931,6 +1041,7 @@ async function test() {
 	await testSharing();
 	await testAsking();
 	await testDeveloperTools();
+	await testMiniPlayer();
 	// A panel that runs past the window says so and still offers the page.
 	await evaluate(`
 		document.querySelector("#person-slot").style.width = "400px";

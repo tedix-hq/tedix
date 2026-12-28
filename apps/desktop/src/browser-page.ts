@@ -14,7 +14,8 @@ export type PageLook = {
 /** What the page found, for a step that needs real input or a picture. */
 export type PageAnswer =
 	| string
-	| { point: PagePoint }
+	/** `width` is the page's own, to find the point in the window. */
+	| { point: PagePoint; width: number }
 	| { focus: "ready" }
 	| PageLook;
 
@@ -25,8 +26,11 @@ export function operatePage(
 	origin: string,
 	epoch: number,
 	isSecret: typeof isSecretField,
-	/** A drag asks for its start and, once it is under way, for its end. */
-	dropping = false,
+	/**
+	 * "aim" only finds the target and brings it on screen. A drag asks for its
+	 * start and, once it is under way, with "drop" for its end.
+	 */
+	phase: "aim" | "act" | "drop" = "act",
 	/** The page keeps a field where only the debugger can see it. */
 	closedFields = false,
 ): PageAnswer {
@@ -217,7 +221,7 @@ export function operatePage(
 			return "That is inside an embedded page. Request human control.";
 		if (!hit || !(node.contains(hit) || hit.contains(node)))
 			return "Something covers that place. Take a fresh snapshot.";
-		return { point: { x, y } };
+		return { point: { x, y }, width: innerWidth };
 	}
 
 	if (action.action === "snapshot") {
@@ -304,6 +308,20 @@ export function operatePage(
 			: undefined;
 	}
 
+	if (phase === "aim") {
+		const node = "target" in action ? named(action.target, true) : undefined;
+		// The step itself says what is wrong with the target.
+		if (!node) return "";
+		node.scrollIntoView({ block: "center", behavior: "instant" });
+		const { left, right, top, bottom } = node.getBoundingClientRect();
+		return {
+			point: {
+				x: (Math.max(0, left) + Math.min(innerWidth, right)) / 2,
+				y: (Math.max(0, top) + Math.min(innerHeight, bottom)) / 2,
+			},
+			width: innerWidth,
+		};
+	}
 	if (action.action === "scroll") {
 		const across = Boolean(action.x);
 		const down = Boolean(action.y);
@@ -329,7 +347,7 @@ export function operatePage(
 		return node ? pointAt(node, "center") : STALE;
 	}
 	if (action.action === "drag") {
-		if (dropping) {
+		if (phase === "drop") {
 			const place =
 				action.toText === undefined ? named(action.to) : placeOf(action.toText);
 			state.targets?.clear();

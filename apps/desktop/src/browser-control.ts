@@ -12,6 +12,7 @@ import {
 	pressKey,
 } from "./browser-native";
 import type { TabDownloads } from "./browser-downloads";
+import type { AgentCursor } from "./browser-cursor";
 import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
 import type { SavedRecording, TabRecorder } from "./browser-recording";
 import { tabDiagnostics } from "./browser-diagnostics";
@@ -54,6 +55,10 @@ export function controlPage(
 		pickFiles: (multiple: boolean) => Promise<string[] | null>;
 		recorder: TabRecorder;
 		downloads: TabDownloads;
+		/** Shows the person where the tedi acts. */
+		cursor: AgentCursor;
+		/** How wide the page is drawn; the mini player draws it smaller. */
+		drawnWidth: () => number;
 	},
 ) {
 	let human = false;
@@ -98,20 +103,33 @@ export function controlPage(
 	}
 	page.on("before-input-event", onKey);
 	page.on("before-mouse-event", onMouse);
+	// The cursor lies over the page: a press on it is a press on the page.
+	host.cursor.setOnPress(() => {
+		if (!human) host.onInput?.();
+	});
 	function transfer() {
 		// Taking control never waits for the tedi's step in progress.
 		if (human && !onSite()) return;
 		human = !human;
 		diagnostics.clear();
 		epoch = ++epochs;
+		host.cursor.hide();
 		host.onTransfer();
 	}
 
 	function inPage(
 		action: BrowserAction,
-		{ dropping = false, fields = false, gesture = false } = {},
+		{
+			phase = "act",
+			fields = false,
+			gesture = false,
+		}: {
+			phase?: "aim" | "act" | "drop";
+			fields?: boolean;
+			gesture?: boolean;
+		} = {},
 	) {
-		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${isSecretField.toString()},${dropping},${fields})`;
+		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${isSecretField.toString()},${JSON.stringify(phase)},${fields})`;
 		return page.executeJavaScriptInIsolatedWorld(
 			101,
 			[{ code }],
@@ -124,10 +142,25 @@ export function controlPage(
 		if (started !== epoch) return PAUSED;
 		return onSite() ? undefined : OFF_SITE;
 	}
-	function mouseOf({ send }: NativePage) {
+	/** Shows the person the element first. Says why the step may not go on. */
+	async function aim(action: BrowserAction, started: number) {
+		const place = await inPage(action, { phase: "aim" });
+		if (typeof place !== "string" && "point" in place)
+			await host.cursor.move(place, true);
+		return interrupted(started);
+	}
+	/** The mouse on a page that lays itself out `width` wide. */
+	function mouseOf({ send }: NativePage, width: number) {
 		let held = false;
-		return async (type: MouseStep, at: PagePoint) => {
+		return async (type: MouseStep, spot: PagePoint) => {
 			const zoom = page.getZoomFactor();
+			// Chromium wants the place as drawn, and the mini player draws the
+			// page smaller. Zoom alone only rounds the page's width.
+			const scale = host.drawnWidth() / width / zoom;
+			const at =
+				Math.abs(scale - 1) < 0.01
+					? spot
+					: { x: spot.x * scale, y: spot.y * scale };
 			const point = { x: Math.round(at.x * zoom), y: Math.round(at.y * zoom) };
 			if (type !== "mouseMoved") held = type === "mousePressed";
 			expected = { type: MOUSE_EVENTS[type], ...point };
@@ -169,14 +202,19 @@ export function controlPage(
 		native(async (access) => {
 			const place = await inPage(action);
 			if (typeof place === "string" || !("point" in place)) return place;
+			await host.cursor.move(place);
 			const stop = interrupted(started);
 			if (stop) return stop;
-			await mouseOf(access)("mouseMoved", place.point);
+			await mouseOf(access, place.width)("mouseMoved", place.point);
 			return "Hovering. Take a snapshot to see what it shows.";
 		});
 
 	const press = (action: Action<"press">, started: number) =>
 		native(async (access) => {
+			if (action.target !== undefined) {
+				const stop = await aim(action, started);
+				if (stop) return stop;
+			}
 			if (!(await painted())) return NOT_PAINTED;
 			const fields = (await closedFields(access.send)).length > 0;
 			const ready = await inPage(action, { fields });
@@ -193,14 +231,18 @@ export function controlPage(
 			if (!(await painted())) return NOT_PAINTED;
 			const start = await inPage(action);
 			if (typeof start === "string" || !("point" in start)) return start;
+			await host.cursor.move(start, true);
+			const stop = interrupted(started);
+			if (stop) return stop;
 			return drag(
 				access,
-				mouseOf(access),
+				mouseOf(access, start.width),
+				(point) => host.cursor.follow({ point, width: start.width }),
 				start.point,
 				async () => {
 					const stop = interrupted(started);
 					if (stop) return stop;
-					const end = await inPage(action, { dropping: true });
+					const end = await inPage(action, { phase: "drop" });
 					return typeof end === "string" || !("point" in end)
 						? String(end)
 						: end.point;
@@ -263,6 +305,8 @@ export function controlPage(
 
 	async function upload(action: Action<"upload">, started: number) {
 		if (picking) return "The person is still being asked for a file.";
+		const unaimed = await aim(action, started);
+		if (unaimed) return unaimed;
 		const asked = await native(async (access) => {
 			const clicked = await inPage(action, { gesture: true });
 			if (clicked !== "Clicked") return String(clicked);
@@ -365,12 +409,16 @@ export function controlPage(
 			: "The recording could not be saved.";
 	}
 
-	function perform(action: BrowserAction, started: number) {
+	async function perform(action: BrowserAction, started: number) {
 		switch (action.action) {
 			case "console":
 				return diagnostics.console(action.text);
 			case "network":
 				return diagnostics.network(action.failedOnly);
+			case "click":
+			case "type":
+			case "select":
+				return (await aim(action, started)) ?? inPage(action);
 			case "hover":
 				return hover(action, started);
 			case "press":
@@ -408,6 +456,7 @@ export function controlPage(
 				void host.recorder.stop();
 			host.downloads.dropTedi();
 			if (page.isDestroyed()) return;
+			host.cursor.end();
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);
 		},

@@ -4,6 +4,8 @@ type PersonTab = {
 	origin: string;
 	loading: boolean;
 	recording: boolean;
+	/** The site's icon as a small PNG. */
+	icon: string | null;
 };
 type DockRectangle = {
 	x: number;
@@ -19,16 +21,26 @@ type DockRectangle = {
  * or callable browser capability in the OS page. Only real input on the
  * panel controls can queue a tab action. The guest is a different renderer.
  */
-export function readBrowserDock(
-	live: boolean,
+export function readBrowserDock({
+	live,
+	inChat,
+	recording,
+	selected,
+	tabs,
+	cramped,
+	floating,
+}: {
+	live: boolean;
+	/** The tab a tedi opened belongs to the chat on screen. */
+	inChat: boolean;
 	/** A tab that a tedi opened is being recorded. */
-	recording: boolean,
-	selected: number | null,
-	tabs: PersonTab[],
-	cramped: boolean,
-	/** Person tabs in their own window; the open chat matters to them too. */
-	floating: boolean,
-) {
+	recording: boolean;
+	selected: number | null;
+	tabs: PersonTab[];
+	cramped: boolean;
+	/** Tabs outside the panel; the open chat matters to them too. */
+	floating: boolean;
+}) {
 	const world = globalThis as typeof globalThis & {
 		browserDockActions?: string[];
 	};
@@ -66,21 +78,60 @@ export function readBrowserDock(
 		root.toggleAttribute("data-tedix-desktop-browser", live);
 		if (live) root.setAttribute("data-tedix-desktop-browser", agentTab!);
 	}
+	root.toggleAttribute("data-tedix-desktop-browser-in-chat", live && inChat);
 	const snapshot = JSON.stringify({ selected, tabs, cramped, floating });
 	if (root.getAttribute("data-tedix-person-browser") !== snapshot)
 		root.setAttribute("data-tedix-person-browser", snapshot);
 
+	/** Chats behind the open one can stay in the page, so only a visible one counts. */
+	function shown(selector: string) {
+		if (document.visibilityState !== "visible") return;
+		return [...document.querySelectorAll(selector)].find((el) =>
+			el.checkVisibility({ visibilityProperty: true }),
+		);
+	}
 	function rectangle(selector: string): DockRectangle | null {
-		const el = document.querySelector(selector);
-		if (!el?.checkVisibility() || document.visibilityState !== "visible")
-			return null;
+		const el = shown(selector);
+		if (!el) return null;
 		const { x, y, width, height } = el.getBoundingClientRect();
 		const covered =
 			!el.contains(document.elementFromPoint(x + width / 2, y + height / 2)) ||
 			!el.contains(document.elementFromPoint(x + width / 2, y + 8));
 		return { x, y, width, height, covered };
 	}
+	/** The page of a mini player and the chat's own area, which it stays in. */
+	function mini(kind: "agent" | "person") {
+		const el = shown(`[data-tedix-browser-mini="${kind}"]`);
+		const chat = el?.closest("[data-tedix-browser-area]");
+		if (!el || !chat) return null;
+		const { x, y, width, height } = el.getBoundingClientRect();
+		// A menu or a dialog can lie over any part of it. The player's own
+		// resize corners reach a little over the page.
+		const player = el.closest("section") ?? el;
+		const at = [0.02, 0.25, 0.5, 0.75, 0.98];
+		const covered = at.some((across) =>
+			at.some(
+				(down) =>
+					!player.contains(
+						document.elementFromPoint(x + width * across, y + height * down),
+					),
+			),
+		);
+		const area = chat.getBoundingClientRect();
+		return {
+			x,
+			y,
+			width,
+			height,
+			covered,
+			area: { x: area.x, y: area.y, width: area.width, height: area.height },
+		};
+	}
 	return {
+		/** This Tedix OS has a place for a mini player in the chat on screen. */
+		chatArea: Boolean(shown("[data-tedix-browser-area]")),
+		agentMini: live && inChat ? mini("agent") : null,
+		personMini: selected === null ? null : mini("person"),
 		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,
 		personSlot:
 			selected === null ||

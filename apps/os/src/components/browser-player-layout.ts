@@ -25,6 +25,8 @@ function fit(width: number, room: Size): Size {
 export function playerFrame(
 	area: Size,
 	preference: PlayerBox | null,
+	/** Without a preference it starts in the top corner, not the bottom one. */
+	startAtTop = false,
 ): PlayerBox {
 	const size = fit(preference?.width ?? 320, {
 		width: area.width - margin * 2,
@@ -35,7 +37,10 @@ export function playerFrame(
 	return {
 		...size,
 		left: Math.max(margin, Math.min(right, preference?.left ?? right)),
-		top: Math.max(margin, Math.min(bottom, preference?.top ?? bottom)),
+		top: Math.max(
+			margin,
+			Math.min(bottom, preference?.top ?? (startAtTop ? margin : bottom)),
+		),
 	};
 }
 

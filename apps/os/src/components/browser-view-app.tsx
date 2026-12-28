@@ -10,24 +10,13 @@ import {
 	PictureInPicture,
 	SidebarSimple,
 } from "@phosphor-icons/react";
-import {
-	useContext,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-	type PointerEvent,
-} from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChatRailContext } from "./chat-reading-context";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
-import {
-	playerFrame,
-	dragPlayer,
-	type PlayerBox,
-	type PlayerDrag,
-} from "./browser-player-layout";
+import type { PlayerBox } from "./browser-player-layout";
+import { useFloatingPlayer } from "./use-floating-player";
 
 export const BROWSER_VIEW_ENTRY = "tedix:app/browser-view";
 
@@ -116,41 +105,16 @@ function FloatingBrowser({
 	onDock?: () => void;
 }) {
 	const area = useRef<HTMLDivElement>(null);
-	const gesture = useRef<PlayerDrag | null>(null);
 	const [mode, setMode] = useState<"floating" | "expanded" | "hidden">(
 		"floating",
 	);
 	const [saved, setSaved] = useState<PlayerBox | null>(null);
-	const [container, setContainer] = useState({ width: 0, height: 0 });
-	useLayoutEffect(() => {
-		const node = area.current!;
-		const measure = () =>
-			setContainer({ width: node.clientWidth, height: node.clientHeight });
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(node);
-		return () => observer.disconnect();
-	}, []);
-	const frame = playerFrame(container, saved);
+	const { frame, start, gestures } = useFloatingPlayer(area, {
+		saved,
+		save: setSaved,
+		enabled: mode === "floating",
+	});
 	const expanded = mode === "expanded";
-	function start(e: PointerEvent, direction: PlayerDrag["corner"]) {
-		if (mode !== "floating" || e.button !== 0 || !e.isPrimary) return;
-		e.currentTarget.setPointerCapture(e.pointerId);
-		gesture.current = {
-			origin: frame,
-			corner: direction,
-			id: e.pointerId,
-			x: e.clientX,
-			y: e.clientY,
-		};
-	}
-	function move(e: PointerEvent) {
-		const drag = gesture.current;
-		if (!drag || drag.id !== e.pointerId || !(e.buttons & 1)) return;
-		setSaved(
-			dragPlayer(container, drag, e.clientX - drag.x, e.clientY - drag.y),
-		);
-	}
 	const toggle = () => setMode(expanded ? "floating" : "expanded");
 	return (
 		<div
@@ -174,10 +138,7 @@ function FloatingBrowser({
 								height: frame.height,
 							}
 				}
-				onPointerMove={move}
-				onLostPointerCapture={() => {
-					gesture.current = null;
-				}}
+				{...gestures}
 				onKeyDown={(e) => {
 					if (e.key === "Escape" && expanded) {
 						e.stopPropagation();

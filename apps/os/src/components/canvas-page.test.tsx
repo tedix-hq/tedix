@@ -220,12 +220,15 @@ vi.mock("@/components/workspace-chat", () => ({
 				<BrowserViewApp view={{ url: "about:blank", host: "example.test" }} />
 			);
 		return (
-			<button
-				type="button"
-				onClick={() => outputLinks?.openOutput?.(OUTPUT_ID)}
-			>
-				Open report from chat
-			</button>
+			<>
+				<DesktopBrowserMini conversationId="chat-1" />
+				<button
+					type="button"
+					onClick={() => outputLinks?.openOutput?.(OUTPUT_ID)}
+				>
+					Open report from chat
+				</button>
+			</>
 		);
 	},
 }));
@@ -262,6 +265,7 @@ import "@/components/canvas-doc-panel";
 
 import { BrowserViewApp } from "./browser-view-app";
 import { CanvasPage } from "./canvas-page";
+import { DesktopBrowserMini, personTabFloats } from "./desktop-browser-mini";
 import { CanvasResourceSourcesSection } from "./canvas-resource-sources-section";
 import { ChatOutputLinkContext } from "./chat-markdown-links";
 import {
@@ -862,6 +866,15 @@ it("docks the selected personal browser beside an open workspace file", async ()
 	expect(slot()).toBeNull();
 	await announce(1);
 	expect(slot()?.getAttribute("data-tedix-person-browser-slot")).toBe("1");
+	// Closing the pane leaves the tab floating, and coming back keeps it so.
+	click(container.querySelector('.canvas-stage [aria-label="Close"]')!);
+	await flush();
+	expect(slot()).toBeNull();
+	expect(personTabFloats(1)).toBe(true);
+	expect(personTabFloats(2)).toBe(false);
+	await announce(2);
+	expect(slot()?.getAttribute("data-tedix-person-browser-slot")).toBe("2");
+	expect(personTabFloats(1)).toBe(false);
 	await announce(null);
 	expect(slot()).toBeNull();
 	expect(routing.search.pane).toBe("workpiece");

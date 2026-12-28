@@ -177,6 +177,8 @@ export type MouseStep = "mouseMoved" | "mousePressed" | "mouseReleased";
 export async function drag(
 	{ send, dragged }: NativePage,
 	mouse: (type: MouseStep, at: PagePoint) => Promise<void>,
+	/** Shows the person where the drag is. */
+	show: (at: PagePoint) => void,
 	start: PagePoint,
 	end: () => Promise<PagePoint | string>,
 	/** The person took over or the share ended. */
@@ -189,6 +191,7 @@ export async function drag(
 	let entered = false;
 	const move = async (to: PagePoint) => {
 		at = to;
+		show(to);
 		const data = dragged();
 		if (!data) return mouse("mouseMoved", to);
 		await send("Input.dispatchDragEvent", {

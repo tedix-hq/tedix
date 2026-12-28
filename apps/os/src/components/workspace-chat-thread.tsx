@@ -30,6 +30,7 @@ import {
 } from "./workspace-chat-thread-turns";
 import { Working } from "./workspace-chat-turn-status";
 import { ChatFindBar } from "./chat-find";
+import { DesktopBrowserMini } from "./desktop-browser-mini";
 import { useChatReadingMode } from "./chat-reading-context";
 
 export interface Starter {
@@ -55,6 +56,7 @@ const STARTER_PROMPTS: readonly Starter[] = [
 export function Thread({
 	workspaceId,
 	conversationId,
+	createdId = null,
 	emptyText = "Ask about this workspace. The answer streams straight from it.",
 	starters = STARTER_PROMPTS,
 	turns,
@@ -88,6 +90,8 @@ export function Thread({
 }: {
 	workspaceId: string;
 	conversationId: string | null;
+	/** The id a new chat was just given, before the page's address has it. */
+	createdId?: string | null;
 	emptyText?: string;
 	starters?: readonly Starter[];
 	turns: ChatTurn[];
@@ -189,6 +193,11 @@ export function Thread({
 			{conversationId ? (
 				<ChatBrowserHandoff conversationId={conversationId} />
 			) : null}
+			<DesktopBrowserMini
+				workspaceId={workspaceId}
+				conversationId={conversationId}
+				createdId={createdId}
+			/>
 			{browserView?.view &&
 			turns.some((turn) => turn.turnId === browserView.turnId) ? (
 				<WorkspaceAppRenderer

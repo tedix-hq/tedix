@@ -17,6 +17,8 @@ type BrowserTab = {
 	loading: boolean;
 	/** Older desktop apps cannot record a tab. */
 	recording?: boolean;
+	/** The site's icon as a small PNG. Older desktop apps send none. */
+	icon?: string | null;
 };
 
 const attribute = "data-tedix-person-browser";
@@ -25,7 +27,7 @@ type Snapshot = {
 	tabs: BrowserTab[];
 	/** The panel has no room for the page. Older desktop apps never say so. */
 	cramped?: boolean;
-	/** A tab is open in its own window. Older desktop apps never say so. */
+	/** A tab outside this panel needs the open chat's name. Older desktop apps never say so. */
 	floating?: boolean;
 };
 
@@ -86,15 +88,15 @@ export function PersonBrowserMenu({
 					data-tedix-person-browser-action={`select:${tab.key}`}
 					onClick={onShowTab}
 				>
-					<Monitor aria-hidden />
-					<span className="max-w-56 truncate">Show {tabLabel(tab)}</span>
+					<PersonBrowserIcon tab={tab} />
+					<span className="max-w-56 truncate">Show {personTabLabel(tab)}</span>
 				</DropdownMenuItem>
 			))}
 		</DropdownMenuGroup>
 	);
 }
 
-function tabLabel(tab: BrowserTab) {
+export function personTabLabel(tab: BrowserTab) {
 	return tab.title || tab.origin || "New tab";
 }
 
@@ -106,6 +108,19 @@ export function RecordingIcon() {
 			weight="fill"
 			className="animate-pulse text-kumo-danger motion-reduce:animate-none"
 		/>
+	);
+}
+
+/** Recording, loading, or the icon of the site in the tab. */
+export function PersonBrowserIcon({ tab }: { tab: BrowserTab }) {
+	if (tab.recording) return <RecordingIcon />;
+	if (tab.loading)
+		return <CircleNotch aria-label="Loading" className="animate-spin" />;
+	// Only an image made on this Mac, never an address the site chose.
+	return tab.icon?.startsWith("data:image/png;base64,") ? (
+		<img alt="" className="size-4 shrink-0 rounded-sm" src={tab.icon} />
+	) : (
+		<Monitor aria-hidden className="shrink-0" />
 	);
 }
 
@@ -123,7 +138,7 @@ export function PersonBrowserTab({
 		if (active)
 			item.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
 	}, [active]);
-	const label = tabLabel(tab);
+	const label = personTabLabel(tab);
 	return (
 		<span
 			ref={item}
@@ -138,13 +153,7 @@ export function PersonBrowserTab({
 				data-tedix-person-browser-action={`select:${tab.key}`}
 				onClick={onSelect}
 			>
-				{tab.recording ? (
-					<RecordingIcon />
-				) : tab.loading ? (
-					<CircleNotch aria-label="Loading" className="animate-spin" />
-				) : (
-					<Monitor aria-hidden />
-				)}
+				<PersonBrowserIcon tab={tab} />
 				<span className="max-w-32 truncate">{label}</span>
 			</Button>
 			<Button
