@@ -412,7 +412,13 @@ fi`;
 cd ${shellQuote(sourceDir)}
 git fetch --filter=blob:none --no-tags origin main
 git merge-base --is-ancestor ${shellQuote(release.sourceRevision)} FETCH_HEAD
-git diff --exit-code --quiet ${shellQuote(release.sourceRevision)} FETCH_HEAD -- ${shellQuote(site.contentRoot)}`,
+diff_status=0
+git diff --exit-code --quiet ${shellQuote(release.sourceRevision)} FETCH_HEAD -- ${shellQuote(site.contentRoot)} || diff_status=$?
+case "$diff_status" in
+	0) ;;
+	1) printf '%s\\n' docs-superseded ;;
+	*) exit "$diff_status" ;;
+esac`,
 			])
 		).output({ encoding: "utf8", maxBytes: 4096 });
 		if (
@@ -425,6 +431,7 @@ git diff --exit-code --quiet ${shellQuote(release.sourceRevision)} FETCH_HEAD --
 				"Could not verify the staged documentation still matches main",
 			);
 		}
+		if (verified.stdout.trim() === "docs-superseded") return null;
 	}
 
 	const manifestKey = `sites/${site.id}/builds/${buildId}/manifest.json`;

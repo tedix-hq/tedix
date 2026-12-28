@@ -217,6 +217,7 @@ describe("Docs native build outcomes", () => {
 	function setup(
 		build: { timedOut?: boolean; truncated?: boolean },
 		cloneTruncated = false,
+		verification?: { stdout: string; exitCode: number },
 	) {
 		const outputs = [
 			{
@@ -242,11 +243,22 @@ describe("Docs native build outcomes", () => {
 				...build,
 			},
 		];
+		if (verification)
+			outputs.push({
+				stderr: "",
+				timedOut: false,
+				truncated: false,
+				...verification,
+			});
 		const exec = vi.fn(async (..._args: unknown[]) => ({
 			output: async () => outputs.shift(),
 		}));
-		const listFiles = vi.fn();
-		namespace.getByName.mockReturnValue({ exec, listFiles });
+		const listFiles = vi.fn(async () => [
+			{ type: "file", relativePath: "index.html", size: 3 },
+		]);
+		const { readFile } = file(3, new Uint8Array([1, 2, 3]));
+		const put = vi.fn();
+		namespace.getByName.mockReturnValue({ exec, listFiles, readFile });
 		const site = {
 			id: "site",
 			slug: "platform",
@@ -263,9 +275,11 @@ describe("Docs native build outcomes", () => {
 		return {
 			exec,
 			listFiles,
+			put,
 			site,
 			env: {
 				ENVIRONMENT: "production",
+				DOCS_BUILDS: { put },
 				DOCS_BUILD_SANDBOX: { getByName: namespace.getByName },
 				SECRET: "never-forward",
 			} as unknown as AppBindings,
@@ -350,6 +364,36 @@ describe("Docs native build outcomes", () => {
 		);
 		expect(f.exec).toHaveBeenCalledOnce();
 	});
+
+	it.each([
+		{ stdout: "docs-superseded\n", exitCode: 0 },
+		{ stdout: "", exitCode: 128 },
+	])(
+		"stops a superseded release and throws on verification faults (%j)",
+		async (verification) => {
+			const f = setup({}, false, verification);
+			const release = {
+				operation: "release" as const,
+				siteId: f.site.id,
+				sourceRevision: "a".repeat(40),
+				previousRevision: "b".repeat(40),
+				previousBuildId: "build-previous",
+				previousReleaseId: "release-previous",
+			};
+			const result = checkoutAndBuild(f.env, f.site, "build", release);
+			if (verification.exitCode === 0) {
+				await expect(result).resolves.toBeNull();
+			} else {
+				await expect(result).rejects.toThrow(
+					"Could not verify the staged documentation still matches main",
+				);
+			}
+			expect(f.put).toHaveBeenCalledOnce();
+			expect(f.put.mock.calls[0]?.[0]).toBe(
+				"sites/site/builds/build/index.html",
+			);
+		},
+	);
 });
 
 describe("Docs durable search indexing", () => {
