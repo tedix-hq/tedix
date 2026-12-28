@@ -134,7 +134,7 @@ an email already claimed for dispatch may still finish.
 
 ## Seven-day value summary
 
-Account settings shows **Personal-agent contributions** in the existing view.
+Account settings shows **Personal agent contributions**.
 In workspace chat ask "Show my personal-agent contribution summary" using
 `personalAgentInbound.value` with `{}` after tool discovery. The capture cohort
 is the rolling seven-day UTC interval `[start, end)`, deduplicated per enrolled

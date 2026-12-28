@@ -4,12 +4,13 @@ sidebar:
 title: "Inbox"
 topic: "Platform"
 resource_type: guide
-description: "Find requests waiting for you and unread chat or file updates across workspaces in Tedix OS."
+description: "Find requests waiting for you, unread chat or file updates, and what people and agents have finished in Tedix OS."
 summary: "What appears in the Inbox, how unread notices work across workspaces and chats, and how to open or mark them read"
 read_when:
   - Catching up on unread workspace messages or file changes
   - Finding questions, decisions or approvals waiting for you
   - Marking Inbox notices as read
+  - Catching up on finished work, or hiding an update you do not need
 visibility: public
 ---
 
@@ -41,7 +42,7 @@ conversation.
 Notices can include a new message, an agent reply, an agent run that stopped
 before finishing, an agent waiting for a decision, or a file changed by a
 teammate or agent. This is a catch-up list, not a list of every update in your
-organization.
+organization. For that, see [Catch up on all work](#catch-up-on-all-work).
 
 ## Open a notice or mark it read
 
@@ -58,3 +59,19 @@ organization.
 
 Marking notices as read only clears the unread notification. It does not answer
 a question, approve an action or finish the related work.
+
+## Catch up on all work
+
+Open **Work → Updates** to see what people and agents have done, including
+updates that need nothing from you: work in progress, finished tasks, results,
+and updates from apps or scheduled work. Select an update's link to open the
+related work. If your organization shows a custom view there, choose **Show
+standard view** to open the standard list.
+
+To narrow the list, choose **People**, **Tedis** or **Apps**, or **Shipped** for
+finished work and results. Choose **All** to clear the filter. If the filters
+are collapsed, open **Feed options** first. If you see **Source**, use it to
+pick one factory or workspace.
+
+To remove an update, open **More actions** on its card and choose **Hide**. This
+changes only your own list. The work itself and any open request stay.

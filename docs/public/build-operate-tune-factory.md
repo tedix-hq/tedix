@@ -25,6 +25,14 @@ goal, a skill, a schedule, a Workspace and a durable result. These are
 separate facts: a factory can be configured but not active, active but not yet
 run, or completed without delivering a useful result.
 
+Most factories need only four things:
+
+1. **One Work project** with a brief that says what it produces and for whom.
+2. **One Workspace** linked to that project, holding the files it produces.
+3. **One tedi** that owns the Work Items and writes the files.
+4. **A skill and a schedule** that produce the next result without someone
+   asking. The skill says how; the schedule says when.
+
 Agents with the Tedix plugin can load `tedix-factory` for the same playbook.
 Connect to the requested organization first, discover each callable and use the
 namespace and inputs it returns. Reading a resource does not authorize changing

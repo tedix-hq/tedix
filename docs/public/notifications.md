@@ -23,9 +23,9 @@ of notification.
 
 ## What sends a web push alert
 
-- **Approval requested:** an action needs your approval.
-- **Input requested:** a run needs an answer before it can continue.
-- **Run finished:** a run you started completes.
+- **Approval needed:** an action needs your approval.
+- **Your input is needed:** a run needs an answer before it can continue.
+- **Your run finished:** a run you started completes.
 
 If you already have the conversation open and in view, Tedix keeps it quiet.
 Alerts contain a short update and a link to Tedix, without chat messages or

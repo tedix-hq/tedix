@@ -43,9 +43,9 @@ Each computer has its own card. The card header shows:
 
 - The computer's name and a summary such as **1 working · 1 idle**.
 - The Tedix CLI version on that computer.
-- The **routing revision** it last applied. If it is behind the current one,
-  a **Routing out of date** badge appears. Its runner has not picked up the
-  newest routing settings yet.
+- The **Routing rules version** it last applied. If a newer one exists, a
+  **Routing rules out of date** badge appears. Its runner has not picked up
+  the newest rules for sharing out tasks yet.
 - **Plan use** meters for each agent provider, showing the percentage left
   and when the window resets, when Tedix can read that information.
 

@@ -8,6 +8,7 @@ description: "Download Tedix Desktop for Apple Silicon or Intel, or install the 
 summary: "Choose the Tedix Desktop installer or command-line tool"
 read_when:
   - Downloading Tedix for a Mac or Linux computer
+  - Downloading an exact release or checking what changed
 visibility: public
 ---
 
@@ -37,5 +38,9 @@ The installer selects the binary for your system. See the
 
 ## Releases
 
-See [Tedix releases](./releases.md) for version notes, downloadable files,
-and checksums.
+- **Desktop:** the [Desktop release history](https://tedix.dev/releases/) lists
+  recent Mac builds. Each entry links to both installers and to a file with the
+  SHA-256 checksum of every download.
+- **Command-line tool:** each
+  [CLI release on GitHub](https://github.com/tedix-hq/tedix/releases) has
+  version notes and downloads for macOS and Linux.

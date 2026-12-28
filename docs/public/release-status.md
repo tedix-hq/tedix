@@ -49,7 +49,7 @@ security issue privately to [security@tedix.dev](mailto:security@tedix.dev).
 
 ## Releases
 
-[Download Tedix](./download.md) or browse [published releases](./releases.md).
+[Download Tedix](./download.md) or browse [published releases](./download.md#releases).
 
 The CLI ships versioned `cli-v*` releases. When `main` passes the deploy gate,
 the publisher checks for CLI source or changeset differences since the last CLI

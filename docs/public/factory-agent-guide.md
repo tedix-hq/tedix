@@ -289,23 +289,8 @@ comments, runs one owner turn, proposes deduplicated Work and posts a scorecard.
 It does not fetch arbitrary external comments merely because the goal names them;
 bind an appropriate source automation or tool when the source is outside project Work.
 
-```bash
-# Replace these values with verified resources in your organization.
-owner='<owner tedi id or slug>'
-workspace='<Workspace UUID>'
-goal='Summarise new project comments into the daily review document'
-slug='sample-comment-review'
-
-# Dry run writes nothing. Review owner, cron (UTC), Output and all warnings.
-tedix factory create --goal "$goal" --slug "$slug" --owner "$owner" \
-  --workspace-id "$workspace" --cadence daily \
-  --output 'Daily review' --output-kind document --dry-run
-
-# After approval, repeat the same options without --dry-run.
-tedix factory create --goal "$goal" --slug "$slug" --owner "$owner" \
-  --workspace-id "$workspace" --cadence daily \
-  --output 'Daily review' --output-kind document
-```
+Follow [steps 2 and 3 of the operating guide](./build-operate-tune-factory.md#2-preview-without-writing)
+for the exact commands: a dry run first, then the same options without it.
 
 - Omit `--owner` or use `home`/`default` to pick the organization's default
   tedi. A tedi caller omitting the owner picks itself. Check the returned owner.
@@ -335,16 +320,8 @@ preview's exact project, Workspace, Output, owner and cron before approval.
 
 ## Prove one real run
 
-Use the returned skill ID. A probe (`params: { probe: true }`) tests wiring;
-it does not ask the owner to deliver the report.
-
-```bash
-skill='<returned skill UUID>'
-cycle="manual-$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-tedix skill run "$skill" --params "{\"cycleKey\":\"$cycle\"}"
-tedix skill status '<returned runId>'
-tedix factory status "$slug"
-```
+Run a probe, then one real cycle, as in
+[step 4 of the operating guide](./build-operate-tune-factory.md#4-run-the-first-probe-and-proof).
 
 For a non-default owner, add `--as <owning-tedi-slug>` to `skill run`.
 MCP: discover `run_skill_workflow` (some catalogs advertise `run_workflow`),
@@ -411,29 +388,14 @@ anything bigger becomes a Work Item for the owning tedi or a local agent.
 
 ## Health and lifecycle
 
-```bash
-tedix factory status                 # Overview with one-line reasons
-tedix factory status "$slug"         # Run IDs, errors and deliveries
-tedix skill status '<runId>'         # Follow the exact run, never replay it
-tedix factory pause "$slug"
-tedix factory resume "$slug"
-tedix factory archive "$slug"
-```
+The commands and what each health verdict means are in
+[step 5 of the operating guide](./build-operate-tune-factory.md#5-read-health-every-day).
 
 In chat: “How is my sample-comment-review factory doing?”, “Run it now”,
 “Pause that factory”, “Resume that factory”, or “Archive that factory”.
 Health uses `inspect_factory_health`; immediate runs use the discovered skill
 runner. Lifecycle uses `pause_factory`, `resume_factory` and `archive_factory`. Lifecycle tools use the existing
 `improve_skills` route and preserve its ownership and governance checks.
-
-| Verdict      | Meaning                                                                |
-| ------------ | ---------------------------------------------------------------------- |
-| `healthy`    | Recent runs delivered Work, comments or Output revisions.              |
-| `idle`       | A successful run delivered nothing; a scorecard alone is not delivery. |
-| `failing`    | A run or schedule failed; inspect the returned error/run ID.           |
-| `not_firing` | Missing/overdue scheduling or no run when one was due.                 |
-| `paused`     | Future scheduled runs are disabled.                                    |
-| `pending`    | The first scheduled run is not due yet.                                |
 
 Pause disables future dispatch while preserving cadence and Documents; it does
 not cancel an in-flight run. Resume restores the existing schedule. Archive

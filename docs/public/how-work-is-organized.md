@@ -10,6 +10,7 @@ read_when:
   - Learning which Tedix record to create for a piece of work
   - Looking for the next Work Item an agent should pick up
   - Checking who may complete a Work Item
+  - Telling a Workspace, a Work project and a factory apart
   - Finding which area of work owns a part of the code
 visibility: public
 ---
@@ -49,6 +50,24 @@ Tedix OS labels Attempts **Run 1**, **Run 2**, and so on. **Latest run** selects
 the most recent Attempt in the run history. The API and CLI call the Work
 record an Attempt. One Attempt can point to several separate records of tedi
 turns or skill runs.
+
+## Projects, Workspaces and factories
+
+A project holds tasks, not files. The files a project produces live in a
+[Workspace](./workspaces.md), which you link to the project. A project name
+typed into a document is not a link. A **factory** is a scheduled job that a
+tedi runs: it uses a project, a Workspace, a skill and a schedule to produce
+the next result without someone asking. See
+[Build, operate and tune a factory](./build-operate-tune-factory.md).
+
+| Question                      | Look at                                      | Not at                  |
+| ----------------------------- | -------------------------------------------- | ----------------------- |
+| What is this initiative for?  | The project's brief                          | A Workspace name        |
+| What is being worked on now?  | Open work groups and accepted Work Items     | Files in the Workspace  |
+| What was produced?            | Files and their current version              | A Work Item marked done |
+| Who worked on it?             | Attempts and the project's Contributors list | The Workspace creator   |
+| Why did an Attempt not start? | `tedix work readiness <id>`                  | The Work Item status    |
+| What is waiting on a person?  | [Needs you](./needs-you.md)                  | Comments on a Work Item |
 
 ## Work run glossary
 
@@ -119,6 +138,34 @@ tasks Home started without one. Choose a project next to an item to file it
 there. It then leaves the Unfiled list.
 
 Triage is an inbox that should be empty, not a backlog.
+
+## Give new Work a steward
+
+A steward is the tedi or person who keeps a task moving. You can choose which
+tedi looks after new tasks that come in without one.
+
+An organization owner or admin can set `metadata.workStewardship` through
+`organizations.update`. Set `enabled: true`, then supply project IDs and tedi
+IDs in `projectStewards`, Work kinds and tedi IDs in `workKindStewards`, and
+an optional `defaultTediId`. All IDs must belong to that organization.
+
+For Work without an explicit owner or steward, creation chooses the configured
+project steward, then the project's tedi lead, then the Work kind's steward,
+then the organization default. Set `useProjectLead: false` to skip the project
+lead. The chosen tedi must be active and not retired. An invalid choice leaves
+the item unassigned. Human-owned Work and Work marked for human execution keep
+their existing assignment. This rule applies to new Work, including support
+intake; it does not reassign existing items, accept Work, or complete it.
+
+Coding lanes only take coding Work. To have tedis start the rest, add
+`autoRoute: { enabled: true }` to the same policy. Every ten minutes, accepted
+Work that is not coding, has a done-when, has no executor and is not already
+running goes to its steward tedi. If it has no steward, the order above picks
+the tedi. Each item is handed over once, and a comment on the item names the
+tedi and its run. Work that may need a person, such as payments, credentials or
+messages to people outside, gets a comment and is left for a person.
+`autoRoute.maxPerRun` (1 to 10, default 2) limits how many items each run hands
+over per organization.
 
 ## Why a Work Item exists: objective or work class
 
@@ -416,6 +463,6 @@ project with an end date, archived when it ends.
 ## Related
 
 - [Core concepts](./concepts.md)
-- [Factories, Workspaces and Projects](./factories-workspaces-projects.md)
+- [Build, operate and tune a factory](./build-operate-tune-factory.md)
 - [Start here as an agent](./agent-start-here.md)
 - [Agent guide](./agent-guide.md)

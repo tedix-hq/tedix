@@ -169,12 +169,11 @@ run through the first probe, daily health and evidence-based tuning.
 ## 5. Know the containers
 
 A **Workspace** holds Documents. A **Work project** holds Work Items and a brief.
-The **Work control plane** records around them (epics, approvals, requests,
-admission, capacity) are the control plane. A working factory is
-one project, one Workspace, one tedi and the skills or schedule that keep it
-producing. When you cannot tell where something belongs, this page decides it.
+Around them, Tedix keeps work groups, approvals, requests and the checks that
+decide whether a task can start. A working factory is one project, one
+Workspace, one tedi and the skills or schedule that keep it producing.
 
-Detail: [Factories, Workspaces and Projects](./factories-workspaces-projects.md).
+Detail: [How work is organized](./how-work-is-organized.md#projects-workspaces-and-factories).
 
 ## 6. Know where you show up
 

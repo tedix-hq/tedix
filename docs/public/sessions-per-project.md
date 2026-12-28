@@ -196,7 +196,7 @@ bucket, fall under "Other". Placeholder briefs read as empty.
   On a project page, a contributor with no activity report or run heartbeat for 24
   hours reads as ended, whatever it last reported.
 
-Related: [Factories, Workspaces and Projects](./factories-workspaces-projects.md),
+Related: [How work is organized](./how-work-is-organized.md),
 [Core concepts](./concepts.md).
 
 ## Arrange a session activity app

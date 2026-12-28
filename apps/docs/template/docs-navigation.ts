@@ -78,7 +78,14 @@ const tedixDocsSidebarItems = [
 
 /** Removed pages keep their addresses: the old route sends readers on. */
 export function configuredRedirects(siteSlug: string): Record<string, string> {
-	return siteSlug === "tedix" ? { "/coding-models": "/providers" } : {};
+	return siteSlug === "tedix"
+		? {
+				"/coding-models": "/providers",
+				"/factories-workspaces-projects": "/how-work-is-organized",
+				"/focus-feed": "/inbox",
+				"/releases": "/download",
+			}
+		: {};
 }
 
 export function configuredSidebarItems(siteSlug: string) {

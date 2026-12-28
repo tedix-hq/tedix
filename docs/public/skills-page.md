@@ -208,5 +208,5 @@ its row and choose **Restore**. On an archived skill's own page, choose
 ## Related guides
 
 - [Skills, automations, flows and runs](./skills-flows-workflows.md)
-- [Understand factories, workspaces and projects](./factories-workspaces-projects.md)
+- [Build, operate and tune a factory](./build-operate-tune-factory.md)
 - [Look up Tedix terms](./concepts.md)
