@@ -4,6 +4,22 @@ import { safeImageSrc } from "@tedix/widget-ui/safe-url";
 import { useWidgetOpenExternal } from "../../lib/widget-host-hooks";
 import { StarRating } from "./StarRating";
 
+type Offer = NonNullable<LayoutItem["offers"]>[number];
+
+/** Shipping and delivery facts the offer supplies. An unknown cost is never shown as free. */
+export function OfferDelivery({ offer }: { offer: Offer }) {
+	const { currency, shippingCost, deliveryDays } = offer;
+	const facts: string[] = [];
+	if (shippingCost === 0) {
+		facts.push("Free shipping");
+	} else if (shippingCost != null && shippingCost > 0) {
+		facts.push(`+${currency} ${shippingCost.toFixed(2)} shipping`);
+	}
+	if (deliveryDays != null) facts.push(`${deliveryDays}d`);
+	if (facts.length === 0) return null;
+	return <p className="text-xs text-muted-foreground">{facts.join(" · ")}</p>;
+}
+
 /**
  * Item detail content — renders product/item details without a Dialog wrapper.
  * Used inside host modal (via useRequestModal) where the host provides the overlay.
@@ -87,8 +103,6 @@ export function ItemDetailContent({ item }: { item: Record<string, unknown> }) {
 							currency: offerCurrency,
 							merchantName,
 							merchantLogo,
-							shippingCost: shipping,
-							deliveryDays: days,
 							merchantId,
 						} = offer;
 						return (
@@ -108,14 +122,7 @@ export function ItemDetailContent({ item }: { item: Record<string, unknown> }) {
 										<p className="text-sm font-medium truncate">
 											{merchantName}
 										</p>
-										{(shipping != null || days != null) && (
-											<p className="text-xs text-muted-foreground">
-												{shipping != null && shipping > 0
-													? `+${offerCurrency} ${shipping.toFixed(2)} shipping`
-													: "Free shipping"}
-												{days != null && ` · ${days}d`}
-											</p>
-										)}
+										<OfferDelivery offer={offer} />
 									</div>
 								</div>
 								<div className="flex items-center gap-2 shrink-0">

@@ -10,6 +10,7 @@ import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/sch
 import { useWidgetOpenExternal } from "../../lib/widget-host-hooks";
 import { safeImageSrc } from "@tedix/widget-ui/safe-url";
 import { safeTrackedHref, type UtmParams } from "../../lib/utm";
+import { OfferDelivery } from "./ItemDetailContent";
 import { StarRating } from "./StarRating";
 
 interface ItemDetailDialogProps {
@@ -112,8 +113,6 @@ export function ItemDetailDialogComponent({
 									currency: offerCurrency,
 									merchantName,
 									merchantLogo,
-									shippingCost: shipping,
-									deliveryDays: days,
 									merchantId,
 								} = offer;
 								const fullUrl = safeTrackedHref(offerUrl, utmParams);
@@ -134,14 +133,7 @@ export function ItemDetailDialogComponent({
 												<p className="text-sm font-medium truncate">
 													{merchantName}
 												</p>
-												{(shipping != null || days != null) && (
-													<p className="text-xs text-muted-foreground">
-														{shipping != null && shipping > 0
-															? `+${offerCurrency} ${shipping.toFixed(2)} shipping`
-															: "Free shipping"}
-														{days != null && ` · ${days}d`}
-													</p>
-												)}
+												<OfferDelivery offer={offer} />
 											</div>
 										</div>
 										<div className="flex items-center gap-2 shrink-0">
