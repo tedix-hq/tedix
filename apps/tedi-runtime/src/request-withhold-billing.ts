@@ -13,9 +13,6 @@ import {
 } from "./withheld-billing-figures";
 import { dailyLogPath } from "./workspace";
 
-/** Fleet-scoped: a paused or retired agent has no host that resolves. */
-export const WITHHOLD_BILLING_PATH = "/__internal/withhold-billing-figures";
-
 const Input = z.strictObject({
 	/** Name of the stored object, and the agent it must belong to. */
 	agentName: z.string().min(1),

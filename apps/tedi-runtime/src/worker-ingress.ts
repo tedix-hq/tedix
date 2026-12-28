@@ -27,7 +27,6 @@ import {
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
 import { setD1LedgerOrganization, withD1Ledger } from "@tedix/db/d1-ledger";
-import { mountEmbeddedCapability } from "@tedix/chat-transport/embedded-mount";
 import {
 	isServiceBinding,
 	pickEchoableSubprotocol,
@@ -45,13 +44,14 @@ import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { handleProtectedResource } from "@tedix/mcp-shared/well-known";
 import { getDescopeAuthServerUrl } from "@tedix/mcp-shared/well-known/oauth";
 import {
-	handleWithholdBilling,
-	WITHHOLD_BILLING_PATH,
-} from "./request-withhold-billing";
-import {
 	BILLING_READ_COUNTS_PATH,
-	handleBillingReadCounts,
-} from "./billing-read-counts";
+	WITHHOLD_BILLING_PATH,
+	WORKSPACE_APP_CALL_PATH,
+	WORKSPACE_APP_CLOSE_DRAFT_PATH,
+	WORKSPACE_APP_REVOKE_PATH,
+	WORKSPACE_APP_STORAGE_PATH,
+	WORKSPACE_APP_VALIDATE_PATH,
+} from "./on-demand-route-paths";
 import {
 	agentStatusPayload,
 	agentWakePayload,
@@ -64,7 +64,6 @@ import {
 	applyDurableCodeRecoveryAuthority,
 	resolveDurableCodeDelegation,
 } from "./durable-code-delegation";
-import { handleInboundEmail } from "./email-ingress";
 import {
 	ACTING_USER_HEADER,
 	encodeTediMcpCaller,
@@ -78,26 +77,17 @@ import {
 	handleVoiceTranscription,
 } from "./voice-routes";
 import {
-	handleWorkspaceAppValidate,
-	WORKSPACE_APP_VALIDATE_PATH,
-	handleWorkspaceAppCall,
-	handleWorkspaceAppCloseDraft,
-	WORKSPACE_APP_CLOSE_DRAFT_PATH,
-	handleWorkspaceAppRevoke,
-	handleWorkspaceAppStorage,
-	WORKSPACE_APP_CALL_PATH,
-	WORKSPACE_APP_REVOKE_PATH,
-	WORKSPACE_APP_STORAGE_PATH,
-} from "./workspace-app-route";
-import {
 	fetchIsolateDo,
 	probeAgentHealth,
 	markIsolateGenerationReady,
 	resolveTedi,
 } from "./isolate-health";
 import { authenticateMcp, authenticateAcpUpgrade } from "./worker-auth";
-import { createEmbeddedCapabilityAdapter } from "./embedded-capability-adapter";
 
+const workspaceAppRoutes = () => import("./workspace-app-route");
+
+// This module loads inside the first request of every new Worker instance, so
+// a route that needs a large part of the runtime imports it when it is called.
 const worker = {
 	async fetch(inbound: Request, env: Cloudflare.Env): Promise<Response> {
 		// The tedi DO trusts the service-binding marker on its `/__internal/*`
@@ -113,20 +103,32 @@ const worker = {
 		const url = new URL(request.url);
 
 		if (url.pathname === WORKSPACE_APP_VALIDATE_PATH)
-			return handleWorkspaceAppValidate(request, env);
+			return (await workspaceAppRoutes()).handleWorkspaceAppValidate(
+				request,
+				env,
+			);
 		if (url.pathname === WORKSPACE_APP_CLOSE_DRAFT_PATH)
-			return handleWorkspaceAppCloseDraft(request, env);
+			return (await workspaceAppRoutes()).handleWorkspaceAppCloseDraft(
+				request,
+				env,
+			);
 		if (url.pathname === WORKSPACE_APP_CALL_PATH) {
 			if (!isServiceBinding(request.headers))
 				return new Response("Forbidden", { status: 403 });
-			return handleWorkspaceAppCall(request, env);
+			return (await workspaceAppRoutes()).handleWorkspaceAppCall(request, env);
 		}
 		if (url.pathname === WORKSPACE_APP_STORAGE_PATH)
-			return handleWorkspaceAppStorage(request, env);
+			return (await workspaceAppRoutes()).handleWorkspaceAppStorage(
+				request,
+				env,
+			);
 		if (url.pathname === WORKSPACE_APP_REVOKE_PATH) {
 			if (!isServiceBinding(request.headers))
 				return new Response("Forbidden", { status: 403 });
-			return handleWorkspaceAppRevoke(request, env);
+			return (await workspaceAppRoutes()).handleWorkspaceAppRevoke(
+				request,
+				env,
+			);
 		}
 
 		// Fleet-scoped: answers for this Worker, not a tedi, so it sits before
@@ -142,13 +144,18 @@ const worker = {
 		if (
 			url.pathname === WITHHOLD_BILLING_PATH &&
 			isServiceBinding(request.headers)
-		)
+		) {
+			const { handleWithholdBilling } =
+				await import("./request-withhold-billing");
 			return handleWithholdBilling(request, env);
+		}
 		if (
 			url.pathname === BILLING_READ_COUNTS_PATH &&
 			isServiceBinding(request.headers)
-		)
+		) {
+			const { handleBillingReadCounts } = await import("./billing-read-counts");
 			return handleBillingReadCounts(request, env);
+		}
 
 		// `/__internal/*` is the DO's privileged control surface. Only a trusted
 		// service-binding hop (apps/api via packages/provisioning, apps/mcp) may
@@ -291,6 +298,11 @@ const worker = {
 		}
 
 		if (url.pathname === "/chat/capn") {
+			const [{ mountEmbeddedCapability }, { createEmbeddedCapabilityAdapter }] =
+				await Promise.all([
+					import("@tedix/chat-transport/embedded-mount"),
+					import("./embedded-capability-adapter"),
+				]);
 			return mountEmbeddedCapability(
 				request,
 				createEmbeddedCapabilityAdapter(request, env, tedi),
@@ -771,7 +783,14 @@ export const workerIngress = {
 			() =>
 				withD1Ledger(
 					"email",
-					() => handleInboundEmail(message, env, trackedExecutionContext(ctx)),
+					async () => {
+						const { handleInboundEmail } = await import("./email-ingress");
+						return handleInboundEmail(
+							message,
+							env,
+							trackedExecutionContext(ctx),
+						);
+					},
 					{
 						analytics: { sink: env.D1_REQUESTS, worker: "tedix-tedi-runtime" },
 					},

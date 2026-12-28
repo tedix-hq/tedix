@@ -20,10 +20,6 @@ import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { WorkspaceAppHostDO } from "./workspace-app-host-do";
 
-export const WORKSPACE_APP_CALL_PATH = "/__internal/workspace-app/call";
-export const WORKSPACE_APP_REVOKE_PATH = "/__internal/workspace-app/revoke";
-export const WORKSPACE_APP_STORAGE_PATH = "/__internal/workspace-app/storage";
-
 type WorkspaceAppRouteEnv = {
 	SECRETS_MASTER_KEY: string;
 	WORKSPACE_APP_HOST?: DurableObjectNamespace<WorkspaceAppHostDO>;
@@ -231,8 +227,6 @@ function classifyAppCallError(
 	return { status: 422, code: "UNPROCESSABLE_CONTENT", message };
 }
 
-export const WORKSPACE_APP_CLOSE_DRAFT_PATH =
-	"/__internal/workspace-app/close-draft";
 export async function handleWorkspaceAppCloseDraft(
 	request: Request,
 	env: WorkspaceAppRouteEnv,
@@ -264,7 +258,6 @@ export async function handleWorkspaceAppCloseDraft(
 	return Response.json(await host.closeDraft(parsed.data));
 }
 
-export const WORKSPACE_APP_VALIDATE_PATH = "/__internal/workspace-app/validate";
 /** Fresh, capability-free isolate: no app storage, API binding or outbound network. */
 export async function handleWorkspaceAppValidate(
 	request: Request,

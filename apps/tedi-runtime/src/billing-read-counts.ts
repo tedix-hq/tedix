@@ -28,9 +28,6 @@ import { countRepositoryBillingReads } from "./repository-billing-reads";
 import { refuseFleetOperatorRequest } from "./fleet-operator-request";
 import { withholdQuotingChatRows } from "./withheld-billing-figures";
 
-/** Fleet-scoped: a paused or retired agent has no host that resolves. */
-export const BILLING_READ_COUNTS_PATH = "/__internal/billing-read-counts";
-
 const From = z.strictObject({
 	table: z.string(),
 	after: z.string(),
