@@ -7,9 +7,10 @@ import {
 	isNotNull,
 	isNull,
 	or,
+	type SQL,
 	sql,
 } from "drizzle-orm";
-import { jsonRead } from "../../core-store/pg-sql";
+import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { skillEntries } from "../../schema-pg/tables/skills";
 import { projects } from "../../schema-pg/tables/work";
@@ -237,6 +238,7 @@ export async function listOsWorkspaceResources(
 	params: OsWorkspaceResourceScope & {
 		status?: OsWorkspaceResourceRow["status"];
 		slots?: string[];
+		ids?: string[];
 		limit?: number;
 		offset?: number;
 		/** Leave out Tedix file and output references whose Output is archived or gone. */
@@ -254,6 +256,7 @@ export async function listOsWorkspaceResources(
 		// bound-params: the workspace resource list contract permits at most 50 slots.
 		conditions.push(inArray(osWorkspaceResources.slot, params.slots));
 	}
+	if (params.ids) conditions.push(anyIds(osWorkspaceResources.id, params.ids));
 	if (params.hideInactiveOutputs) {
 		conditions.push(sql`not ${referencesInactiveOutput()}`);
 	}
@@ -264,6 +267,76 @@ export async function listOsWorkspaceResources(
 		.orderBy(asc(osWorkspaceResources.name), asc(osWorkspaceResources.id))
 		.limit(Math.min(Math.max(params.limit ?? 100, 1), 500))
 		.offset(params.offset ?? 0);
+}
+
+/** Every active resource matching the filter, by name. The filter keeps the list short, so there is no page to miss a row. */
+function listActiveResourcesWhere(
+	db: DbQueryClient,
+	params: OsWorkspaceResourceScope,
+	...filter: (SQL | undefined)[]
+): Promise<OsWorkspaceResourceRow[]> {
+	return db
+		.select()
+		.from(osWorkspaceResources)
+		.where(
+			and(
+				eq(osWorkspaceResources.organizationId, params.organizationId),
+				eq(osWorkspaceResources.workspaceId, params.workspaceId),
+				eq(osWorkspaceResources.status, "active"),
+				...filter,
+			),
+		)
+		.orderBy(asc(osWorkspaceResources.name), asc(osWorkspaceResources.id));
+}
+
+/** One person's own accounts at one provider that are attached to the workspace. */
+export function listOsWorkspacePersonalResources(
+	db: DbQueryClient,
+	params: OsWorkspaceResourceScope & {
+		personalOwnerUserId: string;
+		providerId: string;
+	},
+) {
+	return listActiveResourcesWhere(
+		db,
+		params,
+		eq(osWorkspaceResources.connectionScope, "user"),
+		eq(osWorkspaceResources.personalOwnerUserId, params.personalOwnerUserId),
+		eq(osWorkspaceResources.providerId, params.providerId),
+	);
+}
+
+/** The skills linked to the workspace. */
+export function listOsWorkspaceSkillResources(
+	db: DbQueryClient,
+	params: OsWorkspaceResourceScope,
+) {
+	return listActiveResourcesWhere(
+		db,
+		params,
+		eq(osWorkspaceResources.providerId, "tedix"),
+		eq(osWorkspaceResources.resourceType, "skill"),
+	);
+}
+
+/**
+ * Output references that hold the slot or whose metadata mentions the app.
+ * Metadata is free text that may not parse, so the caller confirms the link.
+ */
+export function listOsWorkspaceOutputResourcesForApp(
+	db: DbQueryClient,
+	params: OsWorkspaceResourceScope & { slot: string; gadgetId: string },
+) {
+	return listActiveResourcesWhere(
+		db,
+		params,
+		eq(osWorkspaceResources.providerId, "tedix"),
+		eq(osWorkspaceResources.resourceType, "output"),
+		or(
+			eq(osWorkspaceResources.slot, params.slot),
+			containsText(osWorkspaceResources.metadata, params.gadgetId),
+		),
+	);
 }
 
 /**

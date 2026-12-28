@@ -93,12 +93,10 @@ export async function resolveGadgetRunPreflight(
 			organizationId: orgId,
 			workspaceId: gadget.workspaceId,
 			status: "active",
-			limit: 200,
+			slots: declaredResourceGrants.map((grant) => grant.slot),
 		});
 		const resourcesBySlot = new Map(
-			resources
-				.filter((resource) => resource.slot)
-				.map((resource) => [resource.slot, resource]),
+			resources.map((resource) => [resource.slot, resource]),
 		);
 		let personalDelegationRows:
 			| Promise<Awaited<ReturnType<typeof getPersonalResourceDelegation>>[]>

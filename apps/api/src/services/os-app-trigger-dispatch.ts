@@ -222,10 +222,6 @@ export async function dispatchDueAppTriggers(
 		duplicate: 0,
 		failed: 0,
 	};
-	const resources = new Map<
-		string,
-		Awaited<ReturnType<typeof listOsWorkspaceResources>>
-	>();
 	const workReads = new Map<string, Promise<WorkProgress | null>>();
 	for (const { gadget, revision } of rows) {
 		const app: TriggeredApp = {
@@ -238,7 +234,11 @@ export async function dispatchDueAppTriggers(
 			createdById: revision.createdById,
 		};
 		const savedAt = utcMillis(app.revisionCreatedAt);
-		for (const trigger of triggersOf(revision.manifest)) {
+		const triggers = triggersOf(revision.manifest);
+		let slotted:
+			| Awaited<ReturnType<typeof listOsWorkspaceResources>>
+			| undefined;
+		for (const trigger of triggers) {
 			try {
 				if (trigger.kind === "schedule") {
 					const outcome = await dispatchAppSchedule(
@@ -252,25 +252,23 @@ export async function dispatchDueAppTriggers(
 					if (outcome !== "disabled") result[outcome]++;
 					continue;
 				}
+				if (trigger.kind === "work" || trigger.kind === "skill")
+					slotted ??= await listOsWorkspaceResources(db, {
+						organizationId: app.organizationId,
+						workspaceId: app.workspaceId,
+						status: "active",
+						slots: triggers.flatMap((each) =>
+							each.kind === "work" || each.kind === "skill" ? [each.slot] : [],
+						),
+					});
 				if (trigger.kind === "work") {
-					const key = `${app.organizationId}:${app.workspaceId}`;
-					if (!resources.has(key))
-						resources.set(
-							key,
-							await listOsWorkspaceResources(db, {
-								organizationId: app.organizationId,
-								workspaceId: app.workspaceId,
-								status: "active",
-								limit: 200,
-							}),
-						);
 					await dispatchAppWork(
 						env,
 						db,
 						app,
 						trigger,
 						gadget,
-						resources.get(key)!,
+						slotted ?? [],
 						workReads,
 						result,
 					);
@@ -279,25 +277,12 @@ export async function dispatchDueAppTriggers(
 				let event: Record<string, JsonValue> | null = null;
 				let parts: string[] = [];
 				if (trigger.kind === "skill") {
-					const key = `${app.organizationId}:${app.workspaceId}`;
-					if (!resources.has(key))
-						resources.set(
-							key,
-							await listOsWorkspaceResources(db, {
-								organizationId: app.organizationId,
-								workspaceId: app.workspaceId,
-								status: "active",
-								limit: 200,
-							}),
-						);
-					const resource = resources
-						.get(key)!
-						.find(
-							(row) =>
-								row.slot === trigger.slot &&
-								row.providerId === "tedix" &&
-								row.resourceType === "skill",
-						);
+					const resource = slotted?.find(
+						(row) =>
+							row.slot === trigger.slot &&
+							row.providerId === "tedix" &&
+							row.resourceType === "skill",
+					);
 					if (!resource) continue;
 					const run = await getLatestReportedSkillRun(db, {
 						organizationId: app.organizationId,

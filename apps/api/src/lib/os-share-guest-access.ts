@@ -246,15 +246,18 @@ export async function shareableOutputRevision(
 	return { output: current.output, revision: current.revision };
 }
 
-export function activeWorkspaceResources(
+/** What the workspace holds in the slots an app is granted. */
+export async function grantedSlotResources(
 	db: DbQueryClient,
 	scope: WorkspaceScope,
-) {
+	grants: ReadonlyArray<{ slot: string }>,
+): Promise<OsWorkspaceResourceRow[]> {
+	if (grants.length === 0) return [];
 	return listOsWorkspaceResources(db, {
 		organizationId: scope.organizationId,
 		workspaceId: scope.workspaceId,
 		status: "active",
-		limit: 200,
+		slots: grants.map((grant) => grant.slot),
 	});
 }
 
@@ -303,7 +306,8 @@ export async function guestAppRefusalForApp(
 /**
  * Why guests may not open this app, or null when they may. Every granted slot
  * must be bound to an Output in the workspace that carries no data from
- * connected accounts; see `appRuntimeGuestRefusal`.
+ * connected accounts; see `appRuntimeGuestRefusal`. `resources` are the
+ * granted slots' rows when the caller already read them.
  */
 export async function guestAppRefusal(
 	db: DbQueryClient,
@@ -316,7 +320,7 @@ export async function guestAppRefusal(
 	resources?: readonly OsWorkspaceResourceRow[],
 ): Promise<AppRuntimeGuestRefusal | null> {
 	if (grants.length === 0) return null;
-	const bound = resources ?? (await activeWorkspaceResources(db, scope));
+	const bound = resources ?? (await grantedSlotResources(db, scope, grants));
 	const slots = new Map<string, AppRuntimeGuestSlot>();
 	const remaining = [];
 	const checked = await Promise.all(
@@ -382,7 +386,7 @@ export async function appRunsForGuests(
 	db: DbQueryClient,
 	scope: WorkspaceScope,
 	manifest: unknown,
-	resources: readonly OsWorkspaceResourceRow[],
+	resources?: readonly OsWorkspaceResourceRow[],
 ): Promise<boolean> {
 	const parsed = OsGadgetManifestSchema.safeParse(manifest);
 	if (!parsed.success || !isAppRuntimeManifest(parsed.data)) return false;

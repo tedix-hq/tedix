@@ -66,13 +66,13 @@ async function guestSlotFile(
 	slot: string,
 	readBody = true,
 ) {
-	const resources = await listOsWorkspaceResources(db, {
+	const [resource] = await listOsWorkspaceResources(db, {
 		organizationId: scope.organizationId,
 		workspaceId: scope.workspaceId,
 		status: "active",
-		limit: 200,
+		slots: [slot],
+		limit: 1,
 	});
-	const resource = resources.find((row) => row.slot === slot);
 	if (
 		!resource ||
 		resource.providerId !== "tedix" ||

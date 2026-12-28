@@ -55,9 +55,11 @@ export async function approvedGuestSkillRead(
 		getOsShareGrantApprover(db, scope.organizationId, grant.approvedByUserId),
 		resources ??
 			listOsWorkspaceResources(db, {
-				...scope,
+				organizationId: scope.organizationId,
+				workspaceId: scope.workspaceId,
 				status: "active",
-				limit: 200,
+				slots: [slot],
+				limit: 1,
 			}),
 	]);
 	for (const revision of revisions) {
@@ -192,7 +194,7 @@ export async function prepareGuestSkillReadGrants(
 		organizationId: link.organizationId,
 		workspaceId: app.workspaceId,
 		status: "active",
-		limit: 200,
+		slots: [...slots],
 	});
 	const grants = slots.map((slot) => {
 		const resource = resources.find(

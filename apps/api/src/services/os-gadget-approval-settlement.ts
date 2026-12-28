@@ -192,7 +192,7 @@ export async function settleOsGadgetApproval(
 			organizationId: execution.organizationId,
 			workspaceId: execution.workspaceId,
 			status: "active",
-			limit: 200,
+			slots: (manifest.resourceGrants ?? []).map((grant) => grant.slot),
 		}),
 	]);
 	if (!workspace || !gadget) {
@@ -203,9 +203,7 @@ export async function settleOsGadgetApproval(
 		return { handled: true, execution, dispatched: false };
 	}
 	const bySlot = new Map(
-		resources
-			.filter((resource) => resource.slot)
-			.map((resource) => [resource.slot, resource]),
+		resources.map((resource) => [resource.slot, resource]),
 	);
 	const grantedResources: Array<
 		OsDerivedResourceAccess & { slot: string; name: string }

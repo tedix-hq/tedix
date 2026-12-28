@@ -494,6 +494,30 @@ describe("share-link guests on a runtime app", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it("opens a granted file that sorts after 200 other names", async () => {
+		const { db, env } = await fixture();
+		await db.insert(osWorkspaceResources).values(
+			Array.from({ length: 200 }, (_, i) => ({
+				id: crypto.randomUUID(),
+				organizationId: "org-1",
+				workspaceId,
+				providerId: "tedix",
+				connectionScope: "tenant" as const,
+				resourceType: "file",
+				providerResourceId: `file-${i}`,
+				name: `File ${i}`,
+				...by,
+			})),
+		);
+		const { sessionToken } = await guest(db);
+		await openSession(env, db, sessionToken);
+		const read = await handleGuestAppRead(db, {
+			sessionToken,
+			slot: "opportunities",
+		});
+		expect(await read.json()).toMatchObject({ output: { id: outputId } });
+	});
+
 	it("reads only granted, sourceless Outputs for the guest", async () => {
 		const { db, outputDb, env } = await fixture();
 		const { sessionToken } = await guest(db);

@@ -13,11 +13,7 @@ import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { parseOutputContentWithImages } from "../services/os-output-assets";
 import { readFullOutputRevision } from "../services/workspace-output-revisions";
 import { getOsOutput } from "../services/workspace-output-storage-reads";
-import {
-	activeWorkspaceResources,
-	appRunsForGuests,
-	effectiveRole,
-} from "./os-share-guest-access";
+import { appRunsForGuests, effectiveRole } from "./os-share-guest-access";
 import {
 	parseJson,
 	workspaceShareableFiles,
@@ -192,12 +188,10 @@ async function readWorkspace(
 			),
 		};
 	}
-	const [resources, files] = await Promise.all([
-		activeWorkspaceResources(db, scope),
+	const files =
 		link.revisionMode === "pinned"
 			? { files: [], hiddenCount: 0 }
-			: workspaceShareableFiles(db, scope),
-	]);
+			: await workspaceShareableFiles(db, scope);
 	const gadgets = await Promise.all(
 		snapshot.gadgets.map(async (gadget) => {
 			const { revision } = gadget;
@@ -206,7 +200,7 @@ async function readWorkspace(
 				...gadget,
 				opensWithoutSignIn:
 					role === "use" && revision && manifest
-						? await appRunsForGuests(db, scope, revision.manifest, resources)
+						? await appRunsForGuests(db, scope, revision.manifest)
 						: false,
 				revision: revision && manifest ? { ...revision, manifest } : null,
 			};

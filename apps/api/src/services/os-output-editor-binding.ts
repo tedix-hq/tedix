@@ -1,4 +1,4 @@
-import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import { listOsWorkspaceOutputResourcesForApp } from "@tedix/db/queries/os-workspaces/resources";
 import type { OsGadgetRow } from "@tedix/db/schema/os-gadgets";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import type { queryDb } from "../rpc/routers/workspace-request-context";
@@ -80,18 +80,15 @@ export async function findOutputEditorBinding(
 	gadget: Pick<OsGadgetRow, "id" | "organizationId" | "workspaceId">,
 	slot: string,
 ) {
-	const resources = await listOsWorkspaceResources(db, {
+	const resources = await listOsWorkspaceOutputResourcesForApp(db, {
 		organizationId: gadget.organizationId,
 		workspaceId: gadget.workspaceId,
-		status: "active",
-		limit: 500,
+		slot,
+		gadgetId: gadget.id,
 	});
 	return resources.find(
 		(resource) =>
-			resource.providerId === "tedix" &&
-			resource.resourceType === "output" &&
-			(resource.slot === slot ||
-				linkedGadgetId(resource.metadata) === gadget.id),
+			resource.slot === slot || linkedGadgetId(resource.metadata) === gadget.id,
 	);
 }
 

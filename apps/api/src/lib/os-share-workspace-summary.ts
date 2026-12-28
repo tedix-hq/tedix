@@ -3,11 +3,12 @@
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
+import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listOsOutputs } from "../services/workspace-output-storage-reads";
 import {
-	activeWorkspaceResources,
 	appRunsForGuests,
+	grantedSlotResources,
 	currentOutputSources,
 	type WorkspaceScope,
 } from "./os-share-guest-access";
@@ -76,26 +77,40 @@ export async function workspaceShareSummary(
 	guestLimits: { hiddenFiles: number; appsNeedingSignIn: number };
 	connectedData: WorkspaceConnectedSource[];
 }> {
-	const [{ hiddenCount, hiddenSources }, gadgets, resources] =
-		await Promise.all([
-			workspaceShareableFiles(db, scope),
-			listOsGadgets(db, scope.organizationId, {
-				workspaceId: scope.workspaceId,
-				status: "active",
-				limit: 200,
-			}),
-			activeWorkspaceResources(db, scope),
-		]);
+	const [{ hiddenCount, hiddenSources }, gadgets] = await Promise.all([
+		workspaceShareableFiles(db, scope),
+		listOsGadgets(db, scope.organizationId, {
+			workspaceId: scope.workspaceId,
+			status: "active",
+			limit: 200,
+		}),
+	]);
+	const sourceIds = [
+		...new Set(
+			hiddenSources.flat().map((source) => source.workspaceResourceId),
+		),
+	];
+	const names = new Map(
+		(sourceIds.length
+			? await listOsWorkspaceResources(db, {
+					organizationId: scope.organizationId,
+					workspaceId: scope.workspaceId,
+					status: "active",
+					ids: sourceIds,
+					limit: 500,
+				})
+			: []
+		).map((row) => [row.id, row.name]),
+	);
 	const connected = new Map<string, WorkspaceConnectedSource>();
 	const count = (
-		source: { id: string; providerId: string; personal: boolean },
+		source: Omit<WorkspaceConnectedSource, "files" | "apps">,
 		kind: "files" | "apps",
 	) => {
 		// Tedix's own files and skills are not a connected account.
 		if (source.providerId === "tedix") return;
 		const entry = connected.get(source.id) ?? {
 			...source,
-			name: resources.find((row) => row.id === source.id)?.name ?? null,
 			files: 0,
 			apps: 0,
 		};
@@ -111,6 +126,7 @@ export async function workspaceShareSummary(
 			count(
 				{
 					id,
+					name: names.get(id) ?? null,
 					providerId: source.providerId,
 					personal: source.connectionScope === "user",
 				},
@@ -128,21 +144,21 @@ export async function workspaceShareSummary(
 			if (!revision) return false;
 			const manifest = parseJson(revision.manifest);
 			const parsed = OsGadgetManifestSchema.safeParse(manifest);
-			const slots = new Set(
-				parsed.success
-					? (parsed.data.resourceGrants ?? []).map((grant) => grant.slot)
-					: [],
+			const resources = await grantedSlotResources(
+				db,
+				scope,
+				parsed.data?.resourceGrants ?? [],
 			);
 			for (const row of resources)
-				if (row.slot && slots.has(row.slot))
-					count(
-						{
-							id: row.id,
-							providerId: row.providerId,
-							personal: row.connectionScope === "user",
-						},
-						"apps",
-					);
+				count(
+					{
+						id: row.id,
+						name: row.name,
+						providerId: row.providerId,
+						personal: row.connectionScope === "user",
+					},
+					"apps",
+				);
 			return appRunsForGuests(db, scope, manifest, resources);
 		}),
 	);

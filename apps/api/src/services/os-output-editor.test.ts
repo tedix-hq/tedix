@@ -57,7 +57,7 @@ vi.mock("@tedix/db/queries/os-workspaces/resources", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/os-workspaces/resources")
 	>()),
-	listOsWorkspaceResources: reads.resources,
+	listOsWorkspaceOutputResourcesForApp: reads.resources,
 }));
 vi.mock("../rpc/routers/workspace-request-context", async (original) => ({
 	...(await original<
