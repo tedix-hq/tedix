@@ -97,7 +97,7 @@ export default {
 				return Response.json({ json: { gateway: null } });
 			}
 			if (url.pathname.startsWith("/rpc/skills/")) {
-				return Response.json({ json: { data: [], generation: "0" } });
+				return Response.json({ json: { skills: [], entries: [], total: 0 } });
 			}
 			return Response.json({ json: { success: true } });
 		}
