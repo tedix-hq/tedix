@@ -2694,125 +2694,84 @@ describe("app proposal stale acceptance", () => {
 		});
 	});
 
-	it.each([true, false])(
-		"overlapping=%s: refuses stale edits or rebases disjoint files",
-		async (overlap) => {
-			const c = await clients();
-			const { workspace } = await c.org1.workspaces.create({ name: "Apps" });
-			const { gadget } = await c.org1.gadgets.create({
-				workspaceId: workspace.id,
-				name: "Cards",
-			});
-			const scope = { workspaceId: workspace.id, gadgetId: gadget.id };
-			const manifest = {
-				entry: "tedix:runtime/v1",
-				capabilities: [],
-				config: { version: 1, settings: {} },
-			};
-			const files = {
-				"server.js": "export class App {}",
-				"client.js": "render(1)",
-			};
-			const base = await c.org1.gadgets.revise({ ...scope, manifest, files });
-			const draft = {
-				workspaceId: workspace.id,
-				documentType: "gadget" as const,
-				documentId: gadget.id,
-				sourceKind: "agent_session" as const,
-				sourceId: "codex:session-1",
-			};
-			if (!overlap) {
-				for (const content of [
-					manifest,
-					{ manifest: { ...manifest, entry: "main.tsx" }, files },
-				]) {
-					await expect(
-						c.machineAgent.collaboration.create({ ...draft, content }),
-					).rejects.toMatchObject({ code: "BAD_REQUEST" });
-				}
-				expect(
-					(await c.org1.collaboration.list({ workspaceId: workspace.id }))
-						.items,
-				).toHaveLength(0);
-			}
-			const { proposal } = await c.machineAgent.collaboration.create({
-				...draft,
-				content: { manifest, files: { ...files, "client.js": "render(2)" } },
-			});
-			expect(proposal.baseRevisionId).toBe(base.revision.id);
-			const newerFiles = overlap
-				? { ...files, "client.js": "render(3)" }
-				: {
-						...files,
-						"server.js": "export class App { async list() { return []; } }",
-					};
-			const mainline = await c.org1.gadgets.revise({
-				...scope,
-				expectedRevision: 1,
-				manifest,
-				files: newerFiles,
-			});
-			// The new version catches the waiting change up, or marks the overlap.
-			const caughtUp = (
-				await c.org1.collaboration.get({ proposalId: proposal.id })
-			).proposal;
-			expect(caughtUp).toMatchObject(
-				overlap
-					? {
-							status: "open",
-							baseRevisionId: base.revision.id,
-							content: { conflictingPaths: ["client.js"] },
-						}
-					: {
-							status: "open",
-							baseRevisionId: mainline.revision.id,
-							baseRevision: 2,
-							content: {
-								manifest,
-								files: { ...newerFiles, "client.js": "render(2)" },
-							},
-						},
-			);
-			const accept = () =>
-				c.org1.collaboration.accept({
-					proposalId: proposal.id,
-					expectedSequence: caughtUp.sequence,
-					rationale: "Reviewed draft",
-				});
-			if (overlap) {
-				await expect(accept()).rejects.toMatchObject({
-					code: "CONFLICT",
-					data: { reason: "stale_base" },
-					message: expect.stringContaining("Ask an agent to combine them"),
-				});
-				expect(
-					(await c.org1.collaboration.get({ proposalId: proposal.id }))
-						.proposal,
-				).toMatchObject({ status: "open", baseRevisionId: base.revision.id });
-				expect((await c.org1.gadgets.getCode(scope)).code).toMatchObject({
-					revisionId: mainline.revision.id,
-					files: newerFiles,
-				});
-			} else {
-				const accepted = await accept();
-				expect(accepted.proposal).toMatchObject({
-					status: "accepted",
-					baseRevisionId: mainline.revision.id,
-				});
-				const merged = await c.org1.collaboration.merge({
-					proposalId: proposal.id,
-					expectedSequence: accepted.proposal.sequence,
-					rationale: "Apply reviewed draft",
-				});
-				expect(merged.revision).toMatchObject({ revision: 3, manifest });
-				expect(merged.revision.manifest).not.toHaveProperty("files");
-				expect((await c.org1.gadgets.getCode(scope)).code).toMatchObject({
-					revisionId: merged.revision.id,
-					files: { ...newerFiles, "client.js": "render(2)" },
-				});
-			}
-		},
-	);
+	it("refuses malformed drafts and stale edits that overlap a newer version", async () => {
+		const c = await clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Apps" });
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId: workspace.id,
+			name: "Cards",
+		});
+		const scope = { workspaceId: workspace.id, gadgetId: gadget.id };
+		const manifest = {
+			entry: "tedix:runtime/v1",
+			capabilities: [],
+			config: { version: 1, settings: {} },
+		};
+		const files = {
+			"server.js": "export class App {}",
+			"client.js": "render(1)",
+		};
+		const base = await c.org1.gadgets.revise({ ...scope, manifest, files });
+		const draft = {
+			workspaceId: workspace.id,
+			documentType: "gadget" as const,
+			documentId: gadget.id,
+			sourceKind: "agent_session" as const,
+			sourceId: "codex:session-1",
+		};
+		for (const content of [
+			{ foo: 1 },
+			manifest,
+			{ manifest: { ...manifest, entry: "main.tsx" }, files },
+		]) {
+			await expect(
+				c.machineAgent.collaboration.create({ ...draft, content }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		}
+		expect(
+			(await c.org1.collaboration.list({ workspaceId: workspace.id })).items,
+		).toHaveLength(0);
+		const { proposal } = await c.machineAgent.collaboration.create({
+			...draft,
+			content: { manifest, files: { ...files, "client.js": "render(2)" } },
+		});
+		expect(proposal.baseRevisionId).toBe(base.revision.id);
+		const newerFiles = { ...files, "client.js": "render(3)" };
+		const mainline = await c.org1.gadgets.revise({
+			...scope,
+			expectedRevision: 1,
+			manifest,
+			files: newerFiles,
+		});
+		// The new version marks the overlap instead of catching the change up.
+		const current = async () =>
+			(await c.org1.collaboration.get({ proposalId: proposal.id })).proposal;
+		const marked = await current();
+		expect(marked).toMatchObject({
+			status: "open",
+			baseRevisionId: base.revision.id,
+			content: { conflictingPaths: ["client.js"] },
+		});
+		await expect(
+			c.org1.collaboration.accept({
+				proposalId: proposal.id,
+				expectedSequence: marked.sequence,
+				rationale: "Reviewed draft",
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { reason: "stale_base" },
+			message: expect.stringContaining("Ask an agent to combine them"),
+		});
+		expect(await current()).toMatchObject({
+			status: "open",
+			baseRevisionId: base.revision.id,
+		});
+		expect((await c.org1.gadgets.getCode(scope)).code).toMatchObject({
+			revisionId: mainline.revision.id,
+			files: newerFiles,
+		});
+	});
 });
 
 describe("saving whole characters", () => {

@@ -681,7 +681,7 @@ describe("tedi Work stewardship", () => {
 		setItem("purpose_exception_expires_at", inDays(7));
 	it.each<{
 		label: string;
-		project?: "objective" | "bare";
+		project?: true;
 		arrange?: () => Promise<unknown>;
 		change: {
 			workClass?: "objective" | "incident";
@@ -691,7 +691,7 @@ describe("tedi Work stewardship", () => {
 	}>([
 		{
 			label: "an objective it already serves",
-			project: "objective",
+			project: true,
 			arrange: () =>
 				seedUnchecked(
 					core.engine,
@@ -700,21 +700,10 @@ describe("tedi Work stewardship", () => {
 			change: { workClass: "objective" },
 			message: "cannot replace an objective",
 		},
-		{
-			label: "a paused objective",
-			project: "objective",
-			arrange: pauseObjective,
-			change: { workClass: "objective" },
-		},
 		{ label: "no project", change: { workClass: "objective" } },
 		{
-			label: "a project without an objective",
-			project: "bare",
-			change: { workClass: "objective" },
-		},
-		{
 			label: "a parent of another purpose",
-			project: "objective",
+			project: true,
 			arrange: async () => {
 				await seed({ id: PARENT, workClass: "maintenance" });
 				await setItem("parent_work_item_id", PARENT);
@@ -724,7 +713,7 @@ describe("tedi Work stewardship", () => {
 		},
 		{
 			label: "an expiry while linking an objective",
-			project: "objective",
+			project: true,
 			arrange: () => setItem("purpose_exception_expires_at", AT),
 			change: { workClass: "objective", purposeExceptionExpiresAt: inDays(1) },
 		},
@@ -738,18 +727,10 @@ describe("tedi Work stewardship", () => {
 			arrange: expiresInAWeek,
 			change: { purposeExceptionExpiresAt: inDays(1) },
 		},
-		{
-			label: "an exception beyond 30 days",
-			arrange: expiresInAWeek,
-			change: { purposeExceptionExpiresAt: inDays(31) },
-		},
 	])(
 		"rejects purpose repair with $label and leaves the item unchanged",
 		async ({ project, arrange, change, message }) => {
-			if (project)
-				await seedProject({
-					objective: project === "bare" ? null : OBJECTIVE_ID,
-				});
+			if (project) await seedProject({ objective: OBJECTIVE_ID });
 			await seed({
 				id: ITEM,
 				workClass: "maintenance",

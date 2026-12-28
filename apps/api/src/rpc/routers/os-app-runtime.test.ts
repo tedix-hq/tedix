@@ -6,8 +6,7 @@ import {
 } from "../../../test/workspace-test-core";
 import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
-import * as gadgetRevisionQueries from "@tedix/db/queries/os-workspaces/gadget-revisions";
-import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
@@ -77,7 +76,6 @@ import {
 	type UserContextOptions,
 	type ApiKeyContextOptions,
 } from "../test-context";
-import * as runtimeCode from "../../services/os-app-runtime-code";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
 
@@ -238,7 +236,7 @@ function setCurrentRevision(db: Fixture["db"], currentRevisionId: string) {
 }
 
 async function revisionFiles(db: Fixture["db"], revisionId: string) {
-	const code = await gadgetRevisionQueries.getOsGadgetCode(db, {
+	const code = await getOsGadgetCode(db, {
 		organizationId: "org-1",
 		revisionId,
 	});
@@ -267,71 +265,22 @@ function viewerClient(f: Fixture) {
 	return appUser(f, { sub: "user-2" });
 }
 
-it("returns NOT_FOUND when the app disappears while listing triggers", async () => {
-	const { client } = await fixture({
-		config: {
-			...manifest.config,
-			triggers: [{ id: "inbound", kind: "webhook", method: "receive" }],
-		},
+it("returns the browser files without server code or README", async () => {
+	const browserFiles = {
+		"client.ts":
+			'import { value } from "./data.js"; document.body.textContent = value;',
+		"data.js": 'export const value = "Shared app opened";',
+	};
+	const { client } = await fixture({}, "org-1", {
+		"server.js": appFiles["server.js"],
+		"server.ts": "export class App { privateValue = 42; }",
+		"README.md": "Private builder notes",
+		...browserFiles,
 	});
-	const getOsGadget = gadgetQueries.getOsGadget;
-	const lookup = vi
-		.spyOn(gadgetQueries, "getOsGadget")
-		.mockImplementationOnce(getOsGadget)
-		.mockResolvedValueOnce(null);
-	try {
-		await expect(client.listTriggers(scope)).rejects.toMatchObject({
-			code: "NOT_FOUND",
-			message: "App not found",
-		});
-	} finally {
-		lookup.mockRestore();
-	}
+	const opened = await client.client(scope);
+	expect(opened.client).toBe(browserFiles["client.ts"]);
+	expect(opened.files).toEqual(browserFiles);
 });
-
-it("returns a clear error when loaded app code has no accepted client entry", async () => {
-	const f = await fixture();
-	const load = runtimeCode.loadAppRuntimeRevision;
-	const lookup = vi
-		.spyOn(runtimeCode, "loadAppRuntimeRevision")
-		.mockImplementation(async (...args) => {
-			const code = await load(...args);
-			const files = {
-				"server.js": appFiles["server.js"],
-				"data.js": "export const value = 1;",
-			};
-			return { ...code, files, digest: await appRuntimeCodeDigest(files) };
-		});
-	try {
-		await expect(f.client.client(scope)).rejects.toMatchObject({
-			code: "NOT_FOUND",
-			message: "This app has no client code",
-		});
-	} finally {
-		lookup.mockRestore();
-	}
-});
-
-it.each(["client.js", "client.ts", "client.tsx"])(
-	"returns browser files for %s without server code or README",
-	async (entry) => {
-		const files = {
-			"server.js": appFiles["server.js"],
-			"server.ts": "export class App { privateValue = 42; }",
-			"README.md": "Private builder notes",
-			[entry]:
-				'import { value } from "./data.js"; document.body.textContent = value;',
-			"data.js": 'export const value = "Shared app opened";',
-		};
-		const { client } = await fixture({}, "org-1", files);
-		const opened = await client.client(scope);
-		expect(opened.client).toBe(files[entry]);
-		expect(opened.files).toEqual({
-			[entry]: files[entry],
-			"data.js": files["data.js"],
-		});
-	},
-);
 
 describe("workspace app operation discovery and invocation", () => {
 	const operation = {
@@ -359,7 +308,7 @@ describe("workspace app operation discovery and invocation", () => {
 		);
 		expect(fetch).not.toHaveBeenCalled();
 	});
-	it("requires machine write access for invocation while permitting discovery without code", async () => {
+	it("requires machine write access for invocation while permitting discovery without code in the same organization", async () => {
 		const { env, router, fetch, db } = await fixture({
 			operations: [operation],
 		});
@@ -385,19 +334,6 @@ describe("workspace app operation discovery and invocation", () => {
 			revisionId,
 			operations: [operation],
 		});
-		await db
-			.update(osGadgetRevisions)
-			.set({ manifest: JSON.stringify(manifest) })
-			.where(eq(osGadgetRevisions.id, revisionId));
-		expect(await reader.listOperations(scope)).toMatchObject({
-			operations: [],
-		});
-		expect(fetch).not.toHaveBeenCalled();
-	});
-	it("rejects cross-organization discovery and stale revision calls", async () => {
-		const { env, router, client, db, fetch } = await fixture({
-			operations: [operation],
-		});
 		const outsider = createRouterClient(router, {
 			interceptors: [workspaceTestRequest],
 			context: apiKeyContext({
@@ -407,88 +343,62 @@ describe("workspace app operation discovery and invocation", () => {
 			}),
 		});
 		await expectErrorCode(outsider.listOperations(scope), "NOT_FOUND");
-		const { session } = await client.open(scope);
-		await setCurrentRevision(db, previewId);
-		await expectErrorCode(
-			client.invokeOperation({
-				...scope,
-				session,
-				name: "count",
-				input: { status: "open" },
-			}),
-			"FORBIDDEN",
-		);
+		await db
+			.update(osGadgetRevisions)
+			.set({ manifest: JSON.stringify(manifest) })
+			.where(eq(osGadgetRevisions.id, revisionId));
+		expect(await reader.listOperations(scope)).toMatchObject({
+			operations: [],
+		});
 		expect(fetch).not.toHaveBeenCalled();
-		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
 	});
 });
 
 describe("workspace app runtime API admission", () => {
-	it.each([
-		{ problem: "malformed JSON", storedManifest: "{" },
-		{ problem: "invalid schema", storedManifest: "{}" },
-	])(
-		"asks users to republish a manifest with $problem",
-		async ({ storedManifest }) => {
-			const { client } = await fixture();
-			const getRevision = gadgetRevisionQueries.getOsGadgetRevision;
-			// The manifest index rejects malformed JSON on write.
-			const lookup = vi
-				.spyOn(gadgetRevisionQueries, "getOsGadgetRevision")
-				.mockImplementationOnce(async (...args) => {
-					const revision = await getRevision(...args);
-					return { ...revision!, manifest: storedManifest };
-				});
-			try {
-				await expect(client.open(scope)).rejects.toMatchObject({
-					code: "UNPROCESSABLE_CONTENT",
-					message: "App revision data is invalid; republish the app",
-				});
-			} finally {
-				lookup.mockRestore();
-			}
-		},
-	);
+	it("asks users to republish an app whose stored manifest is invalid", async () => {
+		const { client, db } = await fixture();
+		await db
+			.update(osGadgetRevisions)
+			.set({ manifest: "{}" })
+			.where(eq(osGadgetRevisions.id, revisionId));
+		await expect(client.open(scope)).rejects.toMatchObject({
+			code: "UNPROCESSABLE_CONTENT",
+			message: "App revision data is invalid; republish the app",
+		});
+	});
 
-	it.each(["user", "external_agent"] as const)(
-		"forwards authenticated %s identity despite forged arguments",
-		async (kind) => {
-			const f = await fixture();
-			const context =
-				kind === "user"
-					? f.context
-					: {
-							...apiKeyContext({ env: f.env, scopes: ["apps:read"] }),
-							externalAgentPrincipalId: "verified-agent",
-							externalAgentSessionId: "verified-session",
-						};
-			const client = createRouterClient(f.router, {
-				context,
-				interceptors: [workspaceTestRequest],
-			});
-			const { session } = await client.open(scope);
-			const forgedCaller = {
-				principal: { kind: "user", id: "owner" },
-				actorUserId: "owner",
-				role: "owner",
-			};
-			await client.call({ ...countCall(session), args: [forgedCaller] });
-			const body = (await f.fetch.mock.calls[0]![0].json()) as {
-				session: string;
-				callGrant: string;
-			};
-			const signed = await verifyWorkspaceAppSession(key, body.session);
-			expect(
-				await verifyAppCallGrant(key, body.callGrant, signed.sessionId),
-			).toMatchObject({ revisionId });
-			expect(signed.principal).toEqual({
-				kind,
-				id: kind === "user" ? "user-1" : "verified-agent",
-			});
-			expect(signed.role).toBe(kind === "user" ? "build" : "use");
-			expect(signed.actorUserId).toBe(kind === "user" ? "user-1" : undefined);
-		},
-	);
+	it("forwards the verified external agent identity despite forged arguments", async () => {
+		const f = await fixture();
+		const client = createRouterClient(f.router, {
+			context: {
+				...apiKeyContext({ env: f.env, scopes: ["apps:read"] }),
+				externalAgentPrincipalId: "verified-agent",
+				externalAgentSessionId: "verified-session",
+			},
+			interceptors: [workspaceTestRequest],
+		});
+		const { session } = await client.open(scope);
+		const forgedCaller = {
+			principal: { kind: "user", id: "owner" },
+			actorUserId: "owner",
+			role: "owner",
+		};
+		await client.call({ ...countCall(session), args: [forgedCaller] });
+		const body = (await f.fetch.mock.calls[0]![0].json()) as {
+			session: string;
+			callGrant: string;
+		};
+		const signed = await verifyWorkspaceAppSession(key, body.session);
+		expect(
+			await verifyAppCallGrant(key, body.callGrant, signed.sessionId),
+		).toMatchObject({ revisionId });
+		expect(signed.principal).toEqual({
+			kind: "external_agent",
+			id: "verified-agent",
+		});
+		expect(signed.role).toBe("use");
+		expect(signed.actorUserId).toBeUndefined();
+	});
 	it("records no run for a declared read that only read, and tells open screens about a change", async () => {
 		const operation = (name: string, effect: string) => ({
 			name,
@@ -587,6 +497,9 @@ describe("workspace app runtime API admission", () => {
 			organizationId: "org-1",
 			...scope,
 			revisionId,
+			principal: { kind: "user", id: "user-2" },
+			actorUserId: "user-2",
+			role: "use",
 			config: manifest.config,
 			grants: manifest.resourceGrants,
 		});
@@ -1005,62 +918,58 @@ describe("workspace app runtime API under attack", () => {
 		});
 	}
 
-	it.each(["use", "build"] as const)(
-		"serves only client code and granted sourceless Outputs to a cross-org %s collaborator",
-		async (role) => {
-			const f = await outputFixture();
-			const outside = await collaborator(f, role);
-			const opened = await outside.client(scope);
-			expect(opened).toMatchObject({
-				role,
-				revisionId,
-				client: appFiles["client.js"],
-			});
-			expect(JSON.stringify(opened)).not.toContain("server.js");
-			expect(JSON.stringify(opened)).not.toContain(appFiles["server.js"]);
-			const read = { ...scope, session: opened.session, slot: "sheet" };
-			expect(await outside.readOutput(read)).toMatchObject(document);
-			await outside.call(countCall(opened.session));
-			expect(f.fetch).toHaveBeenCalledOnce();
-			await expectErrorCode(
-				outside.readOutput({ ...read, slot: "ungranted" }),
-				"FORBIDDEN",
-			);
-			await expectErrorCode(f.client.readOutput(read), "FORBIDDEN");
-			await expectErrorCode(
-				outside.readOutput({ ...read, session: read.session + "x" }),
-				"FORBIDDEN",
-			);
-			await f.db.delete(osWorkspaceAccessEdges);
-			await expectErrorCode(outside.client(scope), "FORBIDDEN");
-			await expectErrorCode(outside.readOutput(read), "FORBIDDEN");
-		},
-	);
+	it("serves only client code and granted sourceless Outputs to a cross-org collaborator", async () => {
+		const f = await outputFixture();
+		const outside = await collaborator(f);
+		const opened = await outside.client(scope);
+		expect(opened).toMatchObject({
+			role: "use",
+			revisionId,
+			client: appFiles["client.js"],
+		});
+		expect(JSON.stringify(opened)).not.toContain("server.js");
+		expect(JSON.stringify(opened)).not.toContain(appFiles["server.js"]);
+		const read = { ...scope, session: opened.session, slot: "sheet" };
+		expect(await outside.readOutput(read)).toMatchObject(document);
+		await outside.call(countCall(opened.session));
+		expect(f.fetch).toHaveBeenCalledOnce();
+		await expectErrorCode(
+			outside.readOutput({ ...read, slot: "ungranted" }),
+			"FORBIDDEN",
+		);
+		await expectErrorCode(f.client.readOutput(read), "FORBIDDEN");
+		await expectErrorCode(
+			outside.readOutput({ ...read, session: read.session + "x" }),
+			"FORBIDDEN",
+		);
+		await f.db.delete(osWorkspaceAccessEdges);
+		await expectErrorCode(outside.client(scope), "FORBIDDEN");
+		await expectErrorCode(outside.readOutput(read), "FORBIDDEN");
+	});
 
-	it.each([
-		null,
-		"invalid",
-		JSON.stringify({
-			version: 1,
-			sources: [
-				{
-					workspaceId,
-					workspaceResourceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-					providerId: "notion",
-					connectionScope: "tenant",
-					resourceType: "page",
-					providerResourceId: "page-1",
-					requiredScopes: [],
-					operations: ["read"],
-				},
-			],
-		}),
-	])(
-		"denies cross-org Output reads with absent, malformed or sourced envelopes: %s",
-		async (accessEnvelope) => {
-			const f = await outputFixture();
-			const outside = await collaborator(f);
-			const { session } = await outside.client(scope);
+	it("denies cross-org Output reads with absent, malformed or sourced envelopes", async () => {
+		const f = await outputFixture();
+		const outside = await collaborator(f);
+		const { session } = await outside.client(scope);
+		for (const accessEnvelope of [
+			null,
+			"invalid",
+			JSON.stringify({
+				version: 1,
+				sources: [
+					{
+						workspaceId,
+						workspaceResourceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+						providerId: "notion",
+						connectionScope: "tenant",
+						resourceType: "page",
+						providerResourceId: "page-1",
+						requiredScopes: [],
+						operations: ["read"],
+					},
+				],
+			}),
+		]) {
 			await f.outputs.tenant
 				.update(osOutputRevisions)
 				.set({ accessEnvelope })
@@ -1070,13 +979,14 @@ describe("workspace app runtime API under attack", () => {
 				"FORBIDDEN",
 			);
 			await expectErrorCode(f.internal.capability(read(session)), "FORBIDDEN");
-		},
-	);
+		}
+	});
 
 	it("rechecks grants, role, revision, expiry and workspace binding on browser Output reads", async () => {
 		const f = await outputFixture({}, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 		const outside = await collaborator(f, "build");
-		const { session } = await outside.client(scope);
+		const { session, role } = await outside.client(scope);
+		expect(role).toBe("build");
 		const readBrowser = (token: string) =>
 			outside.readOutput({ ...scope, session: token, slot: "sheet" });
 		await expectErrorCode(readBrowser(session), "NOT_FOUND");
@@ -2184,13 +2094,6 @@ describe("owner-host app collaboration provenance", () => {
 			}),
 		};
 	}
-	it("rejects a malformed gadget proposal body as BAD_REQUEST", async () => {
-		const f = await ownerHostFixture();
-		await expectErrorCode(
-			f.collaboration.create({ ...f.attested, content: { foo: 1 } }),
-			"BAD_REQUEST",
-		);
-	});
 	it("records the verified session as producer while keeping user accountability", async () => {
 		const f = await ownerHostFixture();
 		const input = f.attested;

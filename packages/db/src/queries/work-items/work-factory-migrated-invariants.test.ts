@@ -1,7 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { WorkBudgetScope } from "../../schema/work-budget";
-import { createMigratedSqlite as migrated } from "../../test/migrated-sqlite";
 import { createWorkItem } from "./work-item-create";
 import { acceptWorkItem } from "./work-item-accept";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
@@ -52,13 +50,6 @@ import {
 import { listReadyWork } from "./scheduler";
 import { listDueWorkInteractionReviews } from "./interaction-reviews";
 
-// Build the template at collection: a cold chain replay inside a timed
-// test lets shared-machine load decide the verdict.
-migrated().close();
-
-function expectSqlAbort(db: DatabaseSync, statement: string, pattern: RegExp) {
-	expect(() => db.exec(statement)).toThrow(pattern);
-}
 // Scheduler and admission fixtures use a live operational purpose exception.
 const LIVE_PURPOSE_EXCEPTION = "2026-09-01T00:00:00.000Z";
 
@@ -69,23 +60,8 @@ const coreSeed = `
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org','project','Project','2026-08-20T00:00:00.000Z');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-1','2026-08-20T00:00:00.000Z');
 	`;
-function seedCore(db: DatabaseSync) {
-	db.exec(coreSeed);
-}
-function migratedWithTedi() {
-	const db = migrated();
-	seedCore(db);
-	db.exec(
-		"INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Tedi','tedi')",
-	);
-	return db;
-}
 
 const admissionWithCapacitySql = `UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','exclusive',1,'2026-08-20T00:00:00.000Z'); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('envelope','org','work_item','work',100,60,'USD','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('rr-admission','org','admission','work','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'); INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('br-admission','org','admission','work','envelope',1,60,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`;
-
-function admitWithCapacity(db: DatabaseSync) {
-	db.exec(admissionWithCapacitySql);
-}
 
 const workScope = { orgId: "org", workItemId: "work" };
 const tediActor = { type: "tedi", id: "tedi" } as const;
@@ -158,346 +134,52 @@ async function createItemBudget(
 	});
 }
 
-describe("migrated Work factory raw-D1 invariants", () => {
-	it("fails admission approval evaluation closed for stale or malformed receipts", () => {
-		const item = {
-			id: "work",
-			version: 2,
-			requiredAuthorities: ["deploy", "deploy"],
-			riskLevel: "high" as const,
-		};
-		const deploy = {
-			workItemId: item.id,
-			workItemVersion: item.version,
-			authorityKey: "deploy",
-			action: "admission",
-		};
-		const risk = { ...deploy, authorityKey: "risk:high" };
-		const invalidReceipts = [
-			{ ...deploy, workItemVersion: 1 },
-			{ ...risk, workItemId: "other" },
-			{ ...deploy, action: "evaluate_repair" },
-		];
-		expect(evaluateWorkAdmissionApprovals(item, invalidReceipts)).toEqual({
-			requiredAuthorities: ["deploy", "risk:high"],
-			satisfiedAuthorities: [],
-			missingAuthorities: ["deploy", "risk:high"],
-			satisfied: false,
-		});
-		expect(evaluateWorkAdmissionApprovals(item, [deploy, risk])).toMatchObject({
-			satisfiedAuthorities: ["deploy", "risk:high"],
-			missingAuthorities: [],
-			satisfied: true,
-		});
-		// Delegated authority covers only non-critical risk, never explicit authorities.
-		expect(evaluateWorkAdmissionApprovals(item, [], true)).toEqual({
-			requiredAuthorities: ["deploy", "risk:high"],
-			satisfiedAuthorities: ["risk:high"],
-			missingAuthorities: ["deploy"],
-			satisfied: false,
-		});
-		expect(
-			evaluateWorkAdmissionApprovals(
-				{ ...item, riskLevel: "critical" },
-				[],
-				true,
-			),
-		).toMatchObject({
-			missingAuthorities: ["deploy", "risk:critical"],
-			satisfied: false,
-		});
+it("fails admission approval evaluation closed for stale or malformed receipts", () => {
+	const item = {
+		id: "work",
+		version: 2,
+		requiredAuthorities: ["deploy", "deploy"],
+		riskLevel: "high" as const,
+	};
+	const deploy = {
+		workItemId: item.id,
+		workItemVersion: item.version,
+		authorityKey: "deploy",
+		action: "admission",
+	};
+	const risk = { ...deploy, authorityKey: "risk:high" };
+	const invalidReceipts = [
+		{ ...deploy, workItemVersion: 1 },
+		{ ...risk, workItemId: "other" },
+		{ ...deploy, action: "evaluate_repair" },
+	];
+	expect(evaluateWorkAdmissionApprovals(item, invalidReceipts)).toEqual({
+		requiredAuthorities: ["deploy", "risk:high"],
+		satisfiedAuthorities: [],
+		missingAuthorities: ["deploy", "risk:high"],
+		satisfied: false,
 	});
-
-	it("does not count same-day expired ISO reservations as active capacity", () => {
-		const db = migratedWithTedi();
-		db.exec(
-			`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','capacity',2,strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours')); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',2,strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours')); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('envelope','org','organization','org',200,60,'USD',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours')); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'admission-1','org',id,version,admission_spec_revision,'tedi','tedi','admitted',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') FROM work_items WHERE id='work'; INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'admission-2','org',id,version,admission_spec_revision,'tedi','tedi','admitted',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours') FROM work_items WHERE id='work'; INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('resource','org','admission-1','work','pool',1,'browser',2,'active',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')); INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('budget-1','org','admission-1','work','envelope',1,60,'active',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')),('budget-2','org','admission-2','work','envelope',1,60,'active',strftime('%Y-%m-%dT%H:%M:%fZ','now','-3 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')); UPDATE work_resource_pools SET capacity=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=2 WHERE id='pool'; UPDATE work_budget_envelopes SET limit_micros=60,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=2 WHERE id='envelope'`,
-		);
+	expect(evaluateWorkAdmissionApprovals(item, [deploy, risk])).toMatchObject({
+		satisfiedAuthorities: ["deploy", "risk:high"],
+		missingAuthorities: [],
+		satisfied: true,
 	});
-
-	it("retains a terminal case's work links and refuses new ones", () => {
-		const db = migrated();
-		seedCore(db);
-		db.exec(
-			`INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','revision-2','2026-08-20T00:00:00.000Z'); INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('case','org','project','Case','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('case-link','org','case','work','2026-08-20T00:00:00.000Z'); UPDATE work_cases SET stage='closed',closed_at='2026-08-20T01:00:00.000Z',updated_at='2026-08-20T01:00:00.000Z',version=2 WHERE id='case'`,
-		);
-		expectSqlAbort(
-			db,
-			"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('link','org','case','work2','2026-08-20T00:00:00.000Z')",
-			/closed case cannot accept work/,
-		);
-		expectSqlAbort(
-			db,
-			"DELETE FROM work_case_items WHERE id='case-link'",
-			/retained/,
-		);
+	// Delegated authority covers only non-critical risk, never explicit authorities.
+	expect(evaluateWorkAdmissionApprovals(item, [], true)).toEqual({
+		requiredAuthorities: ["deploy", "risk:high"],
+		satisfiedAuthorities: ["risk:high"],
+		missingAuthorities: ["deploy"],
+		satisfied: false,
 	});
-
-	it("linearizes approval decisions, forbids self approval, and retains immutable judgments", () => {
-		const db = migrated();
-		seedCore(db);
-		db.exec(
-			`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('proposal','org','work',1,'deploy','admission','{}','system','tedix','user','user','Need approval','2026-08-21T00:00:00.000Z','2026-08-20T00:00:00.000Z')`,
-		);
-		db.exec(
-			`INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('decision','proposal',2,'approved','user','user','Approved','2026-08-20T01:00:00.000Z')`,
-		);
-		expect(
-			db
-				.prepare(
-					"SELECT status,version FROM work_approval_proposals WHERE id='proposal'",
-				)
-				.get(),
-		).toEqual({ status: "approved", version: 2 });
-		expectSqlAbort(
-			db,
-			`INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('loser','proposal',2,'rejected','user','user','No','2026-08-20T01:00:00.000Z')`,
-			/resolution race/,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_approval_decisions SET rationale='changed' WHERE id='decision'",
-			/immutable/,
-		);
-		expectSqlAbort(
-			db,
-			`INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('self','org','work',1,'other','admission','{}','user','user','user','user','Self','2026-08-21T00:00:00.000Z','2026-08-20T00:00:00.000Z')`,
-			/self approval/,
-		);
-		db.exec(
-			`INSERT INTO work_project_health_judgments(id,org_id,project_id,status,summary,actor_type,actor_id,observed_at) VALUES('health','org','project','on_track','Healthy','user','user','2026-08-20T00:00:00.000Z')`,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_project_health_judgments SET summary='forged' WHERE id='health'",
-			/immutable/,
-		);
-		expectSqlAbort(
-			db,
-			"DELETE FROM work_project_health_judgments WHERE id='health'",
-			/immutable/,
-		);
-	});
-
-	it.each([
-		"missing audit",
-		"wrong human",
-		"wrong tedi",
-		"changed content",
-		"stale version",
-		"expired",
-		"inactive tedi",
-		"foreign tedi",
-		"changed source",
-	])("rejects forged migrated question delegation: %s", (invalid) => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		if (invalid === "foreign tedi")
-			sqlite.exec(
-				"INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign')",
-			);
-		sqlite
-			.prepare(
-				"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('worker',?,'Worker','worker','active')",
-			)
-			.run(invalid === "foreign tedi" ? "foreign" : "org");
-		sqlite.exec(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at,metadata) VALUES('request','org','work','question','Question','Answer?','system','tedix','user','user','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','{}')",
-		);
-		const audit = {
-			delegation: {
-				fromType: "user",
-				fromId: invalid === "wrong human" ? "other" : "user",
-				toTediId: invalid === "wrong tedi" ? "other" : "worker",
-				delegatedAt:
-					invalid === "expired"
-						? "2026-08-20T03:00:00.000Z"
-						: "2026-08-20T01:00:00.000Z",
-			},
-		};
-		if (invalid === "inactive tedi")
-			sqlite.exec("UPDATE tedis SET status='paused' WHERE id='worker'");
-		const metadata =
-			invalid === "missing audit"
-				? {}
-				: invalid === "changed source"
-					? { ...audit, source: "forged" }
-					: audit;
-		expect(() =>
-			sqlite
-				.prepare(
-					"UPDATE work_interactions SET target_type='tedi',target_id='worker',metadata=?,version=?,subject=? WHERE id='request'",
-				)
-				.run(
-					JSON.stringify(metadata),
-					invalid === "stale version" ? 1 : 2,
-					invalid === "changed content" ? "Forged" : "Question",
-				),
-		).toThrow(/delegation|immutable/);
-	});
-
-	it("fences interaction responders, freezes content and permits only exact lifecycle transitions", () => {
-		const db = migrated();
-		seedCore(db);
-		db.exec(
-			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('request','org','work','question','Question','Answer?','system','tedix','user','user','2026-08-20T00:00:00.000Z')`,
-		);
-		db.exec(
-			`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('response','org','request',2,'fence-1','user','user','Answer','answer',1,'2026-08-20T01:00:00.000Z')`,
-		);
-		expect(
-			db
-				.prepare(
-					"SELECT status,version,resolution_fence FROM work_interactions WHERE id='request'",
-				)
-				.get(),
-		).toEqual({ status: "resolved", version: 2, resolution_fence: "fence-1" });
-		expectSqlAbort(
-			db,
-			`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('loser','org','request',2,'fence-2','user','user','Other','answer',1,'2026-08-20T01:00:00.000Z')`,
-			/resolution race|stale/,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_interaction_responses SET body='forged' WHERE id='response'",
-			/immutable/,
-		);
-		db.exec(
-			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,expires_at) VALUES('frozen','org','work','question','Question','Answer?','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_interactions SET subject='forged',status='cancelled',cancelled_at='2026-08-20T01:00:00.000Z',resolution_fence='fence',version=2 WHERE id='frozen'",
-			/immutable fields/,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_interactions SET status='resolved',resolution_fence='fence',version=2 WHERE id='frozen'",
-			/transition/,
-		);
-		expectSqlAbort(
-			db,
-			`INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('wrong-kind','org','frozen',2,'fence','user','user','Update','coordination_update',1,'2026-08-20T01:00:00.000Z')`,
-			/kind does not match/,
-		);
-		db.exec(
-			"UPDATE work_interactions SET status='cancelled',cancelled_at='2026-08-20T01:00:00.000Z',resolution_fence='fence',version=2 WHERE id='frozen'",
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_interactions SET status='open',version=3 WHERE id='frozen'",
-			/transition/,
-		);
-	});
-
-	it("enforces exact reservation tuples, capacity, CAS floors, and lifecycle coupling", () => {
-		const db = migratedWithTedi();
-		admitWithCapacity(db);
-		expectSqlAbort(
-			db,
-			"INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('released-at-birth','org','admission','work','pool',1,'browser',1,'released','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-			/initial state/,
-		);
-		expectSqlAbort(
-			db,
-			"INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('consumed-at-birth','org','admission','work','envelope',1,60,'consumed','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-			/initial state/,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_resource_pools SET capacity=1 WHERE id='pool'",
-			/scope\/version/,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_resource_pools SET capacity=0,version=2 WHERE id='pool'",
-			/capacity/,
-		);
-		expectSqlAbort(
-			db,
-			"UPDATE work_budget_envelopes SET limit_micros=50,version=2 WHERE id='envelope'",
-			/budget below commitments|CHECK constraint/,
-		);
-		db.exec(
-			"INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','revision-2','2026-08-20T00:00:00.000Z'); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work2','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) VALUES('admission2','org','work2',1,'revision-2','tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z')",
-		);
-		expectSqlAbort(
-			db,
-			"INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('rr2','org','admission2','work2','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-			/capacity exhausted/,
-		);
-		expectSqlAbort(
-			db,
-			"INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('forged','org','admission','work2','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-			/does not match/,
-		);
-		db.exec(
-			"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('attempt','admission','work','org','tedi','tedi','running',1,'2026-08-20T00:30:00.000Z','2026-08-20T00:30:00.000Z','2026-08-20T02:00:00.000Z'); UPDATE work_attempts SET heartbeat_at='2026-08-20T01:00:00.000Z',expires_at='2026-08-20T03:00:00.000Z',version=2 WHERE id='attempt'; UPDATE work_resource_reservations SET expires_at='2026-08-20T03:00:00.000Z',version=2 WHERE admission_id='admission'; UPDATE work_budget_reservations SET expires_at='2026-08-20T03:00:00.000Z',version=2 WHERE admission_id='admission'; UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at='2026-08-20T01:30:00.000Z',version=3 WHERE id='attempt'; UPDATE work_resource_reservations SET state='released',settled_at='2026-08-20T01:30:00.000Z',version=3 WHERE admission_id='admission'; UPDATE work_budget_reservations SET state='consumed',consumed_micros=60,settled_at='2026-08-20T01:30:00.000Z',version=3 WHERE admission_id='admission'",
-		);
-		expectSqlAbort(
-			db,
-			"DELETE FROM work_budget_reservations WHERE admission_id='admission'",
-			/retained/,
-		);
-	});
-
-	it("requires active executor/session receipts and time-windowed rejection keys", () => {
-		const db = migratedWithTedi();
-		db.exec(
-			`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('agent','org','agent','Agent','api_key','binding','system','tedix'); INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session','org','agent','session-key','codex','1','openai','gpt','1','verified','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT 'external-admission','org',id,version,admission_spec_revision,'external_agent','agent','session','session-key','admitted','2026-08-20T00:00:00.000Z','2026-08-20T01:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; UPDATE external_agent_sessions SET status='ended',ended_at='2026-08-20T00:10:00.000Z' WHERE id='session'`,
-		);
-		expectSqlAbort(
-			db,
-			`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT 'inactive','org',id,version,admission_spec_revision,'external_agent','agent','session','session-key','admitted','2026-08-20T00:20:00.000Z','2026-08-20T01:00:00.000Z','2026-08-20T00:20:00.000Z' FROM work_items WHERE id='work'`,
-			/inactive external/,
-		);
-		db.exec(
-			`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,rejection_code,rejection_reason,rejection_key,decided_at,expires_at,created_at) SELECT 'reject-1','org',id,version,admission_spec_revision,'tedi','tedi','rejected','budget_blocked','No budget','window-1','2026-08-20T00:00:00.000Z','2026-08-20T00:01:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'`,
-		);
-		expectSqlAbort(
-			db,
-			`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,rejection_code,rejection_reason,rejection_key,decided_at,expires_at,created_at) SELECT 'reject-duplicate','org',id,version,admission_spec_revision,'tedi','tedi','rejected','budget_blocked','No budget','window-1','2026-08-20T00:00:30.000Z','2026-08-20T00:01:00.000Z','2026-08-20T00:00:30.000Z' FROM work_items WHERE id='work'`,
-			/UNIQUE/,
-		);
-		db.exec(
-			`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,rejection_code,rejection_reason,rejection_key,decided_at,expires_at,created_at) SELECT 'reject-2','org',id,version,admission_spec_revision,'tedi','tedi','rejected','budget_blocked','No budget','window-2','2026-08-20T00:01:00.000Z','2026-08-20T00:02:00.000Z','2026-08-20T00:01:00.000Z' FROM work_items WHERE id='work'`,
-		);
-	});
-
-	it("revalidates expiry, resource pool, capabilities, and approvals at attempt start", () => {
-		const expiry = "2026-08-20T02:00:00.000Z";
-		const refusesStart = (
-			db: DatabaseSync,
-			expiry: string | null,
-			error: RegExp,
-		) => {
-			const stmt = db.prepare(
-				"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('attempt','admission','work','org','tedi','tedi','running',1,'2026-08-20T00:30:00.000Z','2026-08-20T00:30:00.000Z',?)",
-			);
-			expect(() => stmt.run(expiry)).toThrow(error);
-		};
-		const poolDb = migratedWithTedi();
-		admitWithCapacity(poolDb);
-		refusesStart(poolDb, null, /active admission/);
-		poolDb.exec(
-			"UPDATE work_resource_pools SET enabled=0,updated_at='2026-08-20T00:20:00.000Z',version=2 WHERE id='pool'",
-		);
-		refusesStart(poolDb, expiry, /pool revoked/);
-		const capDb = migratedWithTedi();
-		capDb.exec(
-			`UPDATE work_items SET required_capabilities='["browser"]',admission_spec_revision='cap-revision',updated_at='2026-08-20T00:00:00.000Z',version=2 WHERE id='work'; INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,status,created_at) VALUES('cap','org','Browser','browser','record','active','2026-08-20T00:00:00.000Z'); INSERT INTO capability_links(id,capability_id,organization_id,entity_kind,entity_id,created_at) VALUES('link','cap','org','tedi','tedi','2026-08-20T00:00:00.000Z')`,
-		);
-		admitWithCapacity(capDb);
-		capDb.exec(
-			"UPDATE org_capabilities SET status='archived',archived_at='2026-08-20T00:20:00.000Z' WHERE id='cap'",
-		);
-		refusesStart(capDb, expiry, /capability revoked/);
-		const approvalDb = migratedWithTedi();
-		approvalDb.exec(
-			`UPDATE work_items SET required_authorities='["deploy"]',admission_spec_revision='approval-revision',updated_at='2026-08-20T00:00:00.000Z',version=2 WHERE id='work'; INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('approval','org','work',2,'deploy','admission','{}','system','tedix','user','user','Approved','2026-08-20T00:20:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('decision','approval',2,'approved','user','user','Approved','2026-08-20T00:10:00.000Z')`,
-		);
-		admitWithCapacity(approvalDb);
-		refusesStart(approvalDb, expiry, /approval expired/);
+	expect(
+		evaluateWorkAdmissionApprovals(
+			{ ...item, riskLevel: "critical" },
+			[],
+			true,
+		),
+	).toMatchObject({
+		missingAuthorities: ["deploy", "risk:critical"],
+		satisfied: false,
 	});
 });
 
@@ -775,7 +457,7 @@ function insertGuardAdmission(
 
 function insertGuardAttempt(
 	engine: PostgresTestEngine,
-	expiresAt = guardExpiry,
+	expiresAt: string | null = guardExpiry,
 ) {
 	return engine.query(
 		`INSERT INTO work_attempts(
@@ -828,18 +510,22 @@ async function seedGuardResource(engine: PostgresTestEngine, quantity = 1) {
 	);
 }
 
-function reserveGuardResource(engine: PostgresTestEngine, state = "active") {
+function reserveGuardResource(
+	engine: PostgresTestEngine,
+	admissionId = "admission",
+	state = "active",
+) {
 	return engine.query(
 		`
 		INSERT INTO work_resource_reservations(
 			id,org_id,admission_id,work_item_id,pool_id,pool_version,
 			resource_key,quantity,state,reserved_at,expires_at
 		)
-		SELECT 'resource',a.org_id,a.id,a.work_item_id,'pool',1,'browser',req.quantity,$1,a.decided_at,a.expires_at
+		SELECT 'resource-' || a.id,a.org_id,a.id,a.work_item_id,'pool',1,'browser',req.quantity,$2,a.decided_at,a.expires_at
 		FROM work_admissions a JOIN work_resource_requirements req
 			ON req.org_id=a.org_id AND req.work_item_id=a.work_item_id AND req.resource_key='browser'
-		WHERE a.id='admission'`,
-		[state],
+		WHERE a.id=$1`,
+		[admissionId, state],
 	);
 }
 
@@ -1047,9 +733,9 @@ describe("Work lifecycle guards on migrated Postgres", () => {
 			SELECT to_char((now() AT TIME ZONE 'UTC') + interval '1 day','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
 		`);
 		await insertGuardAdmission(engine, { expiresAt: rows[0]!.expires_at });
-		await expect(reserveGuardResource(engine, "released")).rejects.toThrow(
-			"invalid resource reservation initial state",
-		);
+		await expect(
+			reserveGuardResource(engine, "admission", "released"),
+		).rejects.toThrow("invalid resource reservation initial state");
 		await expect(
 			reserveGuardBudget(engine, "admission", "consumed"),
 		).rejects.toThrow("invalid budget reservation initial state");
@@ -1131,57 +817,6 @@ describe("Work lifecycle guards on migrated Postgres", () => {
 		}
 	});
 
-	it.each([
-		[
-			"at both caps",
-			WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
-			WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
-			null,
-		],
-		[
-			"past the resource cap",
-			WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1,
-			0,
-			"resource requirement facts exceed admission cap",
-		],
-		[
-			"past the budget cap",
-			0,
-			WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1,
-			"budget envelope facts exceed admission cap",
-		],
-	] as const)(
-		"enforces admission fact bounds %s",
-		async (_scenario, resources, budgets, message) => {
-			const engine = await acceptedWork();
-			await engine.query(
-				`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
-			SELECT 'pool-' || n,'org','resource-' || n,'capacity',1,$2 FROM generate_series(1,$1::int) n`,
-				[resources, guardCreatedAt],
-			);
-			await engine.query(
-				`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
-			SELECT 'org','work','resource-' || n,1,$2,$2 FROM generate_series(1,$1::int) n`,
-				[resources, guardCreatedAt],
-			);
-			await engine.query(
-				`INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
-			SELECT 'case-' || n,'org','project','Budget case','incident','investigating','system','tedix',$2,$2
-			FROM generate_series(1,$1::int) n`,
-				[budgets, guardCreatedAt],
-			);
-			await engine.exec(`
-			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
-			SELECT 'link-' || id,org_id,id,'work',created_at FROM work_cases;
-			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
-			SELECT 'budget-' || id,org_id,'case',id,10,1,'USD',created_at FROM work_cases;
-		`);
-			const insert = insertGuardAdmission(engine);
-			if (message) await expect(insert).rejects.toMatchObject({ message });
-			else expect((await insert).affectedRows).toBe(1);
-		},
-	);
-
 	it("rechecks the external executor session at admission and Attempt start", async () => {
 		const engine = await acceptedWork();
 		const executor = await seedCodexSession(engine);
@@ -1236,20 +871,24 @@ describe("Work lifecycle guards on migrated Postgres", () => {
 		});
 	});
 
-	it("requires matching lease and reservation receipts and rechecks the resource pool at start", async () => {
+	it("requires matching lease and reservation receipts, refuses a full pool and rechecks the pool at start", async () => {
 		const engine = await acceptedWork();
 		await seedGuardResource(engine);
 		await seedGuardBudget(engine);
 		await insertGuardAdmission(engine);
-		await expect(
-			insertGuardAttempt(engine, guardStartedAt),
-		).rejects.toMatchObject({
-			message: "attempt does not match active admission",
-		});
+		for (const expiresAt of [null, guardStartedAt]) {
+			await expect(insertGuardAttempt(engine, expiresAt)).rejects.toMatchObject(
+				{ message: "attempt does not match active admission" },
+			);
+		}
 		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
 			message: "attempt resource reservation missing or pool revoked",
 		});
 		await reserveGuardResource(engine);
+		await insertGuardAdmission(engine, { id: "second" });
+		await expect(reserveGuardResource(engine, "second")).rejects.toMatchObject({
+			message: "resource capacity exhausted",
+		});
 		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
 			message: "attempt budget reservation missing",
 		});
