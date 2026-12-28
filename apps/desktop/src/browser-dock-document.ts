@@ -180,5 +180,16 @@ export function readBrowserChat() {
 	const chats = document.querySelectorAll("[data-tedix-person-browser-chat]");
 	if (chats.length !== 1) return null;
 	const chat = chats[0]!;
-	return chat.getAttribute("data-tedix-person-browser-chat")!.slice(0, 2000);
+	const named = chat
+		.getAttribute("data-tedix-person-browser-chat")!
+		.slice(0, 2000);
+	const workspaceId = chat.getAttribute(
+		"data-tedix-person-browser-chat-workspace",
+	);
+	if (!workspaceId || named === "none") return named;
+	try {
+		return JSON.stringify({ ...JSON.parse(named), workspaceId });
+	} catch {
+		return named;
+	}
 }

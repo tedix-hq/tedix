@@ -187,14 +187,19 @@ export function PersonBrowserChat(chat: {
 		enabled: open,
 		staleTime: 60_000,
 	});
-	return read.data !== undefined && open ? (
+	if (read.data === undefined || !open) return null;
+	// Tedix Desktop up to 0.1.142 offers no sharing when the chat has a detail it
+	// does not know, so the workspace is named beside it.
+	const { workspaceId, ...known } = read.data ?? {};
+	return (
 		<span
 			hidden
 			data-tedix-person-browser-chat={
-				read.data ? JSON.stringify(read.data) : "none"
+				read.data ? JSON.stringify(known) : "none"
 			}
+			data-tedix-person-browser-chat-workspace={workspaceId}
 		/>
-	) : null;
+	);
 }
 
 /**
