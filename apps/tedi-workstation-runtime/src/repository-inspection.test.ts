@@ -159,16 +159,47 @@ describe("repository inspection", () => {
 		}
 	});
 
-	it("rejects a failed native helper without an envelope", async () => {
-		const execute = vi.fn(async () => processWith("", 1));
+	it.each([
+		["empty output", "", 1],
+		["null output", "null", 0],
+		["malformed JSON", '{"dataBase64":"private-contents', 0],
+	])("names the operation and exit code for %s", async (_, stdout, code) => {
 		await expect(
-			inspectRepositoryNative(execute, {
-				operation: "read",
+			inspectRepositoryNative(
+				async () => processOutput(stdout, "private-stderr", code),
+				{
+					operation: "read",
+					repositoryPath: "owner/repo",
+					baselineSha: BASELINE,
+					path: "secret",
+				},
+			),
+		).rejects.toThrow(
+			new RegExp(
+				`^Repository inspection read failed with exit code ${code}(: invalid output envelope)?$`,
+			),
+		);
+	});
+
+	it("returns parsed hunks for a valid diff", async () => {
+		const result = await inspectRepositoryNative(
+			async () =>
+				processWith({
+					dataBase64: btoa("@@ -1 +1 @@\n-before\n+after\n"),
+					truncationReasons: [],
+					binary: false,
+				}),
+			{
+				operation: "diff",
 				repositoryPath: "owner/repo",
 				baselineSha: BASELINE,
-				path: "secret",
-			}),
-		).rejects.toThrow("failed");
+				path: "tracked.txt",
+			},
+		);
+		expect(result.hunks?.[0]?.lines.map((line) => line.content)).toEqual([
+			"before",
+			"after",
+		]);
 	});
 
 	it("rejects truncated native output", async () => {

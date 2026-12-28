@@ -436,19 +436,27 @@ export async function inspectRepositoryNative(
 	if (output.truncated)
 		throw new Error("Repository inspection logs were truncated");
 	const { exitCode, stdout } = output;
-	if (exitCode !== 0 && stdout.trim() === "") {
-		throw new Error("Repository inspection failed");
-	}
-	let parsed: (RepositoryInspectionResult & { error?: string }) | undefined;
+	// Messages carry only the operation, exit code and the helper's fixed reason.
+	const failure = `Repository inspection ${request.operation} failed with exit code ${exitCode}`;
+	let envelope: unknown;
 	try {
-		parsed = JSON.parse(stdout) as RepositoryInspectionResult & {
-			error?: string;
-		};
+		envelope = JSON.parse(stdout);
 	} catch {
-		throw new Error("Repository inspection returned an invalid envelope");
+		envelope = undefined;
 	}
-	if (exitCode !== 0 || parsed.error) {
-		throw new Error(parsed.error ?? "Repository inspection failed");
+	const parsed =
+		typeof envelope === "object" && envelope !== null
+			? (envelope as RepositoryInspectionResult & { error?: unknown })
+			: undefined;
+	if (typeof parsed?.error === "string") {
+		throw new Error(`${failure}: ${parsed.error}`);
+	}
+	if (exitCode !== 0) throw new Error(failure);
+	if (
+		typeof parsed?.dataBase64 !== "string" ||
+		!Array.isArray(parsed.truncationReasons)
+	) {
+		throw new Error(`${failure}: invalid output envelope`);
 	}
 	if (request.operation === "diff" && !parsed.binary) {
 		let raw: string;
