@@ -2255,6 +2255,16 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		endpointScope: true,
 		approvedMachineScopes: ["apps:write"],
 	},
+	"osWorkspaces/schedules/listChat": {
+		tool: "list_workspace_chat_schedules",
+		scope: "mcp:apps.read",
+	},
+	"osWorkspaces/schedules/updateChat": {
+		tool: "update_workspace_chat_schedule",
+		scope: "mcp:apps.write",
+		endpointScope: true,
+		approvedMachineScopes: [],
+	},
 	"osWorkspaces/schedules/cancelChat": {
 		tool: "cancel_workspace_chat_schedule",
 		renameFrom: "schedules_cancel_chat",

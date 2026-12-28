@@ -37,9 +37,9 @@ const WIDTH_KEY = "tedix-chat-rail-width";
 const DOCK_KEY = "tedix-chat-browser-docked";
 const OPEN_KEY = "tedix-chat-rail-open";
 const DEFAULT_WIDTH = 480;
-const MIN_WIDTH = 320;
+export const MIN_WIDTH = 320;
 /** Below this a chat beside the panel is too narrow to read. */
-const CHAT_MIN_WIDTH = 280;
+export const CHAT_MIN_WIDTH = 280;
 /** The most of the window the panel may take beside the chat. */
 const MAX_WIDTH_SHARE = 0.6;
 
@@ -173,12 +173,16 @@ export function useChatRail({
 	const shownWidth = Math.min(width, maxWidth);
 	const drag = useRef<{ id: number; x: number; width: number } | null>(null);
 	const sideShown = sideChat?.active;
-	// A side chat that opens, or a docked browser that starts, comes forward.
+	// A side chat the person asks for comes forward, as does a docked browser
+	// that starts. A saved one only has its tab ready.
+	const sideRequest = sideChat?.request ?? 0;
+	const seenRequest = useRef(0);
 	useEffect(() => {
 		if (!sideShown) return;
-		setOpen(true);
+		if (sideRequest !== seenRequest.current) setOpen(true);
+		seenRequest.current = sideRequest;
 		setActive("side");
-	}, [sideShown, sideChat?.request]);
+	}, [sideShown, sideRequest]);
 	useEffect(() => {
 		if (!browserDocked || !browserLive) return;
 		// A panel the person closed on a tedi's tab leaves it floating.

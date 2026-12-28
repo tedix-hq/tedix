@@ -9,6 +9,9 @@ import {
 	CreateOsTediScheduleInputSchema,
 	OsTediScheduleResultSchema,
 	UpdateOsTediScheduleInputSchema,
+	ListOsChatSchedulesInputSchema,
+	OsChatScheduleSchema,
+	UpdateOsChatScheduleInputSchema,
 	LinkWorkspaceFactorySkillsInputSchema,
 	LinkWorkspaceFactorySkillsResultSchema,
 	LinkWorkspaceSkillInputSchema,
@@ -84,6 +87,33 @@ export const schedulesContract = oc.router({
 		})
 		.input(UpdateOsTediScheduleInputSchema)
 		.output(OsTediScheduleResultSchema),
+	listChat: oc
+		.route({
+			method: "GET",
+			path: "/schedules/workspaces/{workspaceId}",
+			summary: "List your reminders and repeating tasks in one workspace chat",
+			description:
+				"Returns only the schedules the signed-in person has in this chat, including those a tedi set for them.",
+			mcp: { tool: "list_workspace_chat_schedules", scope: "mcp:apps.read" },
+		})
+		.input(ListOsChatSchedulesInputSchema)
+		.output(z.strictObject({ items: z.array(OsChatScheduleSchema) })),
+	updateChat: oc
+		.route({
+			method: "PATCH",
+			path: "/schedules/workspaces/{workspaceId}/{id}",
+			summary: "Edit, pause, resume or run your scheduled workspace task",
+			description:
+				"Requires the signed-in person who owns the reminder or task. A new interval counts from now. Runs missed while paused are skipped.",
+			mcp: {
+				tool: "update_workspace_chat_schedule",
+				scope: "mcp:apps.write",
+				endpointScope: true,
+				approvedMachineScopes: [],
+			},
+		})
+		.input(UpdateOsChatScheduleInputSchema)
+		.output(z.strictObject({ updated: z.boolean() })),
 	cancelChat: oc
 		.route({
 			method: "DELETE",

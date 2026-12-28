@@ -1,3 +1,4 @@
+import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	ConversationAddress,
 	ConversationMetadata,
@@ -29,6 +30,20 @@ export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
 		return this.svc.chatSchedules.cancelPersonSchedule(scope, userId, id);
+	}
+
+	changePersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+		change: OsChatScheduleChange,
+	) {
+		return this.svc.chatSchedules.changePersonSchedule(
+			scope,
+			userId,
+			id,
+			change,
+		);
 	}
 
 	recordPersonChats(

@@ -1,4 +1,7 @@
-import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	OsChatScheduleChange,
+	OsScheduleRow,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type {
 	ChangeRecord,
 	MemoryRevision,
@@ -205,13 +208,21 @@ export interface WorkspaceRpc
 	): Promise<
 		Array<{
 			id: string;
+			conversationId: string;
 			kind: "reminder" | "task";
 			text: string;
+			repeatMinutes: number | null;
 			nextRunAt: string;
 			paused: boolean;
 			lastResult?: OsScheduleRow["lastResult"];
 		}>
 	>;
+	changePersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+		change: OsChatScheduleChange,
+	): Promise<{ updated: boolean }>;
 	cancelPersonSchedule(
 		scope: WorkspaceScope,
 		userId: string,

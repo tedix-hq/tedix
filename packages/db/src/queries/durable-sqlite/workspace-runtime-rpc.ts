@@ -22,7 +22,10 @@ import type {
 	OsWorkspaceChangeRecordsExport,
 	OsWorkspaceChangeRecordsQuery,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
-import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	OsChatScheduleChange,
+	OsScheduleRow,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { WorkspaceRecoveryDrillResult } from "@tedix/api-contract/schemas/os-workspaces";
 import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
@@ -158,12 +161,21 @@ interface WorkspaceChatRuntime {
 	): Promise<
 		Array<{
 			id: string;
+			conversationId: string;
+			kind: "reminder" | "task";
 			text: string;
+			repeatMinutes: number | null;
 			nextRunAt: string;
 			paused: boolean;
 			lastResult?: OsScheduleRow["lastResult"];
 		}>
 	>;
+	changePersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+		change: OsChatScheduleChange,
+	): Promise<{ updated: boolean }>;
 	cancelPersonSchedule(
 		scope: WorkspaceScope,
 		userId: string,

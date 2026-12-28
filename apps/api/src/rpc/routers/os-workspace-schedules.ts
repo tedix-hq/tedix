@@ -25,7 +25,11 @@ import {
 	scheduleRunTimes,
 } from "../../services/workspace-schedules";
 import { requireWorkspace } from "./workspace-guards";
-import { cancelChatSchedule } from "./os-schedule-chat";
+import {
+	cancelChatSchedule,
+	listChatSchedules,
+	updateChatSchedule,
+} from "./os-schedule-chat";
 import { listAllSchedules } from "./os-schedule-inventory";
 import {
 	cancelTediSchedule,
@@ -203,6 +207,12 @@ export const osWorkspaceScheduleProcedures = {
 	),
 	updateTedi: adminOs.schedules.updateTedi.handler(({ context, input }) =>
 		updateTediSchedule(context, input),
+	),
+	listChat: readOs.schedules.listChat.handler(({ context, input }) =>
+		listChatSchedules(context, input),
+	),
+	updateChat: readOs.schedules.updateChat.handler(({ context, input }) =>
+		updateChatSchedule(context, input),
 	),
 	cancelChat: readOs.schedules.cancelChat.handler(({ context, input }) =>
 		cancelChatSchedule(context, input),

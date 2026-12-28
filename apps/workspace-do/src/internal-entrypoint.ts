@@ -1,3 +1,4 @@
+import type { OsChatScheduleChange } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type {
@@ -273,6 +274,19 @@ export class InternalEntrypoint
 			scope,
 			userId,
 			id,
+		);
+	}
+	changePersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+		change: OsChatScheduleChange,
+	) {
+		return workspaceStub(this.env, scope).changePersonSchedule(
+			scope,
+			userId,
+			id,
+			change,
 		);
 	}
 	rebuildPersonChats(scope: WorkspaceScope, previousUserIds?: string[]) {

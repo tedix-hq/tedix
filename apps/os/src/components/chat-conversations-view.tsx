@@ -323,6 +323,18 @@ export function ChatConversations() {
 								? () => show((sideChat ?? sessions[0]!).id)
 								: undefined
 						}
+						sideChats={{
+							items: sessions.map((item) => ({
+								id: item.id,
+								title: item.title,
+								running:
+									tediConversations?.find(
+										(row) => row.id === item.conversationId,
+									)?.running ?? false,
+							})),
+							show,
+							onNew: startSideChat ? () => void startSideChat("") : undefined,
+						}}
 						onNewSideChat={
 							startSideChat ? () => void startSideChat("") : undefined
 						}

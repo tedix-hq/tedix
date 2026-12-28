@@ -284,6 +284,17 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: inputTediId,
 		metadata: tediScheduleUpdateMetadata,
 	},
+	"schedules.updateChat": {
+		action: "os.workspace_schedule.updated",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input }) => ({
+			scheduleId: text(input.id) ?? null,
+			change:
+				text((input.change as { action?: unknown } | undefined)?.action) ??
+				null,
+		}),
+	},
 	"schedules.cancelChat": {
 		action: "os.workspace_schedule.cancelled",
 		resourceType: "os_workspace",

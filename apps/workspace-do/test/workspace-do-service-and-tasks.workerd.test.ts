@@ -405,6 +405,24 @@ test("a repeating chat task runs as the workspace service and only its owner can
 		).toBe("service");
 	});
 	expect(await ws.listPersonSchedules(scope, "u2")).toEqual([]);
+	expect(
+		await ws.changePersonSchedule(scope, "u2", id, { action: "pause" }),
+	).toEqual({ updated: false });
+	expect(
+		await ws.changePersonSchedule(scope, "u1", id, { action: "pause" }),
+	).toEqual({ updated: true });
+	expect(
+		await ws.changePersonSchedule(scope, "u1", id, { action: "run_now" }),
+	).toEqual({ updated: false });
+	await ws.changePersonSchedule(scope, "u1", id, { action: "resume" });
+	await ws.changePersonSchedule(scope, "u1", id, {
+		action: "edit",
+		text: "Summarize changes.",
+		repeatMinutes: 30,
+	});
+	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
+		{ id, text: "Summarize changes.", repeatMinutes: 30, paused: false },
+	]);
 	expect(await ws.cancelPersonSchedule(scope, "u2", id)).toEqual({
 		removed: false,
 	});

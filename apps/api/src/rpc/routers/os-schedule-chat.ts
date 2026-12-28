@@ -1,5 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	OsChatSchedule,
+	OsChatScheduleChange,
+	OsScheduleRow,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -57,20 +61,60 @@ export async function readChatSchedules(
 	}));
 }
 
+/** The signed-in person's schedules in a chat they can still open. */
+async function chatScheduleOwner(context: BaseContext, workspaceId: string) {
+	const organizationId = requireOrgId(context);
+	const actor = await signedInActor(context, organizationId);
+	if (!actor || !(await canOpenChat(context, organizationId, workspaceId)))
+		throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
+	return { scope: { organizationId, workspaceId }, userId: actor.userId };
+}
+
+export async function listChatSchedules(
+	context: BaseContext,
+	input: { workspaceId: string; conversationId: string },
+): Promise<{ items: OsChatSchedule[] }> {
+	const { scope, userId } = await chatScheduleOwner(context, input.workspaceId);
+	const rows = await requireWorkspaceRuntime(context.env).listPersonSchedules(
+		scope,
+		userId,
+	);
+	return {
+		items: rows
+			.filter((row) => row.conversationId === input.conversationId)
+			.map((row) => ({
+				id: row.id,
+				kind: row.kind,
+				text: row.text,
+				repeatMinutes: row.repeatMinutes,
+				nextRunAt: row.paused ? null : row.nextRunAt,
+				paused: row.paused,
+				lastResult: row.lastResult,
+			})),
+	};
+}
+
+export async function updateChatSchedule(
+	context: BaseContext,
+	input: { workspaceId: string; id: string; change: OsChatScheduleChange },
+) {
+	const { scope, userId } = await chatScheduleOwner(context, input.workspaceId);
+	return requireWorkspaceRuntime(context.env).changePersonSchedule(
+		scope,
+		userId,
+		input.id,
+		input.change,
+	);
+}
+
 export async function cancelChatSchedule(
 	context: BaseContext,
 	input: { workspaceId: string; id: string },
 ) {
-	const organizationId = requireOrgId(context);
-	const actor = await signedInActor(context, organizationId);
-	if (
-		!actor ||
-		!(await canOpenChat(context, organizationId, input.workspaceId))
-	)
-		throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
+	const { scope, userId } = await chatScheduleOwner(context, input.workspaceId);
 	return requireWorkspaceRuntime(context.env).cancelPersonSchedule(
-		{ organizationId, workspaceId: input.workspaceId },
-		actor.userId,
+		scope,
+		userId,
 		input.id,
 	);
 }

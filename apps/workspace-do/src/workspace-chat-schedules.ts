@@ -1,5 +1,8 @@
-import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import type { ChatScheduleRow } from "./chat-schedules";
+import type {
+	OsChatScheduleChange,
+	OsScheduleRow,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { chatSchedules, type ChatScheduleRow } from "./chat-schedules";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
@@ -43,13 +46,22 @@ export function createWorkspaceChatSchedules(host: Host) {
 		host.bindScope(scope);
 		return host.store
 			.exec<
-				Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at" | "paused"> & {
+				Pick<
+					ChatScheduleRow,
+					| "id"
+					| "conversation_id"
+					| "kind"
+					| "text"
+					| "repeat_ms"
+					| "due_at"
+					| "paused"
+				> & {
 					last_fired_at: string | null;
 					turn_status: TurnRow["status"] | null;
 					finished_at: string | null;
 				}
 			>(
-				`SELECT s.id, s.kind, s.text, s.due_at, s.paused, s.last_fired_at, t.status AS turn_status, t.finished_at
+				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.due_at, s.paused, s.last_fired_at, t.status AS turn_status, t.finished_at
 				 FROM chat_schedules s
 				 LEFT JOIN turns t ON t.turn_id = s.last_turn_id AND t.conversation_id = s.conversation_id
 				 WHERE s.actor_id = ? ORDER BY s.due_at, s.id`,
@@ -57,6 +69,8 @@ export function createWorkspaceChatSchedules(host: Host) {
 			)
 			.map((row) => ({
 				id: row.id,
+				conversationId: row.conversation_id,
+				repeatMinutes: row.repeat_ms ? row.repeat_ms / 60_000 : null,
 				kind: row.kind,
 				text: row.text,
 				paused: Boolean(row.paused),
@@ -70,6 +84,57 @@ export function createWorkspaceChatSchedules(host: Host) {
 						? { status: "reminder_posted" as const, at: row.last_fired_at }
 						: null,
 			}));
+	}
+
+	/** The person changes any schedule of theirs, whichever tedi set it. */
+	async function changePersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+		change: OsChatScheduleChange,
+	) {
+		host.bindScope(scope);
+		const find = () =>
+			host.store.exec<ChatScheduleRow>(
+				"SELECT * FROM chat_schedules WHERE id = ? AND actor_id = ?",
+				id,
+				userId,
+			)[0];
+		const row = find();
+		if (!row || (change.action === "run_now" && row.paused))
+			return { updated: false };
+		const schedules = chatSchedules(
+			host.store,
+			{
+				turnId: "",
+				conversationId: row.conversation_id,
+				actorId: userId,
+				tediId: row.tedi_id,
+			},
+			host.scheduleAlarm,
+		);
+		try {
+			switch (change.action) {
+				case "edit": {
+					const { action: _, ...fields } = change;
+					await schedules.updateSchedule({ id, ...fields });
+					break;
+				}
+				case "pause":
+					await schedules.pauseSchedule({ id });
+					break;
+				case "resume":
+					await schedules.resumeSchedule({ id });
+					break;
+				case "run_now":
+					await schedules.runScheduleNow({ id });
+			}
+		} catch (error) {
+			// It ran for the last time or was cancelled while this was saved.
+			if (!find()) return { updated: false };
+			throw error;
+		}
+		return { updated: true };
 	}
 
 	function cancelPersonSchedule(
@@ -244,6 +309,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 	return {
 		listPersonSchedules,
 		cancelPersonSchedule,
+		changePersonSchedule,
 		assertChatTaskPending,
 		deliverChatSchedules,
 	};

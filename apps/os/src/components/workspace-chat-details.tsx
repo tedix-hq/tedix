@@ -2,6 +2,8 @@ import { ChatBrowserActivity } from "./chat-browser-activity";
 import { workspaceBrowserActivity } from "@/lib/browser-activity";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { ChatDetailsSection } from "@/components/chat-details";
+import { ChatSideChatsSection } from "@/components/chat-side-chats-section";
+import { WorkspaceChatAutomations } from "@/components/workspace-chat-automations";
 import { ChatOutputLinks } from "@/components/chat-output-links";
 import { Text } from "@/components/kumo/text";
 import { assistantLinkedOutputIds } from "@/lib/output-navigation";
@@ -15,8 +17,14 @@ import {
 } from "./workspace-chat-linked-work";
 
 export function WorkspaceChatDetails({
+	workspaceId,
+	conversationId,
+	viewOnly,
 	turns,
 }: {
+	workspaceId: string;
+	conversationId: string;
+	viewOnly: boolean;
 	turns: readonly ChatTurn[];
 }) {
 	const work = latestLinkedWork(turns);
@@ -49,6 +57,15 @@ export function WorkspaceChatDetails({
 		.reverse();
 	return (
 		<>
+			{viewOnly ? null : (
+				<WorkspaceChatAutomations
+					key={conversationId}
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					turns={turns}
+				/>
+			)}
+			<ChatSideChatsSection />
 			<ChatBrowserActivity entries={workspaceBrowserActivity(turns)} />
 			<ChatDetailsSection title="Work" empty="No linked Work in loaded turns.">
 				{work.length || runs.size ? (

@@ -8,6 +8,8 @@ import {
 } from "react";
 import { useMediaQuery } from "@/lib/use-media-query";
 import {
+	CHAT_MIN_WIDTH,
+	MIN_WIDTH as RAIL_MIN_WIDTH,
 	type RailCloudBrowser,
 	type RailSideChat,
 	useChatRail,
@@ -16,11 +18,14 @@ import { MiniPlayerPanelContext } from "./desktop-browser-mini";
 import {
 	ChatRailContext,
 	ChatReadingContext,
+	type ChatSideChatList,
 	DETAILS_DESKTOP,
 } from "./chat-reading-context";
 
 const WIDTH_KEY = "tedix-chat-reading-width";
 const DETAILS_KEY = "tedix-chat-details-open";
+/** The w-72 of the details panel. */
+const DETAILS_WIDTH = 288;
 
 export function ChatReadingLayout({
 	children,
@@ -29,6 +34,7 @@ export function ChatReadingLayout({
 	cloudBrowser,
 	sideChat,
 	onNewSideChat,
+	sideChats,
 }: {
 	children: ReactNode;
 	desktopSidebarOpen: boolean;
@@ -36,6 +42,7 @@ export function ChatReadingLayout({
 	cloudBrowser?: RailCloudBrowser | null;
 	sideChat?: RailSideChat | null;
 	onNewSideChat?: () => void;
+	sideChats?: ChatSideChatList;
 }) {
 	const [findOpen, setFindOpen] = useState(false);
 	const [detailsTarget, setDetailsTarget] = useState<HTMLDivElement | null>(
@@ -78,6 +85,15 @@ export function ChatReadingLayout({
 		sizes.observe(frame.current);
 		return () => sizes.disconnect();
 	}, [detailsTarget]);
+	/** Without this the panel would cover the chat while the details are open. */
+	const makeRoom = () => {
+		if (!detailsDesktop) setMobileDetails(false);
+		else if (
+			(area.current?.clientWidth ?? 0) <
+			DETAILS_WIDTH + RAIL_MIN_WIDTH + CHAT_MIN_WIDTH
+		)
+			setDesktopDetails(false);
+	};
 	const rail = useChatRail({
 		desktop: detailsDesktop,
 		room,
@@ -141,6 +157,19 @@ export function ChatReadingLayout({
 				detailsTarget,
 				detailsTrigger,
 				onResumeSideChat,
+				sideChats: sideChats && {
+					...sideChats,
+					show: (id) => {
+						makeRoom();
+						sideChats.show(id);
+					},
+					onNew:
+						sideChats.onNew &&
+						(() => {
+							makeRoom();
+							sideChats.onNew?.();
+						}),
+				},
 				sidePanel: rail.sidePanel,
 				openBrowser: rail.openBrowser,
 			}}

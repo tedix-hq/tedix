@@ -23,6 +23,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		callBinding: true,
 		cancelPersonSchedule: true,
 		cancelTurn: true,
+		changePersonSchedule: true,
 		completeOutputTransfer: true,
 		confirmDocumentTransfer: true,
 		conversationImportCursor: true,

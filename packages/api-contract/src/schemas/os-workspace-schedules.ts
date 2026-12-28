@@ -122,6 +122,50 @@ export const CancelOsChatScheduleInputSchema = z.strictObject({
 	id: z.uuid(),
 });
 
+export const ListOsChatSchedulesInputSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	conversationId: z.string().min(1).max(200),
+});
+
+/** One reminder or repeating task the signed-in person has in a chat. */
+export const OsChatScheduleSchema = z.strictObject({
+	id: z.uuid(),
+	kind: z.enum(["reminder", "task"]),
+	text: z.string(),
+	/** Null runs once. */
+	repeatMinutes: z.number().int().nullable(),
+	/** Null while paused. */
+	nextRunAt: z.string().nullable(),
+	paused: z.boolean(),
+	lastResult: scheduleRow.lastResult,
+});
+export type OsChatSchedule = z.infer<typeof OsChatScheduleSchema>;
+
+/** The changes a person can make to a chat schedule, one at a time. */
+export const OsChatScheduleChangeSchema = z.discriminatedUnion("action", [
+	z.strictObject({
+		action: z.literal("edit"),
+		text: z.string().trim().min(1).max(2_000).optional(),
+		repeatMinutes: z.number().int().min(1).max(525_600).optional(),
+	}),
+	z.strictObject({ action: z.literal("pause") }),
+	z.strictObject({ action: z.literal("resume") }),
+	z.strictObject({ action: z.literal("run_now") }),
+]);
+export type OsChatScheduleChange = z.infer<typeof OsChatScheduleChangeSchema>;
+
+export const UpdateOsChatScheduleInputSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	id: z.uuid(),
+	change: OsChatScheduleChangeSchema.refine(
+		(change) =>
+			change.action !== "edit" ||
+			change.text !== undefined ||
+			change.repeatMinutes !== undefined,
+		"Give the text or repeatMinutes to change.",
+	),
+});
+
 const tediScheduleFields = {
 	kind: z
 		.enum(["cron", "every"])

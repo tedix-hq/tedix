@@ -68,17 +68,22 @@ export function ChatDetails({ children }: { children: ReactNode }) {
 export function ChatDetailsSection({
 	title,
 	empty,
+	action,
 	children,
 }: {
 	title: string;
 	empty: string;
+	action?: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
 		<section className="grid min-w-0 gap-1">
-			<Text as="h3" role="label">
-				{title}
-			</Text>
+			<div className="flex items-center justify-between gap-2">
+				<Text as="h3" role="label">
+					{title}
+				</Text>
+				{action}
+			</div>
 			{children ?? (
 				<Text role="caption" tone="secondary">
 					{empty}

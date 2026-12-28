@@ -14,6 +14,14 @@ export type ChatRailControls = {
 	setBrowserLive: (live: boolean) => void;
 };
 
+/** The side chats of the open chat, for its details panel. */
+export type ChatSideChatList = {
+	items: readonly { id: string; title?: string | null; running: boolean }[];
+	show: (id: string) => void;
+	/** Absent when no side chat can start now. */
+	onNew?: () => void;
+};
+
 /** Null on a narrow screen, where the browser floats and a side chat is a sheet. */
 export const ChatRailContext = createContext<ChatRailControls | null>(null);
 
@@ -28,6 +36,7 @@ export const ChatReadingContext = createContext<{
 	detailsTarget: HTMLDivElement | null;
 	detailsTrigger: RefObject<HTMLButtonElement | null>;
 	onResumeSideChat?: () => void;
+	sideChats?: ChatSideChatList;
 	/** On a narrow screen only while the person has a browser tab open. */
 	sidePanel: { open: boolean; setOpen: (open: boolean) => void } | null;
 	/** Opens the cloud browser full screen; null where the side panel has it. */

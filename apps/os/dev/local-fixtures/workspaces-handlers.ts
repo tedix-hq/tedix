@@ -14,7 +14,10 @@ import type {
 	OsWorkspaceProject,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
-import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type {
+	OsChatSchedule,
+	OsScheduleRow,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	emptyUnreadState,
 	fid,
@@ -53,6 +56,27 @@ let chatsWorkspaceId: string | null = null;
 const FIXTURE_LAPSED_GRANT = fid("36", 1);
 const FIXTURE_RENEWED_GRANT = fid("36", 2);
 let revenueGmailRenewed = false;
+
+const chatSchedules: OsChatSchedule[] = [
+	{
+		id: fid("37", 1),
+		kind: "task",
+		text: "Check the open orders and tell me what is late",
+		repeatMinutes: 30,
+		nextRunAt: new Date(Date.now() + 1_200_000).toISOString(),
+		paused: false,
+		lastResult: null,
+	},
+	{
+		id: fid("37", 2),
+		kind: "reminder",
+		text: "Send the weekly summary",
+		repeatMinutes: 10_080,
+		nextRunAt: null,
+		paused: true,
+		lastResult: null,
+	},
+];
 
 export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	// Sample data has one signed-in person, so nothing is ever unread.
@@ -625,6 +649,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		nextPage: null,
 		warnings: [],
 	}),
+	"osWorkspaces/schedules/listChat": () => ({ items: chatSchedules }),
 	"osWorkspaces/schedules/list": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
 		const links = fixtureSkillLinks(input.workspaceId);

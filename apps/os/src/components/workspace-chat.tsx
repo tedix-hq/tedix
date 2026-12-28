@@ -393,7 +393,12 @@ export function WorkspaceChat({
 			)}
 			{embedded && conversationId ? (
 				<ChatDetails>
-					<WorkspaceChatDetails turns={catchingUp ? [] : state.turns} />
+					<WorkspaceChatDetails
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						viewOnly={viewOnly}
+						turns={catchingUp ? [] : state.turns}
+					/>
 				</ChatDetails>
 			) : null}
 			{movingChat && conversationId ? (
