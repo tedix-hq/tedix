@@ -16,7 +16,7 @@ import { revokeAgentHostGrants } from "./agent-host-grant";
 import { readAgentHostProfile } from "./agent-host-profile";
 import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 
-const token = (revision: string) =>
+const token = (revision?: string) =>
 	`e30.${Buffer.from(JSON.stringify({ aud: TEDIX_CONNECT_MCP_URL, token_type: "access_token", dci: "shared-consent", tedixConsentRevision: revision })).toString("base64url")}.signature`;
 
 describe("checking an agent's Tedix account", () => {
@@ -136,6 +136,20 @@ describe("finding OpenCode's Tedix sign-in", () => {
 
 			db.run("INSERT INTO credential VALUES ('row', ?, ?, 1)", [
 				`mcp_${createHash("sha1").update(`tedix\0${TEDIX_CONNECT_MCP_URL}`).digest("hex").slice(0, 16)}`,
+				JSON.stringify({
+					type: "oauth",
+					access: token(),
+					refresh: "refresh-two",
+				}),
+			]);
+			expect(await checkedWith()).toEqual([`Bearer ${token()}`]);
+			const revoke = mock(async () => Response.json({ revoked: true }));
+			await expect(
+				revokeAgentHostGrants("opencode", { env, fetcher: revoke }),
+			).rejects.toThrow(/Disconnect Tedix in the agent/);
+			expect(revoke).not.toHaveBeenCalled();
+			expect(await checkedWith()).toEqual([`Bearer ${token()}`]);
+			db.run("UPDATE credential SET value = ? WHERE id = 'row'", [
 				JSON.stringify({
 					type: "oauth",
 					access: token("two"),

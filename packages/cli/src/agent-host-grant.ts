@@ -22,9 +22,13 @@ export async function revokeAgentHostGrants(
 	const stores =
 		options.stores ?? (await hostStores(host, options.env ?? process.env));
 	let count = 0;
-	for (const store of stores) {
+	// Check all installations before ending any of them.
+	const batches = stores.map((store) => {
 		const found: AgentHostGrant[] = [];
-		visitAgentHostGrants(store.read(), found);
+		visitAgentHostGrants(store.read(), found, "revoke");
+		return { store, found };
+	});
+	for (const { store, found } of batches) {
 		if (!found.length) continue;
 		for (const token of found) {
 			const response = await (options.fetcher ?? fetch)(
@@ -47,7 +51,7 @@ export async function revokeAgentHostGrants(
 			count++;
 		}
 		const fresh: AgentHostGrant[] = [];
-		const cleaned = visitAgentHostGrants(store.read(), fresh, true);
+		const cleaned = visitAgentHostGrants(store.read(), fresh, "clean");
 		if (JSON.stringify(fresh) !== JSON.stringify(found))
 			throw new Error(
 				"The agent renewed its Tedix sign-in during removal; its local connection was kept. Try Remove again.",
