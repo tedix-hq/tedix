@@ -217,22 +217,14 @@ export function useCanvasWorkpieceEditor({
 					onOpenReview: () => selectWorkpieceMode("activity"),
 				}
 			: undefined;
-	const selectedFileEditorKind = useMemo(() => {
-		if (selectedDoc?.type !== "gadget") return null;
-		for (const [outputId, gadgetId] of outputEditors) {
-			if (gadgetId !== selectedDoc.id) continue;
-			return (
-				outputs.data?.items.find((output) => output.id === outputId)?.kind ??
-				null
-			);
-		}
-		return null;
-	}, [outputEditors, outputs.data?.items, selectedDoc]);
-	const showSelectedAppData = selectedAppDataVisible && !selectedFileEditorKind;
+	const selectedFileEditorKind =
+		outputs.data?.items.find((output) => output.id === selectedEditedOutputId)
+			?.kind ?? null;
+	const showSelectedAppData = selectedAppDataVisible && !selectedEditedOutputId;
 	/* A file editor has no History; an old link to it shows the editor. A link
 	   to Data shows the app to someone who cannot see its data. */
 	const shownWorkpieceMode =
-		(workpieceMode === "history" && selectedFileEditorKind) ||
+		(workpieceMode === "history" && selectedEditedOutputId) ||
 		(workpieceMode === "data" && !showSelectedAppData) ||
 		(workpieceMode === "operations" && !selectedIsRuntimeApp)
 			? "workpiece"
@@ -248,10 +240,16 @@ export function useCanvasWorkpieceEditor({
 				selectedDoc,
 				selectedMediaKind ?? selectedOutputKind,
 				selectedDraftCount,
-				workpieceMode,
+				shownWorkpieceMode,
 				selectedFileEditorKind,
 				showSelectedAppData,
 				selectedIsRuntimeApp,
+			).filter(
+				// Keep a way back to the file from an explicitly opened view.
+				({ value }) =>
+					!selectedEditedOutputId ||
+					value === "workpiece" ||
+					value === shownWorkpieceMode,
 			)
 		: [];
 	// A phone has room for one row above the open item, so the view tabs fold
@@ -260,8 +258,10 @@ export function useCanvasWorkpieceEditor({
 	// Connections from the workspace menu brings the other views back.
 	const onlyTasks =
 		selectedIsTasksApp && shownWorkpieceMode === "workpiece" && isDesktopTry();
+	const onlyFile =
+		Boolean(selectedEditedOutputId) && shownWorkpieceMode === "workpiece";
 	const workpieceViewControls =
-		!selectedDoc || onlyTasks ? null : phone ? (
+		!selectedDoc || onlyTasks || onlyFile ? null : phone ? (
 			<CanvasWorkpieceViewMenu
 				draftCount={selectedDraftCount}
 				onValueChange={selectWorkpieceMode}

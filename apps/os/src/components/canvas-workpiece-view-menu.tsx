@@ -108,6 +108,15 @@ export function canvasWorkpieceModeOptions(
 		...(activeMode === "activity"
 			? [{ value: "activity" as const, label: "Review", text: "Review" }]
 			: []),
+		...(activeMode === "change-records"
+			? [
+					{
+						value: "change-records" as const,
+						label: "Change records",
+						text: "Change records",
+					},
+				]
+			: []),
 	];
 }
 

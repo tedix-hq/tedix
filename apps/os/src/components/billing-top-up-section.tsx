@@ -1,7 +1,7 @@
 import { formatCount, formatCredits } from "@/lib/format";
 /**
  * Credit packs: one-time purchases that add credits on top of the plan.
- * Unused pack credits last 12 months and are used after the plan's included
+ * Unused pack credits last 12 months and are used after any trial or included
  * credits. Checkout is Stripe-hosted and returns to /admin/billing with
  * `?checkout=topup-success|topup-cancelled`.
  */

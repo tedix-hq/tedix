@@ -277,6 +277,7 @@ export function OsHome() {
 	const start = useFirstStep();
 	return (
 		<PageShell
+			className="os-home-page"
 			width="lg"
 			title={firstName ? `${salutation}, ${firstName}` : salutation}
 			description={
