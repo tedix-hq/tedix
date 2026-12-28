@@ -3,7 +3,8 @@ import { availableVersions, setUpgrades } from "./runner-model-upgrades";
 import { type ServeOptions } from "./lane-serve-options";
 import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	loadRoutingPolicy,
 	parseRoutingPolicy,
@@ -72,6 +73,62 @@ export class RunnerPlacement {
 		this.addDiscoveredRoutes();
 	}
 	private upgradesUntil = 0;
+	private pendingCheck?: Promise<void>;
+	// Only a successful supervisor read can stand in for a periodic poll.
+	// Revision zero is inherited and may change without a revision bump.
+	private supervisorRevision(env: NodeJS.ProcessEnv) {
+		const scope = this.options.scope;
+		const workspace = scope.indexOf("--workspace"),
+			org = scope.indexOf("--organization");
+		if (workspace < 0 || org < 0) return;
+		try {
+			const check = readDutyStatuses(env).find(
+				(d) =>
+					d.id === basename(this.directory) &&
+					d.kind === "service" &&
+					d.state === "running" &&
+					d.workspace === scope[workspace + 1] &&
+					d.organization === scope[org + 1],
+			)?.policyCheck;
+			if (check) {
+				const age = Date.now() - Date.parse(check.checkedAt);
+				if (age >= 0 && age < 40_000) return check.revision;
+			}
+		} catch {
+			/* Missing or unreadable status requires a normal poll. */
+		}
+	}
+	async checkPolicy(env: NodeJS.ProcessEnv, onlyChanges = false) {
+		if (this.pendingCheck) return this.pendingCheck;
+		const current = this.organizationPolicy;
+		const revision = current && this.supervisorRevision(env);
+		if (onlyChanges) {
+			if (
+				!current ||
+				!revision ||
+				revision <= current.revision ||
+				this.organizationPolicyError
+			)
+				return;
+		} else if (
+			current &&
+			revision === current.revision &&
+			!this.organizationPolicyError &&
+			// Automatic upgrade eligibility depends on live rates and outcomes.
+			(this.options.routingConfig ||
+				current.policy.modelUpgrades?.mode !== "automatic" ||
+				!availableVersions(this.t3Providers).length)
+		) {
+			this.reload();
+			return;
+		}
+		this.pendingCheck = this.refresh();
+		try {
+			await this.pendingCheck;
+		} finally {
+			this.pendingCheck = undefined;
+		}
+	}
 	async refresh() {
 		try {
 			const current = parseRunnerPolicyResult(

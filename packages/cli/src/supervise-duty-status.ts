@@ -21,6 +21,9 @@ const dutySchema = z.object({
 	executor: z.string().min(1),
 	state: z.enum(["running", "waiting", "stopped", "failed", "unknown"]),
 	observedAt: timestamp,
+	policyCheck: z
+		.object({ revision: z.number().int().positive(), checkedAt: timestamp })
+		.optional(),
 	lastRunAt: timestamp.nullable(),
 	lastExitAt: timestamp.nullable(),
 	lastExitCode: z.number().int().nullable(),

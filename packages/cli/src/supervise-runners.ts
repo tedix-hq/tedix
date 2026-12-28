@@ -130,6 +130,10 @@ export class RunnerDuties {
 	private readonly restartAt = new Map<string, number>();
 	private configError: string | undefined;
 	private readonly policyCache = new RunnerPolicyCache();
+	private readonly policyChecks = new Map<
+		string,
+		SupervisorDutyStatus["policyCheck"]
+	>();
 	private readonly policyErrors = new Map<string, string>();
 	private readonly reportedMenuOverrides = new Set<string>();
 	/** A runner is between its old and new process: check again in seconds. */
@@ -283,10 +287,18 @@ export class RunnerDuties {
 		await Promise.all(
 			[...scopes].map(async ([key, scope]) => {
 				const previous = this.policyCache.get(scope);
+				this.policyChecks.delete(key);
+				const checkedAt = new Date(this.now()).toISOString();
 				try {
-					const current = await this.policyCache.refresh(scope, () =>
-						read(scope, this.deps.env),
-					);
+					const current = await this.policyCache.refresh(scope, async () => {
+						const result = await read(scope, this.deps.env);
+						if (result?.revision)
+							this.policyChecks.set(key, {
+								revision: result.revision,
+								checkedAt,
+							});
+						return result;
+					});
 					this.policyErrors.delete(key);
 					if (previous?.revision === current?.revision) return;
 					this.log(
@@ -408,6 +420,9 @@ export class RunnerDuties {
 						runner,
 						{
 							state: "running",
+							policyCheck: this.policyChecks.get(
+								JSON.stringify([runner.workspace, runner.organization]),
+							),
 							...(admissionProblem ||
 							now - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
 								? { lastProblem: admissionProblem ?? null }

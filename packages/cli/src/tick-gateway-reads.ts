@@ -29,7 +29,7 @@ export async function readGatewayState(
 		return false;
 	}
 	await host.rules.declare();
-	await host.routing.refresh();
+	await host.routing.checkPolicy(host.ownerEnv);
 	host.events.idleItems.clear();
 	host.peerIdentityApprovals = peerDispatcherIdentityApprovals(
 		host.directory,

@@ -177,6 +177,7 @@ type ServeRunner = {
 	readonly hasActiveRuns: boolean;
 	reportThroughput(signal: AbortSignal): void;
 	startRequested(workItemId: string): Promise<boolean>;
+	checkPolicyChange?(): Promise<void> | undefined;
 	tick(): Promise<void>;
 	nextTickDelayMs(): number;
 	drain(deadlineMs?: number): Promise<boolean>;
@@ -297,6 +298,7 @@ export async function runServeLifecycle(
 			try {
 				const newer = await installedVersion();
 				checkRestart(newer && isRunnerSupervised(key) ? newer : undefined);
+				if (!stopping) await lane.checkPolicyChange?.();
 			} finally {
 				checking = false;
 			}

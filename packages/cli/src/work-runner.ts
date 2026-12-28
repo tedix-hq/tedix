@@ -559,6 +559,10 @@ export class WorkRunner {
 	cooldownUntil() {
 		return this.lifecycle.cooldownUntil();
 	}
+	checkPolicyChange() {
+		if (!this.stopping && this.cooldownUntil() <= Date.now())
+			return this.routing.checkPolicy(this.ownerEnv, true);
+	}
 	nextTickDelayMs(now = Date.now()) {
 		return this.lifecycle.nextTickDelayMs(now);
 	}
