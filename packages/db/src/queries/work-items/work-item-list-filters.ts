@@ -67,7 +67,8 @@ export interface ListWorkItemsPageOptions {
 	/** Keep rows whose last change (updated_at, else created_at) is at or before this instant. */
 	changedUntil?: string;
 	openOrFinishedSince?: string;
-	sortBy?: "completion";
+	/** Newest completion, or newest last change (updated_at, else created_at), first. */
+	sortBy?: "completion" | "changed";
 	limit?: number;
 	offset?: number;
 }

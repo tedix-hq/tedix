@@ -121,11 +121,10 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 				: {}),
 		...(disposition ? { disposition: disposition as WorkItemDisposition } : {}),
 		...(query ? { titleContains: query } : {}),
+		sortBy: "changed",
 		limit,
 	});
-	return page.data
-		.map(workSummary)
-		.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+	return page.data.map(workSummary);
 }
 
 const workspaceInsightsInput = z.strictObject({

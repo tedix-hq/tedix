@@ -293,6 +293,11 @@ export function buildWorkItemListOrder(
 			sql`COALESCE(${items.completedAt}, ${items.landedAt}, ${items.updatedAt}, ${items.createdAt}) DESC`,
 			desc(items.id),
 		];
+	if (options.sortBy === "changed")
+		return [
+			sql`COALESCE(${items.updatedAt}, ${items.createdAt}) DESC`,
+			desc(items.id),
+		];
 	return [
 		...workTitleRank(options.searchText),
 		priorityOrder,

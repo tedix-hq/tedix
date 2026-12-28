@@ -620,3 +620,23 @@ it("filters recent completed Work to the epic before taking the newest completio
 	expect(result.total).toBe(2);
 	expect(result.data.map((row) => row.id)).toEqual(["newest-completion"]);
 });
+
+it("keeps the most recently changed Work when the limit cuts the list", async () => {
+	const { db, engine, insert } = await fixture();
+	await insert({ id: "new-urgent", priority: "urgent" });
+	await insert({
+		id: "old-changed-today",
+		priority: "low",
+		createdAt: "2026-01-01T00:00:00.000Z",
+	});
+	await engine.query("UPDATE work_items SET updated_at = $1 WHERE id = $2", [
+		"2026-08-21T00:00:00.000Z",
+		"old-changed-today",
+	]);
+	const { data } = await listWorkItemsPage(db, {
+		orgId: ORG,
+		sortBy: "changed",
+		limit: 1,
+	});
+	expect(data.map(({ id }) => id)).toEqual(["old-changed-today"]);
+});
