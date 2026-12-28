@@ -196,6 +196,14 @@ export function buildOutputsBindings(deps: BindingDeps) {
 					"Output images can only be viewed during a chat code run",
 				);
 			const output = await data.getOutput(input.outputId);
+			const chatFile = output ? null : await deps.chatFile?.(input.outputId);
+			if (chatFile) {
+				await deps.viewOutputImage(input.outputId, {
+					workspaceId: chatFile.workspaceId,
+					resourceId: chatFile.resourceId,
+				});
+				return { outputId: input.outputId, title: chatFile.filename };
+			}
 			if (output?.status !== "active")
 				throw new CallNotApplied("Output not found or unavailable");
 			const file = output.content?.kind === "document" && output.content.file;

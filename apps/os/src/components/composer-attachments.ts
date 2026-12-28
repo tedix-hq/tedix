@@ -10,6 +10,7 @@ import {
 	useWorkspaceChatUploads,
 	type WorkspaceChatComposerFile,
 } from "./workspace-chat-attach";
+import { attachmentLimitNotice } from "./workspace-chat-upload-hooks";
 
 // Draft storage holds the attachment references, with local preview files
 // retained in memory for the lifetime of the page.
@@ -75,17 +76,22 @@ export function draftAttachmentKey(
 	return `tedix.workspace-chat.attachments.${JSON.stringify([workspaceId, conversationId])}`;
 }
 
-export function mergeComposerFiles(files: WorkspaceChatComposerFile[]) {
+function uniqueComposerFiles(files: WorkspaceChatComposerFile[]) {
 	const byId = new Map<string, WorkspaceChatComposerFile>();
 	for (const file of files) byId.set(file.outputId, file);
-	return [...byId.values()].slice(0, CHAT_FILE_LIMIT);
+	return [...byId.values()];
+}
+
+export function mergeComposerFiles(files: WorkspaceChatComposerFile[]) {
+	return uniqueComposerFiles(files).slice(0, CHAT_FILE_LIMIT);
 }
 
 export function mergeReturnedAttachments(
 	files: WorkspaceChatComposerFile[],
 	messages: readonly Pick<ChatQueuedMessage, "attachments">[],
+	room: number,
 ) {
-	return mergeComposerFiles([
+	const merged = uniqueComposerFiles([
 		...files,
 		...messages
 			.flatMap((message) => message.attachments ?? [])
@@ -96,6 +102,13 @@ export function mergeReturnedAttachments(
 				...(chatOnly ? { chatOnly } : {}),
 			})),
 	]);
+	const capacity = files.length + room;
+	return {
+		files: merged.slice(0, capacity),
+		notice: attachmentLimitNotice(
+			merged.slice(capacity).map(({ title }) => title),
+		),
+	};
 }
 
 export function toChatAttachmentInputs(
@@ -130,7 +143,7 @@ export function useComposerAttachments(
 	// New uploads join files picked from the workspace in the current draft.
 	const uploads = useWorkspaceChatUploads({
 		workspaceId,
-		attachedCount: selected.length,
+		attachedCount: () => readDraftAttachments(attachmentKey).length,
 		onAttached: (file) =>
 			setSelected((files) =>
 				files.some((item) => item.outputId === file.outputId) ||
@@ -141,11 +154,14 @@ export function useComposerAttachments(
 	});
 	/** Adds files that leave this device only when the message is sent. */
 	const hold = (files: File[]) => {
-		uploads.setNotice(null);
+		const capacity = uploads.room();
+		uploads.setNotice(
+			attachmentLimitNotice(files.slice(capacity).map((file) => file.name)),
+		);
 		setSelected((current) =>
 			mergeComposerFiles([
 				...current,
-				...files.map((file) => ({
+				...files.slice(0, capacity).map((file) => ({
 					outputId: crypto.randomUUID(),
 					title: file.name,
 					chatOnly: true as const,
@@ -200,10 +216,16 @@ export function useComposerAttachments(
 			)
 		);
 	};
-	useWorkspaceChatFileDrop(
+	const readingDrop = useWorkspaceChatFileDrop(
 		disabledReason === null
-			? { onFiles: uploads.addFiles, onAsk: hold, room: uploads.room }
+			? {
+					onFiles: uploads.addFiles,
+					onError: uploads.setNotice,
+					onAsk: hold,
+					room: uploads.room,
+				}
 			: null,
+		attachmentKey,
 	);
 	useFilesDroppedOnChat(
 		workspaceId,
@@ -216,7 +238,7 @@ export function useComposerAttachments(
 		selected,
 		setSelected,
 		setSelectedFiles,
-		uploads,
+		uploads: { ...uploads, busy: uploads.busy || readingDrop },
 		uploadingHeld,
 		uploadHeld,
 	};

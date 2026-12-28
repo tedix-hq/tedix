@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
+import { CHAT_ATTACHMENT_MAX_COUNT } from "@tedix/api-contract/schemas/chat-attachments";
 import {
 	type ComposerAttachment,
 	attachmentType,
 	readComposerAttachment,
 } from "@/components/chat-attachments";
+import { attachmentLimitNotice } from "./workspace-chat-upload-hooks";
 
 export function useChatAttachments(imageRefusal: string | null) {
 	const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
@@ -31,22 +33,23 @@ export function useChatAttachments(imageRefusal: string | null) {
 			);
 			return;
 		}
-		const capacity = Math.max(0, 5 - attachments.length);
-		if (capacity === 0) {
-			setAttachmentError("Messages are limited to 5 attachments.");
-			return;
-		}
+		const capacity = Math.max(
+			0,
+			CHAT_ATTACHMENT_MAX_COUNT - attachments.length,
+		);
 		const picked = selected.slice(0, capacity);
 		const files =
 			imageRefusal === null
 				? picked
 				: picked.filter((file) => attachmentType(file) !== "image");
+		const overflow = attachmentLimitNotice(
+			selected.slice(capacity).map((file) => file.name),
+			CHAT_ATTACHMENT_MAX_COUNT,
+		);
 		setAttachmentError(
-			files.length !== picked.length
-				? imageRefusal
-				: selected.length > capacity
-					? "Messages are limited to 5 attachments; extra files were not added."
-					: null,
+			[overflow, files.length !== picked.length ? imageRefusal : null]
+				.filter(Boolean)
+				.join(" ") || null,
 		);
 		if (files.length === 0) return;
 		attachmentPreparationRef.current = true;

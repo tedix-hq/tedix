@@ -85,7 +85,7 @@ it("retries a failed file refresh and shows the empty state for archived files",
 	}
 });
 
-it("shows the limit when a sixth resource is chosen and lets it be added after removal", async () => {
+it("names the resource over the limit and lets it be added after removal", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	const workspaceId = "attachment-limit";
 	const key = draftAttachmentKey(workspaceId, null);
@@ -93,7 +93,7 @@ it("shows the limit when a sixth resource is chosen and lets it be added after r
 		defaultOptions: { queries: { staleTime: Infinity } },
 	});
 	client.setQueryData(queryKey, {
-		items: [{ id: "sixth", title: "Sixth file", status: "active" }],
+		items: [{ id: "extra", title: "Extra file", status: "active" }],
 	});
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -120,7 +120,7 @@ it("shows the limit when a sixth resource is chosen and lets it be added after r
 		);
 	}
 
-	const chooseSixthFile = async () => {
+	const chooseExtraFile = async () => {
 		await act(async () =>
 			host
 				.querySelector<HTMLButtonElement>('[aria-label="Add files"]')!
@@ -128,7 +128,7 @@ it("shows the limit when a sixth resource is chosen and lets it be added after r
 		);
 		const file = await vi.waitFor(() => {
 			const button = [...document.querySelectorAll("button")].find(
-				(button) => button.textContent === "Sixth file",
+				(button) => button.textContent === "Extra file",
 			);
 			expect(button).toBeDefined();
 			return button!;
@@ -139,9 +139,10 @@ it("shows the limit when a sixth resource is chosen and lets it be added after r
 	try {
 		writeDraftAttachments(
 			key,
-			Array.from({ length: 5 }, (_, index) => ({
+			Array.from({ length: 50 }, (_, index) => ({
 				outputId: `file-${index}`,
 				title: `File ${index}`,
+				chatOnly: true,
 			})),
 		);
 		await act(async () => {
@@ -151,20 +152,27 @@ it("shows the limit when a sixth resource is chosen and lets it be added after r
 				</QueryClientProvider>,
 			);
 		});
-		await chooseSixthFile();
-		expect(host.textContent).toContain("You can attach up to 5 files");
-		expect(host.querySelector('[aria-label="Remove Sixth file"]')).toBeNull();
+		await chooseExtraFile();
+		expect(host.textContent).toContain(
+			"You can attach up to 50 files. Not added: Extra file.",
+		);
+		await act(async () =>
+			[...host.querySelectorAll("button")]
+				.find((button) => button.textContent?.trim() === "50 files")!
+				.click(),
+		);
+		expect(host.querySelector('[aria-label="Remove Extra file"]')).toBeNull();
 
 		await act(async () =>
 			host
 				.querySelector<HTMLButtonElement>('[aria-label="Remove File 0"]')!
 				.click(),
 		);
-		await chooseSixthFile();
+		await chooseExtraFile();
 		expect(
-			host.querySelector('[aria-label="Remove Sixth file"]'),
+			host.querySelector('[aria-label="Remove Extra file"]'),
 		).not.toBeNull();
-		expect(host.textContent).not.toContain("You can attach up to 5 files");
+		expect(host.textContent).not.toContain("Not added:");
 	} finally {
 		await act(async () => root.unmount());
 		writeDraftAttachments(key, []);

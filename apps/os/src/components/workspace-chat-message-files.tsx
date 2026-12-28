@@ -11,6 +11,7 @@ import {
 import { useEffect, useEffectEvent, useState } from "react";
 import { CaretLeft, CaretRight, FileText } from "@phosphor-icons/react";
 import type { PendingChatFile as PendingFile } from "@/lib/workspace-chat-state";
+import { ChatFileDisclosure } from "@/components/chat-file-disclosure";
 import { ChatImagePreview } from "@/components/chat-image-preview";
 import { Button } from "@/components/kumo/button";
 import { CitedOutput } from "@/components/cited-output";
@@ -95,34 +96,36 @@ export function WorkspaceChatMessageFiles({
 	if (!files?.length) return null;
 	return (
 		<>
-			<ul
-				aria-label="Message files"
-				className="m-0 grid list-none justify-items-end gap-1 p-0"
-			>
-				{files.map((file) => (
-					<li key={file.outputId} className="flex flex-col items-end gap-1">
-						{file.chatOnly ? (
-							chat ? (
-								<ChatUpload
+			<ChatFileDisclosure count={files.length}>
+				<ul
+					aria-label="Message files"
+					className="m-0 grid list-none justify-items-end gap-1 p-0"
+				>
+					{files.map((file) => (
+						<li key={file.outputId} className="flex flex-col items-end gap-1">
+							{file.chatOnly ? (
+								chat ? (
+									<ChatUpload
+										workspaceId={workspaceId}
+										file={file}
+										chat={chat}
+										canSave={canSave}
+										onOpen={() => setOpened(file.outputId)}
+									/>
+								) : (
+									file.title
+								)
+							) : (
+								<WorkspaceFile
 									workspaceId={workspaceId}
 									file={file}
-									chat={chat}
-									canSave={canSave}
 									onOpen={() => setOpened(file.outputId)}
 								/>
-							) : (
-								file.title
-							)
-						) : (
-							<WorkspaceFile
-								workspaceId={workspaceId}
-								file={file}
-								onOpen={() => setOpened(file.outputId)}
-							/>
-						)}
-					</li>
-				))}
-			</ul>
+							)}
+						</li>
+					))}
+				</ul>
+			</ChatFileDisclosure>
 			<Dialog
 				open={current !== undefined}
 				onOpenChange={(next) => {
@@ -182,17 +185,19 @@ export function PendingChatFiles({
 }) {
 	if (!files?.length) return null;
 	return (
-		<ul
-			aria-label="Files being sent"
-			className="m-0 grid list-none justify-items-end gap-1 p-0"
-			data-testid="pending-chat-files"
-		>
-			{files.map((file) => (
-				<li key={file.outputId} className="flex flex-col items-end gap-1">
-					<PendingFileItem workspaceId={workspaceId} file={file} />
-				</li>
-			))}
-		</ul>
+		<ChatFileDisclosure count={files.length}>
+			<ul
+				aria-label="Files being sent"
+				className="m-0 grid list-none justify-items-end gap-1 p-0"
+				data-testid="pending-chat-files"
+			>
+				{files.map((file) => (
+					<li key={file.outputId} className="flex flex-col items-end gap-1">
+						<PendingFileItem workspaceId={workspaceId} file={file} />
+					</li>
+				))}
+			</ul>
+		</ChatFileDisclosure>
 	);
 }
 

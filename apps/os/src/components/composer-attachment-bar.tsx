@@ -9,6 +9,7 @@ import {
 	WorkspaceChatComposerFiles,
 } from "./workspace-chat-attach";
 import type { useComposerAttachments } from "./composer-attachments";
+import { attachmentLimitNotice } from "./workspace-chat-upload-hooks";
 
 type Attachments = Pick<
 	ReturnType<typeof useComposerAttachments>,
@@ -64,7 +65,7 @@ export function ComposerAttachmentPicker({
 					if (files.some((item) => item.outputId === file.outputId))
 						return files;
 					if (files.length >= CHAT_FILE_LIMIT || uploads.room() === 0) {
-						uploads.setNotice(`You can attach up to ${CHAT_FILE_LIMIT} files`);
+						uploads.setNotice(attachmentLimitNotice([file.title]));
 						return files;
 					}
 					uploads.setNotice(null);

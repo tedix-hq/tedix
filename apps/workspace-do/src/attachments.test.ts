@@ -222,6 +222,29 @@ test("a chat-only upload supplies private text through its scoped file reference
 	expect(contextEntries(context)[0].fileText).toBe("note");
 });
 
+test("all 50 attachments are named even after the inline text budget runs out", async () => {
+	const ids = Array.from({ length: 50 }, (_, index) => `receipt-${index + 1}`);
+	const data = {
+		getOutput: async (id: string) => fileOutput(id),
+		readFileText: async () => ({
+			status: "text" as const,
+			text: "A line from a receipt\n".repeat(2_000),
+		}),
+	} as WorkspaceDataPort;
+	const request = ids.map((outputId) => ({ outputId }));
+	const { attachments, context } = await resolveAttachments(data, request);
+	expect(attachments.map(({ title }) => title)).toEqual(ids);
+	const entries = contextEntries(context);
+	expect(entries.map(({ title }) => title)).toEqual(ids);
+	expect(entries.at(-1)).not.toHaveProperty("fileText");
+	expect(entries.at(-1)?.fileTextNote).toContain(
+		'env.outputs.readFileText({ outputId: "receipt-50"',
+	);
+	await expect(
+		resolveAttachments(data, [...request, { outputId: "receipt-51" }]),
+	).rejects.toThrow();
+});
+
 function fileOutput(
 	id: string,
 	extract?: { type: "paragraph"; text: string }[],

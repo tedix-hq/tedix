@@ -1,4 +1,5 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import { CHAT_ATTACHMENT_MAX_COUNT } from "@tedix/api-contract/schemas/chat-attachments";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { type RefObject, useRef } from "react";
 import { isStoppableRunStatus } from "@/components/chat-cards";
@@ -26,7 +27,6 @@ import type { useChatAttachments } from "./use-chat-attachments";
 import type { useChatModelSelection } from "./use-chat-model-selection";
 import type { useChatRunControls } from "./use-chat-run-controls";
 import {
-	CHAT_FILE_LIMIT,
 	WorkspaceChatComposerFiles,
 	useWorkspaceChatFileDrop,
 } from "./workspace-chat-attach";
@@ -100,12 +100,16 @@ export function HomeMessageBox({
 		updateDraft((text) => appendVoiceTranscript(text, transcript));
 		composerRef.current?.focus();
 	});
-	useWorkspaceChatFileDrop({
-		onFiles: addFiles,
-		// These files already stay in the message box until it is sent.
-		onAsk: addFiles,
-		room: () => CHAT_FILE_LIMIT - attachments.length,
-	});
+	const readingDrop = useWorkspaceChatFileDrop(
+		{
+			onFiles: addFiles,
+			onError: attachmentDraft.setAttachmentError,
+			// These files already stay in the message box until it is sent.
+			onAsk: addFiles,
+			room: () => CHAT_ATTACHMENT_MAX_COUNT - attachments.length,
+		},
+		conversationId,
+	);
 	const sending =
 		send.isPending ||
 		steer.isPending ||
@@ -132,7 +136,7 @@ export function HomeMessageBox({
 			disabledReason={null}
 			readOnly={sending}
 			hasAttachments={attachments.length > 0}
-			uploadsBusy={preparingAttachments}
+			uploadsBusy={preparingAttachments || readingDrop}
 			addFiles={addFiles}
 			onSubmit={submit}
 			label="Message Tedix"

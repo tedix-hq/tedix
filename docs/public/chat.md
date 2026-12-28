@@ -266,15 +266,18 @@ settings.
 ## Attach files
 
 Select **Attach files** in the message box. You can also paste
-files or drop them onto the chat. A message can include up to 5 attachments.
-Each file shows its name with an **×** button; select it to remove the file
-before you send.
+files or drop files and folders onto the chat. A message can include up to 50
+files. If some don't fit, the message box names the files it left out.
+For a long list, select the file count to open it, before or after sending.
+Before you send, select **×** beside a file to remove it. The agent sees the
+names of all the files you sent and can open the files it needs.
 
 Pasting 32 KiB of text or more attaches it as a text file. Press
 **Cmd+Shift+V** (**Ctrl+Shift+V**) to paste it into the message instead.
 
-In an older Home conversation that belongs to a workspace, **Upload to this
-workspace** saves a file there and adds a link to your message. Some models
+Older Home conversations still have a five-file limit. In one that belongs to a
+workspace, **Upload to this workspace** saves a file there and adds a link to
+your message. Some models
 cannot read images. If the send button is unavailable after you attach an
 image, choose another model or remove the image.
 

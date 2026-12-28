@@ -313,7 +313,15 @@ export function Composer({
 	const restore = (messages: RestoredMessage[]) => {
 		const text = messages.map((message) => message.text).join("\n\n");
 		setDraft((current) => (current.trim() ? `${text}\n\n${current}` : text));
-		setSelected((files) => mergeReturnedAttachments(files, messages));
+		setSelected((files) => {
+			const restored = mergeReturnedAttachments(
+				files,
+				messages,
+				uploads.room(),
+			);
+			uploads.setNotice(restored.notice);
+			return restored.files;
+		});
 	};
 	// Stop hands back what the agent had not read.
 	const returnedMessages = useReturnedMessages(state.returned, restore);

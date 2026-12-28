@@ -19,24 +19,52 @@ function overInnerRow({ target, currentTarget }: FileDrag) {
 	return row !== null && row !== currentTarget && currentTarget.contains(row);
 }
 
-// Read the native items synchronously while the drop grants access. Some
-// desktop drags expose items without populating FileList.
-function droppedFiles(transfer: DataTransfer) {
+async function filesInEntry(entry: FileSystemEntry): Promise<File[]> {
+	const unreadable = () => new Error(`Could not read ${entry.fullPath}.`);
+	if (entry.isFile) {
+		return new Promise<File[]>((resolve, reject) => {
+			(entry as FileSystemFileEntry).file(
+				(file) => resolve([file]),
+				() => reject(unreadable()),
+			);
+		});
+	}
+	if (!entry.isDirectory) return [];
+	const reader = (entry as FileSystemDirectoryEntry).createReader();
+	const files: File[] = [];
+	// Browsers can return a directory in several batches.
+	for (;;) {
+		const entries = await new Promise<FileSystemEntry[]>((resolve, reject) => {
+			reader.readEntries(resolve, () => reject(unreadable()));
+		});
+		if (!entries.length) return files;
+		for (const child of entries) files.push(...(await filesInEntry(child)));
+	}
+}
+
+// Capture the entries and files while the drop grants access to DataTransfer.
+async function droppedFiles(transfer: DataTransfer) {
 	const items = Array.from(transfer.items ?? []).filter(
 		(item) => item.kind === "file",
 	);
 	if (!items.length) return Array.from(transfer.files);
-	return items.flatMap((item, index) => {
-		if (item.webkitGetAsEntry?.()?.isDirectory) return [];
-		const file = item.getAsFile() ?? transfer.files[index];
-		return file ? [file] : [];
+	const dropped = items.map((item, index) => {
+		const entry = item.webkitGetAsEntry?.();
+		return entry?.isDirectory
+			? entry
+			: (item.getAsFile() ?? transfer.files[index] ?? entry);
 	});
+	const files: File[] = [];
+	for (const item of dropped) {
+		if (item instanceof File) files.push(item);
+		else if (item) files.push(...(await filesInEntry(item)));
+	}
+	return files;
 }
 
 export function useChatFileDrop(
 	enabled: () => boolean,
-	full: () => boolean,
-	add: (files: File[]) => void,
+	add: (files: Promise<File[]>) => void,
 ) {
 	const [active, setActive] = useState(false);
 	const reset = () => setActive(false);
@@ -44,7 +72,7 @@ export function useChatFileDrop(
 		if (!enabled() || !carriesFiles(event)) return;
 		if (overInnerRow(event)) return reset();
 		event.preventDefault();
-		event.dataTransfer.dropEffect = full() ? "none" : "copy";
+		event.dataTransfer.dropEffect = "copy";
 		setActive(true);
 	};
 	return {

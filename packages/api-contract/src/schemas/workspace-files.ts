@@ -108,6 +108,20 @@ export const WorkspaceChatFileInputSchema = WorkspaceFileReferenceSchema.extend(
 	},
 );
 
+export const WORKSPACE_CHAT_FILE_LIMIT = 50;
+
+export const WorkspaceChatAttachmentsSchema = z
+	.array(
+		z.union([
+			z.object({ outputId: z.uuid(), chatOnly: z.literal(true) }),
+			z.object({
+				outputId: z.string().min(1).max(200),
+				chatOnly: z.never().optional(),
+			}),
+		]),
+	)
+	.max(WORKSPACE_CHAT_FILE_LIMIT);
+
 export interface WorkspaceChatAttachmentInput {
 	outputId: string;
 	chatOnly?: true;

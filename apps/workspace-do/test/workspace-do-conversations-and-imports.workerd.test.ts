@@ -468,6 +468,21 @@ test.each(["workspace attachment", "chat attachment", "unattached Output"])(
 		await finished(followUp.turnId, "I see it.");
 		if (unattached) return;
 
+		if (chatOnly) {
+			await ws.scriptModel(fileScope, [
+				{
+					code: `export default async env => env.outputs.viewImage({ outputId: ${JSON.stringify(resourceId)} })`,
+				},
+				{ ...answer, expectedImageRole: "toolResult" },
+			]);
+			const inspected = await ws.sendTurn(fileScope, {
+				...sender,
+				conversationId: first.conversationId,
+				text: "Open the previously attached screenshot with viewImage.",
+			});
+			await finished(inspected.turnId, "I see it.");
+		}
+
 		await linkFixtureProject(fileScope);
 		const title = `Screenshot bug ${resourceId}`;
 		await toolScript(

@@ -338,11 +338,11 @@ describe("messages sent while the agent works", () => {
 		}));
 		const first = {
 			...message("message.queued", 2, "follow-up-1", "Use euros"),
-			attachments: files.slice(0, 1),
+			attachments: files.slice(0, 2),
 		};
 		const second = {
 			...message("message.queued", 3, "follow-up-2", "And round to cents"),
-			attachments: files,
+			attachments: files.slice(1),
 		};
 		act(() => fake.feed([started, first, second]));
 
@@ -355,6 +355,15 @@ describe("messages sent while the agent works", () => {
 			]),
 		);
 
+		expect(host.textContent).toContain(`Not added: ${files.at(-1)!.title}`);
+		act(() =>
+			[...host.querySelectorAll("button")]
+				.find(
+					(control) =>
+						control.textContent?.trim() === `${CHAT_FILE_LIMIT} files`,
+				)!
+				.click(),
+		);
 		const restored = host.querySelectorAll(
 			'[aria-label="Files added to this message"] button[aria-label^="Remove "]',
 		);

@@ -17,6 +17,7 @@ import {
 	ChatImageOpen,
 	ChatImagePreview,
 } from "@/components/chat-image-preview";
+import { ChatFileDisclosure } from "@/components/chat-file-disclosure";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -83,8 +84,7 @@ export function WorkspaceChatDropZone({
 	}, []);
 	const { active, dropHandlers } = useChatFileDrop(
 		() => target.current !== null,
-		() => !target.current?.room(),
-		(files) => target.current?.onFiles(files),
+		(files) => target.current?.onDrop(files),
 	);
 	return (
 		<DropContext.Provider value={register}>
@@ -104,8 +104,8 @@ export function WorkspaceChatDropZone({
 						<Text role="body" className="m-0 flex items-center gap-2">
 							<Paperclip size={20} aria-hidden="true" />
 							{target.current?.room()
-								? "Drop files to attach"
-								: "Messages are limited to 5 attachments"}
+								? "Drop files or folders to attach"
+								: "This message has no room for more files"}
 						</Text>
 					</Surface>
 				) : null}
@@ -140,7 +140,7 @@ export function WorkspaceChatComposerFiles({
 					as="p"
 					role="caption"
 					tone="error"
-					className="m-0 px-1"
+					className="m-0 max-h-20 overflow-y-auto px-1 wrap-anywhere"
 					data-slot="attachment-error"
 					aria-live="assertive"
 				>
@@ -148,66 +148,68 @@ export function WorkspaceChatComposerFiles({
 				</Text>
 			) : null}
 			{files.length + uploads.length > 0 ? (
-				<ul
-					aria-label="Files added to this message"
-					className="workspace-chat-composer-files"
-				>
-					{files.map((file) => (
-						<AttachedFile
-							key={file.outputId}
-							workspaceId={workspaceId}
-							file={file}
-							onOpen={() => {
-								setPreviewing(file);
-								setPreviewOpen(true);
-							}}
-							onRemove={() => onRemove(file.outputId)}
-						/>
-					))}
-					{uploads.map((upload) => (
-						<li
-							key={`upload-${upload.id}`}
-							data-state={upload.error ? "failed" : "uploading"}
-						>
-							<FileText aria-hidden size={14} />
-							{upload.error ? (
-								// Under the name, so a long reason does not crush it.
-								<span className="grid min-w-0 py-1">
-									<span className="truncate">{upload.name}</span>
-									<Text
-										as="span"
-										role="caption"
-										tone="error"
-										className="[overflow-wrap:anywhere]"
-										aria-live="polite"
+				<ChatFileDisclosure count={files.length + uploads.length}>
+					<ul
+						aria-label="Files added to this message"
+						className="workspace-chat-composer-files"
+					>
+						{files.map((file) => (
+							<AttachedFile
+								key={file.outputId}
+								workspaceId={workspaceId}
+								file={file}
+								onOpen={() => {
+									setPreviewing(file);
+									setPreviewOpen(true);
+								}}
+								onRemove={() => onRemove(file.outputId)}
+							/>
+						))}
+						{uploads.map((upload) => (
+							<li
+								key={`upload-${upload.id}`}
+								data-state={upload.error ? "failed" : "uploading"}
+							>
+								<FileText aria-hidden size={14} />
+								{upload.error ? (
+									// Under the name, so a long reason does not crush it.
+									<span className="grid min-w-0 py-1">
+										<span className="truncate">{upload.name}</span>
+										<Text
+											as="span"
+											role="caption"
+											tone="error"
+											className="[overflow-wrap:anywhere]"
+											aria-live="polite"
+										>
+											{upload.error}
+										</Text>
+									</span>
+								) : (
+									<>
+										<span className="truncate">{upload.name}</span>
+										<Text as="span" role="caption" aria-live="polite">
+											{upload.progress >= 100
+												? "Saving file…"
+												: `Uploading ${formatPercentPoints(upload.progress)}`}
+										</Text>
+									</>
+								)}
+								<WithTooltip label="Remove">
+									<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										aria-label={`Remove ${upload.name}`}
+										onClick={() => onRemoveUpload(upload.id)}
 									>
-										{upload.error}
-									</Text>
-								</span>
-							) : (
-								<>
-									<span className="truncate">{upload.name}</span>
-									<Text as="span" role="caption" aria-live="polite">
-										{upload.progress >= 100
-											? "Saving file…"
-											: `Uploading ${formatPercentPoints(upload.progress)}`}
-									</Text>
-								</>
-							)}
-							<WithTooltip label="Remove">
-								<Button
-									type="button"
-									size="icon-sm"
-									variant="ghost"
-									aria-label={`Remove ${upload.name}`}
-									onClick={() => onRemoveUpload(upload.id)}
-								>
-									<X aria-hidden size={12} />
-								</Button>
-							</WithTooltip>
-						</li>
-					))}
-				</ul>
+										<X aria-hidden size={12} />
+									</Button>
+								</WithTooltip>
+							</li>
+						))}
+					</ul>
+				</ChatFileDisclosure>
 			) : null}
 			<Dialog
 				open={previewOpen}

@@ -1123,6 +1123,84 @@ describe("WorkspaceChat", () => {
 		]);
 	});
 
+	it("sends 50 files from a folder and names the files that do not fit", async () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const files = Array.from(
+			{ length: 52 },
+			(_, index) =>
+				new File(["receipt"], `receipt-${index + 1}.txt`, {
+					type: "text/plain",
+				}),
+		);
+		for (const file of files.slice(0, 50)) {
+			uploadWorkspaceChatFile.mockResolvedValueOnce({
+				resourceId: file.name,
+				filename: file.name,
+				mimeType: file.type,
+			});
+		}
+		const folder = (...batches: unknown[][]) => ({
+			isDirectory: true,
+			createReader: () => ({
+				readEntries: (read: (entries: unknown[]) => void) =>
+					queueMicrotask(() => read(batches.shift() ?? [])),
+			}),
+		});
+		const entries = files.map((file) => ({
+			isFile: true,
+			file: (read: (file: File) => void) => queueMicrotask(() => read(file)),
+		}));
+		const rootEntry = folder(entries.slice(0, 25), [folder(entries.slice(25))]);
+		const disclosure = () =>
+			[...host.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "50 files",
+			)!;
+		await act(async () => {
+			host.querySelector("textarea")!.dispatchEvent(
+				Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+					dataTransfer: {
+						types: ["Files"],
+						files: [],
+						items: [{ kind: "file", webkitGetAsEntry: () => rootEntry }],
+					},
+				}),
+			);
+		});
+		expect(
+			host.querySelector('[data-slot="attachment-error"]')?.textContent,
+		).toContain("Not added: receipt-51.txt, receipt-52.txt.");
+		expect(disclosure().getAttribute("aria-expanded")).toBe("false");
+		await act(async () => disclosure().click());
+		expect(
+			host.querySelectorAll('[aria-label="Files added to this message"] li'),
+		).toHaveLength(50);
+		await act(async () =>
+			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+		);
+		const attachments = files
+			.slice(0, 50)
+			.map(({ name }) => ({ outputId: name, chatOnly: true as const }));
+		expect(sendTurns(fake)).toEqual([
+			["sendTurn", expect.objectContaining({ attachments })],
+		]);
+		act(() =>
+			fake.feed([
+				{
+					...started,
+					attachments: attachments.map(({ outputId, chatOnly }) => ({
+						outputId,
+						chatOnly,
+						title: outputId,
+						revision: 1,
+						revisionId: outputId,
+					})),
+				},
+			]),
+		);
+		expect(disclosure().getAttribute("aria-expanded")).toBe("false");
+	});
+
 	it.each(["Send", "Enter"])(
 		"previews a dropped image and sends it without a caption via %s",
 		async (method) => {

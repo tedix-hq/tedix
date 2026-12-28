@@ -1,5 +1,14 @@
-import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+	WORKSPACE_CHAT_FILE_LIMIT,
+	type WorkspaceChatAttachmentInput,
+} from "@tedix/api-contract/schemas/workspace-files";
+import {
+	createContext,
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { errorMessage } from "@/lib/orpc-error";
 import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
 
@@ -12,14 +21,28 @@ export interface WorkspaceChatComposerFile extends WorkspaceChatAttachmentInput 
 }
 
 /** A message carries at most this many files. */
-export const CHAT_FILE_LIMIT = 5;
+export const CHAT_FILE_LIMIT = WORKSPACE_CHAT_FILE_LIMIT;
 
-export type DropTarget = {
+export function attachmentLimitNotice(
+	skipped: readonly string[],
+	limit = CHAT_FILE_LIMIT,
+) {
+	return skipped.length
+		? `You can attach up to ${limit} files. Not added: ${skipped.join(", ")}.`
+		: null;
+}
+
+type DropReceiver = {
 	onFiles: (files: File[]) => void;
+	onError: (message: string) => void;
 	/** Takes files that must stay on this device until the message is sent. */
 	onAsk: (files: File[]) => void;
 	/** How many more files the message can carry. */
 	room: () => number;
+};
+
+export type DropTarget = Omit<DropReceiver, "onFiles" | "onError"> & {
+	onDrop: (files: Promise<File[]>) => void;
 };
 
 export const DropContext = createContext<
@@ -27,19 +50,47 @@ export const DropContext = createContext<
 >(null);
 
 /** Sends files dropped on the chat panel to this composer; `null` declines them. */
-export function useWorkspaceChatFileDrop(target: DropTarget | null) {
+export function useWorkspaceChatFileDrop(
+	target: DropReceiver | null,
+	scope: string | null,
+) {
 	const register = useContext(DropContext);
 	const latest = useRef(target);
 	latest.current = target;
+	const [pendingDrops, setPendingDrops] = useState(0);
 	const accepting = target !== null;
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!register || !accepting) return;
-		return register({
-			onFiles: (files) => latest.current?.onFiles(files),
+		let active = true;
+		const unregister = register({
+			onDrop: (files) => {
+				setPendingDrops((count) => count + 1);
+				void files
+					.then(
+						(picked) => {
+							if (active) latest.current?.onFiles(picked);
+						},
+						(error: Error) => {
+							if (active)
+								latest.current?.onError(
+									`${error.message} No files from this drop were added.`,
+								);
+						},
+					)
+					.finally(() => {
+						if (active) setPendingDrops((count) => count - 1);
+					});
+			},
 			onAsk: (files) => latest.current?.onAsk(files),
 			room: () => latest.current?.room() ?? 0,
 		});
-	}, [register, accepting]);
+		return () => {
+			active = false;
+			unregister();
+			setPendingDrops(0);
+		};
+	}, [register, accepting, scope]);
+	return pendingDrops > 0;
 }
 
 export type WorkspaceChatUpload = {
@@ -60,7 +111,7 @@ export function useWorkspaceChatUploads({
 }: {
 	workspaceId: string;
 	/** Files already on the message. */
-	attachedCount: number;
+	attachedCount: () => number;
 	onAttached: (file: WorkspaceChatComposerFile) => void;
 }) {
 	const [uploads, setUploads] = useState<WorkspaceChatUpload[]>([]);
@@ -74,19 +125,13 @@ export function useWorkspaceChatUploads({
 	const room = () =>
 		Math.max(
 			0,
-			CHAT_FILE_LIMIT - latest.current.attachedCount - inFlight.current,
+			CHAT_FILE_LIMIT - latest.current.attachedCount() - inFlight.current,
 		);
 	const addFiles = (files: File[]) => {
 		if (files.length === 0) return;
 		const capacity = room();
-		if (capacity === 0) {
-			setNotice("Messages are limited to 5 attachments.");
-			return;
-		}
 		setNotice(
-			files.length > capacity
-				? "Messages are limited to 5 attachments; extra files were not added."
-				: null,
+			attachmentLimitNotice(files.slice(capacity).map((file) => file.name)),
 		);
 		const run = generation.current;
 		for (const file of files.slice(0, capacity)) {

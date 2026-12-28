@@ -22,6 +22,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -155,8 +156,15 @@ export function ConversationRowView({
 	const hasMenu = actions.length > 0;
 	const fileDrop = useChatFileDrop(
 		() => !!onFiles && !renaming,
-		() => false,
-		(files) => onFiles?.(files),
+		(files) => {
+			void files.then(
+				(picked) => {
+					if (picked.length) onFiles?.(picked);
+				},
+				(error: Error) =>
+					toast.error(`${error.message} No files from this drop were added.`),
+			);
+		},
 	);
 	const detail = row.working && row.step ? row.step : row.answeredBy;
 	const content = (
