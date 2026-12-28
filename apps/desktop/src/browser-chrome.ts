@@ -11,7 +11,10 @@ export const TOOLBAR_HEIGHT = 44;
 export const ROW_HEIGHT = 36;
 /** The same row on a narrow tab, where the text stands above its buttons. */
 export const NARROW_ROW_HEIGHT = 68;
-export const STATUS_HEIGHT = 28;
+/** The status line wraps to at most three lines, so its next step stays readable. */
+export const statusHeight = (message: string, width: number) =>
+	12 +
+	16 * Math.min(3, Math.ceil((message.length * 6.4) / Math.max(1, width - 20)));
 /** A question about one step of a tedi, and why it is asked. */
 export const CONFIRM_HEIGHT = 56;
 /** Below this the toolbar moves secondary controls into the menu. */
@@ -161,7 +164,7 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #device-size{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #find .address{height:28px}
 #count{min-width:3.5em;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-#status{min-height:${STATUS_HEIGHT}px;height:${STATUS_HEIGHT}px;padding:5px 10px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status{max-height:60px;padding:6px 10px 5px;font-size:12px;line-height:16px;color:var(--muted);overflow:hidden;overflow-wrap:anywhere}
 main{flex:1;min-height:0;overflow:auto;display:flex;user-select:text}
 #annotation{flex-direction:column;user-select:none;overflow:hidden}
 #annotation .row{justify-content:flex-end}

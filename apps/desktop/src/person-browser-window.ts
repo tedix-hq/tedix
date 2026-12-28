@@ -23,7 +23,7 @@ import {
 	loadFailure,
 	NARROW_WIDTH,
 	ROW_HEIGHT,
-	STATUS_HEIGHT,
+	statusHeight,
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
 import { confirmRow, tabConfirm } from "./browser-confirm";
@@ -48,6 +48,7 @@ import {
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
+import { missingForTedis } from "./tedi-reach";
 import { Computer, computer } from "./computer";
 import {
 	type Device,
@@ -361,7 +362,7 @@ export function openPersonBrowser(
 				(device && !mini ? ROW_HEIGHT : 0) +
 				(finding && !mini ? ROW_HEIGHT : 0) +
 				(ask.picking ? ROW_HEIGHT : 0) +
-				(status ? STATUS_HEIGHT : 0),
+				(status ? statusHeight(status, width) : 0),
 		);
 	}
 	surface.setOnMini(() => {
@@ -581,6 +582,12 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking || annotation) return;
+		// A tedi that asked for the tab got through to this computer already.
+		const missing = request ? null : missingForTedis();
+		if (missing)
+			return showStatus(
+				`${offered.tedi.name} can’t reach this ${computer} yet. ${missing}`,
+			);
 		if (requests.asking)
 			return showStatus(
 				"Answer the site’s question first, then share the tab.",
