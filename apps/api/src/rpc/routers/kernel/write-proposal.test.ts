@@ -597,24 +597,52 @@ describe("readEditTargetOutput", () => {
 			}
 		},
 	);
-	it("still creates an item whose title two sheets already have", async () => {
-		mocks.listWorkspaceOutputLibrary.mockResolvedValueOnce(
-			[OUTPUT_ID, "other"].map((outputId) => ({
-				index: { outputId, updatedAt: "2026-12-20T08:00:00.000Z" },
-				workspace: null,
-			})),
-		);
-		const proposal = await planKernelWriteProposal({
-			...invoiceRequest(),
-			content: 'Create an invoice titled "Budget" for 100',
-			model: objectModel({
-				toolName: "globex__create_invoice",
-				args: { amount: 100 },
-				reasoning: null,
-			}),
-		});
-		expect(proposal?.toolName).toBe("globex__create_invoice");
-	});
+	it.each([
+		{
+			content:
+				'Add a row with the text "Check" to the Tedix sheet titled "Budget".',
+			asks: true,
+		},
+		{
+			content:
+				'Update the spreadsheet titled "Budget" in Tedix: change cell B2 to 7.',
+			asks: true,
+		},
+		{ content: 'Add a row to the Google sheet titled "Budget"', asks: false },
+		{ content: 'Create a new sheet titled "Budget"', asks: false },
+		{ content: 'Create an invoice titled "Budget" for 100', asks: false },
+		{
+			content: 'Update the task titled "Budget" with the total from the sheet',
+			asks: false,
+		},
+	])(
+		"with two sheets of that title and a tool without outputId, asks: $asks ($content)",
+		async ({ content, asks }) => {
+			mocks.listWorkspaceOutputLibrary.mockResolvedValueOnce(
+				[OUTPUT_ID, "other"].map((outputId) => ({
+					index: { outputId, updatedAt: "2026-12-20T08:00:00.000Z" },
+					workspace: null,
+				})),
+			);
+			const onDecline = vi.fn();
+			const proposal = await planKernelWriteProposal({
+				...invoiceRequest(),
+				content,
+				model: objectModel({
+					toolName: "globex__create_invoice",
+					args: { amount: 100 },
+					reasoning: null,
+				}),
+				onDecline,
+			});
+			expect(proposal?.toolName).toBe(
+				asks ? undefined : "globex__create_invoice",
+			);
+			expect(onDecline.mock.lastCall?.[0].stage).toBe(
+				asks ? "edit_target_ambiguous" : undefined,
+			);
+		},
+	);
 	it("never reads a protected revision", async () => {
 		mocks.getOsOutput.mockResolvedValueOnce(output as never);
 		mocks.readFullOutputRevision.mockResolvedValueOnce(

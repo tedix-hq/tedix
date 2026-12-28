@@ -72,6 +72,7 @@ import { selectWriteTool } from "./write-proposal-selection";
 import {
 	canonicalWriteToolName,
 	correctWriteRoute,
+	EXTERNAL_OFFICE_PROVIDER_RE,
 	OUTPUT_EDIT_TOOLS,
 } from "./write-tool-intent";
 import { isWriteCapable, type McpTool } from "./write-tool-policy";
@@ -157,24 +158,28 @@ export interface KernelWriteProposalDeclined {
 /**
  * Why this write must stop at its edit target, or null. A tool fixed by the
  * route that does not edit an output (a create, a run) never needs one. For
- * the rest a failed read always stops, and a shared title stops when the
- * chosen tool changes an existing output: `titled "X"` can also name a new
- * item, or a document or presentation with the same title as two sheets.
+ * the rest a failed read always stops. A shared title stops when the request
+ * calls it an existing sheet and names no external office provider, whichever
+ * tool was chosen. Otherwise it stops only when the chosen tool changes an
+ * existing output: `titled "X"` can also name a new item, or a document or
+ * presentation with the same title as two sheets.
  */
 function editTargetProblem(
 	target: EditTarget,
 	canonical: string | null,
 	tool: McpTool | undefined,
+	content: string,
 ): KernelWriteProposalDeclined | null {
 	if (canonical && !OUTPUT_EDIT_TOOLS.has(canonical)) return null;
 	if (target.status === "unreadable")
 		return { stage: "edit_target_unreadable" };
 	if (
 		target.status === "ambiguous" &&
-		(tool
-			? tool.inputSchema?.properties?.outputId &&
-				!/\bpatch_os_(?:document|slides)$/.test(tool.name)
-			: target.namesSheet)
+		((target.namesSheet &&
+			// A provider's name inside the title is not a choice of provider.
+			!EXTERNAL_OFFICE_PROVIDER_RE.test(content.replace(target.title, ""))) ||
+			(tool?.inputSchema?.properties?.outputId &&
+				!/\bpatch_os_(?:document|slides)$/.test(tool.name)))
 	)
 		return {
 			stage: "edit_target_ambiguous",
@@ -301,6 +306,7 @@ export async function planKernelWriteProposal(args: {
 			editTarget,
 			canonical,
 			selection?.exactTool,
+			content,
 		);
 		if (targetProblem) return decline(targetProblem);
 		if (!selection) return null;

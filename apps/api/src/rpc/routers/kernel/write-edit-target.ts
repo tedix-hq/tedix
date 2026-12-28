@@ -15,6 +15,14 @@ const UUID_RE =
 	/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const TITLED_RE = /\btitled "([^"\n]{1,200})"/;
 const SHEET_RE = /\b(?:spread)?sheets?\b/i;
+/** Ends with the sheet a title belongs to: "sheet", "sheet in the Ops workspace". */
+const SHEET_ITEM_RE =
+	/\b(?:spread)?sheets?(?:\s+(?:file|output))?(?:\s+(?:in|on|from|under|inside|of)(?:\s+(?!(?:and|then|to|into|an?|docs?|documents?|decks?|slides?|presentations?)\b)[^\s.,:;"]+){1,6}|\s+(?:that|which)\s+is|,)?\s*$/i;
+/** Ends with a word that does not say what kind of item the title belongs to. */
+const UNNAMED_ITEM_RE = /(?:^|\b(?:the|one|file|output|it|is|it['’]s))\s*$/i;
+/** Ends with a creation verb, or "new", that governs the item after it. */
+const NEW_ITEM_RE =
+	/\b(?:create|make|generate|draft|build|start|write|prepare|add|new)\s+(?:(?!(?:to|in|into|on|onto|of|from|at|under|inside|the|this|that|these|those|my|our|your|its|existing)\b)[^\s.,:;"]+\s+){0,5}$/i;
 const MAX_EDIT_TARGET_CHARS = 12_000;
 /** Sheets offered when several share the named title. */
 const MAX_TITLE_MATCHES = 10;
@@ -42,7 +50,7 @@ export type EditTarget =
 			status: "ambiguous";
 			title: string;
 			matches: EditTargetMatch[];
-			/** The request calls it a sheet, so it is not a new item's title. */
+			/** The title is an existing sheet's, not a new or another kind of item's. */
 			namesSheet: boolean;
 	  }
 	/** An output may be named, but it could not be looked up or read. */
@@ -105,9 +113,7 @@ async function findEditTarget(input: EditTargetInput): Promise<EditTarget> {
 						workspaceName: workspace?.name ?? null,
 						updatedAt: index.updatedAt,
 					})),
-					namesSheet: input.texts.some((text) =>
-						SHEET_RE.test(text?.replace(TITLED_RE, "") ?? ""),
-					),
+					namesSheet: titlesExistingSheet(input.texts),
 				};
 			if (sheets[0]) ids.push(sheets[0].index.outputId);
 		}
@@ -150,6 +156,29 @@ async function findEditTarget(input: EditTargetInput): Promise<EditTarget> {
 		};
 	}
 	return { status: "none" };
+}
+
+/**
+ * Whether the texts call the titled item a sheet that already exists. "Add a
+ * row to the sheet titled X" does. "Create a sheet titled X" names a new one,
+ * and "update the task titled X from the sheet" names something else.
+ */
+function titlesExistingSheet(texts: EditTargetInput["texts"]): boolean {
+	const mentionsSheet = texts.some((text) =>
+		SHEET_RE.test(text?.replace(TITLED_RE, "") ?? ""),
+	);
+	if (!mentionsSheet) return false;
+	let existing = false;
+	for (const text of texts) {
+		const titled = text ? TITLED_RE.exec(text) : null;
+		if (!text || !titled) continue;
+		const before = text.slice(0, titled.index);
+		const item = SHEET_ITEM_RE.exec(before) ?? UNNAMED_ITEM_RE.exec(before);
+		if (!item) continue;
+		if (NEW_ITEM_RE.test(before.slice(0, item.index))) return false;
+		existing = true;
+	}
+	return existing;
 }
 
 /** A1 notation is one-based; Tedix sheet range arguments index data from zero. */
