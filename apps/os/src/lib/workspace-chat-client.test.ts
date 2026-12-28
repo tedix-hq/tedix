@@ -130,7 +130,13 @@ describe("createWorkspaceChatClient", () => {
 			type: "send_turn",
 			text: "While away",
 		});
-		expect(client.getSnapshot().state.lastError).toBeNull();
+		// A hidden tab draws no frames: the last opening message must do.
+		second.receive({ type: "caught_up", cursor: 0, conversationId: "c1" });
+		expect(client.getSnapshot()).toMatchObject({
+			connection: { phase: "open" },
+			catchingUp: false,
+			state: { lastError: null },
+		});
 	});
 
 	it("shows a reply that started again without the cut-off text, also when that text comes later", () => {

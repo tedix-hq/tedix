@@ -112,7 +112,8 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				host.ctx.acceptWebSocket(server);
 				// Keep the verified principal, never its credentials or a cached role.
 				server.serializeAttachment({ ...session, conversationId: null });
-				const conversationId = url.searchParams.get("conversation");
+				// `?conversation=` opens the workspace's chat list and no chat.
+				const conversationId = url.searchParams.get("conversation") || null;
 				const cursor = Number(url.searchParams.get("after") ?? "");
 				const open = async (
 					opening: WorkspaceSession &
@@ -140,9 +141,9 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 				};
 				if (Number.isFinite(cursor) && url.searchParams.has("after"))
 					await open(session, cursor);
-				// The history of a newly opened chat travels while the socket opens,
-				// instead of one round trip later.
-				else if (conversationId)
+				// The list, and the history of a newly opened chat, travel while the
+				// socket opens, instead of one round trip later.
+				else if (url.searchParams.has("conversation"))
 					trackWorkspaceWaitUntil(
 						host.ctx,
 						open({ ...session, openedConversationId: conversationId }, null),

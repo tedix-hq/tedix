@@ -831,6 +831,19 @@ test("a chat whose history is tens of megabytes replays in bounded pages", async
 		stale.socket.close(1000, "test complete");
 	}
 
+	// A workspace opened without a chat gets its list with the socket, once.
+	const list = await open("?conversation=");
+	onTestFinished(() => list.socket.close(1000, "test complete"));
+	await list.until(0, "caught_up");
+	list.send({ type: "subscribe", conversationId: null, cursor: null });
+	list.send({ type: "subscribe", conversationId, cursor: null });
+	await list.until(0, "ledger.page");
+	expect(
+		list.frames.filter(
+			(frame) => frame.type === "caught_up" && frame.conversationId === null,
+		),
+	).toHaveLength(1);
+
 	// A new tab on the conversation: its newest page, then earlier on request.
 	// The page comes with the socket, before the tab asks for it.
 	const fresh = await open(`?conversation=${conversationId}`);

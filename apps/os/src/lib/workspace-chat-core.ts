@@ -97,6 +97,7 @@ export type WorkspaceChatCore = {
 };
 
 export function publish(core: WorkspaceChatCore): void {
+	core.dirty = false;
 	const turn =
 		core.stopping &&
 		core.state.turns.find(({ turnId }) => turnId === core.stopping?.turnId);
@@ -130,6 +131,15 @@ export function scheduleRender(core: WorkspaceChatCore): void {
 			publish(core);
 		}
 	});
+}
+
+/**
+ * A chat's opening frames arrive together. Draw them once, not once while the
+ * page still says it is loading and again when the last one is handled.
+ */
+export function publishOpening(core: WorkspaceChatCore): void {
+	if (core.catchingUp) scheduleRender(core);
+	else publish(core);
 }
 
 export function setConnection(

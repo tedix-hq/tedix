@@ -6,6 +6,7 @@
 import {
 	type WorkspaceChatCore,
 	publish,
+	publishOpening,
 	scheduleRender,
 	send,
 } from "./workspace-chat-core";
@@ -140,7 +141,7 @@ export function handleLedgerPage(
 		message.hasMore,
 	);
 	notifyOutputChanges(core, message.events);
-	publish(core);
+	publishOpening(core);
 }
 
 /** The object's ledger is shorter than what this tab folded: start over. */

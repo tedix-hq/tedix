@@ -9,6 +9,7 @@ import type { SocketLike } from "./workspace-chat-client";
 import {
 	type WorkspaceChatCore,
 	publish,
+	publishOpening,
 	send,
 	setConnection,
 } from "./workspace-chat-core";
@@ -131,9 +132,7 @@ export function establish(core: WorkspaceChatCore): void {
 		const query =
 			from !== null
 				? `?after=${from}`
-				: core.conversationId
-					? `?conversation=${encodeURIComponent(core.conversationId)}`
-					: "";
+				: `?conversation=${encodeURIComponent(core.conversationId ?? "")}`;
 		candidate = core.createSocket(core.url + query);
 	} catch {
 		scheduleReconnect(core);
@@ -239,7 +238,8 @@ function handleHello(
 	};
 	if (core.state.lastError?.code === "not_connected")
 		core.state = { ...core.state, lastError: null };
-	setConnection(core, { phase: "open", since: core.openedAt });
+	core.connection = { phase: "open", since: core.openedAt };
+	publishOpening(core);
 	if (opening) for (const queued of core.outbox.values()) send(core, queued);
 }
 

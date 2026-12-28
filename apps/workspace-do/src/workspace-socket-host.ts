@@ -26,7 +26,7 @@ import type { WorkspaceModelChoice } from "./model-catalog";
 export type WorkspaceSocketAttachment = WorkspaceSession & {
 	conversationId: string | null;
 	/** The chat sent while the socket opened, until its own subscribe arrives. */
-	openedConversationId?: string;
+	openedConversationId?: string | null;
 };
 
 export interface WorkspaceSocketHost {
