@@ -16,11 +16,6 @@ import { memoryFacts } from "../schema-pg/tables/memory";
 import { rawSources } from "./memory-graph/consolidation-sources";
 import { lexicalRecall } from "./memory-graph/lexical-recall";
 import { recallWindow } from "./memory-graph/recall-window";
-import {
-	rankByMeaning,
-	readConfirmedMemoryVectors,
-	saveMemoryVectors,
-} from "./memory-graph/semantic-recall";
 import { countLinkableSameDomainFacts } from "./fact-lifecycle";
 import { listAutoLinkFacts } from "./memory-graph/auto-linking";
 import {
@@ -427,48 +422,6 @@ describe("canonical hybrid recall queries", () => {
 		);
 		expect(ids[0]).toBe("rule");
 		expect(ids.slice(1).every((id) => id.startsWith("note-"))).toBe(true);
-	});
-	it("compares only confirmed team memories by meaning and embeds edited text again", async () => {
-		const { db, engine, add } = await fixture();
-		await add("rule", "Post results on the task");
-		await add("far", "The harbour cafe closes early");
-		await add("waiting", "Waiting", undefined, { review_status: "pending" });
-		await add("held", "Held", undefined, {
-			metadata: '{"learningFeed":{"evidence":{"state":"held"}}}',
-		});
-		await add("own", "Private", undefined, {
-			visibility: "private",
-			tedi_id: "tedi-a",
-		});
-		await add("foreign", "Foreign", "fictional-b");
-		const read = async (model = "model-a") =>
-			(await readConfirmedMemoryVectors(db, liveScope, model)).sort((a, b) =>
-				a.factId.localeCompare(b.factId),
-			);
-		const before = await read();
-		expect(before.map(({ factId, vector }) => [factId, vector])).toEqual([
-			["far", null],
-			["rule", null],
-		]);
-		expect(before[1]!.text).toContain("Post results on the task");
-		await saveMemoryVectors(db, "model-a", [
-			{ ...before[0]!, vector: [0, 1, 0] },
-			{ ...before[1]!, vector: [0.9, 0.1, 0] },
-			{ factId: "deleted", contentHash: "x", vector: [1, 0, 0] },
-		]);
-		const ranked = rankByMeaning([2, 0, 0], await read());
-		expect(recallIds(ranked)).toEqual(["rule"]);
-		expect(ranked[0]!.score).toBeCloseTo(0.99, 1);
-		expect((await read("model-b")).every(({ vector }) => !vector)).toBe(true);
-
-		await engine.exec(
-			"UPDATE memory_facts SET content = 'Post results in the chat' WHERE id = 'rule'",
-		);
-		const edited = (await read())[1]!;
-		expect(edited.vector).toBeNull();
-		expect(edited.text).toContain("in the chat");
-		await saveMemoryVectors(db, "model-a", [{ ...edited, vector: [0, 0, 1] }]);
-		expect(rankByMeaning([2, 0, 0], await read())).toEqual([]);
 	});
 	it("filters ineligible lexical hits and hydrates replacement history", async () => {
 		const { engine, db, add } = await fixture();

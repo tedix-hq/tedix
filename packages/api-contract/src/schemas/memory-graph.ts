@@ -259,7 +259,7 @@ export const DomainSchema = z.object({
 export const RecallProvenanceSchema = z.object({
 	arms: z.array(
 		z.object({
-			arm: z.enum(["lexical", "semantic", "graph", "temporal"]),
+			arm: z.enum(["lexical", "graph", "temporal"]),
 			rank: z.number(),
 			score: z.number(),
 		}),

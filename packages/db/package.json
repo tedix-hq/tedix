@@ -239,7 +239,6 @@
 		"./queries/memory-graph/hybrid-recall": "./src/queries/memory-graph/hybrid-recall.ts",
 		"./queries/memory-graph/lexical-recall": "./src/queries/memory-graph/lexical-recall.ts",
 		"./queries/memory-graph/lexical-recall-terms": "./src/queries/memory-graph/lexical-recall-terms.ts",
-		"./queries/memory-graph/semantic-recall": "./src/queries/memory-graph/semantic-recall.ts",
 		"./queries/memory-graph/recall-types": "./src/queries/memory-graph/recall-types.ts",
 		"./queries/memory-graph/tenant-rpc": "./src/queries/memory-graph/tenant-rpc.ts",
 		"./queries/memory-graph/facts": "./src/queries/memory-graph/facts.ts",

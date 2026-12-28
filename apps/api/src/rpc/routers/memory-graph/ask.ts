@@ -30,7 +30,6 @@ export const ask = authed.ask
 				organizationId,
 				query: input.question,
 				topK: FACT_LIMIT,
-				env: context.env,
 			}),
 			findRationaleRecordsForQuestion(context.db, {
 				orgId: organizationId,

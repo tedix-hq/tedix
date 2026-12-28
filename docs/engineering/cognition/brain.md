@@ -87,12 +87,7 @@ direct SQL; rejected facts default to `do_not_inject_automatically`.
 ## Recall
 
 - Memory search combines word search with canonical graph, temporal and static
-  facts. It also compares the question with confirmed, team-visible
-  memories by meaning, so a question in other words or another language finds
-  them. `memory_fact_vectors` keeps one vector per memory; the search that
-  first meets a new or edited memory embeds it afterwards. Each embedding call
-  is admitted like any model call, and a refusal or timeout leaves the word
-  search as it is.
+  facts. It calls no model.
 - A dated question ("this week") reads a bounded number of facts per audience,
   organization-wide and the asking tedi's own, so private facts of others never
   use up the read (`recallAudience()` and its two indexes). The 40 date results

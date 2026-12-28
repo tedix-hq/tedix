@@ -53,7 +53,6 @@ const assembleProcedure = authed.assemble
 			maxTokens: input.maxTokens,
 			domains: input.domains,
 			factTypes: input.factTypes,
-			env: context.env,
 		});
 	});
 

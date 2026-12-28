@@ -27,8 +27,7 @@ export type RetrievalSurface =
 	| "content_index"
 	| "content_search"
 	| "cms_ai_search_index"
-	| "cms_ai_search_query"
-	| "memory_embedding";
+	| "cms_ai_search_query";
 
 export type RetrievalAdmissionEnv = Parameters<typeof reserveKernelBilling>[0] &
 	Parameters<typeof createProviderUsagePricer>[0] & {
@@ -159,31 +158,6 @@ export async function admitRetrievalCall(
 		billingReservationId: null,
 		ownKey: { accountId: routed.providerResource, headers },
 	};
-}
-
-/** Run a Workers AI model on the organization's own account, with its token. */
-export async function runOwnKeyWorkersAi<T>(
-	admission: RetrievalAdmission,
-	body: unknown,
-	signal?: AbortSignal,
-): Promise<T> {
-	if (!admission.ownKey) throw new Error("No own-key route was admitted");
-	const timeout = AbortSignal.timeout(10_000);
-	const response = await fetch(
-		`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${admission.ownKey.accountId}/ai/run/${admission.model}`,
-		{
-			method: "POST",
-			headers: admission.ownKey.headers,
-			body: JSON.stringify(body),
-			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-		},
-	);
-	if (!response.ok)
-		throw new Error(`Workers AI returned HTTP ${response.status}`);
-	const payload = (await response.json()) as { result?: T };
-	if (payload.result === undefined)
-		throw new Error("Workers AI returned no result");
-	return payload.result;
 }
 
 /**

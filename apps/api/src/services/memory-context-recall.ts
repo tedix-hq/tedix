@@ -28,13 +28,12 @@ export async function recallContextMemoryFacts(
 		.toLowerCase();
 	if (!query || query.length > 4096 || params.now)
 		return recallMemoryFacts(db, params);
-	const { env, budgetMs, ...scope } = params;
+	const { budgetMs, ...scope } = params;
 	const key = JSON.stringify({
 		...scope,
 		query,
 		domainIds: [...(params.domainIds ?? [])].sort(),
 		factTypes: [...(params.factTypes ?? [])].sort(),
-		ai: Boolean(env?.AI),
 	});
 	const now = Date.now();
 	for (const [key, entry] of cache) if (entry.expires <= now) cache.delete(key);

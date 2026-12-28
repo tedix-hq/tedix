@@ -6,7 +6,6 @@ import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import {
 	boundRecall,
 	HYBRID_RECALL_BUDGET_MS,
-	type RecallEnvironment,
 	type RecallProvenance,
 } from "./memory-hybrid-recall";
 import { recallContextMemoryFacts } from "./memory-context-recall";
@@ -17,7 +16,6 @@ export interface AssembleParams {
 	domains?: string[];
 	factTypes?: string[];
 	maxTokens?: number;
-	env?: RecallEnvironment;
 }
 export interface AssembleResult {
 	context: string;
@@ -60,7 +58,6 @@ export async function assembleContext(
 		query: params.query,
 		domainIds: [...domainIds],
 		factTypes: params.factTypes,
-		env: params.env,
 		minConfidence: 0.3,
 		topK: 25,
 		budgetMs: end - performance.now(),

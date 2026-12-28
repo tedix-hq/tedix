@@ -136,7 +136,6 @@ const searchProcedure = authed.search
 						minConfidence,
 						includeGraphAnchors,
 						topK: requestedTopK,
-						env: context.env,
 						budgetMs: remaining(),
 					}),
 				);

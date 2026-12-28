@@ -1,5 +1,4 @@
 import type { DbClient } from "@tedix/db/client";
-import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import {
 	graphRecall,
 	hydrateRecall,
@@ -13,10 +12,6 @@ import type {
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
 import { withoutNearCopies } from "./memory-near-copies";
-import {
-	recallByMeaning,
-	type SemanticRecallEnv,
-} from "./memory-semantic-recall";
 
 export type RecallProvenance = NonNullable<SearchResult["provenance"]>;
 export type RecallArm = RecallProvenance["arms"][number]["arm"];
@@ -26,10 +21,7 @@ export interface HybridRecallResult {
 	score: number;
 	provenance: RecallProvenance;
 }
-export type RecallEnvironment = SemanticRecallEnv;
 export const HYBRID_RECALL_BUDGET_MS = 750;
-/** Admission (route, residency, caps) plus embedding the question. */
-const SEMANTIC_BUDGET_MS = 400;
 
 /** Bound optional work without leaving unhandled rejections or live timers. */
 export async function boundRecall<T>(
@@ -53,7 +45,7 @@ export async function boundRecall<T>(
 	}
 }
 
-/** RRF uses ranks, so BM25, similarity and decay need no shared score scale. */
+/** RRF uses ranks, so BM25 and decay need no shared score scale. */
 export function fuseRecall(
 	arms: Partial<Record<RecallArm, RecallCandidate[]>>,
 ): Array<{
@@ -65,7 +57,7 @@ export function fuseRecall(
 		string,
 		{ factId: string; score: number; provenance: RecallProvenance }
 	>();
-	for (const arm of ["lexical", "semantic", "graph", "temporal"] as const) {
+	for (const arm of ["lexical", "graph", "temporal"] as const) {
 		const seen = new Set<string>();
 		for (const [index, candidate] of (arms[arm] ?? []).entries()) {
 			if (seen.has(candidate.factId) || !Number.isFinite(candidate.score))
@@ -98,7 +90,6 @@ export async function recallMemoryFacts(
 	params: RecallScope & {
 		query: string;
 		topK?: number;
-		env?: RecallEnvironment;
 		budgetMs?: number;
 	},
 ): Promise<HybridRecallResult[]> {
@@ -112,8 +103,7 @@ export async function recallMemoryFacts(
 	const left = () => Math.max(0, end - performance.now());
 	const topK = Math.min(100, Math.max(1, params.topK ?? 10));
 	const armBudget = Math.min(450, left());
-	const semanticBudget = Math.min(SEMANTIC_BUDGET_MS, armBudget);
-	const [lexical, graph, temporal, semantic] = await Promise.all([
+	const [lexical, graph, temporal] = await Promise.all([
 		boundRecall(
 			() => lexicalRecall(db, params, params.query, armBudget),
 			armBudget,
@@ -129,13 +119,8 @@ export async function recallMemoryFacts(
 			armBudget,
 			[],
 		),
-		boundRecall(
-			() => recallByMeaning(db, params, params.env, semanticBudget),
-			semanticBudget,
-			[],
-		),
 	]);
-	const fused = fuseRecall({ lexical, semantic, graph, temporal });
+	const fused = fuseRecall({ lexical, graph, temporal });
 	const hydrateBudget = Math.min(300, left());
 	const facts = await boundRecall(
 		() =>
