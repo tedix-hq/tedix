@@ -65,7 +65,7 @@ function buildDelegationRationaleClause(
 function buildDecisionContent(
 	action: DecisionAction,
 	metadata: Record<string, unknown>,
-	resourceId: string | null,
+	homeRunId: string | null,
 ): string | null {
 	// Approval notes normally explain only this decision. Keep a reason only
 	// when the operator explicitly asks for it to be remembered.
@@ -85,13 +85,6 @@ function buildDecisionContent(
 		typeof metadata.delegatedTediId === "string"
 			? metadata.delegatedTediId
 			: null;
-	// Older cancel and retry audit rows identify the run by resourceId.
-	const homeRunId =
-		typeof metadata.homeRunId === "string"
-			? metadata.homeRunId
-			: typeof resourceId === "string" && resourceId.length > 0
-				? resourceId
-				: null;
 
 	switch (action) {
 		case "kernel.run.canceled": {

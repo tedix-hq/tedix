@@ -42,14 +42,14 @@ const SILENT_MS = 100_000;
 type Attachment = MachineConnectionIdentity & {
 	openedAt: number;
 	pullsCalls?: true;
-	/** The lease this socket was opened under; absent on sockets from before leases. */
-	epoch?: number;
+	/** The lease this socket was opened under. */
+	epoch: number;
 };
 /** An answer already stored for a reporter, kept so a resend is acknowledged, not stored twice. */
 type AnswerReceipt = {
 	callId: string;
 	reporterId: string;
-	digest?: string;
+	digest: string;
 	at: number;
 };
 

@@ -49,10 +49,9 @@ export async function runMachineClaimRoundChecked(
 		stillCurrent?: () => boolean;
 	},
 ): Promise<MachineClaimRoundResult> {
-	const epoch = options.epoch ?? (options.stillCurrent ? 0 : undefined);
 	const result = await organizationMachineRuntime(
 		options.bindings,
-	).organizationMachineClaim({ ...params, epoch });
+	).organizationMachineClaim({ ...params, epoch: options.epoch });
 	if (result.fenced) return { fenced: true, answeredCallIds: [] };
 	const { calls: rows, storedCalls, answeredCallIds } = result;
 	await recordMachineToolPoll(db, params);

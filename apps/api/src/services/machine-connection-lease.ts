@@ -41,8 +41,7 @@ async function registerLease(
 
 export function holdsMachineConnectionLease(
 	kv: DurableObjectStorage["kv"],
-	epoch: number | undefined,
+	epoch: number,
 ): boolean {
-	// When neither has an epoch, a socket opened before leases can still answer.
 	return kv.get<ConnectionLease>(LEASE_KEY)?.epoch === epoch;
 }
