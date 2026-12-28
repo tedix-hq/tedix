@@ -193,7 +193,16 @@ your screen. The tab says so and offers **Open in system browser**.
 In the Tedix Desktop app, open a tab from the side panel's plus menu under
 **Browser**, go to the site and sign in if you need to. With the chat open that
 the tedi answers in, choose **Let (tedi) use this tab** above the page. Tedix
-asks once for each site and names the tedi and the site.
+names the tedi and the site, and you choose:
+
+- **Allow once** covers this share.
+- **Always allow** saves the site for this tedi. When you share a tab on exactly
+  that site again, in any chat, Tedix does not ask this question. Remove a saved
+  site under **Settings → This Mac → Browser permissions**.
+
+There is no **Always allow** for banks, payment, mail and password sites, or in
+a **Private** tab; the question says why. A site you saved in an older version
+of Tedix Desktop allowed reading and scrolling only, so Tedix asks for it again.
 
 The tedi can then use the page on that site and from that chat only. It can
 read the visible text, click, type, scroll, point at things, press keys, choose
@@ -201,6 +210,31 @@ from lists, drag, wait for something to appear, take a picture of the page and
 record a video of it. It cannot read password fields, copy or paste, or run
 scripts in the page. In its pictures and videos, password, code and card fields
 and pages embedded from elsewhere are blacked out.
+
+### What the tedi still asks for
+
+With either choice, the tab asks you before a step that may send, post, buy,
+book, delete, save a file or give access. The question appears in the bar above
+the page and names the tedi, the button and the site, for example **Let Iris
+press “Post” on example.com?** Choose **Allow** for this one step, or **Not
+now**. The tedi waits. If nobody answers within 90 seconds, the step is not done
+and the bar says so.
+
+Tedix looks at the button's words in English, German, Spanish, French, Polish
+and Portuguese, at the form it belongs to, and at the key or the place where
+something is dropped. It asks when it is unsure, for instance about a button that
+has only an icon. It also asks when the page's own script presses such a button
+after the tedi's step, and before a form is sent to load a new page. A form that
+the page sends to a new tab on its own is not sent. A tedi can ask for a
+question, but cannot skip one.
+
+A page can still disguise what a button does. Tedix does not recognize a button
+with harmless words, such as **Next**, that sends something with a script and
+stays on the same page, nor text that is only a picture. For a site you do not
+trust, choose **Allow once** and watch, or take control for the last step.
+
+If a password or code field is selected, the tedi is paused and the bar says so.
+Sign in, then choose **Hand back**.
 
 A purple pointer shows you where the tedi works. It moves to a button or field
 before the tedi clicks or types there, and a ring marks the spot. Only you see
@@ -215,6 +249,9 @@ must be linked, with file changes and commands turned on.
 - Access also ends when you open another chat, sign out, close the tab or quit
   Tedix, and after 30 minutes. It stays on while the Tedix window is hidden.
 
+The tedi stays on the site you shared. If a page wants to open another site, the
+bar names it and it is not opened; take control to go there yourself.
+
 The tedi can read the page but not fill in passwords, one-time codes or card
 details; it asks you to take control for those. If the page needs a file, the
 tedi asks, and your Mac opens a file dialog. Only a file you pick there goes to
@@ -226,7 +263,8 @@ summaries omit headers, bodies, query strings and fragments.
 
 Tedix's own pages cannot be shared, so a tedi cannot approve its own requests.
 
-A tedi can download a file from the site you approved. The file always goes to
+A tedi can download a file from the site you approved, after you choose **Allow**
+in the bar. The file always goes to
 the **Files** of the chat's workspace, where its members can open it, and shows
 the address it came from. The tedi cannot save it to your Mac or open it.
 **Stop** also cancels a download that is still running.

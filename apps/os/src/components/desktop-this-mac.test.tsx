@@ -351,7 +351,7 @@ test("removing one saved site sends only its grant id and keeps other sites visi
 	const sites = [
 		{ id: "one", name: "Iris", origin: "https://first.example" },
 		{ id: "two", name: "Iris", origin: "https://second.example" },
-	];
+	].map((site) => ({ ...site, covers: "actions" as const }));
 	const browserPermissions = vi.fn(async (id?: string) =>
 		sites.filter((site) => site.id !== id),
 	);
@@ -367,4 +367,5 @@ test("removing one saved site sends only its grant id and keeps other sites visi
 	expect(browserPermissions).toHaveBeenLastCalledWith("one");
 	expect(host.textContent).not.toContain("first.example");
 	expect(host.textContent).toContain("second.example");
+	expect(host.textContent).toContain("can click, type and read on its site");
 });

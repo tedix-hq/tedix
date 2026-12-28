@@ -6,6 +6,7 @@ import {
 	ROW_HEIGHT,
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
+import { confirmRow, tabConfirm } from "./browser-confirm";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
 import { tabRecorder } from "./browser-recording";
@@ -42,6 +43,7 @@ const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" conte
 <a class="action" id="control" href="https://controls.invalid/control">Take control</a>
 <a class="action mini-only" href="https://controls.invalid/close" title="Close this tab">Stop</a>
 </div>
+${confirmRow}
 ${downloadRow}
 ${siteRow}`;
 
@@ -64,6 +66,7 @@ export async function openBrowserWindow(
 			(width) =>
 				(surface.mini ? 0 : TOOLBAR_HEIGHT) +
 				ROW_HEIGHT * (downloads.shown ? 2 : 1) +
+				confirm.height +
 				requests.height(width),
 		);
 	}
@@ -73,11 +76,12 @@ export async function openBrowserWindow(
 	let inChat = false;
 	/** A tab that has its place in a chat does not jump in front of the rest. */
 	const bringForward = () => {
-		// A site's question must not take the typing away from the person.
-		if (!inChat) surface.show(!requests.asking);
+		// A question must not take the typing away from the person.
+		if (!inChat) surface.show(!requests.asking && !confirm.waiting);
 	};
 	const timer = setTimeout(close, 30 * 60_000);
 	surface.onClosed(() => clearTimeout(timer));
+	surface.onClosed(() => confirm.cancel());
 	let refusedTedix = false;
 	guardBrowserNavigation(
 		page,
@@ -115,6 +119,16 @@ export async function openBrowserWindow(
 		tedi: () =>
 			control.human ? null : { name: "The Tedi", origin, files: chatFiles() },
 	});
+	const confirm = tabConfirm({
+		update(code) {
+			if (!surface.closed) void chrome.executeJavaScript(code).catch(() => {});
+		},
+		onRow() {
+			if (!surface.closed) layoutToolbar();
+		},
+		bringForward,
+		who: () => ({ name: "the Tedi", site: new URL(origin).host }),
+	});
 	const requests = siteRequests(page, {
 		update(code) {
 			if (!surface.closed) void chrome.executeJavaScript(code).catch(() => {});
@@ -133,11 +147,13 @@ export async function openBrowserWindow(
 			if (control.human) control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
+		maySend: () => control.maySend(),
 		canOpen: (value) => Boolean(personBrowserUrl(value)),
 		openTab,
 		webPreferences: pagePreferences(true),
 	});
 	const control = controlPage(page, origin, {
+		confirm,
 		onAct: requests.tediActs,
 		asking: () => requests.asking,
 		recorder,
@@ -172,9 +188,11 @@ export async function openBrowserWindow(
 		const host = URL.parse(page.getURL())?.host || new URL(origin).host;
 		const text = requests.asking
 			? "The Tedi is paused until you answer the site"
-			: human
-				? "You have control · the Tedi is paused"
-				: "The Tedi is using this tab";
+			: control.atPassword
+				? "The Tedi is paused at a password field, which only you can use. Sign in, then hand back."
+				: human
+					? "You have control · the Tedi is paused"
+					: "The Tedi is using this tab";
 		void chrome
 			.executeJavaScript(
 				`document.querySelector("#host").textContent=${JSON.stringify(host)};
@@ -189,7 +207,11 @@ export async function openBrowserWindow(
 	chrome.on("will-navigate", (event, destination) => {
 		event.preventDefault();
 		const url = URL.parse(destination);
-		if (url && (downloads.handle(url) || requests.handle(url))) return;
+		if (
+			url &&
+			(downloads.handle(url) || confirm.handle(url) || requests.handle(url))
+		)
+			return;
 		switch (destination) {
 			case "https://controls.invalid/back":
 				if (control.human && page.navigationHistory.canGoBack())

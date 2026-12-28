@@ -26,10 +26,8 @@ import {
 	STATUS_HEIGHT,
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
-import {
-	allowedWithSavedPermission,
-	rememberable,
-} from "./browser-permissions";
+import { confirmRow, tabConfirm } from "./browser-confirm";
+import { rememberable } from "./browser-permissions";
 import { browserPermissions } from "./desktop-browser-permissions";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
@@ -60,6 +58,7 @@ import {
 import type { WorkspaceFiles } from "./workspace-files";
 
 const controls = "https://controls.invalid";
+const siteOf = (origin = "") => URL.parse(origin)?.host ?? "this site";
 const SHARE_MS = 30 * 60_000;
 const PASSKEY =
 	"Saved passkeys don’t work here. Sign in another way, or use your system browser.";
@@ -111,10 +110,10 @@ ${name === "Default" ? "" : `<span class="pill wide">${name}</span>`}
 <span class="banner-icon">${icons.bot}</span>
 <a class="action" id="offer" href="${controls}/share"><span></span></a>
 <span class="banner-text" id="share-text" role="status" hidden></span>
-<a class="action" id="once" href="${controls}/once" hidden>Allow once</a>
 <a class="action" id="control" href="${controls}/control" hidden></a>
 <a class="action" id="stop" href="${controls}/stop" hidden>Stop</a>
 </div>
+${confirmRow}
 <div class="row" id="pick" hidden>
 <span class="banner-text" role="status">Click what you want to ask about</span>
 <a class="action" href="${controls}/end-pick" title="Cancel (Esc)">Cancel</a>
@@ -279,6 +278,19 @@ export function openPersonBrowser(
 					}
 				: null,
 	});
+	const confirm = tabConfirm({
+		update(code) {
+			if (!surface.closed) updateChrome(code);
+		},
+		onRow() {
+			if (!surface.closed) layoutToolbar();
+		},
+		bringForward: () => bringForward(),
+		who: () => ({
+			name: share?.chat.tedi.name ?? "the Tedi",
+			site: siteOf(share?.origin),
+		}),
+	});
 	const requests = siteRequests(page, {
 		update(code) {
 			if (!surface.closed) updateChrome(code);
@@ -297,6 +309,7 @@ export function openPersonBrowser(
 			if (share?.control.human) share.control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
+		maySend: () => Boolean(share?.control.maySend()),
 		canOpen: (value) => Boolean(personBrowserUrl(value)),
 		openTab,
 		webPreferences: pagePreferences(true),
@@ -343,6 +356,7 @@ export function openPersonBrowser(
 				requests.height(width) +
 				(mini ? 0 : TOOLBAR_HEIGHT) +
 				(shareRow ? ROW_HEIGHT : 0) +
+				confirm.height +
 				(downloads.shown ? ROW_HEIGHT : 0) +
 				(device && !mini ? ROW_HEIGHT : 0) +
 				(finding && !mini ? ROW_HEIGHT : 0) +
@@ -423,9 +437,11 @@ export function openPersonBrowser(
 		const text = share
 			? requests.asking
 				? `${share.chat.tedi.name} is paused until you answer the site`
-				: human
-					? `You have control · ${share.chat.tedi.name} is paused`
-					: `${share.chat.tedi.name} ${share.permission ? "is reading" : "is using"} ${share.origin}`
+				: share.control.atPassword
+					? `${share.chat.tedi.name} is paused at a password field, which only you can use. Sign in, then hand back.`
+					: human
+						? `You have control · ${share.chat.tedi.name} is paused`
+						: `${share.chat.tedi.name} is using ${share.origin}`
 			: "";
 		const label = !human
 			? "Take control"
@@ -446,8 +462,7 @@ export function openPersonBrowser(
 			show("#offer", ${!share});
 			document.querySelector("#offer span").textContent = document.querySelector("#offer").title = offer;
 			show("#share-text", ${Boolean(share)}, ${JSON.stringify(text)});
-			show("#once", ${Boolean(share?.permission)});
-show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)});
+			show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)});
 			show("#stop", ${Boolean(share)});
 		}`);
 	}
@@ -469,7 +484,8 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 		);
 	}
 	function bringForward() {
-		if (floating) surface.show(true);
+		// A question must not take the typing away from the person.
+		if (floating) surface.show(!confirm.waiting);
 		else onHandoff();
 	}
 	/** Pauses the tedi before the person moves the page. */
@@ -490,32 +506,38 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 		showStatus("That chat is no longer open, so nothing was shared.");
 		return false;
 	}
-	async function sensitiveFocus() {
-		try {
-			return (
-				(await page.executeJavaScriptInIsolatedWorld(102, [
-					{
-						code: `(()=>{let field=document.activeElement;while(field?.shadowRoot?.activeElement)field=field.shadowRoot.activeElement;return !!field?.matches('iframe,input[type=password],input[autocomplete*=password],input[autocomplete=one-time-code]')})()`,
-					},
-				])) !== false
-			);
-		} catch {
-			return true;
-		}
+	/** Why the question has no Always allow, and what an older one covered. */
+	async function mayRemember(offered: BrowserChat, origin: string) {
+		if (privateTab)
+			return {
+				why: "A private tab remembers nothing, so Tedix asks each time.",
+			};
+		if (!rememberable(origin))
+			return {
+				why: "This looks like a bank, payment, mail or password site, so Tedix asks each time you share it and offers no Always allow.",
+			};
+		const person = await readPerson();
+		if (!person)
+			return {
+				why: "Tedix cannot tell which account is signed in, so there is no Always allow now.",
+			};
+		return {
+			person,
+			why: browserPermissions.dropReadingOnly(person, offered, origin)
+				? "Your earlier Always allow covered reading and scrolling only, so Tedix removed it and asks again."
+				: "",
+		};
 	}
-	async function mayShare(offered: BrowserChat, origin: string, once: boolean) {
+	async function mayShare(offered: BrowserChat, origin: string) {
 		if (!(await stillOpen(offered))) return false;
-		const person =
-			!once && !privateTab && rememberable(origin) && !(await sensitiveFocus())
-				? await readPerson()
-				: undefined;
+		const { person, why } = await mayRemember(offered, origin);
 		const saved = person && browserPermissions.find(person, offered, origin);
 		if (person && saved) return { id: saved, person };
 		const { name } = offered.tedi;
 		const answer = await dialog.showMessageBox(surface.host(), {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${person ? `Always allow lets this Tedi read and scroll on this exact site when you share a tab on this ${computer}. No clicks, typing, approvals, payments or passwords. Remove it in Settings → This ${Computer}.\n\nAllow once: ` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			detail: `${why ? `${why}\n\n` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Before a step that may send, buy, delete or give access, the tab asks you and ${name} waits. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it; the tab asks before each one. It cannot leave this site or read password fields, and gets only files you pick yourself.\n\nThis works from the chat that is open now, for up to 30 minutes. Click or type in the page to take control. Stop, or opening another chat, ends its access.${person ? `\n\nAlways allow saves this for ${name} on this exact site: when you share a tab there again, in any chat, Tedix does not ask this question. Remove it in Settings → This ${Computer}.` : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [
 				"Cancel",
 				"Allow once",
@@ -535,13 +557,12 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 			answer.response !== 2 ||
 			!person ||
 			person !== (await readPerson()) ||
-			(await sensitiveFocus()) ||
 			siteOrigin() !== origin
 		)
 			return false;
 		return { id: browserPermissions.save(person, offered, origin), person };
 	}
-	async function offerTab(once = false) {
+	async function offerTab() {
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking || annotation) return;
@@ -550,7 +571,7 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 				"Answer the site’s question first, then share the tab.",
 			);
 		asking = true;
-		const allowed = await mayShare(offered, origin, once)
+		const allowed = await mayShare(offered, origin)
 			.catch(() => {
 				showStatus(
 					"Couldn’t read or save browser permissions. Nothing was shared.",
@@ -602,6 +623,7 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 			asking: () => requests.asking,
 			recorder,
 			downloads,
+			confirm,
 			cursor: surface.cursor,
 			passkeys: surface.passkeys,
 			drawnWidth: () => surface.pageBounds().width,
@@ -1142,6 +1164,7 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 		if (
 			target?.origin !== controls ||
 			downloads.handle(target) ||
+			confirm.handle(target) ||
 			requests.handle(target)
 		)
 			return;
@@ -1225,12 +1248,6 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 				break;
 			case "/dock":
 				if (floating) changeDock();
-				break;
-			case "/once":
-				if (share?.permission) {
-					endShare();
-					void offerTab(true).catch(() => {});
-				}
 				break;
 			case "/share":
 				void offerTab().catch(() => {});
@@ -1380,7 +1397,6 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 						if (
 							!(await stillOpen(offered)) ||
 							(await readPerson()) !== permission.person ||
-							(await sensitiveFocus()) ||
 							siteOrigin() !== origin ||
 							browserPermissions.find(permission.person, offered, origin) !==
 								permission.id
@@ -1390,11 +1406,13 @@ show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)}
 							return "Access ended. Ask the person to share again.";
 						}
 						if (share?.id !== id) return "This tab is no longer shared.";
-						if (!allowedWithSavedPermission(action.action))
-							return "Saved access allows reading and scrolling only. Ask the person to choose Allow once for interaction.";
 					}
 					const result = await control.run(action);
-					if (action.action === "handoff" && control.human) bringForward();
+					if (
+						control.human &&
+						(action.action === "handoff" || control.atPassword)
+					)
+						bringForward();
 					return result;
 				},
 			};

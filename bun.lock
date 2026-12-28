@@ -218,6 +218,7 @@
         "@types/node": "catalog:",
         "electron": "45.7.0",
         "electron-builder": "26.18.0",
+        "happy-dom": "^21.0.4",
         "typescript": "catalog:",
       },
     },

@@ -134,7 +134,7 @@ export interface PanelApi {
 	pauseMachineTools(paused: boolean): Promise<void>;
 	browserPermissions(
 		removeId?: string,
-	): Promise<{ id: string; name: string; origin: string }[]>;
+	): Promise<{ id: string; name: string; origin: string; covers: "actions" }[]>;
 	onState(listener: (state: PanelState) => void): void;
 	/** Restarts one runner; the others and their tasks keep running. */
 	restartRunner(index: number): Promise<void>;

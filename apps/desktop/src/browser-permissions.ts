@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type {
-	BrowserChat,
-	BrowserAction,
-} from "@tedix/api-contract/schemas/machine-tool-inputs";
+import type { BrowserChat } from "@tedix/api-contract/schemas/machine-tool-inputs";
 
 type Permission = {
 	id: string;
@@ -12,6 +9,11 @@ type Permission = {
 	tedi: string;
 	name: string;
 	origin: string;
+	/**
+	 * Every step of the tedi on the site. Permissions saved before this was
+	 * written down covered reading and scrolling only, and count for nothing.
+	 */
+	covers?: "actions";
 };
 
 const sensitive = [
@@ -39,6 +41,7 @@ const sensitive = [
 	"accounts.google.com",
 	"tedix.dev",
 ];
+/** Whether the person can allow a tedi here for good; a bank or mail asks each time. */
 export function rememberable(origin: string) {
 	const url = URL.parse(origin);
 	if (!url || url.protocol !== "https:" || url.origin !== origin) return false;
@@ -49,12 +52,6 @@ export function rememberable(origin: string) {
 			host,
 		)
 	);
-}
-
-// A page can disguise a purchase or approval as an ordinary click. Saved
-// access never supplies a gesture, enters data, captures pixels or files.
-export function allowedWithSavedPermission(action: BrowserAction["action"]) {
-	return ["snapshot", "scroll", "handoff", "close"].includes(action);
 }
 
 export class BrowserPermissions {
@@ -84,18 +81,37 @@ export class BrowserPermissions {
 		renameSync(tmp, path);
 	}
 	list(person: string) {
-		return this.read()
-			.filter((row) => row.person === person)
-			.map(({ id, name, origin }) => ({ id, name, origin }));
+		return this.read().flatMap(({ person: owner, covers, id, name, origin }) =>
+			owner === person && covers ? [{ id, name, origin, covers }] : [],
+		);
+	}
+	/** Drops a permission for reading only. Says whether there was one. */
+	dropReadingOnly(person: string, chat: BrowserChat, origin: string) {
+		const rows = this.read();
+		const kept = rows.filter(
+			(row) => row.covers || !this.matches(row, person, chat, origin),
+		);
+		if (kept.length === rows.length) return false;
+		this.write(kept);
+		return true;
+	}
+	private matches(
+		row: Permission,
+		person: string,
+		chat: BrowserChat,
+		origin: string,
+	) {
+		return (
+			row.person === person &&
+			row.organization === chat.organization &&
+			row.tedi === chat.tedi.id &&
+			row.origin === origin
+		);
 	}
 	find(person: string, chat: BrowserChat, origin: string) {
 		if (!person || !rememberable(origin)) return;
 		return this.read().find(
-			(row) =>
-				row.person === person &&
-				row.organization === chat.organization &&
-				row.tedi === chat.tedi.id &&
-				row.origin === origin,
+			(row) => row.covers && this.matches(row, person, chat, origin),
 		)?.id;
 	}
 	save(person: string, chat: BrowserChat, origin: string) {
@@ -113,6 +129,7 @@ export class BrowserPermissions {
 				tedi: chat.tedi.id,
 				name: chat.tedi.name,
 				origin,
+				covers: "actions",
 			},
 		]);
 		return id;

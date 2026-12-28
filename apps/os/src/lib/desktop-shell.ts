@@ -320,6 +320,15 @@ export type PanelLink =
 	| "install-devin";
 
 /** The subset of the app's panel API the settings pages call. */
+/** A site a tedi may use in a tab the person shares with it. */
+export type SavedBrowserSite = {
+	id: string;
+	name: string;
+	origin: string;
+	/** Missing from apps whose saved sites allow reading and scrolling only. */
+	covers?: "actions";
+};
+
 export interface DesktopShellApi {
 	pickAccount(host: "codex" | "claude"): Promise<void>;
 	state(): Promise<PanelState>;
@@ -342,9 +351,7 @@ export interface DesktopShellApi {
 	macNotifications?(on: boolean): Promise<void>;
 	/** Missing from apps that cannot pause machine tools yet. */
 	pauseMachineTools?(paused: boolean): Promise<void>;
-	browserPermissions?(
-		removeId?: string,
-	): Promise<{ id: string; name: string; origin: string }[]>;
+	browserPermissions?(removeId?: string): Promise<SavedBrowserSite[]>;
 	onState(listener: (state: PanelState) => void): void;
 	restartRunner(index: number): Promise<void>;
 	appearance(mode: Appearance): Promise<void>;

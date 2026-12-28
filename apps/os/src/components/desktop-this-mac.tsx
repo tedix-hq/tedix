@@ -15,7 +15,11 @@ import {
 } from "@/lib/desktop-panel-runners";
 import { tasksStopped } from "@/lib/desktop-panel-fixes";
 import { checkItem, versionItem } from "@/lib/desktop-panel-setup";
-import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import type {
+	DesktopShellApi,
+	PanelState,
+	SavedBrowserSite,
+} from "@/lib/desktop-shell";
 import { MachineToolsPanel } from "./desktop-machine-tools";
 import {
 	FailNote,
@@ -36,9 +40,7 @@ const TASK_ALERTS = [
 ];
 
 function BrowserPermissions({ api }: { api: DesktopShellApi }) {
-	const [rows, setRows] = useState<
-		{ id: string; name: string; origin: string }[]
-	>([]);
+	const [rows, setRows] = useState<SavedBrowserSite[]>([]);
 	const [error, setError] = useState(false);
 	useEffect(() => {
 		let live = true;
@@ -64,8 +66,15 @@ function BrowserPermissions({ api }: { api: DesktopShellApi }) {
 			)}
 			{!rows.length && !error && (
 				<p>
-					No saved sites on this {computer}. Share a browser tab with a Tedi to
-					allow reading and scrolling.
+					No saved sites on this {computer}. When you share a browser tab with a
+					Tedi, choose Always allow to save the site.
+				</p>
+			)}
+			{rows.length > 0 && (
+				<p>
+					{rows.some((row) => row.covers === "actions")
+						? "Each Tedi here can click, type and read on its site in a tab you share with it. Tedix still asks in the tab before a step that may send, buy, delete or give access."
+						: "Each Tedi here can read and scroll on its site in a tab you share with it. Update Tedix Desktop to allow more."}
 				</p>
 			)}
 			{rows.map((row) => (

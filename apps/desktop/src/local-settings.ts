@@ -72,8 +72,8 @@ function browserPermissionSettings(): Setting[] {
 				: updatingPermissions
 					? "Checking saved sites…"
 					: permissions.length
-						? undefined
-						: `No saved sites on this ${computer}.`,
+						? "Each Tedi here can click, type and read on its site in a tab you share with it. Tedix still asks in the tab before a step that may send, buy, delete or give access."
+						: `No saved sites on this ${computer}. When you share a browser tab with a Tedi, choose Always allow to save the site.`,
 			control: permissionError
 				? [
 						button("Retry", "plain", () => updatePermissions(), false, {

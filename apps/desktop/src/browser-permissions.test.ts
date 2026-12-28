@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserPermissions, rememberable } from "./browser-permissions";
@@ -46,6 +46,50 @@ test("saved access survives restart only for the same person, organization, tedi
 			"paypal.com.",
 		])
 			expect(rememberable("https://" + host)).toBe(false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a permission saved for reading only never widens and goes once its site is shared", () => {
+	const dir = mkdtempSync(join(tmpdir(), "browser-grants-"));
+	try {
+		const path = join(dir, "sites.json");
+		const site = "https://docs.example";
+		const chat = {
+			chat: "a".repeat(64),
+			organization: "first",
+			tedi: { id: "iris", name: "Iris" },
+		};
+		const old = {
+			person: "alice",
+			organization: "first",
+			tedi: "iris",
+			name: "Iris",
+		};
+		writeFileSync(
+			path,
+			JSON.stringify([
+				{ ...old, id: "docs", origin: site },
+				{ ...old, id: "wiki", origin: "https://wiki.example" },
+			]),
+		);
+		const permissions = new BrowserPermissions(() => path);
+		expect(permissions.find("alice", chat, site)).toBeUndefined();
+		expect(permissions.list("alice")).toEqual([]);
+		expect(permissions.dropReadingOnly("alice", chat, site)).toBe(true);
+		expect(permissions.dropReadingOnly("alice", chat, site)).toBe(false);
+		expect(
+			JSON.parse(readFileSync(path, "utf8")).map(
+				(row: { id: string }) => row.id,
+			),
+		).toEqual(["wiki"]);
+		const id = permissions.save("alice", chat, site);
+		expect(permissions.find("alice", chat, site)).toBe(id);
+		expect(permissions.dropReadingOnly("alice", chat, site)).toBe(false);
+		expect(permissions.list("alice")).toEqual([
+			{ id, name: "Iris", origin: site, covers: "actions" },
+		]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

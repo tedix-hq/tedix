@@ -135,6 +135,8 @@ type Host = {
 	resumeTedi: () => void;
 	/** Tells the tedi something with its next step. */
 	tellTedi: (message: string) => void;
+	/** Whether a form the page sends to a new tab is part of an allowed step. */
+	maySend: () => boolean;
 	/** Whether a tab may show this address. */
 	canOpen: (url: string) => boolean;
 	/**
@@ -513,6 +515,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 	}
 	function newTab({
 		url,
+		postBody,
 	}: Electron.HandlerDetails): Electron.WindowOpenHandlerResponse {
 		if (opensAnotherApp(url)) {
 			void openApp(url).then((allowed) => {
@@ -526,12 +529,22 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			refusedLink(url);
 			return { action: "deny" };
 		}
+		const tedi = host.tedi();
+		if (postBody && tedi !== null && !host.maySend()) {
+			const to = URL.parse(url)?.host;
+			setNote(
+				`This page wanted to send a form to ${to} in a new tab, which was not sent. Take control to send it yourself.`,
+			);
+			host.tellTedi(
+				`The page wanted to send a form to ${to} in a new tab, so it was not sent. To send it, use confirm on the button that sends it, or ask for human control.`,
+			);
+			return { action: "deny" };
+		}
 		if (Date.now() - gestureAt > GESTURE_MS) {
 			void askForTab(url);
 			return { action: "deny" };
 		}
 		gestureAt = 0;
-		const tedi = host.tedi();
 		return {
 			action: "allow",
 			outlivesOpener: true,

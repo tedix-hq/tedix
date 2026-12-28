@@ -192,6 +192,11 @@ export function tabDownloads(
 		one.abort.abort();
 		if (!one.loaded) one.item.cancel();
 		removeFolder(one.folder);
+		if (!one.loaded) {
+			// Cancelled as it began, Chromium can make the empty folder once more.
+			folders.add(one.folder);
+			setTimeout(removeFolder, 1000, one.folder);
+		}
 		one.result.resolve(told);
 		render();
 	}
@@ -391,10 +396,17 @@ export function tabDownloads(
 			notice = "";
 			drop((one) => Boolean(one.tedi));
 		},
+		/** Why the tedi cannot save a file here at all. */
+		noPlace: () =>
+			host.tedi()?.files
+				? undefined
+				: "Tedix Desktop does not know this chat's workspace yet. Ask the person to open this chat there, then try again.",
 		/** Clicks for the tedi and waits for the file that follows. */
-		async byTedi(click: () => Promise<string>) {
-			if (!host.tedi()?.files)
-				return "Tedix Desktop does not know this chat's workspace yet. Ask the person to open this chat there, then try again.";
+		async byTedi(
+			click: () => Promise<string>,
+			/** How long the caller still waits, in milliseconds. */
+			left: () => number,
+		) {
 			const waiting = Promise.withResolvers<Download | string>();
 			expected = waiting;
 			const access = ended;
@@ -404,7 +416,7 @@ export function tabDownloads(
 				if (clicked !== "Clicked") return clicked;
 				one = await Promise.race([
 					waiting.promise,
-					delay(START_MS).then(() => null),
+					delay(Math.min(START_MS, left())).then(() => null),
 				]);
 			} finally {
 				if (expected === waiting) expected = null;
@@ -419,7 +431,7 @@ export function tabDownloads(
 			});
 			return Promise.race([
 				result.promise,
-				delay(FINISH_MS).then(() => {
+				delay(Math.min(FINISH_MS, left())).then(() => {
 					late = true;
 					return `${name} is still being saved in this workspace's Files. A later step says when it is there.`;
 				}),

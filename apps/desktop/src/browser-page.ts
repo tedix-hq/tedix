@@ -1,5 +1,6 @@
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { isSecretField } from "@tedix/api-contract/utils/browser-ask";
+import type { findRisk, RiskyStep, saysRisk } from "./browser-risk";
 
 export type PagePoint = { x: number; y: number };
 export type PageArea = PagePoint & { width: number; height: number };
@@ -19,7 +20,158 @@ export type PageAnswer =
 	/** `width` is the page's own, to find the point in the window. */
 	| { point: PagePoint; width: number }
 	| { focus: "ready" }
+	/** The person decides first. `ask` stands for this very step. */
+	| { ask: string; step: RiskyStep }
 	| PageLook;
+/** Kept in the page between a question and its answer. */
+type PageGuard = {
+	/** The tedi's step the person is asked about. */
+	asked?: { id: string; node: Element; step: RiskyStep };
+	/** What the person allowed a moment ago; its form may still be on its way. */
+	passed?: { node: Element; form: Element | null; until: number };
+	guard?: {
+		on: boolean;
+		/** Answers the app's wait for the next step it holds back. */
+		tell?: (held: PageAnswer) => void;
+		/** A step of the page's own scripts, until the person decides. */
+		held?: {
+			id: string;
+			node: Element;
+			step: RiskyStep;
+			told: boolean;
+			judge: () => RiskyStep | null;
+			go: () => void;
+		};
+	};
+};
+/** What a step may do in the page, beside its own input. */
+export type PageStep = {
+	/**
+	 * "aim" only finds the target and brings it on screen. "ask" only says
+	 * whether the person decides first. A drag asks for its start and, once it
+	 * is under way, with "drop" for its end.
+	 */
+	phase: "aim" | "ask" | "act" | "drop";
+	/** The page keeps a field where only the debugger can see it. */
+	closedFields: boolean;
+	/** The `ask` the person allowed. */
+	allowed?: string;
+	/** The tedi says this step sends, buys, deletes or gives access. */
+	declared: boolean;
+};
+
+/**
+ * Runs in the same world as `operatePage`. While a tedi has control, a page's
+ * own script may not press what the tedi would have to ask for, such as a click
+ * on “Buy” after a harmless one. "watch" answers with the next step it holds
+ * back, "go" lets that step through and "drop" forgets it.
+ */
+export function guardPage(
+	mode: "watch" | "go" | "drop" | "off",
+	id: string,
+	risk: typeof findRisk,
+	says: typeof saysRisk,
+): PageAnswer | Promise<PageAnswer> {
+	const state = globalThis as typeof globalThis & PageGuard;
+	const guard = (state.guard ??= { on: false });
+	if (mode === "off") {
+		guard.on = false;
+		guard.held = undefined;
+		guard.tell?.("");
+		return "";
+	}
+	if (mode === "go" || mode === "drop") {
+		const { held } = guard;
+		if (held?.id !== id) return "";
+		guard.held = undefined;
+		if (mode === "drop") return "";
+		// The page may have changed it while the person was reading.
+		if (
+			!held.node.isConnected ||
+			JSON.stringify(held.judge()) !== JSON.stringify(held.step)
+		)
+			return "";
+		state.passed = {
+			node: held.node,
+			form: held.node.closest("form"),
+			until: Date.now() + 5000,
+		};
+		held.go();
+		return "Clicked";
+	}
+	const next = () => {
+		const { held } = guard;
+		if (!held || held.told) return;
+		held.told = true;
+		return { ask: held.id, step: held.step };
+	};
+	if (!guard.on) {
+		guard.on = true;
+		const hold = (
+			event: Event,
+			node: Element,
+			judge: () => RiskyStep | null,
+			go: () => void,
+		) => {
+			const { passed } = state;
+			if (
+				passed &&
+				Date.now() < passed.until &&
+				(passed.node === node || passed.form === node)
+			)
+				return;
+			const step = judge();
+			if (!step) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			// One question at a time; the page cannot pile them up.
+			if (guard.held) return;
+			guard.held = {
+				id: crypto.randomUUID(),
+				node,
+				step,
+				told: false,
+				judge,
+				go,
+			};
+			const { tell } = guard;
+			guard.tell = undefined;
+			if (tell) tell(next()!);
+		};
+		const onClick = (event: Event) => {
+			// Real input is the tedi's own, which was asked for before it.
+			if (!guard.on || event.isTrusted) return;
+			const node = event.composedPath()[0];
+			if (!(node instanceof HTMLElement)) return;
+			hold(
+				event,
+				node,
+				() => risk(node, { how: "press" }, says),
+				() => node.click(),
+			);
+		};
+		const onSubmit = (event: Event) => {
+			const form = event.target;
+			if (!guard.on || !(form instanceof HTMLFormElement)) return;
+			const { submitter } = event as SubmitEvent;
+			hold(
+				event,
+				form,
+				() => risk(form, { how: "submit", submitter }, says),
+				() => form.requestSubmit(submitter),
+			);
+		};
+		const installed = state as { listening?: boolean };
+		if (!installed.listening) {
+			installed.listening = true;
+			addEventListener("click", onClick, true);
+			addEventListener("submit", onSubmit, true);
+		}
+	}
+	guard.tell?.("");
+	guard.tell = undefined;
+	return next() ?? new Promise((resolve) => (guard.tell = resolve));
+}
 
 // Runs in an isolated Chromium world. Keep references here so a page change
 // cannot turn a stale target number into a click on a different element.
@@ -28,13 +180,9 @@ export function operatePage(
 	origin: string,
 	epoch: number,
 	isSecret: typeof isSecretField,
-	/**
-	 * "aim" only finds the target and brings it on screen. A drag asks for its
-	 * start and, once it is under way, with "drop" for its end.
-	 */
-	phase: "aim" | "act" | "drop" = "act",
-	/** The page keeps a field where only the debugger can see it. */
-	closedFields = false,
+	risk: typeof findRisk,
+	says: typeof saysRisk,
+	{ phase, closedFields, allowed, declared }: PageStep,
 ): PageAnswer {
 	if (location.origin !== origin) return "Outside approved site";
 	const state = globalThis as typeof globalThis & {
@@ -45,7 +193,7 @@ export function operatePage(
 		moved?: { times: number };
 		/** Password fields seen so far: a page can show one as ordinary text. */
 		passwords?: WeakSet<Element>;
-	};
+	} & PageGuard;
 	const FRAMES = "iframe,frame,object,embed,fencedframe";
 	const STALE = "Take a fresh snapshot";
 	const passwords = (state.passwords ??= new WeakSet());
@@ -317,6 +465,97 @@ export function operatePage(
 			: undefined;
 	}
 
+	/** The question this step needs first; null once the person allowed it. */
+	function question(
+		node: Element,
+		step: RiskyStep | null,
+	): Extract<PageAnswer, { ask: string }> | null {
+		if (!step) return null;
+		const { asked } = state;
+		if (
+			phase !== "ask" &&
+			asked?.id === allowed &&
+			asked?.node === node &&
+			JSON.stringify(asked?.step) === JSON.stringify(step)
+		) {
+			state.asked = undefined;
+			state.passed = {
+				node,
+				form: node.closest("form"),
+				until: Date.now() + 5000,
+			};
+			return null;
+		}
+		const id = crypto.randomUUID();
+		state.asked = { id, node, step };
+		return { ask: id, step };
+	}
+	function focused() {
+		let active = document.activeElement;
+		while (active?.shadowRoot?.activeElement)
+			active = active.shadowRoot.activeElement;
+		return active;
+	}
+	/** Why a key may not go to what has the focus. */
+	function keyRefusal(active: Element | null, chord: string) {
+		if (active?.matches(FRAMES))
+			return "The focus is inside an embedded page. Request human control.";
+		const key = chord.replace(/^Shift\+(?=.{2})/, "");
+		if (active instanceof HTMLSelectElement && !/^(Tab|Escape)$/.test(key))
+			return "Use select for this list";
+		if (
+			!/^(Tab|Enter|Escape)$/.test(key) &&
+			(isField(active)
+				? secret(active)
+				: closedFields && active && !isNative(active))
+		)
+			return "Request human control for this field";
+	}
+	const questionFor = (node: HTMLElement) =>
+		question(
+			node,
+			action.action === "download"
+				? { how: "download", text: plain(label(node)) || "a file" }
+				: action.action === "select"
+					? risk(node, { how: "choose", option: action.option }, says)
+					: risk(node, { how: "press" }, says, declared),
+		);
+	const keyQuestion = (node: Element, key: string) =>
+		question(node, risk(node, { how: "key", key }, says, declared));
+	const dropQuestion = (place: HTMLElement, from: string) =>
+		question(place, risk(place, { how: "drop", text: from }, says, declared));
+
+	if (phase === "ask") {
+		switch (action.action) {
+			case "click":
+			case "download":
+			case "select":
+			case "upload": {
+				const node = named(action.target, action.action === "upload");
+				return (node && questionFor(node)) ?? "";
+			}
+			case "press": {
+				const node =
+					action.target === undefined ? focused() : named(action.target);
+				// Nobody is asked about a key that would be refused anyway.
+				return node && !keyRefusal(node, action.key)
+					? (keyQuestion(node, action.key) ?? "")
+					: "";
+			}
+			case "drag": {
+				const from = named(action.target);
+				const place =
+					action.toText === undefined
+						? named(action.to)
+						: placeOf(action.toText);
+				return from && place && typeof place !== "string"
+					? (dropQuestion(place, plain(label(from))) ?? "")
+					: "";
+			}
+			default:
+				return "";
+		}
+	}
 	if (phase === "aim") {
 		const node = "target" in action ? named(action.target, true) : undefined;
 		// The step itself says what is wrong with the target.
@@ -359,9 +598,19 @@ export function operatePage(
 		if (phase === "drop") {
 			const place =
 				action.toText === undefined ? named(action.to) : placeOf(action.toText);
+			const from = named(action.target);
 			state.targets?.clear();
 			if (typeof place === "string") return place;
-			return place ? pointAt(place, "nearest") : STALE;
+			if (!place) return STALE;
+			// What is being dragged may look different under way.
+			const { asked } = state;
+			const text =
+				asked?.node === place
+					? asked.step.text
+					: from
+						? plain(label(from))
+						: "";
+			return dropQuestion(place, text) ?? pointAt(place, "nearest");
 		}
 		const node = named(action.target);
 		if (!node || (action.to !== undefined && !named(action.to))) return STALE;
@@ -376,21 +625,11 @@ export function operatePage(
 			if (!node) return STALE;
 			node.focus();
 		}
-		let active = document.activeElement;
-		while (active?.shadowRoot?.activeElement)
-			active = active.shadowRoot.activeElement;
-		if (active?.matches(FRAMES))
-			return "The focus is inside an embedded page. Request human control.";
-		const key = action.key.replace(/^Shift\+(?=.{2})/, "");
-		if (active instanceof HTMLSelectElement && !/^(Tab|Escape)$/.test(key))
-			return "Use select for this list";
-		if (
-			!/^(Tab|Enter|Escape)$/.test(key) &&
-			(isField(active)
-				? secret(active)
-				: closedFields && active && !isNative(active))
-		)
-			return "Request human control for this field";
+		const active = focused();
+		const refused = keyRefusal(active, action.key);
+		if (refused) return refused;
+		const asking = active && keyQuestion(active, action.key);
+		if (asking) return asking;
 		state.targets?.clear();
 		return { focus: "ready" };
 	}
@@ -406,6 +645,10 @@ export function operatePage(
 	const node = named(action.target, action.action === "upload");
 	if (!node)
 		return named(action.target, true) ? "Use upload for this control" : STALE;
+	if (action.action !== "type") {
+		const asking = questionFor(node);
+		if (asking) return asking;
+	}
 	state.targets?.clear();
 	node.scrollIntoView({ block: "center" });
 	if (

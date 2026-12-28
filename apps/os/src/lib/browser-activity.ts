@@ -14,6 +14,7 @@ const actions = {
 	press: ["Pressed a key", "press a key"],
 	select: ["Chose an option", "choose an option"],
 	drag: ["Dragged an item", "drag an item"],
+	confirm: ["Did a step you allowed", "do a step that needs your answer"],
 	wait_for: ["Waited for the page", "wait for the page"],
 	screenshot: ["Took a screenshot", "take a screenshot"],
 	take_picture: ["Took a screenshot", "take a screenshot"],
@@ -143,11 +144,14 @@ function history(calls: Iterable<Call>): BrowserEntry[] {
 						"",
 					)
 				: "";
-		const paused = reply === "Paused for human control. Wait for handback.";
+		const paused = reply.startsWith("Paused for human control.");
 		const status =
 			paused ||
 			reply === "Browser busy" ||
 			reply === "Outside approved site" ||
+			// The person said no, or did not answer, so the step was not done.
+			reply.startsWith("The person chose Not now in the tab") ||
+			reply.startsWith("The tab asked the person before this step") ||
 			reply === "The person ended your access to this tab." ||
 			response.error ||
 			result.error ||

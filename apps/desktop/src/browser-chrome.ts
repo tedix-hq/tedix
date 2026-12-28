@@ -12,6 +12,8 @@ export const ROW_HEIGHT = 36;
 /** The same row on a narrow tab, where the text stands above its buttons. */
 export const NARROW_ROW_HEIGHT = 68;
 export const STATUS_HEIGHT = 28;
+/** A question about one step of a tedi, and why it is asked. */
+export const CONFIRM_HEIGHT = 56;
 /** Below this the toolbar moves secondary controls into the menu. */
 export const NARROW_WIDTH = 340;
 
@@ -146,6 +148,11 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #share.human #control{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .row a.action.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 #download-text,#ask-site-text{color:var(--fg);white-space:normal;line-height:15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+#confirm{height:${CONFIRM_HEIGHT}px}
+#confirm .banner-icon{color:var(--primary)}
+#confirm b,#confirm small{overflow:hidden;text-overflow:ellipsis}
+#confirm b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;color:var(--fg);font-weight:500;line-height:15px}
+#confirm small{display:block;font-size:11px;line-height:14px}
 .short{display:none}
 @media(max-width:479px){.long{display:none}.short{display:inline}
 #ask-site{height:${NARROW_ROW_HEIGHT}px;flex-wrap:wrap;align-content:center;justify-content:flex-end}
