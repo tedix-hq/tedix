@@ -189,7 +189,7 @@ export async function runWorkMaintenanceTick(
 	});
 	if (hourly) {
 		await runStep("endedRuns", () => closeNewEndedRuns(env, scheduledTime));
-		// A Check with no verdict by its deadline settles within the hour.
+		// A lapsed low or medium risk Check settles within the hour.
 		await runStep("lapsedCheckSettlement", () =>
 			settleLapsedChecksInAllOrgs(coreQueryDb(env), now),
 		);

@@ -290,19 +290,21 @@ verdict:
   each Ship deploy, Tedix reads the published Desktop release (stable, or also
   nightly when the check accepts `desktop-nightly`) and the latest CLI release
   tag. A `desktop` wait ends only with a stable release.
-- **No verdict by the deadline**: a check that has no verdict by its deadline
-  (`checks.deadlineHours`, 24 hours by default) and is not running completes
-  its Work within the hour, or within a day in an organization that has not
-  saved runner settings. This covers a check waiting for an answer, a
-  deploy or a release, and one whose runs keep failing. The Work Item says
-  what the check was waiting for, open findings move to a new Work Item, and
-  the production verification pass looks at the live result later. High-risk
-  Work that still owes a Fix, or whose check failed after a rethink, stays
-  open for that Fix or the owner's decision. Low and medium risk Work does not
-  wait that long when nothing can check it: it completes within the hour when
-  no check is open for it, its check failed after a rethink, or it waits only
-  on an unfinished Fix. To check completed Work again, an owner or admin runs
-  `tedix work recheck <id>` or uses Request a Check on its page.
+- **No verdict by the deadline**: a check has `checks.deadlineHours` (24 hours
+  by default) to give a verdict. What happens then depends on risk.
+  High-risk Work stays open, because nothing has proved it. Its check keeps
+  waiting for the answer, deploy, release or time it names and runs again when
+  that arrives. Within a day, a comment on the Work says what the check is
+  waiting for, or that it is held or still needs a runner. An owner or admin can
+  still close the Work with a note.
+  Low and medium risk Work completes within the hour when its check is not
+  running, or within a day in an organization that has not saved runner
+  settings. The Work Item says so, open findings move to a new Work Item, and
+  the production verification pass looks at the live result later. It does not
+  wait for the deadline when nothing can check it: it completes within the hour
+  when no check is open for it, its check failed after a rethink, or it waits
+  only on an unfinished Fix. To check completed Work again, an owner or admin
+  runs `tedix work recheck <id>` or uses Request a Check on its page.
 
 An organization owner or admin can always close the Work with a note instead,
 for example

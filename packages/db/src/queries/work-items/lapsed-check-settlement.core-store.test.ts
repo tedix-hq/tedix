@@ -1,8 +1,11 @@
+import { eq } from "drizzle-orm";
 import { expect, it } from "vite-plus/test";
+import { workItemRelations, workItems } from "../../schema-pg/tables/work";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { dependencyBlocks } from "./dependency-readiness";
 import { settleLapsedChecks } from "./lapsed-check-settlement";
 
-it("completes high-risk Work whose Check lapsed and keeps Work that still owes a Fix", async () => {
+it("keeps high-risk Work open past its Check deadline, with dependents still released", async () => {
 	const { engine, db, close } = await createMigratedPostgres();
 	try {
 		const due = "2026-12-10T00:00:00.000Z";
@@ -12,29 +15,47 @@ it("completes high-risk Work whose Check lapsed and keeps Work that still owes a
 				handed_in_at,review_due_at,review_work_item_id,accountable_owner_type,accountable_owner_id,dispatch_state,admission_spec_revision)
 			VALUES
 				('lapsed','org','Lapsed','${due}','${due}','${due}','accepted','high','check','${due}','${due}','lapsed-check','user','owner','held','fixture-revision'),
-				('fixing','org','Fixing','${due}','${due}','${due}','accepted','high','check','${due}','${due}','fixing-fix','user','owner','held','fixture-revision');
+				('dependent','org','Dependent','${due}','${due}','${due}','accepted','high','check',NULL,NULL,NULL,'user','owner','ready','fixture-revision');
 			INSERT INTO work_items(id,org_id,title,created_at,updated_at,accepted_at,disposition,risk_level,review_of_work_item_id,parent_work_item_id,metadata,dispatch_state,admission_spec_revision)
 			VALUES
-				('lapsed-check','org','Check: Lapsed','${due}','${due}','${due}','accepted','high','lapsed','lapsed','{"reviewStep":"check"}','ready','fixture-revision'),
-				('fixing-fix','org','Fix: Fixing','${due}','${due}','${due}','accepted','high','fixing','fixing','{"reviewStep":"fix"}','ready','fixture-revision');
+				('lapsed-check','org','Check: Lapsed','${due}','${due}','${due}','accepted','high','lapsed','lapsed','{"reviewStep":"check","runBlock":{"version":1,"kind":"deploy","detail":"Waiting for Ship"}}','ready','fixture-revision');
+			INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at)
+			VALUES ('edge','org','lapsed','dependent','blocks','${due}');
 		`);
+		const state = async () =>
+			(
+				await engine.query(
+					`SELECT id, disposition, version, review_work_item_id, review_due_at, metadata,
+						(SELECT count(*)::int FROM work_attempts) AS runs,
+						(SELECT count(*)::int FROM work_interactions) AS questions,
+						(SELECT count(*)::int FROM tedi_approval_requests) AS cards
+					FROM work_items ORDER BY id`,
+				)
+			).rows;
+		const before = await state();
 
 		expect(
 			await settleLapsedChecks(db, "org", "2026-12-15T00:00:00.000Z"),
-		).toBe(1);
-		const { rows } = await engine.query<{ id: string; disposition: string }>(
-			"SELECT id, disposition FROM work_items ORDER BY id",
-		);
-		expect(rows).toEqual([
-			{ id: "fixing", disposition: "accepted" },
-			{ id: "fixing-fix", disposition: "accepted" },
-			{ id: "lapsed", disposition: "completed" },
-			{ id: "lapsed-check", disposition: "cancelled" },
-		]);
-		const { rows: events } = await engine.query<{ actor_id: string }>(
-			"SELECT actor_id FROM work_events WHERE work_item_id = 'lapsed' AND event_type = 'work.completed'",
-		);
-		expect(events).toEqual([{ actor_id: "check-deadline" }]);
+		).toBe(0);
+		expect(await state()).toEqual(before);
+
+		const holding = await db
+			.select({ id: workItemRelations.id })
+			.from(workItemRelations)
+			.innerJoin(workItems, eq(workItems.id, workItemRelations.fromWorkItemId))
+			.where(
+				dependencyBlocks(
+					db,
+					{
+						orgId: workItemRelations.orgId,
+						fromId: workItemRelations.fromWorkItemId,
+						toId: workItemRelations.toWorkItemId,
+						metadata: workItemRelations.metadata,
+					},
+					workItems,
+				),
+			);
+		expect(holding).toEqual([]);
 	} finally {
 		await close();
 	}

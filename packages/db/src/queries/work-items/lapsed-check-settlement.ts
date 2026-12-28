@@ -4,7 +4,7 @@ import {
 	workItemComments,
 	workItems,
 } from "../../schema-pg/tables/work";
-import { and, asc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
@@ -17,7 +17,6 @@ import {
 	publicationIsUnsettled,
 	publishedWithoutReview,
 } from "./published-without-review";
-import { getWorkRunBlockWait } from "./run-block-waits";
 import {
 	ownerOnlyCompletionProblem,
 	workReviewPolicy,
@@ -27,8 +26,8 @@ import { reviewEvent } from "./review-event";
 import { settlementVerification } from "./review-verification";
 
 /**
- * The hourly sweep: settle lapsed Checks in every organization with a runner
- * policy, where Checks run, so a Check deadline is acted on within the hour.
+ * The hourly sweep: settle lapsed low and medium risk Checks in every
+ * organization with a runner policy, where Checks run, within the hour.
  * The daily Work steward settles every other organization. Returns how many
  * items were completed and how many organizations failed.
  */
@@ -57,7 +56,6 @@ export async function settleLapsedChecksInAllOrgs(
 /** Checked Work itself, not a Check or Fix step. */
 function isCheckedWork(item: WorkItem) {
 	return (
-		item.riskLevel !== "critical" &&
 		item.metadata?.destructive !== true &&
 		!item.reviewOfWorkItemId &&
 		!item.metadata?.reviewStep
@@ -65,15 +63,14 @@ function isCheckedWork(item: WorkItem) {
 }
 
 /**
- * Complete handed-in Work whose Check has no verdict by its deadline and is
- * not running, for example a Check waiting on an unanswered prerequisite, a
- * release or a runner that keeps failing. Low and medium risk Work also
- * completes when its Check failed after a rethink, a Fix is still open, or no
- * Check is open for it at all; only a Check still in time keeps it waiting.
- * High-risk Work completes only from a lapsed Check: a Fix it still owes, or a
- * failed Check waiting on the owner's decision, keeps it open. Critical and
- * destructive Work needs approval and never lapses. Open findings move to new
- * Work. Returns how many items were completed.
+ * Complete handed-in low and medium risk Work whose Check has no verdict by its
+ * deadline and is not running, for example a Check waiting on an unanswered
+ * prerequisite, a release or a runner that keeps failing. It also completes when
+ * its Check failed after a rethink, a Fix is still open, or no Check is open for
+ * it at all; only a Check still in time keeps it waiting. Open findings move to
+ * new Work. Higher risk and destructive Work never completes here: nothing has
+ * proved it, so it stays open with its Check. Returns how many items were
+ * completed.
  */
 export async function settleLapsedChecks(
 	db: DbQueryClient,
@@ -94,17 +91,8 @@ export async function settleLapsedChecks(
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
 				sql`${jsonRead(items.metadata, ["shipAndVerify"])} IS NULL`,
-				or(
-					and(
-						eq(items.riskLevel, "high"),
-						inArray(items.reviewPolicy, ["check", "review"]),
-						lt(items.reviewDueAt, at),
-					),
-					and(
-						inArray(items.riskLevel, ["low", "medium"]),
-						inArray(items.reviewPolicy, ["check", "review", "none"]),
-					),
-				),
+				inArray(items.riskLevel, ["low", "medium"]),
+				inArray(items.reviewPolicy, ["check", "review", "none"]),
 			),
 		)
 		// Work with no Check deadline first: it waits on nothing that can run.
@@ -119,11 +107,9 @@ export async function settleLapsedChecks(
 	for (const item of candidates) {
 		if (!isCheckedWork(item)) continue;
 		const policy = workReviewPolicy(item);
-		const high = item.riskLevel === "high";
-		if (policy !== "check" && (high || policy !== "none")) continue;
+		if (policy !== "check" && policy !== "none") continue;
 		const escalated = policy === "check" && awaitsEscalatedReviewDecision(item);
 		const overdue = !!item.reviewDueAt && item.reviewDueAt < at;
-		if (high && (escalated || !overdue)) continue;
 		checks ??= await getRunnerChecks(db, orgId);
 		if (ownerOnlyCompletionProblem(item, checks)) continue;
 		const step = item.reviewWorkItemId
@@ -135,16 +121,8 @@ export async function settleLapsedChecks(
 			step?.disposition === "accepted" && step.reviewOfWorkItemId === item.id
 				? step
 				: undefined;
-		// A high-risk Fix still owed is not a lapsed Check.
-		if (high && openStep?.metadata?.reviewStep !== "check") continue;
-		// A low or medium risk Check still in time keeps its wait; a Fix or a
-		// missing Check does not.
-		if (
-			!high &&
-			openStep?.metadata?.reviewStep === "check" &&
-			!escalated &&
-			!overdue
-		)
+		// A Check still in time keeps its wait; a Fix or a missing Check does not.
+		if (openStep?.metadata?.reviewStep === "check" && !escalated && !overdue)
 			continue;
 		// Nobody reviewed this published change before it went out, so only a
 		// passing verdict for all of it, or the owner, closes the Work.
@@ -169,10 +147,6 @@ export async function settleLapsedChecks(
 				.limit(1);
 			if (active) continue;
 		}
-		const waiting =
-			high && openStep
-				? await getWorkRunBlockWait(db, orgId, openStep.id, at)
-				: null;
 		const findings = postedReviewFindings(item).filter((f) => !f.preExisting);
 		const completionId = crypto.randomUUID();
 		const after = sql`${items.version} = ${item.version + 1} AND ${items.updatedAt} = ${at}`;
@@ -184,9 +158,7 @@ export async function settleLapsedChecks(
 					? "Its Check asked for a Fix that has not finished."
 					: "No Check is open for it.";
 		const followUpId = findings.length ? crypto.randomUUID() : undefined;
-		const body = high
-			? `${reason}${waiting ? ` It was waiting: ${waiting}.` : ""} The Work completes without its Check, so nothing stays open on a Check that cannot run. The production verification pass checks the live result later, and an owner or admin can request a new Check from the Work page (tedix work recheck ${item.id}).`
-			: `${reason} Low and medium risk Work completes on landing and is verified live afterwards, so it no longer waits on a Check.`;
+		const body = `${reason} Low and medium risk Work completes on landing and is verified live afterwards, so it no longer waits on a Check.`;
 		const [done] = await db.batch([
 			db
 				.update(items)
@@ -222,8 +194,7 @@ export async function settleLapsedChecks(
 				event: "work.completed",
 				payload: {
 					reason,
-					completion: high ? "check_lapsed" : "low_risk_review_lapsed",
-					...(waiting ? { checkWait: waiting } : {}),
+					completion: "low_risk_review_lapsed",
 					...(followUpId ? { followUpWorkItemId: followUpId } : {}),
 					...settlementVerification(undefined),
 				},
@@ -231,7 +202,7 @@ export async function settleLapsedChecks(
 			db
 				.insert(comments)
 				.values({
-					id: `${item.id}:${high ? "check-lapsed" : "low-risk-review-lapsed"}`,
+					id: `${item.id}:low-risk-review-lapsed`,
 					orgId,
 					workItemId: item.id,
 					authorType: "system",
