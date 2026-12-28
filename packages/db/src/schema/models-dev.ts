@@ -6,19 +6,6 @@ import {
 	text,
 } from "drizzle-orm/sqlite-core";
 
-/**
- * Versioned platform snapshots of the models.dev catalog. A snapshot row is
- * written after all of its model rows, so a reader that takes the highest
- * version never sees a partly loaded snapshot.
- */
-export const modelsDevSnapshots = sqliteTable("models_dev_snapshots", {
-	version: integer("version").primaryKey(),
-	fetchedAt: text("fetched_at").notNull(),
-	/** SHA-256 of the normalized rows; an unchanged digest skips a new version. */
-	sourceDigest: text("source_digest").notNull(),
-	modelCount: integer("model_count").notNull(),
-});
-
 /** One model of one provider in one snapshot. Prices are micro-USD per million tokens. */
 export const modelsDevModels = sqliteTable(
 	"models_dev_models",

@@ -161,50 +161,6 @@ export type GraphProjectionConsumer =
  */
 export const GRAPH_PROJECTION_UPDATES_WAITING_PATTERN = "^outbox_[^,]*$";
 
-/**
- * Product graph reads are enabled only when this D1-owned certification row is
- * `ready`. Neo4j transport reachability alone never implies readiness.
- */
-export const graphProjectionReadiness = sqliteTable(
-	"graph_projection_readiness",
-	{
-		organizationId: text("organization_id").primaryKey(),
-		state: text("state", {
-			enum: GRAPH_PROJECTION_READINESS_STATES,
-		})
-			.notNull()
-			.default("disabled"),
-		reason: text("reason"),
-		projectionEpoch: text("projection_epoch"),
-		persistedWatermark: integer("persisted_watermark").notNull().default(0),
-		gdsWatermark: integer("gds_watermark").notNull().default(0),
-		gdsEpoch: text("gds_epoch"),
-		nodeMismatchCount: integer("node_mismatch_count"),
-		edgeMismatchCount: integer("edge_mismatch_count"),
-		lifecycleMismatchCount: integer("lifecycle_mismatch_count"),
-		repairId: text("repair_id"),
-		repairPhase: text("repair_phase", {
-			enum: GRAPH_PROJECTION_REPAIR_PHASES,
-		}),
-		repairCursor: text("repair_cursor"),
-		repairHighWater: integer("repair_high_water"),
-		repairStartedAt: text("repair_started_at"),
-		lastCertifiedAt: text("last_certified_at"),
-		updatedAt: text("updated_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		index("idx_graph_projection_readiness_state").on(
-			table.state,
-			table.updatedAt,
-		),
-	],
-);
-
-export type GraphProjectionReadiness =
-	typeof graphProjectionReadiness.$inferSelect;
-
 export const GRAPH_PROJECTION_MAINTENANCE_OPERATIONS = ["gds_refresh"] as const;
 export type GraphProjectionMaintenanceOperation =
 	(typeof GRAPH_PROJECTION_MAINTENANCE_OPERATIONS)[number];

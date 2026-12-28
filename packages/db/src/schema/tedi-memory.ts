@@ -91,14 +91,3 @@ export const TEDI_MEMORY_STORE_PLANES = [
 	"restoring",
 ] as const;
 export type TediMemoryStorePlane = (typeof TEDI_MEMORY_STORE_PLANES)[number];
-
-export const tediMemoryStoreRoutes = sqliteTable("tedi_memory_store_routes", {
-	organizationId: text("organization_id")
-		.primaryKey()
-		.references(() => organizations.id, { onDelete: "cascade" }),
-	plane: text("plane", { enum: TEDI_MEMORY_STORE_PLANES }).notNull(),
-	/** The parity report digest that allowed the last switch. */
-	parityDigest: text("parity_digest"),
-	updatedBy: text("updated_by").notNull(),
-	updatedAt: text("updated_at").notNull(),
-});

@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import {
 	index,
 	integer,
-	primaryKey,
 	sqliteTable,
 	text,
 	uniqueIndex,
@@ -10,7 +9,7 @@ import {
 import type { AppTriggerChoice } from "@tedix/api-contract/schemas/os-app-runtime";
 import { organizations } from "./organizations";
 import { createdByKinds } from "./os-actor-kinds";
-import { osWorkspaceResources, osWorkspaces } from "./os-workspaces";
+import { osWorkspaces } from "./os-workspaces";
 
 export const osGadgets = sqliteTable(
 	"os_gadgets",
@@ -88,62 +87,6 @@ export const osGadgets = sqliteTable(
 	],
 );
 
-export const osConnectionSubscriptions = sqliteTable(
-	"os_connection_subscriptions",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		gadgetId: text("gadget_id")
-			.notNull()
-			.references(() => osGadgets.id, { onDelete: "cascade" }),
-		connectionInstanceId: text("connection_instance_id").notNull(),
-		connectionResourceId: text("connection_resource_id")
-			.notNull()
-			.references(() => osWorkspaceResources.id, { onDelete: "cascade" }),
-		eventType: text("event_type").notNull(),
-		enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
-		pollSkillId: text("poll_skill_id"),
-		pollCursorAt: text("poll_cursor_at").notNull(),
-		pollCheckedAt: text("poll_checked_at").notNull().default(""),
-		pollCursorId: text("poll_cursor_id").notNull().default(""),
-	},
-	(table) => [
-		uniqueIndex("os_connection_subscriptions_filter_idx").on(
-			table.organizationId,
-			table.connectionResourceId,
-			table.gadgetId,
-			table.eventType,
-		),
-		index("os_connection_subscriptions_poll_idx").on(
-			table.enabled,
-			table.pollSkillId,
-		),
-	],
-);
-
-export const osConnectionDeliveries = sqliteTable(
-	"os_connection_deliveries",
-	{
-		id: text("id").primaryKey(),
-		subscriptionId: text("subscription_id")
-			.notNull()
-			.references(() => osConnectionSubscriptions.id, { onDelete: "cascade" }),
-		providerEventId: text("provider_event_id").notNull(),
-		payload: text("payload").notNull(),
-		attempts: integer("attempts").notNull().default(0),
-		nextAttemptAt: text("next_attempt_at"),
-	},
-	(table) => [
-		uniqueIndex("os_connection_deliveries_event_idx").on(
-			table.subscriptionId,
-			table.providerEventId,
-		),
-		index("os_connection_deliveries_next_idx").on(table.nextAttemptAt),
-	],
-);
-
 export const osGadgetRevisions = sqliteTable(
 	"os_gadget_revisions",
 	{
@@ -218,31 +161,8 @@ export const osGadgetCode = sqliteTable(
 	],
 );
 
-/**
- * Source files of runtime apps, stored once per organization and content. An
- * editor installed on many outputs writes the same files every time; they all
- * point at one row here. `sha256` is the hex digest of `files` as UTF-8.
- */
-export const osGadgetCodeBlobs = sqliteTable(
-	"os_gadget_code_blobs",
-	{
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		sha256: text("sha256").notNull(),
-		/** JSON object: file name -> source text. */
-		files: text("files").notNull(),
-		codeLength: integer("code_length").notNull(),
-		createdAt: text("created_at")
-			.notNull()
-			.default(sql`(datetime('now'))`),
-	},
-	(table) => [primaryKey({ columns: [table.organizationId, table.sha256] })],
-);
-
 export type OsGadgetRow = typeof osGadgets.$inferSelect;
 export type NewOsGadgetRow = typeof osGadgets.$inferInsert;
 export type OsGadgetRevisionRow = typeof osGadgetRevisions.$inferSelect;
 export type NewOsGadgetRevisionRow = typeof osGadgetRevisions.$inferInsert;
 export type OsGadgetCodeRow = typeof osGadgetCode.$inferSelect;
-export type OsGadgetCodeBlobRow = typeof osGadgetCodeBlobs.$inferSelect;

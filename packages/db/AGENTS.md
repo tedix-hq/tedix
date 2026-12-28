@@ -21,8 +21,8 @@ owning schema, query module and tests before changing persistence behavior.
   `src/queries/<domain>/<capability>.ts`.
 - Do not create `queries/index.ts`, a domain `index.ts`, or a sibling facade
   that re-exports query files. Consumers import the exact leaf subpath.
-- Schema files are grouped by relational domain under `src/schema`. Every
-  model must be exported through a Drizzle Kit schema input. A table needs a
+- `src/schema` holds only the SQLite tables something still imports, grouped
+  by domain. Remove a definition with its last import. A table needs a
   Relations v2 definition only when it is queried through `db.query.*`.
 - Use direct schema imports in leaf modules. The whole-schema surface exists
   for Drizzle initialization and genuinely aggregate schema work.
@@ -74,15 +74,10 @@ owning schema, query module and tests before changing persistence behavior.
 
 ## Validation
 
-- Migration history is append-only. Wrangler reads
-  `drizzle/*/migration.sql` directly and records that relative path in
-  `tedix_drizzle_migrations`; never rename, reorder, remove, or edit an entry
-  already recorded in `migration-integrity.json`.
-- Generate with `db:migrate:generate`; do not hand-create a timestamp or invoke
-  download-on-demand Drizzle/Wrangler binaries. `db:migrate:check` must pass the
-  Drizzle history gate and the chain rehearsal, which replays only the pending
-  remainder on top of a digest-verified snapshot when a cache is configured and
-  otherwise replays from an empty D1.
+- The D1 history in `drizzle/` is closed. Never add, rename, remove or edit an
+  entry recorded in `migration-integrity.json`.
+- Generate core migrations with `db:migrate:generate`; do not hand-create a
+  timestamp or invoke download-on-demand Drizzle/Wrangler binaries.
 - Live migrations are separate operator work, not local development. Use the
   authorized installation release procedure, capture its recovery point, and
   verify the target ledger and schema. Never infer a database target from an

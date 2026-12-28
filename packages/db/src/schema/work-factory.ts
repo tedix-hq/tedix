@@ -5,7 +5,6 @@ import {
 	foreignKey,
 	index,
 	integer,
-	primaryKey,
 	sqliteTable,
 	text,
 	uniqueIndex,
@@ -63,32 +62,6 @@ export const workResourcePools = sqliteTable(
 			"chk_work_resource_pool_mode",
 			sql`${table.allocationMode} <> 'exclusive' OR ${table.capacity} = 1`,
 		),
-	],
-);
-
-export const workResourceRequirements = sqliteTable(
-	"work_resource_requirements",
-	{
-		orgId: text("org_id").notNull(),
-		workItemId: text("work_item_id").notNull(),
-		resourceKey: text("resource_key").notNull(),
-		quantity: integer("quantity").notNull().default(1),
-		createdAt: text("created_at").notNull(),
-		updatedAt: text("updated_at").notNull(),
-	},
-	(table) => [
-		primaryKey({ columns: [table.orgId, table.workItemId, table.resourceKey] }),
-		foreignKey({
-			name: "fk_work_resource_requirement_item",
-			columns: [table.orgId, table.workItemId],
-			foreignColumns: [workItems.orgId, workItems.id],
-		}).onDelete("cascade"),
-		foreignKey({
-			name: "fk_work_resource_requirement_pool",
-			columns: [table.orgId, table.resourceKey],
-			foreignColumns: [workResourcePools.orgId, workResourcePools.resourceKey],
-		}).onDelete("restrict"),
-		check("chk_work_resource_requirement_quantity", sql`${table.quantity} > 0`),
 	],
 );
 
@@ -298,8 +271,6 @@ export const workBudgetReservations = sqliteTable(
 );
 
 export type WorkResourcePool = typeof workResourcePools.$inferSelect;
-export type WorkResourceRequirement =
-	typeof workResourceRequirements.$inferSelect;
 export type WorkBudgetEnvelope = typeof workBudgetEnvelopes.$inferSelect;
 export type WorkAdmission = typeof workAdmissions.$inferSelect;
 export type WorkResourceReservation =

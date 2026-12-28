@@ -72,23 +72,3 @@ export const machineProviderProbeResults = sqliteTable(
 		),
 	],
 );
-
-/** One-use authority for a gateway to run a machine-initiated probe. */
-export const machineProviderProbeAuthorizations = sqliteTable(
-	"machine_provider_probe_authorizations",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		principalId: text("principal_id").notNull(),
-		sessionId: text("session_id").notNull(),
-		clientRecordId: text("client_record_id").notNull(),
-		clientId: text("client_id").notNull(),
-		mcpServerId: text("mcp_server_id").notNull(),
-		profileId: text("profile_id").notNull(),
-		profileDigest: text("profile_digest").notNull(),
-		argsDigest: text("args_digest").notNull(),
-		expiresAt: text("expires_at").notNull(),
-	},
-);

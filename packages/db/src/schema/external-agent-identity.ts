@@ -13,7 +13,6 @@ import {
 	foreignKey,
 	index,
 	integer,
-	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -269,73 +268,6 @@ export const externalAgentMcpCredentials = sqliteTable(
 	],
 );
 
-/** Provider cleanup for superseded principal bindings, which have no session. */
-export const externalAgentBindingCleanup = sqliteTable(
-	"external_agent_binding_cleanup",
-	{
-		clientRecordId: text("client_record_id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		principalId: text("principal_id").notNull(),
-		mcpServerId: text("mcp_server_id").notNull(),
-		queuedAt: text("queued_at").notNull(),
-		attemptedAt: text("attempted_at"),
-		cleanedAt: text("cleaned_at"),
-	},
-	(table) => [
-		foreignKey({
-			name: "fk_external_agent_binding_cleanup_principal_org",
-			columns: [table.organizationId, table.principalId],
-			foreignColumns: [
-				externalAgentPrincipals.organizationId,
-				externalAgentPrincipals.id,
-			],
-		}).onDelete("cascade"),
-		index("idx_external_agent_binding_cleanup_pending").on(table.cleanedAt),
-		index("idx_external_agent_binding_cleanup_principal").on(
-			table.organizationId,
-			table.principalId,
-		),
-	],
-);
-
-export const externalAgentMcpIssuanceLeases = sqliteTable(
-	"external_agent_mcp_issuance_leases",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		principalId: text("principal_id").notNull(),
-		sessionId: text("session_id").notNull(),
-		mcpServerId: text("mcp_server_id").notNull(),
-		ownerToken: text("owner_token").notNull(),
-		expiresAt: text("expires_at").notNull(),
-		createdAt: text("created_at").notNull(),
-		updatedAt: text("updated_at").notNull(),
-	},
-	(table) => [
-		foreignKey({
-			name: "fk_external_agent_mcp_issuance_lease_session_org",
-			columns: [table.organizationId, table.principalId, table.sessionId],
-			foreignColumns: [
-				externalAgentSessions.organizationId,
-				externalAgentSessions.principalId,
-				externalAgentSessions.id,
-			],
-		}).onDelete("cascade"),
-		uniqueIndex("uniq_external_agent_mcp_issuance_lease_target").on(
-			table.organizationId,
-			table.principalId,
-			table.sessionId,
-			table.mcpServerId,
-		),
-		check(
-			"chk_external_agent_mcp_issuance_lease_expiry",
-			sql`${table.expiresAt} > ${table.updatedAt}`,
-		),
-	],
-);
-
 export const externalAgentAttributions = sqliteTable(
 	"external_agent_attributions",
 	{
@@ -563,27 +495,3 @@ export type ExternalAgentReviewEvidence =
 	typeof externalAgentReviewEvidence.$inferSelect;
 export type NewExternalAgentReviewEvidence =
 	typeof externalAgentReviewEvidence.$inferInsert;
-
-export const externalAgentExchangeLimits = sqliteTable(
-	"external_agent_exchange_limits",
-	{
-		organizationId: text("organization_id").notNull(),
-		principalId: text("principal_id").notNull(),
-		windowStart: integer("window_start").notNull(),
-		requestCount: integer("request_count").notNull(),
-	},
-	(table) => [
-		primaryKey({ columns: [table.organizationId, table.principalId] }),
-		foreignKey({
-			columns: [table.organizationId, table.principalId],
-			foreignColumns: [
-				externalAgentPrincipals.organizationId,
-				externalAgentPrincipals.id,
-			],
-		}).onDelete("cascade"),
-		check(
-			"chk_external_agent_exchange_count",
-			sql`${table.requestCount} BETWEEN 1 AND 30`,
-		),
-	],
-);

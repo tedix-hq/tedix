@@ -37,49 +37,6 @@ export const calendarCoordinatorConfigurations = sqliteTable(
 		),
 	],
 );
-export const calendarCoordinatorPlans = sqliteTable(
-	"calendar_coordinator_plans",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		configurationId: text("configuration_id")
-			.notNull()
-			.references(() => calendarCoordinatorConfigurations.id, {
-				onDelete: "cascade",
-			}),
-		configurationRevision: integer("configuration_revision").notNull(),
-		plan: text("plan").notNull(),
-		createdAt: text("created_at").notNull(),
-	},
-	(t) => [
-		index("calendar_coordinator_plan_config_idx").on(
-			t.organizationId,
-			t.configurationId,
-		),
-	],
-);
-export const calendarCoordinatorMirrors = sqliteTable(
-	"calendar_coordinator_mirrors",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		configurationId: text("configuration_id")
-			.notNull()
-			.references(() => calendarCoordinatorConfigurations.id, {
-				onDelete: "cascade",
-			}),
-		sourceKey: text("source_key").notNull(),
-		destinationKey: text("destination_key").notNull(),
-		mirror: text("mirror").notNull(),
-	},
-	(t) => [
-		uniqueIndex("calendar_coordinator_mirror_unique").on(
-			t.configurationId,
-			t.sourceKey,
-			t.destinationKey,
-		),
-	],
-);
 export const calendarCoordinatorMutations = sqliteTable(
 	"calendar_coordinator_mutations",
 	{

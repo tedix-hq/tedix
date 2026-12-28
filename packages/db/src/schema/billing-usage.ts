@@ -8,13 +8,11 @@ import { sql } from "drizzle-orm";
 import {
 	index,
 	integer,
-	primaryKey,
 	sqliteTable,
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { tediCallCosts } from "./tedi-usage";
 import { tedis } from "./tedis";
 import { billingPlanVersions } from "./billing";
 
@@ -292,24 +290,6 @@ export const billingUsageCharges = sqliteTable(
 	],
 );
 
-export const billingCallCostArchiveOutbox = sqliteTable(
-	"billing_call_cost_archive_outbox",
-	{
-		callId: text("call_id")
-			.primaryKey()
-			.references(() => tediCallCosts.id, { onDelete: "cascade" }),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-	},
-	(table) => [
-		index("idx_billing_call_cost_archive_org_call").on(
-			table.organizationId,
-			table.callId,
-		),
-	],
-);
-
 export const BILLING_USAGE_QUARANTINE_REASONS = [
 	"missing_reservation",
 	"missing_billing_account",
@@ -353,22 +333,6 @@ export const billingUsageQuarantines = sqliteTable(
 		),
 		index("idx_billing_usage_quarantine_created").on(table.createdAt),
 	],
-);
-
-/**
- * Settlement watermark over `tedi_call_costs` insertion order (rowid). The
- * frequent settlement tick reads only rows above `afterRowid`; a periodic full
- * sweep (`fullSweepAt`) re-checks the whole ledger for anything the watermark
- * skipped, so the cursor bounds cost without becoming a correctness boundary.
- */
-export const billingSettlementCursors = sqliteTable(
-	"billing_settlement_cursors",
-	{
-		name: text("name").primaryKey(),
-		afterRowid: integer("after_rowid").notNull(),
-		fullSweepAt: text("full_sweep_at").notNull(),
-		updatedAt: text("updated_at").notNull(),
-	},
 );
 
 export const BILLING_PROVIDER_USAGE_KINDS = [

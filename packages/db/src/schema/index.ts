@@ -43,19 +43,12 @@ export * from "./catalog-mcp";
 export * from "./catalog-sync";
 export * from "./cms-sites";
 export * from "./cms-domain-claims";
-export * from "./cms-deprovision-operations";
-export * from "./cms-restore-fences";
 export * from "./configuration";
 export * from "./connection-providers";
 export * from "./connection-instances";
 export * from "./connection-connect-tickets";
-export * from "./conversation-capabilities";
-export * from "./conversation-session-policies";
-export * from "./conversation-artifact-pins";
 export * from "./docs-sites";
 export * from "./os-approval-rules";
-export * from "./memory-policy";
-export * from "./tenant-tool-policy";
 export * from "./provider-probe-receipts";
 export * from "./os-shares";
 export * from "./os-workspaces";
@@ -65,7 +58,6 @@ export * from "./os-gadget-executions";
 export * from "./os-collaboration-proposals";
 export * from "./os-workspace-skill-drafts";
 export * from "./workspace-feed";
-export * from "./skill-run-effects";
 export * from "./external-agent-identity";
 export * from "./graph-projection";
 export * from "./learning-feedback";
@@ -147,17 +139,14 @@ export * from "./billing-credits";
 export * from "./billing-provider-costs";
 export * from "./billing-service-credits";
 export * from "./billing-usage";
-export * from "./billing-cost-rollups";
 export * from "./billing-gateway-reconciliations";
 // Cognitive stack (knowledge entries, skill entries, muscle memory)
 export * from "./cognitive";
 // Cognitive runtime tables (also discovered by Drizzle Kit from this input)
-export * from "./chat-dispatch-idempotency";
 export * from "./cognitive-runtime-enums";
 export * from "./kernel-child-run-coordination";
 export * from "./kernel-conversations";
 export * from "./kernel-runtime-runs";
-export * from "./kernel-tool-results";
 export * from "./runtime-event-ledgers";
 export * from "./tedi-artifacts";
 // Content sources
@@ -211,7 +200,6 @@ export * from "./mcp-tasks";
 // Long-term memory and tedi learning
 export * from "./memory-facts";
 export * from "./memory-edges";
-export * from "./memory-fact-citations";
 export * from "./tedi-expertise";
 export * from "./tedi-curiosity-queue";
 export * from "./tedi-optimization-signals";
@@ -263,5 +251,3 @@ export * from "./provider-model-rates";
 export * from "./models-dev";
 
 export * from "./provider-executions";
-
-export * from "./release-locks";

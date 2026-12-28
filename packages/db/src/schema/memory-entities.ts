@@ -242,47 +242,6 @@ export const memoryEntityAliases = sqliteTable(
 	],
 );
 
-/**
- * Mutable CAS pointer is deliberately separate from the immutable mention.
- * Every accepted decision increments this version exactly once.
- */
-export const memoryEntityResolutionHeads = sqliteTable(
-	"memory_entity_resolution_heads",
-	{
-		mentionId: text("mention_id")
-			.primaryKey()
-			.references(() => memoryEntityMentions.id, { onDelete: "cascade" }),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		version: integer("version").notNull().default(0),
-		currentResolutionId: text("current_resolution_id"),
-		currentEntityId: text("current_entity_id").references(
-			() => memoryEntities.id,
-			{ onDelete: "restrict" },
-		),
-		lastDecisionId: text("last_decision_id"),
-		updatedAt: text("updated_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		uniqueIndex("uniq_memory_entity_head_org_mention").on(
-			table.organizationId,
-			table.mentionId,
-		),
-		index("idx_memory_entity_head_current").on(
-			table.organizationId,
-			table.currentEntityId,
-		),
-		check("chk_memory_entity_head_version", sql`${table.version} >= 0`),
-		check(
-			"chk_memory_entity_head_shape",
-			sql`(${table.currentResolutionId} IS NULL AND ${table.currentEntityId} IS NULL AND ${table.lastDecisionId} IS NULL) OR (${table.currentResolutionId} IS NOT NULL AND ${table.lastDecisionId} IS NOT NULL)`,
-		),
-	],
-);
-
 export const memoryEntityResolutionDecisions = sqliteTable(
 	"memory_entity_resolution_decisions",
 	{
@@ -632,8 +591,6 @@ export const MEMORY_ENTITY_GOVERNANCE_TRIGGER_SQL = [
 export type MemoryEntity = typeof memoryEntities.$inferSelect;
 export type MemoryEntityMention = typeof memoryEntityMentions.$inferSelect;
 export type MemoryEntityAlias = typeof memoryEntityAliases.$inferSelect;
-export type MemoryEntityResolutionHead =
-	typeof memoryEntityResolutionHeads.$inferSelect;
 export type MemoryEntityResolutionDecision =
 	typeof memoryEntityResolutionDecisions.$inferSelect;
 export type MemoryEntityResolution =

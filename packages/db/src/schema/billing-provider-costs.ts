@@ -9,94 +9,10 @@ import {
 	check,
 	index,
 	integer,
-	primaryKey,
-	real,
 	sqliteTable,
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-
-/** Immutable server-audited root custody; UNKNOWN never implies zero or settlement. */
-export const billingHistoricalExposures = sqliteTable(
-	"billing_historical_exposures",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		tediId: text("tedi_id").notNull(),
-		objectId: text("object_id").notNull(),
-		objectName: text("object_name").notNull(),
-		generation: integer("generation").notNull(),
-		snapshotId: text("snapshot_id").notNull(),
-		sourceHash: text("source_hash").notNull(),
-		operationId: text("operation_id").notNull(),
-		requestHash: text("request_hash").notNull(),
-		exposure: text("exposure", { enum: ["UNKNOWN"] }).notNull(),
-		payload: text("payload", { mode: "json" })
-			.$type<
-				import("@tedix/api-contract/schemas/billing-historical-exposure").HistoricalExposure
-			>()
-			.notNull(),
-		observedBy: text("observed_by").notNull(),
-		observedUserId: text("observed_user_id").notNull(),
-		observedAt: text("observed_at").notNull(),
-	},
-	(t) => [
-		uniqueIndex("uniq_historical_exposure_operation").on(
-			t.organizationId,
-			t.tediId,
-			t.operationId,
-		),
-		uniqueIndex("uniq_historical_exposure_source").on(
-			t.organizationId,
-			t.tediId,
-			t.objectId,
-			t.generation,
-			t.snapshotId,
-		),
-		check(
-			"historical_exposure_unknown",
-			sql`${t.exposure} = 'UNKNOWN' AND ${t.generation} > 0`,
-		),
-	],
-);
-/** Append-only human facts and explicit finite permission events; never an allocation or settlement. */
-export const billingHistoricalDecisions = sqliteTable(
-	"billing_historical_decisions",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id").notNull(),
-		tediId: text("tedi_id").notNull(),
-		revision: integer("revision").notNull(),
-		kind: text("kind", { enum: ["decision", "revocation"] }).notNull(),
-		decisionId: text("decision_id"),
-		operationId: text("operation_id").notNull(),
-		requestHash: text("request_hash").notNull(),
-		payload: text("payload", { mode: "json" })
-			.$type<
-				import("@tedix/api-contract/schemas/billing-historical-exposure").HistoricalDecisionEvent
-			>()
-			.notNull(),
-		recordedBy: text("recorded_by").notNull(),
-		recordedUserId: text("recorded_user_id").notNull(),
-		recordedAt: text("recorded_at").notNull(),
-	},
-	(t) => [
-		uniqueIndex("uniq_historical_decision_revision").on(
-			t.organizationId,
-			t.tediId,
-			t.revision,
-		),
-		uniqueIndex("uniq_historical_decision_operation").on(
-			t.organizationId,
-			t.tediId,
-			t.operationId,
-		),
-		check(
-			"historical_decision_kind",
-			sql`${t.revision}>0 AND ((${t.kind}='decision' AND ${t.decisionId} IS NULL) OR (${t.kind}='revocation' AND ${t.decisionId} IS NOT NULL))`,
-		),
-	],
-);
 
 /** Immutable billing-domain provider-estimate evidence; no source or authority FK. */
 export const billingProviderCostEvidenceVersions = sqliteTable(
@@ -227,23 +143,5 @@ AND ((${table.pricingBasis} = 'rate_estimated' AND ${table.rateCertificateDigest
 			table.occurredAt,
 			table.sourceCallId,
 		),
-	],
-);
-
-/** Account-level provider spend, separate from customer charges and variance. */
-export const billingCloudflareDailyCosts = sqliteTable(
-	"billing_cloudflare_daily_costs",
-	{
-		accountId: text("account_id").notNull(),
-		service: text("service").notNull(),
-		day: text("day").notNull(),
-		costMicros: integer("cost_micros").notNull(),
-		consumedQuantity: real("consumed_quantity"),
-		consumedUnit: text("consumed_unit"),
-		fetchedAt: text("fetched_at").notNull(),
-	},
-	(table) => [
-		primaryKey({ columns: [table.accountId, table.service, table.day] }),
-		index("idx_cloudflare_daily_cost_day").on(table.day),
 	],
 );

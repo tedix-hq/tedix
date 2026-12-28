@@ -2,8 +2,6 @@ import { sql } from "drizzle-orm";
 import {
 	check,
 	index,
-	integer,
-	primaryKey,
 	sqliteTable,
 	text,
 	uniqueIndex,
@@ -12,20 +10,6 @@ import { MACHINE_TOOL_CALL_STATUS_VALUES } from "@tedix/api-contract/schemas/mac
 import { MACHINE_STORED_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
 import { MACHINE_STORED_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import { organizations } from "./organizations";
-
-/** Last successful tool-queue poll per machine, keyed by its lowercase name. */
-export const machineToolPolls = sqliteTable(
-	"machine_tool_polls",
-	{
-		orgId: text("org_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		machineName: text("machine_name").notNull(),
-		lastPolledAt: text("last_polled_at").notNull(),
-		connectionEpoch: integer("connection_epoch").notNull().default(0),
-	},
-	(table) => [primaryKey({ columns: [table.orgId, table.machineName] })],
-);
 
 export const MACHINE_TOOL_CALL_REQUESTER_TYPE_VALUES = [
 	"user",

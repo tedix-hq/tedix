@@ -115,23 +115,6 @@ export const connectionProviders = sqliteTable(
 export type ConnectionProviderRow = typeof connectionProviders.$inferSelect;
 export type NewConnectionProviderRow = typeof connectionProviders.$inferInsert;
 
-/** Organization ownership of live Descope outbound apps; an app without a row is platform-owned. */
-export const connectionProviderOwnership = sqliteTable(
-	"connection_provider_ownership",
-	{
-		appId: text("app_id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		createdAt: text("created_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		index("connection_provider_ownership_org_idx").on(table.organizationId),
-	],
-);
-
 /** Organization policy for how many accounts an owner may add for a provider. */
 export const connectionProviderSettings = sqliteTable(
 	"connection_provider_settings",

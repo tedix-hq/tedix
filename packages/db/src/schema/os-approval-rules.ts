@@ -70,16 +70,6 @@ export const osApprovalRules = sqliteTable(
 export type OsApprovalRuleRow = typeof osApprovalRules.$inferSelect;
 export type NewOsApprovalRuleRow = typeof osApprovalRules.$inferInsert;
 
-export const osApprovalPolicyRevisions = sqliteTable(
-	"os_approval_policy_revisions",
-	{
-		organizationId: text("organization_id")
-			.primaryKey()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		revision: integer("revision").notNull().default(0),
-	},
-);
-
 /** Runtime votes are separate from Work admission decisions. */
 export const runtimeApprovalPolicyDecisions = sqliteTable(
 	"runtime_approval_policy_decisions",

@@ -18,7 +18,6 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { competencyObservations } from "./competency-observations";
 import {
 	entrustableActivities,
 	tediRoleAssignments,
@@ -190,34 +189,4 @@ export const promotionDecisions = sqliteTable(
 	],
 );
 
-export const promotionDecisionObservations = sqliteTable(
-	"promotion_decision_observations",
-	{
-		id: text("id")
-			.primaryKey()
-			.$defaultFn(() => crypto.randomUUID()),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		decisionId: text("decision_id")
-			.notNull()
-			.references(() => promotionDecisions.id, { onDelete: "cascade" }),
-		observationId: text("observation_id")
-			.notNull()
-			.references(() => competencyObservations.id, { onDelete: "cascade" }),
-		createdAt: text("created_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		uniqueIndex("uniq_promotion_decision_observation").on(
-			table.decisionId,
-			table.observationId,
-		),
-		index("idx_promotion_decision_observation_org").on(table.organizationId),
-	],
-);
-
 export type PromotionDecisionRow = typeof promotionDecisions.$inferSelect;
-export type PromotionDecisionObservationRow =
-	typeof promotionDecisionObservations.$inferSelect;

@@ -15,16 +15,13 @@ import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
 import {
-	check,
 	index,
 	integer,
-	primaryKey,
 	sqliteTable,
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { tedis } from "./tedis";
 
 export const BILLING_PLAN_KEYS = [
 	"starter",
@@ -182,47 +179,6 @@ export const BILLING_INFERENCE_POLICY_SCOPES = [
 export type BillingInferencePolicyScope =
 	(typeof BILLING_INFERENCE_POLICY_SCOPES)[number];
 
-/**
- * Explicit inference-admission policy. Plan defaults are materialized into the
- * organization row; an optional tedi row can only narrow that boundary.
- */
-export const billingInferencePolicies = sqliteTable(
-	"billing_inference_policies",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		scope: text("scope", { enum: BILLING_INFERENCE_POLICY_SCOPES }).notNull(),
-		/** Stable uniqueness key: `organization` or the tedi UUID. */
-		subjectKey: text("subject_key").notNull(),
-		tediId: text("tedi_id").references(() => tedis.id, {
-			onDelete: "cascade",
-		}),
-		allowedModelTiers: text("allowed_model_tiers", { mode: "json" }).$type<
-			Array<"economy" | "balanced" | "frontier">
-		>(),
-		createdAt: text("created_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-		updatedAt: text("updated_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		uniqueIndex("uniq_billing_inference_policy_subject").on(
-			table.organizationId,
-			table.scope,
-			table.subjectKey,
-		),
-		index("idx_billing_inference_policy_tedi").on(table.tediId),
-		check(
-			"chk_billing_inference_policy_subject",
-			sql`(${table.scope} = 'organization' AND ${table.subjectKey} = 'organization' AND ${table.tediId} IS NULL) OR (${table.scope} = 'tedi' AND ${table.subjectKey} = ${table.tediId} AND ${table.tediId} IS NOT NULL)`,
-		),
-	],
-);
-
 export const STRIPE_WEBHOOK_EVENT_STATUSES = [
 	"processing",
 	"processed",
@@ -331,10 +287,6 @@ export type BillingPlanVersion = typeof billingPlanVersions.$inferSelect;
 export type NewBillingPlanVersion = typeof billingPlanVersions.$inferInsert;
 export type BillingAccount = typeof billingAccounts.$inferSelect;
 export type NewBillingAccount = typeof billingAccounts.$inferInsert;
-export type BillingInferencePolicy =
-	typeof billingInferencePolicies.$inferSelect;
-export type NewBillingInferencePolicy =
-	typeof billingInferencePolicies.$inferInsert;
 export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
 export type NewStripeWebhookEvent = typeof stripeWebhookEvents.$inferInsert;
 export type BillingProviderReconciliation =

@@ -154,17 +154,15 @@ The core Postgres schema is authored in `packages/db/src/schema-pg/core.ts`.
 `db:migrate:generate` diffs it against the latest `packages/db/drizzle-pg/`
 snapshot and writes the next Postgres migration, plus the core-copy bundle
 and the API's required-migration list; `--custom` writes an empty migration
-for a data change. `packages/db/src/schema` keeps the SQLite schema that tests
-and retention use; a change there gets its D1 migration from the same command.
-See `packages/db/README.md` for the full flow.
+for a data change. `packages/db/src/schema` keeps the SQLite tables that tests
+and retention still use; a change there needs no migration. See
+`packages/db/README.md` for the full flow.
 
-Each D1 migration is `packages/db/drizzle/<timestamp>_<slug>/` with
-`migration.sql` and `snapshot.json`; keep every snapshot, because the
-`id`/`prevIds` graph is how `drizzle-kit check` detects concurrent branches.
+The D1 history in `packages/db/drizzle/` is closed. Tests replay it; nothing
+applies it to a database and no command adds to it.
 
 ```bash
 bun run db:migrate:generate -- --name <change>
-bun packages/db/scripts/migration-integrity.ts --write   # record after review
 bun run db:migrate:check   # schema, history, digests, gates, D1 chain rehearsal
                            # (pending delta on a verified snapshot, or full
                            # empty-D1 replay when no cache is configured)

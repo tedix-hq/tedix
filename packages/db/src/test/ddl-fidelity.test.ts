@@ -13,6 +13,7 @@ import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { expect, it } from "vite-plus/test";
 
 const QUERIES_DIR = new URL("../queries/", import.meta.url);
+const SCHEMA_DIR = new URL("../schema/", import.meta.url);
 
 /**
  * Tables one test file may create although the schema lacks them. Each entry
@@ -29,15 +30,12 @@ const TABLES_OUTSIDE_SCHEMA: Record<string, readonly string[]> = {
 };
 
 async function realColumnsByTable(): Promise<Map<string, Set<string>>> {
-	const config = readFileSync(
-		new URL("../../drizzle.config.ts", import.meta.url),
-		"utf8",
-	);
 	const tables = new Map<string, Set<string>>();
-	for (const [, input] of config.matchAll(/"(\.\/src\/schema\/[^"]+\.ts)"/g)) {
-		const module = await import(
-			new URL(`../../${input}`, import.meta.url).href
-		);
+	const inputs = readdirSync(SCHEMA_DIR).filter(
+		(name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
+	);
+	for (const input of inputs) {
+		const module = await import(new URL(input, SCHEMA_DIR).href);
 		for (const value of Object.values(module)) {
 			if (!is(value, SQLiteTable)) continue;
 			const columns = Object.values(getColumns(value));

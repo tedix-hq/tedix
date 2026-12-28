@@ -113,25 +113,6 @@ export const osWorkspaceShareLinks = sqliteTable(
 );
 
 /**
- * One row per minted key. Only the HMAC-SHA-256 of the random 128-bit key is
- * stored, so the database cannot reproduce a link and a leak exposes no
- * redeemable key.
- */
-export const osWorkspaceShareKeys = sqliteTable(
-	"os_workspace_share_keys",
-	{
-		keyHash: text("key_hash").primaryKey(),
-		linkId: text("link_id")
-			.notNull()
-			.references(() => osWorkspaceShareLinks.id, { onDelete: "cascade" }),
-		createdAt: text("created_at")
-			.notNull()
-			.default(sql`(datetime('now'))`),
-	},
-	(table) => [index("os_workspace_share_keys_link_idx").on(table.linkId)],
-);
-
-/**
  * Append-only change hints for one workspace: access, proposals, runs and
  * drafts. A row names what changed, never its content, so a reader refetches
  * the canonical API read. `seq` is the cursor a stream resumes from.

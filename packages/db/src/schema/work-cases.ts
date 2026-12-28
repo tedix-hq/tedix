@@ -15,7 +15,6 @@ import {
 	WORK_CASE_STAGE_VALUES,
 	WORK_HEALTH_STATUS_VALUES,
 } from "./work-case-status";
-import { workItems } from "./work-items";
 
 export const workCases = sqliteTable(
 	"work_cases",
@@ -65,36 +64,6 @@ export const workCases = sqliteTable(
 	],
 );
 
-export const workCaseItems = sqliteTable(
-	"work_case_items",
-	{
-		id: text("id").primaryKey(),
-		orgId: text("org_id").notNull(),
-		caseId: text("case_id").notNull(),
-		workItemId: text("work_item_id").notNull(),
-		rationale: text("rationale"),
-		discoveredAt: text("discovered_at").notNull(),
-	},
-	(table) => [
-		uniqueIndex("uniq_work_case_item").on(
-			table.orgId,
-			table.caseId,
-			table.workItemId,
-		),
-		foreignKey({
-			name: "fk_work_case_item_case",
-			columns: [table.orgId, table.caseId],
-			foreignColumns: [workCases.orgId, workCases.id],
-		}).onDelete("cascade"),
-		foreignKey({
-			name: "fk_work_case_item_work",
-			columns: [table.orgId, table.workItemId],
-			foreignColumns: [workItems.orgId, workItems.id],
-		}).onDelete("cascade"),
-		index("idx_work_case_items_work").on(table.orgId, table.workItemId),
-	],
-);
-
 export const workProjectHealthJudgments = sqliteTable(
 	"work_project_health_judgments",
 	{
@@ -134,7 +103,5 @@ export const workProjectHealthJudgments = sqliteTable(
 
 export type WorkCase = typeof workCases.$inferSelect;
 export type NewWorkCase = typeof workCases.$inferInsert;
-
-export type WorkCaseItem = typeof workCaseItems.$inferSelect;
 export type WorkProjectHealthJudgment =
 	typeof workProjectHealthJudgments.$inferSelect;

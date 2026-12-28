@@ -19,10 +19,6 @@
  * Consumer: packages/db/src/queries/read-marks.ts.
  */
 
-import { sql } from "drizzle-orm";
-import { check, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { organizations } from "./organizations";
-
 export const READ_MARK_KINDS = [
 	"skill",
 	"output",
@@ -30,32 +26,3 @@ export const READ_MARK_KINDS = [
 	"lesson",
 ] as const;
 export type ReadMarkKind = (typeof READ_MARK_KINDS)[number];
-
-export const readMarks = sqliteTable(
-	"read_marks",
-	{
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		kind: text("kind", { enum: READ_MARK_KINDS }).notNull(),
-		/** Primary key of the read row in its own table. */
-		rowId: text("row_id").notNull(),
-		/** UTC calendar date (`YYYY-MM-DD`) of the most recent recorded read. */
-		lastReadOn: text("last_read_on").notNull(),
-		updatedAt: text("updated_at").notNull(),
-	},
-	(table) => [
-		primaryKey({
-			columns: [table.organizationId, table.kind, table.rowId],
-		}),
-		check(
-			"chk_read_marks_strings",
-			sql`length(${table.rowId}) BETWEEN 1 AND 128
-				AND length(${table.lastReadOn}) = 10
-				AND length(${table.updatedAt}) BETWEEN 1 AND 64`,
-		),
-	],
-);
-
-export type ReadMarkRow = typeof readMarks.$inferSelect;
-export type NewReadMarkRow = typeof readMarks.$inferInsert;

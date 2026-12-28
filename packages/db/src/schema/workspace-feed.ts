@@ -44,74 +44,6 @@ export const WORKSPACE_CHANGE_ACTOR_KINDS = [
 export type WorkspaceChangeActorKind =
 	(typeof WORKSPACE_CHANGE_ACTOR_KINDS)[number];
 
-/**
- * Core-side copy of a workspace's change ledger. Today the core API is the
- * writer for outputs, so it appends here and allocates `seq`; once the
- * workspace object owns the write path its own SQLite ledger (see
- * `@tedix/workspace-feed/ledger`) plays this role and this table only serves
- * replay of history written before the cut-over.
- */
-export const workspaceFeedLedger = sqliteTable(
-	"workspace_feed_ledger",
-	{
-		/** Deterministic `${workspaceId}:${seq}`. */
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		workspaceId: text("workspace_id").notNull(),
-		/** Contiguous per-workspace sequence, starting at 1. */
-		seq: integer("seq").notNull(),
-		kind: text("kind", { enum: WORKSPACE_CHANGE_KINDS }).notNull(),
-		entityId: text("entity_id").notNull(),
-		revision: integer("revision").notNull(),
-		actorKind: text("actor_kind", {
-			enum: WORKSPACE_CHANGE_ACTOR_KINDS,
-		}).notNull(),
-		actorId: text("actor_id").notNull(),
-		/** The workspace-side record (revision row, run event, memory fact) this event describes. */
-		changeRecordId: text("change_record_id").notNull(),
-		/** JSON `WorkspaceChangeSummary`; what the projections need beyond ids. */
-		summary: text("summary").notNull().default("{}"),
-		/** Writer wall clock, ISO-8601. */
-		at: text("at").notNull(),
-	},
-	(table) => [
-		uniqueIndex("workspace_feed_ledger_workspace_seq_unique").on(
-			table.workspaceId,
-			table.seq,
-		),
-		index("workspace_feed_ledger_org_idx").on(table.organizationId),
-		// The entry that recorded one change. Without this the lookup walked
-		// the organization's ledger (about 1,200 rows per call, 20 Nov 2026).
-		index("workspace_feed_ledger_workspace_change_idx").on(
-			table.workspaceId,
-			table.changeRecordId,
-		),
-	],
-);
-
-/**
- * The consumer's position per workspace. An event whose `seq` is at or below
- * `last_seq` was already applied and is acknowledged without effect; one that
- * skips ahead waits for redelivery so projections never see a gap.
- */
-export const workspaceFeedCursors = sqliteTable(
-	"workspace_feed_cursors",
-	{
-		workspaceId: text("workspace_id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		lastSeq: integer("last_seq").notNull(),
-		/** Consumer wall clock of the last applied event, ISO-8601. */
-		appliedAt: text("applied_at").notNull(),
-		/** `at` of the last applied event; `applied_at - last_event_at` is the feed lag. */
-		lastEventAt: text("last_event_at").notNull(),
-	},
-	(table) => [index("workspace_feed_cursors_org_idx").on(table.organizationId)],
-);
-
 /** Recent activity: one row per applied event, newest first per organization. */
 export const workspaceActivity = sqliteTable(
 	"workspace_activity",
@@ -241,10 +173,6 @@ export const workspaceOutputIndex = sqliteTable(
 		),
 	],
 );
-
-export type WorkspaceFeedLedgerRow = typeof workspaceFeedLedger.$inferSelect;
-export type NewWorkspaceFeedLedgerRow = typeof workspaceFeedLedger.$inferInsert;
-export type WorkspaceFeedCursorRow = typeof workspaceFeedCursors.$inferSelect;
 export type WorkspaceActivityRow = typeof workspaceActivity.$inferSelect;
 export type NewWorkspaceActivityRow = typeof workspaceActivity.$inferInsert;
 export type WorkspaceOutputIndexRow = typeof workspaceOutputIndex.$inferSelect;

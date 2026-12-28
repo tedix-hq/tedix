@@ -13,11 +13,6 @@
  */
 
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
-import type {
-	RoutingProfilePatch,
-	RoutingProfileScope,
-} from "@tedix/api-contract/schemas/routing-profile";
-import { sql } from "drizzle-orm";
 import {
 	index,
 	integer,
@@ -25,7 +20,6 @@ import {
 	real,
 	sqliteTable,
 	text,
-	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
 
@@ -35,34 +29,6 @@ export const ROUTING_MODE_SCOPES = [
 	"project",
 	"work_item",
 ] as const;
-
-export const routingModeSettings = sqliteTable(
-	"routing_mode_settings",
-	{
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		scope: text("scope", { enum: ROUTING_MODE_SCOPES }).notNull(),
-		/** The organization, project or Work Item id. */
-		scopeId: text("scope_id").notNull(),
-		mode: text("mode", { enum: ROUTING_MODES }).notNull(),
-		/** Organization rows only: Economy's lowest acceptable success rate. */
-		economySuccessFloor: real("economy_success_floor"),
-		/** Project name or Work Item title when the pin was set. */
-		label: text("label"),
-		updatedBy: text("updated_by"),
-		updatedAt: text("updated_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		uniqueIndex("routing_mode_settings_scope_unique").on(
-			table.organizationId,
-			table.scope,
-			table.scopeId,
-		),
-	],
-);
 
 export const routingDecisions = sqliteTable(
 	"routing_decisions",
@@ -103,25 +69,7 @@ export const routingDecisions = sqliteTable(
 		),
 	],
 );
-
-export type RoutingModeSettingRow = typeof routingModeSettings.$inferSelect;
 export type RoutingDecisionRow = typeof routingDecisions.$inferSelect;
-
-export const routingProfiles = sqliteTable(
-	"routing_profiles",
-	{
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		scope: text("scope").$type<RoutingProfileScope>().notNull(),
-		scopeId: text("scope_id").notNull(),
-		patch: text("patch", { mode: "json" }).$type<RoutingProfilePatch>(),
-		updatedAt: text("updated_at").notNull(),
-	},
-	(table) => [
-		primaryKey({ columns: [table.organizationId, table.scope, table.scopeId] }),
-	],
-);
 
 export const ROUTING_CALIBRATION_ACTIONS = [
 	"adjusted",

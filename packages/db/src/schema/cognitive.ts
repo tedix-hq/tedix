@@ -22,7 +22,6 @@ import {
 	type AnySQLiteColumn,
 	index,
 	integer,
-	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -592,18 +591,6 @@ export const SKILL_RUN_STATUSES = [
 
 export type SkillRunStatus = (typeof SKILL_RUN_STATUSES)[number];
 
-export const skillWorkflowSources = sqliteTable(
-	"skill_workflow_sources",
-	{
-		skillId: text("skill_id")
-			.notNull()
-			.references(() => skillEntries.id, { onDelete: "cascade" }),
-		sha256: text("sha256").notNull(),
-		workflowSource: text("workflow_source").notNull(),
-	},
-	(table) => [primaryKey({ columns: [table.skillId, table.sha256] })],
-);
-
 /**
  * A run the reconciler still has to look at: not retired, and either not
  * finished, waiting for a restart, or failed before its workflow was created.
@@ -742,35 +729,6 @@ export const skillRuns = sqliteTable(
 
 export type SkillRun = typeof skillRuns.$inferSelect;
 export type NewSkillRun = typeof skillRuns.$inferInsert;
-
-/**
- * Short-lived admission fence for callers that omitted an explicit runId or
- * idempotency key.
- *
- * This row intentionally has no FK to skill_runs: the fence must be claimed
- * before the canonical run row is inserted so concurrent requests cannot both
- * cross into Workflow engine creation. A creator that dies between those two
- * writes leaves only a bounded fence which may be replaced after expires_at.
- */
-export const skillRunAdmissionDedup = sqliteTable(
-	"skill_run_admission_dedup",
-	{
-		fingerprint: text("fingerprint").primaryKey(),
-		runId: text("run_id").notNull(),
-		expiresAt: text("expires_at").notNull(),
-		createdAt: text("created_at")
-			.notNull()
-			.default(sql`(CURRENT_TIMESTAMP)`),
-	},
-	(table) => [
-		index("idx_skill_run_admission_dedup_expires").on(table.expiresAt),
-		index("idx_skill_run_admission_dedup_run").on(table.runId),
-	],
-);
-
-export type SkillRunAdmissionDedup = typeof skillRunAdmissionDedup.$inferSelect;
-export type NewSkillRunAdmissionDedup =
-	typeof skillRunAdmissionDedup.$inferInsert;
 
 // ----------------------------------------------------------------------------
 // SKILL RUN ARTIFACTS

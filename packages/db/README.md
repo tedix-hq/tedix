@@ -173,15 +173,14 @@ never opens a database.
 `bun run db:schema:check` fails when `core.ts` and the latest drizzle-pg
 snapshot differ, so a schema edit cannot land without its migration.
 
-Ship no longer applies shared D1 migrations, so a core change does not need a
-matching change in `src/schema`. The exception is a table that retention copies
-to the logs database (`src/queries/d1-retention-tables.ts`): add the column to
-its SQLite table too, and to `logs-db/migrations`.
-`src/queries/d1-retention.test.ts` fails when the two differ. If you do edit a
-table there, the same `db:migrate:generate` writes its migration in
-`drizzle/` (`--d1-hints` answers D1 rename questions); record it with
-`bun scripts/migration-integrity.ts --write`. D1 migration history stays
-append-only.
+The D1 migration history in `drizzle/` is closed: nothing applies it and no
+command adds to it. A core change needs no matching change in `src/schema`,
+which only describes the SQLite stores that remain and the row types they
+share. The exception is a table that retention copies to the logs database
+(`src/queries/d1-retention-tables.ts`): add the column to its SQLite table
+too, and to `logs-db/migrations`. `src/queries/d1-retention.test.ts` fails
+when the two differ. Remove a definition from `src/schema` when its last
+import goes.
 
 The Postgres ledger is `core_copy_migrations`: the migration runner in
 `scripts/db/pg-migrations` (Ship calls it through the core-copy Worker's POST
@@ -384,14 +383,7 @@ Nothing applies the shared D1 migrations any more: they build the SQLite test
 database and describe the tables retention copies to the logs databases. The
 repository keeps every `migration.sql` and its `snapshot.json` under
 `drizzle/<timestamp>_<slug>/`; Wrangler's `migrations_pattern` reads that layout
-directly. Commit both files. The snapshots are Drizzle Kit's state ledger, not
-an artifact: each carries an `id` and `prevIds`, and `drizzle-kit check`
-(`db:migrate:collision-check`) validates the whole set on every run and walks
-the chain to find branch points, merging commutative branches and reporting a
-conflicting fork with its fork point. A missing snapshot makes the next
-generated migration record the wrong parent and silently disables that
-detection, so the full chain stays committed even though only the newest
-snapshot feeds `generate`. The set is about a
+directly. The set is about a
 gigabyte in the working tree but packs well in git. A worktree that never runs `db:migrate:*` may
 instead exclude `packages/db/drizzle` with `git sparse-checkout`.
 `.gitattributes` marks the snapshots generated so they stay out of diffs and
@@ -404,30 +396,17 @@ snapshots; the corresponding SQL and integrity hashes are unchanged.
 Run these commands from `packages/db`:
 
 ```bash
-# Generate an unrecorded draft, then review SQL and snapshot
 bun run db:migrate:generate -- --name add_attempt_count
-# Complete authorized review/annotations before the first immutable hash
-bun scripts/migration-integrity.ts --write
 bun run db:schema:check
 bun run db:migrate:check
-
-# Custom generation follows the same review-before-record workflow
-bun run db:migrate:generate -- --custom --name custom_change
-bun scripts/migration-integrity.ts --write
 ```
 
 Own-account activation follows the
 [installation manifest lifecycle](../../docs/public/installation-manifests.md#backup-restore-and-upgrade).
 See the [database operating rules](AGENTS.md#validation) for migration review
 and immutability requirements.
-Generation validates recorded history without adopting drafts, including when
-Drizzle reports `no_changes`. The explicit integrity `--write` command runs the
-existing SQL safety checks and requires every snapshot before recording hashes.
-Missing or corrupt recorded history refuses generation. Once recorded, SQL is
-immutable; subsequent corrections require another migration.
-`db:migrate:check` rejects inconsistent Drizzle history, changed applied SQL,
-stale snapshots, unreviewed destructive DDL, and any migration chain that fails
-on an isolated D1 or violates integrity/foreign keys.
+`db:migrate:check` rejects a core schema without its migration, changed D1
+SQL and an inconsistent D1 history.
 The schema snapshot check passes only when pinned Drizzle Kit returns the
 machine-readable `no_changes` status; an exit-zero `ok` response means the
 dry-run found SQL changes and fails the gate. Drizzle commands run through the

@@ -480,27 +480,6 @@ export const appCatalog = sqliteTable(
 );
 
 // ============================================
-// Public browse totals, maintained atomically by catalog write triggers.
-// ============================================
-
-export const appCatalogBrowseTotals = sqliteTable("app_catalog_browse_totals", {
-	id: text("id").primaryKey(),
-	total: integer("total").notNull(),
-	exploreTotal: integer("explore_total").notNull(),
-});
-
-export const appCatalogCategoryTotals = sqliteTable(
-	"app_catalog_category_totals",
-	{
-		category: text("category").primaryKey(),
-		total: integer("total").notNull(),
-	},
-	(table) => [
-		index("app_catalog_category_total_idx").on(table.total, table.category),
-	],
-);
-
-// ============================================
 // Store Listings Table (Per-Store Metadata)
 // ============================================
 
