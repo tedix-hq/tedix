@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { app, WebContentsView } from "electron";
+import { app, BrowserWindow } from "electron";
 import type { PageLook } from "./browser-page";
 import { saveInDownloads } from "./downloads-folder";
 import { pageCaughtUp, scrollInputs } from "./page-drawn";
@@ -14,6 +14,8 @@ const START_MS = 15_000;
 const LOOK_MS = 100;
 /** A picture can still show the page as it was this long before a look. */
 export const SETTLE_MS = 300;
+/** The most a tedi's step waits until the video shows it. */
+const STEP_MS = 8000;
 /** The most a stop waits for the last picture. */
 const LAST_WAIT_MS = 10_000;
 /** Why no picture could be kept, as the person or tedi reads it. */
@@ -149,6 +151,9 @@ async function recordVideo(guarded: boolean) {
 		given = true;
 		if (!shape || Math.abs(shape - 1) < 0.02) draw(image, page);
 		image.close();
+		// A busy Mac may not run the pace before the next picture.
+		await writing;
+		await write();
 	}
 	let stop = () => {};
 	const stopped = new Promise<void>((resolve) => {
@@ -162,7 +167,9 @@ async function recordVideo(guarded: boolean) {
 
 	// A page that stands still sends no pictures. At a steady pace its time
 	// still counts, also in players that skip a gap between two pieces.
-	const pace = setInterval(() => void write(), 1000 / 30);
+	// A guarded recording gets a few pictures a second and writes each at once;
+	// more would only keep a busy Mac from finishing the video.
+	const pace = setInterval(() => void write(), 1000 / (guarded ? 5 : 30));
 	if (guarded) await stopped;
 	else {
 		const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -216,7 +223,10 @@ function recordingName(extension: string) {
 }
 
 function startRecording(page: Electron.WebContents, look?: Look) {
-	const view = new WebContentsView({
+	// Never shown. macOS runs a page without a window at its lowest priority, and
+	// on a busy Mac such a page loses most of the video.
+	const window = new BrowserWindow({
+		show: false,
 		webPreferences: {
 			sandbox: true,
 			contextIsolation: true,
@@ -226,7 +236,7 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 			partition: randomUUID(),
 		},
 	});
-	const recorder = view.webContents;
+	const recorder = window.webContents;
 	const { session } = recorder;
 	const folder = mkdtempSync(join(app.getPath("temp"), "tedix-recording-"));
 	const file = join(folder, "video");
@@ -258,13 +268,16 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 		rmSync(folder, { recursive: true, force: true });
 		started.resolve(false);
 		saved.resolve(result);
-		if (!recorder.isDestroyed()) view.webContents.close();
+		if (!window.isDestroyed()) window.destroy();
 	}
 	const quit = () => finish();
 	const run = (code: string) =>
 		recorder.isDestroyed()
 			? Promise.resolve()
 			: recorder.executeJavaScript(code).catch(() => {});
+	/** When the picture in the video now was begun, and who waits for a newer. */
+	let shows = 0;
+	let waiting = 0;
 	/** What the last look found, and since when the page has looked so. */
 	let seen = "";
 	let since = 0;
@@ -282,6 +295,7 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 	 * when the look after it cannot be trusted to be as new as the picture.
 	 */
 	async function takePicture() {
+		const from = Date.now();
 		const inputs = scrollInputs(page);
 		const before = await lookNow();
 		if (before !== "null" && Date.now() - since < SETTLE_MS) return false;
@@ -296,13 +310,16 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 		if (!picture || after === "null") {
 			why = NO_LOOK;
 			await run("globalThis.recorder?.pause()");
+			shows = from;
 			return true;
 		}
 		const same = before === after && inputs === scrollInputs(page);
 		if (!same) why = MOVING;
 		else if (picture.isEmpty()) why = EMPTY;
-		else
+		else {
 			await run(`globalThis.recorder?.show("${dataUrl(picture)}", ${after})`);
+			shows = from;
+		}
 		return same;
 	}
 	/** The picture the watch is taking now. */
@@ -336,8 +353,8 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 			delay(LAST_WAIT_MS),
 		]).then(() => {
 			void run("recorder.stop()");
-			// In case the recorder does not answer.
-			setTimeout(finish, 5000);
+			// In case the recorder does not answer; a busy Mac answers late.
+			setTimeout(finish, 20_000);
 		});
 	}
 	const limit = setTimeout(stop, MAX_MS);
@@ -374,8 +391,11 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 			const from = Date.now();
 			taking = takePicture().catch(() => {});
 			await taking;
-			// A large page takes longer to picture, and needs time for itself.
-			await delay(Math.max(LOOK_MS, 2 * (Date.now() - from)));
+			// A large page takes longer to picture, and needs time for itself,
+			// unless a step waits to be seen.
+			const next = Date.now() + 2 * (Date.now() - from);
+			await delay(LOOK_MS);
+			while (!waiting && !ending && Date.now() < next) await delay(LOOK_MS);
 		}
 	}
 	void recorder
@@ -401,6 +421,19 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 		saved: saved.promise,
 		get why() {
 			return why;
+		},
+		/**
+		 * Waits until the video shows the page as it is after a step, so steps in
+		 * quick succession are all in it. A page that keeps moving is not waited
+		 * for longer than this.
+		 */
+		async step(ms: number) {
+			// A picture begun sooner may still show the page before the step.
+			const drawn = Date.now() + SETTLE_MS;
+			const until = Date.now() + Math.min(ms, STEP_MS);
+			waiting++;
+			while (!ending && shows < drawn && Date.now() < until) await delay(50);
+			waiting--;
 		},
 		/** Until the next picture. */
 		pause: () => void run("globalThis.recorder?.pause()"),

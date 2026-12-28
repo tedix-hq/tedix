@@ -90,6 +90,13 @@ const ASKS = new Set<BrowserAction["action"]>([
 	"upload",
 	"download",
 ]);
+/** What a video of the tab must show before the next step. */
+const SHOWN = new Set<BrowserAction["action"]>([
+	...ASKS,
+	"type",
+	"hover",
+	"scroll",
+]);
 /** The step a tedi wants confirmed; any other action as it is. */
 function declaredStep(action: BrowserAction): BrowserAction {
 	if (action.action !== "confirm") return action;
@@ -160,6 +167,7 @@ export function controlPage(
 	let recording: {
 		saved: Promise<SavedRecording | null>;
 		pause: () => void;
+		step: (ms: number) => Promise<void>;
 	} | null = null;
 	/** The tedi's own mouse step on its way to the page. */
 	let expected: (PagePoint & { type: string }) | null = null;
@@ -754,6 +762,12 @@ export function controlPage(
 					await endPermit(true);
 					if (pageAsks) await Promise.race([pageAsks, delay(left())]);
 				}
+				if (
+					SHOWN.has(action.action) &&
+					recording &&
+					recording === host.recorder.current
+				)
+					await recording.step(left());
 				if (ended) return "The person ended your access to this tab.";
 				return started === epoch ? withNotice(action, result) : PAUSED;
 			} finally {
