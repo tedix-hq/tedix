@@ -525,6 +525,10 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		scheduleTask: (input: unknown) => schedules().scheduleTask(input),
 		listSchedules: () => schedules().listSchedules(),
 		cancelSchedule: (input: unknown) => schedules().cancelSchedule(input),
+		updateSchedule: (input: unknown) => schedules().updateSchedule(input),
+		pauseSchedule: (input: unknown) => schedules().pauseSchedule(input),
+		resumeSchedule: (input: unknown) => schedules().resumeSchedule(input),
+		runScheduleNow: (input: unknown) => schedules().runScheduleNow(input),
 		handTo: (input: { tedi?: unknown; message?: unknown }) => {
 			if (!deps.chat) throw new CallNotApplied(CHAT_UNAVAILABLE);
 			return deps.chat.handTo(input);
@@ -558,6 +562,22 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			},
 			listSchedules: { riskTier: "read", blastRadius: "none" },
 			cancelSchedule: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			updateSchedule: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			pauseSchedule: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			resumeSchedule: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			runScheduleNow: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
 			},

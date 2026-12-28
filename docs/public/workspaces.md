@@ -111,15 +111,18 @@ same set of events.
 Ask the workspace agent or a tedi for a reminder, for example “remind me in
 2 minutes”. It confirms the time, then posts the reminder in the same
 conversation when it is due. You can also ask it to repeat a reminder.
-With no tedi picked, you can ask the workspace agent to run a task on a
-fixed interval, such as “summarize workspace changes every hour”. A
-repeating task runs with the workspace's own permissions and posts its
-result in the conversation.
+You can also ask for a task on a fixed interval, such as “summarize workspace
+changes every hour”. The tedi you asked, or the workspace agent, answers each
+run in the same conversation. A run uses the workspace's own permissions: it
+cannot read your personal accounts, memory or connected tools.
 
-Ask the agent to list or cancel the schedules you created in that
-conversation. Read only refuses new schedules and cancellations. Deleting
-or moving the conversation removes its schedules, and a schedule stops when
-you lose access to the workspace.
+In the same conversation, ask the agent to list, change, pause, resume, run now
+or cancel your schedules. A tedi changes and runs only its own tasks; it can
+cancel any schedule you created there. Resuming skips the runs missed while
+paused. Read only refuses changes to schedules. A task pauses itself when the
+tedi that set it can no longer answer you. Deleting or moving the conversation
+removes its schedules, and a schedule stops when you lose access to the
+workspace.
 
 ## Connect a Drive file or folder
 

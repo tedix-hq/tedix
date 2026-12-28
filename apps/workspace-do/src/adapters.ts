@@ -60,7 +60,7 @@ function holdFor(
 	if (
 		cls === "change" &&
 		call.resource === "chat" &&
-		(call.operation === "remind" || call.operation === "cancelSchedule")
+		["remind", "cancelSchedule", "pauseSchedule"].includes(call.operation)
 	)
 		return holds.mode === "read_only" ? "refuse" : HOLDS.read[holds.mode];
 	if (cls === "computer_read" && !holds.computerReadsHeld) return "run";

@@ -57,7 +57,13 @@ export function isReadCall(binding: BindingName, method: string) {
 
 export function isBackgroundBindingCall(binding: BindingName, method: string) {
 	return (
-		(binding === "chat" && method === "scheduleTask") ||
+		(binding === "chat" &&
+			[
+				"scheduleTask",
+				"updateSchedule",
+				"resumeSchedule",
+				"runScheduleNow",
+			].includes(method)) ||
 		(binding === "work" && method === "startRun")
 	);
 }

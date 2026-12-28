@@ -4,7 +4,11 @@ import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import { workspaceSessionAccess } from "./session-access";
+import {
+	assertWorkspaceGuestTedi,
+	WorkspaceGuestTediDeniedError,
+	workspaceSessionAccess,
+} from "./session-access";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 
@@ -39,13 +43,13 @@ export function createWorkspaceChatSchedules(host: Host) {
 		host.bindScope(scope);
 		return host.store
 			.exec<
-				Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at"> & {
+				Pick<ChatScheduleRow, "id" | "kind" | "text" | "due_at" | "paused"> & {
 					last_fired_at: string | null;
 					turn_status: TurnRow["status"] | null;
 					finished_at: string | null;
 				}
 			>(
-				`SELECT s.id, s.kind, s.text, s.due_at, s.last_fired_at, t.status AS turn_status, t.finished_at
+				`SELECT s.id, s.kind, s.text, s.due_at, s.paused, s.last_fired_at, t.status AS turn_status, t.finished_at
 				 FROM chat_schedules s
 				 LEFT JOIN turns t ON t.turn_id = s.last_turn_id AND t.conversation_id = s.conversation_id
 				 WHERE s.actor_id = ? ORDER BY s.due_at, s.id`,
@@ -55,6 +59,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 				id: row.id,
 				kind: row.kind,
 				text: row.text,
+				paused: Boolean(row.paused),
 				nextRunAt: new Date(row.due_at).toISOString(),
 				lastResult: row.turn_status
 					? {
@@ -88,7 +93,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 		host.conversationRow(conversationId);
 		if (
 			!host.store.exec<{ id: string }>(
-				"SELECT id FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ?",
+				"SELECT id FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ? AND paused = 0",
 				task.id,
 				conversationId,
 				task.dueAt,
@@ -97,10 +102,27 @@ export function createWorkspaceChatSchedules(host: Host) {
 			throw new Error("This chat task is no longer scheduled");
 	}
 
+	/** The person can no longer pick the tedi, or it is not active. */
+	function pauseForMissingTedi(schedule: ChatScheduleRow, turnId: string) {
+		host.ctx.storage.transactionSync(() => {
+			const [paused] = host.store.exec<{ id: string }>(
+				"UPDATE chat_schedules SET paused = 1 WHERE id = ? AND due_at = ? AND paused = 0 RETURNING id",
+				schedule.id,
+				schedule.due_at,
+			);
+			if (paused)
+				host.events.append(schedule.conversation_id, {
+					type: "reminder.posted",
+					turnId,
+					text: `Paused a repeating task because the tedi that set it can't answer here now: ${schedule.text}`,
+				});
+		});
+	}
+
 	async function deliverChatSchedules(scope: WorkspaceScope) {
 		const now = Date.now();
 		const due = host.store.exec<ChatScheduleRow>(
-			`SELECT * FROM chat_schedules WHERE due_at <= ?
+			`SELECT * FROM chat_schedules WHERE due_at <= ? AND paused = 0
 			 ORDER BY CASE kind WHEN 'reminder' THEN 0 ELSE 1 END, due_at LIMIT 50`,
 			now,
 		);
@@ -121,12 +143,40 @@ export function createWorkspaceChatSchedules(host: Host) {
 			const active = () =>
 				!host.store.get(`conversation-transfer:${schedule.conversation_id}`) &&
 				host.store.exec<{ id: string }>(
-					"SELECT id FROM chat_schedules WHERE id = ? AND due_at = ?",
+					"SELECT id FROM chat_schedules WHERE id = ? AND due_at = ? AND paused = 0",
 					schedule.id,
 					schedule.due_at,
 				).length > 0;
 			if (!active()) continue;
 			const turnId = `chat-schedule:${schedule.id}:${schedule.due_at}`;
+			if (
+				access === "allowed" &&
+				schedule.kind === "task" &&
+				schedule.tedi_id
+			) {
+				try {
+					await assertWorkspaceGuestTedi(
+						host.env,
+						{
+							scope,
+							actorId: schedule.actor_id,
+							actorKind: "user",
+							scopes: null,
+						},
+						schedule.tedi_id,
+					);
+				} catch (error) {
+					if (error instanceof WorkspaceGuestTediDeniedError)
+						pauseForMissingTedi(schedule, turnId);
+					else
+						workspaceLog.warn("A scheduled task's tedi could not be checked", {
+							event: "workspace.chat_task_deferred",
+							error,
+							...host.diagnostics(),
+						});
+					continue;
+				}
+			}
 			if (access === "allowed" && schedule.kind === "task") {
 				if (host.runningTurnIn(schedule.conversation_id)) continue;
 				try {
@@ -138,7 +188,12 @@ export function createWorkspaceChatSchedules(host: Host) {
 							actorKind: "service",
 							turnId,
 							text: schedule.text,
-							scheduledTask: { id: schedule.id, dueAt: schedule.due_at },
+							...(schedule.tedi_id ? { tediId: schedule.tedi_id } : {}),
+							scheduledTask: {
+								id: schedule.id,
+								dueAt: schedule.due_at,
+								personId: schedule.actor_id,
+							},
 						},
 						`Scheduled task: ${schedule.text}`,
 					);
@@ -178,7 +233,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 			});
 		}
 		const [next] = host.store.exec<{ at: number | null }>(
-			"SELECT min(due_at) AS at FROM chat_schedules",
+			"SELECT min(due_at) AS at FROM chat_schedules WHERE paused = 0",
 		);
 		if (next?.at != null)
 			await host.scheduleAlarm(

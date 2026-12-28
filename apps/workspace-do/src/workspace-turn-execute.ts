@@ -210,10 +210,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				);
 			return;
 		}
+		// A scheduled task runs as the workspace service for the person who set it.
 		const session = {
 			scope,
-			actorId: input.actorId,
-			actorKind: input.actorKind,
+			actorId: input.scheduledTask?.personId ?? input.actorId,
+			actorKind: input.scheduledTask ? "user" : input.actorKind,
 			scopes: null,
 		};
 		const access = await workspaceSessionAccess(host.env, session, true);

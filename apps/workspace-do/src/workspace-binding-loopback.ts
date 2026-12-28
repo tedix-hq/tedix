@@ -339,4 +339,16 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	cancelSchedule(...args: unknown[]) {
 		return this.#call("cancelSchedule", args);
 	}
+	updateSchedule(...args: unknown[]) {
+		return this.#call("updateSchedule", args);
+	}
+	pauseSchedule(...args: unknown[]) {
+		return this.#call("pauseSchedule", args);
+	}
+	resumeSchedule(...args: unknown[]) {
+		return this.#call("resumeSchedule", args);
+	}
+	runScheduleNow(...args: unknown[]) {
+		return this.#call("runScheduleNow", args);
+	}
 }

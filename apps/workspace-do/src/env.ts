@@ -35,7 +35,7 @@ export interface TurnRequest {
 	/** Internal reply to a decision that denied all the actions it resolved. */
 	denialAcknowledgment?: true;
 	/** Internal alarm delivery. Wait for a separate turn with service permissions. */
-	scheduledTask?: { id: string; dueAt: number };
+	scheduledTask?: { id: string; dueAt: number; personId: string };
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;
 	attachments?: WorkspaceChatAttachmentInput[];

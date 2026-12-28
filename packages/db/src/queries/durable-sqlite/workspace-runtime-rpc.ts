@@ -160,6 +160,7 @@ interface WorkspaceChatRuntime {
 			id: string;
 			text: string;
 			nextRunAt: string;
+			paused: boolean;
 			lastResult?: OsScheduleRow["lastResult"];
 		}>
 	>;

@@ -226,6 +226,10 @@ export function stepLabel(
 			scheduleTask: "Scheduling a chat task",
 			listSchedules: "Checking chat schedules",
 			cancelSchedule: "Cancelling a chat schedule",
+			updateSchedule: "Changing a chat schedule",
+			pauseSchedule: "Pausing a chat schedule",
+			resumeSchedule: "Resuming a chat schedule",
+			runScheduleNow: "Running a chat schedule now",
 			handTo: "Handing the conversation to a tedi",
 			destinations: "Checking where this chat could move",
 			proposeMove: "Proposing a workspace for this chat",
@@ -273,7 +277,15 @@ export function stepLabel(
 	};
 	const write =
 		(binding === "chat" &&
-			["remind", "scheduleTask", "cancelSchedule"].includes(method)) ||
+			[
+				"remind",
+				"scheduleTask",
+				"cancelSchedule",
+				"updateSchedule",
+				"pauseSchedule",
+				"resumeSchedule",
+				"runScheduleNow",
+			].includes(method)) ||
 		isWorkspaceFileAction(binding, method) ||
 		(binding === "outputs" &&
 			(method === "saveImage" || method === "generateImage")) ||

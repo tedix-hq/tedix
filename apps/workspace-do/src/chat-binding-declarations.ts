@@ -44,11 +44,18 @@ interface Tedi {
 interface Chat {
   /** Post a reminder in this conversation after the given minutes. Use repeatMinutes only if requested. */
   remind(input: { text: string; delayMinutes: number; repeatMinutes?: number }): Promise<{ id: string; nextAt: string }>;
-  /** With no tedi picked, run a task here on a fixed interval using workspace service permissions. */
+  /** Run a task here on a fixed interval. You answer each run, with workspace service permissions: no personal accounts, memory or connected tools. */
   scheduleTask(input: { text: string; delayMinutes: number; repeatMinutes: number }): Promise<{ id: string; nextAt: string }>;
   /** List and cancel schedules created by the sender in this conversation. */
-  listSchedules(): Promise<Array<{ id: string; kind: "reminder" | "task"; text: string; nextAt: string; repeatMinutes: number | null }>>;
+  listSchedules(): Promise<Array<{ id: string; kind: "reminder" | "task"; text: string; nextAt: string | null; paused: boolean; repeatMinutes: number | null }>>;
   cancelSchedule(input: { id: string }): Promise<{ cancelled: boolean }>;
+  /** Change your own task or a reminder. A new repeatMinutes counts from now unless delayMinutes names the next run. */
+  updateSchedule(input: { id: string; text?: string; delayMinutes?: number; repeatMinutes?: number }): Promise<{ id: string; nextAt: string | null }>;
+  pauseSchedule(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
+  /** Runs missed while paused are skipped. */
+  resumeSchedule(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
+  /** The run starts after this reply. The interval then counts from that run. */
+  runScheduleNow(input: { id: string }): Promise<{ id: string; nextAt: string | null }>;
   handTo(input: { tedi: string; message: string }): Promise<{ handedTo: string; message: string }>;
   destinations(input?: { name?: string }): Promise<Array<{ id: string; name: string; description: string | null; updatedAt: string; visibilityNotice: string | null }>>;
   proposeMove(input: { workspaceId: string; reason: string }): Promise<{ proposed: true; message: string }>;

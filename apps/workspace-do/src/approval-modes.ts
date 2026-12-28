@@ -68,7 +68,8 @@ export function isChatSchedulerChange(
 	operation: string,
 	input: unknown,
 ): boolean {
-	if (resource === "chat") return operation === "cancelSchedule";
+	if (resource === "chat")
+		return operation === "cancelSchedule" || operation === "pauseSchedule";
 	if (resource !== TEDI_TOOL_RESOURCE || operation !== "call") return false;
 	const action = tediSchedulerAction(input);
 	return action === "add" || action === "remove";

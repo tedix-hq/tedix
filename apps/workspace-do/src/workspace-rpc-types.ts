@@ -208,6 +208,7 @@ export interface WorkspaceRpc
 			kind: "reminder" | "task";
 			text: string;
 			nextRunAt: string;
+			paused: boolean;
 			lastResult?: OsScheduleRow["lastResult"];
 		}>
 	>;

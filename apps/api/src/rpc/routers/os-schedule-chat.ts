@@ -49,9 +49,9 @@ export async function readChatSchedules(
 		workspaceId: workspace.id,
 		name: row.text,
 		source: osWorkspaceDisplayName(workspace.name),
-		enabled: true,
+		enabled: !row.paused,
 		cron: null,
-		nextRunAt: row.nextRunAt,
+		nextRunAt: row.paused ? null : row.nextRunAt,
 		lastResult: row.lastResult,
 		canManage: true,
 	}));

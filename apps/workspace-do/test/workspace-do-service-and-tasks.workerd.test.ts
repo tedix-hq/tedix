@@ -414,6 +414,61 @@ test("a repeating chat task runs as the workspace service and only its owner can
 	expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
 });
 
+test("a tedi changes, pauses, resumes and runs its own task, and answers the run", async () => {
+	await privateTo(scope, "u1");
+	const tediId = "tedi1";
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = ?",
+		tediId,
+	).run();
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		scope,
+		"Check the build every hour.",
+		`export default async ({ chat }) => {
+			const made = await chat.scheduleTask({
+				text: "Check the build.", delayMinutes: 60, repeatMinutes: 60,
+			});
+			await chat.updateSchedule({ id: made.id, repeatMinutes: 30 });
+			await chat.pauseSchedule({ id: made.id });
+			await chat.resumeSchedule({ id: made.id });
+			return chat.runScheduleNow({ id: made.id });
+		}`,
+		{ tediId },
+	);
+	await ws.scriptModel(scope, [{ text: "Build is green." }]);
+	expect(await runDurableObjectAlarm(ws)).toBe(true);
+	const [schedule] = await ws.listPersonSchedules(scope, "u1");
+	expect(schedule).toMatchObject({ paused: false });
+	const { turn, dueAt } = await runInDurableObject(ws, (_instance, state) => {
+		const row = state.storage.sql
+			.exec<{ turn_id: string; repeat_ms: number; due_at: number }>(
+				"SELECT last_turn_id AS turn_id, repeat_ms, due_at FROM chat_schedules",
+			)
+			.one();
+		expect(row.repeat_ms).toBe(30 * 60_000);
+		return { turn: row.turn_id, dueAt: row.due_at };
+	});
+	expect(dueAt).toBeGreaterThan(Date.now() + 29 * 60_000);
+	await expectFinished(ws, scope, turn, "Build is green.");
+	await runInDurableObject(ws, (_instance, state) => {
+		expect(
+			state.storage.sql
+				.exec(
+					"SELECT actor_kind, tedi_id, conversation_id FROM turns WHERE turn_id = ?",
+					turn,
+				)
+				.one(),
+		).toEqual({
+			actor_kind: "service",
+			tedi_id: tediId,
+			conversation_id: conversationId,
+		});
+	});
+});
+
 test("a verified browser session can read and remove only its own disposable chat", async () => {
 	const ws = workspace();
 	const sessionId = crypto.randomUUID();
