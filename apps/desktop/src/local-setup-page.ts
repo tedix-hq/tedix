@@ -66,7 +66,7 @@ export function errorPage(
 	const more = details
 		? `<details><summary>Details</summary><p>${escape(details)}</p></details>`
 		: "";
-	return `<main><h1>Couldn’t open Tedix OS</h1><p>${escape(message)}</p>${more}<div class="actions">${action(retry, "Try again", true)}${action("choose", "Options")}${action("back", "Back to setup")}</div></main>`;
+	return `<main><h1>Couldn’t open Tedix OS</h1><p>${escape(message)}</p>${more}<div class="actions">${action(retry, "Try again", true)}${action("choose", "Options")}${action("back", "Sign in or change setup")}</div></main>`;
 }
 
 /**
@@ -108,7 +108,7 @@ export function folderOptionsPage(
 		<p role="status">${escape(message)}</p>
 		${models}${memory}${ports}<div class="actions">${action("choose", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
 		<h2>Setup</h2>
-		<div class="actions">${action("back", "Back to setup")}</div></main>`;
+		<div class="actions">${action("back", "Sign in or change setup")}</div></main>`;
 }
 
 const KEY_PROVIDERS: ApiKeyProvider[] = ["anthropic", "openai"];
@@ -169,5 +169,5 @@ export function workspaceToolbar(
 ) {
 	const name = folder ? escape(basename(folder) || folder) : "";
 	const text = `On this Mac${name ? ` · ${name}` : ""} · ${chat}`;
-	return `<nav><span title="${text}">${text}</span>${toolbarUpdate(update)}${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
+	return `<nav><span title="${text}">${text}</span>${toolbarUpdate(update)}${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Sign in or change setup")}</nav>`;
 }

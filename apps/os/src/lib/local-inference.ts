@@ -16,7 +16,7 @@ export function desktopDemoChatOff(): string | undefined {
 		typeof navigator !== "undefined" &&
 		navigator.userAgent.includes("TedixDesktop/")
 	)
-		return `AI replies are off on this ${computer}. Choose Chat options above to set up chat.`;
+		return `AI replies are off on this ${computer}. Choose Options above to set up chat.`;
 }
 
 /** Build mode only: enabling inference does not prove provider connectivity. */

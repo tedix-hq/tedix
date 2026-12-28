@@ -109,7 +109,7 @@ the app, so you do not need Docker. If you used the local workspace in an
 earlier version, its data moves to that database the first time you open it.
 The old files stay where they are.
 
-Choose **Back to setup** or close the window to return to sign-in.
+Choose **Sign in or change setup** or close the window to return to sign-in.
 
 ### Keep Ollama from filling your Mac's memory
 
