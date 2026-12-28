@@ -1,0 +1,86 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "a3d05c2d-e5c9-4931-a821-d44ccde9ed48",
+	"prevIds": ["763912c7-9f2f-4feb-9f19-d342908710a7"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"memory_facts",
+				"idx_memory_facts_org_lifecycle"
+			],
+			"writes": [
+				"s|idx|public.idx_memory_facts_org_lifecycle",
+				"n|idx|public.idx_memory_facts_org_lifecycle",
+				"e|idx|public.idx_memory_facts_org_lifecycle",
+				"n|rel|public.idx_memory_facts_org_lifecycle"
+			],
+			"reads": [
+				"n|tbl|public.memory_facts",
+				"n|sch|public",
+				"n|col|public.memory_facts.organization_id",
+				"n|col|public.memory_facts.confidence",
+				"n|col|public.memory_facts.status",
+				"n|col|public.memory_facts.access_count",
+				"n|col|public.memory_facts.tedi_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "memory_facts",
+				"name": "idx_memory_facts_org_lifecycle",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "confidence",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "access_count",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"archived_at\" IS NULL AND \"valid_to\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

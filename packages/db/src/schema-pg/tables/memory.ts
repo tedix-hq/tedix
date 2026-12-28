@@ -731,6 +731,11 @@ export const memoryFacts = pgTable(
 		index("idx_memory_facts_org_domain_live_created")
 			.on(t.organizationId, t.domainId, t.createdAt)
 			.where(sql`${t.archivedAt} IS NULL AND ${t.validTo} IS NULL`),
+		// Holds every column the Brain lifecycle charts read, so they need no rows
+		// (getFactLifecycle() in queries/flywheel/fact-lifecycle.ts).
+		index("idx_memory_facts_org_lifecycle")
+			.on(t.organizationId, t.confidence, t.status, t.accessCount, t.tediId)
+			.where(sql`${t.archivedAt} IS NULL AND ${t.validTo} IS NULL`),
 		index("idx_memory_facts_org_live_topic_prefix")
 			.on(t.organizationId, sql`${t.topicKey} COLLATE "C"`)
 			.where(
