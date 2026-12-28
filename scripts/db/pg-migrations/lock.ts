@@ -307,7 +307,6 @@ export async function releaseSchemaRolloutLock(
 
 async function acquireSchemaRolloutLock(
 	query: PgQuery,
-	mode: "ordinary" | "scoped",
 	ownerId: string,
 	leaseTtlMs: number,
 ): Promise<void> {
@@ -323,10 +322,10 @@ async function acquireSchemaRolloutLock(
 	);
 	const acquired = await query(
 		`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, acquired_at, expires_at)
-		VALUES ($1, $2, $3, now(), now() + ($4::bigint * interval '1 millisecond'))
+		VALUES ($1, $2, 'ordinary', now(), now() + ($3::bigint * interval '1 millisecond'))
 		ON CONFLICT (lock_name) DO NOTHING
 		RETURNING owner_id`,
-		[SCHEMA_LOCK_NAME, ownerId, mode, leaseTtlMs],
+		[SCHEMA_LOCK_NAME, ownerId, leaseTtlMs],
 	);
 	if (acquired.rows[0]?.owner_id !== ownerId) {
 		const row = await readSchemaLockRow(query);
@@ -370,9 +369,8 @@ async function renewSchemaRolloutLock(
 }
 
 /**
- * Hyperdrive-compatible cross-path exclusion lock stored as a single Postgres
- * lock row. Both ordinary applySchema and scoped applySchemaScoped acquire
- * this lock before touching the ledger or running DDL.
+ * Hyperdrive-compatible exclusion lock stored as a single Postgres lock row.
+ * Every schema rollout acquires it before touching the ledger or running DDL.
  *
  * Expiry alone never admits a second caller: a long-running DDL statement
  * (such as CREATE INDEX CONCURRENTLY) may outlast the nominal lease window,
@@ -381,7 +379,6 @@ async function renewSchemaRolloutLock(
  */
 export async function withSchemaRolloutLock<T>(
 	query: PgQuery,
-	mode: "ordinary" | "scoped",
 	run: (lock: SchemaLockHandle) => Promise<T>,
 	options: { leaseTtlMs?: number } = {},
 ): Promise<T> {
@@ -390,7 +387,7 @@ export async function withSchemaRolloutLock<T>(
 		Math.trunc(options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS),
 	);
 	const ownerId = randomUUID();
-	await acquireSchemaRolloutLock(query, mode, ownerId, leaseTtlMs);
+	await acquireSchemaRolloutLock(query, ownerId, leaseTtlMs);
 	const renew = () => renewSchemaRolloutLock(query, ownerId, leaseTtlMs);
 	try {
 		return await run({ ownerId, renew });

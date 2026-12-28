@@ -9,7 +9,7 @@ import {
 	type FaultPoint,
 	type MigrationFile,
 } from "../../../scripts/db/pg-migrations/runner.ts";
-import { migrationSha256 } from "../../../scripts/db/pg-migrations/statements.ts";
+import { migrationSha256 } from "../../../scripts/db/pg-migrations/ledger.ts";
 
 const BREAK = "\n--> statement-breakpoint\n";
 const UNIQUE_INDEX_DEF = `CREATE UNIQUE INDEX "idx USING kind_id" ON public."items  USING kind" USING btree (kind, id)`;

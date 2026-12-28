@@ -5,9 +5,13 @@
  * migration file. Rows written before digests existed keep sha256 NULL and
  * are reported as historical and unverified, never backfilled as verified.
  */
+import { createHash } from "node:crypto";
 import type { PgQuery } from "../core-copy-types.ts";
 import { RolloutError } from "./errors.ts";
-import { migrationSha256 } from "./statements.ts";
+
+export function migrationSha256(sql: string): string {
+	return createHash("sha256").update(sql).digest("hex");
+}
 
 export interface LedgerRow {
 	name: string;

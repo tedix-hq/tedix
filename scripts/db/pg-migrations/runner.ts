@@ -29,6 +29,7 @@ import {
 	finishIndexStep,
 	insertLedgerRow,
 	insertStepRow,
+	migrationSha256,
 	prepareLedger,
 	readBackLedgerRow,
 	readLedger,
@@ -43,7 +44,6 @@ import {
 	type StepwiseStep,
 } from "./sql-script.ts";
 import { assertNoActiveBuild, indexState } from "./state-checks.ts";
-import { migrationSha256 } from "./statements.ts";
 
 export interface MigrationFile {
 	name: string;
@@ -222,7 +222,7 @@ function selectPending(
 	if (blocked.length > 0)
 		throw new RolloutError(
 			`Ordinary schema apply refused because deferred bundled migration(s) are pending: ${blocked.map((m) => m.name).join(", ")}. ` +
-				`Use {"only": [...]} for reviewed additive migrations or explicitly authorize via {"allowDeferred": [...]}`,
+				`Use {"regularOnly": true} to leave them pending or explicitly authorize via {"allowDeferred": [...]}`,
 			409,
 		);
 	return { pending, held };
@@ -533,7 +533,6 @@ export async function applyMigrations(
 
 	return withSchemaRolloutLock(
 		query,
-		"ordinary",
 		async (lock) => {
 			await prepareLedger(query);
 			const ledger = await readLedger(query);

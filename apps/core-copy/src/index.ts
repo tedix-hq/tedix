@@ -63,14 +63,14 @@ export default {
 			return denied ?? publishBillingPlans(request, env);
 		}
 		if (url.pathname === "/schema" && request.method === "POST") {
-			// An optional {"only": [migration names]} body takes the guarded
-			// additive rollout; an absent body applies non-deferred pending
-			// migrations; {"allowDeferred": [...]} explicitly authorizes held
+			// An absent body applies pending migrations and refuses while a deferred
+			// one is pending; {"allowDeferred": [...]} explicitly authorizes held
 			// bundled migrations; {"deferredOnly": [...]} applies exactly those
 			// deferred migrations when nothing else is pending.
 			// {"regularOnly": true} applies every pending non-deferred migration and
-			// leaves deferred ones pending (reported as deferredPending). Any
-			// malformed or invalid body fails closed.
+			// leaves deferred ones pending (reported as deferredPending); Ship looks
+			// for that name in this file before it uses the mode. Any malformed or
+			// invalid body fails closed.
 			const denied = await requireAdmin(request, env);
 			if (denied) return denied;
 			let parsed: SchemaRequestOptions;
@@ -81,18 +81,7 @@ export default {
 			}
 			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
 			try {
-				const result = await applySchema(
-					query,
-					parsed.mode === "scoped"
-						? { only: parsed.only }
-						: parsed.allowDeferred
-							? { allowDeferred: parsed.allowDeferred }
-							: parsed.deferredOnly
-								? { deferredOnly: parsed.deferredOnly }
-								: parsed.regularOnly
-									? { regularOnly: true }
-									: {},
-				);
+				const result = await applySchema(query, parsed);
 				return Response.json({
 					...result,
 					deployedSha: env.GIT_SHA,

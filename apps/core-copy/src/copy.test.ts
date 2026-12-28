@@ -25,16 +25,8 @@ import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 import {
 	API_KEY_JSONB_GUARDS_MIGRATION,
 	DEFERRED_BUNDLED_MIGRATIONS,
-	MEMORY_RECALL_VECTOR_MIGRATION,
 	parseSchemaRequestBody,
 } from "./schema-rollout.ts";
-import {
-	migrationSha256,
-	type ReviewedStatementExpectation,
-} from "../../../scripts/db/pg-migrations/statements.ts";
-
-const noWait = () => Promise.resolve();
-
 const { withPg, close } = copyPostgresServer();
 afterAll(close);
 
@@ -49,52 +41,17 @@ async function rows(engine: CopyPostgresFixture, sql: string) {
 	return (await engine.query<Record<string, unknown>>(sql)).rows;
 }
 
-/** A query port whose rows for SQL containing `match` pass through `edit`. */
-function editRows(
-	query: PgQuery,
-	match: string,
-	edit: (rows: Record<string, unknown>[]) => void,
-): PgQuery {
-	return async (sql, params) => {
-		const result = await query(sql, params);
-		if (sql.includes(match)) edit(result.rows);
-		return result;
-	};
-}
-
-function lockTimeout() {
-	return Object.assign(new Error("canceling statement due to lock timeout"), {
-		code: "55P03",
-	});
-}
-
-const DELEGATION_ROOT_MIGRATION =
-	"20261129113000_work_items_delegation_root_index";
 const AUDIT_POLL_MIGRATION = "20261129095736_audit-delivery-outbox-poll-order";
-const TITLE_TRGM_MIGRATION = "20261129113642_work-items-title-trgm";
 const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
 const DROP_TABLES_MIGRATION =
 	"20261129124101_drop_approval_simulation_dependency_tables";
-const REVIEW_POLICY_MIGRATION = "20261130172210_work_review_policy";
 const CATALOG_SEARCH_DROP_MIGRATION =
 	"20261210200213_drop-superseded-catalog-search-indexes";
 const ARCHIVE_VIEW_MIGRATION = "20261209093906_archive-lake-work-completions";
-const INSPECTIONS_MIGRATION = "20261129162021_work_attempt_inspections";
 const AUDIT_POLL_INDEX =
 	'CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"';
-const DELEGATION_ROOT_INDEX =
-	'CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id","delegation_root_id") WHERE "delegation_root_id" IS NOT NULL';
-
 function migrationsNamed(name: string) {
 	return CORE_COPY_MIGRATIONS.filter((migration) => migration.name === name);
-}
-
-async function rolloutTables(engine: CopyPostgresFixture) {
-	await engine.exec(`CREATE TABLE work_items (
-		org_id text, delegation_root_id text, title text
-	);
-	CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text);
-	`);
 }
 
 describe("core-copy worker", () => {
@@ -108,19 +65,19 @@ describe("core-copy worker", () => {
 	});
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
-		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
-		expect(parseSchemaRequestBody('{"only":["reviewed"]}')).toEqual({
-			mode: "scoped",
-			only: ["reviewed"],
+		expect(parseSchemaRequestBody("")).toEqual({});
+		expect(parseSchemaRequestBody('{"deferredOnly":["held"]}')).toEqual({
+			deferredOnly: ["held"],
 		});
 		for (const raw of [
 			"null",
 			"{bad json",
 			"[]",
-			'{"only":[]}',
-			'{"only":["reviewed","reviewed"]}',
-			'{"only":["reviewed"],"extra":true}',
-			'{"only":["reviewed"],"allowDeferred":["held"]}',
+			'{"only":["reviewed"]}',
+			'{"deferredOnly":[]}',
+			'{"deferredOnly":["held","held"]}',
+			'{"deferredOnly":["held"],"extra":true}',
+			'{"deferredOnly":["held"],"allowDeferred":["held"]}',
 			'{"regularOnly":false}',
 		]) {
 			expect(() => parseSchemaRequestBody(raw)).toThrow(
@@ -225,255 +182,30 @@ describe("core-copy worker", () => {
 		});
 	});
 
-	test("reviewed plain columns apply once and refuse a differing live column", async () => {
+	test("one lease serializes rollouts and survives expiry while DDL runs", async () => {
 		await withPg(async (engine) => {
-			const query = engine.query;
-			const only = [REVIEW_POLICY_MIGRATION];
-			await engine.exec(`CREATE TABLE work_items (id text PRIMARY KEY);
-				INSERT INTO work_items VALUES ('a');
-				ALTER TABLE work_items ADD COLUMN review_round bigint DEFAULT 1 NOT NULL`);
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/addColumn public.work_items.review_round differs/,
-			);
 			await engine.exec(
-				"ALTER TABLE work_items DROP COLUMN review_round, DROP COLUMN review_policy, DROP COLUMN handed_in_at, DROP COLUMN handed_in_attempt_id, DROP COLUMN review_due_at, DROP COLUMN review_work_item_id, DROP COLUMN review_of_work_item_id",
+				`CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text)`,
 			);
-			expect((await applySchema(query, { only })).applied).toEqual(only);
-			expect(
-				await rows(
-					engine,
-					"SELECT review_policy, review_round::int AS round FROM work_items",
-				),
-			).toEqual([{ review_policy: "check", round: 0 }]);
-		});
-	});
-
-	test("reviewed recall vector rollout validates assets and fills written rows", async () => {
-		await withPg(async (engine) => {
-			const query = engine.query;
-			const only = [MEMORY_RECALL_VECTOR_MIGRATION];
-			await engine.exec(`CREATE TABLE memory_facts (id text PRIMARY KEY, summary text, content text NOT NULL);
-				INSERT INTO memory_facts VALUES ('a', 'Blue', 'vessel'), ('b', NULL, 'orchard');
-				ALTER TABLE memory_facts ADD COLUMN recall_vector tsvector DEFAULT ''::tsvector`);
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/addColumn public.memory_facts.recall_vector differs/,
-			);
-			await engine.exec("ALTER TABLE memory_facts DROP COLUMN recall_vector");
-
-			await applySchema(query, { only });
-			await engine.exec(`UPDATE memory_facts SET content = 'cargo' WHERE id = 'a';
-				INSERT INTO memory_facts (id, content) VALUES ('c', 'canal')`);
-			expect(
-				await rows(
-					engine,
-					"SELECT id, recall_vector::text AS vector FROM memory_facts ORDER BY id",
-				),
-			).toEqual([
-				{ id: "a", vector: "'blue':1 'cargo':2" },
-				{ id: "b", vector: null },
-				{ id: "c", vector: "'canal':1" },
-			]);
-
-			await engine.exec(
-				`ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector`,
-			);
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/trigger .* differs/,
-			);
-			await engine.exec(`ALTER TABLE memory_facts ENABLE TRIGGER memory_facts_set_recall_vector;
-				ALTER FUNCTION set_memory_fact_recall_vector() SECURITY DEFINER`);
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/function .* differs/,
-			);
-		});
-	});
-
-	test("scoped inspections enforce the organization boundary while destructive migrations stay pending", async () => {
-		await withPg(async (engine) => {
-			await engine.exec(`
-				CREATE TABLE organizations (id text PRIMARY KEY);
-				CREATE TABLE work_items (org_id text, id text, PRIMARY KEY (org_id, id));
-				CREATE TABLE tedi_approval_simulations (id text PRIMARY KEY);
-				CREATE TABLE work_attempt_inspections (id text PRIMARY KEY);
-				INSERT INTO organizations VALUES ('org-a'), ('org-b');
-				INSERT INTO work_items VALUES ('org-a', 'work-1');
-				INSERT INTO tedi_approval_simulations VALUES ('keep');
-				INSERT INTO work_attempt_inspections VALUES ('keep');
-			`);
-			const query = engine.query;
-			const only = [INSPECTIONS_MIGRATION];
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/exists with different columns/,
-			);
-			expect(
-				await rows(engine, "SELECT id FROM work_attempt_inspections"),
-			).toEqual([{ id: "keep" }]);
-			expect(await ledger(engine)).toEqual([]);
-			await engine.exec("DROP TABLE work_attempt_inspections");
-			await applySchema(query, { only });
-			expect(
-				await rows(engine, "SELECT id FROM tedi_approval_simulations"),
-			).toEqual([{ id: "keep" }]);
-			expect(await ledger(engine)).toEqual(only);
-			const insertInspection = (org: string) =>
-				engine.query(
-					`INSERT INTO work_attempt_inspections (
-						id, org_id, work_item_id, attempt_id, executor_id, operation, client_request_id, created_at, expires_at
-					) VALUES ('inspection', $1, 'work-1', 'attempt', 'executor', 'read', 'request', '', '')`,
-					[org],
-				);
-			await expect(insertInspection("org-b")).rejects.toMatchObject({
-				code: "23503",
-				constraint_name: "fk_work_attempt_inspection_item_org",
-			});
-			await insertInspection("org-a");
-			await engine.exec(
-				"ALTER TABLE work_attempt_inspections DROP CONSTRAINT fk_work_attempt_inspection_item_org",
-			);
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/foreign key fk_work_attempt_inspection_item_org .* is absent/,
-			);
-		});
-	});
-
-	test("scoped apply rejects unreviewed or unsafe SQL before touching Postgres", async () => {
-		const query: PgQuery = async () => {
-			throw new Error("scoped preflight contacted Postgres");
-		};
-		await expect(
-			applySchema(query, { only: ["20269999999999_not_a_migration"] }),
-		).rejects.toThrow(/no certified migration/);
-		await expect(
-			applySchema(query, { only: [AUDIT_POLL_MIGRATION, MIXED_MIGRATION] }),
-		).rejects.toThrow(/not in the reviewed additive allowlist/);
-		await expect(
-			applySchema(query, {
-				only: [AUDIT_POLL_MIGRATION],
-				migrations: [{ name: AUDIT_POLL_MIGRATION, sql: "SELECT 1" }],
-			}),
-		).rejects.toThrow(/digest mismatch/);
-
-		const name = "20261129999999_test_reviewed";
-		const reviewed = (sql: string, statement: ReviewedStatementExpectation) =>
-			applySchema(query, {
-				only: [name],
-				migrations: [{ name, sql }],
-				reviewedMigrations: {
-					[name]: {
-						name,
-						sha256: migrationSha256(sql),
-						statements: [statement],
-					},
-				},
-			});
-		await expect(
-			reviewed(`DROP TABLE "organizations";`, {
-				kind: "table",
-				schema: "public",
-				name: "organizations",
-				columns: [],
-				primaryKey: { name: "organizations_pkey", columns: ["id"] },
-			}),
-		).rejects.toThrow(/not additive/);
-		await expect(
-			reviewed(
-				`ALTER TABLE "work_items" ADD CONSTRAINT "fk_x" FOREIGN KEY ("org_id") REFERENCES "organizations"("id");`,
-				{
-					kind: "foreignKey",
-					schema: "public",
-					table: "work_items",
-					name: "fk_x",
-					expectedDef: "FOREIGN KEY (org_id) REFERENCES organizations(id)",
-				},
-			),
-		).rejects.toThrow(/does not create/);
-	});
-
-	test("scoped apply preserves usable indexes and refuses unsafe indexes or catalog drift", async () => {
-		await withPg(async (engine) => {
-			await rolloutTables(engine);
-			await engine.exec(`
-				${DELEGATION_ROOT_INDEX};
-				CREATE EXTENSION pg_trgm;
-				CREATE INDEX idx_work_items_title_trgm ON work_items USING gin (
-					translate(title, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') gin_trgm_ops
-				);
-			`);
-			const query = engine.query;
-			const only = [TITLE_TRGM_MIGRATION];
-			await expect(applySchema(query, { only })).rejects.toThrow(
-				/different definition/,
-			);
-			const delegation = { only: [DELEGATION_ROOT_MIGRATION] };
-			const unusableIndex = editRows(query, "FROM pg_index i", (rows) => {
-				rows[0]!.valid = false;
-			});
-			await expect(applySchema(unusableIndex, delegation)).rejects.toThrow(
-				/not usable/,
-			);
-			const activeBuild: PgQuery = (sql, params) =>
-				sql.includes("FROM pg_stat_progress_create_index")
-					? Promise.resolve({ rows: [{ phase: "building index" }] })
-					: query(sql, params);
-			await expect(applySchema(activeBuild, delegation)).rejects.toThrow(
-				/already in progress/,
-			);
-			expect(await ledger(engine)).toEqual([]);
-
-			await engine.exec("DROP INDEX idx_work_items_title_trgm");
-			const requested = [DELEGATION_ROOT_MIGRATION, TITLE_TRGM_MIGRATION];
-			const result = await applySchema(query, { only: requested });
-			expect(result.migrations[0]?.statements[0]?.outcome).toBe("preserved");
-			expect(await ledger(engine)).toEqual(requested);
-			expect((await applySchema(query, { only: requested })).applied).toEqual(
-				[],
-			);
-
-			const wrongVersion = editRows(query, "FROM pg_extension", (rows) => {
-				rows[0]!.version = "1.5";
-			});
-			await expect(applySchema(wrongVersion, { only })).rejects.toThrow(
-				/approved identity\/version/,
-			);
-			const unownedOpclass = editRows(query, "FROM pg_index i", (rows) => {
-				(rows[0]!.keys as { extension: string | null }[])[0]!.extension = null;
-			});
-			await expect(applySchema(unownedOpclass, { only })).rejects.toThrow(
-				/opclass\/ownership mismatch/,
-			);
-			await engine.exec("DROP INDEX idx_work_items_title_trgm");
-			await expect(applySchema(query, { only })).rejects.toThrow(/is absent/);
-		});
-	});
-
-	test("one lease serializes ordinary and scoped rollouts, retries lock waits, and survives expiry while DDL runs", async () => {
-		await withPg(async (engine) => {
-			await rolloutTables(engine);
 			const baseQuery = engine.query;
-			// While an ordinary lock is held, a scoped call fails closed with 409.
-			await withSchemaRolloutLock(baseQuery, "ordinary", async () => {
-				await expect(
-					applySchema(baseQuery, { only: [AUDIT_POLL_MIGRATION] }),
-				).rejects.toThrow(/holds the lease/);
+			const migrations = migrationsNamed(AUDIT_POLL_MIGRATION);
+			await withSchemaRolloutLock(baseQuery, async () => {
+				await expect(applySchema(baseQuery, { migrations })).rejects.toThrow(
+					/holds the lease/,
+				);
 			});
 
 			const ddlStarted = Promise.withResolvers<void>();
 			const ddlGate = Promise.withResolvers<void>();
-			let failOnce = true;
 			const firstRun = applySchema(
 				async (sql, params) => {
 					if (sql.includes(AUDIT_POLL_INDEX)) {
-						// The first attempt hits a lock wait; the retry runs long.
-						if (failOnce) {
-							failOnce = false;
-							throw lockTimeout();
-						}
 						ddlStarted.resolve();
 						await ddlGate.promise;
 					}
 					return baseQuery(sql, params);
 				},
-				{ only: [AUDIT_POLL_MIGRATION], leaseTtlMs: 1_000, wait: noWait },
+				{ migrations, leaseTtlMs: 1_000 },
 			);
 			await Promise.race([ddlStarted.promise, firstRun]);
 			try {
@@ -483,9 +215,6 @@ describe("core-copy worker", () => {
 					WHERE lock_name = $1`,
 					[SCHEMA_LOCK_NAME],
 				);
-				await expect(
-					applySchema(baseQuery, { only: [DELEGATION_ROOT_MIGRATION] }),
-				).rejects.toThrow(/automatic takeover on elapsed time is disabled/);
 				await expect(
 					applySchema(baseQuery, { migrations: [] }),
 				).rejects.toThrow(/automatic takeover on elapsed time is disabled/);
@@ -521,7 +250,7 @@ describe("core-copy worker", () => {
 			)`);
 			await engine.query(
 				`INSERT INTO core_copy_schema_locks (lock_name, owner_id, mode, expires_at)
-				VALUES ($1, $2, 'scoped', now() + interval '5 minutes')`,
+				VALUES ($1, $2, 'ordinary', now() + interval '5 minutes')`,
 				[SCHEMA_LOCK_NAME, recovery.ownerId],
 			);
 			const setExpiry = (offset: string) =>
@@ -582,7 +311,7 @@ describe("core-copy worker", () => {
 			expect(await releaseSchemaRolloutLock(query, recovery)).toMatchObject({
 				released: true,
 				ownerId: recovery.ownerId,
-				mode: "scoped",
+				mode: "ordinary",
 			});
 			expect(await releaseSchemaRolloutLock(query, recovery)).toEqual({
 				released: false,

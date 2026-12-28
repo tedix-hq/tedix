@@ -1,14 +1,11 @@
 import type { DeferredMigration } from "../../../scripts/db/pg-migrations/runner.ts";
 import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 
-export type SchemaRequestOptions =
-	| {
-			mode: "ordinary";
-			allowDeferred?: string[];
-			deferredOnly?: string[];
-			regularOnly?: true;
-	  }
-	| { mode: "scoped"; only: string[] };
+export interface SchemaRequestOptions {
+	allowDeferred?: string[];
+	deferredOnly?: string[];
+	regularOnly?: true;
+}
 
 /**
  * Fail-closed parser for POST /schema bodies. Only a truly empty body selects
@@ -16,19 +13,19 @@ export type SchemaRequestOptions =
  * values, unknown keys, or invalid arrays always fail closed with 400.
  */
 export function parseSchemaRequestBody(rawBody: string): SchemaRequestOptions {
-	if (rawBody.length === 0) return { mode: "ordinary" };
+	if (rawBody.length === 0) return {};
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(rawBody);
 	} catch {
 		throw new RolloutError(
-			'malformed JSON body; expected empty body, {"only": [...]} or {"allowDeferred": [...]}',
+			'malformed JSON body; expected empty body, {"regularOnly": true}, {"deferredOnly": [...]} or {"allowDeferred": [...]}',
 			400,
 		);
 	}
 	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
 		throw new RolloutError(
-			'body must be empty, {"only": [migration name, ...]}, or {"allowDeferred": [migration name, ...]}',
+			'body must be empty, {"regularOnly": true}, {"deferredOnly": [migration name, ...]} or {"allowDeferred": [migration name, ...]}',
 			400,
 		);
 	}
@@ -47,35 +44,28 @@ export function parseSchemaRequestBody(rawBody: string): SchemaRequestOptions {
 		if (record.regularOnly !== true) {
 			throw new RolloutError('"regularOnly" must be true', 400);
 		}
-		return { mode: "ordinary", regularOnly: true };
-	}
-	if (keys.length === 1 && keys[0] === "only" && isValidNameList(record.only)) {
-		return { mode: "scoped", only: record.only };
+		return { regularOnly: true };
 	}
 	if (
 		keys.length === 1 &&
 		keys[0] === "allowDeferred" &&
 		isValidNameList(record.allowDeferred)
 	) {
-		return { mode: "ordinary", allowDeferred: record.allowDeferred };
+		return { allowDeferred: record.allowDeferred };
 	}
 	if (
 		keys.length === 1 &&
 		keys[0] === "deferredOnly" &&
 		isValidNameList(record.deferredOnly)
 	) {
-		return { mode: "ordinary", deferredOnly: record.deferredOnly };
+		return { deferredOnly: record.deferredOnly };
 	}
 	throw new RolloutError(
-		'body must be empty, {"only": [migration name, ...]}, or {"allowDeferred": [migration name, ...]}',
+		'body must be empty, {"regularOnly": true}, {"deferredOnly": [migration name, ...]} or {"allowDeferred": [migration name, ...]}',
 		400,
 	);
 }
 
-export const MEMORY_RECALL_VECTOR_MIGRATION =
-	"20261129200100_memory-recall-vector";
-export const MEMORY_RECALL_VECTOR_DIGEST =
-	"f2e28b53a1371f3be48b9d8ba15618b23e65fca07e1929aceda48ee6780afd89";
 export const KERNEL_ARCHIVE_PILOT_MIGRATION =
 	"20261129212500_kernel-archive-pilot";
 export const API_KEY_JSONB_GUARDS_MIGRATION =
@@ -85,8 +75,7 @@ export const LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION =
 
 /**
  * Bundled migrations held out of ordinary empty-body POST /schema until the
- * operator explicitly authorizes them. Prevents pending unrelated drops from
- * running accidentally during a guarded additive rollout.
+ * operator explicitly authorizes them, so a pending drop never runs by accident.
  */
 export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 	Record<string, DeferredMigration>

@@ -187,7 +187,7 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 		pathnameFiles: ["apps/core-copy/src/index.ts"],
 		guards: {
 			"\\brequireAdmin\\s*\\(":
-				"Every admin route (/schema, /copy, /verify, /status, /run) requires the CORE_COPY_ADMIN_TOKEN shared secret before touching D1 or Postgres.",
+				"Every admin route (/schema, /schema/lock, /inspect-migrations, /ship-lock, /billing-plans) requires the CORE_COPY_ADMIN_TOKEN shared secret before touching Postgres.",
 		},
 	},
 	{

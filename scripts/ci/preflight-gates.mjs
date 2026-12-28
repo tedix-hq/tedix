@@ -710,7 +710,7 @@ const gates = [
 	{
 		name: "core-copy schema bundle matches its sources",
 		when: (files ?? []).some((file) =>
-			/^(packages\/db\/(drizzle-pg\/|src\/schema(?:-pg)?\/)|apps\/core-copy\/(scripts\/generate-migrations\.ts$|src\/(?:schema-(?:reviewed-migrations|rollout)\.ts|migrations\.generated\.ts)$)|apps\/api\/src\/core-schema-migrations\.generated\.ts$)/.test(
+			/^(packages\/db\/(drizzle-pg\/|src\/schema(?:-pg)?\/)|apps\/core-copy\/(scripts\/generate-migrations\.ts$|src\/(?:schema-rollout\.ts|migrations\.generated\.ts)$)|apps\/api\/src\/core-schema-migrations\.generated\.ts$)/.test(
 				file,
 			),
 		),

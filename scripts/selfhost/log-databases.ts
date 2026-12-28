@@ -14,7 +14,7 @@ import {
 	LOG_SCHEMA_MIGRATIONS,
 } from "../../packages/installation-manifest/src/selfhost-capnp.ts";
 import { assertPinnedWorkerd } from "../../packages/installation-manifest/src/selfhost-runtime.ts";
-import { migrationSha256 } from "../db/pg-migrations/statements.ts";
+import { migrationSha256 } from "../db/pg-migrations/ledger.ts";
 
 const MIGRATIONS = "packages/db/logs-db/migrations";
 
