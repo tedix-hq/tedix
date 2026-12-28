@@ -1,5 +1,9 @@
 import { nativeImage } from "electron";
 import {
+	MACHINE_BROWSER_PICTURE_MAX_CHARS,
+	MACHINE_TOOL_RESULT_MAX_CHARS,
+} from "@tedix/api-contract/schemas/machine-constants";
+import {
 	MACHINE_IMAGE_DATA_PREFIX,
 	machineImageData,
 } from "@tedix/api-contract/schemas/machine-tool-calls";
@@ -249,6 +253,7 @@ export function maskedPicture(
 	pageWidth: number,
 	/** Only this part of the page. */
 	part?: PageArea,
+	largePicture = false,
 ) {
 	const { width, height } = picture.getSize();
 	if (picture.isEmpty() || !pageWidth) return;
@@ -282,22 +287,35 @@ export function maskedPicture(
 			height: Math.max(1, Math.min(height - y, Math.ceil(part.height * scale))),
 		});
 	}
-	return encodeBrowserPicture(masked);
+	return encodeBrowserPicture(masked, largePicture);
 }
 
-/** Fits a browser picture into the existing chat and tool response limit. */
-export function encodeBrowserPicture(picture: Electron.NativeImage) {
-	const shown = picture.getSize().width;
+/** Keeps the most detail that fits the recipient's picture limit. */
+export function encodeBrowserPicture(
+	picture: Electron.NativeImage,
+	largePicture = false,
+) {
 	if (picture.isEmpty()) return;
+	const { width, height } = picture.getSize();
+	const maxChars = largePicture
+		? MACHINE_BROWSER_PICTURE_MAX_CHARS
+		: MACHINE_TOOL_RESULT_MAX_CHARS;
+	const maxWidth = largePicture
+		? Math.max(1, Math.floor((1536 * width) / height))
+		: width;
+	const qualities = largePicture ? [85, 70, 55, 40, 25] : [60, 40, 25];
 	// The narrowest are for a tall side panel full of text.
-	for (const size of [1024, 896, 768, 640, 512, 384, 320, 256, 192])
-		for (const quality of [60, 40, 25]) {
+	const widths = new Set(
+		[1024, 896, 768, 640, 512, 384, 320, 256, 192].map((size) =>
+			Math.min(size, width, maxWidth),
+		),
+	);
+	for (const size of widths) {
+		const resized = picture.resize({ width: size, quality: "best" });
+		for (const quality of qualities) {
 			const result =
-				MACHINE_IMAGE_DATA_PREFIX +
-				picture
-					.resize({ width: Math.min(size, shown), quality: "best" })
-					.toJPEG(quality)
-					.toString("base64");
-			if (machineImageData(result)) return result;
+				MACHINE_IMAGE_DATA_PREFIX + resized.toJPEG(quality).toString("base64");
+			if (machineImageData(result, maxChars)) return result;
 		}
+	}
 }

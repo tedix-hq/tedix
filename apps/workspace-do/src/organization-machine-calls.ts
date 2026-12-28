@@ -1,4 +1,5 @@
 import { sessionDestination } from "@tedix/api-contract/utils/session-destinations";
+import { machineToolImageData } from "@tedix/api-contract/schemas/machine-tool-calls";
 import {
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_WRITE_TOOL_NAMES,
@@ -285,12 +286,17 @@ export function claimRound(
 			);
 			continue;
 		}
+		const result = outcome.result;
+		const picture =
+			outcome.ok &&
+			result !== undefined &&
+			result.length > MACHINE_TOOL_RESULT_MAX_CHARS &&
+			machineToolImageData("browser_tab", result) !== undefined
+				? result
+				: null;
 		const answer = {
 			status: outcome.ok ? "done" : "failed",
-			result:
-				outcome.result === undefined
-					? null
-					: outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS),
+			result: result?.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS) ?? null,
 			error: outcome.ok
 				? null
 				: (outcome.error || "The machine could not run the tool").slice(
@@ -299,13 +305,16 @@ export function claimRound(
 					),
 		};
 		const updated = sql.exec<CallRow>(
-			`UPDATE machine_tool_calls SET status = ?, result = ?, error = ?, finished_at = ?
+			`UPDATE machine_tool_calls SET status = ?, result = coalesce(CASE
+				WHEN tool = 'browser_tab' AND json_extract(input, '$.action') = 'take_picture'
+				THEN ? END, ?), error = ?, finished_at = ?
 			WHERE id = ? AND machine_name = ? AND status = 'claimed'
 				AND claimed_by_reporter_id = ?
 				AND (tool <> ? OR (requested_by_type = 'user' AND requested_by_id = ?))
 				AND (json_extract(input, '$.approvedMachineOwner') IS NULL OR json_extract(input, '$.approvedMachineOwner') = ?)
 			RETURNING *`,
 			answer.status,
+			picture,
 			answer.result,
 			answer.error,
 			at,

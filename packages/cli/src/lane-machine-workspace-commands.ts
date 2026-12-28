@@ -24,6 +24,7 @@ export type MachineCommandContext = {
 	signal?: AbortSignal;
 	onChatText?: (text: string) => void;
 	commandSession?: string;
+	largePicture?: true;
 	checkoutIsolation?: boolean;
 	/** Only in the sandbox of the Attempt the named workspace belongs to. */
 	attemptIsolation?: boolean;

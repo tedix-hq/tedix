@@ -21,6 +21,7 @@ export interface PushedMachineToolCall {
 	input: MachineToolInput;
 	commandSession?: string;
 	requestedBy?: { type: "user" | "tedi"; id: string };
+	largePicture?: true;
 }
 
 export type MachineToolCallOutcome = z.infer<

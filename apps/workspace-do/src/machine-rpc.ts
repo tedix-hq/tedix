@@ -1,6 +1,6 @@
 import { pendingSession } from "@tedix/api-contract/utils/session-destinations";
 import {
-	machineImageData,
+	machineToolImageData,
 	type MachineToolCall,
 } from "@tedix/api-contract/schemas/machine-tool-calls";
 import {
@@ -116,7 +116,9 @@ export function showMachineCall(
 	viewPicture?: (picture: MachinePicture) => string | undefined,
 ) {
 	const data =
-		call.status === "done" ? machineImageData(call.result ?? "") : undefined;
+		call.status === "done"
+			? machineToolImageData(call.tool, call.result ?? "")
+			: undefined;
 	if (data) {
 		const problem = viewPicture
 			? viewPicture({ callId: call.callId, data })

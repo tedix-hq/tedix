@@ -469,7 +469,7 @@ export function startDesktopBrowser(
 			if (!tab) throw Error();
 			const opened = tabs.get(tab.id);
 			if (opened) opened.used = ++uses;
-			return tab.run(request);
+			return tab.run(request, call.largePicture);
 		}
 		const { origin, hostname } = new URL(request.url);
 		if (isTedixSignInHost(hostname)) return TEDIX_PAGE_REFUSED;

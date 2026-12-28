@@ -332,6 +332,7 @@ export const BrowserCallSchema = z.strictObject({
 	chat: browserChat,
 	requestedBy: z.strictObject({ type: z.literal("tedi"), id: identity }),
 	request: BrowserActionSchema,
+	largePicture: z.literal(true).optional(),
 });
 export const browserSocketName = ".tedix-browser.sock";
 export const MACHINE_TOOL_INPUT_SCHEMAS = {

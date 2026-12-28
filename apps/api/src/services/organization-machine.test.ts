@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import {
+	ClaimMachineToolCallsInputSchema,
+	MACHINE_IMAGE_DATA_PREFIX,
+	MachineToolCallSchema,
+} from "@tedix/api-contract/schemas/machine-tool-calls";
+import { MACHINE_TOOL_RESULT_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import type {
 	OrganizationMachineClaimInput,
 	OrganizationMachineRuntime,
@@ -43,6 +49,58 @@ async function claimRound(
 }
 
 describe("machine tool calls", () => {
+	it("keeps large JPEGs intact only for successful browser screenshot calls", async () => {
+		const store = createOrganizationMachineFixture().runtime;
+		const pictureCall = crypto.randomUUID();
+		const snapshotCall = crypto.randomUUID();
+		const textCall = crypto.randomUUID();
+		await queue(store, {
+			id: pictureCall,
+			tool: "browser_tab",
+			input: '{"action":"take_picture"}',
+		});
+		await queue(store, {
+			id: snapshotCall,
+			tool: "browser_tab",
+			input: '{"action":"snapshot"}',
+		});
+		await queue(store, { id: textCall });
+		const claim = { machineName: "studio", reporterId: "runner", limit: 3 };
+		await claimRound(store, { ...claim, orgId: "org", at: after(1) });
+		const jpeg = `${MACHINE_IMAGE_DATA_PREFIX}/9j/${"AAAA".repeat(30_000)}`;
+		const input = ClaimMachineToolCallsInputSchema.parse({
+			...claim,
+			results: [pictureCall, snapshotCall, textCall].map((callId) => ({
+				callId,
+				ok: true,
+				result: jpeg,
+			})),
+		});
+		const round = await claimRound(store, {
+			...input,
+			orgId: "org",
+			at: after(2),
+		});
+		const results = new Map(
+			round.storedCalls.map((call) => [call.id, call.result]),
+		);
+		expect(results.get(pictureCall)).toBe(jpeg);
+		expect(results.get(snapshotCall)).toHaveLength(
+			MACHINE_TOOL_RESULT_MAX_CHARS,
+		);
+		expect(results.get(textCall)).toHaveLength(MACHINE_TOOL_RESULT_MAX_CHARS);
+		expect(
+			MachineToolCallSchema.parse({
+				callId: pictureCall,
+				machine: "studio",
+				tool: "browser_tab",
+				status: "done",
+				result: results.get(pictureCall),
+				createdAt: T0,
+			}).result,
+		).toBe(jpeg);
+	});
+
 	it("claims and answers only the machine and reporter's own queue", async () => {
 		const store = createOrganizationMachineFixture().runtime;
 		const at = T0;

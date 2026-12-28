@@ -2,7 +2,9 @@ import { lstatSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { MACHINE_BROWSER_PICTURE_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import {
+	BROWSER_REQUEST_UNKNOWN,
 	BrowserCallSchema,
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
@@ -30,27 +32,52 @@ export function desktopBrowser(organization?: string): MachineToolHandler {
 			requestedBy: context.requestedBy,
 			request,
 		});
-		return new Promise<string>((resolve, reject) => {
-			const socket = createConnection({ path, signal: context.signal });
-			socket.setTimeout(125000, () =>
-				socket.destroy(Error("Desktop browser timed out")),
-			);
-			socket.once("connect", () => socket.write(JSON.stringify(call) + "\n"));
-			let data = "";
-			socket.setEncoding("utf8").on("data", (part) => {
-				data += part;
-				if (data.length > 128000)
-					socket.destroy(Error("Oversized browser response"));
-			});
-			socket.on("error", reject).on("end", () => {
-				try {
-					const response = JSON.parse(data);
-					if (typeof response.result === "string") resolve(response.result);
-					else reject(Error(response.error || "Browser unavailable"));
-				} catch {
-					reject(Error("Desktop browser disconnected"));
-				}
-			});
-		});
+		if (call.request.action === "take_picture" && context.largePicture) {
+			try {
+				return await requestBrowser(
+					{ ...call, largePicture: true },
+					context.signal,
+				);
+			} catch (error) {
+				// Older apps reject the extra field before running the action.
+				if (
+					!(error instanceof Error) ||
+					error.message !== BROWSER_REQUEST_UNKNOWN
+				)
+					throw error;
+			}
+		}
+		return requestBrowser(call, context.signal);
 	};
+}
+
+function requestBrowser(
+	call: ReturnType<typeof BrowserCallSchema.parse>,
+	signal?: AbortSignal,
+) {
+	const maxChars = call.largePicture
+		? MACHINE_BROWSER_PICTURE_MAX_CHARS + 1_000
+		: 128_000;
+	return new Promise<string>((resolve, reject) => {
+		const socket = createConnection({ path, signal });
+		socket.setTimeout(125000, () =>
+			socket.destroy(Error("Desktop browser timed out")),
+		);
+		socket.once("connect", () => socket.write(JSON.stringify(call) + "\n"));
+		let data = "";
+		socket.setEncoding("utf8").on("data", (part) => {
+			data += part;
+			if (data.length > maxChars)
+				socket.destroy(Error("Oversized browser response"));
+		});
+		socket.on("error", reject).on("end", () => {
+			try {
+				const response = JSON.parse(data);
+				if (typeof response.result === "string") resolve(response.result);
+				else reject(Error(response.error || "Browser unavailable"));
+			} catch {
+				reject(Error("Desktop browser disconnected"));
+			}
+		});
+	});
 }

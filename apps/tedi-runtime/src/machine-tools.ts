@@ -4,7 +4,7 @@ import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
-	machineImageData,
+	machineToolImageData,
 	type MachineToolCall,
 } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { MACHINE_TOOL_CALL_CLAIM_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
@@ -140,7 +140,7 @@ export function machineTools(input: {
 					? { unavailable: [...RUNNER_STATE_FIELDS] }
 					: {}),
 			};
-		const picture = machineImageData(call.result ?? "");
+		const picture = machineToolImageData(call.tool, call.result ?? "");
 		if (
 			call.status === "done" &&
 			(call.tool === "read_image" || (call.tool === "browser_tab" && picture))

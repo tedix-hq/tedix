@@ -1431,7 +1431,8 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 				organization: share.chat.organization,
 				tedi: share.chat.tedi.id,
 				paused: control.human,
-				async run(action: Parameters<typeof control.run>[0]) {
+				async run(...args: Parameters<typeof control.run>) {
+					const [action] = args;
 					if (share?.id !== id) return "This tab is no longer shared.";
 					const permission = share.permission;
 					if (permission) {
@@ -1449,7 +1450,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 						}
 						if (share?.id !== id) return "This tab is no longer shared.";
 					}
-					const result = await control.run(action);
+					const result = await control.run(...args);
 					if (
 						control.human &&
 						(action.action === "handoff" || control.atPassword)

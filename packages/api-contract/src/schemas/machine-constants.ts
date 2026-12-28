@@ -54,6 +54,8 @@ export const MACHINE_FILE_CONTENT_MAX_CHARS = 200_000;
 /** The stored input of a file write or edit: its content plus the other fields. */
 export const MACHINE_WRITE_INPUT_MAX_CHARS = 220_000;
 export const MACHINE_TOOL_RESULT_MAX_CHARS = 20_000;
+/** A browser screenshot's JPEG data URL, including its prefix. */
+export const MACHINE_BROWSER_PICTURE_MAX_CHARS = 192_000;
 export const MACHINE_TOOL_ERROR_MAX_CHARS = 1_000;
 
 /** Work evidence cites a machine call as `machine-call:<call id>`. */

@@ -1,5 +1,6 @@
 import * as z from "zod";
 import {
+	MACHINE_BROWSER_PICTURE_MAX_CHARS,
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "./machine-constants";
@@ -62,17 +63,37 @@ export const ReadMachineToolCallInputSchema = z.object({
 	callId: MachineToolCallIdSchema,
 });
 
-export const MachineToolCallSchema = z.object({
-	callId: MachineToolCallIdSchema,
-	machine: MachineNameSchema,
-	tool: StoredMachineToolNameSchema,
-	status: MachineToolCallStatusSchema,
-	result: z.string().max(MACHINE_TOOL_RESULT_MAX_CHARS).optional(),
-	error: z.string().max(MACHINE_TOOL_ERROR_MAX_CHARS).optional(),
-	createdAt: z.iso.datetime(),
-	queueWaitMs: z.number().int().nonnegative().optional(),
-	finishedAt: z.iso.datetime().optional(),
-});
+const browserPictureResult = z
+	.string()
+	.max(MACHINE_BROWSER_PICTURE_MAX_CHARS)
+	.refine(
+		(result) => !!machineImageData(result, MACHINE_BROWSER_PICTURE_MAX_CHARS),
+	);
+
+export const MachineToolCallSchema = z
+	.object({
+		callId: MachineToolCallIdSchema,
+		machine: MachineNameSchema,
+		tool: StoredMachineToolNameSchema,
+		status: MachineToolCallStatusSchema,
+		result: z
+			.union([
+				z.string().max(MACHINE_TOOL_RESULT_MAX_CHARS),
+				browserPictureResult,
+			])
+			.optional(),
+		error: z.string().max(MACHINE_TOOL_ERROR_MAX_CHARS).optional(),
+		createdAt: z.iso.datetime(),
+		queueWaitMs: z.number().int().nonnegative().optional(),
+		finishedAt: z.iso.datetime().optional(),
+	})
+	.refine(
+		(call) =>
+			call.result === undefined ||
+			call.result.length <= MACHINE_TOOL_RESULT_MAX_CHARS ||
+			(call.status === "done" && call.tool === "browser_tab"),
+		"Only a completed browser picture can exceed the text limit",
+	);
 export type MachineToolCall = z.infer<typeof MachineToolCallSchema>;
 
 /**
@@ -86,8 +107,10 @@ export const MachineToolCallOutcomeSchema = z.object({
 	/** Full text so far, for a claimed local chat call. */
 	partial: z.literal(true).optional(),
 	result: z
-		.string()
-		.max(MACHINE_TOOL_RESULT_MAX_CHARS + 1_000)
+		.union([
+			z.string().max(MACHINE_TOOL_RESULT_MAX_CHARS + 1_000),
+			browserPictureResult,
+		])
 		.optional(),
 	error: z
 		.string()
@@ -129,6 +152,8 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 				),
 				/** Who asked, so the machine's own record can name them. */
 				requestedBy: MachineToolRequesterSchema.optional(),
+				/** The server accepts a larger picture for this call. */
+				largePicture: z.literal(true).optional(),
 			}),
 		)
 		.max(10),
@@ -254,13 +279,25 @@ export const ReadMachineCallReceiptsResultSchema = z.strictObject({
 });
 
 export const MACHINE_IMAGE_DATA_PREFIX = "data:image/jpeg;base64,";
-export function machineImageData(result: string): string | undefined {
-	if (
-		result.length > MACHINE_TOOL_RESULT_MAX_CHARS ||
-		!result.startsWith(MACHINE_IMAGE_DATA_PREFIX)
-	)
+export function machineImageData(
+	result: string,
+	maxChars = MACHINE_TOOL_RESULT_MAX_CHARS,
+): string | undefined {
+	if (result.length > maxChars || !result.startsWith(MACHINE_IMAGE_DATA_PREFIX))
 		return;
 	const data = result.slice(MACHINE_IMAGE_DATA_PREFIX.length);
 	if (data.length % 4 === 0 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data))
 		return data;
+}
+
+export function machineToolImageData(
+	tool: string,
+	result: string,
+): string | undefined {
+	return machineImageData(
+		result,
+		tool === "browser_tab"
+			? MACHINE_BROWSER_PICTURE_MAX_CHARS
+			: MACHINE_TOOL_RESULT_MAX_CHARS,
+	);
 }

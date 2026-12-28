@@ -236,22 +236,29 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		await image.run("read_machine_tool_result", { callId }),
 		read,
 	);
-	// A browser tab answers with text, or with a picture the tedi must see.
+	// A browser tab can give the model a picture larger than a text answer.
 	const tab = crypto.randomUUID();
+	const jpeg = `/9j/${"AAAA".repeat(30_000)}`;
 	const picture = build({
 		write: true,
 		answer: {
 			tool: "browser_tab",
 			status: "done",
-			result: "data:image/jpeg;base64,/9j/2Q==",
+			result: `data:image/jpeg;base64,${jpeg}`,
 		},
 	});
+	const screenshot = await picture.run("use_machine_browser", {
+		machine: "Studio",
+		request: { action: "take_picture", tab },
+	});
+	assert.deepEqual((screenshot as { value: unknown[] }).value[1], {
+		type: "image-data",
+		mediaType: "image/jpeg",
+		data: jpeg,
+	});
 	assert.deepEqual(
-		await picture.run("use_machine_browser", {
-			machine: "Studio",
-			request: { action: "take_picture", tab },
-		}),
-		read,
+		await picture.run("read_machine_tool_result", { callId }),
+		screenshot,
 	);
 	// Video is paused: the call never reaches the computer.
 	const paused = build({ write: true });

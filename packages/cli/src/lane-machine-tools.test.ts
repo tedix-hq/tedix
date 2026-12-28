@@ -388,6 +388,35 @@ test("the organization policy withholds machine writes even when the local runne
 	]);
 });
 
+test("forwards a large browser picture only when the server opted in", async () => {
+	const request = { action: "take_picture", tab: crypto.randomUUID() };
+	const picture = `data:image/jpeg;base64,/9j/${"AAAA".repeat(30_000)}`;
+	const preview = "data:image/jpeg;base64,/9j/2Q==";
+	const cases = [
+		{ callId: "new", tool: "browser_tab", input: request, largePicture: true },
+		{ callId: "old", tool: "browser_tab", input: request },
+	];
+	let sent: MachineToolClaimInput["results"];
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async ({ results }) => {
+			sent = results;
+			return { calls: results ? [] : cases };
+		},
+		handlers: {
+			browser_tab: async (_, context) =>
+				context?.largePicture ? picture : preview,
+		},
+		log: () => {},
+	});
+	await runner.cycle();
+	await runner.inFlight();
+	await runner.cycle();
+	expect(sent).toContainEqual({ callId: "new", ok: true, result: picture });
+	expect(sent).toContainEqual({ callId: "old", ok: true, result: preview });
+});
+
 test("lines typed during a restart wait for the policy, then run once and in order", async () => {
 	const answer = Promise.withResolvers<"allow">();
 	const policy = createMachineWritePolicy(

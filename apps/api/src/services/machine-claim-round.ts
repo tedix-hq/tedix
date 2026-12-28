@@ -96,6 +96,9 @@ export async function runMachineClaimRoundChecked(
 				input,
 				...(commandSession === undefined ? {} : { commandSession }),
 				requestedBy: { type: call.requestedByType, id: call.requestedById },
+				...(call.tool === "browser_tab" && input.action === "take_picture"
+					? { largePicture: true as const }
+					: {}),
 			};
 		}),
 	);

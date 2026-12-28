@@ -475,7 +475,11 @@ export function controlPage(
 		return look;
 	}
 
-	const screenshot = (action: Action<"take_picture">, started: number) =>
+	const screenshot = (
+		action: Action<"take_picture">,
+		started: number,
+		largePicture: boolean,
+	) =>
 		native(async (access) => {
 			const look = () => lookWith(access, action.tab);
 			await painted();
@@ -502,7 +506,13 @@ export function controlPage(
 				// What moved meanwhile may be somewhere else in the picture.
 				if (JSON.stringify(after) !== seen || inputs !== scrollInputs(page))
 					continue;
-				const masked = maskedPicture(picture, before.hidden, before.width);
+				const masked = maskedPicture(
+					picture,
+					before.hidden,
+					before.width,
+					undefined,
+					largePicture,
+				);
 				if (masked) return masked;
 				break;
 			}
@@ -625,7 +635,11 @@ export function controlPage(
 			: "The recording could not be saved.";
 	}
 
-	async function perform(action: BrowserAction, started: number) {
+	async function perform(
+		action: BrowserAction,
+		started: number,
+		largePicture: boolean,
+	) {
 		if (OPENS_TABS.has(action.action)) host.onAct();
 		switch (action.action) {
 			case "console":
@@ -649,7 +663,7 @@ export function controlPage(
 			case "wait_for":
 				return waitFor(action, started);
 			case "take_picture":
-				return screenshot(action, started);
+				return screenshot(action, started, largePicture);
 			case "upload":
 				return upload(action, started);
 			case "download":
@@ -694,7 +708,7 @@ export function controlPage(
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);
 		},
-		async run(request: BrowserAction) {
+		async run(request: BrowserAction, largePicture = false) {
 			if (human) return atPassword ? AT_PASSWORD : PAUSED;
 			if (busy) return "Browser busy";
 			const action = declaredStep(request);
@@ -733,7 +747,7 @@ export function controlPage(
 				void watch();
 				if (acts) stop = await cleared(action, started);
 				if (stop) return stop;
-				const result = String(await perform(action, started));
+				const result = String(await perform(action, started, largePicture));
 				// What the page does with the step belongs to it.
 				if (acts) {
 					await delay(120);

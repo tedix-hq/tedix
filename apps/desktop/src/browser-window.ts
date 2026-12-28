@@ -276,7 +276,7 @@ export async function openBrowserWindow(
 		get recording() {
 			return Boolean(recorder.current);
 		},
-		async run(action: BrowserAction) {
+		async run(action: BrowserAction, largePicture?: boolean) {
 			// A page's own script or a click can lead to Tedix after the tab opened.
 			const looks =
 				action.action === "snapshot" || action.action === "take_picture";
@@ -284,7 +284,7 @@ export async function openBrowserWindow(
 				refusedTedix = false;
 				return TEDIX_PAGE_REFUSED;
 			}
-			return control.run(action);
+			return control.run(action, largePicture);
 		},
 	};
 }

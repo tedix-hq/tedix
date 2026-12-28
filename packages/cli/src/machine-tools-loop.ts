@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/machine-tool-calls";
 import {
 	MACHINE_CALLS_PENDING_MESSAGE,
+	MACHINE_BROWSER_PICTURE_MAX_CHARS,
 	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
@@ -116,7 +117,15 @@ export async function answerMachineToolCall(
 			return { ok: true, result };
 		}
 		// A picture of the tab is checked as one and passes unchanged.
-		if (known === "browser_tab" && machineImageData(result))
+		if (
+			known === "browser_tab" &&
+			machineImageData(
+				result,
+				context?.largePicture && parsed.input.action === "take_picture"
+					? MACHINE_BROWSER_PICTURE_MAX_CHARS
+					: MACHINE_TOOL_RESULT_MAX_CHARS,
+			)
+		)
 			return { ok: true, result };
 		return { ok: true, result: bound(scrubText(result)) };
 	} catch (error) {
@@ -368,6 +377,7 @@ export function createMachineToolsLoop(options: {
 			return answerMachineToolCall(options.handlers, tool, call.input, {
 				callId,
 				...requester(call.requestedBy),
+				...(call.largePicture === true ? { largePicture: true as const } : {}),
 				signal: shutdown.signal,
 				recheck: () => recheck(callId),
 				onChatText:

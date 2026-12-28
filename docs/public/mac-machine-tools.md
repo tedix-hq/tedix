@@ -216,6 +216,18 @@ With computer access on, additional browser tools include dragging, taking
 pictures and recording video. Password, code and card fields and pages
 embedded from elsewhere are blacked out in pictures and videos.
 
+A Desktop browser screenshot can carry up to 192 KB as base64 (about 144 KB
+of JPEG), compared with 20 KB for the older small preview. Older versions
+that support taking pictures still return the small preview. Text answers
+still have a 20,000-character limit.
+
+The model bills for an image input, not for the base64 characters. A
+480 × 900 screenshot is roughly 576 input tokens on Claude models that
+estimate vision tokens as pixel count divided by 750. At an example rate
+of $3 per million input tokens, that is about $0.0017 for the image on one
+call, before any other prompt or reply tokens. Other models count and price
+images differently.
+
 ### What the tedi still asks for
 
 With either choice, the tab asks you before a step that may send, post, buy,
