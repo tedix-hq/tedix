@@ -14,6 +14,8 @@ import { errorMessage } from "@/lib/orpc-error";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { runnerDisplayName } from "@/lib/runner-names";
 import { relativeTime } from "@/lib/time";
+import { useNow } from "@/lib/use-now";
+import { workRefreshOptions } from "@/lib/work-refresh";
 import { type RunnerStatus, runnerStatus } from "@/lib/work-runners";
 
 type Row = {
@@ -48,9 +50,9 @@ function RunnerMenu() {
 export function ConnectedRunners() {
 	const health = useQuery({
 		...dispatcherHealthQueryOptions(),
-		refetchInterval: 30_000,
+		...workRefreshOptions,
 	});
-	const now = Date.now();
+	const now = useNow(Boolean(health.data?.data.length), 30_000);
 	const rows: Row[] = (health.data?.data ?? [])
 		.filter((lane) => isAgentLane(lane) && !lane.retired)
 		.map((lane) => ({
