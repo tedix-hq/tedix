@@ -886,15 +886,35 @@ must be an owner or admin of the organization to open it.
 
 A Check sometimes has to see whether the test admin can open certain Work pages
 of the Check's own organization. An owner or admin decides that. Ask them with
-a request on the Check, and give the approving option this text, which becomes
-the saved answer:
+a request on the Check whose `metadata.decisionCard` offers the choice:
 
-```text
-The test account may open Work pages <id>, <id> and <id>, read-only.
+```json
+{
+	"decisionCard": {
+		"recommendedOptionId": "approve",
+		"options": [
+			{
+				"id": "approve",
+				"label": "Allow, read-only",
+				"body": "The test account may open Work pages <id>, <id> and <id>, read-only."
+			},
+			{
+				"id": "deny",
+				"label": "Do not allow",
+				"body": "The test account may not open those Work pages."
+			}
+		]
+	}
+}
 ```
 
-Use full Work IDs or their first eight characters. Once the request is
-answered, run this from the Check:
+The approving option's `id` must be `approve`. An answer can save the option's
+`id` as `decisionChoice`, and the command refuses any value but `approve`, so
+with another `id` a yes can fail and you have to ask again. The option's `body`
+becomes the saved answer. Keep its wording, with full Work IDs or their first
+eight characters.
+
+Once the request is answered, run this from the Check:
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --sign-in --approved-work [screenshot-dir]
