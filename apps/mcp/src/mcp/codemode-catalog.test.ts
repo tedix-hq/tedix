@@ -143,6 +143,12 @@ describe("discover.describe", () => {
 	});
 	const describeTool = discovery(context).describe!;
 
+	it("suggests a tool search or a namespace listing for incomplete names", async () => {
+		await expect(describeTool("list_items")).rejects.toThrow(
+			'"query":"list_items"',
+		);
+		await expect(describeTool("work.")).rejects.toThrow('"namespace":"work"');
+	});
 	it("rejects a 100,000-character callable before scoring suggestions", async () => {
 		const distance = vi.spyOn(catalogHints, "editDistance");
 		try {

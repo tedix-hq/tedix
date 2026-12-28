@@ -161,13 +161,20 @@ export function buildDiscoveryDescribe(
 						: "";
 			if (callable.length > MAX_CALLABLE_LENGTH)
 				throw new Error(
-					`discover.describe requires an exact namespace.tool callable, received ${callable.length} characters (maximum ${MAX_CALLABLE_LENGTH})`,
+					`discover.describe requires an exact namespace.tool callable, received ${callable.length} characters (maximum ${MAX_CALLABLE_LENGTH}). Search by short name with discover.search and pass the returned callable.`,
 				);
 			const dot = callable.indexOf(".");
-			if (dot <= 0)
+			if (dot <= 0 || dot === callable.length - 1) {
+				const search =
+					dot > 0
+						? { namespace: callable.slice(0, dot) }
+						: {
+								query: callable.slice(dot === 0 ? 1 : 0).trim() || "tool name",
+							};
 				throw new Error(
-					`discover.describe requires an exact namespace.tool callable, received ${JSON.stringify(callable)}`,
+					`discover.describe needs both a namespace and a tool name. Use discover.search(${JSON.stringify({ ...search, limit: 3 })}) and pass the returned callable to discover.describe.`,
 				);
+			}
 			const ns = callable.slice(0, dot);
 			const tool = callable.slice(dot + 1);
 			const organization =
