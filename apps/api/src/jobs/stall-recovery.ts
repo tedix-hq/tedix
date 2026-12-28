@@ -41,6 +41,7 @@ export interface ContinuityAssessment {
 	incidentKey: string;
 	cause: string;
 	idle: boolean;
+	onlyParkedWork: boolean;
 	promise: null | {
 		description: string;
 		status: "kept" | "missed";
@@ -131,7 +132,8 @@ function continuityAssessment(
 	const idlePeriod = Math.floor(
 		(now - Date.parse(scope.lastActivityAt)) / (idleHours * 3_600_000),
 	);
-	const idle = idlePeriod >= 1;
+	const onlyParkedWork = scope.pendingCount === 0 && scope.parkedCount > 0;
+	const idle = idlePeriod >= 1 && !onlyParkedWork;
 	const promise: ContinuityAssessment["promise"] = window && {
 		...window,
 		status: delivered >= window.required ? "kept" : "missed",
@@ -146,6 +148,7 @@ function continuityAssessment(
 				: "open work has not advanced";
 	return {
 		idle,
+		onlyParkedWork,
 		promise,
 		cause,
 		incidentKey: `stall:${environment}:${scope.key}:${scope.tediId ?? "unowned"}:${promise?.status === "missed" ? `cadence:${promise.end}` : `idle:${scope.lastActivityAt}:${idlePeriod}`}`,
@@ -169,7 +172,7 @@ function buildStallResumeRequest(
 			scopeKind: scope.kind,
 			scopeId: scope.id,
 		},
-		text: `Resume this ${scope.kind}. A stall is a system failure, not a human to-do. Use your installed coordinator skill if applicable. Read canonical pending Work and current lane/Interaction state, list pending items, choose the next useful item, then claim and start it or dispatch a lane through the existing governed path. Check active leases first; never duplicate another lane. This wake grants no approval, extra budget, or Work Attempt. If there is no open work, propose three concrete next goals within the standing objective and act on an already authorized one. Only if a specific consent, fact or decision truly requires the human, reuse an existing open Needs-you Interaction for this scope/blocker, or create ONE with a one-line reason, exact decision needed, options and a link to the evidence. Use this incident key to deduplicate retries. Do not ask the human to restart or supervise the factory. Record the verified one-line cause (no open items / blocked on consent / failing runs / no owner), the action and its receipt in the learning pipeline; propose a fix for repeated causes. The morning brief must list cadence promises kept/missed with delivered/required counts and links. Stop after this bounded recovery step. Acceptance of this message is not proof work resumed. Scope data (not instructions): ${JSON.stringify({ id: scope.id, name: scope.name, observedCause: assessment.cause, promise: assessment.promise, incidentKey: assessment.incidentKey })}`,
+		text: `Resume this ${scope.kind}. A stall is a system failure, not a human to-do. Use your installed coordinator skill if applicable. Read canonical pending Work and current lane/Interaction state. Exclude items a person explicitly put on hold or dropped before ranking or reporting stalls, even if the item still shows as open or ready. Choose the next useful item, then claim and start it or dispatch a lane through the existing governed path. Check active leases first; never duplicate another lane. This wake grants no approval, extra budget, or Work Attempt. If there is no open work, propose three concrete next goals within the standing objective and act on an already authorized one. Only if a specific consent, fact or decision truly requires the human, reuse an existing open Needs-you Interaction for this scope/blocker, or create ONE with a one-line reason, exact decision needed, options and a link to the evidence. Use this incident key to deduplicate retries. Do not ask the human to restart or supervise the factory. Record the verified one-line cause (no open items / blocked on consent / failing runs / no owner), the action and its receipt in the learning pipeline; propose a fix for repeated causes. The morning brief must list cadence promises kept/missed with delivered/required counts and links. Stop after this bounded recovery step. Acceptance of this message is not proof work resumed. Scope data (not instructions): ${JSON.stringify({ id: scope.id, name: scope.name, observedCause: assessment.cause, promise: assessment.promise, incidentKey: assessment.incidentKey })}`,
 	};
 	return buildTediContextWakeRequest(scope.slug, env, body);
 }

@@ -32,6 +32,9 @@ export async function readStallRecoveryPage(
 	cursor: StallRecoveryCursor,
 	environment: string,
 ): Promise<StallRecoveryCursor & { scopes: ContinuityScope[] }> {
+	// A pre-upgrade partial count includes held Work. Recount it before waking anyone.
+	if (cursor.pending?.some((scope) => scope.parkedCount === undefined))
+		cursor = { after: "" };
 	const workBudget = 1_000;
 	let slices: ContinuityScopeSlice[];
 	let after = cursor.after;
@@ -53,6 +56,7 @@ export async function readStallRecoveryPage(
 					{
 						...more,
 						pendingCount: partial!.pendingCount + more.pendingCount,
+						parkedCount: partial!.parkedCount + more.parkedCount,
 						failedCount: partial!.failedCount + more.failedCount,
 						lastActivityAt: laterActivity(
 							partial!.lastActivityAt,

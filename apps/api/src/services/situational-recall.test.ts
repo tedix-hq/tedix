@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { LessonTriggers } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,
@@ -319,4 +320,49 @@ it("reuses an opaque incident's lesson link across harnesses without exposing an
 	});
 	expect(machineLink.lessonIds).toEqual([]);
 	expect(machineLink.workItemIds).toEqual([]);
+});
+
+it("reuses a legacy recovery proposal even when the pass writes a new incident summary", async () => {
+	const { caller, context, engine } = await fixture();
+	await engine.query(
+		"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('river',$1,'River','river','active')",
+		[org],
+	);
+	const first = {
+		eventId: "first-recovery",
+		reason: "An item was reported ready despite a drop decision",
+		occurredAt: "2026-10-17T00:00:00Z",
+		lessonIds: [lesson],
+		projectId: project,
+		actor: {
+			sessionId: "continuity:project:first",
+			harness: "tedix",
+			hookTrust: "untrusted" as const,
+			dispatchPath: "bounded-recovery",
+			delivery: "unknown" as const,
+		},
+	};
+	const [id] = (await recordIncident(context, org, first)).workItemIds;
+	expect(await getWorkItemById(context.db, id!, org)).toMatchObject({
+		stewardId: null,
+		disposition: "proposed",
+	});
+
+	const tedi = caller("example-user", {
+		authType: "tedi",
+		user: undefined,
+		tediId: "river",
+	});
+	const recurrence = await recordIncident(tedi, org, {
+		...first,
+		eventId: "second-recovery",
+		reason: "Readiness ranked work that the owner had put on hold",
+		actor: { ...first.actor, sessionId: "continuity:project:another" },
+	});
+	expect(recurrence.workItemIds).toEqual([id]);
+	expect(await getWorkItemById(context.db, id!, org)).toMatchObject({
+		stewardType: "tedi",
+		stewardId: "river",
+		disposition: "proposed",
+	});
 });

@@ -17,7 +17,16 @@ import { setAgentLessonTriggers } from "@tedix/db/queries/memory-graph/agent-les
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { getRule } from "@tedix/db/queries/memory-graph/rules";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
-import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import {
+	BOUNDED_RECOVERY_PATH,
+	findRecoveryProposal,
+	stewardRecoveryProposal,
+} from "@tedix/db/queries/work-items/recovery-proposals";
+import {
+	createWorkItem,
+	WorkItemSourceIntentConflictError,
+} from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
@@ -238,13 +247,46 @@ export async function recordIncident(
 		},
 	});
 	const workItemIds: string[] = [];
+	const recovery =
+		input.actor.dispatchPath === BOUNDED_RECOVERY_PATH &&
+		reporter.actorType === "tedi" &&
+		reporter.actorId &&
+		input.actor.delivery !== "observed" &&
+		lessons.length
+			? await getTediByIdForOrganization(context.db, reporter.actorId, org)
+			: null;
+	const stewardId =
+		recovery?.status === "active" && !recovery.retiredAt ? recovery.id : null;
 	for (const lesson of input.actor.delivery === "observed" ? [] : lessons) {
-		const sourceIntentId = await observedLearningEventId(
-			"lesson-delivery-gap",
-			fingerprint,
-			lesson.id,
-			input.actor.sessionId,
-		);
+		const scope = { orgId: org, projectId: project.id, lessonId: lesson.id };
+		const proposal = stewardId
+			? await findRecoveryProposal(context.db, scope)
+			: undefined;
+		if (proposal?.open && stewardId) {
+			await stewardRecoveryProposal(context.db, {
+				...scope,
+				id: proposal.id,
+				stewardId,
+			});
+			workItemIds.push(proposal.id);
+			continue;
+		}
+		// Recovery reports describe the same project/lesson in different words.
+		// The unique source intent also joins simultaneous first reports.
+		const sourceIntentId = stewardId
+			? await observedLearningEventId(
+					"lesson-delivery-gap",
+					BOUNDED_RECOVERY_PATH,
+					project.id,
+					lesson.id,
+					proposal?.id,
+				)
+			: await observedLearningEventId(
+					"lesson-delivery-gap",
+					fingerprint,
+					lesson.id,
+					input.actor.sessionId,
+				);
 		let work = await getWorkItemBySourceIntentId(context.db, {
 			orgId: org,
 			sourceIntentId,
@@ -260,6 +302,7 @@ export async function recordIncident(
 					description: `Recurring incident after lesson ${lesson.id} existed. Delivery is ${input.actor.delivery} (reported, not independently verified). Investigate delivery before adding a gate.\n${JSON.stringify(input.actor)}\n${input.reason}`,
 					sourceIntentId,
 					workKind: "coding",
+					...(stewardId ? { stewardType: "tedi", stewardId } : {}),
 					createdAt: new Date().toISOString(),
 					metadata: {
 						fingerprint,
@@ -268,6 +311,7 @@ export async function recordIncident(
 					},
 				});
 			} catch (error) {
+				if (!(error instanceof WorkItemSourceIntentConflictError)) throw error;
 				work = await getWorkItemBySourceIntentId(context.db, {
 					orgId: org,
 					sourceIntentId,

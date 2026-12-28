@@ -437,6 +437,7 @@ export async function listContinuityScopes(
 			for (const next of more) {
 				const scope = byKey.get(next.key)!;
 				scope.pendingCount += next.pendingCount;
+				scope.parkedCount += next.parkedCount;
 				scope.failedCount += next.failedCount;
 				scope.lastActivityAt = laterActivity(
 					scope.lastActivityAt,
@@ -464,6 +465,7 @@ export async function listContinuityScopes(
 				// The scope stopped being active between statements; keep what was read.
 				if (!more) break;
 				scope.pendingCount += more.pendingCount;
+				scope.parkedCount += more.parkedCount;
 				scope.failedCount += more.failedCount;
 				if (more.lastActivityAt > scope.lastActivityAt)
 					scope.lastActivityAt = more.lastActivityAt;

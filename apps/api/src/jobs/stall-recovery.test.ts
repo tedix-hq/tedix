@@ -157,6 +157,35 @@ describe("autonomous stall recovery", () => {
 			lastActivityAt: "2026-10-17T11:00:00.000Z",
 		});
 	});
+	it("stops reporting a stall when the person excludes all remaining Work", async () => {
+		const { db, engine, scope, send, recover } = await fixture();
+		await engine.exec(`
+			INSERT INTO work_items(id,org_id,title,project_id,created_at,disposition,admission_spec_revision,dispatch_state,metadata)
+			VALUES ('drop','fictional-orchard','Intro','orchard','${createdAt}','accepted','test','ready','{}'),
+			('refusal','fictional-orchard','Examples','orchard','${createdAt}','accepted','test','ready',
+				'{"runBlock":{"version":1,"interactionId":"request","kind":"capability"}}');
+		`);
+		expect(await recover()).toBe(true);
+		await engine.exec(`
+			INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at,metadata)
+			VALUES ('request:refused','fictional-orchard','refusal','system',NULL,'Work stays on hold','${now}','{}'),
+			('decision-answer:request:answer','fictional-orchard','drop','user','ada',
+				'Decision recorded for “Already followed up?” — answered: My decision: Drop the introduction follow-up; it is stale.',
+				'${now}','{"schema":"tedix.decision-answer.v1","decision":"answered"}');
+		`);
+		expect(await scope()).toMatchObject({ pendingCount: 0, parkedCount: 2 });
+		expect(await recover()).toBe(false);
+		expect(send).toHaveBeenCalledTimes(1);
+		const attention = await readContinuity(
+			db,
+			"fictional-orchard",
+			new Date(now),
+			"",
+			"ada",
+		);
+		expect(attention.stalls).toEqual([]);
+	});
+
 	it("resumes once per incident", async () => {
 		const { db, engine, send, recover } = await fixture();
 		await engine.exec(`

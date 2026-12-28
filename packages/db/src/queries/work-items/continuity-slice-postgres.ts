@@ -2,10 +2,16 @@ import { alias } from "drizzle-orm/pg-core";
 import { anyIds } from "../../core-store/pg-sql";
 import { skillRuns } from "../../schema-pg/tables/skills";
 import { tediObjectives, tedis } from "../../schema-pg/tables/tedis";
-import { projects, workAttempts, workItems } from "../../schema-pg/tables/work";
+import {
+	projects,
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/tables/work";
 import {
 	and,
 	asc,
+	desc,
 	eq,
 	exists,
 	gt,
@@ -28,6 +34,55 @@ import {
 	type ContinuityScopeSlice,
 	type ContinuitySliceParams,
 } from "./stall-recovery";
+
+// Free-text answers predate structured hold/drop choices. Recognize an explicit
+// directive in the answer, never a mention in the question or an agent comment.
+const PARKED_DIRECTIVE =
+	"(^|[.!?:][[:space:]]+|\\n+)(drop (this|the) |hold (this|the) |(this|it) stays on hold\\M|do not run (this|the) )";
+
+function parkedByPerson(db: DbQueryClient) {
+	const comment = workItemComments;
+	const forWork = and(
+		eq(comment.orgId, workItems.orgId),
+		eq(comment.workItemId, workItems.id),
+	);
+	const refusal = exists(
+		db
+			.select({ id: comment.id })
+			.from(comment)
+			.where(
+				and(
+					forWork,
+					eq(comment.authorType, "system"),
+					sql`${comment.id} = (${workItems.metadata}#>>'{runBlock,interactionId}') || ':refused'`,
+				),
+			),
+	);
+	const lastAnswer = db
+		.select({
+			parked: sql<boolean>`(
+				${comment.metadata}->>'choice' IN ('hold', 'drop')
+				OR split_part(${comment.body}, ' — answered: ', 2) ~* ${PARKED_DIRECTIVE}
+			)`.as("parked"),
+		})
+		.from(comment)
+		.where(
+			and(
+				forWork,
+				eq(comment.authorType, "user"),
+				sql`${comment.metadata}->>'schema' = 'tedix.decision-answer.v1'`,
+				sql`${comment.metadata}->>'decision' = 'answered'`,
+			),
+		)
+		.orderBy(desc(comment.createdAt), desc(comment.id))
+		.limit(1);
+	return sql<boolean>`CASE WHEN ${workItems.disposition} IN ('proposed','accepted') THEN
+		((${workItems.metadata}#>>'{runBlock,version}') = ${workItems.version}::text
+			AND (${workItems.metadata}#>>'{runBlock,kind}') IN ('capability','approval','done')
+			AND ${refusal}) IS TRUE
+		OR COALESCE((${lastAnswer}), false)
+		ELSE false END`;
+}
 
 export function readContinuityScopeSlicePostgres(
 	db: DbQueryClient,
@@ -337,6 +392,7 @@ export function readContinuityScopeSlicePostgres(
 		workItemId: work.id,
 		orgId: work.orgId,
 		disposition: work.disposition,
+		parked: parkedByPerson(db).as("parked"),
 	};
 	const scopeWork = db.$with("scope_work").as(
 		db
@@ -373,8 +429,12 @@ export function readContinuityScopeSlicePostgres(
 			.select({
 				key: scopeWork.key,
 				pendingCount:
-					sql<number>`sum(CASE WHEN ${scopeWork.disposition} IN ('proposed','accepted') THEN 1 ELSE 0 END)::integer`.as(
+					sql<number>`count(*) FILTER (WHERE ${scopeWork.disposition} IN ('proposed','accepted') AND NOT ${scopeWork.parked})::integer`.as(
 						"pendingCount",
+					),
+				parkedCount:
+					sql<number>`count(*) FILTER (WHERE ${scopeWork.parked})::integer`.as(
+						"parkedCount",
 					),
 			})
 			.from(scopeWork)
@@ -389,7 +449,7 @@ export function readContinuityScopeSlicePostgres(
 						"activity",
 					),
 				failedCount:
-					sql<number>`sum(CASE WHEN ${attempts.outcome}='failed' AND ${scopeWork.disposition} NOT IN ('completed','cancelled') THEN 1 ELSE 0 END)::integer`.as(
+					sql<number>`sum(CASE WHEN ${attempts.outcome}='failed' AND ${scopeWork.disposition} NOT IN ('completed','cancelled') AND NOT ${scopeWork.parked} THEN 1 ELSE 0 END)::integer`.as(
 						"failedCount",
 					),
 			})
@@ -465,6 +525,7 @@ export function readContinuityScopeSlicePostgres(
 			hasOwner: sql<number>`(${owner.id} IS NOT NULL)::integer`,
 			lastActivityAt: sql<string>`${continuityPgTimestamp(sql`greatest(${continuityPgTime(sql`${page.createdAt}`)},${latestActivity.activity})`)}`,
 			pendingCount: sql<number>`coalesce(${workCounts.pendingCount},0)`,
+			parkedCount: sql<number>`coalesce(${workCounts.parkedCount},0)`,
 			failedCount: sql<number>`coalesce(${attemptActivity.failedCount},0)`,
 			workEnd: page.workEnd,
 			objectiveId: page.objectiveId,

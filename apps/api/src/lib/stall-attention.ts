@@ -124,6 +124,8 @@ export async function readContinuity(
 		// A raw coverage gap is the system's responsibility. Expose only an accepted
 		// recovery or a specific decision addressed to this viewer after that recovery.
 		if (!receipt || receipt.tediId !== scope.tediId) continue;
+		if (assessment.onlyParkedWork && assessment.promise?.status !== "missed")
+			continue;
 		const ask = asks.find(
 			(ask) =>
 				ask.creatorId === scope.tediId &&

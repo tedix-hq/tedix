@@ -13,6 +13,7 @@ export interface ContinuityScope {
 	hasOwner: number;
 	lastActivityAt: string;
 	pendingCount: number;
+	parkedCount: number;
 	failedCount: number;
 }
 
