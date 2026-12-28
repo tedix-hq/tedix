@@ -71,12 +71,20 @@ export const tedixCatalog = defineCatalog(schema, {
 });
 
 /**
- * JSON Schema for the full layout spec.
- * Used as outputSchema on MCP tools that return widget layouts.
- *
- * Note: strict mode ({ strict: true }) collapses the dynamic elements map,
- * so we use the standard schema which preserves full component type info.
+ * Compact shape for Code Mode discovery. The response lists allowed actions
+ * separately, and validate_layout checks them. Avoid repeating the full
+ * action schema for every event in the model's catalog response.
  */
 export function getTediJsonSchema(): Record<string, unknown> {
-	return tedixCatalog.jsonSchema() as Record<string, unknown>;
+	const jsonSchema = tedixCatalog.jsonSchema() as {
+		properties: {
+			elements: {
+				additionalProperties: { properties: Record<string, unknown> };
+			};
+		};
+	};
+	jsonSchema.properties.elements.additionalProperties.properties.on = {
+		type: "object",
+	};
+	return jsonSchema;
 }

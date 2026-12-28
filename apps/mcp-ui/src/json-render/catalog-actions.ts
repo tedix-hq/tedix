@@ -1,19 +1,12 @@
 import * as z from "zod";
 
 export const catalogActions = {
-	open_url: {
-		params: z.object({
-			url: z.string().describe("URL to open"),
-		}),
-		description:
-			"Open a URL in a new tab. Prefer open_external for proper host integration.",
-	},
 	open_external: {
 		params: z.object({
 			url: z.string().describe("URL to open via host bridge"),
 		}),
 		description:
-			"Open a URL via the host bridge (MCP Apps openLink) with UTM tracking. Preferred over open_url.",
+			"Open a URL via the host bridge (MCP Apps openLink) with UTM tracking.",
 	},
 	follow_up: {
 		params: z.object({

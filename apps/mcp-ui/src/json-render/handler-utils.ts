@@ -5,6 +5,8 @@
  */
 
 import type { StateStore } from "@json-render/core";
+import { openSafeExternalUrl, safeLinkHref } from "@tedix/widget-ui/safe-url";
+import { appendUtmParams, type UtmParams } from "../lib/utm";
 import { tedixHandlers } from "./registry";
 
 /**
@@ -15,7 +17,7 @@ import { tedixHandlers } from "./registry";
 export function buildTedixActionHandlers(
 	stateStore: StateStore,
 ): Record<string, (params: Record<string, unknown>) => Promise<void>> {
-	return tedixHandlers(
+	const handlers = tedixHandlers(
 		() => (updater) => {
 			const prev = stateStore.getSnapshot();
 			const next = updater(prev);
@@ -28,4 +30,18 @@ export function buildTedixActionHandlers(
 		},
 		() => stateStore.getSnapshot(),
 	);
+	return {
+		...handlers,
+		// Published layouts still use this name. TedixRenderer overrides it
+		// with the host bridge; standalone previews keep the safe local opener.
+		open_url: async ({ url }) => {
+			const href = safeLinkHref(url);
+			const utmParams = stateStore.getSnapshot()._utmParams as
+				| UtmParams
+				| undefined;
+			openSafeExternalUrl(
+				href === undefined ? url : appendUtmParams(href, utmParams),
+			);
+		},
+	};
 }

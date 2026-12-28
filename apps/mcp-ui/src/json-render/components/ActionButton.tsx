@@ -35,7 +35,7 @@ interface ActionButtonProps {
 
 /**
  * A layout-authorable button whose behavior is entirely an `on.press` action
- * from the spec (`open_url`, `follow_up`, `call_tool`, …). The component owns
+ * from the spec (`open_external`, `follow_up`, `call_tool`, …). The component owns
  * only presentation; every side effect stays in the registered action
  * handlers, so a spec can never smuggle logic past the action allowlist.
  */

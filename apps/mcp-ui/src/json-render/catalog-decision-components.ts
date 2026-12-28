@@ -86,6 +86,6 @@ export const decisionComponents = {
 			fullWidth: z.boolean().nullable().describe("Stretch to container width"),
 		}),
 		description:
-			"Standalone button whose behavior is its on.press action (open_url, follow_up, call_tool, ...). Presentation only; side effects stay in registered actions.",
+			"Standalone button whose behavior is its on.press action (open_external, follow_up, call_tool, ...). Presentation only; side effects stay in registered actions.",
 	},
 };

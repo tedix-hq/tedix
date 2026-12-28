@@ -1,45 +1,19 @@
 import { getByPath, setByPath } from "@json-render/core";
 import type { Actions } from "@json-render/react";
-import { openSafeExternalUrl, safeLinkHref } from "@tedix/widget-ui/safe-url";
-import { appendUtmParams, type UtmParams } from "../lib/utm";
+import { openSafeExternalUrl } from "@tedix/widget-ui/safe-url";
 import type { tedixCatalog } from "./catalog";
 
 export const registryActions = {
-	// URLs from layout specs must pass the scheme allowlist before opening.
-	open_url: async (params, _setState, state) => {
-		const href = safeLinkHref(params?.url);
-		if (href === undefined) {
-			openSafeExternalUrl(params?.url);
-			return;
-		}
-		const utmParams = (state as Record<string, unknown>)?._utmParams as
-			| UtmParams
-			| undefined;
-		openSafeExternalUrl(appendUtmParams(href, utmParams));
-	},
-	open_external: async (params, _setState, _state) => {
-		// Placeholder — overridden at runtime by TedixRenderer with MCP Apps hook
+	open_external: async (params) => {
 		openSafeExternalUrl(params?.url);
 	},
-	call_tool: async (_params) => {
-		// Placeholder — overridden at runtime by TedixRenderer, which routes
-		// through the MCP Apps host bridge. The name and
-		// arguments come from the layout spec, and the HOST decides whether
-		// that tool exists and is permitted — this action grants nothing.
-	},
-	follow_up: async (_params, _ctx) => {
-		// Runtime override required: TedixRenderer injects the real sendFollowUpMessage
-		// handler before mount. This fallback is never reached in production.
-	},
-	request_modal: async (_params) => {
-		// Placeholder — overridden at runtime by TedixRenderer with MCP Apps hook
-	},
-	request_display_mode: async (_params) => {
-		// Placeholder — overridden at runtime by TedixRenderer with MCP Apps hook
-	},
-	refine_search: async (_params) => {
-		// Placeholder — overridden at runtime by TedixRenderer with MCP Apps hook
-	},
+	// defineRegistry requires all catalog actions. Standalone previews have no
+	// host for these; TedixRenderer supplies the real implementations.
+	call_tool: async () => {},
+	follow_up: async () => {},
+	request_modal: async () => {},
+	request_display_mode: async () => {},
+	refine_search: async () => {},
 	filter: async (params, setState, state) => {
 		const targetPath =
 			typeof params?.statePath === "string" ? params.statePath : "/items";
