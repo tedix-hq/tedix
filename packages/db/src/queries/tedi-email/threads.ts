@@ -1,7 +1,9 @@
 import type { SQL } from "drizzle-orm";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import type { TediEmailMessage } from "../../schema/tedi-email";
+import { newestEmailMessageOrder } from "./messages";
 import {
 	type NormalizedTediEmailThread,
 	normalizeEmailSubject,
@@ -84,6 +86,7 @@ export async function listTediEmailThreads(
 		.limit(limit + 1);
 
 	const page = rows.slice(0, limit);
+	const latestMessage = alias(tediEmailMessages, "latest");
 	const latest = page.length
 		? await db
 				.select()
@@ -101,7 +104,7 @@ export async function listTediEmailThreads(
 							WHERE latest.thread_id = ${tediEmailMessages.threadId}
 							  AND latest.organization_id = ${tediEmailMessages.organizationId}
 							  AND latest.tedi_id = ${tediEmailMessages.tediId}
-							ORDER BY latest.created_at DESC NULLS LAST, latest.id DESC LIMIT 1
+								ORDER BY ${newestEmailMessageOrder(latestMessage)} LIMIT 1
 						)`,
 					),
 				)

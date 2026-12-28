@@ -1,9 +1,10 @@
-import { and, desc, eq, getColumns, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type {
 	TediEmailSenderTrust,
 	TediEmailThread,
 } from "../../schema/tedi-email";
+import { newestEmailMessageOrder } from "./messages";
 import {
 	type NormalizedTediEmailThread,
 	normalizeEmailSubject,
@@ -51,10 +52,7 @@ export async function findThreadForInbound(
 					anyIds(tediEmailMessages.messageIdHeader, referenceIds),
 				),
 			)
-			.orderBy(
-				sql`${tediEmailMessages.createdAt} DESC NULLS LAST`,
-				desc(tediEmailMessages.id),
-			)
+			.orderBy(newestEmailMessageOrder(tediEmailMessages))
 			.limit(1);
 		if (match) return match;
 	}

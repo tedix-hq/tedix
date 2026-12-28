@@ -2,13 +2,27 @@
  * Tedi Email Query Helpers
  */
 
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { TediEmailAttachment } from "../../schema/tedi-email";
 import { prefixedColumns } from "../../utils/select";
 import type { NormalizedTediEmailMessage } from "./recipients";
 import { normalizeStoredMessage } from "./storage-normalization";
 import { tediEmailAttachments, tediEmailMessages } from "../../schema-pg/core";
+
+export function newestEmailMessageOrder(message: {
+	receivedAt: SQLWrapper;
+	sentAt: SQLWrapper;
+	createdAt: SQLWrapper;
+	id: SQLWrapper;
+}) {
+	// Legacy rows can lack a delivery timestamp. Their creation time is UTC.
+	return sql`COALESCE(
+		${message.receivedAt}::timestamptz,
+		${message.sentAt}::timestamptz,
+		${message.createdAt}::timestamp AT TIME ZONE 'UTC'
+	) DESC NULLS LAST, ${message.createdAt} DESC NULLS LAST, ${desc(message.id)}`;
+}
 
 export async function getTediEmailAttachment(
 	db: DbClient,

@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
 import { createMailboxFixture } from "../../test/tedi-email";
 import { listTediEmailThreads } from "./threads";
 
@@ -22,4 +23,34 @@ it("keeps an email thread cursor scoped to its organization and tedi through tim
 	});
 	expect(next.threads.map(({ id }) => id)).toEqual(["a"]);
 	expect(next.nextCursor).toBeNull();
+});
+
+it("returns the newer message when two messages arrive in the same second", async () => {
+	const { db } = await createMailboxFixture();
+	const scope = { organizationId: "org-1", tediId: "tedi-1" };
+	const older = "2026-10-23T12:00:00.100Z";
+	const newer = "2026-10-23T12:00:00.200Z";
+	await db.insert(tediEmailThreads).values({
+		...scope,
+		id: "thread",
+		subjectNorm: "example",
+		lastMessageAt: newer,
+	});
+	const inbound = {
+		...scope,
+		threadId: "thread",
+		direction: "inbound",
+		fromAddr: "sender@example.com",
+		to: [],
+		subject: "example",
+		status: "received",
+		createdAt: "2026-10-23 12:00:00",
+	} satisfies Omit<typeof tediEmailMessages.$inferInsert, "id">;
+	await db.insert(tediEmailMessages).values([
+		{ ...inbound, id: "z-older", receivedAt: older },
+		{ ...inbound, id: "a-newer", receivedAt: newer },
+	]);
+
+	const page = await listTediEmailThreads(db, scope);
+	expect(page.threads[0]?.latestMessage?.id).toBe("a-newer");
 });
