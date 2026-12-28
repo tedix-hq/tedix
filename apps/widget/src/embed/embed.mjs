@@ -3565,7 +3565,9 @@ import {
 			}
 		});
 		root.addEventListener("keydown", (event) => {
-			if (event.key === "Escape") setOpen(false);
+			// An open modal owns Escape; the browser cancels it after this event.
+			if (event.key === "Escape" && !root.querySelector("dialog[open]"))
+				setOpen(false);
 		});
 		bindHome();
 		const disposeCopyButtons = bindMarkdownCopyButtons(thread, {

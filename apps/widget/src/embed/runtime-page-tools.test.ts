@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PageToolCallEvent } from "@tedix/chat-transport/page-tools";
+import { confirmPortableWrite } from "./confirm.mjs";
 import type { HostPageTool } from "./page-tools";
 import { bootWidget, settle, teardown, type Widget } from "./runtime-harness";
 
@@ -253,4 +254,31 @@ it("offers host tools to Home and runs each call only once", async () => {
 	expect(w.$(".tedix-page-action")?.textContent).toContain(
 		"Home filled the answer",
 	);
+});
+
+it("leaves Escape to an open write confirmation, then closes chat on the next one", async () => {
+	const w = await bootWidget();
+	await w.open();
+	const decision = confirmPortableWrite(
+		w.root(),
+		{
+			action: { confirmationTitle: "Save note?", confirmationLabel: "Save" },
+		},
+		{ note: "Hello" },
+	);
+	const dialog = w.$<HTMLDialogElement>("dialog")!;
+	const pressEscape = (target: Element) =>
+		target.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+	const panelOpen = () => w.$(".tedix-panel")!.hasAttribute("data-open");
+
+	pressEscape(dialog.querySelector("button")!);
+	expect(panelOpen()).toBe(true);
+	// happy-dom has no native Escape dismissal; do what the browser does next.
+	dialog.close();
+	await expect(decision).resolves.toBe(false);
+
+	pressEscape(w.input());
+	expect(panelOpen()).toBe(false);
 });
