@@ -292,17 +292,9 @@ export function useCanvasWorkspaceData({
 			gadgets.data?.items,
 		);
 	useEffect(() => {
-		if (
-			!workspaceId ||
-			!openingEditorId ||
-			!openingOutputId ||
-			!openingRevisionId
-		)
-			return;
-		// Deep links and file-list selections both load data while the panel loads.
-		const file = outputDetailQueryOptions(openingOutputId);
-		if (!queryClient.getQueryData(file.queryKey))
-			void queryClient.prefetchQuery(file);
+		if (!workspaceId || !openingEditorId || !openingRevisionId) return;
+		// Load the listed revision while the panel checks the current one.
+		// A newer revision from the detail read uses a different query key.
 		void queryClient.prefetchQuery(
 			appRuntimeCodeQueryOptions(
 				workspaceId,
@@ -310,6 +302,10 @@ export function useCanvasWorkspaceData({
 				openingRevisionId,
 			),
 		);
+		if (!openingOutputId) return;
+		const file = outputDetailQueryOptions(openingOutputId);
+		if (!queryClient.getQueryData(file.queryKey))
+			void queryClient.prefetchQuery(file);
 		void queryClient.prefetchQuery(
 			workspaceOpenQueryOptions(workspaceId, openingEditorId),
 		);

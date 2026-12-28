@@ -990,6 +990,13 @@ it("replaces the document loader with restricted-source help and retries the rea
 	const loaders = () =>
 		container.querySelectorAll('[aria-label="Loading document"]');
 	expect(loaders()).toHaveLength(1);
+	// The listed revision can download while details are pending, but it
+	// must never replace a failed access check.
+	expect(osWorkspacesApi.gadgets.getCode.mock.calls[0]?.[0]).toMatchObject({
+		workspaceId: WORKSPACE_ID,
+		gadgetId: GADGET_ID,
+		revisionId: GADGET_REVISION_ID,
+	});
 
 	load.reject({
 		code: "FORBIDDEN",
