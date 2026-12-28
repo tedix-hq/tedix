@@ -49,7 +49,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
 		enabled: canManageBilling,
-		// Only the open menu shows this, so opening it reads again, not a timer.
+		// Only the open menu shows this, so each opening reads again, not a timer.
 		staleTime: 300_000,
 	});
 	const balance = canManageBilling ? overview.data : undefined;
@@ -79,8 +79,8 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 			<SidebarMenuItem className="relative flex flex-col gap-1">
 				<DropdownMenu
 					onOpenChange={(open) => {
-						if (open && canManageBilling && overview.isStale)
-							void overview.refetch();
+						// A chat a minute ago already used credits: show them now.
+						if (open && canManageBilling) void overview.refetch();
 					}}
 				>
 					<DropdownMenuTrigger
