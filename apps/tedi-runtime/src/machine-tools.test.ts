@@ -260,18 +260,6 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		await picture.run("read_machine_tool_result", { callId }),
 		screenshot,
 	);
-	// Video is paused: the call never reaches the computer.
-	const paused = build({ write: true });
-	assert.match(
-		JSON.stringify(
-			await paused.run("use_machine_browser", {
-				machine: "Studio",
-				request: { action: "record_video", tab },
-			}),
-		),
-		/paused for now/,
-	);
-	assert.deepEqual(paused.requests, []);
 	// An app that does not know a request yet leads to a word about updating it.
 	const old = build({
 		write: true,

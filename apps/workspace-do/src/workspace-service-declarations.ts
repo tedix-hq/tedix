@@ -406,7 +406,9 @@ interface Web {
  *   download saves the file behind a link or button in this workspace's Files, with the address it came from,
  *   and returns its id there. It takes only files from the opened site, up to 200 MB, and no apps, installers
  *   or scripts. A file on another site only the person can download: call handoff and ask.
- *   Recording the tab as a video is paused for now: if the person asks for one, say so and offer a picture.
+ *   record_video records the tab as a video until stop_recording, which returns the path of the file in
+ *   the person's Downloads folder: tell them that path. The same fields are blacked out, and each of your
+ *   steps is shown once the page stands still. It pauses while the person has control and ends with your access.
  *   If a site asks for the camera, microphone, location or clipboard, or opens another app, you are paused
  *   until the person answers in the tab. A tab the page opens is theirs: ask them to share it.
  *   Never type a password or other secret: call handoff so the person signs in, wait
@@ -440,7 +442,7 @@ interface Machine {
    * push_branch {workspace?, folder?, commit, branch, remote};
    * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot", tab, textFrom?, controlsFrom?} | {action: "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
    *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
-   *   | {action: "drag", tab, target, to? | toText?} | {action: "confirm", tab, target, key? | to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "take_picture", tab} | {action: "upload" | "download", tab, target};
+   *   | {action: "drag", tab, target, to? | toText?} | {action: "confirm", tab, target, key? | to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "take_picture" | "record_video" | "stop_recording", tab} | {action: "upload" | "download", tab, target};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.
