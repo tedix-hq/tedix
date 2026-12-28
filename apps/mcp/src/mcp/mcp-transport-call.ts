@@ -7,6 +7,7 @@ import {
 	hasSkillConsentCredential,
 	matchesTenantPolicyCredential,
 } from "./tenant-policy-credential";
+import { connectionToolIdentity } from "./credential-identity";
 import { recordUpstreamOutcome } from "./upstream-health-recorder";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { auditConnectionAccountUse } from "./connection-account-audit";
@@ -340,7 +341,8 @@ export async function callMcpTransport(
 			env: ctx.env,
 			organizationId:
 				ctx.callerIdentity?.organizationId ?? ctx.app.organizationId,
-			appId: ctx.appId,
+			// A call through the organization's gateway belongs to the app behind it.
+			appId: connectionToolIdentity(ctx).appId,
 			startedAt: upstreamStartedAt,
 			outcome: upstream,
 		});

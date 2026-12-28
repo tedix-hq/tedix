@@ -103,7 +103,12 @@ export async function assembleInventoryPage(
 		reference: ConnectionInventoryRow["references"][number],
 		providerId: string,
 	) => {
-		const health = upstreamHealth.get(reference.appId);
+		// A gateway app answers for many providers, so its last error is not
+		// evidence about this one.
+		const health =
+			reference.source === "aggregate"
+				? undefined
+				: upstreamHealth.get(reference.appId);
 		const scopes = references.accountScopes
 			.get(providerId)
 			?.get(reference.appId);
