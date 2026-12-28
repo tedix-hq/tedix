@@ -9,6 +9,7 @@ import {
 import { MACHINE_TOOL_CALL_CLAIM_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
 import { machineWorkspaceAttempt } from "@tedix/api-contract/schemas/machine-grants";
 import {
+	browserUpdateHint,
 	MACHINE_TOOL_INPUT_SCHEMAS,
 	pausedBrowserPicture,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
@@ -159,6 +160,7 @@ export function machineTools(input: {
 				],
 			};
 		}
+		const updateHint = browserUpdateHint(call);
 		return {
 			kind: "machine_tool_result" as const,
 			...(call.tool === "run_command" || call.tool === "run_review"
@@ -174,6 +176,7 @@ export function machineTools(input: {
 						next: "No independent review was returned. Say so and why, then give your own analysis, marked as not independent.",
 					}
 				: {}),
+			...(updateHint ? { next: updateHint } : {}),
 			machine: call.machine,
 			tool: call.tool,
 			status: call.status,

@@ -238,7 +238,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	);
 	// Pictures of a browser tab are paused: the call never reaches the computer.
 	const tab = crypto.randomUUID();
-	for (const action of ["screenshot", "start_recording"]) {
+	for (const action of ["take_picture", "record_video"]) {
 		const paused = build({ write: true });
 		assert.match(
 			JSON.stringify(
@@ -251,6 +251,24 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		);
 		assert.deepEqual(paused.requests, []);
 	}
+	// An app that does not know a request yet leads to a word about updating it.
+	const old = build({
+		write: true,
+		answer: {
+			tool: "browser_tab",
+			status: "failed",
+			error: "Browser tab unavailable or request invalid",
+		},
+	});
+	assert.match(
+		JSON.stringify(
+			await old.run("use_machine_browser", {
+				machine: "Studio",
+				request: { action: "snapshot", tab },
+			}),
+		),
+		/update it/,
+	);
 }
 
 // Listing needs no machine and passes the machines through.

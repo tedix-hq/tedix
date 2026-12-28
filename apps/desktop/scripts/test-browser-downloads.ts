@@ -40,6 +40,12 @@ async function test() {
 	mkdirSync(folder, { recursive: true });
 	app.setPath("downloads", folder);
 	// Chromium starts every download in a hidden file here, for a moment.
+	/** The app removes a refused download's folder just after it answers. */
+	const savedBecomes = async (files: string[]) => {
+		for (let i = 0; i < 20 && saved().length !== files.length; i++)
+			await new Promise((resolve) => setTimeout(resolve, 250));
+		assert.deepEqual(saved(), files);
+	};
 	const saved = () =>
 		readdirSync(folder).filter((name) => !name.startsWith("."));
 	const temp = join(homedir(), "temp");
@@ -233,7 +239,7 @@ async function test() {
 				}),
 				/;Tedix;/,
 			);
-		assert.deepEqual(waiting(), []);
+		await until(() => !waiting().length, "the temporary folder is removed");
 
 		await openChat("a", WORKSPACE);
 		await tab.start("Report");
@@ -264,7 +270,7 @@ async function test() {
 			],
 		);
 		assert.equal(JSON.parse(asked[3]!.body).json.document, true);
-		assert.deepEqual(waiting(), []);
+		await until(() => !waiting().length, "the temporary folder is removed");
 
 		await tab.start("Report");
 		await tab.says(/^report\.pdf · 1 KB$/);
@@ -297,9 +303,9 @@ async function test() {
 		await tab.says(/^disguised\.pdf was not downloaded\. .*apps/);
 		await tab.start("Huge");
 		await tab.says(/^huge\.zip was not downloaded\. .*200 MB/);
-		assert.deepEqual(saved(), before);
+		await savedBecomes(before);
 		assert.equal(asked.length, 0);
-		assert.deepEqual(waiting(), []);
+		await until(() => !waiting().length, "the temporary folder is removed");
 	}
 	async function tediSaves() {
 		await tab.click("offer");
@@ -334,13 +340,16 @@ async function test() {
 		assert.match(await act("download", "Disguised"), /installers or scripts/);
 		assert.match(await act("download", "Huge"), /200 MB/);
 		// A plain click saves nothing and says how to do it.
-		const clicked = await act("click", "Report");
-		assert.match(
-			clicked + (await call({ action: "snapshot", tab: id })),
-			/use download with the target/,
-		);
+		// On a busy Mac the click can be answered before the download starts.
+		const howTo = /use download with the target/;
+		let told = await act("click", "Report");
+		for (let i = 0; i < 20 && !howTo.test(told); i++) {
+			await new Promise((resolve) => setTimeout(resolve, 250));
+			told = await call({ action: "snapshot", tab: id });
+		}
+		assert.match(told, howTo);
 		assert.equal(asked.length, 0);
-		assert.deepEqual(saved(), files);
+		await savedBecomes(files);
 		for (const label of ["Elsewhere", "Moved"])
 			assert.match(await act("download", label), /another site|outside/);
 		assert.equal(asked.length, 0);
@@ -351,7 +360,7 @@ async function test() {
 		assert.equal(await tab.read("download-local"), "");
 		await tab.click("stop");
 		assert.match(await stopped, /ended your access/);
-		assert.deepEqual(waiting(), []);
+		await until(() => !waiting().length, "the temporary folder is removed");
 		assert.equal(asked.length, 0);
 	}
 	/** In a tab a tedi opened, the chat must have been open here once. */

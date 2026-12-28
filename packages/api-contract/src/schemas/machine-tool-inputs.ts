@@ -226,9 +226,11 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 			(input) => (input.text === undefined) !== (input.control === undefined),
 			"Give either text or control",
 		),
-	z.strictObject({ action: z.literal("screenshot"), tab }),
+	// These two had other names before. An app that does not know the new ones
+	// refuses them, so never bring "screenshot" or "start_recording" back.
+	z.strictObject({ action: z.literal("take_picture"), tab }),
 	/** A video of the tab, saved in the person's Downloads folder. */
-	z.strictObject({ action: z.literal("start_recording"), tab }),
+	z.strictObject({ action: z.literal("record_video"), tab }),
 	z.strictObject({ action: z.literal("stop_recording"), tab }),
 	/** The person picks the file on their Mac; no path is given or returned. */
 	z.strictObject({ action: z.literal("upload"), tab, target }),
@@ -236,17 +238,14 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 	z.strictObject({ action: z.literal("download"), tab, target }),
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
-/**
- * Tedis cannot take pictures of a tab for now: the released app can leave a
- * hidden field uncovered in one. The app still accepts these actions.
- */
+/** Tedis cannot use these for now, until the next app has passed its check. */
 const PAUSED_BROWSER_PICTURES = new Map<unknown, string>([
 	[
-		"screenshot",
+		"take_picture",
 		"Screenshots of a browser tab are paused until the next Tedix Desktop version, so none was taken. Use snapshot to read the page as text. If the person needs you to see it, ask them to attach a picture.",
 	],
 	[
-		"start_recording",
+		"record_video",
 		"Recording a browser tab is paused until the next Tedix Desktop version, so nothing was recorded. Tell the person that; snapshot still reads the page as text.",
 	],
 ]);
@@ -257,6 +256,31 @@ export const pausedBrowserPicture = (tool: string, input: unknown) =>
 				(input as { action?: unknown } | null | undefined)?.action,
 			)
 		: undefined;
+/** Tedix Desktop's answer to a request it does not know. */
+export const BROWSER_REQUEST_UNKNOWN =
+	"This version of Tedix Desktop does not know this request.";
+/**
+ * What to do when the computer refused a browser request that Tedix had
+ * already checked: its app or command-line tool does not know the request yet.
+ */
+export function browserUpdateHint(call: {
+	tool: string;
+	status: string;
+	error?: string | undefined;
+}) {
+	if (call.tool !== "browser_tab" || call.status !== "failed" || !call.error)
+		return undefined;
+	if (
+		call.error.includes(BROWSER_REQUEST_UNKNOWN) ||
+		// The command-line tool checks a request with this file's own list.
+		call.error.includes("action: Invalid discriminator value")
+	)
+		return "Tedix on this computer is too old for this. Tell the person to update Tedix Desktop, then try again.";
+	// Apps before the message above gave this one answer for both cases.
+	if (call.error.includes("Browser tab unavailable or request invalid"))
+		return "Call list. If the tab is still there, Tedix Desktop is too old for this: tell the person to update it, then try again. If not, open the page again or ask the person to share it.";
+	return undefined;
+}
 const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);
 const browserChat = z.string().regex(/^[a-f0-9]{64}$/);
 /** The open chat and its tedi, as the person's own page tells Tedix Desktop. */

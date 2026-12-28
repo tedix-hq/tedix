@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, type BrowserWindow, dialog } from "electron";
 import {
+	BROWSER_REQUEST_UNKNOWN,
 	BrowserCallSchema,
 	type BrowserChat,
 	BrowserChatSchema,
@@ -376,14 +377,17 @@ export function startDesktopBrowser(
 	app.once("will-quit", stopDock);
 	if (!enableAgentSocket) return stopDock;
 
-	async function handle(input: unknown, abort: AbortController) {
+	async function handle(
+		call: ReturnType<typeof BrowserCallSchema.parse>,
+		abort: AbortController,
+	) {
 		const { signal } = abort;
 		const {
 			organization,
 			chat,
 			requestedBy: { id: tedi },
 			request,
-		} = BrowserCallSchema.parse(input);
+		} = call;
 		if (request.action !== "open") {
 			const reachable = [
 				...[...tabs].map(([id, { browser, organization, chat, tedi }]) => ({
@@ -486,16 +490,13 @@ export function startDesktopBrowser(
 			if (!buffer.includes("\n")) return;
 			socket.pause();
 			void Promise.resolve()
-				.then(() => handle(JSON.parse(buffer), abort))
-				.then(
-					(result) => socket.end(JSON.stringify({ result })),
-					() =>
-						socket.end(
-							JSON.stringify({
-								error: "Browser tab unavailable or request invalid",
-							}),
-						),
-				);
+				.then(async () => {
+					const call = BrowserCallSchema.safeParse(JSON.parse(buffer));
+					if (!call.success) return { error: BROWSER_REQUEST_UNKNOWN };
+					return { result: await handle(call.data, abort) };
+				})
+				.catch(() => ({ error: "Browser tab unavailable" }))
+				.then((answer) => socket.end(JSON.stringify(answer)));
 		});
 	});
 	const unavailable = () => log("Desktop browser unavailable");

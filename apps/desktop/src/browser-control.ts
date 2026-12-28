@@ -42,8 +42,8 @@ const NEEDS_SCREEN = new Set<BrowserAction["action"]>([
 	"hover",
 	"press",
 	"drag",
-	"screenshot",
-	"start_recording",
+	"take_picture",
+	"record_video",
 ]);
 /** Shorter than the caller waits for an answer. */
 const PICK_MS = 95_000;
@@ -302,13 +302,13 @@ export function controlPage(
 
 	/** The page's size and what a picture for the tedi must leave out. */
 	async function lookWith(access: Pick<NativePage, "send">, tab: string) {
-		const look = await inPage({ action: "screenshot", tab });
+		const look = await inPage({ action: "take_picture", tab });
 		if (typeof look === "string" || !("hidden" in look)) return String(look);
 		look.hidden.push(...(await closedFields(access.send)));
 		return look;
 	}
 
-	const screenshot = (action: Action<"screenshot">, started: number) =>
+	const screenshot = (action: Action<"take_picture">, started: number) =>
 		native(async (access) => {
 			const look = () => lookWith(access, action.tab);
 			await painted();
@@ -402,7 +402,7 @@ export function controlPage(
 
 	/** Adds what the tedi has not heard yet about a download or a passkey. */
 	function withNotice(action: BrowserAction, result: string) {
-		if (action.action === "screenshot") return result;
+		if (action.action === "take_picture") return result;
 		let notice = host.downloads.takeNotice();
 		if (host.passkeys.waiting && !toldPasskey) {
 			toldPasskey = true;
@@ -474,13 +474,13 @@ export function controlPage(
 				return dragTo(action, started);
 			case "wait_for":
 				return waitFor(action, started);
-			case "screenshot":
+			case "take_picture":
 				return screenshot(action, started);
 			case "upload":
 				return upload(action, started);
 			case "download":
 				return download(action, started);
-			case "start_recording":
+			case "record_video":
 				return startRecording(action.tab);
 			case "stop_recording":
 				return stopRecording();

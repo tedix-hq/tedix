@@ -16,6 +16,9 @@ const actions = {
 	drag: ["Dragged an item", "drag an item"],
 	wait_for: ["Waited for the page", "wait for the page"],
 	screenshot: ["Took a screenshot", "take a screenshot"],
+	take_picture: ["Took a screenshot", "take a screenshot"],
+	record_video: ["Started recording", "start recording"],
+	// Steps saved before the two names above.
 	start_recording: ["Started recording", "start recording"],
 	stop_recording: ["Stopped recording", "stop recording"],
 	upload: ["Requested a file", "request a file"],
@@ -217,9 +220,7 @@ export type BrowserEvent = {
 	toolCallId?: string | null;
 	runId?: string | null;
 };
-export function isBrowserEvent(
-	event: BrowserEvent,
-): event is BrowserEvent & {
+export function isBrowserEvent(event: BrowserEvent): event is BrowserEvent & {
 	payload: Record<string, unknown> & { name: string };
 	createdAt: string;
 } {

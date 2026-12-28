@@ -281,7 +281,7 @@ export function operatePage(
 			? "Found"
 			: "";
 	}
-	if (action.action === "screenshot") {
+	if (action.action === "take_picture") {
 		if (!state.moved) {
 			const moved = (state.moved = { times: 0 });
 			for (const type of ["scroll", "resize"])

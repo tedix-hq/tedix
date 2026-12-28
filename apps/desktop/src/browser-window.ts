@@ -208,7 +208,7 @@ export async function openBrowserWindow(
 		async run(action: BrowserAction) {
 			// A page's own script or a click can lead to Tedix after the tab opened.
 			const looks =
-				action.action === "snapshot" || action.action === "screenshot";
+				action.action === "snapshot" || action.action === "take_picture";
 			if (looks && refusedTedix && !control.human) {
 				refusedTedix = false;
 				return TEDIX_PAGE_REFUSED;

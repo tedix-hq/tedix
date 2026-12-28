@@ -170,11 +170,11 @@ async function test() {
 		const page = pageOf(window);
 		const act = (action: string, input = {}) => call({ action, tab, ...input });
 		const control = () => click(window, "#control");
-		await assert.rejects(call({ action: "start_recording", tab }, "someone"));
+		await assert.rejects(call({ action: "record_video", tab }, "someone"));
 		assert.match(await act("stop_recording"), /not recording/);
-		assert.match(await act("start_recording"), /^Recording/);
+		assert.match(await act("record_video"), /^Recording/);
 		const started = Date.now();
-		assert.match(await act("start_recording"), /already/);
+		assert.match(await act("record_video"), /already/);
 		assert(await recordingShown(window));
 		await waitFor(
 			async () => (await tabBar("data-tedix-desktop-browser")) === "recording",
@@ -236,7 +236,7 @@ async function test() {
 				await page.executeJavaScript(`scrollTo(0,${i % 2 ? 0 : 60})`);
 				return picture;
 			};
-			const shot = await act("screenshot");
+			const shot = await act("take_picture");
 			assert(shot.startsWith("data:image/jpeg"), shot);
 			assert(
 				!(await showsRed(shot)),
@@ -298,12 +298,12 @@ async function test() {
 			await delay(500);
 			// A screenshot first takes a picture only to make the page paint.
 			busyWhile(move, 1);
-			const shot = await act("screenshot");
+			const shot = await act("take_picture");
 			assert(shot.startsWith("data:image/jpeg"), shot);
 			assert(!(await showsRed(shot)), `A hidden field shows after ${move}`);
 		}
 		await still();
-		await recording(() => act("start_recording"));
+		await recording(() => act("record_video"));
 		for (const move of moves) {
 			await still();
 			await delay(700);
@@ -317,7 +317,7 @@ async function test() {
 		await still();
 		const busy = await watch(pathIn(await act("stop_recording")));
 		assert.equal(busy.red, 0, "A hidden field shows on a busy page");
-		await act("start_recording");
+		await act("record_video");
 		await delay(500);
 		await act("close");
 		await waitFor(() => videos().length === 3);
@@ -424,7 +424,7 @@ async function test() {
 		await click(window, "#offer");
 		await waitFor(async () => (await list()).length === 1);
 		let [{ tab }] = await list();
-		assert.match(await call({ action: "start_recording", tab }), /already/);
+		assert.match(await call({ action: "record_video", tab }), /already/);
 		assert.match(await call({ action: "stop_recording", tab }), /not record/);
 		before = videos();
 		await click(window, "#stop");
@@ -440,11 +440,11 @@ async function test() {
 		window.hide();
 		if (linux) {
 			await dock(false);
-			const hidden = await call({ action: "start_recording", tab });
+			const hidden = await call({ action: "record_video", tab });
 			assert.match(hidden, /not on screen/);
 			await dock(true);
 		}
-		assert.match(await call({ action: "start_recording", tab }), /^Recording/);
+		assert.match(await call({ action: "record_video", tab }), /^Recording/);
 		await delay(600);
 		await click(window, "#stop");
 		await paint(page, "blue");
@@ -452,7 +452,7 @@ async function test() {
 		assert.equal(shared.blue, 0, "Nothing shows after the share ended");
 		assert.equal(shared.red, 0);
 		await assert.rejects(call({ action: "stop_recording", tab }));
-		await assert.rejects(call({ action: "start_recording", tab }));
+		await assert.rejects(call({ action: "record_video", tab }));
 		await waitFor(async () => !(await marked()));
 		await delay(300);
 		assert.equal(videos().length, before.length + 1);

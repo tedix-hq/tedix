@@ -241,7 +241,7 @@ async function test() {
 		for (const zoom of [1, 1.25]) {
 			page.setZoomFactor(zoom);
 			await delay(200);
-			const result = await act("screenshot");
+			const result = await act("take_picture");
 			const data = machineImageData(result);
 			assert(data, result.slice(0, 200));
 			const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
@@ -260,7 +260,7 @@ async function test() {
 		}
 		page.setZoomFactor(1);
 		window.hide();
-		const hidden = await act("screenshot");
+		const hidden = await act("take_picture");
 		if (linux) assert.match(hidden, /not on screen/);
 		else assert(machineImageData(hidden), "Also while hidden");
 		window.showInactive();
@@ -306,7 +306,7 @@ async function test() {
 			["hover", { text: "Products" }],
 			["press", { key: "Enter" }],
 			["wait_for", { text: "Products" }],
-			["screenshot", {}],
+			["take_picture", {}],
 		] as const)
 			assert.match(await act(action, input), /Paused/, action);
 		await window.webContents.executeJavaScript(
@@ -321,7 +321,7 @@ async function test() {
 		);
 		assert.match(await waiting, /Paused/);
 		await page.loadURL("https://elsewhere.fixture.invalid/");
-		assert.match(await act("screenshot"), /Paused/);
+		assert.match(await act("take_picture"), /Paused/);
 	}
 
 	// Chromium drops input on a page that has not painted, as in a hidden window.

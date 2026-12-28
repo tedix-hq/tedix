@@ -460,7 +460,7 @@ async function test() {
 			assert.deepEqual(await list(...who), []);
 			for (const action of [
 				"snapshot",
-				"screenshot",
+				"take_picture",
 				"console",
 				"network",
 				"handoff",
@@ -494,7 +494,7 @@ async function test() {
 			);
 		}
 		assert.match(
-			await call({ action: "screenshot", tab: shared.tab }),
+			await call({ action: "take_picture", tab: shared.tab }),
 			/^data:image\/jpeg/,
 		);
 		// The tedi's own pointer pauses nothing; the person's click does, at once.
@@ -1121,7 +1121,7 @@ async function test() {
 		await waitFor(async () => (await width()) === full);
 		const { tab } = (await list())[0]!;
 		// The appearance and the tedi's steps use the same debugger connection.
-		assert.match(await call({ action: "screenshot", tab }), /^data:image/);
+		assert.match(await call({ action: "take_picture", tab }), /^data:image/);
 		assert.match(
 			await call({ action: "press", tab, key: "Escape" }),
 			/^Pressed/,
