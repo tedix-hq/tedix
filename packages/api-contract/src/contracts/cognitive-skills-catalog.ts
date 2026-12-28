@@ -257,8 +257,7 @@ export const skillCatalogProcedures = {
 
 	getForMcp: oc
 		.route({
-			description:
-				"Read a skill and the metadata needed to expose it through MCP.",
+			description: "Read a skill by ID or slug and get its MCP metadata.",
 			method: "GET",
 			path: "/skills/get-for-mcp",
 			tags: ["cognitive"],

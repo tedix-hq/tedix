@@ -91,6 +91,18 @@ async function search(
 	};
 }
 
+it("points chat tool decisions to a person without changing the catalog or ordinary reads", async () => {
+	const api = discovery(
+		contextFor([tool({ toolId: "tedis__list_tedi_approvals" })]),
+	);
+	const request = await search(api, "allow pending tool call in conversation");
+	expect(request.meta.guidance).toContain("Tedix OS chat");
+	expect(request.results[0]?.guidance).toBe(request.meta.guidance);
+	const listing = await search(api, "list tedi approvals");
+	expect(listing.results[0]).not.toHaveProperty("guidance");
+	expect(listing.meta).not.toHaveProperty("guidance");
+});
+
 it("provides dispatch identity only for kernel metadata lookups, without leaking the server URL", async () => {
 	const rows = [
 		tool({

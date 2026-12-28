@@ -11,7 +11,7 @@ import {
 	nearestCatalogNamespaces,
 	suggestedCatalogQueries,
 } from "./codemode-catalog-hints";
-import { searchQueryTerms } from "./codemode-catalog-query";
+import { discoveryIntent, searchQueryTerms } from "./codemode-catalog-query";
 import { catalogSearchesSchemas } from "./codemode-catalog-schema-index";
 import { scoreCatalogSearch } from "./codemode-catalog-search";
 import {
@@ -209,7 +209,8 @@ export function buildDiscoverySearch(
 							preferredTediNamespace,
 						))
 					: tediNativeInterfaceGroups(searchCatalog, preferredTediNamespace);
-			const terms = searchQueryTerms(q);
+			const intent = namespaceFilter ? { query: q } : discoveryIntent(q);
+			const terms = searchQueryTerms(intent.query);
 			const rankedEntries = scoreDiscoveryCatalog(searchCatalog, {
 				canonicalCatalog: organizationFilter ? searchCatalog : catalog,
 				terms,
@@ -313,7 +314,7 @@ export function buildDiscoverySearch(
 				serverCtx.apiClient?.cognitiveRuntime?.rankDiscovery;
 			const reranked = await rerankDiscoveryShortlist(
 				rankedEntries,
-				q,
+				intent.query,
 				serverCtx.app?.organizationId ||
 					serverCtx.callerIdentity?.organizationId
 					? rankDiscovery
@@ -321,7 +322,7 @@ export function buildDiscoverySearch(
 				serverCtx.app?.organizationId ||
 					serverCtx.callerIdentity?.organizationId,
 			);
-			return shapeDiscovery(
+			const page = await shapeDiscovery(
 				annotateDiscovery(
 					paginateCatalogEntries(
 						currentOrganizationFirst(
@@ -356,6 +357,14 @@ export function buildDiscoverySearch(
 				),
 				detail,
 			);
+			if (intent.guidance) {
+				page.meta.guidance = intent.guidance;
+				// Array-only clients lose envelope metadata at the sandbox boundary.
+				const first = page.results[0];
+				if (first && typeof first === "object")
+					page.results[0] = { ...first, guidance: intent.guidance };
+			}
+			return page;
 		},
 	};
 }

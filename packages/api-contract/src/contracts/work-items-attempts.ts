@@ -131,7 +131,8 @@ export const workItemAttemptsProcedures = {
 			},
 			method: "GET",
 			path: "/{id}/attempts",
-			summary: "List Work Item attempts",
+			summary:
+				"List Work Item attempts to see who worked on a task and how each attempt ended",
 		})
 		.input(ListWorkItemAttemptsInputSchema)
 		.output(ListWorkItemAttemptsResultSchema),

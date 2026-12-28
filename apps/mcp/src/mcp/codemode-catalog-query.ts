@@ -12,6 +12,54 @@ export function normalizeSearchTerms(query: string): string[] {
 	);
 }
 
+/** Add vocabulary for ambiguous platform nouns, never for exact tool names. */
+export function discoveryIntent(query: string): {
+	query: string;
+	guidance?: string;
+} {
+	if (!query || query.includes("_")) return { query };
+	const words = new Set(normalizeSearchTerms(query));
+	const any = (...terms: string[]) => terms.some((term) => words.has(term));
+	if (
+		any("chat", "conversation") &&
+		any("tool", "tools") &&
+		any("approve", "allow", "authorize", "reject", "deny") &&
+		any("call", "calls", "request", "requests", "pending", "waiting") &&
+		!any("list", "find", "show", "read", "history")
+	) {
+		return {
+			query: "list tedi approvals",
+			guidance:
+				"Only an authorized person can decide this tool request. Open the approval card in the original Tedix OS chat.",
+		};
+	}
+	if (
+		any("inbox") &&
+		any("approval", "approvals", "requests", "decisions") &&
+		!any("mail", "email", "gmail")
+	)
+		query += " work interactions";
+	if (
+		any("task", "tasks", "item", "items") &&
+		any("worked", "ran", "executed", "tried")
+	)
+		query += " attempts";
+	if (
+		any("skill", "skills") &&
+		any("slug", "slugs") &&
+		any("read", "get", "load", "fetch")
+	)
+		query += " mcp";
+	if (
+		any("home") &&
+		any("runs") &&
+		any("conversation", "chat") &&
+		!any("events", "messages")
+	)
+		query += " run set";
+	return { query };
+}
+
 /**
  * Connecting and question words ("costs by tedi and model", "where can I see
  * this approval") would otherwise match hundreds of `_by_` names, `and`

@@ -55,7 +55,7 @@ export const HOME_SURFACE_WORK_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "read_home_run_set",
 		description:
-			"Read Home's durable run set — plan metadata, delegated child links, progress, and active run ids — for the caller's organization.",
+			"List Home runs for a conversation in the current organization. The run set includes plan metadata, delegated child links, progress and active run IDs.",
 		inputSchema: withCompactView(READ_HOME_RUN_SET_SCHEMA),
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRunSet",
