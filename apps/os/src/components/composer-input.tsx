@@ -70,34 +70,51 @@ let loadedEditor: Editor | null = null;
 /**
  * The formatted editor, fetched when the first chat opens. Until it arrives,
  * and if it cannot, the plain field takes the message.
+ *
+ * The browser drops undo and a half-composed character with the plain field.
+ * So the field stays while it holds what the person typed last; sending, or
+ * any other change to the draft, lets the editor take over.
  */
 function useComposerEditor(
 	wanted: boolean,
 	textarea: RefObject<ComposerField | null>,
+	draft: string,
 ) {
 	const takeover = useRef<ComposerEditorProps["takeover"]>(null);
+	const typed = useRef<string | null>(null);
+	const [composing, setComposing] = useState(false);
+	const [loaded, setLoaded] = useState<Editor | null>(() => loadedEditor);
 	const [editor, setEditor] = useState<Editor | null>(() => loadedEditor);
 	useEffect(() => {
-		if (!wanted || editor) return;
+		if (!wanted || loaded) return;
 		let current = true;
 		void import("./composer-editor").then(
 			(module) => {
 				loadedEditor = module.ComposerEditor;
-				if (!current) return;
-				const field = textarea.current;
-				takeover.current =
-					field && document.activeElement === field
-						? { from: field.selectionStart, to: field.selectionEnd }
-						: null;
-				setEditor(() => module.ComposerEditor);
+				if (current) setLoaded(() => module.ComposerEditor);
 			},
 			() => undefined,
 		);
 		return () => {
 			current = false;
 		};
-	}, [wanted, editor, textarea]);
-	return { Editor: wanted ? editor : null, takeover: takeover.current };
+	}, [wanted, loaded]);
+	// A layout effect swaps before the next key can reach the plain field.
+	useLayoutEffect(() => {
+		if (!loaded || editor || composing || typed.current === draft) return;
+		const field = textarea.current;
+		takeover.current =
+			field && document.activeElement === field
+				? { from: field.selectionStart, to: field.selectionEnd }
+				: null;
+		setEditor(() => loaded);
+	}, [loaded, editor, composing, draft, textarea]);
+	return {
+		Editor: wanted ? editor : null,
+		takeover: takeover.current,
+		typed,
+		setComposing,
+	};
 }
 
 export function ComposerInput({
@@ -187,7 +204,11 @@ export function ComposerInput({
 		setDraft(offered.text);
 		textarea.current?.focus();
 	};
-	const { Editor, takeover } = useComposerEditor(formatting, textarea);
+	const { Editor, takeover, typed, setComposing } = useComposerEditor(
+		formatting,
+		textarea,
+		draft,
+	);
 	const fieldRef = useCallback(
 		(field: ComposerField | null) => {
 			textarea.current = field;
@@ -647,7 +668,12 @@ export function ComposerInput({
 					className="workspace-chat-composer-input"
 					disabled={disabledReason !== null}
 					readOnly={readOnly}
-					onChange={(event) => changed(event.currentTarget)}
+					onChange={(event) => {
+						typed.current = event.currentTarget.value;
+						changed(event.currentTarget);
+					}}
+					onCompositionStart={() => setComposing(true)}
+					onCompositionEnd={() => setComposing(false)}
 					onSelect={(event) => selected(event.currentTarget)}
 					onBlur={(event) => blurred(event.relatedTarget)}
 					onKeyDown={onKeyDown}

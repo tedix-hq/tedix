@@ -68,9 +68,12 @@ afterEach(() => {
 	host.remove();
 });
 
+const loadEditor = () =>
+	act(async () => void (await import("./composer-editor")));
 async function mount(
 	fake: ReturnType<typeof fakeWorkspaceChatClient>,
 	formatted: boolean,
+	loaded = formatted,
 ) {
 	setComposerFormatting(formatted);
 	const queryClient = new QueryClient({
@@ -93,9 +96,8 @@ async function mount(
 			</QueryClientProvider>,
 		);
 	});
-	// The formatted box replaces the plain one once its editor has loaded.
-	if (!formatted) return;
-	await act(async () => void (await import("./composer-editor")));
+	if (!loaded) return;
+	await loadEditor();
 	expect(EditorView.findFromDOM(host)).not.toBeNull();
 }
 
@@ -140,6 +142,17 @@ async function paste(text: string) {
 		box().dispatchEvent(event);
 	});
 }
+
+// Stays first: the page keeps the editor once any test has loaded it.
+it("keeps what is being typed in the plain box until the draft is put away", async () => {
+	await mount(fakeWorkspaceChatClient("c1"), true, false);
+	type("Ask this later");
+	await loadEditor();
+	expect(EditorView.findFromDOM(host)).toBeNull();
+	press("s", { metaKey: true });
+	expect(EditorView.findFromDOM(host)).not.toBeNull();
+	expect(box().value).toBe("");
+});
 
 describe.each([
 	{ name: "plain", formatted: false },
