@@ -289,8 +289,9 @@ export function maskedPicture(
 export function encodeBrowserPicture(picture: Electron.NativeImage) {
 	const shown = picture.getSize().width;
 	if (picture.isEmpty()) return;
-	for (const size of [1024, 896, 768, 640, 512, 384])
-		for (const quality of [60, 40]) {
+	// The narrowest are for a tall side panel full of text.
+	for (const size of [1024, 896, 768, 640, 512, 384, 320, 256, 192])
+		for (const quality of [60, 40, 25]) {
 			const result =
 				MACHINE_IMAGE_DATA_PREFIX +
 				picture
