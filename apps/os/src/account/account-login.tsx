@@ -45,15 +45,17 @@ export function BrokerLoginPage({
 
 /**
  * A sign-in link was opened in a browser that did not ask for it, such as a
- * phone when the sign-in started on a computer. It names no account.
+ * phone when the sign-in started on a computer. The link is used up, so the
+ * only way on is a new sign-in. It names no account.
  */
 export function SignInStartedElsewhere() {
 	return (
 		<main className="centered-state">
 			<TedixBrandMark />
 			<p role="status">
-				This link only works in the browser where you started. Open it there, or
-				sign in here instead.
+				Sign-in did not finish: this link was opened in a different browser than
+				the one that asked for it, and a link works only once. Start again here
+				to get a new link.
 			</p>
 			<Button
 				className="max-w-full justify-center"
@@ -61,7 +63,7 @@ export function SignInStartedElsewhere() {
 					window.location.replace(buildOsAuthReturnUrl(window.location.href))
 				}
 			>
-				Sign in here
+				Start again
 			</Button>
 		</main>
 	);
