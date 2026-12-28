@@ -167,7 +167,7 @@ it("promotes a question blocking work before the Home cutoff and keeps Inbox chr
 	expect(host.textContent).toContain("Overdue · Blocks 2 tasks");
 	await render(<NeedsYouCard limit={10} />);
 	expect(links()[0]).toBe("/work/interactions/5");
-	expect(host.textContent).not.toContain("Overdue");
+	expect(host.textContent).toContain("Overdue · Blocks 2 tasks");
 });
 
 function rowTitles() {

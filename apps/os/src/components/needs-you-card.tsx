@@ -24,7 +24,7 @@ const needsYouHref = workHref({ tab: "needs-you" });
 const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 	{
 		decisions: { label: "Decide", variant: "warning" },
-		approvals: { label: "Approve", variant: "warning" },
+		approvals: { label: "Review request", variant: "warning" },
 		questions: { label: "Answer", variant: "warning" },
 		proposed: { label: "Review", variant: "info" },
 	};
@@ -42,24 +42,21 @@ export function NeedsYouCard({
 		useQuery(workspaceChatApprovalsQueryOptions()),
 	);
 	const chats = chatApprovals.data?.chats ?? [];
-	const now = new Date(useNow(prioritize && list.rows.length > 0, 60_000));
+	const now = new Date(useNow(list.rows.length > 0, 60_000));
 	// The queue is newest first. Stable sorting preserves recency within a rank.
-	const ranked = prioritize
-		? list.rows
-				.map((row) => needsYouPriority(row, now))
-				.sort((a, b) => a.rank - b.rank)
-				.slice(0, limit)
-		: null;
-	const shown = ranked
-		? ranked.map(({ row, reason }) => {
-				const count = row.blockedWorkItems?.length ?? 0;
-				const blocks = count
-					? `Blocks ${formatCount(count)} ${count === 1 ? "task" : "tasks"}`
-					: null;
-				return { ...row, detail: [reason, blocks].filter(Boolean).join(" · ") };
-			})
-		: list.rows.slice(0, limit).map((row) => ({ ...row, detail: null }));
-	const first = ranked?.filter((item) => item.priority).length ?? 0;
+	const ranked = (prioritize ? list.rows : list.rows.slice(0, limit)).map(
+		(row) => needsYouPriority(row, now),
+	);
+	if (prioritize) ranked.sort((a, b) => a.rank - b.rank);
+	const visible = ranked.slice(0, limit);
+	const shown = visible.map(({ row, reason }) => {
+		const count = row.blockedWorkItems?.length ?? 0;
+		const blocks = count
+			? `Blocks ${formatCount(count)} ${count === 1 ? "task" : "tasks"}`
+			: null;
+		return { ...row, detail: [reason, blocks].filter(Boolean).join(" · ") };
+	});
+	const first = prioritize ? visible.filter((item) => item.priority).length : 0;
 	const total = list.total + chats.length;
 	const pending = !list.ready || list.settling || chatApprovals.isPending;
 	const failed = list.failed || list.partial || chatApprovals.isError;
@@ -147,7 +144,7 @@ export function NeedsYouCard({
 												</Text>
 											)}
 										</span>
-										{mixed && (
+										{(mixed || row.type === "approvals") && (
 											<Badge className="shrink-0" variant={variant}>
 												{label}
 											</Badge>
