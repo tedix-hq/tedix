@@ -225,12 +225,14 @@ const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 it("formats as you type and sends the Markdown exactly as typed", async () => {
 	setComposerFormatting(true);
 	// Browsers queue selection changes. happy-dom reports them in the middle
-	// of the editor's own update, which the editor refuses.
+	// of the editor's own update, which the editor refuses. It also calls
+	// dispatchEvent again for each phase; queueing those would never end.
 	const dispatch = document.dispatchEvent.bind(document);
 	const queued = vi
 		.spyOn(document, "dispatchEvent")
 		.mockImplementation((event) => {
-			if (event.type !== "selectionchange") return dispatch(event);
+			if (event.type !== "selectionchange" || event.eventPhase !== 0)
+				return dispatch(event);
 			setTimeout(() => dispatch(event));
 			return true;
 		});
@@ -242,7 +244,7 @@ it("formats as you type and sends the Markdown exactly as typed", async () => {
 		const found = host.querySelector<HTMLElement>(".cm-content");
 		expect(found).not.toBeNull();
 		return found!;
-	});
+	}, 10_000);
 	const view = EditorView.findFromDOM(content)!;
 	const type = (text: string) =>
 		act(async () => view.dispatch(view.state.replaceSelection(text)));
@@ -279,7 +281,8 @@ it("formats as you type and sends the Markdown exactly as typed", async () => {
 			}),
 		],
 	]);
-});
+	// The editor loads on demand, which takes seconds on a cold machine.
+}, 15_000);
 
 it("keeps the live browser mounted across player changes and removes it when the stream ends", () => {
 	const fake = fakeClient("c1");
