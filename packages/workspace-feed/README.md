@@ -64,10 +64,10 @@ The zod schemas live in `@tedix/api-contract/schemas/workspace-feed`.
 
 ## Emitting from a workspace object
 
-```ts
-import { createWorkspaceFeedLedger } from "@tedix/workspace-feed/ledger";
-import { createWorkspaceFeed } from "@tedix/workspace-feed/feed";
+No Worker uses `ledger.ts` or `feed.ts` yet, so the package does not export
+them. Add the two exports when a workspace object starts emitting.
 
+```ts
 // In the Durable Object constructor:
 const ledger = createWorkspaceFeedLedger(ctx.storage.sql, { workspaceId });
 const feed = createWorkspaceFeed({ ledger, queue: env.AUTOMATION_EVENTS });
@@ -121,9 +121,9 @@ Projections (all in `packages/db/src/schema/workspace-feed.ts`):
 
 ## Reconciling
 
-```ts
-import { reconcileWorkspaceFeed } from "@tedix/workspace-feed/reconcile";
+`reconcile.ts` is not exported: no Worker runs it yet.
 
+```ts
 const report = await reconcileWorkspaceFeed(db, orgId, await feed.snapshot());
 report.drift; // [] when the projection matches the object
 report.replayFromSeq; // missing tail, or null when ordinary replay cannot repair it

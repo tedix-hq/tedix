@@ -4,7 +4,7 @@
  * Producer: the core API still writes outputs today, so after each output
  * write it appends to the core-side ledger and sends the event through the
  * automation-events queue, exactly as a workspace object will through
- * `@tedix/workspace-feed/feed`. When the workspace object owns the write
+ * `packages/workspace-feed/src/feed.ts`. When the workspace object owns the write
  * path this producer goes away; the consumer and projections stay.
  *
  * Consumer: `handleWorkspaceChangeMessage` applies one queue message to the
