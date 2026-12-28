@@ -642,3 +642,20 @@ for (const [name, args, requestCount] of [
 		"agent:main:delegation-child-1",
 	);
 }
+
+{
+	const sessionUrl = "https://chatgpt.com/c/example";
+	const call = build({
+		answer: {
+			tool: "run_command",
+			status: "claimed",
+			result: JSON.stringify({ sessionUrl, output: "untrusted log" }),
+		},
+	});
+	const result = (await call.run("read_machine_tool_result", { callId })) as {
+		sessionUrl?: string;
+	};
+	assert.equal(result.sessionUrl, sessionUrl);
+	assert.doesNotMatch(JSON.stringify(result), /untrusted log/);
+	assert.deepEqual(call.requests, []);
+}

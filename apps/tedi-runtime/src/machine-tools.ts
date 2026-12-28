@@ -1,3 +1,4 @@
+import { pendingSession } from "@tedix/api-contract/utils/session-destinations";
 import { needsMachineWriteApproval } from "@tedix/api-contract/schemas/machine-tool-names";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
@@ -132,6 +133,7 @@ export function machineTools(input: {
 						: call.tool === "run_command"
 							? "Use read_machine_command_output while it runs, stop_machine_command to stop it, or read_machine_tool_result for its final result."
 							: "The machine has not answered yet. Read the result later with read_machine_tool_result.",
+				...pendingSession(call),
 				// A pending report is not an empty one: say what is not known yet
 				// instead of letting a reader take it as zero.
 				...(call.tool === "read_runner_state"

@@ -1,3 +1,4 @@
+import { pendingSession } from "@tedix/api-contract/utils/session-destinations";
 import {
 	machineImageData,
 	type MachineToolCall,
@@ -140,6 +141,7 @@ export function showMachineCall(
 						: call.tool === "run_command"
 							? "Use read_command_output while it runs, stop_command to stop it, or env.machine.read({ callId }) for its final result."
 							: "The machine has not answered yet. Read the result later with env.machine.read({ callId }).",
+				...pendingSession(call),
 			}
 		: {
 				callId: call.callId,
