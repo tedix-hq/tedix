@@ -300,7 +300,7 @@ export function operatePage(
 	says: typeof saysRisk,
 	sending: typeof findSending,
 	{ phase, closedFields, allowed, declared }: PageStep,
-): PageAnswer {
+): PageAnswer | Promise<string> {
 	if (location.origin !== origin) return "Outside approved site";
 	const state = globalThis as typeof globalThis & {
 		targets?: Map<string, HTMLElement>;
@@ -325,9 +325,7 @@ export function operatePage(
 	for (const root of roots())
 		for (const node of root.querySelectorAll("input[type=password]"))
 			passwords.add(node);
-	const secret = (
-		node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
-	) => isSecret(node, passwords);
+	const secret = (node: HTMLElement) => isSecret(node, passwords);
 	const isField = (
 		node: Element | null | undefined,
 	): node is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
@@ -369,7 +367,7 @@ export function operatePage(
 	function controls() {
 		const found = Array.from(
 			document.querySelectorAll<HTMLElement>(
-				"button,a[href],input,textarea,select,summary,[draggable=true],[aria-haspopup],[tabindex]:not([tabindex^='-'])" +
+				"button,a[href],input,textarea,select,summary,[contenteditable]:read-write,[draggable=true],[aria-haspopup],[tabindex]:not([tabindex^='-'])" +
 					"button checkbox combobox link menuitem menuitemcheckbox menuitemradio option radio slider switch tab treeitem"
 						.split(" ")
 						.map((role) => `,[role=${role}]`)
@@ -377,7 +375,9 @@ export function operatePage(
 			),
 		).filter(
 			(node) =>
-				visible(node) && !node.matches(":disabled,input[type=password]"),
+				visible(node) &&
+				!node.matches(":disabled,input[type=password],input[type=hidden]") &&
+				(!node.isContentEditable || !secret(node)),
 		);
 		return [
 			...found.filter(onScreen),
@@ -504,7 +504,8 @@ export function operatePage(
 				target,
 				kind: node.matches("input[type=file]")
 					? "file"
-					: node.getAttribute("role") || node.localName,
+					: node.getAttribute("role") ||
+						(node.isContentEditable ? "textbox" : node.localName),
 				label: label(node),
 				...(node.matches("[draggable=true]") ? { draggable: true } : {}),
 				...(node instanceof HTMLSelectElement
@@ -795,19 +796,54 @@ export function operatePage(
 		node.dispatchEvent(new Event("change", { bubbles: true }));
 		return `Selected ${plain(option.label)}`;
 	}
-	if (
-		!(
-			node instanceof HTMLTextAreaElement ||
-			(node instanceof HTMLInputElement &&
-				["email", "text", "url", "search", "tel"].includes(node.type))
-		) ||
-		node.readOnly ||
-		secret(node)
-	)
-		return "Request human control for this field";
+	const field =
+		node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement
+			? node
+			: null;
+	const editable = () =>
+		visible(node) &&
+		!node.closest("[hidden],[inert],[aria-hidden=true]") &&
+		!node.matches(":disabled,[aria-disabled=true],[aria-readonly=true]") &&
+		!secret(node) &&
+		(field
+			? !field.readOnly &&
+				(field instanceof HTMLTextAreaElement ||
+					["email", "text", "url", "search", "tel"].includes(field.type))
+			: !isField(node) &&
+				node.hasAttribute("contenteditable") &&
+				node.isContentEditable &&
+				!node.parentElement?.isContentEditable &&
+				!node.shadowRoot &&
+				!node.querySelector(
+					`input,textarea,select,[contenteditable=false],${FRAMES}`,
+				));
+	if (!editable()) return "Request human control for this field";
 	node.focus({ preventScroll: true });
-	node.value = action.text;
-	node.dispatchEvent(new Event("input", { bubbles: true }));
-	node.dispatchEvent(new Event("change", { bubbles: true }));
-	return "Typed";
+	if (focused() !== node || !editable()) return STALE;
+	if (field) field.select();
+	else {
+		const selection = document.getSelection();
+		if (!selection) return STALE;
+		selection.selectAllChildren(node);
+	}
+	// Keep selection and Chromium's native edit in one task. A later key or
+	// debugger command could land in a different frame if focus moves.
+	if (focused() !== node || !editable()) return STALE;
+	const failed = "Could not verify the draft. Take a fresh snapshot.";
+	if (!document.execCommand("insertText", false, action.text)) return failed;
+	// Let controlled editors reconcile their state before checking the same node.
+	return new Promise<string>((resolve) => {
+		requestAnimationFrame(() =>
+			requestAnimationFrame(() => {
+				const actual = editable()
+					? field
+						? field.value
+						: node.innerText
+					: null;
+				resolve(
+					actual === action.text.replace(/\r\n?/g, "\n") ? "Typed" : failed,
+				);
+			}),
+		);
+	});
 }

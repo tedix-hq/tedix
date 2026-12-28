@@ -83,21 +83,25 @@ type AskRefusal = { refused: string };
  * details. `passwords` holds the password fields seen so far: a page can show
  * one as ordinary text.
  */
-export function isSecretField(
-	node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
-	passwords: WeakSet<Element>,
-) {
-	const text = node instanceof HTMLSelectElement ? null : node;
+export function isSecretField(node: HTMLElement, passwords: WeakSet<Element>) {
+	const text =
+		node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
+			? node
+			: null;
 	const words = [
-		node.name,
+		node.getAttribute("name"),
 		node.id,
-		text?.placeholder,
+		node.getAttribute("placeholder"),
+		node.getAttribute("aria-placeholder"),
 		node.getAttribute("autocomplete"),
 		node.getAttribute("aria-label"),
 		...(node.getAttribute("aria-labelledby") ?? "")
 			.split(/\s+/)
 			.map((id) => id && document.getElementById(id)?.textContent),
-		...Array.from(node.labels ?? [], (label) => label.textContent),
+		...Array.from(
+			(node instanceof HTMLSelectElement ? node : text)?.labels ?? [],
+			(label) => label.textContent,
+		),
 	]
 		.join(" ")
 		.replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -107,7 +111,7 @@ export function isSecretField(
 	const short = length > 0 && length <= 10;
 	return (
 		passwords.has(node) ||
-		node.type === "password" ||
+		text?.type === "password" ||
 		length === 1 ||
 		getComputedStyle(node).getPropertyValue("-webkit-text-security") !==
 			"none" ||
