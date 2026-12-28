@@ -3,6 +3,8 @@ import {
 	organizations,
 	organizationMembers,
 } from "@tedix/db/schema-pg/tables/access";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
+import { principalIdentities } from "@tedix/db/schema-pg/tables/organizations";
 import { workItems } from "@tedix/db/schema-pg/tables/work";
 import {
 	workInteractionResponses,
@@ -17,7 +19,23 @@ const models = vi.hoisted(() => ({
 	qwen: vi.fn(),
 	clef: vi.fn(),
 	learning: vi.fn(),
+	exampleReads: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/learning-interactions", async (importOriginal) => {
+	const original =
+		await importOriginal<
+			typeof import("@tedix/db/queries/learning-interactions")
+		>();
+	return {
+		...original,
+		listLearningInteractions: (
+			...args: Parameters<typeof original.listLearningInteractions>
+		) => {
+			models.exampleReads(args[1]);
+			return original.listLearningInteractions(...args);
+		},
+	};
+});
 vi.mock("../services/decision-learning", () => ({
 	readDecisionLearning: models.learning,
 }));
@@ -38,6 +56,7 @@ import { sweepDeckPipeline } from "./deck-pipeline-sweep";
 beforeEach(() => {
 	models.qwen.mockReset().mockResolvedValue('{"label":"NOISE"}');
 	models.learning.mockReset().mockResolvedValue(undefined);
+	models.exampleReads.mockReset();
 	models.clef.mockReset().mockResolvedValue({
 		ok: true,
 		latencyMs: 5,
@@ -155,6 +174,130 @@ async function respond(db: DbClient, interactionId: string) {
 		respondedAt: "2026-10-21T06:00:00.000Z",
 	});
 }
+
+const SUBJECT = "subject-1";
+const OTHER_USER = "user-2";
+
+/** One member with two recipient IDs and seven labels, beside a second member. */
+async function rankingFixture(ranker: Record<string, unknown> = {}) {
+	const { db, engine } = await fixture({
+		deckCuratorRanker: { enabled: true, ...ranker },
+		deckCurators: [USER, SUBJECT].map((recipientId) => ({
+			tediId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+			gadgetId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+			recipientId,
+			enabled: true,
+			examples: [
+				{
+					id: `supplied-${recipientId}`,
+					cardId: `supplied-card-${recipientId}`,
+					title: `Supplied for ${recipientId}`,
+					summary: "Curator example",
+					label: "NOISE",
+					evidenceRef: "curator:example",
+					decidedAt: "2026-10-10T00:00:00.000Z",
+				},
+			],
+		})),
+	});
+	// Older cards name the person by sign-in subject; new ones may not.
+	await engine.exec(
+		"ALTER TABLE work_interactions DISABLE TRIGGER work_interaction_insert_guard",
+	);
+	await db.insert(principalIdentities).values({
+		id: "identity-1",
+		principalType: "user",
+		principalId: USER,
+		provider: "descope",
+		issuer: "https://issuer.example.com",
+		subject: SUBJECT,
+	});
+	await db.insert(organizationMembers).values({
+		id: "member-2",
+		organizationId: ORG,
+		userId: OTHER_USER,
+		email: "second@example.com",
+		status: "active",
+	});
+	await db.insert(learningInteractionEvents).values(
+		[USER, USER, USER, USER, SUBJECT, SUBJECT, SUBJECT].map((scopeId, n) => ({
+			organizationId: ORG,
+			actorType: "user" as const,
+			actorId: scopeId,
+			clientEventId: `label-${n}`,
+			eventKind: "feedback" as const,
+			scopeKind: "personal" as const,
+			scopeId,
+			surface: "decision_deck",
+			metadata: {
+				decisionChoice: "useful",
+				cardId: `past-${n}`,
+				cardTitle: `Past card ${n}`,
+				cardSummary: `Past summary ${n}`,
+			},
+			occurredAt: `2026-10-1${n}T00:00:00.000Z`,
+		})),
+	);
+	return db;
+}
+
+const readScopes = () =>
+	models.exampleReads.mock.calls.map(([input]) => input.scopeId).sort();
+
+describe("deck ranking examples", () => {
+	it("reads each learning scope once per member and keeps supplied examples apart", async () => {
+		const db = await rankingFixture();
+		await card(db);
+		await card(db, { targetId: SUBJECT });
+		await card(db, { targetId: OTHER_USER });
+		const receipt = await sweepOrganizationDeck(
+			db,
+			ORG,
+			now,
+			{} as CloudflareEnv,
+		);
+		expect(readScopes()).toEqual([SUBJECT, USER, OTHER_USER].sort());
+		for (const [input] of models.exampleReads.mock.calls)
+			expect(input.limit).toBe(300);
+		// The second member has no labels of their own, so nothing is ranked there.
+		expect(receipt).toMatchObject({
+			ranked: 2,
+			rankNotes: { insufficient: 1 },
+		});
+		const prompts = models.qwen.mock.calls.map(([, prompt]) =>
+			(JSON.parse(prompt) as { examples: { title: string }[] }).examples.map(
+				({ title }) => title,
+			),
+		);
+		expect(prompts).toHaveLength(2);
+		for (const titles of prompts)
+			expect(titles.filter((title) => title.startsWith("Past"))).toHaveLength(
+				7,
+			);
+		expect(prompts.map((titles) => titles[7]).sort()).toEqual([
+			`Supplied for ${SUBJECT}`,
+			`Supplied for ${USER}`,
+		]);
+	});
+
+	it.each([
+		["the ranker is off", { enabled: false }, {}],
+		["every card is protected", {}, { metadata: { protected: true } }],
+		["the run has no budget", { perRunReservationMicros: 0 }, {}],
+	])("reads no learning events when %s", async (_name, ranker, overrides) => {
+		const db = await rankingFixture(ranker);
+		await card(db, overrides);
+		await card(db, { targetId: SUBJECT, ...overrides });
+		const receipt = await sweepOrganizationDeck(
+			db,
+			ORG,
+			now,
+			{} as CloudflareEnv,
+		);
+		expect(receipt).toMatchObject({ recipients: 2, ranked: 0 });
+		expect(models.exampleReads).not.toHaveBeenCalled();
+	});
+});
 
 describe("deck pipeline sweep", () => {
 	it("leaves a request someone already responded to open", async () => {

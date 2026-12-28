@@ -30,12 +30,11 @@ import { cardOriginalBody } from "../services/card-revisions";
 import { appendCuration } from "../services/deck-curation";
 import { runDecisionCardCopyModel } from "../services/decision-card-copy-model";
 
-/** Recipient's own usefulness labels first, then curator-supplied examples. */
-export async function deckRankPool(
+/** One member's own usefulness labels, read once per distinct learning scope. */
+export async function listRecipientExamples(
 	db: DbClient,
 	orgId: string,
 	learningScopeIds: readonly string[],
-	supplied: readonly DeckRankExample[],
 ) {
 	const pool: DeckRankExample[] = [];
 	for (const scopeId of new Set(learningScopeIds)) {
@@ -68,13 +67,7 @@ export async function deckRankPool(
 			if (parsed.success) pool.push(parsed.data);
 		}
 	}
-	return [
-		...pool,
-		...supplied.map((example) => ({
-			...example,
-			labelSource: example.labelSource ?? ("supplied" as const),
-		})),
-	];
+	return pool;
 }
 
 /**
@@ -122,7 +115,10 @@ export async function shadowRankDeck(input: {
 	orgId: string;
 	learning: DecisionLearningConfig;
 	cards: readonly SweepCard[];
-	pool: readonly DeckRankExample[];
+	/** The member's own labels; read only when a card can be ranked. */
+	recipientExamples: () => Promise<readonly DeckRankExample[]>;
+	/** Curator examples granted to this recipient. */
+	supplied: readonly DeckRankExample[];
 	now: Date;
 	limit: number;
 	timeZone?: string;
@@ -161,7 +157,6 @@ export async function shadowRankDeck(input: {
 		id: card.id,
 		title: card.subject,
 	}));
-	const deadline = Date.now() + ranker.runTimeoutMs;
 	const candidates: {
 		card: SweepCard;
 		summary: string;
@@ -173,15 +168,26 @@ export async function shadowRankDeck(input: {
 			ranker.perRunReservationMicros / ranker.perCardReservationMicros,
 		),
 	);
-	for (const card of input.cards) {
+	const rankable = input.cards.filter(
+		(card) => !card.protected && !currentDeckCuration(card.metadata)?.shadow,
+	);
+	const pool =
+		maxCards > 0 && rankable.length
+			? [
+					...(await input.recipientExamples()),
+					...input.supplied.map((example) => ({
+						...example,
+						labelSource: example.labelSource ?? ("supplied" as const),
+					})),
+				]
+			: [];
+	const deadline = Date.now() + ranker.runTimeoutMs;
+	for (const card of rankable) {
 		if (candidates.length >= maxCards || Date.now() >= deadline) break;
-		if (card.protected) continue;
-		const current = currentDeckCuration(card.metadata);
-		if (current?.shadow) continue;
 		const summary = (card.prompt || card.subject).slice(0, 2000);
 		const examples = retrieveDeckExamples(
 			{ title: card.subject, summary },
-			input.pool,
+			pool,
 			cohort,
 		);
 		if (examples.length !== 8) {

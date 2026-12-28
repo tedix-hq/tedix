@@ -1,5 +1,6 @@
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import type { DecisionContext } from "@tedix/api-contract/schemas/decision-graph";
+import type { DeckRankExample } from "@tedix/api-contract/schemas/deck-curator";
 import type {
 	DeckPipelineConfig,
 	DeckPipelineMetrics,
@@ -91,6 +92,8 @@ export async function sweepOrganizationDeck(
 	let hidingClasses = config.hidingClasses;
 	let rankBudget = config.secondKey.maxPerRun;
 	for (const { recipientIds } of members) {
+		// Every ID of one member learns from the same labels: read them at most once.
+		let recipientExamples: Promise<DeckRankExample[]> | undefined;
 		for (const recipientId of recipientIds) {
 			const open = await listRecipientCards(db, {
 				orgId,
@@ -278,7 +281,7 @@ export async function sweepOrganizationDeck(
 			}
 			hidingClasses = nextClasses;
 			if (env && rankBudget > 0 && mode === "enforce") {
-				const { deckRankPool, shadowRankDeck } =
+				const { listRecipientExamples, shadowRankDeck } =
 					await import("./deck-shadow-rank");
 				const supplied = learning.deckCurators
 					.filter((grant) => grant.enabled && grant.recipientId === recipientId)
@@ -291,7 +294,13 @@ export async function sweepOrganizationDeck(
 					cards: remaining.filter(
 						(card) => !receipt.removed.some((r) => r.id === card.id),
 					),
-					pool: await deckRankPool(db, orgId, recipientIds, supplied),
+					recipientExamples: () =>
+						(recipientExamples ??= listRecipientExamples(
+							db,
+							orgId,
+							recipientIds,
+						)),
+					supplied,
 					now,
 					limit: rankBudget,
 					timeZone: learning.timezone,
