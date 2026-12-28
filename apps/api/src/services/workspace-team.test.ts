@@ -20,11 +20,20 @@ it("acts within the sender's own role, organization and private workspace", asyn
 	const otherOrg = "22222222-2222-4222-8222-222222222222";
 	const member = (n: number) => `33333333-3333-4333-8333-33333333333${n}`;
 	await seedCoreOrganizations(db, org, otherOrg);
+	const runtimeCalls: string[] = [];
 	const env = {
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: url,
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-	} as CloudflareEnv;
+		ENVIRONMENT: "development",
+		SKILL_RUNTIME: {
+			fetch: async (url: string, init: RequestInit) => {
+				const { runId } = JSON.parse(String(init.body));
+				runtimeCalls.push(`${new URL(url).pathname} ${runId}`);
+				return Response.json({ runId, status: "canceled" });
+			},
+		},
+	} as unknown as CloudflareEnv;
 	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
 		VALUES ('${member(1)}', '${org}', 'canonical-admin', 'admin@example.test', 'admin', 'active'),
@@ -63,6 +72,28 @@ it("acts within the sender's own role, organization and private workspace", asyn
 			}),
 		],
 	);
+	const skill = "66666666-6666-4666-8666-666666666661";
+	await engine.query(
+		`INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, content, files, lifecycle_state, visibility)
+		VALUES ($1, $2, $3, 'Nightly ingest', 'nightly-ingest', $4, $5, 'active', 'org')`,
+		[
+			skill,
+			org,
+			tedi,
+			"---\nname: nightly-ingest\ndescription: Ingest every night.\n---\n# Nightly ingest",
+			JSON.stringify({
+				"scripts/workflow.ts":
+					"export default { async run(event, step) { return { ok: true }; } };",
+			}),
+		],
+	);
+	await engine.exec(`
+		INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, content)
+		VALUES ('other-skill', '${otherOrg}', '${otherTedi}', 'Other', 'other', '# Other');
+		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, skill_revision)
+		VALUES ('run-1', '${org}', '${skill}', '${tedi}', 'run-1', 'development', 'running', 1),
+			('run-other', '${otherOrg}', 'other-skill', '${otherTedi}', 'run-other', 'development', 'running', 1);
+	`);
 	const ask = (userId: string, workspaceId: string, request: Request) =>
 		withCoreStore(env, () =>
 			workspaceTeam(env, {
@@ -146,12 +177,47 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		["admin", "ws-admin", addEmail(tedi, "Finance")],
 		["robin", "ws-robin", addEmail(tedi, "Support")],
 	);
+	const stopRun = (runId: string): Request => ({
+		kind: "change",
+		input: { action: "cancelSkillRun", runId, reason: "Not needed today" },
+	});
+	const setSchedule = (skillTitle = "Nightly ingest"): Request => ({
+		kind: "access",
+		input: {
+			action: "setSkillSchedule",
+			skillId: skill,
+			skillTitle,
+			cron: "0 2 * * *",
+		},
+	});
+	const removeSchedule: Request = {
+		kind: "access",
+		input: {
+			action: "removeSkillSchedule",
+			skillId: skill,
+			skillTitle: "Nightly ingest",
+		},
+	};
+	const schedules = async () =>
+		(await engine.query("SELECT skill_id, cron, enabled FROM skill_schedules"))
+			.rows;
+	refusals.push(
+		["robin", "ws-robin", stopRun("run-1")],
+		["admin", "ws-shared", stopRun("run-1")],
+		["admin", "ws-admin", stopRun("run-other")],
+		["robin", "ws-robin", setSchedule()],
+		["robin", "ws-robin", removeSchedule],
+		// The card named another skill.
+		["admin", "ws-admin", setSchedule("Weekly report")],
+	);
 	for (const [userId, workspaceId, request] of refusals)
 		expect(
 			await ask(userId, workspaceId, request),
 			`${userId} ${workspaceId} ${JSON.stringify(request)}`,
 		).toMatchObject({ status: "refused" });
 	expect(await roles()).toEqual(before);
+	expect(runtimeCalls).toEqual([]);
+	expect(await schedules()).toEqual([]);
 
 	expect(
 		await ask(
@@ -192,4 +258,27 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		status: "ok",
 		result: { threads: [{ id: thread, unread: 1 }] },
 	});
+
+	// Stopping reaches the one run that was named.
+	expect(await ask("admin", "ws-admin", stopRun("run-1"))).toMatchObject({
+		status: "ok",
+		result: { runId: "run-1", stopping: false },
+	});
+	expect(runtimeCalls).toEqual(["/cancel run-1"]);
+
+	// A schedule is stored, someone without the role cannot remove it, an admin can.
+	expect(await ask("admin", "ws-admin", setSchedule())).toMatchObject({
+		status: "ok",
+	});
+	const stored = [{ skill_id: skill, cron: "0 2 * * *", enabled: true }];
+	expect(await schedules()).toEqual(stored);
+	expect(await ask("robin", "ws-robin", removeSchedule)).toMatchObject({
+		status: "refused",
+	});
+	expect(await schedules()).toEqual(stored);
+	expect(await ask("admin", "ws-admin", removeSchedule)).toMatchObject({
+		status: "ok",
+		result: { removed: true },
+	});
+	expect(await schedules()).toEqual([]);
 }, 60_000);
