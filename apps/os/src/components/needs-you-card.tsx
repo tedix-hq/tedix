@@ -71,23 +71,23 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 							{needsYouLabel(total, Boolean(more) || failed || pending)}
 						</Badge>
 					)}
+					{pending && !failed && rows.length > 0 && (
+						<Text
+							as="span"
+							role="caption"
+							tone="secondary"
+							className="truncate max-sm:sr-only"
+							aria-live="polite"
+						>
+							Checking for requests…
+						</Text>
+					)}
 				</div>
 				<Link href={needsYouHref} variant="navigation">
 					Open in Work
 				</Link>
 			</LayerCardSecondary>
 			<LayerCardPrimary className="p-0">
-				{pending && !failed && rows.length > 0 && (
-					<Text
-						as="p"
-						role="caption"
-						tone="secondary"
-						className="px-4 py-2"
-						aria-live="polite"
-					>
-						Checking for requests…
-					</Text>
-				)}
 				{failed && (
 					<LoadError
 						title="Some requests could not be loaded"
@@ -139,9 +139,9 @@ export function NeedsYouCard({ limit }: { limit: number }) {
 					<div
 						aria-busy="true"
 						aria-label="Loading requests"
-						className="px-4 py-3"
+						className="px-4 py-1"
 					>
-						<ListSkeleton rows={2} rowClassName="h-10" />
+						<ListSkeleton rows={Math.min(limit, 5)} rowClassName="h-9" />
 					</div>
 				) : !failed && !more ? (
 					<Empty
