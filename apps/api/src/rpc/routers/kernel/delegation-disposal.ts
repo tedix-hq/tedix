@@ -17,6 +17,7 @@ import {
 } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
+import { handInExpiredAttempt } from "@tedix/db/queries/work-items/expired-attempt-hand-in";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
@@ -432,6 +433,14 @@ export async function disposeDelegationWorkItem(
 				}
 			}
 		}
+		// An expired Attempt can no longer settle, which is where the review is
+		// chosen. Its finished result still gets that review.
+		if (outcome === "succeeded" && attemptLeaseExpired && expiredAttempt)
+			await handInExpiredAttempt(context.db, {
+				attempt: expiredAttempt,
+				summary: body,
+				at: input.createdAt,
+			});
 		if (outcome === "succeeded") {
 			// Settled means done unless settlement handed the Work in for a review.
 			// Then the reviewer completes it. Otherwise result references remain in
@@ -444,6 +453,9 @@ export async function disposeDelegationWorkItem(
 				result.pendingReview = pendingReview;
 			} else if (!homeCreatedDelegationWrapper) {
 				// Reused Work keeps the disposition its own lifecycle gives it.
+			} else if (current?.disposition === "accepted" && attemptLeaseExpired) {
+				// The hand-in above completes Work that needs no review, so this
+				// Work waits for its owner or for a newer run.
 			} else if (current?.disposition === "accepted") {
 				try {
 					await completeWorkItem(context.db, {

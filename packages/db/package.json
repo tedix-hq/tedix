@@ -990,6 +990,7 @@
 		"./queries/work-items/deploy-blocks": "./src/queries/work-items/deploy-blocks.ts",
 		"./queries/work-items/attempt-expiry": "./src/queries/work-items/attempt-expiry.ts",
 		"./queries/work-items/expired-attempt-cost": "./src/queries/work-items/expired-attempt-cost.ts",
+		"./queries/work-items/expired-attempt-hand-in": "./src/queries/work-items/expired-attempt-hand-in.ts",
 		"./queries/work-items/attempt-reads": "./src/queries/work-items/attempt-reads.ts",
 		"./queries/work-items/attempt-repository": "./src/queries/work-items/attempt-repository.ts",
 		"./queries/work-items/attempt-pause": "./src/queries/work-items/attempt-pause.ts",

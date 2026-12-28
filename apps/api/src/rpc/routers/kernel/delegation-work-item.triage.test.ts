@@ -1,4 +1,5 @@
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import type { BaseContext } from "../../orpc";
@@ -181,71 +182,86 @@ describe("Home delegation and the project a request points at", () => {
 		]);
 	});
 
-	it("shows the tedi's answer at once while its high-risk Work waits for a Check", async () => {
-		const settledAt = "2026-11-16T08:02:00.000Z";
-		await f.engine.exec(`
+	it.each([
+		{ risk: "high", lease: "live" },
+		{ risk: "high", lease: "expired" },
+		{ risk: "medium", lease: "expired" },
+	])(
+		"shows the tedi's answer at once and reviews $risk-risk Work whose lease is $lease by its risk",
+		async ({ risk, lease }) => {
+			const expired = lease === "expired";
+			const settledAt = expired
+				? "2026-11-16T10:00:00.000Z"
+				: "2026-11-16T08:02:00.000Z";
+			await f.engine.exec(`
 			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status,kind)
 			VALUES('member','${ORG_ID}','fictional-requester','fictional-sub','requester@example.test','member','active','human');
 		`);
-		const workItemId = await f.delegate(
-			"child-run-1",
-			"Draft the fictional invoice",
-			{ type: "user", id: "fictional-requester" },
-		);
-		await f.engine.query(
-			`INSERT INTO kernel_runtime_runs(id,organization_id,conversation_id,status,delegated_tedi_id,child_run_id,metadata,started_at,created_at,updated_at)
+			const workItemId = await f.delegate(
+				"child-run-1",
+				risk === "high" ? "Draft the fictional invoice" : undefined,
+				{ type: "user", id: "fictional-requester" },
+			);
+			if (expired)
+				expect(
+					await sweepElapsedWorkAttempts(f.context.db, { now: settledAt }),
+				).toMatchObject({ expired: 1 });
+			await f.engine.query(
+				`INSERT INTO kernel_runtime_runs(id,organization_id,conversation_id,status,delegated_tedi_id,child_run_id,metadata,started_at,created_at,updated_at)
 			VALUES('home-run',$1,'home:os:conv','running','tedi-cfo','child-run-1',$2,$3,$3,$3)`,
-			[ORG_ID, JSON.stringify({ workItemId }), NOW],
-		);
-		await f.engine.query(
-			`INSERT INTO tedi_runtime_events(id,tedi_id,run_id,organization_id,conversation_id,kind,runtime_backend,payload,created_at)
+				[ORG_ID, JSON.stringify({ workItemId }), NOW],
+			);
+			await f.engine.query(
+				`INSERT INTO tedi_runtime_events(id,tedi_id,run_id,organization_id,conversation_id,kind,runtime_backend,payload,created_at)
 			VALUES('child-answer','tedi-cfo','child-run-1',$1,'home:os:conv','message.completed','custom',$2,$3)`,
-			[
-				ORG_ID,
-				JSON.stringify({
-					role: "assistant",
-					content: "The fictional invoice totals 40 euros.",
-				}),
-				settledAt,
-			],
-		);
-		const row = await getKernelRuntimeRun(f.context.db, {
-			id: "home-run",
-			organizationId: ORG_ID,
-		});
-		await reconcileHomeRunRowsFromChildStatus(f.context, {
-			rows: [row!],
-			childRunStatuses: new Map([
 				[
-					childRunStatusKey("tedi-cfo", "child-run-1"),
-					{
-						childRunStatus: "completed",
-						childRunLatestEventAt: settledAt,
-						childRunTerminalAt: settledAt,
-					},
+					ORG_ID,
+					JSON.stringify({
+						role: "assistant",
+						content: "The fictional invoice totals 40 euros.",
+					}),
+					settledAt,
 				],
-			]),
-		});
+			);
+			const row = await getKernelRuntimeRun(f.context.db, {
+				id: "home-run",
+				organizationId: ORG_ID,
+			});
+			await reconcileHomeRunRowsFromChildStatus(f.context, {
+				rows: [row!],
+				childRunStatuses: new Map([
+					[
+						childRunStatusKey("tedi-cfo", "child-run-1"),
+						{
+							childRunStatus: "completed",
+							childRunLatestEventAt: settledAt,
+							childRunTerminalAt: settledAt,
+						},
+					],
+				]),
+			});
 
-		const replies = await f.engine.query(
-			"SELECT payload->>'content' AS content, payload->'metadata'->'pendingWorkReview' AS review FROM kernel_runtime_events WHERE run_id='home-run' AND kind='message.completed'",
-		);
-		expect(replies.rows).toEqual([
-			{
-				content: "The fictional invoice totals 40 euros.",
-				review: { kind: "check", workItemId },
-			},
-		]);
-		const work = await f.engine.query(
-			"SELECT w.disposition, w.handed_in_at IS NOT NULL AS handed_in, c.disposition AS check_disposition FROM work_items w JOIN work_items c ON c.id=w.review_work_item_id WHERE w.id=$1",
-			[workItemId],
-		);
-		expect(work.rows).toEqual([
-			{
-				disposition: "accepted",
-				handed_in: true,
-				check_disposition: "accepted",
-			},
-		]);
-	});
+			const replies = await f.engine.query(
+				"SELECT payload->>'content' AS content, payload->'metadata'->'pendingWorkReview' AS review FROM kernel_runtime_events WHERE run_id='home-run' AND kind='message.completed'",
+			);
+			expect(replies.rows).toEqual([
+				{
+					content: "The fictional invoice totals 40 euros.",
+					review: risk === "high" ? { kind: "check", workItemId } : null,
+				},
+			]);
+			const work = await f.engine.query(
+				"SELECT w.risk_level, w.disposition, w.handed_in_at IS NOT NULL AS handed_in, c.disposition AS check_disposition FROM work_items w LEFT JOIN work_items c ON c.id=w.review_work_item_id WHERE w.id=$1",
+				[workItemId],
+			);
+			expect(work.rows).toEqual([
+				{
+					risk_level: risk,
+					disposition: risk === "high" ? "accepted" : "completed",
+					handed_in: true,
+					check_disposition: risk === "high" ? "accepted" : null,
+				},
+			]);
+		},
+	);
 });

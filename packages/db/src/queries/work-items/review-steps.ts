@@ -430,7 +430,12 @@ export async function latestReviewDelivery(
 			and(
 				eq(attempts.id, sql`deliveries.attempt_id`),
 				eq(attempts.orgId, parent.orgId),
-				inArray(attempts.outcome, ["succeeded", "landed_unverified"]),
+				// A result handed in after its lease expired keeps that outcome.
+				inArray(attempts.outcome, [
+					"succeeded",
+					"landed_unverified",
+					"expired",
+				]),
 			),
 		)
 		.orderBy(desc(attempts.finishedAt), desc(attempts.id))

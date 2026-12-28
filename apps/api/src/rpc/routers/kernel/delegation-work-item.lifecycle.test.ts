@@ -564,22 +564,6 @@ describe("Home delegation evidence lifecycle", () => {
 		},
 	);
 
-	it("completes a Home wrapper whose attempt lease expired before the child finished", async () => {
-		withAttempts(expiredAttempt);
-		await expect(disposeSucceeded()).resolves.toMatchObject({
-			outcome: "succeeded",
-			workItemDisposition: "completed",
-		});
-		expect(mocks.settleWorkItemAttempt).not.toHaveBeenCalled();
-		expect(mocks.completeWorkItem).toHaveBeenCalledOnce();
-		expect(mocks.addWorkItemCommentIfAbsent).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				metadata: expect.objectContaining({ attemptLeaseExpired: true }),
-			}),
-		);
-	});
-
 	it("records a failed child against an expired attempt without re-settling it", async () => {
 		withAttempts(expiredAttempt);
 		await expect(
