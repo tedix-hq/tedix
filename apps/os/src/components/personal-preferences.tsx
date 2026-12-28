@@ -35,7 +35,9 @@ export function PersonalPreferences({
 }) {
 	const identity = useOsIdentity();
 	const queryClient = useQueryClient();
-	const [draft, setDraft] = useState<OsUserPreferences | null>(null);
+	const [draft, setDraft] = useState<OsUserPreferences | null>(
+		() => query.data?.preferences ?? null,
+	);
 	// Each change saves at once. Writes run one at a time so every write names
 	// the revision the previous one produced; a change made while a write is in
 	// flight waits for it and replaces any earlier waiting change.
@@ -160,7 +162,11 @@ export function PersonalPreferences({
 			</SettingsSection>
 
 			{query.isPending && (
-				<ListSkeleton label="Loading preferences" rowClassName="h-16" />
+				<ListSkeleton
+					label="Loading preferences"
+					rows={10}
+					rowClassName="h-16"
+				/>
 			)}
 			{draft && (
 				<>

@@ -23,6 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { PageLane } from "@/components/kumo/page";
 import {
 	Sidebar,
@@ -85,18 +86,20 @@ function settingsItem(
 }
 
 function settingsGroups({
+	pending,
 	isAdmin,
 	canManageBilling,
 	canReadBilling,
 	isDesktop,
 }: {
+	pending: boolean;
 	isAdmin: boolean;
 	canManageBilling: boolean;
 	canReadBilling: boolean;
 	isDesktop: boolean;
 }): SettingsGroup[] {
 	const admin = (...items: SettingsItem[]) => (isAdmin ? items : []);
-	return [
+	const personal: SettingsGroup[] = [
 		{
 			label: isDesktop ? "Account" : "Personal",
 			items: [
@@ -114,6 +117,11 @@ function settingsGroups({
 					]
 				: [],
 		},
+	];
+	// Permission checks insert links throughout the remaining groups.
+	if (pending) return personal;
+	return [
+		...personal,
 		{
 			label: "Organization",
 			items: [
@@ -180,6 +188,7 @@ export function OsSettingsFrame({
 		context.data?.authority.permissions.includes("billing:read") ?? false;
 	if (!isOsSettingsPath(pathname)) return children;
 	const groups = settingsGroups({
+		pending: context.isPending,
 		isAdmin,
 		canManageBilling,
 		canReadBilling,
@@ -201,6 +210,7 @@ export function OsSettingsFrame({
 			<SettingsNavigation
 				activePath={active?.path}
 				groups={groups}
+				pending={context.isPending}
 				pathname={pathname}
 			/>
 			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -217,10 +227,12 @@ export function OsSettingsFrame({
 }
 
 function SettingsNavigation({
+	pending,
 	activePath,
 	groups,
 	pathname,
 }: {
+	pending: boolean;
 	activePath: string | undefined;
 	groups: SettingsGroup[];
 	pathname: string;
@@ -282,6 +294,13 @@ function SettingsNavigation({
 								</SidebarMenu>
 							</SidebarGroup>
 						) : null,
+					)}
+					{pending && (
+						<ListSkeleton
+							label="Loading organization settings"
+							rows={6}
+							rowClassName="h-7"
+						/>
 					)}
 				</nav>
 			</SidebarContent>
