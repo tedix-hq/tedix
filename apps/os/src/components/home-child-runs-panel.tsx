@@ -16,6 +16,7 @@ const STATUS_LABEL: Record<HomeChildRunTreeNode["status"], string> = {
 	completed: "Done",
 	failed: "Failed",
 	canceled: "Stopped",
+	unknown: "Status unavailable",
 };
 
 const STATUS_VARIANT: Record<HomeChildRunTreeNode["status"], BadgeVariant> = {
@@ -27,6 +28,7 @@ const STATUS_VARIANT: Record<HomeChildRunTreeNode["status"], BadgeVariant> = {
 	completed: "success",
 	failed: "error",
 	canceled: "secondary",
+	unknown: "secondary",
 };
 
 /** The delegated runs to list: every branch handed to a tedi, in tree order. */

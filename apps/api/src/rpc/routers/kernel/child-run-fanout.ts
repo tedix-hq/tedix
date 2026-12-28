@@ -8,6 +8,7 @@ import {
 } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { type FanoutSlotRecord, readFanoutSlots } from "@tedix/provisioning";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { getProvisioningConfig } from "../tedis/helpers";
@@ -42,22 +43,57 @@ async function readFanoutSlotsForNode(
 	}
 }
 
+type TerminalChildStatus = "partial" | "completed" | "failed" | "canceled";
+
+const TERMINAL_KINDS = ["run.completed", "run.failed", "run.canceled"] as const;
+
+/** Most finished helpers listed after their live slot is gone. */
+const FINISHED_HELPER_LIMIT = 50;
+
 /**
- * Query tediRuntimeEvents for terminal fan-out child runs belonging to a
- * given tedi. Fan-out runIds follow the pattern `${tediId}:fanout:%`. Groups
- * by runId to derive per-child status. Fail-soft → empty map.
+ * Helpers of a tedi that finished since the delegation started. A finished
+ * helper loses its live slot, so only its final event still names it.
+ * Fail-soft → [].
  */
-async function readTerminalFanoutRuns(
+async function readFinishedFanoutRunIds(
 	context: BaseContext,
 	tediId: string,
-): Promise<Map<string, "partial" | "completed" | "failed" | "canceled">> {
+	since: string | undefined,
+): Promise<string[]> {
 	try {
 		const rows = await listTediRuntimeEvents(context.db, {
 			organizationId: requireOrgId(context),
 			tediId,
 			runIdPrefix: `${tediId}:fanout:`,
+			kinds: TERMINAL_KINDS,
+			since,
 			order: "desc",
-			limit: 200,
+			limit: FINISHED_HELPER_LIMIT,
+		});
+		return rows.flatMap((row) => (row.runId ? [row.runId] : []));
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Final status per finished helper, read by run id. The reads have no row
+ * limit: a shared limit would let one busy helper hide another's final event.
+ * Null means the read failed, so no helper's state is known.
+ */
+async function readTerminalFanoutStatuses(
+	context: BaseContext,
+	tediId: string,
+	runIds: string[],
+	since: string | undefined,
+): Promise<Map<string, TerminalChildStatus> | null> {
+	try {
+		const scope = { organizationId: requireOrgId(context), tediId, since };
+		const rows = await listTediRuntimeEvents(context.db, {
+			...scope,
+			runIds,
+			kinds: [...TERMINAL_KINDS, "message.completed", "artifact.created"],
+			order: "desc",
 		});
 		const byRunId = new Map<string, TediRuntimeEventRow[]>();
 		for (const row of rows) {
@@ -66,38 +102,64 @@ async function readTerminalFanoutRuns(
 			existing.push(row);
 			byRunId.set(row.runId, existing);
 		}
-		const result = new Map<
-			string,
-			"partial" | "completed" | "failed" | "canceled"
-		>();
+		// A completed run with no message or artifact counts as done only when a
+		// tool result or streamed text shows an answer.
+		const bareRunIds = [...byRunId]
+			.filter(
+				([, runRows]) =>
+					runRows.some((row) => row.kind === "run.completed") &&
+					!runRows.some(
+						(row) =>
+							row.kind === "message.completed" ||
+							row.kind === "artifact.created",
+					),
+			)
+			.map(([runId]) => runId);
+		const answerRows = await listTediRuntimeEvents(context.db, {
+			...scope,
+			runIds: bareRunIds,
+			kinds: ["tool.completed", "message.delta"],
+			order: "desc",
+		});
+		for (const row of answerRows) {
+			if (row.runId) byRunId.get(row.runId)?.push(row);
+		}
+		const result = new Map<string, TerminalChildStatus>();
 		for (const [runId, runRows] of byRunId) {
-			const summary = summarizeChildRuntimeEvents(runRows);
-			const childStatus = childRunStatusFromSummary(summary);
+			const status = childRunStatusFromSummary(
+				summarizeChildRuntimeEvents(runRows),
+			);
 			if (
-				childStatus === "partial" ||
-				childStatus === "completed" ||
-				childStatus === "failed" ||
-				childStatus === "canceled"
+				status === "partial" ||
+				status === "completed" ||
+				status === "failed" ||
+				status === "canceled"
 			) {
-				result.set(runId, childStatus);
+				result.set(runId, status);
 			}
 		}
 		return result;
-	} catch {
-		return new Map();
+	} catch (error) {
+		console.warn("[kernelRuntime] fan-out helper status read failed", {
+			exception: safeExceptionTopology(error),
+			tediId,
+		});
+		return null;
 	}
 }
 
 /**
  * Build `HomeChildRunTreeNode` children for a delegation node by merging live
  * fan-out slots (from the DO) with terminal statuses (from tediRuntimeEvents).
+ * Null statuses mean that read failed: a slot always says "queued", so its
+ * helper is then shown as unknown.
  */
 export function buildFanoutChildNodes(input: {
 	homeRunId: string;
 	conversationId: string;
 	delegatedTediId: string;
 	liveSlots: FanoutSlotRecord[];
-	terminalByRunId: Map<string, "partial" | "completed" | "failed" | "canceled">;
+	terminalByRunId: Map<string, TerminalChildStatus> | null;
 }): HomeChildRunTreeNode[] {
 	const seen = new Set<string>();
 	const children: HomeChildRunTreeNode[] = [];
@@ -106,13 +168,9 @@ export function buildFanoutChildNodes(input: {
 		if (!slot.childRunId || seen.has(slot.childRunId)) continue;
 		seen.add(slot.childRunId);
 		// If D1 says terminal, trust that over the slot's "queued" status.
-		const terminalStatus = input.terminalByRunId.get(slot.childRunId);
-		const status: HomeChildRunTreeNode["status"] = terminalStatus ?? "queued";
-		const active =
-			status !== "partial" &&
-			status !== "completed" &&
-			status !== "failed" &&
-			status !== "canceled";
+		const status: HomeChildRunTreeNode["status"] = input.terminalByRunId
+			? (input.terminalByRunId.get(slot.childRunId) ?? "queued")
+			: "unknown";
 		children.push({
 			id: `fanout:${input.delegatedTediId}:${slot.childRunId}`,
 			homeRunId: input.homeRunId,
@@ -122,7 +180,7 @@ export function buildFanoutChildNodes(input: {
 			parentRunId: null,
 			label: slot.ownerLabel || slot.objective || slot.childRunId,
 			status,
-			active,
+			active: status === "queued",
 			depth: 1,
 			updatedAt: slot.dispatchedAt,
 			children: [],
@@ -131,7 +189,7 @@ export function buildFanoutChildNodes(input: {
 	}
 
 	// Add terminal children not in the live-slot list.
-	for (const [runId, terminalStatus] of input.terminalByRunId) {
+	for (const [runId, terminalStatus] of input.terminalByRunId ?? []) {
 		if (seen.has(runId)) continue;
 		seen.add(runId);
 		children.push({
@@ -182,7 +240,9 @@ export async function augmentTreeWithFanoutChildren(
 
 	// Build a slug lookup from the raw rows (metadata.delegatedTediSlug).
 	const slugByChildRunId = new Map<string, string>();
+	const startedAtByHomeRunId = new Map<string, string>();
 	for (const row of rows) {
+		startedAtByHomeRunId.set(row.id, row.createdAt);
 		if (!row.childRunId) continue;
 		const slug =
 			typeof (row.metadata as Record<string, unknown> | null)
@@ -200,14 +260,21 @@ export async function augmentTreeWithFanoutChildren(
 			}
 			try {
 				const slug = slugByChildRunId.get(node.childRunId) ?? null;
-				const [liveSlots, terminalByRunId] = await Promise.all([
+				const since = startedAtByHomeRunId.get(node.homeRunId);
+				const [liveSlots, finishedRunIds] = await Promise.all([
 					readFanoutSlotsForNode(context, {
 						delegatedTediId: node.delegatedTediId,
 						childRunId: node.childRunId,
 						metadata: slug ? { delegatedTediSlug: slug } : null,
 					}),
-					readTerminalFanoutRuns(context, node.delegatedTediId),
+					readFinishedFanoutRunIds(context, node.delegatedTediId, since),
 				]);
+				const terminalByRunId = await readTerminalFanoutStatuses(
+					context,
+					node.delegatedTediId,
+					[...liveSlots.map((slot) => slot.childRunId), ...finishedRunIds],
+					since,
+				);
 				const children = buildFanoutChildNodes({
 					homeRunId: node.homeRunId,
 					conversationId: node.conversationId,

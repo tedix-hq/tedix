@@ -81,7 +81,8 @@ export type HomeChildRunTreeNode = {
 	childRunId: string | null;
 	parentRunId: string | null;
 	label: string;
-	status: HomeChildRunStatus;
+	/** `unknown` when the run's events could not be read. */
+	status: HomeChildRunStatus | "unknown";
 	active: boolean;
 	depth: number;
 	updatedAt: string | null;
@@ -100,7 +101,7 @@ export const HomeChildRunTreeNodeSchema: z.ZodType<HomeChildRunTreeNode> =
 			childRunId: z.string().nullable(),
 			parentRunId: z.string().nullable(),
 			label: z.string(),
-			status: HomeChildRunStatusSchema,
+			status: z.enum([...HomeChildRunStatusSchema.options, "unknown"]),
 			active: z.boolean(),
 			depth: z.number().int().nonnegative(),
 			updatedAt: z.string().nullable(),

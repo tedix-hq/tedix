@@ -295,6 +295,98 @@ describe("buildFanoutChildNodes", () => {
 			active: false,
 		});
 	});
+
+	it("keeps a finished helper finished behind a busy one, and never queued when the read fails", async () => {
+		const TEDI_ID = "tedi-cto";
+		const finishedRun = `${TEDI_ID}:fanout:finished`;
+		const clearedRun = `${TEDI_ID}:fanout:cleared`;
+		const busyRun = `${TEDI_ID}:fanout:busy`;
+		const db = await createKernelRuntimeDb();
+		await db.seed(kernelRuntimeRuns, [
+			normalizeKernelRuntimeRunInsert({
+				id: "home-fanout",
+				organizationId: ORG_ID,
+				conversationId: "home:fanout",
+				status: "running",
+				delegatedTediId: TEDI_ID,
+				childRunId: "tedi-cto:mcp:home-fanout",
+				metadata: { delegatedTediSlug: "cto", childRunStatus: "running" },
+				createdAt: "2026-07-18T10:00:00.000Z",
+			}),
+		]);
+		await db.seed(tediRuntimeEvents, [
+			...[finishedRun, clearedRun].flatMap((runId) => [
+				childRuntimeEvent({
+					createdAt: "2026-07-18T10:01:00.000Z",
+					id: `${runId}:message`,
+					kind: "message.completed",
+					payload: { role: "assistant", content: "Task done." },
+					runId,
+					tediId: TEDI_ID,
+				}),
+				childRuntimeEvent({
+					createdAt: "2026-07-18T10:01:01.000Z",
+					id: `${runId}:completed`,
+					kind: "run.completed",
+					runId,
+					tediId: TEDI_ID,
+				}),
+			]),
+			...Array.from({ length: 201 }, (_, index) =>
+				childRuntimeEvent({
+					createdAt: new Date(
+						Date.UTC(2026, 6, 18, 10, 2, index),
+					).toISOString(),
+					id: `${busyRun}:${index}`,
+					kind: "tool.completed",
+					runId: busyRun,
+					tediId: TEDI_ID,
+				}),
+			),
+		]);
+		const slots = [finishedRun, busyRun].map((childRunId) => ({
+			id: `tedi-cto:mcp:home-fanout:fanout:${childRunId}`,
+			childRunId,
+			ownerTediId: TEDI_ID,
+			ownerSlug: "cto",
+			ownerLabel: childRunId,
+			objective: "Do the task",
+			status: "queued",
+			dispatchedAt: "2026-07-18T10:00:30.000Z",
+		}));
+		const client = createKernelRuntimeClient(
+			createContext(db, {
+				env: {
+					TEDI_SERVICE: {
+						fetch: async () => Response.json({ ok: true, slots }),
+					},
+				},
+			}),
+		);
+		const readHelpers = async () => {
+			const { tree } = await client.readChildRunTree({
+				conversationId: "home:fanout",
+			});
+			return Object.fromEntries(
+				tree.nodes[0]?.children.map((child) => [
+					child.childRunId,
+					[child.status, child.active],
+				]) ?? [],
+			);
+		};
+
+		expect(await readHelpers()).toEqual({
+			[finishedRun]: ["completed", false],
+			[clearedRun]: ["completed", false],
+			[busyRun]: ["queued", true],
+		});
+
+		db.controls.childRuntimeSelectError = new Error("read failed");
+		expect(await readHelpers()).toEqual({
+			[finishedRun]: ["unknown", false],
+			[busyRun]: ["unknown", false],
+		});
+	});
 });
 
 describe("readRunSet", () => {
