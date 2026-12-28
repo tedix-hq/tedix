@@ -28,6 +28,7 @@ import type {
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AccountService } from "./accounts";
 import type { ChatDestinationService } from "./chat";
+import type { WorkspaceManagementService } from "./workspace-management";
 import type { CreatedApp } from "./data-port";
 import type { MachineService } from "./machine";
 import type { PersonService } from "./person";
@@ -97,6 +98,10 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 
 	protected chatDestinationService(): ChatDestinationService {
 		return this.env.API_SERVICE as unknown as ChatDestinationService;
+	}
+
+	protected workspaceManagementService(): WorkspaceManagementService {
+		return this.env.API_SERVICE as unknown as WorkspaceManagementService;
 	}
 
 	protected workspaceFileAction(

@@ -37,6 +37,7 @@ import type {
 import type { AccountService } from "./accounts";
 import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { ChatDestinationService } from "./chat";
+import type { WorkspaceManagementService } from "./workspace-management";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { MachineService } from "./machine";
 import type { ModelPort } from "./model";
@@ -163,6 +164,7 @@ export interface WorkspaceDoHost {
 	settingsService(): SettingsService;
 	teamService(): TeamService;
 	chatDestinationService(): ChatDestinationService;
+	workspaceManagementService(): WorkspaceManagementService;
 	workspaceFileAction(
 		input: WorkspaceFileRequest,
 	): Promise<WorkspaceFileActionResult>;

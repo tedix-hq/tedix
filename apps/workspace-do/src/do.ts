@@ -87,6 +87,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			settingsService: this.settingsService.bind(this),
 			teamService: this.teamService.bind(this),
 			chatDestinationService: this.chatDestinationService.bind(this),
+			workspaceManagementService: this.workspaceManagementService.bind(this),
 			workspaceFileAction: this.workspaceFileAction.bind(this),
 			workspaceWorkAction: this.workspaceWorkAction.bind(this),
 			workspaceChatAction: this.workspaceChatAction.bind(this),

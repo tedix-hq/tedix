@@ -163,6 +163,12 @@ function alwaysAsks(call: {
 		)
 			return true;
 	}
+	// A workspace every member can open is shared the moment it exists.
+	if (
+		call.resource === "os_workspace" &&
+		(first as { visibility?: unknown } | null | undefined)?.visibility === "org"
+	)
+		return true;
 	return Boolean(
 		call.organizationId &&
 		namesOtherOrganization(call.args, call.organizationId),

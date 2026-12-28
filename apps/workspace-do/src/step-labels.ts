@@ -290,6 +290,18 @@ export function stepLabel(
 			requestLink: "Proposing workspace connections",
 			requestConnection: "Asking for a connected account",
 		},
+		workspaces: {
+			list: "Looking up workspaces",
+			get: "Reading a workspace's details",
+			create: "Creating a workspace",
+			update: "Renaming or describing a workspace",
+			setFavorite: "Changing a workspace favorite",
+			archive: "Archiving a workspace",
+			restore: "Restoring a workspace",
+			listProjects: "Checking a workspace's linked projects",
+			linkProject: "Linking a project to a workspace",
+			unlinkProject: "Removing a project from a workspace",
+		},
 		accounts: {
 			list: "Checking connected accounts",
 			describe: "Checking available account actions",
@@ -462,6 +474,8 @@ export function stepLabel(
 			].includes(method)) ||
 		(binding === "connections" && isConnectionChange(method)) ||
 		(isWorkspaceFileAction(binding, method) && method !== "export") ||
+		(binding === "workspaces" &&
+			!["list", "get", "listProjects"].includes(method)) ||
 		(binding === "outputs" &&
 			(method === "saveImage" || method === "generateImage")) ||
 		(binding === "apps" &&

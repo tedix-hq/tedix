@@ -7,6 +7,7 @@ export const BINDING_NAMES = [
 	"blueprints",
 	"sites",
 	"resources",
+	"workspaces",
 	"accounts",
 	"connections",
 	"work",

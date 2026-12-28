@@ -15,6 +15,8 @@ import type {
 import type { DocumentTransferPackage } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
+import type { WorkspaceManagementRequest } from "@tedix/api-contract/schemas/workspace-management";
+import type { WorkspaceManagementService } from "../src/workspace-management";
 /**
  * Test worker: the real WorkspaceDO with a scripted model instead of the AI
  * Gateway, plus a stand-in for the tedi object a guest turn asks for.
@@ -581,6 +583,34 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 					status: "refused",
 					message: "No access to change apps (apps:update)",
 				};
+	}
+
+	#managementCalls: WorkspaceManagementRequest[] = [];
+
+	readManagementCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#managementCalls;
+	}
+
+	protected override workspaceManagementService(): WorkspaceManagementService {
+		return {
+			manageWorkspace: async (input) => {
+				this.#managementCalls.push(input);
+				return {
+					status: "ok",
+					value: {
+						workspace: {
+							id: "00000000-0000-4000-8000-00000000000a",
+							name: "Launch plan",
+							description: null,
+							visibility: "private",
+							status: "active",
+							current: false,
+						},
+					},
+				};
+			},
+		};
 	}
 
 	readUsageCalls(scope: WorkspaceScope) {

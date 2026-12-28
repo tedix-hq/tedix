@@ -22,6 +22,7 @@ import { chatActionGate } from "./chat-actions";
 import type { WorkspaceScope } from "./env";
 import { isWorkspaceFileAction } from "./file-actions";
 import { stepFailure } from "./turn-failure";
+import { workspaceCardTarget } from "./workspace-management";
 import {
 	appCardReadTitles,
 	draftWaits,
@@ -264,7 +265,7 @@ export async function handleBindingFailure(
 						.dataPort(scope, turn.actor.kind)
 						.getOutput(outputId)
 						.catch(() => null)
-				: null);
+				: await workspaceCardTarget(host, scope, turn, binding, args));
 		const mayRead =
 			binding === "apps" &&
 			request &&

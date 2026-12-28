@@ -8,6 +8,7 @@ import { chatActionGate } from "./chat-actions";
 import { boundedEventInput } from "./event-ledger";
 import { prioritiesInput } from "./person-priorities";
 import { settingsInput } from "./person-settings";
+import { parseWorkspaceManagement } from "./workspace-management";
 
 export function isBindingName(binding: string): binding is BindingName {
 	return (BINDING_NAMES as readonly string[]).includes(binding);
@@ -34,6 +35,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"waitingChanges",
 	],
 	resources: ["list", "listDriveFiles", "readDriveFile", "available"],
+	workspaces: ["list", "get", "listProjects"],
 	accounts: ["list", "describe"],
 	connections: [
 		"accounts",
@@ -140,6 +142,16 @@ export function prepareBindingArguments(
 			return { ok: false, error: callFailureText(error) };
 		}
 	}
+	if (binding === "workspaces")
+		try {
+			const { method: _method, ...input } = parseWorkspaceManagement(
+				method,
+				args[0],
+			);
+			return { ok: true, args: [input] };
+		} catch (error) {
+			return { ok: false, error: callFailureText(error) };
+		}
 	if (binding === "person" && method === "savePriorities") {
 		const input = prioritiesInput(args[0]);
 		return "error" in input

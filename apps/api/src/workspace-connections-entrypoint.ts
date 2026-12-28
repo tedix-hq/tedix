@@ -446,6 +446,19 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** List, create or change the sender's workspaces as that person. */
+	async manageWorkspace(
+		input: import("@tedix/api-contract/schemas/workspace-management").WorkspaceManagementRequest,
+	): Promise<
+		import("@tedix/api-contract/schemas/workspace-management").WorkspaceManagementResult
+	> {
+		return this.withStore(async () => {
+			const { manageWorkspace } =
+				await import("./services/workspace-management");
+			return manageWorkspace(this.env, input);
+		});
+	}
+
 	/** Read personal memory only in a workspace nobody but the sender can open. */
 	async readPersonMemory(
 		input: import("@tedix/api-contract/schemas/workspace-person-memory").WorkspacePersonMemoryInput,

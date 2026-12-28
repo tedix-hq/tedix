@@ -56,6 +56,11 @@ import type { personSettings } from "./person-settings";
 import type { workspaceTedi } from "./tedi";
 import type { workspaceChat } from "./chat";
 import type { chatSchedules } from "./chat-schedules";
+import {
+	buildWorkspaceManagementBinding,
+	type WorkspaceManagementService,
+} from "./workspace-management";
+import type { WorkspaceManagementAction } from "@tedix/api-contract/schemas/workspace-management";
 import type { WorkspaceDataPort, WorkspaceRunPort } from "./data-port";
 import { buildAppsBinding } from "./bindings/apps";
 import { buildConnectionsBinding } from "./bindings/connections";
@@ -130,6 +135,10 @@ export interface BindingDeps {
 	showToolImages?: (images: ToolImage[]) => void;
 	/** The workspace organization's gateway app, which serves its views. */
 	viewAppSlug?: () => Promise<string>;
+	/** Direct messages only: the sender's workspaces, changed as that person. */
+	manageWorkspace?: (
+		action: WorkspaceManagementAction,
+	) => ReturnType<WorkspaceManagementService["manageWorkspace"]>;
 	/** Web page reads for the running conversation; absent outside a chat turn. */
 	web?: WebPort;
 	/** Shows a "Connect" card in the running turn's answer; absent outside a chat turn. */
@@ -270,6 +279,7 @@ export function buildWorkspaceBindings(
 		blueprints: buildChatActions(deps, "blueprints", "blueprint"),
 		sites: buildChatActions(deps, "sites", "site"),
 		resources: buildResourcesBinding(deps),
+		workspaces: buildWorkspaceManagementBinding(deps, common),
 		accounts: buildAccountsBinding(deps),
 		connections: buildConnectionsBinding(deps),
 		...buildWorkAndRunsBindings(deps),

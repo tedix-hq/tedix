@@ -55,6 +55,7 @@ export function workspaceChatBindingDeps(
 	| "watchWorkComment"
 	| "cancelWorkCommentWatch"
 	| "offerWork"
+	| "manageWorkspace"
 	| "browserApprovalId"
 	| "workInboxSender"
 	| "workInbox"
@@ -114,6 +115,15 @@ export function workspaceChatBindingDeps(
 						turn,
 						parseInput(CancelWorkCommentWatchSchema, input),
 					)
+			: undefined,
+		manageWorkspace: directMessage
+			? (action) =>
+					host.workspaceManagementService().manageWorkspace({
+						...scope,
+						userId: accountActor.id,
+						turnId: turn.turnId,
+						action,
+					})
 			: undefined,
 		offerWork:
 			accountActor && policy.personSent

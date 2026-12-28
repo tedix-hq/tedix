@@ -78,11 +78,14 @@ export function ApprovalCard({
 		? input.mayRead.filter((name): name is string => typeof name === "string")
 		: [];
 	const outputAction = typeof input?.outputId === "string" && target;
+	const renamed = outputAction
+		? input?.title
+		: target && typeof input?.workspaceId === "string"
+			? input.name
+			: null;
 	const newTitle =
-		outputAction &&
-		/^renam(?:e|ing)\b/i.test(approval.title) &&
-		typeof input?.title === "string"
-			? input.title.trim()
+		/^renam(?:e|ing)\b/i.test(approval.title) && typeof renamed === "string"
+			? renamed.trim()
 			: null;
 	const destinationId =
 		outputAction &&

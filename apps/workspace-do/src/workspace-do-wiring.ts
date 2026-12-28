@@ -486,6 +486,7 @@ export function wireWorkspaceDo(
 			mayHandOff,
 			handOffTarget,
 			chatDestinationService: () => host.chatDestinationService(),
+			workspaceManagementService: () => host.workspaceManagementService(),
 			scheduleAlarm,
 			renameConversation: conversations.renameConversation,
 			archiveConversation: conversations.archiveConversation,

@@ -558,6 +558,16 @@ export function createWorkspaceApprovals(host: Host) {
 						? "Only the person these priorities belong to can confirm them."
 						: "Only the person who asked for this change can approve it.",
 			};
+		if (
+			approval.binding === "workspaces" &&
+			host.turn(approval.turn_id)?.actor_id !== input.by
+		)
+			return {
+				applied: false,
+				summary: "",
+				refusal:
+					"Only the person who asked can approve a change to their workspaces.",
+			};
 		while (host.deciding.has(approvalId)) await host.deciding.get(approvalId);
 		if (approvals.status(approvalId) !== "pending") return null;
 		const now = new Date().toISOString();

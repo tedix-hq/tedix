@@ -39,6 +39,7 @@ import type { TeamService } from "./team";
 import type { UsageService } from "./usage-limits";
 import type { SettingsService } from "./person-settings";
 import type { ChatDestinationService } from "./chat";
+import type { WorkspaceManagementService } from "./workspace-management";
 import type { TediGuestService } from "./tedi";
 import type {
 	GuestBrowserViewer,
@@ -182,6 +183,7 @@ export interface WorkspaceBindingHost {
 		tedi: string,
 	): Promise<Omit<HandOff, "note">>;
 	chatDestinationService(): ChatDestinationService;
+	workspaceManagementService(): WorkspaceManagementService;
 	renameConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; title: string },
