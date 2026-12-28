@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { laneProcessIdentity } from "./lane-process-recovery";
 import { alive, configDir } from "./supervise-runtime";
+import { machineAdmission } from "./scheduler-admission";
 import {
 	dutyProblemText,
 	readAvailableDutyStatuses,
@@ -64,6 +65,18 @@ function runnerProcessState(
 	return { state: "stopped", pid: null };
 }
 
+/** How many interrupted runs are back and what the rest wait for. */
+function resumeAfterRestartStatus(env: NodeJS.ProcessEnv) {
+	try {
+		return machineAdmission({
+			configRoot: configDir(env),
+			background: true,
+		}).resumeProgress();
+	} catch {
+		return null;
+	}
+}
+
 function renderTable(rows: string[][]): string {
 	const widths = rows[0]!.map((_, column) =>
 		Math.max(...rows.map((row) => row[column]!.length)),
@@ -115,6 +128,7 @@ export function listRunners(
 			...(duty?.lastProblem ? { problem: dutyProblemText(duty) } : {}),
 		};
 	});
+	const afterRestart = resumeAfterRestartStatus(env);
 	const tty = options.tty ?? process.stdout.isTTY === true;
 	if (tty && !options.json) {
 		if (!rows.length) {
@@ -139,6 +153,7 @@ export function listRunners(
 				]),
 			]),
 		);
+		if (afterRestart) console.log(afterRestart.summary);
 		return 0;
 	}
 	console.log(
@@ -147,6 +162,7 @@ export function listRunners(
 				file: join(configDir(env), RUNNERS_FILE),
 				runners: rows,
 				duties,
+				...(afterRestart ? { afterRestart } : {}),
 			},
 			null,
 			2,

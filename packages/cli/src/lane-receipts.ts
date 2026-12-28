@@ -99,6 +99,8 @@ export interface Receipt {
 	t3Turn?: T3TurnReceipt;
 	/** Checkouts later turns still use. Nothing in their run folder is cleaned up. */
 	liveCheckouts?: LiveCheckout[];
+	/** The lapsed Attempt whose credential store a rejoined turn still uses. */
+	agentStoreAttemptId?: string;
 	usageTurns?: Array<{ marker: string; runId?: string }>;
 	usageRecovery?: {
 		tries: number;

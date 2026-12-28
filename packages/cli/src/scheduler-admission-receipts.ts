@@ -48,6 +48,9 @@ export function readReceipt(path: string) {
 		priority?: string;
 		startedAt?: number;
 		pausable?: boolean;
+		outcome?: string;
+		repo?: string;
+		liveCheckouts?: { repo: string; retryRepo?: string }[];
 	} | null;
 	return { row, ...slotUse(row) };
 }

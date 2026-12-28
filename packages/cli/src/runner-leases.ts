@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
 import { type WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
@@ -43,6 +43,8 @@ type LeaseHost = {
 	path: (item: Pick<DispatchItem, "id" | "version">) => string;
 	maintenance: Pick<RunMaintenance, "scheduleCleanup">;
 	watchLease: LeaseWatch;
+	/** Receipts of interrupted runs that wait for memory to come back. */
+	waitingResumes: () => ReadonlySet<string>;
 	/** Keeps the checkout a tedi works in open for as long as its lease. */
 	extendCheckout: (attemptId: string, expiresAt: number) => Promise<void>;
 };
@@ -79,7 +81,10 @@ export class RunnerLeases {
 	bridgeLeftLeases() {
 		const checks: Promise<void>[] = [];
 		const wanted = new Set<string>();
-		if (Date.now() - this.host.startedAt < LEASE_BRIDGE_WINDOW_MS)
+		const early = Date.now() - this.host.startedAt < LEASE_BRIDGE_WINDOW_MS;
+		// A run that waits for memory keeps its Attempt however long it waits.
+		const waiting = this.host.waitingResumes();
+		if (early || waiting.size)
 			for (const row of readLaneReceipts(
 				this.host.directory,
 				this.host.receipts,
@@ -87,6 +92,12 @@ export class RunnerLeases {
 				const attemptId = row.attemptId;
 				if (
 					!attemptId ||
+					!(
+						early ||
+						waiting.has(
+							resolve(this.host.path({ id: row.itemId, version: row.version })),
+						)
+					) ||
 					!needsLeaseAfterRestart(row) ||
 					row.sessionRecovery === "pending" ||
 					this.refused.has(attemptId) ||

@@ -92,6 +92,18 @@ export function resumeAfterRestart(
 		return true;
 	};
 	if (routePaused() || Date.now() < (row.resumeFault?.retryAt ?? 0)) return;
+	if (host.running.has(row.itemId)) return;
+	const wait = host.deps.machineAdmission.resumeStep(
+		host.path({ id: row.itemId, version: row.version }),
+	);
+	if (wait) {
+		host.log(
+			"restart-resume-waiting",
+			row.itemId,
+			host.deps.machineAdmission.resumeProgress()?.summary ?? wait,
+		);
+		return;
+	}
 	startOwnRun(host.running, row.itemId, () =>
 		host
 			.call<{ workItem?: DispatchItem }>([

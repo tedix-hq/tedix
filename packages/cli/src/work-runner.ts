@@ -379,6 +379,7 @@ export class WorkRunner {
 		this.budgets = readBudgets(directory);
 		this.leases = new RunnerLeases({
 			startedAt: this.startedAt,
+			waitingResumes: () => this.deps.machineAdmission.waitingResumes(),
 			directory,
 			receipts: this.receipts,
 			settlements: this.settlements,

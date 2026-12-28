@@ -28,6 +28,7 @@ import {
 	MACHINE_RUN_CAP_REACHED,
 	MachineAdmissionSettings,
 	type MachineAdmissionStatus,
+	memoryHoldReason,
 	PREPARING_ELSEWHERE,
 	readAvailableDisk,
 } from "./scheduler-admission-checks";
@@ -45,6 +46,13 @@ import {
 	preemptionHolds,
 	requestPause,
 } from "./scheduler-preemption";
+import {
+	newWorkHold,
+	RESUME_STEP_MS,
+	resumeProgress,
+	Resumes,
+	takeResumeStep,
+} from "./scheduler-resume-step";
 
 const LOCK_EXCLUSIVE_NONBLOCKING = 2 | 4; // LOCK_EX | LOCK_NB on macOS and Linux
 const lockSymbols = {
@@ -75,6 +83,7 @@ const State = z.object({
 		}),
 	),
 	preemptions: Preemptions,
+	resumes: Resumes,
 });
 
 export interface MachineRunReservation {
@@ -163,6 +172,8 @@ export function machineAdmission(
 		 * loops must stay free. A one-shot command leaves it unset.
 		 */
 		background?: boolean;
+		/** The pause between two interrupted runs coming back. */
+		resumeStepMs?: number;
 	} = {},
 ) {
 	const home = join(homedir(), ".tedix");
@@ -187,6 +198,7 @@ export function machineAdmission(
 		process.env.TEDIX_CONFIG_DIR ??
 		(testing ? join(directory, "config") : home);
 	const memory = options.memory ?? readMachineMemory;
+	const resumeStepMs = options.resumeStepMs ?? RESUME_STEP_MS;
 	const lockPath = join(directory, "lock");
 	const settingsPath = join(directory, "settings.json");
 	const statePath = join(directory, "state.json");
@@ -370,16 +382,22 @@ export function machineAdmission(
 		const { state, active, sharedAccounts, preparing } =
 			inspectOccupancy(discovery);
 		const held = preemptionHolds(state.preemptions, active, holder);
+		const row = holder ? readReceipt(holder).row : null;
 		return {
 			state,
 			active,
 			sharedAccounts,
 			preparing,
+			memoryHold: memoryHoldReason(settings, sample),
 			status: checkMachineAdmission(settings, sample, availableDiskBytes, {
 				count: active.size,
 				held,
 				alreadyReserved: active.has(reservedReceipt ?? ""),
 				preparing: preparing.length,
+				// A checkout a later turn still works in, not left for a new one.
+				alreadyRunning: !!row?.liveCheckouts?.some(
+					(live) => live.repo === row.repo && !live.retryRepo,
+				),
 			}),
 		};
 	};
@@ -402,6 +420,46 @@ export function machineAdmission(
 		holdReason: `Machine admission check failed; new runs are held: ${String(error)}`,
 	});
 	return {
+		/**
+		 * Whether a run a restart interrupted may continue now: the memory
+		 * available is above the floor and the previous one had time to show
+		 * its use. Returns why it waits, or null when it may continue.
+		 */
+		resumeStep(receipt: string): string | null {
+			checkStore();
+			receipt = resolve(receipt);
+			try {
+				return inspectLocked(undefined, ({ state, memoryHold }) => {
+					const wait = takeResumeStep(state.resumes, receipt, {
+						memoryHold,
+						now: Date.now(),
+						stepMs: resumeStepMs,
+					});
+					save(state);
+					return wait;
+				});
+			} catch (error) {
+				return unavailable(error).holdReason;
+			}
+		},
+		/** How far the interrupted runs are back, or null when none waits. */
+		resumeProgress() {
+			try {
+				return resumeProgress(readState().resumes, Date.now());
+			} catch {
+				return null;
+			}
+		},
+		/** The receipts of interrupted runs still waiting for their step. */
+		waitingResumes(): ReadonlySet<string> {
+			try {
+				const { resumes } = readState();
+				resumeProgress(resumes, Date.now());
+				return new Set(Object.keys(resumes.waiting));
+			} catch {
+				return new Set();
+			}
+		},
 		/** Advisory counts for routing; the executor claim rechecks under the lock. */
 		sharedAccountLoad(): ReadonlyMap<string, number> | null {
 			try {
@@ -447,10 +505,39 @@ export function machineAdmission(
 			try {
 				return inspectLocked(
 					undefined,
-					({ state, active, preparing, status }) => {
-						if (status.holdReason && !(continuing && active.has(receipt))) {
+					({ state, active, preparing, status, memoryHold }) => {
+						const row = readReceipt(receipt).row;
+						// A lapsed Attempt is an interrupted run coming back, unless
+						// its turn already runs.
+						const interrupted =
+							!continuing &&
+							row?.outcome === "expired" &&
+							!row.liveCheckouts?.some((live) => live.repo === row.repo);
+						const hold = status.holdReason;
+						if (hold && !(continuing && active.has(receipt))) {
+							if (interrupted && hold === memoryHold)
+								takeResumeStep(state.resumes, receipt, {
+									memoryHold,
+									now: Date.now(),
+									stepMs: resumeStepMs,
+								});
 							save(state);
 							return { status };
+						}
+						const waits = continuing
+							? null
+							: interrupted
+								? takeResumeStep(state.resumes, receipt, {
+										memoryHold: null,
+										now: Date.now(),
+										stepMs: resumeStepMs,
+									})
+								: row?.liveCheckouts?.length
+									? null
+									: newWorkHold(state.resumes, Date.now());
+						if (waits) {
+							save(state);
+							return { status: { ...status, holdReason: waits } };
 						}
 						// Several runners here can serve the same Work: runners of one
 						// tool for different projects, or an any-local runner beside a

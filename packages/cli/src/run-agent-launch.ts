@@ -75,6 +75,7 @@ export async function launchRunAgent(
 		previousLane,
 		previousSession,
 		receipt,
+		rejoined,
 		repo,
 		required,
 		retainedRepo,
@@ -154,6 +155,8 @@ export async function launchRunAgent(
 								throw new T3Unavailable(
 									"The thread host is not responding: its running turns are all silent",
 								);
+							// A fresh session would start beside the turn that still works.
+							if (rejoined) return prepareThread(previousSession);
 							return previousSession
 								? resumeThenFresh(async () => {
 										try {
@@ -349,6 +352,7 @@ export async function launchRunAgent(
 						!error.message.includes("A session key is immutable:"))
 				)
 					throw error;
+				if (rejoined) throw error;
 				if (adopted)
 					throw new RestartSessionLost(
 						`${executor}'s model${admittedVersion ? "" : " or CLI version"} is not the one the session was admitted with`,
@@ -457,6 +461,8 @@ export async function launchRunAgent(
 			tokens: 0,
 		};
 		delete receipt.retainedAttemptId;
+		// The turn that held the checkout belongs to this Attempt now.
+		if (rejoined) delete receipt.liveCheckouts;
 		receipt.phase = "admitted";
 		recordDispatcherAdmission(
 			runner.directory,

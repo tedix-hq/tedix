@@ -13,6 +13,27 @@ export function liveCheckout(row: Receipt): LiveCheckout | undefined {
 	return row.liveCheckouts?.find((live) => live.repo === row.repo);
 }
 
+/**
+ * The earlier run's Attempt lapsed, for example over a restart, and the multi-agent
+ * app went on with its turn by itself. A new Attempt for that session joins the turn. A
+ * Check is not joined: it is read again from the start.
+ */
+export function rejoinsLiveTurn(
+	item: Pick<DispatchItem, "version" | "metadata">,
+	row: Receipt | undefined,
+): row is Receipt {
+	return (
+		item.metadata?.reviewStep !== "check" &&
+		!!row?.session?.startsWith("t3:") &&
+		row.version === item.version &&
+		!row.approvalWait &&
+		!row.t3Turn?.abandoned &&
+		(row.outcome === "expired" ||
+			(!row.attemptId && !!row.retainedAttemptId)) &&
+		!!liveCheckout(row)
+	);
+}
+
 function save(runner: Pick<WorkRunner, "path" | "save">, row: Receipt) {
 	runner.save(runner.path({ id: row.itemId, version: row.version }), row);
 }
@@ -106,8 +127,8 @@ async function workToRecover(item: DispatchItem, row: Receipt, repo: string) {
 }
 
 /**
- * Whether a retry may start in another checkout while a later turn keeps this
- * one. Only an independent Check with nothing to recover may: its Attempt has
+ * Whether a retry may start while a later turn keeps this checkout. A turn
+ * of the lapsed run itself is joined where it works. Otherwise only an independent Check with nothing to recover may: its Attempt has
  * ended, so its session can no longer push, and the Check reads the Work
  * again from the start. Anything else waits, and its parent is told why.
  */
@@ -116,8 +137,23 @@ export async function isolateLiveCheckout(
 	item: DispatchItem,
 	row: Receipt,
 	live: LiveCheckout,
-): Promise<boolean> {
+	executor: string,
+): Promise<boolean | "rejoin"> {
 	const work = await workToRecover(item, row, live.repo);
+	if (
+		work &&
+		rejoinsLiveTurn(item, row) &&
+		row.session!.startsWith(`${executor}:`)
+	) {
+		delete live.blocked;
+		save(runner, row);
+		runner.log(
+			"later-turn-rejoined",
+			item.id,
+			`${row.session} still works in ${live.repo}; a new Attempt joins it there`,
+		);
+		return "rejoin";
+	}
 	runner.leases.withdrawPush(row);
 	if (!work) {
 		if (live.blocked) {

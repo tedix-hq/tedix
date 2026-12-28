@@ -2956,8 +2956,9 @@ it.each(["stopped", "pending"] as const)(
 );
 
 describe("an expired run whose T3 session started a later turn", () => {
-	async function laterTurn() {
-		const f = fixture();
+	async function laterTurn(executor: "codex" | "t3" = "codex") {
+		const f = fixture({ executor });
+		f.control.uniqueAttempts = executor === "t3";
 		const { repo: source } = gitFixture();
 		const work = f.items[0]!;
 		const parent = "44444444-4444-4444-8444-444444444444";
@@ -3054,29 +3055,52 @@ describe("an expired run whose T3 session started a later turn", () => {
 		expect(runFolderSettled(f.run, true)).toBe(true);
 	});
 
-	it("tells the parent once when the live checkout may hold work", async () => {
-		const f = await laterTurn();
+	it("gives the turn T3 resumed a new Attempt in its own checkout", async () => {
+		const f = await laterTurn("t3");
+		f.items[0]!.metadata = {
+			executor: "t3",
+			laneDispatch: { executor: "t3", model: "claudeAgent/test" },
+		};
+		f.deps.t3Probe = async () => ({
+			environmentId: "test",
+			capabilities: [],
+			providers: [
+				{
+					id: "claudeAgent",
+					available: true,
+					models: [{ id: "test" }],
+					headroom: () => 90,
+				},
+			],
+		});
+		delete f.items[0]!.reviewOfWorkItemId;
+		f.deps.prepareHostedSession = async (_executor, request) => {
+			f.control.threadSessions.push(request.resume?.sessionId);
+			return {
+				thread: { id: "thread-1", cliVersion: "0.1.17" },
+				model: "test",
+				modelProvider: "claudeAgent",
+				openSession: async () => {
+					throw new Error("Use the simulated launcher");
+				},
+			};
+		};
 		writeFileSync(join(f.repo, "unsaved.txt"), "only copy");
 		await f.pass();
-		const { blocked } = readReceipt(f.dir).liveCheckouts![0]!;
-		expect(blocked!.reason).toContain("uncommitted changes");
-		const receipt = readReceipt(f.dir);
-		receipt.liveCheckouts![0]!.blocked!.retryAt = 0;
-		writeFileSync(
-			join(f.dir, `${receipt.itemId}-${receipt.version}.json`),
-			JSON.stringify(receipt),
-		);
-		await f.pass();
-		expect(f.comments()).toHaveLength(1);
-		expect(f.comments()[0]!.args.at(-1)).toContain("t3:thread-1");
-		expect(workStarts(f.events)).toHaveLength(0);
-		expect(readFileSync(join(f.repo, "unsaved.txt"), "utf8")).toBe("only copy");
-
-		// The turn ended: its checkout can be resumed like any other.
-		f.thread.live = false;
-		await f.pass();
 		expect(workStarts(f.events)).toHaveLength(1);
-		expect(f.control.installed).toEqual([f.repo]);
+		expect(f.comments()).toHaveLength(0);
+		// Nothing is installed or moved under the turn that still works there.
+		expect(f.control.installed).toEqual([]);
+		expect(f.control.threadSessions).toEqual(["thread-1"]);
+		expect(f.briefs[0]).toContain("You now hold a new Attempt");
+		expect(readReceipt(f.dir)).toMatchObject({
+			repo: f.repo,
+			attemptId: "fictional-attempt-1",
+			outcome: "succeeded",
+			agentStoreAttemptId: "99999999-9999-4999-8999-999999999999",
+		});
+		expect(readReceipt(f.dir).liveCheckouts).toBeUndefined();
+		expect(readFileSync(join(f.repo, "unsaved.txt"), "utf8")).toBe("only copy");
 	});
 });
 

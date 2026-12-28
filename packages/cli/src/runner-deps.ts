@@ -220,6 +220,9 @@ export const defaultDeps: RunnerDeps = {
 		answerPreemption: (receipt, paused) =>
 			admission().answerPreemption(receipt, paused),
 		canResume: (receipt) => admission().canResume(receipt),
+		resumeStep: (receipt) => admission().resumeStep(receipt),
+		resumeProgress: () => admission().resumeProgress(),
+		waitingResumes: () => admission().waitingResumes(),
 	},
 	hasRepository,
 	repository: checkoutRepository,

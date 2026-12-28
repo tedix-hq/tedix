@@ -22,6 +22,7 @@ const DISPATCHER_LOG_CAP_BYTES = 4 * 1024 * 1024;
 const STATE_LOG_REPEAT_MS = 60 * 60_000;
 /** The per-pass events the repeat limit applies to. */
 const STATE_LOG_EVENTS = new Set([
+	"restart-resume-waiting",
 	"skipped",
 	"route-backoff",
 	"waiting-on-user",

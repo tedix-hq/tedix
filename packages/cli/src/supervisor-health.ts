@@ -84,10 +84,11 @@ function changedHealth(
 		reports.some((report) => report.running && report.duty?.kind === "service")
 	) {
 		try {
-			const status = machineAdmission({
+			const machine = machineAdmission({
 				configRoot: configDir(state.deps.env),
 				background: true,
-			}).status();
+			});
+			const status = machine.status();
 			admission = {
 				availableMemoryBytes: status.availableMemoryBytes,
 				minAvailableMemoryBytes: status.minAvailableMemoryBytes,
@@ -96,7 +97,7 @@ function changedHealth(
 				holdReason:
 					status.availableMemoryBytes === undefined
 						? "Machine admission could not read its state"
-						: status.holdReason,
+						: (machine.resumeProgress()?.summary ?? status.holdReason),
 			};
 		} catch {
 			admission = {

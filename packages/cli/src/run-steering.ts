@@ -198,7 +198,8 @@ export async function steerRun(
 		: "Run Tedix from your home directory with these selectors on every call.";
 	const attemptAgentStore =
 		executorTraits.isolatedAttemptStore || definition
-			? join(dir, `${receipt.attemptId}-agent`)
+			? // A rejoined turn was told the store of the Attempt that lapsed.
+				join(dir, `${receipt.agentStoreAttemptId ?? receipt.attemptId}-agent`)
 			: undefined;
 	const renewal =
 		attemptAgentStore &&
@@ -222,8 +223,15 @@ export async function steerRun(
 		void steps.tick();
 		void laneState.providerRequests?.pollResponses();
 		// A turn waiting in the push queue can be quiet for many minutes.
-		if (hosted && run.turnRunning && renewal) void renewal.tick();
+		// So can a rejoined turn that the brief still waits for.
+		if (hosted && (run.turnRunning || receipt.agentStoreAttemptId) && renewal)
+			void renewal.tick();
 	}, RUN_STEP_FLUSH_MS);
+	// The turn that already works needs it now, not before the brief is sent.
+	if (receipt.agentStoreAttemptId)
+		await renewAttemptCredential().catch((error) =>
+			runner.log("t3-credential-renewal-failed", item.id, String(error)),
+		);
 	const attemptIdentityInstruction = attemptAgentStore
 		? ` Set TEDIX_LANE_AGENT_STORE=${JSON.stringify(attemptAgentStore)}, TEDIX_WORKSPACE=${childScope.workspace} and TEDIX_ORGANIZATION=${childScope.organization} for Tedix CLI and push commands. Use only the isolated store supplied for this Attempt.`
 		: "";

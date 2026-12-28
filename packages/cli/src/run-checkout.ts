@@ -136,11 +136,28 @@ export async function prepareRunCheckout(
 		laneState.preflightPaused = true;
 		return;
 	}
-	const live =
-		!adopted && retainedLane ? liveCheckout(retainedLane) : undefined;
-	if (live && !(await runner.isolateLiveCheckout(item, retainedLane!, live))) {
-		laneState.preflightPaused = true;
-		return;
+	let live = !adopted && retainedLane ? liveCheckout(retainedLane) : undefined;
+	/** A new Attempt joins the turn that still works in the earlier checkout. */
+	let rejoined = false;
+	if (live) {
+		const retry = await runner.isolateLiveCheckout(
+			item,
+			retainedLane!,
+			live,
+			executor,
+		);
+		if (!retry) {
+			laneState.preflightPaused = true;
+			return;
+		}
+		if (retry === "rejoin") {
+			rejoined = true;
+			live = undefined;
+			receipt.agentStoreAttemptId =
+				retainedLane!.agentStoreAttemptId ??
+				retainedLane!.attemptId ??
+				retainedLane!.retainedAttemptId;
+		}
 	}
 	if (!adopted && retainedLane?.version === receipt.version)
 		receipt.liveCheckouts = retainedLane.liveCheckouts;
@@ -165,6 +182,7 @@ export async function prepareRunCheckout(
 		!adopted &&
 		!live &&
 		!abandonedCheckout &&
+		!rejoined &&
 		!!previousLane?.repo &&
 		!previousLane.repoFree &&
 		(await laneCheckoutInterrupted(previousLane.repo));
@@ -311,6 +329,9 @@ export async function prepareRunCheckout(
 			? `The earlier checkout ${previousLane?.repo} ${checkoutReason} and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. ${published ? "Its commit is already published, so do not bring that over." : saved.length ? "Its work is saved as named below." : `Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are objects in this repository. Review and import this task's changes into your checkout with supported Git operations, then commit and push normally.`}`
 			: "";
 	const resume =
+		(rejoined
+			? "A restart interrupted this session and its earlier Attempt lapsed. You now hold a new Attempt: keep your work, and push and report under it.\n\n"
+			: "") +
 		decisionBrief +
 		handInBrief +
 		reviewedBrief +
@@ -413,7 +434,11 @@ export async function prepareRunCheckout(
 	receipt.unpushedCommits = previousLane?.unpushedCommits;
 	receipt.unpushedReason = previousLane?.unpushedReason;
 	const refreshedBase =
-		!adopted && !receipt.repoFree && !separateCheckout && previousLane?.repo
+		!adopted &&
+		!rejoined &&
+		!receipt.repoFree &&
+		!separateCheckout &&
+		previousLane?.repo
 			? await runner.deps.refreshRetainedCheckout(source, repo, checkoutLog)
 			: undefined;
 	receipt.baseCommit = receipt.repoFree
@@ -450,7 +475,8 @@ export async function prepareRunCheckout(
 	}
 	// Every executor with a checkout gets its dependencies, so a check run
 	// can type-check and test without first asking the person to install.
-	if (!receipt.repoFree) {
+	// An install would change files under the turn a rejoin finds working.
+	if (!receipt.repoFree && !rejoined) {
 		const installing = runner.deps.installDependencies(repo);
 		// Opening a hosted session starts no process in the checkout, so it need
 		// not wait for the install. Other tools start an agent there.
@@ -491,7 +517,7 @@ export async function prepareRunCheckout(
 		!forceFreshProviderRecovery &&
 		(!definition ||
 			(adopted && (pendingTurnEnd || adopted.firstTurnPending))) &&
-		(!executorTraits.freshSessionPerAttempt || adopted) &&
+		(!executorTraits.freshSessionPerAttempt || adopted || rejoined) &&
 		retainedSession?.startsWith(`${executor}:`)
 			? ((adopted ? undefined : sessionLane?.acpSessionId) ??
 				retainedSession.slice(executor.length + 1))
@@ -644,6 +670,7 @@ export async function prepareRunCheckout(
 		prepareThread,
 		previousLane,
 		previousSession,
+		rejoined,
 		rules,
 		childScope,
 		dir,

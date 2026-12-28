@@ -57,6 +57,7 @@ import { dispatchSkip } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import { routeAdoptedSession } from "./run-adopted-route";
+import { rejoinsLiveTurn } from "./runner-live-checkouts";
 import { resolveCredentialRoute } from "./run-credential-route";
 import { checkRouteModelPin } from "./run-model-pin";
 import type { runProviderRouteHost } from "./runner-run-hosts";
@@ -214,8 +215,12 @@ export async function selectProviderRoute(
 		current && (attemptEnvironmentFailure(current) || retry?.capacityRefused)
 			? current.id
 			: localFailedAttemptId;
+	// A turn that still works keeps its executor and model, like a resume.
+	const rejoining =
+		!adopted && rejoinsLiveTurn(item, previous) ? previous : undefined;
+	const resumed = adopted ?? rejoining;
 	if (
-		!adopted &&
+		!resumed &&
 		(await runner.placement.chooseTool(
 			item,
 			previous,
@@ -226,11 +231,11 @@ export async function selectProviderRoute(
 		laneState.preflightPaused = true;
 		return;
 	}
-	const chosen = adopted
+	const chosen = resumed
 		? {}
 		: runner.placement.routeWithPick(item, policy, previous, failedAttemptId);
 	if (
-		!adopted &&
+		!resumed &&
 		runner.placement.canChooseSettings(item, policy) &&
 		!chosen.route
 	) {
@@ -242,8 +247,14 @@ export async function selectProviderRoute(
 		laneState.preflightPaused = true;
 		return;
 	}
-	const selection = adopted
-		? routeAdoptedSession(runner.offers, item, policy, adopted, adoptedExecutor)
+	const selection = resumed
+		? routeAdoptedSession(
+				runner.offers,
+				item,
+				policy,
+				resumed,
+				receiptSessionExecutor(resumed.session) as LocalExecutor | undefined,
+			)
 		: (chosen.route ??
 			runner.offers.route(item, undefined, policy, {
 				retry,

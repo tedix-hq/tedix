@@ -173,6 +173,7 @@ export async function prepareAndRun(
 							}
 						: {}),
 					repo: adopted.repo,
+					agentStoreAttemptId: adopted.agentStoreAttemptId,
 					sourceRepo: adopted.sourceRepo,
 					baseCommit: adopted.baseCommit,
 					unpushedCommits: adopted.unpushedCommits,

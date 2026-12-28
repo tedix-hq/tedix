@@ -30,7 +30,7 @@ export interface LaneRecoveryHost {
 		): string | undefined;
 	};
 	running: Map<string, Promise<void>>;
-	deps: Pick<RunnerDeps, "turnEndRetryMs" | "observe">;
+	deps: Pick<RunnerDeps, "turnEndRetryMs" | "observe" | "machineAdmission">;
 	leases: {
 		stopBridge(attemptId: string): void;
 		releaseExpired(receipt: Receipt, ownRun?: boolean): Promise<void>;
