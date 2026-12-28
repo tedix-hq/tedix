@@ -1,12 +1,8 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { WebMcpTelemetryBatchV1 } from "./telemetry";
-import {
-	createWebMcpTelemetryBatcher,
-	resetWebMcpTelemetryForTests,
-} from "./telemetry-client";
+import { createWebMcpTelemetryBatcher } from "./telemetry-client";
 
 afterEach(() => {
-	resetWebMcpTelemetryForTests();
 	vi.useRealTimers();
 });
 

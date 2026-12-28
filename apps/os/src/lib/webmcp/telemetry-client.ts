@@ -101,7 +101,7 @@ export function createWebMcpTelemetryBatcher(
 	};
 }
 
-let teardown: (() => void) | null = null;
+let installed = false;
 
 /**
  * Installs the invocation observer once per tab. Module-singleton like the
@@ -112,20 +112,9 @@ let teardown: (() => void) | null = null;
 export function installWebMcpTelemetry(
 	transport: WebMcpTelemetryTransport = defaultTransport,
 ): void {
-	if (teardown || typeof window === "undefined") return;
+	if (installed || typeof window === "undefined") return;
 	const batcher = createWebMcpTelemetryBatcher(transport);
 	setWebMcpInvocationObserver((event) => batcher.record(event));
-	const onPagehide = (): void => batcher.flush();
-	window.addEventListener("pagehide", onPagehide);
-	teardown = () => {
-		window.removeEventListener("pagehide", onPagehide);
-		setWebMcpInvocationObserver(null);
-		teardown = null;
-	};
-}
-
-/** Uninstalls the singleton so a test can install against its own transport. */
-/** @internal */
-export function resetWebMcpTelemetryForTests(): void {
-	teardown?.();
+	window.addEventListener("pagehide", () => batcher.flush());
+	installed = true;
 }
