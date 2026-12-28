@@ -285,6 +285,35 @@ const IMAGE = {
 		dispatched.map(() => budget),
 	);
 }
+// The Workflow starts while the queued record is being written, but the caller
+// hears "accepted" only once that record is saved, and hears if it was not.
+for (const saved of [true, false]) {
+	const started = Promise.withResolvers<void>();
+	const record = Promise.withResolvers<void>();
+	const agent = injectAgent({
+		name: "isolate-acme",
+		async runWorkflow() {
+			started.resolve();
+		},
+		async getPlatformClient() {
+			return { recordRuntimeEvent: () => record.promise };
+		},
+	});
+	let answered = false;
+	const answer = inject(agent, {
+		text: "hello",
+		client_request_id: `record-${saved}`,
+	}).then((response: Response) => {
+		answered = true;
+		return response;
+	});
+	await started.promise;
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.equal(answered, false);
+	if (saved) record.resolve();
+	else record.reject(new Error("ledger unavailable"));
+	assert.equal((await answer).status === 202, saved);
+}
 // Source-only parent fixture accepts the original upload, then persists the
 // independent immutable cleanup claim before any R2 write. Native custody and
 // eviction are tested separately under workerd.

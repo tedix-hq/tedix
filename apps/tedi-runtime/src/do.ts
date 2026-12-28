@@ -7,6 +7,11 @@ import { AgentTediDOLifecycle } from "./do-lifecycle";
 import { recoverParentFiber, scheduleStartupRecovery } from "./do-recovery";
 import { createTurnSessionRepo } from "./do-turn-session";
 import { guardTurnEffectPort } from "./admitted-turn-effect-port";
+import {
+	markObjectBuilt,
+	markObjectStart,
+	markRequestArrived,
+} from "./object-start-marks";
 import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
 import {
 	catalogWorkspaceGuestTools,
@@ -240,10 +245,12 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		if (requiresInertReceiver(ctx.storage, ctx.id.toString()))
 			return new InertRuntimeDO(ctx, env) as unknown as AgentTediDO;
 		super(ctx, env);
+		markObjectBuilt(ctx);
 		this.lifecycle.use(this.tediBrowser);
 		new FacetWakeGate(() => this.facetTurnAdmission.activeCount).install(this);
 	}
 	override async onStart(): Promise<void> {
+		markObjectStart(this.ctx, "startingAt");
 		// A cold RPC can start the lifecycle from inside its own scope. The start-up
 		// gate holds back every event of that scope's database client, so a read on
 		// it waits until Cloudflare resets the object after 30 s. Open a new client.
@@ -255,6 +262,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			"tedi_start",
 			true,
 		);
+		markObjectStart(this.ctx, "readyAt");
 		scheduleStartupRecovery(this.env, {
 			waitUntil: (promise) => this.ctx.waitUntil(promise),
 			ensureMaintenance: () => this.maintenance.ensure(),
@@ -763,6 +771,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	}
 
 	override async onRequest(request: Request): Promise<Response> {
+		markRequestArrived(this.ctx, request);
 		return withCoreStore(
 			this.env,
 			async () => {

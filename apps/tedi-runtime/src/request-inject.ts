@@ -29,6 +29,7 @@ import { isHomeWorkOrderTurn } from "./cognitive-addenda";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import { actingMemberForRequest } from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
+import { msSinceArrival, requestStartSteps } from "./object-start-marks";
 import { parseOperatorConsent } from "./operator-consent";
 import { delegationBudgetForMetadata } from "./delegation-budget";
 import { turnTimeBudget } from "./turn-time-limit";
@@ -75,8 +76,11 @@ export async function injectTurn(
 	if (request.method !== "POST") {
 		return new Response("Method Not Allowed", { status: 405 });
 	}
+	const handlerMs = msSinceArrival(request);
 	await host.ensureIdentity(hints);
+	const identityMs = msSinceArrival(request);
 	const body: unknown = await request.json().catch(() => null);
+	const bodyMs = msSinceArrival(request);
 	if (!isRecord(body)) {
 		return Response.json(
 			{ ok: false, success: false, error: "invalid_json" },
@@ -398,6 +402,22 @@ export async function injectTurn(
 				await host
 					.imageCleanupJournal()
 					.beforeDispatch(runId, workflowInstanceId);
+				// The run is already stored here and the start watchdog starts a
+				// missing Workflow, so the queued record need not wait for the
+				// start. Acceptance still waits for both.
+				const queuedRecord = (async () => {
+					await recordQueuedChatTurn(await host.getPlatformClient(), {
+						tediId,
+						runId,
+						conversationId,
+						userTs: injectUserTs,
+						sessionKey,
+						traceId: turnTraceId,
+					});
+					acceptStep("queuedRecordedMs");
+				})();
+				// Its failure is raised where it is awaited below.
+				queuedRecord.catch(() => undefined);
 				try {
 					await host.dispatchAdmittedChatWorkflow(
 						"CHAT_TURN_WORKFLOW",
@@ -467,14 +487,7 @@ export async function injectTurn(
 								)),
 							});
 						}
-						await recordQueuedChatTurn(await host.getPlatformClient(), {
-							tediId,
-							runId,
-							conversationId,
-							userTs: injectUserTs,
-							sessionKey,
-							traceId: turnTraceId,
-						});
+						await queuedRecord;
 						return Response.json(
 							{
 								success: true,
@@ -489,21 +502,20 @@ export async function injectTurn(
 						exception: exceptionTopology(e),
 						...workflowDispatchDiagnostics(e),
 					});
+					await queuedRecord.catch(() => undefined);
 					throw e;
 				}
 
-				const platform = await host.getPlatformClient();
-				acceptStep("platformClientMs");
-				await recordQueuedChatTurn(platform, {
-					tediId,
-					runId,
-					conversationId,
-					userTs: injectUserTs,
-					sessionKey,
-					traceId: turnTraceId,
+				await queuedRecord;
+				console.info({
+					event: "tedi.inject.accept_steps",
+					...requestStartSteps(request),
+					handlerMs,
+					identityMs,
+					bodyMs,
+					...acceptSteps,
+					totalMs: msSinceArrival(request),
 				});
-				acceptStep("queuedRecordedMs");
-				console.info({ event: "tedi.inject.accept_steps", ...acceptSteps });
 
 				return Response.json(
 					{
