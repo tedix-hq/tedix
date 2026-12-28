@@ -8,8 +8,7 @@ import { runtimeFailureClasses } from "./runtime-failure-classification";
 
 type ContextFailureEvent =
 	| "tedi.context.addendum_failed"
-	| "tedi.context.source_failed"
-	| "tedi.observer.azure_fallback";
+	| "tedi.context.source_failed";
 
 type ContextSource =
 	| "directives"

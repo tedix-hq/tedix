@@ -21,19 +21,8 @@ export interface VoiceRecapTurn {
 	content: string;
 }
 
-export interface VoiceRecapInput {
-	/** Transcript lines captured during the call (ephemeral, voice-DO-local). */
-	transcript: ReadonlyArray<VoiceRecapTurn>;
-	/** Call duration in milliseconds, if known. */
-	durationMs?: number;
-	/** Max transcript lines to include in the digest. @default 12 */
-	maxLines?: number;
-	/** Max characters per quoted line in the digest. @default 200 */
-	maxLineChars?: number;
-}
-
-const DEFAULT_MAX_LINES = 12;
-const DEFAULT_MAX_LINE_CHARS = 200;
+const MAX_LINES = 12;
+const MAX_LINE_CHARS = 200;
 
 /** Human-friendly mm:ss (or h:mm:ss) from a millisecond duration. */
 function formatDuration(durationMs: number): string {
@@ -61,43 +50,21 @@ function clampLine(text: string, maxChars: number): string {
  *   - user: …
  *   - assistant: …
  *
- * When the call had no usable transcript (e.g. caller hung up before speaking),
- * returns a single-line note. NOTE: as of the empty-call guard in
- * `VoiceCallDO.onCallEnd`, an empty call no longer reaches this function — the
- * sibling DO skips the recap consult entirely so no turn pair lands in the
- * canonical session. The zero-turn branch is retained as defense-in-depth for
- * any other caller.
+ * VoiceCallDO.onCallEnd filters blank turns and skips empty calls.
  */
-export function buildVoiceCallRecap(input: VoiceRecapInput): string {
-	const requestedMaxLines = input.maxLines ?? DEFAULT_MAX_LINES;
-	const maxLines = Number.isFinite(requestedMaxLines)
-		? Math.max(0, Math.floor(requestedMaxLines))
-		: 0;
-	const maxLineChars = input.maxLineChars ?? DEFAULT_MAX_LINE_CHARS;
-
-	const lines = input.transcript.filter(
-		(t) => typeof t.content === "string" && t.content.trim().length > 0,
-	);
-	const turnCount = lines.length;
-	const durationPart =
-		input.durationMs != null && input.durationMs > 0
-			? `, ${formatDuration(input.durationMs)}`
-			: "";
-
-	const header =
-		turnCount === 0
-			? `[Voice call] Live browser voice call ended with no transcript${durationPart}.`
-			: `[Voice call] Live browser voice call ended (${turnCount} ${
-					turnCount === 1 ? "turn" : "turns"
-				}${durationPart}).`;
-
-	if (turnCount === 0 || maxLines === 0) return header;
-
-	// Keep the most recent `maxLines` turns (the tail of the conversation is the
-	// most relevant context for the next turn).
-	const digestTurns = lines.slice(-maxLines);
-	const body = digestTurns
-		.map((t) => `- ${t.role}: ${clampLine(t.content, maxLineChars)}`)
+export function buildVoiceCallRecap({
+	transcript,
+	durationMs,
+}: {
+	transcript: readonly VoiceRecapTurn[];
+	durationMs: number;
+}): string {
+	const turnCount = transcript.length;
+	const durationPart = durationMs > 0 ? `, ${formatDuration(durationMs)}` : "";
+	const header = `[Voice call] Live browser voice call ended (${turnCount} ${turnCount === 1 ? "turn" : "turns"}${durationPart}).`;
+	const body = transcript
+		.slice(-MAX_LINES)
+		.map((t) => `- ${t.role}: ${clampLine(t.content, MAX_LINE_CHARS)}`)
 		.join("\n");
 
 	return `${header}\n${body}`;
