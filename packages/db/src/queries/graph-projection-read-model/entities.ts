@@ -12,6 +12,7 @@ import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
+import { anyIds } from "../../core-store/pg-sql";
 
 import { after, first, type EntityInput, type PageInput } from "./shared";
 
@@ -122,6 +123,22 @@ export function getProjectionFact(db: DbClient, input: EntityInput) {
 			)
 			.limit(1),
 	);
+}
+/** Several facts of one organization in a single read; unknown ids are left out. */
+export async function listProjectionFactsByIds(
+	db: DbClient,
+	input: { organizationId: string; entityIds: string[] },
+) {
+	if (input.entityIds.length === 0) return [];
+	return db
+		.select()
+		.from(memoryFacts)
+		.where(
+			and(
+				anyIds(memoryFacts.id, input.entityIds),
+				eq(memoryFacts.organizationId, input.organizationId),
+			),
+		);
 }
 export function getProjectionDomain(db: DbClient, input: EntityInput) {
 	return first(

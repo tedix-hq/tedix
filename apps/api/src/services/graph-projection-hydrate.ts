@@ -7,6 +7,7 @@ import {
 	getProjectionFact,
 	getProjectionKnowledgeEntry,
 	getProjectionTedi,
+	listProjectionFactsByIds,
 } from "@tedix/db/queries/graph-projection-read-model/entities";
 import {
 	getProjectionCapability,
@@ -306,9 +307,17 @@ export async function edgeEndpointFactEvents(
 			if (id && !carried.has(id)) wanted.add(id);
 		}
 	}
+	const rows = new Map(
+		(
+			await listProjectionFactsByIds(db, {
+				organizationId,
+				entityIds: [...wanted],
+			})
+		).map((row) => [row.id, row]),
+	);
 	const hydrated: SyncEvent[] = [];
 	for (const entityId of wanted) {
-		const row = await getProjectionFact(db, { organizationId, entityId });
+		const row = rows.get(entityId);
 		// A fact deleted from D1 cannot be projected. Leave the edge to fail its
 		// own verification rather than inventing a node the canonical store does
 		// not have.
