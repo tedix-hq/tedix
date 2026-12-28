@@ -898,10 +898,26 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			},
 		];
 	}
-	page.on("context-menu", (_event, { selectionText, frame }) => {
+	page.on("context-menu", (_event, { selectionText, frame, linkURL }) => {
 		if (ask.picking || surface.passkeys.refused) return;
 		if (!personBrowserUrl(page.getURL())) return;
-		Menu.buildFromTemplate(askItems(Boolean(selectionText.trim()))).popup({
+		const items = askItems(Boolean(selectionText.trim()));
+		const link = personBrowserUrl(linkURL);
+		if (link && canCapture()) {
+			const from = navigation;
+			items.unshift(
+				{
+					label: "Copy Link Address",
+					click: () => {
+						if (from !== navigation || !canCapture()) return;
+						clipboard.writeText(link.href);
+						showStatus("Link copied.");
+					},
+				},
+				{ type: "separator" },
+			);
+		}
+		Menu.buildFromTemplate(items).popup({
 			window: surface.host(),
 			// macOS then adds its own AutoFill, with the person's saved passwords.
 			frame: frame ?? undefined,

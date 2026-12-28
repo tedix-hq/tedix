@@ -723,12 +723,51 @@ async function test() {
 		mouse("mouseUp", 50, 115);
 		await waitFor(async () => (await read("clicks")) === 3);
 		assert.equal(await evaluate("asked.length"), 0);
-		// While a tedi uses the tab, choosing pauses it like any other input.
-		await openChat("a");
-		// The tab hears of the other chat a moment later.
-		await delay(400);
-		await press("offer");
-		await waitFor(async () => (await list()).length === 1);
+		const address = page.getURL();
+		await read(
+			`document.body.insertAdjacentHTML("beforeend", '<a id="copy-test" style="position:fixed;inset:0 auto auto 0;width:180px;height:40px;z-index:100" href="/guide?q=hello#intro">Guide</a>')`,
+		);
+		async function linkMenu() {
+			menu = [];
+			page.focus();
+			for (const type of ["mouseDown", "mouseUp"] as const)
+				page.sendInputEvent({
+					type,
+					button: "right",
+					x: 20,
+					y: 15,
+					clickCount: 1,
+				});
+			await waitFor(() => menu.length > 0);
+			return menu.find((item) => item.label === "Copy Link Address");
+		}
+		const writeText = clipboard.writeText;
+		const links: string[] = [];
+		clipboard.writeText = (text) => {
+			links.push(text);
+		};
+		try {
+			const copy = (await linkMenu())?.click as () => void;
+			assert(copy);
+			copy();
+			assert.deepEqual(links, [site + "guide?q=hello#intro"]);
+			assert.equal(page.getURL(), address);
+			await read(
+				`document.getElementById("copy-test").href = "javascript:void(0)"`,
+			);
+			assert.equal(await linkMenu(), undefined);
+			await read(`document.getElementById("copy-test").remove()`);
+			// While a tedi uses the tab, choosing pauses it like any other input.
+			await openChat("a");
+			// The tab hears of the other chat a moment later.
+			await delay(400);
+			await press("offer");
+			await waitFor(async () => (await list()).length === 1);
+			copy();
+			assert.equal(links.length, 1, "A stale menu cannot copy while sharing");
+		} finally {
+			clipboard.writeText = writeText;
+		}
 		await click(50, 115);
 		assert.equal((await list())[0].paused, true);
 		await evaluate(
