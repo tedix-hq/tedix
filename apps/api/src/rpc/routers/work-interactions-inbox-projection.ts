@@ -31,6 +31,7 @@ import {
 import {
 	requestOutput,
 	rowAttention,
+	listedRequest,
 	rowResolution,
 	storedGate,
 	validInboxRow,
@@ -237,7 +238,7 @@ export async function readInteractionInbox(
 			const lastRelatedDecision = lastDecisions.get(request.id);
 			const draft = draftsByInteraction.get(request.id);
 			const projected = {
-				request,
+				request: listedRequest(request),
 				effectiveState: row.effectiveState,
 				canRespond: row.effectiveState === "open",
 				canCancel: false,

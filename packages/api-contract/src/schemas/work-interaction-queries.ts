@@ -13,6 +13,7 @@ import {
 	WorkInteractionResponseSchema,
 	WorkInteractionStateSchema,
 } from "./work-interactions";
+import { WORK_INTERACTION_PROMPT_MAX } from "../utils/work-interaction-text";
 import { WorkItemDispositionSchema } from "./work-item-fields";
 
 export const WorkInteractionUrgencySchema = z.enum(["now", "later"]);
@@ -58,7 +59,12 @@ export const GetWorkInteractionResultSchema = z.strictObject({
 });
 
 export const WorkInteractionInboxRowSchema = z.strictObject({
-	request: WorkInteractionRequestSchema,
+	// Lists carry shortened text; get_work_interaction returns all of it.
+	request: WorkInteractionRequestSchema.extend({
+		prompt: WorkInteractionRequestSchema.shape.prompt.max(
+			WORK_INTERACTION_PROMPT_MAX,
+		),
+	}),
 	effectiveState: WorkInteractionStateSchema,
 	canRespond: z.boolean(),
 	canCancel: z.boolean(),

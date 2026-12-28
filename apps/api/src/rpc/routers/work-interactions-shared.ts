@@ -1,4 +1,8 @@
 import {
+	fitInteractionText,
+	WORK_INTERACTION_PROMPT_MAX,
+} from "@tedix/api-contract/utils/work-interaction-text";
+import {
 	type AgentReplyDeliveryGateResult,
 	AgentReplyDeliveryGateResultSchema,
 } from "@tedix/api-contract/schemas/agent-reply-delivery-gate";
@@ -175,7 +179,8 @@ export function requestOutput(
 		kind: row.kind,
 		subject: row.subject,
 		prompt: reaskNote
-			? `${row.prompt.slice(0, 17_980)}\n\nFollow-up: ${reaskNote}`
+			? // A question already over the limit keeps all of its stored text.
+				`${row.prompt.length > WORK_INTERACTION_PROMPT_MAX ? row.prompt : row.prompt.slice(0, 17_980)}\n\nFollow-up: ${reaskNote}`
 			: row.prompt,
 		requestedFromType: row.targetType,
 		requestedFromId: row.targetId,
@@ -262,6 +267,14 @@ export function storedGate(
 ): AgentReplyDeliveryGateResult | null {
 	const parsed = AgentReplyDeliveryGateResultSchema.safeParse(value);
 	return parsed.success ? parsed.data : null;
+}
+
+/** A request as list rows carry it: long text is shortened, never dropped. */
+export function listedRequest<T extends { prompt: string }>(request: T): T {
+	return {
+		...request,
+		prompt: fitInteractionText(request.prompt, WORK_INTERACTION_PROMPT_MAX),
+	};
 }
 
 export function validInboxRow<T>(

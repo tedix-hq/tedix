@@ -1,7 +1,7 @@
 import { organizationModelEnv } from "./unrouted-model-egress";
 import { ORPCError } from "@orpc/server";
 import { LLAMA_3_1_8B_INSTRUCT_FAST_MODEL } from "@tedix/api-contract/constants/model-ids";
-import { WorkInteractionRequestSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WORK_INTERACTION_PROMPT_MAX } from "@tedix/api-contract/utils/work-interaction-text";
 import {
 	AGENT_LESSON_TOPIC_PREFIX,
 	LessonTriggersSchema,
@@ -327,7 +327,7 @@ export async function recallDispatchBrief(
 		{ text: input.brief, repo, organization: org },
 	);
 	const fitting: typeof lessons = [];
-	const maxLength = WorkInteractionRequestSchema.shape.prompt.maxLength!;
+	const maxLength = WORK_INTERACTION_PROMPT_MAX;
 	for (const lesson of lessons) {
 		if (
 			renderRecall([...fitting, lesson]).length + input.brief.length + 2 <=

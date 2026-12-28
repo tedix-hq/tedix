@@ -567,3 +567,32 @@ it("logs a failed expiry of a dead native provider approval and still returns CO
 		warn.mockRestore();
 	}
 });
+
+it("shortens a question stored over the limit in every list and still opens it", async () => {
+	const { owner, target, core } = await fixture();
+	const question = await ask(owner, { prompt: "p" });
+	const stored = "p".repeat(20_001);
+	// Stored text is immutable, so seed the oversized row as a copy.
+	const id = crypto.randomUUID();
+	await core.engine.query(
+		`INSERT INTO work_interactions SELECT (jsonb_populate_record(q,
+			jsonb_build_object('id',$1::text,'prompt',$2::text))).*
+			FROM work_interactions q WHERE q.id=$3`,
+		[id, stored, question.id],
+	);
+	await owner.cancel({
+		requestId: question.id,
+		expectedRequestVersion: question.version,
+	});
+	const lists = [
+		await owner.listOutbox({ states: ["open"] }),
+		await target.listInbox({ states: ["open"] }),
+		await owner.listAudit({ states: ["open"] }),
+	];
+	for (const { data } of lists) {
+		expect(data.map(({ request }) => request.id)).toEqual([id]);
+		expect(data[0]!.request.prompt).toHaveLength(20_000);
+		expect(data[0]!.request.prompt.endsWith("p…")).toBe(true);
+	}
+	expect((await target.get({ requestId: id })).request.prompt).toBe(stored);
+});

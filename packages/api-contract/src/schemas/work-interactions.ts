@@ -3,6 +3,7 @@ import {
 	AGENT_ADDRESSED_MESSAGES,
 	agentAddressedIssue,
 } from "../utils/agent-addressed-text";
+import { WORK_INTERACTION_PROMPT_MAX } from "../utils/work-interaction-text";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
 import { BoundedJsonObjectSchema } from "./bounded-json";
 import { DECISION_CAPTURE_SCHEMA } from "./work-interaction-decisions";
@@ -145,7 +146,9 @@ export const WorkInteractionRequestSchema = z.strictObject({
 		.describe("Set only when the interaction is scoped directly to a project."),
 	kind: WorkInteractionKindSchema,
 	subject: z.string().trim().min(1).max(300),
-	prompt: z.string().trim().min(1).max(20_000),
+	// No maximum on reads: a question stored over the limit must still open and
+	// be answered. Creation and list rows apply WORK_INTERACTION_PROMPT_MAX.
+	prompt: z.string().trim().min(1),
 	requestedFromType: WorkInteractionTargetTypeSchema,
 	requestedFromId: z
 		.string()
@@ -262,9 +265,11 @@ export const CreateWorkInteractionInputSchema = z
 		subject: WorkInteractionRequestSchema.shape.subject.describe(
 			"For a person: one plain question they can answer, such as 'Grant read access to the logs database?'. Never instructions about the card or data only an agent can gather.",
 		),
-		prompt: WorkInteractionRequestSchema.shape.prompt.describe(
-			"Background and agent instructions. For a person it appears under 'Details for agents'; put the choices in metadata.decisionCard.options (2-3 concrete options).",
-		),
+		prompt: WorkInteractionRequestSchema.shape.prompt
+			.max(WORK_INTERACTION_PROMPT_MAX)
+			.describe(
+				"Background and agent instructions. For a person it appears under 'Details for agents'; put the choices in metadata.decisionCard.options (2-3 concrete options).",
+			),
 		reviewAfterDays: z
 			.number()
 			.int()

@@ -17,7 +17,10 @@ import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
-import { requestOutput } from "../rpc/routers/work-interactions-shared";
+import {
+	listedRequest,
+	requestOutput,
+} from "../rpc/routers/work-interactions-shared";
 import { cardOriginalBody } from "./card-revisions";
 import { deckCurationAccess } from "./deck-curation-access";
 import { appendCuration, criticalDeckRequest } from "./deck-curation-card";
@@ -42,7 +45,7 @@ export async function curationInbox(
 	return {
 		items: rows.data.map((r) =>
 			WorkInteractionInboxRowSchema.parse({
-				request: requestOutput(r.request),
+				request: listedRequest(requestOutput(r.request)),
 				effectiveState: r.effectiveState,
 				canRespond: false,
 				canCancel: false,

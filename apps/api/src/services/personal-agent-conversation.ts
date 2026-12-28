@@ -1,3 +1,4 @@
+import { WORK_INTERACTION_PROMPT_MAX } from "@tedix/api-contract/utils/work-interaction-text";
 import type * as z from "zod";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -38,6 +39,19 @@ function visitorTranscript(body: JsonValue) {
 			];
 		})
 		.join("\n\n");
+}
+
+/** The request keeps the newest part of a long chat; the conversation has all of it. */
+function handoffPrompt(transcript: string, conversationId: string) {
+	const intro =
+		"A visitor asked to speak with a person. Your reply will be shared with their personal agent. Share only public information.\n\n";
+	const room = WORK_INTERACTION_PROMPT_MAX - intro.length;
+	if (transcript.length <= room) return `${intro}${transcript}`;
+	const notice = `[Earlier messages left out here; conversation ${conversationId} keeps all of them.]\n\n`;
+	const newest = transcript
+		.slice(notice.length - room)
+		.replace(/^[\uDC00-\uDFFF]/, "");
+	return `${intro}${notice}${newest}`;
 }
 
 export async function personalAgentConversation(
@@ -200,7 +214,10 @@ export async function personalAgentConversation(
 						projectId: company.handoff.projectId,
 						kind: "question",
 						subject: "Reply to a visitor",
-						prompt: `A visitor asked to speak with a person. Your reply will be shared with their personal agent. Share only public information.\n\n${visitorTranscript(desk.transcript)}`,
+						prompt: handoffPrompt(
+							visitorTranscript(desk.transcript),
+							desk.conversationId,
+						),
 						creator: { type: "system", id: "tedix" },
 						targetType: "user",
 						targetId: company.handoff.userId,

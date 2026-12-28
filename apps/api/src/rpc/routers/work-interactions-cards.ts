@@ -1,4 +1,8 @@
 import {
+	fitInteractionText,
+	WORK_INTERACTION_PROMPT_MAX,
+} from "@tedix/api-contract/utils/work-interaction-text";
+import {
 	listDecidedForYou,
 	getDelegatedRuntimeApproval,
 	undoDelegatedApproval,
@@ -519,7 +523,13 @@ export const reopenDelegatedApprovalProcedure =
 					0,
 					300,
 				),
-				prompt: `${receipt.actorName} decided: ${answer}\n\n${runtimeUndo ? "You cancelled this runtime approval. Unused tool calls can no longer use it. Completed effects remain; review them and say what should change." : "Review the result and say what should change. Reopening does not undo or repeat the earlier action, or change the resolved card."}`,
+				// The next step comes first in the room: a long answer is shortened,
+				// and stays in full on the decision it answered.
+				prompt: `${fitInteractionText(
+					`${receipt.actorName} decided: ${answer}`,
+					WORK_INTERACTION_PROMPT_MAX - 1_000,
+					` … [shortened; the full answer is saved with decision ${input.requestId}]`,
+				)}\n\n${runtimeUndo ? "You cancelled this runtime approval. Unused tool calls can no longer use it. Completed effects remain; review them and say what should change." : "Review the result and say what should change. Reopening does not undo or repeat the earlier action, or change the resolved card."}`,
 				creator: actor,
 				targetType: "user",
 				targetId: actor.id,

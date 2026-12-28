@@ -1,3 +1,7 @@
+import {
+	fitInteractionText,
+	WORK_INTERACTION_PROMPT_MAX,
+} from "@tedix/api-contract/utils/work-interaction-text";
 import type { SupportTicketRow } from "@tedix/db/schema-pg/core";
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
@@ -107,7 +111,12 @@ export async function ensureSupportDraftDecision(
 			workItemId: row.mirrorWorkItemId,
 			kind: "question",
 			subject: decision.proposal,
-			prompt: row.draft.body,
+			// The card's preview keeps the whole draft.
+			prompt: fitInteractionText(
+				row.draft.body,
+				WORK_INTERACTION_PROMPT_MAX,
+				" … [shortened; the card preview has the full draft]",
+			),
 			creator: context.tediId
 				? { type: "tedi", id: context.tediId }
 				: { type: "user", id: config.adminUserId },

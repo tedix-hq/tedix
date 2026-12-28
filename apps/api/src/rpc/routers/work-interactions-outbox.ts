@@ -1,9 +1,11 @@
+import { fitInteractionText } from "@tedix/api-contract/utils/work-interaction-text";
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";
 import {
+	listedRequest,
 	readOs,
 	requestOutput,
 	rowAttention,
@@ -13,14 +15,8 @@ import {
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import { requireOwnerAdminWorkReader } from "./work-items/access-guards";
 
-const auditText = WorkInteractionInboxRowSchema.shape.request.shape;
-
-function fitAuditText(value: string, limit: number | null): string {
-	const text = value.trim();
-	if (limit === null || text.length <= limit) return text;
-	const prefix = text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "");
-	return `${prefix.trimEnd()}…`;
-}
+const subjectMax =
+	WorkInteractionInboxRowSchema.shape.request.shape.subject.maxLength!;
 
 /** Keep the page readable when a stored ledger row cannot be projected. */
 function ledgerRows(
@@ -49,16 +45,14 @@ function ledgerRows(
 		return validInboxRow(
 			WorkInteractionInboxRowSchema,
 			{
-				request: audit
-					? {
-							...request,
-							subject: fitAuditText(
-								request.subject,
-								auditText.subject.maxLength,
-							),
-							prompt: fitAuditText(request.prompt, auditText.prompt.maxLength),
-						}
-					: request,
+				request: listedRequest(
+					audit
+						? {
+								...request,
+								subject: fitInteractionText(request.subject, subjectMax),
+							}
+						: request,
+				),
 				effectiveState: row.effectiveState,
 				canRespond:
 					executorId !== undefined &&

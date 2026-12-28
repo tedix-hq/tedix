@@ -1,4 +1,5 @@
 /** Create Work interaction requests and validate who acts on them. */
+import { WORK_INTERACTION_PROMPT_MAX } from "@tedix/api-contract/utils/work-interaction-text";
 import { jsonParameter } from "../../core-store/pg-sql";
 import { workInteractions } from "../../schema-pg/core";
 import {
@@ -93,6 +94,12 @@ export async function createWorkInteraction(
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			"Interaction requires an exact target type and id",
+		);
+	// Refuse rather than cut: only the caller knows where the full text is kept.
+	if (p.prompt.trim().length > WORK_INTERACTION_PROMPT_MAX)
+		throw new WorkControlError(
+			"NOT_ELIGIBLE",
+			`Request prompt has ${p.prompt.trim().length} characters; the limit is ${WORK_INTERACTION_PROMPT_MAX}`,
 		);
 	await validateActor(db, p.orgId, p.creator);
 	await requireActivePrincipal(db, {

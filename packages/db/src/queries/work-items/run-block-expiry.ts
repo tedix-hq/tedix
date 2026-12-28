@@ -1,3 +1,7 @@
+import {
+	fitInteractionText,
+	WORK_INTERACTION_PROMPT_MAX,
+} from "@tedix/api-contract/utils/work-interaction-text";
 import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
@@ -259,7 +263,11 @@ export async function buildRunBlockExpiry(
 					kind: request.kind,
 					expiresAt: input.expiresAt,
 					subject: request.subject,
-					prompt: `The run’s first request for help expired without an answer. Please respond so this Work can continue. If nobody answers this time, the Work will close as outdated.\n\n${request.prompt}`,
+					prompt: fitInteractionText(
+						`The run’s first request for help expired without an answer. Please respond so this Work can continue. If nobody answers this time, the Work will close as outdated.\n\n${request.prompt}`,
+						WORK_INTERACTION_PROMPT_MAX,
+						` … [shortened; request ${requestId} keeps the full text]`,
+					),
 					metadata: { ...(isRecord(triage) ? { triage } : {}) },
 					fence: attached,
 				})
