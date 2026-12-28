@@ -103,9 +103,12 @@
 		"zod": "catalog:"
 	},
 	"overrides": {
+		"@cloudflare/kumo": "catalog:",
 		"@hono/node-server": "2.1.11",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"@puppeteer/browsers": "3.3.2",
+		"@tanstack/react-query": "^5.108.7",
+		"@tanstack/react-router": "1.171.0",
 		"@tiptap/core": "3.35.2",
 		"@tiptap/pm": "3.35.2",
 		"@vitest/browser": "5.1.2",
