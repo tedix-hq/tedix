@@ -14,14 +14,10 @@ import {
 	type ToolResult,
 } from "./cms-proxy-runtime";
 
-function restFailureText(result: RestCallResult): string {
-	return result.ok ? "" : result.text;
-}
-
 function shouldFallbackContentAuthors(result: RestCallResult): boolean {
 	if (result.ok) return false;
 	if (result.status === 404) return true;
-	const text = restFailureText(result);
+	const text = result.text;
 	return (
 		result.status >= 500 &&
 		(text.includes('"code":"NOT_CONFIGURED"') ||
@@ -264,7 +260,7 @@ export async function callCmsListContentAuthors(
 		`${baseUrl}${nativePath}`,
 		undefined,
 	);
-	if (native.ok || !shouldFallbackContentAuthors(native)) {
+	if (!shouldFallbackContentAuthors(native)) {
 		return restResultToToolResult("GET", nativePath, native);
 	}
 
@@ -284,34 +280,20 @@ export async function callCmsListContentAuthors(
 		return restResultToToolResult("GET", fallbackPath, fallback);
 
 	const items = authorFallbackItems(contentItemsFromListResult(fallback.json));
-	return {
-		content: [
-			{
-				type: "text",
-				text: JSON.stringify(
-					{
-						data: {
-							items,
-							_tedix: {
-								source: "content_list_authorId_fallback",
-								nativeStatus: native.status,
-							},
-						},
-					},
-					null,
-					2,
-				),
-			},
-		],
-		structuredContent: {
-			data: {
-				items,
-				_tedix: {
-					source: "content_list_authorId_fallback",
-					nativeStatus: native.status,
-				},
+	const structuredContent = {
+		data: {
+			items,
+			_tedix: {
+				source: "content_list_authorId_fallback",
+				nativeStatus: native.status,
 			},
 		},
+	};
+	return {
+		content: [
+			{ type: "text", text: JSON.stringify(structuredContent, null, 2) },
+		],
+		structuredContent,
 	} as ToolResult;
 }
 
