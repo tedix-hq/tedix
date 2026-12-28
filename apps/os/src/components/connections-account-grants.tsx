@@ -18,38 +18,49 @@ function AccountLists({
 	canManage: boolean;
 	scope: "tenant" | "user";
 }) {
-	const app = (label: string) => (
-		<ConnectionConsumerGrantsEditor
-			scope={scope}
-			providerId={row.provider.appId}
-			accountLabel={label}
-			canManage={canManage}
-		/>
-	);
-	if (!row.connectionInstanceId) return app(accountDisplayLabel(row));
+	const personal = scope === "user";
+	const service = friendlyProviderName(row.provider);
+	const lists = row.connectionInstanceId
+		? (["account", "app"] as const)
+		: (["app"] as const);
 	return (
 		<div className="grid gap-4">
 			<Text tone="secondary">
-				A tedi or skill needs to be allowed in both lists.
+				{personal
+					? "You can always use this account yourself, also from your chat and coding apps."
+					: "Connected agents can use this account only while it is open to everyone in the organization."}
+				{lists.length > 1
+					? " A tedi or skill must be allowed in both lists below."
+					: null}
 			</Text>
-			<section className="grid gap-2">
-				<Text as="h4" role="label" weight="medium" className="m-0">
-					{CONNECTION_ACCESS_LIST_NAMES.account}
-				</Text>
-				<ConnectionConsumerGrantsEditor
-					scope={scope}
-					providerId={row.provider.appId}
-					connectionInstanceId={row.connectionInstanceId}
-					accountLabel={accountDisplayLabel(row)}
-					canManage={canManage}
-				/>
-			</section>
-			<section className="grid gap-2">
-				<Text as="h4" role="label" weight="medium" className="m-0">
-					{CONNECTION_ACCESS_LIST_NAMES.app}
-				</Text>
-				{app(`all ${friendlyProviderName(row.provider)} accounts`)}
-			</section>
+			{lists.map((list) => (
+				<section
+					key={list}
+					className="grid gap-3 rounded-lg border border-kumo-line p-4"
+				>
+					<Text as="h4" weight="medium" className="m-0">
+						{CONNECTION_ACCESS_LIST_NAMES[list]}
+					</Text>
+					<ConnectionConsumerGrantsEditor
+						scope={scope}
+						providerId={row.provider.appId}
+						connectionInstanceId={
+							list === "account" ? row.connectionInstanceId : undefined
+						}
+						accountLabel={
+							list === "app"
+								? `all ${service} accounts`
+								: accountDisplayLabel(row)
+						}
+						subject={
+							list === "account"
+								? "this account"
+								: `any of ${personal ? "your" : "the organization’s"} ${service} accounts`
+						}
+						canManage={canManage}
+					/>
+				</section>
+			))}
 		</div>
 	);
 }

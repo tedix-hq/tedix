@@ -41,6 +41,7 @@ export function ConnectionConsumerGrantsEditor({
 	accountLabel,
 	canManage,
 	scope = "tenant",
+	subject = "this account",
 }: {
 	providerId: string;
 	connectionInstanceId?: string;
@@ -48,6 +49,8 @@ export function ConnectionConsumerGrantsEditor({
 	canManage: boolean;
 	/** "user" edits the signed-in person's own rule for their personal account. */
 	scope?: "tenant" | "user";
+	/** What the list is about, as the sentence under the switch names it. */
+	subject?: string;
 }) {
 	const queryClient = useQueryClient();
 	const personal = scope === "user";
@@ -156,19 +159,11 @@ export function ConnectionConsumerGrantsEditor({
 						: "Everyone in the organization"}
 				</span>
 			</div>
-			{personal ? (
-				<p className="m-0 text-kumo-subtle type-tedix-label">
-					{mode === "all"
-						? "You can always use this account yourself. Turn this off to choose which tedis and skills may use it."
-						: "You can always use this account yourself, including from your signed-in chat and coding plugins. Other members and connected agents cannot. Only the tedis and skills ticked below may use it; if none are ticked, none can. A changed skill keeps its access unless it needs more tools; then tick it again."}
-				</p>
-			) : (
-				<p className="m-0 text-kumo-subtle type-tedix-label">
-					{mode === "all"
-						? "Turn this off to choose which tedis and skills may use this account."
-						: "Only the tedis and skills ticked below can use this account; connected agents cannot. If none are ticked, nobody can use it. A changed skill keeps its access unless it needs more tools; then tick it again."}
-				</p>
-			)}
+			<p className="m-0 text-kumo-subtle type-tedix-label">
+				{mode === "all"
+					? `Turn this off to choose which tedis and skills may use ${subject}.`
+					: `Only the tedis and skills ticked below may use ${subject}. If none are ticked, none can. An updated skill stays ticked unless it needs more access.`}
+			</p>
 			{!listsLoaded && !failedRead ? (
 				<div
 					role="status"
