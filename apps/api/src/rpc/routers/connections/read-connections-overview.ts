@@ -13,7 +13,7 @@ import {
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { readLimitedPersonalConnections } from "@tedix/db/queries/limited-connection-records";
+import { readAccountMarks } from "@tedix/db/queries/connection-account-marks";
 import { readPersonalAccountOutcomes } from "@tedix/db/queries/personal-connection-records";
 import {
 	getDescopeManagement,
@@ -65,6 +65,7 @@ export async function readConnectionsOverview(
 		instances,
 		outcomes,
 		personalLimits,
+		personalRefusals,
 	] = await Promise.all([
 		appId
 			? getAppByIdForOrganization(context.db, appId, organizationId)
@@ -86,14 +87,20 @@ export async function readConnectionsOverview(
 		),
 		!check && userId ? readPersonalAccountOutcomes(context.db, userId) : null,
 		!check && userId
-			? readLimitedPersonalConnections(context.db, userId)
+			? readAccountMarks(context.db, "limited", { userId })
 			: null,
+		userId ? readAccountMarks(context.db, "refused", { userId }) : null,
 	]);
 	const problems = outcomes?.problems ?? null;
 	const limited = check
 		? null
-		: (personalLimits ??
-			new Set(Object.keys(org?.metadata?.limitedConnections ?? {})));
+		: new Set(
+				personalLimits?.keys() ??
+					Object.keys(org?.metadata?.limitedConnections ?? {}),
+			);
+	const refused =
+		personalRefusals ??
+		new Map(Object.entries(org?.metadata?.refusedConnections ?? {}));
 	const included = app && getAppMetadataJson(app)?.mcpConfig?.aggregateApps;
 	const appSlugs = new Set(
 		[
@@ -144,6 +151,7 @@ export async function readConnectionsOverview(
 			readRecord: check || input.status !== "attention",
 			problems,
 			limited,
+			refused,
 			everyProvider:
 				!input.providerId &&
 				!input.providerTemplateId &&
@@ -183,6 +191,7 @@ export async function readConnectionsOverview(
 		check,
 		problems,
 		limited,
+		refused,
 	});
 	const namedProviders = new Set(
 		instances.map((instance) => instance.providerId),

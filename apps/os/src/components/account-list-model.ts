@@ -101,6 +101,11 @@ export function accountStatus(
 		reason,
 	});
 	const isApiKey = row.provider.connectionType === "api_key";
+	// The provider's own answer to a call; a check only reads what is stored.
+	if (row.refusedAt)
+		return attention(
+			isApiKey ? "Provider refused the key" : "Provider refused the sign-in",
+		);
 	if (row.accountState === "unknown")
 		return checking
 			? {

@@ -73,6 +73,7 @@ export function useConnectionSetupLink({
 			[];
 		if (
 			!search.capability &&
+			!target.refusedAt &&
 			target.connection?.status === "connected" &&
 			missingConnectionScopes(requiredScopes, target.connection.scopes)
 				.length === 0
@@ -91,7 +92,9 @@ export function useConnectionSetupLink({
 		setReviewedProvider(target.provider);
 		setPendingConnect({
 			...target,
-			reconnect: !target.newEventSource && target.accountState === "expired",
+			reconnect:
+				!target.newEventSource &&
+				(target.accountState === "expired" || Boolean(target.refusedAt)),
 			requestedScopes: requiredScopes.length
 				? withGoogleIdentityScopes(
 						[...(target.connection?.scopes ?? []), ...requiredScopes],

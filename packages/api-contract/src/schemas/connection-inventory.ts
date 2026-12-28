@@ -59,7 +59,7 @@ export const ConnectionInventoryInputSchema = z
 			.enum(["all", "attention", "unchecked", "in_use", "unused"])
 			.default("all")
 			.describe(
-				"attention: confirmed missing or expired credentials; unchecked: restricted or unknown accounts whose status could not be checked.",
+				"attention: confirmed missing or expired credentials, or an account its provider no longer accepts; unchecked: restricted or unknown accounts whose status could not be checked.",
 			),
 		accountChecks: z
 			.enum(["now", "later"])
@@ -126,6 +126,12 @@ export const ConnectionInventoryRowSchema = z.object({
 		.optional()
 		.describe(
 			"With accountChecks later, true when the last check found that this connected account lacks a permission.",
+		),
+	refusedAt: z
+		.string()
+		.optional()
+		.describe(
+			"Since when the provider answers calls with this account as not accepted (HTTP 401). The account must be connected again or its key replaced. Cleared by the next call that works.",
 		),
 	accountLabel: z
 		.string()

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 	stage: vi.fn(),
 	byHash: vi.fn(),
 	redeem: vi.fn(),
+	accepted: vi.fn(),
 	instance: vi.fn(),
 	organization: vi.fn(),
 	personal: vi.fn(),
@@ -25,6 +26,9 @@ vi.mock("@tedix/auth/connections", async (load) => ({
 	...(await load<object>()),
 	fetchTenantConnectionToken: mocks.sharedToken,
 	fetchConnectionToken: mocks.personalToken,
+}));
+vi.mock("@tedix/db/queries/refused-accounts", () => ({
+	clearRefusedAccounts: mocks.accepted,
 }));
 vi.mock("@tedix/db/queries/shared-connection-records", () => ({
 	updateSharedConnections: mocks.updateShared,
@@ -271,6 +275,12 @@ describe("staged connect tickets", () => {
 			tokenId: "tenant-grant",
 			tokenSub: "original-subject",
 		});
+		// The provider's earlier refusal was about the replaced sign-in.
+		expect(mocks.accepted).toHaveBeenCalledWith(
+			expect.anything(),
+			{ organizationId: "org-1" },
+			[slot],
+		);
 	});
 
 	it("reports a missing organization tenant as a setup precondition", async () => {

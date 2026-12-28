@@ -244,6 +244,9 @@ export async function callUpstreamMcpToolOnce(
 			return {
 				ok: false,
 				...failure,
+				...(failure.providerStatus === 401 && {
+					credentialRefused: true as const,
+				}),
 			};
 		}
 		return { ok: true, era, result };
@@ -284,6 +287,9 @@ export async function callUpstreamMcpToolOnce(
 			return {
 				ok: false,
 				...failure,
+				...(failure.providerStatus === 401 && {
+					credentialRefused: true as const,
+				}),
 				retryAfterMs: httpFailure?.retryAfterMs,
 			};
 		}

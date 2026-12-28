@@ -15,6 +15,20 @@ vi.mock("./upstream-mcp-client", () => ({
 	callUpstreamMcpTool: upstreamCall,
 }));
 
+const { noteAccountAnswer, recordUpstreamCall } = vi.hoisted(() => ({
+	noteAccountAnswer: vi.fn(),
+	recordUpstreamCall: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/refused-accounts", () => ({ noteAccountAnswer }));
+vi.mock("@tedix/db/queries/mcp-upstream-health", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/mcp-upstream-health")>()),
+	recordUpstreamCall,
+}));
+vi.mock("@tedix/db/core-store/scope", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/scope")>()),
+	coreDb: () => "db",
+}));
+
 type SecretReply = { body: unknown; status?: number } | "throw" | "hang";
 
 /**
@@ -186,6 +200,57 @@ it("returns 502 for an upstream MCP tool error and preserves the error text and 
 		},
 	});
 });
+
+it.each([
+	["the provider's own 401", { status: 401, credentialRefused: true }, 1],
+	["a consent that changed during the call", { status: 401 }, 0],
+	["a server error", { status: 503 }, 0],
+] as const)(
+	"after %s, records the refused account and the app behind the gateway",
+	async (_label, failure, notes) => {
+		noteAccountAnswer.mockReset();
+		recordUpstreamCall.mockReset();
+		const { ctx } = gatewayContext(null, { body: {} });
+		upstreamCall.mockResolvedValueOnce({
+			ok: false,
+			error: "invalid or expired token",
+			...failure,
+		});
+		const selectedCredential = {
+			providerId: "provider",
+			organizationId: "org-a",
+			scope: "user" as const,
+			userId: "user-a",
+		};
+		const result = await executeMcpTransport(
+			{},
+			{
+				...ctx,
+				config: { ...config, _sourceAppId: "source-app" } as ToolConfig,
+			},
+			config,
+			{
+				fetchConnectionToken: vi.fn(async () => ({
+					token: "test-token",
+					status: 200,
+					selectedCredential,
+				})),
+			},
+		);
+		expect(noteAccountAnswer.mock.calls).toEqual(
+			notes ? [["db", selectedCredential, false]] : [],
+		);
+		expect(JSON.stringify(result.data)).toContain("invalid or expired token");
+		expect(
+			JSON.stringify(result.data).includes(
+				"/account/connections?connect=provider",
+			),
+		).toBe(notes === 1);
+		expect(recordUpstreamCall.mock.calls[0]?.[1]).toMatchObject({
+			appId: "source-app",
+		});
+	},
+);
 
 it("delegates the Docs read with the verified external actor, without treating its credential as a human JWT", async () => {
 	upstreamCall.mockReset().mockRejectedValue(new Error("stop here"));

@@ -119,9 +119,16 @@ export const CONNECTIONS_UNAVAILABLE_MESSAGE =
 
 export type AppStatus = { label: string; tone: ChipTone };
 
-/** Recorded as not connected, or found missing or expired by the last check. */
+/**
+ * Recorded as not connected, found missing or expired by the last check, or no
+ * longer accepted by the provider.
+ */
 function needsAccountSetup(row: ConnectionInventoryRow): boolean {
-	return row.recordedState !== undefined || row.hasStoredGrant === false;
+	return (
+		row.recordedState !== undefined ||
+		row.refusedAt !== undefined ||
+		row.hasStoredGrant === false
+	);
 }
 
 type AppUsingAccounts = { id: string; slug?: string } & Partial<
@@ -319,7 +326,14 @@ export function appRecovery(
 		};
 	if (!row) return null;
 	const href = appConnectHref(row);
-	if (row.provider.connectionType === "api_key")
+	const isApiKey = row.provider.connectionType === "api_key";
+	if (row.refusedAt)
+		return {
+			href,
+			label: isApiKey ? "Replace API key" : "Reconnect",
+			message: `The provider no longer accepts the connected ${isApiKey ? "API key" : "account"}.`,
+		};
+	if (isApiKey)
 		return {
 			href,
 			label: "Add API key",

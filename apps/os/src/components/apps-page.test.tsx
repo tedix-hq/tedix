@@ -77,6 +77,17 @@ it("routes recovery to the affected account unless the app itself is off", () =>
 		href: "/admin/connections?connect=example&connectionInstanceId=named",
 		label: "Add API key",
 	});
+	const refused = {
+		...row,
+		recordedState: undefined,
+		refusedAt: "2026-12-01T00:00:00.000Z",
+		hasStoredGrant: true,
+		provider: { ...row.provider, connectionType: "api_key" },
+	} as ConnectionInventoryRow;
+	expect(appRecovery(app, [refused])).toMatchObject({
+		href: "/account/connections?connect=example&connectionInstanceId=named",
+		label: "Replace API key",
+	});
 	// An account that lacks a permission can be fixed, unless another has it all.
 	const limited = {
 		...row,

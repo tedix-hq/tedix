@@ -8,6 +8,15 @@ import { ToolHandler } from "./handler";
 import type { ToolExecutionContext } from "./handler-types";
 import { fetchOrgConnectionToken } from "./credential-token-lookup";
 
+const { noteAccountAnswer } = vi.hoisted(() => ({
+	noteAccountAnswer: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/refused-accounts", () => ({ noteAccountAnswer }));
+vi.mock("@tedix/db/core-store/scope", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/scope")>()),
+	coreDb: () => "db",
+}));
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
@@ -151,6 +160,66 @@ describe("external static headers", () => {
 			status: 400,
 			data: { error: "Missing static header input: token" },
 		});
+	});
+});
+
+describe("an account the provider answers for", () => {
+	const account = {
+		organizationId: "org_1",
+		providerId: "provider",
+		scope: "tenant",
+	} as const;
+	const call = async (status: number, bodyEncoding?: string) => {
+		noteAccountAnswer.mockReset();
+		vi.stubGlobal("fetch", async () =>
+			Response.json({ message: "bad token" }, { status }),
+		);
+		const context = ctx({
+			auth: { type: "connection", connectionId: "provider", scope: "tenant" },
+			...(bodyEncoding && { bodyEncoding }),
+		});
+		return executeExternalTransport(
+			{ id: "draft", to: "pat@example.com" },
+			context,
+			context.config,
+			"messages",
+			{
+				fetchConnectionToken: async () => ({
+					token: "test-token",
+					selectedCredential: account,
+				}),
+				fetchOrgConnectionToken: vi.fn(),
+			},
+		);
+	};
+
+	it.each([undefined, "gmail-rfc2822", "gmail-draft-send"])(
+		"marks it after a 401 and names the step that fixes it (%s)",
+		async (bodyEncoding) => {
+			const result = await call(401, bodyEncoding);
+			expect(noteAccountAnswer.mock.calls).toEqual([["db", account, false]]);
+			expect(result).toMatchObject({
+				status: 401,
+				data: {
+					error: expect.stringContaining("/admin/connections?connect=provider"),
+					capability: { state: "needs_reauth" },
+					providerResponse: { message: "bad token" },
+				},
+			});
+		},
+	);
+
+	it.each([400, 403, 408, 429, 500])(
+		"does not mark it after a %i",
+		async (status) => {
+			await call(status);
+			expect(noteAccountAnswer).not.toHaveBeenCalled();
+		},
+	);
+
+	it("clears it after a call that worked", async () => {
+		await call(200);
+		expect(noteAccountAnswer.mock.calls).toEqual([["db", account, true]]);
 	});
 });
 

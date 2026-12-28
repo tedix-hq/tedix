@@ -7,6 +7,7 @@ import {
 } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { organizations } from "../schema-pg/tables/access";
+import { clearRefusedAccounts } from "./refused-accounts";
 
 /**
  * Providers whose unnamed shared account was connected when last seen. The
@@ -43,7 +44,8 @@ export async function createSharedConnections(
 
 /**
  * Apply changes to an existing record. Without one this does nothing: a
- * partial record would hide the accounts nobody has checked yet.
+ * partial record would hide the accounts nobody has checked yet. A newly
+ * connected account is no longer refused.
  */
 export async function updateSharedConnections(
 	db: DbQueryClient,
@@ -64,6 +66,7 @@ export async function updateSharedConnections(
 		.where(
 			and(eq(organizations.id, organizationId), sql`${recorded} IS NOT NULL`),
 		);
+	await clearRefusedAccounts(db, { organizationId }, connected);
 }
 
 /** Active organizations that still need a first check, in random order. */

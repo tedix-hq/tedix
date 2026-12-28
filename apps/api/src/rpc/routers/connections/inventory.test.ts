@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
 	recordChecks: vi.fn(),
 	recordShared: vi.fn(),
 	limited: vi.fn(),
-	recordLimited: vi.fn(),
+	refused: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -100,9 +100,10 @@ vi.mock("@tedix/db/queries/personal-connection-records", async (original) => ({
 	}),
 	recordPersonalAccountChecks: mocks.recordChecks,
 }));
-vi.mock("@tedix/db/queries/limited-connection-records", () => ({
-	readLimitedPersonalConnections: mocks.limited,
-	recordLimitedConnections: mocks.recordLimited,
+vi.mock("@tedix/db/queries/connection-account-marks", () => ({
+	readAccountMarks: (_db: unknown, kind: "limited" | "refused") =>
+		mocks[kind](),
+	recordAccountMarks: async () => false,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/app-records")>()),
@@ -200,7 +201,8 @@ beforeEach(() => {
 	mocks.personalRecord.mockResolvedValue(new Set());
 	mocks.problems.mockResolvedValue(null);
 	mocks.sharedWith.mockResolvedValue(null);
-	mocks.limited.mockResolvedValue(new Set());
+	mocks.limited.mockResolvedValue(new Map());
+	mocks.refused.mockResolvedValue(new Map());
 	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
@@ -381,7 +383,10 @@ it("never sends a non-Google token to Google", async () => {
 
 it("reports stored grants without checking the sign-in provider", async () => {
 	mocks.limited.mockResolvedValue(
-		new Set(["00000000-0000-4000-8000-000000000001"]),
+		new Map([["00000000-0000-4000-8000-000000000001", true]]),
+	);
+	mocks.refused.mockResolvedValue(
+		new Map([["present", { since: "2026-12-01T00:00:00.000Z" }]]),
 	);
 	mocks.instances.mockResolvedValue([
 		{
@@ -406,7 +411,12 @@ it("reports stored grants without checking the sign-in provider", async () => {
 		}),
 	);
 	expect(overview.rows).toMatchObject([
-		{ isDefault: true, accountState: "unknown", connection: null },
+		{
+			isDefault: true,
+			accountState: "unknown",
+			connection: null,
+			refusedAt: "2026-12-01T00:00:00.000Z",
+		},
 		{
 			instanceLabel: "Work",
 			hasStoredGrant: true,

@@ -5,6 +5,7 @@ import * as audit from "@tedix/db/queries/audit/write";
 import * as definitions from "@tedix/db/queries/control-plane/definitions";
 import * as providerSettings from "@tedix/db/queries/organizations/provider-settings";
 import * as organizations from "@tedix/db/queries/organizations/records";
+import * as refusedAccounts from "@tedix/db/queries/refused-accounts";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
 import { createRouterClient } from "@orpc/server";
@@ -252,6 +253,7 @@ describe("connections authorization-plane composition", () => {
 			const clear = vi
 				.spyOn(instanceQueries, "clearConnectionGrants")
 				.mockResolvedValue([instance]);
+			vi.spyOn(refusedAccounts, "clearRefusedAccounts").mockResolvedValue();
 			vi.spyOn(
 				namedConnectionTokens,
 				scope === "user"

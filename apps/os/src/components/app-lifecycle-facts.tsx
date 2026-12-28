@@ -29,7 +29,9 @@ export function appAccountFact(
 	rows: readonly ConnectionInventoryRow[],
 ): { value: string; hint?: string } {
 	const connected = (row: ConnectionInventoryRow) =>
-		row.accountState === "present" && row.connection?.status === "connected";
+		!row.refusedAt &&
+		row.accountState === "present" &&
+		row.connection?.status === "connected";
 	const complete = (row: ConnectionInventoryRow) =>
 		connected(row) && !missingPermissions(row).length;
 	const needs = accountsPerNeed(rows, app);

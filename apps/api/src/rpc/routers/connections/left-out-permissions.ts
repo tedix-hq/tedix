@@ -5,7 +5,7 @@ import {
 	projectConnectionCapabilities,
 } from "@tedix/api-contract/utils/connection-capabilities";
 import { missingConnectionScopes } from "@tedix/api-contract/utils/connection-scopes";
-import { recordLimitedConnections } from "@tedix/db/queries/limited-connection-records";
+import { recordAccountMarks } from "@tedix/db/queries/connection-account-marks";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { mapConnectionRecord } from "./url-and-scopes";
@@ -45,7 +45,12 @@ export async function saveLeftOutPermissions(
 	checked: ReadonlyMap<string, boolean>,
 ) {
 	try {
-		await recordLimitedConnections(context.db, owner, checked);
+		await recordAccountMarks(
+			context.db,
+			"limited",
+			owner,
+			new Map([...checked].map(([id, missing]) => [id, missing || null])),
+		);
 	} catch (error) {
 		console.error("[connections] Missing permissions were not saved", {
 			exception: safeExceptionTopology(error),

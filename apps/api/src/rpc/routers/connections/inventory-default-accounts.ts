@@ -24,6 +24,7 @@ import {
 } from "./credential-summary";
 import {
 	isInventoryProviderVisible,
+	refusedAccount,
 	type InventoryAccount,
 } from "./inventory-accounts";
 import { recallMissingTokens } from "./missing-tokens";
@@ -174,6 +175,7 @@ export async function readDefaultInventoryAccounts(
 		readRecord,
 		problems,
 		limited,
+		refused,
 		everyProvider,
 	}: {
 		organizationId: string;
@@ -194,6 +196,8 @@ export async function readDefaultInventoryAccounts(
 		problems: ReadonlyMap<string, PersonalAccountProblem> | null;
 		/** The accounts whose last check found a permission missing. */
 		limited: ReadonlySet<string> | null;
+		/** The accounts their provider no longer accepts, by when that began. */
+		refused: ReadonlyMap<string, { since: string }>;
 		/** True when `providers` is the whole catalog for this scope. */
 		everyProvider: boolean;
 	},
@@ -326,7 +330,8 @@ export async function readDefaultInventoryAccounts(
 						credential.state,
 						appReferences.length > 0 ||
 							recordedConnected === true ||
-							recordedState !== undefined,
+							recordedState !== undefined ||
+							refused.has(entry),
 						!!providerId || !!providerIds?.has(provider.appId),
 					)
 				)
@@ -360,6 +365,7 @@ export async function readDefaultInventoryAccounts(
 						: { hasStoredGrant: recordedConnected }),
 					...(recordedState && { recordedState }),
 					...(limited?.has(entry) && { limitedAccess: true }),
+					...refusedAccount(credential.state, refused.get(entry)),
 					accountState: credential.state,
 					accountLabel: scope === "user" ? (context.user?.email ?? null) : null,
 					accountEmail: token?.accessToken

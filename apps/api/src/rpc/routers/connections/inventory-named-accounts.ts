@@ -7,7 +7,11 @@ import { resolveConnectionAccessCheck } from "../../../services/connection-acces
 import type { BaseContext } from "../../orpc";
 import { fetchNamedConnection } from "./connection-candidates";
 import { summarizeToken } from "./credential-summary";
-import type { AppPin, InventoryAccount } from "./inventory-accounts";
+import {
+	type AppPin,
+	type InventoryAccount,
+	refusedAccount,
+} from "./inventory-accounts";
 import { saveNamedChecks } from "./personal-account-problems";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import type { ReferencedProviders } from "./provider-credential-profiles";
@@ -32,6 +36,7 @@ export async function readNamedInventoryAccounts(
 		check,
 		problems,
 		limited,
+		refused,
 	}: {
 		organizationId: string;
 		userId: string | undefined;
@@ -50,6 +55,8 @@ export async function readNamedInventoryAccounts(
 		problems: ReadonlyMap<string, PersonalAccountProblem> | null;
 		/** The accounts whose last check found a permission missing. */
 		limited: ReadonlySet<string> | null;
+		/** The accounts their provider no longer accepts, by when that began. */
+		refused: ReadonlyMap<string, { since: string }>;
 	},
 ): Promise<InventoryAccount[]> {
 	const scope = userId ? "user" : "tenant";
@@ -134,6 +141,7 @@ export async function readNamedInventoryAccounts(
 					accountState: credential.state,
 					...(recordedState && { recordedState }),
 					...(limited?.has(instance.id) && { limitedAccess: true }),
+					...refusedAccount(credential.state, refused.get(instance.id)),
 					connection:
 						credential.state === "present" || credential.state === "expired"
 							? mapConnectionRecord({

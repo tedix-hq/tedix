@@ -1,3 +1,4 @@
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { OpenGetStartedContext } from "@/components/get-started";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
@@ -96,6 +97,10 @@ function RememberOsPage({
 	return null;
 }
 
+/** An account that worked and now has to be connected again. */
+const stoppedWorking = (row: ConnectionInventoryRow) =>
+	row.recordedState === "expired" || row.refusedAt !== undefined;
+
 export function OsShell({
 	workspaceContent,
 }: {
@@ -122,7 +127,7 @@ export function OsShell({
 		const previous = expiredAccounts.current;
 		const next = new Set(
 			personalAttention.rows
-				.filter((row) => row.recordedState === "expired")
+				.filter(stoppedWorking)
 				.map((row) =>
 					JSON.stringify([row.provider.appId, row.connectionInstanceId]),
 				),
@@ -133,8 +138,8 @@ export function OsShell({
 		if (count)
 			toast.warning(
 				count === 1
-					? "A personal connection expired"
-					: `${count} personal connections expired`,
+					? "A personal connection stopped working"
+					: `${count} personal connections stopped working`,
 			);
 	}, [attentionQuery.isFetchedAfterMount, personalAttention]);
 	useConnectionCompleteListener(
@@ -149,8 +154,7 @@ export function OsShell({
 		}, []),
 	);
 	const attentionAccount =
-		personalAttention?.rows.find((row) => row.recordedState === "expired") ??
-		personalAttention?.rows[0];
+		personalAttention?.rows.find(stoppedWorking) ?? personalAttention?.rows[0];
 	const connectionsAttention =
 		personalAttention && attentionAccount
 			? {

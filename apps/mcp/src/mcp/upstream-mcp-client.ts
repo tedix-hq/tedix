@@ -54,6 +54,8 @@ export type UpstreamToolOutcome =
 			status: number;
 			error: string;
 			providerStatus?: number;
+			/** The provider itself answered 401: it does not accept the account. */
+			credentialRefused?: true;
 			providerCode?: string;
 			providerReason?: string;
 			providerStage?: GoogleMcpStage;

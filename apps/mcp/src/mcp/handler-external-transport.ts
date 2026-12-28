@@ -16,6 +16,7 @@ import {
 	executeGmailRfc2822,
 } from "./external-transport-gmail";
 import { sendExternalTransportRequest } from "./external-transport-send";
+import { withAccountAnswer } from "./account-answer";
 import { mapExternalTransportResponse } from "./external-transport-response";
 
 export async function executeExternalTransport(
@@ -38,7 +39,7 @@ export async function executeExternalTransport(
 	);
 	if ("status" in target) return target;
 
-	const { delegation } = target;
+	const { delegation, selectedCredential } = target;
 
 	const method = config.method ?? "POST";
 	ctx.signal?.throwIfAborted();
@@ -48,29 +49,36 @@ export async function executeExternalTransport(
 		? AbortSignal.any([ctx.signal, controller.signal])
 		: controller.signal;
 
+	const answered = (result: RpcToolResult) =>
+		withAccountAnswer(ctx.env, selectedCredential, result);
+
 	try {
 		const requestParams = prepareExternalTransportRequest(target, ctx, config);
 		if ("status" in requestParams) return requestParams;
 		const { credentialReceipt } = requestParams;
 
 		if (config.bodyEncoding === "gmail-rfc2822") {
-			return await executeGmailRfc2822(
-				target,
-				ctx,
-				config,
-				method,
-				signal,
-				timer,
-				credentialReceipt,
+			return await answered(
+				await executeGmailRfc2822(
+					target,
+					ctx,
+					config,
+					method,
+					signal,
+					timer,
+					credentialReceipt,
+				),
 			);
 		}
 		if (config.bodyEncoding === "gmail-draft-send") {
-			return await executeGmailDraftSend(
-				target,
-				config,
-				signal,
-				timer,
-				credentialReceipt,
+			return await answered(
+				await executeGmailDraftSend(
+					target,
+					config,
+					signal,
+					timer,
+					credentialReceipt,
+				),
 			);
 		}
 
@@ -82,14 +90,16 @@ export async function executeExternalTransport(
 			signal,
 		);
 		const response = await sendExternalTransportRequest(request, ctx, isDev);
-		return await mapExternalTransportResponse(
-			response,
-			request.url,
-			target,
-			ctx,
-			config,
-			isDev,
-			credentialReceipt,
+		return await answered(
+			await mapExternalTransportResponse(
+				response,
+				request.url,
+				target,
+				ctx,
+				config,
+				isDev,
+				credentialReceipt,
+			),
 		);
 	} catch (error) {
 		ctx.signal?.throwIfAborted();

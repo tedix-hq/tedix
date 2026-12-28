@@ -85,7 +85,7 @@ export async function getConnectionProviderById(
  * loop over many apps should use `buildConnectionProviderMaps` instead.
  */
 export async function getConnectionProviderByDescopeAppId(
-	db: DbClient,
+	db: DbQueryClient,
 	descopeAppId: string,
 ): Promise<ConnectionProviderTemplate | undefined> {
 	const rows = await db

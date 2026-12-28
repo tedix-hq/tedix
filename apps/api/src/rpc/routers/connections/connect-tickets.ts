@@ -20,6 +20,7 @@ import {
 } from "@tedix/db/queries/connection-instances";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { updatePersonalConnections } from "@tedix/db/queries/personal-connection-records";
+import { clearRefusedAccounts } from "@tedix/db/queries/refused-accounts";
 import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { getDescopeManagement } from "../../../lib/descope-management";
@@ -298,6 +299,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 		});
 		if (!grants.length)
 			throw namedGrantConflict(result.scope, "grant_write_rejected");
+		await clearRefusedAccounts(context.db, owner, [instance.id]);
 		if (redeemed.scope === "user")
 			await saveNamedChecks(
 				context,

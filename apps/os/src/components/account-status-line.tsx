@@ -40,6 +40,8 @@ const compactStatusLabels: Record<string, string> = {
 	"Sign-in required": "Sign in",
 	"Sign-in not finished": "Incomplete",
 	"Key stopped working": "Key invalid",
+	"Provider refused the key": "Refused",
+	"Provider refused the sign-in": "Refused",
 	"Access revoked": "Revoked",
 };
 

@@ -9,9 +9,9 @@ import {
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createTestPostgres } from "../test/test-postgres";
 import {
-	readLimitedPersonalConnections,
-	recordLimitedConnections,
-} from "./limited-connection-records";
+	readAccountMarks,
+	recordAccountMarks,
+} from "./connection-account-marks";
 import {
 	type PersonalAccountOutcome,
 	createPersonalConnections,
@@ -168,27 +168,33 @@ it("saves a missing permission apart from the problems that stop an account", as
 		);
 		for (const ddl of pgTableDdl(userConfigs)) await engine.exec(ddl);
 		const person = { userId: "user-1" };
-		await recordLimitedConnections(db, person, new Map([["docs", false]]));
+		await recordAccountMarks(db, "limited", person, new Map([["docs", null]]));
 		expect(await db.select().from(userConfigs)).toEqual([]);
 
-		await recordLimitedConnections(
+		await recordAccountMarks(
 			db,
+			"limited",
 			person,
 			new Map([
 				["docs", true],
 				["gmail", true],
 			]),
 		);
-		await recordLimitedConnections(db, person, new Map([["gmail", false]]));
-		expect(await readLimitedPersonalConnections(db, "user-1")).toEqual(
-			new Set(["docs"]),
+		await recordAccountMarks(db, "limited", person, new Map([["gmail", null]]));
+		expect(await readAccountMarks(db, "limited", person)).toEqual(
+			new Map([["docs", true]]),
 		);
 		expect(
 			(await readPersonalAccountOutcomes(db, "user-1")).problems.size,
 		).toBe(0);
 
 		const organization = { organizationId: "org-1" };
-		await recordLimitedConnections(db, organization, new Map([["docs", true]]));
+		await recordAccountMarks(
+			db,
+			"limited",
+			organization,
+			new Map([["docs", true]]),
+		);
 		const stored = async (id = "org-1") =>
 			(
 				await db
@@ -200,15 +206,17 @@ it("saves a missing permission apart from the problems that stop an account", as
 			kept: true,
 			limitedConnections: { docs: true },
 		});
-		await recordLimitedConnections(
+		await recordAccountMarks(
 			db,
+			"limited",
 			organization,
-			new Map([["docs", false]]),
+			new Map([["docs", null]]),
 		);
 		expect(await stored()).toEqual({ kept: true, limitedConnections: {} });
 		// An organization without any metadata yet.
-		await recordLimitedConnections(
+		await recordAccountMarks(
 			db,
+			"limited",
 			{ organizationId: "org-2" },
 			new Map([["docs", true]]),
 		);

@@ -87,12 +87,17 @@ export function OrganizationStatusSummary() {
 	});
 	const missingCredentials =
 		connections.data?.rows.filter(
-			(row) => row.accountState === "missing" || row.accountState === "expired",
+			(row) =>
+				row.refusedAt ||
+				row.accountState === "missing" ||
+				row.accountState === "expired",
 		).length ?? 0;
 	const limitedAccounts =
 		connections.data?.rows.filter(
 			(row) =>
-				row.accountState === "present" && missingPermissions(row).length > 0,
+				!row.refusedAt &&
+				row.accountState === "present" &&
+				missingPermissions(row).length > 0,
 		).length ?? 0;
 	const partialConnections =
 		connections.data?.hasMore ||

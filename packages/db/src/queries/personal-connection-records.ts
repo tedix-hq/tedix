@@ -5,6 +5,7 @@ import type { DbQueryClient } from "../query-client";
 import { organizationMembers } from "../schema-pg/tables/access";
 import { connectionInstances } from "../schema-pg/tables/connections";
 import { userConfigs } from "../schema-pg/tables/organizations";
+import { recordAccountMarks } from "./connection-account-marks";
 import {
 	buildUpsertUserConfigStatement,
 	getUserConfig,
@@ -56,7 +57,7 @@ export async function createPersonalConnections(
 
 /**
  * Apply changes to an existing record; a partial one would hide accounts. A
- * changed account also loses the problem its last check found.
+ * changed account also loses the problem its last check or call found.
  */
 export async function updatePersonalConnections(
 	db: DbQueryClient,
@@ -87,6 +88,12 @@ export async function updatePersonalConnections(
 	await recordPersonalAccountChecks(
 		db,
 		userId,
+		new Map(changed.map((entry) => [entry, null])),
+	);
+	await recordAccountMarks(
+		db,
+		"refused",
+		{ userId },
 		new Map(changed.map((entry) => [entry, null])),
 	);
 }

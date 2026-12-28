@@ -39,6 +39,7 @@ export function upstreamFailure(
 		return {
 			ok: false,
 			status: error.status,
+			...(error.status === 401 && { credentialRefused: true as const }),
 			error:
 				stage === "connect"
 					? `Upstream MCP handshake returned ${error.status}: ${detail || error.message}`

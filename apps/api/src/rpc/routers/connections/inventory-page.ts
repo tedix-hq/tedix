@@ -62,7 +62,8 @@ export async function assembleInventoryPage(
 						row.connectionInstanceId ||
 						row.connection ||
 						row.hasStoredGrant ||
-						row.recordedState,
+						row.recordedState ||
+						row.refusedAt,
 					)) &&
 				`${row.provider.name} ${row.instanceLabel ?? ""}`
 					.toLowerCase()
@@ -71,7 +72,8 @@ export async function assembleInventoryPage(
 					(input.status === "attention" &&
 						(row.accountState === "missing" ||
 							row.accountState === "expired" ||
-							row.recordedState !== undefined)) ||
+							row.recordedState !== undefined ||
+							row.refusedAt !== undefined)) ||
 					(input.status === "unchecked" &&
 						(row.accountState === "restricted" ||
 							row.accountState === "unknown")) ||

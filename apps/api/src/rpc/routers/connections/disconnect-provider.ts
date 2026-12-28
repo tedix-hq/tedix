@@ -20,6 +20,7 @@ import {
 	personalConnectionEntry,
 	updatePersonalConnections,
 } from "@tedix/db/queries/personal-connection-records";
+import { clearRefusedAccounts } from "@tedix/db/queries/refused-accounts";
 import { updateSharedConnections } from "@tedix/db/queries/shared-connection-records";
 import { disableProviderEventSubscriptionsByConnection } from "@tedix/db/queries/provider-events";
 import { getDescopeManagement } from "../../../lib/descope-management";
@@ -172,6 +173,7 @@ export async function disconnectProviderHandler({
 				);
 		}
 		await clearConnectionGrants(context.db, owner, instance.id);
+		await clearRefusedAccounts(context.db, owner, [instance.id]);
 	} else if (
 		(await listConnectionInstances(context.db, owner)).some(
 			(instance) => instance.providerId === input.appId,
@@ -202,11 +204,14 @@ export async function disconnectProviderHandler({
 	else if (org?.descopeTenantId)
 		await deleteTenantTokens(client, input.appId, org.descopeTenantId);
 	if (!input.connectionInstanceId) {
-		if (input.tokenScope === "tenant")
+		if (input.tokenScope === "tenant") {
 			await updateSharedConnections(context.db, orgId, {
 				disconnected: [input.appId],
 			});
-		else
+			await clearRefusedAccounts(context.db, { organizationId: orgId }, [
+				input.appId,
+			]);
+		} else
 			await updatePersonalConnections(context.db, userId, {
 				disconnected: [
 					personalConnectionEntry(

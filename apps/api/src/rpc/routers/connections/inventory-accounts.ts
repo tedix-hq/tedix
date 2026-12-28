@@ -71,6 +71,7 @@ export function foldDefaultAccounts<T extends InventoryAccount>(
 			...row,
 			isDefault: true,
 			accountEmail: row.accountEmail ?? base.accountEmail,
+			...(base.refusedAt && { refusedAt: base.refusedAt }),
 			references: [
 				...row.references,
 				...base.references.filter(
@@ -95,6 +96,16 @@ export function isInventoryVerified(
 		(row) =>
 			row.accountState !== "unknown" && row.accountState !== "restricted",
 	);
+}
+
+/** A check that found no usable sign-in already says what is wrong. */
+export function refusedAccount(
+	state: ConnectionInventoryRow["accountState"],
+	mark: { since: string } | undefined,
+) {
+	return mark && state !== "missing" && state !== "expired"
+		? { refusedAt: mark.since }
+		: {};
 }
 
 /** Include setup targets in either ownership scope, but not the global catalog.

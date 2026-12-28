@@ -7,6 +7,7 @@ import {
 	hasSkillConsentCredential,
 	matchesTenantPolicyCredential,
 } from "./tenant-policy-credential";
+import { recordAccountAnswer, refusedAccountData } from "./account-answer";
 import { connectionToolIdentity } from "./credential-identity";
 import { recordUpstreamOutcome } from "./upstream-health-recorder";
 import { readToolConfigExtension } from "./tool-config-extensions";
@@ -346,8 +347,16 @@ export async function callMcpTransport(
 			startedAt: upstreamStartedAt,
 			outcome: upstream,
 		});
+	const refused = !upstream.ok && upstream.credentialRefused === true;
+	if (selectedCredential && (upstream.ok || refused))
+		await recordAccountAnswer(ctx.env, selectedCredential, upstream.ok);
 	if (!upstream.ok) {
 		ctx.signal?.throwIfAborted();
+		if (selectedCredential && refused)
+			return {
+				data: refusedAccountData(selectedCredential, upstream.error),
+				status: upstream.status,
+			};
 		return mapUpstreamCallError(upstream);
 	}
 	const upstreamProtocol = upstream.era;
