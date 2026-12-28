@@ -1,3 +1,4 @@
+import { shareRunnerPolicyRead } from "./runner-policy-flight";
 import type { RunnerLog } from "./runner-log";
 import {
 	CLI_ATTEMPT_BATCH_SIZE,
@@ -77,14 +78,21 @@ export function createDispatcherCall({
 						: undefined;
 		const invoke = (input: string[], timeoutMs?: number) => {
 			beforeSend?.();
-			return deps.cli<T>(
-				[...scope, ...input],
-				env,
-				undefined,
-				cooldownUntil,
-				timeoutMs,
-				(record) => log("read-phases", workItemId, JSON.stringify(record)),
-			);
+			const send = () =>
+				deps.cli<T>(
+					[...scope, ...input],
+					env,
+					undefined,
+					cooldownUntil,
+					timeoutMs,
+					(record) => log("read-phases", workItemId, JSON.stringify(record)),
+				);
+			return input[0] === "work" &&
+				input[1] === "runner-policy-get" &&
+				!requestedRun.getStore()?.direct &&
+				!beforeSend
+				? shareRunnerPolicyRead(scope, input, env, send)
+				: send();
 		};
 		// Reads that change nothing are tried again within one shared budget.
 		const safe =
