@@ -54,13 +54,7 @@ export class InternalEntrypoint
 	extends OrganizationServiceRpc
 	implements WorkspaceRuntimeRpc
 {
-	/** Internal service binding only; the operator supplies every provider inventory page. */
-	async sweepOwnSchemaVersions(objectIds: string[]) {
-		const { sweepWorkspaceSchemaVersions } = await import("./schema-sweep");
-		return sweepWorkspaceSchemaVersions(this.env, objectIds);
-	}
-
-	/** Counts only, over the same inventory pages. */
+	/** Counts only; the operator supplies every page of the object inventory. */
 	async savedTurnCounts(objectIds: string[], after?: string) {
 		const { countSavedTurns } = await import("./workspace-saved-turns");
 		return countSavedTurns(this.env, objectIds, after);

@@ -1,6 +1,6 @@
 /**
- * Read-only Postgres counts taken before an owner-approved legacy clean-up:
- * stored CMS bundles and docs builds (0c96c33e) and leftover tables (6f22e035).
+ * Read-only Postgres counts taken before the owner-approved drop of leftover
+ * tables (6f22e035).
  * Each check is one aggregate statement. Its plan is read with EXPLAIN first
  * and the statement runs only when the planner's cost stays under a fixed
  * bound. Returns counts only, never a stored value.
@@ -8,7 +8,6 @@
 
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
 import { leftoverTableChecks } from "./legacy-cleanup-preflight/leftover-tables";
 import type { PreflightCheck } from "./legacy-cleanup-preflight/types";
 import { explainReportQuery } from "./report-explain";
@@ -41,11 +40,8 @@ async function runChecks(
 	deadline: number,
 ): Promise<{ rows: LegacyCleanupPreflightRow[]; complete: boolean }> {
 	const rows: LegacyCleanupPreflightRow[] = [];
-	for (const { check, staleFigure, table, maxRows, statement } of checks) {
-		const base = {
-			check,
-			...(staleFigure === undefined ? {} : { staleFigure }),
-		};
+	for (const { check, table, maxRows, statement } of checks) {
+		const base = { check };
 		if (Date.now() >= deadline) {
 			rows.push({ ...base, error: "deadline" });
 			continue;
@@ -85,13 +81,6 @@ async function runChecks(
 		}
 	}
 	return { rows, complete: rows.every((row) => !row.error) };
-}
-
-export function readCmsDocsPreflight(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, cmsDocsPreflightChecks(), input.deadline);
 }
 
 export function readLeftoverTablePreflight(

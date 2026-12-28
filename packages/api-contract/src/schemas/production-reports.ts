@@ -7,24 +7,17 @@ import * as z from "zod";
  */
 export const PRODUCTION_REPORT_IDS = [
 	"retention_backlog",
-	"legacy_tedi_runtime_shapes",
-	"tedi_session_store_census",
-	"tedi_workspace_store_census",
-	"workspace_store_legacy_shapes",
 	"unreadable_saved_turns",
 	"durable_object_inventory",
 	"page_read_plans",
-	"usage_page_timings",
 	"legacy_app_metadata_shapes",
 	"unreserved_token_calls",
-	"legacy_cms_docs_preflight",
 	"billing_figure_stores",
 	"billing_figures_withheld",
 	"gateway_tool_calls",
 	"stored_tool_references",
 	"leftover_table_preflight",
 	"duplicate_indexes",
-	"provider_execution_transport_constraint",
 	"repair_catalog_links",
 ] as const;
 
@@ -42,7 +35,6 @@ export const ProductionReportScopeSchema = z
 
 export const ProductionReportSourceSchema = z.enum([
 	"core_store",
-	"tedi_runtime",
 	"cloudflare_api",
 ]);
 

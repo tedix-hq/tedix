@@ -3,7 +3,6 @@ import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { type CompactionResult } from "@tedix/tedi-session/session-repo";
 import { serializeBrainDigest } from "./brain/brain-digest";
 import { dequeueAgent, inspectAgent } from "./request-admin-diagnostics";
-import { readRuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import { manageSchedules } from "./request-admin-schedules";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 
@@ -325,14 +324,6 @@ export async function manageAgentState(
 	await host.ensureIdentity(hints);
 	if (url.pathname === "/__admin/agent-diag")
 		return inspectAgent(host, request, url);
-	if (url.pathname === "/__admin/legacy-shapes") {
-		if (request.method !== "GET")
-			return new Response("Method Not Allowed", { status: 405 });
-		return Response.json({
-			ok: true,
-			...(await readRuntimeLegacyShapes(host)),
-		});
-	}
 	if (
 		url.pathname === "/__admin/schedules" ||
 		url.pathname === "/__admin/schedules/cancel" ||

@@ -10,7 +10,6 @@ import { expect, test } from "vite-plus/test";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
 import type { WorkspaceEnv } from "../src/env";
 import { readBillingReadCounts } from "../src/organization-store-census";
-import { sweepWorkspaceSchemaVersions } from "../src/schema-sweep";
 import {
 	piCheckpointKey,
 	readPiCheckpoint,
@@ -47,11 +46,11 @@ test("creates command rules on reopen of a pre-command-rule v5 store", async () 
 				)
 				.toArray(),
 		).toEqual([]);
+		expect(
+			storage.sql.exec("SELECT version FROM workspace_schema_version").one()
+				.version,
+		).toBe(WORKSPACE_SCHEMA_VERSION);
 	});
-	const rpc = ws as unknown as WorkspaceRpc;
-	expect((await rpc.readOwnSchemaVersion()).version).toBe(
-		WORKSPACE_SCHEMA_VERSION,
-	);
 });
 
 test("a chat index that a release marked v8 without its columns lists its chats", async () => {
@@ -127,43 +126,10 @@ test("a v6 transcript survives migration and replay of a facet message batch", a
 	});
 });
 
-test("sweeps new and existing object IDs and reports an unreadable ID", async () => {
-	const existing = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
-		organizationId: "org_test",
-		workspaceId: crypto.randomUUID(),
-	});
-	const fresh = testEnv.WORKSPACE.newUniqueId();
-	const result = await sweepWorkspaceSchemaVersions(testEnv, [
-		existing.id.toString(),
-		fresh.toString(),
-		"invalid",
-	]);
-	expect(result.expectedVersion).toBe(WORKSPACE_SCHEMA_VERSION);
-	expect(result.stores).toEqual([
-		{
-			objectId: existing.id.toString(),
-			version: WORKSPACE_SCHEMA_VERSION,
-			appliedAt: expect.any(String),
-			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
-			servesItsStoredOwner: null,
-		},
-		{
-			objectId: fresh.toString(),
-			version: WORKSPACE_SCHEMA_VERSION,
-			appliedAt: expect.any(String),
-			withheldTitles: { replaced: 0, restored: 0, kept: 0 },
-			servesItsStoredOwner: null,
-		},
-		{ objectId: "invalid", error: "unavailable" },
-	]);
-});
-
 /** Open the object by its raw ID, as reports do, so that it has no name. */
-async function sweepStore(store: DurableObjectStub) {
-	const { stores } = await sweepWorkspaceSchemaVersions(testEnv, [
-		store.id.toString(),
-	]);
-	expect(stores[0]).not.toHaveProperty("error");
+async function openAsReport(store: DurableObjectStub) {
+	const { storesRead } = await countSavedTurns(testEnv, [store.id.toString()]);
+	expect(storesRead).toBe(1);
 	await runInDurableObject(store, (_instance, { id }) => {
 		expect(id.name).toBeUndefined();
 	});
@@ -175,7 +141,7 @@ const refusal = (call: () => Promise<unknown>) =>
 		(error: unknown) => String(error),
 	);
 
-test("a chat index first opened by a sweep still serves only its own person", async () => {
+test("a chat index first opened by a report still serves only its own person", async () => {
 	const owner = { organizationId: "org_test", userId: crypto.randomUUID() };
 	const index = testEnv.WORKSPACE.getByName(personChatsName(owner));
 	const rpc = index as unknown as WorkspaceRpc;
@@ -187,7 +153,7 @@ test("a chat index first opened by a sweep still serves only its own person", as
 	const other = { ...owner, userId: "someone-else" };
 
 	// Nothing is stored yet, so only the object's ID can refuse another person.
-	await sweepStore(index);
+	await openAsReport(index);
 	expect(await refusal(async () => rpc.listPersonChats(other))).toContain(
 		"does not match this object",
 	);
@@ -200,7 +166,7 @@ test("a chat index first opened by a sweep still serves only its own person", as
 	).toBe(true);
 
 	await evictDurableObject(index);
-	await sweepStore(index);
+	await openAsReport(index);
 	expect(await rpc.listPersonChats(owner)).toEqual([
 		{ workspaceId: "space", ...chat },
 	]);
@@ -209,7 +175,7 @@ test("a chat index first opened by a sweep still serves only its own person", as
 	);
 });
 
-test("a memory store first opened by a sweep still serves only its own owner", async () => {
+test("a memory store first opened by a report still serves only its own owner", async () => {
 	const organizationId = `org_${crypto.randomUUID()}`;
 	const owner = {
 		kind: "personal",
@@ -226,7 +192,7 @@ test("a memory store first opened by a sweep still serves only its own owner", a
 	} as const;
 
 	// Nothing is stored yet, so only the object's ID can refuse someone else.
-	await sweepStore(store);
+	await openAsReport(store);
 	expect(await refusal(async () => rpc.ownedMemory(other, read))).toContain(
 		"does not match this object",
 	);
@@ -250,43 +216,29 @@ test("a memory store first opened by a sweep still serves only its own owner", a
 	});
 
 	await evictDurableObject(store);
-	await sweepStore(store);
+	await openAsReport(store);
 	expect(await rpc.ownedMemory(owner, read)).toMatchObject({
 		content: "Launch on Monday",
 	});
-	const report = store as unknown as WorkspaceRpc;
-	expect((await report.readOwnSchemaVersion()).servesItsStoredOwner).toBe(true);
 	expect(await refusal(async () => rpc.ownedMemory(other, read))).toContain(
 		"does not match this object",
 	);
 });
 
-test("an empty workspace store first opened by a sweep refuses another workspace", async () => {
+test("an empty workspace store first opened by a report refuses another workspace", async () => {
 	const scope = {
 		organizationId: `org_${crypto.randomUUID()}`,
 		workspaceId: "space",
 	};
 	const store = tenantStoreStub(testEnv.WORKSPACE, testEnv, scope);
 	const rpc = store as unknown as TenantStore;
-	await sweepStore(store);
+	await openAsReport(store);
 	expect(
 		await refusal(async () =>
 			rpc.describe({ ...scope, workspaceId: "another-space" }),
 		),
 	).toContain("does not match this object");
 	expect(await rpc.describe(scope)).toMatchObject(scope);
-
-	// The sweep tells a store that holds another workspace's identity apart.
-	const report = store as unknown as WorkspaceRpc;
-	expect((await report.readOwnSchemaVersion()).servesItsStoredOwner).toBe(true);
-	await runInDurableObject(store, (_instance, { storage }) => {
-		storage.sql.exec(
-			"UPDATE tenant_store_identity SET workspace_id = 'another-space'",
-		);
-	});
-	expect((await report.readOwnSchemaVersion()).servesItsStoredOwner).toBe(
-		false,
-	);
 });
 
 test("takes quoted billing answers out as it counts, and keeps the originals", async () => {

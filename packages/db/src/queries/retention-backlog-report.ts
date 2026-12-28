@@ -1,5 +1,3 @@
-import { tedis } from "../schema-pg/core";
-import { and, asc, gt, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 
 import {
@@ -70,30 +68,4 @@ export async function readRetentionBacklogReport(
 		}
 	}
 	return { rows, complete: true };
-}
-
-/**
- * One page of live tedis across every organization, in id order, with only
- * the fields that address their runtime object. For platform reports that
- * inspect runtime storage; it returns no tedi content.
- */
-export async function listTediRuntimeTargetsPage(
-	db: DbQueryClient,
-	input: { afterId?: string; limit: number },
-): Promise<Array<{ id: string; slug: string; isolateAgentId: string | null }>> {
-	return db
-		.select({
-			id: tedis.id,
-			slug: tedis.slug,
-			isolateAgentId: tedis.isolateAgentId,
-		})
-		.from(tedis)
-		.where(
-			and(
-				isNull(tedis.retiredAt),
-				input.afterId ? gt(tedis.id, input.afterId) : undefined,
-			),
-		)
-		.orderBy(asc(tedis.id))
-		.limit(input.limit);
 }

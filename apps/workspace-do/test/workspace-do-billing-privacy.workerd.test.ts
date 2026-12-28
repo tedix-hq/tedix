@@ -593,11 +593,18 @@ test.each([
 		expect(other.replaceAll(TITLE, "")).not.toMatch(FIGURES);
 
 		// The replaced name and its original, and the name that came back.
-		expect((await ws.readOwnSchemaVersion()).withheldTitles).toEqual({
-			replaced: 1,
-			restored: version === 14 ? 0 : 1,
-			kept: version === 14 ? 1 : 0,
-		});
+		expect(
+			await runInDurableObject(ws, (_instance, { storage }) =>
+				storage.sql
+					.exec(
+						"SELECT source, count(*) AS names FROM withheld_records WHERE source IN ('title', 'restored_title') GROUP BY source ORDER BY source",
+					)
+					.toArray(),
+			),
+		).toEqual([
+			...(version === 14 ? [] : [{ source: "restored_title", names: 1 }]),
+			{ source: "title", names: 1 },
+		]);
 
 		const settled = () =>
 			runInDurableObject(ws, (_instance, { storage }) =>

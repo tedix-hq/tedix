@@ -5,10 +5,7 @@ import {
 	readCatalogSearchIndexes,
 	readDuplicateIndexes,
 } from "./duplicate-index-report";
-import {
-	readCmsDocsPreflight,
-	readLeftoverTablePreflight,
-} from "./legacy-cleanup-preflight-reports";
+import { readLeftoverTablePreflight } from "./legacy-cleanup-preflight-reports";
 
 async function fixture() {
 	const pg = await createMigratedPostgres();
@@ -20,16 +17,6 @@ async function fixture() {
 		VALUES ('fact-1', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018', NULL),
 			('fact-2', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018:2', '2026-11-01'),
 			('fact-3', 'org-a', 'real', 'observation', 'fictional:orchard-memory-proof-2026101899', NULL)`);
-	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
-		VALUES ('site-1', 'org-a', 'old-site', 'Old', 'https://old.example.test', 'marketing')`);
-	await db.run(sql`INSERT INTO tenant_bundles (id, slug, version, r2_prefix, main_module, etag, modules_json, source_revision, is_active, deployed_at)
-		VALUES ('b1', 'old-site', 1, 'old-site/v1/', 'entry.mjs', 'e', '[]', NULL, false, '2026-10-01 00:00:00'),
-			('b2', 'old-site', 2, 'old-site/v2/', 'entry.mjs', 'e', '["entry.mjs","chunks/BaseMarketing_a.mjs"]', '{}', true, '2026-11-20 00:00:00'),
-			('b3', 'gone-site', 1, 'gone-site/v1/', 'entry.mjs', 'e', '[]', NULL, false, '2026-12-20 00:00:00')`);
-	await db.run(sql`INSERT INTO docs_sites (id, org_slug, slug, title, description, canonical_url, source_provider, active_build_id)
-		VALUES ('docs-1', 'a', 'docs-old', 'Docs', '', 'https://docs.example.test', 'github', 'build-1')`);
-	await db.run(sql`INSERT INTO docs_builds (id, site_id, created_at)
-		VALUES ('build-1', 'docs-1', '2026-08-24 00:00:00')`);
 	return db;
 }
 
@@ -97,29 +84,6 @@ describe("legacy clean-up preflight reports", () => {
 		).toMatchObject([
 			{ organizationId: "org-a", marker: "false" },
 			{ organizationId: "org-b", marker: "missing" },
-		]);
-	});
-
-	// Each statement is checked-in SQL against the real Postgres schema; a
-	// renamed column would otherwise surface only as read_failed in production.
-	it("plans and counts every check on the migrated Postgres schema", async () => {
-		const db = await fixture();
-		const deadline = Date.now() + 20_000;
-		const cmsDocs = await readCmsDocsPreflight(db, { deadline });
-		expect(cmsDocs.rows.filter((row) => row.error)).toEqual([]);
-		expect(cmsDocs.complete).toBe(true);
-		expect(cmsDocs.rows).toMatchObject([
-			{
-				bundles: 3,
-				active: 1,
-				withoutSourceRevision: 2,
-				activeWithoutSourceRevision: 0,
-				slugsWithoutSourceRevision: 2,
-				ofThoseWithoutASite: 1,
-				activeBeforeHotThemeRemoval: 1,
-			},
-			{ sites: 1, activeBundleNamesRetiredStarter: 1, withoutActiveBundle: 0 },
-			{ activeBuilds: 1, beforeEntryPath: 1, withoutBuildRow: 0 },
 		]);
 	});
 });

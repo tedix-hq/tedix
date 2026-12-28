@@ -45,14 +45,6 @@ import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import { handleProtectedResource } from "@tedix/mcp-shared/well-known";
 import { getDescopeAuthServerUrl } from "@tedix/mcp-shared/well-known/oauth";
 import {
-	handleSessionStoreCensus,
-	SESSION_STORE_CENSUS_PATH,
-} from "./session-store-census";
-import {
-	handleWorkspaceStoreCensus,
-	WORKSPACE_STORE_CENSUS_PATH,
-} from "./workspace-store-census";
-import {
 	handleWithholdBilling,
 	WITHHOLD_BILLING_PATH,
 } from "./request-withhold-billing";
@@ -157,17 +149,6 @@ const worker = {
 			isServiceBinding(request.headers)
 		)
 			return handleBillingReadCounts(request, env);
-		// Fleet-scoped operator read over the whole namespace; counts only.
-		if (
-			url.pathname === SESSION_STORE_CENSUS_PATH &&
-			isServiceBinding(request.headers)
-		)
-			return handleSessionStoreCensus(request, env);
-		if (
-			url.pathname === WORKSPACE_STORE_CENSUS_PATH &&
-			isServiceBinding(request.headers)
-		)
-			return handleWorkspaceStoreCensus(request, env);
 
 		// `/__internal/*` is the DO's privileged control surface. Only a trusted
 		// service-binding hop (apps/api via packages/provisioning, apps/mcp) may

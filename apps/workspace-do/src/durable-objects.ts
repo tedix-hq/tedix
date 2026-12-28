@@ -69,7 +69,6 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		readGadgetExecutionOutput: true,
 		readLedger: true,
 		readMessages: true,
-		readOwnSchemaVersion: true,
 		readTurn: true,
 		rebuildPersonChats: true,
 		reconcileActivity: true,

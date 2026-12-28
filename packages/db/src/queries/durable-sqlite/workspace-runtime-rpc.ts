@@ -238,18 +238,6 @@ interface WorkspaceRecordRuntime {
 
 /** Operator reports and drills; they name stores, never read what is in them. */
 interface WorkspaceOperatorRuntime {
-	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
-		expectedVersion: number;
-		stores: Array<
-			| {
-					objectId: string;
-					version: number;
-					withheldTitles: { replaced: number; restored: number; kept: number };
-					servesItsStoredOwner: boolean | null;
-			  }
-			| { objectId: string; error: "unavailable" }
-		>;
-	}>;
 	savedTurnCounts(
 		objectIds: string[],
 		after?: string,

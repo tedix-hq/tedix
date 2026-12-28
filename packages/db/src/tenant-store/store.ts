@@ -171,27 +171,6 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 		);
 	}
 
-	/**
-	 * Whether every owner saved here is the one this object belongs to; null
-	 * when none is saved. For reports: it returns no owner and binds nothing.
-	 */
-	protected servesItsStoredOwner(): boolean | null {
-		const workspace = this.db.select().from(tenantStoreIdentity).get();
-		const memory = this.db.select().from(memoryStoreIdentity).get();
-		if (!workspace && !memory) return null;
-		if (workspace && !this.isObjectNamed(tenantStoreName(workspace)))
-			return false;
-		if (!memory) return true;
-		const { organizationId, ownerId } = memory;
-		const owner: MemoryOwnerScope =
-			memory.kind === "workspace"
-				? { kind: "workspace", organizationId, workspaceId: ownerId }
-				: memory.kind === "personal"
-					? { kind: "personal", organizationId, principalId: ownerId }
-					: { kind: "organization", organizationId };
-		return this.isObjectNamed(memoryStoreName(owner));
-	}
-
 	private bindMemoryOwner(requested: MemoryOwnerScope): MemoryOwnerScope {
 		const owner = MemoryOwnerScopeSchema.parse(requested);
 		if (!this.isObjectNamed(memoryStoreName(owner)))

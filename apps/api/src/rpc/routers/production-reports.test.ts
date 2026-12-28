@@ -11,20 +11,15 @@ import { createRouterClient } from "@orpc/server";
 import type { ProductionReportId } from "@tedix/api-contract/schemas/production-reports";
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
-import * as targets from "@tedix/db/queries/retention-backlog-report";
 import { createTestPostgres } from "@tedix/db/test/test-postgres";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { runProductionReport } from "../../services/production-reports";
 import * as catalogLinks from "../../services/production-reports-catalog-links";
-import {
-	runUnreadableSavedTurns,
-	runWorkspaceStoreLegacyShapes,
-} from "../../services/production-reports-cloudflare";
+import { runUnreadableSavedTurns } from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
-import * as admin from "./tedis/runtime-admin";
 
 const runner = vi.hoisted(() => ({
 	agent:
@@ -116,7 +111,7 @@ async function fixture() {
 	);
 	runner.agent.mockResolvedValue(agent);
 	const clientFor = (
-		env: Record<string, string | Pick<Hyperdrive, "connectionString">> = {},
+		env: Record<string, string> = {},
 		orgId = ORG_ID,
 		scopes = "mcp:work.read mcp:work.write",
 	) =>
@@ -303,37 +298,6 @@ describe("production reports", () => {
 		});
 	});
 
-	it("requires the replica binding for the transport constraint status", async () => {
-		const { clientFor, url } = await fixture();
-		const platformEnv = {
-			...operatorEnv,
-			CORE_STORE: "postgres",
-			CORE_DATABASE_URL: url,
-		};
-		const input = reportInput("provider_execution_transport_constraint");
-		await expect(clientFor(platformEnv).run(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: expect.stringContaining("read-only Postgres replica binding"),
-		});
-
-		await expect(
-			clientFor({
-				...platformEnv,
-				CORE_HYPERDRIVE_CACHED: { connectionString: "postgres://127.0.0.1:1" },
-			}).run(input),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-
-		const replicaClient = clientFor({
-			...platformEnv,
-			CORE_HYPERDRIVE_CACHED: { connectionString: url },
-		});
-		await expect(replicaClient.run(input)).resolves.toMatchObject({
-			rows: [{ database_time: expect.any(String), convalidated: true }],
-			complete: true,
-			receipt: { workItemId: WORK_ID, commentId: expect.any(String) },
-		});
-	});
-
 	it("writes only for the granted executor after a person explicitly approves", async () => {
 		const { clientFor, db, engine } = await fixture();
 		const approvalRequestId = "66666666-6666-4666-8666-666666666666";
@@ -409,113 +373,6 @@ describe("production reports", () => {
 			complete: true,
 		});
 		expect(repair).toHaveBeenCalledOnce();
-	});
-
-	function mockRuntimeReads(healthy: object, incomplete: object) {
-		vi.spyOn(targets, "listTediRuntimeTargetsPage").mockResolvedValue([
-			{ id: "one", slug: "one", isolateAgentId: null },
-			{ id: "two", slug: "two", isolateAgentId: null },
-		]);
-		vi.spyOn(admin, "agentAdminFetch")
-			.mockResolvedValueOnce({
-				ok: true,
-				status: 200,
-				json: { ok: true, ...healthy },
-			})
-			.mockResolvedValueOnce({
-				ok: true,
-				status: 200,
-				json: { ok: true, ...incomplete },
-			});
-	}
-
-	it("counts a tedi runtime that omits a legacy-shape count as unavailable, not zero", async () => {
-		const { clientFor } = await fixture();
-		mockRuntimeReads(
-			{
-				guestRemindersWithoutOwner: 0,
-				subAgentRowsNotPathV2: 2,
-				outboxEntriesWithoutClass: 0,
-				pendingDailyEntries: 0,
-				legacyPendingPush: 0,
-				runtimeAdmissionPredatesChain: 1,
-				sessionEntriesPredateChain: 0,
-			},
-			{ subAgentRowsNotPathV2: 0 },
-		);
-		const result = await clientFor(operatorEnv).run(
-			reportInput("legacy_tedi_runtime_shapes"),
-		);
-		expect(result).toMatchObject({
-			complete: false,
-			rows: [
-				{ tedisInspected: 1, tedisUnavailable: 1, subAgentRowsNotPathV2: 2 },
-			],
-		});
-	});
-
-	it("counts an unreadable workspace store as unavailable and skips objects without storage", async () => {
-		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
-			const url = new URL(String(request));
-			return url.pathname.endsWith("/objects")
-				? Response.json({
-						success: true,
-						result: [
-							{ id: "a", hasStoredData: true },
-							{ id: "b", hasStoredData: true },
-							{ id: "empty", hasStoredData: false },
-						],
-						result_info: {},
-					})
-				: Response.json({
-						success: true,
-						result: [
-							{ id: "ns-other", class: "TenantStore" },
-							{ id: "ns-workspace", class: "WorkspaceDO" },
-						],
-						result_info: { page: 1, total_pages: 1 },
-					});
-		});
-		const sweepOwnSchemaVersions = vi.fn().mockResolvedValue({
-			expectedVersion: 6,
-			stores: [
-				{
-					objectId: "a",
-					version: 5,
-					withheldTitles: { replaced: 2, restored: 1, kept: 3 },
-					servesItsStoredOwner: false,
-				},
-				{ objectId: "b", error: "unavailable" },
-			],
-		});
-		const result = await runWorkspaceStoreLegacyShapes({
-			context: {
-				env: {
-					PRODUCTION_REPORT_CF_API_TOKEN: "token",
-					CF_ACCOUNT_ID: "account",
-					WORKSPACE_RUNTIME: { sweepOwnSchemaVersions },
-				},
-			} as unknown as BaseContext,
-			organizationId: ORG_ID,
-			deadline: Date.now() + 10_000,
-			now: new Date(),
-		});
-		expect(sweepOwnSchemaVersions).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
-		expect(result).toMatchObject({
-			complete: false,
-			rows: [
-				{
-					storesRead: 1,
-					storesUnavailable: 1,
-					storesBelowExpectedVersion: 1,
-					chatTitlesReplaced: 2,
-					chatTitlesPutBack: 1,
-					chatTitlesKeptWithShare: 3,
-					storesWithOwner: 1,
-					storesHoldingAnotherOwner: 1,
-				},
-			],
-		});
 	});
 
 	it("goes on in the middle of a workspace store when it counts saved turns", async () => {

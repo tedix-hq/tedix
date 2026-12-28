@@ -2,8 +2,6 @@ import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
 import {
 	auditEvents,
-	chatDispatchIdempotency,
-	kernelRuntimeRuns,
 	memoryFacts,
 	organizations,
 	tediRationaleRecords,
@@ -17,13 +15,7 @@ import { readTediObjectNames } from "./tedi-object-names";
 import { getTedisByOrganization } from "./tedi-roster";
 import { resolveTediRuntimeIdentity } from "./tedi-runtime-bootstrap";
 import { getTediByGlobalSlug } from "./tedi-slug-lookups";
-import {
-	createTedi,
-	deleteTedi,
-	retireTedi,
-	updateTedi,
-	updateTediRuntimeActivity,
-} from "./tedis";
+import { createTedi, deleteTedi, retireTedi } from "./tedis";
 
 const RETIRED_AT = "2026-08-16T12:00:00.000Z";
 
@@ -139,13 +131,9 @@ describe("retireTedi — identity handling", () => {
 
 		const names = await readTediObjectNames(db);
 		expect(names).toMatchObject({
-			liveSharingName: 0,
-			liveOnUsedName: 1,
-			owners: { cto: { tediId: "tedi-2", orgId: "org-1" } },
+			nameById: new Map([["tedi-2", "cto"]]),
 			edgeSlug: "cto",
 			live: ["cto"],
-			liveNotActive: 1,
-			missingRuntimeProfiles: 0,
 			retired: ["cto-rebind-2"],
 		});
 		expect(names.former).toEqual(
@@ -197,8 +185,6 @@ describe("retireTedi — identity handling", () => {
 		expect(await readTediObjectNames(db)).toMatchObject({
 			live: ["tedi-2"],
 			retired: ["cto"],
-			liveSharingName: 0,
-			liveOnUsedName: 0,
 		});
 		// A peer lookup by name finds the current holder, not the retired one.
 		expect(await resolveTediRuntimeIdentity(db, "cto", true)).toMatchObject({
@@ -208,46 +194,6 @@ describe("retireTedi — identity handling", () => {
 
 		await deleteTedi(db, "tedi-2");
 		expect((await reuse("tedi-3")).isolateAgentId).toBe("tedi-3");
-	});
-
-	it("counts a tedi as never used only while nothing records any use", async () => {
-		const { db } = await setup();
-		await seed(db);
-		const ids = [
-			"new",
-			"rebound",
-			"old",
-			"undated",
-			"active",
-			"dispatched",
-			"delegated",
-		];
-		for (const id of ids)
-			await createTedi(db, {
-				runtimeProfileId: "fixture-runtime",
-				id,
-				organizationId: "org-1",
-				name: id,
-				slug: `slug-${id}`,
-			});
-		await updateTedi(db, "rebound", { isolateAgentId: "rebound-rebind-1" });
-		await updateTedi(db, "old", { createdAt: "2026-01-01 00:00:00" });
-		await updateTedi(db, "undated", { createdAt: null });
-		await updateTediRuntimeActivity(db, "active", new Date().toISOString());
-		await db.insert(chatDispatchIdempotency).values({
-			idempotencyKey: "key-1",
-			tediId: "dispatched",
-			conversationId: "conversation-1",
-			createdAt: new Date().toISOString(),
-		});
-		await db.insert(kernelRuntimeRuns).values({
-			id: "run-1",
-			organizationId: "org-1",
-			conversationId: "conversation-1",
-			delegatedTediId: "delegated",
-		} as typeof kernelRuntimeRuns.$inferInsert);
-		// The seeded tedi keeps its slug as its object name, so it never counts.
-		expect((await readTediObjectNames(db)).neverUsed).toEqual(["new"]);
 	});
 
 	it("does not overwrite an explicit isolateAgentId", async () => {

@@ -13,23 +13,16 @@ import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
 	runDurableObjectInventory,
-	runTediSessionStoreCensus,
-	runTediWorkspaceStoreCensus,
 	runUnreadableSavedTurns,
-	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
-	runCmsDocsPreflight,
 	runDuplicateIndexes,
 	runLegacyAppMetadataShapes,
 	runLeftoverTablePreflight,
 	runRetentionBacklog,
 	runPageReadPlans,
-	runProviderExecutionTransportConstraintStatus,
-	runUsagePageTimings,
 	runUnreservedTokenCalls,
 } from "./production-reports-core-store";
-import { runTediRuntimeLegacyShapes } from "./production-reports-runtime";
 import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
@@ -87,11 +80,6 @@ export function productionReportUnavailableReason(
 		!cloudflareReportCredentials(env)
 	)
 		return "The installation has no read-only Cloudflare report token (PRODUCTION_REPORT_CF_API_TOKEN) or account id.";
-	if (
-		id === "provider_execution_transport_constraint" &&
-		!env.CORE_HYPERDRIVE_CACHED?.connectionString
-	)
-		return "The installation has no read-only Postgres replica binding (CORE_HYPERDRIVE_CACHED).";
 	return null;
 }
 
@@ -100,25 +88,17 @@ const RUNNERS: Record<
 	(input: ProductionReportRunInput) => Promise<ProductionReportRun>
 > = {
 	retention_backlog: runRetentionBacklog,
-	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
-	tedi_session_store_census: runTediSessionStoreCensus,
-	tedi_workspace_store_census: runTediWorkspaceStoreCensus,
 	durable_object_inventory: runDurableObjectInventory,
-	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
 	unreadable_saved_turns: runUnreadableSavedTurns,
 	page_read_plans: runPageReadPlans,
-	usage_page_timings: runUsagePageTimings,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
 	unreserved_token_calls: runUnreservedTokenCalls,
-	legacy_cms_docs_preflight: runCmsDocsPreflight,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
-	provider_execution_transport_constraint:
-		runProviderExecutionTransportConstraintStatus,
 	repair_catalog_links: (input) => repairCatalogLinks(input),
 };
 

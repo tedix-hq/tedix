@@ -81,11 +81,7 @@ export const getAgentUsageContract = os.getAgentUsage
 	.use(withFleetAuthority)
 	.use(withAuthorization("billing:read", "billing:read"))
 	.handler(async ({ context, input }) => {
-		const { usage } = await readAgentUsage(
-			context,
-			requireOrgId(context),
-			input,
-		);
+		const usage = await readAgentUsage(context, requireOrgId(context), input);
 		return usage;
 	});
 

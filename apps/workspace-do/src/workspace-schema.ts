@@ -121,16 +121,6 @@ CREATE TABLE IF NOT EXISTS chat_imports (
 CREATE INDEX IF NOT EXISTS chat_imports_thread ON chat_imports(thread_id);
 `;
 
-export function readWorkspaceSchemaVersion(storage: WorkspaceStorage): {
-	version: number;
-	appliedAt: string | null;
-} {
-	const [row] = storage.exec<{ version: number; applied_at: string }>(
-		"SELECT version, applied_at FROM workspace_schema_version WHERE slot = 1",
-	);
-	return { version: row?.version ?? 0, appliedAt: row?.applied_at ?? null };
-}
-
 /** Call inside storage.transactionSync so a failed upgrade never advances the version. */
 export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	storage.run(`CREATE TABLE IF NOT EXISTS workspace_schema_version (
@@ -138,7 +128,10 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		version INTEGER NOT NULL,
 		applied_at TEXT NOT NULL
 	)`);
-	const { version } = readWorkspaceSchemaVersion(storage);
+	const [saved] = storage.exec<{ version: number }>(
+		"SELECT version FROM workspace_schema_version WHERE slot = 1",
+	);
+	const version = saved?.version ?? 0;
 	if (version > WORKSPACE_SCHEMA_VERSION)
 		throw new Error("Workspace schema is newer than this Worker");
 	if (version === WORKSPACE_SCHEMA_VERSION) return;

@@ -2,8 +2,6 @@ import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read
 import type { ActivityPageInput } from "./workspace-rpc";
 import { countWorkspaceBillingReads } from "./workspace-billing-reads";
 import { countWorkspaceSavedTurns } from "./workspace-saved-turns";
-import { countWithheldTitles } from "./withheld-billing";
-import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import type {
 	WorkspaceBrief,
@@ -102,16 +100,6 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		this.svc.approvals.recoverInterrupted();
 		this.svc.journal.markUnknown();
 		this.svc.alarm.wake();
-	}
-
-	/** Internal schema metadata only; no tenant data or scope binding. */
-	readOwnSchemaVersion() {
-		return {
-			objectId: this.ctx.id.toString(),
-			...readWorkspaceSchemaVersion(this.svc.store),
-			withheldTitles: countWithheldTitles(this.svc.store),
-			servesItsStoredOwner: this.servesItsStoredOwner(),
-		};
 	}
 
 	/** Counts only; see `workspace-saved-turns.ts`. */

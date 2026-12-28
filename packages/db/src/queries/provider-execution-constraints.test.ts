@@ -8,11 +8,8 @@ import { providerExecutionTransportConstraint as constraint } from "../schema-pg
 import {
 	corePostgresMigrations,
 	createMigratedPostgres,
+	type PostgresTestEngine,
 } from "../test/test-postgres";
-import {
-	readProviderExecutionTransportConstraintStatus,
-	readProviderExecutionTransportTraffic,
-} from "./provider-execution-transport-status";
 import { buildProviderExecutionInsertStatement } from "./provider-executions";
 
 /** The checked-in migration with this clause, in one transaction as Ship runs it. */
@@ -25,6 +22,14 @@ function transportMigration(clause: "ADD" | "VALIDATE"): string {
 	if (!migration)
 		throw new Error(`Missing provider transport ${clause} migration`);
 	return `BEGIN;\n${migration.sql.join("\n")}\nCOMMIT;`;
+}
+/** Whether Postgres has checked the stored rows against the constraint. */
+async function validated(engine: PostgresTestEngine) {
+	const { rows } = await engine.query<{ convalidated: boolean }>(
+		"SELECT convalidated FROM pg_constraint WHERE conname = $1",
+		[constraint],
+	);
+	return rows.map((row) => row.convalidated);
 }
 const violation = { code: "23514", constraint };
 
@@ -85,9 +90,7 @@ function receipt(id: string, identity: ProviderExecutionIdentity) {
 it("rejects invalid receipts through the checked-in ADD and VALIDATE migrations", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	try {
-		expect(
-			await readProviderExecutionTransportConstraintStatus(db),
-		).toMatchObject([{ convalidated: true }]);
+		expect(await validated(engine)).toEqual([true]);
 		await engine.exec(
 			`ALTER TABLE provider_execution_attempts DROP CONSTRAINT ${constraint}`,
 		);
@@ -106,9 +109,7 @@ it("rejects invalid receipts through the checked-in ADD and VALIDATE migrations"
 			"UPDATE provider_execution_attempts SET api_kind = 'azure-chat' WHERE id = 'legacy-api'",
 		);
 		await engine.exec(transportMigration("ADD"));
-		expect(
-			await readProviderExecutionTransportConstraintStatus(db),
-		).toMatchObject([{ convalidated: false }]);
+		expect(await validated(engine)).toEqual([false]);
 		for (const [id, identity] of Object.entries(valid))
 			await buildProviderExecutionInsertStatement(db, receipt(id, identity));
 
@@ -150,24 +151,8 @@ it("rejects invalid receipts through the checked-in ADD and VALIDATE migrations"
 			"UPDATE provider_execution_attempts SET provider_origin = $1, api_kind = $2 WHERE id IN ('legacy-early', 'legacy-late', 'legacy-api')",
 			[typeSafeDirect.providerOrigin, typeSafeDirect.apiKind],
 		);
-		expect(
-			await readProviderExecutionTransportTraffic(
-				db,
-				new Date("2026-09-20T13:00:30.000Z"),
-			),
-		).toEqual([
-			{
-				hour: "2026-09-20T07",
-				provider: "typesafe",
-				receipts: 1,
-				first_authorized_at: late.authorizedAt,
-				last_authorized_at: late.authorizedAt,
-			},
-		]);
 		await engine.exec(transportMigration("VALIDATE"));
-		expect(
-			await readProviderExecutionTransportConstraintStatus(db),
-		).toMatchObject([{ convalidated: true }]);
+		expect(await validated(engine)).toEqual([true]);
 	} finally {
 		await close();
 	}

@@ -203,12 +203,9 @@ async function readChats(
 	chats: readonly QuotingChat[],
 ): Promise<BillingReadsPage> {
 	const names = await readTediObjectNames(input.context.db);
-	const agents = new Map(
-		Object.entries(names.owners).map(([name, { tediId }]) => [tediId, name]),
-	);
 	// A retired agent's chats open for nobody.
 	const objects = chats.flatMap(({ tediId, conversationId }) => {
-		const agentName = agents.get(tediId);
+		const agentName = names.nameById.get(tediId);
 		return agentName ? [{ agentName, conversationId }] : [];
 	});
 	const [at = "0", table, after] = (input.cursor ?? "0")

@@ -5,10 +5,8 @@
  * holds other Drizzle stores; drizzle-orm tracks migrations by name, so they
  * share one `__drizzle_migrations` table.
  */
-import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { sessionEntriesStoreMigrations } from "./migrations";
 
 export type SessionEntriesDb = ReturnType<typeof drizzle>;
@@ -21,13 +19,6 @@ export type SessionEntriesStorage = {
 	transactionSync<T>(closure: () => T): T;
 };
 
-/** Drizzle's own ledger, shared by every store in this object; not in the schema. */
-const drizzleMigrations = sqliteTable("__drizzle_migrations", {
-	id: integer("id").primaryKey(),
-	name: text("name"),
-});
-const BASELINE = Object.keys(sessionEntriesStoreMigrations).sort()[0]!;
-
 /** Drizzle client over the object's storage; creates no tables. */
 export function openSessionEntriesStore(
 	storage: SessionEntriesStorage,
@@ -37,23 +28,4 @@ export function openSessionEntriesStore(
 
 export function ensureSessionEntriesTables(db: SessionEntriesDb): void {
 	migrate(db, { migrations: sessionEntriesStoreMigrations });
-}
-
-function baselineRecorded(db: SessionEntriesDb): boolean {
-	return (
-		db.all(sql`PRAGMA table_info(__drizzle_migrations)`).length > 0 &&
-		db
-			.select({ id: drizzleMigrations.id })
-			.from(drizzleMigrations)
-			.where(eq(drizzleMigrations.name, BASELINE))
-			.get() !== undefined
-	);
-}
-
-/** Read-only census: `session_entries` exists but this store's baseline is not recorded. */
-export function sessionEntriesPredateChain(db: SessionEntriesDb): boolean {
-	return (
-		db.all(sql`PRAGMA table_info(session_entries)`).length > 0 &&
-		!baselineRecorded(db)
-	);
 }

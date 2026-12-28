@@ -198,8 +198,13 @@ export async function readAgentUsage(
 	if (cut.length > 0)
 		console.warn("Agent usage side reads cut", { parts: cut });
 	// Timings only: no figure from the report may reach the logs.
-	const timings = { cut, wallMs: Date.now() - now, ...readyMs };
-	console.info({ event: "agent_usage_read", period: input.period, ...timings });
+	console.info({
+		event: "agent_usage_read",
+		period: input.period,
+		cut,
+		wallMs: Date.now() - now,
+		...readyMs,
+	});
 	const bedrock = {
 		calls: 0,
 		tokens: 0,
@@ -224,7 +229,7 @@ export async function readAgentUsage(
 			row.costPerCompletedItemUsd,
 		]),
 	);
-	const usage = {
+	return {
 		from,
 		to,
 		...runner,
@@ -249,5 +254,4 @@ export async function readAgentUsage(
 		limits: latestPlanReadings(reports, pool, now),
 		providerCreditPools,
 	};
-	return { usage, timings };
 }

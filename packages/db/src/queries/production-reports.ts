@@ -48,8 +48,6 @@ export type LegacyCleanupPreflightRow = Record<
 	string | number | boolean | null
 > & {
 	check: string;
-	/** The earlier figure named on the Work Item, to compare with. */
-	staleFigure?: number;
 	/** The planner's total cost, read with EXPLAIN before the count ran. */
 	planCost?: number | null;
 	/** Set when this count was not read; the other counts still report. */

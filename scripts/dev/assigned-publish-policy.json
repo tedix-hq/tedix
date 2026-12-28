@@ -97,9 +97,7 @@
 		},
 		{
 			"reason": "Database: counts old rows for an internal report and returns only the counts",
-			"paths": [
-				"^packages/db/src/queries/legacy-cleanup-preflight/(cms-docs|types)\\.ts$"
-			]
+			"paths": ["^packages/db/src/queries/legacy-cleanup-preflight/types\\.ts$"]
 		}
 	]
 }

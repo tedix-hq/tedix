@@ -80,12 +80,12 @@ test("the shipped workspace answers its first calls while its code loads", async
 		testEnv,
 		own,
 	) as unknown as Stub;
-	const [version, conversations, socket] = await Promise.all([
-		ws.readOwnSchemaVersion(),
+	const [saved, conversations, socket] = await Promise.all([
+		ws.savedTurnCounts(),
 		ws.listConversations(own),
 		openWorkspaceSocket(ws, own),
 	]);
-	expect(version).toMatchObject({ objectId: ws.id.toString() });
+	expect(saved.counts.chats).toBe(0);
 	expect(conversations).toEqual([]);
 	const { send, got } = collectFrames(socket);
 	await evictDurableObject(ws);

@@ -95,29 +95,6 @@ const CUT_RESULT = /more characters not shown$/;
 /** A name that was taken out and came back. */
 const RESTORED_TITLE = "restored_title";
 
-/** Counts only: what the upgrades did to the names of the chats in a store. */
-export function countWithheldTitles(storage: WorkspaceStorage) {
-	const [counts] = storage.exec<{
-		replaced: number;
-		restored: number;
-		kept: number;
-	}>(
-		`WITH chats AS (
-			SELECT id, title,
-				EXISTS (SELECT 1 FROM withheld_records WHERE conversation_id = conversations.id AND source = 'title') AS replaced,
-				EXISTS (SELECT 1 FROM withheld_records WHERE conversation_id = conversations.id AND source = ?) AS restored
-			FROM conversations
-			WHERE id IN (SELECT conversation_id FROM withheld_records)
-		)
-		SELECT coalesce(sum(replaced), 0) AS replaced,
-			coalesce(sum(restored), 0) AS restored,
-			coalesce(sum(NOT replaced AND NOT restored AND (title GLOB '*[0-9]%*' OR title GLOB '*[0-9] %*')), 0) AS kept
-		FROM chats`,
-		RESTORED_TITLE,
-	);
-	return counts!;
-}
-
 type Json = Record<string, unknown>;
 interface EventRow {
 	seq: number;

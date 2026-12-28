@@ -5,7 +5,7 @@ interface ProductionReportDefinition {
 	title: string;
 	description: string;
 	scope: "organization" | "platform";
-	source: "core_store" | "tedi_runtime" | "cloudflare_api";
+	source: "core_store" | "cloudflare_api";
 	timeLimitMs: number;
 	pages: boolean;
 	/** Changes production data; needs a write grant (see write-grants). */
@@ -25,42 +25,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		source: "core_store",
 		timeLimitMs: 20_000,
 		pages: false,
-	},
-	legacy_tedi_runtime_shapes: {
-		title: "Older stored shapes in tedi runtimes",
-		description:
-			"Across live tedis, totals of stored shapes that older runtime code wrote: chat reminders without a guestReminder owner, facet custody rows that are not path-v2, ledger outbox entries without a class, daily-log entries still in Agent state, a pending daily push without keys or over one batch, and admission or session-entry tables created before their migration chain. Reads each tedi's runtime object; returns counts only; pages by tedi.",
-		scope: "platform",
-		source: "tedi_runtime",
-		timeLimitMs: 10_000,
-		pages: true,
-	},
-	tedi_session_store_census: {
-		title: "Every stored tedi object, reconciled",
-		description:
-			"Reads only. Lists every stored object in the tedi runtime namespace and puts each in one group: a live tedi's store, a retired tedi's store, a store under a name a tedi used before a rebind, rename or purge, or unmatched. The four groups add up to storedObjects. Opens only live tedis' stores, paused and inactive included, and counts their session tables: none, on the migration chain, or older. Counts missing runtime profiles across all tedis and checks live stores for older reminders, facet identities, outbox records, daily logs and admission tables. An incomplete set of store checks makes the report incomplete. Also counts live tedis whose store name another tedi, live or retired, has now (liveTedisSharingStoreName) or has or had as a store name or slug (liveTedisOnUsedStoreName), and whether the owner saved in each live store is that tedi and organization. A live tedi without a store is also counted in liveTedisNeverUsedWithoutStore when the core store proves it was never used. Retired, former and unmatched stores are never opened. Counts only.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 12_000,
-		pages: false,
-	},
-	tedi_workspace_store_census: {
-		title: "What each tedi's workspace-chat store holds",
-		description:
-			"Reads only. The workspace service opens a tedi under its EU jurisdiction, which is a second store for the same tedi. For each live tedi that has one, returns a row for it: pending reminders, other schedules, learned notes, open handoffs and approvals, tool-call replay records, the row count of every table and the number of stored keys by their first segment. The summary row counts retired and former names' workspace stores, which are never opened. A store that cannot be read makes the report incomplete. Counts only; pages by tedi.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 14_000,
-		pages: true,
-	},
-	workspace_store_legacy_shapes: {
-		title: "Workspace store schema versions",
-		description:
-			"Across every workspace store with stored data: how many were read or unavailable, and how many are below the Worker's schema version. Of the chats that lost a billing figure: names replaced now, each with its original kept in the store, names put back, and names left alone that hold a share. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 10_000,
-		pages: true,
 	},
 	unreadable_saved_turns: {
 		title: "Chats whose saved turn cannot be read",
@@ -89,15 +53,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 15_000,
 		pages: false,
 	},
-	usage_page_timings: {
-		title: "Usage page timings",
-		description:
-			"Builds the caller's organization's 7-day Usage page up to ten times, one after another, and returns how long each took: the whole read, when each part was ready in milliseconds, and which parts were cut off. Returns timings only, never a figure. Stops early near its time limit; run it again for more.",
-		scope: "organization",
-		source: "core_store",
-		timeLimitMs: 12_000,
-		pages: false,
-	},
 	legacy_app_metadata_shapes: {
 		title: "Legacy app metadata shapes",
 		description:
@@ -115,16 +70,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		source: "core_store",
 		timeLimitMs: 25_000,
 		pages: false,
-	},
-	legacy_cms_docs_preflight: {
-		title: "Older CMS bundles and docs builds before their clean-up",
-		description:
-			"For Work 0c96c33e: theme bundles without a source revision, active and by whether their site still exists; active bundles deployed before the retired stylesheet link was removed; sites on the marketing starter whose active bundle still names the retired starter's layout; and active docs builds made before builds recorded their entry path. Dates give an upper bound: the bundle and manifest files are not read. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
 	},
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
@@ -182,16 +127,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		title: "Indexes that repeat another index",
 		description:
 			"Each core store index that matches another index of the same table exactly (columns, order, operator classes, collations, expressions and condition) and is neither unique nor behind a constraint: both definitions, their sizes, how often each was used on the primary and on the replica, and the table's row changes since the counters started. Also lists the three catalog search indexes a pending migration drops and their three replacements: whether each exists and is valid and ready, its size and its use. Reads the database catalog and counters only, never a table's rows.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 12_000,
-		pages: false,
-		postgresOnly: true,
-	},
-	provider_execution_transport_constraint: {
-		title: "Provider execution transport constraint status",
-		description:
-			"Reads the Postgres catalog for the provider execution transport constraint. Returns its validation state, database time and replica status. A null validation state means the constraint is absent. Also counts the Azure OpenAI and TypeSafe receipts it applies to, by UTC hour, for the last six hours.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 12_000,

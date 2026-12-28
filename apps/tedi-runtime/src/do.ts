@@ -116,7 +116,6 @@ import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { NativeToolLedger } from "./native-tool-ledger";
 import { RuntimeEventOutbox } from "./runtime-event-outbox";
 import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
-import { readRuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import type { DoRationaleStateStore } from "./rationale-store-do";
 import {
 	DoSkillGuidanceStore,
@@ -125,14 +124,6 @@ import {
 import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { logStorageResetsAtEntries } from "./storage-reset-log";
-import {
-	readSessionStore,
-	type SessionStoreState,
-} from "./session-store-census";
-import {
-	readStoreInventory,
-	type StoreInventory,
-} from "./workspace-store-census";
 import {
 	type WithheldBillingCounts,
 	type WithholdBillingInput,
@@ -216,20 +207,6 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		withhold?: boolean,
 	) {
 		return countChatBillingReads(this, conversationId, from, withhold);
-	}
-	/** Read-only operator RPC; see `workspace-store-census.ts`. */
-	readStoreInventory(): StoreInventory {
-		return readStoreInventory(this.ctx.storage);
-	}
-	/** Read-only operator RPC; see `session-store-census.ts`. */
-	async readSessionStore(): Promise<SessionStoreState> {
-		const store = readSessionStore(this.ctx.storage);
-		store.shapes = await readRuntimeLegacyShapes({
-			ctx: this.ctx,
-			state: this.state,
-			listSchedules: () => this.listSchedules(),
-		});
-		return store;
 	}
 	private requestHost(): RuntimeRequestHost {
 		return requestHost(this);

@@ -2,10 +2,7 @@ import { type ProductionReportRow } from "@tedix/api-contract/schemas/production
 import { explainPageReads } from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
-import {
-	readCmsDocsPreflight,
-	readLeftoverTablePreflight,
-} from "@tedix/db/queries/legacy-cleanup-preflight-reports";
+import { readLeftoverTablePreflight } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
 import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
 import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
 import {
@@ -14,16 +11,11 @@ import {
 } from "@tedix/db/queries/duplicate-index-report";
 import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import {
-	readProviderExecutionTransportConstraintStatus,
-	readProviderExecutionTransportTraffic,
-} from "@tedix/db/queries/provider-execution-transport-status";
-import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,
 	readUnreservedTokenCallTotals,
 	WALLET_CUTOVER_DAY,
 } from "@tedix/db/queries/billing/unreserved-token-calls";
-import { readAgentUsage } from "./agent-usage";
 import type { BaseContext } from "../rpc/context";
 import type {
 	ProductionReportRun,
@@ -62,29 +54,6 @@ export async function runPageReadPlans(
 				.slice(0, 200)
 				.map((line) => (line.length > 500 ? `${line.slice(0, 499)}…` : line)),
 		})),
-		complete: true,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
-/** The figures stay here: a report row holds timings only. */
-export async function runUsagePageTimings(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const rows: ProductionReportRow[] = [];
-	let slowestMs = 0;
-	while (rows.length < 10 && Date.now() + slowestMs < input.deadline) {
-		const { timings } = await readAgentUsage(
-			input.context,
-			input.organizationId,
-			{ period: "7d" },
-		);
-		slowestMs = Math.max(slowestMs, timings.wallMs);
-		rows.push({ open: rows.length + 1, ...timings });
-	}
-	return {
-		rows,
 		complete: true,
 		nextCursor: null,
 		store: "postgres",
@@ -156,53 +125,6 @@ function preflightRunner(
 			}),
 		);
 		return { rows, complete, nextCursor: null, store };
-	};
-}
-
-export const runCmsDocsPreflight = preflightRunner(
-	"legacy_cms_docs_preflight",
-	readCmsDocsPreflight,
-);
-
-function withProviderExecutionTransportReplica<T>(
-	input: ProductionReportRunInput,
-	reportId: string,
-	read: (db: BaseContext["db"]) => Promise<T>,
-): Promise<T> {
-	const { db, env } = input.context;
-	const connectionString = env.CORE_HYPERDRIVE_CACHED?.connectionString;
-	if (!connectionString)
-		throw new Error("Missing the read-only Postgres replica binding");
-	return withCachedCoreRead(
-		{ CORE_HYPERDRIVE_CACHED: { connectionString } },
-		db,
-		`production_report.${reportId}`,
-		read,
-	);
-}
-
-export async function runProviderExecutionTransportConstraintStatus(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const rows = await withProviderExecutionTransportReplica(
-		input,
-		"provider_execution_transport_constraint",
-		async (readDb) => {
-			const [status, traffic] = await readDb.batch([
-				readProviderExecutionTransportConstraintStatus(readDb),
-				readProviderExecutionTransportTraffic(readDb, input.now),
-			]);
-			return [
-				...status.map((row) => ({ check: "constraint", ...row })),
-				...traffic.map((row) => ({ check: "traffic", ...row })),
-			];
-		},
-	);
-	return {
-		rows,
-		complete: Date.now() < input.deadline,
-		nextCursor: null,
-		store: "postgres",
 	};
 }
 

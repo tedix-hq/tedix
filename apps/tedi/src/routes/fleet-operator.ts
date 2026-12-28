@@ -14,8 +14,6 @@ const fleetOperatorRoutes = new Hono<AppEnv>();
 
 // authz: service binding only; public ingress has the marker stripped.
 const PATHS = [
-	"/__internal/session-store/census",
-	"/__internal/session-store/workspace-census",
 	"/__internal/withhold-billing-figures",
 	"/__internal/billing-read-counts",
 ];

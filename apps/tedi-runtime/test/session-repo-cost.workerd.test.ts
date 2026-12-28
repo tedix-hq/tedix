@@ -1,14 +1,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import type { Agent } from "agents";
 import { expect, it } from "vite-plus/test";
-import {
-	ensureSessionEntriesTables,
-	openSessionEntriesStore,
-} from "@tedix/db/session-entries-store/store";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
-import { readSessionStore } from "../src/session-store-census";
-import { readStoreInventory } from "../src/workspace-store-census";
 
 const namespace = (env as unknown as { PI_TEST: DurableObjectNamespace })
 	.PI_TEST;
@@ -180,79 +173,5 @@ it("preserves latest-marker ties, scoped boundaries, missing boundaries and glob
 			expect(rows[0]?.content).toBe("newest");
 			expect(["tie-a", "tie-b"]).toContain(rows[1]?.content);
 		}
-	});
-});
-
-it("tells an older session table from a current one and keeps its rows", async () => {
-	const stub = namespace.get(namespace.idFromName(crypto.randomUUID()));
-	await runInDurableObject(stub, async (_agent, state) => {
-		const sql = state.storage.sql;
-		sql.exec("DROP TABLE IF EXISTS session_entries");
-		sql.exec("DROP TABLE IF EXISTS __drizzle_migrations");
-		sql.exec(
-			"CREATE TABLE session_entries (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, parent_id TEXT, type TEXT DEFAULT 'message' NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, idempotency_key TEXT, ts INTEGER NOT NULL, first_kept_entry_id TEXT, tokens_before INTEGER, model_provider TEXT, model_id TEXT)",
-		);
-		sql.exec(
-			"INSERT INTO session_entries (id, session_key, parent_id, type, role, content, idempotency_key, ts) VALUES ('a','s',NULL,'message','user','hi',NULL,1),('b','s','a','message','assistant','yo','k',2)",
-		);
-		const rows = () =>
-			sql.exec("SELECT * FROM session_entries ORDER BY id").toArray();
-		const before = rows();
-		expect(readSessionStore(state.storage)).toStrictEqual({
-			state: "predates_chain",
-			entries: 2,
-			owner: null,
-		});
-		ensureSessionEntriesTables(openSessionEntriesStore(state.storage));
-		expect(rows()).toMatchObject(before);
-		sql.exec(
-			"CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY, state TEXT)",
-		);
-		sql.exec(
-			"INSERT OR REPLACE INTO cf_agents_state (id, state) VALUES ('cf_state_row_id', ?)",
-			JSON.stringify({ tediId: "tedi-1", orgId: "org-1" }),
-		);
-		expect(readSessionStore(state.storage)).toStrictEqual({
-			state: "current",
-			entries: 2,
-			owner: { tediId: "tedi-1", orgId: "org-1" },
-		});
-	});
-});
-
-it("counts a real object store's tables, keys and learned notes", async () => {
-	const stub = namespace.get(namespace.idFromName("store-inventory"));
-	await runInDurableObject(stub, async (instance, state) => {
-		state.storage.sql.exec(
-			"CREATE TABLE IF NOT EXISTS crystallization_patterns (id TEXT)",
-		);
-		state.storage.sql.exec(
-			"INSERT INTO crystallization_patterns VALUES ('a'), ('b')",
-		);
-		// A stored key also creates Cloudflare's own table, which must be skipped.
-		state.storage.kv.put("browser:takeover:gate", {});
-		await state.storage.put("action-receipts:run-1:event-1", []);
-		// The SDK's own scheduler, so a change of where it keeps schedules shows.
-		await (instance as unknown as Agent).schedule(
-			600,
-			"onCronFire" as keyof Agent,
-			{ name: "chat-reminder-a" },
-		);
-		await state.storage.put("tedix:pi:maintenance:fire:op-1", {});
-		const inventory = readStoreInventory(state.storage);
-		expect(inventory).toMatchObject({
-			learnedNotes: 2,
-			pendingReminders: 1,
-			openHandoffs: 1,
-			toolReplayRecords: 1,
-		});
-		expect(inventory.tables).toContain("crystallization_patterns=2");
-		expect(inventory.keys).toEqual(
-			expect.arrayContaining([
-				"action-receipts=1",
-				"browser=1",
-				"tedix:pi:maintenance:fire=1",
-			]),
-		);
 	});
 });

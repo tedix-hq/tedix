@@ -37,8 +37,6 @@
 		"package-export-files.ts",
 		"package-export-specifiers.ts",
 		"../apps/api/scripts/billing/reconcile-stripe.ts",
-		"../apps/api/scripts/billing/plan-migration.ts",
-		"../apps/api/scripts/billing/plan-migration.test.ts",
 		"ci/upload-artifact.mjs",
 		"ci/browser-quarantine.mjs",
 		"ci/browser-quarantine.test.ts",

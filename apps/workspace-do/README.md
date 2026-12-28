@@ -342,20 +342,8 @@ version. A store on an older version creates its missing tables and columns when
 it opens; the changes and the version record commit together with
 `transactionSync`. A store newer than the Worker is refused.
 
-An operator can call the trusted `InternalEntrypoint.sweepOwnSchemaVersions`
-service binding with a page of up to 100 object IDs. Use every page of the
-provider's complete WORKSPACE namespace inventory, including stored objects
-that have not opened recently, and the matching deployment jurisdiction.
-Do not substitute the current workspace directory: personal chat indexes and
-memory owners also use this namespace. The sweep opens each object, so it can
-apply the migration. It returns each object's version and application time;
-failed objects remain explicit `unavailable` entries. No public HTTP route
-exposes this operation.
-
-Keep the inventory, every page's result and any failures in the matching
-Tedix Work evidence. Before retiring a repair, verify that every live object
-reports a version that includes it. Future table changes must advance the
-WorkspaceDO version and supply the corresponding migration.
+Future table changes must advance the WorkspaceDO version and supply the
+corresponding migration.
 
 ## Organization Work store
 
