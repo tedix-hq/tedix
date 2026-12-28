@@ -33,9 +33,7 @@ import {
 export type {
 	OsWorkspaceRunStatusSummary,
 	OsWorkspaceSummaryPayload,
-	OsWorkspaceSummaryScopeParams,
 	OsWorkspaceUsageSummary,
-	OsWorkspaceWorkLink,
 };
 export { parseOsWorkspaceSummaryPayload };
 

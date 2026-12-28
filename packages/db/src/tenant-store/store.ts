@@ -49,11 +49,8 @@ import {
 	type TenantStoreImportResult,
 } from "./import-batch";
 
-export { TENANT_STORE_IMPORT_MAX_ROWS } from "./import-batch";
 export type {
 	TenantStoreDefinition,
-	TenantStoreDescription,
-	TenantStoreIdentity,
 	TenantStoreImportBatch,
 	TenantStoreImportResult,
 	TenantStoreImportRow,

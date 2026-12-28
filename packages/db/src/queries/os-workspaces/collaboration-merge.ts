@@ -31,8 +31,6 @@ import {
 	splitGadgetProposalContent,
 } from "./collaboration-proposal-content";
 
-export { splitGadgetProposalContent };
-
 export type MergeOsCollaborationProposalResult =
 	| {
 			ok: true;

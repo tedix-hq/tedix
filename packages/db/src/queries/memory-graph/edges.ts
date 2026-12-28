@@ -13,8 +13,6 @@ import { refreshConsolidatedForFact } from "./consolidation";
 import { getFactsByIds } from "./facts";
 import { inUseFact } from "./recall-query";
 
-export type { RelationType };
-
 export async function createEdge(
 	db: DbClient,
 	tenantScope: TenantScope,

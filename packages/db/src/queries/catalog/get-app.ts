@@ -10,12 +10,11 @@ import { catalogNow } from "./clock";
 import {
 	domainQualifiedCatalogSlug,
 	generateSlug,
-	qualifySlugWithDomain,
 	releaseRetiredCatalogSlug,
 } from "./slugs";
 import type { DbClient as Database } from "../../client";
 
-export { generateSlug, qualifySlugWithDomain, releaseRetiredCatalogSlug };
+export { generateSlug };
 
 // =============================================================================
 // GET SINGLE APP

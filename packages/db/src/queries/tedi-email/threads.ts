@@ -10,7 +10,6 @@ import {
 	type TediEmailMessageWithAttachments,
 } from "./recipients";
 import {
-	emailThreadMatch,
 	markTediEmail,
 	searchTediEmail,
 	TediEmailTargetNotFoundError,
@@ -28,12 +27,7 @@ import {
 } from "../../schema-pg/core";
 
 // Keep existing mailbox callers on this module's import path.
-export {
-	emailThreadMatch,
-	markTediEmail,
-	searchTediEmail,
-	TediEmailTargetNotFoundError,
-};
+export { markTediEmail, searchTediEmail, TediEmailTargetNotFoundError };
 
 export async function listTediEmailThreads(
 	db: DbClient,

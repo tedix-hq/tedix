@@ -10,8 +10,6 @@ import { submissionNow } from "./clock";
 import { getSubmissionById, type RuntimeSubmission } from "./read-models";
 import { runtimeSubmissions } from "../../schema-pg/core";
 
-export type { RuntimeSubmissionPhase };
-
 /**
  * Monotonic phase ordering for the turn journal. Higher = further along. Used
  * by advanceSubmissionPhase to refuse regressions.

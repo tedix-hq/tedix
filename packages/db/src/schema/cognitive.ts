@@ -434,7 +434,6 @@ export const skillUsageEvents = sqliteTable(
 	],
 );
 
-export type SkillUsageEvent = typeof skillUsageEvents.$inferSelect;
 export type NewSkillUsageEvent = typeof skillUsageEvents.$inferInsert;
 
 // ============================================================================

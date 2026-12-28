@@ -35,13 +35,10 @@ import { skillEntries, skillRuns, skillUsageEvents } from "../schema-pg/core";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
-	type SkillUsageEvent,
 	type SkillUsageOutcome,
 	type SkillUsageSource,
 } from "../schema/cognitive";
 import { rollUpSkillUsage } from "./skill-usage-rollup";
-
-export type { SkillUsageEvent, SkillUsageOutcome, SkillUsageSource };
 
 /**
  * Failed skill_runs whose error carries a workflow-admission marker never

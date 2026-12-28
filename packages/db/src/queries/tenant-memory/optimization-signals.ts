@@ -8,8 +8,6 @@ import {
 } from "../../schema/tedi-optimization-signals";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-export type { OptimizationSignalStatus };
-
 export async function createOptimizationSignal(
 	db: DbClient,
 	signal: NewTediOptimizationSignal & TenantScope,

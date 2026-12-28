@@ -9,8 +9,8 @@ import {
 	generateSlug,
 	getCatalogAppById,
 	getCatalogAppBySlug,
-	qualifySlugWithDomain,
 } from "./get-app";
+import { qualifySlugWithDomain } from "./slugs";
 
 it("drops the name separator when it lands at the slug length limit", () => {
 	const prefix = "a".repeat(49);

@@ -13,8 +13,6 @@ import {
 	runtimeSubmissions,
 } from "../../schema-pg/core";
 
-export type { RuntimeSubmissionStatus };
-
 const TERMINAL_OUTCOMES = ["settled", "failed", "canceled"] as const;
 export type SubmissionSettleOutcome = (typeof TERMINAL_OUTCOMES)[number];
 

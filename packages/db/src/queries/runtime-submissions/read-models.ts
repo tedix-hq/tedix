@@ -9,7 +9,6 @@ import {
 } from "../../schema-pg/core";
 
 export type RuntimeSubmission = typeof runtimeSubmissions.$inferSelect;
-export type { RuntimeSubmissionAttempt };
 
 export async function getSubmissionById(
 	db: DbClient,

@@ -8,8 +8,6 @@ import {
 } from "../../schema/tedi-curiosity-queue";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-export type { CuriosityStatus };
-
 export async function createCuriosityItem(
 	db: DbClient,
 	item: NewTediCuriosityItem & TenantScope,

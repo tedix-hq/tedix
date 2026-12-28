@@ -16,8 +16,6 @@ import {
 	type McpToolApprovalGrantKind,
 } from "../schema/mcp-governance";
 
-export type { McpToolApprovalGrant, McpToolApprovalGrantKind };
-
 /** Trim + lowercase a scope segment. Keeps matching case-insensitive and
  * whitespace-insensitive without ever doing substring/prefix comparison. */
 export function normalizeScopeSegment(value: string): string {

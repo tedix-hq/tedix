@@ -4,20 +4,12 @@ import {
 	DECLARED_FREE_ADMISSIONS,
 	WALLET_CUTOVER_DAY,
 	unreservedCallScope,
-	type UnreservedCallAdmission,
 	type UnreservedTokenCallGroup,
 	type UnreservedTokenCallOrganization,
 	type UnreservedTokenCallWindow,
 } from "./unreserved-token-call-scope";
 
-export {
-	DECLARED_FREE_ADMISSIONS,
-	WALLET_CUTOVER_DAY,
-	type UnreservedCallAdmission,
-	type UnreservedTokenCallGroup,
-	type UnreservedTokenCallOrganization,
-	type UnreservedTokenCallWindow,
-};
+export { WALLET_CUTOVER_DAY };
 
 /** Totals over the window: every call, split into declared free and unexplained. */
 export async function readUnreservedTokenCallTotals(

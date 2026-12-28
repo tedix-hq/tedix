@@ -18,8 +18,6 @@ import {
 	type TediExpertise,
 } from "../../schema/tedi-expertise";
 
-export type { ExpertiseLevel };
-
 async function upsertExpertise(
 	db: DbClient,
 	tenantScope: TenantScope,

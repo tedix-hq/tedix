@@ -4,13 +4,12 @@ import { tediMuscleMemory } from "../../schema-pg/core";
 
 import {
 	type MuscleMemoryKind,
-	type MuscleMemoryOrigin,
 	type NewTediMuscleMemoryItem,
 	type TediMuscleMemoryItem,
 } from "../../schema/cognitive";
 import { SKILL_PROVEN_MIN_SUCCESSES } from "../skill-lifecycle-types";
 
-export type { MuscleMemoryKind, MuscleMemoryOrigin };
+export type { MuscleMemoryKind };
 
 export async function listMuscleMemory(
 	db: DbClient,
