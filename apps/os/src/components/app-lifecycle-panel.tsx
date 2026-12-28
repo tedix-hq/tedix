@@ -72,14 +72,10 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 		toolCount: number | null;
 	} | null>(null);
 
-	const orgRows = appConnectionRows(
-		app,
-		organizationConnections.data?.rows ?? [],
-	);
-	const personalRows = appConnectionRows(
-		app,
-		personalConnections.data?.rows ?? [],
-	);
+	const accountRows = appConnectionRows(app, [
+		...(organizationConnections.data?.rows ?? []),
+		...(personalConnections.data?.rows ?? []),
+	]);
 	const governance = eligibility.data?.find((entry) => entry.appId === app.id);
 	const providerQuery =
 		app.metadata?.mcpConfig?.aggregateApps?.[0]?.slug ?? app.slug;
@@ -117,7 +113,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 			? { value: "Checking accounts" }
 			: organizationConnections.isError || personalConnections.isError
 				? { value: "Account state unavailable" }
-				: appAccountFact(orgRows, personalRows);
+				: appAccountFact(app, accountRows);
 	const isGateway = membership.data?.gateway?.id === app.id;
 	const gatewayValue = membership.isPending
 		? "Checking membership"

@@ -7,52 +7,57 @@ import {
 	LIMITED_ACCESS,
 	missingPermissions,
 } from "@/components/account-list-model";
+import {
+	accountScopesUsed,
+	accountsPerNeed,
+} from "@/components/apps-page-model";
+
+type AppIdentity = Pick<App, "id" | "slug" | "metadata">;
 
 export function appConnectionRows(
-	app: Pick<App, "id" | "slug" | "metadata">,
+	app: AppIdentity,
 	rows: ConnectionInventoryRow[],
 ): ConnectionInventoryRow[] {
-	const aggregateSlugs = new Set(
-		(app.metadata?.mcpConfig?.aggregateApps ?? []).map((entry) =>
-			entry.slug.trim().toLowerCase(),
-		),
-	);
 	return rows.filter((row) =>
-		row.references.some(
-			(reference) =>
-				reference.appId === app.id ||
-				reference.appSlug === app.slug ||
-				aggregateSlugs.has(reference.appSlug.trim().toLowerCase()),
-		),
+		row.references.some((reference) => accountScopesUsed(reference, app)),
 	);
 }
 
 /** The app page's Account line. A hint means someone has to act. */
 export function appAccountFact(
-	organization: readonly ConnectionInventoryRow[],
-	personal: readonly ConnectionInventoryRow[],
+	app: AppIdentity,
+	rows: readonly ConnectionInventoryRow[],
 ): { value: string; hint?: string } {
-	const connected = (rows: readonly ConnectionInventoryRow[]) =>
-		rows.filter(
-			(row) =>
-				row.accountState === "present" &&
-				row.connection?.status === "connected",
-		);
-	const complete = (rows: readonly ConnectionInventoryRow[]) =>
-		connected(rows).some((row) => !missingPermissions(row).length);
-	if (complete(organization))
-		return {
-			value: complete(personal)
-				? "Organization and personal accounts connected"
-				: "Organization account connected",
-		};
-	if (complete(personal)) return { value: "Personal account connected" };
-	if (connected([...organization, ...personal]).length)
+	const connected = (row: ConnectionInventoryRow) =>
+		row.accountState === "present" && row.connection?.status === "connected";
+	const complete = (row: ConnectionInventoryRow) =>
+		connected(row) && !missingPermissions(row).length;
+	const needs = accountsPerNeed(rows, app);
+	// A complete account does not make up for a limited one the app also needs.
+	if (
+		needs.some(
+			(accounts) => accounts.some(connected) && !accounts.some(complete),
+		)
+	)
 		return {
 			value: LIMITED_ACCESS,
 			hint: "Some permissions were left out. Reconnect the account in Connections and allow them.",
 		};
-	if (organization.length + personal.length)
+	const scopes = new Set(
+		needs.flatMap((accounts) =>
+			accounts.filter(complete).map((row) => row.scope),
+		),
+	);
+	if (scopes.size)
+		return {
+			value:
+				scopes.size > 1
+					? "Organization and personal accounts connected"
+					: scopes.has("tenant")
+						? "Organization account connected"
+						: "Personal account connected",
+		};
+	if (rows.length)
 		return {
 			value: "Connection needs attention",
 			hint: "Reconnect the account in Connections.",

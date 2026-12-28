@@ -3,7 +3,7 @@ import type {
 	EligibilityBadge,
 	EligibilityResult,
 } from "@tedix/api-contract/schemas/app-gating";
-import type { AppListItem } from "@tedix/api-contract/schemas/app";
+import type { App, AppListItem } from "@tedix/api-contract/schemas/app";
 import type {
 	UncheckedConnection,
 	UserConnection,
@@ -124,6 +124,60 @@ function needsAccountSetup(row: ConnectionInventoryRow): boolean {
 	return row.recordedState !== undefined || row.hasStoredGrant === false;
 }
 
+type AppUsingAccounts = { id: string; slug?: string } & Partial<
+	Pick<App, "metadata">
+>;
+
+/**
+ * The kinds of account the app uses through this reference, its own or that of
+ * an app it includes. Undefined when the reference belongs to another app,
+ * empty when the kind is not known.
+ */
+export function accountScopesUsed(
+	reference: ConnectionInventoryRow["references"][number],
+	app: AppUsingAccounts,
+): NonNullable<typeof reference.accountScopes> | undefined {
+	if (reference.appId === app.id || reference.appSlug === app.slug)
+		return reference.accountScopes ?? [];
+	const slug = reference.appSlug.trim().toLowerCase();
+	const included = app.metadata?.mcpConfig?.aggregateApps?.find(
+		(entry) => entry.slug.trim().toLowerCase() === slug,
+	);
+	if (!included) return undefined;
+	// What the including app chose replaces the included app's own setting.
+	return included.connectionScope
+		? [included.connectionScope]
+		: (reference.accountScopes ?? []);
+}
+
+/**
+ * The accounts behind each sign-in an app needs, one list per provider,
+ * reference and kind of account. Any account in a list is enough for it.
+ */
+export function accountsPerNeed(
+	rows: readonly ConnectionInventoryRow[],
+	app: AppUsingAccounts,
+): ConnectionInventoryRow[][] {
+	const needs = new Map<string, ConnectionInventoryRow[]>();
+	for (const row of rows)
+		for (const reference of row.references) {
+			const scopes = accountScopesUsed(reference, app);
+			if (!scopes) continue;
+			const either = !scopes.length || row.provider.supportedScopes.length < 2;
+			for (const scope of either ? (["hybrid"] as const) : scopes) {
+				if (scope !== "hybrid" && scope !== row.scope) continue;
+				const key = JSON.stringify([
+					row.provider.appId,
+					reference.appId,
+					scope,
+				]);
+				const accounts = needs.get(key) ?? [];
+				if (!accounts.includes(row)) needs.set(key, [...accounts, row]);
+			}
+		}
+	return [...needs.values()];
+}
+
 /**
  * The accounts an app depends on. A shared account says nothing about an app
  * that uses each person's own one, or the other way round, and an app that
@@ -131,17 +185,15 @@ function needsAccountSetup(row: ConnectionInventoryRow): boolean {
  */
 export function accountsAppUses(
 	rows: readonly ConnectionInventoryRow[],
-	app: { id: string; slug?: string },
+	app: AppUsingAccounts,
 ): ConnectionInventoryRow[] {
 	const byProvider = Map.groupBy(rows, (row) => row.provider.appId);
 	return [...byProvider.values()].flatMap((accounts) => {
 		const scopes = new Set(
 			accounts.flatMap((row) =>
-				row.references
-					.filter(
-						({ appId, appSlug }) => appId === app.id || appSlug === app.slug,
-					)
-					.flatMap((reference) => reference.accountScopes ?? []),
+				row.references.flatMap(
+					(reference) => accountScopesUsed(reference, app) ?? [],
+				),
 			),
 		);
 		// With one kind of account to offer, that is the one to connect.
