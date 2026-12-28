@@ -300,6 +300,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 			host.ctx,
 			async () => {
 				const startedAt = Date.now();
+				let modelCalledAt: number | undefined;
 				let answered = false;
 				let keepPi = false;
 				let handOff: HandOff | undefined;
@@ -577,6 +578,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							userText: `${plan.userText}\n\nInvestigation outcome:\n${evidence}`,
 						};
 					}
+					modelCalledAt = Date.now();
 					// Written before the model call, so a reset mid-turn shows its size.
 					workspaceLog.info("Workspace turn running", {
 						event: "workspace.turn_running",
@@ -732,6 +734,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					host.showOpenAppDrafts(conversationId, turnId);
 					const stepLimit = result.stopReason === "step_ceiling";
 					if ((plan.tediId && !local && !report) || stepLimit) {
+						const firstText = host.store.exec<{ at: string }>(
+							"SELECT at FROM events WHERE turn_id = ? AND type = 'assistant.delta' ORDER BY seq LIMIT 1",
+							turnId,
+						)[0]?.at;
 						workspaceLog.info("Workspace turn usage", {
 							event:
 								plan.tediId && !local && !report
@@ -741,6 +747,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							traceId: turnId,
 							reason: result.stopReason,
 							durationMs: Date.now() - startedAt,
+							// Where the wait for the first words went: our preparation
+							// up to the model call, then the model's first answer text.
+							modelCalledMs: modelCalledAt ? modelCalledAt - startedAt : null,
+							firstTextMs: firstText ? Date.parse(firstText) - startedAt : null,
 							inputTokens: usage?.inputTokens ?? null,
 							cachedInputTokens: usage?.cachedInputTokens ?? null,
 							cacheWriteTokens: result.usage?.cacheWrite ?? null,

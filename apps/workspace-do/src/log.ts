@@ -41,6 +41,9 @@ export type WorkspaceLogFields = {
 	systemBytes: number;
 	sourceBytes: Record<string, number>;
 	inputTokens: number | null;
+	/** From the start of a turn to the model call, then to its first answer text. */
+	modelCalledMs: number | null;
+	firstTextMs: number | null;
 	cachedInputTokens: number | null;
 	cacheWriteTokens: number | null;
 	usagePartial: boolean | null;
