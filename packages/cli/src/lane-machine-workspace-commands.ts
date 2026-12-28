@@ -11,7 +11,10 @@ import {
 	verifyCheckoutCommandStart,
 } from "./lane-machine-command-isolation";
 import { refusedMachineCommand } from "./lane-machine-refused";
-import { t3CommandReceipt } from "./integrations/t3-code/command-receipt";
+import {
+	t3CommandReceipt,
+	watchThreadLaunch,
+} from "./integrations/t3-code/command-receipt";
 import { runShellCommand } from "./lane-shell-command";
 
 export type MachineCommandContext = {
@@ -170,7 +173,12 @@ export function machineWorkspaceCommands(options: {
 						? rememberedFolder
 						: await realpath(base);
 				await removeOldLogs();
+				const launch =
+					!isolation && input.background === true && context?.onChatText
+						? watchThreadLaunch(command, context.onChatText)
+						: undefined;
 				const ran = await runShellCommand(command, {
+					onStderr: launch?.stderr,
 					cwd,
 					env,
 					isolation,
@@ -203,7 +211,9 @@ export function machineWorkspaceCommands(options: {
 					isolation && ran.cwd === cwd ? `Isolated checkout: ${cwd}\n` : "";
 				const result = isolation
 					? ran.output
-					: await t3CommandReceipt(command, ran.output);
+					: launch
+						? await launch.finish(ran.output, ran.exitCode)
+						: await t3CommandReceipt(command, ran.output);
 				return `${status}\n${proof}${result || "(no output)"}`;
 			})();
 			if (context)

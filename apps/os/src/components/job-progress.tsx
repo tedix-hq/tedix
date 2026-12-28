@@ -116,7 +116,9 @@ export function JobProgress({
 	const label = failed
 		? "Status unavailable"
 		: status === "claimed"
-			? "Picked up"
+			? destination
+				? "Running"
+				: "Picked up"
 			: status === "pending" || status === "waiting"
 				? "Queued"
 				: status === "expired"
@@ -179,6 +181,9 @@ export function JobProgress({
 								receipt?.error ||
 									action.error ||
 									destination?.reply ||
+									(status === "claimed" && destination
+										? "The session is open. Waiting for the final reply."
+										: null) ||
 									output ||
 									(failed
 										? "Could not read the latest status."

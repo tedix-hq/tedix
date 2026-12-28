@@ -492,3 +492,51 @@ test("the scorecard counts only tedi calls queued inside its window", async () =
 		}),
 	).toMatchObject([{ id: "inside", tediId: "t1", finishedAt: null }]);
 });
+
+test("only the claiming runner may attach a session and the final reply replaces it", async () => {
+	const owner = store(orgId);
+	const callId = "early-session";
+	await owner.machineCallCreate({
+		orgId,
+		call: {
+			...call(callId),
+			tool: "run_command",
+			input: JSON.stringify({ background: true, command: "date" }),
+		},
+		maxWaiting: 20,
+		at,
+	});
+	const round = (
+		reporterId: string,
+		results?: Parameters<typeof owner.machineClaim>[0]["results"],
+	) =>
+		owner.machineClaim({
+			orgId,
+			machineName: "mac",
+			reporterId,
+			limit: 10,
+			results,
+			at: later,
+		});
+	const read = () => owner.machineCallRead({ orgId, id: callId, at: later });
+	await round("runner");
+	const partial = {
+		callId,
+		ok: true,
+		partial: true as const,
+		result: JSON.stringify({ sessionUrl: "https://chatgpt.com/c/abc" }),
+	};
+	await round("other", [partial]);
+	await round("runner", [
+		{ ...partial, result: '{"sessionUrl":"file:///tmp/secret"}' },
+	]);
+	expect(await read()).toMatchObject({ status: "claimed", result: null });
+	expect(await round("runner", [partial])).toMatchObject({ storedCalls: [] });
+	expect(await read()).toMatchObject({
+		status: "claimed",
+		result: partial.result,
+	});
+	await round("runner", [{ callId, ok: true, result: "Finished" }]);
+	await round("runner", [partial]);
+	expect(await read()).toMatchObject({ status: "done", result: "Finished" });
+});

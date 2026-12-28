@@ -1,3 +1,4 @@
+import { sessionDestination } from "@tedix/api-contract/utils/session-destinations";
 import {
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_WRITE_TOOL_NAMES,
@@ -240,7 +241,33 @@ export function claimRound(
 	);
 	for (const outcome of outcomes.values()) {
 		if (outcome.partial) {
-			if (!outcome.ok || !outcome.result || !localChatOwner) continue;
+			if (!outcome.ok || !outcome.result) continue;
+			// Accept a single recognized session address from the runner holding the
+			// claim. Do not copy command logs into a pending call or settle it.
+			if (
+				outcome.result.length < 1024 &&
+				outcome.result.startsWith('{"sessionUrl":')
+			) {
+				let destination;
+				try {
+					destination = sessionDestination(
+						JSON.parse(outcome.result).sessionUrl,
+					);
+				} catch {}
+				if (destination)
+					sql.exec(
+						`UPDATE machine_tool_calls SET result = ?
+ WHERE id = ? AND machine_name = ? AND status = 'claimed' AND claimed_by_reporter_id = ?
+ AND tool = 'run_command' AND result IS NULL AND json_extract(input,'$.background')=1
+ AND (json_extract(input,'$.approvedMachineOwner') IS NULL OR json_extract(input,'$.approvedMachineOwner')=?)`,
+						JSON.stringify({ sessionUrl: destination.href }),
+						outcome.callId,
+						machineName,
+						reporterId,
+						localChatOwner ?? null,
+					);
+			}
+			if (!localChatOwner) continue;
 			const text = outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS);
 			sql.exec(
 				`UPDATE machine_tool_calls SET result = ?

@@ -370,7 +370,8 @@ export function createMachineToolsLoop(options: {
 				...requester(call.requestedBy),
 				signal: shutdown.signal,
 				recheck: () => recheck(callId),
-				onChatText: localChat ? onChatText : undefined,
+				onChatText:
+					localChat || tool === "run_command" ? onChatText : undefined,
 				commandSession:
 					typeof call.commandSession === "string"
 						? call.commandSession
