@@ -14,7 +14,10 @@ import {
 } from "@tedix/db/queries/sensitive-data-latch";
 import { createError, ErrorCodes } from "../orpc";
 import { resolveAgentLifecycleAuthorization as resolveAgentLifecycleAuthorizationQuery } from "@tedix/db/queries/mcp-agent-lifecycle";
-import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
+import {
+	parseKernelGovernancePolicy,
+	PLATFORM_DEFAULT_AUTONOMY,
+} from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	isMethodAllowed,
 	readPinnedCapabilityManifest,
@@ -192,9 +195,12 @@ export const resolveAgentTransportPolicy =
 							input.organizationId,
 						)
 					: null,
-				organizationPolicyRead,
-				// The organization's own changes to the default; unreadable
-				// settings fall back to the platform list.
+				// Null is a failed read; no active pack reads as undefined below.
+				organizationPolicyRead.then(
+					(definition) => ({ definition }),
+					() => null,
+				),
+				// The organization's own changes to the default.
 				listOrganizationAutoApproval(context.db, {
 					organizationId: input.organizationId,
 				}).catch(() => null),
@@ -205,12 +211,20 @@ export const resolveAgentTransportPolicy =
 				platformAutonomy: false as const,
 			};
 		const organizationGovernance = parseKernelGovernancePolicy(
-			organizationPolicy?.governancePolicy,
+			organizationPolicy?.definition?.governancePolicy,
 		);
-		const autonomy = organizationGovernance.autonomy;
+		// The organization may have turned automatic approval off, so a failed
+		// read asks a person for every action instead of using the default list.
+		const unreadable = !organizationPolicy || !autoApproval;
+		const autonomy = unreadable
+			? {
+					...(organizationGovernance.autonomy ?? PLATFORM_DEFAULT_AUTONOMY),
+					askForClasses: ["*"],
+				}
+			: organizationGovernance.autonomy;
 		const optOut = {
 			approvalPolicy,
-			...(organizationGovernance.platformAutonomy === false
+			...(unreadable || organizationGovernance.platformAutonomy === false
 				? { platformAutonomy: false as const }
 				: {}),
 			...(autoApproval &&
@@ -220,7 +234,7 @@ export const resolveAgentTransportPolicy =
 				? { autoApproval }
 				: {}),
 		};
-		if (autonomy) {
+		if (autonomy && !unreadable) {
 			const read = await lessons;
 			if ("error" in read) throw read.error;
 			autonomy.askForClasses = [

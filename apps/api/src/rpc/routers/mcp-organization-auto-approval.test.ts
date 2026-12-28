@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
+	pack: vi.fn(),
 	set: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/mcp-auto-approval", async (load) => ({
@@ -12,8 +13,10 @@ vi.mock("@tedix/db/queries/mcp-auto-approval", async (load) => ({
 }));
 vi.mock("@tedix/db/queries/kernel-runtime-support", async (load) => ({
 	...(await load<object>()),
-	getActivePolicyPackDefinition: vi.fn(async () => null),
+	getActivePolicyPackDefinition: mocks.pack,
 }));
+import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
+import { readOrgGovernancePolicy } from "./kernel-runtime/governance-policy";
 import { mcpGovernanceContractRouter } from "./mcp-governance";
 
 function client() {
@@ -43,17 +46,68 @@ const EMPTY = { disabledGroups: [], addedTools: [], removedTools: [] };
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.list.mockResolvedValue(EMPTY);
+	mocks.pack.mockResolvedValue(null);
 });
 
+/** Whether an everyday default-list tool runs without a person, per path. */
+async function runsWithoutAsking() {
+	const toolName = "create_work_item";
+	const home = await readOrgGovernancePolicy({} as BaseContext, "org-1");
+	const mcp = await client().resolveAgentTransportPolicy({
+		organizationId: "org-1",
+	});
+	const delegation = {
+		risk: "low",
+		content: "Summarize the open tasks",
+		classId: "delegation:embodied",
+	} as const;
+	return {
+		home: decideAutoApproval({
+			kind: "kernel_write",
+			policy: home,
+			proposal: { appSlug: "work", toolName, riskTier: "low" },
+		}).autoApprove,
+		// An explicit policy replaces the default for a direct delegation.
+		delegation: home?.autonomy
+			? decideAutoApproval({
+					kind: "autonomy",
+					policy: home.autonomy,
+					...delegation,
+				}).autoApprove
+			: home?.platformAutonomy !== false,
+		mcp: decideAutoApproval({
+			kind: "platform",
+			toolName,
+			endpoint: "workItems/create",
+			policy: mcp,
+			classId: `tool:work:${toolName}`,
+		}).autoApprove,
+		// Without this an agent's bounded write approves itself in Code Mode.
+		mcpAsksForEveryClass: mcp.autonomy?.askForClasses?.includes("*") ?? false,
+	};
+}
+
 describe("organization auto-approval", () => {
-	it("leaves the default alone when nothing changed or the read fails", async () => {
+	it("asks a person when the settings or the policy cannot be read", async () => {
 		expect(
 			await client().resolveAgentTransportPolicy({ organizationId: "org-1" }),
 		).not.toHaveProperty("autoApproval");
-		mocks.list.mockRejectedValue(new Error("D1 overloaded"));
-		expect(
-			await client().resolveAgentTransportPolicy({ organizationId: "org-1" }),
-		).not.toHaveProperty("autoApproval");
+		expect(await runsWithoutAsking()).toEqual({
+			home: true,
+			delegation: true,
+			mcp: true,
+			mcpAsksForEveryClass: false,
+		});
+		for (const read of [mocks.list, mocks.pack]) {
+			read.mockRejectedValue(new Error("database unavailable"));
+			expect(await runsWithoutAsking()).toEqual({
+				home: false,
+				delegation: false,
+				mcp: false,
+				mcpAsksForEveryClass: true,
+			});
+			read.mockResolvedValue(read === mocks.list ? EMPTY : null);
+		}
 	});
 
 	it("lets no service caller change it", async () => {

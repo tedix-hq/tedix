@@ -4,52 +4,69 @@ import { listKernelRuntimeRunMetadata } from "@tedix/db/queries/kernel-run-reads
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
 import {
 	type KernelGovernancePolicy,
+	type OrganizationAutoApproval,
 	parseKernelGovernancePolicy,
+	PLATFORM_DEFAULT_AUTONOMY,
 } from "@tedix/api-contract/utils/kernel-write-approval";
 import type { BaseContext } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";
 
 /**
  * Read the governance policy for an org from its first active policy pack.
- * Fail-soft: returns null when no policy pack is configured or the read fails;
- * the kernel always falls back to safe defaults when the policy is absent.
+ * Returns null when the organization saved neither a pack nor auto-approval
+ * settings; the platform default then applies. A failed read is not "nothing
+ * saved": the organization may have turned automatic approval off, so the
+ * returned policy asks a person for every action.
  */
 export async function readOrgGovernancePolicy(
 	context: BaseContext,
 	organizationId: string,
 ): Promise<KernelGovernancePolicy | null> {
+	let definition: Awaited<ReturnType<typeof getActivePolicyPackDefinition>>;
 	try {
-		const definition = await getActivePolicyPackDefinition(
+		definition = await getActivePolicyPackDefinition(
 			context.db,
 			organizationId,
 		);
-		// Unreadable settings fall back to the platform default list.
-		const autoApproval = await listOrganizationAutoApproval(context.db, {
-			organizationId,
-		}).catch(() => ({ disabledGroups: [], addedTools: [], removedTools: [] }));
-		const customized =
-			autoApproval.disabledGroups.length > 0 ||
-			autoApproval.addedTools.length > 0 ||
-			autoApproval.removedTools.length > 0;
-		if (!definition) return customized ? { autoApproval } : null;
-		const policy = parseKernelGovernancePolicy(
-			definition.governancePolicy ?? null,
-		);
-		if (customized) policy.autoApproval = autoApproval;
-		if (policy.autonomy) {
-			try {
-				policy.autonomy.askForClasses = [
-					...(policy.autonomy.askForClasses ?? []),
-					...(await readDelegationAutonomyLessons(context.db, organizationId)),
-				];
-			} catch {
-				policy.autonomy.askForClasses = ["*"];
-			}
-		}
-		return policy;
 	} catch {
-		return null;
+		// The pack may also have switched saved approval rules off.
+		return {
+			platformAutonomy: false,
+			autonomy: { ...PLATFORM_DEFAULT_AUTONOMY, askForClasses: ["*"] },
+			writeTier: { autoApproveLowRisk: false },
+		};
 	}
+	const policy = parseKernelGovernancePolicy(definition?.governancePolicy);
+	let autoApproval: OrganizationAutoApproval;
+	try {
+		autoApproval = await listOrganizationAutoApproval(context.db, {
+			organizationId,
+		});
+	} catch {
+		policy.platformAutonomy = false;
+		policy.autonomy = {
+			...(policy.autonomy ?? PLATFORM_DEFAULT_AUTONOMY),
+			askForClasses: ["*"],
+		};
+		return policy;
+	}
+	const customized =
+		autoApproval.disabledGroups.length > 0 ||
+		autoApproval.addedTools.length > 0 ||
+		autoApproval.removedTools.length > 0;
+	if (!definition) return customized ? { autoApproval } : null;
+	if (customized) policy.autoApproval = autoApproval;
+	if (policy.autonomy) {
+		try {
+			policy.autonomy.askForClasses = [
+				...(policy.autonomy.askForClasses ?? []),
+				...(await readDelegationAutonomyLessons(context.db, organizationId)),
+			];
+		} catch {
+			policy.autonomy.askForClasses = ["*"];
+		}
+	}
+	return policy;
 }
 
 /**
