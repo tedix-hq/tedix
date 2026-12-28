@@ -8,7 +8,11 @@ import {
 	MACHINE_TOOL_NAMES,
 	machineToolNotAccepted,
 } from "@tedix/api-contract/schemas/machine-tool-names";
-import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	BROWSER_RECORDING_PAUSED,
+	isPausedBrowserRecording,
+	parseMachineToolInput,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_REQUEST_BUSY,
 	type WorkspaceMachineInput,
@@ -269,6 +273,8 @@ export function workspaceMachine(deps: {
 				);
 			const checked = parseMachineToolInput(tool, input.input);
 			if (!checked.ok) throw new CallNotApplied(`${tool}: ${checked.message}`);
+			if (isPausedBrowserRecording(tool, input.input))
+				throw new CallNotApplied(BROWSER_RECORDING_PAUSED);
 			const wanted = input.machine.toLowerCase();
 			const machine = (await list()).find(
 				(candidate) => candidate.machineName.toLowerCase() === wanted,
@@ -294,6 +300,8 @@ export function workspaceMachine(deps: {
 					"Supply a machine name, a tool name and its input.",
 				);
 			const { machine, tool } = input;
+			if (isPausedBrowserRecording(tool, input.input))
+				throw new CallNotApplied(BROWSER_RECORDING_PAUSED);
 			const background =
 				tool === "run_command" &&
 				(input.input as { background?: unknown } | undefined)?.background ===

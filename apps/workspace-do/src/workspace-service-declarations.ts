@@ -314,9 +314,8 @@ interface Web {
  *   download saves the file behind a link or button in this workspace's Files, with the address it came from,
  *   and returns its id there. It takes only files from the opened site, up to 200 MB, and no apps, installers
  *   or scripts. A file on another site only the person can download: call handoff and ask.
- *   start_recording records the tab as a video until stop_recording, which returns the path of the file in
- *   the person's Downloads folder: tell them that path. The same fields are blacked out, and the video
- *   stands still while such a field moves. It pauses while the person has control and ends with your access.
+ *   Recording the tab as a video is paused until the next Tedix Desktop version: if the person asks for one,
+ *   say so and offer a screenshot.
  *   Never type a password or other secret: call handoff so the person signs in, wait
  *   until they hand back, then snapshot again. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
@@ -347,7 +346,7 @@ interface Machine {
    * push_branch {workspace?, folder?, commit, branch, remote};
    * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
    *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
-   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "screenshot" | "start_recording" | "stop_recording", tab} | {action: "upload" | "download", tab, target};
+   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "screenshot", tab} | {action: "upload" | "download", tab, target};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.

@@ -236,6 +236,16 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 	z.strictObject({ action: z.literal("download"), tab, target }),
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
+/**
+ * Tedis cannot start a recording for now: the released app can keep a picture
+ * in which a hidden field is not blacked out. The app still accepts the action.
+ */
+export const BROWSER_RECORDING_PAUSED =
+	"Recording a browser tab is paused until the next Tedix Desktop version, so nothing was recorded. Tell the person that; a screenshot still works.";
+export const isPausedBrowserRecording = (tool: string, input: unknown) =>
+	tool === "browser_tab" &&
+	(input as { action?: unknown } | null | undefined)?.action ===
+		"start_recording";
 const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);
 const browserChat = z.string().regex(/^[a-f0-9]{64}$/);
 /** The open chat and its tedi, as the person's own page tells Tedix Desktop. */
