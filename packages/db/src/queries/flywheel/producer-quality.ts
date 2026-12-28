@@ -62,36 +62,34 @@ export function buildProducerQualityRead(
 	access: { orgId: string; tediId: string | SQL },
 	since: string,
 ): SQL {
-	const citedFactIds = sql`tree(key, path, fullkey, value) AS (
-				SELECT NULL::text, '$', '$', rationale.evidence
+	// A string cites a fact when its key names one, or when any key above it
+	// names a list of them (`inside`). Other plain values are dropped at once:
+	// they are most of the evidence.
+	const citedFactIds = sql`tree(value, inside) AS (
+				SELECT rationale.evidence, false
 				FROM tedi_rationale_records rationale
 				WHERE rationale.tedi_id = ${access.tediId}
 					AND rationale.org_id = ${access.orgId}
 					AND rationale.created_at >= ${since}
+					AND jsonb_typeof(rationale.evidence) IN ('object', 'array')
 				UNION ALL
-				SELECT child.key, tree.fullkey, child.fullkey, child.value
+				SELECT child.value, tree.inside OR child.names_list
 				FROM tree, LATERAL (
-					SELECT member.key, tree.fullkey || '.' || member.key AS fullkey, member.value
+					SELECT
+						member.value,
+						member.key ~ 'factIds|fact_ids|retrievedFacts|retrieved_facts|usedFactIds|used_fact_ids|factAttributions' AS names_list,
+						member.key IN ('factId', 'fact_id', 'memoryFactId', 'memory_fact_id') AS names_fact
 					FROM jsonb_each(CASE WHEN jsonb_typeof(tree.value) = 'object' THEN tree.value END) AS member
 					UNION ALL
-					SELECT NULL::text, tree.fullkey || '[' || (element.ordinal - 1) || ']', element.value
-					FROM jsonb_array_elements(CASE WHEN jsonb_typeof(tree.value) = 'array' THEN tree.value END)
-						WITH ORDINALITY AS element(value, ordinal)
+					SELECT element.value, false, false
+					FROM jsonb_array_elements(CASE WHEN jsonb_typeof(tree.value) = 'array' THEN tree.value END) AS element
 				) child
+				WHERE jsonb_typeof(child.value) IN ('object', 'array')
+					OR (jsonb_typeof(child.value) = 'string' AND (tree.inside OR child.names_fact))
 			), cited_fact_ids AS (
 				SELECT DISTINCT tree.value #>> '{}' AS id
 				FROM tree
 				WHERE jsonb_typeof(tree.value) = 'string'
-					AND (
-						tree.key IN ('factId', 'fact_id', 'memoryFactId', 'memory_fact_id')
-						OR tree.path LIKE '%factIds%'
-						OR tree.path LIKE '%fact_ids%'
-						OR tree.path LIKE '%retrievedFacts%'
-						OR tree.path LIKE '%retrieved_facts%'
-						OR tree.path LIKE '%usedFactIds%'
-						OR tree.path LIKE '%used_fact_ids%'
-						OR tree.path LIKE '%factAttributions%'
-					)
 			)`;
 	// Stays raw: the producer classification and citation walk.
 	return sql`WITH RECURSIVE facts AS (
@@ -118,9 +116,7 @@ export function buildProducerQualityRead(
 						WHEN source LIKE '%cron%' THEN 'cron'
 						WHEN source LIKE '%conversation%' OR source_session_id IS NOT NULL THEN 'afterTurn'
 						WHEN source_url IS NOT NULL OR source LIKE 'doc://%' OR source LIKE 'http%' THEN 'source-backed'
-						WHEN metadata ->> 'producer' IS NOT NULL THEN metadata ->> 'producer'
-						WHEN metadata ->> 'sourceKind' IS NOT NULL THEN metadata ->> 'sourceKind'
-						ELSE COALESCE(source, 'unknown')
+						ELSE COALESCE(metadata ->> 'producer', metadata ->> 'sourceKind', source, 'unknown')
 					END AS producer
 				FROM memory_facts
 				WHERE organization_id = ${access.orgId}
