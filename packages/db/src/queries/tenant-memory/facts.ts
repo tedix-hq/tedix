@@ -3,7 +3,6 @@ import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 import { refreshConsolidatedForFact } from "./consolidation";
 
-import type { MemoryFactType } from "@tedix/api-contract/constants/enums";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 
@@ -21,8 +20,6 @@ import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
 } from "../memory-graph/fact-change-recorder";
-
-export type FactType = MemoryFactType;
 
 export async function findFactBySourceHash(
 	db: DbClient,

@@ -40,7 +40,7 @@ export {
  * Other ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
  * and each reviewer send-back allows one more run,
  * preserving the retry allowance for repaired revisions. Incomplete rejected
- * runs instead count toward workDeferralWait's consecutive-failure backoff;
+ * runs instead count toward failedAttemptsWait's consecutive-failure backoff;
  * policy-managed lanes also block revision-stamped rejected verdicts.
  * Factory Work counts every Attempt against its cycle cap.
  */

@@ -1,7 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
-	type CuriositySource,
 	type CuriosityStatus,
 	type NewTediCuriosityItem,
 	type TediCuriosityItem,
@@ -9,7 +8,7 @@ import {
 } from "../../schema/tedi-curiosity-queue";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-export type { CuriositySource, CuriosityStatus };
+export type { CuriosityStatus };
 
 export async function createCuriosityItem(
 	db: DbClient,

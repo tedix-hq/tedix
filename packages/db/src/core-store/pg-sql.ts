@@ -8,11 +8,6 @@ export function pgTextArray(values: readonly string[]): string {
 	return `{${values.map((value) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join(",")}}`;
 }
 
-/** Prefix ranges need byte ordering. */
-export function byteOrderedText(column: SQLWrapper): SQL {
-	return sql`${column} COLLATE "C"`;
-}
-
 /** Tables using this selector must have an identity sequence. */
 export function insertionSequence(table: Table): SQL<number> {
 	return sql<number>`${table}.sequence`.mapWith(Number);

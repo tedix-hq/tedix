@@ -273,23 +273,6 @@ export function workUndatedDeferralWait(db: DbQueryClient) {
 	)`}`;
 }
 
-/** Readiness uses durable history, including on runners without local receipts. */
-export async function workDeferralWait(
-	db: DbQueryClient,
-	item: WorkItem,
-	now: string,
-	attempts: Awaited<ReturnType<typeof buildWorkDeferralHistoryStatement>>,
-): Promise<string | undefined> {
-	return evaluateWorkDeferralWait(item, now, attempts, async () => {
-		const [change] = await db
-			.select({
-				at: workDeferralChangedAt(db, item).as("deferral_change_at"),
-			})
-			.from(sql`(SELECT 1) AS deferral_change`);
-		return change?.at ?? "";
-	});
-}
-
 export async function evaluateWorkDeferralWait(
 	item: WorkItem,
 	now: string,

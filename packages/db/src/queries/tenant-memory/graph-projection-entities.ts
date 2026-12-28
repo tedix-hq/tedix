@@ -61,11 +61,3 @@ export async function getMemoryEntityResolutionProjection(
 		.limit(1);
 	return row ?? null;
 }
-
-export type MemoryEntityProjection = NonNullable<
-	Awaited<ReturnType<typeof getMemoryEntityProjection>>
->;
-
-export type MemoryEntityResolutionProjection = NonNullable<
-	Awaited<ReturnType<typeof getMemoryEntityResolutionProjection>>
->;

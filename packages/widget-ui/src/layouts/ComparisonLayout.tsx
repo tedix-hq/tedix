@@ -90,7 +90,6 @@ import type { ComparisonLayoutProps } from "./comparison/types";
 
 export type {
 	ComparisonLayoutProps,
-	ComparisonStrings,
 	ComparisonWidgetState,
 	ListingGroup,
 } from "./comparison/types";
