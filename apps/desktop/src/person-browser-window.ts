@@ -184,12 +184,9 @@ export function openPersonBrowser(
 		onClose,
 		true,
 	);
-	const { win, page, close, place } = surface;
-	const chrome = win.webContents;
+	const { chrome, page, close, place } = surface;
 	let floating = false;
 	let ready = false;
-	// Text that changed while the window was hidden must not show as it was.
-	win.on("show", () => chrome.invalidate());
 	let focusAddress = true;
 	let finding = false;
 	let status = "";
@@ -219,7 +216,7 @@ export function openPersonBrowser(
 	let asking = false;
 	/** For the person's own recordings and those of the tedi it is shared with. */
 	const recorder = tabRecorder(page, (saved) => {
-		if (win.isDestroyed()) return;
+		if (surface.closed) return;
 		updateChrome(
 			`document.querySelector("#recording").hidden = ${!recorder.current};`,
 		);
@@ -229,10 +226,10 @@ export function openPersonBrowser(
 	});
 	const downloads = tabDownloads(page, {
 		update(code) {
-			if (!win.isDestroyed()) updateChrome(code);
+			if (!surface.closed) updateChrome(code);
 		},
 		onRow() {
-			if (!win.isDestroyed()) layoutToolbar();
+			if (!surface.closed) layoutToolbar();
 		},
 		tedi: () =>
 			share && !share.control.human
@@ -247,20 +244,20 @@ export function openPersonBrowser(
 		if (share?.permission?.id === id)
 			endShare("Permission removed. This tab is no longer shared.");
 	});
-	win.once("closed", unsubscribe);
+	surface.onClosed(unsubscribe);
 	let shareRow = false;
 	const ask = askFromPage(page, {
 		pageBounds: surface.pageBounds,
 		addToChat,
 		showStatus,
 		onPicking(picking) {
-			if (win.isDestroyed()) return;
+			if (surface.closed) return;
 			updateChrome(`document.querySelector("#pick").hidden = ${!picking};`);
 			layoutToolbar();
 			renderCaptureTools();
 		},
 	});
-	win.once("closed", ask.stop);
+	surface.onClosed(ask.stop);
 	const icon = pageIcon(page);
 	/** The address the person asked for, until its page has loaded. */
 	let asked: string | null = null;
@@ -342,7 +339,7 @@ export function openPersonBrowser(
 			...items("Phone"),
 			{ type: "separator" },
 			...items("Tablet"),
-		]).popup({ window: win });
+		]).popup({ window: surface.host() });
 	}
 	function toggleDevTools() {
 		if (!personOnly()) return;
@@ -354,7 +351,7 @@ export function openPersonBrowser(
 		if (share) page.closeDevTools();
 	});
 	function renderShare() {
-		if (win.isDestroyed()) return;
+		if (surface.closed) return;
 		renderCaptureTools();
 		// The mini player has no room for an offer, only for a tedi at work.
 		shareRow = Boolean(share || (chat && siteOrigin() && !surface.mini));
@@ -394,12 +391,12 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		clearTimeout(share.timer);
 		share.control.end();
 		share = null;
-		if (win.isDestroyed()) return;
+		if (surface.closed) return;
 		renderShare();
 		renderPage();
 		showStatus(message);
 	}
-	win.once("closed", () => endShare());
+	surface.onClosed(() => endShare());
 	function leaveChat() {
 		closeAnnotation();
 		endShare(
@@ -407,7 +404,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		);
 	}
 	function bringForward() {
-		if (floating) win.show();
+		if (floating) surface.show(true);
 		else onHandoff();
 	}
 	/** Pauses the tedi before the person moves the page. */
@@ -418,7 +415,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	/** Whether the chat this tab offered is still the one on screen. */
 	async function stillOpen(offered: BrowserChat) {
 		const now = await readOpenChat();
-		if (win.isDestroyed()) return false;
+		if (surface.closed) return false;
 		if (
 			now?.chat === offered.chat &&
 			now.organization === offered.organization &&
@@ -450,7 +447,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		const saved = person && browserPermissions.find(person, offered, origin);
 		if (person && saved) return { id: saved, person };
 		const { name } = offered.tedi;
-		const answer = await dialog.showMessageBox(win, {
+		const answer = await dialog.showMessageBox(surface.host(), {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
 			detail: `${person ? `Always allow lets this Tedi read and scroll on this exact site when you share a tab on this ${computer}. No clicks, typing, approvals, payments or passwords. Remove it in Settings → This Mac.\n\nAllow once: ` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
@@ -463,7 +460,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			cancelId: 0,
 		});
 		if (
-			win.isDestroyed() ||
+			surface.closed ||
 			!(await stillOpen(offered)) ||
 			siteOrigin() !== origin
 		)
@@ -494,7 +491,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			.finally(() => {
 				asking = false;
 			});
-		if (!allowed || win.isDestroyed()) return;
+		if (!allowed || surface.closed) return;
 		if (
 			typeof allowed === "object" &&
 			browserPermissions.find(allowed.person, offered, origin) !== allowed.id
@@ -522,7 +519,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			pickFiles(multiple) {
 				bringForward();
 				return pickBrowserFiles(
-					win,
+					surface,
 					`${name} asks for a file. ${origin} receives what you pick.`,
 					multiple,
 				);
@@ -557,7 +554,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			document.querySelector("#status").textContent = document.querySelector("#status").title = ${JSON.stringify(status)};`);
 	}
 	surface.passkeys.setOnAsk((waiting) => {
-		if (win.isDestroyed()) return;
+		if (surface.closed) return;
 		if (waiting && !surface.passkeys.refused) showStatus(PASSKEY);
 		else if (status === PASSKEY) showStatus("");
 	});
@@ -573,7 +570,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	}
 	/** The start page or the error page stands where the web page would. */
 	function renderPage() {
-		if (win.isDestroyed()) return;
+		if (surface.closed) return;
 		const empty = !failure && !page.getURL() && !page.isLoadingMainFrame();
 		// A shared page stays drawn, so its tedi can still look at it.
 		const broken = Boolean(failure) && !share;
@@ -593,8 +590,8 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	function canCapture() {
 		return (
 			ready &&
-			!win.isDestroyed() &&
-			win.isVisible() &&
+			!surface.closed &&
+			surface.visible &&
 			!surface.mini &&
 			personOnly() &&
 			!annotation &&
@@ -609,7 +606,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		updateChrome(`for (const id of ["#screenshot", "#annotate"])
 			document.querySelector(id).disabled = ${!available};`);
 	}
-	win.on("show", renderCaptureTools);
+	surface.onShow(renderCaptureTools);
 	async function screenshot() {
 		if (!canCapture()) return;
 		const from = navigation;
@@ -621,15 +618,15 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				type: "image/png",
 			});
 			await clipboard.write([new ClipboardItem({ "image/png": png })]);
-			if (!win.isDestroyed()) showStatus("Screenshot copied to clipboard.");
+			if (!surface.closed) showStatus("Screenshot copied to clipboard.");
 		} catch {
-			if (!win.isDestroyed()) showStatus("Could not copy a screenshot.");
+			if (!surface.closed) showStatus("Could not copy a screenshot.");
 		}
 	}
 	function closeAnnotation() {
 		if (!annotation) return;
 		annotation = null;
-		if (win.isDestroyed()) return;
+		if (surface.closed) return;
 		updateChrome(`document.querySelector("#annotation-paper").replaceChildren();
 			document.querySelector("#annotation-undo").onclick = null;`);
 		renderPage();
@@ -642,7 +639,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		renderCaptureTools();
 		try {
 			const redacted = await captureAnnotation(page);
-			if (annotation !== editor || win.isDestroyed()) return;
+			if (annotation !== editor || surface.closed) return;
 			if (
 				!redacted ||
 				!(await chrome.executeJavaScript(
@@ -650,13 +647,13 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				))
 			)
 				throw new Error("No redacted screenshot");
-			if (annotation !== editor || win.isDestroyed()) return;
+			if (annotation !== editor || surface.closed) return;
 			editor.ready = true;
 			showStatus("");
 			renderPage();
 			updateChrome('document.querySelector("#annotation-cancel").focus()');
 		} catch {
-			if (annotation !== editor || win.isDestroyed()) return;
+			if (annotation !== editor || surface.closed) return;
 			closeAnnotation();
 			showStatus(
 				"Could not take a redacted screenshot. Try again when the page is still.",
@@ -665,25 +662,24 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	}
 	async function attachAnnotation() {
 		const editor = annotation;
-		if (!editor?.ready || editor.adding || !win.isVisible()) return;
+		if (!editor?.ready || editor.adding || !surface.visible) return;
 		editor.adding = true;
 		try {
 			const data = await chrome.executeJavaScript(
 				'document.querySelector("#annotation-paper canvas").toDataURL()',
 			);
-			if (annotation !== editor || win.isDestroyed() || !win.isVisible())
-				return;
+			if (annotation !== editor || surface.closed || !surface.visible) return;
 			const picture = encodeBrowserPicture(nativeImage.createFromDataURL(data));
 			const base64 = picture && machineImageData(picture);
 			if (!base64) throw new Error("No annotation image");
 			const answer = await addToChat([
 				{ name: "Annotated screenshot.jpg", type: "image/jpeg", base64 },
 			]);
-			if (annotation !== editor || win.isDestroyed()) return;
+			if (annotation !== editor || surface.closed) return;
 			if (answer === "added") closeAnnotation();
 			showStatus(ASK_ANSWERS[answer]);
 		} catch {
-			if (annotation === editor && !win.isDestroyed())
+			if (annotation === editor && !surface.closed)
 				showStatus("Could not add the annotated screenshot. Try again.");
 		} finally {
 			editor.adding = false;
@@ -708,11 +704,11 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	}
 	if (!privateTab) {
 		const unsubscribe = bookmarks.subscribe(() => {
-			if (!ready || win.isDestroyed()) return;
+			if (!ready || surface.closed) return;
 			renderStar();
 			renderRecents();
 		});
-		win.once("closed", unsubscribe);
+		surface.onClosed(unsubscribe);
 	}
 	/** Only what the person asked for counts, not each link they follow. */
 	function openAddress(url: URL) {
@@ -764,7 +760,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		show(true);
 		zoomTimer = setTimeout(() => show(false), 1500);
 	}
-	win.once("closed", () => clearTimeout(zoomTimer));
+	surface.onClosed(() => clearTimeout(zoomTimer));
 	guardBrowserNavigation(page, (value) => {
 		const url = personBrowserUrl(value);
 		return Boolean(url && (!share || share.control.allows(url)));
@@ -821,19 +817,19 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		floating = !floating;
 		if (floating) {
 			// Keep the live page, session and share together; only change window ownership.
-			win.setParentWindow(null);
+			surface.setAttached(false);
 			place(null);
-			win.show();
+			surface.show(true);
 		} else {
-			win.hide();
-			win.setParentWindow(parent);
+			surface.hide();
+			surface.setAttached(true);
 			parent.show();
 		}
 		onDockChange();
 	}
 	async function clear(kind: "cookies" | "cache") {
 		if (kind === "cookies") {
-			const answer = await dialog.showMessageBox(win, {
+			const answer = await dialog.showMessageBox(surface.host(), {
 				type: "question",
 				message: "Clear cookies for this browser profile?",
 				detail: privateTab
@@ -843,13 +839,13 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				defaultId: 0,
 				cancelId: 0,
 			});
-			if (answer.response !== 1 || win.isDestroyed()) return;
+			if (answer.response !== 1 || surface.closed) return;
 			await page.session.clearStorageData({ storages: ["cookies"] });
 		} else {
 			await page.session.clearCache();
 			emulation.dropMemoryCache();
 		}
-		if (!win.isDestroyed())
+		if (!surface.closed)
 			showStatus(kind === "cookies" ? "Cookies cleared." : "Cache cleared.");
 	}
 	/** Says why the toolbar offers no sharing. */
@@ -906,7 +902,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		if (ask.picking || surface.passkeys.refused) return;
 		if (!personBrowserUrl(page.getURL())) return;
 		Menu.buildFromTemplate(askItems(Boolean(selectionText.trim()))).popup({
-			window: win,
+			window: surface.host(),
 			// macOS then adds its own AutoFill, with the person's saved passwords.
 			frame: frame ?? undefined,
 		});
@@ -921,10 +917,10 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		};
 		const clearProfile = (kind: "cookies" | "cache") =>
 			void clear(kind).catch(() => {
-				if (!win.isDestroyed())
+				if (!surface.closed)
 					showStatus("Could not clear this browser profile.");
 			});
-		const narrow = win.getContentSize()[0]! < NARROW_WIDTH;
+		const narrow = surface.width() < NARROW_WIDTH;
 		Menu.buildFromTemplate([
 			// The toolbar has no room for it here.
 			...(narrow
@@ -1024,7 +1020,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				: []),
 			{ label: "Clear cookies", click: () => clearProfile("cookies") },
 			{ label: "Clear cache", click: () => clearProfile("cache") },
-		]).popup({ window: win });
+		]).popup({ window: surface.host() });
 	}
 
 	chrome.on("will-navigate", (event, destination) => {
@@ -1162,7 +1158,10 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				break;
 			case "/ask":
 				if (ask.picking) ask.stop();
-				else Menu.buildFromTemplate(askItems(true)).popup({ window: win });
+				else
+					Menu.buildFromTemplate(askItems(true)).popup({
+						window: surface.host(),
+					});
 				break;
 			case "/end-pick":
 				ask.stop();
@@ -1291,21 +1290,21 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			};
 		},
 		place(slot: Electron.Rectangle | null, mini = false) {
-			if (!ready || floating || win.isDestroyed()) return;
+			if (!ready || floating || surface.closed) return;
 			if (!slot) {
-				if (win.isVisible()) win.hide();
+				surface.hide();
 				return;
 			}
 			place(slot, mini);
-			if (win.isVisible()) return;
+			if (surface.shown) return;
 			// Another tab can have opened an address meanwhile.
 			renderRecents();
 			if (focusAddress) {
 				focusAddress = false;
-				win.show();
+				surface.show(true);
 				updateChrome('document.querySelector("#address").focus()');
 			} else {
-				win.showInactive();
+				surface.show();
 			}
 		},
 	};

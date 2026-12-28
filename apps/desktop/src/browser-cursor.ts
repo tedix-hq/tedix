@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type BrowserWindow, WebContentsView } from "electron";
+import { WebContentsView } from "electron";
 import type { PagePoint } from "./browser-page";
 
 /** Where on the page the tedi acts, and how wide the page is in its own pixels. */
@@ -29,11 +29,20 @@ i{left:0;top:0;width:${2 * TIP}px;height:${2 * TIP}px;border-radius:50%;backgrou
  * page, so the page can neither see nor fake it, and pictures for the tedi
  * leave it out.
  */
-export function agentCursor(win: BrowserWindow, view: WebContentsView) {
+export function agentCursor(
+	/** Puts a view over the page, in whichever window holds the tab now. */
+	over: {
+		add(view: WebContentsView): void;
+		remove(view: WebContentsView): void;
+	},
+	view: WebContentsView,
+	/** Whether the tab is on screen at all. */
+	tabVisible: () => boolean,
+) {
 	let overlay: WebContentsView | null = null;
 	let ready: Promise<unknown> = Promise.resolve();
 	let drawn = false;
-	/** Where the tip is in the window; null while no cursor shows. */
+	/** Where the tip is in the window that holds the tab; null while no cursor shows. */
 	let tip: PagePoint | null = null;
 	let glide = 0;
 	/** The person pressed on the cursor itself, which lies over the page. */
@@ -65,7 +74,7 @@ export function agentCursor(win: BrowserWindow, view: WebContentsView) {
 			view.webContents.focus();
 			onPress?.();
 		});
-		win.contentView.addChildView(made);
+		over.add(made);
 		ready = contents
 			.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(drawing)}`)
 			.catch(() => {});
@@ -105,11 +114,7 @@ export function agentCursor(win: BrowserWindow, view: WebContentsView) {
 		const ratio = area.width / (width || area.width);
 		return { x: area.x + point.x * ratio, y: area.y + point.y * ratio };
 	};
-	const seen = () =>
-		!win.isDestroyed() &&
-		win.isVisible() &&
-		!win.isMinimized() &&
-		view.getVisible();
+	const seen = () => tabVisible() && view.getVisible();
 
 	return {
 		/** Moves to the place in a moment, so the person can follow it there. */
@@ -167,7 +172,7 @@ export function agentCursor(win: BrowserWindow, view: WebContentsView) {
 			const old = overlay;
 			overlay = null;
 			if (!old) return;
-			if (!win.isDestroyed()) win.contentView.removeChildView(old);
+			over.remove(old);
 			if (!old.webContents.isDestroyed()) old.webContents.close();
 		},
 	};

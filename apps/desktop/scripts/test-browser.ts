@@ -1,4 +1,5 @@
 // Run with bun run test:browser on a Mac or on Linux. All pages and approvals are local fixtures.
+import { type TestTab, tabsOf } from "./browser-test-tabs";
 import {
 	browserPermissions,
 	browserPerson,
@@ -12,6 +13,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	app,
+	BaseWindow,
 	BrowserWindow,
 	clipboard,
 	dialog,
@@ -138,10 +140,10 @@ async function test() {
 		assert.match(await call({ action: "snapshot", tab }), /"controls"/);
 		await call({ action: "close", tab });
 	}
-	assert.equal(parent.getChildWindows().length, 0);
+	assert.equal(tabsOf(parent).length, 0);
 	assert.deepEqual(JSON.parse(await call({ action: "list" })).tabs, []);
 	const { tab } = JSON.parse(await call(open));
-	const first = parent.getChildWindows()[0]!;
+	const first = tabsOf(parent)[0]!;
 	async function waitFor(check: () => boolean | Promise<boolean>, tries = 100) {
 		for (let i = 0; i < tries; i++) {
 			if (await check()) return;
@@ -161,6 +163,15 @@ async function test() {
 		height: 375,
 	});
 	assert(!first.isResizable());
+	// A window laid over its place can land beside it, and its own bounds
+	// would not show that. A view of the Tedix window cannot.
+	assert(first.docked(), "A docked tab is a view of the Tedix window");
+	assert(
+		BaseWindow.getAllWindows().every(
+			(window) => window === parent || !window.isVisible(),
+		),
+		"No other window is on screen while the tab is docked",
+	);
 	assert(
 		await evaluate(
 			'document.documentElement.hasAttribute("data-tedix-desktop-browser")',
@@ -187,7 +198,7 @@ async function test() {
 	);
 	await assert.rejects(call({ ...open, url: "http://localhost:3000/" }));
 	const second = JSON.parse(await call(open));
-	const other = parent.getChildWindows().find((w) => w !== first)!.contentView
+	const other = tabsOf(parent).find((w) => w !== first)!.contentView
 		.children[0] as Electron.WebContentsView;
 	assert.equal(
 		await other.webContents.executeJavaScript(
@@ -275,7 +286,7 @@ async function test() {
 	await evaluate('document.querySelector("button").click()');
 	await delay(250);
 	assert.equal(
-		parent.getChildWindows().length,
+		tabsOf(parent).length,
 		0,
 		"A script click cannot open a person tab",
 	);
@@ -295,13 +306,13 @@ async function test() {
 				clickCount: 1,
 			});
 	}
-	async function enterAddress(window: BrowserWindow, url: string) {
+	async function enterAddress(window: TestTab, url: string) {
 		await window.webContents.executeJavaScript(`
 			document.querySelector("#address").value = ${JSON.stringify(url)};
 			document.querySelector("#navigation").requestSubmit();
 		`);
 	}
-	const pageIn = (window: BrowserWindow) =>
+	const pageIn = (window: TestTab) =>
 		(window.contentView.children[0] as Electron.WebContentsView).webContents;
 	const press = (id: string) =>
 		privateWindow.webContents.executeJavaScript(
@@ -850,13 +861,11 @@ async function test() {
 		);
 		await openChat("a");
 		allow = true;
-		const before = parent.getChildWindows();
+		const before = tabsOf(parent);
 		const { tab } = JSON.parse(
 			await call({ action: "open", url: "https://mini.fixture.invalid/" }),
 		);
-		const agent = parent
-			.getChildWindows()
-			.find((window) => !before.includes(window))!;
+		const agent = tabsOf(parent).find((window) => !before.includes(window))!;
 		await waitFor(
 			() => agent.isVisible() && agent.getBounds().width === 240 * 1.25,
 		);
@@ -1052,10 +1061,8 @@ async function test() {
 		server.close();
 	}
 	await clickProfile("default");
-	await waitFor(() =>
-		parent.getChildWindows().some((window) => window.isVisible()),
-	);
-	const saved = parent.getChildWindows()[0]!;
+	await waitFor(() => tabsOf(parent).some((window) => window.isVisible()));
+	const saved = tabsOf(parent)[0]!;
 	await enterAddress(
 		saved,
 		"https://first.fixture.invalid/private/path?fixture=secret",
@@ -1137,13 +1144,9 @@ async function test() {
 	await evaluate('document.querySelector("#chat").remove()');
 	await clickProfile("private");
 	await waitFor(() =>
-		parent
-			.getChildWindows()
-			.some((window) => window !== saved && window.isVisible()),
+		tabsOf(parent).some((window) => window !== saved && window.isVisible()),
 	);
-	const privateWindow = parent
-		.getChildWindows()
-		.find((window) => window !== saved)!;
+	const privateWindow = tabsOf(parent).find((window) => window !== saved)!;
 	assert.equal(
 		await privateWindow.webContents.executeJavaScript(
 			'document.querySelectorAll("#bookmark,#bookmarks").length',
@@ -1191,7 +1194,7 @@ async function test() {
 		),
 		["https://first.fixture.invalid/private/path?fixture=secret"],
 	);
-	const suggested = (window: BrowserWindow) =>
+	const suggested = (window: TestTab) =>
 		window.webContents.executeJavaScript(
 			'document.querySelectorAll("#recent option, #recents li").length',
 		);
@@ -1211,9 +1214,9 @@ async function test() {
 	await testMiniPlayer();
 	await clickProfile("default");
 	const newTab = () =>
-		parent
-			.getChildWindows()
-			.find((w) => w !== saved && w !== privateWindow && w.isVisible());
+		tabsOf(parent).find(
+			(w) => w !== saved && w !== privateWindow && w.isVisible(),
+		);
 	await waitFor(() => Boolean(newTab()));
 	const fresh = newTab()!;
 	const start = (code: string) => fresh.webContents.executeJavaScript(code);

@@ -1,4 +1,5 @@
 // Run with bun run test:browser on a Mac or on Linux. Every page and video is a local fixture.
+import { type TestTab, tabsOf } from "./browser-test-tabs";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -81,15 +82,15 @@ async function test() {
 		}
 		assert.fail(`Never happened: ${check}`);
 	}
-	const pageOf = (window: BrowserWindow) =>
+	const pageOf = (window: TestTab) =>
 		(window.contentView.children[0] as Electron.WebContentsView).webContents;
 	const paint = (page: Electron.WebContents, color: string) =>
 		page.executeJavaScript(`document.documentElement.className="${color}"`);
-	const click = (window: BrowserWindow, id: string) =>
+	const click = (window: TestTab, id: string) =>
 		window.webContents.executeJavaScript(
 			`document.querySelector(${JSON.stringify(id)}).click()`,
 		);
-	const recordingShown = (window: BrowserWindow) =>
+	const recordingShown = (window: TestTab) =>
 		window.webContents.executeJavaScript(
 			'document.querySelector("#recording").checkVisibility()',
 		);
@@ -153,7 +154,7 @@ async function test() {
 		const { tab } = JSON.parse(
 			await call({ action: "open", url: "https://site.fixture.invalid/" }),
 		);
-		const window = parent.getChildWindows()[0]!;
+		const window = tabsOf(parent)[0]!;
 		const page = pageOf(window);
 		const act = (action: string, input = {}) => call({ action, tab, ...input });
 		const control = () => click(window, "#control");
@@ -224,8 +225,8 @@ async function test() {
 				button: "left",
 				clickCount: 1,
 			});
-		await waitFor(() => parent.getChildWindows().length === 1);
-		const window = parent.getChildWindows()[0]!;
+		await waitFor(() => tabsOf(parent).length === 1);
+		const window = tabsOf(parent)[0]!;
 		const page = pageOf(window);
 		await waitFor(() => !window.webContents.isLoading());
 		const go = async (url: string) => {

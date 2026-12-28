@@ -57,7 +57,7 @@ export async function openBrowserWindow(
 		keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
 		onClose,
 	);
-	const { win, page, close, place } = surface;
+	const { chrome, page, close, place } = surface;
 	function layoutToolbar() {
 		surface.setToolbarHeight(
 			(surface.mini ? 0 : TOOLBAR_HEIGHT) +
@@ -70,10 +70,10 @@ export async function openBrowserWindow(
 	let inChat = false;
 	/** A tab that has its place in a chat does not jump in front of the rest. */
 	const bringForward = () => {
-		if (!inChat) win.show();
+		if (!inChat) surface.show(true);
 	};
 	const timer = setTimeout(close, 30 * 60_000);
-	win.once("closed", () => clearTimeout(timer));
+	surface.onClosed(() => clearTimeout(timer));
 	let refusedTedix = false;
 	guardBrowserNavigation(page, (value) => {
 		const next = secureBrowserUrl(value);
@@ -84,15 +84,14 @@ export async function openBrowserWindow(
 		return Boolean(next && control.allows(next));
 	});
 	const recorder = tabRecorder(page, () => {
-		if (!win.isDestroyed()) render();
+		if (!surface.closed) render();
 	});
 	const downloads = tabDownloads(page, {
 		update(code) {
-			if (!win.isDestroyed())
-				void win.webContents.executeJavaScript(code).catch(() => {});
+			if (!surface.closed) void chrome.executeJavaScript(code).catch(() => {});
 		},
 		onRow() {
-			if (!win.isDestroyed()) layoutToolbar();
+			if (!surface.closed) layoutToolbar();
 		},
 		tedi: () =>
 			control.human ? null : { name: "The Tedi", origin, files: chatFiles() },
@@ -117,7 +116,7 @@ export async function openBrowserWindow(
 		pickFiles(multiple) {
 			bringForward();
 			return pickBrowserFiles(
-				win,
+				surface,
 				`The Tedi using this tab asks for a file. ${origin} receives what you pick.`,
 				multiple,
 			);
@@ -129,7 +128,7 @@ export async function openBrowserWindow(
 		const text = human
 			? "You have control · the Tedi is paused"
 			: "The Tedi is using this tab";
-		void win.webContents
+		void chrome
 			.executeJavaScript(
 				`document.querySelector("#host").textContent=${JSON.stringify(host)};
 				document.querySelector(".banner-text").textContent=${JSON.stringify(text)};
@@ -139,7 +138,7 @@ export async function openBrowserWindow(
 			)
 			.catch(close);
 	}
-	win.webContents.on("will-navigate", (event, destination) => {
+	chrome.on("will-navigate", (event, destination) => {
 		event.preventDefault();
 		const url = URL.parse(destination);
 		if (url && downloads.handle(url)) return;
@@ -155,12 +154,10 @@ export async function openBrowserWindow(
 				void recorder.stop();
 				break;
 			case "https://controls.invalid/size":
-				if (!win.isResizable()) break;
-				if (win.isMaximized()) win.unmaximize();
-				else win.maximize();
+				surface.toggleMaximize();
 				break;
 			case "https://controls.invalid/min":
-				if (win.isMinimizable()) win.minimize();
+				surface.minimize();
 				break;
 			case "https://controls.invalid/close":
 				close();
@@ -168,12 +165,12 @@ export async function openBrowserWindow(
 		}
 	});
 	try {
-		await win.loadURL(
+		await chrome.loadURL(
 			"data:text/html;charset=utf-8," + encodeURIComponent(toolbar),
 		);
 		page.on("did-navigate", render);
 		render();
-		win.showInactive();
+		surface.show();
 		// A page can ask for a passkey as soon as it loads.
 		if (!(await surface.passkeys.ready())) throw Error();
 		await page.loadURL(url).catch((error) => {
@@ -191,14 +188,14 @@ export async function openBrowserWindow(
 		close,
 		/** Null means a window of its own, until the tab's chat was on screen. */
 		place(slot: Electron.Rectangle | null, mini = false, ownChat = false) {
-			if (win.isDestroyed()) return;
+			if (surface.closed) return;
 			inChat ||= ownChat;
 			if (!slot && inChat) {
-				if (win.isVisible()) win.hide();
+				surface.hide();
 				return;
 			}
 			place(slot, mini);
-			if (inChat && !win.isVisible()) win.showInactive();
+			if (inChat) surface.show();
 		},
 		origin,
 		setWorkspace: downloads.setWorkspace,

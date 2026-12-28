@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { BrowserWindow, dialog, screen, WebContentsView } from "electron";
+import {
+	BaseWindow,
+	type BrowserWindow,
+	dialog,
+	screen,
+	WebContentsView,
+} from "electron";
 import { TOOLBAR_HEIGHT } from "./browser-chrome";
 import { guardDownloads } from "./browser-downloads";
 import { agentCursor } from "./browser-cursor";
@@ -10,13 +16,26 @@ import {
 } from "./browser-passkeys";
 
 const guests = new WeakSet<Electron.WebContents>();
+const tabViews = new WeakMap<BaseWindow, () => WebContentsView[]>();
+
+/**
+ * The views of the tab whose own window this is: its toolbar, its page, then
+ * the tedi's pointer once that has shown. For tests.
+ */
+export const browserTabViews = (ownWindow: BaseWindow) =>
+	tabViews.get(ownWindow)?.();
 const restrictedSessions = new WeakSet<Electron.Session>();
 
 export function isBrowserGuest(contents: Electron.WebContents) {
 	return guests.has(contents);
 }
 
-/** Browser chrome and the untrusted guest never share a renderer or a session. */
+/**
+ * Browser chrome and the untrusted guest never share a renderer or a session.
+ * A docked tab's views are views of the Tedix window itself, so the tab cannot
+ * end up beside its place. Only a floating tab has a window of its own, and
+ * the same live views move between the two.
+ */
 export function createBrowserSurface(
 	parent: BrowserWindow,
 	partition: string,
@@ -34,20 +53,22 @@ export function createBrowserSurface(
 		devTools: false,
 		disableDialogs: true,
 	};
-	const win = new BrowserWindow({
+	/** Holds the tab while it floats, and while it is docked but not on screen. */
+	const win = new BaseWindow({
 		parent,
 		frame: false,
 		show: false,
-		// It is part of the Tedix window, so moving to it takes no extra click.
-		acceptFirstMouse: true,
 		width,
 		height,
 		minWidth: 380,
 		minHeight: 220,
 		x: bounds.x + bounds.width - width - 10,
 		y: bounds.y + bounds.height - height - 10,
+	});
+	const toolbar = new WebContentsView({
 		webPreferences: { ...prefs, partition: randomUUID() },
 	});
+	const chrome = toolbar.webContents;
 	const view = new WebContentsView({
 		webPreferences: {
 			...prefs,
@@ -69,23 +90,48 @@ export function createBrowserSurface(
 		answerPasskeyAccounts(session);
 	}
 	page.setWindowOpenHandler(() => ({ action: "deny" }));
-	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-	win.contentView.addChildView(view);
-	// While the Tedix window has focus, Chromium counts this window as covered
-	// and stops drawing it. Keep drawing for as long as it is on screen.
-	const keepDrawing = (on: boolean) => {
-		for (const contents of [win.webContents, page])
-			if (!contents.isDestroyed()) contents.setBackgroundThrottling(!on);
-	};
-	win.on("show", () => keepDrawing(true));
-	win.on("hide", () => keepDrawing(false));
-	const cursor = agentCursor(win, view);
-	const passkeys = pagePasskeys(page, win);
+	chrome.setWindowOpenHandler(() => ({ action: "deny" }));
+	/** The toolbar under the page, then what lies over the page. */
+	const views: WebContentsView[] = [toolbar, view];
+	for (const one of views) win.contentView.addChildView(one);
+	tabViews.set(win, () => views);
+	let closed = false;
+	let shown = false;
+	let docked = false;
+	/** The tab's place in the Tedix window while it is docked. */
+	let slot: Electron.Rectangle | null = null;
+	/** The views are views of the Tedix window now, not of the tab's own. */
+	let inParent = false;
+	const home = () => (inParent ? parent : win).contentView;
+	/** The tab's area in the window that holds its views. */
+	let frame: Electron.Rectangle = { x: 0, y: 0, width, height };
+	/** The small player over the chat, not the side panel. */
+	let mini = false;
+	const closers: Array<() => void> = [];
+	const host = () => (docked ? parent : win);
+	const visible = () =>
+		!closed && shown && host().isVisible() && !host().isMinimized();
+	const cursor = agentCursor(
+		{
+			add(over) {
+				views.push(over);
+				home().addChildView(over);
+			},
+			remove(over) {
+				views.splice(views.indexOf(over), 1);
+				const holder = inParent ? parent : win;
+				if (!holder.isDestroyed()) holder.contentView.removeChildView(over);
+			},
+		},
+		view,
+		visible,
+	);
+	const passkeys = pagePasskeys(page, chrome, host);
 	/** The person was in the page, not the toolbar, when the window lost focus. */
 	let inPage = false;
 	let leftInPage = false;
 	page.on("focus", () => (inPage = true));
-	win.webContents.on("focus", () => (inPage = false));
+	chrome.on("focus", () => (inPage = false));
 	win.on("blur", () => (leftInPage = inPage));
 	win.on("focus", () => {
 		// The Mac's AutoFill sheet leaves a panel on this window. Once the app was
@@ -100,58 +146,121 @@ export function createBrowserSurface(
 		// page instead of signing in.
 		if (leftInPage && !passkeys.refused) page.focus();
 	});
+	// A docked tab shares the Tedix window, where the person can be elsewhere.
+	const leaveParent = () => {
+		leftInPage = inParent && !page.isDestroyed() && page.isFocused();
+	};
+	const returnToParent = () => {
+		if (inParent && leftInPage && !passkeys.refused && !page.isDestroyed())
+			page.focus();
+	};
+	parent.on("blur", leaveParent);
+	parent.on("focus", returnToParent);
+	const showers: Array<() => void> = [];
 	let toolbarHeight = TOOLBAR_HEIGHT;
-	let docked = false;
-	/** The small player over the chat, not the side panel. */
-	let mini = false;
 	let fitPage = (area: Electron.Rectangle, _mini: boolean) => area;
 	let onMini = () => {};
 	function layout() {
-		const [w, h] = win.getContentSize();
-		view.setBounds(
-			fitPage(
-				{
-					x: 0,
-					y: toolbarHeight,
-					width: w!,
-					height: Math.max(0, h! - toolbarHeight),
-				},
-				mini,
-			),
+		if (closed) return;
+		const { x, y, width: w, height: h } = frame;
+		toolbar.setBounds(frame);
+		const fitted = fitPage(
+			{
+				x: 0,
+				y: toolbarHeight,
+				width: w,
+				height: Math.max(0, h - toolbarHeight),
+			},
+			mini,
 		);
+		view.setBounds({ ...fitted, x: x + fitted.x, y: y + fitted.y });
 		// The place it points at has moved.
 		cursor.hide();
 	}
-	layout();
-	win.on("resize", layout);
-	function place(slot: Electron.Rectangle | null, asMini = false) {
-		if (win.isDestroyed() || parent.isDestroyed()) return;
-		if (mini !== (Boolean(slot) && asMini)) {
-			mini = !mini;
-			void win.webContents
-				.executeJavaScript(`document.body.classList.toggle("mini", ${mini})`)
-				.catch(close);
-			if (docked && slot) setMinimum();
-			onMini();
-			// Only at its new size, so the page is not laid out twice.
-			if (slot) win.setBounds(slot);
-			layout();
+	/** Moves the tab's area; the page is laid out only when that changed. */
+	function setFrame(to: Electron.Rectangle, moved = false) {
+		if (
+			!moved &&
+			frame.x === to.x &&
+			frame.y === to.y &&
+			frame.width === to.width &&
+			frame.height === to.height
+		)
+			return;
+		frame = { ...to };
+		layout();
+	}
+	/** The tab fills its own window while it is not in the Tedix window. */
+	function fillWindow(moved = false) {
+		if (closed || inParent) return;
+		const [w, h] = win.getContentSize();
+		setFrame({ x: 0, y: 0, width: w!, height: h! }, moved);
+	}
+	win.on("resize", fillWindow);
+	/**
+	 * A docked tab on screen is a view of the Tedix window. A hidden one waits
+	 * in its own hidden window at the same size, where its page stays drawn for
+	 * a recording or a picture. The same live views move, so nothing reloads.
+	 */
+	function rehome() {
+		const want = docked && shown && !closed && !parent.isDestroyed();
+		const moved = want !== inParent;
+		if (moved) {
+			// The pointer is where the tedi last acted in the other window.
+			cursor.hide();
+			for (const one of views) home().removeChildView(one);
+			inParent = want;
+			for (const one of views) home().addChildView(one);
 		}
-		if (docked !== Boolean(slot)) {
-			docked = Boolean(slot);
+		if (inParent && slot) return setFrame(slot, moved);
+		if (slot) {
+			const [w, h] = win.getContentSize();
+			if (w !== slot.width || h !== slot.height)
+				win.setContentSize(slot.width, slot.height);
+		}
+		fillWindow(moved);
+	}
+	/**
+	 * While the Tedix window has focus, Chromium counts a floating tab as
+	 * covered and stops drawing it. Keep drawing for as long as it is on screen.
+	 */
+	function applyShown(focus = false) {
+		if (closed) return;
+		rehome();
+		for (const contents of [chrome, page])
+			if (!contents.isDestroyed()) contents.setBackgroundThrottling(!shown);
+		if (docked || !shown) {
+			if (win.isVisible()) win.hide();
+		} else if (focus) win.show();
+		else if (!win.isVisible()) win.showInactive();
+		if (shown && focus && !chrome.isDestroyed()) chrome.focus();
+	}
+	const setClass = (name: string, on: boolean) =>
+		void chrome
+			.executeJavaScript(`document.body.classList.toggle("${name}", ${on})`)
+			.catch(close);
+	function setMinimum() {
+		if (mini) win.setMinimumSize(80, 45);
+		else win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
+	}
+	/** `to` is the tab's place inside the Tedix window; null lets it float. */
+	function place(to: Electron.Rectangle | null, asMini = false) {
+		if (closed || parent.isDestroyed()) return;
+		slot = to;
+		if (mini !== (Boolean(to) && asMini)) {
+			mini = !mini;
+			setClass("mini", mini);
+			if (docked && to) setMinimum();
+			onMini();
+		}
+		if (docked !== Boolean(to)) {
+			docked = Boolean(to);
+			setClass("docked", docked);
 			if (win.isMaximized()) win.unmaximize();
 			if (win.isMinimized()) win.restore();
 			setMinimum();
 			win.setResizable(!docked);
-			win.setMinimizable(!docked);
-			win.setMaximizable(!docked);
-			win.setHasShadow(!docked);
-			void win.webContents
-				.executeJavaScript(
-					`document.body.classList.toggle("docked", ${docked})`,
-				)
-				.catch(close);
-			if (!slot) {
+			if (!docked) {
 				const area = parent.getContentBounds();
 				// A short parent near the top must not push the controls off screen.
 				const { workArea } = screen.getDisplayMatching(area);
@@ -162,36 +271,36 @@ export function createBrowserSurface(
 					height,
 				});
 			}
-		}
-		if (!slot) return;
-		const current = win.getBounds();
-		if (
-			current.x !== slot.x ||
-			current.y !== slot.y ||
-			current.width !== slot.width ||
-			current.height !== slot.height
-		)
-			win.setBounds(slot);
+			applyShown();
+		} else rehome();
 	}
-	function setMinimum() {
-		if (mini) win.setMinimumSize(80, 45);
-		else win.setMinimumSize(docked ? 240 : 380, docked ? 120 : 220);
-	}
-	const close = () => {
+	function close() {
+		if (closed) return;
+		closed = true;
+		cursor.end();
+		parent.off("closed", close);
+		parent.off("resize", keepOnScreen);
+		parent.off("move", keepOnScreen);
+		parent.off("blur", leaveParent);
+		parent.off("focus", returnToParent);
+		if (inParent && !parent.isDestroyed())
+			for (const one of views) parent.contentView.removeChildView(one);
 		if (!win.isDestroyed()) win.destroy();
-	};
+		if (!chrome.isDestroyed()) chrome.close({ waitForBeforeUnload: false });
+		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
+		if (!session.isPersistent()) {
+			void session.clearStorageData().catch(() => {});
+			void session.clearCache().catch(() => {});
+		}
+		for (const closer of closers) closer();
+		onClose();
+	}
 	/**
 	 * A floating tab stays on screen, and inside the Tedix window while it lies
 	 * over it. One the person moved beside the window stays beside it.
 	 */
 	function keepOnScreen() {
-		if (
-			docked ||
-			win.isDestroyed() ||
-			!win.isVisible() ||
-			!win.getParentWindow()
-		)
-			return;
+		if (docked || closed || !win.isVisible() || !win.getParentWindow()) return;
 		const current = win.getBounds();
 		const over = parent.getContentBounds();
 		const { workArea } = screen.getDisplayMatching(over);
@@ -223,29 +332,78 @@ export function createBrowserSurface(
 	parent.on("resize", keepOnScreen);
 	parent.on("move", keepOnScreen);
 	parent.once("closed", close);
-	win.once("closed", () => {
-		cursor.end();
-		parent.off("closed", close);
-		parent.off("resize", keepOnScreen);
-		parent.off("move", keepOnScreen);
-		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
-		if (!session.isPersistent()) {
-			void session.clearStorageData().catch(() => {});
-			void session.clearCache().catch(() => {});
-		}
-		onClose();
-	});
-	page.once("render-process-gone", close);
-	page.once("destroyed", close);
+	win.once("closed", close);
+	for (const contents of [chrome, page]) {
+		contents.once("render-process-gone", close);
+		contents.once("destroyed", close);
+	}
+	fillWindow();
 	return {
-		win,
+		/** The toolbar's own renderer. */
+		chrome,
 		page,
 		close,
 		place,
-		pageBounds: () => view.getBounds(),
+		get closed() {
+			return closed;
+		},
+		/** Runs each time the tab comes on screen. */
+		onShow(shower: () => void) {
+			showers.push(shower);
+		},
+		/** Runs once, when the tab is gone. */
+		onClosed(closer: () => void) {
+			closers.push(closer);
+		},
+		/** Asked to show, even while the window that holds it is hidden. */
+		get shown() {
+			return shown;
+		},
+		/** On screen, in the Tedix window or in its own. */
+		get visible() {
+			return visible();
+		},
+		/** `focus` also moves typing to the toolbar. */
+		show(focus = false) {
+			if (closed || (shown && !focus)) return;
+			const was = shown;
+			shown = true;
+			applyShown(focus);
+			if (was) return;
+			// Text that changed while it was hidden must not show as it was.
+			if (!chrome.isDestroyed()) chrome.invalidate();
+			for (const shower of showers) shower();
+		},
+		hide() {
+			if (closed || !shown) return;
+			shown = false;
+			applyShown();
+		},
+		/** The window that holds the tab now, for its dialogs and menus. */
+		host,
+		/** Whether the floating tab belongs to the Tedix window or stands alone. */
+		setAttached(attached: boolean) {
+			if (!closed) win.setParentWindow(attached ? parent : null);
+		},
+		/** Only a floating tab has a window to resize. */
+		toggleMaximize() {
+			if (closed || !win.isResizable()) return;
+			if (win.isMaximized()) win.unmaximize();
+			else win.maximize();
+		},
+		minimize() {
+			if (!closed && !docked) win.minimize();
+		},
+		width: () => frame.width,
+		/** Where the page is drawn inside the tab. */
+		pageBounds: () => {
+			const at = view.getBounds();
+			return { ...at, x: at.x - frame.x, y: at.y - frame.y };
+		},
 		/** Linux does not draw a hidden window, and its page gets no real input. */
 		drawn: () =>
-			process.platform !== "linux" || win.isVisible() || win.isMinimized(),
+			process.platform !== "linux" ||
+			(inParent ? parent.isVisible() : win.isVisible() || win.isMinimized()),
 		cursor,
 		passkeys,
 		get mini() {
@@ -255,7 +413,7 @@ export function createBrowserSurface(
 		setOnMini(changed: () => void) {
 			onMini = changed;
 		},
-		/** Hides the page while the toolbar window draws something in its place. */
+		/** Hides the page while the toolbar draws something in its place. */
 		setPageShown(shown: boolean) {
 			if (!page.isDestroyed() && view.getVisible() !== shown)
 				view.setVisible(shown);
@@ -271,23 +429,24 @@ export function createBrowserSurface(
 		},
 	};
 }
+export type BrowserSurface = ReturnType<typeof createBrowserSurface>;
 
 /**
  * The person picks files for the page in the computer's own dialog. The tedi learns
  * neither their names nor where they are. Null when the tab is not on screen.
  */
 export async function pickBrowserFiles(
-	win: BrowserWindow,
+	surface: Pick<BrowserSurface, "closed" | "visible" | "host">,
 	message: string,
 	multiple: boolean,
 ) {
 	// A docked tab that was just brought forward appears a moment later.
 	for (let tries = 0; tries < 20; tries++) {
-		if (win.isDestroyed() || win.isVisible()) break;
+		if (surface.closed || surface.visible) break;
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	}
-	if (win.isDestroyed() || !win.isVisible()) return null;
-	const picked = await dialog.showOpenDialog(win, {
+	if (surface.closed || !surface.visible) return null;
+	const picked = await dialog.showOpenDialog(surface.host(), {
 		message,
 		// Linux shows no message in this dialog.
 		...(process.platform === "linux" ? { title: message } : {}),

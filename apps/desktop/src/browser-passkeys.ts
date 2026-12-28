@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, type BrowserWindow, dialog, webContents } from "electron";
+import { app, type BaseWindow, dialog, webContents } from "electron";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 
 const pages = new WeakMap<Electron.WebContents, PagePasskeys>();
@@ -11,7 +11,13 @@ export const passkeyPreload = () =>
  * Passkey requests of one page. Chromium asks for a security key by itself, for
  * any script and without a permission, so a tedi's tab has to refuse them.
  */
-export function pagePasskeys(page: Electron.WebContents, win: BrowserWindow) {
+export function pagePasskeys(
+	page: Electron.WebContents,
+	/** The tab's toolbar. */
+	chrome: Electron.WebContents,
+	/** The window that holds the tab now, for a question to the person. */
+	host: () => BaseWindow,
+) {
 	const user = {};
 	let refused = false;
 	let waiting = false;
@@ -37,10 +43,10 @@ export function pagePasskeys(page: Electron.WebContents, win: BrowserWindow) {
 		if (
 			refused &&
 			!page.isDestroyed() &&
-			!win.isDestroyed() &&
+			!chrome.isDestroyed() &&
 			page.isFocused()
 		)
-			win.webContents.focus();
+			chrome.focus();
 	};
 	page.on("focus", () => setImmediate(leavePage));
 	/** Ends what is still open, so the next one can ask the page again. */
@@ -83,7 +89,7 @@ export function pagePasskeys(page: Electron.WebContents, win: BrowserWindow) {
 		setOnAsk(next: typeof onAsk) {
 			onAsk = next;
 		},
-		win,
+		host,
 	};
 	pages.set(page, passkeys);
 	return passkeys;
@@ -106,7 +112,7 @@ async function chooseAccount({
 	const passkeys = page && pages.get(page);
 	if (!passkeys || passkeys.refused) return;
 	if (accounts.length === 1) return accounts[0]!.credentialId;
-	const { response } = await dialog.showMessageBox(passkeys.win, {
+	const { response } = await dialog.showMessageBox(passkeys.host(), {
 		type: "question",
 		message: `Choose an account for ${relyingPartyId}`,
 		buttons: [...accounts.map(label), "Cancel"],

@@ -1,4 +1,5 @@
 // Run with bun run test:browser on a Mac or on Linux. Every page and file is a local fixture.
+import { type TestTab, tabsOf } from "./browser-test-tabs";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -82,7 +83,7 @@ async function test() {
 	const { tab } = JSON.parse(
 		await call({ action: "open", url: "https://site.fixture.invalid/" }),
 	);
-	const window = parent.getChildWindows()[0]!;
+	const window = tabsOf(parent)[0]!;
 	const page = (window.contentView.children[0] as Electron.WebContentsView)
 		.webContents;
 	const js = (code: string) => page.executeJavaScript(code);

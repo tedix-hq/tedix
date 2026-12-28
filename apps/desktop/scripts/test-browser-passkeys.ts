@@ -1,5 +1,6 @@
 // Run with bun run test:browser on a Mac or on Linux. Every page is a local fixture, and
 // the only keys are Chromium's own virtual ones.
+import { type TestTab, tabsOf } from "./browser-test-tabs";
 import assert from "node:assert/strict";
 import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -86,7 +87,7 @@ async function test() {
 		}
 		assert.fail(`Did not happen: ${what}`);
 	}
-	function tabOf(window: BrowserWindow) {
+	function tabOf(window: TestTab) {
 		const { webContents: page } = window.contentView
 			.children[0] as WebContentsView;
 		const inPage = (code: string) => page.executeJavaScript(code, true);
@@ -151,7 +152,7 @@ async function test() {
 
 	async function testTediTab() {
 		const { tab } = JSON.parse(await call({ action: "open", url: SITE }));
-		const opened = tabOf(parent.getChildWindows()[0]!);
+		const opened = tabOf(tabsOf(parent)[0]!);
 		await opened.asks("refused");
 		await testTedi(opened, tab);
 		await call({ action: "close", tab });
@@ -160,7 +161,7 @@ async function test() {
 	async function testPersonTab() {
 		os.webContents.focus();
 		// Chromium drops a click until the page has painted.
-		for (let i = 0; i < 40 && !parent.getChildWindows().length; i++) {
+		for (let i = 0; i < 40 && !tabsOf(parent).length; i++) {
 			for (const type of ["mouseDown", "mouseUp"] as const)
 				os.webContents.sendInputEvent({
 					type,
@@ -171,7 +172,7 @@ async function test() {
 				});
 			await delay(200);
 		}
-		const tab = tabOf(parent.getChildWindows()[0]!);
+		const tab = tabOf(tabsOf(parent)[0]!);
 		await tab.page.loadURL(SITE);
 		// The person is told why nothing happens, and only while it is true.
 		await tab.inPage("void ask(60000)");

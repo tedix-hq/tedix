@@ -264,8 +264,8 @@ export function startDesktopBrowser(
 				offerChat(data.chat);
 				offerWorkspace(data.workspace, data.chat);
 				chatArea = data.chatArea;
+				// A docked tab is a view of this window, placed inside its content.
 				const area = view.getBounds();
-				const screen = parent.getContentBounds();
 				const position = (rect: Electron.Rectangle & { covered: boolean }) => {
 					const x = Math.round(rect.x * zoom);
 					const y = Math.round(rect.y * zoom);
@@ -281,8 +281,8 @@ export function startDesktopBrowser(
 					)
 						return null;
 					return {
-						x: screen.x + area.x + x,
-						y: screen.y + area.y + y,
+						x: area.x + x,
+						y: area.y + y,
 						width,
 						height,
 					};
@@ -313,8 +313,8 @@ export function startDesktopBrowser(
 					return player.covered || width < 120 || height < 68
 						? null
 						: {
-								x: screen.x + area.x + x,
-								y: screen.y + area.y + y,
+								x: area.x + x,
+								y: area.y + y,
 								width,
 								height,
 							};

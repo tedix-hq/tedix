@@ -1,4 +1,5 @@
 // Run with bun run test:browser on a Mac or on Linux. Every page, file and Tedix reply is a local fixture.
+import { type TestTab, tabsOf } from "./browser-test-tabs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -153,7 +154,7 @@ async function test() {
 	}
 
 	/** A tab and its download row. */
-	function tabOf(window: BrowserWindow) {
+	function tabOf(window: TestTab) {
 		const chrome = window.webContents;
 		const page = (window.contentView.children[0] as WebContentsView)
 			.webContents;
@@ -192,7 +193,7 @@ async function test() {
 	);
 	os.webContents.focus();
 	// Chromium drops a click until the page has painted.
-	for (let tries = 0; tries < 20 && !parent.getChildWindows().length; tries++) {
+	for (let tries = 0; tries < 20 && !tabsOf(parent).length; tries++) {
 		for (const type of ["mouseDown", "mouseUp"] as const)
 			os.webContents.sendInputEvent({
 				type,
@@ -203,7 +204,7 @@ async function test() {
 			});
 		await delay(400);
 	}
-	const window = await until(() => parent.getChildWindows()[0], "a tab opens");
+	const window = await until(() => tabsOf(parent)[0], "a tab opens");
 	const tab = tabOf(window);
 	await until(() => window.isVisible(), "the tab shows");
 	await window.webContents.executeJavaScript(
