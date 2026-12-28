@@ -4,11 +4,13 @@ import {
 } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
+import { BillingCreditUsage } from "@/components/billing-credit-usage";
 import { PlanLimits } from "@/components/compute/plan-limits";
 import { UsageMetrics } from "@/components/compute/usage-metrics";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
+import { Text } from "@/components/kumo/text";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
 	Tabs,
@@ -21,8 +23,10 @@ import { CreditAllowanceApp } from "@/components/credit-allowance-app";
 import { UsageBudgets } from "@/components/usage-budgets";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import {
 	agentUsageQueryOptions,
+	billingOverviewQueryOptions,
 	cloudflareUsageQueryOptions,
 } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -35,10 +39,10 @@ const sections = [
 	"Results",
 	"Providers",
 	"Limits",
-	"Budgets",
 ] as const;
 type Section = (typeof sections)[number];
 type Mode = (typeof modes)[number];
+type UsagePanel = "Overview" | "Details" | "Budgets";
 const PERIOD_NAMES: Record<AgentUsagePeriod, string> = {
 	"24h": "Last 24 hours",
 	"7d": "Last 7 days",
@@ -48,18 +52,16 @@ const PERIOD_NAMES: Record<AgentUsagePeriod, string> = {
 
 export function ComputePage({
 	defaultPeriod = "7d",
-	budgets,
+	navigation,
 }: {
 	defaultPeriod?: AgentUsagePeriod;
-	budgets?: {
-		selected: boolean;
-		onSelect: (selected: boolean, replace?: boolean) => void;
+	navigation?: {
+		panel: UsagePanel;
+		onSelect: (panel: UsagePanel, replace?: boolean) => void;
 	};
 }) {
 	useOsFormattingPreferences();
-	const [section, setSection] = useState<Section>("Overview");
-	const [mode, setMode] = useState<Mode>("Cost");
-	const [period, setPeriod] = useState(defaultPeriod);
+	const [panel, setPanel] = useState<UsagePanel>("Overview");
 	const context = useOsOperationalContext();
 	// A verified agent session has no member permissions here; the gateway
 	// checks its own billing read grant for usage. Work budgets require a member.
@@ -72,55 +74,31 @@ export function ComputePage({
 	const canReadBudgets =
 		!agent && permissions?.includes("billing:read") === true;
 	const canRead = agent || canReadBudgets;
-	const usageSections = canRead
-		? sections.filter((value) => value !== "Budgets" || canReadBudgets)
-		: (["Overview"] as const);
-	const selectedSection = budgets?.selected ? "Budgets" : section;
-	const activeSection = usageSections.some((value) => value === selectedSection)
-		? selectedSection
-		: "Overview";
+	const selectedPanel = navigation?.panel ?? panel;
+	const activePanel =
+		(selectedPanel === "Details" && !canRead) ||
+		(selectedPanel === "Budgets" && !canReadBudgets)
+			? "Overview"
+			: selectedPanel;
 	useEffect(() => {
 		if (!agent && !permissions) return;
-		if (!canRead || (section === "Budgets" && !canReadBudgets))
-			setSection("Overview");
-		if (budgets?.selected && !canReadBudgets) budgets.onSelect(false, true);
-	}, [agent, budgets, canRead, canReadBudgets, permissions, section]);
-	const showPeriod =
-		canRead && activeSection !== "Limits" && activeSection !== "Budgets";
-	const usage = useQuery({
-		...agentUsageQueryOptions(period),
-		enabled: canRead && activeSection !== "Budgets",
-	});
-	// Slower than the rest of the page, so only the tabs that show it ask.
-	const cloudflare = useQuery({
-		...cloudflareUsageQueryOptions(period),
-		enabled:
-			canRead &&
-			!agent &&
-			(activeSection === "Providers" || activeSection === "Limits"),
-	});
+		if (activePanel === selectedPanel) return;
+		if (navigation) navigation.onSelect(activePanel, true);
+		else setPanel(activePanel);
+	}, [activePanel, agent, navigation, permissions, selectedPanel]);
 	return (
 		<Tabs
-			value={activeSection}
+			value={activePanel}
 			onValueChange={(value) => {
-				const next = usageSections.find((section) => section === value);
-				if (!next) return;
-				if (budgets) {
-					setSection(next === "Budgets" ? "Overview" : next);
-					if (budgets.selected !== (next === "Budgets"))
-						budgets.onSelect(next === "Budgets");
-				} else {
-					setSection(next);
-				}
+				if (value !== "Overview" && value !== "Details" && value !== "Budgets")
+					return;
+				if (navigation) navigation.onSelect(value);
+				else setPanel(value);
 			}}
 		>
 			<PageShell
 				title="Usage"
-				description={
-					canRead
-						? "Tedix-managed runs, estimated costs and shared account usage."
-						: "Your monthly credits."
-				}
+				description="See how many credits you’ve used and how many are left."
 				actions={
 					permissions?.includes("billing:manage") && (
 						<Button render={<a href="/admin/billing" />} variant="secondary">
@@ -130,97 +108,178 @@ export function ComputePage({
 				}
 				tabs={
 					<TabsList aria-label="Usage sections" variant="line">
-						{usageSections.map((value) => (
-							<TabsTrigger
-								key={value}
-								value={value}
-								className="max-sm:group-data-[variant=line]/tabs-list:h-11"
-							>
-								{value}
-							</TabsTrigger>
-						))}
+						<TabsTrigger value="Overview">Overview</TabsTrigger>
+						{canRead && <TabsTrigger value="Details">Details</TabsTrigger>}
+						{canReadBudgets && (
+							<TabsTrigger value="Budgets">Budgets</TabsTrigger>
+						)}
 					</TabsList>
 				}
 			>
-				{showPeriod && (
-					<ListLayout
-						toolbarProps={{ "aria-label": "Usage filters" }}
-						filters={
-							<SegmentedControl
-								ariaLabel="Usage period"
-								value={period}
-								onValueChange={setPeriod}
-								options={AgentUsagePeriodSchema.options.map((value) => ({
-									value,
-									label: value,
-									ariaLabel: PERIOD_NAMES[value],
-								}))}
-							/>
-						}
-						toolbar={
-							(activeSection === "Overview" || activeSection === "Models") && (
-								<SegmentedControl
-									ariaLabel="Usage metric"
-									value={mode}
-									onValueChange={setMode}
-									options={modes.map((value) => ({ value, label: value }))}
-								/>
-							)
-						}
-					/>
-				)}
-				{activeSection === "Budgets" ? (
-					<TabsContent value="Budgets">
-						<UsageBudgets />
-					</TabsContent>
-				) : !agent && checkingAccess ? (
-					<TabsContent value={activeSection}>
+				<TabsContent value="Overview">
+					{!agent && checkingAccess ? (
 						<div role="status" aria-busy="true" aria-label="Loading usage">
 							<ListSkeleton />
 						</div>
-					</TabsContent>
-				) : !agent && context.isError ? (
-					<TabsContent value={activeSection}>
+					) : !agent && context.isError ? (
 						<LoadError
 							title="Usage is unavailable"
 							error={context.error}
 							onRetry={() => void context.refetch()}
 						/>
-					</TabsContent>
-				) : !canRead ? (
-					<TabsContent value="Overview">
+					) : canRead ? (
+						<OrganizationCreditSummary agent={agent} />
+					) : (
 						<CreditAllowanceApp />
-					</TabsContent>
-				) : usage.isPending ? (
-					<TabsContent value={activeSection}>
-						<div role="status" aria-busy="true" aria-label="Loading usage">
-							<ListSkeleton />
-						</div>
-					</TabsContent>
-				) : usage.isError ? (
-					<TabsContent value={activeSection}>
-						<LoadError
-							title="Usage could not be loaded"
-							error={usage.error}
-							onRetry={() => void usage.refetch()}
+					)}
+				</TabsContent>
+				{activePanel === "Details" && (
+					<TabsContent value="Details">
+						<UsageDetails
+							defaultPeriod={defaultPeriod}
+							agent={agent}
+							canManageRouting={
+								permissions?.includes("settings:manage") === true
+							}
 						/>
 					</TabsContent>
-				) : activeSection === "Limits" ? (
-					<TabsContent value="Limits">
-						<PlanLimits usage={usage.data} cloudflare={cloudflare} />
+				)}
+				{activePanel === "Budgets" && (
+					<TabsContent value="Budgets">
+						<UsageBudgets />
 					</TabsContent>
-				) : (
-					<UsageMetrics
-						key={period}
-						usage={usage.data}
-						cloudflare={cloudflare}
-						mode={mode}
-						hourly={period === "24h"}
-						onSectionChange={setSection}
-						canManageRouting={permissions?.includes("settings:manage") === true}
-					/>
 				)}
 			</PageShell>
+		</Tabs>
+	);
+}
+
+function OrganizationCreditSummary({ agent }: { agent: boolean }) {
+	const overview = useQuery({
+		...billingOverviewQueryOptions(),
+		staleTime: 30_000,
+	});
+	if (overview.isPending)
+		return (
+			<div role="status" aria-busy="true" aria-label="Loading credit balance">
+				<ListSkeleton />
+			</div>
+		);
+	if (overview.isError) {
+		if (!agent && orpcErrorCode(overview.error) === "NOT_FOUND")
+			return <CreditAllowanceApp />;
+		return (
+			<LoadError
+				title="Credit balance could not be loaded"
+				error={overview.error}
+				onRetry={() => void overview.refetch()}
+			/>
+		);
+	}
+	return <BillingCreditUsage overview={overview.data} />;
+}
+
+export function UsageDetails({
+	defaultPeriod = "7d",
+	agent = false,
+	canManageRouting = false,
+}: {
+	defaultPeriod?: AgentUsagePeriod;
+	agent?: boolean;
+	canManageRouting?: boolean;
+}) {
+	const [activeSection, setSection] = useState<Section>("Overview");
+	const [mode, setMode] = useState<Mode>("Cost");
+	const [period, setPeriod] = useState(defaultPeriod);
+	const showPeriod = activeSection !== "Limits";
+	const usage = useQuery(agentUsageQueryOptions(period));
+	// Slower than the rest of the page, so only the tabs that show it ask.
+	const cloudflare = useQuery({
+		...cloudflareUsageQueryOptions(period),
+		enabled:
+			!agent && (activeSection === "Providers" || activeSection === "Limits"),
+	});
+	return (
+		<Tabs
+			value={activeSection}
+			onValueChange={(value) => {
+				const next = sections.find((section) => section === value);
+				if (next) setSection(next);
+			}}
+		>
+			<TabsList aria-label="Usage details sections" variant="line">
+				{sections.map((value) => (
+					<TabsTrigger
+						key={value}
+						value={value}
+						className="max-sm:group-data-[variant=line]/tabs-list:h-11"
+					>
+						{value === "Overview" ? "Summary" : value}
+					</TabsTrigger>
+				))}
+			</TabsList>
+			{showPeriod && (
+				<ListLayout
+					toolbarProps={{ "aria-label": "Usage filters" }}
+					filters={
+						<SegmentedControl
+							ariaLabel="Usage period"
+							value={period}
+							onValueChange={setPeriod}
+							options={AgentUsagePeriodSchema.options.map((value) => ({
+								value,
+								label: value,
+								ariaLabel: PERIOD_NAMES[value],
+							}))}
+						/>
+					}
+					toolbar={
+						(activeSection === "Overview" || activeSection === "Models") && (
+							<SegmentedControl
+								ariaLabel="Usage metric"
+								value={mode}
+								onValueChange={setMode}
+								options={modes.map((value) => ({ value, label: value }))}
+							/>
+						)
+					}
+				/>
+			)}
+			{showPeriod && (
+				<Text tone="secondary">
+					{PERIOD_NAMES[period]} · Costs in USD unless otherwise noted.
+				</Text>
+			)}
+			{usage.isPending ? (
+				<TabsContent value={activeSection}>
+					<div role="status" aria-busy="true" aria-label="Loading usage">
+						<ListSkeleton />
+					</div>
+				</TabsContent>
+			) : usage.isError ? (
+				<TabsContent value={activeSection}>
+					<LoadError
+						title="Usage could not be loaded"
+						error={usage.error}
+						onRetry={() => void usage.refetch()}
+					/>
+				</TabsContent>
+			) : activeSection === "Limits" ? (
+				<TabsContent value="Limits">
+					<PlanLimits usage={usage.data} cloudflare={cloudflare} />
+				</TabsContent>
+			) : (
+				<UsageMetrics
+					key={period}
+					usage={usage.data}
+					cloudflare={cloudflare}
+					mode={mode}
+					hourly={period === "24h"}
+					periodLabel={PERIOD_NAMES[period]}
+					onSectionChange={setSection}
+					canManageRouting={canManageRouting}
+				/>
+			)}
 		</Tabs>
 	);
 }

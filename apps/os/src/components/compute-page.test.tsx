@@ -27,7 +27,7 @@ import {
 import * as workQueries from "@/lib/query-options/work-operations";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { AdminBillingPage } from "./admin-billing-page";
-import { ComputePage } from "./compute-page";
+import { ComputePage, UsageDetails } from "./compute-page";
 import { sidebarPageAt } from "@/lib/sidebar-pages";
 
 const authority = vi.hoisted(() => ({
@@ -139,7 +139,7 @@ function renderUsage(
 	});
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
-			<ComputePage />
+			<UsageDetails />
 		</QueryClientProvider>,
 	);
 	client.clear();
@@ -190,6 +190,10 @@ describe("Billing access", () => {
 		expect(body.querySelector('[role="tablist"]')).not.toBeNull();
 		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
 		expect(overview?.querySelector('[role="meter"]')).toBeTruthy();
+		expect(overview?.textContent).toContain("Cost details");
+		expect(overview?.textContent).not.toMatch(
+			/Recorded model costs|Recent calls|Tokens/,
+		);
 	});
 
 	it("shows credits used each day when the plan includes none", () => {
@@ -212,6 +216,9 @@ describe("Billing access", () => {
 				?.getAttribute("aria-label"),
 		).toContain("88 credits (AI 84 credits");
 		expect(body.textContent).not.toContain("No credits were used");
+		expect(chart?.getAttribute("aria-label")).toContain(
+			"code runs and service actions",
+		);
 	});
 
 	it("shows the agent view without tabs", () => {
@@ -226,6 +233,52 @@ describe("Billing access", () => {
 });
 
 describe("Usage costs", () => {
+	it("shows the trial balance before any run, model or token details", () => {
+		authority.permissions = ["billing:read", "billing:manage"];
+		const client = new QueryClient();
+		const { json: billing } = handleLocalRpc(
+			"/api/rpc/billing/getOverview",
+			"POST",
+			{
+				json: {},
+			},
+		)!.body as { json: BillingOverview };
+		client.setQueryData(billingOverviewQueryOptions().queryKey, {
+			...billing,
+			account: {
+				...billing.account,
+				status: "trial",
+				periodEnd: "2099-02-01T00:00:00Z",
+			},
+			credits: {
+				...billing.credits,
+				includedCredits: 100,
+				usedCredits: 17,
+				remainingIncludedCredits: 83,
+				setAsideCredits: 0,
+				topUpCredits: 0,
+			},
+		});
+		client.setQueryData(
+			billingQueries.agentUsageQueryOptions("7d").queryKey,
+			usage,
+		);
+		const html = renderToStaticMarkup(
+			<QueryClientProvider client={client}>
+				<ComputePage />
+			</QueryClientProvider>,
+		);
+		client.clear();
+		const body = new DOMParser().parseFromString(html, "text/html").body;
+		expect(
+			body.querySelector("meter,[role=meter]")?.getAttribute("aria-label"),
+		).toBe("17 of 100 credits used (17%)");
+		expect(body.textContent).toContain("83 credits");
+		expect(body.textContent).toContain("Trial ends February 1");
+		expect(body.textContent).toContain("€0.17 (EUR)");
+		expect(body.textContent).not.toMatch(/test-model|Tokens|Estimated cost/);
+	});
+
 	it.each([
 		["trial", "Trial ends February 1"],
 		["active", "Renews February 1, 2099"],
@@ -307,7 +360,12 @@ describe("Usage costs", () => {
 			act(async () =>
 				root.render(
 					<QueryClientProvider client={client}>
-						<ComputePage budgets={{ selected, onSelect }} />
+						<ComputePage
+							navigation={{
+								panel: selected ? "Budgets" : "Overview",
+								onSelect,
+							}}
+						/>
 					</QueryClientProvider>,
 				),
 			);
@@ -332,7 +390,7 @@ describe("Usage costs", () => {
 				await render(true);
 				expect(tab("Budgets")).toBeUndefined();
 				expect(tab("Overview")?.getAttribute("aria-selected")).toBe("true");
-				expect(onSelect).toHaveBeenLastCalledWith(false, true);
+				expect(onSelect).toHaveBeenLastCalledWith("Overview", true);
 			}
 			expect(readBudgets).not.toHaveBeenCalled();
 			expect(readUsage).not.toHaveBeenCalled();
@@ -341,7 +399,7 @@ describe("Usage costs", () => {
 			authority.permissions = ["billing:read"];
 			await render(false);
 			await act(async () => tab("Budgets")!.click());
-			expect(onSelect).toHaveBeenLastCalledWith(true);
+			expect(onSelect).toHaveBeenLastCalledWith("Budgets");
 			await render(true);
 			await vi.waitFor(() =>
 				expect(container.textContent).toContain("No budgets"),
@@ -354,7 +412,7 @@ describe("Usage costs", () => {
 			expect(tab("Budgets")).toBeUndefined();
 			expect(container.textContent).not.toContain("No budgets");
 			expect(tab("Overview")?.getAttribute("aria-selected")).toBe("true");
-			expect(onSelect).toHaveBeenLastCalledWith(false, true);
+			expect(onSelect).toHaveBeenLastCalledWith("Overview", true);
 			await client.invalidateQueries({ queryKey: budgetOptions.queryKey });
 			expect(readBudgets).toHaveBeenCalledTimes(1);
 			expect(readUsage).not.toHaveBeenCalled();
@@ -426,6 +484,10 @@ describe("Usage costs", () => {
 					</QueryClientProvider>,
 				),
 			);
+			const details = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Details",
+			);
+			await act(async () => details!.click());
 			const limits = [...container.querySelectorAll("button")].find(
 				(button) => button.textContent === "Balances and plan limits",
 			);
@@ -458,6 +520,9 @@ describe("Usage costs", () => {
 		const body = renderUsage(report);
 		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
 		expect(overview?.textContent).toContain("$2.20");
+		expect(overview?.textContent).toContain(
+			"Last 7 days: 100 credits at €0.01 per credit = €1 (EUR)",
+		);
 		expect(overview?.textContent).toContain(
 			"No governed rate matches the recorded usage: 1",
 		);

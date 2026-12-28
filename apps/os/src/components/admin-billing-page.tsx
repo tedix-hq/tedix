@@ -24,6 +24,11 @@ import {
 } from "@/components/kumo/alert";
 import { PageShell } from "@/components/kumo/page-shell";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	Tabs,
 	TabsContent,
 	TabsList,
@@ -343,8 +348,15 @@ function AdminBillingBody({
 				<TabsContent value="overview" className="space-y-8">
 					{creditUsage}
 					{creditOverview}
-					<CostDrilldownPanel />
-					<CloudflarePlatformCosts />
+					<Collapsible>
+						<CollapsibleDefaultTrigger>Cost details</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							<div className="space-y-8 pt-3">
+								<CostDrilldownPanel />
+								<CloudflarePlatformCosts />
+							</div>
+						</CollapsibleDefaultContent>
+					</Collapsible>
 				</TabsContent>
 				<TabsContent value="plan">
 					<Suspense fallback={<BillingPagePending title="Current plan" />}>

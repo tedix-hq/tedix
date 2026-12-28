@@ -40,12 +40,21 @@ export function SidebarApp({
 			}}
 			fallback={defaultSidebarApps[page]}
 			failureTitle={failureTitle}
-			budgets={
+			usageNavigation={
 				page === "usage"
 					? {
-							selected: section === "budgets",
-							onSelect: (selected, replace) =>
-								onNavigate(selected ? "budgets" : undefined, search, replace),
+							panel:
+								section === "budgets"
+									? "Budgets"
+									: section === "details"
+										? "Details"
+										: "Overview",
+							onSelect: (panel, replace) =>
+								onNavigate(
+									panel === "Overview" ? undefined : panel.toLowerCase(),
+									search,
+									replace,
+								),
 						}
 					: undefined
 			}

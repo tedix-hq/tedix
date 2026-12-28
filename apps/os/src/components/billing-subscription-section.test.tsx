@@ -282,7 +282,9 @@ describe("the current billing plan", () => {
 					<BillingCreditUsage overview={value} />,
 				);
 				const balance = [...usage.querySelectorAll("dt")].find(
-					(label) => label.textContent === "Left from plan",
+					(label) =>
+						label.textContent ===
+						(status === "trial" ? "Left from trial" : "Left from plan"),
 				);
 				expect(balance?.parentElement?.lastElementChild?.textContent).toBe(
 					usageLabel,

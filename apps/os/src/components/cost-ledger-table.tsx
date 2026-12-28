@@ -111,7 +111,7 @@ export function CostLedgerTable({
 						<TableHeader>
 							<TableRow>
 								<TableHead>When</TableHead>
-								<TableHead>Tedi</TableHead>
+								<TableHead>Chat or tedi</TableHead>
 								<TableHead>Source</TableHead>
 								<TableHead>Model</TableHead>
 								<TableHead className="text-right">Cost (USD)</TableHead>
@@ -136,6 +136,8 @@ export function CostLedgerTable({
 												>
 													Unattributed
 												</Badge>
+											) : row.sessionType === "kernel" ? (
+												"Chat"
 											) : (
 												row.tediName
 											)}

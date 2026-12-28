@@ -1,7 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import { ComputersApp, UsageApp } from "@/components/sidebar-page-code";
-import { defaultSidebarApps } from "@/lib/use-work-apps";
 import { isLocalSession } from "@/lib/local-inference";
 import { notFound } from "@tanstack/react-router";
 import {
@@ -34,11 +33,11 @@ import {
 	organizationFeaturesQueryOptions,
 } from "@/lib/query-options/admin";
 import {
-	agentUsageQueryOptions,
 	billingOverviewQueryOptions,
 	mcpPaymentsEventsQueryOptions,
 	mcpPaymentsPoliciesQueryOptions,
 	mcpPaymentsSpendSummaryQueryOptions,
+	myCreditsQueryOptions,
 } from "@/lib/query-options/billing";
 import {
 	connectionsOverviewQueryOptions,
@@ -334,12 +333,13 @@ export async function prefetchSidebarAppRoute(
 		view.section === undefined &&
 		authority?.status === "success" &&
 		authority.fetchStatus === "idle" &&
-		!authority.isInvalidated &&
-		authority.data?.authority.permissions.includes("billing:read")
-	)
-		void queryClient.prefetchQuery(
-			agentUsageQueryOptions(defaultSidebarApps.usage.config.period),
-		);
+		!authority.isInvalidated
+	) {
+		if (authority.data?.authority.permissions.includes("billing:read"))
+			void queryClient.prefetchQuery(billingOverviewQueryOptions());
+		else if (authority.data?.panelAccess?.myCredits)
+			void queryClient.prefetchQuery(myCreditsQueryOptions());
+	}
 	await Promise.allSettled([
 		queryClient.ensureQueryData(sidebarAppQueryOptions(view.page)),
 		(computers ? ComputersApp : UsageApp).preload(),

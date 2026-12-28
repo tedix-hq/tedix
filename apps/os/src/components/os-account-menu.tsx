@@ -142,7 +142,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 								render={
 									<OsRouterLink
 										to="/$page/{-$section}"
-										params={{ page: "usage" }}
+										params={{ page: "usage", section: undefined }}
 									/>
 								}
 								icon={
@@ -158,7 +158,7 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 										data-credit-percent={usage.percent}
 									>
 										<Meter
-											label={`${usage.label} used this month`}
+											label={`${usage.label} used ${balance?.account.status === "trial" ? "in trial" : "this period"}`}
 											showValue={false}
 											value={usage.percent}
 											getAriaValueText={() => usage.label}

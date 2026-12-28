@@ -122,6 +122,7 @@ export function CostDrilldownPanel({
 	const context = useOsOperationalContext();
 	const organizationId = ledgerOrganizationId ?? context.data?.organization.id;
 	const [period, setPeriod] = useState<Period>("7d");
+	const periodLabel = PERIODS.find((p) => p.value === period)?.label;
 	const query = useQuery({
 		...costDrilldownQueryOptions(organizationId ?? "", period),
 		enabled: ledgerOrganizationId === undefined && organizationId !== undefined,
@@ -129,10 +130,10 @@ export function CostDrilldownPanel({
 	const data = query.data;
 	return (
 		<BillingCard
-			title="Where the money went"
+			title="Recorded model costs"
 			description={
 				ledgerOrganizationId === undefined
-					? "Recorded model calls and their costs by tedi, source and model."
+					? "Provider cost estimates in USD for the selected period. The credit balance above covers your trial or billing period. Credits use Tedix rates, so the two totals can differ even for the same dates."
 					: undefined
 			}
 			bodyClassName="space-y-4"
@@ -144,9 +145,7 @@ export function CostDrilldownPanel({
 					}}
 				>
 					<SelectTrigger aria-label="Cost period">
-						<SelectValue>
-							{PERIODS.find((p) => p.value === period)?.label}
-						</SelectValue>
+						<SelectValue>{periodLabel}</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
 						{PERIODS.map((p) => (
@@ -183,9 +182,10 @@ export function CostDrilldownPanel({
 			) : (
 				<>
 					<p>
+						{periodLabel} ·{" "}
 						{data.totals.costCompleteness === "partial"
-							? "Known subtotal: "
-							: "Total: "}
+							? "Known provider subtotal (USD): "
+							: "Provider cost total (USD): "}
 						<strong>
 							{data.totals.costCompleteness === "unknown"
 								? "Unavailable"
@@ -206,12 +206,12 @@ export function CostDrilldownPanel({
 									.join(" ")}
 					</p>
 					<RankedTable
-						title="Cost by tedi"
-						nameHeader="Tedi"
+						title="Cost by chat or tedi"
+						nameHeader="Chat or tedi"
 						rows={data.byTedi.map((r) => ({
 							...r,
 							key: r.tediId,
-							label: r.tediName,
+							label: r.tediId === "kernel" ? "Chat" : r.tediName,
 						}))}
 					/>
 					<RankedTable

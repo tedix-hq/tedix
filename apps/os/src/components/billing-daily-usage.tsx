@@ -34,8 +34,8 @@ const RANGE_NAMES: Record<BillingUsageWindow, string> = {
 // validator passes this order in light and dark; slot 1 (yellow) is too light.
 const SERIES = [
 	{ key: "ai", name: "AI", slot: 0 },
-	{ key: "toolRun", name: "Tool runs", slot: 5 },
-	{ key: "tool", name: "Tools", slot: 3 },
+	{ key: "toolRun", name: "Code runs", slot: 5 },
+	{ key: "tool", name: "Service actions", slot: 3 },
 ] as const;
 
 /** Each kind's use, as shares of the monthly allowance or as credits. */
@@ -67,7 +67,7 @@ const dayLabel = (day: string) =>
 	});
 
 /**
- * Each UTC day's credit use, stacked by AI, tool runs and tools, for this month
+ * Each UTC day's credit use, stacked by AI, code runs and service actions, for this month
  * or the last 7 or 30 days of this period. Shown as a share of the monthly
  * allowance, or as credits on a plan that includes none.
  */
@@ -184,7 +184,7 @@ function DailyUsageChart({
 				<span className="text-kumo-subtle"> · {describe(shown)}</span>
 			</p>
 			<figure
-				aria-label={`${unit === "Credits" ? "Credits used each day" : "Daily share of the monthly credit allowance"} by AI, tool runs and tools (UTC)`}
+				aria-label={`${unit === "Credits" ? "Credits used each day" : "Daily share of the monthly credit allowance"} by AI, code runs and service actions (UTC)`}
 			>
 				<p className="pb-1 type-tedix-caption text-kumo-subtle tabular-nums">
 					Peak day {format(max)}

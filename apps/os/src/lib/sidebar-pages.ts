@@ -12,7 +12,7 @@ export const SIDEBAR_PAGES = {
 		failureTitle: "Computers unavailable",
 	},
 	usage: {
-		sections: ["budgets"],
+		sections: ["budgets", "details"],
 		width: "xl",
 		failureTitle: "Usage unavailable",
 	},

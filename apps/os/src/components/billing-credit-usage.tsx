@@ -1,5 +1,8 @@
 import { formatDateTime } from "@/lib/time";
-import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
+import {
+	CREDIT_VALUE_EUR_MICROS,
+	monthlyAllowanceCredits,
+} from "@tedix/api-contract/utils/credit-pricing";
 import { Warning } from "@phosphor-icons/react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -273,8 +276,19 @@ export function BillingCreditUsage({
 	const used = formatCount(credits.usedCredits);
 	const allowanceCredits = monthlyAllowanceCredits(credits);
 	const allowance = formatCredits(allowanceCredits);
+	const trial = account.status === "trial";
+	const creditValue = formatBillingAmount(
+		credits.usedCredits * CREDIT_VALUE_EUR_MICROS,
+		"eur",
+	);
+	const creditRate = formatBillingAmount(CREDIT_VALUE_EUR_MICROS, "eur");
 	return (
-		<BillingCard title="This month" bodyClassName="grid gap-3">
+		<BillingCard
+			title={
+				trial ? "Trial credit balance" : "Credit balance this billing period"
+			}
+			bodyClassName="grid gap-3"
+		>
 			{status && (
 				<Badge
 					className="justify-self-start"
@@ -302,7 +316,7 @@ export function BillingCreditUsage({
 				)}
 				<MetricItem
 					emphasis="dialog"
-					label="Left from plan"
+					label={trial ? "Left from trial" : "Left from plan"}
 					value={formatCredits(left.plan)}
 					description={
 						account.status === "cancelled"
@@ -323,7 +337,7 @@ export function BillingCreditUsage({
 				/>
 				<MetricItem
 					emphasis="dialog"
-					label="Pay-as-you-go"
+					label="Pay-as-you-go this period (EUR)"
 					value={formatBillingAmount(credits.payAsYouGo.spentMicros, "eur")}
 					description={credits.payAsYouGo.enabled ? "On" : "Off"}
 				/>
@@ -337,6 +351,11 @@ export function BillingCreditUsage({
 					getAriaValueText={() => usage.label}
 				/>
 			)}
+			<p className="type-tedix-caption text-kumo-subtle">
+				Credit value used {trial ? "during this trial" : "this billing period"}:{" "}
+				{creditValue} (EUR), at {creditRate} per credit. This is the value of
+				credits used, including any included credits.
+			</p>
 			{account.status === "trial" && account.billingMode === "trial" && (
 				<div className="space-y-1 type-tedix-body">
 					{Date.parse(periodEnd) > Date.now() && (

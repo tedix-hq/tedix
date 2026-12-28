@@ -83,11 +83,11 @@ it("distinguishes an empty ledger, known zero, incomplete prices and flagged cal
 		1,
 		[],
 	);
-	expect(knownZero).toContain("Total: $0.00");
+	expect(knownZero).toContain("Last 7 days · Provider cost total (USD): $0.00");
 	expect(knownZero).toContain("No cost problems found in the recorded calls.");
 
 	const unpriced = renderDrilldown(unknown, "warning", 1, ["unpriced_tokens"]);
-	expect(unpriced).toContain("Total: Unavailable");
+	expect(unpriced).toContain("Provider cost total (USD): Unavailable");
 	expect(unpriced).toContain(
 		"Needs attention. Some calls have no verified price.",
 	);
@@ -98,7 +98,7 @@ it("distinguishes an empty ledger, known zero, incomplete prices and flagged cal
 		2,
 		["unknown_model", "ingestion_quarantined"],
 	);
-	expect(flagged).toContain("Known subtotal: $0.00");
+	expect(flagged).toContain("Known provider subtotal (USD): $0.00");
 	expect(flagged).toContain(
 		"Some calls have no identified model. Some calls were flagged during ingestion.",
 	);

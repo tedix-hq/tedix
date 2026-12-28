@@ -1,5 +1,6 @@
 import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { agentHarnessName as providerName } from "@tedix/api-contract/utils/agent-harness-name";
+import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
@@ -19,9 +20,11 @@ import {
 	SheetTitle,
 } from "@/components/kumo/sheet";
 import { TabsContent } from "@/components/kumo/tabs";
+import { formatBillingAmount } from "@/lib/billing-price";
 import {
 	formatCompact,
 	formatCount,
+	formatCredits,
 	formatPercent,
 	formatUsd,
 } from "@/lib/format";
@@ -41,6 +44,7 @@ export function UsageMetrics({
 	cloudflare,
 	mode,
 	hourly,
+	periodLabel,
 	onSectionChange,
 	canManageRouting,
 }: {
@@ -56,6 +60,7 @@ export function UsageMetrics({
 	cloudflare: CloudflareRead;
 	mode: "Cost" | "Tokens";
 	hourly: boolean;
+	periodLabel: string;
 	onSectionChange: (section: "Providers" | "Limits" | "Models") => void;
 	canManageRouting: boolean;
 }) {
@@ -81,6 +86,11 @@ export function UsageMetrics({
 	const unpriced = summary.runs - summary.priced;
 	const missingCreditRate = creditCount > 0 && creditCost === null;
 	const partial = unpriced > 0 || missingCreditRate;
+	const creditValue = formatBillingAmount(
+		creditCount * CREDIT_VALUE_EUR_MICROS,
+		"eur",
+	);
+	const creditRate = formatBillingAmount(CREDIT_VALUE_EUR_MICROS, "eur");
 	return (
 		<>
 			<TabsContent
@@ -94,8 +104,8 @@ export function UsageMetrics({
 						label={
 							showCost
 								? partial && totalCost !== null
-									? "Partial estimate"
-									: "Estimated cost"
+									? "Partial estimate (USD)"
+									: "Estimated cost (USD)"
 								: "Measured tokens"
 						}
 						value={
@@ -105,7 +115,7 @@ export function UsageMetrics({
 							showCost
 								? totalCost === null
 									? "No cost estimate available"
-									: `Run estimates before credits: ${formatUsd(summary.cost)}`
+									: `${periodLabel} · Run estimates before credits: ${formatUsd(summary.cost)}`
 								: undefined
 						}
 					/>
@@ -140,7 +150,7 @@ export function UsageMetrics({
 							creditCount > 0
 								? creditCost === null
 									? "USD estimate unavailable"
-									: `${formatUsd(creditCost)} estimated`
+									: `${formatUsd(creditCost)} estimated (USD)`
 								: undefined
 						}
 					/>
@@ -161,6 +171,13 @@ export function UsageMetrics({
 								: creditCost !== null
 									? "The USD value of credits replaces the corresponding run costs in the estimate."
 									: "Run costs are estimates. Check your provider invoice for actual charges."}
+						</p>
+					)}
+					{creditCount > 0 && (
+						<p>
+							{periodLabel}: {formatCredits(creditCount)} at {creditRate} per
+							credit = {creditValue} (EUR) before currency conversion. The
+							credit balance in Overview covers the trial or billing period.
 						</p>
 					)}
 					{unpriced > 0 && (

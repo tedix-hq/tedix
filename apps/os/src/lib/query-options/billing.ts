@@ -28,7 +28,7 @@ export const cloudflareUsageQueryOptions = (
 	period: ClientInput<typeof osApi.billing.getCloudflareUsage>["period"],
 ) => osQuery.billing.getCloudflareUsage.queryOptions({ input: { period } });
 
-/** Billing-grade cost attribution for the billing page's "Where the money went". */
+/** Cost attribution for Billing's cost details. */
 export const costDrilldownQueryOptions = (
 	organizationId: string,
 	period: NonNullable<
@@ -39,7 +39,7 @@ export const costDrilldownQueryOptions = (
 		input: { organizationId, period },
 	});
 
-/** Newest itemised calls under "Where the money went"; kept small because large orgs' ledger reads have timed out. */
+/** Newest itemised calls; kept small because large orgs' ledger reads have timed out. */
 const COST_LEDGER_LIMIT = 50;
 
 export const costLedgerQueryOptions = (
