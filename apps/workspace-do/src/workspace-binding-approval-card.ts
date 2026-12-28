@@ -47,23 +47,29 @@ export function bindingApprovalCard(
 	} = call;
 	const { cls, appliesNow, target, mayRead } = card;
 	const request = args[0];
+	const review =
+		binding === "machine" &&
+		method === "call" &&
+		(request as { tool?: unknown } | null)?.tool === "run_review";
 	return {
 		type: "approval.requested" as const,
 		...approvalParties(origin),
 		turnId,
 		stepId,
 		approvalId: error.record.id,
-		// Web and tedi cards name the site or tool when the call supplies it.
-		title:
-			(binding === "web" && method === "fetch"
-				? webApprovalTitle(request)
-				: null) ??
-			(binding === "tedi" && method === "call"
-				? stepLabel(binding, method, request).label
-				: stepLabel(binding, method, undefined, appStepEffect).label),
+
+		title: review
+			? "Asking Claude for a second opinion"
+			: ((binding === "web" && method === "fetch"
+					? webApprovalTitle(request)
+					: null) ??
+				(binding === "tedi" && method === "call"
+					? stepLabel(binding, method, request).label
+					: stepLabel(binding, method, undefined, appStepEffect).label)),
 		reason: error.decision.reason,
-		reviewExplanation:
-			cls === "always"
+		reviewExplanation: review
+			? "This uses your Claude plan to review the supplied text. Claude cannot run commands or change files."
+			: cls === "always"
 				? "This action needs a person's decision in every approval mode."
 				: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
 		policy: error.decision.gate,
