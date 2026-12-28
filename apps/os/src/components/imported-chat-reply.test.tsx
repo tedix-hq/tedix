@@ -30,7 +30,7 @@ describe("ImportedChatReply", () => {
 			const html = render(`- [Launch [draft] plan](${destination})\n- next`);
 			expect(html).toContain(expected);
 			expect(html).toContain(">Launch [draft] plan</a>");
-			expect(html).toContain("\n- next");
+			expect(html).toContain("<li>next</li>");
 		}
 	});
 
@@ -53,5 +53,59 @@ describe("ImportedChatReply", () => {
 			expect(html, source).not.toContain("<a");
 			expect(html, source).not.toContain("<img");
 		}
+	});
+
+	it("renders an imported answer's blocks with code kept literal", () => {
+		const html = render(
+			[
+				"# Comparison",
+				"- **First**",
+				"- Second",
+				"",
+				"> A note",
+				"",
+				"| Option | Cost |",
+				"| --- | --- |",
+				"| A | 10 |",
+				"",
+				"```html",
+				'<img src="https://example.test/code.png">',
+				"```",
+			].join("\n"),
+		);
+		expect(html).toContain("<h1>Comparison</h1>");
+		expect(html).toContain("<li><strong>First</strong></li>");
+		expect(html).toContain("<blockquote>");
+		expect(html).toContain("<table");
+		expect(html).toContain(
+			"<pre><code>&lt;img src=&quot;https://example.test/code.png&quot;&gt;</code></pre>",
+		);
+	});
+
+	it("shows imported destinations without creating links, media or diagrams", () => {
+		const html = render(
+			[
+				"[Reference][guide]",
+				"![Picture](https://example.test/picture.png)",
+				"<https://example.test/autolink>",
+				'<iframe src="https://example.test/frame"></iframe>',
+				"",
+				"[guide]: https://example.test/guide",
+				"",
+				"```mermaid",
+				"graph LR; A --> B",
+				"```",
+				"",
+				"```details",
+				"![Nested](https://example.test/nested.png)",
+				"```",
+			].join("\n"),
+		);
+		expect(html).toContain("Reference (https://example.test/guide)");
+		expect(html).toContain("![Picture](https://example.test/picture.png)");
+		expect(html).toContain(">https://example.test/autolink</span>");
+		expect(html).toContain("&lt;iframe");
+		expect(html).toContain("<pre><code>graph LR; A --&gt; B</code></pre>");
+		expect(html).not.toMatch(/<(?:a|img|iframe|details)\b|(?:href|src)="/);
 	});
 });

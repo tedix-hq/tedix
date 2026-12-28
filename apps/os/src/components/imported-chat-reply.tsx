@@ -1,3 +1,4 @@
+import { ImportedChatMarkdown } from "@/components/chat-markdown";
 import { Link } from "@/components/kumo/link";
 import { validateChatSearch } from "@/lib/canvas-search";
 import {
@@ -5,11 +6,6 @@ import {
 	tediChatConversationId,
 } from "@/lib/chat-tedi-conversations";
 import { optionalUuidSearchParam } from "@/lib/route-params";
-import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-
-/** A labeled Markdown link; the label may hold one level of brackets. */
-const MARKDOWN_LINK =
-	/(?<![!\\])\[((?:[^[\]\n]|\[[^[\]\n]*\]){1,200})\]\(([^\s()<>\\]{1,600})\)/g;
 
 const BARE_CONVERSATION_ID = /^[A-Za-z0-9_-]{1,48}$/;
 
@@ -48,28 +44,15 @@ function importedChatHref(destination: string, origin: string): string | null {
 	})}`;
 }
 
-/**
- * An imported reply stays literal text: nothing in it is rendered or fetched.
- * Only labeled links to this site's chats become links.
- */
 export function ImportedChatReply({ text }: { text: string }) {
-	const parts: React.ReactNode[] = [];
-	let end = 0;
-	for (const match of text.matchAll(MARKDOWN_LINK)) {
-		const [source, label = "", destination = ""] = match;
-		const href = importedChatHref(destination, window.location.origin);
-		const shown = sanitizeUntrustedText(label).trim();
-		if (!href || !shown) continue;
-		parts.push(
-			text.slice(end, match.index),
-			<Link key={match.index} href={href}>
-				{shown}
-			</Link>,
-		);
-		end = match.index + source.length;
-	}
-	parts.push(text.slice(end));
-	return <>{parts}</>;
+	return (
+		<ImportedChatMarkdown
+			content={text}
+			chatHref={(destination) =>
+				importedChatHref(destination, window.location.origin)
+			}
+		/>
+	);
 }
 
 /** Opens another part of a conversation that was saved as several chats. */

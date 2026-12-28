@@ -206,12 +206,15 @@ function ChatCodeBlock({
 	lang,
 	fold,
 	diagram = false,
+	highlight = true,
 }: {
 	code: string;
 	lang: string;
 	fold: boolean;
 	/** Shows the diagram the code describes; the code is a click away. */
 	diagram?: boolean;
+	/** Imported code stays plain and doesn't load syntax highlighting assets. */
+	highlight?: boolean;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const [drawn, setDrawn] = useState<"yes" | "failed" | null>(null);
@@ -220,6 +223,8 @@ function ChatCodeBlock({
 	const lines = code.split("\n");
 	const foldable = fold && lines.length > FOLD_ABOVE_LINES;
 	const folded = foldable && !expanded;
+	const visibleCode = folded ? lines.slice(0, FOLDED_LINES).join("\n") : code;
+	const bodyClass = "chat-markdown-code-body px-3 py-2.5";
 	return (
 		<div
 			className="chat-markdown-code"
@@ -257,14 +262,21 @@ function ChatCodeBlock({
 					onFail={() => setDrawn("failed")}
 				/>
 			) : null}
-			{drawing ? null : (
-				<CodeBlock
-					code={folded ? lines.slice(0, FOLDED_LINES).join("\n") : code}
-					lang={lang}
-					variant="plain"
-					className="chat-markdown-code-body rounded-none bg-transparent px-3 py-2.5"
-				/>
-			)}
+			{!drawing &&
+				(highlight ? (
+					<CodeBlock
+						code={visibleCode}
+						lang={lang}
+						variant="plain"
+						className={`${bodyClass} rounded-none bg-transparent`}
+					/>
+				) : (
+					<div className={bodyClass}>
+						<pre>
+							<code>{visibleCode}</code>
+						</pre>
+					</div>
+				))}
 			{foldable ? (
 				<div className="chat-markdown-code-more">
 					<Button
@@ -349,7 +361,7 @@ function ReplyCode({ className, children }: ComponentProps<"code">) {
  * for every render: a component made during a render is a new one to React,
  * which would draw a diagram in a list again with each word that arrives.
  */
-const replyComponents: Components = {
+const proseComponents: Components = {
 	// Lists stay components, not plain tags: only a component element
 	// carries its `node`, which a caller's `li` override reads to find
 	// a nested list.
@@ -402,11 +414,97 @@ const replyComponents: Components = {
 		</TableHead>
 	),
 	td: ReplyCell,
-	// `react-markdown` renders a fenced block as `pre > code`, so the
-	// block is claimed here and `ChatCodeBlock` brings its own `<pre>`.
-	pre: ReplyBlock,
-	code: ReplyCode,
 };
+
+// Typography lives in `chat-markdown.css`.
+const markdownClassName =
+	"chat-markdown min-w-0 max-w-full [overflow-wrap:anywhere] text-kumo-default";
+
+/** Formats archive text without rendering media or enabling external navigation. */
+export function ImportedChatMarkdown({
+	content,
+	chatHref,
+}: {
+	content: string;
+	chatHref: (destination: string) => string | null;
+}) {
+	return (
+		<div className={markdownClassName}>
+			<ReactMarkdown
+				allowedElements={[
+					"a",
+					"img",
+					"p",
+					"br",
+					"hr",
+					"blockquote",
+					"em",
+					"strong",
+					"del",
+					"h1",
+					"h2",
+					"h3",
+					"h4",
+					"h5",
+					"h6",
+					"ul",
+					"ol",
+					"li",
+					"input",
+					"pre",
+					"code",
+					"table",
+					"thead",
+					"tbody",
+					"tr",
+					"th",
+					"td",
+				]}
+				remarkPlugins={[remarkGfm, remarkLineBreaks]}
+				rehypePlugins={[rehypeStripDirectionControls]}
+				// Raw HTML is plain text by default. Library-parsed URLs go only
+				// to the text renderers below or through the chat route validator.
+				urlTransform={(url) => url}
+				components={{
+					...proseComponents,
+					a: ({ href, children }) => {
+						const label = markdownText(children);
+						const destination = href && label.trim() && chatHref(href);
+						if (destination)
+							return (
+								<Link variant="prose" href={destination}>
+									{children}
+								</Link>
+							);
+						return (
+							<span>
+								{children}
+								{href && href !== label && ` (${href})`}
+							</span>
+						);
+					},
+					img: ({ alt, src }) => `![${alt ?? ""}](${src ?? ""})`,
+					pre: ({ node, children }) => {
+						const fenced = fencedCode(node as MarkdownNode | undefined);
+						return fenced ? (
+							<ChatCodeBlock
+								code={fenced.code}
+								lang={fenced.lang}
+								fold={false}
+								highlight={false}
+							/>
+						) : (
+							<pre>{children}</pre>
+						);
+					},
+					code: ({ children }) => <CodeInline>{children}</CodeInline>,
+				}}
+			>
+				{sanitizeUntrustedText(content)}
+			</ReactMarkdown>
+		</div>
+	);
+}
 
 /** Safe rich-text rendering for durable chat content. Raw HTML remains text. */
 export function ChatMarkdown({
@@ -435,19 +533,16 @@ export function ChatMarkdown({
 	// grammar itself.
 	const markdown = sanitizeUntrustedMarkdown(formulaDelimiters(content));
 	const dump = jsonDump(content);
-	// Typography lives in `chat-markdown.css`; only behaviour stays here.
-	const className =
-		"chat-markdown min-w-0 max-w-full [overflow-wrap:anywhere] text-kumo-default";
 	if (dump) {
 		return (
-			<div className={className}>
+			<div className={markdownClassName}>
 				{/* A bare JSON dump is raw output, not code someone asked for. */}
 				<ChatCodeBlock code={sanitizeUntrustedText(dump)} fold lang="json" />
 			</div>
 		);
 	}
 	return (
-		<div className={className}>
+		<div className={markdownClassName}>
 			<ReactMarkdown
 				skipHtml
 				remarkPlugins={[
@@ -462,7 +557,9 @@ export function ChatMarkdown({
 				]}
 				rehypePlugins={[rehypeStripDirectionControls]}
 				components={{
-					...replyComponents,
+					...proseComponents,
+					pre: ReplyBlock,
+					code: ReplyCode,
 					a: ({ href, children }) => {
 						const resolved = resolveChatMarkdownHref(href);
 						if (!resolved) return <span>{children}</span>;

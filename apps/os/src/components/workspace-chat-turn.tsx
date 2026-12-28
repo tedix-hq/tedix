@@ -243,9 +243,13 @@ export function TurnView({
 				<Text role="caption" tone="secondary">
 					{chatImportCaption(turn.importedFrom, role, turn.importedSender)}
 				</Text>
-				<p className="whitespace-pre-wrap break-words type-tedix-body">
-					{turn.text || <ImportedChatReply text={turn.reply} />}
-				</p>
+				{turn.text ? (
+					<p className="whitespace-pre-wrap break-words type-tedix-body">
+						{turn.text}
+					</p>
+				) : (
+					<ImportedChatReply text={turn.reply} />
+				)}
 				<WorkspaceChatMessageFiles
 					workspaceId={workspaceId}
 					files={turn.attachments}
