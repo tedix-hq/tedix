@@ -66,8 +66,28 @@ export function platformWords(term: string): readonly string[] {
 	);
 }
 
-export function isAction(word: string): boolean {
-	return ACTION_NAMES.has(word);
+/**
+ * Words in connected apps' names that people also use for Tedix's own things:
+ * "show shared drive files" need not mean Google Drive.
+ */
+const SHARED_WORDS = new Set([
+	"calendar",
+	"docs",
+	"drive",
+	"mail",
+	"project",
+	"search",
+	"sheets",
+	"slides",
+]);
+
+/** Whether a word is ordinary speech rather than the name of an app. */
+export function isEverydayWord(word: string): boolean {
+	return (
+		ACTION_NAMES.has(word) ||
+		SHARED_WORDS.has(word) ||
+		platformWords(word).length > 0
+	);
 }
 
 /** Whether a tool name leads with the action, or a verb that means the same. */

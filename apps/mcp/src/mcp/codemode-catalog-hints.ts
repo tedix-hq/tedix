@@ -4,7 +4,7 @@ import {
 	searchQueryTerms,
 } from "./codemode-catalog-query";
 import { catalogSearchesSchemas } from "./codemode-catalog-schema-index";
-import { scoreCatalogSearch } from "./codemode-catalog-search";
+import { namedAppBonus, scoreCatalogSearch } from "./codemode-catalog-search";
 
 export function nearestCatalogNamespaces(
 	query: string,
@@ -30,6 +30,7 @@ export function nearestCatalogNamespaces(
 	}> = [];
 	for (const namespace in catalog) {
 		const tools = catalog[namespace]!;
+		const appBonus = namedAppBonus(terms, namespace, tools);
 		let score = 0;
 		let count = 0;
 		const sampleTools: string[] = [];
@@ -42,6 +43,7 @@ export function nearestCatalogNamespaces(
 				tools[toolName]!,
 				scoreSchema,
 				platformNamespaces?.has(namespace),
+				appBonus,
 			);
 			if (match && match.score > score) score = match.score;
 		}

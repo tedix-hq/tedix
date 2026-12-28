@@ -21,7 +21,7 @@ import {
 	nearestCatalogNamespaces,
 } from "./codemode-catalog-hints";
 import { normalizeSearchTerms } from "./codemode-catalog-query";
-import { scoreCatalogSearch } from "./codemode-catalog-search";
+import { namedAppBonus, scoreCatalogSearch } from "./codemode-catalog-search";
 import {
 	CALLER_CATALOG_STATE,
 	type CallerCatalogEntry,
@@ -187,14 +187,23 @@ export function buildDiscoveryDescribe(
 				const candidates = Object.entries(
 					catalog[ns] ? { [ns]: catalog[ns] } : catalog,
 				)
-					.flatMap(([namespace, tools]) =>
-						Object.entries(tools).map(([name, entry]) => ({
+					.flatMap(([namespace, tools]) => {
+						const appBonus = namedAppBonus(terms, namespace, tools);
+						return Object.entries(tools).map(([name, entry]) => ({
 							callable: entry.callable,
 							score:
-								scoreCatalogSearch(terms, namespace, name, entry)?.score ?? 0,
+								scoreCatalogSearch(
+									terms,
+									namespace,
+									name,
+									entry,
+									true,
+									false,
+									appBonus,
+								)?.score ?? 0,
 							distance: editDistance(tool, name),
-						})),
-					)
+						}));
+					})
 					.sort(
 						(a, b) =>
 							b.score - a.score ||

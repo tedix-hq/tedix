@@ -249,6 +249,45 @@ it("prefers Tedix's own tool unless the request names a connected app", async ()
 	expect(await first("add_comments")).toBe("todoist_tedix.add_comments");
 });
 
+it("matches a named app among several that share a namespace prefix", async () => {
+	const discover = discovery(
+		contextFor([
+			tool({
+				toolId: "google_chat_tedix__search_messages",
+				description: "Search Google Chat messages",
+				toolTypeId: "mcp",
+			}),
+			tool({
+				toolId: "google_gmail_tedix__search_threads",
+				description: "Search email threads and their messages in Gmail",
+				toolTypeId: "mcp",
+			}),
+			tool({
+				toolId: "tedix_bench__list_conversations",
+				description: "List conversations",
+				toolTypeId: "mcp",
+			}),
+			tool({
+				toolId: "tedix__list_apps",
+				config: { transport: "rpc", endpoint: "apps/list" },
+			}),
+		]),
+	);
+	const first = async (query: string) =>
+		(await search(discover, query)).results[0]?.callable;
+	expect(await first("search Gmail messages")).toBe(
+		"google_gmail_tedix.search_threads",
+	);
+	expect(await first("search Google Gmail messages")).toBe(
+		"google_gmail_tedix.search_threads",
+	);
+	expect(await first("search Google Chat messages")).toBe(
+		"google_chat_tedix.search_messages",
+	);
+	// Tedix's own name in a namespace does not name a connected app.
+	expect(await first("list tedix apps")).toBe("apps.list_apps");
+});
+
 it("sends only authorized descriptions for ranking and uses the returned order", async () => {
 	const rankDiscovery = vi.fn<DiscoveryRanker>(async () => ({
 		rankedIds: ["work.list_items", "work.get_item"],

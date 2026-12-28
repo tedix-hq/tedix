@@ -11,7 +11,7 @@ import {
 } from "./codemode-catalog-query";
 import { schemaContains } from "./codemode-catalog-schema-index";
 import {
-	isAction,
+	isEverydayWord,
 	leadsWithAction,
 	platformWords,
 } from "./codemode-catalog-vocabulary";
@@ -167,6 +167,7 @@ const lastCatalogMatch = new WeakMap<
 		toolName: string;
 		scoreSchema: boolean;
 		platform: boolean;
+		appBonus: number;
 		match: CatalogSearchMatch | null;
 	}
 >();
@@ -192,6 +193,8 @@ export function scoreCatalogSearch(
 	scoreSchema = true,
 	/** One of Tedix's own tools, as opposed to a connected app's or a skill. */
 	platform = false,
+	/** From `namedAppBonus`, for a connected app's tool. */
+	appBonus = 0,
 ): CatalogSearchMatch | null {
 	if (terms.length === 0) {
 		return { score: 1, matchedTerms: [], unmatchedTerms: [] };
@@ -211,7 +214,8 @@ export function scoreCatalogSearch(
 		cached.namespace === namespace &&
 		cached.toolName === toolName &&
 		cached.scoreSchema === scoreSchema &&
-		cached.platform === platform
+		cached.platform === platform &&
+		cached.appBonus === appBonus
 	) {
 		return cached.match;
 	}
@@ -223,6 +227,7 @@ export function scoreCatalogSearch(
 		meta,
 		scoreSchema,
 		platform,
+		appBonus,
 	);
 	lastCatalogMatch.set(matchKey, {
 		query,
@@ -230,6 +235,7 @@ export function scoreCatalogSearch(
 		toolName,
 		scoreSchema,
 		platform,
+		appBonus,
 		match,
 	});
 	return match;
@@ -244,22 +250,52 @@ export function scoreCatalogSearch(
 const PLATFORM_BONUS = 16;
 const NAMED_SOURCE_BONUS = 48;
 
-const platformNouns = new Set(Object.entries(PLATFORM_NAMESPACE_MERGES).flat());
-const appNames = new Map<string, string>();
+/** Lifts the named product over the same vendor's other apps. */
+const NAMED_PRODUCT_BONUS = 16;
+
+const platformNouns = new Set([
+	"tedix",
+	...Object.entries(PLATFORM_NAMESPACE_MERGES).flat(),
+]);
+
+/** Whether a namespace word can name an app, unlike "support" or "find". */
+function canNameApp(word: string): boolean {
+	return !platformNouns.has(word) && !isEverydayWord(word);
+}
 
 /**
- * The word that names a namespace's app: "todoist" for `todoist_tedix`. Empty
- * when the word is Tedix's own ("support") or an action ("find").
+ * How strongly the request names a connected app. The first word of its
+ * namespace is the vendor: "todoist" for `todoist_tedix`, but "google" for
+ * eight apps. A later word names the app on its own only when most of the
+ * app's tools describe themselves with it: "gmail" does for
+ * `google_gmail_tedix`, "free" does not for `beta_free_qa`.
  */
-function appName(namespace: string): string {
-	let name = appNames.get(namespace);
-	if (name === undefined) {
-		name = namespace.split("_", 1)[0]!;
-		if (platformNouns.has(name) || isAction(name)) name = "";
-		if (appNames.size >= 1_024) appNames.clear();
-		appNames.set(namespace, name);
+export function namedAppBonus(
+	terms: readonly string[],
+	namespace: string,
+	tools: Readonly<Record<string, CatalogToolEntry>>,
+): number {
+	const [vendor, ...products] = namespace.split("_");
+	const named = products.filter((word) => terms.includes(word));
+	if (terms.includes(vendor!) && canNameApp(vendor!))
+		return NAMED_SOURCE_BONUS + (named.length ? NAMED_PRODUCT_BONUS : 0);
+	return named.some((word) => canNameApp(word) && mostDescribe(tools, word))
+		? NAMED_SOURCE_BONUS
+		: 0;
+}
+
+function mostDescribe(
+	tools: Readonly<Record<string, CatalogToolEntry>>,
+	word: string,
+): boolean {
+	const pattern = new RegExp(`(?<![a-z0-9])${word}(?![a-z0-9])`, "i");
+	let total = 0;
+	let hits = 0;
+	for (const name in tools) {
+		total++;
+		if (pattern.test(tools[name]!.description)) hits++;
 	}
-	return name;
+	return hits * 2 > total;
 }
 
 /** The share of a name's words the query accounts for, ignoring a bare `os`. */
@@ -302,6 +338,7 @@ function computeCatalogSearch(
 	meta: CatalogToolEntry,
 	scoreSchema: boolean,
 	platform: boolean,
+	appBonus: number,
 ): CatalogSearchMatch | null {
 	let score = 0;
 	let nameHits = 0;
@@ -360,11 +397,8 @@ function computeCatalogSearch(
 	if (coverage) score += 16 * coverage.share + (coverage.last ? 6 : 0);
 	score += Math.round((matchedTerms.length / terms.length) * 20);
 	if (platform) score += PLATFORM_BONUS;
-	else if (
-		namespace === "skills"
-			? coverage && nameHits > 1 && coverage.share > 0.5
-			: terms.includes(appName(namespace))
-	)
+	else if (namespace !== "skills") score += appBonus;
+	else if (coverage && nameHits > 1 && coverage.share > 0.5)
 		score += NAMED_SOURCE_BONUS;
 	// A name token equal to a term contains it, so a name that misses any term
 	// as a substring cannot be the query. Most matched rows miss one; testing

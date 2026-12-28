@@ -7,7 +7,7 @@ import {
 	type tediNativeInterfaceGroups,
 	type workflowTediOwners,
 } from "./codemode-catalog-entries";
-import { scoreCatalogSearch } from "./codemode-catalog-search";
+import { namedAppBonus, scoreCatalogSearch } from "./codemode-catalog-search";
 import { CONNECT_PLATFORM_NAMESPACE } from "./codemode-connect-platform";
 import type { Catalog, MountedCatalog } from "./codemode-mounted-catalog";
 
@@ -99,6 +99,7 @@ export function scoreDiscoveryCatalog(
 	for (const ns in searchCatalog) {
 		const tools = searchCatalog[ns]!;
 		const platform = platformNamespaces.has(ns);
+		const appBonus = platform ? 0 : namedAppBonus(terms, ns, tools);
 		for (const name in tools) {
 			const meta = tools[name]!;
 			const roleGroup = roleGroups?.get(name);
@@ -114,6 +115,7 @@ export function scoreDiscoveryCatalog(
 				meta,
 				scoreSchema,
 				platform,
+				appBonus,
 			);
 			if (!match) continue;
 			const mirror = mirroredSkillWorkflowSurface(ns, name, meta);
