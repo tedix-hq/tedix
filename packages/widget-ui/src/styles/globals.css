@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @import "@tedix/design-tokens/widget.css";
 
 /* Include all widget-ui component classes */

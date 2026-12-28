@@ -53,7 +53,6 @@
 		"@types/react-dom": "^19.3.0",
 		"react": "catalog:",
 		"react-dom": "catalog:",
-		"shadcn": "^4.24.1",
 		"tailwindcss": "^4.3.5",
 		"typescript": "catalog:",
 		"vite": "catalog:",
