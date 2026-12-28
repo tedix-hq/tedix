@@ -7,6 +7,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
+import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
+import { buildMemoryHealthReads } from "./memory-graph/health";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
 import {
@@ -44,13 +46,23 @@ async function measureReportQuery(
 /**
  * Measured plans of the two heaviest page reads for one organization: the
  * 7-day Usage page (Work 9cc6625e, 8435eabf) and the Work page (Work 1b51d956).
- * Also the 30-day routing outcome summary (Work 11d979f0).
+ * Also the 30-day routing outcome summary (Work 11d979f0) and the Brain
+ * figures and charts (Work b9efbb3d).
  */
 export async function explainPageReads(
 	db: DbQueryClient,
 	input: { orgId: string; now: Date },
 ): Promise<Array<{ name: string; plan: string[] }>> {
 	const from = new Date(input.now.getTime() - 7 * 86_400_000).toISOString();
+	const scope = { organizationId: input.orgId };
+	const [facts, edges] = buildMemoryHealthReads(db, scope);
+	const brain: Array<{ name: string; plan: string[] }> = [];
+	for (const [name, query] of [
+		["brain_edges", edges],
+		["brain_facts", facts],
+		["brain_lifecycle", buildFactLifecycleRead(db, input.orgId)],
+	] as const)
+		brain.push({ name, plan: await measureReportQuery(db, query) });
 	const queries = buildRunnerUsageQueries(db, {
 		orgId: input.orgId,
 		from,
@@ -108,6 +120,7 @@ export async function explainPageReads(
 				}),
 			),
 		},
+		...brain,
 		...workMap,
 		...usagePlans,
 		{

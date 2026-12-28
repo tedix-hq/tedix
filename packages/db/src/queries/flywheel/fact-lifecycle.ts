@@ -1,5 +1,6 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import type { DbQueryClient } from "../../query-client";
 import { memoryFacts } from "../../schema-pg/tables/memory";
 
 export interface FactTierRow {
@@ -32,16 +33,12 @@ const TIER_ORDER = [
 	"gold",
 ];
 
-/**
- * How active facts spread over tiers (probation, active_low, active_mid,
- * active_high, gold) and over 10% confidence buckets. One read of the facts
- * answers both: an organization can hold hundreds of thousands.
- */
-export async function getFactLifecycle(
-	db: DbClient,
+/** The read behind both charts; the production plan report runs it too. */
+export function buildFactLifecycleRead(
+	db: DbQueryClient,
 	orgId: string,
 	tediId?: string,
-): Promise<{ tiers: FactTierRow[]; histogram: ConfidenceHistogramRow[] }> {
+) {
 	const tier = sql<string>`CASE
 		WHEN ${memoryFacts.status} = 'probation' THEN 'probation'
 		WHEN ${memoryFacts.confidence} >= 0.85 AND ${memoryFacts.accessCount} > 5 THEN 'gold'
@@ -61,7 +58,7 @@ export async function getFactLifecycle(
 		WHEN ${memoryFacts.confidence} < 0.9 THEN '80-90%'
 		ELSE '90-100%'
 	END`.as("bucket");
-	const rows = await db
+	return db
 		.select({
 			tier,
 			bucket,
@@ -73,6 +70,19 @@ export async function getFactLifecycle(
 		.from(memoryFacts)
 		.where(activeFactScope(orgId, tediId))
 		.groupBy(tier, bucket);
+}
+
+/**
+ * How active facts spread over tiers (probation, active_low, active_mid,
+ * active_high, gold) and over 10% confidence buckets. One read of the facts
+ * answers both: an organization can hold hundreds of thousands.
+ */
+export async function getFactLifecycle(
+	db: DbClient,
+	orgId: string,
+	tediId?: string,
+): Promise<{ tiers: FactTierRow[]; histogram: ConfidenceHistogramRow[] }> {
+	const rows = await buildFactLifecycleRead(db, orgId, tediId);
 
 	const tiers = new Map<string, { cnt: number; sum: number }>();
 	const buckets = new Map<string, number>();
