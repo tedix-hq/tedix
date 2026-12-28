@@ -9,8 +9,9 @@
  * - `seq <= cursor` → `duplicate`: already applied, acknowledge.
  * - `seq == cursor + 1` → `applied`.
  * - anything later → `gap`: an earlier event has not arrived; the caller
- *   asks the queue to redeliver it later and `replayFrom` can fill a hole
- *   that never closes on its own.
+ *   asks the queue to redeliver it later. `publishOutputProjection` and
+ *   `publishWorkspaceAction` also apply every ledger entry past the cursor,
+ *   which closes a hole that redelivery did not.
  */
 
 import {

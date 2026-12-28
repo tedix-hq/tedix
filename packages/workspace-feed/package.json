@@ -2,7 +2,7 @@
 	"name": "@tedix/workspace-feed",
 	"version": "0.1.1",
 	"private": true,
-	"description": "Change feed from workspace objects to the Tedix core: event contract, per-workspace ledger, queue producer and consumer, and the drift reconciler.",
+	"description": "Workspace change feed for the Tedix core: the event contract and queue consumer, live notices for new file revisions and app state, and chunked sheet storage.",
 	"license": "AGPL-3.0-only",
 	"type": "module",
 	"exports": {

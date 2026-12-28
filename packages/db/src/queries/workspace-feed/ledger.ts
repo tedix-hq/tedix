@@ -1,10 +1,10 @@
 /**
  * Core-side workspace change ledger (`workspace_feed_ledger`).
  *
- * The core API still writes outputs today, so it is the "workspace object"
- * for those writes: it appends here, allocating the next per-workspace `seq`,
- * and sends the event through the queue. A workspace object with its own
- * SQLite uses `packages/workspace-feed/src/ledger.ts` for its own change history.
+ * Appending a change allocates the next per-workspace `seq`. The API appends
+ * output renames, moves, archives and restores. The workspace object appends
+ * saved output revisions, its own record of those metadata changes, and
+ * recorded actions. The projections apply the entries in `seq` order.
  */
 
 import type {

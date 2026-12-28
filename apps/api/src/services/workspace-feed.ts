@@ -1,11 +1,11 @@
 /**
  * Workspace change feed, core side.
  *
- * Producer: the core API still writes outputs today, so after each output
- * write it appends to the core-side ledger and sends the event through the
- * automation-events queue, exactly as a workspace object will through
- * `packages/workspace-feed/src/feed.ts`. When the workspace object owns the write
- * path this producer goes away; the consumer and projections stay.
+ * Producer: after the API renames, moves, archives or restores an output,
+ * `publishWorkspaceChange` appends the change to the core ledger, applies it
+ * to the projections, and sends it through the automation-events queue. Saved
+ * revisions do not come through here: the workspace object records those with
+ * `publishOutputProjection` in `@tedix/db`.
  *
  * Consumer: `handleWorkspaceChangeMessage` applies one queue message to the
  * projections and answers "ack" or "retry" for the automation-events loop.
@@ -119,9 +119,9 @@ export interface WorkspaceFeedPublisher {
  * The core writer sits next to the projection tables, so it applies the
  * event in-process right after the ledger append: org-level views see the
  * change before this call returns, with or without a queue consumer (local
- * runs have none). The event still travels the queue so the same consumer
- * path a workspace object uses is exercised; the consumer acknowledges the
- * already-applied seq without effect.
+ * runs have none). The event also goes through the queue, so one that was
+ * still waiting for an earlier `seq` here is retried there; the consumer
+ * acknowledges an already-applied `seq` without effect.
  */
 export async function publishWorkspaceChange(
 	publisher: WorkspaceFeedPublisher,
