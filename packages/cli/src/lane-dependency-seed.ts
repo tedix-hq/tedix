@@ -14,9 +14,11 @@ import {
 	dependencyCacheEntries,
 	dependencySeedsDir,
 	recordSpareSize,
+	retireCacheEntry,
 	spareAllocatedBytes,
 	SPARES_PER_SEED,
 	tryDependencyCacheLock,
+	waitForDependencyCacheLock,
 } from "./lane-dependency-retention";
 import {
 	installRoots,
@@ -61,6 +63,7 @@ const darwin =
 
 const CLONE_NOFOLLOW = 0x0001;
 const LOCK_STALE_MS = 15 * 60_000;
+const RECYCLE_LOCK_WAIT_MS = 3 * 60_000;
 /**
  * Projects installed on demand by the check that needs them, never when a run
  * checkout is provisioned. A change outside `apps/cms` has no use for the
@@ -256,7 +259,8 @@ export function recycleDependencyFolders(
 	configDir: string,
 ): number {
 	if (!darwin) return 0;
-	const lock = tryDependencyCacheLock(configDir);
+	// Giving up here means deleting every file, so wait for other jobs.
+	const lock = waitForDependencyCacheLock(configDir, RECYCLE_LOCK_WAIT_MS);
 	if (!lock) return 0;
 	try {
 		return recycleFolders(repo, configDir);
@@ -270,10 +274,15 @@ function recycleFolders(repo: string, configDir: string): number {
 	const config = readRetentionConfig(process.env, configDir);
 	if (statfsFreeBytes(configDir) < MIN_FREE_DISK_BYTES) return 0;
 	let remaining = config.dependencySpareBudgetBytes;
-	for (const entry of dependencyCacheEntries(configDir)) {
-		if (entry.key) remaining -= spareAllocatedBytes(entry.path) ?? Infinity;
-	}
-	if (remaining <= 0) return 0;
+	// Oldest first.
+	const spares = dependencyCacheEntries(configDir).flatMap((entry) => {
+		if (!entry.key) return [];
+		const bytes = spareAllocatedBytes(entry.path) ?? Infinity;
+		remaining -= bytes;
+		return [{ ...entry, bytes }];
+	});
+	// A spare without a size makes the free space unknown until the sweep.
+	if (remaining === -Infinity) return 0;
 	let recycled = 0;
 	for (const root of installRoots(repo)) {
 		if (
@@ -291,7 +300,19 @@ function recycleFolders(repo: string, configDir: string): number {
 					total + diskUsage(join(dir, rel), blocks, undefined, true).bytes,
 				0,
 			);
-		if (bytes > remaining) continue;
+		// Spares of another lockfile make room: once a lockfile changes, few or
+		// no new checkouts can use its old spares, and they used to fill the
+		// budget until every finished checkout was deleted file by file.
+		const others = spares.filter(
+			({ key, path }) => key !== root.key && existsSync(path),
+		);
+		const room = others.reduce((sum, { bytes }) => sum + bytes, remaining);
+		if (bytes > room) continue;
+		for (const other of others) {
+			if (bytes <= remaining) break;
+			retireCacheEntry(configDir, other.path);
+			remaining += other.bytes;
+		}
 		const spare = join(seeds, `${root.key}.spare-${randomUUID()}`);
 		// Built under a name restorers ignore, then published with one rename.
 		const staging = `${spare}.staging-${process.pid}`;

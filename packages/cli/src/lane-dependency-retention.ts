@@ -18,7 +18,9 @@ export const SPARE_NAME = /^([a-f0-9]{32})\.spare-[a-f0-9-]{36}$/;
 const TRASH_NAME = /^\.gc-[a-f0-9-]{36}$/;
 const TEMP_SPARE_NAME =
 	/^[a-f0-9]{32}\.spare-[a-f0-9-]{36}\.(?:claimed|staging)-(\d+)$/;
-export const SPARES_PER_SEED = 2;
+/** Many runs end within minutes of each other; a spare they cannot leave is
+ * deleted file by file. The space budget is the real limit. */
+export const SPARES_PER_SEED = 8;
 const SIZE_FILE = ".tedix-spare-allocated-bytes";
 
 export function dependencySeedsDir(configDir: string): string {
@@ -34,6 +36,29 @@ export function tryDependencyCacheLock(configDir: string) {
 		throw error;
 	}
 	lock.release();
+}
+
+/**
+ * Waits up to `waitMs` for the cache lock. It blocks its thread, so only a
+ * separate job process may call it, never the dispatcher.
+ */
+export function waitForDependencyCacheLock(configDir: string, waitMs: number) {
+	const until = Date.now() + waitMs;
+	for (;;) {
+		const lock = tryDependencyCacheLock(configDir);
+		if (lock || Date.now() >= until) return lock;
+		Bun.sleepSync(200);
+	}
+}
+
+/**
+ * Takes a cache entry out of use with one rename. Call it with the cache lock
+ * held; the sweep deletes the files later.
+ */
+export function retireCacheEntry(configDir: string, path: string): string {
+	const trash = join(dependencySeedsDir(configDir), `.gc-${randomUUID()}`);
+	renameSync(path, trash);
+	return trash;
 }
 
 export function spareAllocatedBytes(path: string): number | undefined {
@@ -121,22 +146,29 @@ export async function pruneDependencyCache({
 	const remove = async (entry: (typeof entries)[number]) => {
 		if (!takeItem()) return false;
 		if (apply) {
-			const lock = tryDependencyCacheLock(configDir);
-			if (!lock) return false;
+			// Deleting takes minutes on a busy Mac. One sweep deletes at a time, and
+			// it holds the cache lock only for the rename, so runs that start or end
+			// meanwhile can still take and leave spares.
+			const deleting = beginFileLock(join(configDir, "dependency-trash-lock"));
 			try {
-				const stat = lstatSync(entry.path, { throwIfNoEntry: false });
-				if (!stat?.isDirectory() || stat.mtimeMs !== entry.mtime) return false;
-				if (entry.deadJob && !abandonedJob(entry.name)) return false;
-				const trash = entry.trash
-					? entry.path
-					: join(dependencySeedsDir(configDir), `.gc-${randomUUID()}`);
-				// Hold the lock through deletion so another pass cannot pick up this trash.
-				report.dependencyCacheBytes += await disk.reclaim(entry.path, () => {
-					if (!entry.trash) renameSync(entry.path, trash);
-					return rm(trash, { recursive: true, force: true });
-				});
+				if (!deleting.ready()) return false;
+				const lock = tryDependencyCacheLock(configDir);
+				if (!lock) return false;
+				let trash = entry.path;
+				try {
+					const stat = lstatSync(entry.path, { throwIfNoEntry: false });
+					if (!stat?.isDirectory() || stat.mtimeMs !== entry.mtime)
+						return false;
+					if (entry.deadJob && !abandonedJob(entry.name)) return false;
+					if (!entry.trash) trash = retireCacheEntry(configDir, entry.path);
+				} finally {
+					lock.release();
+				}
+				report.dependencyCacheBytes += await disk.reclaim(trash, () =>
+					rm(trash, { recursive: true, force: true }),
+				);
 			} finally {
-				lock.release();
+				deleting.release();
 			}
 		} else {
 			report.dependencyCacheBytes += await disk.measure(entry.path);

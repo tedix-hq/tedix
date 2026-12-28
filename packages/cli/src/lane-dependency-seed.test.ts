@@ -11,6 +11,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "bun:test";
+import {
+	dependencySeedsDir,
+	recordSpareSize,
+	tryDependencyCacheLock,
+} from "./lane-dependency-retention";
 import { runRetention } from "./lane-retention";
 import {
 	recycleDependencyFolders,
@@ -64,6 +69,36 @@ test.skipIf(process.platform !== "darwin")(
 		expect(statSync(join(next, "node_modules/dep/index.js")).ino).toBe(inode);
 		expect(existsSync(join(next, "packages/a/node_modules"))).toBe(true);
 	},
+);
+
+test.skipIf(process.platform !== "darwin")(
+	"spares of an older lockfile make room, and a busy lock only delays the move",
+	async () => {
+		const config = join(root, "config-full");
+		const first = checkout("full-first", true);
+		saveDependencySeeds(first, config);
+		const outdated = join(
+			dependencySeedsDir(config),
+			`${"a".repeat(32)}.spare-${"0".repeat(36)}`,
+		);
+		mkdirSync(outdated);
+		recordSpareSize(outdated, 1024 ** 3);
+		writeFileSync(
+			join(config, "retention.json"),
+			JSON.stringify({ dependencySpareBudgetGiB: 1 }),
+		);
+
+		const lock = tryDependencyCacheLock(config)!;
+		const recycling = runDependencySeedJob("recycle", first, config);
+		await Bun.sleep(1_500);
+		expect(existsSync(join(first, "node_modules"))).toBe(true);
+		lock.release();
+
+		expect(await recycling).toBe(1);
+		expect(existsSync(join(first, "node_modules"))).toBe(false);
+		expect(existsSync(outdated)).toBe(false);
+	},
+	30_000,
 );
 
 test.skipIf(process.platform !== "darwin")(
