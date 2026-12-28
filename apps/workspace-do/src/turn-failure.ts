@@ -2,6 +2,7 @@ import {
 	readRuntimeInferenceDenial,
 	runtimeInferenceDenialMessage,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { WHICH_PROJECT } from "./call-failure";
 import { STEP_LIMIT_NOTICE } from "./turn-result";
 import type { TurnErrorKind } from "./wire-events";
 
@@ -182,6 +183,11 @@ const STEP_DETAIL_CHARS = 4_000;
  * from the call itself.
  */
 export function stepFailure(error: string): { error: string; detail: string } {
+	// The refusal lists projects for the model. The person only needs the question.
+	if (error.includes(WHICH_PROJECT)) {
+		const question = `${WHICH_PROJECT} Answer in the chat to continue.`;
+		return { error: question, detail: question };
+	}
 	const plain = /approval required|approval_pending|waits for the person/i.test(
 		error,
 	)

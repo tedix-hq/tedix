@@ -152,6 +152,15 @@ test("a failed step sends a database error only as its detail", () => {
 	expect(step.error).not.toMatch(/query|select|organization_id|os_gadgets/i);
 });
 
+test("a missing project reads as a question, without the project list", () => {
+	const step = stepFailure(
+		"Which project is this for? Ask the person and pass its projectId. Candidates: APP Example database (11111111-1111-4111-8111-111111111111)",
+	);
+	expect(step.error).toMatch(/^Which project is this for\?/);
+	expect(JSON.stringify(step)).not.toMatch(/Candidates|Example database/);
+	expect(stepFailure("Failed query: select 1").error).not.toContain("project");
+});
+
 test("a step awaiting approval stays identifiable", () => {
 	const { error } = stepFailure("Approval required: deleting a file");
 	expect(error).toMatch(/approval/i);

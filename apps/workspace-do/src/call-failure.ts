@@ -9,6 +9,9 @@ import { halfCharacterPath } from "@tedix/api-contract/utils/half-character-path
 /** A rejection before the operation could change anything. */
 export class CallNotApplied extends Error {}
 
+/** Starts the refusal of a call that must name a project. */
+export const WHICH_PROJECT = "Which project is this for?";
+
 /** Check a call's arguments before it does anything. */
 export function parseInput<T>(
 	schema: { parse(input: unknown): T },

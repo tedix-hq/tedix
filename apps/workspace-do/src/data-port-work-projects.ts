@@ -1,4 +1,4 @@
-import { CallNotApplied } from "./call-failure";
+import { CallNotApplied, WHICH_PROJECT } from "./call-failure";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
 import {
 	getProjectByIdForOrganization,
@@ -12,8 +12,6 @@ import type { TenantDataPortDeps } from "./data-port-tenant";
 
 export const OPERATOR_REFUSAL =
 	"Accepting a task in that project needs an organization owner or admin, or a member the project names as an operator";
-
-export const WHICH_PROJECT = "Which project is this for?";
 
 /** The refusal when a project must be named: up to 10 candidates. */
 export function whichProject(candidates: Project[]) {

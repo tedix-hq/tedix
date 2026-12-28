@@ -1,4 +1,4 @@
-import { CallNotApplied, parseInput } from "./call-failure";
+import { CallNotApplied, parseInput, WHICH_PROJECT } from "./call-failure";
 import { z } from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
@@ -61,7 +61,6 @@ import {
 	ledProjects,
 	operatesIn,
 	OPERATOR_REFUSAL,
-	WHICH_PROJECT,
 	workProject,
 	workReadScope,
 } from "./data-port-work-projects";
