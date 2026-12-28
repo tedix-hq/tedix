@@ -1688,6 +1688,9 @@ When a T3 run starts, a `session-prepared` entry says how long its session took
 to register and how much longer the dependency install ran. The runner asks
 for an Attempt only after both are done.
 
+On a Mac, `tedix supervise` starts each runner at normal priority, and the
+runner starts its agents, checks and installs at a lower one.
+
 If Tedix refuses to admit a Work Item, the runner waits longer before each new
 try: 10 minutes, then 20, then 40, then an hour at most. If preparing the run
 fails the same way again, the wait starts at one minute and doubles up to an
