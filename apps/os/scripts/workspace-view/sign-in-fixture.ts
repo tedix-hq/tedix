@@ -23,6 +23,7 @@ import {
 import { checkSignedInApps } from "./apps-page";
 import { askWorkspace } from "./ask-workspace";
 import { readGateway } from "./gateway";
+import { joinKeptBrowser } from "./kept-browser";
 import { checkMachineAnswers } from "./machine-answers";
 import { checkSignedInLink } from "./open-link";
 import { checkPaymentBudget } from "./payment-budget";
@@ -135,6 +136,8 @@ export async function testSignIn(
 	 * and the email link finishes it in a tab of its own, so the page handed to
 	 * `useSession` still shows "You're authenticated, you can close this window
 	 * now". Each check below opens its own page, because some time a first load.
+	 * Looks at the test organization share one browser per run and account, so
+	 * only the first one signs in. Other organizations always sign in anew.
 	 */
 	const check = async <T>(
 		path: string,
@@ -143,8 +146,12 @@ export async function testSignIn(
 		prepare?: (context: BrowserContext) => Promise<void>,
 	): Promise<T> => {
 		let signedIn = false;
-		const attempt = () =>
-			withTestEmailSession(
+		const attempt = async () => {
+			const kept =
+				new URL(osUrl).origin === new URL(testOsUrl).origin && !prepare
+					? await joinKeptBrowser(run.id, account)
+					: undefined;
+			return withTestEmailSession(
 				inbox,
 				login,
 				async (page) => {
@@ -160,7 +167,9 @@ export async function testSignIn(
 				// back, so the session ends up on that host.
 				new URL(path, osUrl),
 				prepare,
-			);
+				kept?.browser,
+			).finally(kept?.leave);
+		};
 		// Runs share two accounts. When two sign in at the same moment, each can
 		// see the other's email and stop; wait a different time and ask again.
 		const retry = async (error: unknown) => {

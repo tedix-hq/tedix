@@ -214,7 +214,7 @@ export async function readBrowserSession(page: Page, origin: string) {
  * restarts at the Welcome Screen, even for a verified address. Present the
  * same browser under its ordinary Chrome name.
  */
-async function newOrdinaryContext(browser: Browser) {
+export async function newOrdinaryContext(browser: Browser) {
 	const probe = await browser.newPage();
 	const userAgent = (await probe.evaluate(() => navigator.userAgent)).replace(
 		"HeadlessChrome/",
@@ -331,7 +331,9 @@ async function shownSignInStep(tab: Page) {
  * Signs a clean browser in as the test account through the normal sign-in
  * form. `start` defaults to `login`; pass a signed-out page that redirects to
  * the form on `login`'s origin to come back to it after sign-in. `prepare` can
- * limit the browser before it opens any page.
+ * limit the browser before it opens any page. `kept` is a browser that this
+ * run already has open. Its first context holds the sign-in and shows no page;
+ * this check gets a clean context of its own with that sign-in, if it holds.
  */
 export async function withTestEmailSession<T>(
 	inbox: TestInbox,
@@ -339,14 +341,16 @@ export async function withTestEmailSession<T>(
 	useSession: (page: Page) => Promise<T>,
 	start: URL = login,
 	prepare?: (context: BrowserContext) => Promise<void>,
+	kept?: Browser,
 ): Promise<T> {
 	let stage = "launching the test browser";
 	// Descope's error code (e.g. E062115 for an unverified address) is safe to
 	// report and names the cause; its messages and URLs stay out of the error.
 	let descopeError = "";
 	try {
-		const browser = await chromium.launch();
+		const browser = kept ?? (await chromium.launch());
 		try {
+			const holder = kept?.contexts()[0];
 			const context = await newOrdinaryContext(browser);
 			await prepare?.(context);
 			context.on("response", (response) => {
@@ -362,6 +366,35 @@ export async function withTestEmailSession<T>(
 			});
 			const page = await context.newPage();
 			page.setDefaultTimeout(timeout);
+			const keepSignIn = async () => {
+				const cookies = await context.cookies();
+				await holder?.clearCookies();
+				await holder?.addCookies(cookies);
+			};
+			const runCheck = async () => {
+				stage = "running the signed-in browser check";
+				await keepSignIn();
+				try {
+					return await useSession(page);
+				} finally {
+					// A read still in flight when the browser closes would
+					// otherwise print its request, session cookie included.
+					await page.unrouteAll({ behavior: "ignoreErrors" });
+					// The site may have renewed the sign-in during the check.
+					await keepSignIn().catch(() => {});
+				}
+			};
+			if (holder) {
+				stage = "using this run's earlier sign-in";
+				await context.addCookies(await holder.cookies());
+				const session = await readBrowserSession(page, start.origin);
+				if (
+					session.authenticated === true &&
+					session.user?.email?.toLowerCase() === inbox.email
+				)
+					return await runCheck();
+				await context.clearCookies();
+			}
 			stage = "checking that the browser is signed out";
 			if (
 				(await readBrowserSession(page, login.origin)).authenticated !== false
@@ -414,20 +447,14 @@ export async function withTestEmailSession<T>(
 					if (session.user?.email?.toLowerCase() !== inbox.email) {
 						throw new Error("The signed-in identity did not match.");
 					}
-					stage = "running the signed-in browser check";
-					try {
-						return await useSession(page);
-					} finally {
-						// A read still in flight when the browser closes would
-						// otherwise print its request, session cookie included.
-						await page.unrouteAll({ behavior: "ignoreErrors" });
-					}
+					return await runCheck();
 				}
 				if (shown.refused) throw new Error("Tedix refused the sign-in.");
 				await delay(500);
 			}
 			throw new Error("The session never became authenticated.");
 		} finally {
+			// For a kept browser this closes only what this check opened.
 			await browser.close();
 		}
 	} catch {

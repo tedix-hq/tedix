@@ -135,6 +135,12 @@ link and checks that the session belongs to the test account. Runs share the
 two accounts, so if two sign in at the same moment, the command waits a few
 seconds and tries again, up to three times.
 
+Your run signs each account in once. The first look at the test organization
+leaves a browser open, and your later looks on the same Work join it, each with
+a clean window. The sign-in stays in that browser: it is not saved to disk and
+no other run uses it. The browser closes after five minutes without a look, or
+when your agent ends. Looks at another organization sign in each time.
+
 To sign Tedix Desktop in on a test Mac, choose **Sign in to Tedix Cloud** in the
 app. It opens a page in Safari that moves on at once, so read the first address
 from the test Mac's Safari history:
