@@ -608,6 +608,14 @@ These limits are the same for every run, including independent Checks:
   Work store check (test), and no other organization. This also holds on a Mac
   that is kept for tests. Grant only the access your Work needs. A
   `Test workspace:` link does not allow it in another organization.
+- **Signing the desktop app in is allowed.** The Tedix app signs its window in
+  through a browser page, **Sign in to the Tedix app**, with one **Continue**
+  button. Pressing it is part of the test account's own sign-in and gives no
+  one else access. It is allowed for the two test accounts, through
+  `testSignIn`.
+- **Do not sign a test account out.** Runs share the two accounts, so
+  **Sign out** can end a sign-in another run is using. Close your browser or
+  remove your test computer instead.
 - **No other consent step.** The permission page of any other provider, such as
   Google, GitHub or ChatGPT, extra sign-in confirmation (MFA) and `tedix login`
   stay with a person.
