@@ -5,9 +5,11 @@ import {
 	kernelConversationGrants,
 } from "@tedix/db/schema-pg/tables/kernel";
 import "./__tests__/kernel-runtime-work-mocks";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createError, ErrorCodes } from "../orpc";
-import * as homeConversationAccess from "./kernel/kernel-event-rows";
+import { ErrorCodes } from "../orpc";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	ORG_ID,
@@ -112,42 +114,118 @@ describe("kernel runtime router: conversations", () => {
 		).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
 	});
 
-	it("returns the remaining message matches when a conversation disappears during search", async () => {
-		const db = await createKernelRuntimeDb();
-		const missing = conversationRow("home:missing");
-		const visible = conversationRow("home:visible", {
-			workspaceId: "workspace-1",
+	it("checks a page of workspace chats in the same number of statements however many there are", async () => {
+		const statements: string[] = [];
+		const { db, seed } = await createApiPostgresFixture({
+			onQuery: (query) => statements.push(query),
 		});
-		await db.seed(kernelConversations, [missing, visible]);
-		for (const { conversationId } of [missing, visible]) {
-			await db.seed(kernelRuntimeEvents, [
-				normalizeKernelRuntimeEventInsert({
-					id: `${conversationId}:message`,
-					organizationId: ORG_ID,
-					conversationId,
-					kind: "message.received",
-					delta: "The lighthouse is open.",
-				}),
-			]);
-		}
-		const access = vi
-			.spyOn(homeConversationAccess, "ensureHomeConversationAccess")
-			.mockImplementation(async (_context, { conversationId }) => {
-				if (conversationId === missing.conversationId) {
-					throw createError(ErrorCodes.NOT_FOUND, "Conversation not found");
-				}
-				return visible;
-			});
-		try {
-			const client = createKernelRuntimeClient(createContext(db));
-			const page = await client.listConversations({ search: "lighthouse" });
+		await seed(
+			organizations,
+			[ORG_ID, "other-org"].map((id) => ({ id, name: id, slug: id })),
+		);
+		const workspace = (
+			id: string,
+			fields: Partial<typeof osWorkspaces.$inferInsert> = {},
+		) => ({
+			id,
+			organizationId: ORG_ID,
+			name: id,
+			visibility: "private" as const,
+			ownerUserId: "operator-1",
+			createdByKind: "user" as const,
+			createdById: "operator-1",
+			...fields,
+		});
+		const open = Array.from({ length: 12 }, (_, index) => `open-${index}`);
+		await seed(osWorkspaces, [
+			...open.map((id) => workspace(id)),
+			workspace("private-to-another", { ownerUserId: "someone-else" }),
+			workspace("archived", { status: "archived" }),
+			workspace("foreign", { organizationId: "other-org" }),
+		]);
+		const chat = (
+			id: string,
+			workspaceId: string | null,
+			fields: Partial<ConversationInsert> = {},
+		) => conversationRow(`home:${id}`, { workspaceId, ...fields });
+		const chats = [
+			...open.map((id) => chat(id, id)),
+			chat("granted", "open-0"),
+			chat("granted-to-another", "open-0"),
+			chat("deleted", "open-0", { deletedAt: "2026-05-01T00:00:00.000Z" }),
+			chat("private-to-another", "private-to-another"),
+			chat("archived-workspace", "archived"),
+			chat("missing-workspace", "missing"),
+			chat("foreign-workspace", "foreign"),
+			chat("other-organization", "open-0", { organizationId: "other-org" }),
+			chat("no-workspace", null),
+			chat("no-workspace-granted-to-another", null),
+		];
+		await seed(kernelConversations, chats);
+		await seed(kernelConversationGrants, [
+			grantRow({
+				access: "read",
+				conversationId: "home:granted",
+				userId: "operator-1",
+			}),
+			...[
+				"home:granted-to-another",
+				"home:no-workspace-granted-to-another",
+			].map((conversationId) =>
+				grantRow({ access: "owner", conversationId, userId: "someone-else" }),
+			),
+		]);
+		await seed(
+			kernelRuntimeEvents,
+			chats.map(({ conversationId, organizationId }) => ({
+				...completedMessage(conversationId, "The lighthouse is open."),
+				organizationId,
+			})),
+		);
+		const context = createContext(db, { userSub: "operator-1" });
+		const person = createKernelRuntimeClient({
+			...context,
+			apiKey: undefined,
+			authType: "user",
+			userRole: "owner",
+		});
+		const read = async (
+			client: typeof person,
+			input: Parameters<typeof person.listConversations>[0],
+		) => {
+			const before = statements.length;
+			const { conversations } = await client.listConversations(input);
+			return {
+				ids: conversations.map(({ id }) => id).sort(),
+				statements: statements.length - before,
+			};
+		};
+		const allowed = [
+			...open.map((id) => `home:${id}`),
+			"home:granted",
+			"home:no-workspace",
+		].sort();
 
-			expect(page.conversations).toMatchObject([
-				{ id: visible.conversationId, match: "The lighthouse is open." },
-			]);
-		} finally {
-			access.mockRestore();
-		}
+		const search = await read(person, { search: "lighthouse" });
+		expect(search.ids).toEqual(allowed);
+		const page = await read(person, {});
+		// Outside a search, a chat without a workspace is listed whatever its grants.
+		expect(page.ids).toEqual(
+			[...allowed, "home:no-workspace-granted-to-another"].sort(),
+		);
+		// An API key is no workspace participant.
+		expect(
+			(await read(createKernelRuntimeClient(context), { search: "lighthouse" }))
+				.ids,
+		).toEqual(["home:no-workspace"]);
+
+		const one = { workspaceId: "open-1" };
+		const single = await read(person, one);
+		expect(single.ids).toEqual(["home:open-1"]);
+		expect(page.statements).toBe(single.statements);
+		expect(search.statements).toBe(
+			(await read(person, { ...one, search: "lighthouse" })).statements,
+		);
 	});
 
 	it("paginates index-only conversations without skipping a timestamp tie", async () => {

@@ -25,6 +25,7 @@ import {
 	isHomeMessageEvent,
 	kernelConversationMatchesInput,
 } from "./kernel-conversation-filters";
+import { readableConversationIds } from "./readable-conversations";
 
 export async function readKernelRunRecordsForConversation(
 	context: BaseContext,
@@ -117,47 +118,26 @@ export async function listKernelConversationsFromIndex(
 				includeArchived: input.list.includeArchived,
 				excludeAutomated: input.list.excludeAutomated,
 			});
-	const authorizedWorkspaceConversations = new Set<string>();
-	for (const row of rows) {
-		if (
-			!row.workspaceId ||
-			row.deletedAt ||
-			isEphemeralHomeConversation(row.conversationId)
-		)
-			continue;
-		if (!input.list.conversationId) {
-			try {
-				const current = await ensureHomeConversationAccess(context, {
-					organizationId: input.organizationId,
-					conversationId: row.conversationId,
-					required: "read",
-				});
-				if (current?.workspaceId !== row.workspaceId || current.deletedAt)
-					continue;
-			} catch (error) {
-				if (
-					error instanceof Error &&
-					"code" in error &&
-					(error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
-				)
-					continue;
-				throw error;
-			}
-		}
-		authorizedWorkspaceConversations.add(row.conversationId);
-	}
+	// Without a search, chats outside a workspace are listed without this check.
+	const checked = rows.filter(
+		(row) =>
+			!row.deletedAt &&
+			!isEphemeralHomeConversation(row.conversationId) &&
+			(row.workspaceId || input.list.search),
+	);
+	// An exact read was already checked above.
+	const readable = input.list.conversationId
+		? new Set(checked.map((row) => row.conversationId))
+		: await readableConversationIds(context, {
+				organizationId: input.organizationId,
+				rows: checked,
+			});
 	const matches = new Map<string, string>();
 	if (input.list.search) {
 		for (let start = 0; start < rows.length; start += 50) {
 			const conversationIds = rows
 				.slice(start, start + 50)
-				.filter(
-					(row) =>
-						!row.deletedAt &&
-						!isEphemeralHomeConversation(row.conversationId) &&
-						(!row.workspaceId ||
-							authorizedWorkspaceConversations.has(row.conversationId)),
-				)
+				.filter((row) => readable.has(row.conversationId))
 				.map((row) => row.conversationId);
 			if (!conversationIds.length) continue;
 			const events = await listKernelRuntimeEvents(context.db, {
@@ -186,26 +166,6 @@ export async function listKernelConversationsFromIndex(
 					).length
 				)
 					continue;
-				if (
-					id !== selected?.conversationId &&
-					!authorizedWorkspaceConversations.has(id)
-				) {
-					try {
-						await ensureHomeConversationAccess(context, {
-							organizationId: input.organizationId,
-							conversationId: id,
-							required: "read",
-						});
-					} catch (error) {
-						if (
-							error instanceof Error &&
-							"code" in error &&
-							(error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
-						)
-							continue;
-						throw error;
-					}
-				}
 				matches.set(id, sentence);
 			}
 		}
@@ -215,11 +175,7 @@ export async function listKernelConversationsFromIndex(
 	let stoppedEarly = false;
 	for (const row of rows) {
 		lastConsumed = row;
-		if (
-			row.workspaceId &&
-			!authorizedWorkspaceConversations.has(row.conversationId)
-		)
-			continue;
+		if (row.workspaceId && !readable.has(row.conversationId)) continue;
 		if (row.deletedAt || (row.archivedAt && !input.list.includeArchived))
 			continue;
 		if (input.list.excludeAutomated && row.origin === "agent") continue;
