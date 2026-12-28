@@ -70,7 +70,10 @@ async function unreadConcerns(
 ): Promise<boolean> {
 	const { userId } = context;
 	if (!userId) return false;
-	if (signals.userIds.includes(userId)) return true;
+	// Chat stores name a person by their sign-in subject, not their user id.
+	const subject = context.user?.sub;
+	if (signals.userIds.some((id) => id === userId || id === subject))
+		return true;
 	if (!signals.workspaceIds.length) return false;
 	return membership
 		? hasWorkspaceReadMarker(

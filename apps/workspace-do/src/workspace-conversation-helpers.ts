@@ -38,7 +38,7 @@ export interface WorkspaceConversationHelperHost {
 	titleModelFor(plan: TurnPlan): Promise<ModelPort | null>;
 	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
 	markPersonChats(userIds: readonly string[]): void;
-	flushPersonChatsSoon(): void;
+	flushPersonChatsSoon(notify?: readonly string[]): void;
 }
 
 export function createWorkspaceConversationHelpers(

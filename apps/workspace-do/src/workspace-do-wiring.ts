@@ -255,7 +255,7 @@ export function wireWorkspaceDo(
 		titleModelFor: (plan) => host.titleModelFor(plan),
 		onlyOpenableBy,
 		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
-		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
+		flushPersonChatsSoon: (notify) => personChats.flushPersonChatsSoon(notify),
 		afterPushes,
 	});
 	const workspace = {

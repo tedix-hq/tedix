@@ -433,7 +433,7 @@ describe("dispatcher health router", () => {
 			env,
 			db: requestDb,
 			user: signedIn,
-			userId: "user-1",
+			userId: "tedix-user-1",
 			organizationMembership: {
 				organizationId: "org-1",
 				subject: "user-1",
@@ -482,14 +482,13 @@ describe("dispatcher health router", () => {
 			const othersReading = primary.next();
 			await vi.advanceTimersByTimeAsync(1_000);
 			expect((await othersReading).value).toBe("runs");
-			announceCoreChanges(
-				env,
-				[{ unreadOrgId: "org-1", userId: "user-1" }],
-				() => {},
-			);
-			const ownReading = primary.next();
-			await vi.advanceTimersByTimeAsync(1_000);
-			expect((await ownReading).value).toBe("unread");
+			// By user id, or by sign-in subject as a chat store names them.
+			for (const userId of ["tedix-user-1", "user-1"]) {
+				announceCoreChanges(env, [{ unreadOrgId: "org-1", userId }], () => {});
+				const ownReading = primary.next();
+				await vi.advanceTimersByTimeAsync(1_000);
+				expect((await ownReading).value).toBe("unread");
+			}
 			await vi.advanceTimersByTimeAsync(25_000);
 			expect(await otherNext).toBe("heartbeat");
 			// A member deactivated while the stream is open gets no further notice.

@@ -1,3 +1,4 @@
+import { announceUnreadChange } from "@tedix/db/core-store/work-change";
 import type { WorkspaceRpc } from "./workspace-rpc";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import {
@@ -171,11 +172,23 @@ export function createWorkspacePersonChats(host: Host) {
 			: undefined;
 	}
 
-	/** Sends queued chat lists now, in line with the activity flushes. */
-	function flushPersonChatsSoon() {
+	/**
+	 * Sends queued chat lists now, in line with the activity flushes. The open
+	 * screens of `notify` then read their lists again: the rows from workspaces
+	 * they are not in have no other way to hear of a change.
+	 */
+	function flushPersonChatsSoon(notify: readonly string[] = []) {
 		trackWorkspaceWaitUntil(
 			host.ctx,
-			host.serializeActivity(() => flushPersonChats()).catch(() => {}),
+			host
+				.serializeActivity(() => flushPersonChats())
+				.catch(() => {})
+				.then(() => {
+					const identity = notify.length ? storeIdentity() : undefined;
+					if (!identity) return;
+					for (const userId of notify)
+						announceUnreadChange(identity.organizationId, { userId });
+				}),
 		);
 	}
 

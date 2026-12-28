@@ -223,7 +223,7 @@ export function createWorkspaceConversations(host: Host) {
 	function announceChatStates(userIds: readonly string[]) {
 		if (!userIds.length) return;
 		host.markPersonChats(userIds);
-		host.flushPersonChatsSoon();
+		host.flushPersonChatsSoon(userIds);
 		host.afterPushes(async () => {
 			const frames = new Map<string, string>();
 			for (const ws of host.ctx.getWebSockets()) {
