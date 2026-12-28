@@ -11,6 +11,7 @@ import {
 	pickElement,
 } from "@tedix/api-contract/utils/browser-ask";
 import { maskedPicture } from "./browser-native";
+import { SETTLE_MS } from "./browser-recording";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 import { pageCaughtUp, scrollInputs } from "./page-drawn";
 
@@ -133,8 +134,9 @@ export function askFromPage(
 			void take(async () => {
 				await clearOutline();
 				return pickElement(send, at, async (look, area) => {
-					// Until the outline is off the screen.
-					await new Promise((resolve) => setTimeout(resolve, 100));
+					// Until the outline is off the screen, and the picture cannot show
+					// the page as it was before the look.
+					await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 					const inputs = scrollInputs(page);
 					const picture = await page.capturePage(undefined, {
 						stayHidden: true,

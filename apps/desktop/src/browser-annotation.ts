@@ -1,5 +1,7 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { lookForAsk } from "@tedix/api-contract/utils/browser-ask";
 import { maskedPicture } from "./browser-native";
+import { SETTLE_MS } from "./browser-recording";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 import { pageCaughtUp, scrollInputs } from "./page-drawn";
 
@@ -20,6 +22,8 @@ export async function captureAnnotation(page: Electron.WebContents) {
 		const inputs = scrollInputs(page);
 		const before = await look();
 		if (!before?.width || !before.height) return;
+		// A picture can still show the page as it was just before the look.
+		await delay(SETTLE_MS);
 		const picture = await page.capturePage(undefined, { stayHidden: true });
 		if (!(await pageCaughtUp(page))) return;
 		const after = await look();

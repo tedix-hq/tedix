@@ -32,6 +32,9 @@ async function test() {
 	const downloads = join(homedir(), "Downloads");
 	mkdirSync(downloads);
 	app.setPath("downloads", downloads);
+	// Recordings in the making are this run's own: other runs share the Mac's.
+	mkdirSync(join(homedir(), "tmp"));
+	app.setPath("temp", join(homedir(), "tmp"));
 	const parent = new BrowserWindow({ width: 800, height: 600, show: false });
 	parent.showInactive();
 	app.on("session-created", (session) => {
@@ -75,8 +78,8 @@ async function test() {
 			commandSession: chat,
 		});
 	};
-	async function waitFor(check: () => unknown) {
-		for (let i = 0; i < 300; i++) {
+	async function waitFor(check: () => unknown, tries = 300) {
+		for (let i = 0; i < tries; i++) {
 			if (await check()) return;
 			await delay(20);
 		}
@@ -99,6 +102,9 @@ async function test() {
 			`document.documentElement.getAttribute("${name}")`,
 		);
 	const videos = () => readdirSync(downloads);
+	// At least 20 s: the app itself gives a recording 15 s to start, and then
+	// reports it as failed, so this waits out no fault.
+	const VIDEO_TRIES = 1000;
 	const kept = () =>
 		readdirSync(app.getPath("temp")).filter(
 			(name) =>
@@ -109,7 +115,10 @@ async function test() {
 	async function recording(start: () => Promise<unknown>) {
 		const before = kept();
 		await start();
-		await waitFor(() => kept().some((name) => !before.includes(name)));
+		await waitFor(
+			() => kept().some((name) => !before.includes(name)),
+			VIDEO_TRIES,
+		);
 	}
 
 	const player = new BrowserWindow({
@@ -320,7 +329,7 @@ async function test() {
 		await act("record_video");
 		await delay(500);
 		await act("close");
-		await waitFor(() => videos().length === 3);
+		await waitFor(() => videos().length === 3, VIDEO_TRIES);
 	}
 
 	/** A tab the person opened: their own recordings, and a tedi's. */
@@ -367,7 +376,7 @@ async function test() {
 		const marked = async () =>
 			JSON.parse(await tabBar("data-tedix-person-browser")).tabs[0]?.recording;
 		const added = async (before: string[]) => {
-			await waitFor(() => videos().length > before.length);
+			await waitFor(() => videos().length > before.length, VIDEO_TRIES);
 			return join(
 				downloads,
 				videos().find((name) => !before.includes(name))!,

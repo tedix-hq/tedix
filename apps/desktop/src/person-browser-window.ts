@@ -224,6 +224,12 @@ export function openPersonBrowser(
 			showStatus(`Saved in Downloads: ${saved.path.split("/").at(-1)}`);
 		else if (saved === null) showStatus("No recording was saved.");
 	});
+	async function toggleRecording() {
+		if (recorder.current) return void recorder.stop();
+		const why = await recorder.start();
+		if (typeof why === "string" && !surface.closed)
+			showStatus(`This page could not be recorded: ${why}`);
+	}
 	const downloads = tabDownloads(page, {
 		update(code) {
 			if (!surface.closed) updateChrome(code);
@@ -974,7 +980,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			{
 				label: recorder.current ? "Stop recording" : "Record this tab",
 				enabled: loaded,
-				click: () => void (recorder.stop() ?? recorder.start()),
+				click: () => void toggleRecording(),
 			},
 			{
 				label: "Open in system browser",
@@ -1147,7 +1153,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				void screenshot();
 				break;
 			case "/record-screenshot":
-				if (canCapture()) void (recorder.stop() ?? recorder.start());
+				if (canCapture()) void toggleRecording();
 				break;
 			case "/annotate":
 				void annotate();
