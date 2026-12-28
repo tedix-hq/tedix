@@ -536,7 +536,9 @@ export function createWorkspaceApprovals(host: Host) {
 					"Only the person this Work request is waiting for can decide its answer.",
 			};
 		if (
-			(approval.binding === "person" || approval.binding === "settings") &&
+			(approval.binding === "person" ||
+				approval.binding === "settings" ||
+				approval.binding === "team") &&
 			host.turn(approval.turn_id)?.actor_id !== input.by
 		)
 			return {

@@ -44,6 +44,8 @@ import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
 import type { SettingsService } from "../src/person-settings";
+import type { WorkspaceTeamInput } from "@tedix/api-contract/schemas/workspace-team";
+import type { TeamService } from "../src/team";
 import type { UsageService } from "../src/usage-limits";
 import type { WorkspaceSettingsInput } from "@tedix/api-contract/schemas/workspace-settings";
 import type {
@@ -407,6 +409,7 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	#personCalls: WorkspacePersonMemoryInput[] = [];
 	#usageCalls: WorkspaceUsageLimitsInput[] = [];
 	#settingsCalls: WorkspaceSettingsInput[] = [];
+	#teamCalls: WorkspaceTeamInput[] = [];
 
 	// The Workers fixture has no API service. Land metadata in the real workspace store.
 	protected override async workspaceFileAction(
@@ -549,6 +552,20 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 							limits: { plans: [{ name: "Example plan", usedPercent: 27.31 }] },
 						} as WorkspaceUsageLimitsResult)
 					: { status: "refused", message: "No billing access (billing:read)" };
+			},
+		};
+	}
+
+	readTeamCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#teamCalls;
+	}
+
+	protected override teamService(): TeamService {
+		return {
+			workspaceTeam: async (input) => {
+				this.#teamCalls.push(input);
+				return { status: "ok", result: { done: true } };
 			},
 		};
 	}

@@ -44,6 +44,7 @@ import {
 } from "../person-priorities";
 import { SETTINGS_UNAVAILABLE } from "../person-settings";
 import { isReadOnlyCommand } from "../read-only-commands";
+import { TEAM_UNAVAILABLE } from "../team";
 import { TEDI_UNAVAILABLE } from "../tedi";
 import { OrganizationReadSchema } from "@tedix/api-contract/schemas/workspace-organization";
 import { USAGE_UNAVAILABLE } from "../usage-limits";
@@ -598,6 +599,33 @@ export function buildSettingsBinding(deps: BindingDeps, common: BindingCommon) {
 				setRoutingProfile: change,
 				promoteAgentVersion: change,
 				requestSupport: change,
+			},
+		},
+	);
+}
+
+export function buildTeamBinding(deps: BindingDeps, common: BindingCommon) {
+	const port = () => {
+		if (!deps.team) throw new CallNotApplied(TEAM_UNAVAILABLE);
+		return deps.team;
+	};
+	return wrapBinding(
+		{
+			read: (input: unknown) => port().read(input),
+			change: (input: unknown) => port().change(input),
+			changeAccess: (input: unknown) => port().changeAccess(input),
+		},
+		{
+			...common,
+			resource: "team",
+			methods: {
+				read: { riskTier: "read", blastRadius: "none" },
+				change: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				// HUMAN_ONLY in approval-modes.ts: a person decides it in every mode.
+				changeAccess: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
 			},
 		},
 	);

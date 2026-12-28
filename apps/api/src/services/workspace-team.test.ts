@@ -1,0 +1,118 @@
+import type { WorkspaceTeamInput } from "@tedix/api-contract/schemas/workspace-team";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { expect, it } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
+import { workspaceTeam } from "./workspace-team";
+
+type Request = WorkspaceTeamInput["request"];
+
+it("acts within the sender's own role, organization and private workspace", async () => {
+	const { db, engine, url } = await migratedCoreFixture();
+	const org = "11111111-1111-4111-8111-111111111111";
+	const otherOrg = "22222222-2222-4222-8222-222222222222";
+	const member = (n: number) => `33333333-3333-4333-8333-33333333333${n}`;
+	await seedCoreOrganizations(db, org, otherOrg);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+	} as CloudflareEnv;
+	await engine.exec(`
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('${member(1)}', '${org}', 'canonical-admin', 'admin@example.test', 'admin', 'active'),
+			('${member(2)}', '${org}', 'canonical-robin', 'robin@example.test', 'member', 'active'),
+			('${member(3)}', '${org}', 'canonical-owner', 'owner@example.test', 'owner', 'active'),
+			('${member(4)}', '${org}', 'canonical-gone', 'gone@example.test', 'admin', 'deactivated'),
+			('${member(5)}', '${otherOrg}', 'canonical-other', 'other@example.test', 'member', 'active');
+		${signInIdentities({ "canonical-admin": "admin", "canonical-robin": "robin", "canonical-owner": "owner", "canonical-gone": "gone", "canonical-other": "other" })}
+		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)
+		VALUES ('ws-admin', '${org}', 'Mine', 'private', 'admin', 'user', 'admin', '2026-11-01', '2026-11-01'),
+			('ws-robin', '${org}', 'Robin', 'private', 'robin', 'user', 'robin', '2026-11-01', '2026-11-01'),
+			('ws-gone', '${org}', 'Gone', 'private', 'gone', 'user', 'gone', '2026-11-01', '2026-11-01'),
+			('ws-shared', '${org}', 'Team', 'org', 'admin', 'user', 'admin', '2026-11-01', '2026-11-01');
+	`);
+	const ask = (userId: string, workspaceId: string, request: Request) =>
+		withCoreStore(env, () =>
+			workspaceTeam(env, {
+				organizationId: org,
+				workspaceId,
+				userId,
+				turnId: "turn-1",
+				request,
+			}),
+		);
+	const setRole = (
+		memberId: string,
+		memberEmail: string,
+		role: "owner" | "admin" | "member" | "viewer",
+	): Request => ({
+		kind: "access",
+		input: { action: "changeMemberRole", memberId, memberEmail, role },
+	});
+	const roles = async () =>
+		Object.fromEntries(
+			(
+				await engine.query<{ email: string; role: string }>(
+					"SELECT email, role FROM organization_members",
+				)
+			).rows.map((row) => [row.email.split("@")[0], row.role]),
+		);
+	const before = await roles();
+	const members: Request = { kind: "read", input: { what: "members" } };
+
+	// A person finds colleagues in their own organization only.
+	const found = await ask("robin", "ws-robin", members);
+	expect(found.status).toBe("ok");
+	expect(JSON.stringify(found)).toContain("owner@example.test");
+	expect(JSON.stringify(found)).not.toContain("other@example.test");
+
+	const refusals: Array<[string, string, Request]> = [
+		// A workspace other people can open, someone else's, a deactivated sender.
+		["admin", "ws-shared", members],
+		["admin", "ws-robin", members],
+		["gone", "ws-gone", members],
+		// A member manages nobody.
+		["robin", "ws-robin", setRole(member(2), "robin@example.test", "admin")],
+		[
+			"robin",
+			"ws-robin",
+			{
+				kind: "access",
+				input: {
+					action: "inviteMember",
+					email: "new@example.test",
+					role: "member",
+				},
+			},
+		],
+		// An admin neither makes owners nor touches one.
+		["admin", "ws-admin", setRole(member(2), "robin@example.test", "owner")],
+		["admin", "ws-admin", setRole(member(3), "owner@example.test", "member")],
+		// The card named someone else, or the person is in another organization.
+		["admin", "ws-admin", setRole(member(2), "admin@example.test", "viewer")],
+		["admin", "ws-admin", setRole(member(5), "other@example.test", "viewer")],
+	];
+	for (const [userId, workspaceId, request] of refusals)
+		expect(
+			await ask(userId, workspaceId, request),
+			`${userId} ${workspaceId} ${JSON.stringify(request)}`,
+		).toMatchObject({ status: "refused" });
+	expect(await roles()).toEqual(before);
+
+	expect(
+		await ask(
+			"admin",
+			"ws-admin",
+			setRole(member(2), "robin@example.test", "viewer"),
+		),
+	).toMatchObject({ status: "ok", result: { role: "viewer" } });
+	expect(await roles()).toEqual({ ...before, robin: "viewer" });
+	const audit = await engine.query<{ actor_id: string }>(
+		"SELECT actor_id FROM audit_delivery_outbox WHERE action = 'member.role_changed'",
+	);
+	expect(audit.rows).toEqual([{ actor_id: "admin" }]);
+}, 60_000);

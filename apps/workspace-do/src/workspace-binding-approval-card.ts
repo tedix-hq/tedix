@@ -63,7 +63,7 @@ export function bindingApprovalCard(
 			: ((binding === "web" && method === "fetch"
 					? webApprovalTitle(request)
 					: null) ??
-				(binding === "tedi" && method === "call"
+				((binding === "tedi" && method === "call") || binding === "team"
 					? stepLabel(binding, method, request).label
 					: stepLabel(binding, method, undefined, appStepEffect).label)),
 		reason: error.decision.reason,

@@ -460,6 +460,7 @@ export function wireWorkspaceDo(
 			personService: () => host.personService(),
 			usageService: () => host.usageService(),
 			settingsService: () => host.settingsService(),
+			teamService: () => host.teamService(),
 			guestTurn,
 			browserViewer,
 			mayHandOff,

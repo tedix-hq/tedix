@@ -2,6 +2,7 @@ import { GUEST_SIGNED_IN_SITE_TOOL } from "@tedix/api-contract/schemas/tedi-gues
 import { isWorkspaceFileAction } from "./file-actions";
 import { tediSchedulerAction } from "./approval-modes";
 import { fileVerb } from "./step-file";
+import { teamActionLabel } from "./team";
 
 /**
  * The tool a tedi called in plain words: `mail.search_messages` → "mail search
@@ -233,6 +234,11 @@ export function stepLabel(
 			searchAudit: "Searching the audit trail",
 		},
 		usage: { limits: "Checking billing access" },
+		team: {
+			read: "Looking up people, tedis and skills",
+			change: "Changing a tedi or skill",
+			changeAccess: "Changing who has access",
+		},
 		person: {
 			memory: "Reading your personal memory",
 			savePriorities: "Saving your current priorities",
@@ -372,6 +378,7 @@ export function stepLabel(
 			].includes(method)) ||
 		(binding === "person" && method === "savePriorities") ||
 		(binding === "settings" && method !== "read") ||
+		(binding === "team" && method !== "read") ||
 		(binding === "machine" &&
 			["write_file", "edit_file"].includes(
 				(input as { tool?: string } | null | undefined)?.tool ?? "",
@@ -403,7 +410,9 @@ export function stepLabel(
 				? `Using ${tediTool}`
 				: verb
 					? `${verb} ${file}`
-					: (table[binding]?.[method] ?? "Using a workspace tool"),
+					: ((binding === "team" ? teamActionLabel(input) : undefined) ??
+						table[binding]?.[method] ??
+						"Using a workspace tool"),
 		kind: write ? "write" : "read",
 	};
 }

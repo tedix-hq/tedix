@@ -24,6 +24,7 @@ const HUMAN_ONLY = new Set([
 	"work.respondInteraction",
 	"person.savePriorities",
 	...APPROVED_SETTINGS_OPERATIONS.map((name) => `settings.${name}`),
+	"team.changeAccess",
 ]);
 
 /**

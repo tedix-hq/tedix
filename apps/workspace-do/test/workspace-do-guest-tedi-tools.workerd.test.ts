@@ -33,6 +33,7 @@ import {
 	collectFrames,
 	socketFramesUntil,
 	seedWorkspaceRows,
+	newWorkspaceScope,
 	privateTo,
 	seedCore,
 	coreSql,
@@ -1075,3 +1076,80 @@ test("resuming linked Work keeps its recipient and deduplicates delivery within 
 		message: "This task is not linked to this conversation.",
 	});
 });
+
+test("the workspace agent and a named tedi reach the team as the sender, and access changes wait for that person", async () => {
+	await fixtureSql(
+		"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+	).run();
+	const invite = {
+		action: "inviteMember",
+		email: "new@example.test",
+		role: "member",
+	};
+	const code = `export default async ({team}) => ({
+		found: await team.read({ what: "members" }).catch(e => e.message),
+		changed: await team.change({ action: "pauseSkillSchedule", skillId: "s1" }).catch(e => e.message),
+		invited: await team.changeAccess(${JSON.stringify(invite)}).catch(e => e.message),
+	})`;
+	const kinds = async (ws: Stub, own: WorkspaceScope) =>
+		(await ws.readTeamCalls(own)).map((call) => call.request.kind);
+
+	for (const tediId of [undefined, "tedi1"]) {
+		const own = await newWorkspaceScope();
+		await privateTo(own, "u1");
+		const ws = workspace(own);
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const ask = async () => {
+			const turn = await runFinishedTurn(
+				ws,
+				own,
+				"Invite new@example.test.",
+				[{ code }, { text: "Waiting for you." }],
+				tediId ? { tediId } : undefined,
+			);
+			const card = firstOfType(
+				await conversationEvents(ws, own, turn.conversationId),
+				"approval.requested",
+			);
+			expect(card).toMatchObject({
+				title: "Inviting a person to the organization",
+				input: invite,
+			});
+			return card!.approvalId;
+		};
+
+		// Even in Auto the invitation waits; only the sender's decision sends it.
+		const approvalId = await ask();
+		expect(await kinds(ws, own)).toEqual(["read", "change"]);
+		await ws.decideApproval(own, { approvalId, decision: "approve", by: "u2" });
+		expect(await kinds(ws, own)).toEqual(["read", "change"]);
+		await ws.decideApproval(own, { approvalId, decision: "approve", by: "u1" });
+		await vi.waitFor(async () =>
+			expect((await ws.readTeamCalls(own)).at(-1)).toMatchObject({
+				...own,
+				userId: "u1",
+				request: { kind: "access", input: invite },
+			}),
+		);
+		expect(await kinds(ws, own)).toEqual(["read", "change", "access"]);
+	}
+
+	// Others can open this workspace: the API is not asked at all.
+	const shared = await newWorkspaceScope();
+	const sharedStub = workspace(shared);
+	const { conversationId } = await runFinishedTurn(
+		sharedStub,
+		shared,
+		"Who is on the team?",
+		[
+			{ code: 'export default ({team}) => team.read({ what: "members" })' },
+			{ text: "Not here." },
+		],
+	);
+	expect(
+		JSON.stringify(
+			await conversationEvents(sharedStub, shared, conversationId),
+		),
+	).toContain("own private workspace");
+	expect(await sharedStub.readTeamCalls(shared)).toEqual([]);
+}, 60_000);

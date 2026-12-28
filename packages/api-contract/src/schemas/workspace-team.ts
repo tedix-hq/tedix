@@ -1,0 +1,191 @@
+import * as z from "zod";
+import { MemberRoleSchema } from "./organization";
+
+/**
+ * The Team, tedi and skill actions a workspace chat offers its sender. Each
+ * one is listed here with only the fields a chat may set: a tedi's tool
+ * policy, model, budgets, channels and secrets stay on its Settings page.
+ */
+const id = z.string().trim().min(1).max(200);
+const search = z.string().trim().min(1).max(120).optional();
+const offset = z.number().int().min(0).max(10_000).optional();
+const name = z.string().trim().min(1).max(200);
+const appRole = z.enum(["operator", "observer"]);
+const what = <T extends string>(value: T) => z.literal(value);
+
+export const WorkspaceTeamReadSchema = z.discriminatedUnion("what", [
+	z.strictObject({ what: what("members"), search, offset }),
+	z.strictObject({ what: what("tedis"), search, offset }),
+	z.strictObject({ what: what("tedi"), tediId: id }),
+	z.strictObject({ what: what("apps"), search, offset }),
+	z.strictObject({ what: what("assignments"), tediId: id }),
+	z.strictObject({
+		what: what("skills"),
+		search,
+		offset,
+		tediId: id.optional(),
+	}),
+	z.strictObject({ what: what("skill"), skillId: id }),
+	z.strictObject({ what: what("skillRun"), runId: id }),
+	z.strictObject({
+		what: what("skillSchedules"),
+		tediId: id.optional(),
+		skillId: id.optional(),
+	}),
+	z.strictObject({ what: what("goals"), tediId: id.optional(), offset }),
+	z.strictObject({ what: what("feedback"), tediId: id.optional() }),
+	z.strictObject({ what: what("tediMemory"), tediId: id }),
+	z.strictObject({ what: what("tediEmail"), tediId: id }),
+	z.strictObject({ what: what("capabilities"), offset }),
+	z.strictObject({ what: what("decisions") }),
+]);
+export type WorkspaceTeamRead = z.infer<typeof WorkspaceTeamReadSchema>;
+
+const action = what;
+const goalText = {
+	description: z.string().max(5_000).optional(),
+	successCriteria: z.string().max(5_000).optional(),
+};
+
+export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
+	z.strictObject({
+		action: action("updateTedi"),
+		tediId: id,
+		displayName: z.string().trim().min(1).max(100).optional(),
+		personality: z.string().max(5_000).optional(),
+		timezone: z.string().max(50).optional(),
+		language: z.string().max(10).optional(),
+		status: z.enum(["active", "paused"]).optional(),
+	}),
+	z.strictObject({
+		action: action("editTediMemory"),
+		tediId: id,
+		section: z.enum(["people", "project", "lessons", "open_threads"]),
+		mode: z.enum(["replace", "append"]),
+		text: z.string().max(5_000),
+	}),
+	z.strictObject({
+		action: action("proposeSkill"),
+		title: z.string().trim().min(1).max(200),
+		description: z.string().trim().min(1).max(1_000),
+		content: z.string().trim().min(1).max(50_000),
+		tediId: id.optional(),
+	}),
+	z.strictObject({ action: action("archiveSkill"), skillId: id }),
+	z.strictObject({ action: action("restoreSkill"), skillId: id }),
+	z.strictObject({
+		action: action("moveSkill"),
+		skillId: id,
+		folderPath: z.string().max(255).nullable(),
+	}),
+	z.strictObject({ action: action("pauseSkillSchedule"), skillId: id }),
+	z.strictObject({ action: action("resumeSkillSchedule"), skillId: id }),
+	z.strictObject({
+		action: action("runSkill"),
+		skillId: id,
+		tediId: id,
+		params: z.record(z.string(), z.json()).optional(),
+	}),
+	z.strictObject({
+		action: action("createGoal"),
+		title: z.string().trim().min(1).max(500),
+		tediId: id.optional(),
+		...goalText,
+	}),
+	z.strictObject({
+		action: action("updateGoal"),
+		goalId: id,
+		title: z.string().trim().min(1).max(500).optional(),
+		status: z.enum(["active", "paused", "completed", "failed"]).optional(),
+		...goalText,
+	}),
+	z.strictObject({
+		action: action("giveFeedback"),
+		verdict: z.enum(["accepted", "edited", "rejected"]),
+		targetType: z.enum(["tedi", "skill", "skill_run", "work_item"]),
+		targetId: id,
+		tediId: id.optional(),
+		note: z.string().trim().min(1).max(1_000),
+	}),
+]);
+export type WorkspaceTeamChange = z.infer<typeof WorkspaceTeamChangeSchema>;
+
+/**
+ * Who and what may act in the organization. A person decides each one, so a
+ * target always carries the name shown on the card; the API refuses the call
+ * when that name is not the target's own.
+ */
+export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
+	z.strictObject({
+		action: action("inviteMember"),
+		email: z.email(),
+		role: MemberRoleSchema,
+	}),
+	z.strictObject({
+		action: action("changeMemberRole"),
+		memberId: id,
+		memberEmail: z.email(),
+		role: MemberRoleSchema,
+	}),
+	z.strictObject({
+		action: action("removeMember"),
+		memberId: id,
+		memberEmail: z.email(),
+	}),
+	z.strictObject({
+		action: action("createTedi"),
+		name: z.string().trim().min(1).max(100),
+		personality: z.string().max(1_500).optional(),
+		scope: z.enum(["personal", "organization"]),
+	}),
+	z.strictObject({
+		action: action("assignApp"),
+		tediId: id,
+		tediName: name,
+		appId: id,
+		appName: name,
+		role: appRole,
+	}),
+	z.strictObject({
+		action: action("unassignApp"),
+		tediId: id,
+		tediName: name,
+		appId: id,
+		appName: name,
+	}),
+	z.strictObject({
+		action: action("editSkill"),
+		skillId: id,
+		skillTitle: name,
+		title: z.string().trim().min(1).max(200).optional(),
+		content: z.string().trim().min(1).max(1_500).optional(),
+		reason: z.string().trim().min(1).max(300),
+	}),
+	z.strictObject({
+		action: action("moveSkillToTedi"),
+		skillId: id,
+		skillTitle: name,
+		tediId: id,
+		tediName: name,
+	}),
+]);
+export type WorkspaceTeamAccess = z.infer<typeof WorkspaceTeamAccessSchema>;
+
+export const WorkspaceTeamInputSchema = z.object({
+	organizationId: z.string().min(1),
+	workspaceId: z.string().min(1),
+	/** The signed-in person who sent the turn. */
+	userId: z.string().min(1),
+	turnId: z.string().min(1),
+	request: z.discriminatedUnion("kind", [
+		z.object({ kind: z.literal("read"), input: WorkspaceTeamReadSchema }),
+		z.object({ kind: z.literal("change"), input: WorkspaceTeamChangeSchema }),
+		z.object({ kind: z.literal("access"), input: WorkspaceTeamAccessSchema }),
+	]),
+});
+export type WorkspaceTeamInput = z.infer<typeof WorkspaceTeamInputSchema>;
+
+export type WorkspaceTeamResult =
+	| { status: "ok"; result: unknown }
+	/** Nothing changed; the message says why. */
+	| { status: "refused"; message: string };

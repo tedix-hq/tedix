@@ -23,6 +23,7 @@ import type { ChatDestinationService } from "./chat";
 import type { CreatedApp } from "./data-port";
 import type { MachineService } from "./machine";
 import type { PersonService } from "./person";
+import type { TeamService } from "./team";
 import type { UsageService } from "./usage-limits";
 import type { SettingsService } from "./person-settings";
 import { WorkspaceDoPersonRpc } from "./workspace-do-person-rpc";
@@ -69,6 +70,10 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 
 	protected settingsService(): SettingsService {
 		return this.env.API_SERVICE as unknown as SettingsService;
+	}
+
+	protected teamService(): TeamService {
+		return this.env.API_SERVICE as unknown as TeamService;
 	}
 
 	protected chatDestinationService(): ChatDestinationService {

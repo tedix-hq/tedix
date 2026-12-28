@@ -46,6 +46,7 @@ import type { ToolImage } from "./tool-images";
 import type { WebPort } from "./web";
 import type { workspaceAccounts } from "./accounts";
 import type { workspaceMachine } from "./machine";
+import type { workspaceTeam } from "./team";
 import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { workspacePerson } from "./person";
 import type { PrioritiesInput, savePriorities } from "./person-priorities";
@@ -173,6 +174,8 @@ export interface BindingDeps {
 	) => Promise<unknown>;
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
 	chat?: ReturnType<typeof workspaceChat>;
+	/** Team, tedi and skill actions, for the same direct messages. */
+	team?: ReturnType<typeof workspaceTeam>;
 	/** Direct messages in a workspace only the sender can open. */
 	chatManagement?: {
 		listChats(input?: unknown): Promise<

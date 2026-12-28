@@ -124,7 +124,16 @@ export function resolveNewTediCapabilityProfile(params: {
 
 export const createTediProcedure = authedTedisOs.create
 	.use(withAuthorization("tedis:create", "apps:write"))
-	.handler(({ input, context }) => createTediResources(context, input));
+	.handler(({ input, context }) =>
+		// A chat never hands a new tedi the organization's operator profile.
+		createTediResources(
+			context,
+			input,
+			false,
+			false,
+			context.workspaceAgentTurnId !== undefined,
+		),
+	);
 
 /** Internal provider onboarding; never exposed as a procedure or a client flag. */
 export function createTediForProvider(

@@ -17,6 +17,7 @@ import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
 import { savePriorities } from "./person-priorities";
 import { personSettings } from "./person-settings";
+import { workspaceTeam } from "./team";
 import { workspaceTedi } from "./tedi";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
@@ -65,6 +66,7 @@ export function workspaceChatBindingDeps(
 	| "chat"
 	| "chatManagement"
 	| "workAction"
+	| "team"
 	| "chatSchedules"
 	| "scheduleRegistered"
 > {
@@ -305,6 +307,17 @@ export function workspaceChatBindingDeps(
 									reason,
 								});
 						},
+					})
+				: undefined,
+		team:
+			directMessage && !policy.shared
+				? workspaceTeam({
+						scope,
+						userId: accountActor.id,
+						turnId: turn.turnId,
+						onlyOpenableBySender: () =>
+							host.onlyOpenableBy(scope, accountActor.id),
+						api: host.teamService(),
 					})
 				: undefined,
 		chatManagement:

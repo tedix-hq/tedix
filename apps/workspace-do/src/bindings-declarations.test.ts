@@ -78,6 +78,7 @@ function privateChat(tediId: string | null, shared: boolean, api: object) {
 		events: { ofTurn: () => [{ type: "turn.started" }] },
 		personService: () => ({}),
 		settingsService: () => ({}),
+		teamService: () => ({}),
 		mayHandOff: () => false,
 	};
 	const context = {

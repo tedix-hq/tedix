@@ -37,6 +37,7 @@ import type {
 	WorkspaceModelChoice,
 } from "./model-catalog";
 import type { PersonService } from "./person";
+import type { TeamService } from "./team";
 import type { UsageService } from "./usage-limits";
 import type { SettingsService } from "./person-settings";
 import type { RunnerTurnPort } from "./runner-model";
@@ -149,6 +150,7 @@ export interface WorkspaceDoHost {
 	personService(): PersonService;
 	usageService(): UsageService;
 	settingsService(): SettingsService;
+	teamService(): TeamService;
 	chatDestinationService(): ChatDestinationService;
 	workspaceFileAction(
 		input: WorkspaceFileRequest,

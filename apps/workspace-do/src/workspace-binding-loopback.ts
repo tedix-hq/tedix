@@ -424,6 +424,14 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	requestSupport(...args: unknown[]) {
 		return this.#call("requestSupport", args);
 	}
+	/** `team.change`. */
+	change(...args: unknown[]) {
+		return this.#call("change", args);
+	}
+	/** `team.changeAccess`. */
+	changeAccess(...args: unknown[]) {
+		return this.#call("changeAccess", args);
+	}
 	/** `usage.limits`. */
 	limits(...args: unknown[]) {
 		return this.#call("limits", args);

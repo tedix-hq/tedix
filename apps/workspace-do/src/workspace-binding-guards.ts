@@ -1,5 +1,7 @@
+import { WorkspaceTeamAccessSchema } from "@tedix/api-contract/schemas/workspace-team";
 import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { BINDING_NAMES, type BindingName } from "./binding-names";
+import { callFailureText } from "./call-failure";
 import { boundedEventInput } from "./event-ledger";
 import { prioritiesInput } from "./person-priorities";
 import { settingsInput } from "./person-settings";
@@ -58,6 +60,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	usage: ["limits"],
 	person: ["memory"],
 	settings: ["read"],
+	team: ["read"],
 	tedi: ["list", "describe", "githubCommit"],
 	chat: [
 		"listChats",
@@ -102,6 +105,19 @@ export function prepareBindingArguments(
 		return "error" in input
 			? { ok: false, error: input.error }
 			: { ok: true, args: [input.input] };
+	}
+	if (binding === "team" && method === "changeAccess") {
+		const request = WorkspaceTeamAccessSchema.safeParse(args[0]);
+		if (!request.success)
+			return { ok: false, error: callFailureText(request.error) };
+		// The person decides on the card, so the card must show all of it.
+		if (boundedEventInput(request.data) !== request.data)
+			return {
+				ok: false,
+				error:
+					"This change is too long to show on the review card. Shorten it, or send the person to the skill's page.",
+			};
+		return { ok: true, args: [request.data] };
 	}
 	if (binding !== "work" || method !== "respondInteraction")
 		return { ok: true, args };

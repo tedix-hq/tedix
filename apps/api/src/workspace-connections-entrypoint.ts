@@ -385,6 +385,18 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Team, tedi and skill actions as the person who sent the turn. */
+	async workspaceTeam(
+		input: import("@tedix/api-contract/schemas/workspace-team").WorkspaceTeamInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/workspace-team").WorkspaceTeamResult
+	> {
+		return this.withStore(async () => {
+			const { workspaceTeam } = await import("./services/workspace-team");
+			return workspaceTeam(this.env, input);
+		});
+	}
+
 	/** The workspaces the sender may move this chat to. */
 	async listChatDestinations(
 		input: import("@tedix/api-contract/schemas/workspace-chat-destinations").WorkspaceChatDestinationsInput,

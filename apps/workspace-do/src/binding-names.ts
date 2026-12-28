@@ -15,6 +15,7 @@ export const BINDING_NAMES = [
 	"usage",
 	"person",
 	"settings",
+	"team",
 	"tedi",
 	"chat",
 ] as const;

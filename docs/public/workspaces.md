@@ -99,6 +99,22 @@ When you send a message, the workspace's agent answers in steps:
 4. You watch the steps as they happen, then read the answer. The exchange
    is saved as a turn you can read back later.
 
+## Manage your team from a chat
+
+In a private workspace nobody else can open, the workspace agent or a tedi can
+look up members, tedis, skills, app assignments, goals and feedback for you,
+and change them when you ask. For example, "Invite sam@example.com as a
+member" or "Draft a skill from what we just did and give it to Finance".
+
+It acts with your role, so it can do only what you could do on the Team and
+Skills pages. Invitations, role changes, new tedis and app assignments always
+show a card first, and only you can approve it. A drafted skill does nothing
+until you turn it on from the Skills page.
+
+Do these on their own pages: decide a tedi's approval requests, add secrets or
+channel sign-ins, change a tedi's tool policy, model or budget, give a member
+extra permissions, start a skill that deletes or overwrites, and delete a tedi.
+
 ## Work access in chat
 
 The workspace agent and a guest tedi can report on Work that you can open
@@ -222,6 +238,8 @@ links and access to each resource still apply.
 | Create an app, grant it read-only access to workspace files, publish an app draft, register a disabled app schedule, run an app's write step, or write or roll back workspace memory                                               | Block     | Ask            | Ask             | Run                           |
 | Edit, write or restore app source in a chat draft                                                                                                                                                                                  | Block     | Draft          | Draft           | Draft                         |
 | Delete or remove content, delete a file for good, remove a folder, request a change in another organization, answer a Work request reserved for the person, save priorities the chat has not shown you, or review workspace memory | Block     | Ask            | Ask             | Ask                           |
+| Set up a tedi, draft, run or archive a skill, change a goal, or record feedback on work, from your own private workspace                                                                                                           | Block     | Ask            | Ask             | Run                           |
+| Invite, remove or change the role of a member, create a tedi, change which apps a tedi can use, or edit or hand over a skill                                                                                                       | Block     | Ask            | Ask             | Ask                           |
 | Start, steer or stop a local Work run when the initiating person's access permits it                                                                                                                                               | Block     | Run            | Run             | Run                           |
 | Read a computer in a private workspace                                                                                                                                                                                             | Run       | Run            | Run             | Run                           |
 | Read a computer in a shared workspace                                                                                                                                                                                              | Ask       | Ask            | Ask             | Ask                           |
