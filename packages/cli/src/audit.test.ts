@@ -40,3 +40,76 @@ test("audit export over an existing file keeps it owner-only and reports bytes",
 		errors.mockRestore();
 	}
 });
+
+test("audit JSON search and export read full events stored behind gateway handles", async () => {
+	const event = { id: "evt-1", metadata: { description: "Full audit event" } };
+	const nextEvent = {
+		id: "evt-2",
+		metadata: { description: "Next audit event" },
+	};
+	const firstPage = {
+		data: [event],
+		pagination: { nextCursor: "after-evt-1", hasMore: true },
+	};
+	const nextPage = {
+		data: [nextEvent],
+		pagination: { nextCursor: null, hasMore: false },
+	};
+	const client = {
+		runCode: async (source: string) => {
+			if (source.includes("discover.read_result")) {
+				const value = source.includes("next-page") ? nextPage : firstPage;
+				return { complete: true, value };
+			}
+			expect(source).toContain('"resourceType":"work_item"');
+			return {
+				result: {
+					__tedix_result_handle: true,
+					handle: source.includes('"cursor":"after-evt-1"')
+						? "next-page"
+						: "first-page",
+					preview: '{"data":[]}',
+				},
+			};
+		},
+	};
+	const log = spyOn(console, "log").mockImplementation(() => {});
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	const stdout = spyOn(process.stdout, "write").mockImplementation(() => true);
+	const audit = { resourceType: "work_item" };
+	const search = { client, json: true, positionals: ["search"], audit };
+	try {
+		expect(await runAuditCommand(search)).toBe(0);
+		expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(firstPage);
+		expect(
+			await runAuditCommand({
+				...search,
+				cursor: firstPage.pagination.nextCursor,
+			}),
+		).toBe(0);
+		expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual(nextPage);
+
+		expect(
+			await runAuditCommand({
+				client,
+				json: false,
+				positionals: ["export"],
+				limit: 1,
+				audit: { ...audit, format: "jsonl" },
+			}),
+		).toBe(0);
+		expect(
+			String(stdout.mock.lastCall?.[0])
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line)),
+		).toEqual([event, { _export: { truncated: true, events: 1, limit: 1 } }]);
+		expect(errors).toHaveBeenLastCalledWith(
+			expect.stringContaining("Export truncated at --limit 1"),
+		);
+	} finally {
+		stdout.mockRestore();
+		errors.mockRestore();
+		log.mockRestore();
+	}
+});

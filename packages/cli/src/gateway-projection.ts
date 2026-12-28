@@ -1,4 +1,8 @@
-import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
+import {
+	normalizeCodeResult,
+	resolveCodeResult,
+	truncationErrorMessage,
+} from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import type { TedixHomeClient } from "./home-client";
 
@@ -50,7 +54,10 @@ export async function runGatewayCode(
 		const inner = innerToolError(message);
 		throw inner === message ? error : new Error(inner);
 	}
-	const normalized = normalizeCodeResult(raw);
+	const normalized = await resolveCodeResult(
+		(page) => client.runCode(page),
+		raw,
+	);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	const value = normalized.value;
 	if (value && typeof value === "object") {
