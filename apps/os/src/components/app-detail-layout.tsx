@@ -10,25 +10,23 @@
 
 import { useQuery } from "@tanstack/react-query";
 import {
-	type ErrorComponentProps,
 	Link,
 	Outlet,
 	useParams,
-	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import type { ComponentProps } from "react";
 import { AppLogo } from "@/components/app-logo";
+import {
+	AppDetailFrame,
+	AppDetailNotFound,
+	AppDetailPending,
+} from "@/components/app-detail-states";
 import { LoadError } from "@/components/kumo/alert";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
-import { Empty } from "@/components/kumo/empty";
-import { PageBack } from "@/components/kumo/page";
-import { DetailLayout } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
 import { useIsOrganizationGateway } from "@/components/use-is-organization-gateway";
 import { copyText } from "@/hooks/use-copy-text";
-import { orpcErrorCode } from "@/lib/orpc-error";
 import { appDetailQueryOptions } from "@/lib/query-options/apps";
 
 const APP_DETAIL_TABS = [
@@ -78,55 +76,6 @@ function AppTabStrip({ appId }: { appId: string }) {
 	);
 }
 
-function AppDetailFrame(
-	props: Omit<ComponentProps<typeof DetailLayout>, "back">,
-) {
-	return (
-		<DetailLayout
-			width="lg"
-			className="lg:[--section-rail-inset:3rem]"
-			back={<PageBack render={<Link to="/apps" />}>Installed apps</PageBack>}
-			{...props}
-		/>
-	);
-}
-
-export function AppDetailPending() {
-	return <AppDetailFrame isPending leading={null} />;
-}
-
-const appNotFound = (
-	<Empty
-		appearance="inline"
-		title="App not found"
-		description="Choose an app from Installed apps."
-	/>
-);
-
-export function AppDetailNotFound() {
-	return <AppDetailFrame error={appNotFound} />;
-}
-
-export function AppDetailRouteError({ error, reset }: ErrorComponentProps) {
-	const router = useRouter();
-	if (orpcErrorCode(error) === "NOT_FOUND") return <AppDetailNotFound />;
-
-	return (
-		<AppDetailFrame
-			error={
-				<LoadError
-					title="App is unavailable"
-					error={error}
-					onRetry={() => {
-						reset();
-						void router.invalidate();
-					}}
-				/>
-			}
-		/>
-	);
-}
-
 export function AppDetailLayout() {
 	// The generated route ID's trailing underscore keeps detail beside /apps.
 	const { appId } = useParams({ from: "/_session/_tenant/apps_/$appId" });
@@ -147,7 +96,12 @@ export function AppDetailLayout() {
 		/>
 	) : null;
 
-	if (!app) return <AppDetailFrame error={loadError ?? appNotFound} />;
+	if (!app)
+		return loadError ? (
+			<AppDetailFrame error={loadError} />
+		) : (
+			<AppDetailNotFound />
+		);
 
 	const copyId = async () => {
 		if (await copyText(app.id)) toast.success("App ID copied");

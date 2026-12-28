@@ -3,10 +3,8 @@ import {
 	type SearchSchemaInput,
 } from "@tanstack/react-router";
 import * as z from "zod/mini";
-import {
-	SkillDetailLayout,
-	SkillDetailPending,
-} from "@/components/skill-detail-layout";
+import { SkillDetailLayout } from "@/components/skill-detail-layout";
+import { SkillDetailPending } from "@/components/skill-detail-pending";
 import { OsRouteError } from "@/components/os-route-boundaries";
 import { prefetchSkillDetailRoute } from "@/lib/os-route-loaders";
 

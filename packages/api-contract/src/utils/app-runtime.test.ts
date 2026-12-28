@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	appRuntimeGuestRefusal,
-	appRuntimeLoaderManifest,
-} from "./app-runtime";
+import { appRuntimeGuestRefusal } from "./app-runtime";
+import { appRuntimeLoaderManifest } from "./app-runtime-loader";
 
 describe("guest access to a runtime app", () => {
 	it("refuses an Output holding connected data, or an unbound slot", () => {

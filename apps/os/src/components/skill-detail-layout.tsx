@@ -12,6 +12,7 @@ import {
 	useSkillDetailHeader,
 } from "@/components/skill-detail-header";
 import { skillBack } from "@/components/skill-detail-params";
+import { SkillDetailPending } from "@/components/skill-detail-pending";
 import {
 	activeSkillTab,
 	SkillDetailTabs,
@@ -21,10 +22,6 @@ import { RunAgainContext } from "@/components/skill-run-again-context";
 import { useSkillActions } from "@/components/use-skill-actions";
 import { useSkillsWebMcpTools } from "@/components/use-skills-webmcp";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
-
-export function SkillDetailPending() {
-	return <DetailLayout back={skillBack} isPending />;
-}
 
 export function SkillDetailLayout() {
 	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });

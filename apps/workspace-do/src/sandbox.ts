@@ -3,7 +3,7 @@
  * things it can reach are the RPC stubs placed in its `env`. Each stub is a
  * loopback into this workspace object, where the wrapped binding runs.
  */
-import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime";
+import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime-loader";
 import { validateAppSource } from "@tedix/api-contract/utils/app-source-validation";
 import {
 	withDynamicWorkerLoaderDiagnostics,

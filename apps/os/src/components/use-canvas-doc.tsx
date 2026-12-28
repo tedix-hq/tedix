@@ -19,7 +19,7 @@ import { KeepAliveSlot } from "@/components/keep-alive";
 import { appRuntimeSettings } from "@/lib/app-runtime-context";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
 import { useWorkspaceGadgetTheme } from "@/lib/theme";
-import { useAppDrafts } from "@/components/app-runtime-drafts";
+import { useAppDrafts } from "@/components/use-app-drafts";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
 import { osApi } from "@/lib/api";

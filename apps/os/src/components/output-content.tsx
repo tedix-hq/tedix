@@ -1,12 +1,18 @@
 import "./output-views.css";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { DeckReadView } from "@/components/deck-read-view";
 import { RichDocumentView } from "@/components/document-read-view";
 import { FileOutputView } from "@/components/file-output-view";
-import { WorkbookView } from "@/components/sheet-read-view";
+import { LoadingArea } from "@/components/loading-area";
 import { VideoOutputView } from "@/components/video-output-view";
 import type { StagedOutputMarks } from "@/lib/staged-output-diff";
+
+const WorkbookView = lazy(() =>
+	import("./sheet-read-view").then((module) => ({
+		default: module.WorkbookView,
+	})),
+);
 
 type DocumentFile = NonNullable<
 	Extract<OsOutputContent, { kind: "document" }>["file"]
@@ -53,7 +59,9 @@ export function OutputContentView({
 			);
 		case "sheet":
 			return (
-				<WorkbookView content={content} changedCells={stagedMarks?.cells} />
+				<Suspense fallback={<LoadingArea label="Opening sheet" />}>
+					<WorkbookView content={content} changedCells={stagedMarks?.cells} />
+				</Suspense>
 			);
 		case "presentation":
 			return (

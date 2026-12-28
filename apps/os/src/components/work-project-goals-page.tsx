@@ -1,9 +1,11 @@
 import { OS_COPY } from "@/shared/os-copy";
 import { Badge } from "@/components/kumo/badge";
-import { OsRouterLink } from "@/components/kumo/link-provider";
-import { PageBack } from "@/components/kumo/page";
 import { DetailLayout, ListLayout } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
+import {
+	ProjectBack,
+	WorkProjectPending,
+} from "@/components/work-route-pending";
 import {
 	ProjectBrief,
 	ProjectSummary,
@@ -34,27 +36,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 const PROJECT_WORK_PAGE_SIZE = 100;
-
-function ProjectBack() {
-	return (
-		<PageBack render={<OsRouterLink href="/work?tab=planned&plan=projects" />}>
-			Projects
-		</PageBack>
-	);
-}
-
-export function WorkProjectPending() {
-	return (
-		<DetailLayout
-			width="full"
-			back={<ProjectBack />}
-			isPending
-			summary={<Skeleton className="h-28 w-full rounded-lg" />}
-		>
-			<WorkListSkeleton label="Loading project" />
-		</DetailLayout>
-	);
-}
 
 export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectDetailQueryOptions(projectId));

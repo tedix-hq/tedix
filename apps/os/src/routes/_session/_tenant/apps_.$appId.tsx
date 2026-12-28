@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AppDetailLayout } from "@/components/app-detail-layout";
 import {
-	AppDetailLayout,
 	AppDetailNotFound,
 	AppDetailPending,
 	AppDetailRouteError,
-} from "@/components/app-detail-layout";
+} from "@/components/app-detail-states";
 
 export const Route = createFileRoute("/_session/_tenant/apps_/$appId")({
 	loader: ({ context, params }) =>

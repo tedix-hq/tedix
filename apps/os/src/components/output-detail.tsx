@@ -21,7 +21,10 @@ import {
 	DropdownMenuSeparator,
 } from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
-import { PageBack } from "@/components/kumo/page";
+import {
+	OutputDetailBack,
+	OutputDetailPending,
+} from "@/components/output-detail-pending";
 import {
 	DetailFact,
 	DetailFacts,
@@ -47,20 +50,6 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 import { relativeTime } from "@/lib/time";
 import { isNotFoundError } from "@/lib/orpc-error";
-
-function OutputDetailBack() {
-	return <PageBack render={<Link to="/outputs" />}>All files</PageBack>;
-}
-
-export function OutputDetailPending() {
-	return (
-		<DetailLayout
-			className="output-detail-reading"
-			back={<OutputDetailBack />}
-			isPending
-		/>
-	);
-}
 
 export function OutputDetailPage() {
 	useOsFormattingPreferences();

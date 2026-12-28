@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-	WorkProjectGoalsPage,
-	WorkProjectPending,
-} from "@/components/work-project-goals-page";
+import { WorkProjectGoalsPage } from "@/components/work-project-goals-page";
+import { WorkProjectPending } from "@/components/work-route-pending";
 
 export const Route = createFileRoute(
 	"/_session/_tenant/work/projects/$projectId",

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { HomeExecutionDetailPage } from "@/components/home-execution-detail-page";
-import { HomeExecutionPending } from "@/components/home-execution-frame";
+import { HomeExecutionPending } from "@/components/work-route-pending";
 
 export const Route = createFileRoute(
 	"/_session/_tenant/work/executions/$runId",

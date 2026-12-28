@@ -19,12 +19,9 @@ import {
 } from "@/components/work-case-actions";
 import { EpicDelivery } from "@/components/work-case-badges";
 import { useProjectNames } from "@/components/work-case-forms";
-import {
-	WorkCaseFailure,
-	WorkCaseLayout,
-	WorkCasePending,
-} from "@/components/work-case-layout";
+import { WorkCaseFailure, WorkCaseLayout } from "@/components/work-case-layout";
 import { EpicProgress, EpicTimeline } from "@/components/work-case-progress";
+import { WorkCasePending } from "@/components/work-route-pending";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";

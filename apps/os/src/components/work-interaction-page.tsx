@@ -13,6 +13,7 @@ import {
 	DetailLayout,
 } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
+import { RequestSkeleton } from "@/components/work-route-pending";
 import { isNotFoundError } from "@/lib/orpc-error";
 import { WorkQueueBack } from "@/components/work-queue-back";
 import { workRefreshOptions } from "@/lib/work-refresh";
@@ -26,28 +27,6 @@ import {
 	useWorkPrincipalNames,
 	answerDeliveryLine,
 } from "./work-operations-shared";
-
-function RequestSkeleton() {
-	return (
-		<Skeleton
-			className="h-60 w-full"
-			role="status"
-			aria-label="Loading request"
-		/>
-	);
-}
-
-export function WorkInteractionPending() {
-	return (
-		<DetailLayout
-			back={<WorkQueueBack />}
-			isPending
-			summary={<Skeleton className="h-36 w-full" />}
-		>
-			<RequestSkeleton />
-		</DetailLayout>
-	);
-}
 
 export function WorkInteractionPage({ requestId }: { requestId: string }) {
 	const visibilityRef = usePushConversation<HTMLElement>(

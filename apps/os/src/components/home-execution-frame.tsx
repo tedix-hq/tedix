@@ -27,17 +27,6 @@ export function executionTitle(
 	return branchId ? "Agent run" : "Home run";
 }
 
-/** The route's pending state: the page's header as a skeleton, never a spinner. */
-export function HomeExecutionPending() {
-	return (
-		<DetailLayout
-			width="lg"
-			back={<PageBack render={<Link href="/chat" />}>Chat</PageBack>}
-			isPending
-		/>
-	);
-}
-
 /** The run's page: back link, heading with status and facts, and a '⋯' menu. */
 export function HomeExecutionFrame({
 	run,

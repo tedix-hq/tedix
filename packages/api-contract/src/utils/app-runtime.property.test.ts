@@ -5,11 +5,8 @@ import {
 	AppRuntimeFilesSchema,
 	AppRuntimeRoleSchema,
 } from "../schemas/os-app-runtime";
-import {
-	appRuntimeCodeId,
-	appRuntimePermission,
-	loadAppRuntimeWorker,
-} from "./app-runtime";
+import { appRuntimeCodeId, appRuntimePermission } from "./app-runtime";
+import { loadAppRuntimeWorker } from "./app-runtime-loader";
 
 /**
  * Property tests for the app runtime's authority boundary. The role x

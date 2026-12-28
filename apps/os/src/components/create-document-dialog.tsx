@@ -1,5 +1,4 @@
 import { errorMessage } from "../lib/orpc-error";
-import { CreateAppDialog } from "./create-app-dialog";
 import { CreateOutputAppDialog } from "./create-doc-app-dialog";
 import {
 	DropdownMenu,
@@ -13,7 +12,7 @@ import { Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -45,6 +44,12 @@ import {
 	canvasOutputsQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+
+const CreateAppDialog = lazy(() =>
+	import("./create-app-dialog").then((module) => ({
+		default: module.CreateAppDialog,
+	})),
+);
 
 type Props = {
 	workspaceId?: string;
@@ -130,11 +135,13 @@ export function NewResourceMenu(props: Props) {
 				/>
 			)}
 			{starting && props.workspaceId && (
-				<CreateAppDialog
-					workspaceId={props.workspaceId}
-					onCreated={openApp}
-					onClose={() => setStarting(false)}
-				/>
+				<Suspense fallback={null}>
+					<CreateAppDialog
+						workspaceId={props.workspaceId}
+						onCreated={openApp}
+						onClose={() => setStarting(false)}
+					/>
+				</Suspense>
 			)}
 			{kind && (
 				<CreateDocumentDialog

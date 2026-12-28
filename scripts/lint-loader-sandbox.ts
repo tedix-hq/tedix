@@ -95,7 +95,7 @@ const ALLOWLIST_ENTRIES: readonly AllowlistEntry[] = [
 		runsModelAuthoredCode: true,
 	},
 	{
-		file: "packages/api-contract/src/utils/app-runtime.ts",
+		file: "packages/api-contract/src/utils/app-runtime-loader.ts",
 		reason:
 			"The workspace app runtime builds one manifest shape for every app revision (isolated, env not importable) so the host that loads it cannot forget a field; the host DO only calls LOADER with this result.",
 		runsModelAuthoredCode: true,

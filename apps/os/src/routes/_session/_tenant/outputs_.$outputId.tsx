@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-	OutputDetailPage,
-	OutputDetailPending,
-} from "@/components/output-detail";
+import { OutputDetailPage } from "@/components/output-detail";
+import { OutputDetailPending } from "@/components/output-detail-pending";
 import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
 
 export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({

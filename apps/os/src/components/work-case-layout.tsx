@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 import type { output } from "zod";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Link } from "@/components/kumo/link";
-import { OsRouterLink } from "@/components/kumo/link-provider";
-import { PageBack } from "@/components/kumo/page";
 import {
 	CopyableId,
 	DetailFact,
@@ -12,11 +10,10 @@ import {
 	DetailLayout,
 } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
-import { Skeleton } from "@/components/kumo/skeleton";
+import { CaseBack } from "@/components/work-route-pending";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { DueDate, StageBadge } from "@/components/work-case-badges";
 import { WORK_EPIC_KIND_LABELS, copyLink } from "@/components/work-cases-pages";
-import { WorkListSkeleton } from "@/components/work-surface-primitives";
 import { formatCount } from "@/lib/format";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { formatAttemptCostUsd } from "@/lib/work-attempt-telemetry";
@@ -30,26 +27,6 @@ const WORK_CASE_TAB_LABELS = {
 	items: "Tasks",
 	comments: "Comments",
 } as const satisfies Record<WorkCaseTab, string>;
-
-function CaseBack() {
-	return (
-		<PageBack render={<OsRouterLink href="/work?tab=planned&plan=groups" />}>
-			All work groups
-		</PageBack>
-	);
-}
-
-export function WorkCasePending() {
-	return (
-		<DetailLayout
-			back={<CaseBack />}
-			isPending
-			summary={<Skeleton className="h-40 w-full rounded-lg" />}
-		>
-			<WorkListSkeleton label="Loading work group" />
-		</DetailLayout>
-	);
-}
 
 export function WorkCaseFailure({ children }: { children: ReactNode }) {
 	return <DetailLayout back={<CaseBack />} error={children} />;

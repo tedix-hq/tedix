@@ -7,8 +7,8 @@ import {
 import {
 	APP_CALL_CHANGED_HEADER,
 	APP_CALL_READ_ONLY_HEADER,
-	loadAppRuntimeWorker,
 } from "@tedix/api-contract/utils/app-runtime";
+import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime-loader";
 import {
 	AppSourceValidationError,
 	validateAppModuleSyntax,

@@ -275,6 +275,7 @@
 		"./schemas/os-card-review": "./src/schemas/os-card-review.ts",
 		"./schemas/os-app-runtime": "./src/schemas/os-app-runtime.ts",
 		"./utils/app-runtime": "./src/utils/app-runtime.ts",
+		"./utils/app-runtime-loader": "./src/utils/app-runtime-loader.ts",
 		"./schemas/os-activity-feed": "./src/schemas/os-activity-feed.ts",
 		"./schemas/os-work-actor": "./src/schemas/os-work-actor.ts",
 		"./schemas/os-outbound-review": "./src/schemas/os-outbound-review.ts",

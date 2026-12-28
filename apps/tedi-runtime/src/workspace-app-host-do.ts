@@ -20,9 +20,9 @@ import {
 	type AppRuntimeCallerContext,
 	appRuntimeCodeDigest,
 	appRuntimeCodeId,
-	loadAppRuntimeWorker,
 	appRuntimePermission,
 } from "@tedix/api-contract/utils/app-runtime";
+import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime-loader";
 import {
 	callRpc,
 	RpcCallError,
