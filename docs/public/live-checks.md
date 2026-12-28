@@ -515,20 +515,20 @@ changes and reads across organizations are refused.
 
 ### Check an app's secret bindings in headless Playwright
 
-The OS Worker must have a test app configured in
-`TEDIX_AGENT_BROWSER_APP_FIXTURE`, as a JSON object with `organizationId`,
-`appId`, `adapterIds` and `secretIds`. Use a dedicated test app with bound and
-unbound app secrets and adapters. Put the configured adapters on the first
-page of the app's adapter list. The runner uses its own gateway credential
-with the app and secret metadata reads and the usual Work session-status read.
+Use the [read-only test sign-in](#open-one-tedix-os-link-as-the-signed-in-test-account)
+to open **Settings** and **Tools** for an app in **Work store check (test)**.
+Replace `<app-id>` with the ID of a test app that has both bound and unbound
+secrets and adapters:
 
 ```bash
-bun apps/os/scripts/check-workspace-view.ts --app-bindings <app-id>
+bun apps/os/scripts/check-workspace-view.ts --sign-in --open "https://work-store-check-test.os.tedix.dev/apps/<app-id>/settings" ./check-settings
+bun apps/os/scripts/check-workspace-view.ts --sign-in --open "https://work-store-check-test.os.tedix.dev/apps/<app-id>/tools" ./check-tools
 ```
 
-The check opens App Settings and App Tools and waits for bound and unbound
-entries on both pages. It reports gateway execution IDs and checks that
-the secret value and binding write endpoints refuse the browser credential.
+Check `finalPath` and `failedReads` for each page, then inspect the two
+screenshots. **Settings** should show which adapters use each secret and
+which secrets are unused. **Tools** should show the bound secrets for each
+adapter, or “No secrets bound.”
 
 ### Check Connected agents status controls in headless Playwright
 

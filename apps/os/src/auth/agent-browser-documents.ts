@@ -45,30 +45,6 @@ export function agentTeamDocument(url: URL): boolean {
 }
 
 const uuid = z.uuid();
-const appFixture = z.strictObject({
-	organizationId: uuid,
-	appId: uuid,
-	adapterIds: z.array(z.string().min(1)).min(1).max(50),
-	secretIds: z.array(uuid).min(1).max(50),
-});
-export type AgentAppFixture = z.infer<typeof appFixture>;
-
-export function parseAgentAppFixture(value: string | undefined) {
-	try {
-		return value ? appFixture.parse(JSON.parse(value)) : null;
-	} catch {
-		return null;
-	}
-}
-
-export function agentAppDocument(url: URL, fixture: AgentAppFixture | null) {
-	return fixture &&
-		!url.search &&
-		(url.pathname === `/apps/${fixture.appId}/settings` ||
-			url.pathname === `/apps/${fixture.appId}/tools`)
-		? { appId: fixture.appId }
-		: null;
-}
 
 const workspaceDocument = /^\/workspace\/([^/]+)$/;
 const workspaceSearch: Record<string, (value: string) => boolean> = {
@@ -98,5 +74,4 @@ export type AgentPageDocument =
 	| { sidebar: OsSidebarPage }
 	| { workspaceId: string }
 	| { connectedAgents: true }
-	| { team: true }
-	| { appId: string };
+	| { team: true };

@@ -133,7 +133,6 @@ async function agentPage(
 	slug: string,
 	scope: string,
 	replies: Record<string, unknown>,
-	fixture?: object,
 ) {
 	const token = await agentToken(slug, scope);
 	const gateway = vi.fn(async (request: Request) => {
@@ -179,7 +178,6 @@ async function agentPage(
 				ASSETS: { fetch: async () => new Response("OS shell") },
 				API_SERVICE: { fetch: api },
 				MCP_SERVICE: { fetch: gateway },
-				TEDIX_AGENT_BROWSER_APP_FIXTURE: JSON.stringify(fixture),
 			},
 			async () => ({
 				provisioned: true,
@@ -191,70 +189,27 @@ async function agentPage(
 }
 
 describe("agent browser pages", () => {
-	it("admits only the configured app pages and binding metadata reads under the agent bearer", async () => {
+	it("refuses app pages and binding reads before forwarding an agent credential", async () => {
 		const appId = "33333333-3333-4333-8333-333333333333";
-		const secretId = "44444444-4444-4444-8444-444444444444";
-		const adapterId = "test-adapter";
 		const { call, gateway, api } = await agentPage(
-			"app-fixture",
+			"app-check",
 			"mcp:apps.read",
-			{
-				"apps.get_apps_by_id_with_tools": {
-					app: {
-						id: appId,
-						organizationId,
-						name: "Test app",
-						slug: "test-app",
-						metadata: { credential: "discarded" },
-					},
-				},
-				"apps.list_adapters_using_secret": { adapterIds: [adapterId] },
-				"apps.list_adapter_bindings_by_adapter": { bindings: [] },
-			},
-			{ organizationId, appId, secretIds: [secretId], adapterIds: [adapterId] },
+			{},
 		);
-		const document = await call(`/apps/${appId}/settings`);
-		expect(document.status).toBe(200);
-		expect(document.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
-			executionId,
-		);
-		const app = await call("/api/rpc/apps/getByIdWithTools", { appId });
-		expect(app.status).toBe(200);
-		const appBody = await app.json();
-		expect(appBody).toHaveProperty("json.app.id", appId);
-		expect(appBody).not.toHaveProperty("json.app.metadata");
-		const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
-		const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
-		expect(
-			await (await call(usagePath, { secretId, secretScope: "app" })).json(),
-		).toEqual({ json: { adapterIds: [adapterId] } });
-		expect(await (await call(bindingsPath, { adapterId })).json()).toEqual({
-			json: { bindings: [] },
-		});
-		gateway.mockClear();
-		expect(
-			(await call("/api/rpc/apps/publishConfigVersion", { appId })).status,
-		).toBe(403);
-		expect((await call(`/apps/${secretId}/settings`)).status).toBe(403);
-		expect(
-			(await call(usagePath, { secretId, secretScope: "organization" })).status,
-		).toBe(400);
-		expect(
-			(await call(bindingsPath, { adapterId: "other-adapter" })).status,
-		).toBe(400);
-		expect(
-			(await call("/api/rpc/appSecrets/get", { appId, secretId })).status,
-		).toBe(403);
+		for (const page of ["settings", "tools"])
+			expect((await call(`/apps/${appId}/${page}`)).status).toBe(403);
+		for (const path of [
+			"apps/getByIdWithTools",
+			"appSecrets/list",
+			"appAdapters/list",
+			"adapterBindings/listAdaptersUsingSecret",
+			"adapterBindings/listByAdapter",
+		])
+			expect((await call(`/api/rpc/${path}`, { appId })).status, path).toBe(
+				403,
+			);
 		expect(gateway).not.toHaveBeenCalled();
 		expect(api).not.toHaveBeenCalled();
-
-		const unconfigured = await agentPage("app-fixture", "mcp:apps.read", {});
-		expect(
-			(await unconfigured.call("/api/rpc/apps/getByIdWithTools", { appId }))
-				.status,
-		).toBe(403);
-		expect(unconfigured.gateway).not.toHaveBeenCalled();
-		expect(unconfigured.api).not.toHaveBeenCalled();
 	});
 
 	it("shows the gateway's reason when it refuses an agent's change", async () => {

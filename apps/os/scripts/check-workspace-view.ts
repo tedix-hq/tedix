@@ -5,7 +5,6 @@ import * as z from "zod";
 import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
 import type { TestAccount } from "../../../packages/cli/src/lane-test-signin";
 import { resolveAgentSession } from "./workspace-view/agent-session";
-import { checkAppBindings } from "./workspace-view/app-pages";
 import { checkChat } from "./workspace-view/chat-page";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
 import { checkHome } from "./workspace-view/home-page";
@@ -41,7 +40,6 @@ async function checkOsView() {
 	const permissionPage = signIn && process.argv[2] === "--permission-page";
 	const machineAnswers =
 		signIn && account === "admin" && process.argv[2] === "--machine-answers";
-	const appBindings = process.argv[2] === "--app-bindings";
 	const timeline = process.argv[2] === "--workspace-timeline";
 	const baselines = process.argv[2] === "--baselines";
 	const home = process.argv[2] === "--home";
@@ -88,7 +86,6 @@ async function checkOsView() {
 							baselines ||
 							interaction ||
 							timeline ||
-							appBindings ||
 							connectedAgents ||
 							ask
 								? 3
@@ -176,20 +173,6 @@ async function checkOsView() {
 					...(await checkHome(page, osUrl, id, homeArgs[0] === "--stop")),
 					agentSessionId,
 				}),
-			);
-			return;
-		}
-		if (appBindings) {
-			console.log(
-				JSON.stringify(
-					await checkAppBindings(
-						page,
-						osUrl,
-						id,
-						authorization,
-						agentSessionId,
-					),
-				),
 			);
 			return;
 		}

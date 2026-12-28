@@ -37,16 +37,3 @@ export const readPaths = new Set([
 	memberPath,
 	capabilityScopesPath,
 ]);
-
-export const appDetailPath = "/api/rpc/apps/getByIdWithTools";
-export const appAdaptersPath = "/api/rpc/appAdapters/list";
-export const appSecretsPath = "/api/rpc/appSecrets/list";
-export const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
-export const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
-export const fixturePaths = new Set([
-	appDetailPath,
-	appAdaptersPath,
-	appSecretsPath,
-	usagePath,
-	bindingsPath,
-]);

@@ -8,15 +8,8 @@ import {
 	readAgentBrowserRpcInput,
 	type AgentBrowserGateway,
 } from "./agent-browser-gateway";
-import type {
-	AgentAppFixture,
-	AgentPageDocument,
-} from "./agent-browser-documents";
+import type { AgentPageDocument } from "./agent-browser-documents";
 import {
-	appDetailPath,
-	appIdentity,
-	fixturePaths,
-	fixtureRead,
 	membersPath,
 	organizationBoundPaths,
 	pageReads,
@@ -64,15 +57,8 @@ async function unpackResult(value: unknown): Promise<unknown> {
  * Whether this is one of the reads an agent page makes, or a verification
  * fixture's status change.
  */
-export function isAgentPageRequest(
-	url: URL,
-	fixture?: AgentAppFixture | null,
-): boolean {
-	return (
-		readPaths.has(url.pathname) ||
-		url.pathname === principalStatusPath ||
-		Boolean(fixture && !url.search && fixturePaths.has(url.pathname))
-	);
+export function isAgentPageRequest(url: URL): boolean {
+	return readPaths.has(url.pathname) || url.pathname === principalStatusPath;
 }
 
 /**
@@ -87,9 +73,8 @@ export async function handleAgentBrowserPage(
 	claims: NonNullable<ReturnType<typeof agentBrowserClaims>>,
 	gateway?: AgentBrowserGateway,
 	document: AgentPageDocument | null = null,
-	fixture: AgentAppFixture | null = null,
 ): Promise<Response> {
-	if (!document && !isAgentPageRequest(url, fixture))
+	if (!document && !isAgentPageRequest(url))
 		return failure(403, "FORBIDDEN", "This agent browser path is not allowed.");
 	if (!gateway || !matchesAgentBrowserGateway(claims, gateway))
 		return failure(
@@ -106,20 +91,15 @@ export async function handleAgentBrowserPage(
 
 	const path = !document
 		? url.pathname
-		: "appId" in document
-			? appDetailPath
-			: "connectedAgents" in document
-				? principalsPath
-				: "team" in document
-					? membersPath
-					: "sidebar" in document
-						? "/api/rpc/osWorkspaces/gadgets/workApps"
-						: "/api/rpc/osWorkspaces/workspaces/get";
+		: "connectedAgents" in document
+			? principalsPath
+			: "team" in document
+				? membersPath
+				: "sidebar" in document
+					? "/api/rpc/osWorkspaces/gadgets/workApps"
+					: "/api/rpc/osWorkspaces/workspaces/get";
 	const write = !document && path === principalStatusPath;
-	const read =
-		fixture && fixturePaths.has(path)
-			? await fixtureRead(path, fixture)
-			: (await pageReads()).get(path)!;
+	const read = (await pageReads()).get(path)!;
 	let code: string;
 	try {
 		const input = !read.input
@@ -127,17 +107,15 @@ export async function handleAgentBrowserPage(
 			: await read.input(
 					!document
 						? await readAgentBrowserRpcInput(request, url)
-						: "appId" in document
-							? { appId: document.appId }
-							: "connectedAgents" in document
-								? { organizationId: gateway.organizationId }
-								: "team" in document
-									? { organizationId: gateway.organizationId, limit: 1 }
-									: "sidebar" in document
-										? { limit: 1, sidebar: document.sidebar }
-										: "workspaceId" in document
-											? { workspaceId: document.workspaceId }
-											: {},
+						: "connectedAgents" in document
+							? { organizationId: gateway.organizationId }
+							: "team" in document
+								? { organizationId: gateway.organizationId, limit: 1 }
+								: "sidebar" in document
+									? { limit: 1, sidebar: document.sidebar }
+									: "workspaceId" in document
+										? { workspaceId: document.workspaceId }
+										: {},
 				);
 		if (
 			organizationBoundPaths.has(path) &&
@@ -183,16 +161,6 @@ export async function handleAgentBrowserPage(
 			"Cache-Control": "private, no-store",
 			"X-Tedix-Gateway-Execution-Id": result.executionId,
 		};
-		if (fixture && path === appDetailPath) {
-			const { app } = appIdentity.parse(validated.value);
-			if (
-				app?.id !== fixture.appId ||
-				app.organizationId !== gateway.organizationId
-			)
-				return failure(404, "NOT_FOUND", "Test app not found.");
-			if (!document)
-				return Response.json({ json: { app, tools: [] } }, { headers });
-		}
 		if (document && "workspaceId" in document) {
 			const { workspace } = openedWorkspace.parse(validated.value);
 			if (

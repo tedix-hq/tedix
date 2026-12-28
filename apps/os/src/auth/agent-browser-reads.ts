@@ -1,23 +1,15 @@
 import { PaginationMetaSchema } from "@tedix/api-contract/schemas/common";
 import * as z from "zod";
 import { agentTeamMemberSchema } from "../shared/agent-team-member";
-import type { AgentAppFixture } from "./agent-browser-documents";
 import {
-	appAdaptersPath,
-	appDetailPath,
-	appSecretsPath,
-	bindingsPath,
 	capabilityScopesPath,
 	memberPath,
 	membersPath,
 	principalsPath,
 	principalStatusPath,
-	usagePath,
 } from "./agent-browser-read-paths";
 
 export {
-	appDetailPath,
-	fixturePaths,
 	membersPath,
 	organizationBoundPaths,
 	principalsPath,
@@ -63,96 +55,6 @@ async function contractInput(schema: { validate: Validate }, raw: unknown) {
 	const validated = await schema.validate(raw);
 	if (validated.issues) throw new Error("Invalid page read");
 	return (validated.value ?? {}) as Record<string, unknown>;
-}
-
-export const appIdentity = z.object({
-	app: z
-		.object({
-			id: uuid,
-			organizationId: uuid,
-			name: z.string(),
-			slug: z.string(),
-		})
-		.nullable(),
-});
-
-export async function fixtureRead(
-	path: string,
-	fixture: AgentAppFixture,
-): Promise<Read> {
-	const { appId, adapterIds, secretIds } = fixture;
-	const allowedApp = z.strictObject({ appId: z.literal(appId) });
-	const read = (
-		tool: string,
-		input: z.ZodType,
-		output: { "~standard": { validate: Validate } },
-		keep: string,
-	): Read => ({
-		tool,
-		input: (raw) => contractInput(input["~standard"], raw),
-		output: output["~standard"].validate,
-		keep,
-	});
-
-	switch (path) {
-		case appDetailPath:
-			return read(
-				"apps.get_apps_by_id_with_tools",
-				allowedApp,
-				appIdentity,
-				`({ app }) => ({ app: app && { id: app.id, organizationId: app.organizationId, name: app.name, slug: app.slug } })`,
-			);
-		case appAdaptersPath: {
-			const { appAdaptersContract } =
-				await import("@tedix/api-contract/contracts/app-adapters");
-			return read(
-				"app_config.list_app_adapters",
-				allowedApp.extend({
-					offset: z.literal(0).optional(),
-				}),
-				appAdaptersContract.list["~orpc"].outputSchemas![0]!,
-				`({ data, pagination }) => ({ data: data.filter(row => row.appId === ${JSON.stringify(appId)} && ${JSON.stringify(adapterIds)}.includes(row.id)), pagination: { ...pagination, hasMore: false } })`,
-			);
-		}
-		case appSecretsPath: {
-			const { SecretsListResponseSchema } =
-				await import("@tedix/api-contract/contracts/secrets");
-			return read(
-				"app_config.list_app_secrets",
-				allowedApp,
-				SecretsListResponseSchema,
-				`({ data, pagination }) => ({ data: data.filter(row => ${JSON.stringify(secretIds)}.includes(row.id)).map(row => ({ id: row.id, name: row.name, hint: null, keyVersion: row.keyVersion, createdBy: null, createdAt: row.createdAt, updatedAt: row.updatedAt })), pagination })`,
-			);
-		}
-		case usagePath: {
-			const { adapterBindingsContract } =
-				await import("@tedix/api-contract/contracts/adapter-bindings");
-			return read(
-				"apps.list_adapters_using_secret",
-				z.strictObject({
-					secretId: z.literal(secretIds),
-					secretScope: z.literal("app"),
-				}),
-				adapterBindingsContract.listAdaptersUsingSecret["~orpc"]
-					.outputSchemas![0]!,
-				`({ adapterIds }) => ({ adapterIds: adapterIds.filter(id => ${JSON.stringify(adapterIds)}.includes(id)) })`,
-			);
-		}
-		case bindingsPath: {
-			const { adapterBindingsContract } =
-				await import("@tedix/api-contract/contracts/adapter-bindings");
-			return read(
-				"apps.list_adapter_bindings_by_adapter",
-				z.strictObject({
-					adapterId: z.literal(adapterIds),
-				}),
-				adapterBindingsContract.listByAdapter["~orpc"].outputSchemas![0]!,
-				`({ bindings }) => ({ bindings: bindings.filter(row => row.appId === ${JSON.stringify(appId)} && row.secretScope === "app" && ${JSON.stringify(secretIds)}.includes(row.secretId)).map(row => ({ id: row.id, adapterId: row.adapterId, appId: row.appId, configPath: row.configPath, secretId: row.secretId, secretScope: row.secretScope, secretName: row.secretName, secretHint: null, createdAt: row.createdAt, updatedAt: row.updatedAt })) })`,
-			);
-		}
-		default:
-			throw new Error("Unknown fixture read");
-	}
 }
 
 const read = (
