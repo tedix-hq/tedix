@@ -17,19 +17,14 @@ import { projects } from "../../schema-pg/tables/work";
 import { createWorkInteraction } from "../work-items/interaction-creation";
 import { getWorkInteraction } from "../work-items/interaction-reads";
 import type { ClaimedCreditNoticeDelivery } from "./credit-notice-deliveries";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** `metadata.schema` of the credit notice Deck card. */
 export const CREDIT_NOTICE_CARD_SCHEMA = "tedix.credit-notice.v1";
 
 /** A UUID-shaped id derived from the delivery id, stable across retries. */
 export async function creditNoticeCardId(deliveryId: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(deliveryId),
-	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = await sha256Hex(deliveryId);
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 

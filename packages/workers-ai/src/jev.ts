@@ -19,6 +19,7 @@ import {
 	type WorkersAiOwnKey,
 } from "./key-authorization";
 import type { WorkersAiTransportEnv } from "./transport-types";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export { CLEF_FLASH_MODEL, CLEF_MODEL, JEV_MODEL };
 export const JEV_DIRECT_MODEL = "jev-1.13.0";
@@ -182,8 +183,6 @@ export class JevResponseError extends Error {
 }
 
 export class JevOffMenuError extends JevResponseError {}
-const object = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
 const probability = (value: unknown): value is number =>
 	typeof value === "number" &&
 	Number.isFinite(value) &&
@@ -197,13 +196,13 @@ const jsonValue = (value: unknown, depth = 0): boolean => {
 	if (Array.isArray(value))
 		return value.every((child) => jsonValue(child, depth + 1));
 	return (
-		object(value) &&
+		isRecord(value) &&
 		Object.getPrototypeOf(value) === Object.prototype &&
 		Object.values(value).every((child) => jsonValue(child, depth + 1))
 	);
 };
 const entry = (value: unknown): boolean =>
-	(typeof value === "string" || Array.isArray(value) || object(value)) &&
+	(typeof value === "string" || Array.isArray(value) || isRecord(value)) &&
 	jsonValue(value);
 const sameKeys = (
 	value: Record<string, unknown>,
@@ -219,7 +218,7 @@ function serializeRequest(
 ): string {
 	if (
 		!entry(request.state) ||
-		!object(request.questions) ||
+		!isRecord(request.questions) ||
 		Object.keys(request.questions).length === 0
 	)
 		throw new JevRequestError(
@@ -227,14 +226,14 @@ function serializeRequest(
 			"Jev requires JSON state and nonempty questions",
 		);
 	for (const [id, question] of Object.entries(request.questions)) {
-		if (!id.trim() || !object(question) || !entry(question.instructions))
+		if (!id.trim() || !isRecord(question) || !entry(question.instructions))
 			throw new JevRequestError(
 				"invalid_request",
 				"Invalid Jev question instructions",
 			);
 		if (question.type === "choice") {
 			if (
-				!object(question.criteria) ||
+				!isRecord(question.criteria) ||
 				Object.keys(question.criteria).length < 2 ||
 				Object.keys(question.criteria).length > 255 ||
 				Object.entries(question.criteria).some(
@@ -259,7 +258,7 @@ function serializeRequest(
 		} else if (question.type === "noul") {
 			if (
 				question.criteria !== undefined &&
-				(!object(question.criteria) ||
+				(!isRecord(question.criteria) ||
 					Object.entries(question.criteria).some(
 						([key, value]) => !["true", "false"].includes(key) || !entry(value),
 					))
@@ -295,7 +294,7 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 	expectedModel?: DecisionModel | typeof JEV_DIRECT_MODEL,
 ): JevResult<Q> {
 	const rawUsage =
-		object(value) && object(value.usage) ? value.usage : undefined;
+		isRecord(value) && isRecord(value.usage) ? value.usage : undefined;
 	const usage =
 		rawUsage &&
 		Number.isSafeInteger(rawUsage.input_tokens) &&
@@ -311,7 +310,7 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 		throw new JevResponseError("Invalid Jev response", usage);
 	};
 	if (
-		!object(value) ||
+		!isRecord(value) ||
 		typeof value.model !== "string" ||
 		(expectedModel === CLEF_MODEL
 			? value.model !== "clef"
@@ -319,13 +318,13 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 				? value.model !== "clef-flash"
 				: !/^jev-[a-z0-9.-]+$/.test(value.model)) ||
 		!usage ||
-		!object(value.answers) ||
+		!isRecord(value.answers) ||
 		!sameKeys(value.answers, Object.keys(questions))
 	)
 		return fail();
 	for (const [id, question] of Object.entries(questions)) {
 		const answer = value.answers[id];
-		if (!object(answer) || answer.type !== question.type) return fail();
+		if (!isRecord(answer) || answer.type !== question.type) return fail();
 		if (question.type === "noul") {
 			if (!probability(answer.noul)) return fail();
 			continue;
@@ -345,7 +344,7 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 			);
 		if (
 			!probability(answer.confidence) ||
-			!object(answer.probabilities) ||
+			!isRecord(answer.probabilities) ||
 			!sameKeys(answer.probabilities, keys)
 		)
 			return fail();
@@ -381,7 +380,7 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 				answer.score < 0 ||
 				answer.score > keys.length - 1 ||
 				Math.abs(answer.score - expected) > 0.05 ||
-				!object(answer.legend) ||
+				!isRecord(answer.legend) ||
 				!sameKeys(answer.legend, keys) ||
 				keys.some(
 					(key) =>
@@ -569,7 +568,7 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 			throw error;
 		}
 		// Account REST APIs wrap native model results in the Cloudflare envelope.
-		if (!direct && object(payload) && "success" in payload) {
+		if (!direct && isRecord(payload) && "success" in payload) {
 			if (payload.success !== true)
 				throw new JevResponseError(
 					"Cloudflare Jev request failed",
@@ -578,7 +577,7 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 					decisionTraceId,
 				);
 			const native = payload.result;
-			if (object(native) && "state" in native) {
+			if (isRecord(native) && "state" in native) {
 				if (native.state !== "Completed")
 					throw new JevResponseError(
 						"Cloudflare Jev request did not complete",

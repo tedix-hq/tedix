@@ -1,5 +1,6 @@
-import { fields, nestedId, text } from "./os-audit-extract";
+import { fields, nestedId } from "./os-audit-extract";
 import type { OsAuditRegistry } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const OS_SHARES_AUDIT: OsAuditRegistry = {
 	"reviews.create": {
@@ -15,7 +16,7 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 	"reviews.saveFeedback": {
 		action: "os.review_feedback.saved",
 		resourceType: "os_review_batch",
-		resourceId: ({ input }) => text(input.batchId),
+		resourceId: ({ input }) => optionalString(input.batchId),
 		metadata: ({ input, output }) => ({
 			cardId: input.cardId,
 			revision: fields(output.feedback).revision,
@@ -25,7 +26,7 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 	"reviews.saveGadgetFeedback": {
 		action: "os.review_feedback.saved",
 		resourceType: "os_review_batch",
-		resourceId: ({ input }) => text(input.batchId),
+		resourceId: ({ input }) => optionalString(input.batchId),
 		metadata: ({ input, output }) => ({
 			cardId: input.cardId,
 			revision: fields(output.feedback).revision,
@@ -101,12 +102,12 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 	"shares.delete": {
 		action: "os.share_link.deleted",
 		resourceType: "os_share_link",
-		resourceId: ({ input }) => text(input.shareId),
+		resourceId: ({ input }) => optionalString(input.shareId),
 	},
 	"shares.invitees.add": {
 		action: "os.share_link.invitee_added",
 		resourceType: "os_share_link",
-		resourceId: ({ input }) => text(input.shareId),
+		resourceId: ({ input }) => optionalString(input.shareId),
 		metadata: ({ output }) => ({
 			inviteeId: fields(output.invitee).id,
 			email: fields(output.invitee).email ?? null,
@@ -116,9 +117,9 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 	"shares.invitees.remove": {
 		action: "os.share_link.invitee_removed",
 		resourceType: "os_share_link",
-		resourceId: ({ input }) => text(input.shareId),
+		resourceId: ({ input }) => optionalString(input.shareId),
 		metadata: ({ input, output }) => ({
-			inviteeId: text(input.inviteeId),
+			inviteeId: optionalString(input.inviteeId),
 			removed: output.removed ?? null,
 		}),
 	},

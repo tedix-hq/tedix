@@ -3,6 +3,7 @@ import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { interactionJsonType } from "./interaction-store";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 /** Once a reminder's original ask leaves open, the reminder is cancelled; metadata stays fenced. */
 export async function withdrawStaleLaneNudges(db: DbQueryClient, now: string) {
 	const rows = await db
@@ -54,15 +55,7 @@ export async function nudgeLaneHandoffs(db: DbQueryClient, now: string) {
 		.limit(50);
 	const reminders = [];
 	for (const row of rows) {
-		const hash = new Uint8Array(
-			await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(`lane-nudge:${row.id}:${day}`),
-			),
-		);
-		const hex = [...hash.slice(0, 16)]
-			.map((b) => b.toString(16).padStart(2, "0"))
-			.join("");
+		const hex = (await sha256Hex(`lane-nudge:${row.id}:${day}`)).slice(0, 32);
 		const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 		reminders.push({
 			id,

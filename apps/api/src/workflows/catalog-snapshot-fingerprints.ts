@@ -1,4 +1,5 @@
 import type { CatalogSnapshotItem } from "@tedix/api-contract/schemas/catalog-snapshot";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
  * A store directory changes little from one night to the next. The import
@@ -26,15 +27,7 @@ export function listingKey(item: {
 export async function fingerprintListing(
 	item: CatalogSnapshotItem,
 ): Promise<string> {
-	const digest = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify(item)),
-		),
-	);
-	return Array.from(digest.subarray(0, 16), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return (await sha256Hex(JSON.stringify(item))).slice(0, 32);
 }
 
 /** The fingerprints of the last import of this feed that finished. */

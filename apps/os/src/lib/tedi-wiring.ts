@@ -1,6 +1,7 @@
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { appLabel, plainToolTitle } from "@/lib/approval-titles";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Pure rendering of "what is this tedi wired to" from its stored configuration.
@@ -33,12 +34,6 @@ type TediWiringInput = Pick<
 >;
 
 const NONE = "None yet.";
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
 
 function modelConfig(overrides: TediWiringInput["runtimeOverrides"]) {
 	const model = asRecord(

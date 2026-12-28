@@ -1,5 +1,6 @@
 import { TediWidgetExperienceSchema } from "@tedix/api-contract/schemas/tedi-widget-experience";
 import { type TediWidgetConfig } from "@/lib/tedi-widget-config";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export const schema = TediWidgetExperienceSchema;
 export const same = (a: unknown, b: unknown) =>
@@ -13,14 +14,12 @@ export function mergeExperienceDraft(
 ): TediWidgetConfig {
 	function merge(before: unknown, after: unknown, current: unknown): unknown {
 		if (same(before, after)) return current;
-		const record = (value: unknown): value is Record<string, unknown> =>
-			!!value && typeof value === "object" && !Array.isArray(value);
 		if (
-			(before === undefined || record(before)) &&
-			record(after) &&
-			(current === undefined || record(current))
+			(before === undefined || isRecord(before)) &&
+			isRecord(after) &&
+			(current === undefined || isRecord(current))
 		) {
-			const previous = record(before) ? before : {};
+			const previous = isRecord(before) ? before : {};
 			const result = { ...current };
 			for (const key of new Set([
 				...Object.keys(previous),

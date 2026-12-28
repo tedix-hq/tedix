@@ -1,10 +1,7 @@
 import type { PluginManifest } from "emdash";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export const MAX_PLUGIN_CODE_BYTES = 1024 * 1024;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function isEditorLabel(value: unknown, maxLength = 128): value is string {
 	return (

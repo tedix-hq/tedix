@@ -1,15 +1,11 @@
-function parseMetadata(metadata: unknown): Record<string, unknown> | null {
-	return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-		? (metadata as Record<string, unknown>)
-		: null;
-}
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function readAutoSyncPolicy(metadata: unknown): {
 	autoSync: boolean;
 	connectionProviderId?: string;
 	connectionScope: "tenant" | "user";
 } {
-	const parsed = parseMetadata(metadata);
+	const parsed = asRecord(metadata);
 	const mcpConfig =
 		parsed?.mcpConfig && typeof parsed.mcpConfig === "object"
 			? (parsed.mcpConfig as Record<string, unknown>)

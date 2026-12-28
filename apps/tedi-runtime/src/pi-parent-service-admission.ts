@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export interface ParentServiceOperation {
 	operationId: string;
 	kind: "maintenance" | "telegram";
@@ -25,13 +27,7 @@ export interface ParentServiceAdmissionHost {
 	): Promise<void>;
 }
 export async function digest(value: unknown): Promise<string> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(JSON.stringify(value)),
-	);
-	return Array.from(new Uint8Array(bytes), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(new TextEncoder().encode(JSON.stringify(value)));
 }
 export interface AcceptedServiceOperation {
 	operation: ParentServiceOperation;

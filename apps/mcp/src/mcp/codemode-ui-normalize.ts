@@ -1,5 +1,5 @@
 import { trimmedString } from "@tedix/worker-kit/text";
-import { recordFrom } from "./codemode-ui-records";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface UiViewInput {
 	appId?: string;
@@ -38,7 +38,7 @@ export interface InferredLayout {
 }
 
 export function normalizeUiViewInput(input: unknown): UiViewInput {
-	const record = recordFrom(input);
+	const record = asRecord(input);
 	if (!record) throw new Error("ui.create_view expects an object input.");
 	return {
 		appId: trimmedString(record.appId),

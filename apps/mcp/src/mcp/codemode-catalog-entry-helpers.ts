@@ -10,8 +10,8 @@ import {
 	type SkillWorkflowSurface,
 	SKILL_WORKFLOW_SURFACE_BY_TEDI_TOOL,
 } from "./codemode-flow-surfaces";
-import { recordFrom } from "./codemode-ui-records";
 import type { AppTool, ServerContext } from "./server-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 interface ProjectedToolIdentity {
 	namespace: string;
@@ -229,7 +229,7 @@ export function callerTediNamespace(
 	const callerTediId = serverCtx.callerIdentity?.tediId;
 	if (!callerTediId) return undefined;
 	for (const [toolId, tool] of serverCtx.loadedTools) {
-		const config = recordFrom(tool.config);
+		const config = asRecord(tool.config);
 		if (config?._aggregateTediId !== callerTediId) continue;
 		return projectedToolIdentity(toolId, tool, namespaceOverrides).namespace;
 	}

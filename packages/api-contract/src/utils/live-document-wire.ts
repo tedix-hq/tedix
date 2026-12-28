@@ -8,6 +8,7 @@ import type {
 	LiveOpStatus,
 	LiveRecovery,
 } from "./live-document-types";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 // These decoders validate structure; the room applies the editing rules.
 export const LIVE_MAX_OPS_PER_FRAME = 64;
@@ -18,14 +19,8 @@ export function isLiveId(value: unknown): value is string {
 	return typeof value === "string" && ID.test(value);
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function isNode(value: unknown): value is LiveNode {
-	const node = record(value);
+	const node = asRecord(value);
 	return (
 		!!node &&
 		typeof node.type === "string" &&
@@ -43,7 +38,7 @@ function version(value: unknown): number | null {
 }
 
 export function parseLiveOp(value: unknown): LiveOp | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input || !isLiveId(input.opId)) return null;
 	const opId = input.opId;
 	if (input.kind === "dismiss")
@@ -94,7 +89,7 @@ export function parseLiveOp(value: unknown): LiveOp | null {
 }
 
 export function parseLiveBlock(value: unknown): LiveBlock | null {
-	const input = record(value);
+	const input = asRecord(value);
 	const v = version(input?.version);
 	return input && isLiveId(input.id) && v !== null && isNode(input.node)
 		? { id: input.id, version: v, node: input.node }
@@ -102,7 +97,7 @@ export function parseLiveBlock(value: unknown): LiveBlock | null {
 }
 
 export function parseLiveChange(value: unknown): LiveChange | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input || !isLiveId(input.blockId)) return null;
 	const block = input.block === null ? null : parseLiveBlock(input.block);
 	if (input.block !== null && !block) return null;
@@ -117,7 +112,7 @@ export function parseLiveChange(value: unknown): LiveChange | null {
 }
 
 export function parseLiveOpResult(value: unknown): LiveOpResult | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (
 		!input ||
 		!isLiveId(input.opId) ||
@@ -140,7 +135,7 @@ export function parseLiveOpResult(value: unknown): LiveOpResult | null {
 }
 
 export function parseLiveRecovery(value: unknown): LiveRecovery | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (
 		!input ||
 		!isLiveId(input.id) ||
@@ -162,7 +157,7 @@ export function parseLiveRecovery(value: unknown): LiveRecovery | null {
 }
 
 export function parseLiveDocumentView(value: unknown): LiveDocumentView | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (
 		!input ||
 		!Array.isArray(input.blocks) ||

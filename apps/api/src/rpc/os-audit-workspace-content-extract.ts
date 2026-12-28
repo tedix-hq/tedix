@@ -1,11 +1,14 @@
-import { fields, nestedId, revisionNumber, text } from "./os-audit-extract";
+import { fields, nestedId, revisionNumber } from "./os-audit-extract";
 import type { OsAuditFrame } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const outputGadgetId = ({ output }: OsAuditFrame) =>
 	nestedId(output, "gadget");
-export const inputGadgetId = ({ input }: OsAuditFrame) => text(input.gadgetId);
+export const inputGadgetId = ({ input }: OsAuditFrame) =>
+	optionalString(input.gadgetId);
 export const executionGadgetId = ({ input, output }: OsAuditFrame) =>
-	text(input.gadgetId) ?? text(fields(output.execution).gadgetId);
+	optionalString(input.gadgetId) ??
+	optionalString(fields(output.execution).gadgetId);
 
 export const gadgetExecutionMetadata = ({ input, output }: OsAuditFrame) => ({
 	workspaceId: input.workspaceId,
@@ -73,7 +76,7 @@ export const proposalDecisionMetadata = ({ input }: OsAuditFrame) => ({
 export const outputBlueprintId = ({ output }: OsAuditFrame) =>
 	nestedId(output, "blueprint");
 export const inputBlueprintId = ({ input }: OsAuditFrame) =>
-	text(input.blueprintId);
+	optionalString(input.blueprintId);
 export const blueprintNameMetadata = ({ output }: OsAuditFrame) => ({
 	name: fields(output.blueprint).name,
 });

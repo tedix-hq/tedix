@@ -5,12 +5,7 @@ import { findForeignActiveAttempt } from "../kernel/delegation-work-item";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { compareAndTouchKernelRuntimeRun } from "@tedix/db/queries/kernel-delegation-resolution-claims";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
-import {
-	nonNullRecord,
-	nowIso,
-	offsetIso,
-	stringFromPayload,
-} from "../kernel/runtime-shared";
+import { nonNullRecord, nowIso, offsetIso } from "../kernel/runtime-shared";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -19,6 +14,7 @@ import type {
 	DelegationApprovalInput,
 	loadAndAuthorizeDelegationApproval,
 } from "./delegation-approval-load";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function decideDelegationApproval(
 	context: BaseContext,
@@ -82,8 +78,8 @@ export async function decideDelegationApproval(
 	const heldWorkItemId =
 		input.decision === "approve"
 			? (input.approvedWorkItemId ??
-				stringFromPayload(nonNullRecord(pending.metadata)?.workItemId) ??
-				stringFromPayload(nonNullRecord(input.run.runtimeMetadata)?.workItemId))
+				optionalString(nonNullRecord(pending.metadata)?.workItemId) ??
+				optionalString(nonNullRecord(input.run.runtimeMetadata)?.workItemId))
 			: undefined;
 	const eventId =
 		finishing?.approvalEventId ??

@@ -1,10 +1,5 @@
 import type { AppTool, ServerContext } from "../server-context";
-
-function recordFrom(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 function sourceAppSlugFromConfig(
 	config: Record<string, unknown> | null,
@@ -31,7 +26,7 @@ export function resolveWidgetAppSlug(
 	serverCtx: Pick<ServerContext, "appSlug">,
 	tool: AppTool,
 ): string {
-	const config = recordFrom(tool.config);
+	const config = asRecord(tool.config);
 	const aggregateNamespace =
 		typeof config?._aggregateNamespace === "string"
 			? config._aggregateNamespace

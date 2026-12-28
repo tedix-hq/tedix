@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 
 export type SkillRunFieldKind =
@@ -22,9 +23,6 @@ export type SkillRunField = {
 
 /** Field text by input name; booleans are "true", "false", or "" when unset. */
 export type SkillRunFieldValues = Record<string, string>;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-	!!value && typeof value === "object" && !Array.isArray(value);
 
 function declaredType(schema: Record<string, unknown>): string | null {
 	const type = schema["type"];

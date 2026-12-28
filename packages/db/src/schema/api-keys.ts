@@ -10,6 +10,7 @@ import type { ApiKeyScope as ContractApiKeyScope } from "@tedix/api-contract/sch
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 // ============================================================================
 // API Keys Table
@@ -183,11 +184,7 @@ export function generateApiKey(environment: ApiKeyEnvironment): {
  * Uses SHA-256 via Web Crypto API
  */
 export async function hashApiKey(key: string): Promise<string> {
-	const encoder = new TextEncoder();
-	const data = encoder.encode(key);
-	const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-	const hashArray = Array.from(new Uint8Array(hashBuffer));
-	return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+	return sha256Hex(key);
 }
 
 /**

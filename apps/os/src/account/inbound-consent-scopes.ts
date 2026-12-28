@@ -9,15 +9,10 @@ import {
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
 import { trustedInboundConsentAuthorizationUrl } from "./inbound-consent-urls";
-
-export function scopeRecord(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 function requestedScopes(context: Record<string, unknown>): unknown {
-	const data = scopeRecord(context.data);
+	const data = asRecord(context.data);
 	return data?.inboundAppApproveScopes;
 }
 
@@ -154,7 +149,7 @@ export function consentForm(
 	// ContextKeyInput outputs require their full form.* names in BYOS payloads.
 	// Descope merges the current screen's outputs into its flow context. Re-sending
 	// inputs from earlier screens can make the consent step reject custom outputs.
-	const existing = selectedTenantIds ? {} : (scopeRecord(context.form) ?? {});
+	const existing = selectedTenantIds ? {} : (asRecord(context.form) ?? {});
 	return {
 		...existing,
 		thirdPartyAppApproveScopes: scopes.map((scope) => scope.name),

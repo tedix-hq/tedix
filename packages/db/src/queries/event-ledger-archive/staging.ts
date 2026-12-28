@@ -31,6 +31,7 @@ import {
 	type Row,
 	rowsPerInsert,
 } from "./query-helpers";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export class EventLedgerArchiveError extends Error {}
 
@@ -156,13 +157,7 @@ const EMPTY_TOTALS: EventLedgerParityTotals = {
 const DIGEST_MODULUS = 1n << 256n;
 
 async function rowDigest(row: Row): Promise<bigint> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonical(row)),
-	);
-	return BigInt(
-		`0x${[...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("")}`,
-	);
+	return BigInt(`0x${await sha256Hex(canonical(row))}`);
 }
 
 function addDigest(hex: string, value: bigint): string {

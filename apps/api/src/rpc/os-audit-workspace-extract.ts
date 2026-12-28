@@ -1,15 +1,17 @@
-import { fields, nestedId, text } from "./os-audit-extract";
+import { fields, nestedId } from "./os-audit-extract";
 import type { OsAuditFrame } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const inputWorkspaceId = ({ input }: OsAuditFrame) =>
-	text(input.workspaceId);
+	optionalString(input.workspaceId);
 export const outputWorkspaceId = ({ output }: OsAuditFrame) =>
 	nestedId(output, "workspace");
 export const outputResourceId = ({ output }: OsAuditFrame) =>
-	text(output.resourceId);
+	optionalString(output.resourceId);
 export const outputResourceRecordId = ({ output }: OsAuditFrame) =>
 	nestedId(output, "resource");
-export const inputTediId = ({ input }: OsAuditFrame) => text(input.tediId);
+export const inputTediId = ({ input }: OsAuditFrame) =>
+	optionalString(input.tediId);
 export const outputProjectLinkId = ({ output }: OsAuditFrame) =>
 	nestedId(output, "link");
 
@@ -79,12 +81,12 @@ export const tediScheduleCreateMetadata = ({
 	input,
 	output,
 }: OsAuditFrame) => ({
-	scheduleId: text(fields(output.schedule).id),
-	name: text(input.name),
-	kind: text(input.kind),
-	expr: text(input.expr) ?? null,
+	scheduleId: optionalString(fields(output.schedule).id),
+	name: optionalString(input.name),
+	kind: optionalString(input.kind),
+	expr: optionalString(input.expr) ?? null,
 	everyMs: typeof input.everyMs === "number" ? input.everyMs : null,
-	session: text(input.session) ?? null,
+	session: optionalString(input.session) ?? null,
 	replacedCount: Array.isArray(output.replacedIds)
 		? output.replacedIds.length
 		: 0,
@@ -94,7 +96,7 @@ export const tediScheduleUpdateMetadata = ({
 	input,
 	output,
 }: OsAuditFrame) => ({
-	scheduleId: text(fields(output.schedule).id),
+	scheduleId: optionalString(fields(output.schedule).id),
 	changed: [
 		"name",
 		"kind",
@@ -117,7 +119,7 @@ export const factorySkillLinksMetadata = ({ output }: OsAuditFrame) => ({
 		? output.items
 				.map(fields)
 				.filter((item) => item.status === "linked")
-				.map((item) => text(item.skillId))
+				.map((item) => optionalString(item.skillId))
 				.filter(Boolean)
 		: [],
 });

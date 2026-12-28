@@ -1,3 +1,5 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+
 export const READ_OBSERVATION_META_KEY = "io.tedix/readObservation";
 export const READ_OBSERVATIONS_META_KEY = "io.tedix/readObservations";
 export const READ_COLLECTION_META_KEY = "io.tedix/readCollection";
@@ -54,19 +56,13 @@ const SAFE_PATH_RE = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[\x20-\x7e]{1,2000}$/;
 const COLLECTION_RE = /^[a-z][a-z0-9_.-]{0,119}$/;
 const SOURCE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/;
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 export function parseDocsFileObservationReceipt(
 	value: unknown,
 ): DocsFileObservationReceipt | null {
-	const row = record(value);
-	const provider = record(row?.provider);
-	const resource = record(row?.resource);
-	const evidence = record(row?.evidence);
+	const row = asRecord(value);
+	const provider = asRecord(row?.provider);
+	const resource = asRecord(row?.resource);
+	const evidence = asRecord(row?.evidence);
 	if (
 		row?.version !== 1 ||
 		row.kind !== "docs_file_observation" ||
@@ -116,7 +112,7 @@ export function parseOwnedReadObservations(
 	if (!Array.isArray(value) || value.length > 100) return [];
 	const parsed: OwnedReadObservation[] = [];
 	for (const item of value) {
-		const row = record(item);
+		const row = asRecord(item);
 		const receipt = parseDocsFileObservationReceipt(row?.receipt);
 		if (
 			typeof row?.innerCallId !== "string" ||
@@ -134,8 +130,8 @@ export function parseOwnedReadObservations(
 export function parseConnectedCollectionRead(
 	value: unknown,
 ): ConnectedCollectionRead | null {
-	const row = record(value);
-	const source = record(row?.source);
+	const row = asRecord(value);
+	const source = asRecord(row?.source);
 	if (
 		row?.version !== 1 ||
 		row.kind !== "connected_collection_read" ||
@@ -175,7 +171,7 @@ export function parseOwnedConnectedCollectionReads(
 	if (!Array.isArray(value) || value.length > 100) return [];
 	const parsed: OwnedConnectedCollectionRead[] = [];
 	for (const item of value) {
-		const row = record(item);
+		const row = asRecord(item);
 		const observation = parseConnectedCollectionRead(row?.observation);
 		if (
 			typeof row?.innerCallId !== "string" ||

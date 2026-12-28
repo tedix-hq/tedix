@@ -1,5 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ManagedConnection, BoundedPriorDiscovery } from "./connections";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 // A legacy verdict can silently mask a server upgrade, so prior discovery is
 // deliberately process-local and short-lived even when credentials are stable.
@@ -24,13 +25,7 @@ function canonicalJson(value: unknown): string {
 }
 
 export async function discoveryDigest(value: unknown): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonicalJson(value)),
-	);
-	return `sha256:${Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("")}`;
+	return `sha256:${await sha256Hex(new TextEncoder().encode(canonicalJson(value)))}`;
 }
 
 export function discoveryEndpoint(url: string): string {
@@ -64,13 +59,7 @@ export async function requestHeadersIdentity(
 	const canonical = Object.entries(headers)
 		.map(([name, value]) => [name.toLowerCase(), value] as const)
 		.sort(([left], [right]) => left.localeCompare(right));
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(JSON.stringify(canonical)),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(JSON.stringify(canonical));
 }
 
 /**

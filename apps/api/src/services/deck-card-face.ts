@@ -29,6 +29,7 @@ import type { DecisionCardModelInput } from "./decision-card-copy-model";
 import { generateDecisionCard } from "./decision-card-generator";
 import { cardReaderPreferences } from "./decision-card-reader-preferences";
 import { readDraftPreferences } from "./decision-learning";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
@@ -129,21 +130,15 @@ export async function prepareDeckCardFace(
 	// A request's creation day never changes; leaving it out keeps the
 	// fingerprints of faces written before the writer received it.
 	const { createdAt: _writtenOn, ...fingerprintSource } = source;
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify({
-				source: fingerprintSource,
-				copySpec,
-				preferences,
-				readerPreferences,
-				requestVersion: card.interaction?.request.version,
-			}),
-		),
+	const fingerprint = await sha256Hex(
+		JSON.stringify({
+			source: fingerprintSource,
+			copySpec,
+			preferences,
+			readerPreferences,
+			requestVersion: card.interaction?.request.version,
+		}),
 	);
-	const fingerprint = [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
 	const key = {
 		userId: context.userId,
 		namespace: "decision-card-face.v1",

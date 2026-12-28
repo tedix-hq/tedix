@@ -28,6 +28,7 @@ import {
 } from "./platform";
 import type { TediConfig } from "./types";
 import { TtlCache } from "./utils/cache";
+import { optionalString } from "@tedix/worker-kit/text";
 
 type WorkstationEgressLoggingMode = NonNullable<
 	TediConfig["workstationEgress"]
@@ -216,10 +217,6 @@ function parseHeaderName(raw: unknown): string | null {
 	return header;
 }
 
-function optionalPolicyString(raw: unknown): string | undefined {
-	return typeof raw === "string" && raw.length > 0 ? raw : undefined;
-}
-
 function parseWorkstationEgressLoggingMode(
 	raw: unknown,
 ): WorkstationEgressLoggingMode | undefined {
@@ -249,7 +246,7 @@ function parseHeaderInjectionRules(
 						suffix?: unknown;
 					})
 				: null;
-		const secretRef = optionalPolicyString(value?.secretRef)?.trim();
+		const secretRef = optionalString(value?.secretRef)?.trim();
 		if (!hosts || !header || !secretRef) continue;
 		rules.push({
 			hosts,

@@ -11,6 +11,7 @@ import {
 	serializeException,
 	type SerializedException,
 } from "@tedix/worker-kit/logger";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type ExceptionTopology = {
 	type: string;
@@ -134,14 +135,11 @@ const SAFE_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 export async function safeTextMetadata(value: string) {
 	const encoded = new TextEncoder().encode(value);
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoded));
 
 	return {
 		chars: value.length,
 		bytes: encoded.byteLength,
-		sha256: [...digest.subarray(0, 8)]
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join(""),
+		sha256: (await sha256Hex(encoded)).slice(0, 16),
 	};
 }
 

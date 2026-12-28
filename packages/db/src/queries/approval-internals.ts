@@ -18,6 +18,7 @@ import {
 	buildActivePrincipalStatement,
 	requireActivePrincipal,
 } from "./work-items/factory-validation";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function recordApprovalCardCreation(
 	db: DbClient,
@@ -96,16 +97,7 @@ export async function runtimePolicyResolutionGate(
 			// Editing the approved action needs a new request and fresh votes.
 			if (params.payload || params.delegatedApproval)
 				return { allowed: false, conditions };
-			const digest = Array.from(
-				new Uint8Array(
-					await crypto.subtle.digest(
-						"SHA-256",
-						new TextEncoder().encode(JSON.stringify(policyApproval.payload)),
-					),
-				),
-			)
-				.map((byte) => byte.toString(16).padStart(2, "0"))
-				.join("");
+			const digest = await sha256Hex(JSON.stringify(policyApproval.payload));
 			const voteId = (ruleId: string) =>
 				`${id}:${policy.revision}:${digest}:${ruleId}`;
 			conditions.push(eq(tediApprovalRequests.payload, policyApproval.payload));

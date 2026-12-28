@@ -9,8 +9,8 @@ import { readOrgDispatchPolicyLayer } from "../kernel/tedi-delegation-policy";
 import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function reviewWorkstationDelegationAutonomy(
 	context: BaseContext,
@@ -18,7 +18,7 @@ export async function reviewWorkstationDelegationAutonomy(
 ) {
 	const metadata = nonNullRecord(run.metadata);
 	const order = nonNullRecord(metadata?.delegationWorkOrder);
-	const approvalId = stringFromPayload(metadata?.approvalRequestId);
+	const approvalId = optionalString(metadata?.approvalRequestId);
 	if (
 		!metadata ||
 		isTerminalHomeRunStatus(run.status) ||
@@ -57,7 +57,7 @@ export async function reviewWorkstationDelegationAutonomy(
 			reason: "direct delegation policy or source is unavailable",
 			workstation: true,
 		};
-	const workItemId = stringFromPayload(metadata.workItemId);
+	const workItemId = optionalString(metadata.workItemId);
 	const workItem = workItemId
 		? await getWorkItemById(context.db, workItemId, run.organizationId)
 		: null;

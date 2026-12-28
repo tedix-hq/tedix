@@ -5,16 +5,13 @@ import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-aut
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { createDelegationWorkItem } from "../kernel/delegation-work-item";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
-import {
-	nonNullRecord,
-	nowIso,
-	stringFromPayload,
-} from "../kernel/runtime-shared";
+import { nonNullRecord, nowIso } from "../kernel/runtime-shared";
 import { resolveKernelDelegateTarget } from "./run-reads-streams";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function releaseWorkstationDelegationAutonomy(
 	context: BaseContext,
@@ -31,10 +28,10 @@ export async function releaseWorkstationDelegationAutonomy(
 		);
 	const metadata = nonNullRecord(run.metadata);
 	const order = nonNullRecord(metadata?.delegationWorkOrder);
-	const approvalId = stringFromPayload(metadata?.approvalRequestId);
-	const targetId = stringFromPayload(order?.targetTediId);
-	const source = stringFromPayload(order?.sourceContent);
-	const workItemId = stringFromPayload(metadata?.workItemId);
+	const approvalId = optionalString(metadata?.approvalRequestId);
+	const targetId = optionalString(order?.targetTediId);
+	const source = optionalString(order?.sourceContent);
+	const workItemId = optionalString(metadata?.workItemId);
 	const executionRequirement = ExecutionRequirementSchema.safeParse(
 		order?.executionRequirement,
 	);

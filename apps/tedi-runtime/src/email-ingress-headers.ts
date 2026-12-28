@@ -1,4 +1,5 @@
 import { base64Bytes } from "./base64-bytes";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type HeaderMap = Map<string, string[]>;
 
@@ -165,21 +166,15 @@ export async function inboundDeliveryKey(
 	rawBody: string,
 ): Promise<string> {
 	const { headers, body } = parseRawPart(rawBody);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify([
-				normaliseEmail(recipient),
-				...["message-id", "date", "from", "subject"].map(
-					(name) => getHeader(headers, name) ?? null,
-				),
-				body,
-			]),
-		),
+	return await sha256Hex(
+		JSON.stringify([
+			normaliseEmail(recipient),
+			...["message-id", "date", "from", "subject"].map(
+				(name) => getHeader(headers, name) ?? null,
+			),
+			body,
+		]),
 	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 }
 
 export function parseRawPart(value: string): {

@@ -23,12 +23,8 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import type { BaseContext } from "../../orpc";
 import type { WorkstationDispatchDecision } from "./workstation-dispatch-classifier";
-import {
-	errorMessage,
-	nonNullRecord,
-	offsetIso,
-	stringFromPayload,
-} from "./runtime-shared";
+import { errorMessage, nonNullRecord, offsetIso } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export function workstationAttachWorkOrder(input: {
 	approvalRequestId: string;
@@ -155,9 +151,9 @@ export function homeWorkstationAttachPayload(value: unknown): {
 } | null {
 	const payload = nonNullRecord(value);
 	if (payload?.source !== "home.workstation_attach") return null;
-	const homeRunId = stringFromPayload(payload.homeRunId);
-	const homeConversationId = stringFromPayload(payload.homeConversationId);
-	const delegateToTediId = stringFromPayload(payload.delegateToTediId);
+	const homeRunId = optionalString(payload.homeRunId);
+	const homeConversationId = optionalString(payload.homeConversationId);
+	const delegateToTediId = optionalString(payload.delegateToTediId);
 	if (!homeRunId || !homeConversationId || !delegateToTediId) return null;
 	return {
 		homeRunId,

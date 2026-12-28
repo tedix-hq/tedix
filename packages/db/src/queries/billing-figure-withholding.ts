@@ -40,6 +40,7 @@ import {
 import { withheldRecords } from "../schema-pg/tables/platform";
 import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 import { workspaceOutputIndex } from "../schema-pg/tables/workspaces";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** One row per run that read figures, and per run that read a receipt. */
 const READ_SOURCE = "billing_read";
@@ -1646,12 +1647,6 @@ async function isWholeFile(record: Row): Promise<boolean> {
 	const content = String(record.content ?? "");
 	// A sheet's digest covers the list of its parts, not its joined text.
 	if (/^\{"kind":"sheet"/.test(content)) return true;
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(content),
-	);
-	const hex = [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = await sha256Hex(content);
 	return hex === record.contentSha256;
 }

@@ -16,6 +16,7 @@ import {
 import { McpNativeDescriptorSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 
 import { CALLABLE_RE, CODE_MODE_TOOL_NAME } from "./write-codemode-discovery";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export {
 	CODE_MODE_TOOL_NAME,
@@ -62,12 +63,6 @@ type ToolCallResult = {
 	isError?: boolean;
 };
 
-function recordFrom(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function parseJson(value: unknown): unknown {
 	if (typeof value !== "string") return value;
 	try {
@@ -93,7 +88,7 @@ export function codeModeResultHandle(result: unknown): string | null {
 	} catch {
 		return null;
 	}
-	const record = recordFrom(parsed);
+	const record = asRecord(parsed);
 	return record?.__tedix_result_handle === true &&
 		typeof record.handle === "string" &&
 		/^[\w-]{1,128}$/.test(record.handle)
@@ -129,7 +124,7 @@ export async function readCodeModeResultPages(
 	let text = "";
 	let offset = 0;
 	for (let page = 0; page < maxPages; page++) {
-		const data = recordFrom(
+		const data = asRecord(
 			codeModeResultData(
 				(await readPage(
 					codeModeReadResultParams(handle, offset),
@@ -185,20 +180,20 @@ export function parseCodeModeCatalogValue(
 ): CodeModeCatalogTool[] {
 	const entries = Array.isArray(parsed)
 		? parsed
-		: Array.isArray(recordFrom(parsed)?.results)
-			? (recordFrom(parsed)?.results as unknown[])
-			: typeof recordFrom(parsed)?.callable === "string"
+		: Array.isArray(asRecord(parsed)?.results)
+			? (asRecord(parsed)?.results as unknown[])
+			: typeof asRecord(parsed)?.callable === "string"
 				? [parsed]
 				: [];
 	return entries.flatMap((value) => {
-		const entry = recordFrom(value) as CodeModeDiscoveryEntry | null;
+		const entry = asRecord(value) as CodeModeDiscoveryEntry | null;
 		if (!entry || typeof entry.callable !== "string") return [];
 		if (!CALLABLE_RE.test(entry.callable)) return [];
-		const annotations = recordFrom(entry.annotations);
-		const metadata = recordFrom(entry._meta);
-		const parameters = recordFrom(entry.parameters);
+		const annotations = asRecord(entry.annotations);
+		const metadata = asRecord(entry._meta);
+		const parameters = asRecord(entry.parameters);
 		const native = McpNativeDescriptorSchema.safeParse(entry.native);
-		const wire = recordFrom(entry.wire);
+		const wire = asRecord(entry.wire);
 		return [
 			{
 				name: entry.callable,

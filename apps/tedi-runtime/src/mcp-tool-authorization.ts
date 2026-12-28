@@ -8,6 +8,7 @@ import type { createMcpServer } from "@tedix/mcp-shared/server";
 import { logTediMcpFailure } from "./mcp-failure-log";
 import { canCallTediMcpTool, type TediMcpCaller } from "./mcp-authorization";
 import type { AgentMcpTools } from "./mcp-mount";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export function requestTraceId(request: Request): string | undefined {
 	return inboundTraceIdFromHeaders(request.headers);
@@ -54,10 +55,7 @@ export function enforceToolAuthorization(
 					const bytes = new TextEncoder().encode(
 						(JSON.stringify(result) ?? "null").slice(0, 65_536),
 					);
-					const digest = await crypto.subtle.digest("SHA-256", bytes);
-					resultDigest = Array.from(new Uint8Array(digest), (byte) =>
-						byte.toString(16).padStart(2, "0"),
-					).join("");
+					resultDigest = await sha256Hex(bytes);
 				} catch {
 					resultDigest = null;
 				}

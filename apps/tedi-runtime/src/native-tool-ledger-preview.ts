@@ -3,6 +3,7 @@ import {
 	scrubText,
 	TEDIX_REDACTED,
 } from "@tedix/context-core/trace-safety";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const MAX_RESULT_PREVIEW_CHARS = 1_024;
 /** Bound the id segment a provider-supplied call id contributes. */
@@ -45,12 +46,6 @@ export function boundedRedactedValue(
 	}
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 const EXECUTION_FACTS_CHARS = 600;
 const EXECUTION_FIELDS = [
 	"ok",
@@ -91,7 +86,7 @@ function executionValue(row: Record<string, unknown>, key: string): unknown {
 /** Equal serialized budgets prevent either stream from displacing the other. */
 function executionStream(text: unknown, budget: number): unknown {
 	if (typeof text !== "string")
-		return record(text)?.redactionFailed === true
+		return asRecord(text)?.redactionFailed === true
 			? { redactionFailed: true }
 			: { unsupported: true };
 	if (text.length <= budget) {
@@ -120,7 +115,7 @@ function executionStream(text: unknown, budget: number): unknown {
 /** Complete-value redaction, then bounded facts and independent stream space. */
 export function nativeExecutionResultPreview(result: unknown): unknown {
 	try {
-		const row = record(result);
+		const row = asRecord(result);
 		if (!row) return { unsupported: true };
 		const selected: Record<string, unknown> = {};
 		for (const key of [...EXECUTION_FIELDS, "stdout", "stderr"])
@@ -142,11 +137,11 @@ export function nativeExecutionResultPreview(result: unknown): unknown {
 				facts[key] = value;
 			else if (
 				PERSISTENCE_FIELDS.has(key) &&
-				record(value) &&
+				asRecord(value) &&
 				Object.prototype.hasOwnProperty.call(value, "status") &&
-				JSON.stringify(record(value)!.status).length <= 24
+				JSON.stringify(asRecord(value)!.status).length <= 24
 			)
-				facts[key] = { status: record(value)!.status, incomplete: true };
+				facts[key] = { status: asRecord(value)!.status, incomplete: true };
 			else omitted.add(key);
 		}
 		const withOmissions = () =>
@@ -201,7 +196,7 @@ export function producedArtifactIds(name: string, result: unknown): string[] {
 		!["exec", "read_execution", "cancel_execution"].includes(name)
 	)
 		return [];
-	const row = record(result);
+	const row = asRecord(result);
 	if (!row) return [];
 	const ids = new Set<string>();
 	if (
@@ -210,8 +205,8 @@ export function producedArtifactIds(name: string, result: unknown): string[] {
 		typeof row.artifactId === "string"
 	)
 		ids.add(row.artifactId);
-	const job = record(row.job);
-	const persistence = record(job?.artifactRowPersistence);
+	const job = asRecord(row.job);
+	const persistence = asRecord(job?.artifactRowPersistence);
 	if (
 		persistence?.status === "persisted" &&
 		Array.isArray(persistence.artifactIds)
@@ -234,7 +229,7 @@ export function nativeToolOutcome(result: unknown): {
 	running?: boolean;
 	error?: string;
 } {
-	const row = record(result);
+	const row = asRecord(result);
 	if (!row) return { ok: true };
 	const ok = !(row.ok === false || row.isError === true);
 	return {

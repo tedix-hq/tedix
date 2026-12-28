@@ -40,6 +40,7 @@ import {
 	KernelRouteDecisionSchema,
 } from "./route-schema";
 import { KernelRouteGenerationObjectSchema } from "./route-generation";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
  * Manually-bumped contract revision for semantic changes the content hash
@@ -96,13 +97,7 @@ export async function computeRouterVersion(
 		`prompt:${inputs.systemPrompt}`,
 		`schema:${inputs.schemaShape}`,
 	].join("\n␞\n");
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonical),
-	);
-	return Array.from(new Uint8Array(digest).slice(0, 6))
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return (await sha256Hex(canonical)).slice(0, 12);
 }
 
 const cachedVersions = new Map<string, Promise<string>>();

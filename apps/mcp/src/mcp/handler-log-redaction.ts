@@ -4,12 +4,6 @@ const RPC_ERROR_LOG_MAX_ARRAY_ITEMS = 5;
 const RPC_ERROR_LOG_MAX_OBJECT_KEYS = 12;
 const REDACTED_LOG_VALUE = "<redacted>";
 
-export function isPlainRecord(
-	value: unknown,
-): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isSensitiveLogKey(key: string): boolean {
 	const normalized = key.toLowerCase().replace(/[-_\s]/g, "");
 	return (

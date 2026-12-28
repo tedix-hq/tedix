@@ -1,3 +1,5 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+
 function structuredValue(value: unknown): object | null {
 	if (value !== null && typeof value === "object") return value;
 	if (typeof value !== "string") return null;
@@ -22,12 +24,6 @@ function structuredValue(value: unknown): object | null {
 	}
 }
 
-function structuredRecord(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function containsCompletionEvidence(
 	value: unknown,
 	predicate: (evidence: Record<string, unknown>) => boolean,
@@ -47,7 +43,7 @@ function containsCompletionEvidence(
 	}
 	if (typeof value !== "object") return false;
 	const record = value as Record<string, unknown>;
-	const evidence = structuredRecord(record.completionEvidence);
+	const evidence = asRecord(record.completionEvidence);
 	if (evidence && predicate(evidence)) return true;
 	return Object.values(record).some((item) =>
 		containsCompletionEvidence(item, predicate, depth + 1),

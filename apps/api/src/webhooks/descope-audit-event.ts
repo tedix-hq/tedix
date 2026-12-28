@@ -1,5 +1,5 @@
 import type { DescopeAuditEvent } from "@tedix/api-contract/schemas/descope-webhook";
-import { timingSafeEqual } from "@tedix/worker-kit/crypto";
+import { timingSafeEqual, sha256Hex } from "@tedix/worker-kit/crypto";
 import type { Context } from "hono";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 
@@ -258,13 +258,7 @@ export async function deterministicAuditEventId(
 		[...(event.tenants ?? [])].sort(),
 		event.remoteAddress ?? "",
 	]);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(identity),
-	);
-	const hex = [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = await sha256Hex(identity);
 	// Prefixed so a deterministic row is distinguishable from a random-UUID one
 	// when auditing the audit log.
 	return `descope-${hex.slice(0, 32)}`;

@@ -13,6 +13,7 @@ import { OIDC_SESSION_COOKIE } from "@tedix/auth/oidc-cookies";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import type { Context, Next } from "hono";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
  * Cloudflare Rate Limiter Binding interface
@@ -37,11 +38,7 @@ export const byIp: RateLimitKeyFn = (c) => {
 
 async function hashRateLimitKey(value: string): Promise<string> {
 	const data = new TextEncoder().encode(value);
-	const digest = await crypto.subtle.digest("SHA-256", data);
-	return Array.from(new Uint8Array(digest))
-		.slice(0, 12)
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return (await sha256Hex(data)).slice(0, 24);
 }
 
 /**

@@ -19,6 +19,7 @@ import {
 	getStatusFromErrorClass,
 } from "./mcp-scan-errors";
 import type { AppScanInfo, ScanResultWithCompleteness } from "./mcp-scan-types";
+import { trimmedString } from "@tedix/worker-kit/text";
 
 type ScanTool = NonNullable<McpScanResult["tools"]>[number];
 type ScanResource = NonNullable<McpScanResult["resources"]>[number];
@@ -35,12 +36,6 @@ interface PublicMcpManifest {
 	tools: ScanTool[];
 	resources: ScanResource[];
 	prompts: NonNullable<McpScanResult["prompts"]>;
-}
-
-function stringValue(value: unknown): string | undefined {
-	return typeof value === "string" && value.trim().length > 0
-		? value.trim()
-		: undefined;
 }
 
 function manifestUrlCandidates(endpoint: string): string[] {
@@ -67,7 +62,7 @@ function parsePublicMcpManifest(
 
 	const rawTools = Array.isArray(payload.tools) ? payload.tools : [];
 	const tools = rawTools.filter(isRecord).reduce<ScanTool[]>((acc, tool) => {
-		const name = stringValue(tool.name);
+		const name = trimmedString(tool.name);
 		if (!name) return acc;
 		const inputSchema = isRecord(tool.inputSchema)
 			? tool.inputSchema
@@ -77,8 +72,8 @@ function parsePublicMcpManifest(
 			: undefined;
 		acc.push({
 			name,
-			title: stringValue(tool.title),
-			description: stringValue(tool.description),
+			title: trimmedString(tool.title),
+			description: trimmedString(tool.description),
 			inputSchema,
 			outputSchema,
 			_meta: {
@@ -95,14 +90,14 @@ function parsePublicMcpManifest(
 	const resources = rawResources
 		.filter(isRecord)
 		.reduce<ScanResource[]>((acc, resource) => {
-			const uri = stringValue(resource.uri);
+			const uri = trimmedString(resource.uri);
 			if (!uri) return acc;
 			acc.push({
 				uri,
-				name: stringValue(resource.name),
-				title: stringValue(resource.title),
-				description: stringValue(resource.description),
-				mimeType: stringValue(resource.mimeType),
+				name: trimmedString(resource.name),
+				title: trimmedString(resource.title),
+				description: trimmedString(resource.description),
+				mimeType: trimmedString(resource.mimeType),
 				_meta: {
 					"com.tedix/source": "mcp-manifest",
 					"com.tedix/manifestUrl": url,
@@ -115,17 +110,17 @@ function parsePublicMcpManifest(
 	const prompts = rawPrompts
 		.filter(isRecord)
 		.reduce<NonNullable<McpScanResult["prompts"]>>((acc, prompt) => {
-			const name = stringValue(prompt.name);
+			const name = trimmedString(prompt.name);
 			if (!name) return acc;
 			const rawArguments = Array.isArray(prompt.arguments)
 				? prompt.arguments
 				: [];
 			acc.push({
 				name,
-				description: stringValue(prompt.description),
+				description: trimmedString(prompt.description),
 				arguments: rawArguments.filter(isRecord).map((argument) => ({
-					name: stringValue(argument.name) ?? "argument",
-					description: stringValue(argument.description),
+					name: trimmedString(argument.name) ?? "argument",
+					description: trimmedString(argument.description),
 					required:
 						typeof argument.required === "boolean"
 							? argument.required
@@ -141,11 +136,12 @@ function parsePublicMcpManifest(
 
 	return {
 		url,
-		name: stringValue(payload.name),
-		version: stringValue(payload.version),
+		name: trimmedString(payload.name),
+		version: trimmedString(payload.version),
 		protocolVersion:
-			stringValue(payload.mcp_version) ?? stringValue(payload.protocolVersion),
-		description: stringValue(payload.description),
+			trimmedString(payload.mcp_version) ??
+			trimmedString(payload.protocolVersion),
+		description: trimmedString(payload.description),
 		tools,
 		resources,
 		prompts,

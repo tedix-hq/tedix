@@ -1,4 +1,4 @@
-import { fields, nestedId, revisionNumber, text } from "./os-audit-extract";
+import { fields, nestedId, revisionNumber } from "./os-audit-extract";
 import {
 	appliedBlueprintWorkspaceId,
 	blueprintApplicationMetadata,
@@ -26,6 +26,7 @@ import {
 } from "./os-audit-workspace-content-extract";
 import { outputWorkspaceId } from "./os-audit-workspace-extract";
 import type { OsAuditRegistry } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Gadget runs and their settlement are keyed on the GADGET id under
@@ -41,7 +42,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.installWorkDefaults": {
 		action: "os.work_defaults.installed",
 		resourceType: "os_workspace",
-		resourceId: ({ output }) => text(output.workspaceId),
+		resourceId: ({ output }) => optionalString(output.workspaceId),
 	},
 	"gadgets.installOutputEditor": {
 		action: "os.output_editor.installed",
@@ -119,7 +120,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"executions.archiveDetachedOutputs": {
 		action: "os.gadget_execution.detached_outputs_archived",
 		resourceType: EXECUTION_RESOURCE,
-		resourceId: ({ input }) => text(input.workItemId),
+		resourceId: ({ input }) => optionalString(input.workItemId),
 		metadata: executionArchiveMetadata,
 	},
 	"executions.export": {
@@ -208,7 +209,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.delete": {
 		action: "os.output.deleted",
 		resourceType: "os_output",
-		resourceId: ({ input }) => text(input.outputId),
+		resourceId: ({ input }) => optionalString(input.outputId),
 	},
 	"outputs.pin": {
 		action: "os.output.pinned",
@@ -225,7 +226,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.renameFolder": {
 		action: "os.output.folder_renamed",
 		resourceType: "os_output",
-		resourceId: ({ input }) => text(input.from),
+		resourceId: ({ input }) => optionalString(input.from),
 		metadata: ({ input, output }) => ({
 			from: input.from,
 			to: input.to,
@@ -238,7 +239,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.deleteFolder": {
 		action: "os.output.folder_deleted",
 		resourceType: "os_output",
-		resourceId: ({ input }) => text(input.path),
+		resourceId: ({ input }) => optionalString(input.path),
 		metadata: ({ input, output }) => ({
 			path: input.path,
 			moved:

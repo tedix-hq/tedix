@@ -16,8 +16,8 @@ import {
 	errorMessage,
 	isTerminalBlockerStatus,
 	nonNullRecord,
-	stringFromPayload,
 } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Budget for the dispatch handoff itself — the apps/api → child-DO accept-and-
@@ -98,8 +98,8 @@ export async function autoDispatchDeferredAssignment(
 			source: "kernelRuntime.approvePlanAssignments",
 		});
 		const deferralMeta = nonNullRecord(deferral?.metadata);
-		const assignmentId = stringFromPayload(deferralMeta?.assignmentId);
-		const homeRunId = stringFromPayload(deferralMeta?.homeRunId);
+		const assignmentId = optionalString(deferralMeta?.assignmentId);
+		const homeRunId = optionalString(deferralMeta?.homeRunId);
 		if (!assignmentId || !homeRunId)
 			return { dispatched: false, reason: "no-deferral" };
 
@@ -150,7 +150,7 @@ export async function autoDispatchDeferredAssignment(
 				input.blockerWorkItemId,
 			);
 			const blockerMeta = nonNullRecord(blocker?.metadata);
-			const preview = stringFromPayload(blockerMeta?.childRunPreview);
+			const preview = optionalString(blockerMeta?.childRunPreview);
 			if (blocker) {
 				blockerNote = [
 					`Completed dependency: "${blocker.title}" (Work Item ${blocker.id}, disposition ${blocker.disposition}).`,
@@ -160,7 +160,7 @@ export async function autoDispatchDeferredAssignment(
 		} catch {
 			// Fail-soft: dispatch proceeds with the pointer-only note.
 		}
-		const sourceRequest = stringFromPayload(
+		const sourceRequest = optionalString(
 			nonNullRecord(runMetadata?.redriveInput)?.content,
 		);
 		const content = [

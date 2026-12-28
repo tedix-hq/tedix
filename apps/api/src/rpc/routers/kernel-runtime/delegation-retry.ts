@@ -11,7 +11,6 @@ import {
 	nonNullRecord,
 	nowIso,
 	predictAgentRunId,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
@@ -42,6 +41,7 @@ import {
 	recoverableDelegationWorkOrder,
 	resolveDelegationRecoveryBinding,
 } from "./delegation-recovery-binding";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export {
 	delegationRetryState,
@@ -376,7 +376,7 @@ async function retryDelegationWorkItem(
 				}),
 			delegateToTediId: delegatedTediId,
 			pickedByPerson,
-			chatModelRef: stringFromPayload(homeRunMetadata.modelRef),
+			chatModelRef: optionalString(homeRunMetadata.modelRef),
 			metadata: {
 				source: "kernelRuntime.retryDelegation",
 				...(pickedByPerson

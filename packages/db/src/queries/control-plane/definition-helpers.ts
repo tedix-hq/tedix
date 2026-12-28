@@ -4,13 +4,10 @@ import type {
 	runtimeProfiles,
 	workspaceTemplateSets,
 } from "../../schema-pg/tables/tedis";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export function normalizeSlug(value: string): string {
 	return value.trim().toLowerCase();
-}
-
-function isJsonRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function deepMergeJson(
@@ -20,7 +17,7 @@ export function deepMergeJson(
 	const merged: Record<string, unknown> = { ...base };
 	for (const [key, value] of Object.entries(overrides)) {
 		const current = merged[key];
-		if (isJsonRecord(current) && isJsonRecord(value)) {
+		if (isRecord(current) && isRecord(value)) {
 			merged[key] = deepMergeJson(current, value);
 		} else {
 			merged[key] = value;

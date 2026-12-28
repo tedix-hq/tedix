@@ -14,6 +14,7 @@ import {
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { requireOrgIdOrInput } from "../../org-scope";
 import { hasDelegatedOutput } from "./delegated-output";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export function nowIso() {
 	return new Date().toISOString();
@@ -84,10 +85,6 @@ export function nonNullRecord(
 	if (!value || typeof value !== "object" || Array.isArray(value))
 		return undefined;
 	return value as Record<string, unknown>;
-}
-
-export function stringFromPayload(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 export function numberFromPayload(value: unknown): number | undefined {
@@ -282,7 +279,7 @@ export function childRunStatusKeyForAssignment(
 export function delegatedChildSteerRunId(row: KernelRuntimeRun): string | null {
 	const metadata = nonNullRecord(row.metadata);
 	const delegatedChildSteer = nonNullRecord(metadata?.delegatedChildSteer);
-	return stringFromPayload(delegatedChildSteer?.childInjectRunId) ?? null;
+	return optionalString(delegatedChildSteer?.childInjectRunId) ?? null;
 }
 
 export function latestIso(

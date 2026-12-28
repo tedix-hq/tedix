@@ -4,6 +4,7 @@ import {
 	type BillingPlanVersion,
 } from "@tedix/db/schema/billing";
 import type Stripe from "stripe";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
  * Stripe prices are resolved by lookup key, never by a stored price id, so an
@@ -157,13 +158,7 @@ export async function stripeCheckoutIdempotencyKey(input: {
 		input.cancelUrl,
 		String(bucket),
 	].join("\n");
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(payload),
-	);
-	const suffix = Array.from(new Uint8Array(digest))
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const suffix = await sha256Hex(payload);
 	// Raise the version when the session's fixed options change: Stripe refuses a
 	// reused key whose session details differ.
 	return `tedix:checkout:v2:${suffix}`;

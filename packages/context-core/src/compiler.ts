@@ -10,6 +10,7 @@ import {
 	type RationalePattern,
 	type RationaleRecordInput,
 } from "./rationale-patterns.js";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export interface CompiledDirective {
 	/** "always" | "never" | "prefer" */
@@ -204,13 +205,7 @@ export async function computeProvenanceHash(ids: string[]): Promise<string> {
 		}
 		return (h >>> 0).toString(16).padStart(16, "0").slice(0, 16);
 	}
-	const buf = await subtle.digest("SHA-256", data);
-	const bytes = new Uint8Array(buf);
-	let hex = "";
-	for (let i = 0; i < bytes.length; i++) {
-		hex += bytes[i]!.toString(16).padStart(2, "0");
-	}
-	return hex.slice(0, 16);
+	return (await sha256Hex(data)).slice(0, 16);
 }
 
 /**

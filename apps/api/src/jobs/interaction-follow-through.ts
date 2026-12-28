@@ -18,6 +18,7 @@ import {
 import { PlatformCronPathError } from "./platform-cron-receipts";
 import { cardOwningTedi } from "../services/card-revisions";
 import { recheckDecisionAction } from "../services/decision-action-recheck";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 function interactionReviewPrompt(requestId: string, version: number): string {
 	return `You own an unanswered Needs-you ask. Read Interaction ${requestId} (observed version ${version}) and its current Work/source now. If already answered, act on the exact answer within existing authority and post a review_work_interaction continued receipt naming its responseId and an owner tool.completed event evidenceId. Otherwise re-check whether the ask is still needed: use review_work_interaction to close it with a note or reask once with a note. A second unanswered review may close, never nudge again. Do not create another ask or send a separate channel nudge. No new authority is granted.`;
@@ -200,14 +201,6 @@ export async function dispatchInteractionReviews(
 }
 
 async function reviewInboxId(key: string): Promise<string> {
-	const bytes = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(`owner-inbox:${key}`),
-		),
-	);
-	const hex = [...bytes.slice(0, 16)]
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = (await sha256Hex(`owner-inbox:${key}`)).slice(0, 32);
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

@@ -2,6 +2,7 @@ import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { McpServer } from "@tedix/mcp-shared/server";
 import type { SiteBuilderToolContext } from "./tools-shared";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export type CmsMcpAuditEvent = {
 	action: "mcp.tool.execute";
@@ -64,10 +65,7 @@ export function installCmsToolAudit(
 					const bytes = new TextEncoder().encode(
 						(JSON.stringify(result) ?? "null").slice(0, 65_536),
 					);
-					const digest = await crypto.subtle.digest("SHA-256", bytes);
-					resultDigest = Array.from(new Uint8Array(digest), (byte) =>
-						byte.toString(16).padStart(2, "0"),
-					).join("");
+					resultDigest = await sha256Hex(bytes);
 				} catch {
 					resultDigest = null;
 				}

@@ -5,18 +5,13 @@ import {
 import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { rethrowIdentityError } from "./external-agent-identity-policy";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Reserved: only openOwnerHostSession mints principals with this key prefix. */
 export const OWNER_HOST_PRINCIPAL_KEY_PREFIX = "owner-host-";
 
 async function ownerHostPrincipalKey(userId: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(userId),
-	);
-	const hex = [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = await sha256Hex(userId);
 	return `${OWNER_HOST_PRINCIPAL_KEY_PREFIX}${hex.slice(0, 12)}`;
 }
 

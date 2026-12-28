@@ -1,6 +1,7 @@
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { TediRuntimeEventInsert } from "@tedix/db/queries/tedi-runtime-event-writes";
-import { nonNullRecord, stringFromPayload } from "./runtime-event-normalize";
+import { nonNullRecord } from "./runtime-event-normalize";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export type RuntimeEventKindDbCoversContract =
 	TediRuntimeEvent["kind"] extends TediRuntimeEventInsert["kind"]
@@ -22,23 +23,23 @@ export function workstationFromEgressEvent(event: TediRuntimeEvent) {
 	const payload = nonNullRecord(event.payload) ?? {};
 	const runtimeMetadata = nonNullRecord(event.runtime?.metadata) ?? {};
 	const profileId =
-		stringFromPayload(payload.profileId) ??
-		stringFromPayload(runtimeMetadata.profileId);
+		optionalString(payload.profileId) ??
+		optionalString(runtimeMetadata.profileId);
 	const workstationId =
-		stringFromPayload(payload.workstationId) ??
-		stringFromPayload(runtimeMetadata.workstationId) ??
-		stringFromPayload(event.runtime?.externalId);
+		optionalString(payload.workstationId) ??
+		optionalString(runtimeMetadata.workstationId) ??
+		optionalString(event.runtime?.externalId);
 	if (profileId !== "general" || !workstationId) return null;
 	return {
 		profileId: "general" as const,
 		workstationId,
 		leaseId:
-			stringFromPayload(payload.leaseId) ??
-			stringFromPayload(runtimeMetadata.leaseId) ??
+			optionalString(payload.leaseId) ??
+			optionalString(runtimeMetadata.leaseId) ??
 			null,
 		sessionId:
-			stringFromPayload(payload.sessionId) ??
-			stringFromPayload(runtimeMetadata.sessionId) ??
+			optionalString(payload.sessionId) ??
+			optionalString(runtimeMetadata.sessionId) ??
 			null,
 		participantIds: [event.tediId],
 	};

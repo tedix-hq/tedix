@@ -10,6 +10,7 @@ import {
 	approvalTitle,
 	webPageRequest,
 } from "@/lib/workspace-chat-web-approval";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /** The item a proposal is for, when it names one. */
 export function approvalTarget(approval: ChatApproval): string | null {
@@ -40,12 +41,6 @@ export function approvalLine(approval: ChatApproval): string {
 export type ApprovalAction = { text: string; code?: string };
 
 const ACTION_CODE_CHARS = 120;
-
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
 
 function text(value: unknown): string | null {
 	if (typeof value === "string" && value.trim()) return value.trim();
@@ -84,11 +79,11 @@ function recipientAndAmount(args: Record<string, unknown> | null): string {
 }
 
 export function approvalAction(approval: ChatApproval): ApprovalAction | null {
-	const input = record(approval.input);
+	const input = asRecord(approval.input);
 	const machine = text(input?.machine);
 	const tool = text(input?.tool);
 	if (input && machine && tool) {
-		const args = record(input.input);
+		const args = asRecord(input.input);
 		if (tool === "push_branch" && args) {
 			const folder = text(args.folder) ?? text(args.workspace);
 			return {
@@ -115,7 +110,7 @@ export function approvalAction(approval: ChatApproval): ApprovalAction | null {
 	// A tedi's tool: { tool, args }.
 	if (input && tool && "args" in input)
 		return {
-			text: `${approval.title.trim()}: ${tool}${recipientAndAmount(record(input.args))}`,
+			text: `${approval.title.trim()}: ${tool}${recipientAndAmount(asRecord(input.args))}`,
 		};
 	const extra = recipientAndAmount(input);
 	return extra ? { text: `${approvalLine(approval)}${extra}` } : null;
@@ -129,7 +124,7 @@ export function approvalAction(approval: ChatApproval): ApprovalAction | null {
 export function prioritiesChange(
 	value: unknown,
 ): { title: string; lines: string[] } | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (typeof input?.replace !== "boolean" || typeof input.text !== "string")
 		return null;
 	if (!input.text) return { title: "Remove all saved priorities", lines: [] };

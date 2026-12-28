@@ -18,6 +18,7 @@ import type { DbClient } from "@tedix/db/client";
 import { recordLearningInteraction } from "@tedix/db/queries/learning-interactions";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../rpc/orpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type LearningActor = {
 	actorType: "user" | "tedi" | "service" | "api_key" | "unknown";
@@ -84,13 +85,7 @@ export async function observedLearningEventId(
 	const canonical = identityParts
 		.map((part) => `${typeof part}:${String(part ?? "")}`)
 		.join("\u001f");
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonical),
-	);
-	const hex = [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = await sha256Hex(canonical);
 	return `${prefix.slice(0, 32)}:${hex}`;
 }
 

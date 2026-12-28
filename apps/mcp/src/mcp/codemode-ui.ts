@@ -11,8 +11,8 @@ import {
 } from "./codemode-ui-health-sweep";
 import { createCodeModeUiView } from "./codemode-ui-layout-inference";
 import { normalizeUiViewInput } from "./codemode-ui-normalize";
-import { recordFrom } from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const UI_NAMESPACE = "ui";
 
@@ -241,10 +241,10 @@ export function buildUiProvider(serverCtx: ServerContext) {
 			validate_layout: {
 				description: UI_CATALOG_TOOLS.validate_layout.description,
 				execute: async (input: unknown) => {
-					const args = recordFrom(input) ?? {};
+					const args = asRecord(input) ?? {};
 					return normalizeGeneratedReplySpec(
 						args.layoutSpec,
-						recordFrom(args.data) ?? undefined,
+						asRecord(args.data) ?? undefined,
 					);
 				},
 			},

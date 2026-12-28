@@ -2,6 +2,8 @@
  * Encode the complete JSON string so punctuation and lone surrogates retain
  * distinct durable identities instead of being replaced or truncated. Workerd
  * caps the complete facet name at 256 bytes, including the SDK's prefix. */
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export async function durableCodemodeRuntimeName(
 	name: string,
 ): Promise<string> {
@@ -12,6 +14,5 @@ export async function durableCodemodeRuntimeName(
 	// Preserve existing valid facet identities. Only names that cannot have
 	// created a facet under the provider limit use the full-input digest.
 	if (`codemode:${encoded}`.length <= 256) return encoded;
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-	return `tedix-sha256-${hex(digest)}`;
+	return `tedix-sha256-${await sha256Hex(bytes)}`;
 }

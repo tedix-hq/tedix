@@ -3,6 +3,7 @@ import {
 	isSitemapXml,
 } from "./edge-cache-headers";
 import { publicAssetCacheEligible } from "./tenant-public-cache";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const MARKETING_PAGE_CACHE_CONTROL =
 	"public, s-maxage=1800, stale-while-revalidate=86400";
@@ -128,13 +129,7 @@ export async function pageCacheKey(
 			? ["marketing-query-v1"]
 			: []),
 	]);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(material),
-	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = await sha256Hex(material);
 	return new Request(
 		`https://${url.host}/_tedix/page-cache/${identity.slug}/${hex}`,
 		{ method: "GET" },

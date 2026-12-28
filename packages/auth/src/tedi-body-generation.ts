@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export const TEDI_BODY_GENERATION_TOKEN_BYTES = 32;
 
 export const TEDI_BODY_GENERATION_STATUSES = [
@@ -41,11 +43,7 @@ function bytesToHex(bytes: Uint8Array): string {
 export async function hashTediBodyGenerationToken(
 	token: string,
 ): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(token),
-	);
-	return bytesToHex(new Uint8Array(digest));
+	return await sha256Hex(token);
 }
 
 export async function createTediBodyGenerationCredential(

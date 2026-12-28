@@ -7,6 +7,7 @@ import { and, eq, isNotNull, isNull, like, sql } from "drizzle-orm";
 import type { DbQueryClient as Database } from "../../query-client";
 import type { CatalogApp } from "../../schema/catalog";
 import { appCatalog } from "../../schema-pg/tables/access";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 // =============================================================================
 // MCP ENDPOINT NORMALIZATION
@@ -55,11 +56,7 @@ export function normalizeMcpEndpoint(url: string | null): string | null {
  * Generate SHA256 hash of normalized endpoint for fast lookups
  */
 export async function hashMcpEndpoint(endpoint: string): Promise<string> {
-	const encoder = new TextEncoder();
-	const data = encoder.encode(endpoint);
-	const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-	const hashArray = Array.from(new Uint8Array(hashBuffer));
-	return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+	return sha256Hex(endpoint);
 }
 
 /**

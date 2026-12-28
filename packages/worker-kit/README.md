@@ -82,6 +82,39 @@ purpose. Do not merge them into the shared one:
 | `sha256`       | `apps/session-broker` test                     | Builds the `sha256-` base64url form the broker receives.                       |
 | `sha256Hex`    | `agent-governance` `hash`                      | A public package with no workspace dependencies.                               |
 
+## Local copies that stay
+
+Counted on 2026-12-28. One-line checks that behave like `isRecord`, `asRecord`,
+`optionalString` or `trimmedString`: 90 before the clean-up, 23 after. Inline
+`crypto.subtle.digest` calls: 171 before, 51 after.
+
+The 23 checks that stay:
+
+- Cannot import a workspace package (10): the six `apps/cms` templates, the
+  `apps/docs` template, the `skill-runtime` `trajectory-mining` example, and
+  `agent-governance` and `deploy-values`, which take no workspace dependencies.
+- Narrow to a more specific type (5): `hook-json` `isObject`, the two
+  repository scripts `check-package-boundaries` and `dev-local`,
+  `guest-app-content` `isAppCallAnswer` and `app-reference-maintenance-entries`
+  `isEntry`.
+- Do more than the shared check (8): `skill-tedi-move` `record`,
+  `governed-learning` `objectValue`, `owned-channel-authorization`
+  `recordFromDbJson`, `transcript-reducer` `parseChunkBody` and
+  `identity-readiness` `fileObject` also read JSON text; `format-trace-branches`
+  unwraps `trace`; `boundedId` and `shortText` cap the length, and
+  `commandSummaryLabel` cuts the text.
+
+Checks that answer differently for some input also stay: they return `null`
+instead of `undefined` (or the reverse), give `{}` or `""` for a wrong type, or
+accept an empty string.
+
+The 51 digest calls that stay: tests that compute the expected value on their
+own (8); UUIDs that set version bits in the bytes before encoding (14);
+base64url output (7); raw bytes used as key material (2); a number read from the
+bytes, `lesson-holdout` (1); CMS templates, the `planning-board-sync` example and
+`agent-governance`, which cannot import this package (16); and this package's own
+`sha256Hex` and request comparison (3).
+
 ## Logger (`@tedix/worker-kit/logger`)
 
 Typed structured logger for Tedix Workers. Its reason to exist is a type, not a

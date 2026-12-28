@@ -9,6 +9,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 import type { WorkAgentSessionHarness } from "@tedix/db/schema/work-agent-sessions";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const LEDGER_DROPPED_ROWS_IN_PROMPT = 40;
 export const writeInferenceDiagnostic = createTelemetryWriter(
@@ -79,14 +80,7 @@ export async function activeRows(db: DbQueryClient, scope: SessionScope) {
 }
 
 export async function sourceKey(parts: readonly string[]): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(parts.join("\u0000")),
-	);
-	return [...new Uint8Array(digest)]
-		.slice(0, 16)
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return (await sha256Hex(parts.join("\u0000"))).slice(0, 32);
 }
 
 export const normalized = (text: string) =>

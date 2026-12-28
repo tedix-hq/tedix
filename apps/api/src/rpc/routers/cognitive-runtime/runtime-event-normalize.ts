@@ -21,6 +21,7 @@ import {
 } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { bodyExecutionUsageFromRecord } from "@tedix/api-contract/utils/body-execution-result";
 import { runtimeApprovalReviewSemantics } from "@tedix/api-contract/utils/runtime-approval-authority";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const DEFAULT_CONVERSATION_ID = "agent:main:main";
 
@@ -129,10 +130,6 @@ export function jsonObjectArray(
 	return records;
 }
 
-export function stringFromPayload(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
 export function numberFromPayload(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value)
 		? value
@@ -233,8 +230,8 @@ export function normalizeApprovalRequest(
 ): TediRuntimeApprovalRequest {
 	const payload = approvalPayloadForViewer(context, row);
 	const title =
-		stringFromPayload(payload.title) ??
-		stringFromPayload(payload.name) ??
+		optionalString(payload.title) ??
+		optionalString(payload.name) ??
 		row.actionType;
 	return {
 		id: row.id,
@@ -244,7 +241,7 @@ export function normalizeApprovalRequest(
 		description: row.description,
 		payload,
 		status: normalizeApprovalStatus(row.status),
-		requestedBy: stringFromPayload(payload.requestedBy) ?? null,
+		requestedBy: optionalString(payload.requestedBy) ?? null,
 		resolvedBy: row.resolvedBy,
 		resolution: row.resolution,
 		expiresAt: row.expiresAt,

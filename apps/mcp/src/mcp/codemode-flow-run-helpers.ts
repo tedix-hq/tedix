@@ -3,7 +3,7 @@ import {
 	WATCH_CHECK_CALLABLES,
 	normalizeFlowWatchInput,
 } from "@tedix/api-contract/schemas/flow-watch";
-import { recordFrom } from "./codemode-ui-records";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function workspaceContextFrom(value: unknown) {
 	if (value === undefined) return [];
@@ -13,7 +13,7 @@ export function workspaceContextFrom(value: unknown) {
 		);
 	}
 	return value.map((raw, index) => {
-		const ref = recordFrom(raw);
+		const ref = asRecord(raw);
 		const kind = ref?.kind;
 		const uri = typeof ref?.uri === "string" ? ref.uri.trim() : "";
 		if (
@@ -49,7 +49,7 @@ export function requireRunId(
 }
 
 export function parseWatchInput(watchInput: Record<string, unknown>) {
-	const callable = recordFrom(watchInput.check)?.callable;
+	const callable = asRecord(watchInput.check)?.callable;
 	if (!(WATCH_CHECK_CALLABLES as readonly unknown[]).includes(callable))
 		throw new Error(
 			`flow.watch cannot run ${JSON.stringify(callable ?? null)}: the supported checks are ${WATCH_CHECK_CALLABLES.map((name) => `${name} (args { workItemId })`).join(", ")}`,

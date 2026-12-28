@@ -26,7 +26,6 @@ import {
 	resolveOrganizationId,
 	shouldFailSoftChildEvidenceRead,
 	shouldFailSoftHomeRunSetRead,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
@@ -40,6 +39,7 @@ import {
 	normalizeChildRuntimeEvent,
 } from "./policy-normalization";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const HOME_RUN_NOT_FOUND =
 	"Home run not found in this organization. Call home.read_home_run_set with the conversationId and use an id from runSet.runs.";
@@ -119,10 +119,8 @@ export const readChildRunEvidenceRoute = authed.readChildRunEvidence
 					? false
 					: undefined;
 		const workItemId =
-			stringFromPayload(nonNullRecord(dispatched?.metadata)?.workItemId) ??
-			stringFromPayload(
-				nonNullRecord(dispatched?.runtimeMetadata)?.workItemId,
-			) ??
+			optionalString(nonNullRecord(dispatched?.metadata)?.workItemId) ??
+			optionalString(nonNullRecord(dispatched?.runtimeMetadata)?.workItemId) ??
 			null;
 		return {
 			evidence: {

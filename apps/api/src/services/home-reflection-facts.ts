@@ -13,6 +13,7 @@ import {
 	mergeBrainWriteMetadata,
 } from "./brain-write-quality";
 import { backgroundOrganizationMemoryRecorder } from "./organization-memory-binding";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Max facts written per org per cycle — prevents noise bursts. */
 export const MAX_FACTS_PER_CYCLE = 50;
@@ -35,13 +36,7 @@ export interface HomeReflectionBudget {
 }
 
 async function contentHash(content: string): Promise<string> {
-	const buf = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(content.trim().toLowerCase()),
-	);
-	return [...new Uint8Array(buf)]
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(content.trim().toLowerCase());
 }
 
 export async function writeFact(

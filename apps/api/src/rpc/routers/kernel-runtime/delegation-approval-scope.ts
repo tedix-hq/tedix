@@ -2,8 +2,10 @@ import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtim
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { createError, ErrorCodes } from "../../orpc";
-import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
+import { nonNullRecord } from "../kernel/runtime-shared";
 import { approvedExecutionWorkOrder } from "./delegation-work-order";
+import { optionalString } from "@tedix/worker-kit/text";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export function refused(message: string): never {
 	throw createError(
@@ -62,7 +64,7 @@ export function recordedDelegationApprovalScope(
 	const payload = nonNullRecord(event.payload);
 	const approved = nonNullRecord(payload?.delegationWorkOrder);
 	const producer = nonNullRecord(event.runtimeMetadata);
-	const targetTediId = stringFromPayload(draft?.targetTediId);
+	const targetTediId = optionalString(draft?.targetTediId);
 	const actor = nonNullRecord(payload?.resolvedBy);
 	if (
 		!delegation ||
@@ -148,13 +150,7 @@ export async function delegationApprovalScopeDigest(input: {
 	workItemId: string | null;
 	workOrder: Record<string, unknown>;
 }) {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonical(input)),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(canonical(input));
 }
 
 export async function delegationApprovalEventSetDigest(input: {
@@ -180,20 +176,14 @@ export async function delegationApprovalEventSetDigest(input: {
 		payload: event.payload ?? undefined,
 		createdAt: event.createdAt,
 	}));
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			canonical(
-				JSON.parse(
-					JSON.stringify({
-						originalExpiresAt: input.originalExpiresAt,
-						events,
-					}),
-				),
+	return await sha256Hex(
+		canonical(
+			JSON.parse(
+				JSON.stringify({
+					originalExpiresAt: input.originalExpiresAt,
+					events,
+				}),
 			),
 		),
 	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 }

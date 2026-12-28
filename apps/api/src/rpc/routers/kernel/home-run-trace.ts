@@ -24,7 +24,8 @@ import {
 	readHomeRunTraceRequest,
 	readHomeRunTraceSynthesis,
 } from "./home-run-trace-readers";
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const PARENT_EVENT_LIMIT = 500;
 const BRANCH_LIMIT = 20;
@@ -204,7 +205,7 @@ export async function assembleHomeRunTrace(
 		traceBundleId: anchor?.id ?? expectedHomeTraceBundleId(row.id),
 		harnessVersionId:
 			anchor?.harnessVersionId ??
-			stringFromPayload(nonNullRecord(row.metadata)?.harnessVersionId) ??
+			optionalString(nonNullRecord(row.metadata)?.harnessVersionId) ??
 			null,
 		status: row.status,
 		parentEventIds: parentEvents.map((event) => event.id),
@@ -248,8 +249,7 @@ export async function assembleHomeRunTrace(
 			id: reference.id,
 			workItemId: reference.workItemId,
 			childRunId:
-				stringFromPayload(nonNullRecord(reference.metadata)?.childRunId) ??
-				null,
+				optionalString(nonNullRecord(reference.metadata)?.childRunId) ?? null,
 		})),
 		synthesisFailureCount:
 			typeof rowMetadata?.synthesisFailureCount === "number"

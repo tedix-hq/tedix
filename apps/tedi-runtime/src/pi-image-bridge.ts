@@ -1,5 +1,6 @@
 import type { SessionMessage, SessionMessagePart } from "agents/sessions";
 import { base64Bytes } from "./base64-bytes";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** URL/private image contribution retained as an app-owned native context token.
  * The governed SDK bridge expands it without Worker network fetches. Pi's image
@@ -54,13 +55,7 @@ export class PiImageBridge {
 				mediaType: part.mediaType,
 				filename: part.filename ?? "",
 			};
-			const digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(JSON.stringify(descriptor)),
-			);
-			const token = Array.from(new Uint8Array(digest), (byte) =>
-				byte.toString(16).padStart(2, "0"),
-			).join("");
+			const token = await sha256Hex(JSON.stringify(descriptor));
 			const key = `pi-image-projection:v1:${token}`;
 			const existing = await this.storage.get<typeof descriptor>(key);
 			if (existing && JSON.stringify(existing) !== JSON.stringify(descriptor))
@@ -157,15 +152,7 @@ export class PiImageBridge {
 							"workflow_image_missing: Private image missing or oversized",
 						);
 					const body = await object.text();
-					const actual = Array.from(
-						new Uint8Array(
-							await crypto.subtle.digest(
-								"SHA-256",
-								new TextEncoder().encode(body),
-							),
-						),
-						(byte) => byte.toString(16).padStart(2, "0"),
-					).join("");
+					const actual = await sha256Hex(body);
 					if (actual !== sha256)
 						throw new Error("Private image integrity mismatch");
 					const image = JSON.parse(body) as {

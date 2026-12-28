@@ -11,7 +11,8 @@ import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstat
 import { stripTechnicalReport } from "./delegated-output";
 import { classifyDelegatedStop } from "./delegated-stop";
 import { declaredDelegationOutcome } from "./delegation-outcome";
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 function hasSubstantiveChildRunResult(
 	rows: TediRuntimeEventRow[],
@@ -52,7 +53,7 @@ export function summarizeChildRuntimeEvents(
 		rows.find((row) => row.kind === "run.completed")?.payload,
 	);
 	const structuredStopReason =
-		stringFromPayload(completedPayload?.stopReason) ?? null;
+		optionalString(completedPayload?.stopReason) ?? null;
 	// A workstation process artifact describes one subprocess, not the delegated
 	// child run. Keep it visible as progress/evidence, but only a canonical
 	// run.completed/run.failed/run.canceled event may settle the child.
@@ -76,10 +77,10 @@ export function summarizeChildRuntimeEvents(
 	const messagePayload = nonNullRecord(latestMessage?.payload);
 	const rawPreviewWithTechnical =
 		latestMessage?.delta ??
-		stringFromPayload(messagePayload?.content) ??
-		stringFromPayload(messagePayload?.text) ??
-		stringFromPayload(latestPayload?.content) ??
-		stringFromPayload(latestPayload?.text) ??
+		optionalString(messagePayload?.content) ??
+		optionalString(messagePayload?.text) ??
+		optionalString(latestPayload?.content) ??
+		optionalString(latestPayload?.text) ??
 		null;
 	// The engineer-facing part of a final report stays in the child's own
 	// event row (its evidence); the preview Home relays never carries it.

@@ -16,6 +16,7 @@ import {
 	activeTediIds,
 } from "./active-agent-activity";
 import type { BillingActivityPeriod } from "./activity-period";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export type ListActiveBillingAgentsParams = BillingActivityPeriod;
 
@@ -107,10 +108,6 @@ export interface PlanAgentPricing {
 	activeAgentMicros: number;
 	/** A cheaper price for each agent beyond `aboveAgents`, when the plan has one. */
 	activeAgentVolume: { aboveAgents: number; micros: number } | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function positiveMicros(value: unknown): number {

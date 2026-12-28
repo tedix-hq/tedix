@@ -1,4 +1,5 @@
 import { parse, type ParseError } from "jsonc-parser";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 type JsonPrimitive = boolean | null | number | string;
 export type WranglerJsonValue =
@@ -84,17 +85,13 @@ const SECRET_LIKE_KEY =
 	/(?:^|_)(?:API_KEY|CREDENTIAL|PASSWORD|PRIVATE_KEY|SECRET|TOKEN)(?:_|$)/i;
 const PASS_REFERENCE_PREFIX = ["pass:", "//"].join("");
 
-export function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function readAuthoredRuntime(source: string): WranglerConfig {
 	const errors: ParseError[] = [];
 	const parsed = parse(source, errors, {
 		allowTrailingComma: true,
 		disallowComments: false,
 	});
-	if (errors.length > 0 || !isObject(parsed)) {
+	if (errors.length > 0 || !isRecord(parsed)) {
 		throw new WranglerOverlayError(
 			"source.invalid-jsonc",
 			`Authored Wrangler source is not valid JSONC (error ${errors[0]?.error ?? "unknown"})`,
@@ -125,7 +122,7 @@ export function assertSecretFree(value: unknown, path = "config"): void {
 		}
 		return;
 	}
-	if (!isObject(value)) return;
+	if (!isRecord(value)) return;
 	for (const [key, nested] of Object.entries(value)) {
 		if (SECRET_LIKE_KEY.test(key)) {
 			throw new WranglerOverlayError(

@@ -13,6 +13,7 @@ import {
 	findOpaqueTokenLostInJson,
 	isSecretKey,
 } from "./secret-egress-patterns";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Secret scan for tool-call arguments before public egress.
@@ -72,10 +73,6 @@ function isPublicJwk(value: Record<string, unknown>): boolean {
 		return typeof value.crv === "string" && member("x") && member("y");
 	if (value.kty === "OKP") return typeof value.crv === "string" && member("x");
 	return false;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function asSchema(value: unknown): JsonSchema | undefined {

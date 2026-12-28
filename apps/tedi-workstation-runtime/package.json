@@ -20,6 +20,7 @@
 	},
 	"dependencies": {
 		"@tedix/api-client": "workspace:*",
+		"@tedix/api-contract": "workspace:*",
 		"@tedix/container-runtime": "workspace:*",
 		"@tedix/ssrf-guard": "workspace:*",
 		"@tedix/worker-kit": "workspace:*"

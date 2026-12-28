@@ -19,12 +19,12 @@ import { insertRuntimeEvent, nowIso } from "./events-policy";
 import {
 	normalizeRuntimeEvent,
 	nonNullRecord,
-	stringFromPayload,
 } from "./runtime-event-normalize";
 import {
 	type AssembledCompletion,
 	assembleCompletedContentFromDeltas,
 } from "./recovery-artifacts";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const MAX_PROMOTION_DELTAS = 2_000;
 
@@ -75,7 +75,7 @@ export async function repairCompletedMessageContent(
 	const payload = {
 		...existingPayload,
 		...input.sourcePayload,
-		role: stringFromPayload(input.sourcePayload?.role) ?? "assistant",
+		role: optionalString(input.sourcePayload?.role) ?? "assistant",
 		content: input.content,
 		...(input.deltaCount !== undefined
 			? {

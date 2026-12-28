@@ -44,7 +44,6 @@ import {
 	nonNullRecord,
 	normalizeRuntimeEvent,
 	normalizeTediConversationIdForRead,
-	stringFromPayload,
 } from "./runtime-event-normalize";
 import {
 	notifyKernelChildApprovalBlock,
@@ -61,6 +60,7 @@ import {
 	isCompactionEventKind,
 	startCompactionReflection,
 } from "../../../services/compaction-reflection";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function listRuntimeEvents({
 	context,
@@ -356,13 +356,7 @@ export async function recordRuntimeEvent({
 		}
 		const canonicalObservations = JSON.stringify(observations);
 		const persistedObservations = JSON.parse(canonicalObservations);
-		const digestBytes = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(canonicalObservations),
-		);
-		const observationDigest = Array.from(new Uint8Array(digestBytes), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
+		const observationDigest = await sha256Hex(canonicalObservations);
 		for (const artifactId of artifactIds) {
 			const artifact = contributionClaims.get(artifactId) ?? null;
 			const custody = artifactContributionCustody(
@@ -596,7 +590,7 @@ export async function recordRuntimeEvent({
 				: null;
 		const approvalRequestId =
 			input.approvalRequestId ??
-			stringFromPayload(nonNullRecord(input.payload)?.approvalRequestId);
+			optionalString(nonNullRecord(input.payload)?.approvalRequestId);
 		if (homeConversationId && approvalRequestId) {
 			const notifyPromise = notifyKernelChildApprovalBlock(context, {
 				childRunId: input.runId,

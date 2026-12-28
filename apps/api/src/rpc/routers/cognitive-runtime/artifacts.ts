@@ -37,6 +37,7 @@ import {
 	normalizeArtifact,
 	resolveTediRuntimeBackend,
 } from "./runtime-event-normalize";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const listArtifactsRoute = authed.listArtifacts
 	.use(AUTHZ.tedisRead)
@@ -203,10 +204,7 @@ export const recordArtifactRoute = authed.recordArtifact
 		const bodySha256 = async (body: string | Uint8Array): Promise<string> => {
 			const bytes =
 				typeof body === "string" ? new TextEncoder().encode(body) : body;
-			const digest = await crypto.subtle.digest("SHA-256", bytes);
-			return Array.from(new Uint8Array(digest), (byte) =>
-				byte.toString(16).padStart(2, "0"),
-			).join("");
+			return await sha256Hex(bytes);
 		};
 		const verifyStoredBody = async (
 			key: string,

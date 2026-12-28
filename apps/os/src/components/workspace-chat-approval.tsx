@@ -32,8 +32,8 @@ import {
 	approvalBadge,
 	approvalPreview,
 	approvalStatus,
-	objectValue,
 } from "./workspace-chat-approval-preview";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export {
 	approvalBadge,
@@ -69,7 +69,7 @@ export function ApprovalCard({
 	const [own, setSent] = useState<"approve" | "deny" | null>(null);
 	const sent = own ?? (approving ? "approve" : null);
 	const decided = approval.decision ?? sent;
-	const input = objectValue(approval.input);
+	const input = asRecord(approval.input);
 	const target = approvalTarget(approval);
 	const newApp =
 		input?.kind === "app.create" || approval.title === "Creating a new app";

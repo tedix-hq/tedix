@@ -3,7 +3,6 @@ import { homeRequestingPerson } from "../kernel/delegation-request-context";
 import { createDelegationWorkItem } from "../kernel/delegation-work-item";
 import { buildDelegationWorkOrder } from "../kernel/delegation-work-order";
 import { workstationAttachWorkOrder } from "../kernel/workstation-attach";
-import { stringFromPayload } from "../kernel/runtime-shared";
 import type { BaseContext } from "../../context";
 import type {
 	MessageScope,
@@ -12,6 +11,7 @@ import type {
 } from "./message-input-checks";
 import type { MessageTargetRouting } from "./message-target-routing";
 import type { MessageGovernance } from "./message-governance";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function prepareMessageDelegation(
 	context: BaseContext,
@@ -58,7 +58,7 @@ export async function prepareMessageDelegation(
 					executionRequirement: directExecutionRequirement,
 					homeRunId: runId,
 					organizationId,
-					objectiveId: stringFromPayload(metadata.objectiveId),
+					objectiveId: optionalString(metadata.objectiveId),
 					// The person who picked the tedi sent this exact request, so
 					// sensitive wording does not stop the Work from starting.
 					...(pickedByPerson

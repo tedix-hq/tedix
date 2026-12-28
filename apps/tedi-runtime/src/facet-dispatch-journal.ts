@@ -1,4 +1,6 @@
 /** Parent-owned evidence at the boundary before a facet tool can cause effects. */
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export interface RejectedFacetDispatch {
 	rejectedBeforeDispatch: true;
 	terminal: true;
@@ -118,13 +120,7 @@ export class FacetDispatchJournal {
 	}
 
 	private async inputHash(call: Call): Promise<string> {
-		const bytes = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify([call.tool, call.args])),
-		);
-		return Array.from(new Uint8Array(bytes), (b) =>
-			b.toString(16).padStart(2, "0"),
-		).join("");
+		return await sha256Hex(JSON.stringify([call.tool, call.args]));
 	}
 
 	async rejected(

@@ -13,8 +13,8 @@ import {
 	codeModeViewResultMeta,
 	normalizeUiViewApp,
 } from "./codemode-ui-layout-inference";
-import { recordFrom } from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 const GENERATED_MCP_APP_HTML_CHAR_CAP = 4_000;
 
@@ -46,7 +46,7 @@ const DEFAULT_UI_CATALOG_COMPONENTS = [
 ] as const;
 
 export function codeModeUiCatalog(input: unknown): Record<string, unknown> {
-	const rawComponents = recordFrom(input)?.components;
+	const rawComponents = asRecord(input)?.components;
 	const requested = Array.isArray(rawComponents)
 		? rawComponents.filter(
 				(value): value is string => typeof value === "string",
@@ -86,7 +86,7 @@ export function codeModeUiCatalog(input: unknown): Record<string, unknown> {
 }
 
 export function normalizeUiMcpAppInput(input: unknown): UiMcpAppInput {
-	const record = recordFrom(input);
+	const record = asRecord(input);
 	if (!record) throw new Error("ui.create_mcp_app expects an object input.");
 	const title = trimmedString(record.title);
 	const summary = trimmedString(record.summary);
@@ -108,7 +108,7 @@ export function normalizeUiMcpAppInput(input: unknown): UiMcpAppInput {
 			`ui.create_mcp_app HTML exceeds the ${GENERATED_MCP_APP_HTML_CHAR_CAP.toLocaleString()} character transient limit; shorten the HTML or express the view as a catalog layoutSpec with ui.create_view().`,
 		);
 	}
-	const data = record.data === undefined ? undefined : recordFrom(record.data);
+	const data = record.data === undefined ? undefined : asRecord(record.data);
 	if (record.data !== undefined && !data) {
 		throw new Error(
 			"ui.create_mcp_app data must be a JSON object when provided.",

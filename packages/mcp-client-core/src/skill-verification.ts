@@ -1,5 +1,6 @@
 import type { McpSkillEntry } from "@tedix/mcp-shared/skills";
 import { parse as parseYaml } from "yaml";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 function failure(category: string): never {
 	throw new Error(`Skill verification failed: ${category}`);
@@ -140,10 +141,7 @@ export async function verifySkillResourceRead(
 		);
 		if (!advertised) failure("unlisted resource");
 		if (bytes.byteLength !== advertised.size) failure("size");
-		const hash = await crypto.subtle.digest("SHA-256", bytes);
-		const digest = `sha256:${Array.from(new Uint8Array(hash), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("")}`;
+		const digest = `sha256:${await sha256Hex(bytes)}`;
 		if (digest !== advertised.digest) failure("digest");
 	}
 	if (!sameResource(skill.uri, uri)) return;

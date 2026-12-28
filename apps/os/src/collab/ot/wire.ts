@@ -34,6 +34,7 @@ import {
 	parseCollabVerifiedIdentity,
 } from "../presence";
 import type { TextChange } from "./text-change";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 // =======================================================================================
 // Wire types
@@ -130,12 +131,6 @@ function neverThrows<T>(decode: () => T | null): T | null {
 	}
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function counter(value: unknown): value is number {
 	return Number.isSafeInteger(value) && (value as number) >= 0;
 }
@@ -198,7 +193,7 @@ function ownVariantKeys(input: Record<string, unknown>): Set<string> | null {
 // survive to validateCodeChangeSchema. See the module header: rebuilding here would hide a
 // two-variant change from the only check that rejects it.
 function parseFileChange(value: unknown): FileChange | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	const variants = ownVariantKeys(input);
 	if (variants === null) return null;
@@ -231,7 +226,7 @@ export function parseCodeChangeSubmission(
 function decodeCodeChangeSubmission(
 	value: unknown,
 ): CodeChangeSubmission | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	const change = decodeCodeChange(input.change);
 	if (
@@ -264,7 +259,7 @@ export function parseCodeChangeRow(value: unknown): CodeChangeRow | null {
 }
 
 function decodeCodeChangeRow(value: unknown): CodeChangeRow | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	const change = decodeCodeChange(input.change);
 	// Identity decoding is presence's, not this module's.
@@ -295,7 +290,7 @@ function decodeCodeChangeRow(value: unknown): CodeChangeRow | null {
 function parseSubmissionEcho(
 	value: unknown,
 ): { clientId: string; seq: number } | undefined {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return undefined;
 	if (
 		typeof input.clientId !== "string" ||

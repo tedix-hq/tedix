@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { hyperdriveQuery } from "./hyperdrive-query.ts";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 const actions = ["acquire", "assert", "inspect", "release"] as const;
 type Action = (typeof actions)[number];
@@ -11,10 +12,6 @@ const primary = "singleton AND NOT pg_is_in_recovery()";
 
 export function shipLockAction(path: string) {
 	return actions.find((action) => path === `/ship-lock/${action}`);
-}
-
-function object(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function exactKeys(value: Record<string, unknown>, keys: string[]) {
@@ -34,7 +31,7 @@ function jobId(value: unknown) {
 
 function tuple(value: unknown) {
 	if (
-		!object(value) ||
+		!isRecord(value) ||
 		!exactKeys(value, [
 			"surface",
 			"owner_token",
@@ -60,7 +57,7 @@ function tuple(value: unknown) {
 }
 
 function statement(action: Action, body: unknown) {
-	if (!object(body)) return;
+	if (!isRecord(body)) return;
 	if (action === "inspect") {
 		if (!exactKeys(body, ["surface"]) || !surface(body.surface)) return;
 		return {
@@ -71,7 +68,7 @@ function statement(action: Action, body: unknown) {
 	const takeover = action === "acquire" && Object.hasOwn(body, "previous");
 	if (
 		!exactKeys(body, takeover ? ["holder", "previous"] : ["holder"]) ||
-		!object(body.holder) ||
+		!isRecord(body.holder) ||
 		!tuple(body.holder)
 	)
 		return;
@@ -94,7 +91,7 @@ function statement(action: Action, body: unknown) {
 	if (takeover) {
 		const previous = body.previous;
 		if (
-			!object(previous) ||
+			!isRecord(previous) ||
 			!tuple(previous) ||
 			previous.surface !== holder.surface ||
 			previous.owner_token === holder.owner_token ||

@@ -1,4 +1,5 @@
 import type { CallerTrustTier } from "@tedix/mcp-shared/auth/caller-trust";
+import { trimmedString } from "@tedix/worker-kit/text";
 
 /** Dispatches that carry a message to a tedi a person picked in the chat. */
 const PICKED_TURN_SOURCES = new Set([
@@ -29,8 +30,7 @@ export function personChatConversationForInject(
 		!PICKED_TURN_SOURCES.has(metadata.source)
 	)
 		return undefined;
-	const text = (value: unknown) =>
-		typeof value === "string" && value.trim() ? value.trim() : undefined;
-	if (!text(metadata.homeRunId) || !text(metadata.workItemId)) return undefined;
-	return text(metadata.homeConversationId);
+	if (!trimmedString(metadata.homeRunId) || !trimmedString(metadata.workItemId))
+		return undefined;
+	return trimmedString(metadata.homeConversationId);
 }

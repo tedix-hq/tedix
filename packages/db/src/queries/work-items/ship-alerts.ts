@@ -25,6 +25,7 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { observerFlag } from "../repository-observer";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export function shipRunRepository(runUrl: string) {
 	try {
@@ -95,13 +96,7 @@ export async function appendOpenShipAlert(
 		.orderBy(desc(items.createdAt), desc(items.id))
 		.limit(1);
 	if (!row) return null;
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(`${row.id}:${p.sha}:${p.runUrl}`),
-	);
-	const commentId = [...new Uint8Array(digest)]
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
+	const commentId = await sha256Hex(`${row.id}:${p.sha}:${p.runUrl}`);
 	const occurredAt =
 		typeof p.metadata.occurredAt === "string" ? p.metadata.occurredAt : p.now;
 	const failedJob = jsonRead(items.metadata, ["failedJob"]);

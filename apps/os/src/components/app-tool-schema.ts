@@ -1,6 +1,7 @@
 import { CAPABILITY_SCOPE_METADATA } from "@tedix/mcp-shared/auth/scopes";
 import { relativeTime } from "@/lib/time";
 import type { ReviewInputSchema } from "./app-tools-shared";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Tooltip for a required scope, read from `CAPABILITY_SCOPE_METADATA` in
@@ -26,12 +27,6 @@ export interface InputFieldChange {
 	before: string | null;
 	/** Null when the field is removed. */
 	after: string | null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
 }
 
 export function inputFields(schema: ReviewInputSchema) {

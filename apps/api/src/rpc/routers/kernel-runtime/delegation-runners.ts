@@ -22,7 +22,6 @@ import {
 	delegationSessionKey,
 	errorMessage,
 	nonNullRecord,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { registerCanceledParentChildStopper } from "../kernel/run-store-child-stop";
 import { cognitiveRuntimeContractRouter } from "../cognitive-runtime";
@@ -32,6 +31,7 @@ import type { KernelDO } from "../../../kernel/kernel-do";
 import { resolveHomeAttachments } from "./attachment-storage";
 import { readPayloadAttachments } from "../cognitive-runtime/runtime-event-cursors";
 import { controlHomeRunSteering } from "./run-steering";
+import { optionalString } from "@tedix/worker-kit/text";
 
 // Bounded-recovery ceiling: at most this many operator-gated retry dispatches per
 // blocked delegation Work Item (the governed-loop max-turn cap). The Nth+1
@@ -101,7 +101,7 @@ export async function delegationSessionKeyForDispatch(input: {
 	conversationNotice?: boolean;
 	homeConversationId: unknown;
 }): Promise<string> {
-	const chat = stringFromPayload(input.homeConversationId);
+	const chat = optionalString(input.homeConversationId);
 	const inConversation =
 		input.pickedByPerson === true || input.conversationNotice === true;
 	if (!inConversation || !chat) return delegationSessionKey(input.childRunId);
@@ -125,9 +125,9 @@ export type KernelDelegateRunner = (
 
 function homeAttachmentOwner(run: KernelRuntimeRun): string | undefined {
 	const redriveInput = nonNullRecord(nonNullRecord(run.metadata)?.redriveInput);
-	const descopeUserId = stringFromPayload(redriveInput?.descopeUserId);
+	const descopeUserId = optionalString(redriveInput?.descopeUserId);
 	if (descopeUserId) return `user:${descopeUserId}`;
-	const externalAgentPrincipalId = stringFromPayload(
+	const externalAgentPrincipalId = optionalString(
 		redriveInput?.externalAgentPrincipalId,
 	);
 	return externalAgentPrincipalId
@@ -233,7 +233,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 	const organizationId = requireOrgId(context);
 	// Keep delayed dispatches and same-owner follow-ups attached to the exact
 	// Home source run rather than exposing a private attachment reader.
-	const homeRunId = stringFromPayload(metadata.homeRunId);
+	const homeRunId = optionalString(metadata.homeRunId);
 	if (homeRunId) {
 		const turn = await findHomeTurnForKernelRun(context.db, {
 			organizationId,

@@ -7,6 +7,7 @@ import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { tediEmailEvents } from "../../schema-pg/tables/tedi-email";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function recordTediEmailEvent(
 	db: DbClient,
@@ -95,13 +96,7 @@ export async function recordTediEmailOutcome(
 		input.message.id,
 		input.kind === "runtime_turn" ? input.runId : null,
 	]);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(key),
-	);
-	const id = `email-outcome:${Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("")}`;
+	const id = `email-outcome:${await sha256Hex(key)}`;
 	const payload: Record<string, JsonValue> = {
 		runId: input.kind === "runtime_turn" ? input.runId : null,
 		elapsedMs: input.elapsedMs,

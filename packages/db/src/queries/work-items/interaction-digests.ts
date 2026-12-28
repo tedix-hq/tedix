@@ -8,6 +8,7 @@ import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import { WorkControlError } from "./factory-validation";
 import { nudgeLaneHandoffs } from "./lane-handoffs";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Four-hour digests, with overnight preparation held for the 08:00 UTC brief. */
 export function nextInteractionDigestAt(now: string): string {
@@ -118,17 +119,9 @@ export async function flushWorkInteractionDigests(
 	for (const group of groups.values()) {
 		const first = group[0]!;
 		const slot = Math.floor(Date.parse(now) / 14_400_000);
-		const hash = new Uint8Array(
-			await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(
-					`digest:${first.orgId}:${first.targetId}:${slot}`,
-				),
-			),
-		);
-		const hex = [...hash.slice(0, 16)]
-			.map((b) => b.toString(16).padStart(2, "0"))
-			.join("");
+		const hex = (
+			await sha256Hex(`digest:${first.orgId}:${first.targetId}:${slot}`)
+		).slice(0, 32);
 		const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 		const ids = group.map((row) => row.id);
 		// The membership test prevents a racing tick from claiming rows omitted

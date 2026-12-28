@@ -7,6 +7,7 @@ import {
 import type { GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
 import { ensureGraphGdsRefreshWorkflow } from "../../../services/graph-gds-maintenance-scheduling";
 import { requireOrgId } from "../../org-scope";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 // =============================================================================
 // GRAPH MAINTENANCE (orphan cleanup, dedup detection, stats)
@@ -74,15 +75,9 @@ export async function graphGdsTaskId(
 	organizationId: string,
 	idempotencyKey: string,
 ): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			`${runtimeEnvironment}\u0000${organizationId}\u0000${idempotencyKey}`,
-		),
+	const hex = await sha256Hex(
+		`${runtimeEnvironment}\u0000${organizationId}\u0000${idempotencyKey}`,
 	);
-	const hex = [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
 	return `${GRAPH_GDS_TASK_PREFIX}${hex}`;
 }
 

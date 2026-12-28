@@ -19,7 +19,6 @@ import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
 import { type ComputerWorkspaceScope } from "./computer-workspace-scope";
 import { ConversationFacet } from "./conversation-facet";
 import { isDuplicateWorkflowInstanceError } from "./durable-messages-send";
-import { unknownRecord } from "./facet-turn-context";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import {
 	logTediRuntimeFailure,
@@ -31,6 +30,7 @@ import {
 	withWorkstationTurnContext,
 	type WorkstationTurnContext,
 } from "./workstation-turn-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const runtimeComputerExecution = {
 	computerEnvironment(
@@ -222,7 +222,7 @@ export const runtimeComputerExecution = {
 		let receipt: Record<string, unknown> = {};
 		try {
 			receipt =
-				unknownRecord(
+				asRecord(
 					await this.readWorkstationJobTool(
 						{ ...record.environment, jobId: record.executionId },
 						null,

@@ -18,6 +18,7 @@
  */
 import type { CodeChange } from "./ot/code-change";
 import type { TextChange } from "./ot/text-change";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const COLLAB_PRESENCE_HEADER = "X-Tedix-Collab-Presence";
 
@@ -103,12 +104,6 @@ const ROLES = new Set<CollabParticipantRole>([
 	"viewer",
 ]);
 
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function shortString(value: unknown, max: number): string | null {
 	if (typeof value !== "string") return null;
 	const normalized = value.trim();
@@ -118,7 +113,7 @@ function shortString(value: unknown, max: number): string | null {
 export function parseCollabVerifiedIdentity(
 	value: unknown,
 ): CollabVerifiedIdentity | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input || input.verified !== true) return null;
 	const key = shortString(input.key, 80);
 	const displayName = shortString(input.displayName, 100);
@@ -155,7 +150,7 @@ export function parseCollabPresenceHeader(
 }
 
 function sanitizeLocation(value: unknown): CollabLocation | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input || input.surface !== "canvas") return null;
 	const artifactKind =
 		input.artifactKind === "gadget" || input.artifactKind === "output"
@@ -187,7 +182,7 @@ function offset(value: unknown): number | null {
 }
 
 function sanitizeSelection(value: unknown): CollabSelection | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	const path = shortString(input.path, MAX_SELECTION_PATH_LENGTH);
 	const anchor = offset(input.anchor);
@@ -210,7 +205,7 @@ export function sanitizeCollabPresenceState(
 	value: unknown,
 	identity: CollabVerifiedIdentity,
 ): Record<string, unknown> {
-	const input = record(value) ?? {};
+	const input = asRecord(value) ?? {};
 	const location = sanitizeLocation(input.location);
 	const selection = sanitizeSelection(input.selection);
 	return {
@@ -293,11 +288,11 @@ export function collabParticipantsFromStates(
 	const localIdentity =
 		localClientId === undefined
 			? null
-			: parseCollabVerifiedIdentity(record(states.get(localClientId))?.user);
+			: parseCollabVerifiedIdentity(asRecord(states.get(localClientId))?.user);
 	const participants = new Map<string, CollabParticipant>();
 	for (const [clientId, rawState] of states) {
 		if (clientId === localClientId) continue;
-		const state = record(rawState);
+		const state = asRecord(rawState);
 		const identity = parseCollabVerifiedIdentity(state?.user);
 		if (!identity) continue;
 		const location = sanitizeLocation(state?.location);

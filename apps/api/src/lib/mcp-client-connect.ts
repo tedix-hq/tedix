@@ -21,6 +21,7 @@ import {
 	detectWafProvider,
 	findScanPrecondition,
 } from "./mcp-client-errors";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export {
 	AuthRequiredError,
@@ -284,13 +285,7 @@ export async function eraKey(
 			.map(([name, value]): [string, string] => [name.toLowerCase(), value])
 			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
 	]);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(identity),
-	);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(identity);
 }
 
 export function rememberedEra(key: string): PriorDiscovery | undefined {

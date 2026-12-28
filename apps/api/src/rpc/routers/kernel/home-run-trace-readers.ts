@@ -9,7 +9,8 @@ import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import { mergeLogStoreRows } from "@tedix/db/utils/log-store";
 import type { BaseContext } from "../../orpc";
 import { homeRunAuditTimeBounds } from "./home-run-trace-latency";
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const SYNTHESIS_SCAN_LIMIT = 300;
 
@@ -136,7 +137,7 @@ export async function readHomeRunTraceSynthesis(
 		);
 		if (ids.length === 0 || !event.runId) return [];
 		const payload = nonNullRecord(event.payload);
-		const content = stringFromPayload(payload?.content)?.trim() ?? null;
+		const content = optionalString(payload?.content)?.trim() ?? null;
 		return [
 			{
 				runId: event.runId,

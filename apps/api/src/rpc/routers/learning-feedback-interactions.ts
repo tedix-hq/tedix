@@ -27,6 +27,7 @@ import {
 	resolveLearningScope,
 	withIdempotencyConflict,
 } from "./learning-feedback-scope";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const recordDeckRoutings = authed.recordDeckRoutings
 	.use(
@@ -44,13 +45,7 @@ export const recordDeckRoutings = authed.recordDeckRoutings
 		const occurredAt = new Date().toISOString();
 		const rows = await Promise.all(
 			input.routes.map(async (row) => {
-				const digest = await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(JSON.stringify([actorId, row.id])),
-				);
-				const hash = Array.from(new Uint8Array(digest), (byte) =>
-					byte.toString(16).padStart(2, "0"),
-				).join("");
+				const hash = await sha256Hex(JSON.stringify([actorId, row.id]));
 				return {
 					organizationId,
 					actorType: "user" as const,

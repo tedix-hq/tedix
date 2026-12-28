@@ -7,11 +7,8 @@ import {
 } from "./child-run-evidence-rows";
 import { summarizeChildRuntimeEvents } from "./child-run-events";
 import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstation";
-import {
-	childRunStatusFromSummary,
-	nonNullRecord,
-	stringFromPayload,
-} from "./runtime-shared";
+import { childRunStatusFromSummary, nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const CHILD_EVENT_LIMIT = 200;
 const CHILD_ARTIFACT_LIMIT = 100;
@@ -35,7 +32,7 @@ export function homeRunTraceBranchRefs(
 		refs.push(ref);
 	};
 	const metadata = nonNullRecord(row.metadata);
-	const directWorkItemId = stringFromPayload(metadata?.workItemId) ?? null;
+	const directWorkItemId = optionalString(metadata?.workItemId) ?? null;
 	if (row.delegatedTediId && row.childRunId) {
 		add({
 			delegatedTediId: row.delegatedTediId,
@@ -48,13 +45,13 @@ export function homeRunTraceBranchRefs(
 	const assignments = Array.isArray(plan?.assignments) ? plan.assignments : [];
 	for (const value of assignments) {
 		const assignment = nonNullRecord(value);
-		const delegatedTediId = stringFromPayload(assignment?.ownerTediId);
-		const childRunId = stringFromPayload(assignment?.childRunId);
+		const delegatedTediId = optionalString(assignment?.ownerTediId);
+		const childRunId = optionalString(assignment?.childRunId);
 		if (!delegatedTediId || !childRunId) continue;
 		add({
 			delegatedTediId,
 			childRunId,
-			workItemId: stringFromPayload(assignment?.workItemId) ?? null,
+			workItemId: optionalString(assignment?.workItemId) ?? null,
 		});
 	}
 	return refs;

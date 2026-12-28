@@ -1,4 +1,4 @@
-import { fields, nestedId, text } from "./os-audit-extract";
+import { fields, nestedId } from "./os-audit-extract";
 import { OS_WORKSPACE_CONTENT_AUDIT } from "./os-audit-workspace-content";
 import {
 	archivedPurgeMetadata,
@@ -19,20 +19,25 @@ import {
 	workspaceUpdateMetadata,
 } from "./os-audit-workspace-extract";
 import type { OsAuditRegistry } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /** Shared by `os-workspaces.ts`, `os-workspace-library.ts` and `os-agent-browser-chat.ts`. */
 export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	"conversations.confirmImport": {
 		action: "os.conversation.imported",
 		resourceType: "os_workspace",
-		resourceId: ({ output }) => text(output.workspaceId),
-		metadata: ({ output }) => ({ conversationId: text(output.conversationId) }),
+		resourceId: ({ output }) => optionalString(output.workspaceId),
+		metadata: ({ output }) => ({
+			conversationId: optionalString(output.conversationId),
+		}),
 	},
 	"conversations.refreshImport": {
 		action: "os.conversation.import_refreshed",
 		resourceType: "os_workspace",
-		resourceId: ({ output }) => text(output.workspaceId),
-		metadata: ({ output }) => ({ conversationId: text(output.conversationId) }),
+		resourceId: ({ output }) => optionalString(output.workspaceId),
+		metadata: ({ output }) => ({
+			conversationId: optionalString(output.conversationId),
+		}),
 	},
 	// The message text stays out of the trail; the turn id finds the chat.
 	"conversations.sendAgentBrowserMessage": {
@@ -40,23 +45,23 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ output }) => ({
-			conversationId: text(output.conversationId),
-			turnId: text(output.turnId),
+			conversationId: optionalString(output.conversationId),
+			turnId: optionalString(output.turnId),
 		}),
 	},
 	"conversations.deleteAgentBrowserChat": {
 		action: "os.agent_browser_chat.deleted",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
-		metadata: ({ input }) => ({ turnId: text(input.turnId) }),
+		metadata: ({ input }) => ({ turnId: optionalString(input.turnId) }),
 	},
 	"conversations.declineMove": {
 		action: "os.conversation.move_declined",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ input }) => ({
-			conversationId: text(input.conversationId),
-			targetWorkspaceId: text(input.targetWorkspaceId),
+			conversationId: optionalString(input.conversationId),
+			targetWorkspaceId: optionalString(input.targetWorkspaceId),
 		}),
 	},
 	"conversations.move": {
@@ -64,9 +69,11 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ input, output }) => ({
-			conversationId: text(input.conversationId),
-			targetWorkspaceId: text(fields(output.destination).workspaceId),
-			targetConversationId: text(fields(output.destination).conversationId),
+			conversationId: optionalString(input.conversationId),
+			targetWorkspaceId: optionalString(fields(output.destination).workspaceId),
+			targetConversationId: optionalString(
+				fields(output.destination).conversationId,
+			),
 		}),
 	},
 	"workspaces.create": {
@@ -79,16 +86,16 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		action: "os.workspace.memory_mode_changed",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
-		metadata: ({ output }) => ({ mode: text(output.mode) }),
+		metadata: ({ output }) => ({ mode: optionalString(output.mode) }),
 	},
 	"workspaces.saveMemoryPolicy": {
 		action: "os.workspace.memory_policy_changed",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ output }) => ({
-			layer: text(output.layer),
-			scopeId: text(output.scopeId),
-			revisionId: text(output.revisionId),
+			layer: optionalString(output.layer),
+			scopeId: optionalString(output.scopeId),
+			revisionId: optionalString(output.revisionId),
 		}),
 	},
 	"workspaces.rollbackMemoryPolicy": {
@@ -96,10 +103,10 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ input, output }) => ({
-			layer: text(output.layer),
-			scopeId: text(output.scopeId),
-			revisionId: text(output.revisionId),
-			restoredRevisionId: text(input.revisionId),
+			layer: optionalString(output.layer),
+			scopeId: optionalString(output.scopeId),
+			revisionId: optionalString(output.revisionId),
+			restoredRevisionId: optionalString(input.revisionId),
 		}),
 	},
 	"workspaces.reviewBriefMemory": {
@@ -107,8 +114,8 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ input }) => ({
-			revisionId: text(input.revisionId),
-			decision: text(input.decision),
+			revisionId: optionalString(input.revisionId),
+			decision: optionalString(input.decision),
 		}),
 	},
 	"workspaces.personal": {
@@ -130,7 +137,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: outputWorkspaceId,
 		metadata: ({ input, output }) => ({
 			name: fields(output.workspace).name,
-			conversationId: text(input.conversationId),
+			conversationId: optionalString(input.conversationId),
 			movedOutputs: Array.isArray(output.movedOutputIds)
 				? output.movedOutputIds.length
 				: 0,
@@ -146,7 +153,9 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		action: "os.workspace.icon_set",
 		resourceType: "os_workspace",
 		resourceId: outputWorkspaceId,
-		metadata: ({ input }) => ({ contentType: text(input.contentType) }),
+		metadata: ({ input }) => ({
+			contentType: optionalString(input.contentType),
+		}),
 	},
 	"workspaces.removeIcon": {
 		action: "os.workspace.icon_removed",
@@ -157,7 +166,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		action: "os.workspace.default_tedi_set",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
-		metadata: ({ input }) => ({ tediId: text(input.tediId) }),
+		metadata: ({ input }) => ({ tediId: optionalString(input.tediId) }),
 	},
 	"workspaces.setAgentAccess": {
 		action: "os.workspace.agent_access_set",
@@ -172,7 +181,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		action: "os.workspace.file_action_undone",
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
-		metadata: ({ input }) => ({ approvalId: text(input.approvalId) }),
+		metadata: ({ input }) => ({ approvalId: optionalString(input.approvalId) }),
 	},
 	"workspaces.archive": {
 		action: "os.workspace.archived",
@@ -182,7 +191,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	"workspaces.rehearseStorageRecovery": {
 		action: "os.workspace.storage_recovery_rehearsed",
 		resourceType: "workspace_recovery_drill",
-		resourceId: ({ input }) => text(input.drillId),
+		resourceId: ({ input }) => optionalString(input.drillId),
 		metadata: ({ input, output }) => ({
 			phase: input.phase,
 			state: output.state,
@@ -204,7 +213,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	"workspaces.purgeArchived": {
 		action: "os.archived_items.purged",
 		resourceType: "os_archived_purge",
-		resourceId: ({ output }) => text(output.purgeId),
+		resourceId: ({ output }) => optionalString(output.purgeId),
 		metadata: archivedPurgeMetadata,
 	},
 	"workspaces.decideBlueprintUpgrade": {
@@ -236,7 +245,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	"resources.saveChatFile": {
 		action: "os.workspace_chat_file.saved_to_workspace",
 		resourceType: "os_workspace_output",
-		resourceId: ({ output }) => text(output.outputId),
+		resourceId: ({ output }) => optionalString(output.outputId),
 	},
 	"resources.linkConnections": {
 		action: "os.workspace_connections.linked",
@@ -258,7 +267,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	"resources.startRepositoryWork": {
 		action: "os.workspace_repository_work.prepared",
 		resourceType: "work_item",
-		resourceId: ({ output }) => text(output.workItemId),
+		resourceId: ({ output }) => optionalString(output.workItemId),
 		metadata: ({ input }) => ({
 			workspaceId: input.workspaceId,
 			workspaceResourceId: input.resourceId,
@@ -289,10 +298,11 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ input }) => ({
-			scheduleId: text(input.id) ?? null,
+			scheduleId: optionalString(input.id) ?? null,
 			change:
-				text((input.change as { action?: unknown } | undefined)?.action) ??
-				null,
+				optionalString(
+					(input.change as { action?: unknown } | undefined)?.action,
+				) ?? null,
 		}),
 	},
 	"schedules.cancelChat": {
@@ -304,30 +314,30 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	"schedules.allowPersonalRead": {
 		action: "os.workspace_personal_read.allowed",
 		resourceType: "personal_resource_delegation",
-		resourceId: ({ output }) => text(output.grantId),
+		resourceId: ({ output }) => optionalString(output.grantId),
 		metadata: ({ input, output }) => ({
 			workspaceId: input.workspaceId,
 			workspaceResourceId: input.resourceId,
-			status: text(output.status) ?? null,
+			status: optionalString(output.status) ?? null,
 		}),
 	},
 	"schedules.setPersonalAccess": {
 		action: "os.workspace_personal_access.set",
 		resourceType: "os_workspace_resource",
-		resourceId: ({ input }) => text(input.resourceId),
+		resourceId: ({ input }) => optionalString(input.resourceId),
 		metadata: ({ input }) => ({
 			workspaceId: input.workspaceId,
-			level: text(input.level) ?? null,
+			level: optionalString(input.level) ?? null,
 		}),
 	},
 	"schedules.runNow": {
 		action: "os.workspace_skill.run_now",
 		resourceType: "skill_run",
-		resourceId: ({ output }) => text(output.runId),
+		resourceId: ({ output }) => optionalString(output.runId),
 		metadata: ({ input, output }) => ({
 			workspaceId: input.workspaceId,
-			skillId: text(input.skillId) ?? null,
-			status: text(output.status) ?? null,
+			skillId: optionalString(input.skillId) ?? null,
+			status: optionalString(output.status) ?? null,
 		}),
 	},
 	"schedules.link": {
@@ -336,7 +346,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: outputResourceId,
 		metadata: ({ input, output }) => ({
 			workspaceId: input.workspaceId,
-			skillId: text(input.skillId) ?? null,
+			skillId: optionalString(input.skillId) ?? null,
 			created: output.created === true,
 		}),
 	},
@@ -345,7 +355,7 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceType: "os_workspace",
 		resourceId: inputWorkspaceId,
 		metadata: ({ input, output }) => ({
-			skillId: text(input.skillId) ?? null,
+			skillId: optionalString(input.skillId) ?? null,
 			removed: output.removed === true,
 		}),
 	},

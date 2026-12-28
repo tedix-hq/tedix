@@ -24,6 +24,7 @@ import {
 import type { WorkRiskApprovalSnapshot } from "./risk-approval-snapshots";
 import { buildWorkRiskApprovalsStatement } from "./risk-approval-statements";
 import { workRunnerOwnerIds } from "./runner-owners";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
  * The organization's designated approval tedi
@@ -317,15 +318,9 @@ export async function ensureWorkRiskApproval(
 	}
 	if (!approverId) return;
 	// Stable identity also fences concurrent passes after a decision is recorded.
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			`risk-approval:${item.orgId}:${item.id}:${item.version}:${item.riskLevel}${tediId ? `:tedi:${tediId}` : ""}${second ? `:second:${approverId}` : ""}`,
-		),
+	const hex = await sha256Hex(
+		`risk-approval:${item.orgId}:${item.id}:${item.version}:${item.riskLevel}${tediId ? `:tedi:${tediId}` : ""}${second ? `:second:${approverId}` : ""}`,
 	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 	try {
 		await proposeWorkApproval(db, {

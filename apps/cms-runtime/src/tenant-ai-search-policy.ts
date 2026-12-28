@@ -1,13 +1,9 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export const TENANT_AI_SEARCH_LOGICAL_NAME = "emdash-content";
 
 export async function tenantAiSearchInstanceId(slug: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(slug),
-	);
-	const hash = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hash = await sha256Hex(slug);
 	return `cms-${hash.slice(0, 24)}`;
 }
 

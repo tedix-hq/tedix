@@ -14,7 +14,6 @@ import {
 	errorMessage,
 	nonNullRecord,
 	resolveOrganizationId,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
@@ -36,6 +35,7 @@ import {
 import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
 import { assertHomeDelegationOperatorAuthority } from "./run-steering-routes";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const respondApprovalRoute = authed.respondApproval
 	.use(AUTHZ.osApprove)
@@ -125,7 +125,7 @@ export const respondApprovalRoute = authed.respondApproval
 		// "home_tool_write". Resolution goes through the SAME canonical
 		// latch + settle path as tediApprovals.resolve.
 		const runMetadata = nonNullRecord(existingRun.metadata) ?? {};
-		const approvalRequestId = stringFromPayload(runMetadata.approvalRequestId);
+		const approvalRequestId = optionalString(runMetadata.approvalRequestId);
 		const approval = approvalRequestId
 			? await getApprovalRequestById(context.db, approvalRequestId)
 			: undefined;
@@ -239,7 +239,7 @@ export const respondApprovalRoute = authed.respondApproval
 						grantedByType: "user",
 						grantedById: subject,
 						reason:
-							stringFromPayload(
+							optionalString(
 								nonNullRecord(pendingDelegation.delegation.decision)?.reason,
 							) ?? null,
 					}).catch((error) =>

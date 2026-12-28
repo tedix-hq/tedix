@@ -1,5 +1,4 @@
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
-import { recordFrom } from "./codemode-ui-records";
 import {
 	type CatalogToolEntry,
 	workflowTediOwners,
@@ -13,6 +12,7 @@ import {
 	type CatalogDiscoveryResult,
 	createCatalogDiscoveryResult,
 } from "./codemode-discovery-result";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export {
 	type CatalogDiscoveryResult,
@@ -63,7 +63,7 @@ export function normalizeDiscoverySearchInput(input: unknown): {
 	namespace: string;
 	organization: string;
 } {
-	const record = recordFrom(input);
+	const record = asRecord(input);
 	const accepted = `use { ${Object.keys(DISCOVERY_SEARCH_ARGUMENT_TYPES).join(", ")} }`;
 	if (input !== undefined && typeof input !== "string" && !record) {
 		throw new Error(
@@ -251,7 +251,7 @@ export function paginateCatalogEntries(
 			false,
 			includeMetadata,
 		);
-		const namespaceTools = recordFrom(namespaceMaps[entry.namespace]) ?? {};
+		const namespaceTools = asRecord(namespaceMaps[entry.namespace]) ?? {};
 		namespaceTools[entry.tool] = projected;
 		namespaceMaps[entry.namespace] = namespaceTools;
 		// Flat ranked array for model-natural iteration and slicing.

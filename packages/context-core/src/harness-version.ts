@@ -12,6 +12,7 @@
  *
  * See `@tedix/api-contract/schemas/harness-version` for the canonical shapes.
  */
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const HASH_PREFIX_LEN = 16;
 const MAX_STORED_LOOP_STEPS = 200;
@@ -33,13 +34,7 @@ export async function shortHash(input: string): Promise<string> {
 		}
 		return (h >>> 0).toString(16).padStart(16, "0").slice(0, HASH_PREFIX_LEN);
 	}
-	const buf = await subtle.digest("SHA-256", data);
-	const bytes = new Uint8Array(buf);
-	let hex = "";
-	for (let i = 0; i < bytes.length; i++) {
-		hex += bytes[i]!.toString(16).padStart(2, "0");
-	}
-	return hex.slice(0, HASH_PREFIX_LEN);
+	return (await sha256Hex(data)).slice(0, HASH_PREFIX_LEN);
 }
 
 /**

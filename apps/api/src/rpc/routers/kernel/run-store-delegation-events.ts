@@ -8,11 +8,8 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { BaseContext } from "../../orpc";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
 import { insertKernelRuntimeEvent } from "./kernel-event-writes";
-import {
-	errorMessage,
-	nonNullRecord,
-	stringFromPayload,
-} from "./runtime-shared";
+import { errorMessage, nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export type HomeDelegationEventSnapshot = {
 	createdAt: string;
@@ -32,7 +29,7 @@ export async function recordHomeDelegationProgressMessage(
 	// HomeRun collapses streaming to running; metadata retains the child state.
 	if (input.run.status !== "running") return;
 	const childRunStatus =
-		stringFromPayload(nonNullRecord(input.run.metadata)?.childRunStatus) ??
+		optionalString(nonNullRecord(input.run.metadata)?.childRunStatus) ??
 		input.run.status;
 	try {
 		await insertKernelRuntimeEvent(context, {

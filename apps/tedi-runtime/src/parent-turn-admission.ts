@@ -31,6 +31,7 @@ import { runtimeFailureClasses } from "./runtime-failure-classification";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type NativeRootProof } from "./runtime-inference-origin";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const parentTurnAdmission = {
 	parentServiceRunId(
@@ -197,13 +198,7 @@ export const parentTurnAdmission = {
 		this: RuntimeParentTurnsHost,
 		value: unknown,
 	): Promise<string> {
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify(value)),
-		);
-		return Array.from(new Uint8Array(digest), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
+		return await sha256Hex(new TextEncoder().encode(JSON.stringify(value)));
 	},
 	async completeRuntimeTurn(
 		this: RuntimeParentTurnsHost,

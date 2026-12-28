@@ -16,7 +16,7 @@ import {
 	declaredDelegationOutcome,
 	type DeclaredDelegationOutcome,
 } from "./delegation-outcome";
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
 import { isToolErrorString } from "./child-run-event-result";
 import {
 	type ChildRunLiveness,
@@ -29,6 +29,7 @@ import {
 	latestFinalAssistantContent,
 	ownKeyFallbackFromEvents,
 } from "./child-run-assistant-result";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Hard char budget for the assembled full-result transcript passed to the
@@ -133,7 +134,7 @@ export async function readChildRunResultAndLiveness(
 			eventRows.find((row) => row.kind === "run.completed")?.payload,
 		);
 		const structuredStopReason =
-			stringFromPayload(completedPayload?.stopReason) ?? null;
+			optionalString(completedPayload?.stopReason) ?? null;
 		const stopReason = isStructuredDelegatedStopReason(structuredStopReason)
 			? structuredStopReason
 			: null;

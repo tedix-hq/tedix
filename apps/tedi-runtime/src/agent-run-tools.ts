@@ -11,6 +11,7 @@ import type { Machine } from "@tedix/api-contract/schemas/machines";
 import type { PlatformClient } from "./brain/platform-client";
 import { RpcCallError } from "@tedix/api-client/internal";
 import { failureTraceId, safeFailureReason } from "./delegated-work-tools";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const AGENT_RUN_EXECUTORS = ["codex", "claude-code", "any-local"] as const;
 const STEPS_SHOWN = 40;
@@ -23,10 +24,7 @@ async function digest(text: string) {
 	const bytes = new TextEncoder().encode(
 		text.toLowerCase().replace(/\s+/g, " ").trim(),
 	);
-	const hash = await crypto.subtle.digest("SHA-256", bytes);
-	return [...new Uint8Array(hash).slice(0, 12)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return (await sha256Hex(bytes)).slice(0, 24);
 }
 
 async function wakeAgentRunner(

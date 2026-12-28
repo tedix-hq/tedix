@@ -1,5 +1,6 @@
 import type { TableCandidate } from "./codemode-ui-normalize";
-import { recordArrayFrom, recordFrom } from "./codemode-ui-records";
+import { recordArrayFrom } from "./codemode-ui-records";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function findPrimaryTableCandidate(
 	data: Record<string, unknown>,
@@ -40,7 +41,7 @@ export function findRecordArray(
 	if (depth > 3) return null;
 	const rows = recordArrayFrom(value);
 	if (rows) return { path: `/${path.join("/")}`, rows };
-	const record = recordFrom(value);
+	const record = asRecord(value);
 	if (!record) return null;
 	for (const [key, nested] of Object.entries(record)) {
 		if (isNonTableArrayKey(key)) continue;

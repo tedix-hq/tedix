@@ -4,6 +4,7 @@ import {
 	type GraphBenchmarkPath,
 } from "@tedix/db/schema/graph-retrieval-benchmarks";
 import type { TraversalResult } from "../integrations/graph-db/types";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const GRAPH_RETRIEVAL_HARNESS_MODE =
 	"retrieval_only_anchor_vs_neo4j_v1" as const;
@@ -60,8 +61,7 @@ function bytesToHex(bytes: Uint8Array): string {
 
 export async function benchmarkChecksum(value: unknown): Promise<string> {
 	const encoded = new TextEncoder().encode(stableBenchmarkJson(value));
-	const digest = await crypto.subtle.digest("SHA-256", encoded);
-	return bytesToHex(new Uint8Array(digest));
+	return await sha256Hex(encoded);
 }
 
 /**

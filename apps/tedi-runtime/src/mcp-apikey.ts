@@ -16,6 +16,7 @@ import { logTediMcpFailure } from "./mcp-failure-log";
 import { findTediRuntimeApiKeyByHash } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import type { McpAuthContext } from "@tedix/mcp-shared/auth/types";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 interface ApiKeyValidatorTedi {
 	/** Internal organizations.id UUID this tedi belongs to. */
@@ -28,10 +29,7 @@ interface ApiKeyValidatorTedi {
  */
 async function hashApiKey(key: string): Promise<string> {
 	const data = new TextEncoder().encode(key);
-	const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-	return Array.from(new Uint8Array(hashBuffer))
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(data);
 }
 
 function ipToInt(ip: string): number | null {

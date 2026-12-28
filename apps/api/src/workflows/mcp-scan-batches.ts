@@ -47,6 +47,7 @@ import {
 } from "./mcp-scan-diagnostics";
 import { projectApp } from "./mcp-scan-project-app";
 import type { AppScanInfo, ScanResultWithCompleteness } from "./mcp-scan-types";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface BatchResult {
 	batchIndex: number;
@@ -118,16 +119,8 @@ interface CatalogBaseAppRow {
 	metadata: unknown;
 }
 
-export function parseMetadata(
-	metadata: unknown,
-): Record<string, unknown> | null {
-	return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-		? (metadata as Record<string, unknown>)
-		: null;
-}
-
 export function catalogBaseAppAutoSyncEnabled(metadata: unknown): boolean {
-	const parsed = parseMetadata(metadata);
+	const parsed = asRecord(metadata);
 	const mcpConfig =
 		parsed?.mcpConfig && typeof parsed.mcpConfig === "object"
 			? (parsed.mcpConfig as Record<string, unknown>)

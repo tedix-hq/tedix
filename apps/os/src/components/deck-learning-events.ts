@@ -14,6 +14,7 @@ import {
 } from "@/lib/card-first-view";
 import type { DecisionLearningReceipt } from "@/lib/decision-deck";
 import { osQuery } from "@/lib/os-query-options";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type DeckChoice = Parameters<
 	NonNullable<ContextType<typeof DecisionAttentionContext>>
@@ -142,17 +143,9 @@ export function recordDeckChoice(
 	const intent = choice.intent ?? card.optionIntent(choice.action) ?? "approve";
 	// One "shown" record per person, card and day, however often it renders.
 	const eventKey = shown
-		? crypto.subtle
-				.digest(
-					"SHA-256",
-					new TextEncoder().encode(
-						`${card.userId}:${card.cardId}:${card.now.toISOString().slice(0, 10)}`,
-					),
-				)
-				.then(
-					(hash) =>
-						`deck-shown:${[...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`,
-				)
+		? sha256Hex(
+				`${card.userId}:${card.cardId}:${card.now.toISOString().slice(0, 10)}`,
+			).then((hash) => `deck-shown:${hash}`)
 		: Promise.resolve(`deck-action:${crypto.randomUUID()}`);
 	void eventKey
 		.then((clientEventId) =>

@@ -2,11 +2,11 @@ import { trimmedString } from "@tedix/worker-kit/text";
 import { createCodeModeUiView } from "./codemode-ui-layout-inference";
 import {
 	recordArrayFrom,
-	recordFrom,
 	selectTableColumns,
 	statusTone,
 } from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 interface UiHealthSweepInput {
 	appName?: string;
@@ -34,7 +34,7 @@ interface NormalizedHealthSweepCheck extends Record<string, unknown> {
 export function normalizeUiHealthSweepInput(
 	input: unknown,
 ): UiHealthSweepInput {
-	const record = recordFrom(input);
+	const record = asRecord(input);
 	if (!record)
 		throw new Error("ui.create_health_sweep expects an object input.");
 	if (Array.isArray(record.checks) && record.checks.length > 500) {

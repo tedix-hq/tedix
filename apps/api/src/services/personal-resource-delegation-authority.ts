@@ -10,6 +10,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export function deny(message: string): never {
 	throw createError(ErrorCodes.FORBIDDEN, message);
@@ -43,10 +44,7 @@ export async function personalConnectionGrantFingerprint(
 	const bytes = new TextEncoder().encode(
 		JSON.stringify([...new Set(tokenIds)].sort()),
 	);
-	return Array.from(
-		new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-		(byte) => byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(bytes);
 }
 export function scopesFromResource(value: string): string[] {
 	let parsed: unknown;

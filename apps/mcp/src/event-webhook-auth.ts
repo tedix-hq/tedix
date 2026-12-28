@@ -13,6 +13,7 @@ import {
 	isPollableEvent,
 	type PollableEventName,
 } from "./work-event-definitions";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type SubscriberAuthorizer = { authorize: typeof authorizeEventCaller };
 
@@ -110,13 +111,7 @@ export async function openCredential(
 }
 
 async function subscriptionId(parts: unknown[]): Promise<string> {
-	const digest = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify(parts)),
-		),
-	);
-	return `evsub_${Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+	return `evsub_${await sha256Hex(new TextEncoder().encode(JSON.stringify(parts)))}`;
 }
 
 function sortedArguments(args: Record<string, string>): [string, string][] {

@@ -3,11 +3,8 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import type { ChildRunLiveness } from "./child-run-liveness";
 import { readChildRunResultAndLiveness } from "./child-run-reads";
-import {
-	delegatedChildSteerRunId,
-	nonNullRecord,
-	stringFromPayload,
-} from "./runtime-shared";
+import { delegatedChildSteerRunId, nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /** References and execution telemetry are descriptive; they do not authorize or prove task completion. */
 export interface DelegationProofRefs {
@@ -60,18 +57,18 @@ export function extractDelegationProofRefs(input: {
 		/https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d+/i,
 	)?.[0];
 	const repoCommitSha =
-		stringFromPayload(meta.repoCommitSha) ??
-		stringFromPayload(meta.commitSha) ??
-		stringFromPayload(meta.commit_sha) ??
+		optionalString(meta.repoCommitSha) ??
+		optionalString(meta.commitSha) ??
+		optionalString(meta.commit_sha) ??
 		transcriptRepoCommit ??
 		null;
 	const prRef =
-		stringFromPayload(meta.prRef) ??
-		stringFromPayload(meta.prUrl) ??
-		stringFromPayload(meta.pullRequestUrl) ??
+		optionalString(meta.prRef) ??
+		optionalString(meta.prUrl) ??
+		optionalString(meta.pullRequestUrl) ??
 		transcriptPrRef ??
 		null;
-	const rationaleRef = stringFromPayload(meta.rationaleRef) ?? null;
+	const rationaleRef = optionalString(meta.rationaleRef) ?? null;
 	const artifactRefs: string[] = [];
 	// Match the liveness reader's first-path-segment rule. Every run emits its
 	// own turn_summary; that bookkeeping cannot prove the run executed its task.
@@ -163,10 +160,10 @@ export async function readDelegatedChildSteeringProof(
 ): Promise<DelegationSteeringProofRefs | null> {
 	const steerResult = nonNullRecord(input.metadata.delegatedChildSteerResult);
 	const steerRunId =
-		stringFromPayload(steerResult?.childRunId) ??
+		optionalString(steerResult?.childRunId) ??
 		delegatedChildSteerRunId(input.row);
 	if (!steerRunId) return null;
-	const fallbackTranscript = stringFromPayload(steerResult?.preview);
+	const fallbackTranscript = optionalString(steerResult?.preview);
 	let transcript = fallbackTranscript ?? null;
 	let liveness: ChildRunLiveness | null = null;
 	try {
@@ -191,10 +188,10 @@ export async function readDelegatedChildSteeringProof(
 	return {
 		childRunId: steerRunId,
 		hasProof: proof.hasProof,
-		latestEventAt: stringFromPayload(steerResult?.latestEventAt) ?? null,
-		latestEventKind: stringFromPayload(steerResult?.latestEventKind) ?? null,
-		status: stringFromPayload(steerResult?.status) ?? null,
-		terminalAt: stringFromPayload(steerResult?.terminalAt) ?? null,
+		latestEventAt: optionalString(steerResult?.latestEventAt) ?? null,
+		latestEventKind: optionalString(steerResult?.latestEventKind) ?? null,
+		status: optionalString(steerResult?.status) ?? null,
+		terminalAt: optionalString(steerResult?.terminalAt) ?? null,
 		transcript: proof.transcript,
 	};
 }

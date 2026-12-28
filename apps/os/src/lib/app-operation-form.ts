@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 type Primitive = string | number | boolean;
 
@@ -14,10 +15,6 @@ export type OperationField = {
 
 /** What a person has entered so far, by field name. */
 export type OperationFormValues = Record<string, string | boolean | undefined>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** The fields of an operation's input schema; nested shapes become JSON text. */
 export function operationFields(input: Record<string, unknown>) {

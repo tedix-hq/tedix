@@ -11,17 +11,14 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import {
-	nonNullRecord,
-	nowIso,
-	stringFromPayload,
-} from "../kernel/runtime-shared";
+import { nonNullRecord, nowIso } from "../kernel/runtime-shared";
 import {
 	approvalAuditActorType,
 	resolveApprovalPrincipal,
 } from "../tedi-approval-decision";
 import { getProvisioningConfig } from "../tedis/helpers";
 import { assertKernelApprovalStillPending } from "./run-reads-streams";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function resolveDurableCodemodeAtRuntime(
 	context: BaseContext,
@@ -146,7 +143,7 @@ export async function respondDurableCodemodeApprovalCore(
 		}),
 	});
 	const runtimeOutput = nonNullRecord(runtimeResult.result);
-	const runtimeStatus = stringFromPayload(runtimeOutput?.status);
+	const runtimeStatus = optionalString(runtimeOutput?.status);
 	if (runtimeStatus === "completed" || input.decision === "reject") {
 		const resolvedAt = nowIso();
 		const latest = await getKernelRuntimeRun(context.db, {

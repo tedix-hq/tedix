@@ -6,6 +6,7 @@ import { scrubText } from "@tedix/context-core/trace-safety";
 import type { Observation } from "@tedix/context-core/types";
 import { projectEmbeddedTranscript } from "./embedded-transcript";
 import type { TraceToolStep } from "./trace-bundle-writer";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const MAX_OBSERVER_TOOL_EVIDENCE = 32;
 
@@ -117,13 +118,7 @@ export async function digestObserverToolResult(
 		const serialized =
 			result === undefined ? "undefined" : JSON.stringify(result);
 		if (serialized === undefined) return undefined;
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(serialized),
-		);
-		return `sha256:${Array.from(new Uint8Array(digest))
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join("")}`;
+		return `sha256:${await sha256Hex(serialized)}`;
 	} catch {
 		return undefined;
 	}

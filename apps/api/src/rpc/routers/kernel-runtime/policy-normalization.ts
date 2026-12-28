@@ -36,8 +36,8 @@ import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,
 	shouldFailSoftHomeRunSetRead,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const kernelRuntimeOs = implement(
 	kernelRuntimeContract,
@@ -93,8 +93,8 @@ export function correctionRunIdFromMetadata(
 	metadata: Record<string, unknown>,
 ): string | null {
 	return (
-		stringFromPayload(metadata.correctionOf) ??
-		stringFromPayload(nonNullRecord(metadata.correction)?.runId) ??
+		optionalString(metadata.correctionOf) ??
+		optionalString(nonNullRecord(metadata.correction)?.runId) ??
 		null
 	);
 }
@@ -113,11 +113,11 @@ export async function buildKernelCorrectionSignal(
 		action: "kernel.route_corrected" as const,
 		correctedAt: input.createdAt,
 		correctionSignal:
-			stringFromPayload(input.metadata.correctionSignal) ??
+			optionalString(input.metadata.correctionSignal) ??
 			"explicit_caller_metadata",
 		operatorNote:
-			stringFromPayload(input.metadata.operatorNote) ??
-			stringFromPayload(input.metadata.correctionNote) ??
+			optionalString(input.metadata.operatorNote) ??
+			optionalString(input.metadata.correctionNote) ??
 			null,
 		priorRouteKind: null,
 		priorRouterVersion: null,
@@ -136,10 +136,10 @@ export async function buildKernelCorrectionSignal(
 		const priorRoute = nonNullRecord(priorMetadata.kernelRoute) ?? {};
 		return {
 			...baseSignal,
-			priorRouteKind: stringFromPayload(priorRoute.routeKind) ?? null,
+			priorRouteKind: optionalString(priorRoute.routeKind) ?? null,
 			priorRouterVersion:
-				stringFromPayload(priorMetadata.routerVersion) ??
-				stringFromPayload(priorRoute.routerVersion) ??
+				optionalString(priorMetadata.routerVersion) ??
+				optionalString(priorRoute.routerVersion) ??
 				null,
 			priorRunFound: true,
 			priorRunStatus: priorRun.status,

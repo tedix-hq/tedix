@@ -6,6 +6,7 @@ import {
 	KernelReconcileDeferred,
 	checkKernelReconcileDeadline,
 } from "./request-reconcile-budget";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export {
 	advanceKernelRequest,
@@ -54,16 +55,7 @@ export async function runKernelAcceptanceChecks(
 ): Promise<KernelAcceptanceObservation[]> {
 	const observations: KernelAcceptanceObservation[] = [];
 	for (const [checkIndex, check] of checks.entries()) {
-		const inputDigest = Array.from(
-			new Uint8Array(
-				await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(JSON.stringify(check)),
-				),
-			),
-		)
-			.map((b) => b.toString(16).padStart(2, "0"))
-			.join("");
+		const inputDigest = await sha256Hex(JSON.stringify(check));
 		const base = { checkerVersion: 1 as const, checkIndex, inputDigest };
 		try {
 			if (check.kind === "os_output_revision") {

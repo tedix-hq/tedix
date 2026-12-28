@@ -9,6 +9,7 @@ import { createError, ErrorCodes } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { fleetCatalogOs } from "./policy-quality";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const importCatalogSnapshot = fleetCatalogOs.importSnapshot
 	.use(AUTHZ.catalogWrite)
@@ -22,16 +23,7 @@ export const importCatalogSnapshot = fleetCatalogOs.importSnapshot
 				"Catalog capture bindings unavailable",
 			);
 		assertSnapshotCaptureUrl(input.url);
-		const inputHash = Array.from(
-			new Uint8Array(
-				await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(JSON.stringify(input)),
-				),
-			),
-		)
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join("");
+		const inputHash = await sha256Hex(JSON.stringify(input));
 		const snapshotKey = `catalog/snapshots/${organizationId}/${input.snapshotId}.json`;
 		// The capture itself runs inside the Workflow: a large directory takes
 		// longer to read than a caller waits for one request.

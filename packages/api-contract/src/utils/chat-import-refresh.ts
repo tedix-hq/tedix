@@ -10,16 +10,11 @@ import {
 	type SavedChatImport,
 	type SavedChatImportMessage,
 } from "../schemas/chat-import";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Identifies one imported text without keeping a second copy of it. */
 export async function chatImportDigest(text: string): Promise<string> {
-	const hash = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(text),
-	);
-	return Array.from(new Uint8Array(hash).subarray(0, 16), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return (await sha256Hex(text)).slice(0, 32);
 }
 
 type FileMessage = ChatImportMessage & { digest: string };

@@ -1,8 +1,9 @@
 import { readOwnedRuntimeWorkflow } from "./runtime-workflow-diagnostic";
 import type { RuntimeChannelsHost } from "./runtime-channels-host";
-import { identityValue, unknownRecord } from "./facet-turn-context";
+import { identityValue } from "./facet-turn-context";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 import type { AgentTediDO } from "./do";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Public path the Telegram messenger webhook is served on. The parent Worker
@@ -256,7 +257,7 @@ export function requestHost(parent: AgentTediDO): RuntimeRequestHost {
 		dequeueAllByCallback: (...args) => parent["dequeueAllByCallback"](...args),
 		dequeueAll: (...args) => parent["dequeueAll"](...args),
 		TELEGRAM_WEBHOOK_PATH,
-		unknownRecord,
+		unknownRecord: asRecord,
 		identityValue,
 	};
 }

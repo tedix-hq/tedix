@@ -21,7 +21,7 @@ import {
 	readRepoSnapshotResult,
 	type RepoSnapshotInput,
 } from "./repo-commit-snapshot";
-import { identityValue, unknownRecord } from "./facet-turn-context";
+import { identityValue } from "./facet-turn-context";
 import type { ActiveTurnBinding } from "./runtime-state";
 import {
 	findWorkstationTerminalEvidenceRef,
@@ -36,6 +36,7 @@ import {
 	resolveWorkstationTurnIdentity,
 	type WorkstationTurnContext,
 } from "./workstation-turn-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const runtimeWorkstationSession = {
 	async runRepoCommitGate(
@@ -85,7 +86,7 @@ export const runtimeWorkstationSession = {
 				workstationId: selected.workstationId,
 				leaseId: selected.leaseId,
 			};
-			const start = unknownRecord(
+			const start = asRecord(
 				await this.startWorkstationProcessTool(
 					{
 						...selection,
@@ -104,7 +105,7 @@ export const runtimeWorkstationSession = {
 			let result: Record<string, unknown> = {};
 			while (Date.now() < deadline) {
 				const response =
-					unknownRecord(
+					asRecord(
 						await this.waitWorkstationJobTool(
 							{
 								...selection,
@@ -117,7 +118,7 @@ export const runtimeWorkstationSession = {
 					) ?? {};
 				if (response.ok === false)
 					throw new Error("Exact tree process could not be observed");
-				result = unknownRecord(response.job) ?? response;
+				result = asRecord(response.job) ?? response;
 				if (result.terminal === true) break;
 				if (result.ok === false)
 					throw new Error("Exact tree process could not be observed");
@@ -138,14 +139,14 @@ export const runtimeWorkstationSession = {
 				typeof result.stdoutTail === "string" ? result.stdoutTail : "",
 				manifest,
 			);
-			const evidence = unknownRecord(result.evidence);
+			const evidence = asRecord(result.evidence);
 			const terminalEvidenceRef = findWorkstationTerminalEvidenceRef(
 				result.artifactRefs ?? evidence?.artifactRefs,
 			);
 			if (
 				!receipt ||
 				!terminalEvidenceRef ||
-				unknownRecord(result.artifactWriteStatus)?.status !== "persisted"
+				asRecord(result.artifactWriteStatus)?.status !== "persisted"
 			)
 				throw new Error("Exact tree terminal evidence is unavailable");
 			return {
@@ -190,10 +191,10 @@ export const runtimeWorkstationSession = {
 		binding: ActiveTurnBinding | null,
 		turnContext?: WorkstationTurnContext | null,
 	): Promise<unknown> {
-		const resultRecord = unknownRecord(result);
-		const job = unknownRecord(resultRecord?.job);
+		const resultRecord = asRecord(result);
+		const job = asRecord(resultRecord?.job);
 		if (!resultRecord || !job) return result;
-		const existingPersistence = unknownRecord(job.artifactRowPersistence);
+		const existingPersistence = asRecord(job.artifactRowPersistence);
 		if (
 			existingPersistence?.status === "persisted" &&
 			typeof existingPersistence.recorded === "number" &&
@@ -201,7 +202,7 @@ export const runtimeWorkstationSession = {
 		) {
 			return result;
 		}
-		const evidence = unknownRecord(job.evidence) ?? undefined;
+		const evidence = asRecord(job.evidence) ?? undefined;
 		const refs = workstationProcessArtifactRefs(
 			job.artifactRefs,
 			evidence?.artifactRefs,
@@ -209,7 +210,7 @@ export const runtimeWorkstationSession = {
 		if (refs.length === 0) return result;
 
 		const active = binding;
-		const context = unknownRecord(job.context);
+		const context = asRecord(job.context);
 		const runId = resolveWorkstationProcessArtifactRunId({
 			activeRunId: active?.runId,
 			evidenceKernelRunId: evidence?.kernelRunId as string | undefined,

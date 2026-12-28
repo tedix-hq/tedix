@@ -14,6 +14,7 @@ import {
 	type SandboxCommand,
 	type SandboxExecOptions,
 } from "@tedix/container-runtime/sandbox";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 interface SiteBuilderEnv {
 	ENVIRONMENT?: string;
@@ -155,13 +156,7 @@ export class SiteBuilderSandboxRuntime extends NativeContainerSandbox<SiteBuilde
 			),
 			timeout: options.timeout ?? null,
 		});
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(canonical),
-		);
-		const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
+		const fingerprint = await sha256Hex(canonical);
 		const existing = await this.ctx.storage.get<{
 			id?: string;
 			fingerprint: string;

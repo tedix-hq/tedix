@@ -7,6 +7,7 @@ import type {
 	TediRuntimeEventKind,
 } from "../schemas/cognitive-runtime-enums";
 import type { KernelRuntimeEvent } from "../schemas/kernel-runtime";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const DEFAULT_COGNITIVE_RUNTIME_BACKEND: TediRuntimeRef["backend"] =
 	"cloudflare-agents";
@@ -23,10 +24,6 @@ function recordFrom(value: unknown): Record<string, unknown> | undefined {
 	return value && typeof value === "object" && !Array.isArray(value)
 		? (value as Record<string, unknown>)
 		: undefined;
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 function runtimeTextFromContentParts(
@@ -60,7 +57,7 @@ function collectRuntimeTextCandidates(
 ): void {
 	if (depth > 5 || value === undefined || value === null) return;
 	if (typeof value === "string") {
-		const text = nonEmptyString(value);
+		const text = optionalString(value);
 		if (text) candidates.push(text);
 		return;
 	}

@@ -14,6 +14,7 @@ import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-c
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { readJournalDecisions } from "./agent-decision-journal-reads";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const DAY_MS = 86_400_000;
 
@@ -37,13 +38,7 @@ function localParts(now: Date, timeZone: string) {
 }
 
 async function reviewCardId(key: string) {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(key),
-	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = await sha256Hex(key);
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 

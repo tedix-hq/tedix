@@ -25,6 +25,7 @@ import {
 	isOsWorkspaceVisibleTo,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { BaseContext } from "../rpc/context";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 // Optional installation secrets. Their absence never prevents API startup or a run.
 interface WebPushEnv {
@@ -42,11 +43,7 @@ export function webPushKeys(env: WebPushEnv) {
 		: null;
 }
 export async function pushEndpointKey(endpoint: string) {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(endpoint),
-	);
-	return `subscription:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+	return `subscription:${await sha256Hex(endpoint)}`;
 }
 function pushKind(
 	event: Pick<KernelRuntimeEvent, "kind" | "payload" | "runtimeMetadata">,

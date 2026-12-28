@@ -17,7 +17,6 @@ import {
 	type ActionReceipt,
 	ACTION_RECEIPT_META_KEY,
 } from "@tedix/api-contract/utils/action-receipt";
-import { recordFrom } from "./codemode-ui-records";
 import { type ServerContext, type AppTool } from "./server-context";
 import { codeModeAnalyticsSessionId } from "./caller-identity-resolution";
 import { resolveWireAnnotations } from "./tool-registration-policy";
@@ -52,6 +51,7 @@ import {
 	writeCodeModeLog,
 	writeCodeModeAnalytics,
 } from "./codemode-telemetry";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 function isSideEffectfulTool(
 	annotations: CatalogToolAnnotations | null,
@@ -60,12 +60,12 @@ function isSideEffectfulTool(
 }
 
 function skillWorkflowRunId(value: unknown): string | null {
-	const result = recordFrom(value);
+	const result = asRecord(value);
 	if (!result) return null;
 	const candidates = [
 		result.runId,
-		recordFrom(result.data)?.runId,
-		recordFrom(result.structuredContent)?.runId,
+		asRecord(result.data)?.runId,
+		asRecord(result.structuredContent)?.runId,
 	];
 	const runId = candidates.find(
 		(candidate) =>
@@ -217,7 +217,7 @@ export async function executeCodeModeInnerTool(
 				result,
 				innerResultChars,
 			);
-			const credential = recordFrom(
+			const credential = asRecord(
 				result._meta?.[CONNECTED_CREDENTIAL_META_KEY],
 			);
 			if (credential) {
@@ -271,10 +271,10 @@ export async function executeCodeModeInnerTool(
 			}
 			collectReturnedOpaqueValues(normalizedResult, returnedOpaque);
 			if (declaredAnnotations?.readOnlyHint === false)
-				actionReceipt = recordFrom(
-					recordFrom(paidResult._meta)?.[ACTION_RECEIPT_META_KEY],
+				actionReceipt = asRecord(
+					asRecord(paidResult._meta)?.[ACTION_RECEIPT_META_KEY],
 				) as unknown as ActionReceipt | undefined;
-			const normalizedRecord = recordFrom(normalizedResult);
+			const normalizedRecord = asRecord(normalizedResult);
 			if (normalizedRecord) {
 				const {
 					appCapabilities: _appCapabilities,
@@ -289,7 +289,7 @@ export async function executeCodeModeInnerTool(
 							: normalizedRecord,
 					serverCtx,
 					tool,
-					recordFrom(layoutSpec) ?? undefined,
+					asRecord(layoutSpec) ?? undefined,
 				);
 			}
 			return normalizedResult;
@@ -375,7 +375,7 @@ export async function executeCodeModeInnerTool(
 				evidence.status === "failed" || evidence.status === "partial"
 					? executionRefs.failureBudget.recordFailure(retryKey)
 					: executionRefs.failureBudget.recordSuccess(retryKey);
-			const resultRecord = recordFrom(result);
+			const resultRecord = asRecord(result);
 			if (
 				safeName === "run_skill_workflow" &&
 				evidence.status === "succeeded"

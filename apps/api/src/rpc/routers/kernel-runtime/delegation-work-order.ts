@@ -2,8 +2,8 @@ import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export function kernelDelegationRecommendationFromRun(
 	run: KernelRuntimeRun,
@@ -21,8 +21,8 @@ export function kernelDelegationRecommendationFromRun(
 	const decision = nonNullRecord(delegation?.decision);
 	const workOrder = nonNullRecord(delegation?.workOrder);
 	if (!delegation || !decision || !workOrder) return null;
-	if (stringFromPayload(decision.mode) !== mode) return null;
-	const targetTediId = stringFromPayload(workOrder.targetTediId);
+	if (optionalString(decision.mode) !== mode) return null;
+	const targetTediId = optionalString(workOrder.targetTediId);
 	if (!targetTediId) return null;
 	return {
 		delegation,
@@ -49,7 +49,7 @@ export function approvalHeldDelegation(
 	delegation: Record<string, unknown>,
 ): boolean {
 	const decision = nonNullRecord(delegation.decision);
-	return stringFromPayload(decision?.reason) === OPERATOR_HELD_DISPATCH_REASON;
+	return optionalString(decision?.reason) === OPERATOR_HELD_DISPATCH_REASON;
 }
 
 export function approvedExecutionWorkOrder(input: {
@@ -59,10 +59,10 @@ export function approvedExecutionWorkOrder(input: {
 }): Record<string, unknown> {
 	if (!approvalHeldDelegation(input.delegation)) return input.workOrder;
 	const originalSource =
-		stringFromPayload(input.workOrder.sourceContent) ??
+		optionalString(input.workOrder.sourceContent) ??
 		"Original request was not available.";
 	const targetLabel =
-		stringFromPayload(input.workOrder.targetTediLabel) ?? "the target tedi";
+		optionalString(input.workOrder.targetTediLabel) ?? "the target tedi";
 	const note = input.note?.trim();
 	const existingBoundaries = workOrderStringArray(input.workOrder.boundaries);
 	const boundaries = [

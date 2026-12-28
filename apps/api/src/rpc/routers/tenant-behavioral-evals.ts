@@ -30,6 +30,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const os = implement(tenantBehavioralEvalsContract).$context<BaseContext>();
 const authed = os.use(withAuth);
@@ -40,9 +41,7 @@ function own(context: BaseContext, organizationId: string) {
 }
 async function digest(value: unknown) {
 	const bytes = new TextEncoder().encode(JSON.stringify(value));
-	return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
-		.map((v) => v.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(bytes);
 }
 export function tenantBehavioralEvalPublicRun(
 	run: Awaited<ReturnType<typeof getRunByIdempotency>> extends infer T

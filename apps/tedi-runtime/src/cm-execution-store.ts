@@ -21,6 +21,7 @@
  */
 
 import type { DoSqlRunner } from "./brain-bridge-do";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export type CmExecutionStatus =
 	| "parked"
@@ -114,10 +115,7 @@ function boundStoredError(error?: string): string | null {
 /** Simple SHA-256 hex of UTF-8 code (platform-neutral). */
 export async function hashCode(code: string): Promise<string> {
 	const bytes = new TextEncoder().encode(code);
-	const buf = await crypto.subtle.digest("SHA-256", bytes);
-	return Array.from(new Uint8Array(buf))
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(bytes);
 }
 
 export class CmExecutionStore {

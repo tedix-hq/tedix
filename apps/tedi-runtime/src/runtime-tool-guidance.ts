@@ -3,23 +3,18 @@ import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/executio
 import { ACTION_RECEIPT_INSTRUCTION } from "@tedix/api-contract/utils/action-receipt";
 import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
 import type { ToolSet } from "ai";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Presentation only: execution authority still comes from the Work Attempt and tool envelope. */
 export type RepositoryMode = "checkout" | "research";
-
-function record(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
 
 /** Use the Kernel's structured decision, never words in the task or tedi identity. */
 export function repositoryModeForMetadata(
 	metadata: unknown,
 ): RepositoryMode | undefined {
-	const value = record(metadata);
+	const value = asRecord(metadata);
 	if (!value) return undefined;
-	const workOrder = record(value.delegationWorkOrder);
+	const workOrder = asRecord(value.delegationWorkOrder);
 	const rawRequirement =
 		workOrder?.executionRequirement ?? value.executionRequirement;
 	const requirement =

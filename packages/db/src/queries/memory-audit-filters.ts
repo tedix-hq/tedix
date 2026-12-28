@@ -4,6 +4,7 @@ import type {
 	BrainAuditResult,
 	BrainAuditScope,
 } from "./memory-audit";
+import { trimmedString } from "@tedix/worker-kit/text";
 
 export type QueryValue = string | number | null;
 
@@ -38,15 +39,15 @@ export function normalizeInput(
 	return {
 		scope,
 		topic_key_state: topicKeyState,
-		review_status: cleanOptional(input.review_status),
-		priority: cleanOptional(input.priority),
-		use_policy: cleanOptional(input.use_policy),
-		fact_type: cleanOptional(input.fact_type),
-		status: cleanOptional(input.status),
-		source_session_id: cleanOptional(input.source_session_id),
-		source_prefix: cleanOptional(input.source_prefix),
-		producer: cleanOptional(input.producer),
-		search: cleanOptional(input.search),
+		review_status: trimmedString(input.review_status),
+		priority: trimmedString(input.priority),
+		use_policy: trimmedString(input.use_policy),
+		fact_type: trimmedString(input.fact_type),
+		status: trimmedString(input.status),
+		source_session_id: trimmedString(input.source_session_id),
+		source_prefix: trimmedString(input.source_prefix),
+		producer: trimmedString(input.producer),
+		search: trimmedString(input.search),
 		include_archived: input.include_archived === true,
 		limit: clampInteger(input.limit, DEFAULT_LIMIT, 1, MAX_LIMIT),
 		offset: clampInteger(input.offset, 0, 0, 100_000),
@@ -138,10 +139,6 @@ function addExactFilter(
 	if (!value || value === "any") return;
 	clauses.push(`${column} = ?`);
 	params.push(value);
-}
-
-function cleanOptional(value: unknown): string | undefined {
-	return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 function clampInteger(

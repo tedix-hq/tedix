@@ -1,5 +1,4 @@
 import { withCompletionEvidence } from "@tedix/api-contract/utils/completion-evidence";
-import { unknownRecord } from "./facet-turn-context";
 import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import {
 	cancelWorkstationProcess,
@@ -23,6 +22,7 @@ import {
 	workstationProcessConversationProvenance,
 	type WorkstationTurnContext,
 } from "./workstation-turn-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const runtimeWorkstation = {
 	async startWorkstationProcessTool(
@@ -114,7 +114,7 @@ export const runtimeWorkstation = {
 			{ ...input, processId: input.jobId },
 			turnContext,
 		);
-		const record = unknownRecord(result);
+		const record = asRecord(result);
 		const jobResult = compactPublicWorkstationJobReadReceipt(
 			record ?? { result },
 		);
@@ -162,11 +162,9 @@ export const runtimeWorkstation = {
 			{ ...input, processId: input.jobId },
 			turnContext,
 		);
-		const record = unknownRecord(result);
+		const record = asRecord(result);
 		const jobResult =
-			unknownRecord(
-				sanitizePublicWorkstationJobReceipt(record ?? { result }),
-			) ?? {};
+			asRecord(sanitizePublicWorkstationJobReceipt(record ?? { result })) ?? {};
 		return withCompletionEvidence(
 			"cancel_execution",
 			{ ...jobResult, jobId: input.jobId },

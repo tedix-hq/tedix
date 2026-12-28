@@ -8,6 +8,7 @@ import {
 	type PortableTediManifest,
 } from "../schemas/portable-tedi";
 import type * as z from "zod";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export type PortableTediSnapshotFiles = Readonly<Record<string, Uint8Array>>;
 
@@ -188,12 +189,7 @@ export async function verifyPortableTediSnapshotFiles(
 	for (const [section, entry] of Object.entries(manifest.files)) {
 		const bytes = files[entry.path];
 		if (!bytes) throw new Error(`Missing portable tedi snapshot: ${section}`);
-		const hash = new Uint8Array(
-			await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>),
-		);
-		const digest = Array.from(hash, (part) =>
-			part.toString(16).padStart(2, "0"),
-		).join("");
+		const digest = await sha256Hex(bytes as Uint8Array<ArrayBuffer>);
 		if (digest !== entry.sha256) {
 			throw new Error(`Portable tedi snapshot digest mismatch: ${section}`);
 		}

@@ -12,7 +12,8 @@ import {
 	isWorkstationEgressEventKind,
 	workstationFromEgressEvent,
 } from "./event-kinds";
-import { nonNullRecord, stringFromPayload } from "./runtime-event-normalize";
+import { nonNullRecord } from "./runtime-event-normalize";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function recordWorkstationEgressTraceBundle(
 	context: BaseContext,
@@ -27,21 +28,21 @@ export async function recordWorkstationEgressTraceBundle(
 	const runtimeMetadata = nonNullRecord(event.runtime?.metadata) ?? {};
 	const traceBundleId = buildTraceBundleId(event.runId);
 	const egressTraceBundleId =
-		stringFromPayload(payload.traceBundleId) ??
-		stringFromPayload(runtimeMetadata.traceBundleId) ??
+		optionalString(payload.traceBundleId) ??
+		optionalString(runtimeMetadata.traceBundleId) ??
 		null;
 	const traceId =
-		stringFromPayload(payload.traceId) ??
-		stringFromPayload(runtimeMetadata.traceId) ??
+		optionalString(payload.traceId) ??
+		optionalString(runtimeMetadata.traceId) ??
 		null;
 	const decision =
-		stringFromPayload(payload.decision) ??
+		optionalString(payload.decision) ??
 		(event.kind === "workstation.egress.allow" ? "allow" : "deny");
-	const host = stringFromPayload(payload.host) ?? null;
-	const reason = stringFromPayload(payload.reason) ?? null;
+	const host = optionalString(payload.host) ?? null;
+	const reason = optionalString(payload.reason) ?? null;
 	const workItemId =
-		stringFromPayload(payload.workItemId) ??
-		stringFromPayload(runtimeMetadata.workItemId) ??
+		optionalString(payload.workItemId) ??
+		optionalString(runtimeMetadata.workItemId) ??
 		null;
 	const summary = `Workstation egress ${decision}${host ? ` for ${host}` : ""}`;
 	const { version } = await ensureActiveKernelHarnessVersion(context.db, {

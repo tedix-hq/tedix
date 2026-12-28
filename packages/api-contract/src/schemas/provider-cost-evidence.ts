@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PersistedCostBasisSchema } from "./cost-provenance";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -251,11 +252,5 @@ export async function providerCostEvidenceDigest(
 		`tedix.billing.provider-cost-evidence.${domain}.v1`,
 		canonical(value),
 	]);
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(raw),
-	);
-	return Array.from(new Uint8Array(bytes), (v) =>
-		v.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(raw);
 }

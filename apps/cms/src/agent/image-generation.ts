@@ -2,6 +2,7 @@ import type { McpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
 import type { ImageGenerationStatusSnapshot } from "./image-generation-status";
 import type { ImageGenerationWorkflowParams } from "./image-generation-types";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 // MCP SDK 1.29 supports Zod v4 at runtime but TS overload resolution
 // can't match v4's ZodObject against the SDK's AnySchema union.
@@ -150,10 +151,6 @@ export interface ImageGenerationToolContext {
 	>;
 }
 
-function isStructuredObject(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function jsonToolResult(value: unknown, isError?: true) {
 	const result = {
 		content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
@@ -162,12 +159,12 @@ export function jsonToolResult(value: unknown, isError?: true) {
 		return {
 			...result,
 			isError,
-			...(isStructuredObject(value) ? { structuredContent: value } : {}),
+			...(isRecord(value) ? { structuredContent: value } : {}),
 		};
 	}
 	return {
 		...result,
-		...(isStructuredObject(value) ? { structuredContent: value } : {}),
+		...(isRecord(value) ? { structuredContent: value } : {}),
 	};
 }
 

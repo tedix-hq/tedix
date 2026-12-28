@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/common";
 import type { AuthPrincipal } from "./principal";
 import { hasScope } from "./scopes";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const DURABLE_CODE_DELEGATION_HEADER =
 	"X-Tedix-Auth-Durable-Code-Delegation";
@@ -175,10 +176,7 @@ async function digestArguments(value: JsonValue): Promise<string> {
 	const bytes = new TextEncoder().encode(
 		JSON.stringify(orderedJson(JsonValueSchema.parse(value))),
 	);
-	const digest = await crypto.subtle.digest("SHA-256", bytes);
-	return [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(bytes);
 }
 
 /** Creates request-binding provenance after the owning API's policy and row

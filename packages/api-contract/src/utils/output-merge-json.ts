@@ -9,13 +9,10 @@ import {
 	preferredSide,
 	type Conflicts,
 } from "@tedix/api-contract/utils/output-merge-preference";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Keys that record what one viewer had open, never content worth a conflict. */
 const VIEW_STATE_KEYS = new Set(["activeSheetId", "activeSlideId"]);
-
-function isObject(value: Json): value is { [key: string]: JsonValue } {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function mergeJson(
 	base: Json,
@@ -26,7 +23,7 @@ export function mergeJson(
 ): Json {
 	if (same(mine, theirs) || same(base, theirs)) return mine;
 	if (same(base, mine)) return theirs;
-	if (isObject(base) && isObject(mine) && isObject(theirs))
+	if (isRecord(base) && isRecord(mine) && isRecord(theirs))
 		return mergeObject(base, mine, theirs, path, conflicts);
 	if (Array.isArray(base) && Array.isArray(mine) && Array.isArray(theirs))
 		return mergeList(base, mine, theirs, path, conflicts);
@@ -76,7 +73,7 @@ function mergeLoose(
 }
 
 function idOf(value: Json): string | undefined {
-	return isObject(value) && typeof value.id === "string" ? value.id : undefined;
+	return isRecord(value) && typeof value.id === "string" ? value.id : undefined;
 }
 
 function mergeList(
@@ -93,7 +90,7 @@ function mergeList(
 	)
 		return mergeById(base, mine, theirs, path, conflicts);
 	const typed = (item: JsonValue) =>
-		isObject(item) && typeof item.type === "string";
+		isRecord(item) && typeof item.type === "string";
 	if (lists.every((list) => list.every(typed)) && lists.some(hasText))
 		return joinWords(
 			mergeSequence(
@@ -111,7 +108,7 @@ function mergeList(
 	if (
 		base.length === mine.length &&
 		base.length === theirs.length &&
-		!lists.some((list) => list.some((item) => isObject(item) && "type" in item))
+		!lists.some((list) => list.some((item) => isRecord(item) && "type" in item))
 	)
 		return base.map(
 			(item, index) =>
@@ -128,7 +125,7 @@ function mergeList(
 
 type TextNode = { type: "text"; text: string; [key: string]: JsonValue };
 const isText = (item: Json): item is TextNode =>
-	isObject(item) && item.type === "text" && typeof item.text === "string";
+	isRecord(item) && item.type === "text" && typeof item.text === "string";
 const hasText = (list: JsonValue[]) => list.some(isText);
 /** A word, a run of spaces, or one punctuation mark. */
 const WORDS = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;

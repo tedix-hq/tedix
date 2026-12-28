@@ -3,26 +3,25 @@ import {
 	type SettingsAuditAction,
 } from "@tedix/api-contract/schemas/audit-actions";
 import type { OsAuditFrame, OsAuditRegistry, OsAuditSpec } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
-const text = (value: unknown) =>
-	typeof value === "string" && value.length > 0 ? value : undefined;
 const inputId =
 	(key: string) =>
 	({ input }: OsAuditFrame) =>
-		text(input[key]);
-const outputId = ({ output }: OsAuditFrame) => text(output.id);
+		optionalString(input[key]);
+const outputId = ({ output }: OsAuditFrame) => optionalString(output.id);
 const userId = ({ context }: OsAuditFrame) =>
 	context?.userId ?? context?.user?.sub;
 const organizationId = ({ input, context }: OsAuditFrame) =>
-	context?.organizationId ?? text(input.organizationId);
+	context?.organizationId ?? optionalString(input.organizationId);
 // Consent can be changed without an active organization in the browser. Its
 // verified MCP resource owns the trail, regardless of the currently selected org.
 async function mcpOrganizationId({ input, context }: OsAuditFrame) {
 	if (!context) return undefined;
 	const { getMcpConsentResource } =
 		await import("@tedix/db/queries/mcp-consent/verification");
-	const mcpServerId = text(input.mcpServerId);
-	const resourceUrl = text(input.resourceUrl);
+	const mcpServerId = optionalString(input.mcpServerId);
+	const resourceUrl = optionalString(input.resourceUrl);
 	const resource = mcpServerId
 		? { mcpServerId }
 		: resourceUrl
@@ -66,7 +65,7 @@ function appSecretEntry(
 ): OsAuditSpec {
 	return {
 		...entry(action, "app_secret", resourceId),
-		metadata: ({ input }) => ({ appId: text(input.appId) }),
+		metadata: ({ input }) => ({ appId: optionalString(input.appId) }),
 	};
 }
 
@@ -98,7 +97,7 @@ export const ORGANIZATION_SETTINGS_AUDIT: OsAuditRegistry = {
 	),
 	createApiKey: {
 		...entry(actions.apiKeyCreated, "api_key", ({ output }) =>
-			text((output.apiKey as { id?: unknown } | undefined)?.id),
+			optionalString((output.apiKey as { id?: unknown } | undefined)?.id),
 		),
 		organizationId: inputId("organizationId"),
 	},
@@ -117,7 +116,7 @@ export const ORGANIZATION_SETTINGS_AUDIT: OsAuditRegistry = {
 	beginCustomDomain: entry(
 		actions.domainBegun,
 		"organization_domain",
-		({ output }) => text(output.claimId),
+		({ output }) => optionalString(output.claimId),
 	),
 	verifyCustomDomain: entry(
 		actions.domainVerified,
@@ -162,7 +161,7 @@ export const ORGANIZATION_SETTINGS_AUDIT: OsAuditRegistry = {
 	},
 	revokeMcpInstallation: {
 		...entry(actions.mcpRevoked, "mcp_installation", ({ output }) =>
-			text(output.consentRevision ?? output.accessTokenDigest),
+			optionalString(output.consentRevision ?? output.accessTokenDigest),
 		),
 		organizationId: mcpOrganizationId,
 	},
@@ -203,7 +202,7 @@ export const BROWSER_SIGN_INS_AUDIT: OsAuditRegistry = {
 			"browser_sign_in",
 			inputId("id"),
 		),
-		metadata: ({ input }) => ({ tediId: text(input.tediId) }),
+		metadata: ({ input }) => ({ tediId: optionalString(input.tediId) }),
 	},
 	remove: entry(actions.browserSignInRemoved, "browser_sign_in", inputId("id")),
 };

@@ -17,7 +17,6 @@ import {
 import { existingRunStartedCause } from "../kernel/kernel-event-rows";
 import { homeDelegationReservedHighRiskActions } from "../kernel/delegation-approval-routing";
 import { classifyWorkstationDispatch } from "../kernel/dispatch-policy";
-import { stringFromPayload } from "../kernel/runtime-shared";
 import {
 	readOrgGovernancePolicy,
 	readSessionWriteAllowlist,
@@ -30,6 +29,7 @@ import type {
 	PreparedHomeMessage,
 } from "./message-input-checks";
 import type { MessageTargetRouting } from "./message-target-routing";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export function readMessageGovernance(
 	context: BaseContext,
@@ -85,7 +85,7 @@ export async function applyMessageGovernance(
 	// timeout) must not cancel the route decision or lose the turn.
 	const kernelEligible = !input.delegateToTediId;
 	const requestedDelegationWorkItemId = input.delegateToTediId
-		? stringFromPayload(metadata.workItemId)
+		? optionalString(metadata.workItemId)
 		: undefined;
 	const requestedWorkItem = requestedDelegationWorkItemId
 		? await getWorkItemById(

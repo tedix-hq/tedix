@@ -7,6 +7,7 @@ import {
 	shellQuote,
 } from "./source";
 import type { AppBindings, DocsChange, DocsSite } from "./types";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const MAX_AUTHORING_FILE_BYTES = 512 * 1024;
 const MAX_DIFF_CHARS = 40_000;
@@ -33,11 +34,8 @@ export async function docsFileEvidence(value: string): Promise<{
 	byteLength: number;
 }> {
 	const bytes = new TextEncoder().encode(value);
-	const digest = await crypto.subtle.digest("SHA-256", bytes);
 	return {
-		contentSha256: [...new Uint8Array(digest)]
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join(""),
+		contentSha256: await sha256Hex(bytes),
 		byteLength: bytes.byteLength,
 	};
 }

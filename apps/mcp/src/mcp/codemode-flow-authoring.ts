@@ -1,4 +1,3 @@
-import { recordFrom } from "./codemode-ui-records";
 import { plainRefusal } from "./codemode-flow-errors";
 import {
 	type FlowContext,
@@ -12,6 +11,7 @@ import {
 	savedFlowFrom,
 	type SavedFlow,
 } from "./codemode-flow-authoring-inputs";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Skill listing pages scanned when looking for saved flows. */
 const SAVED_FLOW_PAGE_SIZE = 200;
@@ -61,7 +61,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 		// The capability manifest rides SKILL.md frontmatter. JSON is valid
 		// YAML, so the declared object embeds verbatim — the platform validator
 		// stays the single authority on its shape.
-		const capabilities = recordFrom(input.capabilities) ?? {};
+		const capabilities = asRecord(input.capabilities) ?? {};
 		const content =
 			typeof input.skillDoc === "string" && input.skillDoc.trim()
 				? input.skillDoc
@@ -111,11 +111,11 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 		}
 		// Handlers nest the created row (live shape: { entry: {...} }); tolerate
 		// top-level and the sibling wrappers too.
-		const recordedRow = recordFrom(recorded) ?? {};
+		const recordedRow = asRecord(recorded) ?? {};
 		const nested =
-			recordFrom(recordedRow.entry) ??
-			recordFrom(recordedRow.skill) ??
-			recordFrom(recordedRow.data) ??
+			asRecord(recordedRow.entry) ??
+			asRecord(recordedRow.skill) ??
+			asRecord(recordedRow.data) ??
 			recordedRow;
 		const foundId = nested.id ?? nested.skillId ?? recordedRow.id;
 		if (typeof foundId !== "string" || !foundId) {
@@ -148,7 +148,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 		for (let page = 0; page < SAVED_FLOW_MAX_PAGES; page++) {
 			let result: Record<string, unknown> | null;
 			try {
-				result = recordFrom(
+				result = asRecord(
 					await call("skills", "list_skills_by_org", {
 						...(query ? { query } : {}),
 						excludeArchived: true,
@@ -162,7 +162,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 			}
 			const entries = Array.isArray(result?.entries) ? result.entries : [];
 			for (const raw of entries) {
-				const row = recordFrom(raw);
+				const row = asRecord(raw);
 				const flow = row ? savedFlowFrom(row) : null;
 				if (flow) flows.push(flow);
 			}
@@ -189,11 +189,11 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 		assertAuthorized("skills", "get_skills");
 		let result: Record<string, unknown> | null;
 		try {
-			result = recordFrom(await call("skills", "get_skills", { id: skillId }));
+			result = asRecord(await call("skills", "get_skills", { id: skillId }));
 		} catch (error) {
 			throw plainRefusal(verb, error);
 		}
-		const entry = recordFrom(result?.entry) ?? null;
+		const entry = asRecord(result?.entry) ?? null;
 		const flow = entry ? savedFlowFrom(entry) : null;
 		if (!flow)
 			throw new Error(
@@ -225,7 +225,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 			description:
 				"Save a workflow module you wrote as a draft skill (tag code-saved) without running it, with an optional inputs JSON Schema for its params. Returns { skillId, revision }; run it later with flow.run({ name, params }). Promotion stays an explicit request to org skill reviewers.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const { name, source, inputSchema } = saveInputsFrom(input);
 				if (!namespaceGroups.get("skills")?.fns.record_skills)
 					throw new Error(
@@ -254,7 +254,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 			description:
 				"List saved flows (flow.save drafts tagged code-saved) the caller can read, newest first, each with its inputs schema. Archived flows are left out.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const query =
 					typeof input.query === "string" && input.query.trim()
 						? input.query.trim().slice(0, 120)
@@ -281,7 +281,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 			description:
 				"Remove a saved flow by name or skillId. It is archived, not deleted: an organization owner or admin can restore it. Only owners and admins can remove; anyone else gets a plain refusal.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const acknowledgeUsedBy = acknowledgeUsedByFrom(
 					input.acknowledgeUsedBy,
 				);
@@ -293,7 +293,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 				const saved = await resolveSavedFlow("flow.remove", input);
 				let archived: Record<string, unknown> | null;
 				try {
-					archived = recordFrom(
+					archived = asRecord(
 						await call("skills", "archive_skill", {
 							id: saved.skillId,
 							...(acknowledgeUsedBy ? { acknowledgeUsedBy } : {}),
@@ -302,7 +302,7 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 				} catch (error) {
 					throw plainRefusal("flow.remove", error);
 				}
-				const entry = recordFrom(archived?.entry);
+				const entry = asRecord(archived?.entry);
 				return {
 					skillId: saved.skillId,
 					name: saved.name,

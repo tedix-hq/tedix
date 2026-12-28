@@ -3,7 +3,7 @@ import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { Text } from "@/components/kumo/text";
 import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
-import { objectValue } from "./workspace-chat-approval-preview";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function NewAppApprovalPreview({
 	name,
@@ -13,7 +13,7 @@ export function NewAppApprovalPreview({
 	files: unknown;
 }) {
 	const html = useMemo(() => {
-		const source = objectValue(files);
+		const source = asRecord(files);
 		if (
 			!source ||
 			!Object.values(source).every((value) => typeof value === "string")

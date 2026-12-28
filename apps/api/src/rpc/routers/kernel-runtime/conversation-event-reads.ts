@@ -10,7 +10,6 @@ import {
 	nonNullRecord,
 	resolveOrganizationId,
 	shouldFailSoftKernelRuntimeRead,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
@@ -33,6 +32,7 @@ import {
 } from "../kernel/home-narration";
 import { stripDelegationOutcome } from "../kernel/delegation-outcome";
 import { plainDelegationFailureContent } from "../kernel/run-store-content";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * A `conversation.updated` payload's permanent-delete marker — the same shape
@@ -42,8 +42,8 @@ import { plainDelegationFailureContent } from "../kernel/run-store-content";
 function conversationEventHasDeletedMarker(payload: unknown): boolean {
 	const record = nonNullRecord(payload);
 	return (
-		stringFromPayload(nonNullRecord(record?.conversation)?.deletedAt) !==
-			undefined || stringFromPayload(record?.deletedAt) !== undefined
+		optionalString(nonNullRecord(record?.conversation)?.deletedAt) !==
+			undefined || optionalString(record?.deletedAt) !== undefined
 	);
 }
 

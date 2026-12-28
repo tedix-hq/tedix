@@ -16,6 +16,7 @@ import {
 	ErrorCodes,
 } from "./helpers";
 import { requireOrgId } from "../../org-scope";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const WRITE_TOKEN_TTL_SECONDS = 3_600;
 
@@ -78,15 +79,7 @@ export async function beginPortableTediImport(
 			`Portable import target ${tediId} remains paused; its Artifacts repo could not be created`,
 		);
 	}
-	const digest = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify(manifest)),
-		),
-	);
-	const manifestSha256 = Array.from(digest, (part) =>
-		part.toString(16).padStart(2, "0"),
-	).join("");
+	const manifestSha256 = await sha256Hex(JSON.stringify(manifest));
 	const ticket = await issuePortableImportTicket({
 		secret: context.env.SECRETS_MASTER_KEY,
 		organizationId,

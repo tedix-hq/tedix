@@ -1,6 +1,5 @@
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { recordFrom } from "./codemode-ui-records";
+import { isRecord, asRecord } from "@tedix/api-contract/utils/is-record";
 import { jsonSchemaToInputSchema } from "./utils/schema";
 import { plainRefusal } from "./codemode-flow-errors";
 import {
@@ -53,7 +52,7 @@ export function buildFlowRunTools(
 				input,
 				SKILL_WORKFLOW_SURFACES.history.tediTool,
 			);
-			const history = recordFrom(
+			const history = asRecord(
 				await call(target.namespace, target.tool, {
 					skillId,
 					skillTag: "flow-ephemeral",
@@ -80,7 +79,7 @@ export function buildFlowRunTools(
 			description:
 				"Record an ephemeral draft skill automation (a scripts/workflow.ts file) from source and start it in ONE call — or rerun an existing one by passing skillId instead of source, or start a saved flow by passing only its name (params are checked against its inputs schema). The steps run in a durable Cloudflare Workflow off your context; only the bounded return value comes back. Returns { skillId, runId } immediately — poll flow.status later instead of waiting.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const workspaceContext = workspaceContextFrom(input.workspaceContext);
 				const source = typeof input.source === "string" ? input.source : "";
 				let existingSkillId =
@@ -113,7 +112,7 @@ export function buildFlowRunTools(
 				);
 				if (input.params !== undefined && !isRecord(input.params))
 					throw new Error("flow.run params must be an object");
-				let params = recordFrom(input.params) ?? {};
+				let params = asRecord(input.params) ?? {};
 				// The CLI's --params certification flag explicitly requests the owner-only API mode.
 				const certification = input.certification ?? params.certification;
 				if (certification !== undefined && typeof certification !== "boolean")
@@ -250,13 +249,13 @@ export function buildFlowRunTools(
 			description:
 				"Compact lifecycle poll for a flow run: { status, output, error, durationMs, skillId, skillRevision, workItemId }. Terminal: completed | failed | canceled.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const runId = requireRunId("flow.status", input);
 				const target = resolveRunTool(
 					input,
 					SKILL_WORKFLOW_SURFACES.status.tediTool,
 				);
-				const row = recordFrom(
+				const row = asRecord(
 					await call(target.namespace, target.tool, { runId }),
 				);
 				const promotion = await promotionProposal(input, row);
@@ -270,7 +269,7 @@ export function buildFlowRunTools(
 			description:
 				"Full evidence view of a flow run (steps, receipts, artifacts, warnings). Use on FAILURE, not per poll — it is deliberately heavy.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const runId = requireRunId("flow.inspect", input);
 				const tool = SKILL_WORKFLOW_SURFACES.inspect.tediTool;
 				const tediNs =
@@ -284,12 +283,12 @@ export function buildFlowRunTools(
 			description:
 				"Durable status watch: checks one Work Item's status every N seconds (>= 15 s) off your context until a JSON until rule matches, maxChecks (<= 100) is used or the deadline (<= 24 h) passes. Returns { runId } at once; read the outcome with flow.status.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const { tediSlug: _tediSlug, reason, ...watchInput } = input;
 				const watch = parseWatchInput(watchInput);
 				const tediNs = resolveTediNamespace(input, WATCH_START_TOOL);
 				assertAuthorized(tediNs, WATCH_START_TOOL);
-				const started = recordFrom(
+				const started = asRecord(
 					await call(tediNs, WATCH_START_TOOL, {
 						watch,
 						...(typeof reason === "string" && reason.trim()
@@ -311,7 +310,7 @@ export function buildFlowRunTools(
 			description:
 				"Stop a flow run (a watch or a flow.run job) through cancel_skill_workflow.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const runId = requireRunId("flow.cancel", input);
 				const target = resolveRunTool(input, WATCH_CANCEL_TOOL);
 				assertAuthorized(target.namespace, target.tool);

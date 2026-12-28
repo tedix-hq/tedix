@@ -1,6 +1,7 @@
 import { retryAbandonedLoad } from "./lib/request-owned-load";
 import { withCacheReadBudget } from "./lib/step-budget";
 import { isRetryableUpstreamError } from "./upstream";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** A cached session older than this is checked again after the request. */
 export const EXTERNAL_AGENT_SESSION_REVALIDATE_MS = 5_000;
@@ -165,13 +166,7 @@ function check<T>(
 }
 
 async function sharedRequest(key: string): Promise<Request> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(key),
-	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = await sha256Hex(key);
 	return new Request(
 		`https://external-agent-session.mcp.tedix.internal/v1/${hex}`,
 	);

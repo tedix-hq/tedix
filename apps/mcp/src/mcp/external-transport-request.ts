@@ -1,6 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { joinToolAddress } from "@tedix/mcp-shared/tool-address";
-import { isPlainRecord } from "./handler-log-redaction";
 import {
 	ExternalRequestInputError,
 	expandExternalBodyTemplate,
@@ -19,6 +18,7 @@ import { buildQueryString } from "./utils/query-params";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 import type { ConnectionCredentialReceipt } from "./types";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 interface ExternalTransportRequestParams {
 	explicitQueryParams: Record<string, unknown>;
@@ -166,13 +166,11 @@ export async function buildExternalTransportRequest(
 		let body: BodyInit;
 		if (requestContentType === "multipart/form-data") {
 			body = await buildMultipartBody(
-				isPlainRecord(bodyParams) ? bodyParams : params,
+				isRecord(bodyParams) ? bodyParams : params,
 				fileParamsFromConfig(config),
 			);
 		} else if (requestContentType === "application/x-www-form-urlencoded") {
-			body = buildUrlEncodedBody(
-				isPlainRecord(bodyParams) ? bodyParams : params,
-			);
+			body = buildUrlEncodedBody(isRecord(bodyParams) ? bodyParams : params);
 			setHeaderIfMissing(
 				headers,
 				"Content-Type",

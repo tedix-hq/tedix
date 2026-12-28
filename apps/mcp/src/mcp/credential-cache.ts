@@ -1,4 +1,5 @@
 import { exchangeClientCredentials } from "@tedix/mcp-shared/auth/client-credentials";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const CREDENTIAL_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const CREDENTIAL_CACHE_MAX_SIZE = 500; // bound memory usage
@@ -72,15 +73,9 @@ export async function resolveClientCredentialsToken(
 ): Promise<{ token: string | null; error?: string }> {
 	// The caller has just read the vault. A replacement must not reuse a bearer
 	// minted from the previous secret, even while its provider TTL is valid.
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify([rawCredential, tokenUrl, grantType]),
-		),
+	const fingerprint = await sha256Hex(
+		JSON.stringify([rawCredential, tokenUrl, grantType]),
 	);
-	const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	const cached = getCachedCredential(cacheKey, fingerprint);
 	if (cached) return { token: cached };
 

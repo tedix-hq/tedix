@@ -14,8 +14,8 @@ import {
 	nonNullRecord,
 	normalizeAttachmentContent,
 	numberFromPayload,
-	stringFromPayload,
 } from "./runtime-event-normalize";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function mappedDispatchRunIds(
 	context: BaseContext,
@@ -52,9 +52,9 @@ export function readPayloadText(
 	payload: Record<string, unknown> | undefined,
 ): string {
 	return (
-		stringFromPayload(payload?.content) ??
-		stringFromPayload(payload?.text) ??
-		stringFromPayload(nonNullRecord(payload?.message)?.content) ??
+		optionalString(payload?.content) ??
+		optionalString(payload?.text) ??
+		optionalString(nonNullRecord(payload?.message)?.content) ??
 		""
 	);
 }
@@ -66,12 +66,12 @@ export function readPayloadAttachments(
 	const attachments: NonNullable<TediMessage["attachments"]> =
 		payload.attachments.flatMap((attachment) => {
 			const record = nonNullRecord(attachment);
-			const content = stringFromPayload(record?.content);
+			const content = optionalString(record?.content);
 			const durationMs = numberFromPayload(record?.durationMs);
-			const fileName = stringFromPayload(record?.fileName);
-			const mimeType = stringFromPayload(record?.mimeType);
+			const fileName = optionalString(record?.fileName);
+			const mimeType = optionalString(record?.mimeType);
 			const size = numberFromPayload(record?.size);
-			const type = stringFromPayload(record?.type);
+			const type = optionalString(record?.type);
 			if (
 				!content ||
 				!fileName ||
@@ -110,7 +110,7 @@ export function readPayloadRole(
 	payload: Record<string, unknown> | undefined,
 	kind: string,
 ): TediMessageRole {
-	const role = stringFromPayload(payload?.role);
+	const role = optionalString(payload?.role);
 	if (
 		role === "system" ||
 		role === "user" ||

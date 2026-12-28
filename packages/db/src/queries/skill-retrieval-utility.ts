@@ -3,6 +3,7 @@ import type { DbClient } from "../client";
 import { jsonParameter } from "../core-store/pg-sql";
 import { skillRuns, skillUsageEvents } from "../schema-pg/tables/skills";
 import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 const MAX_INJECTIONS = 50;
 const MAX_COMPLETIONS = 1_000;
@@ -26,16 +27,10 @@ export interface SkillRetrievalUtilityResult {
 	truncated: boolean;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function workflowRunIds(payload: unknown): string[] {
-	const value = record(payload);
+	const value = asRecord(payload);
 	if (!value) return [];
-	const identity = record(value.resultIdentity);
+	const identity = asRecord(value.resultIdentity);
 	if (!identity) return [];
 	const name = value.name;
 	if (typeof name !== "string") return [];
@@ -105,7 +100,7 @@ export async function listSkillRetrievalUtility(
 	const tediByInjection = new Map<string, string>();
 	const turns = new Map<string, [string, string]>();
 	for (const event of injectionEvents.slice(0, limit)) {
-		const payload = record(event.payload);
+		const payload = asRecord(event.payload);
 		if (
 			!event.runId ||
 			payload?.source !== "skill-retrieval" ||
@@ -116,7 +111,7 @@ export async function listSkillRetrievalUtility(
 		if (payload.skills.length > MAX_SKILLS_PER_INJECTION) truncated = true;
 		const seen = new Set<string>();
 		for (const value of payload.skills.slice(0, MAX_SKILLS_PER_INJECTION)) {
-			const skillId = record(value)?.skillId;
+			const skillId = asRecord(value)?.skillId;
 			if (
 				typeof skillId !== "string" ||
 				!UUID.test(skillId) ||

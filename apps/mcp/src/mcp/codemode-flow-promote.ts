@@ -1,4 +1,3 @@
-import { recordFrom } from "./codemode-ui-records";
 import { plainRefusal } from "./codemode-flow-errors";
 import {
 	type FlowContext,
@@ -8,6 +7,7 @@ import {
 	PROMOTE_TOOL,
 	SKILL_WORKFLOW_SURFACES,
 } from "./codemode-flow-surfaces";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function buildFlowPromoteTools(ctx: FlowContext): FlowToolDefinitions {
 	const { call, resolveTediNamespace, assertAuthorized, namespaceGroups } = ctx;
@@ -17,7 +17,7 @@ export function buildFlowPromoteTools(ctx: FlowContext): FlowToolDefinitions {
 			description:
 				"List the exact env.MCP.tedi methods reachable by a flow on this gateway. Use this before writing capabilities.mcp.tedi; the broader Code Mode catalog may contain tools that the automation bridge does not project.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const tediNs = resolveTediNamespace(
 					input,
 					SKILL_WORKFLOW_SURFACES.run.tediTool,
@@ -37,7 +37,7 @@ export function buildFlowPromoteTools(ctx: FlowContext): FlowToolDefinitions {
 			description:
 				"Ask organization owners to keep a flow draft as a skill. Needs at least 3 completed runs; a repeat call returns the same request.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const skillId =
 					typeof input.skillId === "string" ? input.skillId.trim() : "";
 				if (!skillId) throw new Error("flow.promote requires `skillId`");
@@ -59,7 +59,7 @@ export function buildFlowPromoteTools(ctx: FlowContext): FlowToolDefinitions {
 			description:
 				"Recent flow-authored automation runs for the selected tedi. Persistent and scheduled skill runs are intentionally excluded.",
 			execute: async (rawInput: unknown) => {
-				const input = recordFrom(rawInput) ?? {};
+				const input = asRecord(rawInput) ?? {};
 				const tediNs = resolveTediNamespace(
 					input,
 					SKILL_WORKFLOW_SURFACES.history.tediTool,

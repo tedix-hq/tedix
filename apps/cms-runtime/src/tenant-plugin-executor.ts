@@ -27,6 +27,7 @@ import {
 	type TenantPluginScope,
 } from "./tenant-plugin-scope";
 import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** The parent owns the loader; it is never forwarded to a tenant or plugin Worker. */
 interface PluginHostEnv extends PluginDatabaseEnv {
@@ -374,24 +375,18 @@ async function invokeTenantPluginModules<T>(
 	invoke: (entrypoint: unknown, invocationId: string) => Promise<T>,
 ): Promise<T> {
 	validateScope(scope);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify([
-				scope.siteId,
-				scope.tenantSlug,
-				scope.restoreEpoch,
-				scope.pluginId,
-				scope.pluginVersion,
-				scope.grants,
-				PLUGIN_ENTRYPOINT,
-				modules,
-			]),
-		),
+	const codeHash = await sha256Hex(
+		JSON.stringify([
+			scope.siteId,
+			scope.tenantSlug,
+			scope.restoreEpoch,
+			scope.pluginId,
+			scope.pluginVersion,
+			scope.grants,
+			PLUGIN_ENTRYPOINT,
+			modules,
+		]),
 	);
-	const codeHash = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	const worker = withDynamicWorkerLoaderDiagnostics(env.LOADER, {
 		surface: "cms_tenant_plugin",
 		reason: "cms_tenant_plugin_invocation",

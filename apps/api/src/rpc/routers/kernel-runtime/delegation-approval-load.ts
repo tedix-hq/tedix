@@ -4,9 +4,9 @@ import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { kernelDelegationRecommendationFromRun } from "./delegation-work-order";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export type DelegationApprovalInput = {
 	decision: "approve" | "reject";
@@ -96,9 +96,7 @@ export async function loadAndAuthorizeDelegationApproval(
 			`Home run ${input.run.id} is not waiting on a delegation approval.`,
 		);
 	}
-	const resolutionStatus = stringFromPayload(
-		pending.delegation.resolutionStatus,
-	);
+	const resolutionStatus = optionalString(pending.delegation.resolutionStatus);
 	if (resolutionStatus && !input.recordedApproval) {
 		throw createError(
 			ErrorCodes.CONFLICT,

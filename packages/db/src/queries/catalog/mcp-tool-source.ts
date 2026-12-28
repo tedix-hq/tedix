@@ -7,6 +7,7 @@ import type {
 } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { appTools } from "../../schema/tools";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
  * Key-collation contract: object keys sort by default UTF-16 codepoint order
@@ -37,10 +38,7 @@ export function jsonEqual(left: unknown, right: unknown): boolean {
 
 async function sha256Json(value: unknown): Promise<string> {
 	const bytes = new TextEncoder().encode(canonicalJson(value));
-	const digest = await crypto.subtle.digest("SHA-256", bytes);
-	return [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(bytes);
 }
 
 export function catalogMcpToolSourceRef(

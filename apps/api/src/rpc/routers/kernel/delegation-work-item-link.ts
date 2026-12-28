@@ -1,11 +1,8 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
-import {
-	errorMessage,
-	nonNullRecord,
-	stringFromPayload,
-} from "./runtime-shared";
+import { errorMessage, nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /** The Work Item could not be read, which is not the same as having none. */
 export class DelegationWorkItemReadError extends Error {
@@ -25,8 +22,8 @@ export async function resolveDelegationWorkItemId(
 	row: KernelRuntimeRun,
 ): Promise<string | null> {
 	const stamped =
-		stringFromPayload(nonNullRecord(row.metadata)?.workItemId) ??
-		stringFromPayload(nonNullRecord(row.runtimeMetadata)?.workItemId);
+		optionalString(nonNullRecord(row.metadata)?.workItemId) ??
+		optionalString(nonNullRecord(row.runtimeMetadata)?.workItemId);
 	if (stamped) return stamped;
 	if (!row.childRunId) return null;
 	try {

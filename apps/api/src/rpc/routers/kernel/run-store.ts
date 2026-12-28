@@ -29,7 +29,8 @@ import {
 	platformWakeRecipient,
 } from "./kernel-run-rows";
 import { recordHomeDelegationDispatchFailure } from "./run-store-dispatch-failure";
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function persistKernelTurnStart(
 	context: BaseContext,
@@ -188,7 +189,7 @@ export async function propagateSweptChildFailureToHomeRun(
 			return false;
 		}
 		await recordHomeDelegationDispatchFailure(context, {
-			childConversationId: stringFromPayload(
+			childConversationId: optionalString(
 				nonNullRecord(row.metadata)?.childConversationId,
 			),
 			childRunId: input.childRunId,

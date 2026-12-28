@@ -19,17 +19,11 @@ import {
 	resolve,
 	verifiedSession,
 } from "./os-app-runtime-shared";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** A stable uuid-shaped id, so one error on one revision is one receipt. */
 async function clientErrorReceiptId(parts: (string | number)[]) {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(parts.join("|")),
-	);
-	const hex = [...new Uint8Array(digest)]
-		.slice(0, 16)
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = (await sha256Hex(parts.join("|"))).slice(0, 32);
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 export const reportClientErrors = read.reportClientErrors.handler(

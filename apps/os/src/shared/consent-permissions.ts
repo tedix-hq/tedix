@@ -1,5 +1,6 @@
 import { CONNECTION_SCOPE_DESCRIPTIONS } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 const scopeDescriptions: Record<string, string> = {
 	...MCP_GRANULAR_CAPABILITY_SCOPES,
@@ -32,15 +33,9 @@ export type ConsentScopeGroupDefinition = {
 	scopes: readonly string[];
 };
 
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function scopeName(value: unknown): string | null {
 	if (typeof value === "string") return value.trim() || null;
-	const valueRecord = record(value);
+	const valueRecord = asRecord(value);
 	for (const key of ["name", "scope", "id"]) {
 		const candidate = valueRecord?.[key];
 		if (typeof candidate === "string" && candidate.trim()) {
@@ -59,7 +54,7 @@ function titleCase(value: string): string {
 }
 
 function scopeDescription(value: unknown, fallback: string): string {
-	const valueRecord = record(value);
+	const valueRecord = asRecord(value);
 	for (const key of ["desc", "description", "displayName", "label"]) {
 		const candidate = valueRecord?.[key];
 		if (typeof candidate === "string" && candidate.trim()) {
@@ -89,7 +84,7 @@ export function normalizeConsentPermissions(
 ): ConsentPermission[] {
 	const values = Array.isArray(value)
 		? value
-		: record(value)
+		: asRecord(value)
 			? Object.values(value as Record<string, unknown>)
 			: [];
 	const seen = new Set<string>();
@@ -121,7 +116,7 @@ export function normalizeConsentPermissions(
 			authority,
 			admin: name === "platform:admin" || authority === "admin",
 			required:
-				record(raw)?.required === true || record(raw)?.optional === false,
+				asRecord(raw)?.required === true || asRecord(raw)?.optional === false,
 		});
 	}
 	return permissions.sort(

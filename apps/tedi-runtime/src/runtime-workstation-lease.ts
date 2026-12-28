@@ -1,5 +1,4 @@
 import type { FiberInspection } from "agents";
-import { unknownRecord } from "./facet-turn-context";
 import type { RuntimeWorkstationLeaseHost } from "./runtime-workstation-host";
 import type {
 	WorkstationReleaseInput,
@@ -31,6 +30,7 @@ import {
 	withWorkstationTurnContext,
 	type WorkstationTurnContext,
 } from "./workstation-turn-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const runtimeWorkstationLease = {
 	async reconcileWorkstationUntilSettled(
@@ -91,7 +91,7 @@ export const runtimeWorkstationLease = {
 			);
 			if (previous && isActiveWorkstationProvisioningFiber(previous)) {
 				return {
-					...(unknownRecord(receipt) ?? { result: receipt }),
+					...(asRecord(receipt) ?? { result: receipt }),
 					provisioningFiber: {
 						accepted: false,
 						fiberId: previous.fiberId,
@@ -104,7 +104,7 @@ export const runtimeWorkstationLease = {
 				previous,
 			);
 			return {
-				...(unknownRecord(receipt) ?? { result: receipt }),
+				...(asRecord(receipt) ?? { result: receipt }),
 				provisioningFiber: {
 					accepted: fiber.accepted,
 					fiberId: fiber.fiberId,
@@ -113,7 +113,7 @@ export const runtimeWorkstationLease = {
 			};
 		} catch (error) {
 			return {
-				...(unknownRecord(receipt) ?? { result: receipt }),
+				...(asRecord(receipt) ?? { result: receipt }),
 				provisioningFiber: {
 					accepted: false,
 					error: error instanceof Error ? error.message : String(error),
@@ -229,7 +229,7 @@ export const runtimeWorkstationLease = {
 			),
 			this.readLatestWorkstationProvisioningFiber(request.leaseId),
 		]);
-		const resultRecord = unknownRecord(result);
+		const resultRecord = asRecord(result);
 		let provisioningFiber: Record<string, unknown> | null = fiber
 			? {
 					createdAt: fiber.createdAt,
@@ -245,8 +245,8 @@ export const runtimeWorkstationLease = {
 				fiber,
 				resultRecord?.status,
 				resultRecord?.ready,
-				unknownRecord(resultRecord?.bootstrap)?.nextAction,
-				unknownRecord(resultRecord?.bootstrap)?.lastBootstrapError,
+				asRecord(resultRecord?.bootstrap)?.nextAction,
+				asRecord(resultRecord?.bootstrap)?.lastBootstrapError,
 			)
 		) {
 			try {
@@ -293,15 +293,15 @@ export const runtimeWorkstationLease = {
 				await this.resolveWorkstationTurnBinding(turnContext),
 			),
 		);
-		const record = unknownRecord(result);
-		const workstation = unknownRecord(record?.workstation);
-		const workstationLease = unknownRecord(record?.workstationLease);
+		const record = asRecord(result);
+		const workstation = asRecord(record?.workstation);
+		const workstationLease = asRecord(record?.workstationLease);
 		return {
 			ok: record?.ok === true,
 			leaseId: record?.leaseId ?? input.leaseId,
 			leaseStatus: workstationLease?.status ?? null,
 			alreadyReleased: record?.alreadyReleased === true,
-			adapterCleanup: unknownRecord(record?.adapterCleanup)?.status ?? null,
+			adapterCleanup: asRecord(record?.adapterCleanup)?.status ?? null,
 			workstation:
 				workstation && typeof workstation.id === "string"
 					? {

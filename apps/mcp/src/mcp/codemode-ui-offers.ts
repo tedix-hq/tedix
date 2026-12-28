@@ -1,9 +1,5 @@
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	firstString,
-	parseNumericString,
-	recordFrom,
-} from "./codemode-ui-records";
+import { isRecord, asRecord } from "@tedix/api-contract/utils/is-record";
+import { firstString, parseNumericString } from "./codemode-ui-records";
 
 export function normalizePrice(
 	row: Record<string, unknown>,
@@ -89,7 +85,7 @@ export function normalizeRating(
 export function normalizeOffers(
 	row: Record<string, unknown>,
 ): Record<string, unknown>[] {
-	const offers = Array.isArray(row.offers) ? row.offers.filter(recordFrom) : [];
+	const offers = Array.isArray(row.offers) ? row.offers.filter(asRecord) : [];
 	return offers.flatMap((offer, index) => {
 		const price = offer.price;
 		const amount =

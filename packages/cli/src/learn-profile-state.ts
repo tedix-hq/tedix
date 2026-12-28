@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { codexGoals, codexThreadNames } from "./learn-context-options";
 import type { SessionSummary } from "./learn-profile-digest";
 import type { WorkstreamIdentity } from "./learn-profile-workstream-types";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 // ---------------------------------------------------------------------------
 // 1. Facts, cached by file size and time
@@ -20,17 +21,13 @@ export interface ProfileState {
 	space?: { organization: string; workspaceId: string; outputId?: string };
 }
 
-function isPlainObject(value: unknown): boolean {
-	return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function readProfileState(path: string): ProfileState {
 	try {
 		const state = JSON.parse(readFileSync(path, "utf8"));
 		if (
 			state?.version === 1 &&
-			isPlainObject(state.facts) &&
-			isPlainObject(state.summaries)
+			isRecord(state.facts) &&
+			isRecord(state.summaries)
 		)
 			return state;
 	} catch {

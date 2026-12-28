@@ -2,6 +2,7 @@
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { getStripe } from "../../../lib/stripe";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function topUpCheckoutIdempotencyKey(input: {
 	organizationId: string;
@@ -13,23 +14,17 @@ export async function topUpCheckoutIdempotencyKey(input: {
 	nowMs: number;
 }): Promise<string> {
 	const bucket = Math.floor(input.nowMs / (30 * 60 * 1_000));
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			[
-				input.organizationId,
-				input.packVersionId,
-				input.priceId,
-				input.stripeEnvironment,
-				input.successUrl,
-				input.cancelUrl,
-				String(bucket),
-			].join("\n"),
-		),
-	);
-	return `tedix:credit-top-up-checkout:${Array.from(new Uint8Array(digest))
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("")}`;
+	return `tedix:credit-top-up-checkout:${await sha256Hex(
+		[
+			input.organizationId,
+			input.packVersionId,
+			input.priceId,
+			input.stripeEnvironment,
+			input.successUrl,
+			input.cancelUrl,
+			String(bucket),
+		].join("\n"),
+	)}`;
 }
 
 export async function requireStripePriceByLookupKey(

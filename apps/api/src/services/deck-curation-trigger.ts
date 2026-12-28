@@ -1,6 +1,7 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import type { BaseContext } from "../rpc/orpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function queueDeckCuration(
 	context: BaseContext,
@@ -26,22 +27,16 @@ export async function queueDeckCuration(
 			if (!context.env.AUTOMATION_EVENTS)
 				throw new Error("Automation queue unavailable");
 			const seconds = grant.trigger.debounceSeconds;
-			const digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(
-					JSON.stringify([
-						card.orgId,
-						grant.tediId,
-						grant.recipientId,
-						grant.gadgetId,
-						grant.trigger.skillId,
-						Math.floor(Date.now() / (seconds * 1000)),
-					]),
-				),
+			const key = await sha256Hex(
+				JSON.stringify([
+					card.orgId,
+					grant.tediId,
+					grant.recipientId,
+					grant.gadgetId,
+					grant.trigger.skillId,
+					Math.floor(Date.now() / (seconds * 1000)),
+				]),
 			);
-			const key = [...new Uint8Array(digest)]
-				.map((byte) => byte.toString(16).padStart(2, "0"))
-				.join("");
 			await context.env.AUTOMATION_EVENTS.send(
 				{
 					kind: "skill_workflow",

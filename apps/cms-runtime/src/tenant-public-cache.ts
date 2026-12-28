@@ -3,6 +3,8 @@
  * switch, Google Analytics after consent, and bot management. No tenant
  * render reads them, so a request carrying only these is still anonymous.
  */
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 const CLIENT_ONLY_COOKIE =
 	/^(?:theme|_ga|_ga_[A-Za-z0-9]+|_gid|_gcl_au|__cf_bm|cf_clearance)$/;
 
@@ -75,17 +77,9 @@ export async function imageRepresentationEtag(
 	sourceEtag: string,
 	url: URL,
 ): Promise<string> {
-	const hash = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify([sourceEtag, url.pathname, url.search]),
-		),
-	);
 	return (
 		'"' +
-		Array.from(new Uint8Array(hash), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("") +
+		(await sha256Hex(JSON.stringify([sourceEtag, url.pathname, url.search]))) +
 		'"'
 	);
 }

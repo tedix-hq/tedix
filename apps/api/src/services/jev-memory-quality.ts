@@ -2,6 +2,7 @@ import type { MemorySourceEvidence } from "@tedix/api-contract/schemas/memory-gr
 import type { JevAnswer, JevQuestion } from "@tedix/workers-ai/jev";
 import type { JevJudgmentInput } from "./jev-judgment-source";
 import type { MemoryJudgmentRoute } from "./jev-memory-policy";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Time allowed for billing admission and the wallet hold before the model call. */
 const MEMORY_QUALITY_ADMISSION_ALLOWANCE_MS = 4_000;
@@ -85,13 +86,7 @@ export async function memorySourceEvidenceHash(
 	evidence: string,
 ): Promise<string | null> {
 	if (!evidence.trim()) return null;
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(evidence),
-	);
-	return [...new Uint8Array(digest)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	return await sha256Hex(evidence);
 }
 export const MEMORY_QUALITY_RECIPE = "memory-quality-v2";
 /**

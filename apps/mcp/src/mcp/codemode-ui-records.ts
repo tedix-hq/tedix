@@ -1,8 +1,4 @@
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-
-export function recordFrom(value: unknown): Record<string, unknown> | null {
-	return isRecord(value) ? value : null;
-}
+import { isRecord, asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function humanizeSlug(slug: string): string {
 	return slug
@@ -17,7 +13,7 @@ export function recordArrayFrom(
 	value: unknown,
 ): Record<string, unknown>[] | null {
 	if (!Array.isArray(value)) return null;
-	const rows = value.filter(recordFrom);
+	const rows = value.filter(asRecord);
 	return rows.length > 0 ? rows : null;
 }
 

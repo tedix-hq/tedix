@@ -11,7 +11,6 @@ import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,
 	nowIso,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
@@ -24,6 +23,7 @@ import {
 	resolvedWorkstationAttachProgress,
 } from "./run-reads-streams";
 import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function resolveKernelWorkstationAttachWorkOrder(
 	context: BaseContext,
@@ -78,7 +78,7 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 	const nextRunStatus: TediRunStatus =
 		input.status === "approved" ? "queued" : "canceled";
 	const existingMetadata = nonNullRecord(existingRun.metadata) ?? {};
-	const existingWorkItemId = stringFromPayload(existingMetadata.workItemId);
+	const existingWorkItemId = optionalString(existingMetadata.workItemId);
 	if (input.status === "approved") {
 		if (isTerminalHomeRunStatus(existingRun.status))
 			throw createError(
@@ -226,7 +226,7 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 				organizationId: input.organizationId,
 				runId: payload.homeRunId,
 			})) ??
-			stringFromPayload(nonNullRecord(nextWorkOrder)?.requestPreview) ??
+			optionalString(nonNullRecord(nextWorkOrder)?.requestPreview) ??
 			"Complete the approved Home workstation work order.";
 		await runWorkstationWorkOrderDispatch(context, {
 			content: sourceContent,

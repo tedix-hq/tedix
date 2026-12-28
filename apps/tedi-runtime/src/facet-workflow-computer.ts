@@ -10,8 +10,8 @@ import type {
 	FacetWorkflowTurnResult,
 } from "./chat-turn-input";
 import { withDelegatedWorkLease } from "./delegated-work-lease";
-import { unknownRecord } from "./facet-turn-context";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const facetWorkflowComputer = {
 	facetComputerReadDeps(
@@ -27,7 +27,7 @@ export const facetWorkflowComputer = {
 				),
 			}),
 			read: async (record) =>
-				unknownRecord(
+				asRecord(
 					await this.readWorkstationJobTool(
 						{ ...record.environment, jobId: record.executionId },
 						input,

@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { callToolResultText } from "./governance";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { isRecord, asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type OwnedReadObservation,
 	parseDocsFileObservationReceipt,
@@ -17,7 +17,7 @@ import {
 	resolveToolWidgetRoute,
 	getToolLayoutSpec,
 } from "./utils/render-widget";
-import { humanizeSlug, recordFrom } from "./codemode-ui-records";
+import { humanizeSlug } from "./codemode-ui-records";
 import { resolveWidgetAppSlug } from "./utils/widget-app";
 import {
 	type TedixPaymentRequiredMeta,
@@ -34,7 +34,7 @@ export {
 export const CONNECTED_CREDENTIAL_META_KEY = "com.tedix/credential";
 
 export function innerToolError(result: CallToolResult): Error {
-	const detail = recordFrom(result._meta?.["tedix/error"]);
+	const detail = asRecord(result._meta?.["tedix/error"]);
 	return Object.assign(new Error(callToolResultText(result)), {
 		...(typeof detail?.code === "string" ? { code: detail.code } : {}),
 		...(typeof detail?.status === "number" ? { status: detail.status } : {}),
@@ -177,7 +177,7 @@ function resolveCodeModeWidgetApp(
 	serverCtx: ServerContext,
 	tool: AppTool,
 ): { id: string; slug: string; name: string; logoUrl?: string } {
-	const config = recordFrom(tool.config);
+	const config = asRecord(tool.config);
 	const sourceAppId =
 		typeof config?._sourceAppId === "string" ? config._sourceAppId : undefined;
 	const sourceLogoUrl =
@@ -214,8 +214,8 @@ export function attachCodeModeWidgetMetadata(
 	);
 	if (!widgetMetadata) return data;
 
-	const existingMeta = recordFrom(data._meta) ?? {};
-	const widgetMeta = recordFrom(widgetMetadata._meta) ?? {};
+	const existingMeta = asRecord(data._meta) ?? {};
+	const widgetMeta = asRecord(widgetMetadata._meta) ?? {};
 
 	return {
 		...data,
@@ -242,10 +242,10 @@ export function codeModeResultMeta(
 		return undefined;
 	}
 
-	const result = recordFrom(value);
+	const result = asRecord(value);
 	if (!result) return undefined;
-	const meta = recordFrom(result?._meta);
-	const ui = recordFrom(meta?.ui);
+	const meta = asRecord(result?._meta);
+	const ui = asRecord(meta?.ui);
 	const resourceUri =
 		typeof ui?.resourceUri === "string" ? ui.resourceUri : null;
 	if (resourceUri?.startsWith("ui://widgets/")) {

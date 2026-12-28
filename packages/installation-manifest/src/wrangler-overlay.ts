@@ -7,7 +7,6 @@ import { applyBindings, resolveCoordinate } from "./wrangler-overlay-bindings";
 import {
 	assertSecretFree,
 	compareCodeUnits,
-	isObject,
 	readAuthoredRuntime,
 	renderJsonDocument,
 	WranglerOverlayError,
@@ -16,6 +15,7 @@ import {
 	type WranglerOverlayOptions,
 	type WranglerOverlayResult,
 } from "./wrangler-overlay-config";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export {
 	renderWranglerSecretNames,
@@ -43,7 +43,7 @@ function rejectUnresolved(value: unknown, path = "manifest"): void {
 		}
 		return;
 	}
-	if (!isObject(value)) return;
+	if (!isRecord(value)) return;
 	if (value.state === "unresolved") {
 		throw new WranglerOverlayError(
 			"coordinate.unresolved",

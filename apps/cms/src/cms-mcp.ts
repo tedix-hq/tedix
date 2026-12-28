@@ -37,6 +37,7 @@ import {
 import { buildCmsProxyContext, buildSiteBuilderContext } from "./cms-contexts";
 import { buildCmsMcpDiscovery } from "./mcp-discovery";
 import type { AppEnv } from "./types";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 // =============================================================================
 // MCP Streamable HTTP — POST/GET/DELETE /mcp
@@ -122,10 +123,7 @@ async function maybeHandleSandboxFreeCmsToolCall(
 			const bytes = new TextEncoder().encode(
 				(JSON.stringify(result) ?? "null").slice(0, 65_536),
 			);
-			const digest = await crypto.subtle.digest("SHA-256", bytes);
-			resultDigest = Array.from(new Uint8Array(digest), (byte) =>
-				byte.toString(16).padStart(2, "0"),
-			).join("");
+			resultDigest = await sha256Hex(bytes);
 			outcome = "success";
 		}
 	} finally {

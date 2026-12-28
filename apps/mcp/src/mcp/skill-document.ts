@@ -2,6 +2,7 @@ import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { McpSkillEntry } from "@tedix/mcp-shared/skills";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Skill row projected into MCP resources and discovery indexes. */
 export interface SkillDocumentEntry {
@@ -155,13 +156,7 @@ export function renderSkillMarkdown(
 
 /** sha256 content hash formatted as `sha256:<hex>` (Skills extension form). */
 export async function sha256Digest(text: string): Promise<string> {
-	const hash = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(text),
-	);
-	const hex = Array.from(new Uint8Array(hash))
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = await sha256Hex(text);
 	return `sha256:${hex}`;
 }
 

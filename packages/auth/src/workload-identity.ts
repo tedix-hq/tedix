@@ -8,6 +8,7 @@ import {
 	type VerifiedGithubActionsWorkload,
 	WorkloadIdentityError,
 } from "./workload-oidc.ts";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const GRANT_ISSUER = "tedix:api";
 const GRANT_AUDIENCE = "tedix:mcp-edge-workload-exchange";
@@ -221,11 +222,7 @@ export function workloadFederationConfig(
 export async function federatedWorkloadCredentialId(
 	token: string,
 ): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(token),
-	);
-	return `wif:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+	return `wif:${await sha256Hex(token)}`;
 }
 
 export async function exchangeGithubActionsWorkloadToken(

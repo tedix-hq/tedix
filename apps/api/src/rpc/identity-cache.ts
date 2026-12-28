@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export const IDENTITY_CACHE_TTL_MS = 15_000;
 
 /** A live primary fence prevents stale entries in another Cloudflare location from granting access. */
@@ -14,13 +16,7 @@ export async function readCachedIdentity<T>(input: {
 }): Promise<{ value: T; hit: boolean }> {
 	const version = await input.readVersion();
 	if (!version) return { value: await input.load(), hit: false };
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(JSON.stringify([input.scope, input.credential])),
-	);
-	const hash = Array.from(new Uint8Array(digest), (b) =>
-		b.toString(16).padStart(2, "0"),
-	).join("");
+	const hash = await sha256Hex(JSON.stringify([input.scope, input.credential]));
 	const key = new Request(
 		`${input.origin}/__identity-cache/v1/${hash}/${encodeURIComponent(version)}`,
 	);

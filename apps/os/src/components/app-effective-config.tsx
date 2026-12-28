@@ -14,14 +14,9 @@ import {
 	AppTabLoading,
 	AppTabTable,
 } from "./app-detail-tab-shared";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 type ConfigRow = { path: string; value: JsonValue; overridden: boolean };
-
-function isObject(value: JsonValue | undefined): value is {
-	[key: string]: JsonValue;
-} {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Flattens nested objects to dotted paths; a leaf is overridden when the
  * active version sets that same path (the server deep-merges objects). */
@@ -31,11 +26,11 @@ function flatten(
 	path: string,
 	rows: ConfigRow[],
 ) {
-	if (isObject(value) && Object.keys(value).length > 0) {
+	if (isRecord(value) && Object.keys(value).length > 0) {
 		for (const [key, child] of Object.entries(value)) {
 			flatten(
 				child,
-				isObject(override) ? override[key] : undefined,
+				isRecord(override) ? override[key] : undefined,
 				path ? `${path}.${key}` : key,
 				rows,
 			);

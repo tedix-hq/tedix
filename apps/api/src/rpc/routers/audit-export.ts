@@ -3,6 +3,7 @@ import {
 	type AuditExportFormat,
 } from "@tedix/api-contract/schemas/audit";
 import type { AuditEventOutput } from "../../lib/audit-event-output";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /** Rows per search page while collecting an export. */
 export const AUDIT_EXPORT_PAGE_SIZE = 500;
@@ -22,14 +23,6 @@ function csvCell(value: unknown): string | null {
 	return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function metadataRecord(
-	metadata: AuditEventOutput["metadata"],
-): Record<string, unknown> | null {
-	return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-		? (metadata as Record<string, unknown>)
-		: null;
-}
-
 /**
  * One row per event: the fixed columns, the attribution keys present on any
  * exported event (lifted from `metadata`), then the whole `metadata` as JSON.
@@ -39,12 +32,12 @@ export function auditEventsCsvRows(
 	events: AuditEventOutput[],
 ): (string | null)[][] {
 	const attribution = AUDIT_EXPORT_ATTRIBUTION_KEYS.filter((key) =>
-		events.some((event) => metadataRecord(event.metadata)?.[key] != null),
+		events.some((event) => asRecord(event.metadata)?.[key] != null),
 	);
 	return [
 		[...AUDIT_EXPORT_BASE_COLUMNS, ...attribution, "metadata"],
 		...events.map((event) => {
-			const metadata = metadataRecord(event.metadata);
+			const metadata = asRecord(event.metadata);
 			return [
 				...AUDIT_EXPORT_BASE_COLUMNS.map((column) => csvCell(event[column])),
 				...attribution.map((key) => csvCell(metadata?.[key])),

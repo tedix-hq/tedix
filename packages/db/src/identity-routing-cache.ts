@@ -7,6 +7,7 @@ import {
 	shareOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory/storage-fence";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** KV contains payloads; the uncached primary generation remains the authority. */
 export interface IdentityRoutingKv {
@@ -119,15 +120,9 @@ export async function readIdentityRoutingValue<T>(
 			: await readVersion(db);
 	// The activation row is installed after the invalidation triggers, before release.
 	if (!version) return load();
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(JSON.stringify([version, scope])),
-	);
 	const key =
 		"identity-routing:v2:" +
-		Array.from(new Uint8Array(digest), (b) =>
-			b.toString(16).padStart(2, "0"),
-		).join("");
+		(await sha256Hex(JSON.stringify([version, scope])));
 	const stored = await kv.get(key).catch(() => null);
 	if (stored) {
 		try {

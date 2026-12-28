@@ -3,7 +3,7 @@ import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-iden
 import { type BaseContext } from "../../orpc";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { parseApprovedHomeDelegationResumeScope } from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
-import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
+import { nonNullRecord } from "../kernel/runtime-shared";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";
 import type { DelegationApprovalInput } from "./delegation-approval-load";
@@ -17,6 +17,7 @@ import {
 } from "./delegation-approval-notify";
 import type { DelegationApprovalAdmission } from "./delegation-approval-admission";
 import type { ApprovedDelegationDispatch } from "./delegation-approval-dispatch";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function applyWorkstationDelegationApproval(
 	context: BaseContext,
@@ -40,8 +41,8 @@ export async function applyWorkstationDelegationApproval(
 	});
 	const requestedWorkItemId =
 		input.approvedWorkItemId ??
-		stringFromPayload(nonNullRecord(approvedMetadata)?.workItemId) ??
-		stringFromPayload(nonNullRecord(input.run.runtimeMetadata)?.workItemId);
+		optionalString(nonNullRecord(approvedMetadata)?.workItemId) ??
+		optionalString(nonNullRecord(input.run.runtimeMetadata)?.workItemId);
 	if (requestedWorkItemId)
 		try {
 			await inspectWorkstationDispatchAdmission(context, {
@@ -69,9 +70,8 @@ export async function applyWorkstationDelegationApproval(
 		homeRunId: input.run.id,
 		organizationId: input.organizationId,
 		objectiveId:
-			stringFromPayload(
-				nonNullRecord(input.run.runtimeMetadata)?.objectiveId,
-			) ?? stringFromPayload(nonNullRecord(input.run.metadata)?.objectiveId),
+			optionalString(nonNullRecord(input.run.runtimeMetadata)?.objectiveId) ??
+			optionalString(nonNullRecord(input.run.metadata)?.objectiveId),
 		workItemId: requestedWorkItemId,
 	});
 	if (admission.holder)

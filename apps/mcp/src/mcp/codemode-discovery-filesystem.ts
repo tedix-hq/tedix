@@ -14,7 +14,7 @@ import {
 } from "./codemode-skill-discovery";
 import type { buildDiscoveryDescribe } from "./codemode-discovery-describe";
 import type { Catalog, MountedCatalog } from "./codemode-mounted-catalog";
-import { recordFrom } from "./codemode-ui-records";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 function namespaceTools(catalog: Catalog, namespace: string) {
 	return Object.hasOwn(catalog, namespace) ? catalog[namespace] : undefined;
@@ -29,7 +29,7 @@ export function buildNamespaceListing(
 		description:
 			"List namespaces. Pass { countsOnly: true } for a map from namespace to tool count. The default returns an object per namespace with tools, governance and any quarantinedTools. Add includeTools or includeSkillCoverage for inventory details.",
 		execute: async (input: unknown) => {
-			const options = recordFrom(input);
+			const options = asRecord(input);
 			const listed = [
 				...namespaces,
 				...[...quarantinedByNamespace.keys()].filter(
@@ -94,7 +94,7 @@ export function buildResultReader(serverCtx: ServerContext) {
 		description:
 			'Page a stored over-budget result by the handle from a { __tedix_result_handle: true } envelope. path selects a nested value (e.g. "messages[0].content"); offset/limit page the selected value\'s compact JSON text. Returns { value, complete: true } when the selection fits in one page, otherwise { text, nextOffset } slices to concatenate and parse. Handles resolve only for the caller that produced them and expire; an unknown handle throws.',
 		execute: async (input: unknown) => {
-			const record = recordFrom(input);
+			const record = asRecord(input);
 			const handle = record?.handle ?? input;
 			if (typeof handle !== "string" || handle.length === 0) {
 				throw new Error(
@@ -140,7 +140,7 @@ export function buildFilesystemTools(
 		description:
 			'List the catalog like directories. discover.ls() or discover.ls("/") lists namespaces with tool counts; discover.ls("work") (or "/work") lists that namespace\'s tools with one-line descriptions. Returns { path, entries: [{ name, kind: "namespace" | "tool", path, tools?, callable?, description? }], total }: namespace entries carry tools (the tool count); tool entries carry callable and description; total is the number of entries before limit/offset. Entries do not report authorization: use discover.search for authorized and missingScopes. Optional { path, limit, offset }.',
 		execute: async (input: unknown) => {
-			const record = recordFrom(input);
+			const record = asRecord(input);
 			const raw =
 				typeof input === "string"
 					? input
@@ -202,7 +202,7 @@ export function buildFilesystemTools(
 		description:
 			'Read one tool by path: discover.read("work/list_work_items") (a leading "/" or the dotted "work.list_work_items" also work). Returns the same definition as discover.describe, including parameters, description and annotations; pass { path, includeOutputSchema: true } for the return shape or { path, format: "ts" } for a typed declaration. A namespace path is an error: use discover.ls(path).',
 		execute: async (input: unknown) => {
-			const record = recordFrom(input);
+			const record = asRecord(input);
 			const raw =
 				typeof input === "string"
 					? input

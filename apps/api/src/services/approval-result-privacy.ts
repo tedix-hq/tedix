@@ -10,6 +10,7 @@ import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-i
 import type { BaseContext } from "../rpc/orpc";
 import { parseOwnerToolCallPayload } from "../rpc/routers/kernel/owner-tool-continuations";
 import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 type Approval = Pick<
 	TediApprovalRequest,
@@ -40,10 +41,6 @@ const EXECUTION_METADATA = new Set([
 	"dismissedBy",
 ]);
 const REDACTED = { redacted: true } as const;
-function record(value: unknown): value is Record<string, JsonValue> {
-	return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 /** Result access is distinct from permission to review or approve a request. */
 export function canReadApprovalResult(
 	context: BaseContext,
@@ -139,7 +136,7 @@ export function redactApprovalResultPayload(
 			visible[key] = value;
 			continue;
 		}
-		if (!record(value)) {
+		if (!isRecord(value)) {
 			visible[key] = REDACTED;
 			continue;
 		}

@@ -11,6 +11,7 @@ import {
 import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { ensureProviderWorkerReady } from "./provider-worker-readiness";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export interface ProviderCustomerConfiguration {
 	name: string;
@@ -28,17 +29,11 @@ export async function providerCustomerKey(
 	providerAppId: string,
 	externalTenantId: string,
 ): Promise<string> {
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
+	return (
+		await sha256Hex(
 			JSON.stringify([providerOrganizationId, providerAppId, externalTenantId]),
-		),
-	);
-	return Array.from(new Uint8Array(bytes), (b) =>
-		b.toString(16).padStart(2, "0"),
-	)
-		.join("")
-		.slice(0, 32);
+		)
+	).slice(0, 32);
 }
 
 async function ensureCustomerResources(

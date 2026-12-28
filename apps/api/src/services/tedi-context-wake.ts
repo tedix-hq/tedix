@@ -7,6 +7,7 @@ import {
 } from "@tedix/db/queries/work-items/commitment-digests";
 import { type CommitmentChange } from "@tedix/db/queries/work-items/commitment-changes";
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function ensureCommitmentFollowup(
 	db: DbClient,
@@ -34,15 +35,9 @@ export async function ensureCommitmentFollowup(
 		});
 		return work.openInteractionId;
 	}
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			`${change.orgId}:commitment-digest:${work.ownerId}:${now.slice(0, 10)}`,
-		),
+	const hex = await sha256Hex(
+		`${change.orgId}:commitment-digest:${work.ownerId}:${now.slice(0, 10)}`,
 	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 	const target = await preferredVerificationDelegate(
 		db,

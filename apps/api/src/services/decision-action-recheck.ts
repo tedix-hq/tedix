@@ -6,6 +6,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type Request = NonNullable<Awaited<ReturnType<typeof getWorkInteraction>>>;
 
@@ -28,17 +29,9 @@ export async function recheckDecisionAction(
 			reviewableThrough: detail.reviewableThrough,
 			note: detail.note,
 		};
-	const bytes = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(
-				`decision-recheck:${request.orgId}:${request.id}`,
-			),
-		),
-	);
-	const hex = Array.from(bytes.subarray(0, 16), (b) =>
-		b.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = (
+		await sha256Hex(`decision-recheck:${request.orgId}:${request.id}`)
+	).slice(0, 32);
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 	const lookup = () =>
 		getWorkInteraction(db, { orgId: request.orgId, interactionId: id });

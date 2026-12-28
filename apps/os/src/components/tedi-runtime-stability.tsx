@@ -20,10 +20,7 @@ import {
 } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDateTime } from "@/lib/time";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 type Stability = Awaited<
 	ReturnType<typeof osApi.cognitiveRuntime.getStability>

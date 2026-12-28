@@ -5,6 +5,7 @@ import {
 	type AppRuntimeRole,
 } from "../schemas/os-app-runtime";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 /** True when a manifest describes an app that runs its own code. */
 export function isAppRuntimeManifest(
 	manifest: Pick<OsGadgetManifest, "entry"> | null | undefined,
@@ -216,11 +217,5 @@ export async function appRuntimeCodeDigest(
 			.sort()
 			.map((key) => [key, files[key]]),
 	);
-	const bytes = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonical),
-	);
-	return Array.from(new Uint8Array(bytes), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(canonical);
 }

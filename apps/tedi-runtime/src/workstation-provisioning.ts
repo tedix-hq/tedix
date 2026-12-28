@@ -16,7 +16,6 @@ import { reconcileWorkstation } from "./workstation";
 import { execWorkstation } from "./workstation-execution-tools";
 import type { WorkstationStatusInput } from "./workstation-inputs";
 import {
-	unknownRecord,
 	WORKSTATION_INSTALL_TERMINAL_POLLS,
 	WORKSTATION_PROVISION_RECONCILE_INTERVAL_MS,
 	WORKSTATION_PROVISION_RECONCILE_TIMEOUT_MS,
@@ -24,6 +23,7 @@ import {
 	type WorkstationProvisioningCheckpoint,
 	type WorkstationProvisioningDeps,
 } from "./workstation-provisioning-status";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export {
 	WORKSTATION_PROVISION_RECONCILE_INTERVAL_MS,
@@ -78,7 +78,7 @@ export async function reconcileWorkstationUntilSettled(
 			deps.identity,
 			checkpoint,
 		);
-		const record = unknownRecord(result);
+		const record = asRecord(result);
 		if (record?.ok === false) {
 			// `/wake` reports a body that refused to start in `setupError`, not
 			// `error`; this message is all a failed refresh fiber retains.
@@ -90,7 +90,7 @@ export async function reconcileWorkstationUntilSettled(
 						: "Workstation provisioning reconciliation failed",
 			);
 		}
-		const persistence = unknownRecord(record?.workstationPersistence);
+		const persistence = asRecord(record?.workstationPersistence);
 		if (persistence?.status !== "persisted") {
 			throw new Error(
 				typeof persistence?.error === "string"
@@ -102,8 +102,8 @@ export async function reconcileWorkstationUntilSettled(
 			checkpoint.refreshReceipt = workstationRefreshReceipt(record ?? {});
 			options.checkpoint(checkpoint);
 		}
-		const workstation = unknownRecord(record?.workstation);
-		const bootstrap = unknownRecord(record?.bootstrap);
+		const workstation = asRecord(record?.workstation);
+		const bootstrap = asRecord(record?.bootstrap);
 		const status = workstation?.status;
 		if (
 			record?.ready === true ||
@@ -163,7 +163,7 @@ export async function reconcileWorkstationUntilSettled(
 			status === "blocked" &&
 			bootstrap?.nextAction === "wait_for_repo_sync"
 		) {
-			const repoSync = unknownRecord(record?.repoSync);
+			const repoSync = asRecord(record?.repoSync);
 			const executionState = repoSync?.executionState;
 			if (
 				executionState === "admitting" ||
@@ -242,7 +242,7 @@ async function probeWorkstationLiveness(
 			},
 			{ timeoutMs: 25_000 },
 		);
-		const record = unknownRecord(result);
+		const record = asRecord(result);
 		if (record?.ok === false) {
 			return {
 				probe: "unreachable",
@@ -274,12 +274,12 @@ function workstationRefreshReceipt(
 	value: Record<string, unknown>,
 ): Record<string, unknown> {
 	const pick = (v: unknown, keys: string[]) => {
-		const r = unknownRecord(v) ?? {};
+		const r = asRecord(v) ?? {};
 		return Object.fromEntries(
 			keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]),
 		);
 	};
-	const repo = unknownRecord(value.repoSync);
+	const repo = asRecord(value.repoSync);
 	return {
 		...pick(value, ["ok", "ready", "status", "error", "setupError"]),
 		observedAt: new Date().toISOString(),

@@ -18,6 +18,7 @@ import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { timingSafeCompare } from "@tedix/db/utils/timing-safe-compare";
 import { HTTPException } from "hono/http-exception";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function authenticatePersonalAgent(
 	db: DbClient,
@@ -91,13 +92,7 @@ export async function receivePersonalAgentFinding(
 		externalFindingId: finding.data.externalFindingId,
 		kind: finding.data.kind,
 	};
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify([e.id, finding.data.externalFindingId]),
-		),
-	);
-	const sourceIntentId = `personal-agent:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+	const sourceIntentId = `personal-agent:${await sha256Hex(JSON.stringify([e.id, finding.data.externalFindingId]))}`;
 	const result = await capturePersonalAgentFinding(db, {
 		enrollment: e,
 		revision,

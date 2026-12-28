@@ -6,6 +6,7 @@ import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_TASKS_EXTENSION,
 } from "./protocol";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Does the caller's request `_meta` opt into the Tasks extension?
@@ -38,7 +39,7 @@ export function clientSupportsTasks(meta: unknown): boolean {
  * a task the same way.
  */
 export function extractMcpTaskId(result: unknown): string | null {
-	if (!isTaskRecord(result)) return null;
+	if (!isRecord(result)) return null;
 	if (result.resultType === "task" && typeof result.taskId === "string") {
 		return result.taskId;
 	}
@@ -133,20 +134,14 @@ export interface TediRunTaskEvent {
 	[key: string]: unknown;
 }
 
-function isTaskRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** Unwrap the apps/api oRPC `{ json: { events } }` envelope to the events array. */
 export function eventsFromApi(data: unknown): TediRunTaskEvent[] {
 	const unwrapped =
-		isTaskRecord(data) && "json" in data
-			? (data as { json: unknown }).json
-			: data;
-	if (!isTaskRecord(unwrapped)) return [];
+		isRecord(data) && "json" in data ? (data as { json: unknown }).json : data;
+	if (!isRecord(unwrapped)) return [];
 	const events = unwrapped.events;
 	if (!Array.isArray(events)) return [];
-	return events.filter(isTaskRecord) as TediRunTaskEvent[];
+	return events.filter(isRecord) as TediRunTaskEvent[];
 }
 
 const TERMINAL_EVENT_TASK_STATUS: Record<string, McpTaskStatus> = {
@@ -162,7 +157,7 @@ function eventTimeMs(event: TediRunTaskEvent): number {
 }
 
 function failureMessage(event: TediRunTaskEvent | undefined): string {
-	const payload = isTaskRecord(event?.payload) ? event.payload : {};
+	const payload = isRecord(event?.payload) ? event.payload : {};
 	if (typeof payload.error === "string" && payload.error) return payload.error;
 	if (typeof payload.message === "string" && payload.message) {
 		return payload.message;

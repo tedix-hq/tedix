@@ -8,6 +8,7 @@ import type {
 	NativeAcpHost,
 	NativeAcpTurnInput,
 } from "./acp-connection";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const MAX_CHAT_ATTACHMENTS = 8;
 
@@ -112,17 +113,11 @@ export async function admitAcpChatRequest(
 	const operationId = `tedix:acp:${trigger}:${requestId}:${user.id}`;
 	const attachmentFingerprints = await Promise.all(
 		attachments.map(async (attachment) => {
-			const digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(attachment.content),
-			);
 			return {
 				type: attachment.type,
 				mimeType: attachment.mimeType,
 				fileName: attachment.fileName,
-				sha256: Array.from(new Uint8Array(digest), (byte) =>
-					byte.toString(16).padStart(2, "0"),
-				).join(""),
+				sha256: await sha256Hex(attachment.content),
 			};
 		}),
 	);

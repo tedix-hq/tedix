@@ -9,6 +9,7 @@ import {
 	type EvidenceReference,
 	resolveWorkEvidenceReference,
 } from "./work-evidence-resolution";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const MAX_PREVIEW_BYTES = 50 * 1024;
 const WORKSPACE_FILE_REF =
@@ -145,10 +146,7 @@ export async function previewWorkEvidence(
 			const bytes = new Uint8Array(await response.arrayBuffer());
 			if (bytes.byteLength > 524288)
 				return { status: "unavailable" as const, reason: "body_too_large" };
-			const digest = Array.from(
-				new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-				(byte) => byte.toString(16).padStart(2, "0"),
-			).join("");
+			const digest = await sha256Hex(bytes);
 			if (digest !== reference.digest)
 				return { status: "unavailable" as const, reason: "digest_mismatch" };
 			let binary = "";

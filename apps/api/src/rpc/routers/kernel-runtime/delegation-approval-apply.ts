@@ -14,7 +14,6 @@ import {
 	nonNullRecord,
 	nowIso,
 	predictAgentRunId,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
@@ -37,6 +36,7 @@ import {
 	stopCanceledAcknowledgedChild,
 } from "./delegation-approval-notify";
 import { applyWorkstationDelegationApproval } from "./delegation-approval-workstation";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function applyDelegationApproval(
 	context: BaseContext,
@@ -77,8 +77,8 @@ export async function applyDelegationApproval(
 	});
 	const requestedDelegationWorkItemId =
 		input.approvedWorkItemId ??
-		stringFromPayload(nonNullRecord(approvedMetadata)?.workItemId) ??
-		stringFromPayload(nonNullRecord(input.run.runtimeMetadata)?.workItemId);
+		optionalString(nonNullRecord(approvedMetadata)?.workItemId) ??
+		optionalString(nonNullRecord(input.run.runtimeMetadata)?.workItemId);
 	const admission = await admitApprovedDelegationWork({
 		autonomyClass:
 			input.resolvedBy?.type === "policy"
@@ -93,9 +93,8 @@ export async function applyDelegationApproval(
 		homeRunId: input.run.id,
 		organizationId: input.organizationId,
 		objectiveId:
-			stringFromPayload(
-				nonNullRecord(input.run.runtimeMetadata)?.objectiveId,
-			) ?? stringFromPayload(nonNullRecord(input.run.metadata)?.objectiveId),
+			optionalString(nonNullRecord(input.run.runtimeMetadata)?.objectiveId) ??
+			optionalString(nonNullRecord(input.run.metadata)?.objectiveId),
 		workItemId: requestedDelegationWorkItemId,
 	});
 	if (admission.holder)
@@ -185,9 +184,7 @@ export async function applyDelegationApproval(
 		content: childDispatchContent,
 		delegateToTediId: pending.targetTediId,
 		pickedByPerson,
-		chatModelRef: stringFromPayload(
-			nonNullRecord(input.run.metadata)?.modelRef,
-		),
+		chatModelRef: optionalString(nonNullRecord(input.run.metadata)?.modelRef),
 		metadata: toJsonRecord({
 			source: "kernelRuntime.respondApproval",
 			homeConversationId: input.run.conversationId,

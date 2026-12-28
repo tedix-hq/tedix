@@ -28,7 +28,8 @@
  * {@link collapseHomeDelegationNarration}.
  */
 
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const EXPLICIT_DELEGATION_ACK =
 	"I delegated this Home turn to the selected tedi and linked the child run back to Home.";
@@ -91,7 +92,7 @@ export function readHomeNarrationClass(
 	) {
 		return "delegation_ack";
 	}
-	const value = stringFromPayload(metadata?.homeNarration);
+	const value = optionalString(metadata?.homeNarration);
 	return HOME_NARRATION_CLASSES.includes(value as HomeNarrationClass)
 		? (value as HomeNarrationClass)
 		: null;
@@ -110,7 +111,7 @@ function narrationChildRunKey(row: {
 }): string | null {
 	if (row.childRunId) return row.childRunId;
 	const metadata = nonNullRecord(nonNullRecord(row.payload)?.metadata);
-	return stringFromPayload(metadata?.childRunId) ?? null;
+	return optionalString(metadata?.childRunId) ?? null;
 }
 
 /** What the read path should do with one message row. */

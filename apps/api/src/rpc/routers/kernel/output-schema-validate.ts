@@ -28,6 +28,8 @@
 // 1. Extraction
 // ---------------------------------------------------------------------------
 
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+
 export interface ExtractedJsonBlock {
 	value: unknown;
 	source: "fenced" | "whole-text";
@@ -100,10 +102,6 @@ export interface ValidationResult {
 	errors: string[];
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function describeActualType(value: unknown): string {
 	if (value === null) return "null";
 	if (Array.isArray(value)) return "array";
@@ -121,7 +119,7 @@ function matchesType(value: unknown, type: MinimalSchemaType): boolean {
 		case "boolean":
 			return typeof value === "boolean";
 		case "object":
-			return isPlainObject(value);
+			return isRecord(value);
 		case "array":
 			return Array.isArray(value);
 		case "null":
@@ -150,7 +148,7 @@ function walk(
 ): void {
 	// Output schemas arrive as an unchecked record, so nested schemas may be
 	// any JSON value. Report a malformed schema instead of throwing.
-	if (!isPlainObject(schema)) {
+	if (!isRecord(schema)) {
 		errors.push(`${path}: invalid schema`);
 		return;
 	}
@@ -182,7 +180,7 @@ function walk(
 	// independent of whether the `type` check above passed — this maximizes
 	// how much of the contract we can still evaluate against a malformed
 	// value instead of stopping at the first mismatch.
-	if (isPlainObject(value)) {
+	if (isRecord(value)) {
 		if (Array.isArray(schema.required)) {
 			for (const key of schema.required) {
 				if (!Object.hasOwn(value, key)) {
@@ -190,7 +188,7 @@ function walk(
 				}
 			}
 		}
-		if (isPlainObject(schema.properties)) {
+		if (isRecord(schema.properties)) {
 			for (const [key, subSchema] of Object.entries(schema.properties)) {
 				if (Object.hasOwn(value, key)) {
 					walk(value[key], subSchema, `${path}.${key}`, errors);

@@ -12,6 +12,7 @@ import type {
 } from "./ledger-model-evaluation-types";
 import cases from "./request-ledger-precision.json";
 import replies from "./request-ledger-reply-precision.json";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export function listLedgerEvaluationCases(): Array<{
 	surface: LedgerEvaluationSurface;
@@ -40,14 +41,7 @@ export function listLedgerEvaluationCases(): Array<{
 export async function hashLedgerEvaluationCase(
 	value: Pick<LedgerEvaluationCase, "system" | "prompt">,
 ) {
-	const hash = async (text: string) =>
-		Array.from(
-			new Uint8Array(
-				await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
-			),
-		)
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join("");
+	const hash = async (text: string) => await sha256Hex(text);
 	return {
 		systemHash: await hash(value.system),
 		inputHash: await hash(value.prompt),

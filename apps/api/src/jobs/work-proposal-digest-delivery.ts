@@ -13,6 +13,7 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-rea
 import { PROPOSAL_TRIAGE_ACTOR } from "@tedix/db/queries/work-items/proposal-digests";
 import { listUndeliveredProposalHolds } from "@tedix/db/queries/work-items/proposal-triage";
 import { humanOwner, lookupHumanOwner } from "./work-proposal-owner";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 async function digestId(
 	orgId: string,
@@ -20,23 +21,17 @@ async function digestId(
 	tick: number,
 	verdictIds: string[],
 ) {
-	const hash = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(
-				JSON.stringify([
-					PROPOSAL_DIGEST_SCHEMA,
-					orgId,
-					ownerId,
-					tick,
-					verdictIds,
-				]),
-			),
-		),
-	);
-	const hex = [...hash.slice(0, 16)]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const hex = (
+		await sha256Hex(
+			JSON.stringify([
+				PROPOSAL_DIGEST_SCHEMA,
+				orgId,
+				ownerId,
+				tick,
+				verdictIds,
+			]),
+		)
+	).slice(0, 32);
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
 }
 

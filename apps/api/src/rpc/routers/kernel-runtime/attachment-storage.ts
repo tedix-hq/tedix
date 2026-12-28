@@ -8,6 +8,7 @@ import {
 	UploadHomeAttachmentInputSchema,
 } from "@tedix/api-contract/schemas/chat-attachments";
 import { ErrorCodes, createError } from "../../orpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const imageSignatures: Record<string, readonly number[]> = {
 	"image/png": [137, 80, 78, 71, 13, 10, 26, 10],
@@ -108,9 +109,7 @@ export async function storeHomeAttachment(
 ): Promise<TediMessageAttachment> {
 	const attachment = validateHomeAttachment(input);
 	const body = JSON.stringify(attachment);
-	const digest = Buffer.from(
-		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)),
-	).toString("hex");
+	const digest = await sha256Hex(body);
 	const content = `${CHAT_ATTACHMENT_REF_PREFIX}${digest}`;
 	await bucket.put(key(orgId, content), body, {
 		httpMetadata: { contentType: "application/json" },

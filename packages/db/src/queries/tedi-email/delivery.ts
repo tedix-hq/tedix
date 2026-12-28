@@ -28,6 +28,7 @@ import {
 	normalizeStoredThread,
 	uniqueRecipients,
 } from "./storage-normalization";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function ingestInboundTediEmail(
 	db: DbClient,
@@ -194,15 +195,9 @@ async function inboundMessageId(
 	scope: { organizationId: string; tediId: string },
 	deliveryKey: string,
 ): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify([scope.organizationId, scope.tediId, deliveryKey]),
-		),
+	const hex = await sha256Hex(
+		JSON.stringify([scope.organizationId, scope.tediId, deliveryKey]),
 	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 

@@ -1,12 +1,12 @@
 import { normalizeGeneratedReplySpec } from "@tedix/api-contract/utils/generated-reply-spec";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { isRecord, asRecord } from "@tedix/api-contract/utils/is-record";
 import { buildChartLayout, findChartCandidate } from "./codemode-ui-charts";
 import type {
 	InferredLayout,
 	UiViewInput,
 	UiVisualKind,
 } from "./codemode-ui-normalize";
-import { humanizeSlug, recordFrom } from "./codemode-ui-records";
+import { humanizeSlug } from "./codemode-ui-records";
 import {
 	buildComparisonLayout,
 	buildDashboardLayout,
@@ -47,7 +47,7 @@ export function createCodeModeUiView(
 	// non-object data still throws because it cannot provide stable bindings.
 	const recordArray =
 		Array.isArray(input.data) && input.data.every(isRecord) ? input.data : null;
-	const data = recordArray ? { rows: recordArray } : recordFrom(input.data);
+	const data = recordArray ? { rows: recordArray } : asRecord(input.data);
 	if (!data) {
 		throw new Error(
 			"ui.create_view requires data to be a JSON object or an array of records",
@@ -72,7 +72,7 @@ export function createCodeModeUiView(
 		? {
 				...data,
 				_view: {
-					...recordFrom(data._view),
+					...asRecord(data._view),
 					...inferred.viewData,
 				},
 			}
@@ -202,12 +202,12 @@ export function codeModeViewResultMeta(
 	resourceUri: string,
 	existingMeta?: unknown,
 ): Record<string, unknown> {
-	const existing = recordFrom(existingMeta) ?? {};
+	const existing = asRecord(existingMeta) ?? {};
 	return {
 		...existing,
 		"openai/outputTemplate": resourceUri,
 		ui: {
-			...recordFrom(existing.ui),
+			...asRecord(existing.ui),
 			app,
 			resourceUri,
 		},

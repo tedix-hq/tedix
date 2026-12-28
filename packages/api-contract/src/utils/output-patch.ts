@@ -4,6 +4,7 @@ import {
 	projectSheet,
 	type OutputMergeOptions,
 } from "@tedix/api-contract/utils/output-merge";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * The changed parts of a workspace file, so a save sends those and not the
@@ -77,10 +78,8 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /** Runs longer than this many base × next items are sent as one run. */
 const SEQUENCE_LIMIT = 250_000;
 
-const isObject = (value: Json): value is JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
 const idOf = (value: Json): string | undefined =>
-	isObject(value) && typeof value.id === "string" ? value.id : undefined;
+	isRecord(value) && typeof value.id === "string" ? value.id : undefined;
 
 /** Deep equality of JSON values; a property set to `undefined` counts as absent. */
 function equal(a: Json, b: Json): boolean {
@@ -91,8 +90,8 @@ function equal(a: Json, b: Json): boolean {
 			if (!equal(a[index], b[index])) return false;
 		return true;
 	}
-	if (isObject(a)) {
-		if (!isObject(b)) return false;
+	if (isRecord(a)) {
+		if (!isRecord(b)) return false;
 		let count = 0;
 		for (const key in a) {
 			if (a[key] === undefined) continue;
@@ -145,7 +144,7 @@ function diff(
 		ops.push({ op: "unset", path });
 		return;
 	}
-	if (isObject(base) && isObject(next)) {
+	if (isRecord(base) && isRecord(next)) {
 		for (const key of new Set([...Object.keys(base), ...Object.keys(next)]))
 			diff(base[key], next[key], [...path, key], ops);
 		return;
@@ -195,7 +194,7 @@ function diffList(
 	}
 	// A grid keeps its positions: the same cell is the same index. Typed nodes
 	// (document blocks) can shift, so they compare as a sequence.
-	const typed = (item: JsonValue) => isObject(item) && "type" in item;
+	const typed = (item: JsonValue) => isRecord(item) && "type" in item;
 	if (base.length === next.length && !base.some(typed) && !next.some(typed)) {
 		for (let index = 0; index < base.length; index++)
 			diff(base[index], next[index], [...path, index], ops);
@@ -287,7 +286,7 @@ function update(
 			`The file has no part ${show(whole.slice(0, depth + 1))}`,
 		);
 	if (typeof segment === "string") {
-		if (FORBIDDEN_KEYS.has(segment) || !isObject(node)) throw missing();
+		if (FORBIDDEN_KEYS.has(segment) || !isRecord(node)) throw missing();
 		const last = depth === path.length - 1;
 		if (!last && !Object.hasOwn(node, segment)) throw missing();
 		const value = update(

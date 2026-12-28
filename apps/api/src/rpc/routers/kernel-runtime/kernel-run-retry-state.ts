@@ -1,6 +1,7 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { ErrorCodes, createError } from "../../orpc";
-import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
+import { nonNullRecord } from "../kernel/runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export function requireRetryableDelegation(existingRun: KernelRuntimeRun) {
 	if (existingRun.status !== "failed" && existingRun.status !== "canceled") {
@@ -32,9 +33,9 @@ export function requireRetryableDelegation(existingRun: KernelRuntimeRun) {
 		);
 	}
 	const workItemId =
-		stringFromPayload(storedDelegationWorkOrder.workItemId) ??
-		stringFromPayload(existingMetadata.workItemId) ??
-		stringFromPayload(nonNullRecord(existingRun.runtimeMetadata)?.workItemId);
+		optionalString(storedDelegationWorkOrder.workItemId) ??
+		optionalString(existingMetadata.workItemId) ??
+		optionalString(nonNullRecord(existingRun.runtimeMetadata)?.workItemId);
 
 	return {
 		existingMetadata,

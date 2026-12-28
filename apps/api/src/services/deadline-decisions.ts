@@ -8,6 +8,7 @@ import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists"
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { getDeadlineDecision } from "@tedix/db/queries/work-items/interaction-reviews";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** One owner-addressed decision per Work deadline, including resolved decisions. */
 export async function materializeDeadlineDecisions(
@@ -48,15 +49,9 @@ export async function materializeDeadlineDecisions(
 					DEFAULT_DECK_ROUTING.deadlineWindowHours * 3600000
 			)
 				continue;
-			const digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(
-					`deadline:${owner.orgId}:${owner.userId}:${work.id}:${deadline}`,
-				),
+			const hex = await sha256Hex(
+				`deadline:${owner.orgId}:${owner.userId}:${work.id}:${deadline}`,
 			);
-			const hex = Array.from(new Uint8Array(digest), (byte) =>
-				byte.toString(16).padStart(2, "0"),
-			).join("");
 			const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 			const deadlineKey = `${work.id}:${deadline}`;
 			if (

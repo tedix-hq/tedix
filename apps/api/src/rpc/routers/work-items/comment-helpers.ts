@@ -19,6 +19,7 @@ import { workObservationPrincipal } from "../work-items-principal";
 import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import type { assertWorkItemAccess } from "./access-guards";
 import { rethrowWorkControlError } from "./work-item-errors";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function recordCommentObservation(
 	context: Parameters<typeof workObservationPrincipal>[0],
@@ -167,17 +168,9 @@ export async function keyedCommentId(
 	workItemId: string,
 	key: string,
 ) {
-	const hex = Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(
-					JSON.stringify(["work-item-comment", orgId, workItemId, key]),
-				),
-			),
-		),
-		(byte) => byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = await sha256Hex(
+		JSON.stringify(["work-item-comment", orgId, workItemId, key]),
+	);
 	// Shaped as a version 8 UUID so readers that expect UUID ids accept it.
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

@@ -10,6 +10,7 @@ import {
 } from "@/lib/query-options/workspaces";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * A workspace event is only actionable when the server names its workspace.
@@ -33,10 +34,6 @@ function record(value: unknown): Record<string, unknown> | null {
 		: null;
 }
 
-function text(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
 /**
  * Reads the identifiers canonical producers put on the event payload. Artifact
  * events carry their domain identifiers in `artifact.metadata`; direct domain
@@ -54,25 +51,25 @@ function workspaceReferenceFromEvent(
 	const artifact = record(payload.artifact);
 	const metadata = record(artifact?.metadata);
 	const workspaceId =
-		text(payload.workspaceId) ??
-		text(output?.workspaceId) ??
-		text(gadget?.workspaceId) ??
-		text(workspace?.id) ??
-		text(resource?.workspaceId) ??
-		text(metadata?.workspaceId);
+		optionalString(payload.workspaceId) ??
+		optionalString(output?.workspaceId) ??
+		optionalString(gadget?.workspaceId) ??
+		optionalString(workspace?.id) ??
+		optionalString(resource?.workspaceId) ??
+		optionalString(metadata?.workspaceId);
 	if (!workspaceId) return null;
 	return {
 		workspaceId,
 		gadgetId:
-			text(payload.gadgetId) ??
-			text(gadget?.id) ??
-			text(resource?.gadgetId) ??
-			text(metadata?.gadgetId),
+			optionalString(payload.gadgetId) ??
+			optionalString(gadget?.id) ??
+			optionalString(resource?.gadgetId) ??
+			optionalString(metadata?.gadgetId),
 		outputId:
-			text(payload.outputId) ??
-			text(output?.id) ??
-			text(resource?.outputId) ??
-			text(metadata?.outputId),
+			optionalString(payload.outputId) ??
+			optionalString(output?.id) ??
+			optionalString(resource?.outputId) ??
+			optionalString(metadata?.outputId),
 	};
 }
 

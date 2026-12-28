@@ -1,6 +1,7 @@
 import type { BadgeVariant } from "@/components/kumo/badge";
 import { prioritiesChange } from "@/lib/workspace-chat-approval-groups";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function approvalStatus(approval: ChatApproval) {
 	if (approval.execution?.status === "applied") return "Applied";
@@ -20,21 +21,13 @@ export function approvalBadge(approval: ChatApproval): BadgeVariant {
 	return "secondary";
 }
 
-export function objectValue(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function blockPreview(value: unknown): string {
-	const block = objectValue(value);
+	const block = asRecord(value);
 	if (!block) return "";
 	if (typeof block.text === "string") return block.text;
 	if (Array.isArray(block.items))
 		return block.items
-			.map((item) =>
-				typeof item === "string" ? item : objectValue(item)?.text,
-			)
+			.map((item) => (typeof item === "string" ? item : asRecord(item)?.text))
 			.filter((item) => typeof item === "string")
 			.join("\n");
 	if (Array.isArray(block.rows))
@@ -69,7 +62,7 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 		const shown = input.ops
 			.slice(0, 6)
 			.map((value) => {
-				const operation = objectValue(value);
+				const operation = asRecord(value);
 				if (!operation) return "";
 				if (operation.op === "move")
 					return `Move slide ${Number(operation.from) + 1} to position ${Number(operation.to) + 1}`;
@@ -85,7 +78,7 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 						: operation.op === "insert"
 							? `Insert a ${unit}${position}`
 							: `Replace a ${unit}${position}`;
-				const slide = objectValue(operation.slide);
+				const slide = asRecord(operation.slide);
 				const text = slide
 					? [
 							slide.title,
@@ -103,7 +96,7 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 			? `${shown}\n… and ${hidden} more ${hidden === 1 ? "operation" : "operations"} not shown`
 			: shown;
 	}
-	const content = objectValue(input.content);
+	const content = asRecord(input.content);
 	if (Array.isArray(content?.blocks))
 		return content.blocks
 			.map(blockPreview)
@@ -121,7 +114,7 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 		return content.slides
 			.slice(0, 6)
 			.map((slide) => {
-				const value = objectValue(slide);
+				const value = asRecord(slide);
 				return typeof value?.title === "string" ? value.title : "";
 			})
 			.filter(Boolean)
@@ -133,7 +126,7 @@ export function approvalPreview(input: Record<string, unknown> | null): string {
 		? input.mayRead.filter((title) => typeof title === "string")
 		: [];
 	const reads = mayRead.length ? `May read: ${mayRead.join(", ")}` : "";
-	const files = objectValue(input.files);
+	const files = asRecord(input.files);
 	if (files)
 		return [
 			typeof input.description === "string" ? input.description : "",

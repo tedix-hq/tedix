@@ -1,8 +1,9 @@
 import { type RuntimeCronHost } from "./runtime-cron";
-import { identityValue, unknownRecord } from "./facet-turn-context";
+import { identityValue } from "./facet-turn-context";
 import { workflowEvent } from "./chat-workflow-callback-helpers";
 import { type RuntimeWorkflowHost } from "./runtime-workflow-host";
 import type { AgentTediDO } from "./do";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 // Each adapter exposes only the operations in its host contract. Indexed access
 // keeps internal fields private on the DO while preserving live reads and writes.
@@ -94,7 +95,7 @@ export function workflowHost(parent: AgentTediDO): RuntimeWorkflowHost {
 		},
 		mirrorFailedTurn: (...args) => parent["mirrorFailedTurn"](...args),
 		workflowEvent,
-		unknownRecord,
+		unknownRecord: asRecord,
 		identityValue,
 	};
 }

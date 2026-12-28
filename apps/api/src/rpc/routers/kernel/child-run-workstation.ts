@@ -1,10 +1,7 @@
 import type { HomeChildRunStatus } from "@tedix/api-contract/schemas/kernel-child-runs";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
-import {
-	nonNullRecord,
-	numberFromPayload,
-	stringFromPayload,
-} from "./runtime-shared";
+import { nonNullRecord, numberFromPayload } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 type WorkstationProcessOutcomeFromArtifact = {
 	eventType: string;
@@ -43,14 +40,12 @@ export function workstationProcessOutcomeFromArtifactEvent(
 	const metadata =
 		nonNullRecord(artifact?.metadata) ?? nonNullRecord(payload?.metadata);
 	const eventType =
-		stringFromPayload(metadata?.eventType) ??
-		stringFromPayload(payload?.eventType);
+		optionalString(metadata?.eventType) ?? optionalString(payload?.eventType);
 	const status = workstationProcessTerminalStatus(eventType, metadata);
 	if (!status) return null;
 	const processId =
-		stringFromPayload(metadata?.processId) ??
-		stringFromPayload(payload?.processId);
-	const artifactName = stringFromPayload(artifact?.name);
+		optionalString(metadata?.processId) ?? optionalString(payload?.processId);
+	const artifactName = optionalString(artifact?.name);
 	const detail = processId
 		? `process ${processId}`
 		: artifactName

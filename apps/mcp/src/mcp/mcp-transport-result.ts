@@ -38,11 +38,7 @@ async function verifiedDocsReadObservation(input: {
 	const data = isRecord(input.data) ? input.data : null;
 	if (!receipt || !data || typeof data.content !== "string") return;
 	const bytes = new TextEncoder().encode(data.content);
-	const digest = [
-		...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-	]
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("");
+	const digest = await sha256Hex(bytes);
 	if (
 		receipt.resource.siteId !== input.requestedSiteId ||
 		!input.expectedOrganizationSlug ||

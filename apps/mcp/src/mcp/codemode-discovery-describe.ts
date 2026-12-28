@@ -1,7 +1,7 @@
 import { ownerToolDispatchHash } from "./owner-tool-approval";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { isRecord, asRecord } from "@tedix/api-contract/utils/is-record";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
 import {
 	buildToolDeclaration,
@@ -27,7 +27,6 @@ import {
 	type CallerCatalogEntry,
 } from "./codemode-catalog-authorization";
 import type { MountedCatalog } from "./codemode-mounted-catalog";
-import { recordFrom } from "./codemode-ui-records";
 import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 
@@ -152,7 +151,7 @@ export function buildDiscoveryDescribe(
 				executionRefs.discoverCalls += 1;
 				executionRefs.discoverParameterRequests += 1;
 			}
-			const record = recordFrom(input);
+			const record = asRecord(input);
 			const callable =
 				typeof input === "string"
 					? input

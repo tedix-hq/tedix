@@ -1,5 +1,6 @@
 import type { NativeContainerSandbox } from "@tedix/container-runtime/sandbox";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export interface LaunchRequest {
 	executionId: string;
@@ -47,13 +48,7 @@ export async function launchExecution(
 		request.timeout ?? null,
 		request.metadata ?? null,
 	]);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(canonical),
-	);
-	const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const fingerprint = await sha256Hex(canonical);
 	const key = `execution:${request.executionId}`;
 	const claimed = await storage.transaction(async (transaction) => {
 		const existing = await transaction.get<Association>(key);

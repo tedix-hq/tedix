@@ -27,9 +27,9 @@ import {
 	nonNullRecord,
 	normalizeRuntimeRef,
 	normalizeTediConversationIdForRead,
-	stringFromPayload,
 } from "./runtime-event-normalize";
 import { assembleCompletedContentFromDeltas } from "./recovery-artifacts";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export const listConversationsRoute = authed.listConversations
 	.use(AUTHZ.tedisRead)
@@ -50,11 +50,11 @@ export const listConversationsRoute = authed.listConversations
 			const payload = nonNullRecord(row.payload);
 			const conversationPayload = nonNullRecord(payload?.conversation);
 			const title =
-				stringFromPayload(conversationPayload?.title) ??
-				stringFromPayload(payload?.title) ??
+				optionalString(conversationPayload?.title) ??
+				optionalString(payload?.title) ??
 				row.conversationId;
 			const channel =
-				stringFromPayload(payload?.channel) ??
+				optionalString(payload?.channel) ??
 				inferConversationChannel(row.conversationId);
 			const conversation: TediConversation = {
 				id: row.conversationId,

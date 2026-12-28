@@ -1,4 +1,5 @@
 import { SupportReportSchema, type SupportReport } from "../schemas/support";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Structured metadata only. Never submit full logs, messages or attachments. */
 export function redactSupportText(text: string): string {
@@ -50,15 +51,7 @@ export async function supportPayloadDigest(
 	report: SupportReport,
 ): Promise<string> {
 	const canonical = JSON.stringify(SupportReportSchema.parse(report));
-	return Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(canonical),
-			),
-		),
-		(b) => b.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(canonical);
 }
 /** Stable UUID keeps intake, mirror and reconciliation retries on the same Work. */
 export async function supportObjectId(key: string): Promise<string> {

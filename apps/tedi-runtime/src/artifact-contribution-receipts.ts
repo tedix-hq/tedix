@@ -4,6 +4,7 @@ import {
 	type OwnedReadObservation,
 } from "@tedix/mcp-shared/read-observation-receipt";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 const PREFIX = "artifact-contributions:";
 const MAX_OBSERVATIONS = 100;
@@ -13,12 +14,6 @@ interface ContributionState {
 	runId: string;
 	observations: OwnedReadObservation[];
 	unavailable?: boolean;
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
 }
 
 /** Durable, per-run contribution evidence. It never infers reads from history. */
@@ -67,7 +62,7 @@ export class ArtifactContributionReceipts {
 		event: TediRuntimeEvent,
 	): Promise<TediRuntimeEvent> {
 		const runId = event.runId!;
-		const payload = record(event.payload) ?? {};
+		const payload = asRecord(event.payload) ?? {};
 		const supplied = Object.hasOwn(payload, "readObservations")
 			? parseOwnedReadObservations(payload.readObservations)
 			: [];

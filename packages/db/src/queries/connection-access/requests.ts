@@ -16,6 +16,7 @@ import { createWorkItem } from "../work-items/work-item-create";
 import { getWorkItemById } from "../work-items/work-item-reads";
 import { createWorkInteraction } from "../work-items/interaction-creation";
 import { getWorkInteraction } from "../work-items/interaction-reads";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function getConnectionAccessOwner(
 	db: DbQueryClient,
@@ -85,12 +86,7 @@ export async function createConnectionAccessRequest(
 		.limit(1);
 	if (!tedi) return;
 	const key = JSON.stringify(request);
-	const hash = Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)),
-		),
-		(byte) => byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hash = await sha256Hex(key);
 	const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 	const existing = await getWorkInteraction(db, {
 		orgId: request.organizationId,

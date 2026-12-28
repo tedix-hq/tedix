@@ -1,4 +1,5 @@
 import type { ApiKey } from "@tedix/db/schema/api-keys";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export function mapApiKey(key: ApiKey) {
 	return {
@@ -70,13 +71,6 @@ function toStringArrayOrNull(value: unknown): string[] | null {
 		: null;
 }
 
-function toRecordOrNull(value: unknown): Record<string, unknown> | null {
-	if (value && typeof value === "object" && !Array.isArray(value)) {
-		return value as Record<string, unknown>;
-	}
-	return null;
-}
-
 export function mapListedApiKey(key: ApiKey) {
 	const { environment, status } = key;
 	return {
@@ -100,7 +94,7 @@ export function mapListedApiKey(key: ApiKey) {
 		revokedAt: toStringOrNull(key.revokedAt),
 		revokedBy: toStringOrNull(key.revokedBy),
 		revokeReason: toStringOrNull(key.revokeReason),
-		metadata: toRecordOrNull(key.metadata),
+		metadata: asRecord(key.metadata),
 		createdBy: toStringOrNull(key.createdBy),
 		createdAt: toStringOrNull(key.createdAt),
 		updatedAt: toStringOrNull(key.updatedAt),

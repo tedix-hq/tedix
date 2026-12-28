@@ -21,13 +21,10 @@ import {
 	type HomeDelegationAgentReview,
 	readHomeDelegationAgentReview,
 } from "../kernel/delegation-approver";
-import {
-	errorMessage,
-	nowIso,
-	stringFromPayload,
-} from "../kernel/runtime-shared";
+import { errorMessage, nowIso } from "../kernel/runtime-shared";
 import { internalDelegationContext } from "./delegation-context";
 import { kernelDelegationRecommendationFromRun } from "./delegation-work-order";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Carry out an approver's decision on a held Home delegation. Called after
@@ -56,8 +53,7 @@ export async function settleHomeDelegationAgentDecision(
 	const claim = readResolvingDelegationClaim(run.metadata);
 	if (claim && !isStaleDelegationResolutionClaim(claim, Date.now())) return;
 	const pending = kernelDelegationRecommendationFromRun(run);
-	if (!pending || stringFromPayload(pending.delegation.resolutionStatus))
-		return;
+	if (!pending || optionalString(pending.delegation.resolutionStatus)) return;
 	const review = readHomeDelegationAgentReview(pending.delegation);
 	if (
 		!review ||
@@ -136,7 +132,7 @@ export async function settleHomeDelegationAgentDecision(
 	if (
 		current.status !== "requires_approval" ||
 		!currentPending ||
-		stringFromPayload(currentPending.delegation.resolutionStatus)
+		optionalString(currentPending.delegation.resolutionStatus)
 	)
 		return;
 	const updatedAt = nowIso();

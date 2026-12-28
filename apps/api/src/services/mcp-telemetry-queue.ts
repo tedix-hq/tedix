@@ -8,6 +8,7 @@
 
 import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 interface McpTelemetryEvent {
 	id: string;
@@ -41,15 +42,7 @@ export async function hashTelemetryActor(
 	organizationId: string,
 	actorId: string,
 ): Promise<string> {
-	const digest = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(`${organizationId}:${actorId}`),
-		),
-	);
-	return Array.from(digest.subarray(0, 8), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return (await sha256Hex(`${organizationId}:${actorId}`)).slice(0, 16);
 }
 
 /**

@@ -4,6 +4,7 @@ import {
 	resolveRuntimeApprovalTimeout,
 } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { isCapacityDeferredDelegation } from "./delegation-deferral";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Deterministic progress-ledger reconciliation for kernel runs — the
@@ -148,12 +149,6 @@ function hasDelegationMetadata(metadata: Record<string, unknown>): boolean {
 		(typeof metadata.delegatedTediId === "string" &&
 			metadata.delegatedTediId.length > 0)
 	);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
 }
 
 function nonEmptyString(value: unknown): string | null {

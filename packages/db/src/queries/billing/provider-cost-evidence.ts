@@ -32,6 +32,7 @@ import {
 	pgColumnType,
 } from "./snapshot-json-sql";
 import type { DbQueryClient } from "../../query-client";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export type NewProviderCostEvidenceRow = typeof evidenceType.$inferInsert;
 
@@ -271,10 +272,7 @@ export async function providerCostEvidenceIdentityDigest(
 			...values,
 		]),
 	);
-	return Array.from(
-		new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-		(v) => v.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(bytes);
 }
 export interface AppendProviderCostEvidenceParams {
 	row: NewProviderCostEvidenceRow;

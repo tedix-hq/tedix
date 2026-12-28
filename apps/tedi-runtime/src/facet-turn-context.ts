@@ -39,9 +39,3 @@ export const SUPERVISED_MCP_SYNC_TIMEOUT_MS = 30_000;
  */
 export const CODE_MODE_BATCHING_NOTE =
 	"Provider-call budget: the active runtime and plan policy set the permitted provider rounds for each turn, and the runtime reserves the final permitted round for a tool-free answer. Treat the budget as finite. Each Code Mode execution costs ONE round no matter how many tool calls it composes inside. Batch aggressively: put any needed discovery, all dependent namespace.tool(args) calls, filtering, and readbacks into ONE async Code Mode program instead of one program per tool call. Reuse schemas already present in this conversation instead of rediscovering them. Return only the IDs, concise facts, completionEvidence, and readback needed for your answer; do not return full discovery catalogs or raw bulk payloads.";
-
-export function unknownRecord(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}

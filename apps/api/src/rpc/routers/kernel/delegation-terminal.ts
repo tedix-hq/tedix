@@ -23,8 +23,8 @@ import {
 	errorMessage,
 	isTerminalHomeRunStatus,
 	nonNullRecord,
-	stringFromPayload,
 } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Release a canceled direct delegation immediately, before child terminal
@@ -136,8 +136,8 @@ export async function disposeTerminalDirectDelegationWorkItem(
 	});
 	const failure = nonNullRecord(input.metadata.delegationFailure);
 	const delegationError =
-		stringFromPayload(failure?.error) ??
-		stringFromPayload(failure?.reason) ??
+		optionalString(failure?.error) ??
+		optionalString(failure?.reason) ??
 		input.preview ??
 		null;
 	const disposition = await disposeDelegationWorkItem(context, {

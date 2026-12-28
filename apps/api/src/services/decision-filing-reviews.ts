@@ -7,6 +7,7 @@ import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const ConfigSchema = z.object({ enabled: z.boolean().default(true) });
 
@@ -44,15 +45,9 @@ export async function materializeFilingReviews(
 		),
 	);
 	if (!uncertain.length || !project) return;
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			`filing-digest:${owner.organizationId}:${owner.userId}:${now.slice(0, 10)}`,
-		),
+	const hex = await sha256Hex(
+		`filing-digest:${owner.organizationId}:${owner.userId}:${now.slice(0, 10)}`,
 	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 	const scope = { orgId: owner.organizationId, interactionId: id };
 	if (await getWorkInteraction(db, scope)) return;

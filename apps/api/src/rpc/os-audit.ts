@@ -37,7 +37,8 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { os as orpc } from "@orpc/server";
 import type { BaseContext } from "./context";
-import { fields, text, type Fields } from "./os-audit-extract";
+import { fields, type Fields } from "./os-audit-extract";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /** The validated input and the raw handler output of one procedure call. */
 export interface OsAuditFrame {
@@ -119,7 +120,7 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /** The declared OpenAPI method of a contract or implemented procedure. */
 export function procedureMethod(procedure: unknown): string | undefined {
 	const definition = fields(fields(procedure)["~orpc"]);
-	return text(fields(fields(definition.meta)["~openapi"]).method);
+	return optionalString(fields(fields(definition.meta)["~openapi"]).method);
 }
 
 /** Longest-suffix match, so namespaced and bare procedure paths both resolve. */

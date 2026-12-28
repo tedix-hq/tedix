@@ -21,11 +21,8 @@ import {
 	fallbackConversationTitle,
 	KERNEL_AUTO_TITLE_SOURCE,
 } from "./conversation-title-text";
-import {
-	errorMessage,
-	nonNullRecord,
-	stringFromPayload,
-} from "./runtime-shared";
+import { errorMessage, nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const MESSAGE_EVENT_KINDS = new Set(["message.received", "message.completed"]);
 
@@ -33,8 +30,8 @@ function titleFromEventPayload(
 	payload: Record<string, unknown> | undefined,
 ): string | undefined {
 	return (
-		stringFromPayload(nonNullRecord(payload?.conversation)?.title) ??
-		stringFromPayload(payload?.title)
+		optionalString(nonNullRecord(payload?.conversation)?.title) ??
+		optionalString(payload?.title)
 	);
 }
 
@@ -46,8 +43,8 @@ function deletedAtFromEventPayload(
 	payload: Record<string, unknown> | undefined,
 ): string | undefined {
 	return (
-		stringFromPayload(nonNullRecord(payload?.conversation)?.deletedAt) ??
-		stringFromPayload(payload?.deletedAt)
+		optionalString(nonNullRecord(payload?.conversation)?.deletedAt) ??
+		optionalString(payload?.deletedAt)
 	);
 }
 
@@ -72,7 +69,7 @@ function archivedFromEventPayload(
 function titleSourceFromEventPayload(
 	payload: Record<string, unknown> | undefined,
 ): "autoTitle" | "rename" {
-	return stringFromPayload(payload?.source) === KERNEL_AUTO_TITLE_SOURCE
+	return optionalString(payload?.source) === KERNEL_AUTO_TITLE_SOURCE
 		? "autoTitle"
 		: "rename";
 }
@@ -88,16 +85,16 @@ export function kernelConversationMessageParams(
 ): RecordKernelConversationMessageParams | null {
 	if (!MESSAGE_EVENT_KINDS.has(event.kind)) return null;
 	const payload = nonNullRecord(event.payload);
-	const channel = stringFromPayload(payload?.channel) ?? null;
+	const channel = optionalString(payload?.channel) ?? null;
 	// A first user message provisionally labels a topical Home chat in the
 	// same statement as the recency/count bump. There is no title event, so
 	// auto-titling can still run; a rename takes precedence over both titles.
 	const provisionalTitle =
 		event.kind === "message.received" &&
-		stringFromPayload(payload?.role) === "user" &&
+		optionalString(payload?.role) === "user" &&
 		event.conversationId !== HOME_MAIN_CONVERSATION_ID &&
 		!isEphemeralHomeConversation(event.conversationId)
-			? fallbackConversationTitle(stringFromPayload(payload?.content) ?? "")
+			? fallbackConversationTitle(optionalString(payload?.content) ?? "")
 			: null;
 	return {
 		organizationId: event.organizationId,

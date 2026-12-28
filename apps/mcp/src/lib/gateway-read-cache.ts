@@ -1,5 +1,6 @@
 import type { FetcherLike } from "@tedix/api-client/internal";
 import { retryAbandonedLoad } from "./request-owned-load";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
 const TTL_MS = 10_000;
@@ -80,19 +81,13 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 			if (request.method !== "POST" || !READ_PATHS.has(path))
 				return binding.fetch(request);
 			// Include every authority header and input. Retain only the digest as the key.
-			const digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(
-					JSON.stringify([
-						request.url,
-						[...request.headers].sort(([a], [b]) => a.localeCompare(b)),
-						await request.clone().text(),
-					]),
-				),
+			const key = await sha256Hex(
+				JSON.stringify([
+					request.url,
+					[...request.headers].sort(([a], [b]) => a.localeCompare(b)),
+					await request.clone().text(),
+				]),
 			);
-			const key = [...new Uint8Array(digest)]
-				.map((byte) => byte.toString(16).padStart(2, "0"))
-				.join("");
 			const start = () => {
 				const pending = Promise.resolve()
 					.then(async (): Promise<CachedResponse> => {

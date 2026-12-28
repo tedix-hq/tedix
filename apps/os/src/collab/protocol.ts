@@ -58,6 +58,7 @@ import type {
 	CanonicalAdoptResult,
 	CodeChangeSubmitResult,
 } from "./ot/ot-authority-types";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * The single file path a Canvas room's document lives under.
@@ -272,12 +273,6 @@ export function contentToFiles(content: CodeContent): [string, string][] {
 // =======================================================================================
 // Decoders
 
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function requestId(value: unknown): number | null {
 	return Number.isSafeInteger(value) && (value as number) >= 0
 		? (value as number)
@@ -297,7 +292,7 @@ function parseFiles(value: unknown): [string, string][] | null {
 
 /** A canonical stamp: a revision counter plus an optional immutable revision id. */
 function parseCanonicalStamp(value: unknown): CollabCanonicalStamp | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	const revision = requestId(input.revision);
 	if (revision === null) return null;
@@ -309,7 +304,7 @@ function parseCanonicalStamp(value: unknown): CollabCanonicalStamp | null {
 
 /** A stream position a client claims to have committed from. Structure only; the room validates it. */
 function parseStreamPosition(value: unknown): StreamPosition | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	const generation = requestId(input.generation);
 	const revision = requestId(input.revision);
@@ -336,7 +331,7 @@ function parseJson(data: string): unknown {
 
 /** Decode one client frame. `null` for anything the room should drop. */
 export function parseClientFrame(data: string): CollabClientFrame | null {
-	const input = record(parseJson(data));
+	const input = asRecord(parseJson(data));
 	if (!input) return null;
 	if (input.t === "base") {
 		const id = requestId(input.id);
@@ -381,7 +376,7 @@ export function parseClientFrame(data: string): CollabClientFrame | null {
 
 /** Decode one server frame. `null` for anything the client should drop. */
 export function parseServerFrame(data: string): CollabServerFrame | null {
-	const input = record(parseJson(data));
+	const input = asRecord(parseJson(data));
 	if (!input) return null;
 	switch (input.t) {
 		case "hello": {
@@ -464,7 +459,7 @@ export function parseServerFrame(data: string): CollabServerFrame | null {
 function liveNodes(value: unknown): LiveNode[] | null {
 	if (!Array.isArray(value)) return null;
 	for (const node of value) {
-		const item = record(node);
+		const item = asRecord(node);
 		if (!item || typeof item.type !== "string") return null;
 	}
 	return value as LiveNode[];
@@ -478,7 +473,7 @@ export function parseLiveClientFrame(
 	switch (input.t) {
 		case "live.join": {
 			const id = requestId(input.id);
-			const offer = record(input.offer);
+			const offer = asRecord(input.offer);
 			const revision = requestId(offer?.revision);
 			const nodes = liveNodes(offer?.nodes);
 			if (
@@ -629,7 +624,7 @@ function isLiveOutputId(value: unknown): value is string {
 export function parseOutputRevisionNotice(
 	input: unknown,
 ): WorkspaceOutputRevisionNotice | null {
-	const value = record(input);
+	const value = asRecord(input);
 	const id = /^[0-9a-f-]{36}$/i;
 	return value &&
 		typeof value.outputId === "string" &&
@@ -654,7 +649,7 @@ export function parseOutputRevisionNotice(
 export function parseAppStateNotice(
 	input: unknown,
 ): WorkspaceAppStateNotice | null {
-	const appId = record(input)?.appId;
+	const appId = asRecord(input)?.appId;
 	return typeof appId === "string" && /^[0-9a-f-]{36}$/i.test(appId)
 		? { appId }
 		: null;
@@ -681,7 +676,7 @@ const REJECTION_CODES = new Set([
 ]);
 
 function parseSubmitResult(value: unknown): CodeChangeSubmitResult | null {
-	const input = record(value);
+	const input = asRecord(value);
 	if (!input) return null;
 	if (input.ok === true) {
 		const generation = requestId(input.generation);

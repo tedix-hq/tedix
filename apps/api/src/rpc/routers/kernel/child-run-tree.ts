@@ -4,7 +4,8 @@ import type {
 	HomeChildRunTreeNode,
 } from "@tedix/api-contract/schemas/kernel-child-runs";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
-import { latestIso, nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { latestIso, nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export {
 	augmentTreeWithFanoutChildren,
@@ -63,10 +64,10 @@ function homeChildRunTreeStatus(run: HomeRun): HomeChildRunStatus {
 function homeChildRunTreeLabel(run: HomeRun): string {
 	const metadata = nonNullRecord(run.metadata) ?? {};
 	const route = nonNullRecord(metadata.kernelRoute);
-	const owner = stringFromPayload(route?.ownerLabel);
+	const owner = optionalString(route?.ownerLabel);
 	return (
 		owner ??
-		stringFromPayload(metadata.delegatedTediSlug) ??
+		optionalString(metadata.delegatedTediSlug) ??
 		run.delegatedTediId ??
 		run.childRunId ??
 		run.id
@@ -85,10 +86,10 @@ export function buildHomeChildRunTree(input: {
 			const assignments = Array.isArray(plan?.assignments)
 				? plan.assignments.flatMap((value): HomeChildRunTreeNode[] => {
 						const assignment = nonNullRecord(value);
-						const delegatedTediId = stringFromPayload(assignment?.ownerTediId);
-						const childRunId = stringFromPayload(assignment?.childRunId);
+						const delegatedTediId = optionalString(assignment?.ownerTediId);
+						const childRunId = optionalString(assignment?.childRunId);
 						if (!delegatedTediId && !childRunId) return [];
-						const rawStatus = stringFromPayload(assignment?.status);
+						const rawStatus = optionalString(assignment?.status);
 						const liveStatus: HomeChildRunStatus =
 							rawStatus === "completed" ||
 							rawStatus === "failed" ||
@@ -120,15 +121,15 @@ export function buildHomeChildRunTree(input: {
 							{
 								id: childRunId
 									? `child:${delegatedTediId ?? "unknown"}:${childRunId}`
-									: `assignment:${run.id}:${stringFromPayload(assignment?.id) ?? delegatedTediId ?? "unknown"}`,
+									: `assignment:${run.id}:${optionalString(assignment?.id) ?? delegatedTediId ?? "unknown"}`,
 								homeRunId: run.id,
 								conversationId: run.conversationId,
 								delegatedTediId: delegatedTediId ?? null,
 								childRunId: childRunId ?? null,
 								parentRunId: run.id,
 								label:
-									stringFromPayload(assignment?.ownerLabel) ??
-									stringFromPayload(assignment?.ownerSlug) ??
+									optionalString(assignment?.ownerLabel) ??
+									optionalString(assignment?.ownerSlug) ??
 									"Tedi",
 								status,
 								active,
@@ -136,9 +137,9 @@ export function buildHomeChildRunTree(input: {
 								updatedAt: run.updatedAt ?? null,
 								children: [],
 								metadata: {
-									objective: stringFromPayload(assignment?.objective) ?? null,
-									preview: stringFromPayload(assignment?.error) ?? null,
-									workItemId: stringFromPayload(assignment?.workItemId) ?? null,
+									objective: optionalString(assignment?.objective) ?? null,
+									preview: optionalString(assignment?.error) ?? null,
+									workItemId: optionalString(assignment?.workItemId) ?? null,
 								},
 							},
 						];
@@ -194,8 +195,7 @@ export function buildHomeChildRunTree(input: {
 						progress: run.progress,
 						preview: nonNullRecord(run.metadata)?.childRunPreview ?? null,
 						workItemId:
-							stringFromPayload(nonNullRecord(run.metadata)?.workItemId) ??
-							null,
+							optionalString(nonNullRecord(run.metadata)?.workItemId) ?? null,
 					},
 				},
 			];

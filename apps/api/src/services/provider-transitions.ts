@@ -2,6 +2,7 @@ import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { DbClient } from "@tedix/db/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type Denied = Extract<AuthorizeRuntimeInferenceResponse, { allowed: false }>;
 
@@ -33,16 +34,8 @@ export async function recordProviderTransitions(
 	},
 ) {
 	for (const [index, step] of input.transitions.entries()) {
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(
-				`${input.organizationId}\n${input.idempotencyKey}\n${index}`,
-			),
-		);
 		await insertAuditEvent(db, {
-			id: `provider-transition:${[...new Uint8Array(digest)]
-				.map((byte) => byte.toString(16).padStart(2, "0"))
-				.join("")}`,
+			id: `provider-transition:${await sha256Hex(`${input.organizationId}\n${input.idempotencyKey}\n${index}`)}`,
 			organizationId: input.organizationId,
 			actorId: "inference-admission",
 			actorType: "service",

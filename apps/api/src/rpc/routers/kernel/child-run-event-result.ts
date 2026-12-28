@@ -1,5 +1,6 @@
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
-import { nonNullRecord, stringFromPayload } from "./runtime-shared";
+import { nonNullRecord } from "./runtime-shared";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Accept a JSON object or array, either directly or as a whole string with
@@ -76,12 +77,11 @@ export function humanizeRunFailedPayload(
 	payload: Record<string, unknown>,
 ): string | null {
 	const reason =
-		stringFromPayload(payload.reason) ??
-		stringFromPayload(payload.terminalReason);
+		optionalString(payload.reason) ?? optionalString(payload.terminalReason);
 	if (reason === "runtime_dropped") {
 		return "The tedi runtime dropped this run before it finished — retry.";
 	}
-	const recoveryReason = stringFromPayload(
+	const recoveryReason = optionalString(
 		nonNullRecord(payload.recovery)?.reason,
 	);
 	const recoveryMessage = humanizeRecoveryFailureReason(
@@ -89,8 +89,8 @@ export function humanizeRunFailedPayload(
 	);
 	if (recoveryMessage) return recoveryMessage;
 	const message =
-		stringFromPayload(payload.message) ??
-		stringFromPayload(payload.error) ??
+		optionalString(payload.message) ??
+		optionalString(payload.error) ??
 		(reason !== undefined ? reason : null);
 	if (!message) return null;
 	const cleaned = stripHttpDetails(message);
@@ -145,10 +145,10 @@ export function workflowInspectionFromEvents(
 		const inspection = nonNullRecord(result?.inspection);
 		const inspectionRun = nonNullRecord(inspection?.run);
 		const revision = nonNullRecord(inspection?.revision);
-		const statusRunId = stringFromPayload(statusResult?.id);
-		const inspectionRunId = stringFromPayload(inspectionRun?.id);
+		const statusRunId = optionalString(statusResult?.id);
+		const inspectionRunId = optionalString(inspectionRun?.id);
 		const workflowRunId = statusRunId ?? inspectionRunId;
-		const workflowSlug = stringFromPayload(revision?.skillSlug);
+		const workflowSlug = optionalString(revision?.skillSlug);
 		if (
 			!workflowRunId ||
 			!workflowSlug ||
@@ -158,14 +158,14 @@ export function workflowInspectionFromEvents(
 		}
 		return {
 			status:
-				stringFromPayload(statusResult?.status) ??
-				stringFromPayload(inspectionRun?.status) ??
+				optionalString(statusResult?.status) ??
+				optionalString(inspectionRun?.status) ??
 				"unknown",
 			workflowRunId,
 			workflowSlug,
 			workflowTediId:
-				stringFromPayload(statusResult?.tediId) ??
-				stringFromPayload(inspectionRun?.tediId) ??
+				optionalString(statusResult?.tediId) ??
+				optionalString(inspectionRun?.tediId) ??
 				null,
 		};
 	}

@@ -63,6 +63,7 @@ import { FacetTurnGate } from "./facet-turn-gate";
 import { TurnHeapProxy } from "./turn-heap-proxy";
 import { type AzureChatEnv } from "./llm";
 import { logStorageResetsAtEntries } from "./storage-reset-log";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export type ConversationParentPort = Pick<
 	import("./do").AgentTediDO,
@@ -194,13 +195,7 @@ export class ConversationFacet extends PiAgent<
 					output: tool.output ?? null,
 				})) ?? [],
 		});
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(progress),
-		);
-		const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
+		const fingerprint = await sha256Hex(progress);
 		const cold = await this.ctx.storage.transaction(async (tx) => {
 			const key = nativeColdResumeBudgetKey(runId, api.taskId);
 			const prior = await tx.get<{ progress: string; count: number }>(key);

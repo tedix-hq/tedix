@@ -7,6 +7,7 @@ import type {
 	CollabParticipantRole,
 	CollabVerifiedIdentity,
 } from "./presence";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 type PresencePayload = Record<string, unknown>;
 
@@ -67,14 +68,7 @@ function participantRole(
 }
 
 async function opaqueKey(input: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(input),
-	);
-	return `p_${[...new Uint8Array(digest)]
-		.slice(0, 16)
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("")}`;
+	return `p_${(await sha256Hex(input)).slice(0, 32)}`;
 }
 
 export async function collabIdentityFromPayload(

@@ -14,6 +14,7 @@ import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { readRunsAt } from "../../services/workspace-schedules";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const knowledgeOs = implement(knowledgeContract).$context<BaseContext>();
 export const skillsOs = implement(skillsContract).$context<BaseContext>();
@@ -23,13 +24,7 @@ export const authedSkills = skillsOs.use(withAuth);
 export const authedMuscle = muscleOs.use(withAuth);
 
 export async function sha256Digest(text: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(text),
-	);
-	return `sha256:${Array.from(new Uint8Array(digest))
-		.map((byte) => byte.toString(16).padStart(2, "0"))
-		.join("")}`;
+	return `sha256:${await sha256Hex(text)}`;
 }
 
 export function appendRevisionReasoning(

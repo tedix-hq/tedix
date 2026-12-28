@@ -6,10 +6,10 @@ import {
 	deterministicUuidFromKeyedDigest,
 	errorMessage,
 	nonNullRecord,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { getOrganizationTedi } from "@tedix/db/queries/kernel-runtime-support";
 import { resolveRuntimeApprovalTimeout } from "@tedix/api-contract/utils/runtime-approval-authority";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export async function resolveKernelDelegateTarget(
 	context: BaseContext,
@@ -80,7 +80,7 @@ export async function readKernelUserMessageContent(
 			kind: "message.received",
 			limit: 1,
 		});
-		return stringFromPayload(nonNullRecord(rows[0]?.payload)?.content) ?? null;
+		return optionalString(nonNullRecord(rows[0]?.payload)?.content) ?? null;
 	} catch (error) {
 		console.warn("[kernelRuntime] user message content read failed", {
 			error: errorMessage(error),

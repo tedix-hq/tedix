@@ -1,5 +1,5 @@
 import type { DescopeFlowNext } from "@/shared/descope-byos-contract";
-import { scopeRecord } from "./inbound-consent-scopes";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export type InboundConsentFlowFailure =
 	| "expired-callback"
@@ -34,7 +34,7 @@ export function inboundConsentFlowFailure(
 }
 
 function inboundConsentFlowError(result: unknown): unknown | null {
-	const record = scopeRecord(result);
+	const record = asRecord(result);
 	if (!record) return null;
 	if (record.ok === false) return record.error ?? record;
 	return record.error ?? null;

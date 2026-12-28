@@ -1,3 +1,5 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+
 export const NATIVE_SNAPSHOT_MAX_AGE_MS = 29 * 24 * 60 * 60 * 1000;
 
 export interface WorkstationSnapshotFence {
@@ -17,16 +19,10 @@ export interface WorkstationResumeSnapshot {
 	migrationStarted?: true;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 export function snapshotFenceFromOutboundParams(
 	value: unknown,
 ): WorkstationSnapshotFence | null {
-	const params = record(value);
+	const params = asRecord(value);
 	if (!params) return null;
 	const leaseId = params.leaseId;
 	const organizationId = params.organizationId;

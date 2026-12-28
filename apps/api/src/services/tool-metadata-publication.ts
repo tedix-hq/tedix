@@ -1,5 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { readMigrationPublicationRevision } from "@tedix/db/queries/migration-inspection";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function reconcileToolMetadataPublication(
 	db: DbClient,
@@ -25,13 +26,7 @@ export async function reconcileToolMetadataPublication(
 			throw new Error("Tool publication migration revision changed");
 		}
 		const revision = JSON.stringify(migration);
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(revision),
-		);
-		const hash = Array.from(new Uint8Array(digest), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
+		const hash = await sha256Hex(revision);
 		receiptKey = `tool-metadata-publication/v1/${hash}`;
 		if (!options.changed) {
 			const stored = await env.R2_BUCKET.get(receiptKey);

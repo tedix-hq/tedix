@@ -12,8 +12,8 @@ import {
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
-import { objectValue } from "@/components/workspace-chat-approval-preview";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 type Decision = "approve" | "deny";
 
@@ -89,7 +89,7 @@ function StagedDetail({ approval }: { approval: ChatApproval }) {
 				) : null}
 			</div>
 		);
-	const description = objectValue(approval.input)?.description;
+	const description = asRecord(approval.input)?.description;
 	if (kind === "work" && typeof description === "string")
 		return (
 			<p className="m-0 line-clamp-6 whitespace-pre-line type-tedix-body text-kumo-subtle">

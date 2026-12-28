@@ -6,9 +6,10 @@ import type {
 } from "@tedix/api-contract/schemas/kernel-child-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
+import { nonNullRecord } from "../kernel/runtime-shared";
 import { delegationRetryState } from "./delegation-retry";
 import { MAX_DELEGATION_RETRIES } from "./delegation-runners";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const MAX_RECOVERY_READS = 10;
 
@@ -35,8 +36,8 @@ export function delegationRecoveryFor(input: {
 	const itemMetadata = nonNullRecord(input.workItemMetadata) ?? {};
 	if (input.attempts[0]?.outcome !== "failed") return null;
 	const failureReason =
-		stringFromPayload(latestAttemptMetadata.failureReason) ??
-		stringFromPayload(itemMetadata.failureReason) ??
+		optionalString(latestAttemptMetadata.failureReason) ??
+		optionalString(itemMetadata.failureReason) ??
 		null;
 	const base = {
 		workItemId: input.workItemId,

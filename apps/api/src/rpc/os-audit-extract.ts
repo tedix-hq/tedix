@@ -1,4 +1,6 @@
 /** Loose object view of an unknown value; non-objects read as empty. */
+import { optionalString } from "@tedix/worker-kit/text";
+
 export type Fields = Record<string, unknown>;
 
 export function fields(value: unknown): Fields {
@@ -7,13 +9,9 @@ export function fields(value: unknown): Fields {
 		: {};
 }
 
-export function text(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
 /** `source[key].id` — the shape every OS mutation returns. */
 export function nestedId(source: Fields, key: string): string | undefined {
-	return text(fields(source[key]).id);
+	return optionalString(fields(source[key]).id);
 }
 
 /** Revision number, recorded so a diff can be reconstructed from the trail. */

@@ -1,4 +1,5 @@
 import type { InstallationManifest } from "./schema";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 const INTERACTIVE_ROLE_PERMISSIONS = {
 	owner: ["tedis:read"],
@@ -84,21 +85,15 @@ function surface(
 	};
 }
 
-function object(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function fileObject(value: unknown): Record<string, unknown> | null {
 	if (typeof value === "string") {
 		try {
-			return object(JSON.parse(value));
+			return asRecord(JSON.parse(value));
 		} catch {
 			return null;
 		}
 	}
-	return object(value);
+	return asRecord(value);
 }
 
 function trustedDomains(project: Record<string, unknown> | null): Set<string> {
@@ -122,7 +117,7 @@ function exportedRoles(
 	const roles = Array.isArray(value?.roles) ? value.roles : [];
 	return new Map(
 		roles.flatMap((entry) => {
-			const role = object(entry);
+			const role = asRecord(entry);
 			if (typeof role?.name !== "string") return [];
 			// Descope's project export serializes a role's grants as `permissions`,
 			// while its role-management API returns `permissionNames`. Accept both
@@ -196,7 +191,7 @@ export async function preflightDescopeIdentity(
 	});
 	try {
 		const response = await fetchImplementation(discoveryUrl, { method: "GET" });
-		const body = object(await responseJson(response));
+		const body = asRecord(await responseJson(response));
 		const expectedIssuer = `${baseUrl}/${projectId}`;
 		if (!response.ok) {
 			checks.push(
@@ -251,8 +246,8 @@ export async function preflightDescopeIdentity(
 			},
 			body: "{}",
 		});
-		const body = object(await responseJson(response));
-		files = object(body?.files);
+		const body = asRecord(await responseJson(response));
+		files = asRecord(body?.files);
 		if (!response.ok || !files) {
 			checks.push(
 				check(

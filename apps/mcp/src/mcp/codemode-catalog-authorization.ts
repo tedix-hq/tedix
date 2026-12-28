@@ -9,12 +9,12 @@ import {
 	CONNECT_PLATFORM_NAMESPACE,
 	connectPlatformMounts,
 } from "./codemode-connect-platform";
-import { recordFrom } from "./codemode-ui-records";
 import { hasPlatformMcpScope } from "./handler-caller-scope";
 import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import type { createNativeDescriptorLookup } from "./registration/bootstrap";
 import { retiredAliasOf } from "./retired-tool-alias-marker";
 import type { ServerContext } from "./server-context";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
  * Prefer the request's hosting organization, which also scopes skill listing.
@@ -201,7 +201,7 @@ export function* catalogToolRows(
 	for (const [toolId, tool] of serverCtx.loadedTools) {
 		const identity = projectedToolIdentity(toolId, tool, namespaceOverrides);
 		if (collisionKeys.has(identity.ownerKey)) continue;
-		const toolOrganizationId = recordFrom(tool.config)?._multiOrgOrganizationId;
+		const toolOrganizationId = asRecord(tool.config)?._multiOrgOrganizationId;
 		yield {
 			toolId,
 			tool,

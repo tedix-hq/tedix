@@ -1,13 +1,14 @@
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import { declaredCloudPushRefusal } from "@tedix/api-contract/utils/cloud-push";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
+import { nonNullRecord } from "../kernel/runtime-shared";
 import type { DelegationApprovalDecision } from "./delegation-approval-decide";
 import type { DelegationApprovalInput } from "./delegation-approval-load";
 import {
 	readKernelUserMessageContent,
 	resolveKernelDelegateTarget,
 } from "./run-reads-streams";
+import { optionalString } from "@tedix/worker-kit/text";
 
 export type ApprovedDelegationDispatch = Awaited<
 	ReturnType<typeof prepareApprovedDelegationDispatch>
@@ -28,7 +29,7 @@ export async function prepareApprovedDelegationDispatch(
 			organizationId: input.organizationId,
 			runId: input.run.id,
 		})) ??
-		stringFromPayload(pending.workOrder.sourceContent) ??
+		optionalString(pending.workOrder.sourceContent) ??
 		"Complete the approved Home delegation work order.";
 	const approvedMetadata = {
 		...pending.metadata,

@@ -5,6 +5,7 @@ import type {
 	WorkstationRequestInput,
 	WorkstationStatusInput,
 } from "./workstation-inputs";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 export const WORKSTATION_PROVISION_RECONCILE_INTERVAL_MS = 5_000;
 export const WORKSTATION_PROVISION_RECONCILE_TIMEOUT_MS = 30 * 60_000;
@@ -47,20 +48,14 @@ export interface WorkstationProvisioningDeps {
 	identity: WorkstationIdentity;
 }
 
-export function unknownRecord(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 export function workstationProvisioningStatusInput(
 	receipt: unknown,
 	request: WorkstationRequestInput,
 ): WorkstationStatusInput | null {
-	const record = unknownRecord(receipt);
+	const record = asRecord(receipt);
 	if (record?.accepted !== true || record.ok === false) return null;
-	const lease = unknownRecord(record.workstationLease);
-	const workstation = unknownRecord(record.workstation);
+	const lease = asRecord(record.workstationLease);
+	const workstation = asRecord(record.workstation);
 	const leaseId =
 		typeof record.leaseId === "string"
 			? record.leaseId
@@ -86,13 +81,13 @@ export function workstationProvisioningStatusInput(
 export function workstationProvisioningRecoveryInput(
 	ctx: FiberRecoveryContext,
 ): WorkstationProvisioningCheckpoint | null {
-	const snapshot = unknownRecord(ctx.snapshot);
+	const snapshot = asRecord(ctx.snapshot);
 	const leaseId = snapshot?.leaseId;
 	if (typeof leaseId !== "string" || !leaseId) return null;
 	return {
 		refreshId:
 			typeof snapshot.refreshId === "string" ? snapshot.refreshId : undefined,
-		refreshReceipt: unknownRecord(snapshot.refreshReceipt) ?? undefined,
+		refreshReceipt: asRecord(snapshot.refreshReceipt) ?? undefined,
 		attempt:
 			typeof snapshot.attempt === "number" &&
 			Number.isInteger(snapshot.attempt) &&

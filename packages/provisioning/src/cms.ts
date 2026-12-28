@@ -135,11 +135,7 @@ export async function computeBundleEtag(
 		const content = files[path];
 		if (!content) continue;
 		const buf = asArrayBuffer(content);
-		const fileHash = await crypto.subtle.digest("SHA-256", buf);
-		const bytes = new Uint8Array(fileHash);
-		let hex = "";
-		for (const b of bytes) hex += b.toString(16).padStart(2, "0");
-		parts.push(`${path}:${hex}`);
+		parts.push(`${path}:${await sha256Hex(buf)}`);
 	}
 	return sha256Hex(parts.join("\n"));
 }

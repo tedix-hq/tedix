@@ -1,3 +1,5 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+
 export interface RuntimeApprovalTimeoutDecision {
 	expired: boolean;
 	terminalStatus: "expired" | null;
@@ -171,12 +173,6 @@ export function resolveRuntimeApprovalTimeout(input: {
 	};
 }
 
-function recordFrom(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function stringFrom(value: unknown): string | null {
 	return typeof value === "string" && value.trim().length > 0
 		? value.trim()
@@ -276,7 +272,7 @@ function approvalReviewEvidenceRefs(input: {
 	pushEvidenceRef(refs, seen, "trace_bundle", input.payload.traceBundleId);
 	pushEvidenceRef(refs, seen, "browser_session", input.payload.sessionId);
 	pushEvidenceRef(refs, seen, "work_item", input.payload.workItemId);
-	const workOrder = recordFrom(input.payload.workOrder);
+	const workOrder = asRecord(input.payload.workOrder);
 	pushEvidenceRef(refs, seen, "runtime_run", workOrder?.runId);
 	pushEvidenceRef(refs, seen, "trace_bundle", workOrder?.traceBundleId);
 	return refs;
@@ -334,7 +330,7 @@ function browserTakeoverInteraction(
 	}
 	const targets = Array.isArray(payload.targets)
 		? payload.targets.flatMap((value) => {
-				const target = recordFrom(value);
+				const target = asRecord(value);
 				const targetId = stringFrom(target?.targetId);
 				const url = safeLiveViewUrl(target?.url);
 				if (!targetId || !url) return [];

@@ -1,3 +1,5 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+
 const CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4";
 const MAX_TRACE_IDS_PER_QUERY = 50;
 const MAX_EVENTS_PER_QUERY = 2_000;
@@ -46,10 +48,6 @@ export function hasWorkersObservabilityConfig(
 	return Boolean(env.CF_ACCOUNT_ID && env.CF_OBSERVABILITY_TOKEN);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function stringValue(value: unknown): string | null {
 	return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -59,11 +57,11 @@ function numberValue(value: unknown): number | null {
 }
 
 function readPath(value: unknown, path: string): unknown {
-	if (!isObject(value)) return undefined;
+	if (!isRecord(value)) return undefined;
 	if (path in value) return value[path];
 	let current: unknown = value;
 	for (const segment of path.split(".")) {
-		if (!isObject(current)) return undefined;
+		if (!isRecord(current)) return undefined;
 		current = current[segment];
 	}
 	return current;
@@ -107,21 +105,21 @@ async function runTelemetryQuery(
 	} catch {
 		throw new Error(failureMessage);
 	}
-	if (!isObject(envelope)) {
+	if (!isRecord(envelope)) {
 		throw new Error(failureMessage);
 	}
 	if (envelope.success !== true) {
 		const firstError: unknown = Array.isArray(envelope.errors)
 			? envelope.errors[0]
 			: undefined;
-		const code = isObject(firstError) ? numberValue(firstError.code) : null;
+		const code = isRecord(firstError) ? numberValue(firstError.code) : null;
 		throw new Error(
 			code === null
 				? failureMessage
 				: `${failureMessage}: Cloudflare error ${code}`,
 		);
 	}
-	if (!response.ok || !isObject(envelope.result)) {
+	if (!response.ok || !isRecord(envelope.result)) {
 		throw new Error(failureMessage);
 	}
 	return envelope.result;
@@ -159,10 +157,10 @@ function queryBody(input: {
 
 function readEvents(result: Record<string, unknown>): TelemetryEvent[] {
 	const eventsContainer = result.events;
-	if (!isObject(eventsContainer) || !Array.isArray(eventsContainer.events)) {
+	if (!isRecord(eventsContainer) || !Array.isArray(eventsContainer.events)) {
 		return [];
 	}
-	return eventsContainer.events.filter(isObject) as TelemetryEvent[];
+	return eventsContainer.events.filter(isRecord) as TelemetryEvent[];
 }
 
 /** Worker log events that match every given filter. */
@@ -200,19 +198,19 @@ export async function queryWorkerLogEvents(
 		},
 	});
 	// A partial answer must not read as "nothing was logged".
-	const status = isObject(result.run) ? result.run.status : undefined;
+	const status = isRecord(result.run) ? result.run.status : undefined;
 	if (
 		status !== "COMPLETED" ||
-		!isObject(result.events) ||
+		!isRecord(result.events) ||
 		!Array.isArray(result.events.events)
 	)
 		throw new Error("Workers Observability query did not complete");
-	return result.events.events.filter(isObject);
+	return result.events.events.filter(isRecord);
 }
 
 function readTraces(result: Record<string, unknown>): TelemetryTrace[] {
 	return Array.isArray(result.traces)
-		? (result.traces.filter(isObject) as TelemetryTrace[])
+		? (result.traces.filter(isRecord) as TelemetryTrace[])
 		: [];
 }
 

@@ -10,6 +10,7 @@ import {
 	POPPY_CALL_TOOL_NAME,
 	POPPY_DISCOVER_TOOL_NAME,
 } from "./poppy-agent-tools";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 
 const MCP_CALL_TOOL = "tedix_mcp_call_tool";
 const BROAD_CODE_TOOL = "tedix_mcp_code";
@@ -98,12 +99,6 @@ export function parseDelegationAuthorityEnvelope(
 	return parsed.data;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function namespacedCallables(
 	envelope: DelegationAuthorityEnvelope,
 ): Set<string> {
@@ -159,7 +154,7 @@ export function evaluateDelegatedFacetTool(input: {
 	args: unknown;
 }): DelegationAuthorityVerdict {
 	const callable =
-		input.tool === MCP_CALL_TOOL ? record(input.args)?.callable : undefined;
+		input.tool === MCP_CALL_TOOL ? asRecord(input.args)?.callable : undefined;
 	const requestedSurface = typeof callable === "string" ? callable : input.tool;
 	const deny = (reason: string): DelegationAuthorityVerdict => ({
 		allowed: input.mode !== "enforce",
@@ -181,7 +176,7 @@ export function evaluateDelegatedFacetTool(input: {
 	}
 	if (
 		input.tool === "tedix_mcp_search_tools" &&
-		namespacedCallables(envelope).has(String(record(input.args)?.query))
+		namespacedCallables(envelope).has(String(asRecord(input.args)?.query))
 	) {
 		return { allowed: true, wouldHaveDenied: false, requestedSurface };
 	}

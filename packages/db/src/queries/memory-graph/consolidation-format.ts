@@ -1,6 +1,7 @@
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
 import { oneLine } from "@tedix/worker-kit/text";
 import type { MemoryFact } from "../../schema/memory-facts";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export function readConsolidation(fact: { metadata: MemoryFact["metadata"] }) {
 	const result = MemoryConsolidationSchema.safeParse(
@@ -10,13 +11,7 @@ export function readConsolidation(fact: { metadata: MemoryFact["metadata"] }) {
 }
 
 export async function consolidationDigest(value: unknown): Promise<string> {
-	const hash = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(JSON.stringify(value)),
-	);
-	return Array.from(new Uint8Array(hash), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(new TextEncoder().encode(JSON.stringify(value)));
 }
 
 /** Exact-source refreshes are extractive: removing evidence cannot preserve its old claim. */

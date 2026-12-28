@@ -9,6 +9,7 @@ import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprint
 import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
 import { appDraftRoomName } from "@tedix/api-contract/utils/app-draft-room";
 import { createError, ErrorCodes } from "../rpc/orpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export async function requestAppDraftRoom(input: {
 	rooms: DurableObjectNamespace | undefined;
@@ -34,16 +35,8 @@ export async function requestAppDraftRoom(input: {
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Shared app editing is unavailable",
 		);
-	const hash = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(
-				`${input.organizationId}:${input.actor.kind}:${input.actor.id}`,
-			),
-		),
-	);
 	const actor = {
-		key: `p_${[...hash.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`,
+		key: `p_${(await sha256Hex(`${input.organizationId}:${input.actor.kind}:${input.actor.id}`)).slice(0, 32)}`,
 		kind:
 			input.actor.kind === "user"
 				? "human"

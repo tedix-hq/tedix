@@ -1,5 +1,6 @@
-import { fields, nestedId, text, type Fields } from "./os-audit-extract";
+import { fields, nestedId, type Fields } from "./os-audit-extract";
 import type { OsAuditFrame, OsAuditRegistry } from "./os-audit";
+import { optionalString } from "@tedix/worker-kit/text";
 
 const AUDIT_MATCH_LIMIT = 50;
 
@@ -32,7 +33,7 @@ export const OS_APPROVAL_RULES_AUDIT: OsAuditRegistry = {
 	delete: {
 		action: "os.approval_rule.deleted",
 		resourceType: "os_approval_rule",
-		resourceId: ({ input }) => text(input.ruleId),
+		resourceId: ({ input }) => optionalString(input.ruleId),
 	},
 	// One row per rule that actually auto-resolved something, so the sweep is
 	// findable from the rule it was governed by. A sweep that matched nothing
@@ -43,7 +44,7 @@ export const OS_APPROVAL_RULES_AUDIT: OsAuditRegistry = {
 		resourceId: (frame) => [
 			...new Set(
 				sweepMatches(frame).flatMap((match) => {
-					const ruleId = text(match.ruleId);
+					const ruleId = optionalString(match.ruleId);
 					return ruleId ? [ruleId] : [];
 				}),
 			),

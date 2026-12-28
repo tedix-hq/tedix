@@ -1,5 +1,6 @@
 import type { WorkerMasterKeyFingerprint } from "@tedix/api-contract/contracts/secrets";
 import { base64ToBytes, bytesToBase64 } from "./secrets-base64";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const ORG_INFO = new TextEncoder().encode("org-secrets");
 const APP_INFO = new TextEncoder().encode("app-secrets");
@@ -32,13 +33,8 @@ export async function masterKeyFingerprints(
 	const fingerprints: string[] = [];
 	for (const key of splitMasterKeys(masterKeyValue)) {
 		const keyBytes = decodeMasterKeyBytes(key);
-		const digest = new Uint8Array(
-			await crypto.subtle.digest("SHA-256", keyBytes),
-		);
 		fingerprints.push(
-			Array.from(digest, (byte) => byte.toString(16).padStart(2, "0"))
-				.join("")
-				.slice(0, MASTER_KEY_FINGERPRINT_HEX_CHARS),
+			(await sha256Hex(keyBytes)).slice(0, MASTER_KEY_FINGERPRINT_HEX_CHARS),
 		);
 	}
 	return fingerprints;

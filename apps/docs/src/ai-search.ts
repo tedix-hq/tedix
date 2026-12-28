@@ -1,5 +1,6 @@
 import { AI_SEARCH_EMBEDDING_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import type { DocsBuild, DocsSite } from "./types";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const METADATA_FIELDS = [
 	{ field_name: "siteId", data_type: "text" as const },
@@ -92,13 +93,7 @@ function binaryContentType(path: string): string | null {
 
 async function itemKey(buildId: string, path: string): Promise<string> {
 	const extension = /\.[^./]+$/.exec(path.toLowerCase())?.[0] ?? "";
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(path),
-	);
-	const hex = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	const hex = await sha256Hex(path);
 	return `${buildId}/${hex}${extension}`;
 }
 

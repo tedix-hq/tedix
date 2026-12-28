@@ -1,4 +1,7 @@
 /** A semantic ordering may only permute rows already admitted to discovery. */
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export interface DiscoveryRankingEntry {
 	namespace: string;
 	tool: string;
@@ -38,15 +41,9 @@ async function judgmentKey(
 	query: string,
 	candidates: DiscoveryRankingCandidate[],
 ): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(
-			JSON.stringify(candidates.map((c) => [c.id, c.kind, c.description])),
-		),
+	const hash = await sha256Hex(
+		JSON.stringify(candidates.map((c) => [c.id, c.kind, c.description])),
 	);
-	const hash = Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
 	return JSON.stringify([
 		organizationId,
 		query.toLowerCase().replace(/\s+/g, " ").trim(),
@@ -85,12 +82,6 @@ function hasClearWinner(scores: (number | undefined)[]): boolean {
 	return top >= second * CLEAR_WINNER_RATIO;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function comparable(value: string): string {
 	return value
 		.toLowerCase()
@@ -118,7 +109,7 @@ export async function rerankDiscoveryShortlist<T extends DiscoveryRankingEntry>(
 	const scores: (number | undefined)[] = [];
 	for (let index = 0; index < entries.length; index++) {
 		const entry = entries[index]!;
-		const meta = record(entry.meta);
+		const meta = asRecord(entry.meta);
 		const kind = meta?.kind === "skill" ? "skill" : "tool";
 		// Recorded org skills come from the tenant-scoped API library. D1 tool
 		// rows must carry an affirmative result from the scope decision.

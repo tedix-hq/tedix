@@ -1,4 +1,6 @@
 /** A small, deterministic predicate language for owner-authored tool rules. */
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+
 export type TenantPolicyPredicate = { version: 1; schema: TenantPolicyNode };
 
 type Scalar = string | boolean | number | null;
@@ -32,10 +34,6 @@ const MAX_SCHEMA_NODES = 256;
 const MAX_VALUE_NODES = 20_000;
 const MAX_BRANCHES = 32;
 
-function record(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function exactKeys(value: Record<string, unknown>, keys: string[]): boolean {
 	return Object.keys(value).every((key) => keys.includes(key));
 }
@@ -51,14 +49,14 @@ export function isTenantPolicyPredicate(
 	value: unknown,
 ): value is TenantPolicyPredicate {
 	if (
-		!record(value) ||
+		!isRecord(value) ||
 		!exactKeys(value, ["version", "schema"]) ||
 		value.version !== 1
 	)
 		return false;
 	let nodes = 0;
 	const visit = (node: unknown, depth: number): boolean => {
-		if (++nodes > MAX_SCHEMA_NODES || depth > MAX_DEPTH || !record(node))
+		if (++nodes > MAX_SCHEMA_NODES || depth > MAX_DEPTH || !isRecord(node))
 			return false;
 		if (Object.hasOwn(node, "anyOf")) {
 			return (
@@ -77,7 +75,7 @@ export function isTenantPolicyPredicate(
 					"required",
 					"additionalProperties",
 				]) ||
-				!record(node.properties) ||
+				!isRecord(node.properties) ||
 				typeof node.additionalProperties !== "boolean"
 			)
 				return false;
@@ -184,7 +182,7 @@ export function evaluateTenantPolicyPredicate(
 		if ("anyOf" in node)
 			return node.anyOf.some((child) => match(child, current, depth + 1));
 		if (node.type === "object") {
-			if (!record(current)) return false;
+			if (!isRecord(current)) return false;
 			if (node.required?.some((key) => !Object.hasOwn(current, key)))
 				return false;
 			const entries = Object.entries(current);

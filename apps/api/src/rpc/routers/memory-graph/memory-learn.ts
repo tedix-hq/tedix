@@ -44,6 +44,7 @@ import {
 	validateRelatedLearnFacts,
 } from "./memory-learn-quality";
 import { authed } from "./policy-operations";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export { MEMORY_LEARN_INLINE_JUDGMENT_MS } from "./memory-learn-quality";
 
@@ -92,16 +93,7 @@ export const learn = authed.learn
 
 		// Keep the stored content hash stable so existing facts still deduplicate
 		// when the new fact has the same owner, scope, and visibility.
-		const contentHash = await crypto.subtle
-			.digest(
-				"SHA-256",
-				new TextEncoder().encode(input.content.trim().toLowerCase()),
-			)
-			.then((buf) =>
-				[...new Uint8Array(buf)]
-					.map((b) => b.toString(16).padStart(2, "0"))
-					.join(""),
-			);
+		const contentHash = await sha256Hex(input.content.trim().toLowerCase());
 		const existingByHash = await findFactBySourceHash(
 			context.db,
 			{ organizationId: orgId },

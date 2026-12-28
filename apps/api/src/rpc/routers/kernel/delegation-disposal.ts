@@ -43,7 +43,6 @@ import {
 	errorMessage,
 	nonNullRecord,
 	numberFromPayload,
-	stringFromPayload,
 } from "./runtime-shared";
 import {
 	delegationFeedSentence,
@@ -52,6 +51,7 @@ import {
 	type DelegationRequiredProofKind,
 	type DelegationSteeringProofRefs,
 } from "./delegation-proof";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Deterministic id for a delegation's terminal disposition comment.
@@ -285,10 +285,10 @@ export async function disposeDelegationWorkItem(
 		);
 		const delegationAttempt =
 			attempt ?? settledSucceededAttempt ?? expiredAttempt;
-		autonomyClass = stringFromPayload(
+		autonomyClass = optionalString(
 			nonNullRecord(delegationAttempt?.metadata)?.autonomyClass,
 		);
-		homeRunId = stringFromPayload(
+		homeRunId = optionalString(
 			nonNullRecord(delegationAttempt?.metadata)?.homeRunId,
 		);
 		attemptLeaseExpired = Boolean(

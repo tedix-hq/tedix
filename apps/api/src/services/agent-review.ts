@@ -21,6 +21,7 @@ import {
 import { HTTPException } from "hono/http-exception";
 import { agentReviewProjectId } from "./agent-review-config";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const AGENT_REVIEW_MAX_BYTES = 32 * 1024;
 
@@ -180,11 +181,7 @@ async function persistAgentReport(
 		),
 	) as typeof input;
 	const project = await destination(db, env);
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(JSON.stringify(sanitized)),
-	);
-	const sourceIntentId = `agent-review:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+	const sourceIntentId = `agent-review:${await sha256Hex(JSON.stringify(sanitized))}`;
 	let item = await getWorkItemBySourceIntentId(db, {
 		orgId: project.orgId,
 		sourceIntentId,

@@ -37,6 +37,7 @@ import {
 	type ClientTurnMilestoneBatch,
 	validateClientTurnMilestoneBatch,
 } from "./client-turn-milestones";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** Adapter-owned authorization. None of these values come from browser inputs. */
 export interface EmbeddedAuthority {
@@ -163,10 +164,7 @@ export async function scopedTurnKey(
 			clientRequestId,
 		]),
 	);
-	const digest = await crypto.subtle.digest("SHA-256", bytes);
-	return Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
+	return await sha256Hex(bytes);
 }
 
 /**

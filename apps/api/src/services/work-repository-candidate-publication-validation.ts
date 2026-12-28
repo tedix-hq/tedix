@@ -18,6 +18,7 @@ import {
 	recordedRepositoryCandidate,
 	RepositoryCandidateError,
 } from "./work-repository-draft";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export type CandidatePublicationScope = {
 	work: WorkItem;
@@ -42,13 +43,7 @@ export function requireThat(value: unknown, message: string): asserts value {
 export async function repositoryCandidatePreparationDigest(
 	payload: Omit<RepositoryCandidatePreparation, "preparationDigest">,
 ) {
-	const bytes = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify(payload)),
-		),
-	);
-	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+	return await sha256Hex(JSON.stringify(payload));
 }
 
 function positionEqual(

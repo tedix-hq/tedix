@@ -16,7 +16,6 @@ import {
 	nowIso,
 	offsetIso,
 	predictAgentRunId,
-	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
@@ -33,6 +32,7 @@ import {
 	buildRetryMetadata,
 	requireRetryableDelegation,
 } from "./kernel-run-retry-state";
+import { optionalString } from "@tedix/worker-kit/text";
 
 /**
  * Retry a failed or stopped delegated Home run with the original work order
@@ -182,7 +182,7 @@ export async function retryKernelRunCore(
 					}),
 			delegateToTediId: delegatedTediId,
 			pickedByPerson,
-			chatModelRef: stringFromPayload(existingMetadata.modelRef),
+			chatModelRef: optionalString(existingMetadata.modelRef),
 			metadata: {
 				source: "kernelRuntime.retryRun",
 				...(runtimeMetadata.requiredProofKind

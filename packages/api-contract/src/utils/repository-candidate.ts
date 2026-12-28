@@ -1,3 +1,5 @@
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
 export const REPOSITORY_CANDIDATE_MAX_FILES = 8;
 export const REPOSITORY_CANDIDATE_MAX_FILE_BYTES = 64 * 1024;
 export const REPOSITORY_CANDIDATE_MAX_TOTAL_BYTES = 256 * 1024;
@@ -33,13 +35,7 @@ export function repositoryCandidateContentText(
 export async function repositoryCandidateContentDigest(
 	files: Record<string, string>,
 ): Promise<string> {
-	const hash = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(repositoryCandidateContentText(files)),
-		),
-	);
-	return [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+	return await sha256Hex(repositoryCandidateContentText(files));
 }
 
 export function repositoryCandidateContentError(

@@ -9,6 +9,8 @@
  */
 
 /** A resolver that has not finished in this long was cut off. */
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+
 export const HOME_DELEGATION_RESOLUTION_STALE_MS = 5 * 60 * 1000;
 
 export interface DelegationResolutionClaim {
@@ -27,12 +29,6 @@ export interface DelegationResolutionRecovery {
 	recordedDecision: "approve" | "reject" | null;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
 function text(value: unknown): string | null {
 	return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -41,7 +37,7 @@ function text(value: unknown): string | null {
 export function readResolvingDelegationClaim(
 	metadata: unknown,
 ): DelegationResolutionClaim | null {
-	const claim = record(record(metadata)?.homeDelegationResolutionClaim);
+	const claim = asRecord(asRecord(metadata)?.homeDelegationResolutionClaim);
 	if (claim?.phase !== "resolving") return null;
 	const claimId = text(claim.claimId);
 	const claimedAt = text(claim.claimedAt);
@@ -72,7 +68,9 @@ export function isStaleDelegationResolutionClaim(
 export function readDelegationResolutionRecovery(
 	metadata: unknown,
 ): DelegationResolutionRecovery | null {
-	const recovery = record(record(metadata)?.homeDelegationResolutionRecovery);
+	const recovery = asRecord(
+		asRecord(metadata)?.homeDelegationResolutionRecovery,
+	);
 	if (!recovery) return null;
 	const decision = recovery.recordedDecision;
 	return decision === "approve" || decision === "reject" || decision === null
