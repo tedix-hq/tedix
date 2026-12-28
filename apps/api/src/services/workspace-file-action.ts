@@ -21,6 +21,7 @@ import {
 	requireWorkspace,
 } from "../rpc/routers/workspace-guards";
 import { queryDb } from "../rpc/routers/workspace-request-context";
+import { bytesToBase64 } from "../rpc/routers/tedi-email-payload";
 import { outputsDuplicate } from "../rpc/routers/os-output-content-writes";
 import {
 	outputsArchive,
@@ -158,7 +159,7 @@ export async function workspaceFileAction(
 				workspaceId: sourceId,
 				contentType:
 					contentType as (typeof OS_WORKSPACE_ICON_CONTENT_TYPES)[number],
-				fileData: new Uint8Array(await object.arrayBuffer()).toBase64(),
+				fileData: bytesToBase64(new Uint8Array(await object.arrayBuffer())),
 			},
 			rpc,
 		);

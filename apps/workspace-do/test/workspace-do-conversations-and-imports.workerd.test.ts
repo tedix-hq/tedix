@@ -17,7 +17,10 @@ import {
 	getWorkspaceOutputIndexCurrent,
 	listWorkspaceActivity,
 } from "@tedix/db/queries/workspace-feed/read";
-import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	WORKSPACE_CHAT_FILE_LIMIT,
+	workspaceFileKey,
+} from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import { T3_CHAT_PROVIDER } from "@tedix/api-contract/schemas/chat-import";
 import { planChatRefresh } from "@tedix/api-contract/utils/chat-import-refresh";
@@ -262,7 +265,9 @@ test("rejects unavailable and malformed attachments before recording a turn", as
 	await seedOutputs(ws);
 	for (const attachments of [
 		[{ outputId: "not-in-this-workspace" }],
-		Array.from({ length: 6 }, () => ({ outputId: "out-doc" })),
+		Array.from({ length: WORKSPACE_CHAT_FILE_LIMIT + 1 }, () => ({
+			outputId: "out-doc",
+		})),
 		[{ outputId: 42 }],
 	]) {
 		const turnId = crypto.randomUUID();
