@@ -138,9 +138,7 @@ export async function installTenantMcpAppFromCatalog(
 		);
 	const organization = await getOrganizationById(db, orgId);
 	const tenantSuffix =
-		organization?.slug ??
-		targetAggregator.slug.replace(/-unified$/, "") ??
-		orgId.slice(0, 8);
+		organization?.slug ?? targetAggregator.slug.replace(/-unified$/, "");
 	const proxySlug = (slug ?? `${baseApp.slug}-${tenantSuffix}`).toLowerCase();
 	const namespace = prefix ?? sanitizeNamespace(proxySlug);
 	const existingProxy = await getCatalogProxyApp(db, {

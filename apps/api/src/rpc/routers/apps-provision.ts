@@ -126,7 +126,7 @@ export const provisionAppProcedure = authedAppsOs.provision
 			aggregateApps: inputAggregateApps,
 		});
 
-		const pattern = input.pattern ?? "customer";
+		const { pattern } = input;
 		const presets = PROVISION_PATTERN_DEFAULTS[pattern];
 		const mcpServerUrl = `https://${slug}.mcp.${platformDomain(env)}/mcp`;
 

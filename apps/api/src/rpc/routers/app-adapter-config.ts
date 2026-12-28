@@ -53,8 +53,8 @@ export const createAppAdapter = manageAppAdaptersOs.create
 			config: (config ?? null) as AdapterConfig | null,
 			fieldMappings: fieldMappings ?? null,
 			verticals: verticals ?? null,
-			enabled: enabled ?? true,
-			priority: priority ?? 0,
+			enabled,
+			priority,
 		});
 
 		console.log(`[Create] Created adapter: ${adapter.name} (${adapter.id})`);

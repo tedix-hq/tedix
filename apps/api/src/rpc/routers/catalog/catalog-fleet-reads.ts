@@ -55,7 +55,7 @@ export const getSyncLogsCatalog = fleetCatalogOs.getSyncLogs
 	.use(AUTHZ.appsRead)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const limit = input.limit ?? 20;
+		const { limit } = input;
 		const [logs, syncStatus] = await Promise.all([
 			getRecentAppCatalogSyncLogs(db, limit),
 			getCatalogSyncStatus(db),

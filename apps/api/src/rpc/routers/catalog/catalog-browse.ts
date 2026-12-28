@@ -57,8 +57,7 @@ export const listCatalog = browseCatalogOs.list
 		}
 		if (hit) return hit;
 		const { db } = context;
-		const limit = input.limit ?? 50;
-		const offset = input.offset ?? 0;
+		const { limit, offset } = input;
 		const normalizedSearch = input.search?.trim() ?? "";
 		let semanticMatches: Array<{ id: string; score: number }> | undefined;
 		let semanticSearchMs: number | undefined;

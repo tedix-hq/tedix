@@ -42,9 +42,7 @@ export const createTenantOpenApiMcpAppProcedure =
 				);
 			const organization = await getOrganizationById(db, orgId);
 			const tenantSuffix =
-				organization?.slug ??
-				targetAggregator.slug.replace(/-unified$/, "") ??
-				orgId.slice(0, 8);
+				organization?.slug ?? targetAggregator.slug.replace(/-unified$/, "");
 			const proxySlug = (
 				input.proxySlug ?? `${appSlug}-${tenantSuffix}`
 			).toLowerCase();
