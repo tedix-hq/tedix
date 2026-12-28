@@ -71,31 +71,40 @@ function normalizeColumn(
 	};
 }
 
+const MAX_INFERRED_COLUMNS = 6;
+
 function inferColumns(
 	rows: Record<string, unknown>[],
 ): NormalizedDataTableColumn[] {
-	const keys = Array.from(
-		new Set(
-			rows
-				.flatMap((row) => Object.keys(row))
-				.filter((key) =>
-					rows.some((row) => {
-						const value = row[key];
-						return (
-							value == null ||
-							typeof value === "string" ||
-							typeof value === "number" ||
-							typeof value === "boolean"
-						);
-					}),
-				),
-		),
+	// Check each distinct field once. A check stops at the first row where the
+	// field is missing, null or scalar, so total reads stay within the row fields.
+	const seen = new Set<string>();
+	const keys: string[] = [];
+	for (const row of rows) {
+		for (const key of Object.keys(row)) {
+			if (seen.has(key)) continue;
+			seen.add(key);
+			if (rows.some((candidate) => isInferableValue(candidate[key]))) {
+				keys.push(key);
+				if (keys.length === MAX_INFERRED_COLUMNS)
+					return keys.map(inferredColumn);
+			}
+		}
+	}
+	return keys.map(inferredColumn);
+}
+
+function isInferableValue(value: unknown): boolean {
+	return (
+		value == null ||
+		typeof value === "string" ||
+		typeof value === "number" ||
+		typeof value === "boolean"
 	);
-	return keys.slice(0, 6).map((key) => ({
-		field: key,
-		header: humanizeTableLabel(key),
-		sortable: true,
-	}));
+}
+
+function inferredColumn(key: string): NormalizedDataTableColumn {
+	return { field: key, header: humanizeTableLabel(key), sortable: true };
 }
 
 function labelFromObject(value: unknown): string | undefined {
