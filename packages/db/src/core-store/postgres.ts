@@ -21,6 +21,10 @@ import { currentQuerySignal } from "./query-signal";
 
 export interface CoreStoreStats {
 	queries: number;
+	/** Round trips sent: a batch counts once. */
+	calls: number;
+	/** Summed time of those round trips; overlapping ones each count in full. */
+	statementMs: number;
 	firstQueryQueuedMs?: number;
 	firstStatementDispatchedMs?: number;
 	firstQuerySettledMs?: number;
@@ -46,7 +50,7 @@ export function createPostgresStore(
 	// waited for a Describe of each statement first. The pool connects on first
 	// use and discards a client whose connection died: pg.Client marks it
 	// non-queryable forever, while the pool checks out a fresh client next.
-	const stats: CoreStoreStats = { queries: 0 };
+	const stats: CoreStoreStats = { queries: 0, calls: 0, statementMs: 0 };
 	class CountingPgClient extends pg.Client {
 		constructor(config?: pg.ClientConfig) {
 			super(config);
@@ -63,6 +67,7 @@ export function createPostgresStore(
 			const config = args[0];
 			stats.queries +=
 				config instanceof AtomicBatch ? config.statements.length : 1;
+			stats.calls += 1;
 			const sentAt = Date.now();
 			const queuedAt =
 				typeof config === "object" && config
@@ -79,9 +84,14 @@ export function createPostgresStore(
 				void this.end().catch(() => undefined);
 			};
 			signal?.addEventListener("abort", abort, { once: true });
+			let counted = false;
 			const settled = () => {
 				signal?.removeEventListener("abort", abort);
 				const ms = Date.now() - sentAt;
+				if (!counted) {
+					counted = true;
+					stats.statementMs += ms;
+				}
 				if (ms <= (stats.slowestStatementMs ?? -1)) return;
 				stats.slowestStatementMs = ms;
 				stats.slowestStatement =

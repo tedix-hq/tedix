@@ -1,3 +1,4 @@
+import { stepMarks } from "../../../lib/step-marks";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { actingMemberSubject } from "../../../services/acting-member";
 import { admitPersonalRequest } from "../../../services/personal-request-authority";
@@ -73,12 +74,8 @@ export async function dispatchEnqueueMessage(
 	input: EnqueueMessageInput,
 	{ tedi, provConfig }: Awaited<ReturnType<typeof validateEnqueueMessage>>,
 ): Promise<EnqueueMessageOutput> {
-	// Time since this hand-over started, per step.
-	const stepsStartedAtMs = Date.now();
-	const steps: Record<string, number> = {};
-	const markStep = (step: string) => {
-		steps[step] = Date.now() - stepsStartedAtMs;
-	};
+	// Time and database calls per step.
+	const { steps, mark: markStep } = stepMarks();
 	const createdAt = nowIso();
 	const messageId = crypto.randomUUID();
 	const metadata = { ...nonNullRecord(input.metadata) };
@@ -228,7 +225,7 @@ export async function dispatchEnqueueMessage(
 		}
 	}
 
-	markStep("preflightMs");
+	markStep("preflight");
 	// Pre-write the idempotency row so even if the bridge timeline
 	// races the first event ingest, the mapping is visible. Bridge
 	// also writes (UPSERT semantics via primary key conflict path).
@@ -275,7 +272,7 @@ export async function dispatchEnqueueMessage(
 		// Runtime identity resolves to the canonical tedi row id before inject.
 		// The DO routing name (isolateAgentId/slug) is not its ledger identity.
 		// A cold accept timeout must still return the id the child will publish.
-		markStep("idempotencyMs");
+		markStep("idempotency");
 		predictedRunId = predictAgentRunId({
 			clientRequestId: input.idempotencyKey,
 			tediId: tedi.id,
@@ -304,7 +301,7 @@ export async function dispatchEnqueueMessage(
 				createdAt,
 			})
 		: false;
-	markStep("admittedMs");
+	markStep("admitted");
 	// Always use async-supervised inject so callers get a quick accept
 	// instead of being capped by the synchronous inject request lifetime.
 	try {
@@ -371,7 +368,7 @@ export async function dispatchEnqueueMessage(
 			};
 		}
 		if (result.runId) {
-			markStep("injectedMs");
+			markStep("injected");
 			const sessionKey = result.conversationId ?? conversationId;
 			const ledgerPrefix = tedi.slug || tedi.id;
 			const ledgerConversationId = sessionKey.startsWith(`${ledgerPrefix}:`)
@@ -411,7 +408,7 @@ export async function dispatchEnqueueMessage(
 				runtimeMetadata,
 				createdAt,
 			});
-			markStep("receivedMs");
+			markStep("received");
 			await insertRuntimeEvent(context, {
 				id: `${result.runId}:1`,
 				organizationId: tedi.organizationId,
@@ -430,7 +427,7 @@ export async function dispatchEnqueueMessage(
 				runtimeMetadata,
 				createdAt,
 			});
-			markStep("recordedMs");
+			markStep("recorded");
 			console.info({ event: "tedi.enqueue_message.steps", ...steps });
 		}
 		return {

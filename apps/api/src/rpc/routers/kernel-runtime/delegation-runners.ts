@@ -1,3 +1,4 @@
+import { stepMarks } from "../../../lib/step-marks";
 import { findHomeTurnForKernelRun } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ensureWorkspaceTediRole } from "../../../services/os-workspace-tedi-role";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
@@ -214,12 +215,8 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 	chatModelRef,
 	conversationNotice,
 }) => {
-	// Time since the delegation started, per step.
-	const stepsStartedAtMs = Date.now();
-	const steps: Record<string, number> = {};
-	const markStep = (step: string) => {
-		steps[step] = Date.now() - stepsStartedAtMs;
-	};
+	// Time and database calls per step.
+	const { steps, mark: markStep } = stepMarks();
 	let metadata = delegationMetadataForPick(
 		suppliedMetadata,
 		pickedByPerson,
@@ -242,7 +239,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 				note: "Workspace delegation",
 			});
 	}
-	markStep("workspaceRoleMs");
+	markStep("workspaceRole");
 	const order = nonNullRecord(metadata.delegationWorkOrder);
 	const originalTargets = await resolveDelegationWorkContext(
 		typeof order?.sourceContent === "string" ? order.sourceContent : content,
@@ -285,7 +282,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 			);
 		},
 	);
-	markStep("workContextMs");
+	markStep("workContext");
 	if (originalTargets.length) {
 		metadata = { ...metadata, originalTargetWorkItems: originalTargets };
 	}
@@ -297,7 +294,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 		content,
 		attachments,
 	});
-	markStep("attachmentsMs");
+	markStep("attachments");
 	const client = createRouterClient(cognitiveRuntimeContractRouter, {
 		context,
 	});
@@ -346,7 +343,7 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 					: 0) + 1,
 		},
 	});
-	markStep("enqueuedMs");
+	markStep("enqueued");
 	console.info({ event: "kernel.delegate_runner.steps", ...steps });
 	return {
 		childRunId: result.runId ?? childRunId,

@@ -22,14 +22,14 @@ export async function persistAndDispatchMessageRun(
 	// Read the budgets before admission, as on the original enqueue path.
 	const { promptTokenBudget, rankingBudgetMs } = preparation.message.metadata;
 	await admitMessageRun(context, scope);
-	preparation.markStep("admittedMs");
+	preparation.markStep("admitted");
 	const { existingReply, runRowMetadata } = await persistMessageRunStart(
 		context,
 		input,
 		preparation,
 		{ promptTokenBudget, rankingBudgetMs },
 	);
-	preparation.markStep("runStartedMs");
+	preparation.markStep("runStarted");
 	if (existingReply) return existingReply;
 
 	const workstationDispatch = dispatchMessageWorkstation(
@@ -39,7 +39,7 @@ export async function persistAndDispatchMessageRun(
 		runRowMetadata,
 	);
 	if (workstationDispatch) await workstationDispatch;
-	preparation.markStep("workstationMs");
+	preparation.markStep("workstation");
 	if (governance.kernelEligible) {
 		return dispatchMessageKernelTurn(
 			context,
@@ -53,6 +53,6 @@ export async function persistAndDispatchMessageRun(
 		input,
 		preparation,
 	);
-	preparation.markStep("handedOverMs");
+	preparation.markStep("handedOver");
 	return settleMessageRunReply(context, input, preparation, delegatedRun);
 }

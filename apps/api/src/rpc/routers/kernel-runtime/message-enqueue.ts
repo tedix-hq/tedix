@@ -5,6 +5,7 @@ import {
 	endUnstartedKernelClaim,
 	KernelExecutionPolicyConflictError,
 } from "../../../kernel/runtime-submission-bridge";
+import { stepMarks } from "../../../lib/step-marks";
 import { authed } from "./policy-normalization";
 import { checkMessageInput, prepareMessageInput } from "./message-input-checks";
 import { resolveMessageTargetRouting } from "./message-target-routing";
@@ -19,18 +20,15 @@ export const enqueueMessageRoute = authed.enqueueMessage
 	.use(AUTHZ.homeUse)
 	.handler(async ({ context, input }) => {
 		const enqueueStartedAtMs = Date.now();
-		// Time since the request started, per step, so a slow send shows
-		// which step held it.
-		const steps: Record<string, number> = {};
-		const markStep = (step: string) => {
-			steps[step] = Date.now() - enqueueStartedAtMs;
-		};
+		// Time and database calls per step, so a slow send shows which step
+		// held it.
+		const { steps, mark: markStep } = stepMarks();
 
 		const scope = await checkMessageInput(context, input);
-		markStep("inputCheckedMs");
+		markStep("inputChecked");
 		const { organizationId, conversationId, runId } = scope;
 		const routing = await resolveMessageTargetRouting(context, input, scope);
-		markStep("routedMs");
+		markStep("routed");
 		const ingressReads = readMessageGovernance(context, scope, routing);
 		let claimedSubmission;
 		try {
@@ -49,10 +47,10 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				"This idempotency key is already bound to a different Home execution policy or identity",
 			);
 		}
-		markStep("claimedMs");
+		markStep("claimed");
 		try {
 			const message = await prepareMessageInput(context, input, scope);
-			markStep("inputPreparedMs");
+			markStep("inputPrepared");
 			const governance = await applyMessageGovernance(
 				context,
 				input,
@@ -61,7 +59,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				message,
 				ingressReads,
 			);
-			markStep("governedMs");
+			markStep("governed");
 			const delegation = await prepareMessageDelegation(
 				context,
 				input,
@@ -70,7 +68,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				message,
 				governance,
 			);
-			markStep("delegationPreparedMs");
+			markStep("delegationPrepared");
 			return await persistAndDispatchMessageRun(context, input, {
 				scope,
 				routing,
@@ -85,7 +83,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 			await endUnstartedKernelClaim(context.db, { runId, organizationId });
 			throw error;
 		} finally {
-			markStep("totalMs");
+			markStep("total");
 			console.info({ event: "kernel.enqueue_message.steps", ...steps });
 		}
 	});

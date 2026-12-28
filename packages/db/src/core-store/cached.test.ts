@@ -29,7 +29,7 @@ it("routes display reads to the cached binding without changing the primary scop
 		.mockResolvedValueOnce({
 			db: cached,
 			close: closeCached,
-			stats: { queries: 2 },
+			stats: { queries: 2, calls: 2, statementMs: 0 },
 		});
 	await withCoreStore(env, async () => {
 		const value = await withCachedCoreRead(

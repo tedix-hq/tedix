@@ -15,6 +15,7 @@ import {
 	type CoreStoreEnv,
 } from "./client";
 import { configureAuditDelivery } from "../queries/audit-delivery-context";
+import type { CoreStoreStats } from "./postgres";
 import { collectWorkItemChanges } from "./work-change";
 
 export interface CoreStoreScope {
@@ -22,6 +23,12 @@ export interface CoreStoreScope {
 	close(): Promise<void>;
 	/** Background work (waitUntil) that may still query this client. */
 	background?: Promise<unknown>[];
+	stats?: CoreStoreStats;
+}
+
+/** Database calls of the current scope so far, or undefined outside one. */
+export function coreStoreStats(): CoreStoreStats | undefined {
+	return storage.getStore()?.stats;
 }
 
 /**
@@ -103,7 +110,10 @@ export async function withCoreStore<T>(
 	// Writes announce their Work Items once they have settled: after `fn`, and
 	// again after background work that wrote later.
 	const notes = collectWorkItemChanges(() =>
-		storage.run({ db: store.db, close: store.close, background }, fn),
+		storage.run(
+			{ db: store.db, close: store.close, background, stats: store.stats },
+			fn,
+		),
 	);
 	try {
 		return await notes.result;
