@@ -17,12 +17,14 @@ export function StarRating({
 	return (
 		<div className={`flex items-center ${gap}`}>
 			<div
+				role="img"
 				className="flex text-amber-400"
 				aria-label={`${value} out of 5 stars`}
 			>
 				{Array.from({ length: 5 }, (_, i) => (
 					<span
 						key={i}
+						aria-hidden="true"
 						className={
 							i < fullStars
 								? ""
