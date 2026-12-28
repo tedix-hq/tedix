@@ -167,3 +167,21 @@ export async function listTediDisplayNamesByIds(
 		ids,
 	});
 }
+
+/** The owner of each tedi that has one, retired tedis included. */
+export async function getTediOwnersByIds(
+	db: DbQueryClient,
+	organizationId: string,
+	ids: readonly string[],
+): Promise<Map<string, string>> {
+	if (!ids.length) return new Map();
+	const rows = await db
+		.select({ id: tedis.id, ownerUserId: tedis.ownerUserId })
+		.from(tedis)
+		.where(
+			and(eq(tedis.organizationId, organizationId), anyIds(tedis.id, ids)),
+		);
+	return new Map(
+		rows.flatMap((row) => (row.ownerUserId ? [[row.id, row.ownerUserId]] : [])),
+	);
+}

@@ -1,10 +1,16 @@
-import { isMemberSubject, memberSubjectExtra } from "./member-subject";
+import {
+	isAnyMemberSubject,
+	isMemberSubject,
+	memberSubject,
+	memberSubjectExtra,
+} from "./member-subject";
 import { readIdentityRoutingValue } from "../identity-routing-cache";
 import { organizationMembers } from "../schema-pg/tables/access";
+import { principalIdentities } from "../schema-pg/tables/organizations";
 import { tedis } from "../schema-pg/tables/tedis";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { pgTextArray } from "../core-store/pg-sql";
+import { anyIds, pgTextArray } from "../core-store/pg-sql";
 import { and, eq, or, sql, isNull } from "drizzle-orm";
 import type { OrganizationMember } from "../schema/organization-members";
 
@@ -184,6 +190,58 @@ export async function getMemberByCanonicalUserId(
 				extras: memberSubjectExtra,
 			});
 		},
+	);
+}
+
+/**
+ * The member each id names, in one read. An id is a sign-in subject or a Tedix
+ * user id; when it fits two members, the one who signs in with it wins.
+ */
+export async function getMembersByAnyUserId(
+	db: DbQueryClient,
+	organizationId: string,
+	ids: readonly string[],
+) {
+	if (!ids.length) return new Map<string, never>();
+	const rows = await db
+		.select({
+			id: organizationMembers.id,
+			status: organizationMembers.status,
+			userId: organizationMembers.userId,
+			descopeUserId: memberSubject(organizationMembers.userId).as(
+				"member_subject",
+			),
+			// Any active identity can match, not only the first one named above.
+			signInSubject: principalIdentities.subject,
+		})
+		.from(organizationMembers)
+		.leftJoin(
+			principalIdentities,
+			and(
+				eq(principalIdentities.principalType, "user"),
+				eq(principalIdentities.principalId, organizationMembers.userId),
+				eq(principalIdentities.provider, "descope"),
+				eq(principalIdentities.status, "active"),
+			),
+		)
+		.where(
+			and(
+				eq(organizationMembers.organizationId, organizationId),
+				or(
+					anyIds(organizationMembers.userId, ids),
+					isAnyMemberSubject(organizationMembers.userId, ids),
+				),
+			),
+		);
+	const bySubject = new Map(
+		rows.map((row) => [row.signInSubject ?? row.userId, row]),
+	);
+	const byUserId = new Map(rows.map((row) => [row.userId, row]));
+	return new Map(
+		ids.flatMap((id) => {
+			const member = bySubject.get(id) ?? byUserId.get(id);
+			return member ? [[id, member] as const] : [];
+		}),
 	);
 }
 

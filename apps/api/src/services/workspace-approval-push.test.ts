@@ -212,6 +212,36 @@ describe("workspace approval push", () => {
 		expect(people()).toEqual(["ada"]);
 	});
 
+	it("tells people named by a later sign-in or by user id, in feed order", async () => {
+		const { db, record, sweep } = await setup();
+		await db.run(sql.raw(signInIdentities({ ben: "later-ben" })));
+		// This user id is also Ben's second sign-in; the sign-in wins.
+		await db.insert(organizationMembers).values({
+			id: "a-member",
+			organizationId: "org-a",
+			userId: "later-ben",
+			email: "other@example.test",
+			role: "member",
+			status: "active",
+		});
+		await db.run(sql.raw(signInIdentities({ "later-ben": "other" })));
+		await db.update(osWorkspaces).set({ ownerUserId: "ada" });
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: "tedi-ben",
+			organizationId: "org-a",
+			name: "Helper",
+			slug: "helper",
+			ownerUserId: "later-ben",
+		});
+		await record("approval.requested", { tedi: "tedi-ben" });
+		await sweep();
+		expect(sent.map((entry) => entry.endpoint.split("/").at(-1))).toEqual([
+			"ben",
+			"ada",
+		]);
+	});
+
 	it("sends the approval link once to eligible participants and skips viewers", async () => {
 		const { record, sweep, people } = await setup();
 		await record("turn.started", { by: "ben" });

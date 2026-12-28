@@ -21,14 +21,11 @@ import {
 	workspaceMuteState,
 } from "@tedix/api-contract/schemas/web-push";
 import { WorkspaceChangeSummarySchema } from "@tedix/api-contract/schemas/workspace-feed";
-import {
-	getMemberByCanonicalUserId,
-	getMemberByUserId,
-} from "@tedix/db/queries/member-reads";
+import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { getTediOwnersByIds } from "@tedix/db/queries/tedi-roster";
 import {
 	hasVisiblePushConversation,
 	listPushConfigs,
@@ -168,13 +165,11 @@ async function notifyWaitingApprovals(
 		if (row.actorKind === "user") candidates.add(row.actorId);
 		else if (row.actorKind === "tedi") tediIds.add(row.actorId);
 	}
+	const tediOwners = await getTediOwnersByIds(db, organizationId, [...tediIds]);
+	// In feed order, not the order the read returns.
 	for (const tediId of tediIds) {
-		const tedi = await getTediByIdForOrganization(
-			context.db,
-			tediId,
-			organizationId,
-		);
-		if (tedi?.ownerUserId) candidates.add(tedi.ownerUserId);
+		const ownerUserId = tediOwners.get(tediId);
+		if (ownerUserId) candidates.add(ownerUserId);
 	}
 	if (workspace.ownerUserId) candidates.add(workspace.ownerUserId);
 	const shares = await loadOsWorkspacePermissionRows(db, {
@@ -186,6 +181,9 @@ async function notifyWaitingApprovals(
 		if (edge.sharerUserId) candidates.add(edge.sharerUserId);
 	}
 
+	const members = await getMembersByAnyUserId(db, organizationId, [
+		...candidates,
+	]);
 	const claimKey = `approval:${workspace.id}`;
 	const seen = new Set<string>();
 	let eligibleRecipients = 0;
@@ -193,9 +191,7 @@ async function notifyWaitingApprovals(
 	let retryAt: number | undefined;
 	for (const id of candidates) {
 		if (eligibleRecipients >= RECIPIENT_LIMIT) break;
-		const member =
-			(await getMemberByUserId(context.db, organizationId, id)) ??
-			(await getMemberByCanonicalUserId(context.db, organizationId, id));
+		const member = members.get(id);
 		if (
 			!member ||
 			member.status !== "active" ||
