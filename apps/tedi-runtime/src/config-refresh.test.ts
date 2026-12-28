@@ -239,7 +239,21 @@ for (const start of ["cold", "warm"] as const) {
 		loadTelegramChannel: async () => null,
 		loadTediGovernance: async () => ({ toolPolicy: {}, budgets: {} }),
 	});
-	await agent.ensureIdentity(identity);
+	// Start-up takes the database facts and leaves the files to a later caller.
+	const reposBeforeStart = repoReads;
+	await agent.ensureIdentity(identity, true);
+	assert.equal(
+		repoReads + configReads,
+		reposBeforeStart,
+		"start-up loads nothing",
+	);
+	assert.deepEqual(agent.state.toolPolicy, {}, "start-up loads governance");
+	assert.ok(!agent.state.identityLoaded);
+	// Callers that arrive together share one load.
+	await Promise.all([
+		agent.ensureIdentity(identity),
+		agent.ensureIdentity(identity),
+	]);
 	assert.equal(configReads, 1);
 	assert.ok(workspaceFiles.has("SOUL.md"), "the first load writes the files");
 	const repoReadsBefore = repoReads;

@@ -38,6 +38,56 @@ import { assertStoredOwner } from "./stored-owner";
 
 const GOVERNANCE_CACHE_TTL_MS = 30_000;
 
+/** The running file load of each object, outside start-up. */
+const fileLoads = new WeakMap<
+	DurableObjectState,
+	ReturnType<typeof loadIdentityFiles>
+>();
+
+/** Remote file reads, plus writing the files a new tedi does not have yet. */
+async function loadIdentityFiles(
+	env: RuntimeParentTurnsHost["env"],
+	input: { tediId: string; orgId: string; slug: string },
+) {
+	const identity = await readIdentityFilesWithDiagnostics({
+		tediId: input.tediId,
+		artifacts: env.ARTIFACTS,
+		artifactsAccountId: env.CF_ACCOUNT_ID,
+		artifactsNamespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
+	});
+
+	const provisioned = input.orgId
+		? await provisionMissingIdentityFiles(env, {
+				tediId: input.tediId,
+				organizationId: input.orgId,
+				slug: input.slug,
+				diagnostics: identity.diagnostics,
+			})
+		: [];
+	const files = [...identity.files, ...provisioned];
+	// The files are committed now. Leaving them marked missing makes the next
+	// load read the repo again.
+	const written = new Set(provisioned.map((file) => file.key));
+	const identityDiagnostics = {
+		...identity.diagnostics,
+		missingFiles: identity.diagnostics.missingFiles.filter(
+			(path) => !written.has(path),
+		),
+	};
+	return { files, identityDiagnostics };
+}
+
+function governanceState(governance: ParentTurnGovernance) {
+	return {
+		organizationBrowserEgress: governance.organizationBrowserEgress,
+		organizationWebSearch: governance.organizationWebSearch,
+		poppyAgentEnabled: governance.poppyAgentEnabled,
+		toolPolicy: governance.toolPolicy,
+		budgets: governance.budgets,
+		governanceLoadedAt: Date.now(),
+	};
+}
+
 export const parentTurnIdentity = {
 	/**
 	 * Read this tedi's per-tedi Telegram channel config from the body-neutral
@@ -116,10 +166,15 @@ export const parentTurnIdentity = {
 	 * `X-Tedi-Id` / `X-Tedi-Org-Id` / `X-Tedi-Slug` on every forwarded request,
 	 * so we can hydrate without a D1 round-trip. WebSocket upgrades carry the
 	 * same headers via `ConnectionContext.request`.
+	 *
+	 * `atStartup` is for `onStart` only: Cloudflare resets the object when
+	 * start-up passes 30 s, which a first file load can do. Start-up therefore
+	 * never loads files an object has not had, and never waits for a load.
 	 */
 	async ensureIdentity(
 		this: RuntimeParentTurnsHost,
 		hints?: ParentTurnIdentityHints,
+		atStartup?: boolean,
 	): Promise<void> {
 		if (hints) assertStoredOwner(this.state, hints);
 		const configGeneration = this.runtimeConfigCache.generation;
@@ -158,15 +213,10 @@ export const parentTurnIdentity = {
 			) {
 				const governance = await this.loadTediGovernance(cachedTediId);
 				if (configGeneration !== this.runtimeConfigCache.generation)
-					return this.ensureIdentity(hints);
+					return this.ensureIdentity(hints, atStartup);
 				this.setState({
 					...this.state,
-					organizationBrowserEgress: governance.organizationBrowserEgress,
-					organizationWebSearch: governance.organizationWebSearch,
-					poppyAgentEnabled: governance.poppyAgentEnabled,
-					toolPolicy: governance.toolPolicy,
-					budgets: governance.budgets,
-					governanceLoadedAt: Date.now(),
+					...governanceState(governance),
 				});
 			}
 			// Warm path: identity already cached — reconcile policy-pack crons once.
@@ -201,38 +251,46 @@ export const parentTurnIdentity = {
 				`Unable to resolve isolate tedi identity for ${resolvedSlug}`,
 			);
 		}
-		const identity = await readIdentityFilesWithDiagnostics({
-			tediId,
-			artifacts: this.env.ARTIFACTS,
-			artifactsAccountId: this.env.CF_ACCOUNT_ID,
-			artifactsNamespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
-		});
-
-		const provisioned = orgId
-			? await provisionMissingIdentityFiles(this.env, {
-					tediId,
-					organizationId: orgId,
-					slug: resolvedSlug,
-					diagnostics: identity.diagnostics,
-				})
-			: [];
-		const files = [...identity.files, ...provisioned];
-		// The files are committed now. Leaving them marked missing makes the next
-		// load, often the start-up gate moments later, read the repo again.
-		const written = new Set(provisioned.map((file) => file.key));
-		const identityDiagnostics = {
-			...identity.diagnostics,
-			missingFiles: identity.diagnostics.missingFiles.filter(
-				(path) => !written.has(path),
-			),
-		};
+		if (
+			atStartup &&
+			this.state.identityDiagnostics?.missingFiles.length !== 0
+		) {
+			// Database facts only. The first caller outside start-up loads files.
+			const telegramChannel = await this.loadTelegramChannel(tediId);
+			const governance = await this.loadTediGovernance(tediId);
+			if (configGeneration !== this.runtimeConfigCache.generation)
+				return this.ensureIdentity(hints, atStartup);
+			this.setState({
+				...this.state,
+				...governanceState(governance),
+				slug: resolvedSlug,
+				tediId,
+				orgId,
+				telegramChannel,
+			});
+			this.maybeReconcileCrons();
+			return;
+		}
+		// Callers that arrive together share one load: two first loads would both
+		// write the files, and the loser would keep an empty prompt.
+		const input = { tediId, orgId, slug: resolvedSlug };
+		let load = atStartup ? undefined : fileLoads.get(this.ctx);
+		if (!load) {
+			load = loadIdentityFiles(this.env, input);
+			if (!atStartup) {
+				fileLoads.set(this.ctx, load);
+				const forget = () => fileLoads.delete(this.ctx);
+				void load.then(forget, forget);
+			}
+		}
+		const { files, identityDiagnostics } = await load;
 		if (tediId !== cachedTediId || orgId !== cachedOrgId) {
 			this.platformClient = null;
 		}
 		const telegramChannel = await this.loadTelegramChannel(tediId);
 		const governance = await this.loadTediGovernance(tediId);
 		if (configGeneration !== this.runtimeConfigCache.generation)
-			return this.ensureIdentity(hints);
+			return this.ensureIdentity(hints, atStartup);
 		if (tediId !== this.state.tediId || orgId !== this.state.orgId) {
 			this.mcpRuntime = null;
 			this.mcpRuntimeInit = null;
@@ -250,12 +308,7 @@ export const parentTurnIdentity = {
 			identityDiagnostics,
 			authSubject: hints?.authSubject ?? this.state.authSubject,
 			telegramChannel,
-			organizationBrowserEgress: governance.organizationBrowserEgress,
-			organizationWebSearch: governance.organizationWebSearch,
-			poppyAgentEnabled: governance.poppyAgentEnabled,
-			toolPolicy: governance.toolPolicy,
-			budgets: governance.budgets,
-			governanceLoadedAt: Date.now(),
+			...governanceState(governance),
 		});
 		// Cold path: identity just resolved — reconcile policy-pack crons (once,
 		// off the hot path).

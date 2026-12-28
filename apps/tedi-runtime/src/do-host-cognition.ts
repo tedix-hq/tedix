@@ -104,10 +104,12 @@ export abstract class AgentTediDOCognitionMethods extends AgentTediDOMemoryMetho
 
 	protected async ensureIdentity(
 		hints?: Parameters<typeof runtimeParentTurns.ensureIdentity>[0],
+		atStartup?: boolean,
 	) {
 		return runtimeParentTurns.ensureIdentity.call(
 			this.parentTurnsHost(),
 			hints,
+			atStartup,
 		);
 	}
 

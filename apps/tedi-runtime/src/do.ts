@@ -272,7 +272,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		// it waits until Cloudflare resets the object after 30 s. Open a new client.
 		await withCoreStore(
 			this.env,
-			() => this.ensureIdentity(),
+			() => this.ensureIdentity(undefined, true),
 			(promise) => this.ctx.waitUntil(promise),
 			undefined,
 			"tedi_start",
