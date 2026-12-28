@@ -106,9 +106,16 @@ async function githubJson<T>(
 	return (await response.json()) as T;
 }
 
+type TokenScope = {
+	installationId: number;
+	repository: string;
+	repositoryId: number;
+	contents: "read" | "write";
+};
+
 async function mintInstallationToken(
 	env: GitHubAppEnv,
-	scope: { installationId: number; repository: string; repositoryId: number },
+	scope: TokenScope,
 	fetchImpl: typeof fetch,
 	nowSeconds: number,
 ): Promise<GitHubInstallationToken> {
@@ -123,7 +130,7 @@ async function mintInstallationToken(
 			`${GITHUB_API}/app/installations/${scope.installationId}/access_tokens`,
 			{
 				body: JSON.stringify({
-					permissions: { contents: "write" },
+					permissions: { contents: scope.contents },
 					repository_ids: [scope.repositoryId],
 				}),
 				headers: new Headers({
@@ -166,7 +173,7 @@ async function mintInstallationToken(
 
 export async function installationTokenForRepository(
 	env: GitHubAppEnv,
-	scope: { installationId: number; repository: string; repositoryId: number },
+	scope: TokenScope,
 	options: { fetchImpl?: typeof fetch; nowSeconds?: number } = {},
 ): Promise<{ source: "cache" | "minted"; value: GitHubInstallationToken }> {
 	if (env.GITHUB_APP_ENABLED !== "true") throw new Error("github_app_disabled");
@@ -179,7 +186,7 @@ export async function installationTokenForRepository(
 	)
 		throw new Error("github_app_scope_invalid");
 	const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
-	const key = `${scope.installationId}:${scope.repositoryId}:${scope.repository.toLowerCase()}`;
+	const key = `${scope.contents}:${scope.installationId}:${scope.repositoryId}:${scope.repository.toLowerCase()}`;
 	const cached = tokenCache.get(key);
 	if (cached && cached.expiresAt - TOKEN_REFRESH_SKEW_SECONDS > nowSeconds) {
 		return { source: "cache", value: cached };

@@ -9,6 +9,7 @@ import {
 
 const NOW = 1_800_000_000;
 const SCOPE = {
+	contents: "write" as const,
 	installationId: 987,
 	repository: "tedix/tedix",
 	repositoryId: 123,
@@ -105,6 +106,17 @@ describe("GitHub App installation tokens", () => {
 		expect(await mint.json()).toEqual({
 			permissions: { contents: "write" },
 			repository_ids: [123],
+		});
+		const read = await installationTokenForRepository(
+			env,
+			{ ...SCOPE, contents: "read" },
+			{ fetchImpl, nowSeconds: NOW + 2 },
+		);
+		expect(read.source).toBe("minted");
+		const readMint = (fetchImpl as ReturnType<typeof vi.fn>).mock
+			.calls[1]?.[0] as Request;
+		expect(await readMint.json()).toMatchObject({
+			permissions: { contents: "read" },
 		});
 	});
 

@@ -13,7 +13,10 @@ import {
 	requiredHeader,
 	requiredPositiveIntegerHeader,
 } from "./egress-headers";
-import { githubRepositoryForRequest } from "./egress-policy";
+import {
+	githubRepositoryForRequest,
+	githubRequestIntent,
+} from "./egress-policy";
 
 const MINT_FAILURE_CODES = new Set([
 	"github_repository_invalid",
@@ -45,7 +48,7 @@ export function mintFailureReason(error: unknown): string {
 export type GitHubRequestContext = {
 	attemptId: string;
 	installationId: number;
-	intent: "fetch" | "probe" | "push";
+	intent: ReturnType<typeof githubRequestIntent>;
 	leaseId: string;
 	organizationId: string;
 	repository: string;
@@ -90,13 +93,7 @@ export function githubContext(
 		!workstationId
 	)
 		return null;
-	const intent =
-		url.hostname === "api.github.com"
-			? "probe"
-			: url.searchParams.get("service") === "git-receive-pack" ||
-				  url.pathname.endsWith("/git-receive-pack")
-				? "push"
-				: "fetch";
+	const intent = githubRequestIntent(request, url, repository);
 	return {
 		attemptId,
 		installationId,
@@ -133,7 +130,7 @@ export async function recordGitHubAudit(
 				installationId: context.installationId,
 				intent: context.intent,
 				leaseId: context.leaseId,
-				permissions: { contents: "write" },
+				permissions: { contents: context.intent === "push" ? "write" : "read" },
 				repositoryId: context.repositoryId,
 				repositoryName: context.repository,
 				requestId: context.requestId,

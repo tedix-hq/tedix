@@ -32,8 +32,10 @@ Ordinary allowed outbound traffic uses the workstation runtime's own handler.
     authority through `TEDI_SERVICE` on every request. The API route is only the
     exact `GET /repos/{owner}/{repo}` probe; structured mutations remain MCP-only.
     The token request uses the immutable `repository_ids` value with
-    `contents:write`, verifies returned id and name, and rejects TTL over 3,600
-    seconds.
+    `contents:read` for probes and fetches and `contents:write` only for pushes.
+    The broker caches them separately, verifies returned id and name, and
+    rejects TTL over 3,600 seconds. Git accepts only the exact smart HTTP
+    discovery and pack routes. LFS is not supported.
     Tokens are memory-only and never returned to the container, logs, audit
     metadata or durable storage. The broker replaces any container-supplied
     authorization only on the final GitHub request.

@@ -5,7 +5,6 @@ import { CREDENTIAL_PROVIDER_HEADER } from "./egress-headers";
 import {
 	DENIED_METHODS,
 	artifactsGitRequestMatchesRepository,
-	githubRequestMatchesRepository,
 	hostMatches,
 	parseRouteHosts,
 	parseRoutePorts,
@@ -93,7 +92,7 @@ export async function handleProxyRoute(
 			);
 			return jsonResponse(status, reason, request);
 		};
-		if (!githubRequestMatchesRepository(request, url, github.repository)) {
+		if (github.intent === "invalid") {
 			return await deny("github_repository_scope_mismatch");
 		}
 		if (env.GITHUB_APP_ENABLED !== "true") {
@@ -116,6 +115,7 @@ export async function handleProxyRoute(
 		>;
 		try {
 			installation = await installationTokenForRepository(env, {
+				contents: github.intent === "push" ? "write" : "read",
 				installationId: github.installationId,
 				repository: github.repository,
 				repositoryId: github.repositoryId,

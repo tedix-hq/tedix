@@ -92,29 +92,44 @@ export function githubRepositoryForRequest(request: Request): string | null {
 		: null;
 }
 
-export function githubRequestMatchesRepository(
+export function githubRequestIntent(
 	request: Request,
 	url: URL,
 	repository: string,
-): boolean {
+): "probe" | "fetch" | "push" | "invalid" {
 	const routeId = request.headers.get(ROUTE_ID_HEADER);
+	if (
+		url.protocol !== "https:" ||
+		url.port ||
+		url.username ||
+		url.password ||
+		url.hash
+	)
+		return "invalid";
 	if (url.hostname === "api.github.com") {
-		const expected = `/repos/${repository}`.toLowerCase();
-		return (
-			routeId === "github-api-transport" &&
+		return routeId === "github-api-transport" &&
 			request.method === "GET" &&
-			url.pathname.toLowerCase() === expected &&
+			url.pathname.toLowerCase() === ("/repos/" + repository).toLowerCase() &&
 			!url.search
-		);
+			? "probe"
+			: "invalid";
 	}
-	if (url.hostname !== "github.com" || routeId !== "github-git-transport") {
-		return false;
+	if (url.hostname !== "github.com" || routeId !== "github-git-transport")
+		return "invalid";
+	// Only the owner and repository are case insensitive.
+	const base = "/" + repository;
+	if (url.pathname.slice(0, base.length).toLowerCase() !== base.toLowerCase())
+		return "invalid";
+	const path = url.pathname.slice(base.length).replace(/^\.git\//, "/");
+	if (request.method === "GET" && path === "/info/refs") {
+		if (url.search === "?service=git-upload-pack") return "fetch";
+		if (url.search === "?service=git-receive-pack") return "push";
 	}
-	const repositoryPath = `/${repository}`.toLowerCase();
-	const path = url.pathname.toLowerCase();
-	return [repositoryPath, `${repositoryPath}.git`].some(
-		(expected) => path === expected || path.startsWith(`${expected}/`),
-	);
+	if (request.method === "POST" && !url.search) {
+		if (path === "/git-upload-pack") return "fetch";
+		if (path === "/git-receive-pack") return "push";
+	}
+	return "invalid";
 }
 
 export function artifactsGitRequestMatchesRepository(

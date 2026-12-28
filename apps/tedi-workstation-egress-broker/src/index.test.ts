@@ -252,6 +252,67 @@ describe("workstation egress broker", () => {
 		expect(await response.text()).toContain("github_app_disabled");
 	});
 
+	it("checks the corresponding authority for both halves of a fetch or push", async () => {
+		const intents: string[] = [];
+		const authorize = async (request: Request) => {
+			intents.push((await request.json<{ intent: string }>()).intent);
+			return Response.json({ authorized: false });
+		};
+		for (const service of ["git-upload-pack", "git-receive-pack"]) {
+			for (const method of ["GET", "POST"]) {
+				const suffix =
+					method === "GET" ? "info/refs?service=" + service : service;
+				await handleRequest(
+					new Request("https://github.com/Tedix/Tedix.git/" + suffix, {
+						...githubRouteInit(),
+						method,
+					}),
+					{
+						API_SERVICE: {
+							fetch: async () => Response.json({ json: { success: true } }),
+						},
+						TEDI_SERVICE: { fetch: authorize },
+						GITHUB_APP_ENABLED: "true",
+					},
+				);
+			}
+		}
+		expect(intents).toEqual(["fetch", "fetch", "push", "push"]);
+	});
+
+	it("rejects noncanonical Git and LFS requests before authorizing or minting", async () => {
+		const fetchSpy = vi.spyOn(globalThis, "fetch");
+		const apiFetch = vi.fn(async (request: Request) => {
+			expect(await request.text()).not.toContain("query-secret");
+			return Response.json({ json: { success: true } });
+		});
+		const authorize = vi.fn(async () => Response.json({ authorized: true }));
+		for (const suffix of [
+			"git-receive%2Dpack",
+			"GIT-RECEIVE-PACK",
+			"git-receive-pack/",
+			"git-receive-pack;x",
+			"info/lfs/objects/batch",
+			"info/refs?service=git-upload-pack&token=query-secret",
+		]) {
+			const response = await handleRequest(
+				new Request("https://github.com/tedix/tedix.git/" + suffix, {
+					...githubRouteInit(),
+					method: suffix.startsWith("info/refs") ? "GET" : "POST",
+				}),
+				{
+					API_SERVICE: { fetch: apiFetch },
+					TEDI_SERVICE: { fetch: authorize },
+					GITHUB_APP_ENABLED: "true",
+				},
+			);
+			expect(response.status).toBe(403);
+		}
+		expect(authorize).not.toHaveBeenCalled();
+		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(apiFetch).toHaveBeenCalled();
+	});
+
 	it("rejects a Git request outside the server-derived repository scope", async () => {
 		const fetchSpy = vi.spyOn(globalThis, "fetch");
 		const apiFetch = vi.fn(async () =>
@@ -323,6 +384,9 @@ describe("workstation egress broker", () => {
 					request instanceof Request ? request : new Request(request);
 				if (normalized.url.endsWith("/app/installations/987/access_tokens")) {
 					order.push("token");
+					expect(await normalized.json()).toMatchObject({
+						permissions: { contents: "read" },
+					});
 					return Response.json({
 						expires_at: new Date(Date.now() + 3_500_000).toISOString(),
 						repositories: [{ full_name: "tedix/tedix", id: 123 }],
@@ -373,7 +437,7 @@ describe("workstation egress broker", () => {
 		});
 		const response = await handleRequest(
 			new Request(
-				"https://github.com/tedix/tedix/info/refs?service=git-upload-pack&token=query-secret",
+				"https://github.com/tedix/tedix/info/refs?service=git-upload-pack",
 				{
 					...githubRouteInit({
 						Authorization: "container-supplied",
@@ -435,7 +499,7 @@ describe("workstation egress broker", () => {
 		const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(mintError);
 		const response = await handleRequest(
 			new Request(
-				"https://github.com/tedix/tedix.git/info/refs?token=query-secret",
+				"https://github.com/tedix/tedix.git/info/refs?service=git-upload-pack",
 				githubRouteInit(),
 			),
 			{
@@ -498,7 +562,7 @@ describe("workstation egress broker", () => {
 			});
 		const response = await handleRequest(
 			new Request(
-				"https://github.com/tedix/tedix.git/info/refs?token=query-secret",
+				"https://github.com/tedix/tedix.git/info/refs?service=git-upload-pack",
 				githubRouteInit(),
 			),
 			{
