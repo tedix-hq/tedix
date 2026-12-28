@@ -1,5 +1,15 @@
-import type { OrgCallCostLedgerRow } from "@tedix/db/queries/usage-ledger";
+import type { ProviderCostEvidenceProjection } from "@tedix/api-contract/schemas/provider-cost-evidence";
+import type { TediCallCost } from "@tedix/db/schema/tedi-usage";
 import type { BillingDataQualityIssue } from "./quality-issues";
+
+// The pure ledger calculations also run in the OS sample server, without
+// a database client or Worker bindings.
+export type LedgerInput = Omit<TediCallCost, "sequence"> & {
+	providerCostEvidence: ProviderCostEvidenceProjection | null;
+	sourceRetired: boolean;
+	tediName: string | null;
+	tediSlug: string | null;
+};
 
 /** The 3 sessionType values a direct AI-Gateway-log row can carry. */
 export type LedgerSessionType =
@@ -11,7 +21,7 @@ export type LedgerSessionType =
 export interface NormalizedLedgerRow {
 	/** Calls this row stands for: a daily rollup bucket folds many; raw rows are 1. */
 	calls?: number;
-	providerCostEvidence: OrgCallCostLedgerRow["providerCostEvidence"];
+	providerCostEvidence: LedgerInput["providerCostEvidence"];
 	sourceRetired: boolean;
 	id: string;
 	tediId: string;
@@ -26,7 +36,7 @@ export interface NormalizedLedgerRow {
 	runId: string | null;
 	workItemId: string | null;
 	sessionKeyHash: string | null;
-	embeddedAttribution: OrgCallCostLedgerRow["embeddedAttribution"];
+	embeddedAttribution: LedgerInput["embeddedAttribution"];
 	sessionType: LedgerSessionType;
 	source: string;
 	inputTokens: number;
@@ -38,7 +48,7 @@ export interface NormalizedLedgerRow {
 	callDurationMs: number | null;
 	executionId: string | null;
 	rawEstimatedCostUsd: number | null;
-	costBasis: OrgCallCostLedgerRow["costBasis"];
+	costBasis: LedgerInput["costBasis"];
 	rateVersionId: string | null;
 	costReason: string | null;
 	/** Ingestion-time data-quality flag carried straight from `tedi_call_costs`. */
@@ -109,7 +119,7 @@ function isQuarantineReason(_code: BillingDataQualityIssue["code"]): boolean {
 }
 
 export function normalizeEstimatedCost(
-	row: OrgCallCostLedgerRow,
+	row: LedgerInput,
 ): Pick<
 	NormalizedLedgerRow,
 	| "estimatedCostUsd"

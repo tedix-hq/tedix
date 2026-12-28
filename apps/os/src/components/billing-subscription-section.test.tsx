@@ -1,3 +1,8 @@
+import type {
+	BillingLedgerOutput,
+	CostDrilldownOutput,
+} from "@tedix/api-contract/contracts/org-usage";
+import { ORG_ID } from "../../dev/local-fixtures/core";
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -28,6 +33,34 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
+
+it("keeps the full sample spend and unpriced calls when paging the ledger", () => {
+	const read = (
+		method: "getBillingLedger" | "getCostDrilldown",
+		limit?: number,
+	) => {
+		const response = handleLocalRpc(`/api/rpc/orgUsage/${method}`, "POST", {
+			json: { organizationId: ORG_ID, period: "7d", limit },
+		});
+		expect(response?.status).toBe(200);
+		return (response?.body as { json: unknown }).json;
+	};
+	const full = read("getBillingLedger") as BillingLedgerOutput;
+	const first = read("getBillingLedger", 1) as BillingLedgerOutput;
+	const summary = read("getCostDrilldown") as CostDrilldownOutput;
+	expect(first.rows).toEqual(full.rows.slice(0, 1));
+	expect(first.pagination).toMatchObject({
+		totalRows: full.rows.length,
+		returnedRows: 1,
+		hasMore: true,
+	});
+	expect(first.totals).toEqual(summary.totals);
+	expect(first.totals.estimatedCostUsd).toBeNull();
+	expect(full.rows.some((row) => row.estimatedCostUsd === null)).toBe(true);
+	expect(first.totals.knownSubtotalUsd).toBeCloseTo(
+		full.rows.reduce((sum, row) => sum + (row.estimatedCostUsd ?? 0), 0),
+	);
+});
 
 function overview(): BillingOverview {
 	const value = (

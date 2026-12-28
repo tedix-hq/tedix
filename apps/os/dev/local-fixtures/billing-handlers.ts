@@ -4,6 +4,12 @@
  */
 
 import {
+	buildCostDrilldown,
+	type CostPeriod,
+} from "../../../api/src/rpc/routers/usage-ledger/drilldown";
+import { normalizeLedgerRows } from "../../../api/src/rpc/routers/usage-ledger/normalize";
+import { TEDIS } from "./tedis";
+import {
 	CALL_COSTS,
 	CREDIT_PERIOD_END,
 	CREDIT_PERIOD_START,
@@ -14,16 +20,7 @@ import {
 	MCP_PAYMENT_EVENTS,
 	MCP_PAYMENT_POLICIES,
 } from "./billing";
-import {
-	fid,
-	ORG_ID,
-	RpcError,
-	T1,
-	T4,
-	T5,
-	TEDI_JUNO,
-	TEDI_MILES,
-} from "./core";
+import { fid, ORG_ID, RpcError, T4, T5, TEDI_JUNO, TEDI_MILES } from "./core";
 import { state } from "./state";
 
 const usageResetGrants: Array<{
@@ -124,7 +121,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 							: unpriced > 0
 								? ("partial" as const)
 								: ("complete" as const),
-					source: "ai-gateway",
+					source: "ai-gateway-log",
 					sessionType: "tedi",
 					totalInputTokens: rows.length * 12_400,
 					totalOutputTokens: rows.length * 1_900,
@@ -915,42 +912,87 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 				(input?.tediId === undefined || policy.tediId === input.tediId),
 		).slice(0, input?.limit ?? 100),
 	}),
-	"orgUsage/getCostDrilldown": (input: {
-		organizationId: string;
-		period?: "24h" | "7d" | "30d";
-	}) => {
-		if (input.organizationId !== ORG_ID)
-			throw new RpcError("NOT_FOUND", "Organization not found");
-		const period = input.period ?? ("7d" as const);
-		const scale = period === "24h" ? 0.2 : period === "7d" ? 1 : 4;
-		const aggregate = (key: string, label: string, usd: number) => ({
-			key,
-			label,
-			knownSubtotalUsd: usd * scale,
-			pricedRowCount: 40,
-			unpricedRowCount: 0,
-			unpricedTokens: 0,
-			costCompleteness: "complete" as const,
-			reviewedEstimateRowCount: 0,
-			reviewedEstimateTokens: 0,
-			reviewedEstimateMicros: 0,
-			sourceRetiredRowCount: 0,
-			totalInputTokens: 400_000,
-			totalOutputTokens: 60_000,
-			totalCacheReadTokens: 0,
-			totalCacheWriteTokens: 0,
-			totalTokens: 460_000,
-			totalCostUsd: usd * scale,
-			billableTokens: 460_000,
-			billableCostUsd: usd * scale,
-			invoiceReadyTokens: 460_000,
-			invoiceReadyCostUsd: usd * scale,
-			quarantinedTokens: 0,
-			quarantinedCostUsd: 0,
-			rowCount: 40,
-		});
-		const total = 12.4 * scale;
+	"orgUsage/getCostDrilldown": (input: SampleUsageInput) =>
+		sampleUsage(input).drilldown,
+	"orgUsage/getBillingLedger": (
+		input: SampleUsageInput & { limit?: number },
+	) => {
+		const { rows, drilldown } = sampleUsage(input);
+		const { organization, period, window, totals, billing, dataQuality } =
+			drilldown;
+		const limit = input.limit ?? 200;
+		const page = rows.slice(0, limit);
 		return {
+			organization,
+			period,
+			window,
+			totals,
+			billing,
+			dataQuality,
+			pagination: {
+				limit,
+				returnedRows: page.length,
+				totalRows: rows.length,
+				hasMore: page.length < rows.length,
+			},
+			rows: page,
+		};
+	},
+};
+
+type SampleUsageInput = {
+	organizationId: string;
+	period?: CostPeriod;
+	tediId?: string;
+	model?: string;
+	source?: string;
+	sessionLimit?: number;
+};
+
+function sampleUsage(input: SampleUsageInput) {
+	if (input.organizationId !== ORG_ID)
+		throw new RpcError("NOT_FOUND", "Organization not found");
+	const period = input.period ?? "7d";
+	const days = period === "24h" ? 1 : period === "7d" ? 7 : 30;
+	// Anchor the sample window to the fixture clock, like the calls themselves.
+	const from = new Date(Date.parse(T5) - days * 86_400_000).toISOString();
+	const rows = normalizeLedgerRows(
+		CALL_COSTS.filter(
+			(row) =>
+				row.snapshotAt >= from &&
+				row.snapshotAt <= T5 &&
+				(!input.tediId || row.tediId === input.tediId) &&
+				(!input.source || row.source === input.source) &&
+				(!input.model ||
+					row.model === input.model ||
+					row.deployment === input.model),
+		).map((row) => {
+			const tedi = TEDIS.find((t) => t.id === row.tediId);
+			return {
+				...row,
+				tediName: tedi?.name ?? null,
+				tediSlug: tedi?.slug ?? null,
+				orgId: ORG_ID,
+				gatewayId: "sample",
+				gatewayLogId: row.id,
+				providerBaseUrl: null,
+				billingReservationId: null,
+				embeddedAttribution: null,
+				usageKind: null,
+				usageUnit: null,
+				usageQuantity: null,
+				callDurationMs: null,
+				success: true,
+				cached: false,
+			};
+		}),
+	).sort(
+		(a, b) =>
+			b.snapshotAt.localeCompare(a.snapshotAt) || b.id.localeCompare(a.id),
+	);
+	return {
+		rows,
+		drilldown: {
 			organization: {
 				id: ORG_ID,
 				name: state.organization.name,
@@ -958,79 +1000,13 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 				status: "active",
 			},
 			period,
-			window: { from: "2026-08-03T00:00:00.000Z", to: T1 },
-			totals: {
-				...aggregate("total", "Total", 12.4),
-				inputTokens: 1_200_000,
-				outputTokens: 180_000,
-				cacheReadTokens: 0,
-				cacheWriteTokens: 0,
-				estimatedCostUsd: total,
-			},
-			billing: {},
-			dataQuality: {
-				level: "warning",
-				score: 92,
-				rowCount: 120,
-				issueRowCount: 3,
-				totalTokens: 1_380_000,
-				issueTokens: 22_000,
-				totalCostUsd: total,
-				issueCostUsd: 0.3,
-				issueTokenShare: 0.016,
-				issueCostShare: 0.02,
-				pricedTokenShare: 0.98,
-				unknownModelTokenShare: 0,
-				zeroCostTokenShare: 0,
-				issues: [],
-				byTedi: [],
-				recentProblemRows: [],
-			},
-			byTedi: [
-				{
-					...aggregate("juno", "Juno", 2.1),
-					tediId: TEDI_JUNO,
-					tediName: "Juno",
-					tediSlug: "juno",
-				},
-				{
-					...aggregate("miles", "Miles", 7.9),
-					tediId: TEDI_MILES,
-					tediName: "Miles",
-					tediSlug: "miles",
-				},
-			],
-			bySource: [
-				{
-					...aggregate("chat", "chat", 3.2),
-					source: "chat",
-					sessionType: "tedi",
-				},
-				{
-					...aggregate("work", "work", 9.2),
-					source: "work",
-					sessionType: "tedi",
-				},
-			],
-			byCategory: [],
-			byModel: [
-				{
-					...aggregate("haiku", "haiku", 1.5),
-					model: "claude-haiku-4-5",
-					provider: "anthropic",
-					providerResource: null,
-					deployment: null,
-				},
-				{
-					...aggregate("sonnet", "sonnet", 10.9),
-					model: "claude-sonnet-4-5",
-					provider: "anthropic",
-					providerResource: null,
-					deployment: null,
-				},
-			],
-			byResource: [],
-			daily: [],
-		};
-	},
-};
+			window: { from, to: T5 },
+			...buildCostDrilldown({
+				rows,
+				period,
+				days,
+				sessionLimit: input.sessionLimit ?? 50,
+			}),
+		},
+	};
+}

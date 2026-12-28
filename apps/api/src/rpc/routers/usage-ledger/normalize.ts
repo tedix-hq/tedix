@@ -1,6 +1,6 @@
-import type { OrgCallCostLedgerRow } from "@tedix/db/queries/usage-ledger";
 import {
 	billingCategory,
+	type LedgerInput,
 	type LedgerSessionType,
 	type NormalizedLedgerRow,
 	normalizeEstimatedCost,
@@ -16,7 +16,7 @@ export const USAGE_ATTRIBUTION_VERSION = "immutable-execution-v3";
 export const UNATTRIBUTED_SESSION_TYPE: LedgerSessionType = "unattributed";
 
 export function normalizeLedgerRows(
-	rows: OrgCallCostLedgerRow[],
+	rows: LedgerInput[],
 ): NormalizedLedgerRow[] {
 	return rows.map((row) => {
 		const sessionType = (row.sessionType ||

@@ -150,7 +150,7 @@ const callCostRow = (
 	workItemId: null,
 	sessionKeyHash: null,
 	sessionType: "tedi" as const,
-	source: "ai-gateway",
+	source: "ai-gateway-log",
 	inputTokens: 12_400,
 	outputTokens: 1_900,
 	cacheReadTokens: 8_000,
