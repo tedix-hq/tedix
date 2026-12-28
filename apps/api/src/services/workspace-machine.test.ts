@@ -489,7 +489,9 @@ it("gives the same link instructions for a missing link and a link under another
 	const differentAccount = await submit("date");
 	expect(differentAccount).toEqual({
 		status: "refused",
-		message: expect.stringContaining("Settings → This Mac → Link this Mac"),
+		message: expect.stringContaining(
+			"Settings → This Mac (This computer on Linux)",
+		),
 	});
 	await engine.exec("DELETE FROM machine_devices");
 	expect(await submit("date")).toEqual(differentAccount);

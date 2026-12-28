@@ -132,7 +132,7 @@ describe("useRunnerChatTurn", () => {
 			}),
 		).toEqual({
 			status: "refused",
-			message: "This local model is no longer available on your Mac.",
+			message: "This local model is no longer available on your computer.",
 			code: "model_unavailable",
 		});
 	});

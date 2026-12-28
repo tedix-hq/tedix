@@ -129,7 +129,7 @@ export async function useRunnerChatTurn(
 			).find((choice) => choice.id === request.modelId);
 			if (!selected)
 				return refused(
-					"This local model is no longer available on your Mac.",
+					"This local model is no longer available on your computer.",
 					"model_unavailable",
 				);
 			machine = { machineName: selected.machine, online: selected.online };

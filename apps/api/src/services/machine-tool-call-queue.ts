@@ -62,7 +62,7 @@ type MachineWriteApproval = NonNullable<
 type Deps = Pick<BaseContext, "db" | "env">;
 
 const RETRY_NEEDS_LINKED_DEVICE =
-	"To retry after reconnecting, link your own Mac to this organization with the same Tedix account you use in this chat. On that Mac, open Tedix Desktop → Settings → This Mac → Link this Mac. A computer can be online without being linked.";
+	"To retry after reconnecting, link your own computer to this organization with the same Tedix account you use in this chat. On that computer, open Tedix Desktop → Settings → This Mac (This computer on Linux) and link it there. A computer can be online without being linked.";
 
 /**
  * Queue one call for a machine. Refused when a tedi asks for a write tool or
