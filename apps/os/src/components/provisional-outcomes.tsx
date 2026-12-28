@@ -63,7 +63,7 @@ export function ProvisionalOutcomes({
 	const requests = useQuery(provisionalPromotionRequestsQueryOptions());
 	const byOutcome = promotionRequestsByOutcome(requests.data?.data ?? []);
 	const rows = outcomes.data?.data ?? [];
-	if (outcomes.isPending) return null;
+	const needsApproval = rows.some((row) => row.state === "provisional");
 	return (
 		<section aria-label="Provisional outcomes" className="grid gap-2">
 			<Text as="h3" className="m-0" role="label">
@@ -73,7 +73,20 @@ export function ProvisionalOutcomes({
 				Drafts and proposals agents saved without applying them. Promote one
 				once its request is approved; roll back a promoted one if it was wrong.
 			</Text>
-			{outcomes.isError ? (
+			{needsApproval && requests.isError && (
+				<LoadError
+					title="Promotion requests could not be loaded"
+					error={requests.error}
+					onRetry={() => void requests.refetch()}
+					retrying={requests.isFetching}
+				/>
+			)}
+			{needsApproval && requests.isPending && (
+				<p role="status">Checking promotion requests…</p>
+			)}
+			{outcomes.isPending ? (
+				<p role="status">Loading provisional outcomes…</p>
+			) : outcomes.isError ? (
 				<LoadError
 					title="Provisional outcomes could not be loaded"
 					error={outcomes.error}
@@ -95,7 +108,9 @@ export function ProvisionalOutcomes({
 							canChange={canChange}
 							key={outcome.id}
 							outcome={outcome}
-							promotionRequest={byOutcome.get(outcome.id)}
+							promotionRequest={
+								requests.isSuccess ? byOutcome.get(outcome.id) : null
+							}
 							tediName={tediNames[outcome.tediId]}
 						/>
 					))}
@@ -112,7 +127,7 @@ function ProvisionalOutcomeRow({
 	canChange,
 }: {
 	outcome: ProvisionalOutcome;
-	promotionRequest?: ApprovalRequest;
+	promotionRequest?: ApprovalRequest | null;
 	tediName?: string;
 	canChange: boolean;
 }) {
@@ -198,11 +213,11 @@ function ProvisionalOutcomeRow({
 					>
 						Promote
 					</Button>
-					{!approvedRequest ? (
+					{promotionRequest !== null && !approvedRequest ? (
 						<Text as="p" className="m-0" role="label" tone="secondary">
 							{promotionRequest?.status === "pending"
 								? "Approve its promotion request above to promote it."
-								: "The agent has not asked to promote this yet."}
+								: "No active promotion request was found."}
 						</Text>
 					) : null}
 				</div>
