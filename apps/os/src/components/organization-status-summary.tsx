@@ -1,5 +1,6 @@
 import { CaretRight } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { missingPermissions } from "@/components/account-list-model";
 import { AdminAutomationInventory } from "@/components/admin-automation-inventory";
 import { AdminScheduleHealth } from "@/components/admin-schedule-health";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
@@ -88,6 +89,11 @@ export function OrganizationStatusSummary() {
 		connections.data?.rows.filter(
 			(row) => row.accountState === "missing" || row.accountState === "expired",
 		).length ?? 0;
+	const limitedAccounts =
+		connections.data?.rows.filter(
+			(row) =>
+				row.accountState === "present" && missingPermissions(row).length > 0,
+		).length ?? 0;
 	const partialConnections =
 		connections.data?.hasMore ||
 		!connections.data?.verificationComplete ||
@@ -97,11 +103,19 @@ export function OrganizationStatusSummary() {
 		);
 	const connectionsStatus: OverviewStatus | null = !connections.data
 		? null
-		: missingCredentials > 0
+		: missingCredentials + limitedAccounts > 0
 			? {
 					label: "Needs attention",
 					variant: "warning",
-					detail: `${missingCredentials} of ${connections.data.rows.length} accounts need to be connected again.${partialConnections ? " Some accounts were not checked." : ""}`,
+					detail: [
+						missingCredentials > 0 &&
+							`${missingCredentials} of ${connections.data.rows.length} accounts need to be connected again.`,
+						limitedAccounts > 0 &&
+							`${limitedAccounts} of ${connections.data.rows.length} accounts ${limitedAccounts === 1 ? "is" : "are"} missing permissions.`,
+						partialConnections && "Some accounts were not checked.",
+					]
+						.filter(Boolean)
+						.join(" "),
 				}
 			: partialConnections
 				? {
