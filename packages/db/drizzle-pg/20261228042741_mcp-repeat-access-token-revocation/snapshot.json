@@ -1,0 +1,119 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c98a5e4d-4c0f-4508-bb93-42fba05f0c1e",
+	"prevIds": ["6871d4a9-8f1a-41f4-bd80-22ab9a23032f"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "mcp_access_token_revocations"],
+			"writes": [
+				"s|tbl|public.mcp_access_token_revocations",
+				"n|tbl|public.mcp_access_token_revocations",
+				"e|tbl|public.mcp_access_token_revocations",
+				"n|rel|public.mcp_access_token_revocations",
+				"n|type|public.mcp_access_token_revocations",
+				"n|rel|public.mcp_access_token_revocations_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"mcp_access_token_revocations",
+				"mcp_access_token_revocations_retain_until_idx"
+			],
+			"writes": [
+				"s|idx|public.mcp_access_token_revocations_retain_until_idx",
+				"n|idx|public.mcp_access_token_revocations_retain_until_idx",
+				"e|idx|public.mcp_access_token_revocations_retain_until_idx",
+				"n|rel|public.mcp_access_token_revocations_retain_until_idx"
+			],
+			"reads": [
+				"n|tbl|public.mcp_access_token_revocations",
+				"n|sch|public",
+				"n|col|public.mcp_access_token_revocations.retain_until"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "mcp_access_token_revocations",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_access_token_revocations",
+				"name": "access_token_digest",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_access_token_revocations",
+				"name": "retain_until",
+				"type": "bigint",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_access_token_revocations",
+				"name": "mcp_access_token_revocations_retain_until_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "retain_until",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "mcp_access_token_revocations",
+				"name": "mcp_access_token_revocations_pkey",
+				"columns": ["access_token_digest"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

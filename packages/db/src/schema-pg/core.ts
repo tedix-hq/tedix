@@ -470,6 +470,7 @@ export {
 	organizations,
 	organizationMembers,
 	apps,
+	mcpAccessTokenRevocations,
 	mcpConsentGrants,
 	mcpConsentPending,
 	mcpConsentSelections,

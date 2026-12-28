@@ -1,6 +1,7 @@
 import { isMemberSubject } from "../member-subject";
-import { and, desc, eq, gt, sql, type SQLWrapper } from "drizzle-orm";
+import { and, desc, eq, gt, lt, sql, type SQLWrapper } from "drizzle-orm";
 import {
+	mcpAccessTokenRevocations,
 	mcpConsentGrants,
 	mcpConsentPending,
 	mcpConsentSelections,
@@ -164,6 +165,53 @@ export async function listMcpConsentGrants(
 		.from(mcpConsentGrants)
 		.where(and(grantKeyCondition(key), grantLiveCondition()))
 		.orderBy(desc(mcpConsentGrants.createdAt), desc(mcpConsentGrants.revision));
+}
+
+/** A repeat sign-in inherits the latest consent only while its bearer is usable. */
+export async function readMcpConsentForRepeatSignIn(
+	db: DbQueryClient,
+	key: McpConsentSelectionKey,
+	accessTokenDigest?: string,
+) {
+	const latest = db
+		.select()
+		.from(mcpConsentGrants)
+		.where(and(grantKeyCondition(key), grantLiveCondition()))
+		.orderBy(desc(mcpConsentGrants.createdAt), desc(mcpConsentGrants.revision))
+		.limit(1);
+	if (!accessTokenDigest) {
+		const [grant] = await latest;
+		return { grant, revoked: false };
+	}
+	const [[grant], revoked] = await db.batch([
+		latest,
+		db
+			.select({ digest: mcpAccessTokenRevocations.accessTokenDigest })
+			.from(mcpAccessTokenRevocations)
+			.where(
+				eq(mcpAccessTokenRevocations.accessTokenDigest, accessTokenDigest),
+			),
+	]);
+	return { grant, revoked: revoked.length > 0 };
+}
+
+export async function revokeMcpRepeatAccessToken(
+	db: DbQueryClient,
+	input: { accessTokenDigest: string; expiresAt: number },
+) {
+	const now = Math.floor(Date.now() / 1000);
+	// Keep the refusal through expiry and clock skew. No bearer is stored.
+	const retainUntil = input.expiresAt + 300;
+	if (retainUntil < now) return;
+	await db.batch([
+		db
+			.delete(mcpAccessTokenRevocations)
+			.where(lt(mcpAccessTokenRevocations.retainUntil, now)),
+		db
+			.insert(mcpAccessTokenRevocations)
+			.values({ accessTokenDigest: input.accessTokenDigest, retainUntil })
+			.onConflictDoNothing(),
+	]);
 }
 
 /**

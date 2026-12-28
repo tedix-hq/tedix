@@ -217,4 +217,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261228014123_provider-execution-transport-check",
 	"20261228022829_drop-duplicate-unique-indexes",
 	"20261228025436_member-subject-optional",
+	"20261228042741_mcp-repeat-access-token-revocation",
 ];

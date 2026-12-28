@@ -2,6 +2,7 @@ import { isDelegatedMcpToken } from "@tedix/auth/delegated-mcp-token";
 import { isTokenExpired, validateToken } from "@tedix/auth/jwt";
 import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
+import { mcpAccessTokenDigest } from "@tedix/auth/mcp-installation-revocation";
 import {
 	DESCOPE_MANAGEMENT_BASE_URL,
 	extractJwtScopes,
@@ -39,6 +40,8 @@ export interface OAuthUserContext {
 	clientId?: string;
 	scopes?: string[];
 	payload: JWTPayload;
+	/** Set after signature verification for a repeat human sign-in. */
+	accessTokenDigest?: string;
 	/** Set for validated AIH client-credentials tokens with a resource to measure. */
 	m2mAudience?: M2mAudienceAudit;
 }
@@ -138,6 +141,12 @@ export async function validateDescopeToken(
 			clientId: payload.client_id,
 			scopes: scopes.length > 0 ? scopes : undefined,
 			payload,
+			...(payload.token_type === "access_token" &&
+			payload.dci &&
+			payload.tedixConsentRevision === undefined &&
+			payload.tedixSelectedOrganizations === undefined
+				? { accessTokenDigest: await mcpAccessTokenDigest(token) }
+				: {}),
 			...(m2mAudience ? { m2mAudience } : {}),
 		};
 	} catch (error) {

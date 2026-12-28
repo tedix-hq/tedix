@@ -199,7 +199,9 @@ export async function checkHumanMcpGrant(
 		grantCache.set(env.GATEWAY_AUTH, cache);
 	}
 	const platformAdmin = claims.scopes.includes("platform:admin");
-	const cacheable = waitUntil && !platformAdmin ? cache : undefined;
+	// An inherited approval can remain active after one repeat bearer is revoked.
+	const cacheable =
+		waitUntil && !platformAdmin && !claims.inherit ? cache : undefined;
 	let entry = cacheable?.get(grantKey);
 	if (cacheable && !entry) {
 		entry = { verifiedAt: 0, refreshAfter: 0, lastDecision: 0 };
@@ -217,7 +219,7 @@ export async function checkHumanMcpGrant(
 		try {
 			decision = await getApiClient({
 				serviceFetch: env.GATEWAY_AUTH,
-				bypassReadCache: fresh,
+				bypassReadCache: fresh || claims.inherit,
 			}).organizations.verifyMultiOrgMcpGrant(input);
 		} catch (error) {
 			if (grantFailureKind(error).startsWith("http_4") && isCurrent())

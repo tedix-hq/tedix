@@ -37,16 +37,9 @@ function grant(
 		!claims.dci
 	)
 		return;
-	// A repeat sign-in can skip consent. The server verifies the access
-	// token on get_profile. Only revocation needs the installation revision.
+	// Repeat sign-ins can skip consent. The server verifies both kinds of
+	// sign-in; removal also sends the stored refresh token.
 	if (!forRemoval) return { accessToken };
-	if (
-		typeof claims.tedixConsentRevision !== "string" ||
-		!claims.tedixConsentRevision
-	)
-		throw new Error(
-			"Tedix can’t end this sign-in automatically. Disconnect Tedix in the agent’s settings, then try Remove Tedix again.",
-		);
 	const refreshToken =
 		tokens.refresh_token ?? tokens.refreshToken ?? tokens.refresh;
 	if (typeof refreshToken !== "string" || !refreshToken)

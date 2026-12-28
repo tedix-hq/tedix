@@ -19,6 +19,7 @@ import {
 	HumanMcpConsentOptionsSchema,
 	RevokeHumanMcpConsentInputSchema,
 	RevokeMcpInstallationInputSchema,
+	RevokeMcpInstallationResultSchema,
 	StageHumanMcpConsentInputSchema,
 	VerifyHumanMcpGrantInputSchema,
 	VerifyHumanMcpGrantResultSchema,
@@ -137,5 +138,5 @@ export const organizationMcpGrantProcedures = {
 			mcp: { audience: "platform" },
 		})
 		.input(RevokeMcpInstallationInputSchema)
-		.output(z.object({ revoked: z.literal(true), consentRevision: z.uuid() })),
+		.output(RevokeMcpInstallationResultSchema),
 };

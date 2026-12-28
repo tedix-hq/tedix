@@ -9,6 +9,7 @@ import {
 
 type HumanMcpSelectionConfig = HumanMcpGrantCheckOptions & {
 	audience: string;
+	accessTokenDigest?: string;
 	mcpServerId: string;
 	tenantId?: string;
 	multiOrganization?: boolean;
@@ -53,6 +54,7 @@ export async function resolveHumanMcpSelection(
 		!payload.dci ||
 		typeof payload.azp !== "string" ||
 		!payload.azp ||
+		(inherit && !config.accessTokenDigest) ||
 		(!inherit &&
 			(typeof revision !== "string" ||
 				!revision ||
@@ -82,7 +84,10 @@ export async function resolveHumanMcpSelection(
 	const input = {
 		descopeUserId: payload.sub,
 		...(inherit
-			? { inheritExistingGrant: true as const }
+			? {
+					inheritExistingGrant: true as const,
+					accessTokenDigest: config.accessTokenDigest,
+				}
 			: {
 					selectedTenantIds: selected as string[],
 					consentRevision: revision as string,

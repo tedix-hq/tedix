@@ -415,6 +415,17 @@ export const mcpConsentPending = pgTable(
 	],
 );
 
+export const mcpAccessTokenRevocations = pgTable(
+	"mcp_access_token_revocations",
+	{
+		accessTokenDigest: text("access_token_digest").primaryKey(),
+		retainUntil: bigint("retain_until", { mode: "number" }).notNull(),
+	},
+	(t) => [
+		index("mcp_access_token_revocations_retain_until_idx").on(t.retainUntil),
+	],
+);
+
 export const mcpConsentSelections = pgTable(
 	"mcp_consent_selections",
 	{

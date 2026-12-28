@@ -139,6 +139,7 @@ export async function authorizeEventCaller(
 		throw new EventAccessDeniedError("Event read consent required");
 	const resolved = await resolveHumanMcpSelection(auth.payload, env, {
 		audience,
+		accessTokenDigest: auth.accessTokenDigest,
 		mcpServerId: config.descopeResourceId,
 		multiOrganization: config.multiOrgConsent === true,
 	});

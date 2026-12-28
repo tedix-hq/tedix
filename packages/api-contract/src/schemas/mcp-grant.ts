@@ -54,6 +54,16 @@ export const RevokeMcpInstallationInputSchema = z.strictObject({
 	clientSecret: z.string().max(4096).optional(),
 });
 
+const McpAccessTokenDigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const RevokeMcpInstallationResultSchema = z.union([
+	z.strictObject({ revoked: z.literal(true), consentRevision: z.uuid() }),
+	z.strictObject({
+		revoked: z.literal(true),
+		accessTokenDigest: McpAccessTokenDigestSchema,
+	}),
+]);
+
 const VerifyHumanMcpGrantTokenFields = {
 	descopeUserId: z.string().min(1).max(256),
 	mcpServerId: z.string().min(1).max(256),
@@ -94,6 +104,8 @@ export const VerifyHumanMcpGrantInputSchema = z.union([
 	z.strictObject({
 		...VerifyHumanMcpGrantTokenFields,
 		inheritExistingGrant: z.literal(true),
+		// Optional during the Worker rollout, while the previous edge is live.
+		accessTokenDigest: McpAccessTokenDigestSchema.optional(),
 	}),
 ]);
 

@@ -137,6 +137,53 @@ describe("multi-organization MCP consent", () => {
 		).resolves.toBeNull();
 	});
 
+	it("checks repeat sign-ins live even for a cached read-only tool", async () => {
+		const accessTokenDigest = "a".repeat(64);
+		const repeat = {
+			...payload,
+			tedixSelectedOrganizations: undefined,
+			tedixConsentRevision: undefined,
+		};
+		const fetch = vi.fn(async (request: Request) => {
+			expect(await request.json()).toMatchObject({
+				json: { inheritExistingGrant: true, accessTokenDigest },
+			});
+			return Response.json({
+				json: {
+					allowed: true,
+					effectiveScopes: ["mcp:apps.read"],
+					organizations: [
+						{
+							organizationId: "id-1",
+							descopeTenantId: "org_tedix",
+							gatewaySlug: "tedix",
+						},
+					],
+					consentRevision: payload.tedixConsentRevision,
+				},
+			});
+		});
+		const env = apiEnv(fetch);
+		const options = {
+			...config,
+			accessTokenDigest,
+			waitUntil: () => {},
+			isReadOnlyCall: async () => true,
+		};
+		await expect(
+			resolveHumanMcpSelection(repeat, env, options),
+		).resolves.toMatchObject({ ok: true });
+		fetch.mockResolvedValueOnce(
+			Response.json({
+				json: { allowed: false, reason: "consent_obsolete", organizations: [] },
+			}),
+		);
+		await expect(
+			resolveHumanMcpSelection(repeat, env, options),
+		).resolves.toMatchObject({ ok: false, invalidToken: true });
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
 	it("checks platform admin live even on a repeated read and bounds the wait", async () => {
 		vi.useFakeTimers();
 		try {

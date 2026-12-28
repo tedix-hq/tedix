@@ -93,6 +93,7 @@ export async function authenticateRequestOAuth({
 			);
 		const resolved = await resolveHumanMcpSelection(authResult.payload, env, {
 			audience: expectedAudience,
+			accessTokenDigest: authResult.accessTokenDigest,
 			mcpServerId,
 			multiOrganization: config?.multiOrgConsent === true,
 			targetOrganization:

@@ -143,30 +143,24 @@ describe("finding OpenCode's Tedix sign-in", () => {
 				}),
 			]);
 			expect(await checkedWith()).toEqual([`Bearer ${token()}`]);
-			const revoke = mock(async () => Response.json({ revoked: true }));
-			await expect(
-				revokeAgentHostGrants("opencode", { env, fetcher: revoke }),
-			).rejects.toThrow(/Disconnect Tedix in the agent/);
-			expect(revoke).not.toHaveBeenCalled();
-			expect(await checkedWith()).toEqual([`Bearer ${token()}`]);
-			db.run("UPDATE credential SET value = ? WHERE id = 'row'", [
-				JSON.stringify({
-					type: "oauth",
-					access: token("two"),
-					refresh: "refresh-two",
-				}),
-			]);
-			expect(await checkedWith()).toEqual([`Bearer ${token("two")}`]);
 
-			const ended: string[] = [];
+			const ended: { accessToken: string; refreshToken: string }[] = [];
 			await revokeAgentHostGrants("opencode", {
 				env,
 				fetcher: async (_url, init) => {
-					ended.push(JSON.parse(String(init?.body)).refreshToken);
+					ended.push(JSON.parse(String(init?.body)));
 					return Response.json({ revoked: true });
 				},
 			});
-			expect(ended.sort()).toEqual(["refresh-one", "refresh-two"]);
+			expect(ended).toHaveLength(2);
+			expect(ended).toContainEqual({
+				accessToken: token("one"),
+				refreshToken: "refresh-one",
+			});
+			expect(ended).toContainEqual({
+				accessToken: token(),
+				refreshToken: "refresh-two",
+			});
 			expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ other });
 			expect(db.query("SELECT id FROM credential").all()).toEqual([]);
 		} finally {

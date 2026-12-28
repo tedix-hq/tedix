@@ -8,6 +8,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getMcpConsentGrant,
 	revokeMcpConsentGrant,
+	revokeMcpRepeatAccessToken,
 } from "@tedix/db/queries/mcp-consent/grants";
 import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { createError, ErrorCodes } from "../rpc/orpc";
@@ -38,23 +39,27 @@ export async function revokeMcpInstallation(
 			);
 		throw error;
 	});
-	const key = {
-		descopeUserId: proof.descopeUserId,
-		clientId: proof.clientId,
-		mcpServerId,
-	};
-	const grant = await getMcpConsentGrant(db, {
-		...key,
-		revision: proof.revision,
-	});
-	await revokeMcpConsentGrant(db, { ...key, revision: proof.revision });
-	forgetHumanMcpProviderFacts(key);
-	// Provider consent stays while another installation still uses it.
-	if (grant)
-		await releaseUnusedProviderConsent(db, env, {
-			descopeUserId: key.descopeUserId,
-			appId: grant.appId,
-		});
+	if ("revision" in proof) {
+		const key = {
+			descopeUserId: proof.descopeUserId,
+			clientId: proof.clientId,
+			mcpServerId,
+			revision: proof.revision,
+		};
+		const grant = await getMcpConsentGrant(db, key);
+		await revokeMcpConsentGrant(db, key);
+		forgetHumanMcpProviderFacts(key);
+		// Provider consent stays while another installation still uses it.
+		if (grant)
+			await releaseUnusedProviderConsent(db, env, {
+				descopeUserId: key.descopeUserId,
+				appId: grant.appId,
+			});
+	} else {
+		// The repeat sign-in borrows another installation's grant. Its signed
+		// access token must be refused even after Descope ends the refresh family.
+		await revokeMcpRepeatAccessToken(db, proof);
+	}
 	// End only this token family.
 	const body = new URLSearchParams({
 		token: input.refreshToken,
@@ -71,5 +76,7 @@ export async function revokeMcpInstallation(
 	});
 	if (response.status !== 200)
 		throw new Error("Refresh token revocation unavailable");
-	return { revoked: true as const, consentRevision: proof.revision };
+	return "revision" in proof
+		? { revoked: true as const, consentRevision: proof.revision }
+		: { revoked: true as const, accessTokenDigest: proof.accessTokenDigest };
 }

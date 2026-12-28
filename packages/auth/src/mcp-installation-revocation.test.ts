@@ -10,19 +10,21 @@ describe("installation revocation proof", () => {
 		const { privateKey, publicKey } = await generateKeyPair("RS256");
 		const issuer = "https://api.descope.com/v1/apps/agentic/project/server";
 		const audience = "https://connect.example.test/mcp";
-		const sign = (aud = audience, key = privateKey) =>
+		const revision = "00000000-0000-4000-8000-000000000001";
+		const sign = (claims: Record<string, unknown> = {}, key = privateKey) =>
 			new SignJWT({
+				iss: issuer,
+				aud: audience,
+				sub: "user",
+				iat: 1,
+				exp: 2,
 				token_type: "access_token",
 				azp: "shared-client",
 				dci: "shared-consent",
-				tedixConsentRevision: "00000000-0000-4000-8000-000000000001",
+				tedixConsentRevision: revision,
+				...claims,
 			})
 				.setProtectedHeader({ alg: "RS256", kid: "fixture" })
-				.setSubject("user")
-				.setIssuer(issuer)
-				.setAudience(aud)
-				.setIssuedAt(1)
-				.setExpirationTime(2)
 				.sign(key);
 		const keys = {
 			keys: [{ ...(await exportJWK(publicKey)), kid: "fixture" }],
@@ -41,22 +43,58 @@ describe("installation revocation proof", () => {
 			DESCOPE_PROJECT_ID: "project",
 			DESCOPE_BASE_URL: "https://auth.example.test",
 		};
-		const verify = (accessToken: string) =>
+		const refresh = await sign({ token_type: "refresh_token" });
+		const verify = (accessToken: string, refreshToken = refresh) =>
 			verifyMcpRevocationProof(
 				env,
-				{ accessToken, resourceUrl: audience, mcpServerId: "server" },
+				{
+					accessToken,
+					refreshToken,
+					resourceUrl: audience,
+					mcpServerId: "server",
+				},
 				fetcher,
 			);
 		await expect(verify(await sign())).resolves.toMatchObject({
 			descopeUserId: "user",
 			clientId: "shared-client",
-			revision: "00000000-0000-4000-8000-000000000001",
+			revision,
 		});
 		await expect(
-			verify(await sign("https://another.example/mcp")),
+			verify(await sign({ aud: "https://another.example/mcp" })),
 		).rejects.toBeInstanceOf(McpRevocationProofError);
+		const foreignKey = (await generateKeyPair("RS256")).privateKey;
+		await expect(verify(await sign({}, foreignKey))).rejects.toBeInstanceOf(
+			McpRevocationProofError,
+		);
+		const repeat = await sign({ tedixConsentRevision: undefined });
+		const repeatRefreshClaims = {
+			token_type: "refresh_token",
+			tedixConsentRevision: undefined,
+		};
 		await expect(
-			verify(await sign(audience, (await generateKeyPair("RS256")).privateKey)),
+			verify(repeat, await sign(repeatRefreshClaims)),
+		).resolves.toMatchObject({
+			descopeUserId: "user",
+			clientId: "shared-client",
+			accessTokenDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+			expiresAt: 2,
+		});
+		for (const mismatch of [
+			{ sub: "another-user" },
+			{ azp: "another-client" },
+			{ dci: "another-consent" },
+			{ aud: "https://another.example/mcp" },
+			{ iat: 2 },
+			{ token_type: "access_token" },
+			{ tedixConsentRevision: revision },
+		]) {
+			await expect(
+				verify(repeat, await sign({ ...repeatRefreshClaims, ...mismatch })),
+			).rejects.toBeInstanceOf(McpRevocationProofError);
+		}
+		await expect(
+			verify(repeat, await sign(repeatRefreshClaims, foreignKey)),
 		).rejects.toBeInstanceOf(McpRevocationProofError);
 		await expect(verify("not-a-jwt")).rejects.toBeInstanceOf(
 			McpRevocationProofError,
@@ -66,6 +104,7 @@ describe("installation revocation proof", () => {
 				env,
 				{
 					accessToken: await sign(),
+					refreshToken: refresh,
 					resourceUrl: audience,
 					mcpServerId: "server",
 				},

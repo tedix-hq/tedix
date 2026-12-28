@@ -162,7 +162,7 @@ export const ORGANIZATION_SETTINGS_AUDIT: OsAuditRegistry = {
 	},
 	revokeMcpInstallation: {
 		...entry(actions.mcpRevoked, "mcp_installation", ({ output }) =>
-			text(output.consentRevision),
+			text(output.consentRevision ?? output.accessTokenDigest),
 		),
 		organizationId: mcpOrganizationId,
 	},

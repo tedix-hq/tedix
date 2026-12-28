@@ -5,7 +5,7 @@ import type {
 import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
 import {
-	listMcpConsentGrants,
+	readMcpConsentForRepeatSignIn,
 	type getMcpConsentGrant,
 	finalizeMcpConsentGrant,
 } from "@tedix/db/queries/mcp-consent/grants";
@@ -57,6 +57,7 @@ export async function inheritExistingGrant(
 	| { input: VerifySignedHumanMcpGrantInput }
 	| {
 			denied:
+				| "consent_obsolete"
 				| "grant_missing"
 				| "provider_consent_missing"
 				| "provider_unavailable";
@@ -67,19 +68,24 @@ export async function inheritExistingGrant(
 		mcpServerId: input.mcpServerId,
 		clientId: input.clientId,
 	};
-	const grants = await readGrantState("inherit", () =>
-		listMcpConsentGrants(db, key),
+	const state = await readGrantState("inherit", () =>
+		readMcpConsentForRepeatSignIn(db, key, input.accessTokenDigest),
 	).catch(() => undefined);
-	const newest = grants?.[0];
+	if (!state) return { denied: "provider_unavailable" };
+	if (state.revoked) return { denied: "consent_obsolete" };
+	const newest = state.grant;
 	if (!newest) {
-		if (!grants) return { denied: "provider_unavailable" };
 		return {
 			denied: (await releaseTokenConsent(db, env, input))
 				? "provider_consent_missing"
 				: "grant_missing",
 		};
 	}
-	const { inheritExistingGrant: _, ...token } = input;
+	const {
+		inheritExistingGrant: _,
+		accessTokenDigest: _digest,
+		...token
+	} = input;
 	return {
 		input: {
 			...token,

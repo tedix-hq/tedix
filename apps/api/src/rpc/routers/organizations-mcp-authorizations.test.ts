@@ -340,6 +340,60 @@ describe("MCP authorization on Postgres", () => {
 		});
 	});
 
+	it("ends a repeat sign-in while the original and another repeat sign-in stay authorized", async () => {
+		const { client, db } = await postgresFixture();
+		await replaceMcpConsentSelection(db, selection);
+		const {
+			consentRevision: _revision,
+			selectedTenantIds: _selected,
+			...token
+		} = input;
+		const repeat = {
+			...token,
+			inheritExistingGrant: true as const,
+			accessTokenDigest: "a".repeat(64),
+		};
+		const otherRepeat = { ...repeat, accessTokenDigest: "b".repeat(64) };
+		await expect(client.verify(repeat)).resolves.toMatchObject({
+			allowed: true,
+		});
+		mocks.revocationProof.mockResolvedValue({
+			descopeUserId: input.descopeUserId,
+			clientId: input.clientId,
+			accessTokenDigest: repeat.accessTokenDigest,
+			expiresAt: Math.floor(Date.now() / 1000) + 3600,
+			revocationEndpoint: "https://auth.example.test/revoke",
+		});
+		const provider = vi.fn(
+			async (_url: string, _init: RequestInit) =>
+				new Response(null, { status: 200 }),
+		);
+		vi.stubGlobal("fetch", provider);
+		onTestFinished(() => vi.unstubAllGlobals());
+		await expect(client.revokeMcpInstallation(revokeRequest)).resolves.toEqual({
+			revoked: true,
+			accessTokenDigest: repeat.accessTokenDigest,
+		});
+		expect(provider).toHaveBeenCalledOnce();
+		expect(
+			Object.fromEntries(provider.mock.calls[0]![1].body as URLSearchParams),
+		).toMatchObject({
+			token: revokeRequest.refreshToken,
+			client_id: input.clientId,
+		});
+		await expect(client.verify(repeat)).resolves.toMatchObject({
+			allowed: false,
+			reason: "consent_obsolete",
+		});
+		await expect(client.verify(otherRepeat)).resolves.toMatchObject({
+			allowed: true,
+		});
+		await expect(client.verify(input)).resolves.toMatchObject({
+			allowed: true,
+		});
+		expect(mocks.deleteConsents).not.toHaveBeenCalled();
+	});
+
 	it("answers 404 for an unknown resource, 401 for an unverifiable token and 503 for a metadata outage when ending an installation", async () => {
 		const { client } = await postgresFixture();
 		await expect(
