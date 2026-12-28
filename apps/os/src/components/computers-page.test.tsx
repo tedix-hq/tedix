@@ -102,6 +102,61 @@ async function clickButton(scope: ParentNode, label: string) {
 	await act(async () => button!.click());
 }
 
+it("shows one row per machine with its latest report, CLI version and write status", async () => {
+	const now = new Date().toISOString();
+	const earlier = new Date(Date.parse(now) - 3_600_000).toISOString();
+	const report = computerReport(now);
+	readHealth.mockResolvedValue({
+		reportedAt: now,
+		data: [
+			{
+				...report,
+				lane: "old",
+				reportedAt: earlier,
+				observedAt: earlier,
+				stale: true,
+				cliVersion: "1.0.0",
+				machineWriteEnabled: true,
+			},
+			{
+				...report,
+				observedAt: earlier,
+				cliVersion: "2.0.0",
+				machineWriteEnabled: false,
+			},
+			{
+				...report,
+				reporterId: "other-mac",
+				machineName: "Other Mac",
+				reportedAt: earlier,
+				observedAt: earlier,
+				stale: true,
+				cliVersion: "3.0.0",
+				machineWriteEnabled: true,
+			},
+			{
+				...report,
+				reporterId: "older-cli",
+				machineName: "Older CLI",
+			},
+		],
+	});
+
+	const { container } = await renderComputers();
+	await vi.waitFor(() => {
+		const rows = container.querySelectorAll<HTMLTableRowElement>(
+			'table[aria-label="Machines"] tbody tr',
+		);
+		expect(rows).toHaveLength(3);
+		expect(rows[0]?.cells[1]?.textContent).toContain("2.0.0");
+		expect(rows[0]?.querySelector("time")?.dateTime).toBe(now);
+		expect(rows[0]?.cells[3]?.textContent).toContain("Off");
+		expect(rows[1]?.querySelector("time")?.dateTime).toBe(earlier);
+		expect(rows[1]?.cells[3]?.textContent).toContain("On");
+		expect(rows[2]?.cells[3]?.textContent).toContain("Not reported");
+	});
+});
+
 it("presents used and remaining quota when only the remaining percentage is known", async () => {
 	vi.spyOn(runnerQuota, "machineRunnerQuotas").mockReturnValue(
 		new Map([

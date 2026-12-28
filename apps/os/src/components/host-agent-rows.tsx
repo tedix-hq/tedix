@@ -27,11 +27,8 @@ const pauseLabels = {
 	"fast-failures": "Fast-failure pause",
 };
 
-export function machineRows(
-	reports: DispatcherHealthReport[],
-	now: number,
-	liveReports: Set<DispatcherHealthReport>,
-	events: HostAgentEvent[],
+export function machineReportGroups(
+	reports: readonly DispatcherHealthReport[],
 ) {
 	const machines = new Map<string, DispatcherHealthReport[]>();
 	for (const report of reports) {
@@ -39,15 +36,40 @@ export function machineRows(
 		rows.push(report);
 		machines.set(report.reporterId, rows);
 	}
-	const throughputMachines: { name: string; lastSeen: string }[] = [];
-	const machinesRows = [...machines].map<TableSectionRow>(([id, rows]) => {
+	return [...machines].map(([id, rows]) => {
 		const sorted = rows.sort((a, b) =>
 			b.reportedAt.localeCompare(a.reportedAt),
 		);
-		const name =
-			sorted.find(({ machineName }) => machineName)?.machineName ?? id;
-		const cliVersion = sorted.find(({ cliVersion }) => cliVersion)?.cliVersion;
-		const latest = sorted[0]!;
+		return {
+			id,
+			reports: sorted,
+			latest: sorted[0]!,
+			name: sorted.find(({ machineName }) => machineName)?.machineName ?? id,
+			cliVersion: sorted.find(({ cliVersion }) => cliVersion)?.cliVersion,
+			writeEnabled: sorted.find(
+				({ machineWriteEnabled }) => typeof machineWriteEnabled === "boolean",
+			)?.machineWriteEnabled,
+		};
+	});
+}
+
+export function machineRows(
+	reports: DispatcherHealthReport[],
+	now: number,
+	liveReports: Set<DispatcherHealthReport>,
+	events: HostAgentEvent[],
+) {
+	const throughputMachines: { name: string; lastSeen: string }[] = [];
+	const machines = machineReportGroups(reports);
+	const machinesRows = machines.map<TableSectionRow>((group) => {
+		const {
+			id,
+			reports: sorted,
+			latest,
+			name,
+			cliVersion,
+			writeEnabled,
+		} = group;
 		const lastReport = latest.reportedAt;
 		const age = now - Date.parse(lastReport);
 		const offlineAfter = Math.max(
@@ -60,9 +82,6 @@ export function machineRows(
 				: age >= DISPATCHER_HEALTH_REPORT_INTERVAL_MS
 					? (["Stale", "warning"] as const)
 					: (["Online", "success"] as const);
-		const writeEnabled = sorted.find(
-			({ machineWriteEnabled }) => typeof machineWriteEnabled === "boolean",
-		)?.machineWriteEnabled;
 		const fresh = sorted.filter((report) => liveReports.has(report));
 		if (fresh[0]) {
 			throughputMachines.push({ name, lastSeen: fresh[0].reportedAt });
@@ -140,7 +159,7 @@ export function machineRows(
 			],
 		};
 	});
-	return { machines, machinesRows, throughputMachines };
+	return { machinesRows, throughputMachines };
 }
 
 export function providerRows(

@@ -129,7 +129,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 	const reports = reporting(health.data?.data ?? [], now);
 	const liveReports = new Set(reports);
 	const events: HostAgentEvent[] = [];
-	const { machines, machinesRows, throughputMachines } = machineRows(
+	const { machinesRows, throughputMachines } = machineRows(
 		health.data?.data ?? [],
 		now,
 		liveReports,
@@ -192,7 +192,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 			{health.isPending && (
 				<TableSection title="Machines" columns={[]} rows={[]} pending />
 			)}
-			{health.isSuccess && machines.size === 0 && (
+			{health.isSuccess && machinesRows.length === 0 && (
 				<Empty
 					title="Connect a machine"
 					description="Set up Tedix Desktop or the CLI on the computer where you want to run agents."
@@ -251,7 +251,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 					/>
 				))}
 			</MetricGrid>
-			{machines.size > 0 && (
+			{machinesRows.length > 0 && (
 				<>
 					<TableSection
 						title="Machines"

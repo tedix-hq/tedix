@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ComputerCard, computersHeadline } from "@/components/computer-card";
 import { plural } from "@/components/computers-badges";
+import { machineReportGroups } from "@/components/host-agent-rows";
+import { TableSection } from "@/components/host-agent-sections";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -31,6 +33,7 @@ import {
 	type RunnerProblemGroup,
 	groupRunnerProblems,
 } from "@/lib/runner-skip-reasons";
+import { absoluteTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { groupRunnersByMachine } from "@/lib/work-runners";
 
@@ -175,6 +178,27 @@ export function ComputersPage() {
 	return (
 		<TooltipProvider>
 			{refreshNotice}
+			<TableSection
+				title="Machines"
+				columns={["Computer", "CLI version", "Last report", "Write tools"]}
+				rows={machineReportGroups(reports).map(
+					({ id, name, cliVersion, latest, writeEnabled }) => ({
+						id,
+						cells: [
+							name,
+							cliVersion ?? "Not reported",
+							<time dateTime={latest.reportedAt}>
+								{absoluteTime(latest.reportedAt)}
+							</time>,
+							writeEnabled == null
+								? "Not reported"
+								: writeEnabled
+									? "On"
+									: "Off",
+						],
+					}),
+				)}
+			/>
 			<PageSection aria-labelledby="computers-headline">
 				<div className="grid gap-1">
 					<Text
