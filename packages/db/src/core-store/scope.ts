@@ -129,6 +129,7 @@ export async function withCoreStore<T>(
 				wallMs,
 				// Tells a slow statement apart from a wait for a connection.
 				maxDispatchWaitMs: store.stats?.maxDispatchWaitMs,
+				connectHedges: store.stats?.connectHedges,
 				slowestStatementMs: store.stats?.slowestStatementMs,
 				slowestStatement: store.stats?.slowestStatement,
 				...(requestWallMs !== undefined && {
@@ -136,7 +137,6 @@ export async function withCoreStore<T>(
 					firstQueryQueuedMs: store.stats?.firstQueryQueuedMs,
 					firstStatementDispatchedMs: store.stats?.firstStatementDispatchedMs,
 					firstQuerySettledMs: store.stats?.firstQuerySettledMs,
-					connectHedges: store.stats?.connectHedges,
 				}),
 			});
 		else if (isolate.isolateAgeMs < NEW_ISOLATE_MS)
