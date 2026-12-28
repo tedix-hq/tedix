@@ -234,7 +234,7 @@ export function registerPoppyIssuerRoutes(
 							...client,
 							token,
 							resources,
-							scope: form.get("scope") || undefined,
+							scope: form.get("scope") ?? undefined,
 						});
 						return c.json(tokens, 200, OAUTH_HEADERS);
 					}

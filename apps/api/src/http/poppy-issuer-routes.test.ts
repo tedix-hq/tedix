@@ -441,7 +441,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			});
 		}
 		const tokenRequest = (
-			target: string,
+			target: string | null,
 			jti: string,
 			subject = clientId,
 			authorizationCode = approved.searchParams.get("code")!,
@@ -453,7 +453,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 					code: authorizationCode,
 					redirect_uri: redirectUri,
 					code_verifier: verifier,
-					resource: target,
+					...(target !== null && { resource: target }),
 				},
 				jti,
 				subject,
@@ -628,13 +628,13 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		const poll = (
 			jti: string,
 			deviceCode = device.device_code,
-			target = resource,
+			target: string | null = resource,
 		) =>
 			postOAuth(
 				{
 					grant_type: POPPY_DEVICE_GRANT,
 					device_code: deviceCode,
-					resource: target,
+					...(target !== null && { resource: target }),
 				},
 				jti,
 			);
@@ -892,6 +892,98 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			disconnected: false,
 		});
 		expect(await accountRequest(mcpTokens.access_token)).toBe("accepted");
+
+		// Neither sign-in selected a service. Narrow this access token, then
+		// use the replacement refresh token for the full original grant.
+		const serviceScopes = [POPPY_SCOPES.mcp, POPPY_SCOPES.tasks].join(" ");
+		await sql(
+			"UPDATE organizations SET metadata = jsonb_set(metadata, '{personalAgentProtocol,directSignIn,scopes}', $1::jsonb) WHERE id = 'org-company'",
+			[
+				JSON.stringify({
+					[POPPY_SCOPES.mcp]: "Use tools",
+					[POPPY_SCOPES.tasks]: "List tasks",
+				}),
+			],
+		);
+		authorizationUrl.searchParams.set("scope", serviceScopes);
+		authorizationUrl.searchParams.delete("resource");
+		const linkApproval = await decideFreshConsent(serviceScopes.split(" "));
+		const link = await tokenRequest(
+			null,
+			"default-link",
+			clientId,
+			new URL(linkApproval.redirect!).searchParams.get("code")!,
+		);
+		const unrestricted = await (
+			await postOAuth(
+				{ scope: serviceScopes },
+				"default-device",
+				clientId,
+				issuer,
+				issuerMetadata.device_authorization_endpoint,
+			)
+		).json<typeof device>();
+		const previewDevice = await browser().previewConsent({
+			...verifyDevice,
+			userCode: unrestricted.user_code,
+		});
+		await browser().decideConsent({
+			...approveDevice,
+			token: previewDevice.decisionToken,
+			approvedScopes: serviceScopes.split(" "),
+		});
+		const deviceGrant = await poll(
+			"default-poll",
+			unrestricted.device_code,
+			null,
+		);
+		for (const [index, response] of [link, deviceGrant].entries()) {
+			expect(response.status).toBe(200);
+			const initial = await response.json<typeof deviceTokens>();
+			await expectOAuthError(
+				refresh(initial.refresh_token, "widen-" + index, {
+					scope: serviceScopes + " extra",
+				}),
+				"invalid_scope",
+			);
+			const narrow = await (
+				await refresh(initial.refresh_token, "narrow-" + index, {
+					resource,
+					scope: POPPY_SCOPES.mcp,
+				})
+			).json<typeof deviceTokens>();
+			expect(narrow.scope).toBe(POPPY_SCOPES.mcp);
+			expect(await accountRequest(narrow.access_token)).toBe("accepted");
+			await expect(
+				verifyPersonalAgentAccessToken(secret, config, {
+					token: narrow.access_token,
+					clientId,
+					resource,
+				}),
+			).resolves.toMatchObject({ scope: POPPY_SCOPES.mcp });
+			const full = await (
+				await refresh(narrow.refresh_token, "full-" + index)
+			).json<typeof deviceTokens>();
+			await expect(
+				verifyPersonalAgentAccessToken(secret, config, {
+					token: full.access_token,
+					clientId,
+					resource: company,
+				}),
+			).resolves.toMatchObject({ scope: serviceScopes });
+			expect(
+				await personalAgentInterfaces(
+					db,
+					env,
+					await signedRequest(
+						"/poppy/tasks",
+						"GET",
+						"company",
+						full.access_token,
+					),
+				),
+			).toMatchObject({ status: "accepted" });
+		}
 
 		await expect(browser().disconnect(agent)).resolves.toEqual({
 			disconnected: true,

@@ -231,6 +231,7 @@ export async function exchangePersonalAgentAuthorizationCode(
 		subject: sub,
 		clientId: client_id,
 		resource: audience,
+		resources: resources.length ? resources : issuer.resources,
 		scope,
 		claim: (issued) => input.claimCode(exp, issued),
 	});
@@ -246,7 +247,8 @@ export async function issueInitialPersonalAgentTokens(
 		claim: (grant: PersonalAgentRefreshGrant) => Promise<boolean>;
 	},
 ) {
-	checkTargets(issuer, [grant.resource]);
+	checkTargets(issuer, grant.resources ?? [grant.resource]);
+	if (grant.resources) requireGrant(grant.resources.includes(grant.resource));
 	const expiresAt = Math.floor(Date.now() / 1000) + REFRESH_LIFETIME;
 	const issued = { ...grant, generation: 0, expiresAt };
 	const tokens = await issuePersonalAgentTokens(secret, issuer, issued);
@@ -259,6 +261,8 @@ export interface PersonalAgentRefreshGrant {
 	subject: string;
 	clientId: string;
 	resource: string;
+	/** Services covered by consent. Older grants prove only their original audience. */
+	resources?: readonly string[];
 	scope: string;
 	generation: number;
 	/** Unix time in seconds. */
@@ -269,16 +273,17 @@ async function issuePersonalAgentTokens(
 	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	grant: PersonalAgentRefreshGrant,
+	access: Pick<PersonalAgentRefreshGrant, "resource" | "scope"> = grant,
 ) {
 	const accessToken = await new SignJWT({
 		client_id: grant.clientId,
-		scope: grant.scope,
+		scope: access.scope,
 		grant_id: grant.id,
 	})
 		.setProtectedHeader({ alg: "HS256", typ: ACCESS_TYPE })
 		.setIssuer(issuer.issuer)
 		.setSubject(grant.subject)
-		.setAudience(grant.resource)
+		.setAudience(access.resource)
 		.setJti(crypto.randomUUID())
 		.setIssuedAt()
 		.setExpirationTime(`${ACCESS_LIFETIME}s`)
@@ -286,6 +291,7 @@ async function issuePersonalAgentTokens(
 	const refreshToken = await new EncryptJWT({
 		client_id: grant.clientId,
 		scope: grant.scope,
+		resources: grant.resources,
 		generation: grant.generation,
 	})
 		.setProtectedHeader({ alg: "dir", enc: "A256GCM" })
@@ -301,7 +307,7 @@ async function issuePersonalAgentTokens(
 		refresh_token: refreshToken,
 		token_type: "Bearer",
 		expires_in: ACCESS_LIFETIME,
-		scope: grant.scope,
+		scope: access.scope,
 	};
 }
 
@@ -333,7 +339,8 @@ export async function readPersonalAgentRefreshToken(
 	).catch(() => {
 		throw new PersonalAgentGrantError("invalid_grant");
 	});
-	const { sub, aud, jti, exp, client_id, scope, generation } = payload;
+	const { sub, aud, jti, exp, client_id, scope, generation, resources } =
+		payload;
 	requireGrant(
 		client_id === clientId &&
 			typeof sub === "string" &&
@@ -341,6 +348,10 @@ export async function readPersonalAgentRefreshToken(
 			typeof jti === "string" &&
 			typeof exp === "number" &&
 			typeof scope === "string" &&
+			(resources === undefined ||
+				(Array.isArray(resources) &&
+					resources.every((r) => typeof r === "string") &&
+					resources.includes(aud))) &&
 			typeof generation === "number" &&
 			Number.isSafeInteger(generation) &&
 			generation >= 0,
@@ -350,6 +361,7 @@ export async function readPersonalAgentRefreshToken(
 		subject: sub,
 		clientId,
 		resource: aud,
+		...(resources !== undefined && { resources }),
 		scope,
 		generation,
 		expiresAt: exp,
@@ -373,20 +385,30 @@ export async function exchangePersonalAgentRefreshToken(
 		input.token,
 		input.clientId,
 	);
-	checkTargets(issuer, [grant.resource]);
+	const resource = input.resources[0] ?? grant.resource;
+	checkTargets(issuer, [resource]);
 	if (
 		input.resources.length > 1 ||
-		input.resources.some((target) => target !== grant.resource)
+		!(grant.resources ?? [grant.resource]).includes(resource)
 	) {
 		throw new PersonalAgentGrantError("invalid_target");
 	}
-	if (input.scope !== undefined && input.scope !== grant.scope) {
-		throw new PersonalAgentGrantError("invalid_scope");
+	const approved = new Set(grant.scope.split(" "));
+	const requested = new Set((input.scope ?? grant.scope).split(" "));
+	for (const name of requested) {
+		if (!name || !approved.has(name))
+			throw new PersonalAgentGrantError("invalid_scope");
 	}
-	const tokens = await issuePersonalAgentTokens(secret, issuer, {
-		...grant,
-		generation: grant.generation + 1,
-	});
+	// Narrow only this access token. Rotation preserves the original grant.
+	const tokens = await issuePersonalAgentTokens(
+		secret,
+		issuer,
+		{
+			...grant,
+			generation: grant.generation + 1,
+		},
+		{ resource, scope: [...requested].join(" ") },
+	);
 	requireGrant(await input.rotate(grant));
 	return tokens;
 }

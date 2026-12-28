@@ -34,7 +34,6 @@ export async function beginPoppyDeviceSignIn(
 	);
 	const resources = form.getAll("resource");
 	if (resources.length > 1) return { error: "invalid_target" } as const;
-	form.set("resource", resources[0] ?? context.issuer.resources[0]);
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const deviceCode = crypto.randomUUID() + crypto.randomUUID();
 		const deviceDigest = await sha256Hex(deviceCode);
@@ -157,11 +156,11 @@ export async function exchangePoppyDeviceCode(
 	) {
 		return { error: "invalid_grant" } as const;
 	}
-	const [resource] = request.resources;
+	const resource = input.resources[0] ?? request.resources[0];
 	if (
 		!resource ||
 		input.resources.length > 1 ||
-		input.resources.some((target) => target !== resource)
+		!request.resources.includes(resource)
 	) {
 		return { error: "invalid_target" } as const;
 	}
@@ -173,6 +172,7 @@ export async function exchangePoppyDeviceCode(
 			subject: grant.subject,
 			clientId,
 			resource,
+			resources: request.resources,
 			scope: request.scopes.join(" "),
 			claim: (grant) =>
 				claimPoppyProof(context, ["device", request.jti], request.exp, {

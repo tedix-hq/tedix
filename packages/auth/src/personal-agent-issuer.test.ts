@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+	exchangePersonalAgentRefreshToken,
 	issueInitialPersonalAgentTokens,
 	type PersonalAgentIssuer,
 	readPersonalAgentRefreshToken,
@@ -25,6 +26,23 @@ async function mint(secret: string | string[]) {
 		claim: async () => true,
 	});
 }
+
+it("keeps refresh tokens without a service list pinned to their original audience", async () => {
+	const old = await mint(currentSecret);
+	const other = "https://company.example/mcp";
+	await expect(
+		exchangePersonalAgentRefreshToken(
+			currentSecret,
+			{ ...issuer, resources: [resource, other] },
+			{
+				token: old.refresh_token,
+				clientId,
+				resources: [other],
+				rotate: async () => true,
+			},
+		),
+	).rejects.toMatchObject({ code: "invalid_target" });
+});
 
 describe("Poppy issuer signing-key rotation", () => {
 	it("signs new tokens with the current secret and rejects old ones once the previous secret is dropped", async () => {

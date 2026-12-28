@@ -192,7 +192,8 @@ export async function makePoppyConsent(
 		exp: Math.floor(Date.now() / 1000) + POPPY_CONSENT_LIFETIME,
 		scopes,
 		scopeDescriptionsHash: await hashDescriptions(descriptions),
-		resources,
+		// Freeze the offered services before approval, even when none was named.
+		resources: resources.length ? resources : [...issuer.resources],
 	};
 	return {
 		expiresAt: request.exp,
