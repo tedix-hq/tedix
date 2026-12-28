@@ -209,8 +209,24 @@ function tooBigMaximum(issue: SchemaIssue): string | null {
 	return match?.[1] ?? null;
 }
 
+// Only recommend fields declared alongside the rejected limit. A nested
+// limit or an opaque schema may use a different paging scheme.
+function pagingHint(schema: unknown): string {
+	if (!isRecord(schema) || !isRecord(schema.shape)) return "";
+	const fields = schema.shape;
+	if (!Object.hasOwn(fields, "limit")) return "";
+	if (
+		Object.hasOwn(fields, "afterSequence") &&
+		Object.hasOwn(fields, "beforeSequence")
+	)
+		return " and page with afterSequence or beforeSequence";
+	if (Object.hasOwn(fields, "cursor")) return " and page with cursor";
+	if (Object.hasOwn(fields, "offset")) return " and page with offset";
+	return "";
+}
+
 /** The "what to send instead" sentence for one issue, if it has one. */
-function hintForIssue(issue: SchemaIssue): string | null {
+function hintForIssue(issue: SchemaIssue, schema: unknown): string | null {
 	const field = lastPathKey(issue.path);
 	const message = typeof issue.message === "string" ? issue.message : "";
 	if (field && message.includes("UUID")) {
@@ -229,7 +245,8 @@ function hintForIssue(issue: SchemaIssue): string | null {
 		(issue.code === "too_big" || /too big/i.test(message))
 	) {
 		const maximum = tooBigMaximum(issue);
-		if (maximum) return `send limit ≤ ${maximum} and page with offset`;
+		if (maximum)
+			return `send limit ≤ ${maximum}${issue.path?.length === 1 ? pagingHint(schema) : ""}`;
 	}
 	return null;
 }
@@ -261,7 +278,10 @@ function formatIssuePath(
  * {@link MAX_DESCRIPTION_LENGTH}. Returns null when there is nothing nameable
  * (no issues / empty), so callers fall back to the original error untouched.
  */
-export function describeValidationIssues(issues: unknown): string | null {
+export function describeValidationIssues(
+	issues: unknown,
+	schema?: unknown,
+): string | null {
 	if (!Array.isArray(issues) || issues.length === 0) return null;
 	const seen = new Set<string>();
 	const parts: string[] = [];
@@ -276,7 +296,7 @@ export function describeValidationIssues(issues: unknown): string | null {
 		if (seen.has(line)) continue;
 		seen.add(line);
 		parts.push(line);
-		const hint = isRecord(raw) ? hintForIssue(raw) : null;
+		const hint = isRecord(raw) ? hintForIssue(raw, schema) : null;
 		if (hint && !hints.includes(hint)) hints.push(hint);
 	}
 	if (parts.length === 0) return null;
@@ -298,7 +318,10 @@ function extractIssues(error: ORPCError<string, unknown>): unknown {
  * `ORPCError` whose message gives the secret warning or names the failing fields; otherwise return it
  * unchanged. Pure — safe to unit test and to call on every caught error.
  */
-export function enrichInputValidationError(error: unknown): unknown {
+export function enrichInputValidationError(
+	error: unknown,
+	schema?: unknown,
+): unknown {
 	if (
 		!(error instanceof ORPCError) ||
 		error.code !== "BAD_REQUEST" ||
@@ -312,7 +335,9 @@ export function enrichInputValidationError(error: unknown): unknown {
 		issues.some(
 			(issue) => isRecord(issue) && issue.message === CARD_SECRET_MESSAGE,
 		);
-	const description = hasSecretIssue ? null : describeValidationIssues(issues);
+	const description = hasSecretIssue
+		? null
+		: describeValidationIssues(issues, schema);
 	if (!hasSecretIssue && !description) return error;
 	return new ORPCError("BAD_REQUEST", {
 		message: hasSecretIssue

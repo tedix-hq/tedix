@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/client";
-import type { Router } from "@orpc/server";
+import type { AnyProcedure, Router } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import {
 	RequestLimitHandlerPlugin,
@@ -28,11 +28,18 @@ export const clientInterceptors = [
 		input: unknown;
 		next: () => Promise<unknown>;
 	}) => logProcedureCall(options),
-	async (options: { next: () => Promise<unknown> }) => {
+	async (options: {
+		procedure: AnyProcedure;
+		next: () => Promise<unknown>;
+	}) => {
 		try {
 			return await options.next();
 		} catch (error) {
-			throw enrichInputValidationError(error);
+			const schemas = options.procedure["~orpc"].inputSchemas;
+			throw enrichInputValidationError(
+				error,
+				schemas?.length === 1 ? schemas[0] : undefined,
+			);
 		}
 	},
 ];

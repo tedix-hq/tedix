@@ -1,5 +1,8 @@
 import { ORPCError, ValidationError } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
+import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
+import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
+import { z } from "zod";
 import { GetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-detail";
 import {
 	describeValidationIssues,
@@ -27,6 +30,38 @@ function inputValidationError(
  * turn "what is wrong" into "what to send instead".
  */
 describe("describeValidationIssues hints", () => {
+	it("only suggests paging fields declared with the limit", () => {
+		const issue = {
+			code: "too_big",
+			maximum: 20,
+			path: ["limit"],
+			message: "Too big",
+		};
+		const hint = (schema?: unknown) =>
+			(
+				enrichInputValidationError(
+					inputValidationError([issue]),
+					schema,
+				) as Error
+			).message;
+		const comments = hint(procedureInputSchema(workItemsContract.listComments));
+		expect(comments).toContain("cursor");
+		expect(comments).not.toContain("offset");
+		const events = hint(procedureInputSchema(workItemsContract.listEvents));
+		expect(events).toContain("afterSequence");
+		expect(events).toContain("beforeSequence");
+		expect(events).not.toContain("offset");
+		const offset = z.object({ limit: z.number().max(20), offset: z.number() });
+		expect(hint(offset)).toContain("offset");
+		expect(hint()).toMatch(/limit ≤ 20$/);
+		expect(
+			describeValidationIssues(
+				[{ ...issue, path: ["child", "limit"] }],
+				offset,
+			),
+		).not.toContain("offset");
+	});
+
 	it("never echoes a submitted value, only key names", () => {
 		const secret = "submitted-value-must-not-appear";
 		const described = describeValidationIssues([
