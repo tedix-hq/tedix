@@ -170,9 +170,9 @@ function exitCodeOf(
 	return line ? Number(line[1]) : null;
 }
 
-function callKey(event: {
+export function callKey(event: {
 	id?: string;
-	toolCallId?: string;
+	toolCallId?: string | null;
 	payload?: unknown;
 }): string {
 	if (event.toolCallId) return event.toolCallId;
@@ -191,7 +191,7 @@ export function machineActionsFromEvents(
 	events: readonly {
 		id?: string;
 		kind: string;
-		toolCallId?: string;
+		toolCallId?: string | null;
 		payload?: unknown;
 	}[],
 ): MachineAction[] {

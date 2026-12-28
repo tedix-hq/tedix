@@ -1,3 +1,9 @@
+import {
+	homeBrowserActivity,
+	isBrowserEvent,
+	type BrowserEvent,
+	type BrowserEntry,
+} from "./browser-activity";
 import { useQueries } from "@tanstack/react-query";
 import { useRef } from "react";
 import { type AgentRunRef, agentRunsFromEvents } from "@/lib/agent-run-result";
@@ -42,11 +48,12 @@ export function useChatAgentRuns({
 	/** Finished turns by the message they fold under, in run order. */
 	finished: ReadonlyMap<string, Delegation>;
 	active: readonly Delegation[];
-	streamEvents: readonly { id?: string; kind: string; payload?: unknown }[];
+	streamEvents: readonly BrowserEvent[];
 }): {
 	forMessage: (messageId: string) => AgentRunRef[];
 	forActive: (childRunId: string | null) => AgentRunRef[];
 	fromStream: AgentRunRef[];
+	browserActivity: BrowserEntry[];
 	machineActions: {
 		forMessage: (messageId: string) => MachineAction[];
 		forActive: (childRunId: string | null) => MachineAction[];
@@ -94,6 +101,7 @@ export function useChatAgentRuns({
 			results.map((result) => {
 				const events = result.data?.evidence.events ?? [];
 				return {
+					browser: events.filter(isBrowserEvent),
 					runs: agentRunsFromEvents(events),
 					actions: machineActionsFromEvents(events),
 				};
@@ -140,6 +148,10 @@ export function useChatAgentRuns({
 		(run) => !shown.has(run.workItemId),
 	);
 	return {
+		browserActivity: homeBrowserActivity([
+			...found.flatMap((result) => result.browser),
+			...streamEvents,
+		]),
 		forMessage: (messageId) => byMessage.get(messageId) ?? [],
 		forActive: (childRunId) =>
 			(childRunId ? byActive.get(childRunId) : undefined) ?? [],

@@ -1,3 +1,5 @@
+import { ChatBrowserActivity } from "./chat-browser-activity";
+import { workspaceBrowserActivity } from "@/lib/browser-activity";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { ChatDetailsSection } from "@/components/chat-details";
 import { ChatOutputLinks } from "@/components/chat-output-links";
@@ -47,6 +49,7 @@ export function WorkspaceChatDetails({
 		.reverse();
 	return (
 		<>
+			<ChatBrowserActivity entries={workspaceBrowserActivity(turns)} />
 			<ChatDetailsSection title="Work" empty="No linked Work in loaded turns.">
 				{work.length || runs.size ? (
 					<>

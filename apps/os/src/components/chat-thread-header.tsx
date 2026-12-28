@@ -1,3 +1,4 @@
+import { ChatBrowserActivity } from "./chat-browser-activity";
 import type { ReactNode } from "react";
 import { ChatDetails, ChatDetailsSection } from "./chat-details";
 import { useChatReadingMode } from "./chat-reading-context";
@@ -62,6 +63,7 @@ export function ChatThreadHeader({
 					</>
 				) : null}
 			</div>
+			<ChatBrowserActivity entries={agentRuns.browserActivity} />
 			<ChatDetailsSection
 				title="Work"
 				empty="No linked Work in loaded messages."

@@ -1,3 +1,7 @@
+import {
+	homeBrowserActivity,
+	workspaceBrowserActivity,
+} from "@/lib/browser-activity";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -185,4 +189,96 @@ it("retries failed history reads and links a focusable row to its expanded detai
 		client.clear();
 		host.remove();
 	}
+});
+
+it("keeps typed secrets, raw results and private address parts out of both chat histories", () => {
+	const at = "2026-12-01T10:00:00Z";
+	const start = {
+		createdAt: at,
+		kind: "tool.started",
+		id: "a.started",
+		payload: {
+			name: "use_machine_browser",
+			arguments: {
+				machine: "Mac",
+				request: {
+					action: "open",
+					url: "https://user:secret@example.com/private?token=secret#secret",
+				},
+			},
+		},
+	};
+	const entries = homeBrowserActivity([
+		start,
+		{
+			createdAt: at,
+			id: "a.completed",
+			kind: "tool.completed",
+			payload: {
+				name: "use_machine_browser",
+				resultPreview: {
+					status: "done",
+					result:
+						'<<<external_machine_tool>>>\n{"tab":"tab1","origin":"https://example.com"}\n<<<end_external_machine_tool>>>',
+				},
+			},
+		},
+		{
+			...start,
+			id: "b.started",
+			payload: {
+				name: "use_machine_browser",
+				arguments: {
+					machine: "Mac",
+					request: {
+						action: "type",
+						tab: "tab1",
+						text: "secret",
+						target: "secret",
+					},
+				},
+			},
+		},
+	]);
+	expect(entries.map((e) => [e.site, e.status])).toEqual([
+		["example.com", "ok"],
+		["example.com", "running"],
+	]);
+	const step = {
+		stepId: "s",
+		startedAt: at,
+		finishedAt: at,
+		kind: "tool" as const,
+		status: "ok" as const,
+		label: "secret",
+		tool: "tedi.call",
+		result: '{"status":"ok","result":"secret"}',
+	};
+	const cloud = workspaceBrowserActivity([
+		{
+			turnId: "t",
+			steps: [
+				{
+					...step,
+					input: {
+						tool: "use_signed_in_site",
+						args: {
+							action: "type",
+							site: "example.org",
+							selector: "#secret",
+							text: "secret",
+						},
+					},
+				},
+			],
+		},
+	]);
+	expect(cloud[0]).toMatchObject({
+		site: "example.org",
+		browser: "Cloud",
+		action: "Typed into a field",
+	});
+	expect(JSON.stringify([...entries, ...cloud])).not.toMatch(
+		/secret|private|user:/,
+	);
 });
