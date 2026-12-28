@@ -14,12 +14,11 @@ const START_MS = 15_000;
 const LOOK_MS = 100;
 /** A picture can still show the page as it was this long before a look. */
 export const SETTLE_MS = 300;
-/** How long the last picture of a guarded recording stays on. */
-const LAST_MS = 300;
-/** The most a stop waits for that picture. */
+/** The most a stop waits for the last picture. */
 const LAST_WAIT_MS = 10_000;
 /** Why no picture could be kept, as the person or tedi reads it. */
-const NO_PICTURE = "no picture of the page arrived in time.";
+const NO_PICTURE =
+	"no picture of the page arrived in time. This computer may be very busy.";
 const MOVING =
 	"the page kept moving, so its password and code fields could not be blacked out for certain.";
 const UNCONFIRMED =
@@ -66,17 +65,19 @@ async function recordVideo(guarded: boolean) {
 	let context: OffscreenCanvasRenderingContext2D | undefined;
 	let recorder: MediaRecorder | undefined;
 	let sent: Promise<unknown> = Promise.resolve();
-	let writing = false;
+	let writing: Promise<unknown> | undefined;
 	let recorded = 0;
 	let resumed = 0;
 
-	async function write() {
-		if (!canvas || writing || recorder?.state !== "recording") return;
-		writing = true;
-		await writer
+	/** Writes the picture as it is now; waits for a write already under way. */
+	function write() {
+		if (!canvas || recorder?.state !== "recording") return writing;
+		return (writing ??= writer
 			.write(new VideoFrame(canvas, { timestamp: performance.now() * 1000 }))
-			.catch(() => {});
-		writing = false;
+			.catch(() => {})
+			.then(() => {
+				writing = undefined;
+			}));
 	}
 	function pause() {
 		if (recorder?.state !== "recording") return;
@@ -191,8 +192,13 @@ async function recordVideo(guarded: boolean) {
 	}
 	clearInterval(pace);
 	if (!recorder) return 0;
-	await write();
-	await new Promise((resolve) => setTimeout(resolve, 100));
+	await writing;
+	// The last picture stays on for a moment. A busy Mac may not have run the
+	// pace once since it arrived, and a single frame is too short to be seen.
+	for (let frame = 0; frame < 3; frame++) {
+		await write();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+	}
 	pause();
 	const ended = new Promise((resolve) =>
 		recorder!.addEventListener("stop", resolve),
@@ -314,7 +320,6 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 			if (!picture.isEmpty())
 				await run(`globalThis.recorder?.show("${dataUrl(picture)}")`);
 		}
-		await delay(LAST_MS);
 	}
 	let stopping = false;
 	/** A stop that comes before the first picture waits for it, not for ever. */

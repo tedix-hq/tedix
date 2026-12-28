@@ -245,8 +245,15 @@ async function test() {
 		}
 		// The page's own thread is busy while the picture moves under it, so its
 		// next look can still be the one from before the picture.
-		const moves = ["wheel", "there and back", "animation"] as const;
-		const busyWhile = (move: (typeof moves)[number]) => {
+		const moves = [
+			// A scroll the app hears nothing of: only the page can tell.
+			"unheard wheel",
+			"wheel",
+			"there and back",
+			"animation",
+		] as const;
+		const emit = page.emit;
+		const busyWhile = (move: (typeof moves)[number], passed = 0) => {
 			const wheel = (deltaY: number) =>
 				page.sendInputEvent({
 					type: "mouseWheel",
@@ -258,6 +265,7 @@ async function test() {
 					hasPreciseScrollingDeltas: true,
 				});
 			page.capturePage = async (...options) => {
+				if (passed-- > 0) return capture.apply(page, options);
 				page.capturePage = capture;
 				// An animation waits to start; the page keeps drawing until then.
 				await page.executeJavaScript(`
@@ -265,9 +273,13 @@ async function test() {
 					document.getAnimations().forEach((a)=>a.id&&a.cancel());
 					${move === "animation" ? `for(const e of document.querySelectorAll(".secret,#vault"))e.animate([{transform:"translateY(70px)"},{transform:"translateY(70px)"}],{delay:250,duration:60000}).id="move";` : ""}
 					window.draws??=(function draw(){document.body.dataset.at=performance.now();requestAnimationFrame(draw)})()??1;
-					setTimeout(()=>{const until=Date.now()+900;while(Date.now()<until);},50);
+					setTimeout(()=>{const until=Date.now()+3000;while(Date.now()<until);},50);
 				`);
 				await delay(100);
+				if (move === "unheard wheel")
+					page.emit = ((name: string, ...rest: unknown[]) =>
+						name !== "input-event" &&
+						emit.call(page, name, ...rest)) as typeof page.emit;
 				if (move !== "animation") wheel(-60);
 				await delay(300);
 				const picture = await page.capturePage(...options);
@@ -275,14 +287,17 @@ async function test() {
 				return picture;
 			};
 		};
-		const still = () =>
-			page.executeJavaScript(
+		const still = () => {
+			page.emit = emit;
+			return page.executeJavaScript(
 				"document.getAnimations().forEach((a)=>a.id&&a.cancel());scrollTo(0,0)",
 			);
+		};
 		for (const move of moves) {
 			await still();
 			await delay(500);
-			busyWhile(move);
+			// A screenshot first takes a picture only to make the page paint.
+			busyWhile(move, 1);
 			const shot = await act("screenshot");
 			assert(shot.startsWith("data:image/jpeg"), shot);
 			assert(!(await showsRed(shot)), `A hidden field shows after ${move}`);
@@ -293,7 +308,10 @@ async function test() {
 			await still();
 			await delay(700);
 			busyWhile(move);
-			await waitFor(() => page.capturePage === capture);
+			// A recorder that waited for a busy page waits longer for its next.
+			for (let i = 0; i < 300 && page.capturePage !== capture; i++)
+				await delay(100);
+			assert.equal(page.capturePage, capture);
 			await delay(1500);
 		}
 		await still();
