@@ -141,15 +141,20 @@ export class InMemoryAccountabilityAdapter implements AccountabilityAdapter {
 		return record;
 	}
 	async list(query: LedgerQuery = {}): Promise<ChangeRecord[]> {
-		return this.records
-			.filter(
-				(r) =>
-					(!query.resource || r.resource === query.resource) &&
-					(!query.actorId || r.actor.id === query.actorId) &&
-					(query.afterSequence === undefined ||
-						r.sequence > query.afterSequence),
-			)
-			.slice(0, query.limit ?? this.records.length);
+		// Sequence numbers start at one and records are append-only.
+		const start = Math.max(0, Math.floor(query.afterSequence ?? 0));
+		const limit = Math.trunc(query.limit ?? this.records.length);
+		if (!limit) return [];
+		const rows: ChangeRecord[] = [];
+		for (let i = start; i < this.records.length; i++) {
+			const row = this.records[i]!;
+			if (query.resource && row.resource !== query.resource) continue;
+			if (query.actorId && row.actor.id !== query.actorId) continue;
+			rows.push(row);
+			if (rows.length === limit) break;
+		}
+		// A negative slice end is relative to the complete set of matches.
+		return limit < 0 ? rows.slice(0, limit) : rows;
 	}
 	async get(id: string): Promise<ChangeRecord | null> {
 		return this.records.find((r) => r.id === id) ?? null;
