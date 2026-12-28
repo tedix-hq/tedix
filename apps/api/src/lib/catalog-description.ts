@@ -1,8 +1,6 @@
 interface DescriptionSource {
 	seoDescription?: string | null;
 	description?: string | null;
-	modelDescription?: string | null;
-	tools: Array<{ description?: string | null }>;
 	storeListings: Array<{ storeDescription?: string | null }>;
 }
 
@@ -17,7 +15,11 @@ function plainText(value: string | null | undefined): string {
 		.trim();
 }
 
-/** Extract catalog copy without inventing capabilities or changing the source body. */
+/**
+ * Extract catalog copy without inventing capabilities or changing the source body.
+ * People read this, so the model-facing description and tool descriptions, which
+ * are written for developers and assistants, never pad it.
+ */
 export function catalogSeoDescription(app: DescriptionSource): string | null {
 	const existing = plainText(app.seoDescription);
 	const existingLength = Array.from(existing).length;
@@ -26,8 +28,6 @@ export function catalogSeoDescription(app: DescriptionSource): string | null {
 	const parts = new Set<string>();
 	for (const value of [
 		app.description,
-		app.modelDescription,
-		...app.tools.map((tool) => tool.description),
 		...app.storeListings.map((listing) => listing.storeDescription),
 	]) {
 		const text = plainText(value);

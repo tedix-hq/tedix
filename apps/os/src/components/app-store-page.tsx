@@ -38,6 +38,7 @@ import {
 	CATALOG_PAGE_SIZE,
 	catalogCategoryLabel,
 	catalogListInput,
+	everydayAppsFirst,
 	type CatalogRouteSearch,
 } from "@/lib/catalog-search";
 import {
@@ -97,12 +98,13 @@ export function AppStorePage({
 	const ready = useQuery({
 		...catalogListQueryOptions({
 			installable: true,
-			limit: CATALOG_PAGE_SIZE,
+			// Every app that can be added, so reordering sees all of them.
+			limit: 200,
 			offset: 0,
 		}),
 		enabled: browsing,
 	});
-	const readyApps = browsing ? (ready.data?.apps ?? []) : [];
+	const readyApps = browsing ? everydayAppsFirst(ready.data?.apps ?? []) : [];
 	const categoriesQuery = useQuery(catalogCategoriesQueryOptions());
 	const categories = categoriesQuery.data ?? [];
 	const apps = data?.apps ?? [];

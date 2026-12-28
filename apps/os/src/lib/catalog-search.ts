@@ -2,6 +2,23 @@ import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-a
 
 export const CATALOG_PAGE_SIZE = 30;
 
+/** Mail, then calendar, documents and chat, matched against an app's name. */
+const EVERYDAY_APP_NAMES = [
+	/mail\b|\boutlook$/i,
+	/\bcalendar\b/i,
+	/\b(docs|documents|drive|sheets|onedrive|notion)\b/i,
+	/\b(chat|slack|teams)\b/i,
+];
+
+/** Everyday apps first; every other app keeps the order it arrived in. */
+export function everydayAppsFirst<T extends { name: string }>(apps: T[]): T[] {
+	const rank = ({ name }: T) => {
+		const index = EVERYDAY_APP_NAMES.findIndex((kind) => kind.test(name));
+		return index < 0 ? EVERYDAY_APP_NAMES.length : index;
+	};
+	return apps.toSorted((a, b) => rank(a) - rank(b));
+}
+
 export interface CatalogRouteSearch {
 	search?: string;
 	category?: string;

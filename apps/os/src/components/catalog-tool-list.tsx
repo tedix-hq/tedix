@@ -16,7 +16,7 @@ export function CatalogToolList({
 	tools: CatalogMcpToolWithMetrics[];
 }) {
 	return (
-		<Collection aria-label="MCP tools">
+		<Collection aria-label="App tools">
 			{tools.map((tool) => (
 				<li key={tool.id} className="min-w-0 space-y-2 px-4 py-3">
 					<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">

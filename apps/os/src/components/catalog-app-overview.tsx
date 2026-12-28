@@ -19,10 +19,17 @@ import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { formatPercentPoints } from "@/lib/format";
 
+/** True when the About text only repeats the description under the title. */
+function repeatsDescription(about: string, description: string | null) {
+	const words = (text: string) => text.replace(/…$/, "").replace(/\s+/g, " ");
+	return words(description ?? "").startsWith(words(about));
+}
+
 export function CatalogAppOverview({ app }: { app: CatalogAppDetail }) {
 	return (
 		<>
-			{app.seoDescription ? (
+			{app.seoDescription &&
+			!repeatsDescription(app.seoDescription, app.description) ? (
 				<CatalogAboutSection content={app.seoDescription} />
 			) : null}
 			{app.screenshotUrl ? (
@@ -114,7 +121,10 @@ function CatalogAppFacts({ app }: { app: CatalogAppDetail }) {
 }
 
 function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
-	const variants = app.variants ?? [];
+	// Other listings from the same vendor that cannot be added help nobody here.
+	const variants = (app.variants ?? []).filter(
+		(variant) => variant.installabilityState === "installable",
+	);
 	const hasLinks = Boolean(
 		app.website || app.privacyPolicy || app.termsOfService,
 	);
@@ -217,10 +227,6 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 function variantSummary(
 	variant: NonNullable<CatalogAppDetail["variants"]>[number],
 ): string {
-	const runnable =
-		variant.installabilityState === "installable" ||
-		variant.installabilityState === "needs_base_app";
-	if (!runnable) return "Listing only";
-	if (variant.mcpToolCount === 0) return "MCP server";
+	if (variant.mcpToolCount === 0) return "Ready to add";
 	return `${variant.mcpToolCount} ${variant.mcpToolCount === 1 ? "tool" : "tools"}`;
 }
