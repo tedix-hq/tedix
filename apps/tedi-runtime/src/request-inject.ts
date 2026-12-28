@@ -445,7 +445,6 @@ export async function injectTurn(
 						{ id: workflowInstanceId, agentBinding: "TEDI_AGENT" },
 					);
 					acceptStep("dispatchedMs");
-					console.info({ event: "tedi.inject.accept_steps", ...acceptSteps });
 				} catch (e) {
 					if (isDuplicateWorkflowInstanceError(e)) {
 						// Reconcile native terminal state before reusing a dispatch context
@@ -493,7 +492,9 @@ export async function injectTurn(
 					throw e;
 				}
 
-				await recordQueuedChatTurn(await host.getPlatformClient(), {
+				const platform = await host.getPlatformClient();
+				acceptStep("platformClientMs");
+				await recordQueuedChatTurn(platform, {
 					tediId,
 					runId,
 					conversationId,
@@ -501,6 +502,8 @@ export async function injectTurn(
 					sessionKey,
 					traceId: turnTraceId,
 				});
+				acceptStep("queuedRecordedMs");
+				console.info({ event: "tedi.inject.accept_steps", ...acceptSteps });
 
 				return Response.json(
 					{
