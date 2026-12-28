@@ -157,57 +157,62 @@ export async function recordWorkstationProcessArtifactRefs(
 	const trustedPersistedIds = new Set(
 		(opts.persistedArtifactIds ?? []).map((id) => id.trim()).filter(Boolean),
 	);
-	const artifactIds: string[] = [];
 	let recorded = 0;
 	let failed = false;
-	for (const [index, ref] of refs.entries()) {
-		const descriptor = workstationArtifactDescriptor(ref, index);
-		const safeProcessId = sanitizeArtifactIdPart(opts.processId);
-		const artifactId = `${opts.runId}:artifact:workstation_process:${safeProcessId}:${descriptor.idPart}`;
-		if (trustedPersistedIds.has(artifactId)) {
-			artifactIds.push(artifactId);
-			continue;
-		}
-		const metadata = compactArtifactMetadata({
-			subKind: "workstation_process",
-			producer: "workstation-adapter",
-			source: "workstation_process",
-			processId: opts.processId,
-			refType: descriptor.refType,
-			eventType: opts.evidence?.eventType,
-			workItemId: opts.evidence?.workItemId,
-			kernelRunId: opts.evidence?.kernelRunId,
-			traceId: opts.evidence?.traceId,
-			traceBundleId: opts.traceBundleId,
-			workstationId: opts.evidence?.workstationId,
-			leaseId: opts.evidence?.leaseId,
-			sessionId: opts.evidence?.sessionId,
-			profileId: opts.evidence?.profileId,
-			exitCode: opts.evidence?.exitCode,
-			canceled: opts.evidence?.canceled,
-			timedOut: opts.evidence?.timedOut,
-			ref,
-		});
-		try {
-			await opts.platform.recordArtifact({
-				id: artifactId,
-				tediId: opts.tediId,
-				conversationId: opts.conversationId,
-				runId: opts.runId,
-				kind: "log",
-				name: `workstation_process/${safeProcessId}/${descriptor.name}`,
-				mimeType: descriptor.mimeType,
-				uri: ref,
-				accessClassification: "runtime_private",
-				metadata,
+	const saved = await Promise.all(
+		refs.map(async (ref, index) => {
+			const descriptor = workstationArtifactDescriptor(ref, index);
+			const safeProcessId = sanitizeArtifactIdPart(opts.processId);
+			const artifactId = `${opts.runId}:artifact:workstation_process:${safeProcessId}:${descriptor.idPart}`;
+			if (trustedPersistedIds.has(artifactId)) {
+				return artifactId;
+			}
+			const metadata = compactArtifactMetadata({
+				subKind: "workstation_process",
+				producer: "workstation-adapter",
+				source: "workstation_process",
+				processId: opts.processId,
+				refType: descriptor.refType,
+				eventType: opts.evidence?.eventType,
+				workItemId: opts.evidence?.workItemId,
+				kernelRunId: opts.evidence?.kernelRunId,
+				traceId: opts.evidence?.traceId,
+				traceBundleId: opts.traceBundleId,
+				workstationId: opts.evidence?.workstationId,
+				leaseId: opts.evidence?.leaseId,
+				sessionId: opts.evidence?.sessionId,
+				profileId: opts.evidence?.profileId,
+				exitCode: opts.evidence?.exitCode,
+				canceled: opts.evidence?.canceled,
+				timedOut: opts.evidence?.timedOut,
+				ref,
 			});
-			artifactIds.push(artifactId);
-			recorded += 1;
-		} catch (err) {
-			failed = true;
-			logTediPersistenceFailure("tedi.artifact.workstation_record_failed", err);
-		}
-	}
+			try {
+				await opts.platform.recordArtifact({
+					id: artifactId,
+					tediId: opts.tediId,
+					conversationId: opts.conversationId,
+					runId: opts.runId,
+					kind: "log",
+					name: `workstation_process/${safeProcessId}/${descriptor.name}`,
+					mimeType: descriptor.mimeType,
+					uri: ref,
+					accessClassification: "runtime_private",
+					metadata,
+				});
+				recorded += 1;
+				return artifactId;
+			} catch (err) {
+				failed = true;
+				logTediPersistenceFailure(
+					"tedi.artifact.workstation_record_failed",
+					err,
+				);
+				return null;
+			}
+		}),
+	);
+	const artifactIds = saved.filter((id) => id !== null);
 
 	return {
 		ok: !failed,
