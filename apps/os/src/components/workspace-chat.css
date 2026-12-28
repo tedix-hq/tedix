@@ -143,8 +143,80 @@
 	border-top: 1px solid currentColor;
 }
 
+.workspace-chat-transcript {
+	display: flex;
+	min-height: 0;
+	flex: 1 1 auto;
+	container: chat-transcript / inline-size;
+}
+
+.workspace-chat-message-rail {
+	display: none;
+}
+
+@media (min-width: 768px) {
+	@container chat-transcript (min-width: 48rem) {
+		.workspace-chat-message-rail {
+			display: grid;
+			flex: 0 0 8rem;
+			grid-template-columns: minmax(0, 1fr) 2rem;
+			grid-template-rows: minmax(0, 1fr);
+			gap: 4px;
+			padding: 16px 8px 16px 4px;
+		}
+	}
+}
+
+.workspace-chat-message-rail-preview {
+	align-self: center;
+	color: var(--color-kumo-strong);
+	max-height: 100%;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+.workspace-chat-message-rail-controls {
+	display: flex;
+	min-height: 0;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+}
+
+.workspace-chat-message-marks {
+	display: flex;
+	min-height: 0;
+	max-height: 100%;
+	flex-direction: column;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+	padding: 2px;
+}
+
+.workspace-chat-message-mark.workspace-chat-message-mark {
+	flex: none;
+	color: var(--color-kumo-subtle);
+}
+
+.workspace-chat-message-mark > span {
+	width: 10px;
+	border-block-start: 2px solid currentColor;
+	border-radius: 2px;
+}
+
+.workspace-chat-message-mark[aria-current] {
+	color: var(--color-kumo-brand);
+}
+
+.workspace-chat-message-mark[aria-current] > span {
+	width: 16px;
+	border-block-start-width: 3px;
+}
+
 .workspace-chat-thread {
 	display: flex;
+	min-width: 0;
 	min-height: 0;
 	flex: 1 1 auto;
 	flex-direction: column;

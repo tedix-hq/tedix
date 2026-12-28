@@ -74,6 +74,10 @@ export function useWorkspaceChatScroll({
 		drawn.key === threadKey ? drawn.count : INITIAL_DRAWN_TURNS;
 	const firstDrawn = Math.max(0, visibleTurnCount - drawnCount);
 	const unreadDivider = useRef<HTMLDivElement>(null);
+	const [messageJump, setMessageJump] = useState<{
+		key: string;
+		turnId: string;
+	}>();
 	const [jump, setJump] = useState<{ target: WorkspaceUnreadAnchor }>();
 	const requestedBefore = useRef<{ key: string; before: number } | null>(null);
 	const [openedApproval, setOpenedApproval] = useState<string>();
@@ -150,6 +154,25 @@ export function useWorkspaceChatScroll({
 		}
 		if (stick.current) node.scrollTop = node.scrollHeight;
 		if (!catchingUp && shownKey !== threadKey) setShownKey(threadKey);
+	});
+	useLayoutEffect(() => {
+		if (!messageJump) return;
+		const node = scroller.current;
+		if (node && messageJump.key === threadKey) {
+			const row = node.querySelector(
+				`[data-chat-turn-id="${CSS.escape(messageJump.turnId)}"]`,
+			);
+			if (row) {
+				node.scrollTop +=
+					row.getBoundingClientRect().top -
+					node.getBoundingClientRect().top -
+					16;
+				stick.current =
+					node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+				setAtLatest(stick.current);
+			}
+		}
+		setMessageJump(undefined);
 	});
 	useLayoutEffect(() => {
 		if (!approvalKey && openedApproval) setOpenedApproval(undefined);
@@ -249,6 +272,11 @@ export function useWorkspaceChatScroll({
 		setJump({ target });
 	};
 
+	const jumpToMessage = (index: number, turnId: string) => {
+		revealTurn(index);
+		setMessageJump({ key: threadKey, turnId });
+	};
+
 	const onScroll = (node: HTMLDivElement) => {
 		if (positioned.current !== node) return;
 		stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
@@ -278,6 +306,7 @@ export function useWorkspaceChatScroll({
 		firstDrawn,
 		unreadDivider,
 		revealTurn,
+		jumpToMessage,
 		jumpToUnread,
 		onScroll,
 	};

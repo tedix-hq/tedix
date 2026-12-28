@@ -5,7 +5,7 @@ import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowDown } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { UserBubble } from "./chat-user-message";
 import { chatCaption } from "@/lib/workspace-chat-caption";
 import { Button } from "@/components/kumo/button";
@@ -33,6 +33,10 @@ import { ChatSelectionActions } from "./chat-selection-actions";
 import { ChatFindBar } from "./chat-find";
 import { DesktopBrowserMini } from "./desktop-browser-mini";
 import { useChatReadingMode } from "./chat-reading-context";
+import {
+	ownMessageMarks,
+	WorkspaceChatMessageRail,
+} from "./workspace-chat-message-rail";
 
 export interface Starter {
 	label: string;
@@ -155,8 +159,16 @@ export function Thread({
 			return next;
 		});
 	};
-	const threadTurns = groupThreadTurns(turns, firstUnread?.turnId);
+	const unreadTurnId = firstUnread?.turnId;
+	const threadTurns = useMemo(
+		() => groupThreadTurns(turns, unreadTurnId),
+		[turns, unreadTurnId],
+	);
 	const { visibleTurns, repeatedPrompts, unreadIndex, review } = threadTurns;
+	const marks = useMemo(
+		() => ownMessageMarks(visibleTurns, repeatedPrompts, viewerId),
+		[visibleTurns, repeatedPrompts, viewerId],
+	);
 	const approvalIndex = chatApproval
 		? visibleTurns.findIndex((turn) => {
 				const approvals =
@@ -179,6 +191,7 @@ export function Thread({
 		firstDrawn,
 		unreadDivider,
 		revealTurn,
+		jumpToMessage,
 		jumpToUnread,
 		onScroll,
 	} = useWorkspaceChatScroll({
@@ -254,127 +267,143 @@ export function Thread({
 					Jump to first unread
 				</Button>
 			) : null}
-			<div
-				className="workspace-chat-thread"
-				// Chromium can fire an anchor scroll before the resize observer runs.
-				style={{ overflowAnchor: atLatest ? "none" : undefined }}
-				key={threadKey}
-				tabIndex={-1}
-				onKeyDown={(event) => {
-					if (
-						event.target === event.currentTarget &&
-						!event.defaultPrevented &&
-						!isImeComposing(event) &&
-						!event.ctrlKey &&
-						!event.altKey &&
-						!event.metaKey &&
-						event.key.length === 1 &&
-						onInput(event.key)
-					)
-						event.preventDefault();
-				}}
-				onPaste={(event) => {
-					if (
-						event.target !== event.currentTarget ||
-						event.defaultPrevented ||
-						event.clipboardData.files.length
-					)
-						return;
-					const text = event.clipboardData.getData("text/plain");
-					if (text && onInput(text)) event.preventDefault();
-				}}
-				onScroll={(event) => onScroll(event.currentTarget)}
-				ref={scroller}
-			>
-				{hasEarlier && firstDrawn === 0 && !holding ? (
-					<Button onClick={onLoadEarlier} size="xs" variant="ghost">
-						Load earlier
-					</Button>
-				) : null}
-				{loading ? (
-					<LoadingArea
-						className="app-loading-late min-h-40 flex-1"
-						label="Loading the chat"
-					/>
-				) : null}
-				{turns.length === 0 && !pendingSend && !loading ? (
-					<Empty appearance="quiet" className="workspace-chat-empty">
-						<EmptyTitle>{emptyText}</EmptyTitle>
-						{onStarter ? (
-							<div className="workspace-chat-starters flex flex-wrap justify-center gap-2">
-								{starters.map((starter) => (
-									<Button
-										key={starter.label}
-										onClick={() =>
-											starter.run ? starter.run() : onStarter(starter.text)
-										}
-										size="sm"
-										type="button"
-										variant="outline"
-									>
-										{starter.label}
-									</Button>
-								))}
-							</div>
-						) : null}
-					</Empty>
-				) : null}
-				{holding
-					? []
-					: renderThreadTurns(threadTurns, {
-							firstDrawn,
-							firstUnread,
-							unreadDivider,
-							foldedReplies,
-							foldReply,
-							readingMode,
-							onStartSideChat,
-							onUseReply,
-							onCarryAnswer,
-							onTrackWork,
-							onResumeWork,
-							onSelectInvestigationOffer,
-							workspaceId,
-							canSaveFiles,
-							viewerId,
-							onDecide,
-							onApproveAll,
-							onPreview,
-							tediNames,
-							models,
-							onContinue,
-							onRetry,
-							onEdit,
-							onFork,
-							onOpenChat,
-						})}
-				{pendingSend ? (
-					<div className="workspace-chat-turn" data-pending="true">
-						{(!pendingSend.retryOfTurnId ||
-							pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
-							<UserBubble
-								text={chatCaption({
-									text: pendingSend.text,
-									attachments: pendingSend.files,
-								})}
-								sentAt={pendingSend.sentAt}
-								files={
-									pendingSend.files?.length ? (
-										<PendingChatFiles
-											workspaceId={workspaceId}
-											files={pendingSend.files}
-										/>
-									) : null
-								}
-							>
-								<WorkspaceChatFocusChip focus={pendingSend.focus} />
-							</UserBubble>
-						)}
-						<Working
-							label={sendConnectionOpen ? "Sending" : "Waiting to confirm send"}
-							since={pendingSend.sentAt}
+			<div className="workspace-chat-transcript">
+				<div
+					className="workspace-chat-thread"
+					// Chromium can fire an anchor scroll before the resize observer runs.
+					style={{ overflowAnchor: atLatest ? "none" : undefined }}
+					key={threadKey}
+					tabIndex={-1}
+					onKeyDown={(event) => {
+						if (
+							event.target === event.currentTarget &&
+							!event.defaultPrevented &&
+							!isImeComposing(event) &&
+							!event.ctrlKey &&
+							!event.altKey &&
+							!event.metaKey &&
+							event.key.length === 1 &&
+							onInput(event.key)
+						)
+							event.preventDefault();
+					}}
+					onPaste={(event) => {
+						if (
+							event.target !== event.currentTarget ||
+							event.defaultPrevented ||
+							event.clipboardData.files.length
+						)
+							return;
+						const text = event.clipboardData.getData("text/plain");
+						if (text && onInput(text)) event.preventDefault();
+					}}
+					onScroll={(event) => onScroll(event.currentTarget)}
+					ref={scroller}
+				>
+					{hasEarlier && firstDrawn === 0 && !holding ? (
+						<Button onClick={onLoadEarlier} size="xs" variant="ghost">
+							Load earlier
+						</Button>
+					) : null}
+					{loading ? (
+						<LoadingArea
+							className="app-loading-late min-h-40 flex-1"
+							label="Loading the chat"
 						/>
-					</div>
+					) : null}
+					{turns.length === 0 && !pendingSend && !loading ? (
+						<Empty appearance="quiet" className="workspace-chat-empty">
+							<EmptyTitle>{emptyText}</EmptyTitle>
+							{onStarter ? (
+								<div className="workspace-chat-starters flex flex-wrap justify-center gap-2">
+									{starters.map((starter) => (
+										<Button
+											key={starter.label}
+											onClick={() =>
+												starter.run ? starter.run() : onStarter(starter.text)
+											}
+											size="sm"
+											type="button"
+											variant="outline"
+										>
+											{starter.label}
+										</Button>
+									))}
+								</div>
+							) : null}
+						</Empty>
+					) : null}
+					{holding
+						? []
+						: renderThreadTurns(threadTurns, {
+								firstDrawn,
+								firstUnread,
+								unreadDivider,
+								foldedReplies,
+								foldReply,
+								readingMode,
+								onStartSideChat,
+								onUseReply,
+								onCarryAnswer,
+								onTrackWork,
+								onResumeWork,
+								onSelectInvestigationOffer,
+								workspaceId,
+								canSaveFiles,
+								viewerId,
+								onDecide,
+								onApproveAll,
+								onPreview,
+								tediNames,
+								models,
+								onContinue,
+								onRetry,
+								onEdit,
+								onFork,
+								onOpenChat,
+							})}
+					{pendingSend ? (
+						<div className="workspace-chat-turn" data-pending="true">
+							{(!pendingSend.retryOfTurnId ||
+								pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
+								<UserBubble
+									text={chatCaption({
+										text: pendingSend.text,
+										attachments: pendingSend.files,
+									})}
+									sentAt={pendingSend.sentAt}
+									files={
+										pendingSend.files?.length ? (
+											<PendingChatFiles
+												workspaceId={workspaceId}
+												files={pendingSend.files}
+											/>
+										) : null
+									}
+								>
+									<WorkspaceChatFocusChip focus={pendingSend.focus} />
+								</UserBubble>
+							)}
+							<Working
+								label={
+									sendConnectionOpen ? "Sending" : "Waiting to confirm send"
+								}
+								since={pendingSend.sentAt}
+							/>
+						</div>
+					) : null}
+				</div>
+				{!loading && marks.length >= 3 ? (
+					<WorkspaceChatMessageRail
+						key={`messages:${threadKey}`}
+						marks={marks}
+						scroller={scroller}
+						seen={seen}
+						hasEarlier={hasEarlier}
+						connected={sendConnectionOpen}
+						onLoadEarlier={onLoadEarlier}
+						onJump={jumpToMessage}
+					/>
 				) : null}
 			</div>
 			<ChatSelectionActions

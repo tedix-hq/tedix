@@ -146,6 +146,7 @@
 	justify-content: safe center;
 
 	.workspace-chat-thread-frame,
+	.workspace-chat-transcript,
 	.workspace-chat-thread,
 	.workspace-chat-empty {
 		display: contents;

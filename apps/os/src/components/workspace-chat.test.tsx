@@ -1477,6 +1477,62 @@ describe("WorkspaceChat", () => {
 		);
 	});
 
+	it("moves between your own messages, revealing undrawn turns and paging past other people's messages", () => {
+		const fake = fakeClient("c1");
+		fake.feed(
+			Array.from({ length: 32 }, (_, index) => ({
+				...started,
+				seq: 3 + index,
+				turnId: `message-${index}`,
+				authorId: index === 1 ? "someone-else" : "p",
+				text: `Prompt ${index}`,
+			})),
+		);
+		fake.set({
+			state: { ...fake.getSnapshot().state, viewerId: "p", hasEarlier: true },
+		});
+		mount(fake);
+		const mark = (id: string) =>
+			host.querySelector<HTMLButtonElement>(`[data-message-mark="${id}"]`)!;
+		const row = (id: string) =>
+			host.querySelector(`[data-chat-turn-id="${id}"]`);
+		const earlierRequests = () =>
+			fake.calls.filter(
+				(call) => Array.isArray(call) && call[0] === "loadEarlier",
+			);
+		const press = (button: HTMLElement, key: string) =>
+			act(() =>
+				button.dispatchEvent(
+					new KeyboardEvent("keydown", { key, bubbles: true }),
+				),
+			);
+
+		expect(row("message-0")).toBeNull();
+		expect(mark("message-1")).toBeNull();
+		act(() => mark("message-0").click());
+		expect(row("message-0")).not.toBeNull();
+		press(mark("message-0"), "ArrowDown");
+		expect(document.activeElement).toBe(mark("message-2"));
+		press(mark("message-2"), "ArrowUp");
+		press(mark("message-0"), "ArrowUp");
+		expect(earlierRequests()).toHaveLength(1);
+		act(() =>
+			fake.feed([
+				{
+					...started,
+					at: "2026-11-06T12:00:00.000Z",
+					seq: 2,
+					authorId: "someone-else",
+					turnId: "other",
+				},
+			]),
+		);
+		expect(earlierRequests()).toHaveLength(2);
+		act(() => fake.feed([{ ...started, at: "2026-11-05T12:00:00.000Z" }]));
+		expect(row("t1")).not.toBeNull();
+		expect(document.activeElement).toBe(mark("t1"));
+	});
+
 	it("loads and jumps to an older unread reply, leaving its prompt above the divider", () => {
 		const fake = fakeClient("c1");
 		fake.feed(
