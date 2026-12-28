@@ -14,6 +14,7 @@ export interface MessageRunPreparation {
 	delegation: MessageDirectDelegation;
 	claimedSubmission: Awaited<ReturnType<typeof claimKernelExecutionPolicy>>;
 	enqueueStartedAtMs: number;
+	markStep: (step: string) => void;
 }
 
 export function admitMessageRun(context: BaseContext, scope: MessageScope) {

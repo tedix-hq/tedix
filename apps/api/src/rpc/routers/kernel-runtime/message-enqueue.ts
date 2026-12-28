@@ -19,10 +19,18 @@ export const enqueueMessageRoute = authed.enqueueMessage
 	.use(AUTHZ.homeUse)
 	.handler(async ({ context, input }) => {
 		const enqueueStartedAtMs = Date.now();
+		// Time since the request started, per step, so a slow send shows
+		// which step held it.
+		const steps: Record<string, number> = {};
+		const markStep = (step: string) => {
+			steps[step] = Date.now() - enqueueStartedAtMs;
+		};
 
 		const scope = await checkMessageInput(context, input);
+		markStep("inputCheckedMs");
 		const { organizationId, conversationId, runId } = scope;
 		const routing = await resolveMessageTargetRouting(context, input, scope);
+		markStep("routedMs");
 		const ingressReads = readMessageGovernance(context, scope, routing);
 		let claimedSubmission;
 		try {
@@ -41,8 +49,10 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				"This idempotency key is already bound to a different Home execution policy or identity",
 			);
 		}
+		markStep("claimedMs");
 		try {
 			const message = await prepareMessageInput(context, input, scope);
+			markStep("inputPreparedMs");
 			const governance = await applyMessageGovernance(
 				context,
 				input,
@@ -51,6 +61,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				message,
 				ingressReads,
 			);
+			markStep("governedMs");
 			const delegation = await prepareMessageDelegation(
 				context,
 				input,
@@ -59,6 +70,7 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				message,
 				governance,
 			);
+			markStep("delegationPreparedMs");
 			return await persistAndDispatchMessageRun(context, input, {
 				scope,
 				routing,
@@ -67,9 +79,13 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				delegation,
 				claimedSubmission,
 				enqueueStartedAtMs,
+				markStep,
 			});
 		} catch (error) {
 			await endUnstartedKernelClaim(context.db, { runId, organizationId });
 			throw error;
+		} finally {
+			markStep("totalMs");
+			console.info({ event: "kernel.enqueue_message.steps", ...steps });
 		}
 	});
