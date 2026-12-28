@@ -5,6 +5,7 @@ import {
 	listConnectionInstances,
 	recordSharedAccountChecks,
 } from "@tedix/db/queries/connection-instances";
+import { noteAccountAnswer } from "@tedix/db/queries/refused-accounts";
 import {
 	readPersonalAccountOutcomes,
 	readPersonalConnections,
@@ -92,6 +93,26 @@ export async function noteExpiredPersonalAccount(
 					: [[input.providerId, "expired"]],
 			),
 		);
+	} catch (error) {
+		logUnsaved(error);
+	}
+}
+
+/**
+ * A request just found that this organization account must be connected again.
+ * Record it, so its administrators see it and the owner is told. Never fails
+ * the request.
+ */
+export async function noteExpiredSharedAccount(
+	context: Pick<BaseContext, "db">,
+	account: {
+		organizationId: string;
+		providerId: string;
+		connectionInstanceId?: string;
+	},
+) {
+	try {
+		await noteAccountAnswer(context.db, { ...account, scope: "tenant" }, false);
 	} catch (error) {
 		logUnsaved(error);
 	}

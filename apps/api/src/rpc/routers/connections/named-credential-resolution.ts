@@ -7,7 +7,10 @@ import {
 	type CredentialResolutionTarget,
 } from "./connection-candidates";
 import { enforceConnectionConsumerGrants } from "./consumer-grant-resolution";
-import { saveNamedChecks } from "./personal-account-problems";
+import {
+	noteExpiredSharedAccount,
+	saveNamedChecks,
+} from "./personal-account-problems";
 import type {
 	AuthorizeTenantProvider,
 	CredentialChainArgs,
@@ -128,6 +131,12 @@ export async function resolveNamedCredential(
 				owner,
 				new Map([[connectionInstanceId, "expired"]]),
 			);
+			if (target.kind === "tenant")
+				await noteExpiredSharedAccount(context, {
+					organizationId: args.organizationId,
+					providerId: args.providerId,
+					connectionInstanceId,
+				});
 			throw createError(
 				ErrorCodes.UNPROCESSABLE_CONTENT,
 				`Reconnect ${args.providerId} in ${target.kind === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,

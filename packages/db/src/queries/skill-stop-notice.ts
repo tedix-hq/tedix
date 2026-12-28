@@ -86,7 +86,8 @@ function skillStoppedNoticeText(input: {
 	};
 }
 
-async function resolveRecipient(
+/** The tedi's owner when there is one, else the organization owner. */
+export async function resolveRecipient(
 	db: DbQueryClient,
 	organizationId: string,
 	tediOwnerSubject: string | null,
@@ -119,9 +120,10 @@ async function resolveRecipient(
 	return orgOwner?.userId ?? null;
 }
 
-async function resolveWorkContext(
+/** Where an owner notice is filed; see the note at the top. */
+export async function resolveWorkContext(
 	db: DbQueryClient,
-	input: { organizationId: string; tediId: string; runId?: string | null },
+	input: { organizationId: string; tediId?: string; runId?: string | null },
 ): Promise<{ workItemId: string } | { projectId: string } | null> {
 	if (input.runId) {
 		const [run] = await db
@@ -155,7 +157,7 @@ async function resolveWorkContext(
 			),
 		)
 		.orderBy(
-			sql`CASE WHEN ${projects.leadTediId} = ${input.tediId} THEN 0 ELSE 1 END`,
+			sql`CASE WHEN ${projects.leadTediId} = ${input.tediId ?? null} THEN 0 ELSE 1 END`,
 			asc(projects.createdAt),
 			asc(projects.id),
 		)

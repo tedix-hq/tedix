@@ -40,6 +40,7 @@ import {
 } from "./named-credential-resolution";
 import {
 	noteExpiredPersonalAccount,
+	noteExpiredSharedAccount,
 	noteMissingPersonalAccount,
 } from "./personal-account-problems";
 
@@ -204,6 +205,7 @@ export async function resolveCredentialChain(
 				providerId: selectedCredential.providerId,
 				tokenId: token.id,
 			});
+		else await noteExpiredSharedAccount(context, selectedCredential);
 		throw createErrorWithData(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
 			`Reconnect ${args.providerId} in ${selectedCredential.scope === "user" ? "My accounts (/account/connections)" : "Admin > Connections (/admin/connections)"}`,
