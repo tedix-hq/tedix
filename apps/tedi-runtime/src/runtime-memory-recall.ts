@@ -383,7 +383,9 @@ export async function brainDigestAddendum(
 				: null;
 		},
 	});
+	const digestStarted = performance.now();
 	if (history !== "maintenance") await this.ensureBrainDigestLoaded();
+	const digestLoadMs = Math.round(performance.now() - digestStarted);
 	const digestLines = workspaceGuest
 		? relevantContextLines(
 				(this.brainDigest?.summary ?? "")
@@ -403,6 +405,7 @@ export async function brainDigestAddendum(
 			: "";
 	const { block: recall, ...report } = await recallPromise;
 	onRecall?.(report);
+	const refreshStarted = performance.now();
 	// The Workspace runner already has conversation history and a live env.work binding.
 	const shouldRefresh =
 		!workspaceGuest || memorySourceReferences(userText).length > 0;
@@ -431,6 +434,11 @@ export async function brainDigestAddendum(
 		event: "tedi.context.memory",
 		runId: this.activeTurnBinding?.runId ?? null,
 		sessionKey: sessionKey ?? DEFAULT_SESSION_KEY,
+		// Where this block's time went: the digest load, the memory search
+		// (which overlaps it) and the task-state refresh after both.
+		digestLoadMs,
+		recallMs: report.durationMs,
+		refreshMs: Math.round(performance.now() - refreshStarted),
 		...measurePromptComposition([
 			{ name: "digest", text: digest },
 			{ name: "recall", text: recall },
