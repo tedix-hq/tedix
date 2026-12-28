@@ -322,7 +322,7 @@ export const workInteractionsContract = oc
 				path: "/{requestId}",
 				summary: "Get a Work request",
 				description:
-					"Read a request from your inbox (list_work_interactions) or outbox (list_work_interaction_outbox) using its request.id. An external agent with a live Attempt can also read requests linked to that Attempt's Work Item, except private session questions.",
+					"Read one Work request by ID. Pass request.id from list_work_interactions or list_work_interaction_outbox as requestId. An external agent with a live Attempt can also read requests linked to that Attempt's Work Item, except private session questions.",
 			})
 			.input(GetWorkInteractionInputSchema)
 			.output(GetWorkInteractionResultSchema),
@@ -337,7 +337,7 @@ export const workInteractionsContract = oc
 				path: "" as `/${string}`,
 				summary: "List the Work request inbox",
 				description:
-					"List requests addressed to the authenticated caller. Accepted fields: subjectSearch, decisionKind, states, kinds, workItemId, projectId, urgency, cursor, and limit. Use a returned request.id with get_work_interaction. For requests you created, use list_work_interaction_outbox.",
+					"List requests you received in your Work inbox. Accepted fields: subjectSearch, decisionKind, states, kinds, workItemId, projectId, urgency, cursor, and limit. Use a returned request.id with get_work_interaction. For requests you created, use list_work_interaction_outbox.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),
@@ -352,7 +352,7 @@ export const workInteractionsContract = oc
 				path: "/outbox",
 				summary: "List the Work requests (interactions) the caller created",
 				description:
-					"List requests created by the authenticated caller. Use a returned request.id with get_work_interaction.",
+					"List requests you sent from your Work outbox. Use a returned request.id with get_work_interaction.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),
