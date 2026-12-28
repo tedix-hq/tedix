@@ -91,15 +91,17 @@ folder to see the new choices.
 
 ### Other ways to use the folder
 
-- **Chat on this Mac** opens Chat in Tedix OS. In **Options**, choose a local
-  model or change the server ports, then select **Open Chat**.
+- **Chat on this Mac** opens Chat in Tedix OS. In **Options**, open
+  **Advanced** to choose a local model or change the server ports, then select
+  **Open Chat**.
 - In **AI options for this Mac** on the welcome screen, choose **Connect**
   next to **Claude Code** to give
   your own Claude Code sessions access to local workspace tools, including
   tools that can change files. Keep Tedix open and start a new Claude Code
   session to use the connection. Choose **Remove** on the same screen to
   remove it.
-- **Connect Cloudflare** enables chat inside the local workspace. Sign in to
+- **Connect Cloudflare**, under **Options → Advanced**, enables chat inside the
+  local workspace. Sign in to
   Cloudflare, pick an account with Workers AI access, and enter your AI
   Gateway name if you use one. Cloudflare may charge that account for chat
   requests. Prompts and content used for the reply go to Cloudflare.
@@ -142,7 +144,7 @@ To see what a running model takes, run `ollama ps` and read **SIZE** and
   ```
 
 - **For one model, leaving your other settings alone:** save a copy with its
-  own limit, then choose the copy in **Options**. The copy shares the
+  own limit, then choose the copy in **Options → Advanced**. The copy shares the
   downloaded files.
 
   ```bash

@@ -354,7 +354,7 @@ export function useCanvasWorkspaceData({
 		...canvasGadgetDetailQueryOptions(workspaceId ?? "", selectedAppId ?? ""),
 		enabled: workspaceId !== null && selectedDoc?.type === "gadget",
 	});
-	const { selectedIsRuntimeApp, selectedSavesAppState } =
+	const { selectedIsRuntimeApp, selectedSavesAppState, selectedIsTasksApp } =
 		deriveSelectedAppCapabilities(
 			selectedDoc,
 			selectedGadgetDetail.data?.currentRevision?.manifest,
@@ -419,6 +419,7 @@ export function useCanvasWorkspaceData({
 		selectedIsRuntimeApp,
 		selectedDraftCount,
 		selectedSavesAppState,
+		selectedIsTasksApp,
 		selectedAppDataVisible,
 		selectedMediaKind,
 		selectedOutputKind,

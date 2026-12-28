@@ -107,13 +107,23 @@ function hideWorkspace() {
 	workspace = undefined;
 }
 
-async function showHome() {
+/** Whether the person opened Advanced on the Options page now on screen. */
+async function advancedOpen(): Promise<boolean> {
+	return (
+		(await window?.webContents
+			.executeJavaScript("document.querySelector('#advanced')?.open === true")
+			.catch(() => false)) === true
+	);
+}
+
+async function showHome(advanced = false) {
 	hideWorkspace();
 	accounts = [];
 	const owner = window;
 	const folder = settings().localFolder;
 	const render = (
 		message: string,
+		open: boolean,
 		servers?: Awaited<ReturnType<typeof discoverLocalModels>>,
 	) =>
 		showPage(
@@ -123,9 +133,10 @@ async function showHome() {
 				keychainAvailable,
 				servers,
 				settings().localModels?.modelKey,
+				open,
 			),
 		);
-	render("Looking for agents and models on this Mac…");
+	render("Looking for agents and models on this Mac…", advanced);
 	const page = setupPage;
 	const servers = await discoverLocalModels();
 	const server = await findModelServer(
@@ -134,14 +145,18 @@ async function showHome() {
 	);
 	const sources = await taskSources(server);
 	if (window !== owner || setupPage !== page) return;
-	const unavailable = !server && settings().localModels?.modelKey;
+	const unavailable = Boolean(!server && settings().localModels?.modelKey);
+	// The page loads again with the results, so keep Advanced as the person left it.
+	const open = unavailable || (await advancedOpen());
+	if (window !== owner || setupPage !== page) return;
 	render(
 		(unavailable
-			? "Your last model is unavailable. Choose an available model below. "
+			? `Your last model is unavailable. ${servers.some(({ ids }) => ids.length) ? "Choose an available model below. " : ""}`
 			: "") +
 			(sources.length
-				? `Also found on this Mac: ${sources.map(({ label }) => label).join(", ")}.`
-				: "Choose Me to save a task for yourself. To see more choices, open an agent app and sign in or start a local model."),
+				? `Found: ${sources.map(({ label }) => label).join(", ")}.`
+				: "No AI found on this Mac yet. Start a model in an app such as Ollama or LM Studio, then choose Check models."),
+		open,
 		servers,
 	);
 }
@@ -338,6 +353,9 @@ function handleAction(url: URL) {
 		case "choose":
 			void showHome();
 			break;
+		case "advanced":
+			void showHome(true);
+			break;
 		case "chat":
 			void openWorkspace(null, true);
 			break;
@@ -378,7 +396,7 @@ function handleAction(url: URL) {
 				);
 				return;
 			}
-			if (url.host === "ports") void showHome();
+			if (url.host === "ports") void showHome(true);
 			else void openWorkspace(null, true);
 			break;
 		}

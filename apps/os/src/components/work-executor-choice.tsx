@@ -76,7 +76,12 @@ export function WorkExecutorChoice({
 		item.accountableOwnerType === "user" &&
 		viewer.data?.id === item.accountableOwnerId &&
 		["proposed", "accepted"].includes(item.disposition);
-	const canStart = editable && item.disposition === "accepted";
+	// An app that lists its own choices offers only the hosts among them.
+	const hosts = sessionHosts.filter(
+		(value) => !choices || choices.some((choice) => choice.executor === value),
+	);
+	const canStart =
+		editable && item.disposition === "accepted" && hosts.length > 0;
 	const [starting, setStarting] = useState(false);
 	const [host, setHost] = useState<SessionHost>("codex");
 	const [brief, setBrief] = useState("");
@@ -258,7 +263,7 @@ export function WorkExecutorChoice({
 								Boolean(active)
 							}
 							onClick={() => {
-								setHost(isSessionHost(executor) ? executor : "codex");
+								setHost(hosts.find((value) => value === executor) ?? hosts[0]!);
 								setBrief(item.description ?? "");
 								setStarting(true);
 							}}
@@ -290,7 +295,7 @@ export function WorkExecutorChoice({
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									{sessionHosts.map((value) => (
+									{hosts.map((value) => (
 										<SelectItem key={value} value={value}>
 											{WORK_EXECUTOR_LABELS[value]}
 										</SelectItem>

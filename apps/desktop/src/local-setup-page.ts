@@ -33,7 +33,7 @@ export function setupPageUrl(body: string) {
 		a,button{display:inline-block;padding:.45rem .8rem;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:var(--text);background:transparent;font:inherit;font-weight:550;cursor:pointer}
 		a.primary,button.primary{color:var(--on-brand);background:var(--brand);border-color:var(--brand)}
 		a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
-		details{margin:0 0 1rem;color:var(--muted)} summary{cursor:pointer;width:max-content} details p{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;user-select:text}
+		details{margin:0 0 1rem;color:var(--muted)} summary{cursor:pointer;width:max-content} details.error p{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;user-select:text}
 		nav,.actions{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
 		nav{height:${toolbarHeight}px;box-sizing:border-box;padding:0 12px;border-bottom:1px solid var(--line)}
 		nav{flex-wrap:nowrap}
@@ -64,7 +64,7 @@ export function errorPage(
 	details?: string,
 ) {
 	const more = details
-		? `<details><summary>Details</summary><p>${escape(details)}</p></details>`
+		? `<details class="error"><summary>Details</summary><p>${escape(details)}</p></details>`
 		: "";
 	return `<main><h1>Couldn’t open Tedix OS</h1><p>${escape(message)}</p>${more}<div class="actions">${action(retry, "Try again", true)}${action("choose", "Options")}${action("back", "Sign in or change setup")}</div></main>`;
 }
@@ -72,6 +72,8 @@ export function errorPage(
 /**
  * The folder and the optional AI choices. The first open goes straight to
  * the folder picker, so this page is only reached from Options or an error.
+ * The model, key and Cloudflare controls stay behind Advanced, closed unless
+ * `advanced` is set.
  */
 export function folderOptionsPage(
 	folder: string | undefined,
@@ -79,6 +81,7 @@ export function folderOptionsPage(
 	keychainAvailable: boolean,
 	servers: Awaited<ReturnType<typeof discoverLocalModels>> = [],
 	selected = "",
+	advanced = false,
 ) {
 	const choices = servers.flatMap(({ provider, label, port, ids }) =>
 		ids.map((id) => {
@@ -104,9 +107,11 @@ export function folderOptionsPage(
 		<p>Each folder has its own workspace and tasks, kept on this Mac.${folder ? ` Folder: <strong>${escape(folder)}</strong>` : ""}</p>
 		<div class="actions">${open}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}</div>
 		<h2>AI (optional)</h2>
-		<p>Tasks for Me need no AI. To let AI work on tasks, use a model on this Mac or your own API key. Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
+		<p>To turn AI on, open Advanced and use a model on this Mac${keychainAvailable ? " or your own key from Anthropic or OpenAI" : ""}.</p>
+		${memory}<details id="advanced"${advanced ? " open" : ""}><summary>Advanced</summary>
+		<p>Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
 		<p role="status">${escape(message)}</p>
-		${models}${memory}${ports}<div class="actions">${action("choose", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
+		${models}${ports}<div class="actions">${action("advanced", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div></details>
 		<h2>Setup</h2>
 		<div class="actions">${action("back", "Sign in or change setup")}</div></main>`;
 }
@@ -129,7 +134,7 @@ export function keysPage(
 		<form action="${actionOrigin}//key-save">
 			<label>Provider<select name="provider">${KEY_PROVIDERS.map((provider) => `<option value="${provider}">${escape(apiKeyLabel(provider))}</option>`).join("")}</select></label>
 			<label>API key<input name="key" type="password" autocomplete="off" required minlength="20" maxlength="400"></label>
-			<div class="actions"><button class="primary" type="submit">Check and save key</button>${action("choose", "Back to options")}</div>
+			<div class="actions"><button class="primary" type="submit">Check and save key</button>${action("advanced", "Back to options")}</div>
 		</form></main>`;
 }
 
@@ -140,7 +145,7 @@ export function cloudflarePage(
 	const title = "Use Cloudflare for chat";
 	const notice =
 		"Chat requests send prompts and any content used for the reply to Cloudflare. Cloudflare may charge your account for these requests.";
-	const back = action("choose", "Back to options");
+	const back = action("advanced", "Back to options");
 	const form = signedOut
 		? `<p>Sign in to your Cloudflare account in your browser, then come back here.</p><div class="actions">${action("cloudflare-sign-in", "Sign in to Cloudflare", true)}${back}</div>`
 		: `<form action="${actionOrigin}//cloudflare-start">

@@ -1,4 +1,4 @@
-import { computer } from "@/lib/this-computer";
+import { computer, thisComputer } from "@/lib/this-computer";
 declare const __LOCAL_DEMO_ENABLED__: boolean;
 declare const __LOCAL_INFERENCE_ENABLED__: boolean;
 
@@ -6,6 +6,11 @@ export function isLocalSession(): boolean {
 	return (
 		typeof __LOCAL_DEMO_ENABLED__ !== "undefined" && __LOCAL_DEMO_ENABLED__
 	);
+}
+
+/** "Try on this Mac": the local workspace inside the desktop app. */
+export function isDesktopTry(): boolean {
+	return isLocalSession() && thisComputer() === "desktop-app";
 }
 
 export const LOCAL_AI_UNAVAILABLE =

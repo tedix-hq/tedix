@@ -20,6 +20,7 @@ import {
 	type CanvasSearch,
 	type CanvasWorkpieceMode,
 } from "@/lib/canvas-search";
+import { isDesktopTry } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
@@ -51,6 +52,7 @@ export function useCanvasWorkpieceEditor({
 	outputEditors,
 	outputEditorsReady,
 	selectedIsRuntimeApp,
+	selectedIsTasksApp,
 	selectedDraftCount,
 	selectedAppDataVisible,
 	selectedMediaKind,
@@ -80,6 +82,7 @@ export function useCanvasWorkpieceEditor({
 	outputEditors: Map<string, string>;
 	outputEditorsReady: boolean;
 	selectedIsRuntimeApp: boolean;
+	selectedIsTasksApp: boolean;
 	selectedDraftCount: number;
 	selectedAppDataVisible: boolean;
 	selectedMediaKind: "audio" | "video" | "image" | "pdf" | undefined;
@@ -253,23 +256,28 @@ export function useCanvasWorkpieceEditor({
 		: [];
 	// A phone has room for one row above the open item, so the view tabs fold
 	// into a menu on that row.
-	const workpieceViewControls = !selectedDoc ? null : phone ? (
-		<CanvasWorkpieceViewMenu
-			draftCount={selectedDraftCount}
-			onValueChange={selectWorkpieceMode}
-			options={workpieceViewOptions}
-			value={shownWorkpieceMode}
-		/>
-	) : (
-		<SegmentedControl
-			ariaLabel="Active workpiece view"
-			className="canvas-workpiece-mode-switcher"
-			compact
-			onValueChange={selectWorkpieceMode}
-			options={workpieceViewOptions}
-			value={shownWorkpieceMode}
-		/>
-	);
+	// Someone trying Tedix on their Mac only needs the task form. Opening
+	// Connections from the workspace menu brings the other views back.
+	const onlyTasks =
+		selectedIsTasksApp && shownWorkpieceMode === "workpiece" && isDesktopTry();
+	const workpieceViewControls =
+		!selectedDoc || onlyTasks ? null : phone ? (
+			<CanvasWorkpieceViewMenu
+				draftCount={selectedDraftCount}
+				onValueChange={selectWorkpieceMode}
+				options={workpieceViewOptions}
+				value={shownWorkpieceMode}
+			/>
+		) : (
+			<SegmentedControl
+				ariaLabel="Active workpiece view"
+				className="canvas-workpiece-mode-switcher"
+				compact
+				onValueChange={selectWorkpieceMode}
+				options={workpieceViewOptions}
+				value={shownWorkpieceMode}
+			/>
+		);
 
 	return {
 		opensInEditor,

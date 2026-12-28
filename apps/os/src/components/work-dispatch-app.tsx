@@ -113,8 +113,7 @@ export function WorkDispatchApp({
 				</Button>
 				<Text tone="secondary">
 					Accept a posted task to make it available to the person or agent you
-					chose. Codex and Claude Code start when a connected {computer} has
-					capacity.
+					chose. An agent starts when a {computer} is free to run it.
 				</Text>
 				{create.isError ? (
 					<Text tone="error">
