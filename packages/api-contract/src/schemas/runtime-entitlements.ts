@@ -113,7 +113,7 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	subscription_inactive: "Your subscription needs attention.",
 	billing_period_inactive: "Your billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. In Billing, they can buy a credit pack, or turn on pay-as-you-go or raise its limit.",
+		"This month's Tedix credits are used up, or too few are left for this reply. On Settings > Providers, an organization owner can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer. They can also buy a credit pack in Billing.",
 	credits_set_aside:
 		"The credits left are set aside for replies in progress. Credits they don't use come back when they end. Try again shortly.",
 	tedi_monthly_credit_cap_reached:
@@ -249,8 +249,9 @@ export function creditLimitDetail(
 ): string {
 	const { leftCredits: left, payAsYouGoLimitMicros } = facts;
 	const { neededCredits: needed } = options;
+	const paid = facts.status === "active";
 	const limit =
-		payAsYouGoLimitMicros == null
+		!paid || payAsYouGoLimitMicros == null
 			? null
 			: `pay-as-you-go limit of ${formatEuroMicros(payAsYouGoLimitMicros)}`;
 	const short =
@@ -261,12 +262,11 @@ export function creditLimitDetail(
 		? (short ??
 			`The monthly ${limit} is reached${left === undefined ? ", or too little of it is left" : ""}.`)
 		: short;
-	const billing =
-		facts.status === "trial"
-			? "buy a credit pack in Billing"
-			: limit
-				? "raise the limit or buy a credit pack in Billing"
-				: "buy a credit pack or turn on pay-as-you-go in Billing";
+	const billing = !paid
+		? "buy a credit pack in Billing"
+		: limit
+			? "raise the limit or buy a credit pack in Billing"
+			: "buy a credit pack or turn on pay-as-you-go in Billing";
 	const next = `An organization owner can ${billing}.${
 		options.ownKeyPays
 			? " On Settings > Providers, they can add the organization's own API key, or turn Tedix credits off so chat uses Claude Code on your own computer."

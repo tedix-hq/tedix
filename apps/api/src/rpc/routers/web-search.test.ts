@@ -167,11 +167,15 @@ it("charges a managed search through the web search rate card and releases a fai
 	mocks.reserve.mockResolvedValueOnce({
 		allowed: false,
 		code: "monthly_credit_limit_reached",
-		snapshot: { periodEnd: "2027-01-01T00:00:00.000Z" },
+		snapshot: { status: "trial", periodEnd: "2027-01-01T00:00:00.000Z" },
 	});
-	await expect(client.search({ query: "release" })).resolves.toMatchObject({
+	const refusal = await client.search({ query: "release" });
+	expect(refusal).toMatchObject({
 		status: "unavailable",
-		message: expect.stringContaining("January 1, 2027"),
+		message: expect.stringContaining("The trial ends on January 1, 2027"),
+	});
+	expect(refusal).not.toMatchObject({
+		message: expect.stringContaining("pay-as-you-go"),
 	});
 	expect(mocks.websearch).toHaveBeenCalledTimes(2);
 });

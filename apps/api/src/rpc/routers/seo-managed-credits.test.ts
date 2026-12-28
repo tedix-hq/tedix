@@ -261,6 +261,20 @@ describe("managed SEO credits", () => {
 		);
 	});
 
+	it("gives a trial a way to continue without offering pay-as-you-go", async () => {
+		mocks.reserveBillingServiceCredits.mockResolvedValue({
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+			snapshot: { status: "trial" },
+		});
+		const refusal = research();
+		await expect(refusal).rejects.toMatchObject({
+			message: expect.stringContaining("Trial credits do not renew"),
+		});
+		await expect(refusal).rejects.not.toThrow(/pay-as-you-go/);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it("does not make a second paid call for an in-flight idempotency key", async () => {
 		mocks.reserveBillingServiceCredits.mockResolvedValue({
 			...reservation,

@@ -3,6 +3,8 @@ import {
 	AuthorizeRuntimeInferenceInputSchema,
 	creditLimitDetail,
 	creditRenewalSentence,
+	creditLimitMessage,
+	runtimeInferenceDenialMessage,
 } from "./runtime-entitlements";
 const request = {
 	organizationId: "org",
@@ -50,6 +52,23 @@ it("promises renewed credits only where the plan includes them", () => {
 		creditRenewalSentence(end, { status: "trial", includedCredits: 100 }),
 	).toBe(
 		"Trial credits do not renew. The trial ends on January 10, 2027 (UTC).",
+	);
+});
+
+it("offers pay-as-you-go only with a paid plan in chat and service refusals", () => {
+	const code = "monthly_credit_limit_reached";
+	const trial = { status: "trial", payAsYouGoLimitMicros: 1_000_000 };
+	for (const text of [
+		runtimeInferenceDenialMessage(code),
+		creditLimitMessage(code, trial),
+		creditLimitDetail(trial),
+		creditLimitDetail({}),
+	]) {
+		expect(text).toContain("credit pack");
+		expect(text).not.toContain("pay-as-you-go");
+	}
+	expect(creditLimitMessage(code, { status: "active" })).toContain(
+		"turn on pay-as-you-go",
 	);
 });
 
