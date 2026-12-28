@@ -9,7 +9,7 @@ export const TOOLBAR_HEIGHT = 44;
 /** One banner row under the toolbar: sharing, device size or find. */
 export const ROW_HEIGHT = 36;
 export const STATUS_HEIGHT = 28;
-/** Below this the toolbar moves Forward into the menu. */
+/** Below this the toolbar moves secondary controls into the menu. */
 export const NARROW_WIDTH = 340;
 
 const svg = (body: string, size = 16) =>
@@ -23,6 +23,9 @@ export const icons = {
 		'<path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9Z"/>',
 	),
 	edit: svg('<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>'),
+	camera: svg(
+		'<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/>',
+	),
 	back: svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
 	forward: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
 	reload: svg('<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/>'),
@@ -144,6 +147,11 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #count{min-width:3.5em;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #status{min-height:${STATUS_HEIGHT}px;height:${STATUS_HEIGHT}px;padding:5px 10px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 main{flex:1;min-height:0;overflow:auto;display:flex;user-select:text}
+#annotation{flex-direction:column;user-select:none;overflow:hidden}
+#annotation .row{justify-content:flex-end}
+#annotation-paper{position:relative;flex:1;min-height:0;margin:8px}
+#annotation-paper canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;cursor:crosshair;touch-action:none}
+#annotation button{height:26px;padding:0 10px}
 .screen{width:100%;margin:auto;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:360px;padding:24px;text-align:center}
 .screen .media{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);margin-bottom:4px}
 .screen h1{margin:0;font-size:15px;font-weight:600}

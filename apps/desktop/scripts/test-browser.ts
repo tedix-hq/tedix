@@ -13,6 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
 	app,
 	BrowserWindow,
+	clipboard,
 	dialog,
 	Menu,
 	nativeImage,
@@ -699,7 +700,128 @@ async function test() {
 		await waitFor(async () => (await list()).length === 1);
 		await click(50, 115);
 		assert.equal((await list())[0].paused, true);
+		await evaluate(
+			'document.querySelector("#person-slot").style.width = "235px"',
+		);
+		await waitFor(() => privateWindow.getContentSize()[0]! < 340);
+		assert.equal((await openMenu())("Copy screenshot").enabled, false);
+		assert.equal((await openMenu())("Annotate screenshot").enabled, false);
 		await press("stop");
+		await waitFor(async () => (await list()).length === 0);
+
+		await read(`document.body.insertAdjacentHTML("beforeend", \`
+			<input type="password" value="secret" style="left:150px;top:150px;width:50px;height:24px;border:0;background:#f00">
+			<input autocomplete="cc-number" value="4111111111111111" style="left:215px;top:150px;width:50px;height:24px;border:0;background:#f00">
+		\`)`);
+		let copied: Blob | undefined;
+		const writeClipboard = clipboard.write;
+		clipboard.write = async ([item]) => {
+			copied = await item!.getType("image/png");
+		};
+		try {
+			await choose("Copy screenshot");
+			await waitFor(() => Boolean(copied?.size));
+		} finally {
+			clipboard.write = writeClipboard;
+		}
+		assert.equal(
+			await evaluate("asked.length"),
+			0,
+			"Clipboard copy sends nothing to OS",
+		);
+		await choose("Annotate screenshot");
+		const editor = privateWindow.webContents;
+		const editing = () =>
+			editor.executeJavaScript('!document.querySelector("#annotation").hidden');
+		await waitFor(editing);
+		await press("annotation-cancel");
+		await waitFor(async () => !(await editing()));
+		assert.equal(
+			await evaluate("asked.length"),
+			0,
+			"Cancel sends nothing to OS",
+		);
+		await evaluate(
+			'document.querySelector("#person-slot").style.width = "300px"',
+		);
+		await waitFor(() => privateWindow.getContentSize()[0]! >= 340);
+		privateWindow.show();
+		editor.focus();
+		async function editorMouse(selector: string, draw = false) {
+			const { x, y } = await editor.executeJavaScript(`(() => {
+				const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+				return {x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * ${draw ? 0.25 : 0.5})};
+			})()`);
+			editor.sendInputEvent({
+				type: "mouseDown",
+				x,
+				y,
+				button: "left",
+				clickCount: 1,
+			});
+			if (draw)
+				editor.sendInputEvent({
+					type: "mouseMove",
+					x: x + 20,
+					y,
+					button: "left",
+				});
+			editor.sendInputEvent({
+				type: "mouseUp",
+				x: x + (draw ? 20 : 0),
+				y,
+				button: "left",
+				clickCount: 1,
+			});
+		}
+		const [pageWidth, pageHeight] = await read("[innerWidth, innerHeight]");
+		await editorMouse("#annotate");
+		await waitFor(editing);
+		assert.equal(
+			await evaluate("asked.length"),
+			0,
+			"Opening the editor sends nothing to OS",
+		);
+		await editorMouse("#annotation-paper canvas", true);
+		await waitFor(() =>
+			editor.executeJavaScript(
+				'!document.querySelector("#annotation-undo").disabled',
+			),
+		);
+		await editorMouse("#annotation-add");
+		const [annotation] = await taken(1);
+		assert.equal(annotation.name, "Annotated screenshot.jpg");
+		const annotated = nativeImage.createFromBuffer(
+			Buffer.from(annotation.base64, "base64"),
+		);
+		const { width: annotatedWidth, height: annotatedHeight } =
+			annotated.getSize();
+		const annotationPixels = annotated.toBitmap();
+		const pixel = (x: number, y: number) => {
+			const at =
+				(Math.floor((y * annotatedHeight) / pageHeight) * annotatedWidth +
+					Math.floor((x * annotatedWidth) / pageWidth)) *
+				4;
+			return annotationPixels.subarray(at, at + 3);
+		};
+		for (const x of [70, 175, 240])
+			assert(
+				pixel(x, 160).every((channel) => channel < 32),
+				`Field at x=${x} is black`,
+			);
+		let hasInk = false;
+		for (let at = 0; at < annotationPixels.length; at += 4)
+			if (
+				annotationPixels[at + 2]! > 160 &&
+				annotationPixels[at + 1]! < 115 &&
+				annotationPixels[at]! < 115
+			)
+				hasInk = true;
+		assert(hasInk, "The image contains the person's mark");
+		await waitFor(async () => !(await editing()));
+		await evaluate(
+			'document.querySelector("#person-slot").style.width = "280px"',
+		);
 	}
 	/** Small players over a chat stay in its area and go away with it. */
 	async function testMiniPlayer() {

@@ -1,7 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { type BrowserWindow, dialog, Menu, shell } from "electron";
+import {
+	type BrowserWindow,
+	clipboard,
+	ClipboardItem,
+	dialog,
+	Menu,
+	nativeImage,
+	shell,
+} from "electron";
+import { machineImageData } from "@tedix/api-contract/schemas/machine-tool-calls";
 import type { BrowserChat } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import type { AskAnswer, AskFile } from "@tedix/api-contract/utils/browser-ask";
+import {
+	ASK_ANSWERS,
+	type AskAnswer,
+	type AskFile,
+} from "@tedix/api-contract/utils/browser-ask";
+import { captureAnnotation, drawAnnotation } from "./browser-annotation";
 import { askFromPage } from "./browser-ask";
 import {
 	chromeStyles,
@@ -20,6 +34,7 @@ import { browserPermissions } from "./desktop-browser-permissions";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
 import { pageIcon } from "./browser-icon";
+import { encodeBrowserPicture } from "./browser-native";
 import { renderBrowserStart } from "./browser-start";
 import { bookmarks, type RecentAddresses } from "./browser-recents";
 import { tabRecorder } from "./browser-recording";
@@ -45,7 +60,7 @@ const SHARE_MS = 30 * 60_000;
 /** The start page shows this many; the address field suggests from all. */
 const START_RECENTS = 6;
 const toolbar = (privateTab: boolean) => `<!doctype html>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${controls}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action ${controls}">
 <style>${chromeStyles}</style>
 <header>
 <form action="${controls}/back"><button class="icon" id="back" aria-label="Back" title="Back" disabled>${icons.back}</button></form>
@@ -63,6 +78,8 @@ ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <a class="action recording" id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
 <a class="icon wide docked-only" href="${controls}/float" aria-label="Open in separate window" title="Open in separate window">${icons.float}</a>
 <a class="icon" id="ask" href="${controls}/ask" aria-label="Ask in the chat" title="Ask in the chat about this page" hidden>${icons.ask}</a>
+<form class="wide" action="${controls}/annotate"><button class="icon" id="annotate" aria-label="Annotate" title="Annotate screenshot" disabled>${icons.edit}</button></form>
+<form class="wide" action="${controls}/screenshot"><button class="icon" id="screenshot" aria-label="Screenshot" title="Copy screenshot to clipboard (Shift-click to record)" disabled>${icons.camera}</button></form>
 <a class="icon" href="${controls}/menu" aria-label="Browser menu" title="Browser menu">${icons.more}</a>
 <a class="icon floating" href="${controls}/dock" aria-label="Dock in side panel" title="Dock in side panel">${icons.dock}</a>
 <a class="icon floating" href="${controls}/close" aria-label="Close browser" title="Close browser">${icons.close}</a>
@@ -97,6 +114,14 @@ ${downloadRow}
 <a class="icon" href="${controls}/end-find" aria-label="Close find" title="Close find">${icons.close}</a>
 </div>
 <div id="status" role="status" hidden></div>
+<main id="annotation" aria-label="Annotate screenshot" hidden>
+<div class="row">
+<button id="annotation-undo" disabled>Undo</button>
+<a class="action" id="annotation-cancel" href="${controls}/end-annotation">Cancel</a>
+<a class="action primary" id="annotation-add" href="${controls}/attach-annotation">Add to chat</a>
+</div>
+<div id="annotation-paper"></div>
+</main>
 <main id="page">
 <div class="screen" id="start">
 <span class="media">${icons.globeLarge}</span>
@@ -165,6 +190,8 @@ export function openPersonBrowser(
 	let focusAddress = true;
 	let finding = false;
 	let status = "";
+	let navigation = 0;
+	let annotation: { ready: boolean; adding: boolean } | null = null;
 	let findRequest: number | undefined;
 	let lastQuery = "";
 	/** The page that did not load, until another one starts. */
@@ -227,6 +254,7 @@ export function openPersonBrowser(
 			if (win.isDestroyed()) return;
 			updateChrome(`document.querySelector("#pick").hidden = ${!picking};`);
 			layoutToolbar();
+			renderCaptureTools();
 		},
 	});
 	win.once("closed", ask.stop);
@@ -259,7 +287,10 @@ export function openPersonBrowser(
 				(status ? STATUS_HEIGHT : 0),
 		);
 	}
-	surface.setOnMini(() => renderShare());
+	surface.setOnMini(() => {
+		if (surface.mini) closeAnnotation();
+		renderShare();
+	});
 	/** DevTools and device sizes are the person's, so a shared tab has neither. */
 	const personOnly = () => !share && !asking;
 	function setDevice(next: Device | null) {
@@ -321,6 +352,7 @@ export function openPersonBrowser(
 	});
 	function renderShare() {
 		if (win.isDestroyed()) return;
+		renderCaptureTools();
 		// The mini player has no room for an offer, only for a tedi at work.
 		shareRow = Boolean(share || (chat && siteOrigin() && !surface.mini));
 		layoutToolbar();
@@ -366,6 +398,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	}
 	win.once("closed", () => endShare());
 	function leaveChat() {
+		closeAnnotation();
 		endShare(
 			`${share?.chat.tedi.name} can no longer use this tab: you left its chat.`,
 		);
@@ -446,7 +479,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	async function offerTab(once = false) {
 		const offered = chat;
 		const origin = siteOrigin();
-		if (!offered || !origin || share || asking) return;
+		if (!offered || !origin || share || asking || annotation) return;
 		asking = true;
 		const allowed = await mayShare(offered, origin, once)
 			.catch(() => {
@@ -534,16 +567,117 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		const empty = !failure && !page.getURL() && !page.isLoadingMainFrame();
 		// A shared page stays drawn, so its tedi can still look at it.
 		const broken = Boolean(failure) && !share;
-		surface.setPageShown(!empty && !broken);
+		const editing = Boolean(annotation?.ready);
+		surface.setPageShown(!empty && !broken && !editing);
 		const url = failure ? URL.parse(failure.url) : null;
 		updateChrome(`{
-			document.querySelector("#page").hidden = ${!empty && !broken};
+			document.querySelector("#annotation").hidden = ${!editing};
+			document.querySelector("#page").hidden = ${editing || (!empty && !broken)};
 			document.querySelector("#start").hidden = ${!empty};
 			document.querySelector("#error").hidden = ${!broken};
 			document.querySelector("#error-host").textContent = ${JSON.stringify(url?.host ?? "")};
 			document.querySelector("#error-reason").textContent = ${JSON.stringify(failure ? loadFailure(failure.description) : "")};
 			document.querySelector("#error-code").textContent = ${JSON.stringify(failure?.description ?? "")};
 		}`);
+	}
+	function canCapture() {
+		return (
+			ready &&
+			!win.isDestroyed() &&
+			win.isVisible() &&
+			!surface.mini &&
+			personOnly() &&
+			!annotation &&
+			!ask.picking &&
+			!failure &&
+			!page.isLoadingMainFrame() &&
+			Boolean(personBrowserUrl(page.getURL()))
+		);
+	}
+	function renderCaptureTools() {
+		const available = canCapture();
+		updateChrome(`for (const id of ["#screenshot", "#annotate"])
+			document.querySelector(id).disabled = ${!available};`);
+	}
+	win.on("show", renderCaptureTools);
+	async function screenshot() {
+		if (!canCapture()) return;
+		const from = navigation;
+		try {
+			const picture = await page.capturePage(undefined, { stayHidden: true });
+			if (navigation !== from || !canCapture()) return;
+			if (picture.isEmpty()) throw new Error("Empty screenshot");
+			const png = new Blob([new Uint8Array(picture.toPNG())], {
+				type: "image/png",
+			});
+			await clipboard.write([new ClipboardItem({ "image/png": png })]);
+			if (!win.isDestroyed()) showStatus("Screenshot copied to clipboard.");
+		} catch {
+			if (!win.isDestroyed()) showStatus("Could not copy a screenshot.");
+		}
+	}
+	function closeAnnotation() {
+		if (!annotation) return;
+		annotation = null;
+		if (win.isDestroyed()) return;
+		updateChrome(`document.querySelector("#annotation-paper").replaceChildren();
+			document.querySelector("#annotation-undo").onclick = null;`);
+		renderPage();
+		renderCaptureTools();
+	}
+	async function annotate() {
+		if (!canCapture()) return;
+		const editor = { ready: false, adding: false };
+		annotation = editor;
+		renderCaptureTools();
+		try {
+			const redacted = await captureAnnotation(page);
+			if (annotation !== editor || win.isDestroyed()) return;
+			if (
+				!redacted ||
+				!(await chrome.executeJavaScript(
+					`(${drawAnnotation.toString()})(${JSON.stringify(redacted)})`,
+				))
+			)
+				throw new Error("No redacted screenshot");
+			if (annotation !== editor || win.isDestroyed()) return;
+			editor.ready = true;
+			showStatus("");
+			renderPage();
+			updateChrome('document.querySelector("#annotation-cancel").focus()');
+		} catch {
+			if (annotation !== editor || win.isDestroyed()) return;
+			closeAnnotation();
+			showStatus(
+				"Could not take a redacted screenshot. Try again when the page is still.",
+			);
+		}
+	}
+	async function attachAnnotation() {
+		const editor = annotation;
+		if (!editor?.ready || editor.adding || !win.isVisible()) return;
+		editor.adding = true;
+		try {
+			const data = await chrome.executeJavaScript(
+				'document.querySelector("#annotation-paper canvas").toDataURL()',
+			);
+			if (annotation !== editor || win.isDestroyed() || !win.isVisible())
+				return;
+			const picture = encodeBrowserPicture(nativeImage.createFromDataURL(data));
+			const base64 = picture && machineImageData(picture);
+			if (!base64) throw new Error("No annotation image");
+			const answer = await addToChat([
+				{ name: "Annotated screenshot.jpg", type: "image/jpeg", base64 },
+			]);
+			if (annotation !== editor || win.isDestroyed()) return;
+			if (answer === "added") closeAnnotation();
+			showStatus(ASK_ANSWERS[answer]);
+		} catch {
+			if (annotation === editor && !win.isDestroyed())
+				showStatus("Could not add the annotated screenshot. Try again.");
+		} finally {
+			editor.adding = false;
+		}
 	}
 	function renderStar() {
 		if (privateTab) return;
@@ -651,7 +785,10 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		updateAddress();
 	});
 	page.on("did-start-navigation", (event) => {
-		if (!event.isMainFrame || event.isSameDocument || !failure) return;
+		if (!event.isMainFrame) return;
+		navigation++;
+		closeAnnotation();
+		if (event.isSameDocument || !failure) return;
 		// Chromium draws its own blank page for a failure.
 		if (event.url.startsWith("chrome-error:")) return;
 		failure = null;
@@ -661,6 +798,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		showStatus("");
 		renderLoading();
 		renderPage();
+		renderCaptureTools();
 	});
 	page.on("found-in-page", (_event, result) => {
 		if (result.requestId !== findRequest || !result.finalUpdate) return;
@@ -782,6 +920,16 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 							label: "Forward",
 							enabled: page.navigationHistory.canGoForward(),
 							click: goForward,
+						},
+						{
+							label: "Copy screenshot",
+							enabled: canCapture(),
+							click: () => void screenshot(),
+						},
+						{
+							label: "Annotate screenshot",
+							enabled: canCapture(),
+							click: () => void annotate(),
 						},
 						{ type: "separator" as const },
 					]
@@ -970,6 +1118,21 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			case "/stop-recording":
 				void recorder.stop();
 				break;
+			case "/screenshot":
+				void screenshot();
+				break;
+			case "/record-screenshot":
+				if (canCapture()) void (recorder.stop() ?? recorder.start());
+				break;
+			case "/annotate":
+				void annotate();
+				break;
+			case "/end-annotation":
+				closeAnnotation();
+				break;
+			case "/attach-annotation":
+				void attachAnnotation();
+				break;
 			case "/device":
 				showDevices();
 				break;
@@ -1018,6 +1181,12 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				break;
 		}
 	});
+	chrome.on("before-input-event", (event, input) => {
+		if (annotation && input.key === "Escape" && input.type === "keyDown") {
+			event.preventDefault();
+			closeAnnotation();
+		}
+	});
 	void chrome
 		.loadURL(
 			`data:text/html;charset=utf-8,${encodeURIComponent(toolbar(privateTab))}`,
@@ -1029,7 +1198,12 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			// A picked suggestion opens at once; typed text waits for Enter.
 			updateChrome(`document.querySelector("#address").addEventListener("input", (event) => {
 				if (event.inputType === "insertReplacementText") event.target.form.requestSubmit();
-			})`);
+			});
+			document.querySelector("#screenshot").addEventListener("click", (event) => {
+				if (!event.isTrusted || !event.shiftKey) return;
+				event.preventDefault();
+				location.href = "${controls}/record-screenshot";
+			});`);
 		}, close);
 
 	return {
@@ -1041,6 +1215,11 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		setChat(next: BrowserChat | null, canShare: boolean) {
 			shareable = canShare;
 			if (!ready || JSON.stringify(next) === JSON.stringify(chat)) return;
+			if (
+				next?.chat !== chat?.chat ||
+				next?.organization !== chat?.organization
+			)
+				closeAnnotation();
 			chat = next;
 			if (share && next && next.chat !== share.chat.chat) leaveChat();
 			renderShare();
