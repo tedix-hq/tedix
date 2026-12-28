@@ -85,3 +85,54 @@ it.each([
 		}
 	},
 );
+
+it("runs a chat's current actions although its row looks the same", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const draw = (run: (name: string) => void) =>
+		act(() =>
+			root.render(
+				<ConversationListView
+					activeId={null}
+					onSelect={(id) => run(`open ${id}`)}
+					rows={Array.from({ length: 60 }, (_, index) => ({
+						id: `chat-${index}`,
+						title: `Chat ${index}`,
+						at: "2026-12-28",
+						actions: [
+							{
+								label: "Archive",
+								icon: null,
+								onSelect: () => run(`archive ${index}`),
+							},
+						],
+					}))}
+				/>,
+			),
+		);
+	const before = vi.fn();
+	const now = vi.fn();
+	try {
+		draw(before);
+		draw(now);
+		// The last row is past the first screenful.
+		const row = host.querySelector('[data-conversation-id="chat-59"]')!;
+		act(() => row.querySelector("button")!.click());
+		await act(async () => {
+			row.dispatchEvent(
+				new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+			);
+		});
+		const archive = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((item) => item.textContent === "Archive")!;
+		act(() => archive.click());
+		expect(now.mock.calls).toEqual([["open chat-59"], ["archive 59"]]);
+		expect(before).not.toHaveBeenCalled();
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});

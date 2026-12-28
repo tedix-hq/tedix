@@ -4,7 +4,13 @@ import {
 	PencilSimple,
 	PushPin,
 } from "@phosphor-icons/react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import {
+	isValidElement,
+	type KeyboardEvent,
+	memo,
+	type MouseEvent,
+	type ReactNode,
+} from "react";
 import { RenameField } from "@/components/conversation-rename-field";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -113,76 +119,167 @@ function selectMode(event: MouseEvent | KeyboardEvent): SelectMode | null {
 	return event.metaKey || event.ctrlKey ? "toggle" : null;
 }
 
-export function ConversationRowView({
-	row,
-	active,
-	disabled,
-	renaming,
-	maxLength,
-	onSelect,
-	onStartRename,
-	onRename,
-	onCancelRename,
-	selected = false,
-	selecting = false,
-	selectionActions,
-	onSelectMany,
-	onLeaveSelection,
-	onFiles,
-	shortcutNumber,
-}: {
+/**
+ * What a row can do. The list keeps one object for all its rows, so a row is
+ * drawn again only when something it shows changed.
+ */
+export type ConversationRowCommands = {
+	select: (id: string) => void;
+	selectMany: (id: string, mode: SelectMode) => void;
+	leaveSelection: () => void;
+	startRename: (id: string) => void;
+	rename: (id: string, title: string) => void;
+	cancelRename: () => void;
+	dropFiles: (id: string, files: File[]) => void;
+	/** The row's own menu, or that of all selected chats. Read as it opens. */
+	menuActions: (id: string) => ConversationAction[];
+};
+
+/** A chat's own menu: Rename, what its list offers, and Select. */
+export function rowMenuActions(
+	row: ConversationListRow,
+	renamable: boolean,
+	selectable: boolean,
+	commands: ConversationRowCommands,
+): ConversationAction[] {
+	return [
+		...(renamable
+			? [
+					{
+						label: "Rename",
+						icon: <PencilSimple aria-hidden size={14} />,
+						onSelect: () => commands.startRename(row.id),
+					},
+				]
+			: []),
+		...(row.actions ?? []),
+		...(selectable && row.actions?.length
+			? [
+					{
+						label: "Select",
+						icon: <CheckSquare aria-hidden size={14} />,
+						onSelect: () => commands.selectMany(row.id, "toggle"),
+					},
+				]
+			: []),
+	];
+}
+type ConversationRowProps = {
 	row: ConversationListRow;
+	commands: ConversationRowCommands;
 	active: boolean;
 	disabled: boolean;
 	renaming: boolean;
 	maxLength: number;
-	onSelect: () => void;
-	onStartRename: (() => void) | null;
-	onRename: (title: string) => void;
-	onCancelRename: () => void;
+	hasMenu: boolean;
 	/** One of several chats picked in the list. */
-	selected?: boolean;
+	selected: boolean;
 	/** Some chat in the list is picked. */
-	selecting?: boolean;
-	/** The menu of a selected row: it acts on every selected chat. */
-	selectionActions?: ConversationAction[];
-	/** Null or absent: only one chat at a time can be acted on. */
-	onSelectMany?: ((mode: SelectMode) => void) | null;
-	onLeaveSelection?: () => void;
-	onFiles?: ((files: File[]) => void) | null;
+	selecting: boolean;
+	/** False: only one chat at a time can be acted on. */
+	selectable: boolean;
+	takesFiles: boolean;
 	shortcutNumber?: number;
+};
+
+function sameFields(
+	before: object,
+	after: object,
+	same: (key: string, a: unknown, b: unknown) => boolean = (_, a, b) =>
+		Object.is(a, b),
+): boolean {
+	const a = before as Record<string, unknown>;
+	const b = after as Record<string, unknown>;
+	return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) =>
+		same(key, a[key], b[key]),
+	);
+}
+
+/** Lists build their rows afresh, so a row is compared by what it shows. */
+function sameRow(before: ConversationListRow, after: ConversationListRow) {
+	return sameFields(before, after, (key, a, b) => {
+		if (Object.is(a, b)) return true;
+		if (key === "leading")
+			return (
+				isValidElement<object>(a) &&
+				isValidElement<object>(b) &&
+				a.type === b.type &&
+				sameFields(a.props, b.props)
+			);
+		// Their functions are read when the menu opens; an open menu shows these.
+		if (key === "actions") {
+			const [was, now] = [before.actions, after.actions];
+			return (
+				was?.length === now?.length &&
+				!!was?.every(
+					(action, index) =>
+						action.label === now![index]!.label &&
+						action.title === now![index]!.title &&
+						action.disabled === now![index]!.disabled,
+				)
+			);
+		}
+		return false;
+	});
+}
+
+function ContextMenuActions({
+	id,
+	commands,
+}: {
+	id: string;
+	commands: ConversationRowCommands;
 }) {
-	const actions: ConversationAction[] =
-		selected && selectionActions
-			? selectionActions
-			: [
-					...(onStartRename
-						? [
-								{
-									label: "Rename",
-									icon: <PencilSimple aria-hidden size={14} />,
-									onSelect: onStartRename,
-								},
-							]
-						: []),
-					...(row.actions ?? []),
-					...(onSelectMany && row.actions?.length
-						? [
-								{
-									label: "Select",
-									icon: <CheckSquare aria-hidden size={14} />,
-									onSelect: () => onSelectMany("toggle"),
-								},
-							]
-						: []),
-				];
-	const hasMenu = actions.length > 0;
+	return commands.menuActions(id).map((action) => (
+		<ContextMenuItem
+			disabled={action.disabled}
+			key={action.label}
+			onClick={action.onSelect}
+			title={action.title}
+			variant={action.destructive ? "danger" : undefined}
+		>
+			{action.icon}
+			{action.label}
+		</ContextMenuItem>
+	));
+}
+
+function DropdownMenuActions({
+	id,
+	commands,
+}: {
+	id: string;
+	commands: ConversationRowCommands;
+}) {
+	return <ChatActionItems actions={commands.menuActions(id)} />;
+}
+
+export const ConversationRowView = memo(ConversationRow, (before, after) =>
+	sameFields(before, after, (key, a, b) =>
+		key === "row" ? sameRow(before.row, after.row) : Object.is(a, b),
+	),
+);
+
+function ConversationRow({
+	row,
+	commands,
+	active,
+	disabled,
+	renaming,
+	maxLength,
+	hasMenu,
+	selected,
+	selecting,
+	selectable,
+	takesFiles,
+	shortcutNumber,
+}: ConversationRowProps) {
 	const fileDrop = useChatFileDrop(
-		() => !!onFiles && !renaming,
+		() => takesFiles && !renaming,
 		(files) => {
 			void files.then(
 				(picked) => {
-					if (picked.length) onFiles?.(picked);
+					if (picked.length) commands.dropFiles(row.id, picked);
 				},
 				(error: Error) =>
 					toast.error(`${error.message} No files from this drop were added.`),
@@ -196,8 +293,8 @@ export function ConversationRowView({
 				<div className="flex min-w-0 px-1 py-1">
 					<RenameField
 						maxLength={maxLength}
-						onCancel={onCancelRename}
-						onSave={onRename}
+						onCancel={commands.cancelRename}
+						onSave={(title) => commands.rename(row.id, title)}
 						title={row.title}
 					/>
 				</div>
@@ -221,15 +318,15 @@ export function ConversationRowView({
 									// While selecting, a finger has no modifier key to hold.
 									const mode =
 										selectMode(event) ?? (selecting && touch ? "toggle" : null);
-									if (mode && onSelectMany) onSelectMany(mode);
-									else onSelect();
+									if (mode && selectable) commands.selectMany(row.id, mode);
+									else commands.select(row.id);
 								}}
 								onKeyDown={(event) => {
 									if (event.key !== "Enter" && event.key !== " ") return;
 									const mode = selectMode(event);
-									if (!mode || !onSelectMany) return;
+									if (!mode || !selectable) return;
 									event.preventDefault();
-									onSelectMany(mode);
+									commands.selectMany(row.id, mode);
 								}}
 								variant="ghost"
 							/>
@@ -354,7 +451,7 @@ export function ConversationRowView({
 						</DropdownMenuTrigger>
 					</WithTooltip>
 					<DropdownMenuContent align="end">
-						<ChatActionItems actions={actions} />
+						<DropdownMenuActions commands={commands} id={row.id} />
 					</DropdownMenuContent>
 				</DropdownMenu>
 			) : null}
@@ -364,7 +461,7 @@ export function ConversationRowView({
 		<ContextMenu
 			disabled={disabled || renaming || !hasMenu}
 			onOpenChange={(open) => {
-				if (open && selecting && !selected) onLeaveSelection?.();
+				if (open && selecting && !selected) commands.leaveSelection();
 			}}
 		>
 			<ContextMenuTrigger
@@ -376,24 +473,13 @@ export function ConversationRowView({
 				data-pending={row.pending || undefined}
 				data-selected={selected || undefined}
 				render={<li />}
-				{...(onFiles ? { [FILE_DROP_ROW]: "" } : null)}
+				{...(takesFiles ? { [FILE_DROP_ROW]: "" } : null)}
 				{...fileDrop.dropHandlers}
 			>
 				{content}
 			</ContextMenuTrigger>
 			<ContextMenuContent>
-				{actions.map((action) => (
-					<ContextMenuItem
-						disabled={action.disabled}
-						key={action.label}
-						onClick={action.onSelect}
-						title={action.title}
-						variant={action.destructive ? "danger" : undefined}
-					>
-						{action.icon}
-						{action.label}
-					</ContextMenuItem>
-				))}
+				<ContextMenuActions commands={commands} id={row.id} />
 			</ContextMenuContent>
 		</ContextMenu>
 	);

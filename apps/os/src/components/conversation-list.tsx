@@ -1,10 +1,18 @@
 import { DotsThree, X } from "@phosphor-icons/react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useDeferredValue,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import {
 	ChatActionItems,
 	type ConversationAction,
 	type ConversationListRow,
+	type ConversationRowCommands,
 	ConversationRowView,
+	rowMenuActions,
 	type SelectMode,
 } from "@/components/conversation-list-row";
 import { ConversationsEmpty } from "@/components/conversations-empty";
@@ -32,6 +40,8 @@ type ConversationGroupLabel =
 	| "Older";
 
 const DAY_MS = 86_400_000;
+/** More rows than a tall screen shows; the rest is drawn right after them. */
+const FIRST_ROWS = 40;
 
 /**
  * Rows under Pinned, then by the calendar day they were last used, in the
@@ -184,7 +194,6 @@ export function ConversationListView({
 					clearSelection,
 				)
 			: undefined;
-	const headingPrefix = useId();
 	const searched = query?.trim();
 	// A search lists every match together.
 	const shelved = (shelf: "snoozed" | "settled") =>
@@ -195,7 +204,7 @@ export function ConversationListView({
 		{ key: "settled", label: "Settled", rows: shelved("settled") },
 	].filter((shelf) => shelf.rows.length > 0);
 	const folded = (row: ConversationListRow) =>
-		!searched && row.importedSideChat && !row.pinned && row.id !== activeId;
+		!searched && !!row.importedSideChat && !row.pinned && row.id !== activeId;
 	const groups = suppliedGroups
 		?.map((group) =>
 			searched
@@ -226,45 +235,68 @@ export function ConversationListView({
 	const numbers = showNumbers
 		? new Map(shortcutIds.slice(0, 9).map((id, index) => [id, index + 1]))
 		: undefined;
+	const canRename = (row: ConversationListRow) =>
+		!!onRename && row.renamable !== false;
+	const latest: ConversationRowCommands = {
+		select: openChat,
+		selectMany,
+		leaveSelection: clearSelection,
+		startRename: setRenaming,
+		rename: (id, title) => {
+			onRename?.(id, title);
+			setRenaming(null);
+		},
+		cancelRename: () => setRenaming(null),
+		dropFiles: (id, files) => onDropFiles?.(id, files),
+		menuActions: (id) => {
+			if (picked.has(id) && bulkActions) return bulkActions;
+			const row = rows.find((item) => item.id === id);
+			return row
+				? rowMenuActions(row, canRename(row), !!selectionActions, commands)
+				: [];
+		},
+	};
+	const current = useRef(latest);
+	current.current = latest;
+	const [commands] = useState<ConversationRowCommands>(() => ({
+		select: (id) => current.current.select(id),
+		selectMany: (id, mode) => current.current.selectMany(id, mode),
+		leaveSelection: () => current.current.leaveSelection(),
+		startRename: (id) => current.current.startRename(id),
+		rename: (id, title) => current.current.rename(id, title),
+		cancelRename: () => current.current.cancelRename(),
+		dropFiles: (id, files) => current.current.dropFiles(id, files),
+		menuActions: (id) => current.current.menuActions(id),
+	}));
 	const renderRows = (
 		items: readonly ConversationListRow[],
 		numbered = false,
 	) => (
 		<ul className="m-0 grid min-w-0 grid-cols-1 list-none gap-0.5 p-0">
-			{items.map((row) => (
-				<ConversationRowView
-					active={row.id === activeId}
-					disabled={menusDisabled}
-					key={row.id}
-					maxLength={maxTitleLength}
-					onCancelRename={() => setRenaming(null)}
-					onRename={(title) => {
-						onRename?.(row.id, title);
-						setRenaming(null);
-					}}
-					onFiles={
-						onDropFiles && row.takesFiles
-							? (files) => onDropFiles(row.id, files)
-							: null
-					}
-					onLeaveSelection={clearSelection}
-					onSelect={() => openChat(row.id)}
-					onSelectMany={
-						selectionActions ? (mode) => selectMany(row.id, mode) : null
-					}
-					selected={picked.has(row.id)}
-					selecting={selected.length > 0}
-					selectionActions={bulkActions}
-					onStartRename={
-						onRename && row.renamable !== false
-							? () => setRenaming(row.id)
-							: null
-					}
-					renaming={renaming === row.id && !!onRename}
-					row={row}
-					shortcutNumber={numbered ? numbers?.get(row.id) : undefined}
-				/>
-			))}
+			{items.map((row) => {
+				const isPicked = picked.has(row.id);
+				return (
+					<ConversationRowView
+						active={row.id === activeId}
+						commands={commands}
+						disabled={menusDisabled}
+						hasMenu={
+							isPicked && bulkActions
+								? bulkActions.length > 0
+								: canRename(row) || !!row.actions?.length
+						}
+						key={row.id}
+						maxLength={maxTitleLength}
+						renaming={renaming === row.id && !!onRename}
+						row={row}
+						selectable={!!selectionActions}
+						selected={isPicked}
+						selecting={selected.length > 0}
+						shortcutNumber={numbered ? numbers?.get(row.id) : undefined}
+						takesFiles={!!onDropFiles && !!row.takesFiles}
+					/>
+				);
+			})}
 		</ul>
 	);
 	return (
@@ -351,55 +383,99 @@ export function ConversationListView({
 					(empty ?? <ConversationsEmpty />)
 				)
 			) : (
-				<div className="grid min-w-0 grid-cols-1 gap-4">
-					{groups.map((group) => {
-						const headingId = `${headingPrefix}-${group.key}`;
-						return (
-							<section
-								aria-labelledby={group.label ? headingId : undefined}
-								className="min-w-0"
-								key={group.key}
-							>
-								{group.label && (
-									<Text
-										as="h3"
-										className="m-0 mb-1 px-3"
-										id={headingId}
-										role="label"
-										tone="secondary"
-										weight="medium"
-									>
-										{group.label}
-									</Text>
-								)}
-								{renderRows(
-									group.rows.filter((row) => !folded(row)),
-									true,
-								)}
-								{group.rows.some(folded) && (
-									<Collapsible>
-										<CollapsibleDefaultTrigger className="w-full">
-											Imported side chats
-										</CollapsibleDefaultTrigger>
-										<CollapsibleContent>
-											{renderRows(group.rows.filter(folded))}
-										</CollapsibleContent>
-									</Collapsible>
-								)}
-							</section>
-						);
-					})}
-					{shelves.map((shelf) => (
-						<Collapsible key={shelf.key}>
-							<CollapsibleDefaultTrigger className="w-full">
-								{`${shelf.label} (${shelf.rows.length})`}
-							</CollapsibleDefaultTrigger>
-							<CollapsibleContent>{renderRows(shelf.rows)}</CollapsibleContent>
-						</Collapsible>
-					))}
-				</div>
+				<ConversationSections
+					folded={folded}
+					groups={groups}
+					renderRows={renderRows}
+					shelves={shelves}
+				/>
 			)}
 			{footer}
 		</nav>
+	);
+}
+
+type RowGroup = {
+	key: string;
+	label: string;
+	rows: readonly ConversationListRow[];
+};
+
+/** The rows under their headings, then the closed sections. */
+function ConversationSections({
+	groups,
+	shelves,
+	folded,
+	renderRows,
+}: {
+	groups: readonly RowGroup[];
+	shelves: readonly RowGroup[];
+	/** Kept under "Imported side chats" at the end of its group. */
+	folded: (row: ConversationListRow) => boolean;
+	renderRows: (
+		rows: readonly ConversationListRow[],
+		numbered?: boolean,
+	) => ReactNode;
+}) {
+	const headingPrefix = useId();
+	// A long list first draws what fits a screen, without holding it back for
+	// the rows below.
+	const complete = useDeferredValue(true, false);
+	const shown: RowGroup[] = [];
+	let room = complete ? Number.POSITIVE_INFINITY : FIRST_ROWS;
+	for (const group of groups) {
+		if (room <= 0) break;
+		shown.push({ ...group, rows: group.rows.slice(0, room) });
+		room -= group.rows.length;
+	}
+	return (
+		<div className="grid min-w-0 grid-cols-1 gap-4">
+			{shown.map((group) => {
+				const headingId = `${headingPrefix}-${group.key}`;
+				return (
+					<section
+						aria-labelledby={group.label ? headingId : undefined}
+						className="min-w-0"
+						key={group.key}
+					>
+						{group.label && (
+							<Text
+								as="h3"
+								className="m-0 mb-1 px-3"
+								id={headingId}
+								role="label"
+								tone="secondary"
+								weight="medium"
+							>
+								{group.label}
+							</Text>
+						)}
+						{renderRows(
+							group.rows.filter((row) => !folded(row)),
+							true,
+						)}
+						{group.rows.some(folded) && (
+							<Collapsible>
+								<CollapsibleDefaultTrigger className="w-full">
+									Imported side chats
+								</CollapsibleDefaultTrigger>
+								<CollapsibleContent>
+									{renderRows(group.rows.filter(folded))}
+								</CollapsibleContent>
+							</Collapsible>
+						)}
+					</section>
+				);
+			})}
+			{complete &&
+				shelves.map((shelf) => (
+					<Collapsible key={shelf.key}>
+						<CollapsibleDefaultTrigger className="w-full">
+							{`${shelf.label} (${shelf.rows.length})`}
+						</CollapsibleDefaultTrigger>
+						<CollapsibleContent>{renderRows(shelf.rows)}</CollapsibleContent>
+					</Collapsible>
+				))}
+		</div>
 	);
 }
