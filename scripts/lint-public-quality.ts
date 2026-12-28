@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openCleanFiles } from "./clean-file-cache.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const RULES_PATH = "scripts/public-quality-rules.json";
@@ -124,14 +125,20 @@ function trackedFiles(root: string): string[] {
 	return result.stdout.split("\0").filter(Boolean);
 }
 
-export function scanRepository(
-	root = REPO_ROOT,
-	rules = compileRules(readRules(root)),
-): Finding[] {
+export function scanRepository(root = REPO_ROOT): Finding[] {
+	const rulesFile = readRules(root);
+	const rules = compileRules(rulesFile);
+	const clean = openCleanFiles({
+		root,
+		name: "public-quality",
+		scanner: import.meta.url,
+		policy: JSON.stringify(rulesFile),
+	});
 	const findings: Finding[] = [];
 	for (const path of trackedFiles(root)) {
 		if (!TEXT_PATH.test(path) || path === RULES_PATH || path === BASELINE_PATH)
 			continue;
+		if (clean.has(path)) continue;
 		const absolute = resolve(root, path);
 		let size: number;
 		try {
@@ -140,8 +147,11 @@ export function scanRepository(
 			continue;
 		}
 		if (size > MAX_FILE_BYTES) continue;
-		findings.push(...scanContent(path, readFileSync(absolute, "utf8"), rules));
+		const found = scanContent(path, readFileSync(absolute, "utf8"), rules);
+		if (found.length === 0) clean.add(path);
+		findings.push(...found);
 	}
+	clean.save();
 	return findings;
 }
 

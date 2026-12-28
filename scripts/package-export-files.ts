@@ -47,7 +47,10 @@ const TEXT_SOURCE_EXTENSIONS = new Set([
 	".tsx",
 ]);
 
-export function gitLsFiles(): string[] {
+/** `known` names files that certainly exist, which then need no look at the disk. */
+export function gitLsFiles(
+	known: (path: string) => boolean = () => false,
+): string[] {
 	const result = spawnSync(
 		"git",
 		["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
@@ -62,7 +65,11 @@ export function gitLsFiles(): string[] {
 	return result.stdout
 		.split("\0")
 		.filter((path) => isSourceTextFile(path) || /\.[cm]?[jt]sx?$/.test(path))
-		.filter((path) => existsSync(path) && statSync(path).isFile())
+		.filter(
+			(path) =>
+				known(path) ||
+				statSync(path, { throwIfNoEntry: false })?.isFile() === true,
+		)
 		.sort();
 }
 

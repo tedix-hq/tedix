@@ -187,10 +187,10 @@ jobs:
           path: ${{ runner.temp }}/tedix-d1-chain-cache
           key: d1-chain-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
           restore-keys: d1-chain-${{ runner.os }}-${{ runner.arch }}-
-      # lint-demo-identities.ts remembers the contents it already found clean
-      # under the git common dir. Without it the policy check rescans about
-      # 400 MB, the slowest part of lint:repo. The cache file is named for the
-      # scanner and its denylist, so a file from an older scanner goes unused.
+      # The lints that use scripts/clean-file-cache.ts remember the files they
+      # already found clean under the git common dir. Without it the policy
+      # check rescans about 400 MB, the slowest part of lint:repo. Each cache
+      # file is named for its scanner and rules, so an older one goes unused.
       - name: Reuse the clean-content lint cache
         if: ${{ !cancelled() && matrix.check == 'policy' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

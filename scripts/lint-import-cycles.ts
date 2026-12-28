@@ -7,7 +7,7 @@
  * create an initialization-order hazard.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import {
 	evaluateCycles,
@@ -40,22 +40,24 @@ function isSourceFile(path: string): boolean {
 }
 
 function walk(dir: string, out: string[] = []): string[] {
-	let entries: string[];
+	let entries: Dirent[];
 	try {
-		entries = readdirSync(dir);
+		entries = readdirSync(dir, { withFileTypes: true });
 	} catch {
 		return out;
 	}
 	for (const entry of entries) {
-		if (entry === "node_modules" || entry.startsWith(".")) continue;
-		const full = join(dir, entry);
-		let stat: ReturnType<typeof statSync>;
-		try {
-			stat = statSync(full);
-		} catch {
-			continue;
+		if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+		const full = join(dir, entry.name);
+		let kind: Pick<Dirent, "isDirectory"> = entry;
+		if (entry.isSymbolicLink()) {
+			try {
+				kind = statSync(full);
+			} catch {
+				continue;
+			}
 		}
-		if (stat.isDirectory()) walk(full, out);
+		if (kind.isDirectory()) walk(full, out);
 		else if (isSourceFile(full)) out.push(full);
 	}
 	return out;
@@ -74,44 +76,35 @@ function runtimeImports(file: string): string[] {
 	);
 }
 
-function resolveSpecifier(fromFile: string, specifier: string): string | null {
+/** Only a walked file can be a node of the graph, so no other target matters. */
+function resolveSpecifier(
+	files: ReadonlySet<string>,
+	fromFile: string,
+	specifier: string,
+): string | null {
 	const base = resolve(dirname(fromFile), specifier);
 	for (const suffix of RESOLUTION_ORDER) {
-		const candidate = suffix.startsWith("/")
-			? join(base, suffix.slice(1))
-			: `${base}${suffix}`;
-		try {
-			if (statSync(candidate).isFile() && isSourceFile(candidate)) {
-				return candidate;
-			}
-		} catch {
-			// keep trying
-		}
+		const candidate = `${base}${suffix}`;
+		if (files.has(candidate)) return candidate;
 	}
 	// `./foo.js` -> `./foo.ts`
 	const swapped = base.replace(/\.js$/, ".ts");
-	try {
-		if (swapped !== base && statSync(swapped).isFile()) return swapped;
-	} catch {
-		// unresolvable (generated, or a genuinely missing file) — not this
-		// lint's problem; tsc reports it.
-	}
-	return null;
+	// Anything else is generated, in another workspace or genuinely missing —
+	// not this lint's problem; tsc reports a missing file.
+	return files.has(swapped) ? swapped : null;
 }
 
 function measureWorkspace(workspace: string): WorkspaceCycles {
 	const root = join(repoRoot, workspace);
-	const files = walk(root);
+	const files = new Set(walk(root));
 	const graph = new Map<string, string[]>();
 
 	for (const file of files) {
 		const edges: string[] = [];
 		for (const specifier of runtimeImports(file)) {
-			const target = resolveSpecifier(file, specifier);
 			// Only edges INSIDE this workspace; see runtimeImports().
-			if (target && target.startsWith(`${root}/`)) {
-				edges.push(relative(root, target));
-			}
+			const target = resolveSpecifier(files, file, specifier);
+			if (target) edges.push(relative(root, target));
 		}
 		graph.set(relative(root, file), [...new Set(edges)].sort());
 	}

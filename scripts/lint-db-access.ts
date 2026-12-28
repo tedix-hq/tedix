@@ -9,9 +9,10 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openCleanFiles } from "./clean-file-cache.ts";
 import { detachedGitEnv } from "./oss/git-env.ts";
 
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
@@ -601,9 +602,8 @@ function trackedFiles(
 		.split("\n")
 		.filter(include)
 		.filter((path) => {
-			const absolutePath = join(REPO_ROOT, path);
 			try {
-				return existsSync(absolutePath) && statSync(absolutePath).isFile();
+				return statSync(join(REPO_ROOT, path)).isFile();
 			} catch {
 				return false;
 			}
@@ -619,7 +619,19 @@ if (import.meta.main) {
 	const manifest = JSON.parse(
 		readFileSync(MANIFEST_PATH, "utf8"),
 	) as DbAccessManifest;
-	const sourceFiles = trackedFiles(["apps", "packages"], isProductionSource);
+	// Clean here means that the file has no database access and no index hint.
+	const clean = openCleanFiles({
+		root: REPO_ROOT,
+		name: "db-access",
+		scanner: import.meta.url,
+	});
+	let cleanCount = 0;
+	const sourceFiles = trackedFiles(["apps", "packages"], (path) => {
+		if (!isProductionSource(path)) return false;
+		if (!clean.has(path)) return true;
+		cleanCount += 1;
+		return false;
+	});
 	const accessFailures = analyzeDbAccessPolicy(sourceFiles, manifest);
 	const dbFiles = trackedFiles([
 		"packages/db/src/queries",
@@ -645,7 +657,13 @@ if (import.meta.main) {
 	if (accessFailures.length > 0 || architectureFailures.length > 0) {
 		process.exit(1);
 	}
+	// With no failure, every file that has access is named in the manifest.
+	for (const { path } of sourceFiles) {
+		if (!manifest.drizzleOutsideDb[path] && !manifest.directD1[path])
+			clean.add(path);
+	}
+	clean.save();
 	console.log(
-		`database access and architecture checks passed (${sourceFiles.length} source files, ${dbFiles.length} DB files checked)`,
+		`database access and architecture checks passed (${cleanCount + sourceFiles.length} source files, ${dbFiles.length} DB files checked)`,
 	);
 }

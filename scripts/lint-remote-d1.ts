@@ -26,6 +26,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openCleanFiles } from "./clean-file-cache.ts";
 import { detachedGitEnv } from "./oss/git-env.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -154,8 +155,17 @@ if (import.meta.main) {
 	}
 
 	const findings: RemoteD1Finding[] = [];
+	const clean = openCleanFiles({
+		root: REPO_ROOT,
+		name: "remote-d1",
+		scanner: import.meta.url,
+	});
 	let scanned = 0;
 	for (const file of files) {
+		if (clean.has(file)) {
+			scanned += 1;
+			continue;
+		}
 		let text: string;
 		try {
 			text = readFileSync(join(REPO_ROOT, file), "utf8");
@@ -163,8 +173,11 @@ if (import.meta.main) {
 			continue;
 		}
 		scanned += 1;
-		findings.push(...findRemoteD1Findings(file, text));
+		const found = findRemoteD1Findings(file, text);
+		if (found.length === 0) clean.add(file);
+		findings.push(...found);
 	}
+	clean.save();
 
 	if (process.argv.includes("--json")) {
 		console.log(JSON.stringify({ scanned, findings }, null, 2));

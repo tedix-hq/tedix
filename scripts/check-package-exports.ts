@@ -10,6 +10,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { openCleanFiles } from "./clean-file-cache.ts";
 import { type AstNode, lineAt, parseModule, walk } from "./oxc-ast.ts";
 import {
 	discoverExportingPackageDirs,
@@ -349,8 +350,18 @@ if (import.meta.main) {
 		packages.push({ dir, name, exportKeys });
 	}
 
-	const trackedSourceFiles = gitLsFiles();
+	const clean = openCleanFiles({
+		root: process.cwd(),
+		name: "package-exports",
+		scanner: import.meta.url,
+		policy: JSON.stringify(
+			packages.map(({ name, exportKeys }) => [name, [...exportKeys]]),
+		),
+	});
+	const trackedSourceFiles = gitLsFiles(clean.has);
 	for (const file of trackedSourceFiles) {
+		if (clean.has(file)) continue;
+		const failuresBefore = failures.length;
 		const source = readFileSync(file, "utf8");
 		if (
 			/\.[cm]?[jt]sx?$/.test(file) &&
@@ -378,7 +389,9 @@ if (import.meta.main) {
 				);
 			}
 		}
+		if (failures.length === failuresBefore) clean.add(file);
 	}
+	clean.save();
 
 	if (failures.length > 0) {
 		console.error("package export check failed:");

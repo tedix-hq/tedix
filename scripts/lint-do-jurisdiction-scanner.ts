@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openCleanFiles } from "./clean-file-cache.ts";
 import {
 	isScanned,
 	lineOf,
@@ -75,22 +76,24 @@ export function findBypasses(source: string): readonly Finding[] {
 }
 
 function* walk(dir: string): Generator<string> {
-	let entries: string[];
+	let entries: Dirent[];
 	try {
-		entries = readdirSync(dir);
+		entries = readdirSync(dir, { withFileTypes: true });
 	} catch {
 		return;
 	}
 	for (const entry of entries) {
-		const path = join(dir, entry);
-		let stat;
-		try {
-			stat = statSync(path);
-		} catch {
-			continue;
+		const path = join(dir, entry.name);
+		let kind: Pick<Dirent, "isDirectory"> = entry;
+		if (entry.isSymbolicLink()) {
+			try {
+				kind = statSync(path);
+			} catch {
+				continue;
+			}
 		}
-		if (stat.isDirectory()) {
-			if (!SKIPPED_DIRS.has(entry)) yield* walk(path);
+		if (kind.isDirectory()) {
+			if (!SKIPPED_DIRS.has(entry.name)) yield* walk(path);
 		} else if (isScanned(path)) {
 			yield path;
 		}
@@ -99,20 +102,28 @@ function* walk(dir: string): Generator<string> {
 
 export function collectFindings(repoRoot = REPO_ROOT): readonly Finding[] {
 	const findings: Finding[] = [];
+	const clean = openCleanFiles({
+		root: repoRoot,
+		name: "do-jurisdiction",
+		scanner: import.meta.url,
+	});
 	for (const root of SCAN_ROOTS) {
 		for (const file of walk(join(repoRoot, root))) {
 			const rel = relative(repoRoot, file).replaceAll("\\", "/");
-			if (rel === HELPER_MODULE) continue;
+			if (rel === HELPER_MODULE || clean.has(rel)) continue;
 			let source: string;
 			try {
 				source = readFileSync(file, "utf8");
 			} catch {
 				continue;
 			}
-			for (const finding of findBypasses(source)) {
+			const bypasses = findBypasses(source);
+			if (bypasses.length === 0) clean.add(rel);
+			for (const finding of bypasses) {
 				findings.push({ ...finding, file: rel });
 			}
 		}
 	}
+	clean.save();
 	return findings;
 }

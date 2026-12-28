@@ -24,6 +24,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseSync } from "oxc-parser";
+import { openCleanFiles } from "./clean-file-cache.ts";
 import {
 	type Finding,
 	REPO_ROOT,
@@ -236,22 +237,18 @@ function readJson(path: string): Record<string, unknown> {
 	return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 }
 
-function collectFiles(
-	directory: string,
-	root = directory,
-): Record<string, string> {
-	const files: Record<string, string> = {};
+function collectFiles(directory: string): string[] {
+	const files: string[] = [];
 	for (const entry of readdirSync(directory, { withFileTypes: true })) {
 		if (entry.isDirectory()) {
 			if (!SKIP_DIRECTORIES.has(entry.name)) {
-				Object.assign(files, collectFiles(join(directory, entry.name), root));
+				files.push(...collectFiles(join(directory, entry.name)));
 			}
 			continue;
 		}
 		if (!entry.isFile() || !SOURCE_EXTENSIONS.has(extname(entry.name)))
 			continue;
-		const absolute = join(directory, entry.name);
-		files[relative(root, absolute)] = readFileSync(absolute, "utf8");
+		files.push(join(directory, entry.name));
 	}
 	return files;
 }
@@ -297,10 +294,18 @@ function snapshot(
 
 function collectKumoImports(): KumoImportSite[] {
 	const imports: KumoImportSite[] = [];
+	// Clean here means that the file has no Kumo import, allowed or not.
+	const clean = openCleanFiles({
+		root: REPO_ROOT,
+		name: "kumo-imports",
+		scanner: import.meta.url,
+	});
 	for (const root of ["apps", "packages"] as const) {
-		const files = collectFiles(join(REPO_ROOT, root));
-		for (const [file, source] of Object.entries(files)) {
-			const repositoryPath = `${root}/${file}`;
+		for (const file of collectFiles(join(REPO_ROOT, root))) {
+			const repositoryPath = relative(REPO_ROOT, file);
+			if (clean.has(repositoryPath)) continue;
+			const source = readFileSync(file, "utf8");
+			const importsBefore = imports.length;
 			if (file.endsWith(".css")) {
 				const matches = source.matchAll(
 					/@import\s+["'](@cloudflare\/kumo(?:\/[^"']*)?)["']/g,
@@ -308,6 +313,7 @@ function collectKumoImports(): KumoImportSite[] {
 				for (const match of matches) {
 					imports.push({ file: repositoryPath, source: match[0] });
 				}
+				if (imports.length === importsBefore) clean.add(repositoryPath);
 				continue;
 			}
 			for (const statement of parseModuleBody(repositoryPath, source)) {
@@ -327,8 +333,10 @@ function collectKumoImports(): KumoImportSite[] {
 					});
 				}
 			}
+			if (imports.length === importsBefore) clean.add(repositoryPath);
 		}
 	}
+	clean.save();
 	return imports;
 }
 
@@ -549,12 +557,24 @@ export function scanOsInteractions(file: string, source: string): string[] {
 
 function sourceFindings(): string[] {
 	const validTokens = loadThemeTokens();
+	const clean = openCleanFiles({
+		root: REPO_ROOT,
+		name: "kumo-source",
+		scanner: import.meta.url,
+		policy: JSON.stringify(
+			[validTokens.color, validTokens.textColor, validTokens.textSize].map(
+				(tokens) => [...tokens],
+			),
+		),
+	});
 	const findings: string[] = [];
 	for (const root of SCAN_ROOTS) {
 		if (!existsSync(root.dir)) continue;
 		for (const file of listSourceFiles(root.dir, root)) {
 			const path = relative(REPO_ROOT, file);
+			if (clean.has(path)) continue;
 			const source = readFileSync(file, "utf8");
+			const findingsBefore = findings.length;
 			if (root.key === "os") {
 				findings.push(...scanOsInteractions(path, source));
 				findings.push(...scanOsRawControls(path, source));
@@ -566,8 +586,10 @@ function sourceFindings(): string[] {
 						: `${finding.text} bypasses the OS theme. Use a Kumo semantic token or --tedix-hue-* categorical token.`;
 				findings.push(`${path}:${finding.line}: ${message}`);
 			}
+			if (findings.length === findingsBefore) clean.add(path);
 		}
 	}
+	clean.save();
 	return findings;
 }
 

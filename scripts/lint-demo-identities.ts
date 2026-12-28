@@ -3,21 +3,16 @@
  * Reject known private identities in sample text without publishing the names.
  *
  * The scan covers ~400 MB (mostly immutable migration snapshots) and took about
- * a minute of every local push. A local cache in the git common dir remembers
- * the SHA-256 of file contents already found clean, keyed by this script and
- * the denylist, so only new or changed contents are tokenized. A clone without
- * the cache, such as CI, scans everything. Within a scan, repeated normalized
- * blocks and their incoming token context share verdicts across snapshots.
+ * a minute of every local push. clean-file-cache.ts remembers the files already
+ * found clean by this script and denylist, so only new or changed files are
+ * read. Within a scan, repeated normalized blocks and their incoming token
+ * context share verdicts across snapshots.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-	demoIdentityCacheFile,
-	readCache,
-	writeCache,
-} from "./demo-identity-cache";
+import { openCleanFiles } from "./clean-file-cache.ts";
 import denylist from "./demo-identity-hashes.json";
 
 type IdentityHash = { words: number; sha256: string };
@@ -25,40 +20,27 @@ type IdentityHash = { words: number; sha256: string };
 const sha256 = (data: string | Uint8Array) =>
 	Bun.CryptoHasher.hash("sha256", data, "hex");
 
-/**
- * Scans `paths` under `root`, skipping contents whose digest is in `clean`.
- * Returns the findings and the digests of every scanned-clean content seen,
- * which is the next cache (stale entries drop out).
- */
-export function scanDemoIdentities(
-	root: string,
-	paths: string[],
-	clean: ReadonlySet<string> = new Set(),
-	hashes: readonly IdentityHash[] = denylist,
-): { findings: string[]; clean: Set<string> } {
-	const seen = new Set<string>();
-	const scan = createDemoIdentityScanner(hashes);
-	const findings = paths
-		.filter(isDemoIdentityPath)
-		.filter((path) => existsSync(join(root, path)))
-		.flatMap((path) => {
-			let bytes: Buffer;
-			try {
-				bytes = readFileSync(join(root, path));
-			} catch {
-				return [];
-			}
-			if (bytes.includes(0)) return [];
-			const digest = sha256(bytes);
-			if (clean.has(digest)) {
-				seen.add(digest);
-				return [];
-			}
-			const found = scan(path, bytes.toString("utf8"));
-			if (!found.length) seen.add(digest);
-			return found;
-		});
-	return { findings, clean: seen };
+function scanDemoIdentities(root: string, paths: string[]): string[] {
+	const clean = openCleanFiles({
+		root,
+		name: "demo-identities",
+		scanner: import.meta.url,
+	});
+	const scan = createDemoIdentityScanner();
+	const findings = paths.filter(isDemoIdentityPath).flatMap((path) => {
+		if (clean.has(path)) return [];
+		let bytes: Buffer;
+		try {
+			bytes = readFileSync(join(root, path));
+		} catch {
+			return [];
+		}
+		const found = bytes.includes(0) ? [] : scan(path, bytes.toString("utf8"));
+		if (!found.length) clean.add(path);
+		return found;
+	});
+	clean.save();
+	return findings;
 }
 
 export function isDemoIdentityPath(path: string): boolean {
@@ -213,16 +195,7 @@ if (import.meta.main) {
 	)
 		.split("\0")
 		.filter(Boolean);
-	const cacheFile = demoIdentityCacheFile(root);
-	const previous = readCache(cacheFile);
-	const { findings, clean } = scanDemoIdentities(root, paths, previous);
-	// Keep other worktrees' contents too, until the cache outgrows the repo.
-	writeCache(
-		cacheFile,
-		previous.size + clean.size <= 20_000
-			? new Set([...previous, ...clean])
-			: clean,
-	);
+	const findings = scanDemoIdentities(root, paths);
 	for (const finding of findings) console.error(finding);
 	console.log(`Demo identities: ${findings.length} findings`);
 	if (findings.length) process.exitCode = 1;

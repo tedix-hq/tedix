@@ -11,6 +11,7 @@
 import { type Dirent, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openCleanFiles } from "./clean-file-cache.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -481,13 +482,23 @@ function main(): void {
 	}
 	files.sort();
 
+	// Clean here means that no manifest was detected, so an approved site is
+	// read and checked every time.
+	const clean = openCleanFiles({
+		root: REPO_ROOT,
+		name: "loader-sandbox",
+		scanner: import.meta.url,
+	});
 	const detectionsByFile = new Map<string, Detection[]>();
 	for (const path of files) {
 		const rel = relative(REPO_ROOT, path);
+		if (clean.has(rel)) continue;
 		const masked = maskLiterals(readFileSync(path, "utf8"));
 		const detections = detect(rel, masked);
 		if (detections.length > 0) detectionsByFile.set(rel, detections);
+		else clean.add(rel);
 	}
+	clean.save();
 
 	// Gaps observed on this run, keyed `<file>::<check>`.
 	const observedGaps = new Map<string, string>();

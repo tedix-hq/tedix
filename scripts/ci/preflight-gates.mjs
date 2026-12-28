@@ -54,7 +54,7 @@ import { spawnSync } from "node:child_process";
 import {
 	GATE_TIMEOUT_MS,
 	pushLoadBudget,
-	runBounded,
+	runBoundedAsync,
 	TIMED_OUT,
 } from "../dev/push-timeout.ts";
 import {
@@ -780,7 +780,7 @@ const formatDuration = (ms) => {
 };
 // A transient status line while a gate runs, only on a terminal, replaced by
 // the next one and cleared before the summary. Pipes need a durable start
-// line BEFORE spawnSync blocks: otherwise a slow install looks like a hung push.
+// line BEFORE the gate runs: otherwise a slow install looks like a hung push.
 const progress = (text) => {
 	if (isTerminal) process.stderr.write(`\r\x1b[K${text}`);
 	else if (text) writeSync(2, `${text}: started\n`);
@@ -878,11 +878,13 @@ function writeLog(gate, output) {
 	return path;
 }
 
-for (const [index, gate] of active.entries()) {
+let stopped = false;
+
+async function runGate(gate, index) {
 	if (gate.requires && !has(gate.requires)) {
 		warnings.push(`skipped ${gate.name}: tool missing — ${gate.requiresHint}`);
 		finishProgress(gate.name, "skipped (tool missing)");
-		continue;
+		return;
 	}
 	progress(`pre-push: ${gate.name} (${index + 1}/${active.length})`);
 	const started = Date.now();
@@ -900,8 +902,8 @@ for (const [index, gate] of active.entries()) {
 			kind: "infrastructure",
 		});
 		finishProgress(gate.name, "failed (precondition)", started);
-		if (trainCandidate) break;
-		continue;
+		if (trainCandidate) stopped = true;
+		return;
 	}
 	const apiParity =
 		gate.name === "procedure parity API registries and MCP scope coverage";
@@ -910,20 +912,12 @@ for (const [index, gate] of active.entries()) {
 			? pushLoadBudget(apiParity ? 150_000 : GATE_TIMEOUT_MS)
 			: 6 * 60_000;
 	const run = () =>
-		runBounded(gate.cmd, timeoutMs - (Date.now() - started), {
+		runBoundedAsync(gate.cmd, timeoutMs - (Date.now() - started), {
 			cwd: gate.cwd ?? repoRoot,
-			stdio: "pipe",
-			encoding: "utf8",
 			env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-			// Node's 1 MiB default kills a whole suite mid-run once its output
-			// grows past it (packages/cli prints ~1.4 MB) and reports a failure
-			// with no failing test.
-			maxBuffer: 64 * 1024 * 1024,
 		});
-	let result = run();
-	let output = stripAnsi(
-		`${result.stdout ?? ""}${result.stderr ?? ""}`,
-	).trimEnd();
+	let result = await run();
+	let output = stripAnsi(`${result.stdout}${result.stderr}`).trimEnd();
 	if (
 		result.status !== 0 &&
 		result.status !== TIMED_OUT &&
@@ -943,10 +937,8 @@ for (const [index, gate] of active.entries()) {
 		console.error(
 			"pre-push: transient gate infrastructure failure; retrying once before refusing.",
 		);
-		result = run();
-		output = stripAnsi(
-			`${result.stdout ?? ""}${result.stderr ?? ""}`,
-		).trimEnd();
+		result = await run();
+		output = stripAnsi(`${result.stdout}${result.stderr}`).trimEnd();
 	}
 	// A missing script is not a failure for the per-workspace type-check sweep.
 	if (
@@ -955,7 +947,7 @@ for (const [index, gate] of active.entries()) {
 		/Script not found|Missing script/i.test(output)
 	) {
 		finishProgress(gate.name, "skipped (script missing)", started);
-		continue;
+		return;
 	}
 	const timedOut =
 		result.status === TIMED_OUT ||
@@ -995,13 +987,34 @@ for (const [index, gate] of active.entries()) {
 			warnings.push(
 				`stopped after "${gate.name}": the remaining gates compare bytes from the installed toolchain and would mislead until it matches the lockfile`,
 			);
-			break;
+			stopped = true;
 		}
 		// A rejected candidate will be rebuilt and fully gated before it can
 		// push. Running more checks on this tree only delays that recovery.
-		if (trainCandidate || timedOut) break;
+		if (trainCandidate || timedOut) stopped = true;
 	}
 }
+
+/**
+ * The local gates only read the tree, so two run at a time: lint:repo beside
+ * the rest. One already starts four processes, and a train stops at its first
+ * failure, so neither gets more. CI's profiles include builds that write.
+ */
+const lanes = profile === "local-fast" && !trainCandidate ? 2 : 1;
+const pending = [...active.entries()];
+async function runPending() {
+	while (!stopped && pending.length) {
+		const [index, gate] = pending.shift();
+		await runGate(gate, index);
+	}
+}
+// The rest trust the toolchain that the fatal gate checks.
+while (!stopped && pending[0]?.[1].fatal) {
+	const [index, gate] = pending.shift();
+	await runGate(gate, index);
+}
+await Promise.all(Array.from({ length: lanes }, runPending));
+failures.sort((a, b) => active.indexOf(a.gate) - active.indexOf(b.gate));
 progress("");
 
 // Only a local push asks whether main is red: CI runs on main itself, and a

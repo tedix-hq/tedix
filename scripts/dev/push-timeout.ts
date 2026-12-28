@@ -1,4 +1,5 @@
 import {
+	spawn,
 	spawnSync,
 	type SpawnSyncOptionsWithStringEncoding,
 	type SpawnSyncOptionsWithBufferEncoding,
@@ -33,6 +34,13 @@ type BoundedOutput<T> = T extends SpawnSyncOptionsWithStringEncoding
 	? string
 	: Buffer;
 
+const boundedArgs = (command: string[], timeoutMs: number) => [
+	fileURLToPath(new URL("./push-timeout.py", import.meta.url)),
+	String(Math.max(0, Math.floor(timeoutMs))),
+	"",
+	...command,
+];
+
 export function runBounded<T extends BoundedOptions>(
 	command: string[],
 	timeoutMs: number,
@@ -40,14 +48,39 @@ export function runBounded<T extends BoundedOptions>(
 ): SpawnSyncReturns<BoundedOutput<T>> {
 	return spawnSync(
 		"python3",
-		[
-			fileURLToPath(new URL("./push-timeout.py", import.meta.url)),
-			String(Math.max(0, Math.floor(timeoutMs))),
-			"",
-			...command,
-		],
+		boundedArgs(command, timeoutMs),
 		options,
 	) as SpawnSyncReturns<BoundedOutput<T>>;
+}
+
+/** {@link runBounded} for a caller that runs something else meanwhile. */
+export function runBoundedAsync(
+	command: string[],
+	timeoutMs: number,
+	options: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<{
+	status: number | null;
+	signal: NodeJS.Signals | null;
+	stdout: string;
+	stderr: string;
+	error?: Error;
+}> {
+	return new Promise((done) => {
+		const child = spawn("python3", boundedArgs(command, timeoutMs), {
+			...options,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let stdout = "";
+		let stderr = "";
+		child.stdout.setEncoding("utf8").on("data", (text) => (stdout += text));
+		child.stderr.setEncoding("utf8").on("data", (text) => (stderr += text));
+		child.on("error", (error) =>
+			done({ status: null, signal: null, stdout, stderr, error }),
+		);
+		child.on("close", (status, signal) =>
+			done({ status, signal, stdout, stderr }),
+		);
+	});
 }
 
 /** A slow machine can try this operation again on a later publishing pass. */
