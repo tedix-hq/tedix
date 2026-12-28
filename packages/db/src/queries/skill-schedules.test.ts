@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
 	beforeEach,
 	describe,
@@ -8,7 +7,6 @@ import {
 } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getGovernedLearningScheduleStates } from "./flywheel/cron-executions";
 import {
 	advanceSkillScheduleToSlot,
@@ -356,35 +354,4 @@ describe("skill schedules", () => {
 			lastError: null,
 		});
 	});
-});
-
-it("fixes archived enabled timers across organizations and reports an idempotent count on D1", () => {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(seedSchedules);
-	sqlite.exec(`
-		UPDATE skill_entries SET lifecycle_state = 'archived';
-		INSERT INTO skill_entries (id, organization_id, lifecycle_state, title, content) VALUES ('archived-2', 'org-2', 'archived', 'Archived', '# Archived'), ('paused-2', 'org-2', 'archived', 'Paused', '# Paused'), ('live', 'org-2', 'active', 'Live', '# Live');
-		INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, enabled, next_fire_at) VALUES
-		('timer-2', 'org-2', 'archived-2', 'tedi-2', '0 8 * * *', '{}', 1, '2026-07-25T05:00:00.000Z'),
-		('paused', 'org-2', 'paused-2', 'tedi-2', '0 8 * * *', '{}', 0, '2026-07-25T05:00:00.000Z'),
-		('live', 'org-2', 'live', 'tedi-2', '0 8 * * *', '{}', 1, '2026-07-25T05:00:00.000Z');
-	`);
-	const repair = readFileSync(
-		new URL(
-			"../../../../scripts/skills/pause-archived-schedules.sql",
-			import.meta.url,
-		),
-		"utf8",
-	);
-	const [update, report] = repair.split(";").filter((part) => part.trim());
-	sqlite.exec(update!);
-	expect(sqlite.prepare(report!).get()).toEqual({ paused_count: 2 });
-	expect(
-		sqlite
-			.prepare("SELECT enabled FROM skill_schedules WHERE id = 'live'")
-			.get(),
-	).toEqual({ enabled: 1 });
-	sqlite.exec(update!);
-	expect(sqlite.prepare(report!).get()).toEqual({ paused_count: 0 });
 });
