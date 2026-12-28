@@ -8,6 +8,7 @@ import {
 	runBillingFigureStores,
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
+import { repairCatalogLinks } from "./production-reports-catalog-links";
 import { runGraphOnlyMemory } from "./production-reports-graph";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
@@ -170,6 +171,7 @@ const RUNNERS: Record<
 	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
+	repair_catalog_links: (input) => repairCatalogLinks(input),
 };
 
 export async function runProductionReport(

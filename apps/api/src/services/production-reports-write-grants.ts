@@ -29,6 +29,10 @@ const WriteGrantsSchema = z.record(
 				unmatched: z.int().nonnegative(),
 			})
 			.optional(),
+		/** The workspace file that holds the reviewed rows of repair_catalog_links. */
+		reviewedFile: z
+			.strictObject({ workspaceId: z.uuid(), resourceId: z.uuid() })
+			.optional(),
 	}),
 );
 

@@ -393,4 +393,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	repair_catalog_links: {
+		title: "Repair the broken catalog links (writes)",
+		description:
+			"Writes. For Work 29f5393d, in two calls. The first saves the 116 apps whose catalog link names a missing entry to private storage and changes nothing. The second applies the reviewed repair in one transaction: 30 installs follow their base app, 19 apps move to the entry with the same server address, and 67 apps get one of 28 new hidden entries. Any other count, a changed link or a second repair raises an error and keeps nothing. Returns counts and the backup's digest.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+		writes: true,
+	},
 });
