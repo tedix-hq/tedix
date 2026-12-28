@@ -13,36 +13,9 @@
  * check so a public request falls through to the ordinary 404.
  */
 
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
+import { describeMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 
 export const MASTER_KEY_FINGERPRINT_PATH = "/__internal/master-key-fingerprint";
-
-export interface WorkerMasterKeyFingerprint {
-	worker: string;
-	/** Window order: index 0 is the key that encrypts. Empty when `error` is set. */
-	fingerprints: string[];
-	error?: string;
-}
-
-/** Fingerprint one Worker's master key value; never throws and never echoes the value. */
-export async function describeMasterKey(
-	worker: string,
-	masterKeyValue: string | undefined,
-): Promise<WorkerMasterKeyFingerprint> {
-	if (!masterKeyValue) return { worker, fingerprints: [], error: "unset" };
-	try {
-		return {
-			worker,
-			fingerprints: await masterKeyFingerprints(masterKeyValue),
-		};
-	} catch (error) {
-		return {
-			worker,
-			fingerprints: [],
-			error: error instanceof Error ? error.message : "malformed",
-		};
-	}
-}
 
 export async function handleMasterKeyFingerprint(
 	env: Pick<Cloudflare.Env, "SECRETS_MASTER_KEY">,

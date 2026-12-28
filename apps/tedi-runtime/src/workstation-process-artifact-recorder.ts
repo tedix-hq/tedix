@@ -1,3 +1,8 @@
+import {
+	compactArtifactMetadata,
+	sanitizeArtifactIdPart,
+	workstationArtifactDescriptor,
+} from "@tedix/worker-kit/workstation-artifact-names";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { logTediPersistenceFailure } from "./persistence-failure-log";
 
@@ -45,65 +50,6 @@ export function resolveWorkstationProcessArtifactRunId(input: {
 		(evidenceWorkItemId ? `work-item:${evidenceWorkItemId}` : undefined) ??
 		optionalIdentity(input.activeRunId)
 	);
-}
-
-function sanitizeArtifactIdPart(value: string): string {
-	return (
-		value
-			.trim()
-			.replace(/[^A-Za-z0-9._:-]+/g, "-")
-			.replace(/^-+|-+$/g, "")
-			.slice(0, 96) || "unknown"
-	);
-}
-
-function compactOptionalMetadata(
-	input: Record<string, unknown>,
-): Record<string, unknown> {
-	const out: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(input)) {
-		if (value === undefined || value === null || value === "") continue;
-		out[key] = value;
-	}
-	return out;
-}
-
-function workstationArtifactDescriptor(
-	ref: string,
-	index: number,
-): { idPart: string; mimeType: string; name: string; refType: string } {
-	const fileName = ref.split(/[/?#]/).filter(Boolean).at(-1) ?? `log-${index}`;
-	if (fileName === "evidence.json") {
-		return {
-			idPart: "evidence",
-			mimeType: "application/json",
-			name: "evidence.json",
-			refType: "evidence",
-		};
-	}
-	if (fileName === "stdout.log") {
-		return {
-			idPart: "stdout",
-			mimeType: "text/plain; charset=utf-8",
-			name: "stdout.log",
-			refType: "stdout",
-		};
-	}
-	if (fileName === "stderr.log") {
-		return {
-			idPart: "stderr",
-			mimeType: "text/plain; charset=utf-8",
-			name: "stderr.log",
-			refType: "stderr",
-		};
-	}
-	const idPart = sanitizeArtifactIdPart(fileName || `log-${index}`);
-	return {
-		idPart,
-		mimeType: "application/octet-stream",
-		name: fileName || `log-${index}`,
-		refType: "other",
-	};
 }
 
 export function trustedPersistedWorkstationArtifactIds(input: {
@@ -222,7 +168,7 @@ export async function recordWorkstationProcessArtifactRefs(
 			artifactIds.push(artifactId);
 			continue;
 		}
-		const metadata = compactOptionalMetadata({
+		const metadata = compactArtifactMetadata({
 			subKind: "workstation_process",
 			producer: "workstation-adapter",
 			source: "workstation_process",

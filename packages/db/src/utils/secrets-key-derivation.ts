@@ -1,3 +1,4 @@
+import type { WorkerMasterKeyFingerprint } from "@tedix/api-contract/contracts/secrets";
 import { base64ToBytes, bytesToBase64 } from "./secrets-base64";
 
 const ORG_INFO = new TextEncoder().encode("org-secrets");
@@ -41,6 +42,40 @@ export async function masterKeyFingerprints(
 		);
 	}
 	return fingerprints;
+}
+
+/** Fingerprint one Worker's master key value; never throws and never echoes the value. */
+export async function describeMasterKey(
+	worker: string,
+	masterKeyValue: string | undefined,
+): Promise<WorkerMasterKeyFingerprint> {
+	if (!masterKeyValue) return { worker, fingerprints: [], error: "unset" };
+	try {
+		return {
+			worker,
+			fingerprints: await masterKeyFingerprints(masterKeyValue),
+		};
+	} catch (error) {
+		return {
+			worker,
+			fingerprints: [],
+			error: error instanceof Error ? error.message : "malformed",
+		};
+	}
+}
+
+/** Check one Worker's entry in another Worker's fingerprint answer. */
+export function isWorkerFingerprint(
+	value: unknown,
+): value is WorkerMasterKeyFingerprint {
+	if (!value || typeof value !== "object") return false;
+	const record = value as Record<string, unknown>;
+	return (
+		typeof record.worker === "string" &&
+		Array.isArray(record.fingerprints) &&
+		record.fingerprints.every((entry) => typeof entry === "string") &&
+		(record.error === undefined || typeof record.error === "string")
+	);
 }
 
 function decodeMasterKeyBytes(

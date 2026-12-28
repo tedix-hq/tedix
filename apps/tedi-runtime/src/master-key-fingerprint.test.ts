@@ -5,12 +5,12 @@ import "../test/mocked-core-store";
  * since the hostname carries no slug).
  */
 import assert from "node:assert/strict";
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
-import { edgeFetch, tediRequest } from "../test/tedi-edge";
 import {
 	describeMasterKey,
-	MASTER_KEY_FINGERPRINT_PATH,
-} from "./master-key-fingerprint";
+	masterKeyFingerprints,
+} from "@tedix/db/utils/secrets-key-derivation";
+import { edgeFetch, tediRequest } from "../test/tedi-edge";
+import { MASTER_KEY_FINGERPRINT_PATH } from "./master-key-fingerprint";
 
 const NEXT = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=";
 const PREVIOUS = "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=";

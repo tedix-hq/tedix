@@ -13,7 +13,10 @@ import type {
 	MasterKeyFingerprintsResponse,
 	WorkerMasterKeyFingerprint,
 } from "@tedix/api-contract/contracts/secrets";
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
+import {
+	describeMasterKey,
+	isWorkerFingerprint,
+} from "@tedix/db/utils/secrets-key-derivation";
 
 /** Bound so one wedged Worker cannot hold an operator read open. */
 const FLEET_PROBE_TIMEOUT_MS = 5_000;
@@ -24,39 +27,6 @@ export type MasterKeyFingerprintEnv = {
 	SECRETS_MASTER_KEY?: string;
 	TEDI_SERVICE?: Pick<Fetcher, "fetch">;
 };
-
-/** Fingerprint one Worker's master key value; never throws and never echoes the value. */
-export async function describeMasterKey(
-	worker: string,
-	masterKeyValue: string | undefined,
-): Promise<WorkerMasterKeyFingerprint> {
-	if (!masterKeyValue) return { worker, fingerprints: [], error: "unset" };
-	try {
-		return {
-			worker,
-			fingerprints: await masterKeyFingerprints(masterKeyValue),
-		};
-	} catch (error) {
-		return {
-			worker,
-			fingerprints: [],
-			error: error instanceof Error ? error.message : "malformed",
-		};
-	}
-}
-
-function isWorkerFingerprint(
-	value: unknown,
-): value is WorkerMasterKeyFingerprint {
-	if (!value || typeof value !== "object") return false;
-	const record = value as Record<string, unknown>;
-	return (
-		typeof record.worker === "string" &&
-		Array.isArray(record.fingerprints) &&
-		record.fingerprints.every((entry) => typeof entry === "string") &&
-		(record.error === undefined || typeof record.error === "string")
-	);
-}
 
 /** The edge's relay answer (itself plus the runtime), or one error entry per Worker it covers. */
 async function fleetMasterKeys(

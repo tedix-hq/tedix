@@ -10,7 +10,11 @@
  * Mounted before tedi resolution: the answer is per Worker, not per tedi.
  */
 
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
+import type { WorkerMasterKeyFingerprint } from "@tedix/api-contract/contracts/secrets";
+import {
+	describeMasterKey,
+	isWorkerFingerprint,
+} from "@tedix/db/utils/secrets-key-derivation";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
 import type { AppEnv } from "../types";
@@ -19,46 +23,6 @@ export const MASTER_KEY_FINGERPRINT_PATH = "/__internal/master-key-fingerprint";
 
 /** Bound so a wedged runtime cannot hold the fleet check open. */
 const RUNTIME_PROBE_TIMEOUT_MS = 3_000;
-
-export interface WorkerMasterKeyFingerprint {
-	worker: string;
-	/** Window order: index 0 is the key that encrypts. Empty when `error` is set. */
-	fingerprints: string[];
-	error?: string;
-}
-
-/** Fingerprint one Worker's master key value; never throws and never echoes the value. */
-export async function describeMasterKey(
-	worker: string,
-	masterKeyValue: string | undefined,
-): Promise<WorkerMasterKeyFingerprint> {
-	if (!masterKeyValue) return { worker, fingerprints: [], error: "unset" };
-	try {
-		return {
-			worker,
-			fingerprints: await masterKeyFingerprints(masterKeyValue),
-		};
-	} catch (error) {
-		return {
-			worker,
-			fingerprints: [],
-			error: error instanceof Error ? error.message : "malformed",
-		};
-	}
-}
-
-function isWorkerFingerprint(
-	value: unknown,
-): value is WorkerMasterKeyFingerprint {
-	if (!value || typeof value !== "object") return false;
-	const record = value as Record<string, unknown>;
-	return (
-		typeof record.worker === "string" &&
-		Array.isArray(record.fingerprints) &&
-		record.fingerprints.every((entry) => typeof entry === "string") &&
-		(record.error === undefined || typeof record.error === "string")
-	);
-}
 
 /** The runtime's answer, or an error entry; never throws. */
 async function runtimeMasterKey(

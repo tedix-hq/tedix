@@ -28,7 +28,8 @@
 		"./telemetry": "./src/telemetry.ts",
 		"./text": "./src/text.ts",
 		"./vertex-governance": "./src/vertex-governance.ts",
-		"./with-timeout": "./src/with-timeout.ts"
+		"./with-timeout": "./src/with-timeout.ts",
+		"./workstation-artifact-names": "./src/workstation-artifact-names.ts"
 	},
 	"scripts": {
 		"clean": "true",

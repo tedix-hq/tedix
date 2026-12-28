@@ -4,6 +4,11 @@ import type { AppEnv } from "../../../types";
 import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { errorMessage } from "@tedix/worker-kit/error-message";
+import {
+	compactArtifactMetadata,
+	sanitizeArtifactIdPart,
+	workstationArtifactDescriptor,
+} from "@tedix/worker-kit/workstation-artifact-names";
 import { type WorkstationRuntimeBody } from "../../../workstation/computer-body";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { coreDb } from "@tedix/db/core-store/scope";
@@ -22,10 +27,7 @@ import {
 } from "./types";
 import { buildWorkstationProcessEvidence } from "./process-runtime";
 import {
-	compactArtifactMetadata,
 	resolveWorkstationArtifactScopeRunId,
-	sanitizeArtifactIdPart,
-	workstationArtifactDescriptor,
 	workstationSourceArtifactRefs,
 } from "./process-artifact-metadata";
 import {
