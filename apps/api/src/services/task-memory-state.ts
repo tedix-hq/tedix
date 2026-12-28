@@ -17,27 +17,22 @@ import { updateFact } from "@tedix/db/queries/memory-graph/facts";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 
-/** Resolve exact references, including terminal rows; absence never means done. */
-async function readTaskMemoryState(
+type TaskMemoryRows = Awaited<ReturnType<typeof readTaskMemoryRows>>;
+
+/**
+ * Read exact references once, including terminal rows. The only row limit is
+ * 100 linked approvals per Work, so a longer list of references loses nothing.
+ */
+async function readTaskMemoryRows(
 	db: DbClient,
 	orgId: string,
 	references: string[],
 	checkedAt: string,
-): Promise<TaskStateSnapshot[]> {
+) {
 	const workRows = await getWorkItemsByIds(db, {
 		orgId,
 		ids: [...new Set(references)],
 	});
-	return taskMemoryFromRows(db, orgId, references, checkedAt, workRows);
-}
-
-async function taskMemoryFromRows(
-	db: DbClient,
-	orgId: string,
-	references: string[],
-	checkedAt: string,
-	workRows: Awaited<ReturnType<typeof getWorkItemsByIds>>,
-): Promise<TaskStateSnapshot[]> {
 	const [approvalRows, runtimeRows] = await Promise.all([
 		listTaskMemoryApprovals(db, { orgId, references, observedAt: checkedAt }),
 		getApprovalRequestsByIds(db, { orgId, ids: references }),
@@ -52,6 +47,15 @@ async function taskMemoryFromRows(
 		rows.push(row);
 		linked.set(row.workItemId, rows);
 	}
+	return { works, approvals, runtime, linked };
+}
+
+/** The states these references name, in order; absence never means done. */
+function taskMemoryFromRows(
+	{ works, approvals, runtime, linked }: TaskMemoryRows,
+	references: string[],
+	checkedAt: string,
+): TaskStateSnapshot[] {
 	const tasks = new Map<string, TaskStateSnapshot>();
 	for (const id of new Set(references)) {
 		const work = works.get(id);
@@ -120,21 +124,11 @@ export async function readTurnMemory(
 			limit: 100,
 		}),
 	]);
-	const workRows = await getWorkItemsByIds(db, {
-		orgId,
-		ids: [...new Set(references)],
-	});
-	const referenced = await taskMemoryFromRows(
-		db,
-		orgId,
-		references,
-		checkedAt,
-		workRows,
-	);
-	const works = new Map(workRows.map((row) => [row.id, row]));
+	const rows = await readTaskMemoryRows(db, orgId, references, checkedAt);
+	const referenced = taskMemoryFromRows(rows, references, checkedAt);
 	const writers = new Set<string>();
 	for (const id of [...new Set(references)].slice(0, 10)) {
-		const work = works.get(id);
+		const work = rows.works.get(id);
 		if (!work) continue;
 		const outbound = OutboundStateSchema.safeParse(work.metadata?.outbound);
 		if (
@@ -201,6 +195,7 @@ export async function reconcileTaskMemory(
 	facts: MemoryFact[],
 ): Promise<void> {
 	const checkedAt = new Date().toISOString();
+	const pending: Array<{ fact: MemoryFact; references: string[] }> = [];
 	for (const fact of facts) {
 		if (
 			fact.organizationId !== orgId ||
@@ -211,8 +206,17 @@ export async function reconcileTaskMemory(
 		)
 			continue;
 		const references = memorySourceReferences(fact.content);
-		if (!references.length) continue;
-		const tasks = await readTaskMemoryState(db, orgId, references, checkedAt);
+		if (references.length) pending.push({ fact, references });
+	}
+	if (!pending.length) return;
+	const rows = await readTaskMemoryRows(
+		db,
+		orgId,
+		[...new Set(pending.flatMap(({ references }) => references))],
+		checkedAt,
+	);
+	for (const { fact, references } of pending) {
+		const tasks = taskMemoryFromRows(rows, references, checkedAt);
 		if (!tasks.length) continue;
 		const content = tasks
 			.map(
