@@ -133,7 +133,7 @@ export function createNativeDescriptorLookup(
 
 export function buildNativeBootstrap(
 	agent: ServerContext,
-	registry: ReadonlyArray<AppTool> = [...agent.loadedTools.values()],
+	registry: ReadonlyArray<AppTool>,
 ) {
 	const describeNativeTool = createNativeDescriptorLookup(agent, registry);
 	const caller = agent.callerIdentity;
@@ -188,7 +188,7 @@ export function buildNativeBootstrap(
 
 export function buildBootstrapInfo(
 	agent: ServerContext,
-	registry?: ReadonlyArray<AppTool>,
+	registry: ReadonlyArray<AppTool>,
 ) {
 	const sidebarApp = sidebarAppConfig(agent.appMetadata?.mcpConfig);
 	return {
@@ -227,7 +227,7 @@ function connectionOrganizations(agent: ServerContext) {
 
 export function registerGetInfoTool(
 	agent: ServerContext,
-	registry?: ReadonlyArray<AppTool>,
+	registry: ReadonlyArray<AppTool>,
 ): void {
 	const appName = agent.app?.name ?? "Unknown App";
 	const parsedConfig = BootstrapInfoSchema.safeParse(
@@ -307,7 +307,7 @@ export function registerGetInfoTool(
 
 export function registerBootstrapTools(
 	agent: ServerContext,
-	registry?: ReadonlyArray<AppTool>,
+	registry: ReadonlyArray<AppTool>,
 ): void {
 	registerAccountProfile(agent);
 	registerGetInfoTool(agent, registry);
