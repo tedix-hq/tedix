@@ -408,8 +408,8 @@ export class WorkRunner {
 		this.recovery = createLaneRecovery(this.recoveryHost());
 		this.lifecycle = createLaneServeLifecycle(this.lifecycleHost());
 	}
-	stop = () => {
-		return this.lifecycle.stop();
+	stop = (preserveBridges?: boolean) => {
+		return this.lifecycle.stop(preserveBridges);
 	};
 	get admissionClosed() {
 		return this.lifecycle.admissionClosed;

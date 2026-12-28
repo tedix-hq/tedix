@@ -1,6 +1,15 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { expect, it } from "vite-plus/test";
 import { CliReadError } from "./hooks/cli-json-read";
 import { childLaneWorker } from "./lane-child-worker";
@@ -15,6 +24,108 @@ const identity = {
 	session: "codex:session",
 	executorKey: "runner",
 };
+
+it("keeps leases after a runner group is killed until the stalled replacement renews each Attempt", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "lane-handoff-"));
+	const fixture = join(dir, "runner.ts");
+	writeFileSync(
+		fixture,
+		`import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { childLaneWorker } from ${JSON.stringify(join(import.meta.dirname, "lane-child-worker.ts"))};
+import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
+import { createLeaseWatch } from ${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))};
+const [dir, runner, mode] = process.argv.slice(2);
+const log = (event) => appendFileSync(join(dir, runner + ".log"), event + "\\n");
+const heartbeatPath = join(dir, "run-heartbeat.state");
+if (mode === "worker") {
+	writeFileSync(join(dir, runner + ".pid"), String(process.pid));
+	const watch = createLeaseWatch(async ({ attemptId }) => {
+		log("renewed " + attemptId);
+		return { expiresAt: new Date(Date.now() + 300_000).toISOString() };
+	}, async () => undefined, () => false, { wait: () => sleep(20) });
+	serveLeaseWatches((state, notify) => {
+		const active = watch(state, notify);
+		return { ...active, stop() {
+			active.stop();
+			log("stopped " + state.receipt.attemptId);
+		} };
+	}, undefined, 20);
+} else {
+	const worker = childLaneWorker([], process.env, () =>
+		[process.execPath, [process.argv[1], dir, runner, "worker"]]);
+	const take = (attemptId) => worker.watch({
+		receipt: { ...${JSON.stringify(identity)}, attemptId },
+		expiry: Date.now() + 300_000,
+		heartbeatPath,
+	}, () => {});
+	for (const attempt of ["one", "two"]) {
+		if (runner === "replacement")
+			while (!existsSync(join(dir, attempt))) await sleep(20);
+		take(attempt);
+	}
+	await new Promise(() => {});
+}
+`,
+	);
+	const start = (runner: string) => {
+		const child = spawn(
+			process.versions.bun ? process.execPath : "bun",
+			[fixture, dir, runner],
+			{ detached: true, stdio: ["ignore", "ignore", "inherit"] },
+		);
+		return { child, exited: once(child, "exit") };
+	};
+	const events = (runner: string) => {
+		const path = join(dir, runner + ".log");
+		return existsSync(path)
+			? readFileSync(path, "utf8").trim().split("\n")
+			: [];
+	};
+	const renewals = (runner: string, attempt: string) =>
+		events(runner).filter((line) => line === `renewed ${attempt}`).length;
+	const poll = <T>(read: () => T) => expect.poll(read, { interval: 20 });
+	const old = start("old");
+	const replacement = start("replacement");
+	try {
+		await poll(() => renewals("old", "two")).toBeGreaterThan(0);
+		process.kill(-old.child.pid!, "SIGKILL");
+		await old.exited;
+		// Startup has not reached either watch. Both leases must outlive the
+		// old runner and its process group, even after it can no longer read IPC.
+		const before = ["one", "two"].map((id) => renewals("old", id));
+		await poll(() => renewals("old", "one")).toBeGreaterThan(before[0]!);
+		await poll(() => renewals("old", "two")).toBeGreaterThan(before[1]!);
+		expect(events("replacement")).toEqual([]);
+
+		writeFileSync(join(dir, "one"), "");
+		await poll(() => events("old")).toContain("stopped one");
+		expect(renewals("replacement", "one")).toBeGreaterThan(0);
+		const remaining = renewals("old", "two");
+		await poll(() => renewals("old", "two")).toBeGreaterThan(remaining);
+
+		writeFileSync(join(dir, "two"), "");
+		await poll(() => events("old")).toContain("stopped two");
+		expect(renewals("replacement", "two")).toBeGreaterThan(0);
+	} finally {
+		for (const { child, exited } of [old, replacement]) {
+			if (child.exitCode === null && child.signalCode === null)
+				child.kill("SIGKILL");
+			await exited;
+		}
+		for (const runner of ["old", "replacement"]) {
+			const path = join(dir, runner + ".pid");
+			try {
+				if (existsSync(path))
+					process.kill(Number(readFileSync(path, "utf8")), "SIGKILL");
+			} catch {
+				// The worker already exited after handing off its last lease.
+			}
+		}
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 it("reuses the run receipt and delivers worker replies across a dispatcher stall", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "lane-worker-"));

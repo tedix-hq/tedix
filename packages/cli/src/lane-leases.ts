@@ -1,4 +1,3 @@
-import { writeFile } from "node:fs/promises";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { infer as Infer } from "zod";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
@@ -65,7 +64,6 @@ export function createLeaseWatch(
 		(waking ??= Promise.resolve(checkWake()).finally(() => {
 			waking = undefined;
 		}));
-	const pendingHeartbeatWrites = new Set<string>();
 	return (leaseState, notify) => {
 		const { receipt } = leaseState;
 		const now = timing?.now ?? Date.now;
@@ -76,23 +74,7 @@ export function createLeaseWatch(
 		let stopped = false;
 		let retryDelayMs = INITIAL_HEARTBEAT_RETRY_MS;
 		const emit: Notify = (event) => {
-			if (stopped) return;
-			// The runner can be too busy to read IPC. Publish successful renewals
-			// here so the supervisor sees them even while the runner is blocked.
-			const path = leaseState.heartbeatPath;
-			if (
-				path &&
-				(event.kind === "renewed" || event.kind === "confirmed") &&
-				!pendingHeartbeatWrites.has(path)
-			) {
-				// The supervisor only uses mtime. One pending write covers a burst
-				// without making any watch wait for the filesystem.
-				pendingHeartbeatWrites.add(path);
-				void writeFile(path, String(now()), { mode: 0o600 })
-					.catch(() => {})
-					.finally(() => pendingHeartbeatWrites.delete(path));
-			}
-			notify(event);
+			if (!stopped) notify(event);
 		};
 		const log = (event: string, detail: string) =>
 			emit({ kind: "log", event, detail });

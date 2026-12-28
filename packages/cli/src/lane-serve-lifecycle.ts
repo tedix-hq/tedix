@@ -65,9 +65,9 @@ export function createLaneServeLifecycle(host: LifecycleHost) {
 	let stopping = false;
 	let restartDeadline: number | undefined;
 
-	const stop = () => {
+	const stop = (preserveBridges = false) => {
 		stopping = true;
-		host.leases.stopBridges();
+		if (!preserveBridges) host.leases.stopBridges();
 	};
 
 	function admissionClosed() {
@@ -172,7 +172,7 @@ export function createLaneServeLifecycle(host: LifecycleHost) {
 }
 
 type ServeRunner = {
-	stop(): void;
+	stop(preserveBridges?: boolean): void;
 	canRestart(version: string | undefined, requested: boolean): boolean;
 	readonly hasActiveRuns: boolean;
 	reportThroughput(signal: AbortSignal): void;
@@ -230,16 +230,16 @@ export async function runServeLifecycle(
 	let updateTimer: ReturnType<typeof setInterval> | undefined;
 	const stopWaiting = new AbortController();
 	const stopRequested = Promise.withResolvers<void>();
-	const stop = () => {
+	const stop = (preserveBridges: boolean) => {
 		stopping = true;
 		stopRequested.resolve();
 		stopWaiting.abort();
-		dispatcher?.stop();
+		dispatcher?.stop(preserveBridges);
 	};
 	let stopSignal: NodeJS.Signals | undefined;
 	const stopBySignal = (signal: NodeJS.Signals) => {
 		stopSignal ??= signal;
-		stop();
+		stop(signal === "SIGTERM" && isRunnerSupervised(key));
 	};
 	let restartRequested = false;
 	const checkRestart = (version?: string) => {
@@ -252,7 +252,7 @@ export async function runServeLifecycle(
 			`${version ? "update" : "restart"}: ${options.executor} (pid ${process.pid}) ${reason}, restarting from CLI ${CLI_VERSION}${version ? ` onto ${version}` : ""}`,
 		);
 		updating = true;
-		stop();
+		stop(true);
 	};
 	const requestRestart = () => {
 		restartRequested = true;
@@ -357,8 +357,9 @@ export async function runServeLifecycle(
 		for (const lock of locks) lock.release();
 		// Let the parent observe the original signal after the runner has drained.
 		if (stopSignal) process.kill(process.pid, stopSignal);
-		// Lease and heartbeat timers of abandoned work would keep this process,
-		// and its stale heartbeats, alive after the lock is released.
-		if (abandoned) process.exit(updating ? RUNNER_UPDATE_EXIT_CODE : 0);
+		// Abandoned runs and inherited lease watches must not keep this process
+		// alive after it releases the lock. The lease worker survives the exit.
+		if (abandoned || (updating && dispatcher?.hasActiveRuns))
+			process.exit(updating ? RUNNER_UPDATE_EXIT_CODE : 0);
 	}
 }

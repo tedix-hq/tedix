@@ -148,6 +148,9 @@ export function childLaneWorker(
 		const [command, prefix] = program();
 		const worker = spawn(command, [...prefix, ...scope], {
 			env: { ...env, [LEASE_WORKER_ENV]: "1" },
+			// A forced runner restart kills its process group. Keep the watches
+			// in their own group so they can cover the replacement's startup.
+			detached: true,
 			stdio: ["ignore", "ignore", "inherit", "ipc"],
 		});
 		child = worker;
