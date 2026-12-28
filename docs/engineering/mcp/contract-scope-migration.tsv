@@ -535,7 +535,6 @@ mcpNetworkSecurity/configure	configure_mcp_network_security	write	mcp:settings.a
 mcpNetworkSecurity/getConfig	get_config	read	mcp:settings.read	mcp:settings.read	mcp:settings.read	mcp:settings.read
 mcpNetworkSecurity/reconcile	reconcile_mcp_network_security	write	mcp:settings.write	mcp:settings.write	mcp:settings.write	mcp:settings.write
 mcpPayments/disablePolicy	disable_policy	write	platform:admin	platform:admin	platform:admin	platform:admin
-mcpPayments/disableVerificationBudget	disable_verification_budget	write	mcp:settings.admin	mcp:settings.admin	mcp:settings.admin	mcp:settings.admin
 mcpPayments/getEffectivePolicy	get_effective_policy	read	mcp:settings.read	mcp:settings.read	mcp:settings.read	mcp:settings.read
 mcpPayments/getReceipt	get_receipt	read	mcp:settings.read	mcp:settings.read	mcp:settings.read	mcp:settings.read
 mcpPayments/listAccounts	list_accounts	read	mcp:settings.read	mcp:settings.read	mcp:settings.read	mcp:settings.read
@@ -545,7 +544,6 @@ mcpPayments/listReservations	list_reservations	read	mcp:settings.read	mcp:settin
 mcpPayments/registerAccount	register_account	write	platform:admin	platform:admin	platform:admin	platform:admin
 mcpPayments/requestBudgetOverride	request_budget_override	write	mcp:messaging.write	mcp:messaging.write	mcp:messaging.write	mcp:messaging.write
 mcpPayments/setBudgetPolicy	set_budget_policy	write	mcp:settings.admin	mcp:settings.admin	mcp:settings.admin	mcp:settings.admin
-mcpPayments/setVerificationBudget	set_verification_budget	write	mcp:settings.write	mcp:settings.write	mcp:settings.write	mcp:settings.write
 mcpPayments/spendSummary	spend_summary	read	mcp:settings.read	mcp:settings.read	mcp:settings.read	mcp:settings.read
 mcpServer/adoptResource	adopt_resource	write	platform:admin	platform:admin	platform:admin	platform:admin
 mcpServer/getStatus	get_mcp_server_status	read	mcp:apps.read	mcp:apps.read	mcp:apps.read	mcp:apps.read

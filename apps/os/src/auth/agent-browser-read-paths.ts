@@ -20,14 +20,6 @@ export const organizationBoundPaths = new Set([
 ]);
 
 export const billingOverviewPath = "/api/rpc/billing/getOverview";
-export const setVerificationBudgetPath =
-	"/api/rpc/mcpPayments/setVerificationBudget";
-export const disableVerificationBudgetPath =
-	"/api/rpc/mcpPayments/disableVerificationBudget";
-export const verificationBudgetWrites = new Set([
-	setVerificationBudgetPath,
-	disableVerificationBudgetPath,
-]);
 export const workDashboardReads = new Set([
 	"/api/rpc/projects/get",
 	"/api/rpc/workItems/listCases",
@@ -43,17 +35,9 @@ export const readPaths = new Set([
 	"/api/rpc/osWorkspaces/gadgets/workApps",
 	"/api/rpc/dispatcherHealth/list",
 	"/api/rpc/workItems/listResourcePools",
-	"/api/rpc/billing/getAgentUsage",
 	billingOverviewPath,
 	"/api/rpc/billing/getDailyUsage",
 	agentBillingLedgerPath,
-	"/api/rpc/mcpPayments/listEvents",
-	"/api/rpc/mcpPayments/spendSummary",
-	"/api/rpc/mcpPayments/listPolicies",
-	"/api/rpc/mcpPayments/getEffectivePolicy",
-	"/api/rpc/mcpPayments/getReceipt",
-	"/api/rpc/mcpPayments/listAccounts",
-	"/api/rpc/mcpPayments/listReservations",
 	principalsPath,
 	membersPath,
 	memberPath,

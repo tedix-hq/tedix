@@ -24,7 +24,6 @@ import {
 	principalStatusPath,
 	principalsPath,
 	readPaths,
-	verificationBudgetWrites,
 	workDashboardReads,
 } from "./agent-browser-reads";
 
@@ -63,8 +62,8 @@ async function unpackResult(value: unknown): Promise<unknown> {
 }
 
 /**
- * Whether this is one of the reads an agent page makes, a verification
- * fixture's status change, or a test budget change.
+ * Whether this is one of the reads an agent page makes, or a verification
+ * fixture's status change.
  */
 export function isAgentPageRequest(
 	url: URL,
@@ -72,17 +71,15 @@ export function isAgentPageRequest(
 ): boolean {
 	return (
 		readPaths.has(url.pathname) ||
-		(!url.search && verificationBudgetWrites.has(url.pathname)) ||
 		url.pathname === principalStatusPath ||
 		Boolean(fixture && !url.search && fixturePaths.has(url.pathname))
 	);
 }
 
 /**
- * Opens an allowed page for a verified agent session and runs the page reads,
- * verification-fixture status changes and test budget changes under that
- * session's credential. Each document first runs a gateway read for that page
- * to verify access.
+ * Opens an allowed page for a verified agent session and runs the page reads
+ * and verification-fixture status changes under that session's credential.
+ * Each document first runs a gateway read for that page to verify access.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -116,16 +113,12 @@ export async function handleAgentBrowserPage(
 				? principalsPath
 				: "team" in document
 					? membersPath
-					: "payments" in document
-						? "/api/rpc/mcpPayments/listPolicies"
-						: "billing" in document
-							? billingOverviewPath
-							: "sidebar" in document
-								? "/api/rpc/osWorkspaces/gadgets/workApps"
-								: "/api/rpc/osWorkspaces/workspaces/get";
-	const write =
-		!document &&
-		(path === principalStatusPath || verificationBudgetWrites.has(path));
+					: "billing" in document
+						? billingOverviewPath
+						: "sidebar" in document
+							? "/api/rpc/osWorkspaces/gadgets/workApps"
+							: "/api/rpc/osWorkspaces/workspaces/get";
+	const write = !document && path === principalStatusPath;
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)
@@ -143,13 +136,11 @@ export async function handleAgentBrowserPage(
 								? { organizationId: gateway.organizationId }
 								: "team" in document
 									? { organizationId: gateway.organizationId, limit: 1 }
-									: "payments" in document
-										? { limit: 1 }
-										: "sidebar" in document
-											? { limit: 1, sidebar: document.sidebar }
-											: "workspaceId" in document
-												? { workspaceId: document.workspaceId }
-												: {},
+									: "sidebar" in document
+										? { limit: 1, sidebar: document.sidebar }
+										: "workspaceId" in document
+											? { workspaceId: document.workspaceId }
+											: {},
 				);
 		if (
 			organizationBoundPaths.has(path) &&

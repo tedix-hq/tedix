@@ -64,6 +64,8 @@ export function pruneRetiredToolProjections(db: DbClient, appId: string) {
 		"items/search",
 		"jobs/getJob",
 		"jobs/listJobs",
+		"mcpPayments/disableVerificationBudget",
+		"mcpPayments/setVerificationBudget",
 		"plugins/activate",
 		"plugins/configure",
 		"plugins/deactivate",

@@ -250,7 +250,6 @@ export type McpPaymentListPoliciesInput = z.infer<
 
 export const McpPaymentListPoliciesOutputSchema = z.object({
 	policies: z.array(McpPaymentPolicySchema),
-	verificationBudget: z.literal(true).optional(),
 });
 export type McpPaymentListPoliciesOutput = z.infer<
 	typeof McpPaymentListPoliciesOutputSchema
@@ -296,13 +295,6 @@ export type McpPaymentSetBudgetPolicyInput = z.infer<
 export const McpPaymentSetBudgetPolicyOutputSchema = z.object({
 	policy: McpPaymentPolicySchema,
 });
-
-export const McpPaymentSetVerificationBudgetInputSchema =
-	McpPaymentSetBudgetPolicyInputSchema.pick({
-		maxAmount: true,
-		windowSeconds: true,
-		mode: true,
-	}).strict();
 export type McpPaymentSetBudgetPolicyOutput = z.infer<
 	typeof McpPaymentSetBudgetPolicyOutputSchema
 >;

@@ -42,7 +42,6 @@ import {
 	agentAppDocument,
 	agentConnectedAgentsDocument,
 	agentBillingDocument,
-	agentPaymentsDocument,
 	agentSidebarDocument,
 	agentTeamDocument,
 	agentWorkspaceDocument,
@@ -395,15 +394,13 @@ export async function handleOsRequest(
 			? { workspaceId: workspacePage }
 			: !isDocumentNavigation(request)
 				? null
-				: agentPaymentsDocument(url)
-					? ({ payments: true } as const)
-					: agentBillingDocument(url)
-						? ({ billing: true } as const)
-						: agentConnectedAgentsDocument(url)
-							? ({ connectedAgents: true } as const)
-							: agentTeamDocument(url)
-								? ({ team: true } as const)
-								: agentAppDocument(url, appFixture);
+				: agentBillingDocument(url)
+					? ({ billing: true } as const)
+					: agentConnectedAgentsDocument(url)
+						? ({ connectedAgents: true } as const)
+						: agentTeamDocument(url)
+							? ({ team: true } as const)
+							: agentAppDocument(url, appFixture);
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&

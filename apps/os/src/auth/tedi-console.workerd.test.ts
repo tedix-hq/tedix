@@ -263,11 +263,17 @@ describe("agent browser pages", () => {
 		const { call, api } = await agentPage(
 			"refused-change",
 			"mcp:settings.write",
-			{ "mcp.disable_verification_budget": { refused } },
+			{
+				"external.set_external_agent_verification_fixture_status": { refused },
+			},
 		);
 		const response = await call(
-			"/api/rpc/mcpPayments/disableVerificationBudget",
-			{ id: "budget" },
+			"/api/rpc/externalAgentIdentity/setPrincipalStatus",
+			{
+				organizationId,
+				principalId: "33333333-3333-4333-8333-333333333333",
+				status: "suspended",
+			},
 		);
 		expect(response.status).toBe(403);
 		expect(await response.json()).toEqual({
@@ -327,6 +333,14 @@ describe("agent browser pages", () => {
 		);
 		expect((await call("/admin/billing?checkout=success")).status).toBe(403);
 		expect((await call("/api/rpc/billing/setCreditCaps", {})).status).toBe(403);
+		// Usage and Payments never open for an agent, nor do budget changes.
+		for (const path of ["/usage", "/admin/payments"])
+			expect((await call(path)).status, path).toBe(403);
+		for (const name of ["listPolicies", "setBudgetPolicy", "disablePolicy"])
+			expect(
+				(await call(`/api/rpc/mcpPayments/${name}`, { id: "budget" })).status,
+				name,
+			).toBe(403);
 		expect(gateway).not.toHaveBeenCalled();
 		expect(api).not.toHaveBeenCalled();
 	});

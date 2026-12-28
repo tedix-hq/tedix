@@ -35,12 +35,10 @@ export function BudgetPoliciesPanel({
 	policies,
 	latestSettlement,
 	canManage = true,
-	verificationBudget = false,
 }: {
 	policies: McpPaymentPolicy[];
 	latestSettlement: McpPaymentEvent | undefined;
 	canManage?: boolean;
-	verificationBudget?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const [dialogOpen, setDialogOpen] = useState(false);
@@ -48,7 +46,7 @@ export function BudgetPoliciesPanel({
 		useState<McpPaymentPolicy | null>(null);
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const disablePolicy = useMutation({
-		...mcpPaymentsDisablePolicyMutationOptions(verificationBudget),
+		...mcpPaymentsDisablePolicyMutationOptions(),
 		onSuccess: () => {
 			setConfirmOpen(false);
 			void queryClient.invalidateQueries({
@@ -63,11 +61,9 @@ export function BudgetPoliciesPanel({
 			<CardHeader>
 				<CardTitle>Budget policies</CardTitle>
 				<CardDescription>
-					{verificationBudget
-						? "Practice setting and disabling the test budget."
-						: "Spending limits enforced before a paid tool runs."}
+					Spending limits enforced before a paid tool runs.
 				</CardDescription>
-				{canManage || verificationBudget ? (
+				{canManage ? (
 					<Button
 						type="button"
 						variant="outline"
@@ -133,7 +129,7 @@ export function BudgetPoliciesPanel({
 									/>
 									<PolicyStat label="Network" value={policy.network} />
 								</div>
-								{(canManage || verificationBudget) && policy.enabled ? (
+								{canManage && policy.enabled ? (
 									<Button
 										type="button"
 										variant="outline"
@@ -160,11 +156,7 @@ export function BudgetPoliciesPanel({
 					</Text>
 				) : null}
 			</CardContent>
-			<SetBudgetPolicyDialog
-				open={dialogOpen}
-				onOpenChange={setDialogOpen}
-				verificationBudget={verificationBudget}
-			/>
+			<SetBudgetPolicyDialog open={dialogOpen} onOpenChange={setDialogOpen} />
 			<ConfirmDialog
 				open={confirmOpen}
 				onOpenChange={setConfirmOpen}

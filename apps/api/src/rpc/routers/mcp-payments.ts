@@ -35,7 +35,6 @@ import {
 	userHoldsPermission,
 } from "../orpc-authorization";
 import {
-	base,
 	type BaseContext,
 	createError,
 	ErrorCodes,
@@ -60,33 +59,8 @@ import {
 	paymentPolicyId,
 	toSqlTimestamp,
 } from "./mcp-payments-records";
-import {
-	requireVerificationBudgetTarget,
-	verificationBudgetTarget,
-} from "./mcp-payments-verification-budget";
-
 const mcpPaymentsOs = implement(mcpPaymentsContract).$context<BaseContext>();
 const authedOs = mcpPaymentsOs.use(withAuth);
-const fixtureOs = authedOs.use(withFleetAuthority).use(
-	withAuthorization(
-		{
-			handlerOwnedUserAuthorization:
-				"Only the designated verified agent in the isolated test organization can change its test budget.",
-		},
-		"mcp:settings.write",
-	),
-);
-
-/**
- * Agents get no billing figures. The designated verified agent is let past that
- * rule only to read back the isolated test budget it set itself.
- */
-const billingReadUnlessTestBudget = base.middleware((options, input, output) =>
-	verificationBudgetTarget(options.context)
-		? options.next()
-		: AUTHZ.billingRead(options, input, output),
-);
-
 const listEventsProcedure = authedOs.listEvents
 	.use(withFleetAuthority)
 	.use(AUTHZ.billingRead)
@@ -225,31 +199,8 @@ const spendSummaryProcedure = authedOs.spendSummary
 	});
 
 const listPoliciesProcedure = authedOs.listPolicies
-	.use(
-		withAuthorization(
-			{
-				handlerOwnedUserAuthorization:
-					"Everyone but the designated verified agent also passes the billing:read guard below.",
-			},
-			"billing:read",
-		),
-	)
-	.use(billingReadUnlessTestBudget)
+	.use(AUTHZ.billingRead)
 	.handler(async ({ input, context }) => {
-		const target = verificationBudgetTarget(context);
-		if (target) {
-			const policy = await getMcpPaymentPolicyById(context.db, target);
-			const matches =
-				policy &&
-				!input.tediId &&
-				(!input.appSlug || policy.appSlug === input.appSlug) &&
-				(!input.toolId || policy.toolId === input.toolId) &&
-				(input.enabled === undefined || policy.enabled === input.enabled);
-			return {
-				policies: matches ? [policy] : [],
-				verificationBudget: true as const,
-			};
-		}
 		const organizationId = await resolveOrganizationId(context);
 		await assertTediBelongsToOrg(context, input.tediId, organizationId);
 		const policies = await listMcpPaymentPolicies(context.db, {
@@ -293,37 +244,6 @@ const setBudgetPolicyProcedure = authedOs.setBudgetPolicy
 			createdBy: actorId(context),
 			updatedBy: actorId(context),
 		});
-		return { policy };
-	});
-
-const setVerificationBudgetProcedure = fixtureOs.setVerificationBudget.handler(
-	async ({ input, context }) => {
-		const target = requireVerificationBudgetTarget(context);
-		const policy = await upsertMcpPaymentPolicy(context.db, {
-			...target,
-			...input,
-			enabled: true,
-			createdBy: context.externalAgentPrincipalId,
-			updatedBy: context.externalAgentPrincipalId,
-		});
-		return { policy };
-	},
-);
-
-const disableVerificationBudgetProcedure =
-	fixtureOs.disableVerificationBudget.handler(async ({ input, context }) => {
-		const target = requireVerificationBudgetTarget(context);
-		if (input.id !== target.id)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Only the Payments test budget can be disabled",
-			);
-		const policy = await disableMcpPaymentPolicy(context.db, {
-			...target,
-			updatedBy: context.externalAgentPrincipalId ?? null,
-		});
-		if (!policy)
-			throw createError(ErrorCodes.NOT_FOUND, "Payments test budget not found");
 		return { policy };
 	});
 
@@ -438,8 +358,6 @@ export const mcpPaymentsContractRouter = mcpPaymentsOs.router({
 	spendSummary: spendSummaryProcedure,
 	listPolicies: listPoliciesProcedure,
 	setBudgetPolicy: setBudgetPolicyProcedure,
-	setVerificationBudget: setVerificationBudgetProcedure,
-	disableVerificationBudget: disableVerificationBudgetProcedure,
 	getEffectivePolicy: getEffectivePolicyProcedure,
 	disablePolicy: disablePolicyProcedure,
 	listAccounts: listAccountsProcedure,

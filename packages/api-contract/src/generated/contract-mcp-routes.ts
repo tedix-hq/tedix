@@ -1445,10 +1445,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"mcpPayments/getReceipt": { endpointScope: "mcp:settings.read" },
 	"mcpPayments/spendSummary": { endpointScope: "mcp:settings.read" },
 	"mcpPayments/listPolicies": { endpointScope: "mcp:settings.read" },
-	"mcpPayments/setVerificationBudget": { endpointScope: "mcp:settings.write" },
-	"mcpPayments/disableVerificationBudget": {
-		endpointScope: "mcp:settings.write",
-	},
 	"mcpPayments/getEffectivePolicy": { endpointScope: "mcp:settings.read" },
 	"mcpPayments/disablePolicy": { audience: "platform" },
 	"mcpPayments/listAccounts": { endpointScope: "mcp:settings.read" },

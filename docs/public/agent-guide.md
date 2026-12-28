@@ -865,8 +865,8 @@ A runner can open **Computers** and **Limits** read-only under its own verified
 agent session, with the same environment. Its unified gateway must grant
 `os.list_work_apps`, `tedis.list_dispatcher_health`,
 `work.list_attempt_projection` and `work.list_work_resource_pools`. **Usage**
-and **Payments** are not part of this check, because agents get no billing
-figures.
+and **Payments** do not open for an agent session, because agents get no
+billing figures.
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --computers [screenshot-dir]

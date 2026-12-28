@@ -5,7 +5,6 @@ import * as z from "zod";
 const documents = new Map<string, { page: OsSidebarPage; search: string[] }>([
 	["/computers", { page: "computers", search: [] }],
 	["/computers/limits", { page: "computers", search: ["full", "resourceKey"] }],
-	["/usage", { page: "usage", search: [] }],
 ]);
 
 /** The sidebar page an agent may open at this address, or null. */
@@ -15,25 +14,6 @@ export function agentSidebarDocument(url: URL): OsSidebarPage | null {
 	for (const key of url.searchParams.keys())
 		if (!document.search.includes(key)) return null;
 	return document.page;
-}
-
-/** The filters and open receipt Payments keeps in its address. */
-const paymentsSearch = new Set([
-	"hours",
-	"status",
-	"app",
-	"tool",
-	"tedi",
-	"receipt",
-]);
-
-/** Whether an agent may open Payments at this address. */
-export function agentPaymentsDocument(url: URL): boolean {
-	if (url.pathname !== "/admin/payments") return false;
-	for (const key of url.searchParams.keys())
-		if (!paymentsSearch.has(key) || url.searchParams.getAll(key).length !== 1)
-			return false;
-	return true;
 }
 
 /**
@@ -125,7 +105,6 @@ export type AgentPageDocument =
 	| { sidebar: OsSidebarPage }
 	| { workspaceId: string }
 	| { billing: true }
-	| { payments: true }
 	| { connectedAgents: true }
 	| { team: true }
 	| { appId: string };

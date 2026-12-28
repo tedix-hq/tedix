@@ -29,7 +29,6 @@ import {
 	McpPaymentRequestBudgetOverrideOutputSchema,
 	McpPaymentSetBudgetPolicyInputSchema,
 	McpPaymentSetBudgetPolicyOutputSchema,
-	McpPaymentSetVerificationBudgetInputSchema,
 	McpPaymentSpendSummaryInputSchema,
 	McpPaymentSpendSummaryOutputSchema,
 } from "../schemas/mcp-payments";
@@ -107,26 +106,6 @@ export const mcpPaymentsContract = oc
 			})
 			.input(McpPaymentSetBudgetPolicyInputSchema)
 			.output(McpPaymentSetBudgetPolicyOutputSchema),
-
-		setVerificationBudget: oc
-			.route({
-				mcp: { endpointScope: "mcp:settings.write" },
-				method: "POST",
-				path: "/verification-budget",
-				summary: "Set the isolated Payments test budget",
-			})
-			.input(McpPaymentSetVerificationBudgetInputSchema)
-			.output(McpPaymentSetBudgetPolicyOutputSchema),
-
-		disableVerificationBudget: oc
-			.route({
-				mcp: { endpointScope: "mcp:settings.write" },
-				method: "PATCH",
-				path: "/verification-budget/{id}",
-				summary: "Disable the isolated Payments test budget",
-			})
-			.input(McpPaymentDisablePolicyInputSchema.strict())
-			.output(McpPaymentDisablePolicyOutputSchema),
 
 		getEffectivePolicy: oc
 			.route({

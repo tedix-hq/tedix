@@ -11,12 +11,10 @@ import {
 	billingOverviewPath,
 	bindingsPath,
 	capabilityScopesPath,
-	disableVerificationBudgetPath,
 	memberPath,
 	membersPath,
 	principalsPath,
 	principalStatusPath,
-	setVerificationBudgetPath,
 	usagePath,
 } from "./agent-browser-read-paths";
 
@@ -29,7 +27,6 @@ export {
 	principalsPath,
 	principalStatusPath,
 	readPaths,
-	verificationBudgetWrites,
 	workDashboardReads,
 } from "./agent-browser-read-paths";
 
@@ -303,57 +300,6 @@ function billingReads(
 	];
 }
 
-// Payments: the ledger, spend, budgets, receipts, accounts and
-// reservations. The gateway checks the agent's own settings read grant.
-function paymentsReads(
-	payments: typeof import("@tedix/api-contract/contracts/mcp-payments").mcpPaymentsContract,
-): [string, Read][] {
-	return [
-		[
-			"/api/rpc/mcpPayments/listEvents",
-			read("mcp.list_mcp_payments_events", payments.listEvents["~orpc"]),
-		],
-		[
-			"/api/rpc/mcpPayments/spendSummary",
-			read("mcp.spend_summary", payments.spendSummary["~orpc"]),
-		],
-		[
-			"/api/rpc/mcpPayments/listPolicies",
-			read("mcp.list_policies", payments.listPolicies["~orpc"]),
-		],
-		[
-			setVerificationBudgetPath,
-			read(
-				"mcp.set_verification_budget",
-				payments.setVerificationBudget["~orpc"],
-			),
-		],
-		[
-			disableVerificationBudgetPath,
-			read(
-				"mcp.disable_verification_budget",
-				payments.disableVerificationBudget["~orpc"],
-			),
-		],
-		[
-			"/api/rpc/mcpPayments/getEffectivePolicy",
-			read("mcp.get_effective_policy", payments.getEffectivePolicy["~orpc"]),
-		],
-		[
-			"/api/rpc/mcpPayments/getReceipt",
-			read("mcp.get_receipt", payments.getReceipt["~orpc"]),
-		],
-		[
-			"/api/rpc/mcpPayments/listAccounts",
-			read("mcp.list_accounts", payments.listAccounts["~orpc"]),
-		],
-		[
-			"/api/rpc/mcpPayments/listReservations",
-			read("mcp.list_reservations", payments.listReservations["~orpc"]),
-		],
-	];
-}
-
 // The Workspace Work panel: the Workspace, its linked projects, and
 // each project's Work, epics and running Attempts.
 function workspaceReads(
@@ -489,23 +435,6 @@ function computersReads(
 	];
 }
 
-function usageReads(
-	billingContract: typeof import("@tedix/api-contract/contracts/billing").billingContract,
-): [string, Read][] {
-	const usage = billingContract.getAgentUsage["~orpc"];
-	return [
-		[
-			"/api/rpc/billing/getAgentUsage",
-			{
-				tool: "billing.get_agent_usage",
-				input: (raw) =>
-					contractInput(usage.inputSchemas![0]!["~standard"], raw),
-				output: usage.outputSchemas![0]!["~standard"].validate,
-			},
-		],
-	];
-}
-
 /** The OS RPCs these pages make, each mapped to one gateway read. */
 export async function pageReads(): Promise<Map<string, Read>> {
 	const [
@@ -515,7 +444,6 @@ export async function pageReads(): Promise<Map<string, Read>> {
 		{ billingContract },
 		{ orgUsageContract },
 		{ projectsContract },
-		{ mcpPaymentsContract: payments },
 		{ externalAgentIdentityContract: identity },
 		{ membersContract: members },
 	] = await Promise.all([
@@ -525,7 +453,6 @@ export async function pageReads(): Promise<Map<string, Read>> {
 		import("@tedix/api-contract/contracts/billing"),
 		import("@tedix/api-contract/contracts/org-usage"),
 		import("@tedix/api-contract/contracts/projects"),
-		import("@tedix/api-contract/contracts/mcp-payments"),
 		import("@tedix/api-contract/contracts/external-agent-identity"),
 		import("@tedix/api-contract/contracts/members"),
 	]);
@@ -533,7 +460,6 @@ export async function pageReads(): Promise<Map<string, Read>> {
 		...teamReads(members),
 		...connectedAgentsReads(identity),
 		...billingReads(billingContract, orgUsageContract),
-		...paymentsReads(payments),
 		...workspaceReads(
 			osWorkspacesContract,
 			projectsContract,
@@ -544,6 +470,5 @@ export async function pageReads(): Promise<Map<string, Read>> {
 			dispatcherHealthContract,
 			workItemsContract,
 		),
-		...usageReads(billingContract),
 	]);
 }

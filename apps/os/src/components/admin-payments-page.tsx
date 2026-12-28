@@ -293,9 +293,6 @@ function AdminPaymentsBody({
 									policies={policies}
 									latestSettlement={latestSettlement}
 									canManage={canManageBilling}
-									verificationBudget={
-										policiesQuery.data?.verificationBudget === true
-									}
 								/>
 								<EffectiveBudgetLookup
 									key={JSON.stringify([
