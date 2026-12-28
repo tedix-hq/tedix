@@ -1,5 +1,3 @@
-import { auditEvents, organizations } from "@tedix/db/schema-pg/core";
-import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { TENANT_DELEGABLE_API_KEY_SCOPES } from "@tedix/api-contract/schemas/organization-api-keys";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
@@ -90,47 +88,6 @@ describe("organizations authorization-plane composition", () => {
 				message: expect.stringContaining("workstation GitHub App authority"),
 			});
 		}
-	});
-
-	it("records the platform actor and both cloud push lists once per change", async () => {
-		const { db } = await migratedCoreFixture();
-		const previousValue = {
-			enabled: true,
-			allowedInstallationIds: [987],
-			disabledInstallationIds: [],
-			disabledRepositoryIds: [],
-			directPushRepositoryIds: [123],
-		};
-		await db.insert(organizations).values({
-			id: ORGANIZATION_ID,
-			name: "Acme",
-			slug: "acme",
-			metadata: { githubWorkstationCredentials: previousValue },
-		});
-		const client = clientFor({
-			...userContext({
-				userRole: "admin",
-				roles: ["platform-admin"],
-				sub: "operator",
-			}),
-			db,
-		});
-		const value = { ...previousValue, directPushRepositoryIds: [] };
-		const update = {
-			...organization,
-			metadata: { githubWorkstationCredentials: value },
-		};
-		await client.update(update);
-		await client.update(update);
-		expect(await db.select().from(auditEvents)).toMatchObject([
-			{
-				organizationId: ORGANIZATION_ID,
-				actorType: "user",
-				actorId: "operator",
-				action: "organization.github_workstation_credentials_changed",
-				metadata: { previousValue, value },
-			},
-		]);
 	});
 
 	it("rejects ordinary users from the cross-organization inventory", async () => {

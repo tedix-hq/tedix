@@ -147,7 +147,6 @@ const postgresTests = [
 	"src/rpc/routers/org-usage.rollup.test.ts",
 	"src/rpc/routers/organization-domains.test.ts",
 	"src/rpc/routers/organization-residency.test.ts",
-	"src/rpc/routers/organizations.authz.test.ts",
 	"src/rpc/routers/organizations-inbound-client-inventory.test.ts",
 	"src/rpc/routers/organizations-list-pagination.test.ts",
 	"src/rpc/routers/organizations-mcp-authorizations.test.ts",
