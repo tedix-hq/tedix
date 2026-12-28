@@ -114,7 +114,7 @@ function runEndedSentence(
 		.trim()
 		.slice(0, NOTE_LIMIT)
 		.replace(/[.\s]+$/, "");
-	return `The run for "${work.title}" ended: ${outcome === "landed_unverified" ? "landed, not verified" : outcome}.${note ? ` ${note}.` : ""} Task: /work/items/${work.id}`;
+	return `The run for "${work.title}" ended: ${outcome === "landed_unverified" ? "change saved, not checked live yet" : outcome}.${note ? ` ${note}.` : ""} Task: /work/items/${work.id}`;
 }
 
 /**
