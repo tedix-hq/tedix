@@ -12,7 +12,7 @@ export const WORK_ITEM_STATE_LABELS: Record<WorkItemState, string> = {
 	running: "Running",
 	ready: "Ready",
 	waiting: "Waiting",
-	landed: "Landed",
+	landed: "Change saved",
 	completed: "Completed",
 	cancelled: "Cancelled",
 };

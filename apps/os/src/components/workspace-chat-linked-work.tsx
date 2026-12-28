@@ -96,7 +96,7 @@ export function LinkedWorkCard({
 	const runOpen = Boolean(attemptId && selectedRun === attemptId);
 	const runLabel = outcome
 		? landedUnverified && checkPassed
-			? "Landed"
+			? "Change saved"
 			: workRunStateLabel({ outcome, runtimeState: "terminal" })
 		: status
 			? RUN_STATUS_LABELS[status.state]
@@ -162,7 +162,7 @@ export function LinkedWorkCard({
 					</Text>
 				) : null}
 				{card.landed && !landedUnverified ? (
-					<Text role="caption">Landed</Text>
+					<Text role="caption">Change saved</Text>
 				) : null}
 				{card.check ? (
 					<Text role="caption">

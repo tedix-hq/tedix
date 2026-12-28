@@ -40,7 +40,11 @@ export function ProjectTodayTotalsApp({ projectId }: { projectId: string }) {
 						value={counts.completed}
 						emphasis="metric"
 					/>
-					<MetricItem label="Landed" value={counts.landed} emphasis="metric" />
+					<MetricItem
+						label="Changes saved"
+						value={counts.landed}
+						emphasis="metric"
+					/>
 					<MetricItem label="Opened" value={counts.opened} emphasis="metric" />
 				</MetricGrid>
 			) : query.isPending ? (

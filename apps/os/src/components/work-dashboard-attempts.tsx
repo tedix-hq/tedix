@@ -111,7 +111,9 @@ export function LandedWork({
 }) {
 	return (
 		<PageSection aria-labelledby="dash-landed">
-			<SectionTitle id="dash-landed">Landed, not yet checked</SectionTitle>
+			<SectionTitle id="dash-landed">
+				Change saved, not yet checked
+			</SectionTitle>
 			{shownLanded.length === 0 ? (
 				<Text tone="secondary">Nothing is waiting for a check.</Text>
 			) : (
@@ -121,8 +123,8 @@ export function LandedWork({
 							<div className="flex flex-wrap gap-2">
 								<WorkLink id={workItem.id} title={workItem.title} />
 								<Text role="caption" tone="secondary">
-									landed{" "}
-									{ageLabel(attempt.finishedAt ?? attempt.startedAt, now)} ago
+									saved {ageLabel(attempt.finishedAt ?? attempt.startedAt, now)}{" "}
+									ago
 								</Text>
 							</div>
 							{checkWait.get(workItem.id) && (

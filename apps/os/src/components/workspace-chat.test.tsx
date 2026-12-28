@@ -431,7 +431,7 @@ describe("LinkedWorkCard", () => {
 		act(() => root.render(<LinkedWorkCard card={card} />));
 		expect(host.textContent).toContain("Work closed");
 		expect(host.querySelector('[role="status"]')?.textContent).toBe(
-			"Landed, not verified yet",
+			"Change saved, not checked yet",
 		);
 		expect(host.textContent).not.toContain("Done");
 
@@ -461,7 +461,9 @@ describe("LinkedWorkCard", () => {
 			),
 		);
 		expect(host.textContent).toContain("Done");
-		expect(host.querySelector('[role="status"]')?.textContent).toBe("Landed");
+		expect(host.querySelector('[role="status"]')?.textContent).toBe(
+			"Change saved",
+		);
 		expect(host.textContent).toContain("Check · Passed");
 		expect(host.textContent).not.toContain("waiting for verification");
 	});

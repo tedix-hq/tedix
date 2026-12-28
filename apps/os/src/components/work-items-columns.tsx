@@ -83,8 +83,8 @@ export function WorkDeliveryEvidence({ item }: { item: WorkItemRow }) {
 			{delivery?.verifiedAt || delivery?.landedAt ? (
 				<Text as="span" role="caption" tone="secondary">
 					{delivery.verifiedAt
-						? `Verified ${workDate(delivery.verifiedAt)}`
-						: "Landed · Verification pending"}
+						? `Checked ${workDate(delivery.verifiedAt)}`
+						: "Change saved · Not checked yet"}
 				</Text>
 			) : null}
 		</span>

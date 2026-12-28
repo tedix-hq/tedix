@@ -138,7 +138,7 @@ export function workRunStatus(
 		return `Waiting on a person${when}`;
 	if (attempt?.outcome === "cancelled") return `Stopped${when}`;
 	if (attempt?.outcome === "landed_unverified")
-		return `Landed, not verified${when}`;
+		return `Change saved, not checked${when}`;
 	if (attempt?.outcome === "failed") return `Failed${when}`;
 	if (attempt?.outcome === "rejected") return `Rejected${when}`;
 	if (attempt?.outcome === "succeeded") return `Finished${when}`;

@@ -295,7 +295,7 @@ it("labels earlier runs with the run outcome and elapsed time", async () => {
 			document.querySelectorAll('[role="option"]'),
 			(o) => o.textContent,
 		),
-	).toContain("Run 2 · Landed, not verified · 14m");
+	).toContain("Run 2 · Change saved, not checked · 14m");
 });
 
 it.each([true, false])(

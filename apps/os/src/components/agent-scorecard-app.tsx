@@ -60,7 +60,7 @@ export function AgentScorecardApp({
 	return (
 		<PageShell
 			title="Agent scorecard"
-			description="Each agent's last 7 days, per kind of task: what landed, what verified, what it cost and what people had to fix."
+			description="Each agent's last 7 days, per kind of task: which changes were saved, which were checked, what they cost and what people had to fix."
 			data-workspace-app-entry="agent-scorecard"
 		>
 			<ListState
@@ -107,11 +107,11 @@ export function AgentScorecardApp({
 										value={`${row.items} (${row.attempts} runs)`}
 									/>
 									<MetricItem
-										label="Landed"
+										label="Change saved"
 										value={`${percent(row.landedRate)} · ${row.landedItems}`}
 									/>
 									<MetricItem
-										label="Verified"
+										label="Checked"
 										value={percent(row.verifiedRate)}
 									/>
 									<MetricItem
@@ -119,11 +119,11 @@ export function AgentScorecardApp({
 										value={percent(row.firstAttemptLandedRate)}
 									/>
 									<MetricItem
-										label="Time to land"
+										label="Time to save"
 										value={minutes(row.medianTimeToLandMs)}
 									/>
 									<MetricItem
-										label="Tokens / landed"
+										label="Tokens / saved change"
 										value={
 											row.tokensPerLanded === null
 												? "—"
@@ -131,7 +131,7 @@ export function AgentScorecardApp({
 										}
 									/>
 									<MetricItem
-										label="Cost / landed"
+										label="Cost / saved change"
 										value={formatUsd(row.costPerLandedUsd)}
 									/>
 									<MetricItem
@@ -154,12 +154,12 @@ export function AgentScorecardApp({
 					)}
 					<Text as="p" tone="secondary">
 						Runs started in the last 7 days, grouped by agent, model and task
-						kind (size, risk and tags). Landed counts items whose run finished
-						with commits. Verified means the result was verified after landing.
-						First try is items landed by their first run. — means unknown. Human
-						asks are Work interactions created on the item during the week.
-						Fixed/reverted counts landed items whose change was landed again or
-						reverted within 7 days.
+						kind (size, risk and tags). Change saved counts items whose run
+						finished with commits. Checked means someone confirmed the result
+						after the change was saved. First try is items whose first run saved
+						the change. — means unknown. Human asks are Work interactions
+						created on the item during the week. Fixed/reverted counts saved
+						changes that were changed again or reverted within 7 days.
 					</Text>
 				</div>
 			</ListState>

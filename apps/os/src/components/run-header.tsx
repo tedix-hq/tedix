@@ -109,7 +109,7 @@ export function RunHeader({
 	const next = run.live
 		? null
 		: attempt?.outcome === "landed_unverified"
-			? "Next: verify the accepted Work outcome on the deployed result. Landed source still needs that check."
+			? "Next: check the result once the change is released. A saved change still needs that check."
 			: attempt?.outcome === "waiting_on_user"
 				? null
 				: attempt?.outcome === "succeeded"

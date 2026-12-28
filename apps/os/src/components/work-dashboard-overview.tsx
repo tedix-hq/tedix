@@ -50,7 +50,7 @@ export function DashboardSummary({
 			/>
 			<Tile label="Running now" value={runningCount} />
 			<Tile label="Stuck" value={stuckCount} tone="warning" />
-			<Tile label="Landed, not checked" value={landedCount} />
+			<Tile label="Change saved, not checked" value={landedCount} />
 			<Tile label="Open work groups" value={epicTotal} />
 			<Surface className="grid content-start gap-1 p-3">
 				<Text role="caption" tone="secondary">

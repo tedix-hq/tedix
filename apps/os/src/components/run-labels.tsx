@@ -34,7 +34,7 @@ export function runOutcome(live: boolean, attempt?: WorkRunAttempt) {
 		case "succeeded":
 			return "Succeeded";
 		case "landed_unverified":
-			return "Landed, not verified";
+			return "Change saved, not checked";
 		case "waiting_on_user":
 			return "Waiting on your answer";
 		case "failed":

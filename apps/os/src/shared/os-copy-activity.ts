@@ -22,7 +22,7 @@ export const ACTIVITY_COPY = {
 		},
 		outcomes: {
 			succeeded: "the work finished",
-			landed_unverified: "landed, not verified",
+			landed_unverified: "change saved, not checked yet",
 			waiting_on_user: "waiting on a person",
 			failed: "needs another look",
 			expired: "paused before finishing",

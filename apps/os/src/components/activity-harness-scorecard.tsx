@@ -152,13 +152,17 @@ export function ActivityHarnessScorecard({
 										<div>Median {time(row.medianSettleMs)}</div>
 										<div>p90 {time(row.p90SettleMs)}</div>
 										<div>{value(row.attemptsPerItem)} runs/item</div>
-										<div>{row.landedItems} landed items</div>
+										<div>{row.landedItems} items with a saved change</div>
 									</div>
 								</TableCell>
 								<TableCell label="Cost / quality">
 									<div>
-										<div>USD/landed {value(row.costPerLandedItemUsd)}</div>
-										<div>Tokens/landed {value(row.tokensPerLandedItem)}</div>
+										<div>
+											USD/saved change {value(row.costPerLandedItemUsd)}
+										</div>
+										<div>
+											Tokens/saved change {value(row.tokensPerLandedItem)}
+										</div>
 										<div>
 											Reverts {value(row.reverts)} · Red CI {value(row.redCi)}
 										</div>
@@ -181,9 +185,9 @@ export function ActivityHarnessScorecard({
 				Runs started in this period, grouped by tool and model. Success is
 				succeeded divided by all finished runs; unverified results stay
 				separate. Median and p90 measure time per finished run. Cost and tokens
-				include all runs, divided by newly landed items. — means unknown.
-				Reverts and red CI count exact commits linked by Work trailers; CI
-				coverage is shown and quality can change after landing.
+				include all runs, divided by items with a newly saved change. — means
+				unknown. Reverts and red CI count exact commits linked by Work trailers;
+				CI coverage is shown and quality can change after the change is saved.
 			</Text>
 			<Text tone="secondary">
 				Observed {formatDateTime(new Date(history.observedAt))}

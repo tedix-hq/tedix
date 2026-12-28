@@ -7,7 +7,7 @@ export function workRunStateLabel(run: {
 		case "succeeded":
 			return "Succeeded";
 		case "landed_unverified":
-			return "Landed, not verified yet";
+			return "Change saved, not checked yet";
 		case "waiting_on_user":
 			return "Waiting on your answer";
 		case "failed":

@@ -61,7 +61,7 @@ export function OutcomesSection({
 					<SectionTitle>Cost per success</SectionTitle>
 					<SectionDescription>
 						From recorded Work runs. Cost counts only runs that reported usage;
-						a landed task is not proof its result is correct.
+						a saved change is not proof its result is correct.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>

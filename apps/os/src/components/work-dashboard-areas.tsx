@@ -20,7 +20,7 @@ const columns = [
 	["ready", "Ready to start"],
 	["running", "Running now"],
 	["stuck", "Stuck"],
-	["landed", "Landed, not checked"],
+	["landed", "Change saved, not checked"],
 ] as const;
 
 export function WorkDashboardAreas({

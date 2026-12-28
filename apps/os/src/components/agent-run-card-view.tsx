@@ -388,7 +388,7 @@ export function AgentRunCardView({
 						data-slot="agent-run-commits"
 						className="m-0 [overflow-wrap:anywhere]"
 					>
-						Landed:{" "}
+						Changes saved:{" "}
 						{commits.shas
 							.slice(0, showCommits ? undefined : 10)
 							.map((sha, index) => (
