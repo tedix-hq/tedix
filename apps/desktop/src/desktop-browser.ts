@@ -18,6 +18,7 @@ import {
 	readBrowserDock,
 	readBrowserWorkspace,
 } from "./browser-dock-document";
+import { preparePersonSession } from "./browser-identity";
 import { recentAddresses } from "./browser-recents";
 import { browserPerson } from "./desktop-browser-permissions";
 import {
@@ -122,12 +123,15 @@ export function startDesktopBrowser(
 		return tab;
 	}
 	function personAction(parent: BrowserWindow, action: string) {
-		if (action === "default") return void openPersonTab(parent, defaultProfile);
-		if (action === "private")
-			return void openPersonTab(parent, {
-				name: "Private",
-				partition: randomUUID(),
-			});
+		if (action === "default" || action === "private") {
+			const profile: BrowserProfile =
+				action === "default"
+					? defaultProfile
+					: { name: "Private", partition: randomUUID() };
+			// A Tedi can also open a private profile. Only configure profiles started here.
+			preparePersonSession(profile.partition);
+			return void openPersonTab(parent, profile);
+		}
 		const [command, keyText] = action.split(":");
 		const key = Number(keyText);
 		const tab = personTabs.get(key);
