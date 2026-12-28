@@ -16,6 +16,7 @@
 		"./queries/quoted-billing-answers": "./src/queries/quoted-billing-answers.ts",
 		"./queries/catalog-link-repair": "./src/queries/catalog-link-repair.ts",
 		"./queries/duplicate-index-report": "./src/queries/duplicate-index-report.ts",
+		"./queries/unapproved-rule-report": "./src/queries/unapproved-rule-report.ts",
 		"./queries/stored-tool-references-report": "./src/queries/stored-tool-references-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",
 		"./queries/legacy-cleanup-preflight/leftover-tables": "./src/queries/legacy-cleanup-preflight/leftover-tables.ts",

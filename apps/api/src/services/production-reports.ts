@@ -23,6 +23,7 @@ import {
 	runPageReadPlans,
 	runUnreservedTokenCalls,
 } from "./production-reports-core-store";
+import { runUnapprovedRulesInGraph } from "./production-reports-graph";
 import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
@@ -99,6 +100,7 @@ const RUNNERS: Record<
 	stored_tool_references: runStoredToolReferences,
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
+	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	repair_catalog_links: (input) => repairCatalogLinks(input),
 };
 

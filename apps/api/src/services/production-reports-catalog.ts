@@ -133,6 +133,16 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: false,
 		postgresOnly: true,
 	},
+	unapproved_rules_in_graph: {
+		title: "Unapproved learned rules the graph holds as current",
+		description:
+			"For Work a632a09a: per organization, how many pending or superseded learned rules exist, how many of their graph nodes have neither an archived date nor a validity end (private and superseded ones counted separately), and how many have no node. Also names one shared rule of the caller's organization that the graph holds as current. Reads the core store and the graph. Counts and one rule id only, never rule text.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 10_000,
+		pages: false,
+	},
 	repair_catalog_links: {
 		title: "Repair the broken catalog links (writes)",
 		description:
