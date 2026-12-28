@@ -25,10 +25,8 @@ import { newestArchivedAuditTime } from "@tedix/db/queries/analytics-audit/archi
 import { getAnalyticsAppFreshness } from "@tedix/db/queries/analytics-audit/freshness";
 import { listGovernanceAuditEvents } from "@tedix/db/queries/governance-overview";
 import { listArchivedHomeRunAuditReferences } from "@tedix/db/queries/kernel-home-run-trace";
-import {
-	listPgRetentionPartitions,
-	parquetColumnsForRetentionTable,
-} from "@tedix/db/queries/d1-retention-partitions";
+import { parquetColumnsForRetentionTable } from "@tedix/db/queries/d1-retention-archive";
+import { listPgRetentionPartitions } from "@tedix/db/queries/d1-retention-partitions";
 import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
 import { listActiveBillingAgents } from "@tedix/db/queries/billing/active-agents";
 import {

@@ -15,24 +15,8 @@ import {
 	normalizeMemoryEntitySurface,
 	stableJson,
 } from "./memory-entities";
-import * as mentionReads from "./memory-entity-mention-reads";
+import { getMentionByOccurrence } from "./memory-entity-mention-reads";
 import { notWaitingRule } from "./memory-graph/recall-query";
-
-// Keep the existing query entry point compatible for callers of the read API.
-export type MemoryEntityCandidate = mentionReads.MemoryEntityCandidate;
-
-export const listMemoryEntityCandidates: typeof mentionReads.listMemoryEntityCandidates =
-	(db, input) => mentionReads.listMemoryEntityCandidates(db, input);
-
-export const getMentionByOccurrence: typeof mentionReads.getMentionByOccurrence =
-	(...args) => mentionReads.getMentionByOccurrence(...args);
-
-export const getMentionAndHead: typeof mentionReads.getMentionAndHead = (
-	...args
-) => mentionReads.getMentionAndHead(...args);
-
-export const getMemoryEntityMentionState: typeof mentionReads.getMemoryEntityMentionState =
-	(...args) => mentionReads.getMemoryEntityMentionState(...args);
 
 export function sameImmutableMention(
 	existing: MemoryEntityMention,
@@ -139,7 +123,7 @@ export async function recordMemoryEntityMention(
 		}
 	}
 
-	const existing = await mentionReads.getMentionByOccurrence(
+	const existing = await getMentionByOccurrence(
 		db,
 		input,
 		input.occurrenceKey,
@@ -199,7 +183,7 @@ export async function recordMemoryEntityMention(
 		if (!mention) throw new Error("Mention insert returned no row");
 		return mention;
 	} catch (error) {
-		const raced = await mentionReads.getMentionByOccurrence(
+		const raced = await getMentionByOccurrence(
 			db,
 			input,
 			input.occurrenceKey,

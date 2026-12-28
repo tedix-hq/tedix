@@ -30,7 +30,7 @@ import {
 	laneRetryBackoff,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
-import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
+import { unstartedOverdueCheckAttempt } from "./attempt-expiry-statements";
 import {
 	buildWorkDeferralHistoryStatement,
 	workDeferralChangedAt,

@@ -9,8 +9,8 @@ import {
 	isPgRetentionPartitionExpired,
 	listPgRetentionPartitions,
 	readPgRetentionPartitionPage,
-	upcomingRetentionMonths,
 } from "@tedix/db/queries/d1-retention-partitions";
+import { upcomingRetentionMonths } from "@tedix/db/queries/d1-retention-archive";
 import {
 	type D1RetentionCursor,
 	d1RetentionCursor,

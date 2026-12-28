@@ -12,8 +12,8 @@ import {
 import {
 	getMemoryEntityMentionState,
 	listMemoryEntityCandidates,
-	recordMemoryEntityMention,
-} from "./memory-entity-mentions";
+} from "./memory-entity-mention-reads";
+import { recordMemoryEntityMention } from "./memory-entity-mentions";
 import {
 	listMemoryEntityResolutionProposals,
 	listRecentPeopleFacts,

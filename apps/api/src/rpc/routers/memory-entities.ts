@@ -114,7 +114,7 @@ const listCandidates = authed.listCandidates
 	.use(AUTHZ.memoryRead)
 	.handler(async ({ input, context }) => {
 		const { listMemoryEntityCandidates } =
-			await import("@tedix/db/queries/memory-entity-mentions");
+			await import("@tedix/db/queries/memory-entity-mention-reads");
 		return {
 			candidates: await listMemoryEntityCandidates(context.db, {
 				organizationId: requireOrgId(context),
@@ -246,7 +246,7 @@ const getMentionResolution = authed.getMentionResolution
 	.handler(async ({ input, context }) => {
 		const organizationId = requireOrgId(context);
 		const { getMemoryEntityMentionState } =
-			await import("@tedix/db/queries/memory-entity-mentions");
+			await import("@tedix/db/queries/memory-entity-mention-reads");
 		const { listMemoryEntityResolutionDecisions } =
 			await import("@tedix/db/queries/memory-entity-resolution-reads");
 		const state = await getMemoryEntityMentionState(context.db, {

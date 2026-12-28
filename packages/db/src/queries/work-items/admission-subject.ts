@@ -53,7 +53,7 @@ import {
 	buildApplicableEnvelopesStatement,
 	buildRequirementsStatement,
 } from "./admission-statements";
-import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
+import { unstartedOverdueCheckAttempt } from "./attempt-expiry-statements";
 
 export type AdmissionSubject = Awaited<ReturnType<typeof loadAdmissionSubject>>;
 export type Subject = AdmissionSubject["item"];

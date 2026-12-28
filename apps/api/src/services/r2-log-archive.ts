@@ -26,8 +26,8 @@ import { type D1RetentionRow } from "@tedix/db/queries/d1-retention-rows";
 import {
 	hydrateRetentionArchiveRow,
 	parquetColumnsForRetentionTable,
-	type PgRetentionPartitionInfo,
-} from "@tedix/db/queries/d1-retention-partitions";
+} from "@tedix/db/queries/d1-retention-archive";
+import type { PgRetentionPartitionInfo } from "@tedix/db/queries/d1-retention-partitions";
 import {
 	getRetentionPartitionSpec,
 	type RetentionPartitionSpec,

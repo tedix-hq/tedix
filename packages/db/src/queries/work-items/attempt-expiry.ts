@@ -3,25 +3,11 @@ import { workAttempts } from "../../schema-pg/core";
 import { and, asc, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
-	budgetSettlementValues,
 	buildAttemptExpiryStatements,
 	priceExpiringSample,
-	priceTimedOutAttempt,
-	selectTimedOutAttempt,
-	unstartedOverdueCheckAttempt,
 	type RunnerSamplePricer,
 } from "./attempt-expiry-statements";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
-
-// Keep the existing attempt-expiry package subpath compatible.
-export {
-	budgetSettlementValues,
-	buildAttemptExpiryStatements,
-	priceTimedOutAttempt,
-	selectTimedOutAttempt,
-	unstartedOverdueCheckAttempt,
-	type RunnerSamplePricer,
-};
 
 export interface SweepElapsedWorkAttemptsResult {
 	/** Timed-out attempts observed in this bounded pass. */

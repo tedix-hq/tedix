@@ -21,7 +21,7 @@ import {
 	priceTimedOutAttempt,
 	selectTimedOutAttempt,
 	type RunnerSamplePricer,
-} from "./attempt-expiry";
+} from "./attempt-expiry-statements";
 import {
 	laneDispatchHasNoSettledResult,
 	laneRetryBackoff,
@@ -37,7 +37,6 @@ import { workUndatedDeferralWait } from "./deferral";
 import { workWaitsForChildren } from "./dependency-readiness";
 import {
 	ACTIVE_ATTEMPT_STATES,
-	getScopedWorkItem,
 	requireScopedWorkItem,
 	selectScopedWorkItem,
 	WorkFactoryError,

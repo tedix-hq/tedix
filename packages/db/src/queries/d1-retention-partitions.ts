@@ -13,35 +13,12 @@ import {
 	logArchiveRemovalBlocker,
 	type LogArchivePartition,
 } from "../utils/log-archive";
-import type { ParquetColumnSpec } from "../utils/parquet-schema";
 import type { D1RetentionPolicyCutoff } from "./d1-retention";
 import {
 	D1_RETENTION_PAGE_ROWS,
 	type D1RetentionTableSpec,
 } from "./d1-retention-tables";
-import * as retentionArchive from "./d1-retention-archive";
 import { D1RetentionCursor, D1RetentionRow } from "./d1-retention-rows";
-
-// Keep the existing package entry point compatible for archive callers.
-export function upcomingRetentionMonths(
-	now: Date,
-	monthsAhead?: number,
-): string[] {
-	return retentionArchive.upcomingRetentionMonths(now, monthsAhead);
-}
-
-export function parquetColumnsForRetentionTable(
-	tableSpec: D1RetentionTableSpec,
-): ParquetColumnSpec[] {
-	return retentionArchive.parquetColumnsForRetentionTable(tableSpec);
-}
-
-export function hydrateRetentionArchiveRow(
-	tableSpec: D1RetentionTableSpec,
-	raw: Record<string, JsonValue>,
-): Record<string, unknown> {
-	return retentionArchive.hydrateRetentionArchiveRow(tableSpec, raw);
-}
 
 // ============================================================================
 // Postgres monthly partition lifecycle (archive-then-DROP PARTITION)

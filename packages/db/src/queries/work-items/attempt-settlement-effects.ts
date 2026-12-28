@@ -11,7 +11,7 @@ import {
 	workResourceReservations,
 } from "../../schema-pg/core";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import { budgetSettlementValues } from "./attempt-expiry";
+import { budgetSettlementValues } from "./attempt-expiry-statements";
 import type { SettleWorkItemAttemptParams } from "./attempt-settlement-state";
 
 export function buildAttemptSettlementEffectStatements(

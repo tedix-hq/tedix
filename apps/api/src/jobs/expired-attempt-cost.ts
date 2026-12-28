@@ -1,6 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import type { RunnerSamplePricer } from "@tedix/db/queries/work-items/attempt-expiry";
+import type { RunnerSamplePricer } from "@tedix/db/queries/work-items/attempt-expiry-statements";
 import {
 	listUnpricedExpiredAttempts,
 	recordExpiredAttemptCost,
