@@ -10,6 +10,7 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { SearchSchemaInput } from "@tanstack/react-router";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 import * as z from "zod/mini";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -51,6 +52,8 @@ function DesktopSignInPage() {
 	const protocol = channel ? `tedix-${channel}` : "tedix";
 	const identity = useOsIdentity();
 	const code = useMutation({ mutationFn: requestCode });
+	// The page cannot see the app take the code, so it says what comes next.
+	const [opened, setOpened] = useState(false);
 
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas px-5 py-8">
@@ -70,11 +73,13 @@ function DesktopSignInPage() {
 				) : code.data ? (
 					<>
 						<Text as="p" role="body" tone="secondary">
-							Open the app that requested sign-in. This link works once and
-							expires in two minutes.
+							{opened
+								? "The Tedix app opens and shows your account. You can then close this tab. If the app did not open, try the button again within two minutes."
+								: "Open the app that requested sign-in. This link works once and expires in two minutes."}
 						</Text>
 						<Button
 							className="max-w-full justify-center"
+							onClick={() => setOpened(true)}
 							render={<a href={`${protocol}://sign-in?code=${code.data}`} />}
 						>
 							Open the Tedix app
