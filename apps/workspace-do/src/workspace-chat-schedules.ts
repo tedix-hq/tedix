@@ -179,7 +179,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 				host.events.append(schedule.conversation_id, {
 					type: "reminder.posted",
 					turnId,
-					text: `Paused a repeating task because the tedi that set it can't answer here now: ${schedule.text}`,
+					text: `This task didn’t run because its agent is unavailable. When the agent is available again, open Schedules and choose Resume. Task: ${schedule.text}`,
 				});
 		});
 	}

@@ -368,6 +368,36 @@ test("the 51st reminder in a chat throws and leaves 50 stored reminders", async 
 	});
 });
 
+test("an unavailable tedi pauses a one-time task and notifies the chat once", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const { conversationId } = await runCode(
+		ws,
+		scope,
+		"Check once in eleven minutes.",
+		`export default env => env.chat.scheduleTask({text:"Check the count.",delayMinutes:11})`,
+	);
+	await runInDurableObject(ws, (_, state) => {
+		state.storage.sql.exec(
+			"UPDATE chat_schedules SET due_at = ?, tedi_id = ?",
+			Date.now(),
+			"missing-tedi",
+		);
+	});
+	await runDurableObjectAlarm(ws);
+	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
+		{ paused: true },
+	]);
+	await runInDurableObject(ws, async (_, state) => {
+		await state.storage.setAlarm(Date.now() + 1000);
+	});
+	await runDurableObjectAlarm(ws);
+	const events = await ws.readEvents(scope, { conversationId });
+	expect(ofType(events, "reminder.posted")).toHaveLength(1);
+	expect(ofType(events, "turn.started")).toHaveLength(1);
+});
+
 test("a one-time task starts a new turn and leaves no recurring schedule", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();
