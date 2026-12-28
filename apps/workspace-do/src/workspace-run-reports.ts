@@ -268,6 +268,7 @@ export function createWorkspaceRunReports(host: Host) {
 								]
 							: []),
 						`Tedix confirmed that Claude completed this no-tools review on the computer named ${wrapUntrustedInput(call.machine, "machine_name")}.`,
+						`If the person asked for the review call ID, give this verified ID exactly: ${wrapUntrustedInput(call.callId, "review_call_id")}`,
 						`Independent review: ${wrapUntrustedInput(call.result, "machine_tool")}`,
 					].join("\n\n"),
 				},

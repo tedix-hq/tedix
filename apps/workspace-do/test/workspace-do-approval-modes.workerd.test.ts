@@ -489,6 +489,7 @@ describe("approval modes and computer access", () => {
 		expect(prompt).toContain("The earlier command was refused.");
 		expect(prompt).toContain("Claude");
 		expect(prompt).toContain("Studio");
+		expect(prompt).toContain(callId);
 		expect(prompt).toContain("Reject: no restore test.");
 		await alarm(true);
 		expect(ofType(await chat(), "turn.started").map((e) => e.turnId)).toEqual([
