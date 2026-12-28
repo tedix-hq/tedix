@@ -17,6 +17,41 @@ const GOOGLE_IDENTITY_SCOPES = [
 	`${GOOGLE_SCOPE_PREFIX}userinfo.profile`,
 ];
 
+const google = (...names: string[]) =>
+	names.map((name) => `${GOOGLE_SCOPE_PREFIX}${name}`);
+const FULL_MAIL = "https://mail.google.com/";
+const EDIT_MAIL = [...google("gmail.modify"), FULL_MAIL];
+const READ_CALENDARS = google("calendar", "calendar.readonly");
+const READ_EVENTS = [
+	...READ_CALENDARS,
+	...google("calendar.events", "calendar.events.readonly"),
+];
+
+/**
+ * Wider Google permissions that also allow what a narrower one does, from the
+ * authorization section of each method in Google's API reference.
+ */
+const GOOGLE_WIDER_SCOPES = new Map(
+	Object.entries({
+		"drive.file": google("drive"),
+		documents: google("drive"),
+		"documents.readonly": google("drive", "drive.readonly"),
+		presentations: google("drive"),
+		"presentations.readonly": google("drive", "drive.readonly"),
+		spreadsheets: google("drive"),
+		"spreadsheets.readonly": google("drive", "drive.readonly"),
+		"gmail.modify": [FULL_MAIL],
+		"gmail.readonly": EDIT_MAIL,
+		"gmail.labels": EDIT_MAIL,
+		"gmail.compose": EDIT_MAIL,
+		"gmail.send": [...google("gmail.compose"), ...EDIT_MAIL],
+		"calendar.events": google("calendar"),
+		"calendar.events.readonly": READ_EVENTS,
+		"calendar.events.freebusy": READ_EVENTS,
+		"calendar.calendarlist.readonly": READ_CALENDARS,
+	}).map(([name, wider]) => [`${GOOGLE_SCOPE_PREFIX}${name}`, wider]),
+);
+
 function canonicalScope(scope: string): string {
 	return GOOGLE_SCOPE_ALIASES.get(scope) ?? scope;
 }
@@ -39,8 +74,8 @@ export function isGoogleDataScope(scope: string): boolean {
 /**
  * Does a granted scope satisfy a required one?
  *
- * Either both name the same permission, or the granted scope is the read/write
- * parent of a required `.readonly` scope. Google issues `.../auth/documents`
+ * Either both name the same permission, the granted scope is the read/write
+ * parent of a required `.readonly` scope, or Google accepts it instead. Google issues `.../auth/documents`
  * for an app that asked for `.../auth/documents.readonly`; rejecting that
  * strictly broader grant makes every tool fail "Connection credential not
  * found" although the person already consented to more.
@@ -51,7 +86,8 @@ function scopeSatisfies(granted: string, required: string): boolean {
 	return (
 		canonicalScope(granted) === requiredScope ||
 		(requiredScope.endsWith(READONLY_SUFFIX) &&
-			granted === requiredScope.slice(0, -READONLY_SUFFIX.length))
+			granted === requiredScope.slice(0, -READONLY_SUFFIX.length)) ||
+		Boolean(GOOGLE_WIDER_SCOPES.get(requiredScope)?.includes(granted))
 	);
 }
 

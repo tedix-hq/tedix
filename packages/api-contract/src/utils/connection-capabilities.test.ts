@@ -59,6 +59,10 @@ it("compares a Google app without declared permissions with what sign-in asks fo
 	const google = [...IDENTITY, DOCS, DRIVE];
 	expect(state(google, ["openid", "email", DRIVE])).toBe("not_configured");
 	expect(state(google, ["openid", "email", DOCS, DRIVE])).toBe("connected");
+	// Full Drive access also opens documents; read-only Drive cannot edit them.
+	expect(state(google, ["https://www.googleapis.com/auth/drive"])).toBe(
+		"connected",
+	);
 	// Notion reports no permissions, so nothing can be called missing.
 	expect(state(["default"], [])).toBe("connected");
 });
