@@ -8,7 +8,8 @@ import {
 	listTediRuntimeMetaBySlugs,
 } from "./tedi-slug-lookups";
 import { organizationMembers, organizations } from "../schema-pg/tables/access";
-import { tedis } from "../schema-pg/tables/tedis";
+import { tediCustomDomains, tedis } from "../schema-pg/tables/tedis";
+import { lookupTediByHostname } from "../utils/tedi-routing";
 
 /**
  * Minimal drizzle double: `select().from().where()` resolves to `rows`.
@@ -172,5 +173,52 @@ describe("listCallableTedisBySlugs", () => {
 				runtimeKind: "agent",
 			},
 		]);
+	});
+});
+
+describe("lookupTediByHostname", () => {
+	it("routes by slug, lets an active custom domain win, and never reaches a retired tedi", async () => {
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await db
+			.insert(organizations)
+			.values({ id: "org-1", name: "One", slug: "one" });
+		const tedi = (id: string, retiredAt?: string) => ({
+			id,
+			organizationId: "org-1",
+			name: id,
+			slug: id,
+			retiredAt,
+		});
+		await db
+			.insert(tedis)
+			.values([tedi("live"), tedi("other"), tedi("gone", "2026-01-01")]);
+		const domain = (
+			hostname: string,
+			tediId: string,
+			status: "active" | "pending",
+		) => ({
+			id: hostname,
+			hostname,
+			tediId,
+			status,
+		});
+		await db
+			.insert(tediCustomDomains)
+			.values([
+				domain("ai.example.test", "live", "active"),
+				domain("pending.example.test", "live", "pending"),
+				domain("gone.example.test", "gone", "active"),
+				domain("other.tedi.tedix.dev", "live", "active"),
+			]);
+		const reached = async (hostname: string) =>
+			(await lookupTediByHostname(db, hostname))?.id;
+
+		expect(await reached("live.tedi.tedix.dev")).toBe("live");
+		expect(await reached("gone.tedi.tedix.dev")).toBeUndefined();
+		expect(await reached("ai.example.test")).toBe("live");
+		expect(await reached("pending.example.test")).toBeUndefined();
+		expect(await reached("gone.example.test")).toBeUndefined();
+		expect(await reached("other.tedi.tedix.dev")).toBe("live");
 	});
 });

@@ -68,8 +68,7 @@ export async function lookupTediByHostname(
 ): Promise<Tedi | undefined> {
 	const host = normalizeSurfaceHostname(hostname);
 
-	// 1. Try custom domain lookup first
-	const customDomain = await db
+	const customDomainQuery = db
 		.select({ tediId: tediCustomDomains.tediId })
 		.from(tediCustomDomains)
 		.where(
@@ -77,28 +76,28 @@ export async function lookupTediByHostname(
 				eq(tediCustomDomains.hostname, host),
 				eq(tediCustomDomains.status, "active"),
 			),
-		)
-		.then((rows) => rows[0]);
+		);
 
-	if (customDomain) {
-		const results = await db
-			.select()
-			.from(tedis)
-			.where(and(eq(tedis.id, customDomain.tediId), isNull(tedis.retiredAt)));
-		return results[0];
-	}
-
-	// 2. Try subdomain pattern — slug is globally unique
+	// A platform hostname names its tedi by globally unique slug, so both reads
+	// go out in one round trip. An active custom domain still wins.
 	const parsed = parseTediHostname(host, platformDomain);
-	if (!parsed) {
-		return undefined;
-	}
+	const [customDomains, bySlug] = parsed
+		? await db.batch([
+				customDomainQuery,
+				db
+					.select()
+					.from(tedis)
+					.where(and(eq(tedis.slug, parsed.tediSlug), isNull(tedis.retiredAt))),
+			])
+		: [await customDomainQuery, []];
+
+	const customDomain = customDomains[0];
+	if (!customDomain) return bySlug[0];
 
 	const results = await db
 		.select()
 		.from(tedis)
-		.where(and(eq(tedis.slug, parsed.tediSlug), isNull(tedis.retiredAt)));
-
+		.where(and(eq(tedis.id, customDomain.tediId), isNull(tedis.retiredAt)));
 	return results[0];
 }
 

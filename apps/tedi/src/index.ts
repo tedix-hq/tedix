@@ -31,7 +31,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { getPlatformDomain } from "./platform";
 import { contentFreeTediException, createTediLogger } from "./log";
-import { resolveTedi } from "./resolve";
+import { lookupRoutableTedi, resolveTedi } from "./resolve";
 import { admin } from "./routes/admin/index";
 import { WORKSTATION_LEASE_NOT_FOUND } from "./routes/admin/workstation/constants";
 import { isWorkstationRequest } from "./routes/admin/workstation/shared";
@@ -296,6 +296,84 @@ app.use("*", async (c, next) => {
 	const reachPaused =
 		isServiceBindingRequest && PAUSED_TEDI_SCHEDULE_PATHS.has(requestPath);
 
+	const isWorkstationProvisionRequest = requestPath.endsWith(
+		"/workstation/provision",
+	);
+	const isWorkstationObservationRequest = requestPath.endsWith(
+		"/workstation/status",
+	);
+	const isWorkstationRequestInternal =
+		isServiceBindingRequest &&
+		isWorkstationRequest(c.req.method, requestPath, c.req.raw.headers);
+
+	// =========================================================================
+	// AGENT RUNTIME BRANCH (default)
+	// =========================================================================
+	// Every tedi is served by the apps/tedi-runtime Worker (the Agent runtime),
+	// except internal workstation
+	// requests which go through the workstation Sandbox path below.
+	//
+	// Forward via service binding to preserve full request semantics
+	// (URL path, headers including Upgrade, and body for WS + streaming).
+	// Must run before resolving the workstation Durable Object so workstation setup only happens for
+	// the workstation path.
+	if (!isWorkstationRequestInternal) {
+		// The tedi row is enough to forward. Secrets, runtime profile and
+		// organization are read for the workstation path only.
+		const tedi = await lookupRoutableTedi(
+			c.env,
+			host,
+			c.env.ENVIRONMENT,
+			reachPaused,
+		);
+		if (!tedi) return c.json({ error: "Not found" }, 404);
+		if (!c.env.TEDI_RUNTIME_SERVICE) {
+			return new Response("agent runtime not bound", { status: 503 });
+		}
+		if (c.env.ENVIRONMENT === "development") {
+			console.log(
+				`[tedi.isolate-forward] tedi=${tedi.slug} path=${requestPath} method=${c.req.method}`,
+			);
+		}
+		const generation = await armAgentGeneration({
+			db: coreDb(c.env),
+			externalId: tedi.isolateAgentId ?? tedi.slug,
+			record: { kind: "tedi", id: tedi.id, tediId: tedi.id },
+		});
+		const forwardUrl = new URL(c.req.url);
+		// Service-binding requests arrive at apps/tedi with a neutral internal
+		// host plus X-Tedix-Host. apps/tedi resolves that safely above, but the
+		// isolate Worker only sees the forwarded URL host. Stamp the resolved slug
+		// onto the internal request so isolate routing stays explicit.
+		//
+		// SECURITY: this stamp is UNCONDITIONAL. apps/tedi has already resolved
+		// tedi.slug from the trusted Host (external requests cannot spoof
+		// X-Tedix-Host — see the resolution guard above), so any client-supplied
+		// `?slug=` on the inbound URL must be overwritten, never honored. Honoring
+		// it would let a client override hostname-based tenant routing and reach
+		// another tenant's isolate (confused-deputy cross-tenant routing).
+		forwardUrl.searchParams.set("slug", tedi.slug);
+		const forwardHeaders = new Headers(c.req.raw.headers);
+		// EXTERNAL ingress hygiene: a public request to a tedi subdomain must
+		// not carry any client-supplied internal-trust marker (service-binding
+		// flag, caller identity/authority, tenancy, admin token, routing) into
+		// the trusted apps/tedi-runtime binding, which reads them as authority.
+		// No-op on genuine service-binding hops, where trusted upstreams
+		// legitimately stamp these; those markers survive to the runtime.
+		applyInboundTrustHeaderHygiene(forwardHeaders, isServiceBindingRequest);
+		applyOperatorConsentHeaderHygiene(forwardHeaders, isServiceBindingRequest);
+		attachBodyGenerationHeaders(forwardHeaders, generation);
+		const forwardRequest = new Request(forwardUrl.toString(), {
+			body:
+				c.req.method === "GET" || c.req.method === "HEAD"
+					? undefined
+					: c.req.raw.body,
+			headers: forwardHeaders,
+			method: c.req.method,
+		});
+		return c.env.TEDI_RUNTIME_SERVICE.fetch(forwardRequest);
+	}
+
 	// Resolve tedi from hostname (supports subdomains + custom domains)
 	const tediConfig = await resolveTedi(
 		c.env,
@@ -332,75 +410,6 @@ app.use("*", async (c, next) => {
 			404,
 		);
 	}
-	const isWorkstationProvisionRequest = requestPath.endsWith(
-		"/workstation/provision",
-	);
-	const isWorkstationObservationRequest = requestPath.endsWith(
-		"/workstation/status",
-	);
-	const isWorkstationRequestInternal =
-		isServiceBindingRequest &&
-		isWorkstationRequest(c.req.method, requestPath, c.req.raw.headers);
-
-	// =========================================================================
-	// AGENT RUNTIME BRANCH (default)
-	// =========================================================================
-	// Every tedi is served by the apps/tedi-runtime Worker (the Agent runtime),
-	// except internal workstation
-	// requests which go through the workstation Sandbox path below.
-	//
-	// Forward via service binding to preserve full request semantics
-	// (URL path, headers including Upgrade, and body for WS + streaming).
-	// Must run before resolving the workstation Durable Object so workstation setup only happens for
-	// the workstation path.
-	if (!isWorkstationRequestInternal) {
-		if (!c.env.TEDI_RUNTIME_SERVICE) {
-			return new Response("agent runtime not bound", { status: 503 });
-		}
-		if (c.env.ENVIRONMENT === "development") {
-			console.log(
-				`[tedi.isolate-forward] tedi=${tediConfig.slug} path=${requestPath} method=${c.req.method}`,
-			);
-		}
-		const generation = await armAgentGeneration({
-			db: coreDb(c.env),
-			externalId: tediConfig.isolateAgentId ?? tediConfig.slug,
-			record: { kind: "tedi", id: tediConfig.id, tediId: tediConfig.id },
-		});
-		const forwardUrl = new URL(c.req.url);
-		// Service-binding requests arrive at apps/tedi with a neutral internal
-		// host plus X-Tedix-Host. apps/tedi resolves that safely above, but the
-		// isolate Worker only sees the forwarded URL host. Stamp the resolved slug
-		// onto the internal request so isolate routing stays explicit.
-		//
-		// SECURITY: this stamp is UNCONDITIONAL. apps/tedi has already resolved
-		// tediConfig.slug from the trusted Host (external requests cannot spoof
-		// X-Tedix-Host — see the resolution guard above), so any client-supplied
-		// `?slug=` on the inbound URL must be overwritten, never honored. Honoring
-		// it would let a client override hostname-based tenant routing and reach
-		// another tenant's isolate (confused-deputy cross-tenant routing).
-		forwardUrl.searchParams.set("slug", tediConfig.slug);
-		const forwardHeaders = new Headers(c.req.raw.headers);
-		// EXTERNAL ingress hygiene: a public request to a tedi subdomain must
-		// not carry any client-supplied internal-trust marker (service-binding
-		// flag, caller identity/authority, tenancy, admin token, routing) into
-		// the trusted apps/tedi-runtime binding, which reads them as authority.
-		// No-op on genuine service-binding hops, where trusted upstreams
-		// legitimately stamp these; those markers survive to the runtime.
-		applyInboundTrustHeaderHygiene(forwardHeaders, isServiceBindingRequest);
-		applyOperatorConsentHeaderHygiene(forwardHeaders, isServiceBindingRequest);
-		attachBodyGenerationHeaders(forwardHeaders, generation);
-		const forwardRequest = new Request(forwardUrl.toString(), {
-			body:
-				c.req.method === "GET" || c.req.method === "HEAD"
-					? undefined
-					: c.req.raw.body,
-			headers: forwardHeaders,
-			method: c.req.method,
-		});
-		return c.env.TEDI_RUNTIME_SERVICE.fetch(forwardRequest);
-	}
-
 	const workstationRuntimeSelection = await explicitWorkstationRuntimeSelection(
 		c,
 		tediConfig,

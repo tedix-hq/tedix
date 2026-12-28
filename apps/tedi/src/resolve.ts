@@ -383,6 +383,32 @@ async function tediToConfig(
 }
 
 /**
+ * The tedi a hostname routes to, or null when it may not be reached. Reads the
+ * tedi row only: enough to forward a request to the runtime Worker, which
+ * loads its own secrets and configuration.
+ */
+export async function lookupRoutableTedi(
+	env: CoreStoreEnv,
+	hostname: string,
+	environment: string,
+	/** An operator's schedule call also reaches a paused tedi; see `index.ts`. */
+	reachPaused = false,
+): Promise<(Tedi & { runtimeProfileId: string }) | null> {
+	const tedi = await lookupTediByHostname(
+		coreDb(env),
+		hostname,
+		getPlatformDomain(environment),
+	);
+	if (!tedi?.runtimeProfileId) return null;
+	if (
+		!isRoutableTediStatus(tedi.status) &&
+		!(reachPaused && tedi.status === "paused")
+	)
+		return null;
+	return { ...tedi, runtimeProfileId: tedi.runtimeProfileId };
+}
+
+/**
  * Resolve a tedi from the incoming request hostname.
  * Supports custom domains and subdomain routing via lookupTediByHostname.
  * Decrypts secrets from tedi_secrets table for runtime materialization.
@@ -417,15 +443,13 @@ export async function resolveTedi(
 	const db = coreDb(env);
 	const platformDomain = getPlatformDomain(environment);
 
-	const tedi = await lookupTediByHostname(db, hostname, platformDomain);
-	if (!tedi) return null;
-	if (
-		!tedi.runtimeProfileId ||
-		!(
-			isRoutableTediStatus(tedi.status) ||
-			(reachPaused && tedi.status === "paused")
-		)
-	) {
+	const tedi = await lookupRoutableTedi(
+		env,
+		hostname,
+		environment,
+		reachPaused,
+	);
+	if (!tedi) {
 		resolveCache.delete(hostname);
 		return null;
 	}
