@@ -15,6 +15,7 @@ import {
 	getProjectionSkill,
 } from "@tedix/db/queries/graph-projection-read-model/skills";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
+import { stampSyncEvent } from "../integrations/graph-db/sync-event-payload";
 import type { SyncEvent } from "../integrations/graph-db/types";
 import {
 	deleteEventFor,
@@ -239,13 +240,7 @@ function stampDirectDrainUpsert(
 	if (!event.payload) {
 		throw new Error(`${event.op} requires a canonical projection payload`);
 	}
-	return {
-		...event,
-		payload: {
-			...event.payload,
-			projectionEpoch,
-		} as SyncEvent["payload"],
-	};
+	return stampSyncEvent(event, { projectionEpoch });
 }
 
 export async function hydrateGraphProjectionEvent(

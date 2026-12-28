@@ -1,6 +1,7 @@
 import type { DbClient } from "@tedix/db/client";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import { describe, expect, it } from "vite-plus/test";
+import { upsertEvent } from "../workflows/graph-projection-drain-operations";
 import { graphFactFromCanonical } from "./graph-canonical-mapping";
 import { hydrateMemoryEntityProjectionEvent } from "./graph-projection-entities";
 
@@ -102,6 +103,27 @@ it("sends a rule no one approved to the graph as not in use until it is approved
 	expect(
 		graphFactFromCanonical({ ...rule, reviewStatus: "confirmed" }).archivedAt,
 	).toBeNull();
+	// The scheduled drain reads the same rule as a raw row.
+	expect(
+		upsertEvent(
+			{ ...outbox("entity", "rule"), entityKind: "fact" },
+			{
+				id: "rule",
+				organization_id: "org-1",
+				content: "Send reports on Monday",
+				fact_type: "lesson",
+				topic_key: rule.topicKey,
+				review_status: "pending",
+				valid_to: null,
+				archived_at: null,
+				updated_at: rule.updatedAt,
+			},
+			"epoch",
+		),
+	).toMatchObject({
+		op: "upsert_fact",
+		payload: { archivedAt: rule.updatedAt },
+	});
 	// A closed rule keeps its stored dates, which the health check compares.
 	expect(
 		graphFactFromCanonical({ ...rule, validTo: "2026-12-02T00:00:00.000Z" })

@@ -35,6 +35,7 @@ import {
 	callerHomeTurn,
 } from "./workspace-request-context";
 import { author, load } from "./os-app-runtime-shared";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 export { requireBuilder } from "./os-app-draft-access";
 
@@ -202,21 +203,7 @@ export const proposeEdit = author.proposeEdit.handler(
 			!context.ownerHostSessionId
 		) {
 			// Workspace chats live in the workspace's own store.
-			const runtime = (
-				env as unknown as {
-					WORKSPACE_RUNTIME?: {
-						hasConversation(
-							scope: { organizationId: string; workspaceId: string },
-							conversationId: string,
-						): Promise<boolean>;
-					};
-				}
-			).WORKSPACE_RUNTIME;
-			if (!runtime)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Workspace runtime unavailable",
-				);
+			const runtime = requireWorkspaceRuntime(env);
 			if (
 				!input.conversationId ||
 				!(await runtime.hasConversation(

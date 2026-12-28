@@ -5,13 +5,12 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { TenantScope } from "@tedix/db/tenant-scope";
 import { env } from "cloudflare:workers";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { workspaceRuntime } from "./workspace-runtime";
 
 export type OutputScope = TenantScope & { outputId: string };
 
 export function getWorkspaceOutputRuntime(): WorkspaceOutputRuntime {
-	const store = (
-		env as unknown as { WORKSPACE_RUNTIME?: WorkspaceOutputRuntime }
-	).WORKSPACE_RUNTIME;
+	const store = workspaceRuntime(env);
 	if (!store) throw new Error("Workspace output runtime is unavailable");
 	return store;
 }

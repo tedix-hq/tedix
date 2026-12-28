@@ -13,17 +13,16 @@ import {
 } from "@tedix/db/queries/machines/tool-calls";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import { createError, ErrorCodes } from "../rpc/orpc";
+import { workspaceRuntime } from "./workspace-runtime";
 
 export function organizationMachineRuntime(bindings: object) {
-	const { WORKSPACE_RUNTIME } = bindings as {
-		WORKSPACE_RUNTIME?: OrganizationMachineRuntime;
-	};
-	if (!WORKSPACE_RUNTIME)
+	const runtime = workspaceRuntime(bindings);
+	if (!runtime)
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Organization machine runtime is unavailable",
 		);
-	return WORKSPACE_RUNTIME;
+	return runtime;
 }
 
 export function storeCallToRow(

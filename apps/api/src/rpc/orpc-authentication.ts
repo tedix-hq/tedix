@@ -556,29 +556,13 @@ export async function authenticateApiKey(context: BaseContext): Promise<void> {
 	}
 
 	// Check IP allowlist
-	if (apiKey.ipAllowlist) {
-		const allowedIps = Array.isArray(apiKey.ipAllowlist)
-			? apiKey.ipAllowlist
-			: (() => {
-					try {
-						return JSON.parse(
-							apiKey.ipAllowlist as unknown as string,
-						) as string[];
-					} catch {
-						return [];
-					}
-				})();
-
-		if (allowedIps.length > 0) {
-			// Only Cloudflare sets CF-Connecting-IP; X-Forwarded-For is
-			// caller-controlled, so a request without the former is refused.
-			const clientIp = context.headers.get("CF-Connecting-IP");
-			if (
-				!clientIp ||
-				!allowedIps.some((ip) => matchesIpOrCidr(clientIp, ip))
-			) {
-				throw createError(ErrorCodes.FORBIDDEN, "IP address not in allowlist");
-			}
+	const allowedIps = apiKey.ipAllowlist;
+	if (allowedIps && allowedIps.length > 0) {
+		// Only Cloudflare sets CF-Connecting-IP; X-Forwarded-For is
+		// caller-controlled, so a request without the former is refused.
+		const clientIp = context.headers.get("CF-Connecting-IP");
+		if (!clientIp || !allowedIps.some((ip) => matchesIpOrCidr(clientIp, ip))) {
+			throw createError(ErrorCodes.FORBIDDEN, "IP address not in allowlist");
 		}
 	}
 

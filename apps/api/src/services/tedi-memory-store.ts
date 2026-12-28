@@ -4,7 +4,6 @@
  * the request, decides. While a move is in progress writes are refused.
  */
 
-import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
 import {
 	getTediMemoryStoreRoute,
 	TEDI_MEMORY_MOVING_MESSAGE,
@@ -12,23 +11,13 @@ import {
 import {
 	isTediMemoryWrite,
 	sharedTediMemoryStore,
-	type OrganizationMemoryOwner,
 	type TediMemoryQuery,
 	type TediMemoryStore,
 	type TediMemoryStoreScope,
 } from "@tedix/db/queries/tedi-memory-store";
 import { auditActor } from "../rpc/audit-helpers";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
-
-/** The workspace runtime's tedi memory port (`InternalEntrypoint.ownedTediMemory`). */
-export interface TediMemoryRuntime {
-	ownedTediMemory(
-		owner: OrganizationMemoryOwner,
-		access: MemoryOwnerAccess,
-		tediId: string,
-		query: TediMemoryQuery,
-	): Promise<unknown>;
-}
+import { workspaceRuntime } from "./workspace-runtime";
 
 const moving = () =>
 	createError(ErrorCodes.CONFLICT, TEDI_MEMORY_MOVING_MESSAGE);
@@ -64,9 +53,7 @@ export async function tediMemoryStore(
 			sharedTediMemoryStore(context.db, scope),
 			plane === "importing",
 		);
-	const runtime = context.env.WORKSPACE_RUNTIME as unknown as
-		| TediMemoryRuntime
-		| undefined;
+	const runtime = workspaceRuntime(context.env);
 	// The organization's memory lives only in its owner store now; never fall back.
 	if (!runtime)
 		throw createError(

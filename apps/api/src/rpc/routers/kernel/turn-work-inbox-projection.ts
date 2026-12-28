@@ -124,10 +124,7 @@ export async function projectInboxWakeContent(
 			sessionKey: conversationId,
 			source: "delegation_synthesis",
 		};
-		const model = await configuredKernelRouteModel(
-			deps.env as unknown as KernelEnv,
-			gatewayContext,
-		);
+		const model = await configuredKernelRouteModel(deps.env, gatewayContext);
 		if (!model) return assistantContent;
 
 		const { tracedAi } = await import("../../../lib/traced-ai");

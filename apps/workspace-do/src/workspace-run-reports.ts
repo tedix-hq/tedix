@@ -1,3 +1,4 @@
+import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
 import { visibleTurnReply } from "./workspace-turn-history";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
@@ -12,7 +13,6 @@ import {
 	type WorkspaceModelChoice,
 } from "./model-catalog";
 import {
-	type AgentRunReport,
 	isRunReportOverload,
 	RUN_OUTCOME_LINE,
 	runEndedNotice,

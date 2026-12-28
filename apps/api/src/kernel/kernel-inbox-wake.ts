@@ -52,10 +52,7 @@ const INBOX_WAKE_STRANDED_KEY = "inboxWakeStranded";
 const INBOX_WAKE_STRANDED_CONV_KEY = "inboxWakeStrandedConv";
 export const kernelInboxWake = {
 	inboxWakeDelayMs(this: KernelDO): number {
-		return resolveInboxWakeDelayMs(
-			(this["env"] as unknown as Record<string, string>)
-				.KERNEL_INBOX_WAKE_DELAY_MS,
-		);
+		return resolveInboxWakeDelayMs(this["env"].KERNEL_INBOX_WAKE_DELAY_MS);
 	},
 
 	/**

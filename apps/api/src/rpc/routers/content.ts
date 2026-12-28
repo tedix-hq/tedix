@@ -204,7 +204,7 @@ export const ingestContentProcedure = authedContentOs.ingest
 			const cat = category || "docs";
 			const indexed = await indexScrapedPage(
 				db,
-				env as unknown as ContentIndexEnv,
+				env,
 				appId,
 				app.slug,
 				app.visibility ?? "private",
@@ -453,7 +453,7 @@ export const syncContentProcedure = authedTableOs.sync
 					const syncResult = await syncContentSource(
 						env.BROWSER,
 						db,
-						env as unknown as ContentIndexEnv,
+						env,
 						appId,
 						app.slug,
 						app.visibility ?? "private",

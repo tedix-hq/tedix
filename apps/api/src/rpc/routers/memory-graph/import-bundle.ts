@@ -22,6 +22,7 @@ import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { authed } from "./policy-operations";
+import { workspaceRuntime } from "../../../services/workspace-runtime";
 
 function tediDocument(revision: MemoryRevision): TediMemoryBundleRow {
 	const core = revision.key === "core/";
@@ -156,14 +157,7 @@ export const importBundle = authed.importBundle
 			);
 		}
 		if (scope) {
-			const { WORKSPACE_RUNTIME: runtime } = context.env as unknown as {
-				WORKSPACE_RUNTIME?: {
-					importMemoryRevisions(
-						scope: { organizationId: string; workspaceId: string },
-						revisions: MemoryRevision[],
-					): Promise<{ conflict: string | null }>;
-				};
-			};
+			const runtime = workspaceRuntime(context.env);
 			if (!runtime)
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,

@@ -176,7 +176,7 @@ export class CmsDeprovisionWorkflow extends WorkflowEntrypoint<
 						organizationId,
 						siteId,
 					});
-					const hostnameEnv = this.env as unknown as CmsCustomHostnameEnv;
+					const hostnameEnv = this.env;
 					if (
 						site.customDomain &&
 						!isPlatformHostname(site.customDomain) &&

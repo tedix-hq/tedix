@@ -162,7 +162,7 @@ async function deriveConversationTitle(
 				source: "kernel:conversation_title",
 			}
 		: null;
-	const env = context.env as unknown as KernelEnv;
+	const env = context.env;
 	const model = gatewayContext
 		? await configuredKernelRouteModel(env, gatewayContext)
 		: null;

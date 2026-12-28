@@ -348,7 +348,7 @@ export async function startAcceptedProposal(
 		body: `${receipt.summary} ${receipt.link}`,
 		metadata: {
 			source: "workProposal.accepted",
-			receipt: receipt as unknown as JsonValue,
+			receipt: receipt,
 		},
 		createdAt: now(),
 	}).catch((error: unknown) =>

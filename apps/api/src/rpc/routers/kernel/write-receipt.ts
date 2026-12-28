@@ -1,8 +1,5 @@
 import { canonicalPlatformCallable } from "@tedix/api-contract/utils/platform-namespaces";
-import {
-	renderActionReceipt,
-	type ActionReceipt,
-} from "@tedix/api-contract/utils/action-receipt";
+import { renderActionReceipt } from "@tedix/api-contract/utils/action-receipt";
 import {
 	OsOutputSchema,
 	OsOutputRevisionSchema,
@@ -72,17 +69,39 @@ function plainCatalogReceiptText(text: string, limit?: number): string {
 	);
 }
 
+/** The receipt a tool returned, or null when a part the sentence needs is missing. */
+function readActionReceipt(
+	value: unknown,
+): Parameters<typeof renderActionReceipt>[0] | null {
+	const receipt = nonNullRecord(value);
+	if (
+		typeof receipt?.operation !== "string" ||
+		typeof receipt.actor !== "string" ||
+		typeof receipt.verified !== "boolean" ||
+		typeof receipt.state !== "string"
+	)
+		return null;
+	return {
+		operation: receipt.operation,
+		actor: receipt.actor,
+		verified: receipt.verified,
+		state: receipt.state,
+		url: typeof receipt.url === "string" ? receipt.url : null,
+	};
+}
+
 export function renderKernelWriteReceipt(input: {
 	toolName: string;
 	appSlug: string;
 	data: unknown;
 	connected?: boolean;
 }): string {
-	const actionReceipt = nonNullRecord(nonNullRecord(input.data)?.actionReceipt);
+	const actionReceipt = readActionReceipt(
+		nonNullRecord(input.data)?.actionReceipt,
+	);
 	if (input.connected && actionReceipt?.verified !== true)
 		return `The app “${plainReceiptTitle(input.appSlug)}” reported that the approved change went through.`;
-	if (actionReceipt && typeof actionReceipt.verified === "boolean")
-		return renderActionReceipt(actionReceipt as unknown as ActionReceipt);
+	if (actionReceipt) return renderActionReceipt(actionReceipt);
 	if (/^kernel(?:\.|__)rename_conversation$/.test(input.toolName)) {
 		const conversation = nonNullRecord(nonNullRecord(input.data)?.conversation);
 		if (typeof conversation?.title === "string" && conversation.title.trim()) {

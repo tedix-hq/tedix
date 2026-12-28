@@ -9,23 +9,12 @@ import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedExternalAgent } from "./work-items-external-agent-session";
+import { workspaceRuntime } from "../../services/workspace-runtime";
 
 const authed = implement(osWorkspacesContract)
 	.$context<BaseContext>()
 	.use(withAuth)
 	.use(osAudit(OS_WORKSPACES_AUDIT));
-
-type TurnRead = {
-	turnId: string;
-	conversationId: string;
-	status: "running" | "finished" | "failed" | "cancelled" | "waiting";
-	text: string | null;
-	error: string | null;
-	startedAt: string;
-	finishedAt: string | null;
-	actorKind: string;
-	model: string | null;
-} | null;
 
 /**
  * A verified agent session (a check confirming what an owner reported) reads
@@ -62,20 +51,13 @@ export const osWorkspaceChatTurnProcedures = {
 		.use(AUTHZ.osRead)
 		.handler(async ({ context, input }) => {
 			const scope = await readableWorkspace(context, input.workspaceId);
-			const { WORKSPACE_RUNTIME } = context.env as unknown as {
-				WORKSPACE_RUNTIME?: {
-					readTurn(
-						scope: { organizationId: string; workspaceId: string },
-						turnId: string,
-					): Promise<TurnRead>;
-				};
-			};
-			if (!WORKSPACE_RUNTIME)
+			const runtime = workspaceRuntime(context.env);
+			if (!runtime)
 				throw createError(
 					ErrorCodes.SERVICE_UNAVAILABLE,
 					"Workspace runtime unavailable.",
 				);
-			const turn = await WORKSPACE_RUNTIME.readTurn(scope, input.turnId);
+			const turn = await runtime.readTurn(scope, input.turnId);
 			if (!turn)
 				throw createError(ErrorCodes.NOT_FOUND, "Chat turn not found.");
 			return {

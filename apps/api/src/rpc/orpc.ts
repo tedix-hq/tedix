@@ -434,7 +434,7 @@ export function skipOutputValidation<T>(procedure: T): T {
 	const proto = Object.getPrototypeOf(procedure);
 	const patched = Object.create(proto);
 	Object.assign(patched, procedure);
-	const internal = (procedure as any)["~orpc"];
+	const internal = (procedure as T & { "~orpc"?: object })["~orpc"];
 	if (internal) {
 		patched["~orpc"] = { ...internal, disableOutputValidation: true };
 	}

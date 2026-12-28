@@ -14,13 +14,13 @@ import {
 	saveWorkspaceReadMarkers,
 	type WorkspaceReadMarker,
 } from "@tedix/db/queries/workspace-unread";
+import type { PersonChatsRuntime } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 import { recordChatsTakenPartIn } from "../../services/workspace-chat-follow";
 import { notifyWorkspaceChat } from "../../services/workspace-chat-push";
 import {
 	listOlderWorkspaceChats,
 	listRecentWorkspaceChats,
 	listWorkspaceChatApprovals,
-	type PersonChatsRuntime,
 } from "../../services/workspace-recent-chats";
 import { advanceReadMarker } from "../../services/workspace-unread";
 import { AUTHZ } from "../orpc-authorization";
@@ -35,6 +35,7 @@ import {
 	workspaceState,
 } from "./workspace-unread-aggregation";
 import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
+import { workspaceRuntime } from "../../services/workspace-runtime";
 
 const os = implement(workspaceUnreadContract)
 	.$context<BaseContext>()
@@ -158,9 +159,7 @@ export const workspaceUnreadRouter = os.router({
 		const { scope } = reader(context);
 		// Workspaces record a person's turns under their sign-in id.
 		const userId = context.user?.sub;
-		const runtime = (
-			env as unknown as { WORKSPACE_RUNTIME?: PersonChatsRuntime }
-		).WORKSPACE_RUNTIME;
+		const runtime = workspaceRuntime(env);
 		if (!userId || !runtime) return { chats: [] };
 		if (input.before)
 			return listOlderWorkspaceChats(
@@ -186,11 +185,7 @@ export const workspaceUnreadRouter = os.router({
 	chatApprovals: os.chatApprovals.handler(async ({ context }) => {
 		const { scope } = reader(context);
 		const userId = context.user?.sub;
-		const runtime = (
-			env as unknown as {
-				WORKSPACE_RUNTIME?: Parameters<typeof listWorkspaceChatApprovals>[1];
-			}
-		).WORKSPACE_RUNTIME;
+		const runtime = workspaceRuntime(env);
 		if (!userId || !runtime) return { chats: [], partial: false };
 		return listWorkspaceChatApprovals(queryDb(context), runtime, {
 			organizationId: scope.organizationId,

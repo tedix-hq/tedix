@@ -1,6 +1,7 @@
 import {
 	abortIfStaleCode,
 	KERNEL_ASYNC_DISPATCH_MARKER,
+	type KernelAsyncDispatch,
 	KERNEL_TURN_WATCHDOG_SECONDS,
 	kernelErrorMessage,
 	withStore,
@@ -47,9 +48,7 @@ export type KernelPlannerStepInput = KernelTurnWorkInput & {
  * because of it.
  */
 function kernelAsyncPlannerEnabled(env: CloudflareEnv): boolean {
-	return (
-		(env as unknown as Record<string, string>).KERNEL_ASYNC_PLANNER === "true"
-	);
+	return env.KERNEL_ASYNC_PLANNER === "true";
 }
 
 /**
@@ -210,7 +209,7 @@ export const kernelTurn = {
 	async processTurn(
 		this: KernelDO,
 		input: KernelTurnWorkInput,
-	): Promise<KernelTurnWorkResult> {
+	): Promise<KernelTurnWorkResult | KernelAsyncDispatch> {
 		return withStore(this["env"], this["ctx"], async () => {
 			const enteredAtMs = Date.now();
 			abortIfStaleCode(this["env"], this["ctx"], input.callerVersionId);
@@ -234,9 +233,7 @@ export const kernelTurn = {
 			// flag is on.
 			if (kernelAsyncPlannerEnabled(this["env"])) {
 				await this.schedule(0, "runPlannerStep", plannerInput);
-				return {
-					[KERNEL_ASYNC_DISPATCH_MARKER]: true,
-				} as unknown as KernelTurnWorkResult;
+				return { [KERNEL_ASYNC_DISPATCH_MARKER]: true };
 			}
 			return this.runPlannerStep(plannerInput, enteredAtMs);
 		});

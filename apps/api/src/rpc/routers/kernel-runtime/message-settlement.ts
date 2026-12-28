@@ -109,9 +109,7 @@ export async function settleMessageRun(
 			completedAt,
 			conversationId,
 			delegatedTediId: input.delegateToTediId,
-			dispatchPolicy: dispatchPolicy
-				? (dispatchPolicy as unknown as Record<string, unknown>)
-				: null,
+			dispatchPolicy,
 			organizationId,
 			runId,
 			startedAt: createdAt,

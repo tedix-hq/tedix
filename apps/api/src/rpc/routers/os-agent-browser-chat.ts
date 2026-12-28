@@ -15,6 +15,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedExternalAgent } from "./work-items-external-agent-session";
+import { workspaceRuntime } from "../../services/workspace-runtime";
 
 const authed = implement(osWorkspacesContract)
 	.$context<BaseContext>()
@@ -72,19 +73,13 @@ async function runChatOperation(
 	grant: Awaited<ReturnType<typeof requireChatGrant>>,
 	operation: AgentBrowserChatOperation,
 ) {
-	const { WORKSPACE_RUNTIME } = context.env as unknown as {
-		WORKSPACE_RUNTIME?: AgentBrowserChatRuntime;
-	};
-	if (!WORKSPACE_RUNTIME)
+	const runtime = workspaceRuntime(context.env);
+	if (!runtime)
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Workspace runtime unavailable.",
 		);
-	return WORKSPACE_RUNTIME.agentBrowserChat(
-		grant.scope,
-		grant.sessionId,
-		operation,
-	);
+	return runtime.agentBrowserChat(grant.scope, grant.sessionId, operation);
 }
 
 export const osAgentBrowserChatProcedures = {

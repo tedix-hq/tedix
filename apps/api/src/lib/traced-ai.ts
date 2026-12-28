@@ -40,14 +40,15 @@ export const tracedAi = wrapAISDK(aiSdk, {
  * the text calls take the generic. v7 also dropped `metadata` from the
  * TelemetryOptions TYPE while the value is still read at runtime, and
  * `wrapAISDK` looks there FIRST for agent identity, so identity travels as
- * telemetry metadata. The cast preserves runtime metadata while satisfying the
- * narrower v7 public type. Text calls pass `runtimeContext` instead.
+ * telemetry metadata. The return type is the narrower
+ * v7 public one. Text calls pass `runtimeContext` instead.
  */
 export function objectSpanTelemetry(
 	functionId: string,
 	span: Record<string, string>,
 ): { functionId: string } {
-	return { functionId, metadata: span } as unknown as { functionId: string };
+	const telemetry = { functionId, metadata: span };
+	return telemetry;
 }
 
 /**

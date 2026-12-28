@@ -117,7 +117,7 @@ export async function mintKernelWsToken(input: {
 		exp,
 	};
 	const token = await signKernelWsTokenPayload(
-		payload as unknown as Record<string, unknown>,
+		{ ...payload },
 		input.platformServiceToken,
 	);
 	return { token, expiresAt: exp * 1000, payload };
@@ -146,7 +146,7 @@ export async function verifySignedTokenPayload(
 		verified = await crypto.subtle.verify(
 			"HMAC",
 			key,
-			signature as unknown as BufferSource,
+			signature,
 			encoder.encode(payloadSegment),
 		);
 	} catch {

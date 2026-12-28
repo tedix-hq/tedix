@@ -42,102 +42,102 @@ abstract class LazyWorkflow extends WorkflowEntrypoint<CloudflareEnv> {
 export class ApprovalWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/approval-workflow");
-		return m.ApprovalWorkflow as unknown as WorkflowImplClass;
+		return m.ApprovalWorkflow;
 	}
 }
 export class CatalogDriftWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/catalog-drift-workflow");
-		return m.CatalogDriftWorkflow as unknown as WorkflowImplClass;
+		return m.CatalogDriftWorkflow;
 	}
 }
 export class CatalogIntegrityWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/catalog-integrity-workflow");
-		return m.CatalogIntegrityWorkflow as unknown as WorkflowImplClass;
+		return m.CatalogIntegrityWorkflow;
 	}
 }
 export class CatalogSyncWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/catalog-sync-workflow");
-		return m.CatalogSyncWorkflow as unknown as WorkflowImplClass;
+		return m.CatalogSyncWorkflow;
 	}
 }
 export class ContentIngestionWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/content-ingestion");
-		return m.ContentIngestionWorkflow as unknown as WorkflowImplClass;
+		return m.ContentIngestionWorkflow;
 	}
 }
 export class ContentSyncWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/content-sync");
-		return m.ContentSyncWorkflow as unknown as WorkflowImplClass;
+		return m.ContentSyncWorkflow;
 	}
 }
 export class CmsDeprovisionWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/cms-deprovision-workflow");
-		return m.CmsDeprovisionWorkflow as unknown as WorkflowImplClass;
+		return m.CmsDeprovisionWorkflow;
 	}
 }
 export class GraphProjectionDrainWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/graph-projection-drain-workflow");
-		return m.GraphProjectionDrainWorkflow as unknown as WorkflowImplClass;
+		return m.GraphProjectionDrainWorkflow;
 	}
 }
 export class GraphGdsRefreshWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/graph-gds-refresh-workflow");
-		return m.GraphGdsRefreshWorkflow as unknown as WorkflowImplClass;
+		return m.GraphGdsRefreshWorkflow;
 	}
 }
 export class KernelGoalLoopWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/kernel-goal-loop-workflow");
-		return m.KernelGoalLoopWorkflow as unknown as WorkflowImplClass;
+		return m.KernelGoalLoopWorkflow;
 	}
 }
 export class McpEvalWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/mcp-eval-workflow");
-		return m.McpEvalWorkflow as unknown as WorkflowImplClass;
+		return m.McpEvalWorkflow;
 	}
 }
 export class McpScanWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/mcp-scan-workflow");
-		return m.McpScanWorkflow as unknown as WorkflowImplClass;
+		return m.McpScanWorkflow;
 	}
 }
 export class MemoryReflectionWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/memory-reflection-workflow");
-		return m.MemoryReflectionWorkflow as unknown as WorkflowImplClass;
+		return m.MemoryReflectionWorkflow;
 	}
 }
 export class OpenApiSyncWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/openapi-sync-workflow");
-		return m.OpenApiSyncWorkflow as unknown as WorkflowImplClass;
+		return m.OpenApiSyncWorkflow;
 	}
 }
 export class TediMcpAccessHealthWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/tedi-mcp-access-health-workflow");
-		return m.TediMcpAccessHealthWorkflow as unknown as WorkflowImplClass;
+		return m.TediMcpAccessHealthWorkflow;
 	}
 }
 export class ToolSchemaSyncWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/tool-schema-sync-workflow");
-		return m.ToolSchemaSyncWorkflow as unknown as WorkflowImplClass;
+		return m.ToolSchemaSyncWorkflow;
 	}
 }
 export class McpToolTestWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/tool-test-workflow");
-		return m.McpToolTestWorkflow as unknown as WorkflowImplClass;
+		return m.McpToolTestWorkflow;
 	}
 }

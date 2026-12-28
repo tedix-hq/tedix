@@ -46,6 +46,7 @@ import {
 	storeOutputRevisionBody,
 } from "./os-output-revision-body-store";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
+import { requireWorkspaceRuntime } from "./workspace-runtime";
 
 const RUNTIME_TIMEOUT_MS = 25_000;
 const UnfinishedSchema = z.object({ unfinished: z.literal(true) });
@@ -625,10 +626,7 @@ async function withholdFile(
 ): Promise<FileResult> {
 	const { R2_BUCKET: bucket } = context.env;
 	const { revisionId } = file;
-	const runtime = context.env.WORKSPACE_RUNTIME as unknown as Pick<
-		WorkspaceOutputRuntime,
-		"outputQuery"
-	>;
+	const runtime = requireWorkspaceRuntime(context.env);
 	const scope = {
 		organizationId: file.organizationId,
 		workspaceId: file.workspaceId,

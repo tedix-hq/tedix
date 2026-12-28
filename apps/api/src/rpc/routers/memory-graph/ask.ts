@@ -55,7 +55,7 @@ export const ask = authed.ask
 		try {
 			// Providers admits the model and payer; a denial sends no excerpts.
 			const result = await generateAdmittedObject(
-				context.env as unknown as KernelEnv,
+				context.env,
 				{
 					organizationId,
 					userId: context.userId ?? context.user?.sub,

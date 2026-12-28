@@ -108,12 +108,12 @@ export interface AdapterResult {
  */
 export interface AdapterContext {
 	/** Environment bindings (URLs, tokens, etc.) */
-	env: {
-		/** OpenAI API key (for embeddings) */
-		OPENAI_API_KEY?: string;
-		/** Additional environment variables */
-		[key: string]: string | undefined;
-	};
+	env: Partial<
+		Pick<
+			CloudflareEnv,
+			"API_URL" | "MCP_SERVICE" | "MCP_URL" | "PLATFORM_SERVICE_TOKEN"
+		>
+	>;
 	/** Optional request ID for tracing */
 	requestId?: string;
 	/** Optional abort signal for cancellation */

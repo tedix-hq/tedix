@@ -57,9 +57,7 @@ export function agentSessionEventBodies(
 			)
 				throw new Error("Invalid session event body");
 			// The file stays as saved; its name is the checksum of its text.
-			return withoutQuotedAnswers(
-				body as unknown as JsonValue,
-			) as unknown as AgentSessionEventBody;
+			return withoutQuotedAnswers(body);
 		},
 	};
 }

@@ -63,6 +63,7 @@ import {
 	executionsExport,
 } from "./os-workspace-executions";
 import { deferred } from "../deferred";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -74,21 +75,7 @@ const authorOs = authed.use(AUTHZ.osAuthor);
 const workspacesChangeRecords = readOs.workspaces.changeRecords.handler(
 	async ({ input, context }) => {
 		const scope = await requireChangeRecordsAccess(context, input.workspaceId);
-		const runtime = (
-			env as unknown as {
-				WORKSPACE_RUNTIME?: {
-					exportChangeRecords(
-						scope: { organizationId: string; workspaceId: string },
-						query: OsWorkspaceChangeRecordsQuery,
-					): Promise<OsWorkspaceChangeRecordsExport>;
-				};
-			}
-		).WORKSPACE_RUNTIME;
-		if (!runtime)
-			throw createError(
-				ErrorCodes.SERVICE_UNAVAILABLE,
-				"Workspace runtime unavailable",
-			);
+		const runtime = requireWorkspaceRuntime(env);
 		return runtime.exportChangeRecords(scope, input);
 	},
 );
@@ -97,21 +84,7 @@ const workspacesExportMemory = authed
 	.use(AUTHZ.osAdmin)
 	.workspaces.exportMemory.handler(async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId);
-		const runtime = (
-			env as unknown as {
-				WORKSPACE_RUNTIME?: {
-					exportMemory(scope: {
-						organizationId: string;
-						workspaceId: string;
-					}): Promise<{ bundle: string; keys: number; revisions: number }>;
-				};
-			}
-		).WORKSPACE_RUNTIME;
-		if (!runtime)
-			throw createError(
-				ErrorCodes.SERVICE_UNAVAILABLE,
-				"Workspace runtime unavailable",
-			);
+		const runtime = requireWorkspaceRuntime(env);
 		return runtime.exportMemory({
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,
@@ -171,21 +144,7 @@ const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 			context,
 			input.workspaceId,
 		);
-		const runtime = (
-			env as unknown as {
-				WORKSPACE_RUNTIME?: {
-					readFileActionUndo(
-						scope: { organizationId: string; workspaceId: string },
-						approvalId: string,
-					): Promise<WorkspaceFileUndo | undefined>;
-				};
-			}
-		).WORKSPACE_RUNTIME;
-		if (!runtime)
-			throw createError(
-				ErrorCodes.SERVICE_UNAVAILABLE,
-				"Workspace runtime unavailable",
-			);
+		const runtime = requireWorkspaceRuntime(env);
 		const undo = await runtime.readFileActionUndo(scope, input.approvalId);
 		if (!undo)
 			throw createError(

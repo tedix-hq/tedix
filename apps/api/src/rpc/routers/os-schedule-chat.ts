@@ -5,30 +5,7 @@ import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { signedInActor } from "./os-schedule-actor";
 import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-name";
-
-type WorkspaceScope = { organizationId: string; workspaceId: string };
-type ChatRuntime = {
-	listPersonSchedules(
-		scope: WorkspaceScope,
-		userId: string,
-	): Promise<
-		Array<{
-			id: string;
-			text: string;
-			nextRunAt: string;
-			lastResult?: OsScheduleRow["lastResult"];
-		}>
-	>;
-	cancelPersonSchedule(
-		scope: WorkspaceScope,
-		userId: string,
-		id: string,
-	): Promise<{ removed: boolean }>;
-};
-
-function chatRuntime(context: BaseContext) {
-	return context.env.WORKSPACE_RUNTIME as unknown as ChatRuntime;
-}
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 async function canOpenChat(
 	context: BaseContext,
@@ -62,7 +39,7 @@ export async function readChatSchedules(
 	userId: string,
 ): Promise<OsScheduleRow[]> {
 	if (!(await canOpenChat(context, organizationId, workspace.id))) return [];
-	const rows = await chatRuntime(context).listPersonSchedules(
+	const rows = await requireWorkspaceRuntime(context.env).listPersonSchedules(
 		{ organizationId, workspaceId: workspace.id },
 		userId,
 	);
@@ -91,7 +68,7 @@ export async function cancelChatSchedule(
 		!(await canOpenChat(context, organizationId, input.workspaceId))
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
-	return chatRuntime(context).cancelPersonSchedule(
+	return requireWorkspaceRuntime(context.env).cancelPersonSchedule(
 		{ organizationId, workspaceId: input.workspaceId },
 		actor.userId,
 		input.id,

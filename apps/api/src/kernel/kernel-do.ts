@@ -5,7 +5,7 @@ import {
 	type BillingReadPosition,
 	countBillingReads,
 } from "@tedix/api-contract/utils/billing-read-counts";
-import { withStore } from "./kernel-execution";
+import { type KernelAsyncDispatch, withStore } from "./kernel-execution";
 import { kernelInboxWake } from "./kernel-inbox-wake";
 import { kernelRecovery } from "./kernel-recovery";
 import { kernelTurn, type KernelPlannerStepInput } from "./kernel-process-turn";
@@ -153,7 +153,9 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		return kernelTurn.startTurnProgress.call(this, ...args);
 	}
 
-	async processTurn(input: KernelTurnWorkInput): Promise<KernelTurnWorkResult> {
+	async processTurn(
+		input: KernelTurnWorkInput,
+	): Promise<KernelTurnWorkResult | KernelAsyncDispatch> {
 		return kernelTurn.processTurn.call(this, input);
 	}
 

@@ -15,7 +15,7 @@ export function searchIndexedContent(
 		limit?: number;
 	},
 ) {
-	return searchContent(env as unknown as AiSearchEnv, query, {
+	return searchContent(env, query, {
 		...options,
 		resolveDocuments: async (appId, objectKeys) => {
 			const documents = await listContentSourceDocumentsByObjectKeys(

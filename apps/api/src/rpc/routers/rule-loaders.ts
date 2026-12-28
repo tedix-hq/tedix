@@ -1,4 +1,3 @@
-import type { MemoryRevision } from "@tedix/agent-governance/types";
 import {
 	LessonTriggersSchema,
 	type LessonTriggers,
@@ -78,7 +77,7 @@ export function keepReplacedProposal(
 			managedRule: {
 				...managed,
 				replacedProposals: [
-					...replacedProposals(fact),
+					...storedReplacedProposals(fact),
 					{
 						text,
 						triggers,
@@ -96,9 +95,29 @@ function ruleProposalRecord(metadata: MemoryFact["metadata"]) {
 	return ruleMetadataRecord(ruleMetadataRecord(metadata?.managedRule).proposal);
 }
 
+function storedReplacedProposals(fact: MemoryFact): JsonValue[] {
+	const stored = ruleMetadataRecord(
+		fact.metadata?.managedRule,
+	).replacedProposals;
+	return Array.isArray(stored) ? stored : [];
+}
+
 function replacedProposals(fact: MemoryFact): Rule["replacedProposals"] {
-	return (ruleMetadataRecord(fact.metadata?.managedRule).replacedProposals ??
-		[]) as unknown as Rule["replacedProposals"];
+	return storedReplacedProposals(fact).flatMap((stored) => {
+		const { text, triggers, reason, source, replacedAt } =
+			ruleMetadataRecord(stored);
+		return typeof replacedAt === "string"
+			? [
+					{
+						text: typeof text === "string" ? text : null,
+						triggers: ruleTriggers(triggers),
+						reason: typeof reason === "string" ? reason : null,
+						source: typeof source === "string" ? source : null,
+						replacedAt,
+					},
+				]
+			: [];
+	});
 }
 
 export async function resolveRuleCaller(context: BaseContext) {
@@ -176,9 +195,22 @@ export function ruleApproval(fact: MemoryFact): Rule["approval"] {
 		: null;
 }
 
-function revisionsOf(fact: MemoryFact) {
-	return (fact.metadata?.memoryAdapterRevisions ??
-		[]) as unknown as MemoryRevision[];
+function revisionsOf(
+	fact: MemoryFact,
+): { revision: number; value: unknown; writtenAt: string | null }[] {
+	const stored = fact.metadata?.memoryAdapterRevisions;
+	return (Array.isArray(stored) ? stored : []).flatMap((entry) => {
+		const { revision, value, writtenAt } = ruleMetadataRecord(entry);
+		return typeof revision === "number"
+			? [
+					{
+						revision,
+						value,
+						writtenAt: typeof writtenAt === "string" ? writtenAt : null,
+					},
+				]
+			: [];
+	});
 }
 
 function ruleState(fact: MemoryFact): Rule["state"] {
@@ -202,7 +234,7 @@ export function toRule(fact: MemoryFact): Rule {
 	const history: Rule["history"] = revisionsOf(fact).map((r) => ({
 		revision: r.revision,
 		text: String(r.value),
-		writtenAt: r.writtenAt ?? null,
+		writtenAt: r.writtenAt,
 	}));
 	// Older mined lessons have no adapter revision until their first edit.
 	if (!history.length)

@@ -112,7 +112,11 @@ function wakeFixture(rows = [wake("wake-1")]) {
 			...input,
 			runRowMetadata,
 			runtimeMetadata: input.metadata,
+			userMessageId: `${input.runId}:user`,
 			assistantMessageId: `${input.runId}:assistant`,
+			createdAt: "2026-12-08T00:00:00.000Z",
+			assistantAt: "2026-12-08T00:00:00.001Z",
+			completedAt: "2026-12-08T00:00:00.002Z",
 		};
 	});
 	transitionRun.mockImplementation(async (_db, { id, fromStatus, patch }) => {

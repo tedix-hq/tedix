@@ -213,7 +213,7 @@ export const provisionAppProcedure = authedAppsOs.provision
 			visibility: "private",
 			discoveryStatus: "pending",
 			metadata: {
-				mcpConfig: mergedMcpConfig as unknown as AppMetadata["mcpConfig"],
+				mcpConfig: mergedMcpConfig,
 			},
 		});
 

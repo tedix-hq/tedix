@@ -13,6 +13,8 @@ import type { WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
+import { requireWorkspaceRuntime } from "./workspace-runtime";
+import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
 
 const NOTE_LIMIT = 500;
 
@@ -179,30 +181,6 @@ export function agentRunEndedHomeMessage(
 	};
 }
 
-/** What the workspace store takes; `apps/workspace-do/src/run-report.ts`. */
-export type WorkspaceRunReport =
-	| {
-			kind: "ended";
-			conversationId: string;
-			sourceTurnId: string | null;
-			workItemId: string;
-			attemptId: string;
-			title: string;
-			outcome: "succeeded" | "landed_unverified" | "failed" | "cancelled";
-			result: string;
-			commits: string[];
-			unverified: string | null;
-	  }
-	| {
-			kind: "question";
-			conversationId: string;
-			workItemId: string;
-			attemptId: string;
-			seq: number;
-			title: string;
-			executor: string;
-	  };
-
 /**
  * The workspace conversation a run was started from: `startRun` records it
  * as the source session `workspace:<workspace>:<conversation>`, and the turn
@@ -233,14 +211,9 @@ async function sendWorkspaceReport(
 	context: BaseContext,
 	work: NoticeWork,
 	workspaceId: string,
-	report: WorkspaceRunReport,
+	report: AgentRunReport,
 ): Promise<{ status: string; error?: string }> {
-	const runtime = context.env.WORKSPACE_RUNTIME as unknown as {
-		reportAgentRun(
-			scope: { organizationId: string; workspaceId: string },
-			report: WorkspaceRunReport,
-		): Promise<unknown>;
-	};
+	const runtime = requireWorkspaceRuntime(context.env);
 	await runtime.reportAgentRun(
 		{ organizationId: work.orgId, workspaceId },
 		report,
@@ -252,7 +225,7 @@ async function sendWorkspaceReport(
 export function workspaceRunEndedReport(
 	work: NoticeWork,
 	attempt: NoticeAttempt,
-): { workspaceId: string; report: WorkspaceRunReport } | null {
+): { workspaceId: string; report: AgentRunReport } | null {
 	const origin = workspaceOrigin(work);
 	if (!origin || attempt.executorType !== "external_agent" || !attempt.outcome)
 		return null;

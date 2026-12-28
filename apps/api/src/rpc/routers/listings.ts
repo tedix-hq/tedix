@@ -103,10 +103,7 @@ export const searchListings = listingsOs.search
 		}
 
 		// Initialize AdapterRegistry and load adapters for this app
-		const registry = new AdapterRegistry(
-			db,
-			env as unknown as Record<string, string>,
-		);
+		const registry = new AdapterRegistry(db, env);
 		await registry.loadAdaptersForApp(app.id);
 
 		if (!registry.isLoaded || registry.adapterCount === 0) {
@@ -126,7 +123,7 @@ export const searchListings = listingsOs.search
 
 		// Build adapter context
 		const adapterCtx = {
-			env: env as unknown as Record<string, string>,
+			env,
 			db,
 			signal: undefined,
 		};

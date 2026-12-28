@@ -18,10 +18,21 @@ export type LedgerSessionType =
 	| "kernel"
 	| "unattributed";
 
-export interface NormalizedLedgerRow {
+/** What totals read from a reviewed estimate; a daily rollup keeps only this. */
+export type ReviewedCost = Pick<
+	ProviderCostEvidenceProjection,
+	| "providerEstimatedCostMicros"
+	| "originalDataQuality"
+	| "originalCostBasis"
+	| "originalEstimatedCostUsd"
+>;
+
+export interface NormalizedLedgerRow<
+	Evidence extends ReviewedCost = ProviderCostEvidenceProjection,
+> {
 	/** Calls this row stands for: a daily rollup bucket folds many; raw rows are 1. */
 	calls?: number;
-	providerCostEvidence: LedgerInput["providerCostEvidence"];
+	providerCostEvidence: Evidence | null;
 	sourceRetired: boolean;
 	id: string;
 	tediId: string;
@@ -104,7 +115,7 @@ function qualityFlagsForValues(
 }
 
 export function qualityFlags(
-	row: NormalizedLedgerRow,
+	row: NormalizedLedgerRow<ReviewedCost>,
 ): BillingDataQualityIssue["code"][] {
 	return row.reconciliationReasons.length > 0
 		? row.reconciliationReasons
@@ -148,9 +159,9 @@ export function normalizeEstimatedCost(
 	};
 }
 
-export function withReconciliation(
-	row: NormalizedLedgerRow,
-): NormalizedLedgerRow {
+export function withReconciliation<Evidence extends ReviewedCost>(
+	row: NormalizedLedgerRow<Evidence>,
+): NormalizedLedgerRow<Evidence> {
 	const reconciliationReasons = qualityFlagsForValues(row);
 	const quarantineReasons = reconciliationReasons.filter(isQuarantineReason);
 	const invoiceReady =

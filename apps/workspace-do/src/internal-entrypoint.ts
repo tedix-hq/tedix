@@ -35,7 +35,8 @@ import type {
 } from "@tedix/db/queries/tedi-memory-store";
 import type { WorkspaceRecoveryPhase } from "./workspace-recovery-scope";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import type { AgentRunReport } from "./run-report";
+import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
+import type { WorkspaceRuntimeRpc } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { PersonChatsOwner } from "./person-chats";
 import type { WorkspaceRpc } from "./workspace-rpc";
@@ -49,7 +50,10 @@ import { personChatsStub, workspaceStub } from "./workspace-service-stubs";
 /** Loaded with the first memory call: it brings the whole database schema. */
 const memoryRpc = () => import("./workspace-memory-rpc");
 
-export class InternalEntrypoint extends OrganizationServiceRpc {
+export class InternalEntrypoint
+	extends OrganizationServiceRpc
+	implements WorkspaceRuntimeRpc
+{
 	/** Internal service binding only; the operator supplies every provider inventory page. */
 	async sweepOwnSchemaVersions(objectIds: string[]) {
 		const { sweepWorkspaceSchemaVersions } = await import("./schema-sweep");
@@ -408,7 +412,10 @@ export class InternalEntrypoint extends OrganizationServiceRpc {
 			userId,
 		);
 	}
-	importMemoryRevisions(scope: WorkspaceScope, revisions: MemoryRevision[]) {
+	async importMemoryRevisions(
+		scope: WorkspaceScope,
+		revisions: MemoryRevision[],
+	) {
 		return workspaceStub(this.env, scope).importMemoryRevisions(
 			scope,
 			revisions,

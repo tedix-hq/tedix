@@ -13,6 +13,7 @@
  * approval by a party that is not independent of the work.
  */
 
+import { optionalText } from "../../../lib/optional-text";
 import type { DbClient } from "@tedix/db/client";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { preflightWorkApprovalCapabilities } from "../../../jobs/work-approval-redrive";
@@ -188,5 +189,22 @@ export function readHomeDelegationAgentReview(
 			review.status !== "unavailable")
 	)
 		return null;
-	return review as unknown as HomeDelegationAgentReview;
+	return {
+		status: review.status,
+		approverTediId: review.approverTediId,
+		approverTediLabel:
+			typeof review.approverTediLabel === "string"
+				? review.approverTediLabel
+				: null,
+		...(typeof review.proposalVersion === "number"
+			? { proposalVersion: review.proposalVersion }
+			: {}),
+		proposalId: optionalText(review.proposalId),
+		workItemId: optionalText(review.workItemId),
+		requestedAt: optionalText(review.requestedAt),
+		expiresAt: optionalText(review.expiresAt),
+		decidedAt: optionalText(review.decidedAt),
+		rationale: optionalText(review.rationale),
+		reason: optionalText(review.reason),
+	};
 }

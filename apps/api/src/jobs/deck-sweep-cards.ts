@@ -191,6 +191,7 @@ export async function buildSweepCards(
 /** Open interactions that the default Deck routing would show (Feed-routed ones excluded). */
 export function deckCardCount(
 	rows: readonly CardRow[],
+	recipient: { orgId: string; recipientId: string },
 	now: Date,
 	timeZone: string,
 ) {
@@ -199,8 +200,13 @@ export function deckCardCount(
 			requests: rows.map((row) => ({
 				request: {
 					...row,
+					orgId: recipient.orgId,
+					caseId: null,
+					projectId: null,
 					requestedAt: row.createdAt,
 					requestedFromType: "user",
+					requestedFromId: recipient.recipientId,
+					creatorSessionId: null,
 					state: row.status,
 				},
 				effectiveState: "open",
@@ -208,7 +214,7 @@ export function deckCardCount(
 				canCancel: false,
 				workItem: null,
 				responseCount: 0,
-			})) as unknown as Parameters<typeof projectDeckCards>[0]["requests"],
+			})),
 			work: [],
 			runtime: [],
 			now,

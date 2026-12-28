@@ -1,12 +1,11 @@
 import { type GraphWriter, requireDecisionGraphWriter } from "./graph-writer";
-import type { GraphDecision, GraphFact } from "./projection-records";
 import { processSyncEvent } from "./sync";
 import {
 	assertCanonicalEnvelope,
-	assertCanonicalScope,
+	canonicalPayload,
 	decisionGraphEdgePayload,
+	deletedDecisionGraphEdge,
 	normalizedEdge,
-	payloadRecord,
 } from "./sync-event-payload";
 import type { SyncEvent } from "./types";
 
@@ -17,6 +16,7 @@ type ProjectionBatchPhase =
 	| "node_delete";
 
 function projectionBatchPhase(event: SyncEvent): ProjectionBatchPhase {
+	const { op } = event;
 	switch (event.op) {
 		case "upsert_fact":
 		case "upsert_domain":
@@ -55,7 +55,8 @@ function projectionBatchPhase(event: SyncEvent): ProjectionBatchPhase {
 		case "delete_work_item_source":
 			return "node_delete";
 		default:
-			throw new Error(`Unknown sync operation: ${event.op satisfies never}`);
+			event satisfies never;
+			throw new Error(`Unknown sync operation: ${op}`);
 	}
 }
 
@@ -97,24 +98,18 @@ export async function processProjectionBatch(
 	);
 
 	if (factEvents.length > 0 && writer.upsertFacts) {
-		const facts = factEvents.map((event) => {
-			const payload = payloadRecord(event, "upsert_fact");
-			assertCanonicalScope(event, payload, "upsert_fact", { requireId: true });
-			return payload as unknown as GraphFact;
-		});
+		const facts = factEvents.map((event) =>
+			canonicalPayload(event, { requireId: true }),
+		);
 		await writer.upsertFacts(facts);
 	} else {
 		for (const event of factEvents) await processSyncEvent(event, writer);
 	}
 
 	if (decisionEvents.length > 0) {
-		const decisions = decisionEvents.map((event) => {
-			const payload = payloadRecord(event, "upsert_decision");
-			assertCanonicalScope(event, payload, "upsert_decision", {
-				requireId: true,
-			});
-			return payload as unknown as GraphDecision;
-		});
+		const decisions = decisionEvents.map((event) =>
+			canonicalPayload(event, { requireId: true }),
+		);
 		if (options?.deferDecisionPredecessors && writer.upsertDecisionContexts) {
 			await writer.upsertDecisionContexts(decisions, {
 				requireProjectionEpoch: true,
@@ -138,7 +133,7 @@ export async function processProjectionBatch(
 		await requireDecisionGraphWriter(
 			writer,
 			"deleteDecisionGraphEdges",
-		)(decisionEdgeDeletes.map(decisionGraphEdgePayload));
+		)(decisionEdgeDeletes.map(deletedDecisionGraphEdge));
 	}
 	for (const event of phases.relationship_delete) {
 		if (event.op === "delete_decision_graph_edge") continue;

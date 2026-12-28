@@ -45,7 +45,7 @@ function logSecretHydrationFailure(
  */
 export async function hydrateAdapterSecrets(
 	db: DbClient,
-	env: Record<string, string | undefined>,
+	env: Partial<Pick<CloudflareEnv, "SECRETS_MASTER_KEY" | "ENVIRONMENT">>,
 	adapters: AppAdapter[],
 	appId: string,
 ): Promise<AppAdapter[]> {

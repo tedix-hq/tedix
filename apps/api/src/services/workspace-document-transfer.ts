@@ -1,10 +1,8 @@
 import { env } from "cloudflare:workers";
-import type {
-	DocumentTransfer,
-	DocumentTransferRuntime,
-} from "@tedix/db/queries/durable-sqlite/output-rpc";
+import type { DocumentTransfer } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { repointDocumentTransferIndex } from "@tedix/db/queries/workspace-feed/document-transfer";
+import { workspaceRuntime } from "./workspace-runtime";
 
 /** Preparation primitive; callers authorize both workspaces before invoking it. */
 export async function transferWorkspaceDocument(
@@ -12,9 +10,7 @@ export async function transferWorkspaceDocument(
 	organizationId: string,
 	transfer: DocumentTransfer,
 ) {
-	const runtime = (
-		env as unknown as { WORKSPACE_RUNTIME?: DocumentTransferRuntime }
-	).WORKSPACE_RUNTIME;
+	const runtime = workspaceRuntime(env);
 	if (!runtime) throw new Error("Workspace output runtime is unavailable");
 	const source = { organizationId, workspaceId: transfer.sourceWorkspaceId };
 	const target = { organizationId, workspaceId: transfer.targetWorkspaceId };

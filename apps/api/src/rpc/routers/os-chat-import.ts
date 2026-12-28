@@ -1,9 +1,3 @@
-import type {
-	ChatImportConfirmInput,
-	ChatImportRefreshInput,
-	ChatImportRefreshOutcome,
-	SavedChatImport,
-} from "@tedix/api-contract/schemas/chat-import";
 import { ensureDefaultOsWorkspace } from "../../services/os-default-workspace";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
@@ -14,6 +8,7 @@ import {
 	queryDb,
 	requirePrivateOwner,
 } from "./workspace-library-guards";
+import { workspaceRuntime } from "../../services/workspace-runtime";
 
 async function importOwner(context: BaseContext, organizationId: string) {
 	if (
@@ -39,32 +34,11 @@ async function importOwner(context: BaseContext, organizationId: string) {
 	return requirePrivateOwner(context);
 }
 
-type Scope = { organizationId: string; workspaceId: string };
-interface ChatImportRuntime {
-	importExternalConversation(
-		scope: Scope,
-		userId: string,
-		input: ChatImportConfirmInput,
-	): Promise<boolean | "already_imported" | "file_unavailable">;
-	findChatImports(
-		scope: Scope,
-		userId: string,
-		threadId: string,
-	): Promise<SavedChatImport[] | null>;
-	refreshChatImport(
-		scope: Scope,
-		userId: string,
-		input: ChatImportRefreshInput,
-	): Promise<ChatImportRefreshOutcome>;
-}
-
 /** The caller's private Chats workspace, the only place imports live. */
 async function importTarget(context: BaseContext) {
 	const organizationId = requireOrgId(context);
 	const userId = await importOwner(context, organizationId);
-	const runtime = context.env.WORKSPACE_RUNTIME as unknown as
-		| ChatImportRuntime
-		| undefined;
+	const runtime = workspaceRuntime(context.env);
 	if (!runtime)
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,

@@ -37,7 +37,7 @@ export async function handleKernelVoiceTranscription(
 	if (file.size > MAX_DICTATION_BYTES) return audioTooLarge();
 	try {
 		const result = await transcribeAudioAttachment(
-			env as unknown as Parameters<typeof transcribeAudioAttachment>[0],
+			env,
 			{
 				type: "audio",
 				content: encodeBase64Audio(new Uint8Array(await file.arrayBuffer())),

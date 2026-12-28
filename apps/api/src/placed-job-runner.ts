@@ -107,7 +107,7 @@ export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
 	/** One part of a page, for the count of saved billing answers in files. */
 	async countBillingFiles(bucket: FileBucket, keys: string[]) {
 		const { readFilePart } = await import("./services/billing-answer-files");
-		return readFilePart(this.env[bucket] as unknown as R2Bucket, keys);
+		return readFilePart(this.env[bucket], keys);
 	}
 
 	override async fetch(request: Request): Promise<Response> {

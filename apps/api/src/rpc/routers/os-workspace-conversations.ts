@@ -22,48 +22,12 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
 const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
-
-type ChatAddress = { workspaceId: string; conversationId: string };
-type ChatScope = { organizationId: string; workspaceId: string };
-
-function conversationRuntime(context: BaseContext) {
-	const runtime = (
-		context.env as unknown as {
-			WORKSPACE_RUNTIME?: {
-				conversationRedirect(
-					scope: ChatScope,
-					id: string,
-				): Promise<ChatAddress | null>;
-				moveConversation(
-					scope: ChatScope,
-					id: string,
-					targetWorkspaceId: string,
-				): Promise<
-					| { ok: true; destination: ChatAddress }
-					| {
-							ok: false;
-							reason:
-								| "missing"
-								| "busy"
-								| "different_destination"
-								| "interrupted";
-					  }
-				>;
-			};
-		}
-	).WORKSPACE_RUNTIME;
-	if (!runtime)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Workspace runtime unavailable",
-		);
-	return runtime;
-}
 
 async function requireChatWorkspace(context: BaseContext, workspaceId: string) {
 	const { workspace } = await requireWorkspaceCollaboratorAccess(
@@ -117,7 +81,7 @@ export const conversationMove = authorOs.conversations.move.handler(
 			throw createError(ErrorCodes.BAD_REQUEST, visibilityNotice);
 		let result;
 		try {
-			result = await conversationRuntime(context).moveConversation(
+			result = await requireWorkspaceRuntime(context.env).moveConversation(
 				{ organizationId: source.organizationId, workspaceId: source.id },
 				input.conversationId,
 				target.id,
@@ -189,7 +153,7 @@ export const conversationRedirect = readOs.conversations.redirect.handler(
 			workspaceId: input.workspaceId,
 		});
 		if (!initialWorkspace) return { destination: null };
-		const runtime = conversationRuntime(context);
+		const runtime = requireWorkspaceRuntime(context.env);
 		let destination = await runtime.conversationRedirect(
 			{ organizationId, workspaceId: input.workspaceId },
 			input.conversationId,
@@ -266,21 +230,7 @@ export const workspaceConversationCharges =
 			if (!pool || !creditPeriodIsOpen(pool, now))
 				return { periodStart: null, credits: 0, chargeCount: 0 };
 
-			const runtime = (
-				env as unknown as {
-					WORKSPACE_RUNTIME?: {
-						listConversationTurnIds(
-							scope: { organizationId: string; workspaceId: string },
-							conversationId: string,
-						): Promise<string[]>;
-					};
-				}
-			).WORKSPACE_RUNTIME;
-			if (!runtime)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Workspace runtime unavailable",
-				);
+			const runtime = requireWorkspaceRuntime(env);
 			const runIds = await runtime.listConversationTurnIds(
 				{ organizationId, workspaceId: workspace.id },
 				input.conversationId,

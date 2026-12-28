@@ -1,11 +1,12 @@
 import type { DbClient } from "@tedix/db/client";
 import { hydrateCanonicalGraphProjectionRows } from "@tedix/db/queries/graph-projection/hydration";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
+import { stampSyncEvent } from "../integrations/graph-db/sync-event-payload";
 import type { SyncEvent } from "../integrations/graph-db/types";
 import {
 	coreDeleteEvent,
 	entityDeleteEvent,
-	upsertPayload,
+	upsertEvent,
 } from "./graph-projection-drain-operations";
 
 async function hydrateEntityProjectionEvent(
@@ -27,13 +28,7 @@ async function hydrateEntityProjectionEvent(
 		// An upsert whose canonical row disappeared is the final delete state.
 		return entityDeleteEvent(event);
 	}
-	return {
-		...hydrated,
-		payload: {
-			...(hydrated.payload as unknown as Record<string, unknown>),
-			projectionEpoch,
-		} as SyncEvent["payload"],
-	};
+	return stampSyncEvent(hydrated, { projectionEpoch });
 }
 
 export async function hydrateGraphProjectionBatch(
@@ -62,12 +57,7 @@ export async function hydrateGraphProjectionBatch(
 			if (event.operation === "delete" || !row) {
 				return coreDeleteEvent(event);
 			}
-			const hydrated = upsertPayload(event, row, projectionEpoch);
-			return {
-				...hydrated,
-				orgId: event.organizationId,
-				timestamp: Date.parse(event.createdAt),
-			};
+			return upsertEvent(event, row, projectionEpoch);
 		}),
 	);
 	const organizationId = events[0]?.organizationId;

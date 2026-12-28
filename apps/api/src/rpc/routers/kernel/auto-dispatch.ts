@@ -158,7 +158,7 @@ export function buildAutoDelegationDispatcher(deps: {
 			input.content,
 		);
 		const childContent = renderDelegationWorkOrderMessage({
-			workOrder: effectiveWorkOrder as unknown as Record<string, unknown>,
+			workOrder: effectiveWorkOrder,
 			fallbackContent: input.content,
 			fallbackWorkOrderId: `${input.homeRunId}:auto:${input.delegatedTediId}`,
 			label: "DELEGATION",

@@ -60,10 +60,16 @@ export async function verifyAttemptGatewayKey(
 		payload.exp <= now
 	)
 		return null;
-	const fields = ["orgId", "workItemId", "attemptId", "provider", "model"];
-	if (
-		fields.some((name) => typeof payload[name] !== "string" || !payload[name])
-	)
-		return null;
-	return payload as unknown as AttemptGatewayClaims;
+	const claim = (name: keyof AttemptGatewayClaims) => {
+		const value = payload[name];
+		return typeof value === "string" ? value : "";
+	};
+	const claims: AttemptGatewayClaims = {
+		orgId: claim("orgId"),
+		workItemId: claim("workItemId"),
+		attemptId: claim("attemptId"),
+		provider: claim("provider"),
+		model: claim("model"),
+	};
+	return Object.values(claims).every(Boolean) ? claims : null;
 }

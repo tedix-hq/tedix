@@ -5,40 +5,11 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-unread";
 import { readWorkspaceUserAccessMany } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
-
-export interface PersonChatsOwner {
-	organizationId: string;
-	/** The sign-in id the workspace records a person's turns under. */
-	userId: string;
-}
-
-type PersonChatRow = {
-	workspaceId: string;
-	conversationId: string;
-	title: string | null;
-	lastMessageAt: string;
-	pinnedAt?: string;
-	tediId?: string;
-};
-
-/** The workspace runtime's per-person chat index (apps/workspace-do person-chats.ts). */
-export interface PersonChatsRuntime {
-	listPersonChats(
-		owner: PersonChatsOwner,
-		limit?: number,
-	): Promise<PersonChatRow[]>;
-	listPersonChatWorkspaces(owner: PersonChatsOwner): Promise<string[]>;
-	listPersonChatsBefore(
-		scope: { organizationId: string; workspaceId: string },
-		userId: string,
-		before: { at: string; id: string },
-		limit: number,
-	): Promise<Omit<PersonChatRow, "workspaceId">[]>;
-	forgetPersonChatWorkspace(
-		owner: PersonChatsOwner,
-		workspaceId: string,
-	): Promise<void>;
-}
+import type {
+	PersonChatsOwner,
+	PersonChatsRuntime,
+	WorkspaceRuntimeRpc,
+} from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 
 /**
  * The person's recent workspace chats, newest first. Each workspace is checked
@@ -148,12 +119,10 @@ export async function listOlderWorkspaceChats(
 /** Discover the person's workspaces from the chat index and read current approvals there. */
 export async function listWorkspaceChatApprovals(
 	db: DbQueryClient,
-	runtime: Pick<PersonChatsRuntime, "listPersonChatWorkspaces"> & {
-		personChatApprovals(
-			scope: { organizationId: string; workspaceId: string },
-			userId: string,
-		): Promise<WorkspaceChatApproval[]>;
-	},
+	runtime: Pick<
+		WorkspaceRuntimeRpc,
+		"listPersonChatWorkspaces" | "personChatApprovals"
+	>,
 	owner: PersonChatsOwner,
 ) {
 	// A pending approval can outlive every recent chat in its workspace.

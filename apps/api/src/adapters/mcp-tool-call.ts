@@ -55,15 +55,12 @@ export async function callAdapterTool(
 // need to store credentials for the aggregate entry.
 function buildServiceBindingCall(
 	auth: McpAdapterConfig["auth"],
-	adapterEnv: AdapterContext["env"],
+	env: AdapterContext["env"],
 ):
 	| { serverUrl: string; headers: Record<string, string>; fetchFn: FetchFn }
 	| undefined {
 	if (auth?.type !== "service-binding") return undefined;
 
-	const env = adapterEnv as Partial<
-		Pick<Cloudflare.Env, "MCP_SERVICE" | "MCP_URL" | "PLATFORM_SERVICE_TOKEN">
-	>;
 	if (!env.MCP_SERVICE || !env.MCP_URL) {
 		throw new Error(
 			"MCP_SERVICE binding or MCP_URL not available for service-binding MCP auth",

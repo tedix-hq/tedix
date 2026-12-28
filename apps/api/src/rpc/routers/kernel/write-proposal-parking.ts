@@ -80,13 +80,13 @@ export async function planAndParkKernelWriteProposal(
 			source: "kernel:write-proposal",
 		};
 		const writeModel = await configuredKernelPlanningModel(
-			deps.env as unknown as KernelEnv,
+			deps.env,
 			writeGatewayContext,
 		);
 		writeProposal = await deps
 			.writeProposalPlanner({
 				db: deps.db,
-				env: deps.env as unknown as WriteProposalEnv,
+				env: deps.env,
 				organizationId,
 				route: kernelResult.route,
 				workWriteGateway: kernelResult.workWriteGateway,

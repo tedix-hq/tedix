@@ -27,6 +27,7 @@ import {
 	type ProductionReportRun,
 	type ProductionReportRunInput,
 } from "./production-reports-types";
+import { workspaceRuntime } from "./workspace-runtime";
 
 export function cloudflareReportCredentials(env: BaseContext["env"]) {
 	const token = (env as { PRODUCTION_REPORT_CF_API_TOKEN?: string })
@@ -413,21 +414,6 @@ const WORKSPACE_CLASS = "WorkspaceDO";
 const WORKSPACE_OBJECT_PAGE = 50;
 const WORKSPACE_SWEEP_TIMEOUT_MS = 5_000;
 
-interface WorkspaceSchemaSweep {
-	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
-		expectedVersion: number;
-		stores: Array<
-			| {
-					objectId: string;
-					version: number;
-					withheldTitles: { replaced: number; restored: number; kept: number };
-					servesItsStoredOwner: boolean | null;
-			  }
-			| { objectId: string; error: "unavailable" }
-		>;
-	}>;
-}
-
 /**
  * Pages through the WORKSPACE namespace's stored objects and reads each
  * store's schema version through the workspace Worker. Opening a store
@@ -438,9 +424,7 @@ export async function runWorkspaceStoreLegacyShapes(
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const runtime = (
-		input.context.env as unknown as { WORKSPACE_RUNTIME?: WorkspaceSchemaSweep }
-	).WORKSPACE_RUNTIME;
+	const runtime = workspaceRuntime(input.context.env);
 	if (!runtime) throw new Error("Workspace runtime binding unavailable");
 	let [namespaceId = "", objectCursor = ""] = (input.cursor ?? "").split(
 		"|",
@@ -527,24 +511,6 @@ export async function runWorkspaceStoreLegacyShapes(
 	}
 }
 
-interface SavedTurnCounter {
-	savedTurnCounts(
-		objectIds: string[],
-		after?: string,
-	): Promise<{
-		counts: {
-			chats: number;
-			savedTurns: number;
-			unreadable: number;
-			unreadableRunning: number;
-			unavailable: number;
-		};
-		storesRead: number;
-		storesUnavailable: number;
-		next?: { objectId: string; after: string };
-	}>;
-}
-
 /**
  * Chats whose saved turn no longer parses, in every workspace store. The
  * cursor holds the namespace, the listing page and, for a store left
@@ -555,9 +521,7 @@ export async function runUnreadableSavedTurns(
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const runtime = (
-		input.context.env as unknown as { WORKSPACE_RUNTIME?: SavedTurnCounter }
-	).WORKSPACE_RUNTIME;
+	const runtime = workspaceRuntime(input.context.env);
 	if (!runtime) throw new Error("Workspace runtime binding unavailable");
 	const saved = (input.cursor ?? "").split("|").map(decodeURIComponent);
 	const namespace =
@@ -654,6 +618,38 @@ const RepositoryPageSchema = z.object({
 	next: z.string().nullable(),
 });
 
+const BillingReadPageSchema: z.ZodType<BillingReadPage> = z.object({
+	stores: z.array(
+		z.union([
+			z.object({
+				counts: z.array(
+					z.object({
+						table: z.string(),
+						rows: z.number(),
+						withFigure: z.number(),
+						quoting: z.number(),
+						cleaned: z.number().optional(),
+						failed: z.literal(true).optional(),
+					}),
+				),
+			}),
+			z.object({ error: z.literal("unavailable") }),
+		]),
+	),
+	next: z
+		.object({
+			store: z.number(),
+			from: z
+				.object({
+					table: z.string(),
+					after: z.string(),
+					part: z.string().optional(),
+				})
+				.nullable(),
+		})
+		.optional(),
+});
+
 type CountStores = (
 	context: BaseContext,
 	ids: string[],
@@ -677,9 +673,12 @@ export async function runtimeBillingReads(
 		"/__internal/billing-read-counts",
 		{ method: "POST", body, timeoutMs: COUNT_STORES_TIMEOUT_MS },
 	);
-	if (!("ok" in response) || !response.ok || !isRecord(response.json))
-		throw new Error("Agent runtime could not count its stores");
-	return response.json as unknown as BillingReadPage;
+	const page =
+		"ok" in response && response.ok
+			? BillingReadPageSchema.safeParse(response.json).data
+			: undefined;
+	if (!page) throw new Error("Agent runtime could not count its stores");
+	return page;
 }
 
 /** The agents' repositories, one a call; reading a large one takes seconds. */
@@ -738,9 +737,10 @@ const SAVED_RESULTS_RESERVE_MS = 6_000;
 export async function countSavedToolResults(
 	input: ProductionReportRunInput,
 ): Promise<Pick<ProductionReportRun, "rows" | "complete" | "nextCursor">> {
-	const service = (
-		input.context.env as unknown as { MCP_SERVICE?: SavedResultsRpc }
-	).MCP_SERVICE;
+	// The generated binding type cannot see another Worker's methods.
+	const service = input.context.env.MCP_SERVICE as
+		| (Service & SavedResultsRpc)
+		| undefined;
 	if (!service) throw new Error("MCP Worker binding unavailable");
 	const total = { filesRead: 0, rows: 0, quoting: 0, skipped: 0, failed: 0 };
 	let cursor = input.cursor;
@@ -760,9 +760,7 @@ export async function countSavedToolResults(
 const workspaceStore =
 	(store: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG" | "WORKSPACE") =>
 	({ env }: BaseContext, ids: string[], from?: BillingReadPosition) => {
-		const runtime = (
-			env as unknown as { WORKSPACE_RUNTIME?: StoredBillingReads }
-		).WORKSPACE_RUNTIME;
+		const runtime = workspaceRuntime(env);
 		if (!runtime) throw new Error("Workspace runtime binding unavailable");
 		return runtime.storedBillingReadCounts(store, ids, from);
 	};
@@ -854,14 +852,6 @@ export const BILLING_READ_STORES: readonly {
 ];
 const COUNTED_STORES = 25;
 const COUNT_STORES_TIMEOUT_MS = 6_000;
-
-interface StoredBillingReads {
-	storedBillingReadCounts(
-		store: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG" | "WORKSPACE",
-		objectIds: string[],
-		from?: BillingReadPosition,
-	): Promise<BillingReadPage>;
-}
 
 /**
  * Rows that name a billing read, in one kind of store outside the core

@@ -451,6 +451,7 @@
 		"./schemas/agent-reply-delivery-gate": "./src/schemas/agent-reply-delivery-gate.ts",
 		"./schemas/agent-reply-draft": "./src/schemas/agent-reply-draft.ts",
 		"./schemas/agent-reply-draft-metrics": "./src/schemas/agent-reply-draft-metrics.ts",
+		"./schemas/agent-run-report": "./src/schemas/agent-run-report.ts",
 		"./schemas/ai-gateway-attribution": "./src/schemas/ai-gateway-attribution.ts",
 		"./schemas/analytics": "./src/schemas/analytics.ts",
 		"./schemas/app-analytics-schemas": "./src/schemas/app-analytics-schemas.ts",

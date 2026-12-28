@@ -1,6 +1,9 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { callerCanReadWorkItems } from "../../orpc-authorization";
-import { KERNEL_ASYNC_DISPATCH_MARKER } from "../../../kernel/kernel-execution";
+import {
+	KERNEL_ASYNC_DISPATCH_MARKER,
+	type KernelAsyncDispatch,
+} from "../../../kernel/kernel-execution";
 import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 import { recordDetachedKernelFailure } from "../kernel/detached-turn-failure";
 import {
@@ -102,7 +105,7 @@ export async function dispatchMessageKernelTurn(
 		governancePolicy,
 		sessionWriteAllowlist,
 	};
-	let doTurn: Promise<KernelTurnWorkResult> | null = null;
+	let doTurn: Promise<KernelTurnWorkResult | KernelAsyncDispatch> | null = null;
 	try {
 		const stub = durableObjectStubByName(
 			context.env.KERNEL,
@@ -110,7 +113,7 @@ export async function dispatchMessageKernelTurn(
 			organizationId,
 		);
 		doTurn = Promise.resolve(stub.processTurn(turnInput)).then(
-			(result) => result as unknown as KernelTurnWorkResult,
+			(result) => result,
 		);
 	} catch (error) {
 		// Synchronous DO failure (binding misconfig, idFromName/get throw)
@@ -144,6 +147,9 @@ export async function dispatchMessageKernelTurn(
 					result: KernelTurnWorkResult;
 			  }
 			| {
+					kind: "scheduled";
+			  }
+			| {
 					kind: "error";
 					error: unknown;
 			  }
@@ -151,10 +157,10 @@ export async function dispatchMessageKernelTurn(
 					kind: "deadline";
 			  };
 		const settled: Promise<KernelTurnOutcome> = doTurn.then(
-			(result) => ({
-				kind: "result" as const,
-				result,
-			}),
+			(result) =>
+				KERNEL_ASYNC_DISPATCH_MARKER in result
+					? { kind: "scheduled" as const }
+					: { kind: "result" as const, result },
 			(error) => ({
 				kind: "error" as const,
 				error,
@@ -178,15 +184,10 @@ export async function dispatchMessageKernelTurn(
 		clearTimeout(deadlineTimer);
 		// A scheduled planner uses the soft-deadline ack: the run row is already
 		// durable and the caller polls for the answer via task.id.
-		const asyncDispatched =
-			outcome.kind === "result" &&
-			(outcome.result as Record<string, unknown>)[
-				KERNEL_ASYNC_DISPATCH_MARKER
-			] === true;
-		if (outcome.kind === "result" && !asyncDispatched) {
+		if (outcome.kind === "result") {
 			return await ensureKernelHarnessStampOnResult(context, outcome.result);
 		}
-		if (outcome.kind === "deadline" || asyncDispatched) {
+		if (outcome.kind === "deadline" || outcome.kind === "scheduled") {
 			// Detach ONLY on the genuine soft-deadline: the async-dispatch sentinel
 			// means `doTurn` already resolved (the planner runs in the DO alarm, not
 			// in this promise), so there is nothing to dangle. On a real deadline a

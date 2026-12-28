@@ -76,7 +76,7 @@ export function normalizeAppMetadata(metadata: unknown): DbAppMetadata {
 		m.blogConfig = normalizeBlogConfig(blogConfig as Record<string, unknown>);
 	}
 
-	return m as unknown as DbAppMetadata;
+	return m;
 }
 
 /**

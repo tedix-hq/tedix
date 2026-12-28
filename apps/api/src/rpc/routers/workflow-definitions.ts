@@ -194,9 +194,19 @@ export function workflowStatusBinding(
 	env: CloudflareEnv,
 	bindingName: string,
 ): WorkflowStatusBinding | undefined {
-	return (env as unknown as Record<string, WorkflowStatusBinding | undefined>)[
-		bindingName
-	];
+	const binding: unknown = Reflect.get(env, bindingName);
+	return isWorkflowStatusBinding(binding) ? binding : undefined;
+}
+
+function isWorkflowStatusBinding(
+	binding: unknown,
+): binding is WorkflowStatusBinding {
+	return (
+		typeof binding === "object" &&
+		binding !== null &&
+		"get" in binding &&
+		typeof binding.get === "function"
+	);
 }
 
 export function workflowStatusBindings(env: CloudflareEnv): Array<{

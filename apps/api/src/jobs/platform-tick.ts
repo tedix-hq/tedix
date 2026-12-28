@@ -24,13 +24,12 @@ export async function sweepOrphanRunsTick(
 			await import("../rpc/routers/kernel/run-store");
 		const { cleanupOrphanWorkflows } =
 			await import("./orphan-workflow-cleanup");
+		const { createContext } = await import("../rpc/context");
 		const db = coreDb(env);
-		// The Home-side writers only touch `context.db`; the scheduled tick has
-		// no request, so a db-only context is the honest shape here.
-		const homeContext = {
-			db,
+		const homeContext = createContext(
+			new Request("https://scheduled.internal/orphan-runs"),
 			env,
-		} as unknown as import("../rpc/context").BaseContext;
+		);
 		const result = await sweepOrphanRuns(db, {
 			dueIds,
 			limit: 100,

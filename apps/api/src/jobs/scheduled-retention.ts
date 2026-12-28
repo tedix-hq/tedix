@@ -15,15 +15,11 @@ export async function runOutputRevisionThinning(
 			const { coreQueryDb } = await import("@tedix/db/core-store/scope");
 			const { runOutputRevisionThinningTick } =
 				await import("../services/os-output-revision-thinning");
+			const { workspaceRuntime } =
+				await import("../services/workspace-runtime");
 			const result = await runOutputRevisionThinningTick({
 				db: coreQueryDb(env),
-				runtime: (
-					env as unknown as {
-						WORKSPACE_RUNTIME?: Parameters<
-							typeof runOutputRevisionThinningTick
-						>[0]["runtime"];
-					}
-				).WORKSPACE_RUNTIME,
+				runtime: workspaceRuntime(env),
 				bucket: env.R2_BUCKET,
 				now: new Date(event.scheduledTime),
 				apiUrl: env.API_URL,

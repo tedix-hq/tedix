@@ -3,6 +3,7 @@ import {
 	UNATTRIBUTED_SESSION_TYPE,
 	USAGE_ATTRIBUTION_VERSION,
 } from "./normalize";
+import type { ReviewedCost } from "./normalize-quality";
 import { buildDataQuality, mergeDataQuality } from "./quality";
 import { type BillingDataQuality, share } from "./quality-issues";
 
@@ -156,7 +157,10 @@ function emptyAggregate(key: string, label: string): CostAggregate {
 	};
 }
 
-function addToAggregate(aggregate: CostAggregate, row: NormalizedLedgerRow) {
+function addToAggregate(
+	aggregate: CostAggregate,
+	row: NormalizedLedgerRow<ReviewedCost>,
+) {
 	const calls = row.calls ?? 1;
 	if (row.providerCostEvidence) {
 		aggregate.reviewedEstimateRowCount += calls;
@@ -194,7 +198,7 @@ function sorted<T extends CostAggregate>(values: Iterable<T>): T[] {
 }
 
 export function buildCostDrilldown(params: {
-	rows: NormalizedLedgerRow[];
+	rows: NormalizedLedgerRow<ReviewedCost>[];
 	period: CostPeriod;
 	days: number;
 	sessionLimit?: number;

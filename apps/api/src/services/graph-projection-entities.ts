@@ -19,6 +19,7 @@ import type {
 	GraphEntityResolution,
 	SyncEvent,
 } from "../integrations/graph-db/types";
+import { syncEvent } from "./graph-canonical-mapping";
 import type { GraphProjectionExtensionHydrator } from "./graph-projection-hydrate";
 
 export function graphEntityFromCanonical(
@@ -52,20 +53,6 @@ export function graphEntityResolutionFromCanonical(
 		validTo: resolution.validTo,
 		status: resolution.status,
 	};
-}
-
-function syncEvent(
-	event: GraphProjectionOutboxEvent,
-	op: "upsert_entity" | "upsert_entity_resolution",
-	payload: GraphEntity | GraphEntityResolution,
-): SyncEvent {
-	return {
-		op,
-		id: event.entityId,
-		orgId: event.organizationId,
-		timestamp: Date.parse(event.createdAt) || Date.now(),
-		payload,
-	} as SyncEvent;
 }
 
 /**

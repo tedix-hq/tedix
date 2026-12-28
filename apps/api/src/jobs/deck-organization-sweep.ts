@@ -328,6 +328,7 @@ export async function sweepOrganizationDeck(
 				live.filter(
 					(row) => !receipt.removed.some((entry) => entry.id === row.id),
 				),
+				{ orgId, recipientId },
 				now,
 				learning.timezone,
 			);

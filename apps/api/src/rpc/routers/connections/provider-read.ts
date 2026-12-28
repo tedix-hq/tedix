@@ -98,7 +98,7 @@ export async function readConnectionProviders(
 					? ("oauth" as const)
 					: ("api_key" as const);
 				const registrationMode = inferOAuthRegistrationMode(
-					app as unknown as Record<string, unknown>,
+					app,
 					connectionType,
 				);
 				// OAuth keeps the provider template's user/tenant policy, whether the
@@ -132,10 +132,7 @@ export async function readConnectionProviders(
 				const mcpServerUrl =
 					managesProviders && (ownedByOrg || referencedByOrg)
 						? getUrlParam(
-								urlParamsArray(
-									(app as unknown as Record<string, unknown>)
-										.authorizationUrlParams,
-								),
+								urlParamsArray(app.authorizationUrlParams),
 								"resource",
 							)
 						: null;
@@ -196,7 +193,7 @@ export async function readProviderSettingsAudit(
 	const includeUnreferenced = input?.includeUnreferenced ?? true;
 	const audited = await Promise.all(
 		appsResponse.data.map(async (rawApp) => {
-			const app = rawApp as unknown as Record<string, unknown>;
+			const app = rawApp;
 			const appId = stringOrNull(app.id) ?? "";
 			const providerTemplate = providerMap.get(appId);
 			const referencedByOrg = referencedProviders.ids.has(appId);

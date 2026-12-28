@@ -1,5 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approvals/execution";
+import { optionalText } from "../../../lib/optional-text";
 import { organizationGatewaySlug } from "../../../lib/organization-mcp-gateway-slug";
 import { isWorkPlatformApproval } from "../work-items/platform-approval";
 import {
@@ -37,6 +38,7 @@ export function parseOwnerToolCallPayload(
 		!isRecord(args)
 	)
 		return null;
+	const savedExecution = parseOwnerToolExecution(execution);
 	return {
 		kind: OWNER_TOOL_CALL_KIND,
 		initiatedByUserId:
@@ -52,14 +54,40 @@ export function parseOwnerToolCallPayload(
 		...(typeof value.workItemId === "string"
 			? { workItemId: value.workItemId }
 			: {}),
-		...(isRecord(execution) &&
-		(execution.status === "queued" ||
-			execution.status === "running" ||
-			execution.status === "executed" ||
-			execution.status === "failed") &&
-		typeof execution.startedAt === "string"
-			? { execution: execution as unknown as OwnerToolApprovalExecution }
+		...(savedExecution ? { execution: savedExecution } : {}),
+	};
+}
+
+/** The saved run of an approved call; a part of the wrong type counts as absent. */
+function parseOwnerToolExecution(
+	value: unknown,
+): OwnerToolApprovalExecution | null {
+	if (
+		!isRecord(value) ||
+		(value.status !== "queued" &&
+			value.status !== "running" &&
+			value.status !== "executed" &&
+			value.status !== "failed") ||
+		typeof value.startedAt !== "string"
+	)
+		return null;
+	return {
+		status: value.status,
+		startedAt: value.startedAt,
+		nextAttemptAt: optionalText(value.nextAttemptAt),
+		finishedAt: optionalText(value.finishedAt),
+		summary: optionalText(value.summary),
+		error: optionalText(value.error),
+		...(typeof value.retryable === "boolean"
+			? { retryable: value.retryable }
 			: {}),
+		...(typeof value.attempt === "number" ? { attempt: value.attempt } : {}),
+		retriedBy: optionalText(value.retriedBy),
+		...(value.actionBy === "requester"
+			? { actionBy: "requester" as const }
+			: {}),
+		dismissedAt: optionalText(value.dismissedAt),
+		dismissedBy: optionalText(value.dismissedBy),
 	};
 }
 

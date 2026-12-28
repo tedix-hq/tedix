@@ -35,6 +35,7 @@ import {
 	WORK_CHANGE_SUBSCRIBE_HEADER,
 	WORK_CHANGE_TAG,
 } from "./work-change-protocol";
+import { requireWorkspaceRuntime } from "./workspace-runtime";
 
 /** The machine pings every 30 s; silence makes it unavailable for pushes. */
 const SILENT_MS = 100_000;
@@ -176,11 +177,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		const subscribers =
 			storage.kv.get<Record<string, ConversationWorkLink>>(key);
 		if (!subscribers) return;
-		const runtime = this.#bindings.WORKSPACE_RUNTIME as unknown as {
-			deliverConversationWorkChanges(
-				link: ConversationWorkLink,
-			): Promise<"linked" | "more" | "gone">;
-		};
+		const runtime = requireWorkspaceRuntime(this.#bindings);
 		for (const [id, link] of Object.entries(subscribers)) {
 			const outcome = await runtime.deliverConversationWorkChanges(link);
 			if (outcome === "more") await storage.setAlarm(Date.now());

@@ -64,7 +64,7 @@ export function buildKernelTurnContext(
 			: {}),
 		...(deps.contextCache ? { contextCache: deps.contextCache } : {}),
 		db: deps.db,
-		env: deps.env as unknown as KernelEnv,
+		env: deps.env,
 		organizationId: input.organizationId,
 		descopeUserId: input.descopeUserId,
 		externalAgentPrincipalId: input.externalAgentPrincipalId,

@@ -155,6 +155,10 @@ describe("unrouted Home run recovery", () => {
 		userMessageId: "user-message",
 		assistantMessageId: "assistant-message",
 		content: "Close out the steward work",
+		createdAt: "2000-01-01T00:00:00.000Z",
+		assistantAt: "2000-01-01T00:00:00.001Z",
+		completedAt: "2000-01-01T00:00:00.002Z",
+		runtimeMetadata: {},
 	};
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -218,6 +222,13 @@ describe("unrouted Home run recovery", () => {
 	it.each([
 		["absent", { redriveInput }],
 		["already set", { kernelRoute: { kind: "delegate" }, redriveInput }],
+		[
+			"null but the saved turn lost its message",
+			{
+				kernelRoute: null,
+				redriveInput: { ...redriveInput, content: undefined },
+			},
+		],
 	] as const)(
 		"fails without re-driving when the route marker is %s",
 		async (_, metadata) => {

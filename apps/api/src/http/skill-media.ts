@@ -59,9 +59,7 @@ export async function readSkillMedia(
 		isMediaMimeType(artifact.mimeType) &&
 		/^(?:audio|image|video)\//.test(artifact.mimeType)
 	) {
-		const object = await (
-			env as unknown as { SKILL_ARTIFACTS?: R2Bucket }
-		).SKILL_ARTIFACTS?.get(artifact.contentR2Key);
+		const object = await env.SKILL_ARTIFACTS?.get(artifact.contentR2Key);
 		return object
 			? { bytes: await object.arrayBuffer(), mimeType: artifact.mimeType }
 			: undefined;
@@ -69,9 +67,7 @@ export async function readSkillMedia(
 
 	let content = artifact.contentInline;
 	if (content == null && artifact.contentR2Key) {
-		const object = await (
-			env as unknown as { SKILL_ARTIFACTS?: R2Bucket }
-		).SKILL_ARTIFACTS?.get(artifact.contentR2Key);
+		const object = await env.SKILL_ARTIFACTS?.get(artifact.contentR2Key);
 		content = object ? await object.text() : null;
 	}
 	if (content == null) return undefined;

@@ -131,8 +131,7 @@ export async function requestHomeDelegationAgentReview(
 				purposeContext: input.objectiveId
 					? "objective"
 					: HOME_DELEGATION_PURPOSE_CONTEXT,
-				executionRequirement:
-					input.executionRequirement as unknown as JsonValue,
+				executionRequirement: input.executionRequirement,
 				requiredProofKind: requiredProofKindForExecution(
 					input.executionRequirement,
 				),

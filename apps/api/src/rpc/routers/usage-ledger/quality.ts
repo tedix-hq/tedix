@@ -1,4 +1,8 @@
-import { type NormalizedLedgerRow, qualityFlags } from "./normalize-quality";
+import {
+	type NormalizedLedgerRow,
+	qualityFlags,
+	type ReviewedCost,
+} from "./normalize-quality";
 import {
 	type BillingDataQuality,
 	type BillingDataQualityIssue,
@@ -41,7 +45,7 @@ const QUALITY_MESSAGES: Record<BillingDataQualityIssue["code"], string> = {
  * of barking.
  */
 export function buildDataQuality(
-	rows: NormalizedLedgerRow[],
+	rows: NormalizedLedgerRow<ReviewedCost>[],
 ): BillingDataQuality {
 	if (rows.length === 0) {
 		return {

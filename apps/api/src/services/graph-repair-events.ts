@@ -192,8 +192,6 @@ export async function readManagedRepairEventPage(
 						status: row.status,
 						leadTediId: row.leadTediId ?? null,
 						objectiveId: row.objectiveId ?? null,
-						createdAt: row.createdAt ?? event.createdAt,
-						updatedAt: row.updatedAt ?? row.createdAt ?? event.createdAt,
 					});
 				},
 			);
@@ -218,8 +216,6 @@ export async function readManagedRepairEventPage(
 						parentWorkItemId: row.parentWorkItemId ?? null,
 						assigneeTediId: row.assigneeTediId ?? null,
 						objectiveId: row.objectiveId ?? null,
-						createdAt: row.createdAt ?? event.createdAt,
-						updatedAt: row.updatedAt ?? row.createdAt ?? event.createdAt,
 					});
 				},
 			);
@@ -244,8 +240,6 @@ export async function readManagedRepairEventPage(
 						externalUrl: row.externalUrl ?? null,
 						projectId: row.projectId ?? null,
 						workItemId: row.workItemId ?? null,
-						createdAt: row.createdAt ?? event.createdAt,
-						updatedAt: row.updatedAt ?? row.createdAt ?? event.createdAt,
 					});
 				},
 			);

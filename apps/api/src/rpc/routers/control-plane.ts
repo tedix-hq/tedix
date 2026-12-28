@@ -100,9 +100,7 @@ const getDescopeRbacDriftProcedure = authedOs.getDescopeRbacDrift
 			await import("@tedix/auth/descope-rbac-sync-client");
 
 		const client = getManagementClient(context.env);
-		const snapshot = await readDescopeRbacSnapshot(
-			client as unknown as Parameters<typeof readDescopeRbacSnapshot>[0],
-		);
+		const snapshot = await readDescopeRbacSnapshot(client);
 
 		return {
 			checkedAt: new Date().toISOString(),

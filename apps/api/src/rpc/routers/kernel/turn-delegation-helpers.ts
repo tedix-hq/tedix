@@ -87,7 +87,7 @@ export async function requestHeldDelegationReview(
 				effortClass: route?.effortClass ?? null,
 				rationale: route?.rationale ?? "",
 			},
-			workOrder: workOrder as unknown as Record<string, unknown>,
+			workOrder: workOrder,
 			executionRequirement: workOrder.executionRequirement,
 			requestedAt,
 			expiresAt: delegationApprovalExpiry(requestedAt, input.governancePolicy),
@@ -106,8 +106,7 @@ function resolveDispatchFanOutCap(
 	env: KernelTurnWorkDeps["env"],
 	governancePolicy: KernelTurnWorkInput["governancePolicy"],
 ) {
-	const raw = (env as unknown as { KERNEL_MAX_DELEGATIONS?: string })
-		.KERNEL_MAX_DELEGATIONS;
+	const raw = env.KERNEL_MAX_DELEGATIONS;
 	if (raw !== undefined && raw !== "") {
 		const cap = Number.parseInt(raw, 10);
 		if (Number.isFinite(cap) && cap >= 1) return cap;

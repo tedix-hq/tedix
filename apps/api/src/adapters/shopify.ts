@@ -64,7 +64,10 @@ export class ShopifyAdapter extends BaseAdapter {
 	readonly supportedMarkets = ["*"]; // Works globally
 
 	/** Typed Shopify-specific configuration */
-	private readonly shopifyConfig: ShopifyAdapterConfig;
+	private readonly shopifyConfig: ShopifyAdapterConfig & {
+		/** Added from the adapter's secret bindings; never stored in the config. */
+		storefrontToken?: string;
+	};
 
 	constructor(adapterConfig: AppAdapter) {
 		super(adapterConfig);
@@ -121,14 +124,7 @@ export class ShopifyAdapter extends BaseAdapter {
 		}
 
 		// Validate storefrontToken is present (injected by registry via bindings)
-		// The shopifyConfig type may not include storefrontToken (removed from schema),
-		// but the registry hydrates it from bindings at runtime
-		const storefrontToken = (
-			this.shopifyConfig as unknown as {
-				storefrontToken?: string;
-			}
-		).storefrontToken;
-		if (!storefrontToken) {
+		if (!this.shopifyConfig.storefrontToken) {
 			return this.createErrorResult(
 				"Shopify storefrontToken not configured. Add SHOPIFY_STOREFRONT_TOKEN binding via Settings > Secrets.",
 				"missing_storefront_token",
@@ -311,11 +307,9 @@ export class ShopifyAdapter extends BaseAdapter {
 
 		// Get storefrontToken from runtime-hydrated config
 		// NOTE: storefrontToken is injected by the registry via bindings system
-		const storefrontToken = (
-			this.shopifyConfig as unknown as {
-				storefrontToken?: string;
-			}
-		).storefrontToken as string;
+		const { storefrontToken } = this.shopifyConfig;
+		if (!storefrontToken)
+			throw new Error("Shopify storefrontToken not configured");
 
 		try {
 			const response = await fetch(this.apiEndpoint, {

@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/utils/worker-log-row";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { redactPersonalDataText } from "@tedix/mcp-shared/personal-data-redact";
+import * as z from "zod";
 import {
 	hasWorkersObservabilityConfig,
 	queryWorkerLogEvents,
@@ -49,6 +50,46 @@ function safeRow(row: ReturnType<typeof workerLogRows>[number]) {
 	);
 }
 
+const optionalText = z.string().optional().catch(undefined);
+const optionalNumber = z.number().optional().catch(undefined);
+/** A log event as Cloudflare returns it; only its time is required. */
+const LogEventSchema = z.object({
+	timestamp: z.number(),
+	source: z.record(z.string(), z.unknown()).optional().catch(undefined),
+	$metadata: z
+		.object({
+			service: optionalText,
+			traceId: optionalText,
+			requestId: optionalText,
+		})
+		.optional()
+		.catch(undefined),
+	$workers: z
+		.object({
+			wallTimeMs: optionalNumber,
+			cpuTimeMs: optionalNumber,
+			outcome: optionalText,
+			event: z
+				.object({
+					response: z
+						.object({ status: optionalNumber })
+						.optional()
+						.catch(undefined),
+				})
+				.optional()
+				.catch(undefined),
+		})
+		.optional()
+		.catch(undefined),
+});
+
+function logEvent(event: Record<string, unknown>): LogEvent {
+	const parsed = LogEventSchema.safeParse(event);
+	if (!parsed.success)
+		throw new Error("Cloudflare returned a log event without a time");
+	return parsed.data;
+}
+
 export async function queryProductionLogs(
 	env: BaseContext["env"],
 	input: QueryProductionLogsInput,
@@ -70,7 +111,7 @@ export async function queryProductionLogs(
 		from: new Date(fromMs).toISOString(),
 		to: new Date(toMs).toISOString(),
 		limitReached: events.length >= input.limit,
-		rows: workerLogRows(events as unknown as LogEvent[])
+		rows: workerLogRows(events.map(logEvent))
 			.slice(0, input.limit)
 			.map(safeRow),
 	};

@@ -1,8 +1,8 @@
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 import { BrowserTakeoverStatusSchema } from "@tedix/api-contract/schemas/tedi-browser-policy";
-import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { sessionKeyFromTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
+import { workspaceRuntime } from "./workspace-runtime";
 
 export function isSameBrowserTakeover(
 	previous: TediApprovalRequest,
@@ -42,17 +42,10 @@ export async function readWorkspaceTakeover(
 	approval: { id: string; orgId: string },
 	tedi: { id: string; isolateAgentId: string | null } | undefined,
 ) {
-	const { WORKSPACE_RUNTIME } = env as unknown as {
-		WORKSPACE_RUNTIME?: {
-			readBrowserTakeover(
-				isolateAgentId: string,
-				input: GuestBrowserTakeoverInput,
-			): Promise<unknown>;
-		};
-	};
-	if (!WORKSPACE_RUNTIME || !tedi?.isolateAgentId) return null;
+	const runtime = workspaceRuntime(env);
+	if (!runtime || !tedi?.isolateAgentId) return null;
 	return BrowserTakeoverStatusSchema.parse(
-		await WORKSPACE_RUNTIME.readBrowserTakeover(tedi.isolateAgentId, {
+		await runtime.readBrowserTakeover(tedi.isolateAgentId, {
 			tediId: tedi.id,
 			organizationId: approval.orgId,
 			approvalRequestId: approval.id,

@@ -71,7 +71,7 @@ export async function executeAndSettleHomeWrite(
 	const result = await (async () =>
 		(await executeOwnerSkillCertification(context, payload)) ??
 		(await kernelWriteExecutor()({
-			env: context.env as unknown as WriteExecutorEnv,
+			env: context.env,
 			payload,
 			approvalRequestId: input.approval.id,
 			approvedWorkResponderUserId:

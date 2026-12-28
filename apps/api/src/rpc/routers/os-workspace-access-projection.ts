@@ -10,6 +10,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { isPersonInTedix } from "../orpc-authorization";
 import { requireWorkspace } from "./workspace-guards";
 import { mapGadget, mapGadgetRevision } from "./workspace-mappers";
+import { workspaceRuntime } from "../../services/workspace-runtime";
 
 export async function requireChangeRecordsAccess(
 	context: BaseContext,
@@ -51,30 +52,7 @@ export async function briefAccess(context: BaseContext, workspaceId: string) {
 	if (workspace.organizationId !== organizationId)
 		throw createError(ErrorCodes.FORBIDDEN, "Workspace not in organization.");
 	const scope = { organizationId, workspaceId: workspace.id };
-	const runtime = (
-		context.env as unknown as {
-			WORKSPACE_RUNTIME?: {
-				readBrief(
-					scope: {
-						organizationId: string;
-						workspaceId: string;
-					},
-					userId: string,
-				): Promise<WorkspaceBrief>;
-				setMemoryMode(
-					scope: { organizationId: string; workspaceId: string },
-					userId: string,
-					mode: WorkspaceMemoryMode,
-				): Promise<{ mode: WorkspaceMemoryMode } | null>;
-				reviewBriefMemory(
-					scope: { organizationId: string; workspaceId: string },
-					revisionId: string,
-					decision: "approve" | "reject",
-					userId: string,
-				): Promise<{ reviewed: boolean }>;
-			};
-		}
-	).WORKSPACE_RUNTIME;
+	const runtime = workspaceRuntime(context.env);
 	if (!runtime)
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,

@@ -130,7 +130,7 @@ function collectingContext() {
 		},
 		passThroughOnException: () => {},
 		props: {},
-	} as unknown as ExecutionContext;
+	} satisfies Partial<ExecutionContext> as ExecutionContext;
 	return { relayCtx, settle: () => Promise.allSettled(pending) };
 }
 

@@ -3,11 +3,10 @@ import type { WorkspaceOutputRuntime } from "@tedix/db/queries/durable-sqlite/ou
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { NewOsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { workspaceRuntime } from "./workspace-runtime";
 
 export function workspaceDocumentRuntime(): WorkspaceOutputRuntime {
-	const runtime = (
-		env as unknown as { WORKSPACE_RUNTIME?: WorkspaceOutputRuntime }
-	).WORKSPACE_RUNTIME;
+	const runtime = workspaceRuntime(env);
 	if (!runtime) throw new Error("Workspace output runtime is unavailable");
 	return runtime;
 }

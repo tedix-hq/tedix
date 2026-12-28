@@ -279,11 +279,7 @@ export async function countFiles(
 	const [name = "", bounds = "-"] = range.split(" ");
 	const [start = "", end = ""] = bounds.split("-");
 	const bucketName = FILE_BUCKETS.find((bucket) => bucket === name);
-	const bucket =
-		bucketName &&
-		(input.context.env as unknown as Record<string, R2Bucket | undefined>)[
-			bucketName
-		];
+	const bucket = bucketName && input.context.env[bucketName];
 	if (!bucket)
 		return {
 			rows: [{ store: `files ${name}`, failed: 1 }],

@@ -10,7 +10,7 @@ import {
 	DECISION_GRAPH_EDGE_KINDS,
 	type DecisionGraphEdgeKind,
 } from "@tedix/api-contract/schemas/decision-graph";
-import type { GraphDecisionEdge } from "../types";
+import type { GraphDecisionEdgeRef } from "../types";
 
 /** Longest `blocks` / `same_as` walk a read follows. */
 export const DECISION_GRAPH_WALK_HOPS = 4;
@@ -29,7 +29,7 @@ export function decisionGraphRelationshipType(
 	return `DG_${kind.toUpperCase()}`;
 }
 
-function edgeRow(edge: GraphDecisionEdge) {
+function edgeRow(edge: GraphDecisionEdgeRef) {
 	return {
 		id: edge.id,
 		orgId: edge.orgId,
@@ -48,7 +48,9 @@ function edgeRow(edge: GraphDecisionEdge) {
 }
 
 /** Groups edges by relationship type: at most one write per edge kind. */
-export function groupDecisionGraphEdges(edges: readonly GraphDecisionEdge[]) {
+export function groupDecisionGraphEdges(
+	edges: readonly GraphDecisionEdgeRef[],
+) {
 	const groups = new Map<string, ReturnType<typeof edgeRow>[]>();
 	for (const edge of edges) {
 		const type = decisionGraphRelationshipType(edge.kind);

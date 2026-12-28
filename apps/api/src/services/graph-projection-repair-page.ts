@@ -2,6 +2,7 @@ import type { memoryEdges } from "@tedix/db/schema/memory-edges";
 import type { memoryFacts } from "@tedix/db/schema/memory-facts";
 import type { GraphWriter } from "../integrations/graph-db/graph-writer";
 import { processProjectionBatch } from "../integrations/graph-db/projection-batch";
+import { stampSyncEvent } from "../integrations/graph-db/sync-event-payload";
 import type { SyncEvent } from "../integrations/graph-db/types";
 import {
 	graphDomainFromCanonical,
@@ -139,12 +140,8 @@ export function attachProjectionEpochs(
 	repairEpoch: string,
 ): SyncEvent {
 	if (!event.payload || typeof event.payload !== "object") return event;
-	return {
-		...event,
-		payload: {
-			...event.payload,
-			projectionEpoch,
-			projectionRepairEpoch: repairEpoch,
-		} as SyncEvent["payload"],
-	};
+	return stampSyncEvent(event, {
+		projectionEpoch,
+		projectionRepairEpoch: repairEpoch,
+	});
 }

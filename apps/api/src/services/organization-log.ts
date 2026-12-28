@@ -18,17 +18,13 @@ import type {
 	OrganizationLogRetentionRuntime,
 	OrganizationLogRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
+import { workspaceRuntime } from "./workspace-runtime";
 
 /** The workspace runtime's entrypoint, which fronts every organization's store. */
 export function organizationLogRuntime(
 	bindings: object = env,
 ): (OrganizationLogRuntime & OrganizationLogRetentionRuntime) | undefined {
-	return (
-		bindings as {
-			WORKSPACE_RUNTIME?: OrganizationLogRuntime &
-				OrganizationLogRetentionRuntime;
-		}
-	).WORKSPACE_RUNTIME;
+	return workspaceRuntime(bindings);
 }
 
 /**
@@ -63,16 +59,10 @@ async function readLive<T>(
 	return read.value;
 }
 
-/** A record with its seal fields, as the store returns it. */
-type SealedChangeRecord = GatewayChangeRecord & {
-	recordDigest: string | null;
-	chainHash: string | null;
-};
-
 /** A record without its seal fields, as the gateway-facing reads return it. */
 function unsealed(record: OrganizationLogRecord): GatewayChangeRecord {
 	const { recordDigest: _digest, chainHash: _chain, ...rest } = record;
-	return rest as unknown as GatewayChangeRecord;
+	return rest;
 }
 
 /** Append one record for the organization. The id and time are fixed here. */
@@ -124,10 +114,9 @@ export async function readChangeRecordRange(
 	range: GatewayChangeRecordRangeParams,
 	page: { afterSequence?: number; limit: number },
 ) {
-	const { records, ...metadata } = await readLive((log) =>
+	return readLive((log) =>
 		log.organizationLogRange(organizationId, range, page),
 	);
-	return { ...metadata, records: records as unknown as SealedChangeRecord[] };
 }
 
 export function listChangeRecordCheckpoints(

@@ -3,6 +3,7 @@ import {
 	type LedgerInput,
 	type LedgerSessionType,
 	type NormalizedLedgerRow,
+	type ReviewedCost,
 	normalizeEstimatedCost,
 	withReconciliation,
 } from "./normalize-quality";
@@ -134,7 +135,7 @@ interface LedgerRollupGrain {
  */
 export function rollupLedgerRows(
 	grain: LedgerRollupGrain,
-): NormalizedLedgerRow[] {
+): NormalizedLedgerRow<ReviewedCost>[] {
 	const sessionType = grain.sessionType as LedgerSessionType;
 	const unpricedCalls = grain.callCount - grain.pricedCallCount;
 	const pricedCalls = grain.pricedCallCount - grain.reviewedCallCount;
@@ -147,7 +148,7 @@ export function rollupLedgerRows(
 		totalTokens: number,
 		estimatedCostUsd: number | null,
 		reviewedMicros: number | null,
-	): NormalizedLedgerRow =>
+	): NormalizedLedgerRow<ReviewedCost> =>
 		withReconciliation({
 			calls,
 			id: `${grain.latestCallId}:${suffix}`,
@@ -155,14 +156,12 @@ export function rollupLedgerRows(
 				reviewedMicros === null
 					? null
 					: // Internal stand-in: only the cost and original quality are read.
-						({
+						{
 							providerEstimatedCostMicros: reviewedMicros,
 							originalDataQuality: "quarantined_no_pricing",
 							originalCostBasis: "unknown",
 							originalEstimatedCostUsd: null,
-						} as unknown as NonNullable<
-							NormalizedLedgerRow["providerCostEvidence"]
-						>),
+						},
 			sourceRetired: false,
 			tediId: grain.tediId,
 			tediName: grain.tediName,
@@ -227,5 +226,5 @@ export function rollupLedgerRows(
 				Math.max(0, grain.estimatedCostUsd - reviewedUsd),
 				null,
 			),
-	].filter((row): row is NormalizedLedgerRow => row !== false);
+	].filter((row): row is NormalizedLedgerRow<ReviewedCost> => row !== false);
 }

@@ -17,6 +17,7 @@ import {
 	requireWorkspace,
 } from "./workspace-library-guards";
 import { preferenceNamespace } from "./workspace-library-preferences";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 export const archive = authorOs.workspaces.archive.handler(
 	async ({ input, context }) => {
@@ -183,23 +184,7 @@ export const rehearseStorageRecovery =
 					"Workspace recovery requires a machine agent session",
 				);
 			}
-			const runtime = (
-				context.env as unknown as {
-					WORKSPACE_RUNTIME?: {
-						rehearseStorageRecovery(
-							organizationId: string,
-							agentId: string,
-							drillId: string,
-							phase: typeof input.phase,
-						): Promise<WorkspaceRecoveryDrillResult>;
-					};
-				}
-			).WORKSPACE_RUNTIME;
-			if (!runtime)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Workspace runtime unavailable",
-				);
+			const runtime = requireWorkspaceRuntime(context.env);
 			return runtime.rehearseStorageRecovery(
 				organizationId,
 				agent.executor.id,

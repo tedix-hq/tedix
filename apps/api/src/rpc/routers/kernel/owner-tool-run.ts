@@ -480,7 +480,7 @@ export async function runOwnerToolCall(
 			);
 		const timings: KernelWriteExecutorTimings = {};
 		const result = await activeOwnerToolExecutor({
-			env: context.env as unknown as WriteExecutorEnv,
+			env: context.env,
 			payload: {
 				appSlug: ownerToolReplayAppSlug({
 					appSlug: payload.appSlug,

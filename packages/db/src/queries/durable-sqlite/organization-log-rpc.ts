@@ -1,4 +1,7 @@
-import type { GatewayChangeRecordInput } from "@tedix/api-contract/schemas/audit";
+import type {
+	GatewayChangeRecord,
+	GatewayChangeRecordInput,
+} from "@tedix/api-contract/schemas/audit";
 import type { OrganizationLogRetentionSummary } from "@tedix/api-contract/schemas/organization-log-retention";
 import type { AuditEvent } from "../../schema/audit-events";
 
@@ -80,14 +83,10 @@ export interface GatewayChangeRecordCheckpointRow {
 }
 
 /** A stored record as a reader gets it, with its seal fields. */
-export interface OrganizationLogRecord {
-	id: string;
-	sequence: number;
-	recordedAt: string;
+export type OrganizationLogRecord = GatewayChangeRecord & {
 	recordDigest: string | null;
 	chainHash: string | null;
-	[field: string]: unknown;
-}
+};
 
 export type OrganizationLogAppendResult =
 	| { status: "forward" }

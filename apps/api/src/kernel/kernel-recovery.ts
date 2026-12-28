@@ -9,6 +9,7 @@ import {
 	ensureReconciliationSchedule,
 	reconcileRuns,
 } from "./kernel-run-reconcile";
+import { savedRedriveInput } from "./redrive-input";
 
 const KERNEL_TURN_STUCK_DETAIL =
 	"Home could not continue this turn before the timeout. Your message is saved; please try again shortly.";
@@ -150,7 +151,7 @@ export const kernelRecovery = {
 				metadata.abortRequestedAt
 			)
 				return false;
-			const saved = metadata.redriveInput as KernelTurnWorkInput | undefined;
+			const saved = savedRedriveInput(metadata.redriveInput);
 			if (
 				!saved ||
 				saved.runId !== run.id ||

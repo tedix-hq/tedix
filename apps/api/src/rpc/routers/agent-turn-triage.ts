@@ -118,7 +118,7 @@ const updatePolicy = writeOs.updatePolicy.handler(
 			userId,
 			namespace: AGENT_TURN_TRIAGE_NAMESPACE,
 			key: organizationId,
-			value: policy as unknown as Record<string, JsonValue>,
+			value: policy,
 			expectedRevision: input.expectedRevision,
 		});
 		if (!result.ok) {

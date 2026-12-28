@@ -9,6 +9,7 @@ import type {
 	GraphCapability,
 	GraphCapabilityLink,
 	GraphDecisionEdge,
+	GraphDecisionEdgeRef,
 	GraphEntity,
 	GraphEntityResolution,
 	GraphProject,
@@ -68,7 +69,7 @@ export interface GraphWriter {
 	 * of silently dropping edges.
 	 */
 	upsertDecisionGraphEdges?(edges: GraphDecisionEdge[]): Promise<void>;
-	deleteDecisionGraphEdges?(edges: GraphDecisionEdge[]): Promise<void>;
+	deleteDecisionGraphEdges?(edges: GraphDecisionEdgeRef[]): Promise<void>;
 	deleteCapability(id: string, orgId: string): Promise<void>;
 	deleteCapabilityLink(link: GraphCapabilityLink): Promise<void>;
 	deleteFact(id: string, orgId: string): Promise<void>;
@@ -108,10 +109,9 @@ export interface GraphWriter {
 	): Promise<void>;
 }
 
-export function requireDecisionGraphWriter(
-	writer: GraphWriter,
-	method: "upsertDecisionGraphEdges" | "deleteDecisionGraphEdges",
-): (edges: GraphDecisionEdge[]) => Promise<void> {
+export function requireDecisionGraphWriter<
+	Method extends "upsertDecisionGraphEdges" | "deleteDecisionGraphEdges",
+>(writer: GraphWriter, method: Method): NonNullable<GraphWriter[Method]> {
 	const write = writer[method];
 	if (!write) {
 		throw new Error(`Graph writer does not support ${method}`);

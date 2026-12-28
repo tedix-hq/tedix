@@ -1,5 +1,4 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import type { BaseContext } from "../rpc/orpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 /** Rows one pass re-reads; a backlog drains over consecutive two-minute ticks. */
@@ -45,6 +44,7 @@ export async function sweepDelegatedRunDeadlines(
 		await import("../rpc/routers/kernel/home-plan");
 	const { reconcileHomeRunRowsFromChildStatus } =
 		await import("../rpc/routers/kernel/run-store-reconciliation");
+	const { createContext } = await import("../rpc/context");
 	const db = coreDb(env);
 	const rows = await listQuietDelegatedRuns(db, {
 		dueIds,
@@ -61,9 +61,10 @@ export async function sweepDelegatedRunDeadlines(
 		byOrganization.set(row.organizationId, group);
 	}
 	counts.delegatedRunOrganizations = byOrganization.size;
-	// The reconcile writers only touch `context.db` and `context.env`; the
-	// scheduled tick has no request, so a db-only context is the honest shape.
-	const context = { db, env } as unknown as BaseContext;
+	const context = createContext(
+		new Request("https://scheduled.internal/delegated-run-deadlines"),
+		env,
+	);
 	for (const [organizationId, group] of byOrganization) {
 		try {
 			const { childRunStatuses, unavailableChildRunKeys } =

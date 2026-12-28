@@ -11,6 +11,7 @@ import {
 	validateUploadedFile,
 } from "./os-workspace-file-upload";
 import { resolveCreator } from "./workspace-request-context";
+import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 
 export async function prepareChatFileUpload(
 	context: BaseContext,
@@ -61,16 +62,7 @@ export async function requireChatFile(
 ) {
 	const scope = { organizationId, workspaceId: input.workspaceId };
 	const { conversationId, seq } = input.chat;
-	const runtime = context.env.WORKSPACE_RUNTIME as unknown as {
-		hasConversation(
-			scope: { organizationId: string; workspaceId: string },
-			id: string,
-		): Promise<boolean>;
-		readEvents(
-			scope: { organizationId: string; workspaceId: string },
-			input: { conversationId: string; after: number; limit: number },
-		): Promise<unknown[]>;
-	};
+	const runtime = requireWorkspaceRuntime(context.env);
 	if (!(await runtime.hasConversation(scope, conversationId)))
 		missingWorkspaceFile();
 	const events = await runtime.readEvents(scope, {

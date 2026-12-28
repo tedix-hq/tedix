@@ -7,9 +7,10 @@ import type {
 	GraphFact,
 } from "../integrations/graph-db/projection-records";
 import type {
-	GraphDecisionEdge,
 	GraphSyncEdge,
 	SyncEvent,
+	SyncEventOf,
+	SyncOperation,
 } from "../integrations/graph-db/types";
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -31,15 +32,26 @@ export function stringField(
 	throw new Error(`Graph projection tombstone is missing ${field}`);
 }
 
+/**
+ * Every graph read skips archived facts before its limit. A rule no one
+ * approved is sent as one; approving it sends the fact again as current.
+ */
+export function graphFactArchivedAt(
+	fact: Record<
+		"archivedAt" | "validTo" | "updatedAt" | "createdAt",
+		string | null
+	> &
+		Parameters<typeof isUnapprovedRule>[0],
+): string | null {
+	if (fact.archivedAt) return fact.archivedAt;
+	return fact.validTo === null && isUnapprovedRule(fact)
+		? (fact.updatedAt ?? fact.createdAt ?? new Date(0).toISOString())
+		: null;
+}
+
 export function graphFactFromCanonical(
 	fact: typeof memoryFacts.$inferSelect,
 ): GraphFact {
-	// Every graph read skips archived facts before its limit. A rule no one
-	// approved is sent as one; approving it sends the fact again as current.
-	const heldBack =
-		fact.validTo === null && isUnapprovedRule(fact)
-			? (fact.updatedAt ?? fact.createdAt ?? new Date(0).toISOString())
-			: null;
 	return {
 		id: fact.id,
 		orgId: fact.organizationId,
@@ -50,7 +62,7 @@ export function graphFactFromCanonical(
 		factType: fact.factType,
 		confidence: fact.confidence,
 		validTo: fact.validTo ?? null,
-		archivedAt: fact.archivedAt ?? heldBack,
+		archivedAt: graphFactArchivedAt(fact),
 		priority: fact.priority ?? null,
 		visibility: fact.visibility ?? null,
 		accessCount: fact.accessCount,
@@ -87,11 +99,11 @@ export function graphEdgeFromCanonical(
 	};
 }
 
-export function syncEvent(
+export function syncEvent<Op extends SyncOperation>(
 	event: GraphProjectionOutboxEvent,
-	op: SyncEvent["op"],
-	payload?: SyncEvent["payload"],
-): SyncEvent {
+	op: Op,
+	payload?: SyncEventOf<Op>["payload"],
+): SyncEventOf<Op> {
 	return {
 		op,
 		id: event.entityId,
@@ -105,23 +117,14 @@ export function deleteEventFor(event: GraphProjectionOutboxEvent): SyncEvent {
 	switch (event.entityKind) {
 		case "fact":
 			return syncEvent(event, "delete_fact");
-		case "edge": {
-			const payload = event.payload;
-			const edge: GraphSyncEdge = {
+		case "edge":
+			return syncEvent(event, "delete_edge", {
 				id: event.entityId,
 				orgId: event.organizationId,
-				sourceFactId: stringField(payload, "sourceFactId")!,
-				targetFactId: stringField(payload, "targetFactId")!,
-				relationType: stringField(
-					payload,
-					"relationType",
-				)! as GraphSyncEdge["relationType"],
-				strength: 0,
-				context: null,
-				updatedAt: event.createdAt,
-			};
-			return syncEvent(event, "delete_edge", edge);
-		}
+				sourceFactId: stringField(event.payload, "sourceFactId"),
+				targetFactId: stringField(event.payload, "targetFactId"),
+				relationType: stringField(event.payload, "relationType"),
+			});
 		case "domain":
 			return syncEvent(event, "delete_domain");
 		case "tedi":
@@ -135,30 +138,24 @@ export function deleteEventFor(event: GraphProjectionOutboxEvent): SyncEvent {
 		case "tedi_expertise":
 			return syncEvent(event, "delete_tedi_expertise", {
 				orgId: event.organizationId,
-				tediId: stringField(event.payload, "tediId")!,
-				domainId: stringField(event.payload, "domainId")!,
-				level: "novice",
-				avgConfidence: 0,
+				tediId: stringField(event.payload, "tediId"),
+				domainId: stringField(event.payload, "domainId"),
 			});
 		case "capability":
 			return syncEvent(event, "delete_capability");
 		case "capability_link":
 			return syncEvent(event, "delete_capability_link", {
 				orgId: event.organizationId,
-				capabilityId: stringField(event.payload, "capabilityId")!,
-				entityKind: stringField(event.payload, "entityKind")! as
-					| "skill"
-					| "app"
-					| "tedi"
-					| "objective",
-				entityId: stringField(event.payload, "entityId")!,
+				capabilityId: stringField(event.payload, "capabilityId"),
+				entityKind: stringField(event.payload, "entityKind"),
+				entityId: stringField(event.payload, "entityId"),
 			});
 		case "entity":
 			return syncEvent(event, "delete_entity");
 		case "entity_resolution":
 			// The review timestamp is the canonical bitemporal cutoff.
 			return syncEvent(event, "revoke_entity_resolution", {
-				validTo: stringField(event.payload, "validTo")!,
+				validTo: stringField(event.payload, "validTo"),
 			});
 		case "project":
 			return syncEvent(event, "delete_project", undefined);
@@ -171,7 +168,7 @@ export function deleteEventFor(event: GraphProjectionOutboxEvent): SyncEvent {
 			return syncEvent(
 				event,
 				"delete_decision_graph_edge",
-				event.payload as unknown as GraphDecisionEdge,
+				event.payload ?? undefined,
 			);
 		default:
 			throw new Error(

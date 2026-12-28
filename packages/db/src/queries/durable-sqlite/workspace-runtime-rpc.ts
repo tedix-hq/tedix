@@ -1,0 +1,294 @@
+/**
+ * The calls the API makes on the workspace Worker's service binding. That
+ * Worker's `InternalEntrypoint` implements this interface, so a changed method
+ * fails its type check. Both Workers deploy separately: add a method there
+ * before the API calls it, and remove it only after the API stopped.
+ */
+
+import type { MemoryRevision } from "@tedix/agent-governance/types";
+import type { AgentBrowserChatRuntime } from "@tedix/api-contract/schemas/agent-browser-chat";
+import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	ChatImportConfirmInput,
+	ChatImportRefreshInput,
+	ChatImportRefreshOutcome,
+	SavedChatImport,
+} from "@tedix/api-contract/schemas/chat-import";
+import type {
+	WorkspaceBrief,
+	WorkspaceMemoryMode,
+} from "@tedix/api-contract/schemas/memory-revision";
+import type {
+	OsWorkspaceChangeRecordsExport,
+	OsWorkspaceChangeRecordsQuery,
+} from "@tedix/api-contract/schemas/os-workspace-change-records";
+import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import type { WorkspaceRecoveryDrillResult } from "@tedix/api-contract/schemas/os-workspaces";
+import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
+import type { WorkspaceChatApproval } from "@tedix/api-contract/schemas/workspace-unread";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type {
+	BillingReadPage,
+	BillingReadPosition,
+} from "@tedix/api-contract/utils/billing-read-counts";
+import type { MemoryOwnerAccess } from "../../tenant-store/memory-owner";
+import type { WorkspaceSkillCollaborationRuntime } from "../os-workspaces/skill-collaboration-rpc";
+import type {
+	OrganizationMemoryOwner,
+	TediMemoryQuery,
+} from "../tedi-memory-store";
+import type {
+	OrganizationLogRetentionRuntime,
+	OrganizationLogRuntime,
+} from "./organization-log-rpc";
+import type { OrganizationMachineRuntime } from "./organization-machine-rpc";
+import type {
+	DocumentTransferRuntime,
+	WorkspaceOutputRuntime,
+} from "./output-rpc";
+
+type WorkspaceScope = { organizationId: string; workspaceId: string };
+type ChatAddress = { workspaceId: string; conversationId: string };
+
+export interface PersonChatsOwner {
+	organizationId: string;
+	/** The sign-in id the workspace records a person's turns under. */
+	userId: string;
+}
+
+type PersonChatRow = {
+	workspaceId: string;
+	conversationId: string;
+	title: string | null;
+	lastMessageAt: string;
+	pinnedAt?: string;
+	tediId?: string;
+};
+
+/** The per-person chat index (apps/workspace-do person-chats.ts). */
+export interface PersonChatsRuntime {
+	listPersonChats(
+		owner: PersonChatsOwner,
+		limit?: number,
+	): Promise<PersonChatRow[]>;
+	listPersonChatWorkspaces(owner: PersonChatsOwner): Promise<string[]>;
+	listPersonChatsBefore(
+		scope: WorkspaceScope,
+		userId: string,
+		before: { at: string; id: string },
+		limit: number,
+	): Promise<Omit<PersonChatRow, "workspaceId">[]>;
+	forgetPersonChatWorkspace(
+		owner: PersonChatsOwner,
+		workspaceId: string,
+	): Promise<void>;
+}
+
+/** The tedi memory port; the caller authorizes the tedi first. */
+export interface TediMemoryRuntime {
+	ownedTediMemory(
+		owner: OrganizationMemoryOwner,
+		access: MemoryOwnerAccess,
+		tediId: string,
+		query: TediMemoryQuery,
+	): Promise<unknown>;
+}
+
+interface WorkspaceChatRuntime {
+	hasConversation(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<boolean>;
+	existingConversations(
+		scope: WorkspaceScope,
+		conversationIds: readonly string[],
+	): Promise<string[]>;
+	conversationRedirect(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<ChatAddress | null>;
+	moveConversation(
+		scope: WorkspaceScope,
+		conversationId: string,
+		targetWorkspaceId: string,
+	): Promise<
+		| { ok: true; destination: ChatAddress }
+		| {
+				ok: false;
+				reason: "missing" | "busy" | "different_destination" | "interrupted";
+		  }
+	>;
+	listConversationTurnIds(
+		scope: WorkspaceScope,
+		conversationId: string,
+	): Promise<string[]>;
+	readTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+	): Promise<{
+		turnId: string;
+		conversationId: string;
+		status: "running" | "finished" | "failed" | "cancelled" | "waiting";
+		text: string | null;
+		error: string | null;
+		startedAt: string;
+		finishedAt: string | null;
+		actorKind: string;
+		model: string | null;
+	} | null>;
+	/** Stored events; the reader checks the fields it uses. */
+	readEvents(
+		scope: WorkspaceScope,
+		input?: { conversationId?: string | null; after?: number; limit?: number },
+	): Promise<unknown[]>;
+	personChatApprovals(
+		scope: WorkspaceScope,
+		userId: string,
+	): Promise<WorkspaceChatApproval[]>;
+	listPersonSchedules(
+		scope: WorkspaceScope,
+		userId: string,
+	): Promise<
+		Array<{
+			id: string;
+			text: string;
+			nextRunAt: string;
+			lastResult?: OsScheduleRow["lastResult"];
+		}>
+	>;
+	cancelPersonSchedule(
+		scope: WorkspaceScope,
+		userId: string,
+		id: string,
+	): Promise<{ removed: boolean }>;
+	reportAgentRun(
+		scope: WorkspaceScope,
+		report: AgentRunReport,
+	): Promise<unknown>;
+	deliverConversationWorkChanges(
+		link: ConversationWorkLink,
+	): Promise<"linked" | "more" | "gone">;
+	importExternalConversation(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportConfirmInput,
+	): Promise<boolean | "already_imported" | "file_unavailable">;
+	findChatImports(
+		scope: WorkspaceScope,
+		userId: string,
+		threadId: string,
+	): Promise<SavedChatImport[] | null>;
+	refreshChatImport(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportRefreshInput,
+	): Promise<ChatImportRefreshOutcome>;
+	readBrowserTakeover(
+		isolateAgentId: string,
+		input: GuestBrowserTakeoverInput,
+	): Promise<unknown>;
+}
+
+interface WorkspaceRecordRuntime {
+	exportChangeRecords(
+		scope: WorkspaceScope,
+		query: OsWorkspaceChangeRecordsQuery,
+	): Promise<OsWorkspaceChangeRecordsExport>;
+	readFileActionUndo(
+		scope: WorkspaceScope,
+		approvalId: string,
+	): Promise<WorkspaceFileUndo | undefined>;
+	exportMemory(
+		scope: WorkspaceScope,
+	): Promise<{ bundle: string; keys: number; revisions: number }>;
+	importMemoryRevisions(
+		scope: WorkspaceScope,
+		revisions: MemoryRevision[],
+	): Promise<{ conflict: string | null }>;
+	readBrief(scope: WorkspaceScope, userId?: string): Promise<WorkspaceBrief>;
+	setMemoryMode(
+		scope: WorkspaceScope,
+		userId: string,
+		mode: WorkspaceMemoryMode,
+	): Promise<{ mode: WorkspaceMemoryMode } | null>;
+	reviewBriefMemory(
+		scope: WorkspaceScope,
+		revisionId: string,
+		decision: "approve" | "reject",
+		userId: string,
+	): Promise<{ reviewed: boolean }>;
+	archiveDetachedGadgetExecutionOutput(
+		scope: WorkspaceScope,
+		executionId: string,
+		output: string | null,
+		sha256: string,
+	): Promise<string>;
+	copyGadgetExecutionOutput(
+		scope: WorkspaceScope,
+		executionId: string,
+		output: string,
+	): Promise<{ executionId: string; sha256: string; bytes: number }>;
+	readGadgetExecutionOutput(
+		scope: WorkspaceScope,
+		executionId: string,
+		sha256: string,
+	): Promise<string>;
+}
+
+/** Operator reports and drills; they name stores, never read what is in them. */
+interface WorkspaceOperatorRuntime {
+	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
+		expectedVersion: number;
+		stores: Array<
+			| {
+					objectId: string;
+					version: number;
+					withheldTitles: { replaced: number; restored: number; kept: number };
+					servesItsStoredOwner: boolean | null;
+			  }
+			| { objectId: string; error: "unavailable" }
+		>;
+	}>;
+	savedTurnCounts(
+		objectIds: string[],
+		after?: string,
+	): Promise<{
+		counts: {
+			chats: number;
+			savedTurns: number;
+			unreadable: number;
+			unreadableRunning: number;
+			unavailable: number;
+		};
+		storesRead: number;
+		storesUnavailable: number;
+		next?: { objectId: string; after: string };
+	}>;
+	storedBillingReadCounts(
+		store: "ORGANIZATION_INTERACTIONS" | "ORGANIZATION_LOG" | "WORKSPACE",
+		objectIds: string[],
+		from?: BillingReadPosition,
+	): Promise<BillingReadPage>;
+	rehearseStorageRecovery(
+		organizationId: string,
+		agentId: string,
+		drillId: string,
+		phase: "prepare" | "restore" | "verify",
+	): Promise<WorkspaceRecoveryDrillResult>;
+}
+
+export interface WorkspaceRuntimeRpc
+	extends
+		AgentBrowserChatRuntime,
+		DocumentTransferRuntime,
+		OrganizationLogRetentionRuntime,
+		OrganizationLogRuntime,
+		OrganizationMachineRuntime,
+		PersonChatsRuntime,
+		TediMemoryRuntime,
+		WorkspaceChatRuntime,
+		WorkspaceOperatorRuntime,
+		WorkspaceOutputRuntime,
+		WorkspaceRecordRuntime,
+		WorkspaceSkillCollaborationRuntime {}

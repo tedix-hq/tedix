@@ -1,5 +1,5 @@
 import type { UsageContribution, UsageCounters } from "./counters";
-import type { NormalizedLedgerRow } from "./normalize";
+import type { NormalizedLedgerRow, ReviewedCost } from "./normalize-quality";
 
 export type UsageAggregate = UsageCounters & {
 	totalCostUsd: number | null;
@@ -7,7 +7,7 @@ export type UsageAggregate = UsageCounters & {
 };
 
 export function ledgerContribution(
-	row: NormalizedLedgerRow,
+	row: NormalizedLedgerRow<ReviewedCost>,
 ): UsageContribution {
 	const priced = row.estimatedCostUsd !== null;
 	return {

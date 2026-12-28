@@ -173,8 +173,7 @@ export async function executeKernelRoute(
 			route,
 			pushDeclared,
 		);
-		const executionEnvironment =
-			(env as unknown as { ENVIRONMENT?: string }).ENVIRONMENT ?? "development";
+		const executionEnvironment = env.ENVIRONMENT ?? "development";
 		const earnedDelegationEnforcement = resolveEarnedDelegationEnforcement({
 			policy: orgPolicy?.earnedDelegation,
 			activityId: route.targetActivityId,
@@ -269,7 +268,7 @@ export async function executeKernelRoute(
 		) {
 			const resolution = await resolveDelegationApprover({
 				db,
-				env: env as unknown as { TEDI_SERVICE?: Fetcher; ENVIRONMENT?: string },
+				env: env,
 				organizationId,
 				designation: orgPolicy?.delegationApprover,
 				targetTediId: route.targetTediId,

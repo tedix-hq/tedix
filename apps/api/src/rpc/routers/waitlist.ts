@@ -152,10 +152,7 @@ export const listWaitlistContract = authedWaitlistOs.list
 			);
 		}
 
-		const data = resp.data as unknown as {
-			users?: DescopeUser[];
-			total?: number;
-		};
+		const data = resp.data;
 		let rows = (Array.isArray(data.users) ? data.users : []).map(
 			mapUserToWaitlistRow,
 		);

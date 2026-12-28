@@ -22,6 +22,7 @@ import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import type { BaseContext } from "../../orpc";
+import type { WorkstationDispatchDecision } from "./workstation-dispatch-classifier";
 import {
 	errorMessage,
 	nonNullRecord,
@@ -192,7 +193,7 @@ interface WorkstationAttachTraceInput {
 	completedAt: string;
 	conversationId: string;
 	delegatedTediId: string;
-	dispatchPolicy: Record<string, unknown> | null;
+	dispatchPolicy: WorkstationDispatchDecision | null;
 	organizationId: string;
 	runId: string;
 	startedAt: string;

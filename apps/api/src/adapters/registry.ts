@@ -90,12 +90,17 @@ function createAdapter(config: AppAdapter): BaseAdapter | null {
  */
 export class AdapterRegistry {
 	private readonly db: DbClient;
-	private readonly env: Record<string, string | undefined>;
+	private readonly env: Partial<
+		Pick<CloudflareEnv, "SECRETS_MASTER_KEY" | "ENVIRONMENT">
+	>;
 	private adapters: Map<string, BaseAdapter> = new Map();
 	private appId: string | null = null;
 	private loadedAt: Date | null = null;
 
-	constructor(db: DbClient, env: Record<string, string | undefined>) {
+	constructor(
+		db: DbClient,
+		env: Partial<Pick<CloudflareEnv, "SECRETS_MASTER_KEY" | "ENVIRONMENT">>,
+	) {
 		this.db = db;
 		this.env = env;
 	}

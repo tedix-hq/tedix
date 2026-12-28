@@ -10,6 +10,7 @@ export const KERNEL_TURN_WATCHDOG_SECONDS = 240;
 
 /** A `processTurn` reply indicating the planner was scheduled instead of run inline. */
 export const KERNEL_ASYNC_DISPATCH_MARKER = "kernelAsyncDispatched";
+export type KernelAsyncDispatch = { [KERNEL_ASYNC_DISPATCH_MARKER]: true };
 
 /**
  * A continuously active kernel may keep running old code after a deploy.

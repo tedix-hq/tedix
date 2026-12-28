@@ -130,6 +130,13 @@ export interface GraphDecisionEdge extends GraphProjectionStamped {
 	occurredAt: string | null;
 }
 
+/** A deleted edge: its tombstone has no confidence, note or time. */
+export type GraphDecisionEdgeRef = Omit<
+	GraphDecisionEdge,
+	"confidence" | "note" | "occurredAt"
+> &
+	Partial<GraphDecisionEdge>;
+
 /**
  * Capability↔entity link (capability_links projection). Materialized as
  * `(entity)-[:SUPPORTS]->(:Capability)` with the entity label derived from
@@ -173,11 +180,6 @@ export interface GraphEntityResolution extends GraphProjectionStamped {
 	validFrom: string;
 	validTo: string | null;
 	status: string;
-}
-
-/** Minimal tombstone required to preserve the canonical D1 validity cutoff. */
-export interface GraphEntityResolutionRevocation {
-	validTo: string;
 }
 
 // ============================================================================
@@ -318,69 +320,64 @@ export interface VisualizationParams {
 // Sync Types
 // ============================================================================
 
-export type SyncOperation =
-	| "upsert_fact"
-	| "upsert_edge"
-	| "upsert_domain"
-	| "upsert_tedi"
-	| "upsert_decision"
-	| "upsert_knowledge_entry"
-	| "upsert_skill"
-	| "upsert_tedi_expertise"
-	| "upsert_capability"
-	| "upsert_capability_link"
-	| "upsert_entity"
-	| "upsert_entity_resolution"
-	| "upsert_project"
-	| "upsert_work_item"
-	| "upsert_work_item_source"
-	| "upsert_decision_graph_edge"
-	| "delete_fact"
-	| "delete_edge"
-	| "delete_domain"
-	| "delete_tedi"
-	| "delete_decision"
-	| "delete_knowledge_entry"
-	| "delete_skill"
-	| "delete_tedi_expertise"
-	| "delete_capability"
-	| "delete_capability_link"
-	| "delete_entity"
-	| "delete_project"
-	| "delete_work_item"
-	| "delete_work_item_source"
-	| "delete_decision_graph_edge"
-	| "revoke_entity_resolution";
+/** The stored outbox hint of a deleted row. Its fields are read with a check. */
+export type GraphTombstone = Readonly<Record<string, unknown>>;
 
-export interface SyncEvent {
-	op: SyncOperation;
+/**
+ * What each operation carries. An upsert has the full record, so the consumer
+ * does not read the row again.
+ */
+interface SyncPayloads {
+	upsert_fact: GraphFact;
+	// Edges may omit write metadata because the event envelope already carries
+	// id/orgId. The consumer normalizes them to GraphSyncEdge before a write.
+	upsert_edge: GraphEdge & Partial<GraphSyncEdge>;
+	upsert_domain: GraphDomain;
+	upsert_tedi: GraphTedi;
+	upsert_decision: GraphDecision;
+	upsert_knowledge_entry: GraphKnowledgeEntry;
+	upsert_skill: GraphSkill;
+	upsert_tedi_expertise: GraphTediExpertise;
+	upsert_capability: GraphCapability;
+	upsert_capability_link: GraphCapabilityLink;
+	upsert_entity: GraphEntity;
+	upsert_entity_resolution: GraphEntityResolution;
+	upsert_project: GraphProject;
+	upsert_work_item: GraphWorkItem;
+	upsert_work_item_source: GraphWorkItemSource;
+	upsert_decision_graph_edge: GraphDecisionEdge;
+	delete_fact: GraphTombstone;
+	delete_edge: GraphTombstone;
+	delete_domain: GraphTombstone;
+	delete_tedi: GraphTombstone;
+	delete_decision: GraphTombstone;
+	delete_knowledge_entry: GraphTombstone;
+	delete_skill: GraphTombstone;
+	delete_tedi_expertise: GraphTombstone;
+	delete_capability: GraphTombstone;
+	delete_capability_link: GraphTombstone;
+	delete_entity: GraphTombstone;
+	delete_project: GraphTombstone;
+	delete_work_item: GraphTombstone;
+	delete_work_item_source: GraphTombstone;
+	delete_decision_graph_edge: GraphTombstone;
+	revoke_entity_resolution: GraphTombstone;
+}
+
+export type SyncOperation = keyof SyncPayloads;
+
+export interface SyncEventOf<Op extends SyncOperation> {
+	op: Op;
 	id: string;
 	orgId: string;
 	timestamp: number;
-	/** Full entity payload for upserts (avoids re-fetching from D1) */
-	payload?:
-		| GraphFact
-		// Edge payloads and tombstone hints may omit write metadata because the
-		// event envelope already carries id/orgId. The consumer normalizes this
-		// to GraphSyncEdge before invoking a writer.
-		| GraphEdge
-		| GraphSyncEdge
-		| GraphDomain
-		| GraphTedi
-		| GraphDecision
-		| GraphKnowledgeEntry
-		| GraphSkill
-		| GraphTediExpertise
-		| GraphCapability
-		| GraphCapabilityLink
-		| GraphEntity
-		| GraphEntityResolution
-		| GraphEntityResolutionRevocation
-		| GraphProject
-		| GraphWorkItem
-		| GraphWorkItemSource
-		| GraphDecisionEdge;
+	payload?: SyncPayloads[Op];
 }
+
+/** One event per operation, so checking `op` also settles the payload's type. */
+export type SyncEvent = {
+	[Op in SyncOperation]: SyncEventOf<Op>;
+}[SyncOperation];
 
 // ============================================================================
 // Client Configuration

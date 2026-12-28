@@ -19,6 +19,7 @@ import { loadRuntimeSubmissionBridge, loadTediHelpers } from "./kernel-lazy";
 import type { RunReconcileHost } from "./kernel-run-reconcile";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { isCapacityDeferredDelegation } from "./delegation-deferral";
+import { savedRedriveInput } from "./redrive-input";
 
 import {
 	readTediRunStatus,
@@ -176,8 +177,8 @@ export async function reconcileStaleSubmissions(
 								crashLeaseMs,
 							}) === "redrive"
 						) {
-							const stamp = runMetadata.redriveInput;
-							if (stamp && typeof stamp === "object") {
+							const stamp = savedRedriveInput(runMetadata.redriveInput);
+							if (stamp) {
 								const redriveCount =
 									(typeof runMetadata.redriveCount === "number"
 										? runMetadata.redriveCount
@@ -212,10 +213,10 @@ export async function reconcileStaleSubmissions(
 									// Reconstruct the turn input from the stamp + the row's metadata, and re-schedule the planner step (the same
 									// alarm path the async planner uses). Leaves the submission running — the re-driven turn settles it on
 									// completion.
-									const redriveTurnInput = {
-										...(stamp as Record<string, unknown>),
+									const redriveTurnInput: KernelTurnWorkInput = {
+										...stamp,
 										runRowMetadata: redriveMetadata,
-									} as unknown as KernelTurnWorkInput;
+									};
 									await host.schedule(0, "runPlannerStep", redriveTurnInput);
 									console.warn(
 										`[kernel.sweep] re-drove pre-side-effect crashed kernel run=${submission.runId} attempt=${(submission.attemptCount ?? 0) + 1}`,

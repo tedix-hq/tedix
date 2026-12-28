@@ -1,4 +1,16 @@
-import type { GraphDecisionEdge, GraphSyncEdge, SyncEvent } from "./types";
+import {
+	DECISION_GRAPH_EDGE_KINDS,
+	DECISION_GRAPH_NODE_KINDS,
+} from "@tedix/api-contract/schemas/decision-graph";
+import type {
+	GraphDecisionEdge,
+	GraphDecisionEdgeRef,
+	GraphSyncEdge,
+	GraphTombstone,
+	SyncEvent,
+	SyncEventOf,
+	SyncOperation,
+} from "./types";
 
 export function assertCanonicalEnvelope(event: SyncEvent): void {
 	if (typeof event.id !== "string" || event.id.length === 0) {
@@ -9,20 +21,15 @@ export function assertCanonicalEnvelope(event: SyncEvent): void {
 	}
 }
 
-export function payloadRecord(
-	event: SyncEvent,
-	operation: string,
-): Record<string, unknown> {
-	if (!event.payload) throw new Error(`${operation} requires payload`);
-	return event.payload as unknown as Record<string, unknown>;
-}
-
-export function assertCanonicalScope(
-	event: SyncEvent,
-	payload: Record<string, unknown>,
-	operation: string,
+/** The event's payload, once its organization and identity match the envelope. */
+export function canonicalPayload<
+	Payload extends { id?: unknown; orgId?: unknown },
+>(
+	event: Pick<SyncEvent, "op" | "id" | "orgId"> & { payload?: Payload },
 	options?: { requireId?: boolean; allowMissingOrgId?: boolean },
-): void {
+): Payload {
+	const { op: operation, payload } = event;
+	if (!payload) throw new Error(`${operation} requires payload`);
 	const payloadOrgId = payload.orgId;
 	if (
 		payloadOrgId !== undefined &&
@@ -47,13 +54,38 @@ export function assertCanonicalScope(
 			`${operation} payload identity does not match its canonical event envelope`,
 		);
 	}
+	return payload;
 }
 
-export function normalizedEdge(event: SyncEvent): GraphSyncEdge {
-	const payload = payloadRecord(event, "upsert_edge");
-	assertCanonicalScope(event, payload, "upsert_edge", {
-		allowMissingOrgId: true,
-	});
+/** A text field that the delete trigger wrote into the stored hint. */
+export function tombstoneText(
+	operation: SyncOperation,
+	payload: GraphTombstone,
+	field: string,
+): string {
+	const value = payload[field];
+	if (typeof value !== "string" || value.length === 0)
+		throw new Error(`Invalid ${operation} payload: missing ${field}`);
+	return value;
+}
+
+/** The same field, when only some values are allowed. */
+export function tombstoneKind<Kind extends string>(
+	operation: SyncOperation,
+	payload: GraphTombstone,
+	field: string,
+	kinds: readonly Kind[],
+): Kind {
+	const value = tombstoneText(operation, payload, field);
+	const kind = kinds.find((candidate) => candidate === value);
+	if (!kind) throw new Error(`Invalid ${operation} payload: unknown ${field}`);
+	return kind;
+}
+
+export function normalizedEdge(
+	event: SyncEventOf<"upsert_edge">,
+): GraphSyncEdge {
+	const payload = canonicalPayload(event, { allowMissingOrgId: true });
 	if (
 		payload.id !== undefined &&
 		payload.id !== null &&
@@ -63,27 +95,23 @@ export function normalizedEdge(event: SyncEvent): GraphSyncEdge {
 			"upsert_edge payload identity does not match its canonical event envelope",
 		);
 	}
-	const normalized: Record<string, unknown> = {
+	if (!payload.sourceFactId || !payload.targetFactId || !payload.relationType) {
+		throw new Error(
+			"Invalid edge payload: missing sourceFactId, targetFactId, or relationType",
+		);
+	}
+	return {
 		...payload,
 		id: event.id,
 		orgId: event.orgId,
 		updatedAt: payload.updatedAt ?? null,
 	};
-	if (
-		!normalized.sourceFactId ||
-		!normalized.targetFactId ||
-		!normalized.relationType
-	) {
-		throw new Error(
-			"Invalid edge payload: missing sourceFactId, targetFactId, or relationType",
-		);
-	}
-	return normalized as unknown as GraphSyncEdge;
 }
 
-export function decisionGraphEdgePayload(event: SyncEvent): GraphDecisionEdge {
-	const payload = payloadRecord(event, event.op);
-	assertCanonicalScope(event, payload, event.op, { requireId: true });
+export function decisionGraphEdgePayload(
+	event: SyncEventOf<"upsert_decision_graph_edge">,
+): GraphDecisionEdge {
+	const payload = canonicalPayload(event, { requireId: true });
 	if (
 		!payload.kind ||
 		!payload.fromKind ||
@@ -95,5 +123,31 @@ export function decisionGraphEdgePayload(event: SyncEvent): GraphDecisionEdge {
 			`Invalid decision graph edge payload: missing kind or endpoints`,
 		);
 	}
-	return payload as unknown as GraphDecisionEdge;
+	return payload;
+}
+
+/** The deleted edge, from the endpoints its delete trigger stored. */
+export function deletedDecisionGraphEdge(
+	event: SyncEventOf<"delete_decision_graph_edge">,
+): GraphDecisionEdgeRef {
+	const { op } = event;
+	const payload = canonicalPayload(event, { requireId: true });
+	return {
+		id: event.id,
+		orgId: event.orgId,
+		kind: tombstoneKind(op, payload, "kind", DECISION_GRAPH_EDGE_KINDS),
+		fromKind: tombstoneKind(op, payload, "fromKind", DECISION_GRAPH_NODE_KINDS),
+		fromId: tombstoneText(op, payload, "fromId"),
+		toKind: tombstoneKind(op, payload, "toKind", DECISION_GRAPH_NODE_KINDS),
+		toId: tombstoneText(op, payload, "toId"),
+	};
+}
+
+/** The event with its projection marks on the payload. */
+export function stampSyncEvent(
+	event: SyncEvent,
+	marks: { projectionEpoch: string; projectionRepairEpoch?: string },
+): SyncEvent {
+	// Every payload may carry the marks, so its operation still fits it.
+	return { ...event, payload: { ...event.payload, ...marks } } as SyncEvent;
 }

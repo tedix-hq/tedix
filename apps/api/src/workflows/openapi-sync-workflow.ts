@@ -27,7 +27,10 @@ import {
 import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { reportUnclassifiedWriteCapability } from "@tedix/db/queries/catalog/write-capability";
 import { publishMcpListChangedEvents } from "../lib/mcp-cache-invalidation";
-import { runGoogleDiscoveryToolImport } from "../services/google-discovery-tool-import";
+import {
+	type GoogleDiscoveryImportResult,
+	runGoogleDiscoveryToolImport,
+} from "../services/google-discovery-tool-import";
 import { executeOpenApiToolImport } from "../services/openapi-tool-import";
 import { ensurePendingToolReviewApprovals } from "../services/tool-review-approvals";
 
@@ -36,6 +39,19 @@ export type OpenApiSyncWorkflowInput = Partial<OpenApiImportInput> & {
 	limit?: number;
 	source?: "openapi" | "google-discovery";
 };
+
+/** Google names an operation by its method id. */
+function googleImportResult(
+	result: GoogleDiscoveryImportResult,
+): OpenApiImportResult {
+	return {
+		...result,
+		items: result.items.map(({ methodId, service: _service, ...item }) => ({
+			...item,
+			operationId: methodId,
+		})),
+	};
+}
 
 async function projectLinkedOpenApiCatalogSnapshot(
 	db: DbClient,
@@ -94,11 +110,13 @@ export class OpenApiSyncWorkflow extends WorkflowEntrypoint<
 							(mcpConfig.googleDiscoverySync as { enabled?: unknown })
 								.enabled === true);
 					return useGoogleDiscovery
-						? ((await runGoogleDiscoveryToolImport(db, {
-								appId,
-								dryRun: payload.dryRun ?? false,
-								limit: payload.limit,
-							})) as unknown as OpenApiImportResult)
+						? googleImportResult(
+								await runGoogleDiscoveryToolImport(db, {
+									appId,
+									dryRun: payload.dryRun ?? false,
+									limit: payload.limit,
+								}),
+							)
 						: await executeOpenApiToolImport(
 								db,
 								payload.appId === appId

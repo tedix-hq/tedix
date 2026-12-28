@@ -510,6 +510,11 @@ export async function verifyAction(input: {
 	return receipt;
 }
 
-export function renderActionReceipt(receipt: ActionReceipt): string {
+export function renderActionReceipt(
+	receipt: Pick<
+		ActionReceipt,
+		"operation" | "actor" | "verified" | "url" | "state"
+	>,
+): string {
 	return `${receipt.operation}: ${receipt.verified ? "checked" : "unverified"}; ${receipt.state}${receipt.url ? `; ${receipt.url}` : ""}; actor: ${receipt.actor}.`;
 }

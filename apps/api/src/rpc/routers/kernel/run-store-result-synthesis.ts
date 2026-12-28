@@ -22,10 +22,7 @@ export async function readAndSynthesizeChildRunResult(
 			runId: input.runId,
 			source: "child_run_synthesis",
 		};
-		const model = await configuredKernelRouteModel(
-			context.env as unknown as KernelEnv,
-			gatewayContext,
-		);
+		const model = await configuredKernelRouteModel(context.env, gatewayContext);
 		if (!model) return null;
 		const { tracedAi } = await import("../../../lib/traced-ai");
 		const abortController = new AbortController();

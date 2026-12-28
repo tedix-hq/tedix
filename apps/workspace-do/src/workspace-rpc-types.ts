@@ -50,7 +50,7 @@ import type {
 	WorkspaceBrief,
 	WorkspaceMemoryMode,
 } from "@tedix/api-contract/schemas/memory-revision";
-import type { AgentRunReport } from "./run-report";
+import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 

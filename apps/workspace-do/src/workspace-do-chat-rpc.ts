@@ -11,7 +11,7 @@ import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-a
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { TurnRequest, WorkspaceScope } from "./env";
-import type { AgentRunReport } from "./run-report";
+import type { AgentRunReport } from "@tedix/api-contract/schemas/agent-run-report";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";

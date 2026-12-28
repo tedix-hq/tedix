@@ -288,7 +288,7 @@ const updatePreferences = os.updatePreferences
 			...key,
 			// The contract's zod parse already stripped unknown keys, so the value
 			// reaching D1 is exactly the declared preference shape.
-			value: preferences as unknown as Record<string, JsonValue>,
+			value: preferences,
 			expectedRevision: input.expectedRevision,
 		});
 		if (!result.ok) {

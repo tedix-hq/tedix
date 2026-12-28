@@ -61,25 +61,21 @@ export const voiceContractRouter = voiceOs.router({
 				input.subject,
 			);
 			try {
-				const speech = await synthesizeSpeech(
-					context.env as unknown as VoiceTtsEnv,
-					{
-						text: input.text,
-						voice: input.voice,
-						gatewayMetadata: {
-							orgId: organizationId,
-							tediId: tediId ?? undefined,
-						},
-						billing: createVoiceBilling({
-							env: context.env,
-							organizationId,
-							tediId,
-							userId:
-								context.authType === "user" ? context.user?.sub : undefined,
-							source: tediId ? "operator" : "kernel",
-						}),
+				const speech = await synthesizeSpeech(context.env, {
+					text: input.text,
+					voice: input.voice,
+					gatewayMetadata: {
+						orgId: organizationId,
+						tediId: tediId ?? undefined,
 					},
-				);
+					billing: createVoiceBilling({
+						env: context.env,
+						organizationId,
+						tediId,
+						userId: context.authType === "user" ? context.user?.sub : undefined,
+						source: tediId ? "operator" : "kernel",
+					}),
+				});
 				return {
 					audioBase64: bytesToBase64(speech.audio),
 					mimeType: speech.mimeType,

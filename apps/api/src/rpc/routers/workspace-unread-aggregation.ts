@@ -38,6 +38,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { queryDb } from "./workspace-request-context";
 import { requireWorkspace } from "./workspace-guards";
+import { workspaceRuntime } from "../../services/workspace-runtime";
 
 const log = createLogger<{ workspaceId: string }>({
 	component: "workspace-unread",
@@ -47,14 +48,6 @@ const UNREAD_BATCH_SIZE = 10;
 const UNREAD_GROUP_LIMIT = 20;
 /** Most file titles one Unread list checks access for. */
 const LIST_FILE_LIMIT = 30;
-
-/** The workspace runtime's chat lookup (apps/workspace-do). */
-interface WorkspaceChatsRuntime {
-	existingConversations(
-		scope: { organizationId: string; workspaceId: string },
-		conversationIds: readonly string[],
-	): Promise<string[]>;
-}
 
 /**
  * A chat that was deleted, or moved away, leaves its activity in the feed,
@@ -69,9 +62,7 @@ async function withoutGoneChats(
 	const ids = [
 		...new Set(unread.chat.flatMap((item) => item.conversationId ?? [])),
 	];
-	const runtime = (
-		env as unknown as { WORKSPACE_RUNTIME?: WorkspaceChatsRuntime }
-	).WORKSPACE_RUNTIME;
+	const runtime = workspaceRuntime(env);
 	if (ids.length === 0 || !runtime) return unread;
 	let existing: Set<string>;
 	try {

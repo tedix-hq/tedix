@@ -86,7 +86,7 @@ async function resolveUser(
 			`Descope user not found for ${ref.loginId ?? ref.userId}`,
 		);
 	}
-	return resp.data as unknown as DescopeUserLike;
+	return resp.data;
 }
 
 // =============================================================================

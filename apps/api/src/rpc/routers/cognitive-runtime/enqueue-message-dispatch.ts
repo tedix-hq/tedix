@@ -97,7 +97,7 @@ export async function dispatchEnqueueMessage(
 				voiceTranscript: undefined,
 			}
 		: await resolveVoiceMessageContent({
-				env: context.env as unknown as VoiceSttEnv,
+				env: context.env,
 				content: input.content,
 				attachments: input.attachments,
 				logContext: "cognitiveRuntime.enqueueMessage",
