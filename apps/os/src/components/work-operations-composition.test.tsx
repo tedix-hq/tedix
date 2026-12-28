@@ -307,7 +307,7 @@ it("keeps the latest run and next step when the Runs ledger pages back in time",
 
 	try {
 		expect(summary()).toContain("Run 51");
-		expect(summary()).toContain("Verify the accepted Work outcome");
+		expect(summary()).toContain("Check that the change works in the live app");
 
 		await act(async () =>
 			host
@@ -319,7 +319,7 @@ it("keeps the latest run and next step when the Runs ledger pages back in time",
 		expect(host.querySelector("#attempt-run-1")).not.toBeNull();
 		expect(host.querySelector("#attempt-run-51")).toBeNull();
 		expect(summary()).toContain("Run 51");
-		expect(summary()).toContain("Verify the accepted Work outcome");
+		expect(summary()).toContain("Check that the change works in the live app");
 	} finally {
 		await unmount();
 	}

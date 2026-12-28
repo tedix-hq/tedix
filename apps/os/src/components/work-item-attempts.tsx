@@ -124,6 +124,8 @@ export function attemptOutcomeLabel(attempt: {
 	outcome: string | null;
 	runtimeState: string;
 }) {
+	if (attempt.outcome === "landed_unverified")
+		return "Change made · Live result unverified";
 	if (attempt.outcome) return sentenceCase(attempt.outcome);
 	return ["queued", "running", "waiting", "retrying"].includes(
 		attempt.runtimeState,

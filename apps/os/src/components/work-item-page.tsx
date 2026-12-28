@@ -141,7 +141,7 @@ export function WorkItemPage({
 	const runNextStep = hasActiveAttempt
 		? "Wait for the run in progress to finish"
 		: latestAttempt?.outcome === "landed_unverified"
-			? "Verify the accepted Work outcome"
+			? "Check that the change works in the live app"
 			: undefined;
 	const checklistUpdates =
 		workDetail.checklistStates?.map((workChecklist) => ({
