@@ -27,9 +27,9 @@ async function fixture() {
 	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, email, status)
 		VALUES ('member', 'org-a', 'user-1', 'owner@example.test', 'active'),
 			('seat', 'org-a', NULL, 'tedi@example.test', 'deactivated')`);
-	await db.run(sql`INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, timestamp)
-		VALUES ('ended', 'org-a', 'migration', 'system', 'member.seat_ended', 'organization_member', 'seat',
-			'{"membership":{"id":"seat","descope_user_id":"subject-5"}}', now())`);
+	await db.run(sql`INSERT INTO platform_cron_checkpoints (schedule_id, through, cursor)
+		VALUES ('member-sign-in-column-copy', '2026-12-28',
+			'{"memberships":[{"id":"member","descope_user_id":"subject-1"},{"id":"seat","descope_user_id":"subject-5"},{"id":"gone","descope_user_id":null}],"endedSeats":[{"id":"seat"}]}')`);
 	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug, descope_user_id, retired_at)
 		VALUES ('tedi-1', 'org-a', 'One', 'one', 'subject-5', NULL), ('tedi-2', 'org-a', 'Two', 'two', 'subject-6', '2026-11-01')`);
 	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
@@ -142,9 +142,10 @@ describe("legacy clean-up preflight reports", () => {
 			{ status: "active", linked: true, rows: 1, withoutIdentity: 1 },
 			{ status: "deactivated", linked: false, rows: 1, withoutIdentity: 0 },
 		]);
-		expect(byCheck(identity.rows, "ended tedi seats")).toMatchObject({
+		expect(byCheck(identity.rows, "old values")).toMatchObject({
+			values: 2,
+			memberships: 3,
 			seats: 1,
-			withFullRow: 1,
 			deactivated: 1,
 		});
 		expect(cmsDocs.rows).toMatchObject([

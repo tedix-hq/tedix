@@ -34,13 +34,15 @@ export function identityPreflightChecks(): PreflightCheck[] {
 				FROM organization_members m GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
 		},
 		{
-			check: "ended tedi seats whose full row is kept",
-			statement: sql`SELECT count(*)::int AS seats,
-					count(*) FILTER (WHERE jsonb_exists(a.metadata -> 'membership', ${COLUMN})
-						AND a.metadata -> 'membership' ->> 'id' = m.id)::int AS "withFullRow",
-					count(*) FILTER (WHERE m.status = 'deactivated')::int AS deactivated
-				FROM audit_events a LEFT JOIN organization_members m ON m.id = a.resource_id
-				WHERE a.action = 'member.seat_ended'`,
+			check: "old values and the ended tedi seat kept for a rebuild",
+			statement: sql`SELECT
+					(SELECT count(*)::int FROM jsonb_to_recordset(c.cursor -> 'memberships') AS k(descope_user_id text)
+						WHERE k.descope_user_id IS NOT NULL) AS "values",
+					jsonb_array_length(c.cursor -> 'memberships') AS memberships,
+					jsonb_array_length(c.cursor -> 'endedSeats') AS seats,
+					(SELECT count(*)::int FROM jsonb_to_recordset(c.cursor -> 'endedSeats') AS k(id text)
+						JOIN organization_members m ON m.id = k.id AND m.status = 'deactivated') AS deactivated
+				FROM platform_cron_checkpoints c WHERE c.schedule_id = 'member-sign-in-column-copy'`,
 		},
 		{
 			check: "organizations whose active human owners all lack a user",

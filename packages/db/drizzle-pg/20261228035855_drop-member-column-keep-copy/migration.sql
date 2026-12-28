@@ -1,13 +1,19 @@
 -- tedix: destructive-reviewed Work-Item: d55e2d5e-f081-4f5c-a323-b4084ffb09de
 -- Ends the one membership that belongs to a tedi's own sign-in, then drops
 -- organization_members.descope_user_id. The owner approved both on Work
--- 6d9a2fac. The seat's full row is kept in audit_events as member.seat_ended.
+-- 6d9a2fac. One platform_cron_checkpoints row, which no API returns, keeps
+-- every old value and the seat's row without its email, name and picture;
+-- those stay on the ended membership. Every member can read audit events, so
+-- the event names only the membership.
 -- One transaction: if a check fails or the lock is not granted within five
 -- seconds, nothing changes.
 DO $$
 DECLARE
+	copy_key constant text := 'member-sign-in-column-copy';
 	seats bigint;
 	locked_out bigint;
+	with_value bigint;
+	kept bigint;
 BEGIN
 	PERFORM set_config('lock_timeout', '5s', true);
 	LOCK TABLE public.organization_members IN ACCESS EXCLUSIVE MODE;
@@ -32,15 +38,39 @@ BEGIN
 		RAISE EXCEPTION 'Cannot drop descope_user_id: % active members have no matching sign-in identity', locked_out;
 	END IF;
 
-	INSERT INTO public.audit_events
+	INSERT INTO public.platform_cron_checkpoints (schedule_id, through, cursor)
+	SELECT copy_key, to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+		jsonb_build_object(
+			'workItemId', 'd55e2d5e-f081-4f5c-a323-b4084ffb09de',
+			'memberships', coalesce(jsonb_agg(jsonb_build_object(
+				'id', m.id, 'descope_user_id', m.descope_user_id, 'status', m.status
+			) ORDER BY m.id), '[]'::jsonb),
+			'endedSeats', coalesce(jsonb_agg(to_jsonb(m) - 'email' - 'name' - 'avatar_url') FILTER (
+				WHERE m.status = 'active' AND m.user_id IS NULL
+					AND EXISTS (SELECT 1 FROM public.tedis t WHERE t.descope_user_id = m.descope_user_id)
+			), '[]'::jsonb)
+		)
+	FROM public.organization_members m
+	HAVING count(m.descope_user_id) > 0;
+
+	SELECT count(descope_user_id) INTO with_value FROM public.organization_members;
+	SELECT count(*) INTO kept
+	FROM public.platform_cron_checkpoints c
+	CROSS JOIN LATERAL jsonb_to_recordset(c.cursor -> 'memberships') AS k(id text, descope_user_id text)
+	JOIN public.organization_members m ON m.id = k.id AND m.descope_user_id = k.descope_user_id
+	WHERE c.schedule_id = copy_key;
+	IF kept <> with_value THEN
+		RAISE EXCEPTION 'Cannot drop descope_user_id: the copy holds % of % values', kept, with_value;
+	END IF;
+
+	INSERT INTO public.audit_delivery_outbox
 		(id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, timestamp)
 	SELECT gen_random_uuid()::text, m.organization_id,
-		'migration:20261228025458_drop-member-sign-in-column', 'system',
+		'migration:20261228035855_drop-member-column-keep-copy', 'service',
 		'member.seat_ended', 'organization_member', m.id,
 		jsonb_build_object(
 			'workItemId', 'd55e2d5e-f081-4f5c-a323-b4084ffb09de',
-			'reason', 'This seat belonged to a tedi''s own sign-in, not to a person.',
-			'membership', to_jsonb(m)
+			'reason', 'This seat belonged to a tedi''s own sign-in, not to a person.'
 		), now()
 	FROM public.organization_members m
 	WHERE m.status = 'active' AND m.user_id IS NULL

@@ -119,7 +119,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_identity_preflight: {
 		title: "Memberships and the stored sign-in subject",
 		description:
-			"For Work d55e2d5e: whether the stored sign-in subject column of organization memberships is gone, which database objects still name it, memberships by kind and status with those that have no sign-in identity, and whether the ended seat's full row is kept. Counts only; each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound.",
+			"For Work d55e2d5e: whether the stored sign-in subject column of organization memberships is gone, which database objects still name it, memberships by kind and status with those that have no sign-in identity, and how many old values and ended seats are kept for a rebuild. Counts only; each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

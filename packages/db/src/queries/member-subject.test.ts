@@ -6,7 +6,7 @@ import { getMemberAccessByUserId, getMemberByUserId } from "./member-reads";
 
 const DROP = readFileSync(
 	new URL(
-		"../../drizzle-pg/20261228025458_drop-member-sign-in-column/migration.sql",
+		"../../drizzle-pg/20261228035855_drop-member-column-keep-copy/migration.sql",
 		import.meta.url,
 	),
 	"utf8",
@@ -79,34 +79,60 @@ describe("membership sign-in subject", () => {
 });
 
 describe("dropping the stored sign-in subject", () => {
-	it("ends only the tedi's seat, keeps its row and drops the column", async () => {
+	it("ends only the tedi's seat and keeps enough to rebuild the column", async () => {
 		const { engine, statuses, drop } = await beforeDrop();
 		await engine.exec(signInIdentities({ ada: "ada-subject" }));
+		const members = async () =>
+			(
+				await engine.query(
+					"SELECT to_jsonb(m) AS row FROM organization_members m ORDER BY id",
+				)
+			).rows;
+		const before = await members();
 		await drop();
 		expect(await statuses()).toEqual([
 			{ id: "ada-seat", status: "active" },
 			{ id: "invite", status: "invited" },
 			{ id: "tedi-seat", status: "deactivated" },
 		]);
-		const { rows } = await engine.query(
-			"SELECT organization_id, resource_id, metadata -> 'membership' AS membership FROM audit_events WHERE action = 'member.seat_ended'",
-		);
-		expect(rows).toEqual([
-			{
-				organization_id: "org",
-				resource_id: "tedi-seat",
-				membership: expect.objectContaining({
-					descope_user_id: "tedi-subject",
-					email: "tedi@example.test",
-					role: "admin",
-					status: "active",
-				}),
-			},
-		]);
 		const { rows: columns } = await engine.query(
 			"SELECT 1 FROM information_schema.columns WHERE table_name = 'organization_members' AND column_name = 'descope_user_id'",
 		);
 		expect(columns).toEqual([]);
+
+		// Every member can read audit events: the event carries no personal data.
+		const { rows: events } = await engine.query(
+			"SELECT actor_type, resource_id, metadata FROM audit_delivery_outbox WHERE action = 'member.seat_ended'",
+		);
+		expect(events).toEqual([
+			{
+				actor_type: "service",
+				resource_id: "tedi-seat",
+				metadata: {
+					workItemId: expect.any(String),
+					reason: expect.any(String),
+				},
+			},
+		]);
+		const { rows: copies } = await engine.query<{ copy: string }>(
+			"SELECT cursor::text AS copy FROM platform_cron_checkpoints WHERE schedule_id = 'member-sign-in-column-copy'",
+		);
+		expect(copies).toHaveLength(1);
+		expect(copies[0]!.copy).not.toContain("@example.test");
+
+		await engine.exec(`
+			ALTER TABLE organization_members ADD COLUMN descope_user_id text;
+			UPDATE organization_members m
+			SET descope_user_id = k.descope_user_id, status = k.status,
+				updated_at = coalesce(seat.updated_at, m.updated_at)
+			FROM platform_cron_checkpoints c
+			CROSS JOIN LATERAL jsonb_to_recordset(c.cursor -> 'memberships')
+				AS k(id text, descope_user_id text, status text)
+			LEFT JOIN LATERAL jsonb_to_recordset(c.cursor -> 'endedSeats')
+				AS seat(id text, updated_at text) ON seat.id = k.id
+			WHERE c.schedule_id = 'member-sign-in-column-copy' AND m.id = k.id;
+		`);
+		expect(await members()).toEqual(before);
 	});
 
 	it.each([
@@ -121,6 +147,15 @@ describe("dropping the stored sign-in subject", () => {
 			"a member only the column can sign in",
 			"SELECT 1",
 			/1 active members have no matching sign-in identity/,
+		],
+		[
+			"an incomplete copy",
+			`${signInIdentities({ ada: "ada-subject" })}
+			CREATE FUNCTION lose_one() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN NEW.cursor := NEW.cursor #- '{memberships,0}'; RETURN NEW; END $$;
+			CREATE TRIGGER lose_one BEFORE INSERT ON platform_cron_checkpoints
+				FOR EACH ROW EXECUTE FUNCTION lose_one()`,
+			/the copy holds 2 of 3 values/,
 		],
 	])("changes nothing with %s", async (_case, seed, message) => {
 		const { engine, statuses, drop } = await beforeDrop();
