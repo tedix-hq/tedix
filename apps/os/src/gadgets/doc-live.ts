@@ -16,6 +16,7 @@ import type {
 } from "@tedix/api-contract/utils/live-document-types";
 import { mergeRichTextBlock } from "@tedix/api-contract/utils/output-merge";
 import {
+	fromSavedFile,
 	LIVE_MAX_BATCH,
 	type LiveBlockOp,
 	newOpId,
@@ -70,10 +71,14 @@ export class LiveDocSync {
 	#recoveries: LiveRecovery[] = [];
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#again = false;
-	#idSeed: string | null = null;
+	/** Set while blocks of a saved file are on their way into the room. */
+	#fromSave = false;
 	#afterFlush: (() => void)[] = [];
 	#afterShare: (() => void)[] = [];
 	#confirmed: { seq: number; nodes: LiveNode[] } = { seq: 0, nodes: [] };
+	/** Changes heard before the joined copy is in place; `null` once it is. */
+	#early: Parameters<LiveDocSync["receive"]>[0][] | null = [];
+	#behind = false;
 	/** The newest revision saved without the room, and the newest this tab was asked to bring in. */
 	#outside = 0;
 	#asked = 0;
@@ -88,6 +93,8 @@ export class LiveDocSync {
 		private readonly editor: LiveEditor,
 		private readonly transport: LiveTransport,
 		private readonly hooks: {
+			/** The room's copy is on screen: frames and saves go through it. */
+			onJoined?(): void;
 			onRecoveries?(recoveries: LiveRecovery[]): void;
 			onRemote?(): void;
 			onFailure?(error: unknown): void;
@@ -110,6 +117,11 @@ export class LiveDocSync {
 		return this.#confirmed;
 	}
 
+	/** Whether the room has yet to take a newer saved file this tab joined with. */
+	get behind(): boolean {
+		return this.#behind;
+	}
+
 	/** Whether every change on screen has reached the room. */
 	get settled(): boolean {
 		return (
@@ -128,6 +140,7 @@ export class LiveDocSync {
 		opened: { revision: number; revisionId: string | null; nodes: LiveNode[] },
 		draft?: { base: LiveNode[] | null; nodes: LiveNode[] },
 	): Promise<void> {
+		const before = this.editor.read();
 		const view = await this.transport.join(opened);
 		let target = view.blocks.map((block) => block.node);
 		const retained: LiveNode[] = [];
@@ -147,7 +160,7 @@ export class LiveDocSync {
 			const next = merged ?? opened.nodes;
 			lost(target, next);
 			target = next;
-			this.#idSeed = opened.revisionId;
+			this.#fromSave = true;
 		}
 		if (draft) {
 			const merged = draft.base
@@ -157,18 +170,39 @@ export class LiveDocSync {
 			lost(draft.nodes, next);
 			target = next;
 		}
+		// The person may have typed while the room was answering.
+		const shown = this.editor.read();
+		if (!sameList(before, shown)) {
+			const next =
+				mergeLiveNodes(before, shown, target) ??
+				mergeLiveNodes(before, shown, target, "theirs")!;
+			lost(
+				shown.filter((node) => !before.some((old) => sameLiveNode(old, node))),
+				next,
+			);
+			target = next;
+		}
 		this.#adopt(view);
 		this.active = true;
 		this.editor.write(target);
 		for (const node of retained) this.#retainLater(node);
-		if (view.revision < opened.revision && opened.revisionId)
-			this.#afterFlush.push(() =>
-				this.transport.stamp({
-					revision: opened.revision,
-					revisionId: opened.revisionId!,
-					seq: this.seq,
-				}),
-			);
+		if (view.revision < opened.revision) {
+			this.#behind = true;
+			this.#afterShare.push(() => (this.#behind = false));
+			if (opened.revisionId)
+				this.#afterFlush.push(() =>
+					this.transport.stamp({
+						revision: opened.revision,
+						revisionId: opened.revisionId!,
+						seq: this.seq,
+					}),
+				);
+		}
+		const early = this.#early ?? [];
+		this.#early = null;
+		for (const frame of early) if (frame.seq > view.seq) this.receive(frame);
+		this.hooks.onJoined?.();
+		// Returns only once typing pauses, so nothing may wait for it to share.
 		await this.flush();
 	}
 
@@ -289,11 +323,11 @@ export class LiveDocSync {
 	}
 
 	/**
-	 * Blocks that will join the room as new because of a saved revision get
-	 * ids from that revision, so two tabs bringing in the same revision agree.
+	 * The screen is about to take in a saved revision. Its blocks join the room
+	 * under ids made from their text, so two tabs doing this agree.
 	 */
-	seedNewIds(revisionId: string): void {
-		this.#idSeed = revisionId;
+	takingSaved(): void {
+		this.#fromSave = true;
 	}
 
 	/** Send what changed on screen since the room last confirmed it. */
@@ -305,6 +339,8 @@ export class LiveDocSync {
 			return;
 		}
 		const ops = this.#unsent();
+		// A full batch leaves some of them for the next one.
+		if (ops.length < LIVE_MAX_BATCH) this.#fromSave = false;
 		if (ops.length === 0) {
 			this.#settle();
 			return;
@@ -336,6 +372,7 @@ export class LiveDocSync {
 		changes: LiveChange[];
 		recoveries?: LiveRecovery[];
 	}): void {
+		if (this.#early) return void this.#early.push(frame);
 		if (frame.recoveries) this.#setRecoveries(frame.recoveries);
 		const theirs = frame.changes.filter(
 			(change) => !change.opId || !this.#mine.has(change.opId),
@@ -459,7 +496,7 @@ export class LiveDocSync {
 			this.editor.read(),
 			this.#known,
 			this.#inflight,
-			this.#idSeed,
+			this.#fromSave,
 			this.#extra,
 		);
 	}
@@ -486,7 +523,6 @@ export class LiveDocSync {
 			throw error;
 		}
 		this.#sending = null;
-		this.#idSeed = null;
 		this.seq = Math.max(this.seq, answer.seq);
 		const shown = this.editor.read();
 		const submitted = this.#submitted();
@@ -617,7 +653,18 @@ export class LiveDocSync {
 					id,
 				);
 				this.#known.set(id, change.block);
-				if (at < 0) {
+				// Another tab brought in a saved line this one also holds, unsent:
+				// it is that line, not a second one.
+				const held =
+					at < 0 && fromSavedFile(id)
+						? next.findIndex(
+								(node, i) =>
+									sameLiveNode(node, change.block!.node) &&
+									!submitted.some((block) => block.id === nextIds[i]),
+							)
+						: -1;
+				if (held >= 0) nextIds[held] = id;
+				else if (at < 0) {
 					// Place it as the room will: a new line of this tab that is on
 					// its way there lands before it when both follow the same block.
 					const order = this.#submitted().map((block) => block.id);

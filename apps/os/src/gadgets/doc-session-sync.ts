@@ -21,6 +21,7 @@ import {
 	hasNewerDocRevision,
 	parseSavedDocument,
 	reconcileDocContent,
+	withoutDoubledLines,
 } from "./doc-session-reconcile";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
 import { showEditorSaveStatus } from "./editor-save-status";
@@ -180,15 +181,17 @@ export function createDocSessionSync({
 	 * already shows stays.
 	 */
 	function absorbLive(latest: Saved, base: DocumentContent | undefined) {
-		const content = reconcileDocContent(
-			base,
-			snapshot(),
-			latest.revision.content,
-			normalized,
+		const mine = snapshot();
+		const saved = latest.revision.content;
+		const content = withoutDoubledLines(
+			base && normalized(base),
+			mine,
+			normalized(saved),
+			reconcileDocContent(base, mine, saved, normalized),
 		);
 		const live = presence.live!;
 		const id = revisionId(latest);
-		if (id) live.seedNewIds(id);
+		live.takingSaved();
 		session.loaded = latest;
 		basis = latest.revision.revision;
 		session.draft = content;
@@ -473,7 +476,10 @@ export function createDocSessionSync({
 		if (live && room) {
 			// The stored file is ahead of this tab's view of the room: saving
 			// now would take the newer text out again.
-			if (room.seq < live.savedSeq || (absorbing?.live === live && !last)) {
+			if (
+				room.seq < live.savedSeq ||
+				((absorbing?.live === live || live.behind) && !last)
+			) {
 				since = Date.now();
 				schedule();
 				return;

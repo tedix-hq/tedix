@@ -172,10 +172,16 @@ function workspace() {
 			deserializeAttachment: () => attachment,
 		};
 		sockets.push(socket);
+		/** Extra delay on this window alone, as a stalled one has. */
+		const stall = { up: 0, read: 0, stamp: 0 };
 		let sending: Promise<unknown> = Promise.resolve();
 		const send = (frame: CollabClientFrame) =>
 			(sending = sending
-				.then(() => wait(lag.up))
+				.then(() =>
+					wait(
+						lag.up + stall.up + (frame.t === "live.stamp" ? stall.stamp : 0),
+					),
+				)
 				.then(() => room.webSocketMessage(socket, encodeFrame(frame))));
 		const bridge = {
 			call: async (method: string, args?: unknown) => {
@@ -216,7 +222,7 @@ function workspace() {
 						return { seq: reply.seq, results: reply.results };
 					throw new Error("refused");
 				}
-				await wait(lag.commit);
+				await wait(lag.commit + stall.read);
 				const current = revisions.length;
 				if (method === "outputs.changes")
 					return {
@@ -256,6 +262,7 @@ function workspace() {
 		return {
 			mounted,
 			editor,
+			stall,
 			get lines() {
 				return lines({ richText: editor.getJSON() } as never);
 			},
@@ -363,4 +370,100 @@ describe("two windows typing in one document", () => {
 		},
 		30_000,
 	);
+
+	it("shows the other window's line to someone who has typed since the file opened", async () => {
+		const file = workspace();
+		const b = await file.open("right");
+		await wait(60);
+		// Saves are slow, so only the room can deliver the other line in time.
+		Object.assign(file.lag, { up: 40, down: 40, commit: 3_000 });
+		const a = await file.open("left");
+		// Typing starts before the room has answered, as a keen person's does.
+		let typed = false;
+		const typing = a
+			.typeLine("alpha ".repeat(60).trim(), 20)
+			.then(() => (typed = true));
+		await wait(150);
+		await b.typeLine("bravo line", 5);
+		await until(() => typed || a.lines.includes("bravo line"));
+		expect({ shown: a.lines.includes("bravo line"), typed }).toEqual({
+			shown: true,
+			typed: false,
+		});
+		await typing;
+	}, 30_000);
+
+	it("keeps a line typed while the window is still joining", async () => {
+		const file = workspace();
+		Object.assign(file.lag, { up: 100, down: 100 });
+		const a = await file.open("left");
+		await a.typeLine("alpha line", 5);
+		await until(() => file.stored().includes("alpha line"));
+		expect([a.lines, file.stored()]).toEqual([
+			["Heading", "Intro", "alpha line"],
+			["Heading", "Intro", "alpha line"],
+		]);
+	}, 30_000);
+
+	it("holds an agent's line once when a stalled window and another both bring it in", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		const b = await file.open("right");
+		await wait(300);
+		// The first window is asked to bring the save in, and is slow to send it.
+		a.stall.up = 3_000;
+		await file.agent("agent line");
+		const expected = ["Heading", "Intro", "agent line"];
+		await wait(4_000);
+		await until(() => file.stored().includes("agent line"));
+		expect([a.lines, b.lines, file.stored()]).toEqual([
+			expected,
+			expected,
+			expected,
+		]);
+	}, 30_000);
+
+	it("shows a line once when the other window brought it in but has not said so yet", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		const b = await file.open("right");
+		await wait(300);
+		// The first window reads late; the second brings the save in meanwhile.
+		a.stall.read = 3_000;
+		b.stall.stamp = 10_000;
+		await file.agent("first agent line");
+		await until(() => a.lines.includes("first agent line"));
+		await file.agent("second agent line");
+		const expected = [
+			"Heading",
+			"Intro",
+			"first agent line",
+			"second agent line",
+		];
+		await wait(3_000);
+		await until(() => file.stored().includes("second agent line"));
+		expect([a.lines, b.lines, file.stored()]).toEqual([
+			expected,
+			expected,
+			expected,
+		]);
+	}, 30_000);
+
+	it("shows a line once when the other window's copy arrives before this one has sent its own", async () => {
+		const file = workspace();
+		const a = await file.open("left");
+		const b = await file.open("right");
+		await wait(300);
+		// The second window brings the save in while its own typing is in flight.
+		a.stall.read = 2_500;
+		b.stall.up = 4_000;
+		await b.typeLine("typed", 5);
+		await file.agent("agent line");
+		const expected = ["Heading", "Intro", "agent line", "typed"];
+		const all = () => [a.lines, b.lines, file.stored()].map((l) => l.sort());
+		await wait(6_000);
+		await until(() => file.stored().includes("typed"));
+		expected.sort();
+		expect(all()).toEqual([expected, expected, expected]);
+	}, 30_000);
 });

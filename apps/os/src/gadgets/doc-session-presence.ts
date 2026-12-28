@@ -53,6 +53,8 @@ export function createDocSessionPresence({
 	let live: LiveDocSync | undefined,
 		liveDown = false,
 		liveTimer: ReturnType<typeof setTimeout> | undefined,
+		// The room being joined: it already hears what the others do.
+		joining: LiveDocSync | undefined,
 		// The join in progress, so a connection notice during it starts no second room.
 		starting: Promise<void> | undefined;
 
@@ -146,7 +148,6 @@ export function createDocSessionPresence({
 		if (!editable || !session.loaded || !session.editor || session.destroyed)
 			return;
 		const opened = session.loaded;
-		let failed = false;
 		const sync = new LiveDocSync(
 			{
 				read: () =>
@@ -161,6 +162,11 @@ export function createDocSessionPresence({
 					(await olderCopy(revision))?.richText?.content as
 						| LiveNode[]
 						| undefined,
+				onJoined: () => {
+					if (session.destroyed) return;
+					live = sync;
+					liveDown = false;
+				},
 				onRecoveries: offerRecovery,
 				onRemote: () => {
 					clearTimeout(liveTimer);
@@ -170,10 +176,11 @@ export function createDocSessionPresence({
 					}, LIVE_UNSAVED_MS);
 				},
 				onFailure: () => {
-					failed = liveDown = true;
+					liveDown = true;
 				},
 			},
 		);
+		joining = sync;
 		try {
 			const draftNodes = retained
 				? ((retained.content.richText?.content ?? []) as LiveNode[])
@@ -198,12 +205,13 @@ export function createDocSessionPresence({
 						}
 					: undefined,
 			);
-			if (session.destroyed) return sync.stop();
-			live = sync;
-			liveDown = failed;
+			if (session.destroyed) sync.stop();
 		} catch {
 			// No room: saving and change notices carry on as before.
 			sync.stop();
+			if (live === sync) live = undefined;
+		} finally {
+			joining = undefined;
 		}
 	}
 	async function reconnectLive() {
@@ -253,19 +261,20 @@ export function createDocSessionPresence({
 			} else liveDown = true;
 			return;
 		}
+		const room = live ?? joining;
 		if (
-			!live ||
+			!room ||
 			params.slot !== slot ||
 			params.outputId !== session.loaded?.output.id
 		)
 			return;
 		if (params.t === "live.changes")
-			live.receive(params as Parameters<LiveDocSync["receive"]>[0]);
+			room.receive(params as Parameters<LiveDocSync["receive"]>[0]);
 		else if (params.t === "live.stamp")
-			live.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
+			room.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
 		else if (params.t === "live.outside")
-			live.outside(params as Parameters<LiveDocSync["outside"]>[0]);
-		else if (params.t === "live.closed") {
+			room.outside(params as Parameters<LiveDocSync["outside"]>[0]);
+		else if (params.t === "live.closed" && live) {
 			// Access to follow this file changed: stop sharing; saving decides the rest.
 			clearTimeout(liveTimer);
 			live.stop();

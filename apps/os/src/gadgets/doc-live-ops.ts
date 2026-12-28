@@ -1,14 +1,37 @@
 import {
 	alignLiveBlocks,
+	liveNodeKey,
 	newLiveBlockId,
 	sameLiveNode,
-	seedLiveBlockIds,
 } from "@tedix/api-contract/utils/live-document-blocks";
 import type {
 	LiveBlock,
 	LiveNode,
 	LiveOp,
 } from "@tedix/api-contract/utils/live-document-types";
+
+/**
+ * An id made from what a block says. Two tabs that bring the same saved file
+ * into the room then name its new blocks alike, so the room holds each once,
+ * whichever revision either tab read and wherever the block sits on screen.
+ */
+function savedBlockId(node: LiveNode, taken: (id: string) => boolean): string {
+	let a = 0x811c9dc5,
+		b = 0x01000193;
+	for (const char of liveNodeKey(node)) {
+		const code = char.codePointAt(0)!;
+		a = Math.imul(a ^ code, 0x01000193);
+		b = Math.imul(b ^ code, 0x85ebca6b);
+	}
+	const hex = (value: number) => (value >>> 0).toString(16).padStart(8, "0");
+	for (let copy = 0; ; copy++) {
+		const id = `s${hex(a)}${hex(b)}-${copy}`;
+		if (!taken(id)) return id;
+	}
+}
+
+/** Whether a block came into the room from a saved file. */
+export const fromSavedFile = (id: string) => id.startsWith("s");
 
 /** The most ops one request carries. */
 export const LIVE_MAX_BATCH = 64;
@@ -46,13 +69,20 @@ export function unsentBlockOps(
 	shown: LiveNode[],
 	known: ReadonlyMap<string, LiveBlock>,
 	inflight: ReadonlyMap<string, LiveBlockOp>,
-	seed: string | null,
+	/** The screen holds blocks of a file saved outside the room. */
+	fromSave: boolean,
 	extra: readonly LiveOp[],
 ): LiveOp[] {
-	const seeded = seed ? seedLiveBlockIds(seed, shown.length) : null;
-	const ids = alignLiveBlocks(submitted, shown, (index) =>
-		seeded && !known.has(seeded[index]!) ? seeded[index]! : newLiveBlockId(),
-	);
+	const made = new Set<string>();
+	const ids = alignLiveBlocks(submitted, shown, (index) => {
+		if (!fromSave) return newLiveBlockId();
+		const id = savedBlockId(
+			shown[index]!,
+			(candidate) => known.has(candidate) || made.has(candidate),
+		);
+		made.add(id);
+		return id;
+	});
 	const byId = new Map(submitted.map((block) => [block.id, block.node]));
 	const ops: LiveOp[] = [...extra];
 	ids.forEach((id, index) => {
