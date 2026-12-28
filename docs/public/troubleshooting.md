@@ -199,7 +199,7 @@ It should return a positive `count` and a short `sample`.
 slug from Tedix OS. Do not substitute its display name.
 
 **Verify:** Run the bounded task from [Give an agent a task and find its
-result](./learning-paths/first-worker.md#give-the-worker-one-task). The CLI
+result](./learning-paths/first-worker.md#give-the-tedi-one-task). The CLI
 should print a Home run ID.
 
 ### The CLI exits with code 3 or loses its connection
