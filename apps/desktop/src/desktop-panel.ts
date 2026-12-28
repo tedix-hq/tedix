@@ -16,6 +16,12 @@ import { scanLocalModels } from "./local-model-scan";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
 import { refreshLinkedMac } from "./machine-link";
+import {
+	askingNotifications,
+	canNotify,
+	macNotifications,
+	wantNotifications,
+} from "./mac-notifications";
 import { isOsPage } from "./navigation";
 import { runnerReadiness } from "./runner-readiness";
 import {
@@ -161,6 +167,8 @@ export function createDesktopPanel({
 					: taskPreference === "attention"
 						? "attention"
 						: "all",
+			macNotifications: macNotifications(),
+			askingNotifications: askingNotifications(),
 			app: {
 				version: app.getVersion(),
 				installAdvice: installAdvice(),
@@ -207,7 +215,7 @@ export function createDesktopPanel({
 		if (needsSignIn !== desktopMenu.loginBadge) {
 			desktopMenu.loginBadge = needsSignIn;
 			desktopMenu.clearTrayCount();
-			if (needsSignIn && Notification.isSupported()) {
+			if (needsSignIn && canNotify()) {
 				const notification = new Notification({
 					title: "Sign in again to Tedix",
 					body: `Sign in again so this ${computer} can receive work.`,
@@ -263,7 +271,7 @@ export function createDesktopPanel({
 		const focused = BrowserWindow.getFocusedWindow();
 		if (
 			!taskNoticesEnabled(notice) ||
-			(focused ? !taskNeedsAttention(notice) : !Notification.isSupported())
+			(focused ? !taskNeedsAttention(notice) : !canNotify())
 		)
 			return clearTaskNotice(key, pending);
 		pending.page = destination?.page;
@@ -322,6 +330,9 @@ export function createDesktopPanel({
 	 * still end quietly while notifications are off.
 	 */
 	function noticeTaskEnds(current: Status): void {
+		// The first task on this Mac is the moment to ask about notifications.
+		if (current.activeTasks.length && settings().taskNotifications !== false)
+			wantNotifications();
 		for (const notice of taskNotifier.observe(current.activeTasks)) {
 			const key = JSON.stringify([notice.organization, notice.itemId]);
 			const previous = taskNotices.get(key);

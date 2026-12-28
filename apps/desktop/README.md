@@ -212,7 +212,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   The app reads how the task ended from the runner's receipt, so tasks that
   ended before the app started stay quiet. Nothing shows while a Tedix
   window is in front. **Settings → This Mac → Task notifications** turns
-  this off.
+  this off. Tedix asks first, in a line above the page once a task runs on
+  this Mac; macOS asks for permission only after **Turn on**, there or in
+  Settings. Any use of Electron's `Notification`, `isSupported()` included,
+  makes macOS ask, so code goes through `src/mac-notifications.ts`.
 - **Change every setting in one place.** **Tedix → Settings…** (`Cmd+,`)
   shows the same Settings page as the web, inside the app window; Escape or
   a link to another page goes back to Tedix. Two sections exist only here,

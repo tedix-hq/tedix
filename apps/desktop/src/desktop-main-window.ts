@@ -18,6 +18,7 @@ import type { createDesktopUpdates } from "./desktop-updates";
 import type { createWindowNavigation } from "./desktop-window-navigation";
 import { osOrigin, windowState } from "./desktop-window-state";
 import { log } from "./log";
+import { askingNotifications } from "./mac-notifications";
 import { isOsHost, isOsPage, recoveryPage } from "./navigation";
 import { loginRecoveryState } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
@@ -107,7 +108,8 @@ export function createMainWindow({
 		const { loginRecovery, loginRecovered } = loginRecoveryState();
 		const bannerHeight =
 			loginRecovery ||
-			(loginRecovered && Date.now() - loginRecovered.at < 120_000)
+			(loginRecovered && Date.now() - loginRecovered.at < 120_000) ||
+			askingNotifications()
 				? 48
 				: 0;
 		banner.setVisible(bannerHeight > 0 && !restartOverlay.view?.getVisible());

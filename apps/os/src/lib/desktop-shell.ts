@@ -234,6 +234,8 @@ export interface PanelState {
 	/** Missing from apps that cannot notify about tasks yet. */
 	taskNotifications?: boolean;
 	taskNotificationMode?: "all" | "attention" | "off";
+	/** Not "on" until the person let Tedix show Mac notifications. */
+	macNotifications?: "ask" | "on" | "later";
 	app: {
 		version: string;
 		paused: boolean;
@@ -336,6 +338,8 @@ export interface DesktopShellApi {
 	openAtLogin(on: boolean): Promise<void>;
 	/** Missing from apps that cannot notify about tasks yet. */
 	taskNotifications?(on: boolean | "attention"): Promise<void>;
+	/** Turning them on makes macOS ask for permission. */
+	macNotifications?(on: boolean): Promise<void>;
 	/** Missing from apps that cannot pause machine tools yet. */
 	pauseMachineTools?(paused: boolean): Promise<void>;
 	browserPermissions?(

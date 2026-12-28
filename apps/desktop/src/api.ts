@@ -1,6 +1,7 @@
 import type { CliState } from "./cli";
 import type { LocalClaudeConnection } from "./local-agent";
 import type { LocalModelFound } from "./local-model-scan";
+import type { MacNotifications } from "./mac-notifications";
 import type { SetupAction } from "./setup-action-types";
 import type { SetupState } from "./setup-state";
 import type { Status } from "./status";
@@ -21,6 +22,10 @@ export interface PanelState {
 	/** Notify when a task on this Mac finishes, fails or needs an answer. */
 	taskNotifications: boolean;
 	taskNotificationMode: "all" | "attention" | "off";
+	/** Whether the person let Tedix show Mac notifications. */
+	macNotifications: MacNotifications;
+	/** The banner in the main window asks about notifications now. */
+	askingNotifications: boolean;
 	app: {
 		version: string;
 		installAdvice?: string;
@@ -123,6 +128,8 @@ export interface PanelApi {
 	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
 	taskNotifications(on: boolean | "attention"): Promise<void>;
+	/** Turn on makes macOS ask for permission; false is Not now. */
+	macNotifications(on: boolean): Promise<void>;
 	/** Stops this Mac answering machine tool calls until called with false. */
 	pauseMachineTools(paused: boolean): Promise<void>;
 	browserPermissions(

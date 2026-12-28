@@ -24,6 +24,7 @@ import { windowState } from "./desktop-window-state";
 import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
 import { log } from "./log";
+import { canNotify } from "./mac-notifications";
 import { isOsPage } from "./navigation";
 import { RESUME_WORK, runnersPaused, runnersRunning } from "./runner-state";
 import { settings } from "./setup-runtime";
@@ -323,7 +324,7 @@ export function createDesktopMenu({
 	const machineNotices = new Set<Notification>();
 
 	function notifyMachineApprovals(url: string, ids: unknown): void {
-		if (!Notification.isSupported() || !Array.isArray(ids)) return;
+		if (!Array.isArray(ids)) return;
 		const origin = new URL(url).origin;
 		const now = Date.now();
 		for (const [key, expiresAt] of machineNoticesSeen) {
@@ -333,6 +334,8 @@ export function createDesktopMenu({
 			if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) continue;
 			const key = `${origin}/${id}`;
 			if (machineNoticesSeen.has(key)) continue;
+			// Not marked as seen: once notifications are on, it still shows.
+			if (!canNotify()) return;
 			machineNoticesSeen.set(key, now + 60 * 60_000);
 			const path = `/work?tab=needs-you&type=approvals&approval=${id}`;
 			const notice = new Notification({

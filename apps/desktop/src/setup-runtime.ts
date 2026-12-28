@@ -8,6 +8,7 @@ import { harnessPath } from "./harness-target";
 import type { ApiKeyProvider } from "./local-api-keys";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import type { LocalModelPreferences } from "./local-model-client";
+import type { MacNotifications } from "./mac-notifications";
 import { findTedix, run, toolPath } from "./shell";
 
 /** What a step is doing or how its last run ended. */
@@ -43,6 +44,8 @@ interface Settings {
 	appearance?: "system" | "light" | "dark";
 	/** False when the person turned off notices about tasks on this Mac. */
 	taskNotifications?: boolean | "attention";
+	/** Whether the person let Tedix show Mac notifications; see mac-notifications.ts. */
+	macNotifications?: MacNotifications;
 	/** Keychain keys the person chose to keep on this Mac instead of moving them to the organization. */
 	keysKeptOnThisMac?: ApiKeyProvider[];
 }

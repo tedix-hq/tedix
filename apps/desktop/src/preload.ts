@@ -14,6 +14,7 @@ const api: PanelApi = {
 	openOs: (path) => ipcRenderer.invoke("open-os", path),
 	openAtLogin: (on) => ipcRenderer.invoke("open-at-login", on),
 	taskNotifications: (on) => ipcRenderer.invoke("task-notifications", on),
+	macNotifications: (on) => ipcRenderer.invoke("mac-notifications", on),
 	browserPermissions: (id) => ipcRenderer.invoke("browser-permissions", id),
 	pauseMachineTools: (paused) =>
 		ipcRenderer.invoke("machine-tools-pause", paused),

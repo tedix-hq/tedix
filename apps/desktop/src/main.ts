@@ -26,6 +26,7 @@ import {
 } from "./local-mode";
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
+import { settleMacNotifications } from "./mac-notifications";
 import { isOsPage } from "./navigation";
 import { placesWindows, restartUnderX11 } from "./platform";
 import { onRunnersChange, whileStarting } from "./runner-state";
@@ -287,6 +288,7 @@ else {
 		// Opened at login, Tedix starts in the menu bar without a window.
 		const atLogin = await openedAtLogin();
 		const first = firstRun();
+		settleMacNotifications(first);
 		createMainWindow();
 		if (!isolatedDesktop) void removeOldRuntimes();
 		if (localLaunch) openLocalTedix(process.argv);

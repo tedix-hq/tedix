@@ -27,6 +27,7 @@ import {
 	versionOf,
 } from "./cli-install";
 import { log } from "./log";
+import { canNotify } from "./mac-notifications";
 import {
 	RESUME_WORK_STEP,
 	runnersRunning,
@@ -305,7 +306,7 @@ async function reload(
 	const down = `Apps on this ${computer} couldn’t reconnect. ${why}`;
 	lastUpdate = { ok: false, down: true, text: down, at: Date.now() };
 	log(`cli: ${down}`);
-	if (Notification.isSupported())
+	if (canNotify())
 		new Notification({
 			title: `Tedix couldn’t resume work on this ${computer}`,
 			body: down,

@@ -280,6 +280,22 @@ export function ThisMacBody({
 						description="Choose when to get alerts. While you’re using Tedix, requests appear in the app. If no alerts appear, allow Tedix in System Settings > Notifications."
 						title="Task notifications"
 					>
+						{api.macNotifications &&
+							state.macNotifications &&
+							state.macNotifications !== "on" && (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() =>
+										reportSettingFailure(
+											api.macNotifications?.(true),
+											"Could not turn on Mac notifications",
+										)
+									}
+								>
+									Turn on Mac notifications
+								</Button>
+							)}
 						<KumoSelect
 							items={TASK_ALERTS}
 							aria-label="Task notifications"

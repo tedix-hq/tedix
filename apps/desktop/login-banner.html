@@ -6,7 +6,7 @@
 			http-equiv="Content-Security-Policy"
 			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'"
 		/>
-		<title>Tedix sign-in</title>
+		<title>Tedix message</title>
 		<link rel="stylesheet" href="out/ui.css" />
 		<style>
 			main {
@@ -21,7 +21,6 @@
 				font-size: 13px;
 			}
 			button {
-				margin-left: auto;
 				flex: none;
 				-webkit-app-region: no-drag;
 			}
@@ -29,6 +28,7 @@
 				display: none;
 			}
 			#message {
+				margin-right: auto;
 				overflow: hidden;
 				text-overflow: ellipsis;
 				white-space: nowrap;
@@ -38,7 +38,13 @@
 	<body>
 		<main>
 			<span id="message" role="status"></span>
-			<button class="btn primary" type="button" hidden>Sign in again</button>
+			<button id="sign-in" class="btn primary" type="button" hidden>
+				Sign in again
+			</button>
+			<button id="not-now" class="btn" type="button" hidden>Not now</button>
+			<button id="turn-on" class="btn primary" type="button" hidden>
+				Turn on
+			</button>
 		</main>
 		<script type="module" src="out/login-banner.js"></script>
 	</body>

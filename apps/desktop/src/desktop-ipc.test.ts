@@ -14,6 +14,8 @@ type SetHandler = (
 	value: unknown,
 ) => Promise<void>;
 let setRunner: SetHandler;
+// Electron makes macOS show its permission banner on this call.
+const isSupported = mock(() => true);
 let setTaskNotifications: (event: object, value: unknown) => void;
 mock.module("electron", () => ({
 	app: { on: () => {}, getPath: () => folder },
@@ -33,7 +35,7 @@ mock.module("electron", () => ({
 	nativeImage: {},
 	nativeTheme: {},
 	net: {},
-	Notification: {},
+	Notification: { isSupported },
 	powerMonitor: {},
 	screen: {},
 	session: {},
@@ -50,6 +52,8 @@ mock.module("./shell", () => ({ ...shell, configDir: () => folder }));
 const { registerDesktopIpc } = await import("./desktop-ipc");
 const { runnersPath } = await import("./runners-file");
 const { settings } = await import("./setup-runtime");
+const { answerNotifications, askingNotifications, canNotify } =
+	await import("./mac-notifications");
 const startRunnersIfStopped = mock(async () => {});
 
 registerDesktopIpc({
@@ -86,6 +90,23 @@ test("task notification settings keep legacy choices and persist attention-only"
 	setTaskNotifications({}, false);
 	expect(settings().taskNotifications).toBe(false);
 });
+
+test.skipIf(process.platform !== "darwin")(
+	"macOS is not asked about notifications until the person turns them on",
+	() => {
+		writeFileSync(join(folder, "settings.json"), "{}");
+		expect(askingNotifications()).toBe(false);
+		expect(canNotify()).toBe(false);
+		expect(askingNotifications()).toBe(true);
+		answerNotifications(false);
+		expect(askingNotifications()).toBe(false);
+		expect(canNotify()).toBe(false);
+		expect(isSupported).not.toHaveBeenCalled();
+		answerNotifications(true);
+		expect(isSupported).toHaveBeenCalledTimes(1);
+		expect(canNotify()).toBe(true);
+	},
+);
 
 beforeEach(() => {
 	writeFileSync(runnersPath(), originalFile);

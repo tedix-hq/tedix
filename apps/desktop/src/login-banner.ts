@@ -3,15 +3,28 @@ import type { PanelApi, PanelState } from "./api";
 
 declare const tedixShell: PanelApi;
 const message = document.querySelector<HTMLElement>("#message")!;
-const button = document.querySelector<HTMLButtonElement>("button")!;
+const button = document.querySelector<HTMLButtonElement>("#sign-in")!;
+const turnOn = document.querySelector<HTMLButtonElement>("#turn-on")!;
+const notNow = document.querySelector<HTMLButtonElement>("#not-now")!;
 let hasState = false;
 
-function render({ setup, status }: PanelState): void {
+function render({ setup, status, askingNotifications }: PanelState): void {
 	hasState = true;
 	const { loginRecovery, loginRecovered } = setup;
 	const step = setup.steps["sign-in"];
+	// A sign-in message comes first; the question about notifications waits.
+	const asking =
+		askingNotifications &&
+		!loginRecovery &&
+		!(loginRecovered && Date.now() - loginRecovered.at < 120_000);
+	turnOn.hidden = notNow.hidden = !asking;
+	turnOn.disabled = notNow.disabled = false;
 	button.hidden = !loginRecovery;
 	button.disabled = Object.values(setup.steps).some((step) => step.working);
+	if (asking) {
+		message.textContent = `Get notified when a task on this ${computer} finishes or needs you?`;
+		return;
+	}
 	if (loginRecovery) {
 		const expired = loginRecovery.state === "needs-sign-in";
 		button.textContent = expired ? "Sign in again" : "Renew sign-in";
@@ -52,6 +65,16 @@ button.addEventListener("click", () => {
 		button.disabled = false;
 	});
 });
+for (const [choice, on] of [
+	[turnOn, true],
+	[notNow, false],
+] as const)
+	choice.addEventListener("click", () => {
+		turnOn.disabled = notNow.disabled = true;
+		void tedixShell.macNotifications(on).catch(() => {
+			turnOn.disabled = notNow.disabled = false;
+		});
+	});
 tedixShell.onState(render);
 void tedixShell
 	.state()

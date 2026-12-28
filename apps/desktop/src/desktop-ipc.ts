@@ -19,6 +19,7 @@ import { openLocalTedix, pickLocalFolder } from "./local-mode";
 import { scanLocalModels } from "./local-model-scan";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
+import { answerNotifications } from "./mac-notifications";
 import { setRunnerField } from "./runners-file";
 import { saveSettings } from "./setup-runtime";
 import { setupState } from "./setup-state";
@@ -299,6 +300,13 @@ export function registerDesktopIpc({
 		if (on !== true && on !== false && on !== "attention") return;
 		saveSettings({ taskNotifications: on });
 		if (on === false) clearTrayCount();
+		return publish();
+	});
+	ipcMain.handle("mac-notifications", (event, on: unknown) => {
+		if (event.sender !== windowState.loginBanner?.webContents)
+			fromLocalPage(event);
+		if (typeof on !== "boolean") return;
+		answerNotifications(on);
 		return publish();
 	});
 

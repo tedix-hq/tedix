@@ -107,8 +107,21 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 		{
 			section: "general",
 			title: "Task notifications",
-			note: "When a task on this Mac finishes, fails or needs you.",
+			note:
+				now.macNotifications === "on"
+					? "When a task on this Mac finishes, fails or needs you."
+					: "Turn on Mac notifications to hear about tasks while you use another app.",
 			control: [
+				now.macNotifications !== "on" &&
+					button(
+						"Turn on",
+						"plain",
+						() => tedixShell.macNotifications(true),
+						false,
+						{
+							key: "mac-notifications",
+						},
+					),
 				select(
 					"Task notifications",
 					now.taskNotificationMode,
