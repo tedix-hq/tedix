@@ -24,8 +24,13 @@ const bytes = "release archive";
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 let release: string | undefined;
 const requests: string[] = [];
-// What a build writes into the app.
-Object.assign(globalThis, { DESKTOP_BUILT_AT: "2026-12-27T09:00:00.000Z" });
+// What a build writes into the app. Another test file may have loaded the
+// channel module already, so a global set here would come too late.
+const channel = await import("./channel");
+mock.module("./channel", () => ({
+	...channel,
+	desktopBuiltAt: "2026-12-27T09:00:00.000Z",
+}));
 let brokenDownload = false;
 let hangBeforeHeaders = false;
 let stalledDownload: ReadableStream<Uint8Array> | undefined;
