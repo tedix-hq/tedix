@@ -1,7 +1,8 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workDue } from "../../schema-pg/tables/work";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
+import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outlives-work";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { WorkDueRow } from "../work-due";
 
@@ -26,6 +27,7 @@ export async function markLeadQuestionsRead(
 	}
 }
 
+/** What a Check lacks stays with the lead agent: a person does not verify Work. */
 export async function returnUnreadLeadQuestions(
 	db: DbQueryClient,
 	rows: WorkDueRow[],
@@ -46,6 +48,7 @@ export async function returnUnreadLeadQuestions(
 					eq(q.id, row.objectId),
 					eq(q.status, "open"),
 					eq(q.targetType, "external_agent"),
+					ne(q.subject, checkPrerequisiteSubject),
 					sql`lead_question_owner(${q}) IS NOT NULL AND ${q.createdAt}::timestamptz + interval '1 hour' <= now()
 			AND (${q.expiresAt} IS NULL OR ${q.expiresAt}::timestamptz > now())
 			AND EXISTS (SELECT FROM ${workDue} d WHERE d.org_id = ${q.orgId} AND d.object_id = ${q.id}

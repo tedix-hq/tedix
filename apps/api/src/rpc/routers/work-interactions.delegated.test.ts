@@ -470,6 +470,26 @@ describe("standing approval delegation", () => {
 		},
 	);
 
+	it("leaves an unread request for a Check's evidence with the lead agent", async () => {
+		const { db, owner } = await fixture(false);
+		const request = await ask(db, {
+			subject: "Verify a prerequisite for an independent Check",
+			targetType: "external_agent",
+			targetId: agent,
+			creator: { type: "system", id: "tedix" },
+			metadata: { source: "work-run-block" },
+			now: new Date(Date.now() - 3601000).toISOString(),
+		});
+		const due = (
+			await claimWorkDue(db, now(), new Date(Date.now() + 300000).toISOString())
+		).filter((r) => r.kind === "unread-lead-question");
+		expect(await returnUnreadLeadQuestions(db, due)).toBe(0);
+		expect((await owner.get({ requestId: request.id })).request).toMatchObject({
+			requestedFromType: "external_agent",
+			requestedFromId: agent,
+		});
+	});
+
 	it("delivers an ownerless proposal to the admin selected by the requester", async () => {
 		const { db, owner, member, person } = await fixture(false);
 		await member("admin", "admin", "Avery Admin");

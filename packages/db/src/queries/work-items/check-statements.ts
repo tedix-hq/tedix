@@ -16,9 +16,7 @@ import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outl
 import { buildBlockInteraction } from "./run-block-statements";
 import { deployWaitDetail, workAccountableHuman } from "./run-block-waits";
 import {
-	activeExecutor,
-	canBeAsked,
-	checkHelpTarget,
+	checkEvidenceAgent,
 	evidenceRequestNote,
 	checkSupplierOf,
 	missingKey,
@@ -283,8 +281,6 @@ type CheckWait =
 			/** Who can supply it, and who was asked to bring it about. */
 			supplier: string;
 			supplierKind: CheckSupplier["kind"];
-			/** The owner is asked because only they can still add the evidence. */
-			ownerAttaches: boolean;
 			detail: string;
 			target: Parameters<typeof buildBlockInteraction>[1]["target"] | null;
 			interactionId: string | null;
@@ -354,28 +350,19 @@ async function supplierWait(
 		: (named?.kind ?? (capability ? "runner" : "agent"));
 	const person =
 		supplierKind === "person" ? await workAccountableHuman(db, check) : null;
-	// Evidence an agent is asked for goes to whoever can still add it: a running
-	// Attempt, else a trusted tedi that can answer, else the accountable owner.
-	const executor =
-		supplierKind === "agent" ? await activeExecutor(db, parent, at) : null;
-	const helper =
+	const agent =
+		supplierKind === "person" || shared
+			? null
+			: await checkEvidenceAgent(db, {
+					check,
+					workId: supplierKind === "agent" ? parent.id : null,
+					name: named?.name,
+					at,
+				});
+	const target =
 		supplierKind === "person"
 			? person
-			: (executor ??
-				shared?.target ??
-				(await checkHelpTarget(db, check, named?.name)));
-	const ownerAttaches =
-		!helper &&
-		supplierKind === "agent" &&
-		parent.accountableOwnerType === "user" &&
-		!!parent.accountableOwnerId &&
-		(await canBeAsked(db, parent.orgId, {
-			type: "user",
-			id: parent.accountableOwnerId,
-		}));
-	const target = ownerAttaches
-		? { type: "user" as const, id: parent.accountableOwnerId! }
-		: helper;
+			: (shared?.target ?? agent?.target ?? null);
 	const asked = target
 		? await requestTargetName(db, check.orgId, target)
 		: null;
@@ -410,7 +397,6 @@ async function supplierWait(
 			missing,
 			supplier,
 			supplierKind,
-			ownerAttaches,
 			detail:
 				shared?.detail ??
 				(supplierKind === "person"
@@ -435,11 +421,7 @@ async function supplierWait(
 								evidenceRequestNote({
 									workItemId: parent.id,
 									missing,
-									attaches: executor
-										? "attempt"
-										: ownerAttaches
-											? "owner"
-											: null,
+									attaches: agent?.running === true,
 								}),
 							]
 								.filter(Boolean)
@@ -449,7 +431,7 @@ async function supplierWait(
 							route: {
 								judgment: null,
 								ownerClass: null,
-								answererRole: person || ownerAttaches ? "owner" : "delegate",
+								answererRole: person ? "owner" : "delegate",
 							},
 						},
 		},
@@ -498,7 +480,6 @@ function waitCheckStatements(
 								missing: wait.missing,
 								supplier: wait.supplier,
 								supplierKind: wait.supplierKind,
-								...(wait.ownerAttaches ? { ownerAttaches: true } : {}),
 								...(wait.target?.type === "tedi"
 									? { helpDelivery: "pending" }
 									: wait.supplierKind !== "person" && !wait.target

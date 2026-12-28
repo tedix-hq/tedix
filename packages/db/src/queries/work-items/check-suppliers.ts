@@ -24,6 +24,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { toJsonRecord } from "../../utils/json";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
+import { ownerLeadAgentId } from "./approval-actors";
 import { closedRequestNote } from "./closed-work-requests";
 import { checkPrerequisiteDecisionClass } from "./run-block";
 import { textOf } from "./review-verification";
@@ -109,11 +110,11 @@ export async function checkHelpTarget(
  * only from such an Attempt, or from a person who is the accountable owner;
  * a settled run can no longer add it.
  */
-export async function activeExecutor(
+async function activeExecutor(
 	db: DbQueryClient,
 	work: Pick<WorkItem, "orgId" | "id">,
 	at: string,
-): Promise<RequestTarget | null> {
+): Promise<{ type: "tedi" | "external_agent"; id: string } | null> {
 	const [row] = await db
 		.select({
 			type: workAttempts.executorType,
@@ -136,11 +137,78 @@ export async function activeExecutor(
 		: null;
 }
 
+/** The tedi whose run delivered the Work: it knows its own turns and receipts. */
+async function deliveringTedi(
+	db: DbQueryClient,
+	work: Pick<WorkItem, "orgId" | "id">,
+) {
+	const [row] = await db
+		.select({ type: workAttempts.executorType, id: workAttempts.executorId })
+		.from(workAttempts)
+		.innerJoin(
+			tedis,
+			and(
+				eq(tedis.organizationId, workAttempts.orgId),
+				eq(tedis.id, workAttempts.executorId),
+				eq(tedis.status, "active"),
+				isNull(tedis.retiredAt),
+			),
+		)
+		.where(
+			and(
+				eq(workAttempts.orgId, work.orgId),
+				eq(workAttempts.workItemId, work.id),
+				eq(workAttempts.executorType, "tedi"),
+			),
+		)
+		.orderBy(desc(workAttempts.attemptNumber))
+		.limit(1);
+	return row ? { type: "tedi" as const, id: row.id } : null;
+}
+
+/**
+ * The agent asked for what a Check lacks: a run still on the Work, the tedi
+ * that delivered it, a trusted tedi, then the owner's lead agent, which can
+ * hand it to an executor with the ability. Null when there is no such agent;
+ * a person is never asked for it.
+ */
+export async function checkEvidenceAgent(
+	db: DbQueryClient,
+	params: {
+		check: Parameters<typeof checkHelpTarget>[1];
+		/** The checked Work; null when a runner, not its author, must supply it. */
+		workId: string | null;
+		name?: string;
+		at: string;
+	},
+): Promise<{
+	target: { type: "tedi" | "external_agent"; id: string } | null;
+	/** Its running Attempt can still add the evidence itself. */
+	running: boolean;
+}> {
+	const { check, workId, name, at } = params;
+	const work = workId ? { orgId: check.orgId, id: workId } : null;
+	const running = work ? await activeExecutor(db, work, at) : null;
+	if (running) return { target: running, running: true };
+	const target =
+		(work ? await deliveringTedi(db, work) : null) ??
+		(await checkHelpTarget(db, check, name));
+	if (target) return { target, running: false };
+	const lead =
+		check.accountableOwnerType === "user" && check.accountableOwnerId
+			? await ownerLeadAgentId(db, check.orgId, check.accountableOwnerId)
+			: null;
+	return {
+		target: lead ? { type: "external_agent", id: lead } : null,
+		running: false,
+	};
+}
+
 /**
  * Whether a request may name this recipient. The database refuses any other,
  * and that refusal would fail the whole Check settlement.
  */
-export async function canBeAsked(
+async function canBeAsked(
 	db: DbQueryClient,
 	orgId: string,
 	target: RequestTarget,
@@ -188,19 +256,16 @@ export async function canBeAsked(
 export function evidenceRequestNote(params: {
 	workItemId: string;
 	missing: string;
-	/** How the recipient may attach it; null when they can only reply. */
-	attaches: "attempt" | "owner" | null;
+	/** The recipient's running Attempt can add it; others can only reply. */
+	attaches: boolean;
 }) {
 	const { workItemId, missing, attaches } = params;
 	const form = missing.includes(MACHINE_CALL_REF_PREFIX)
 		? ` as ${MACHINE_CALL_REF_PREFIX}<call id>`
 		: "";
-	const how =
-		attaches === "attempt"
-			? `Add it under your active Attempt: \`tedix work submit-evidence ${workItemId} --claim-key verification --evidence-kind test_report --evidence <reference>\`, then reply to this request so the Check runs again.`
-			: attaches === "owner"
-				? `Add it as the accountable owner, without an Attempt: \`tedix code 'async () => await work.submit_work_evidence({ id: "${workItemId}", claimKey: "verification", kind: "test_report", uri: "<reference>" })'\`. The Check then runs again.`
-				: "Reply to this request with the reference.";
+	const how = attaches
+		? `Add it under your active Attempt: \`tedix work submit-evidence ${workItemId} --claim-key verification --evidence-kind test_report --evidence <reference>\`, then reply to this request so the Check runs again.`
+		: "Reply to this request with the reference.";
 	return `Work: /work/items/${workItemId}\nEvidence type: claim "verification", kind "test_report", with a reference${form}. Give an ID or link; do not copy chat messages into the Work.\n${how}`;
 }
 

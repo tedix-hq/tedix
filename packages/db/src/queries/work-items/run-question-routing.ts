@@ -9,7 +9,9 @@ import {
 } from "@tedix/api-contract/utils/human-only-ask";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import { type WorkItem } from "../../schema/work-items";
 import {
+	evidenceRequestNote,
 	missingKey,
 	requestTargetName,
 	supplierDetail,
@@ -22,6 +24,23 @@ import {
 	workAnswerer,
 	type QuestionJudge,
 } from "./run-block-waits";
+
+/** What a parked Check lacks, or undefined for any other blocker. */
+function checkPrerequisiteOf(
+	item: Pick<WorkItem, "metadata" | "reviewOfWorkItemId">,
+	block: Record<string, unknown>,
+) {
+	if (item.metadata?.reviewStep !== "check" || block.checkPrerequisite !== true)
+		return;
+	return {
+		person: block.supplierKind === "person",
+		workId:
+			block.supplierKind === "runner"
+				? null
+				: (item.reviewOfWorkItemId ?? null),
+		name: typeof block.supplier === "string" ? block.supplier : undefined,
+	};
+}
 
 /**
  * A recipient may become available after settlement. Attach the request and
@@ -72,6 +91,7 @@ export async function reconcileUnassignedRunQuestions(
 				stewardType: items.stewardType,
 				stewardId: items.stewardId,
 				metadata: items.metadata,
+				reviewOfWorkItemId: items.reviewOfWorkItemId,
 			})
 			.from(items)
 			.where(and(pending, gt(items.id, after)))
@@ -90,11 +110,7 @@ export async function reconcileUnassignedRunQuestions(
 					? block.handoff
 					: null;
 			if (!question && !handoff) continue;
-			const check =
-				item.metadata?.reviewStep === "check" &&
-				block.checkPrerequisite === true;
-			// Do not turn a refused Check request into an owner question on the next sweep.
-			if (check && block.helpDelivery === "refused") continue;
+			const check = checkPrerequisiteOf(item, block);
 			const route = question
 				? await routeRunQuestion(db, item, question, at, check, judge)
 				: null;
@@ -207,6 +223,7 @@ export async function rerouteOwnerRunQuestions(
 				stewardType: items.stewardType,
 				stewardId: items.stewardId,
 				metadata: items.metadata,
+				reviewOfWorkItemId: items.reviewOfWorkItemId,
 				requestId: sql<string>`${interactions.id}`.as("request_id"),
 				requestVersion: sql<number>`${interactions.version}`.as(
 					"request_version",
@@ -252,18 +269,16 @@ export async function rerouteOwnerRunQuestions(
 			if (Date.now() >= deadlineMs) break;
 			const block = row.metadata?.runBlock;
 			if (!isRecord(block) || typeof block.question !== "string") continue;
-			const check =
-				row.metadata?.reviewStep === "check" &&
-				block.checkPrerequisite === true;
-			// The Check said only a person can supply it, only the owner can still
-			// add it, Clef already judged it owner-only, or its words name an
+			const check = checkPrerequisiteOf(row, block);
+			// A Check says itself whether only a person can supply it. Any other
+			// question stays when Clef judged it owner-only or its words name an
 			// owner-only class.
 			if (
-				(check &&
-					(block.supplierKind === "person" || block.ownerAttaches === true)) ||
-				row.requestDisposition === "owner" ||
-				requiresOwnerApproval(row) ||
-				ownerOnlyAskClass({ subject: block.question }) !== null
+				check
+					? check.person
+					: row.requestDisposition === "owner" ||
+						requiresOwnerApproval(row) ||
+						ownerOnlyAskClass({ subject: block.question }) !== null
 			)
 				continue;
 
@@ -282,6 +297,8 @@ export async function rerouteOwnerRunQuestions(
 			)
 				continue;
 			const notify = check && target.type === "tedi";
+			const missing =
+				check && typeof block.missing === "string" ? block.missing : null;
 			const id = crypto.randomUUID();
 			const fence = crypto.randomUUID();
 			const [, updated] = await db.batch([
@@ -337,7 +354,11 @@ export async function rerouteOwnerRunQuestions(
 					id,
 					target,
 					subject: check ? checkPrerequisiteSubject : row.requestSubject,
-					prompt: route.prompt,
+					metadata: missing ? { missing: missingKey(missing) } : undefined,
+					prompt:
+						missing && check?.workId
+							? `${route.prompt}\n\n${evidenceRequestNote({ workItemId: check.workId, missing, attaches: false })}`
+							: route.prompt,
 					at,
 					kind: "question",
 					expiresAt: route.expiresAt,

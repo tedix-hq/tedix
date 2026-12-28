@@ -14,7 +14,7 @@ import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-bl
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";
-import { checkHelpTarget } from "./check-suppliers";
+import { checkEvidenceAgent } from "./check-suppliers";
 import { preferredVerificationDelegate } from "./approval-actors";
 import {
 	isEvidenceCheckQuestion,
@@ -216,15 +216,20 @@ export async function routeRunQuestion(
 	item: QuestionWork,
 	question: string,
 	at: string,
-	checkPrerequisite = false,
+	/** Set for what a Check lacks; the Check itself said if a person must supply it. */
+	checkPrerequisite?: { person: boolean; workId: string | null; name?: string },
 	judge?: QuestionJudge,
 ) {
 	const ask = { subject: question, prompt: "" };
-	const ownerClass = requiresOwnerApproval(item)
-		? "approval"
-		: ownerOnlyAskClass(ask);
+	// Words such as "sign-in" in an evidence request do not make it the owner's.
+	const ownerClass =
+		checkPrerequisite && !checkPrerequisite.person
+			? null
+			: requiresOwnerApproval(item)
+				? "approval"
+				: ownerOnlyAskClass(ask);
 	const investigation =
-		checkPrerequisite ||
+		!!checkPrerequisite ||
 		(!ownerClass &&
 			(isRoutineWorkQuestion(ask) || isEvidenceCheckQuestion(question)));
 	const judgment =
@@ -239,7 +244,10 @@ export async function routeRunQuestion(
 					question,
 				})
 			: null;
-	const reserved = Boolean(ownerClass) || judgment === "owner";
+	const reserved =
+		checkPrerequisite?.person === true ||
+		Boolean(ownerClass) ||
+		judgment === "owner";
 	const triaged =
 		investigation ||
 		judge !== undefined ||
@@ -248,7 +256,14 @@ export async function routeRunQuestion(
 		? await workAccountableHuman(db, item)
 		: triaged
 			? checkPrerequisite
-				? await checkHelpTarget(db, item)
+				? (
+						await checkEvidenceAgent(db, {
+							check: item,
+							workId: checkPrerequisite.workId,
+							name: checkPrerequisite.name,
+							at,
+						})
+					).target
 				: await workAnswerer(db, item)
 			: null;
 	const answerer = target && !reserved;

@@ -285,10 +285,9 @@ verdict:
   can say it is provided, which runs the check again, accept the Work without
   that proof, or send it back. Everything else goes to the owner's lead agent.
   When an agent has to supply it, Tedix asks, in this order: the agent now
-  running the Work, a trusted tedi, then the accountable owner,
-  who can still add evidence after the Work was handed in. The request gives
-  the Work link and the evidence type, and asks for an ID or link, not chat
-  text.
+  running the Work, the tedi that delivered it, a trusted tedi, then the
+  owner's lead agent. The owner is not asked. The request gives the Work link
+  and the evidence type, and asks for an ID or link, not chat text.
   A check asks for the same missing thing only once at a time.
   A check that waits for a Tedix for Mac or CLI release runs again once the
   published release contains the commit. On a regular release check and after

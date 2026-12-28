@@ -501,6 +501,14 @@ function addTedi(engine: Engine, id: string) {
 	return engine.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
 		VALUES ('${id}', 'org', 'owner', '${id}', '${id}', 'active')`);
 }
+const leadId = "11111111-1111-4111-8111-111111111111";
+/** The owner's lead agent answers engineering questions for them. */
+async function addLead(engine: Engine) {
+	await engine.exec(`INSERT INTO external_agent_principals
+		(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES ('${leadId}','org','lead','Lead','active','api_key','lead-key','user','owner');
+		UPDATE organizations SET metadata='{"delegatedApprovals":{"enabled":false,"leadAgents":{"owner":"${leadId}"}}}' WHERE id='org'`);
+}
 function handIn(
 	db: Db,
 	outcome: "succeeded" | "landed_unverified" = "succeeded",
@@ -1223,7 +1231,7 @@ describe("Work review on hand-in", () => {
 			verdictMetadata({
 				verdict: "cannot_judge",
 				missing: "live page access",
-				suppliedBy: { kind: "agent", name: "the agent that ran the Work" },
+				suppliedBy: { kind: "person", name: "the owner" },
 			}),
 		);
 		const later = "2026-10-01T00:04:00.000Z";
@@ -1301,10 +1309,10 @@ describe("Work review on hand-in", () => {
 			}),
 			{ number: 2 },
 		);
-		// A person is asked instead: the run that could add it has ended.
-		expect(await db.select().from(workInteractions)).toMatchObject([
-			{ targetType: "user", targetId: "owner" },
-		]);
+		expect(await db.select().from(workInteractions)).toEqual([]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, until)).toContain(
+			"request not sent",
+		);
 	});
 
 	const needsConsent = (missing: string) =>
@@ -1353,7 +1361,7 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
 	});
 
-	it("asks who can still add the evidence when no agent can be picked", async () => {
+	it("asks the lead agent, never the owner, when no tedi can be picked", async () => {
 		const { settleCheck, db, engine, checkId } = await handedInCheck();
 		await addTedi(engine, "support");
 		await addTedi(engine, "cto");
@@ -1361,21 +1369,43 @@ describe("Work review on hand-in", () => {
 			"succeeded",
 			verdictMetadata({
 				verdict: "cannot_judge",
-				missing: "machine-call:<id> evidence",
+				missing: "machine-call:<id> evidence of the sign-in",
 				suppliedBy: { kind: "agent", name: "the agent that ran the Work" },
 			}),
 		);
 		// The Attempt is settled and neither tedi is trusted over the other.
-		const [asked, ...others] = await db.select().from(workInteractions);
-		expect(others).toEqual([]);
-		expect(asked).toMatchObject({ targetType: "user", targetId: "owner" });
+		const requests = () => db.select().from(workInteractions);
+		expect(await requests()).toEqual([]);
+		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
+			"request not sent",
+		);
+		await addLead(engine);
+		expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(1);
+		const [first] = await requests();
+		expect(first).toMatchObject({
+			targetType: "external_agent",
+			targetId: leadId,
+		});
+		// A card an earlier version sent to the owner moves to the lead agent.
+		await unguarded(engine, () =>
+			db
+				.update(workInteractions)
+				.set({ targetType: "user", targetId: "owner" }),
+		);
+		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(1);
+		const rows = await requests();
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.id === first!.id)?.status).toBe("cancelled");
+		const asked = rows.find((row) => row.id !== first!.id);
+		expect(asked).toMatchObject({
+			status: "open",
+			targetType: "external_agent",
+			targetId: leadId,
+		});
 		expect(asked!.prompt).toContain("Work: /work/items/work\n");
 		expect(asked!.prompt).toContain(
 			'claim "verification", kind "test_report", with a reference as machine-call:<call id>',
 		);
-		expect(asked!.prompt).toContain("without an Attempt");
-		// The delegate could not add it, so the question stays with the owner.
-		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(0);
 		const later = "2026-10-01T00:04:00.000Z";
 		const post = (by: string) =>
 			submitWorkItemEvidence(db, {
@@ -1388,11 +1418,32 @@ describe("Work review on hand-in", () => {
 				submittedAt: later,
 			});
 		await expect(post("member")).rejects.toThrow(/accountable owner/);
-		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toContain(
-			"asked",
-		);
 		await post("owner");
 		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toBeNull();
+	});
+	it("asks the tedi that delivered the Work before the lead agent", async () => {
+		const { settleCheck, db, engine } = await handedInCheck();
+		await addTedi(engine, "support");
+		await addTedi(engine, "cto");
+		await addLead(engine);
+		await unguarded(engine, () =>
+			db
+				.update(workAttempts)
+				.set({
+					executorType: "tedi",
+					executorId: "cto",
+					executorSessionId: null,
+					externalSessionKey: null,
+				})
+				.where(eq(workAttempts.workItemId, "work")),
+		);
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({ verdict: "cannot_judge", missing: "The turn ids" }),
+		);
+		expect(await db.select().from(workInteractions)).toMatchObject([
+			{ targetType: "tedi", targetId: "cto" },
+		]);
 	});
 	it("asks the agent with an active Attempt before anyone who cannot add evidence", async () => {
 		const { settleCheck, db, engine } = await handedInCheck();

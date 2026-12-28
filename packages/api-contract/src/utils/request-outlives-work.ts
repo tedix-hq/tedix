@@ -8,7 +8,7 @@ import { humanReservedActionClasses } from "./delegation-autonomy-policy";
 import { humanOnlyAskReasons, ownerOnlyAskClass } from "./human-only-ask";
 import { isRecord } from "./is-record";
 
-/** The subject of the owner's card on a Check only a person can unblock. */
+/** The subject of the request to an agent for what an independent Check lacks. */
 export const checkPrerequisiteSubject =
 	"Verify a prerequisite for an independent Check";
 
