@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+	canonicalizeOutputContent,
+	type OsOutputContentDraft,
+} from "@tedix/api-contract/utils/os-output-content";
 import { demoTodayContent, demoTodayId, uid } from "../apps/os/dev/demo-pack";
 import cards from "../apps/os/dev/demo-pack/cards.json";
 import {
@@ -13,8 +17,8 @@ const ENVELOPE = JSON.stringify({ version: 1, sources: [] });
 const owner = { created_by_kind: "user", created_by_id: "local-demo-owner" };
 
 /** An inline body with its digest, so a sheet read can upgrade it to blocks. */
-export function inlineRevisionBody(content: unknown) {
-	const text = JSON.stringify(content);
+export function inlineRevisionBody(content: OsOutputContentDraft) {
+	const text = JSON.stringify(canonicalizeOutputContent(content));
 	const digest = createHash("sha256").update(text).digest("hex");
 	return {
 		content: text,
@@ -31,7 +35,7 @@ export function demoPackWorkspaceFiles(
 	const now = new Date(nowMs).toISOString();
 	const sheetId = OPPORTUNITIES_SHEET;
 	const sheetRevision = uid(65, 20);
-	const sheet = {
+	const sheet: OsOutputContentDraft = {
 		kind: "sheet",
 		columns: ["#", "Source (link)", "Who", "Why (rule)", "Draft", "Useful?"],
 		rows: cards
