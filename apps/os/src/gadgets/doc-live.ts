@@ -125,6 +125,7 @@ export class LiveDocSync {
 	/** Whether every change on screen has reached the room. */
 	get settled(): boolean {
 		return (
+			this.#early === null &&
 			!this.#sending &&
 			this.#deferred.length === 0 &&
 			this.#unsent().length === 0
@@ -218,32 +219,43 @@ export class LiveDocSync {
 		nodes: LiveNode[];
 	}): Promise<void> {
 		const before = this.#submitted().map((block) => block.node);
-		const view = await this.transport.join({
-			...opened,
-			nodes: before,
-		});
-		if (this.#sending) {
-			const ops = this.#sending;
-			this.#sending = null;
-			await this.#send(ops);
+		const offer = { ...opened, nodes: before };
+		this.#early = [];
+		let adoptedSeq = -1;
+		try {
+			let view = await this.transport.join(offer);
+			if (this.#sending) {
+				const ops = this.#sending;
+				this.#sending = null;
+				await this.#send(ops);
+				// The first copy predates the resend and concurrent room edits.
+				view = await this.transport.join(offer);
+			}
+			const after = this.#submitted().map((block) => block.node);
+			const fresh = view.blocks.map((block) => block.node);
+			const shown = this.editor.read();
+			if (!sameList(after, fresh)) {
+				const merged =
+					mergeLiveNodes(after, shown, fresh) ??
+					mergeLiveNodes(after, shown, fresh, "theirs")!;
+				const kept = new Set(merged.map(liveNodeKey));
+				for (const node of shown)
+					if (
+						!kept.has(liveNodeKey(node)) &&
+						!after.some((n) => sameLiveNode(n, node))
+					)
+						this.#retainLater(node);
+				this.#adopt(view);
+				this.editor.write(merged);
+			} else this.#adopt(view);
+			adoptedSeq = view.seq;
+		} finally {
+			// Reply delivery can lag behind broadcasts made after the snapshot.
+			const early = this.#early;
+			this.#early = null;
+			for (const frame of early)
+				if (frame.seq > adoptedSeq) this.receive(frame);
 		}
-		const after = this.#submitted().map((block) => block.node);
-		const fresh = view.blocks.map((block) => block.node);
-		const shown = this.editor.read();
-		if (!sameList(after, fresh)) {
-			const merged =
-				mergeLiveNodes(after, shown, fresh) ??
-				mergeLiveNodes(after, shown, fresh, "theirs")!;
-			const kept = new Set(merged.map(liveNodeKey));
-			for (const node of shown)
-				if (
-					!kept.has(liveNodeKey(node)) &&
-					!after.some((n) => sameLiveNode(n, node))
-				)
-					this.#retainLater(node);
-			this.#adopt(view);
-			this.editor.write(merged);
-		} else this.#adopt(view);
 		this.active = true;
 		await this.flush();
 	}
@@ -334,7 +346,7 @@ export class LiveDocSync {
 	async flush(): Promise<void> {
 		clearTimeout(this.#timer);
 		if (!this.active) return;
-		if (this.#sending) {
+		if (this.#sending || this.#early) {
 			this.#again = true;
 			return;
 		}
@@ -505,7 +517,9 @@ export class LiveDocSync {
 		this.#sending = ops;
 		// A full batch may leave some of the screen for the next one.
 		const shared =
-			ops.length < LIVE_MAX_BATCH ? this.#afterShare.splice(0) : [];
+			!this.#early && ops.length < LIVE_MAX_BATCH
+				? this.#afterShare.splice(0)
+				: [];
 		this.#extra = this.#extra.filter((op) => !ops.includes(op));
 		for (const op of ops) {
 			this.#mine.add(op.opId);

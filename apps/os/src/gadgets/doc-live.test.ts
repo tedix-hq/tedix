@@ -125,6 +125,12 @@ function tab(
 	let online = true;
 	/** Drop the connection right after the room applied the next ops, before the reply. */
 	let dropAfterNextOps = false;
+	/** Drop it before the next ops reach the room. */
+	let dropBeforeNextOps = false;
+	/** Runs once, after the room applied the next ops and before the reply. */
+	let beforeNextReply: (() => Promise<unknown>) | undefined;
+	/** Runs once, after the room answered the next join and before the tab has it. */
+	let beforeNextJoinReply: (() => Promise<unknown>) | undefined;
 	let nextId = 1;
 	const reply = async <T extends CollabServerFrame["t"]>(
 		frame: CollabClientFrame & { id: number },
@@ -142,14 +148,24 @@ function tab(
 		return answer as Extract<CollabServerFrame, { t: T }>;
 	};
 	const transport: LiveTransport = {
-		join: async (offer) =>
-			(
-				await reply(
-					{ t: "live.join", id: nextId++, outputId, offer },
-					"live.state",
-				)
-			).view,
+		join: async (offer) => {
+			const { view } = await reply(
+				{ t: "live.join", id: nextId++, outputId, offer },
+				"live.state",
+			);
+			// The room hands out its own copy; a real reply is a snapshot of it.
+			const snapshot = structuredClone(view);
+			const meanwhile = beforeNextJoinReply;
+			beforeNextJoinReply = undefined;
+			await meanwhile?.();
+			return snapshot;
+		},
 		ops: async (ops) => {
+			if (dropBeforeNextOps) {
+				dropBeforeNextOps = false;
+				online = false;
+				throw new Error("connection dropped");
+			}
 			const answer = await reply(
 				{ t: "live.ops", id: nextId++, outputId, ops },
 				"live.result",
@@ -159,6 +175,9 @@ function tab(
 				online = false;
 				throw new Error("connection dropped");
 			}
+			const meanwhile = beforeNextReply;
+			beforeNextReply = undefined;
+			await meanwhile?.();
 			return answer;
 		},
 		stamp: (input) =>
@@ -214,6 +233,15 @@ function tab(
 		},
 		dropAfterNextOps() {
 			dropAfterNextOps = true;
+		},
+		dropBeforeNextOps() {
+			dropBeforeNextOps = true;
+		},
+		beforeNextReply(work: () => Promise<unknown>) {
+			beforeNextReply = work;
+		},
+		beforeNextJoinReply(work: () => Promise<unknown>) {
+			beforeNextJoinReply = work;
 		},
 		reconnect() {
 			online = true;
@@ -331,6 +359,72 @@ describe("two people editing one document live", () => {
 			"Closing",
 			"Added before disconnect",
 			"Added offline",
+		];
+		expect(ada.text).toEqual(expected);
+		expect(grace.text).toEqual(expected);
+	});
+
+	it("keeps another person's change that arrives while a reconnect is resending", async () => {
+		const { ada, grace } = await openPair();
+		ada.dropAfterNextOps();
+		await ada.type(0, "Intro, resent");
+		ada.beforeNextReply(async () => {
+			await grace.type(2, "Closing, meanwhile");
+			await settle();
+		});
+		await ada.reconnect();
+		await settle();
+		const expected = [
+			"Intro, resent",
+			"The quick brown fox",
+			"Closing, meanwhile",
+		];
+		expect(grace.text).toEqual(expected);
+		expect(ada.text).toEqual(expected);
+		expect(ada.sync.confirmed.nodes.map(textOf)).toEqual(expected);
+	});
+
+	it("keeps text whose first send never reached the room", async () => {
+		const { ada, grace } = await openPair();
+		ada.dropBeforeNextOps();
+		await ada.type(0, "Intro, resent");
+		await ada.reconnect();
+		await settle();
+		const expected = ["Intro, resent", "The quick brown fox", "Closing"];
+		expect(grace.text).toEqual(expected);
+		expect(ada.text).toEqual(expected);
+	});
+
+	it("keeps room changes made after the reconnect snapshots the resent text", async () => {
+		const { ada, grace } = await openPair();
+		ada.dropBeforeNextOps();
+		await ada.type(0, "Intro, resent");
+		ada.beforeNextReply(async () => {
+			ada.beforeNextJoinReply(async () => {
+				await grace.type(2, "Closing, after the snapshot");
+			});
+		});
+		await ada.reconnect();
+		await settle();
+		expect(ada.text).toEqual([
+			"Intro, resent",
+			"The quick brown fox",
+			"Closing, after the snapshot",
+		]);
+		expect(ada.sync.confirmed.nodes.map(textOf)).toEqual(grace.text);
+	});
+
+	it("keeps what is typed while a reconnect waits for the room's copy", async () => {
+		const { ada, grace } = await openPair();
+		ada.beforeNextJoinReply(async () => {
+			await ada.type(2, "Closing, typed meanwhile");
+		});
+		await ada.reconnect();
+		await settle();
+		const expected = [
+			"Intro",
+			"The quick brown fox",
+			"Closing, typed meanwhile",
 		];
 		expect(ada.text).toEqual(expected);
 		expect(grace.text).toEqual(expected);
