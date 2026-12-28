@@ -48,9 +48,16 @@ export function emitSnapshotMetric(
 	dataset: Pick<AnalyticsEngineDataset, "writeDataPoint"> | undefined,
 	metric: SnapshotMetric,
 ): void {
-	try {
-		dataset?.writeDataPoint(snapshotDataPoint(metric));
-	} catch {}
+	let metricWrite: "written" | "unconfigured" | "failed" = "unconfigured";
+	if (dataset) {
+		try {
+			dataset.writeDataPoint(snapshotDataPoint(metric));
+			metricWrite = "written";
+		} catch {
+			// The thrown error can carry provider text, so only the state is logged.
+			metricWrite = "failed";
+		}
+	}
 	console.info({
 		component: "tedi.workstation.snapshot",
 		event: `${metric.operation}.${metric.outcome}`,
@@ -58,5 +65,6 @@ export function emitSnapshotMetric(
 		durationMs: metric.durationMs ?? 0,
 		ageMs: metric.ageMs ?? 0,
 		retainedReference: metric.retainedReference,
+		metricWrite,
 	});
 }
