@@ -611,6 +611,37 @@ describe("target repository results", () => {
 			"not a successful main workflow run",
 		);
 	});
+
+	it("compares a commit with main once per proof and never with itself", async () => {
+		const fork = { ...proof, id: 127, head_sha: "f".repeat(40) };
+		const answer = github([fork, proof]);
+		let comparisons: string[] = [];
+		const verify = (runId?: number) => {
+			comparisons = [];
+			return verifyRepositoryLaneResult(
+				"/fictional",
+				{
+					...result,
+					repositoryProof: { ...result.repositoryProof, runId },
+				},
+				async (executable, args) => {
+					const pair = args[1]!.split("/compare/")[1];
+					if (pair) comparisons.push(pair);
+					return answer(executable, args);
+				},
+			);
+		};
+		const commitToMain = `${proof.head_sha}...${"e".repeat(40)}`;
+
+		// The repeated run ID shows that a second proof asks GitHub again.
+		for (const runId of [undefined, proof.id, proof.id]) {
+			await expect(verify(runId)).resolves.toMatchObject({ runId: proof.id });
+			expect(comparisons).toEqual([commitToMain]);
+		}
+		await expect(verify(fork.id)).rejects.toThrow(
+			"does not contain the commit",
+		);
+	});
 });
 
 it("keeps the whole reason Tedix gave for refusing a result", () => {

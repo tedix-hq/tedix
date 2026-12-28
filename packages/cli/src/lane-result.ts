@@ -79,14 +79,22 @@ export async function verifyRepositoryLaneResult(
 	const { commitSha, runId, workflowName } = repositoryProof;
 	const readGitHub = async (path: string): Promise<unknown> =>
 		JSON.parse(await run("gh", ["api", `repos/${target}/${path}`]));
+	// Kept for this proof only. A failed request throws, so it is never stored.
+	const comparisons = new Map<string, boolean>();
 	const contains = async (descendant: string, ancestor: string) => {
+		if (descendant === ancestor) return true;
+		const pair = `${ancestor}...${descendant}`;
+		const known = comparisons.get(pair);
+		if (known !== undefined) return known;
 		try {
 			const { status } = z
 				.object({
 					status: z.enum(["ahead", "identical", "behind", "diverged"]),
 				})
-				.parse(await readGitHub(`compare/${ancestor}...${descendant}`));
-			return status === "ahead" || status === "identical";
+				.parse(await readGitHub(`compare/${pair}`));
+			const contained = status === "ahead" || status === "identical";
+			comparisons.set(pair, contained);
+			return contained;
 		} catch (error) {
 			throw new LaneOutcomeReadError(String(error));
 		}
