@@ -57,9 +57,11 @@ export function DataTableComponent({
 	const effectivePageSize =
 		typeof pageSize === "number" && pageSize > 0 ? pageSize : 25;
 	const totalPages = Math.ceil(sortedData.length / effectivePageSize);
+	// An update can remove the chosen page, so show the last page that exists.
+	const currentPage = Math.min(page, Math.max(totalPages - 1, 0));
 	const pagedData = sortedData.slice(
-		page * effectivePageSize,
-		(page + 1) * effectivePageSize,
+		currentPage * effectivePageSize,
+		(currentPage + 1) * effectivePageSize,
 	);
 
 	const handleSort = (field: string) => {
@@ -143,22 +145,22 @@ export function DataTableComponent({
 			{totalPages > 1 && (
 				<div className="flex items-center justify-between text-muted-foreground text-sm">
 					<span>
-						Page {page + 1} of {totalPages} ({sortedData.length} rows)
+						Page {currentPage + 1} of {totalPages} ({sortedData.length} rows)
 					</span>
 					<div className="flex gap-1">
 						<button
 							type="button"
 							className="rounded px-2 py-1 hover:bg-muted disabled:opacity-50"
-							disabled={page === 0}
-							onClick={() => setPage((p) => p - 1)}
+							disabled={currentPage === 0}
+							onClick={() => setPage(currentPage - 1)}
 						>
 							← Prev
 						</button>
 						<button
 							type="button"
 							className="rounded px-2 py-1 hover:bg-muted disabled:opacity-50"
-							disabled={page >= totalPages - 1}
-							onClick={() => setPage((p) => p + 1)}
+							disabled={currentPage >= totalPages - 1}
+							onClick={() => setPage(currentPage + 1)}
 						>
 							Next →
 						</button>
