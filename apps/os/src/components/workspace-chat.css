@@ -169,7 +169,7 @@
 
 .workspace-chat-message-rail-preview {
 	align-self: center;
-	color: var(--color-kumo-strong);
+	color: var(--text-color-kumo-strong);
 	max-height: 100%;
 	overflow: hidden;
 	overflow-wrap: anywhere;
@@ -196,10 +196,10 @@
 
 .workspace-chat-message-mark.workspace-chat-message-mark {
 	flex: none;
-	color: var(--color-kumo-subtle);
+	color: var(--text-color-kumo-subtle);
 }
 
-.workspace-chat-message-mark > span {
+.workspace-chat-message-mark [aria-hidden] {
 	width: 10px;
 	border-block-start: 2px solid currentColor;
 	border-radius: 2px;
@@ -209,7 +209,7 @@
 	color: var(--color-kumo-brand);
 }
 
-.workspace-chat-message-mark[aria-current] > span {
+.workspace-chat-message-mark[aria-current] [aria-hidden] {
 	width: 16px;
 	border-block-start-width: 3px;
 }

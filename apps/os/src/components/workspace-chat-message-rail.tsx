@@ -111,6 +111,8 @@ export function WorkspaceChatMessageRail({
 		onJump(mark.index, mark.id);
 	};
 	const select = (mark: (typeof marks)[number]) => {
+		// The preview follows the keys, also while the pointer rests on a mark.
+		setHoveredId(undefined);
 		markButton(mark.id)?.focus({ preventScroll: true });
 		jump(mark);
 	};

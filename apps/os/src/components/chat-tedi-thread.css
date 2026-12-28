@@ -19,7 +19,7 @@
 }
 
 .chat-header-context {
-	color: var(--color-kumo-subtle);
+	color: var(--text-color-kumo-subtle);
 	font-size: var(--text-tedix-control);
 	white-space: nowrap;
 }
@@ -90,7 +90,7 @@
 .topbar[data-chat-header] .chat-compact-header {
 	padding: 0;
 	border: 0;
-	color: var(--color-kumo-default);
+	color: var(--text-color-kumo-default);
 	flex-wrap: nowrap;
 }
 .topbar[data-chat-header] .workspace-chat-title {
