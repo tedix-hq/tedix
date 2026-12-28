@@ -128,7 +128,12 @@ export function ComputePage({
 							onRetry={() => void context.refetch()}
 						/>
 					) : canRead ? (
-						<OrganizationCreditSummary agent={agent} />
+						<OrganizationCreditSummary
+							agent={agent}
+							canManageBilling={
+								permissions?.includes("billing:manage") === true
+							}
+						/>
 					) : (
 						<CreditAllowanceApp />
 					)}
@@ -154,7 +159,13 @@ export function ComputePage({
 	);
 }
 
-function OrganizationCreditSummary({ agent }: { agent: boolean }) {
+function OrganizationCreditSummary({
+	agent,
+	canManageBilling,
+}: {
+	agent: boolean;
+	canManageBilling: boolean;
+}) {
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
 		staleTime: 30_000,
@@ -176,7 +187,16 @@ function OrganizationCreditSummary({ agent }: { agent: boolean }) {
 			/>
 		);
 	}
-	return <BillingCreditUsage overview={overview.data} />;
+	return (
+		<BillingCreditUsage
+			overview={overview.data}
+			onAddCredits={
+				canManageBilling
+					? (section) => window.location.assign(`/admin/billing?tab=${section}`)
+					: undefined
+			}
+		/>
+	);
 }
 
 export function UsageDetails({

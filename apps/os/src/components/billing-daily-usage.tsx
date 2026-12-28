@@ -183,6 +183,12 @@ function DailyUsageChart({
 				</span>
 				<span className="text-kumo-subtle"> · {describe(shown)}</span>
 			</p>
+			{unit === "Percent" && total(windowUse) > 100 && (
+				<p className="type-tedix-caption text-kumo-subtle">
+					This can pass 100% because it also counts credits used before a limit
+					reset, from credit packs or with pay-as-you-go.
+				</p>
+			)}
 			<figure
 				aria-label={`${unit === "Credits" ? "Credits used each day" : "Daily share of the monthly credit allowance"} by AI, code runs and service actions (UTC)`}
 			>

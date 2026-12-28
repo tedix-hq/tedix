@@ -276,6 +276,9 @@ describe("Usage costs", () => {
 		expect(body.textContent).toContain("83 credits");
 		expect(body.textContent).toContain("Trial ends February 1");
 		expect(body.textContent).toContain("€0.17 (EUR)");
+		expect(
+			body.querySelector('a[href="/admin/billing?tab=credit-packs"]'),
+		).not.toBeNull();
 		expect(body.textContent).not.toMatch(/test-model|Tokens|Estimated cost/);
 	});
 
