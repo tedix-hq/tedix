@@ -18,7 +18,6 @@ import {
 	ledgerAssistantTurn,
 	ledgerUserTurn,
 } from "./parent-turn-ledger-payloads";
-import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
 import {
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,
@@ -487,10 +486,11 @@ export const parentTurnLedger = {
 	},
 	/** Scheduled redrive of the ledger outbox; reschedules while non-empty. */
 	async redriveLedgerOutbox(this: RuntimeParentTurnsHost): Promise<void> {
-		if (await this.eventOutbox.redrive()) {
+		const nextSweepSeconds = await this.eventOutbox.redrive();
+		if (nextSweepSeconds !== null) {
 			// An idempotent schedule would reuse the running job, which is about to be deleted.
 			await this.schedule(
-				LEDGER_OUTBOX_REDRIVE_SECONDS,
+				nextSweepSeconds,
 				"redriveLedgerOutbox",
 				{},
 				{ idempotent: false, retry: { maxAttempts: 3 } },

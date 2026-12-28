@@ -47,6 +47,8 @@ import {
 } from "./k2-derived-events";
 import { failureLog } from "./runtime-event-outbox-log";
 import {
+	LEDGER_OUTBOX_EXHAUSTED_REDRIVE_SECONDS,
+	LEDGER_OUTBOX_REDRIVE_SECONDS,
 	type LedgerOutboxEntry,
 	OBSERVATIONAL_PENDING_CAP,
 	outboxKey,
@@ -126,6 +128,7 @@ export class RuntimeEventOutbox {
 	private hydrated: Promise<void> | undefined;
 	private readonly queue: RuntimeEventOutboxQueue;
 	private redriving: Promise<boolean> | undefined;
+	private onlyExhaustedRemain = false;
 	private readonly runQueues = new Map<string, Promise<unknown>>();
 	private publishDerivedAfterCanonical(event: TediRuntimeEvent): void {
 		if (!this.deps.derivedEvents) return;
@@ -402,14 +405,18 @@ export class RuntimeEventOutbox {
 	}
 
 	/**
-	 * Scheduled sweep over both lanes. Returns true when entries remain, so the
-	 * caller re-arms the schedule.
+	 * Scheduled sweep over both lanes. Returns the seconds until the next sweep
+	 * while entries remain, so the caller re-arms the schedule, or null when
+	 * the queue is empty. The wait is long once only used-up rows are left.
 	 */
-	async redrive(): Promise<boolean> {
+	async redrive(): Promise<number | null> {
 		this.redriving ??= this.redriveOnce().finally(() => {
 			this.redriving = undefined;
 		});
-		return this.redriving;
+		if (!(await this.redriving)) return null;
+		return this.onlyExhaustedRemain
+			? LEDGER_OUTBOX_EXHAUSTED_REDRIVE_SECONDS
+			: LEDGER_OUTBOX_REDRIVE_SECONDS;
 	}
 
 	/** Restore only the original run's queued evidence before acknowledging a replay. */
@@ -427,6 +434,9 @@ export class RuntimeEventOutbox {
 			return true;
 		let platform: RuntimeEventSink | undefined;
 		let remaining = false;
+		// A row that failed with attempts left keeps the short spacing.
+		let retryable = false;
+		if (runId === undefined) this.onlyExhaustedRemain = false;
 		for await (const [key, pending] of this.queue.redriveEntries(runId)) {
 			platform ??= (await this.deps.platform()) ?? undefined;
 			if (!platform) return true;
@@ -448,11 +458,13 @@ export class RuntimeEventOutbox {
 					this.persisted.delete(key);
 					logRedriven(entry, "sweep");
 				} catch (err) {
-					await this.queue.recordFailedRedrive(key, entry, err);
+					if (!(await this.queue.recordFailedRedrive(key, entry, err)))
+						retryable = true;
 					remaining = true;
 				}
 			});
 		}
+		if (runId === undefined) this.onlyExhaustedRemain = remaining && !retryable;
 		return remaining;
 	}
 

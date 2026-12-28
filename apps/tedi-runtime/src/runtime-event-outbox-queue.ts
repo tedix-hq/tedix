@@ -10,6 +10,11 @@ const OPEN_CALL_PREFIX = "ledger-open-call:";
 const OUTBOX_PAGE_SIZE = 8;
 /** Spacing between outbox redrive sweeps (seconds). */
 export const LEDGER_OUTBOX_REDRIVE_SECONDS = 300;
+/**
+ * Spacing once every queued row has used up its attempts, such as a paused
+ * tedi whose events the API refuses. The rows stay queued and are still retried.
+ */
+export const LEDGER_OUTBOX_EXHAUSTED_REDRIVE_SECONDS = 3600;
 /** Terminal attempts before an explicit exhausted alert; evidence stays queued. */
 const LEDGER_OUTBOX_MAX_REDRIVES = 24;
 /**
@@ -131,11 +136,12 @@ export class RuntimeEventOutboxQueue {
 		return pending.size > 0;
 	}
 
-	recordFailedRedrive(
+	/** Returns whether the row has now used up its attempts. */
+	async recordFailedRedrive(
 		key: string,
 		entry: LedgerOutboxEntry,
 		error: unknown,
-	): Promise<void> {
+	): Promise<boolean> {
 		const redrives = entry.redrives + 1;
 		const observational = entry.class === "observational";
 		const budget = observational
@@ -156,11 +162,12 @@ export class RuntimeEventOutboxQueue {
 				}),
 			);
 		}
-		return this.storage.put<LedgerOutboxEntry>(
+		await this.storage.put<LedgerOutboxEntry>(
 			key,
 			{ ...entry, redrives: Math.min(redrives, budget) },
 			{ noCache: true },
 		);
+		return redrives >= budget;
 	}
 
 	async closeInterruptedCalls(persisted: Set<string>): Promise<void> {

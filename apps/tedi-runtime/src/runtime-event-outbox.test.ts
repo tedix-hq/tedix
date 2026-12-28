@@ -6,7 +6,9 @@ import {
 	type RuntimeEventSink,
 } from "./runtime-event-outbox";
 import {
+	LEDGER_OUTBOX_EXHAUSTED_REDRIVE_SECONDS,
 	LEDGER_OUTBOX_PREFIX,
+	LEDGER_OUTBOX_REDRIVE_SECONDS,
 	type LedgerOutboxEntry,
 	OBSERVATIONAL_MAX_REDRIVES,
 	OBSERVATIONAL_PENDING_CAP,
@@ -295,11 +297,36 @@ function harness(
 		redrives: OBSERVATIONAL_MAX_REDRIVES,
 		firstDroppedAt: 0,
 	} satisfies LedgerOutboxEntry);
-	assert.equal(await h.outbox.redrive(), true, "entries remain → reschedule");
+	assert.notEqual(
+		await h.outbox.redrive(),
+		null,
+		"entries remain → reschedule",
+	);
 	const row = (await h.storage.get(
 		`${LEDGER_OUTBOX_PREFIX}run-d:3`,
 	)) as LedgerOutboxEntry;
 	assert.equal(row.redrives, OBSERVATIONAL_MAX_REDRIVES + 1);
+}
+
+// A paused tedi's refused events must not wake it every five minutes forever.
+{
+	const h = harness(null, { fail: true });
+	await h.storage.put<LedgerOutboxEntry>(`${LEDGER_OUTBOX_PREFIX}run-e:1`, {
+		event: event("run-e", "1", "tool.completed"),
+		class: "observational",
+		redrives: OBSERVATIONAL_MAX_REDRIVES - 2,
+		firstDroppedAt: 0,
+	} satisfies LedgerOutboxEntry);
+	assert.equal(await h.outbox.redrive(), LEDGER_OUTBOX_REDRIVE_SECONDS);
+	assert.equal(
+		await h.outbox.redrive(),
+		LEDGER_OUTBOX_EXHAUSTED_REDRIVE_SECONDS,
+		"only used-up rows remain → sweep rarely",
+	);
+	assert.equal(
+		await h.outbox.redrive(),
+		LEDGER_OUTBOX_EXHAUSTED_REDRIVE_SECONDS,
+	);
 }
 
 // Cold redrive keeps the terminal behind failing evidence even after retry
@@ -336,10 +363,10 @@ function harness(
 	);
 	const cold = harness(sink, { storage: h.storage }).outbox;
 	for (let i = 0; i <= OBSERVATIONAL_MAX_REDRIVES; i++)
-		assert.equal(await cold.redrive(), true);
+		assert.notEqual(await cold.redrive(), null);
 	assert.equal(recorded.length, 1);
 	failing = false;
-	assert.equal(await cold.redrive(), false);
+	assert.equal(await cold.redrive(), null);
 	assert.deepEqual(recorded.slice(1), [observation, terminal]);
 	assert.equal(h.storage.rows.size, 0);
 }
@@ -368,7 +395,7 @@ function harness(
 			class: "observational",
 		} satisfies LedgerOutboxEntry);
 	}
-	assert.equal(await h.outbox.redrive(), false);
+	assert.equal(await h.outbox.redrive(), null);
 	assert.deepEqual(
 		h.recorded.filter((e) => e.runId === "commitments").map((e) => e.kind),
 		["tool.completed", "run.completed"],
@@ -590,7 +617,7 @@ for (const failed of [false, true]) {
 		"assistant and terminal are both durable",
 	);
 	const cold = harness(sink, { storage: h.storage }).outbox;
-	assert.equal(await cold.redrive(), true);
+	assert.notEqual(await cold.redrive(), null);
 	assert.equal(accepted.length, 2, "terminal cannot overtake the absent reply");
 	unavailable = false;
 	await cold.redrive();
@@ -659,7 +686,7 @@ for (const loseMarker of [false, true]) {
 	storageUnavailable = false;
 	await sink.recordRuntimeEvent(event("lost-marker", "3", "run.completed"));
 	const cold = harness(null, { storage: h.storage });
-	assert.equal(await cold.outbox.redrive(), true);
+	assert.notEqual(await cold.outbox.redrive(), null);
 	assert.deepEqual(cold.recorded, []);
 	assert.equal((await cold.outbox.inspectRun("lost-marker")).blockedPending, 1);
 }
@@ -706,7 +733,7 @@ for (const loseMarker of [false, true]) {
 	await terminal;
 	await h.settle();
 	const cold = harness(sink, { storage: h.storage }).outbox;
-	assert.equal(await cold.redrive(), true);
+	assert.notEqual(await cold.redrive(), null);
 	assert.deepEqual(
 		delivered.map((e) => e.kind),
 		["tool.completed"],
