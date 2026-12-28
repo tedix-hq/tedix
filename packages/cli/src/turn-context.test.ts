@@ -89,3 +89,16 @@ test("inspect skips child reads when the run names no child", async () => {
 		"readHomeTrace",
 	]);
 });
+
+test("inspect says the children are unknown when the run itself was cut off", async () => {
+	const fixture = inspectFixture({
+		result: { __tedix_truncated: true, preview: '{"run":' },
+	});
+	const bundle = await fixture.inspect();
+	expect(bundle).toMatchObject({
+		summary: null,
+		childTreeError: expect.stringContaining("too large"),
+		childEvidenceError: expect.stringContaining("too large"),
+		tediTraceBundlesError: expect.stringContaining("too large"),
+	});
+});

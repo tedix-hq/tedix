@@ -290,6 +290,13 @@ export function printInspectBundle(
 	} else {
 		printCompactInspectTrace(bundle, options, sink);
 	}
+	for (const [label, error] of [
+		["Child runs", bundle.childTreeError],
+		["Child evidence", bundle.childEvidenceError],
+		["Child traces", bundle.tediTraceBundlesError],
+	]) {
+		if (error) sink.log(`${label} could not be read: ${error}`);
+	}
 	sink.log(
 		"Use --trace for the full graph or --events, --artifacts, --workstations, and --branch <id> for focused evidence.",
 	);

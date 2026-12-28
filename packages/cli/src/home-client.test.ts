@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LOCAL_TEDIX_MCP_URL } from "./gateway-urls";
 import { TedixHomeClient } from "./home-client";
-import { readHomeRunSummary } from "./home-client-home-api";
+import { readHomeRun, readHomeRunSummary } from "./home-client-home-api";
 import { parseMcpResponsePayload } from "./home-client-request";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
 import { summarizeHomePayload } from "./home-payload";
@@ -50,6 +50,26 @@ describe("@tedix/cli home client helpers", () => {
 		expect(summary?.delegationStatus).toBe("rejected");
 		expect(summary?.delegationObjective).toBe("Home objective");
 		expect(summary?.approvedDelegationWorkOrder).toBeUndefined();
+	});
+
+	test("reads a large Home run back whole instead of returning its preview", async () => {
+		const run = { id: "run-1", status: "completed", childRunId: "child-1" };
+		const client = {
+			async callTool(_tool: string, args: Record<string, unknown>) {
+				return String(args.code).includes("read_result")
+					? { result: { value: { run }, complete: true } }
+					: {
+							result: {
+								__tedix_result_handle: true,
+								handle: "stored-1",
+								preview: '{"run":',
+							},
+						};
+			},
+		};
+
+		const payload = await readHomeRun.call(client, "run-1");
+		expect(summarizeHomePayload(payload)?.childRunId).toBe("child-1");
 	});
 
 	test("reports a compact Home read error without retrying as a full read", async () => {

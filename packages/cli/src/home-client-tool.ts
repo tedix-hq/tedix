@@ -1,5 +1,8 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { resolveCodeResult as resolveGatewayCodeResult } from "./code-result";
+import {
+	resolveCodeResult as resolveGatewayCodeResult,
+	truncationErrorMessage,
+} from "./code-result";
 import type { McpCallOptions } from "./home-client-options";
 
 export type HomeToolClient = {
@@ -36,9 +39,31 @@ export async function callHomeTool(
 export async function resolveCodeResult(
 	this: HomeToolClient,
 	payload: unknown,
+	signal?: AbortSignal,
 ) {
 	return resolveGatewayCodeResult(
-		(source) => this.callTool("code", { code: source }, { retryable: true }),
+		(source) =>
+			this.callTool("code", { code: source }, { retryable: true, signal }),
 		payload,
 	);
+}
+
+/**
+ * Call a Home read and return its complete result, without the gateway
+ * envelope. Throws when the gateway could not keep the whole result, so a
+ * preview is never read as the answer.
+ */
+export async function readWholeHomeTool(
+	this: HomeToolClient,
+	toolName: string,
+	args: Record<string, unknown>,
+	signal?: AbortSignal,
+): Promise<unknown> {
+	const payload = await callHomeTool.call(this, toolName, args, {
+		retryable: true,
+		signal,
+	});
+	const normalized = await resolveCodeResult.call(this, payload, signal);
+	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
+	return normalized.value;
 }

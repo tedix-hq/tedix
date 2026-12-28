@@ -1,6 +1,7 @@
 import {
 	callHomeTool,
 	type HomeToolClient,
+	readWholeHomeTool,
 	resolveCodeResult,
 } from "./home-client-tool";
 import { HOME_RUN_SET_PAGE } from "./home-payload";
@@ -49,63 +50,43 @@ export async function readDelegatedTediTraces(
 		limit?: number;
 	},
 ): Promise<unknown> {
-	return callHomeTool.call(
-		this,
-		"read_delegated_tedi_traces",
-		{
-			tediId: input.tediId,
-			...(input.runId ? { runId: input.runId } : {}),
-			...(input.limit ? { limit: input.limit } : {}),
-		},
-		{ retryable: true },
-	);
+	return readWholeHomeTool.call(this, "read_delegated_tedi_traces", {
+		tediId: input.tediId,
+		...(input.runId ? { runId: input.runId } : {}),
+		...(input.limit ? { limit: input.limit } : {}),
+	});
 }
 
 export async function listKernelTraceBundles(
 	this: HomeToolClient,
 	input: ListKernelTraceBundlesInput,
 ): Promise<unknown> {
-	return callHomeTool.call(
-		this,
-		"list_kernel_trace_bundles",
-		{
-			...(input.harnessVersionId
-				? { harnessVersionId: input.harnessVersionId }
-				: {}),
-			...(input.limit ? { limit: input.limit } : {}),
-			...(input.runId ? { runId: input.runId } : {}),
-		},
-		{ retryable: true },
-	);
+	return readWholeHomeTool.call(this, "list_kernel_trace_bundles", {
+		...(input.harnessVersionId
+			? { harnessVersionId: input.harnessVersionId }
+			: {}),
+		...(input.limit ? { limit: input.limit } : {}),
+		...(input.runId ? { runId: input.runId } : {}),
+	});
 }
 
 export async function readHomeTrace(
 	this: HomeToolClient,
 	homeRunId: string,
 ): Promise<unknown> {
-	return callHomeTool.call(
-		this,
-		"read_home_trace",
-		{ runId: homeRunId },
-		{ retryable: true },
-	);
+	return readWholeHomeTool.call(this, "read_home_trace", { runId: homeRunId });
 }
 
 export async function readChildRunEvidence(
 	this: HomeToolClient,
 	input: ReadChildRunEvidenceInput,
 ): Promise<unknown> {
-	return callHomeTool.call(
-		this,
-		"read_child_run_evidence",
-		{
-			childRunId: input.childRunId,
-			delegatedTediId: input.delegatedTediId,
-			...(input.artifactLimit ? { artifactLimit: input.artifactLimit } : {}),
-			...(input.limit ? { limit: input.limit } : {}),
-		},
-		{ retryable: true },
-	);
+	return readWholeHomeTool.call(this, "read_child_run_evidence", {
+		childRunId: input.childRunId,
+		delegatedTediId: input.delegatedTediId,
+		...(input.artifactLimit ? { artifactLimit: input.artifactLimit } : {}),
+		...(input.limit ? { limit: input.limit } : {}),
+	});
 }
 
 /**

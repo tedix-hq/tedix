@@ -60,17 +60,23 @@ type WithDestructiveApproval = (
 	call: () => Promise<unknown>,
 ) => Promise<unknown>;
 
+/**
+ * Read one Home run in full. A large run arrives as a stored result, which is
+ * paged back here so callers never take its preview for the run.
+ */
 export async function readHomeRun(
 	this: HomeToolClient,
 	homeRunId: string,
 	signal?: AbortSignal,
 ): Promise<unknown> {
-	return callHomeTool.call(
+	const payload = await callHomeTool.call(
 		this,
 		"read_home_run",
 		{ runId: homeRunId },
 		{ retryable: true, signal },
 	);
+	const normalized = await resolveCodeResult.call(this, payload, signal);
+	return normalized.truncated ? payload : normalized.value;
 }
 
 /**

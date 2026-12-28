@@ -87,6 +87,15 @@ async function inspectKernelRun(
 		);
 	}
 
+	// Without the run's own fields there is no child to ask for. Say so, or the
+	// missing sections read as a run that delegated nothing.
+	if (!summary) {
+		const unread = "the run was too large to read, so its children are unknown";
+		bundle.childTreeError = unread;
+		bundle.childEvidenceError = unread;
+		bundle.tediTraceBundlesError = unread;
+	}
+
 	await inPool(lanes, INSPECT_READ_CONCURRENCY, async (lane) => {
 		try {
 			lane.payload = await lane.read();
