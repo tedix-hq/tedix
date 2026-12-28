@@ -238,13 +238,18 @@ it.each([
 		delegationApi.decideDecision.mockResolvedValue({});
 		const { container, render } = await renderPanel();
 
-		expect(container.textContent).toContain(decision.proposedById);
+		const proposal = () =>
+			container
+				.querySelector(`time[datetime="${decision.proposalExpiresAt}"]`)
+				?.closest("li") ?? null;
+		await act(async () => buttonNamed(proposal(), "Advanced")?.click());
+		expect(proposal()?.textContent).toContain(decision.proposedById);
 		expect(buttonNamed(container, "Approve")).toBeUndefined();
 		expect(buttonNamed(container, "Reject")).toBeUndefined();
 
 		viewer.role = "owner";
 		await render();
-		await act(async () => buttonNamed(container, button)?.click());
+		await act(async () => buttonNamed(proposal(), button)?.click());
 		expect(delegationApi.decideDecision).toHaveBeenCalledExactlyOnceWith({
 			decisionId: decision.id,
 			approved,
