@@ -3,7 +3,10 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { migratedCoreFixture, seedUnchecked } from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/context";
-import { repairCatalogLinks } from "./production-reports-catalog-links";
+import {
+	repairCatalogLinks,
+	runCatalogLinkHealth,
+} from "./production-reports-catalog-links";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const FILE = {
@@ -114,6 +117,15 @@ async function installation(change?: (plan: string[][]) => void) {
 		},
 	} as unknown as BaseContext;
 	const digest = await sha256Hex(file);
+	const health = async () =>
+		(
+			await runCatalogLinkHealth({
+				context,
+				organizationId: ORG,
+				deadline: Date.now() + 30_000,
+				now: new Date(),
+			})
+		).rows[0]!;
 	const run = async (sha256 = digest) =>
 		(
 			await repairCatalogLinks(
@@ -134,12 +146,18 @@ async function installation(change?: (plan: string[][]) => void) {
 					(SELECT json_agg(c ORDER BY id) FROM catalog.app_catalog c) AS entries`,
 			)
 		).rows[0]!;
-	return { run, stored, saved, faults, engine };
+	return { run, health, stored, saved, faults, engine };
 }
 
 it("saves the links first, commits the approved counts, and refuses a second repair", async () => {
-	const { run, stored, saved } = await installation();
+	const { run, health, stored, saved, engine } = await installation();
 	const before = await stored();
+	expect(await health()).toEqual({
+		brokenLinks: 116,
+		linkedApps: 134,
+		linkedAppsCreatedSince: 0,
+		disabledEntriesWithoutSlug: 0,
+	});
 	expect(await run()).toMatchObject({ step: "backup", backupRows: 116 });
 	expect(await stored()).toEqual(before);
 	const [[key, text]] = [...saved] as [[string, string]];
@@ -176,6 +194,20 @@ it("saves the links first, commits the approved counts, and refuses a second rep
 
 	await expect(run()).rejects.toThrow("expected 116 broken links, found 0");
 	expect(await stored()).toEqual(after);
+
+	// Stored times come with a space or a T between date and time.
+	await seedUnchecked(
+		engine,
+		`INSERT INTO apps (id, organization_id, name, slug, catalog_app_id, created_at, updated_at) VALUES
+			('late-1', '${ORG}', 'late-1', 'late-1', 'entry-1', '2026-12-27 00:00:01', '2026-12-27'),
+			('late-2', '${ORG}', 'late-2', 'late-2', NULL, '2026-12-28T01:00:00Z', '2026-12-28')`,
+	);
+	expect(await health()).toEqual({
+		brokenLinks: 0,
+		linkedApps: 135,
+		linkedAppsCreatedSince: 1,
+		disabledEntriesWithoutSlug: 28,
+	});
 });
 
 it.each([

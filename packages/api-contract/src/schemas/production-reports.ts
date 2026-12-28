@@ -19,6 +19,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"leftover_table_preflight",
 	"duplicate_indexes",
 	"unapproved_rules_in_graph",
+	"catalog_link_health",
 	"repair_catalog_links",
 	"backup_leftover_tables",
 ] as const;

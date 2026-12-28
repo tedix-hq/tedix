@@ -8,7 +8,10 @@ import {
 	runBillingFigureStores,
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
-import { repairCatalogLinks } from "./production-reports-catalog-links";
+import {
+	repairCatalogLinks,
+	runCatalogLinkHealth,
+} from "./production-reports-catalog-links";
 import { backUpLeftoverTables } from "./production-reports-leftover-backup";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
@@ -102,6 +105,7 @@ const RUNNERS: Record<
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
+	catalog_link_health: runCatalogLinkHealth,
 	repair_catalog_links: (input) => repairCatalogLinks(input),
 	backup_leftover_tables: backUpLeftoverTables,
 };

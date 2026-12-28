@@ -8,6 +8,7 @@
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	applyCatalogLinkRepair,
+	countCatalogLinks,
 	listBrokenCatalogLinks,
 	type CatalogLinkRepairPlan,
 } from "@tedix/db/queries/catalog-link-repair";
@@ -21,6 +22,20 @@ import { productionWriteGrant } from "./production-reports-write-grants";
 
 const REVIEWED_SHA256 =
 	"3457ae8ea438ff9a8473acb712bb8e0d1cc558a33cde8d95fc845bc96eb4946f";
+
+/** The day the repair was planned. A plain date sorts before every time on it. */
+const PLANNED_ON = "2026-12-27";
+
+export async function runCatalogLinkHealth({
+	context,
+}: ProductionReportRunInput): Promise<ProductionReportRun> {
+	return {
+		rows: [await countCatalogLinks(context.db, PLANNED_ON)],
+		complete: true,
+		nextCursor: null,
+		store: "postgres",
+	};
+}
 
 const BackupSchema = z.object({
 	takenAt: z.string(),

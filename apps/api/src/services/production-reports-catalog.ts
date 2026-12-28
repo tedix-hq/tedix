@@ -143,6 +143,17 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: false,
 	},
+	catalog_link_health: {
+		title: "Apps linked to the catalog and broken links",
+		description:
+			"For Work 29f5393d: how many apps link to a catalog entry, how many of those links name a missing entry, how many linked apps were created since 27 Dec 2026 (UTC), and how many disabled catalog entries have no slug. One counting read; counts only.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 12_000,
+		pages: false,
+		postgresOnly: true,
+	},
 	repair_catalog_links: {
 		title: "Repair the broken catalog links (writes)",
 		description:
