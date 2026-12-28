@@ -44,13 +44,6 @@ export function agentTeamDocument(url: URL): boolean {
 	return true;
 }
 
-export function agentBillingDocument(url: URL): boolean {
-	return (
-		url.pathname === "/admin/billing" &&
-		(!url.search || url.search === "?tab=overview")
-	);
-}
-
 const uuid = z.uuid();
 const appFixture = z.strictObject({
 	organizationId: uuid,
@@ -104,7 +97,6 @@ export function agentWorkspaceDocument(url: URL): string | null {
 export type AgentPageDocument =
 	| { sidebar: OsSidebarPage }
 	| { workspaceId: string }
-	| { billing: true }
 	| { connectedAgents: true }
 	| { team: true }
 	| { appId: string };

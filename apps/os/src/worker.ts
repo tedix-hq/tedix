@@ -41,7 +41,6 @@ import { handleAgentBrowserChat } from "./auth/agent-browser-chat";
 import {
 	agentAppDocument,
 	agentConnectedAgentsDocument,
-	agentBillingDocument,
 	agentSidebarDocument,
 	agentTeamDocument,
 	agentWorkspaceDocument,
@@ -394,13 +393,11 @@ export async function handleOsRequest(
 			? { workspaceId: workspacePage }
 			: !isDocumentNavigation(request)
 				? null
-				: agentBillingDocument(url)
-					? ({ billing: true } as const)
-					: agentConnectedAgentsDocument(url)
-						? ({ connectedAgents: true } as const)
-						: agentTeamDocument(url)
-							? ({ team: true } as const)
-							: agentAppDocument(url, appFixture);
+				: agentConnectedAgentsDocument(url)
+					? ({ connectedAgents: true } as const)
+					: agentTeamDocument(url)
+						? ({ team: true } as const)
+						: agentAppDocument(url, appFixture);
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&

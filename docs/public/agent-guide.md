@@ -938,26 +938,6 @@ stayed disabled. It prints both rows and saves `payment-budget-active.png` and
 `payment-budget-disabled.png`. Budgets cannot be deleted, so the disabled one
 stays, and the next run uses it again.
 
-### Check Billing in headless Playwright
-
-Use the same verified external-agent session with gateway access to
-`billing.get_billing_overview`, `billing.get_daily_usage` and
-`organizations.get_billing_ledger`. The organization needs a billing account with
-credit use in the three windows to verify the chart, and model calls in at
-least one period to verify **Recent calls**.
-
-```bash
-bun apps/os/scripts/check-workspace-view.ts --billing [screenshot-dir]
-```
-
-The check opens Billing Overview in a fresh browser and verifies the chart for
-**This month**, **30 days** and **7 days**. It reads the credit metrics under
-**This month**: **Credits used**, **Left from plan**, **Credit pack balance**
-and **Pay-as-you-go**. It then compares the **Recent
-calls** rows with the ledger for **Last 7 days**, **Last 24 hours** and **Last
-30 days**, and checks that the gateway refuses a billing write. Attach the
-screenshots and gateway execution IDs to the Work Item.
-
 ### Check Team member access in headless Playwright
 
 A runner can open **Team** read-only under its own verified agent session, to

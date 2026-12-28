@@ -1,14 +1,11 @@
-import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
 import { PaginationMetaSchema } from "@tedix/api-contract/schemas/common";
 import * as z from "zod";
 import { agentTeamMemberSchema } from "../shared/agent-team-member";
 import type { AgentAppFixture } from "./agent-browser-documents";
 import {
-	agentBillingLedgerPath,
 	appAdaptersPath,
 	appDetailPath,
 	appSecretsPath,
-	billingOverviewPath,
 	bindingsPath,
 	capabilityScopesPath,
 	memberPath,
@@ -20,7 +17,6 @@ import {
 
 export {
 	appDetailPath,
-	billingOverviewPath,
 	fixturePaths,
 	membersPath,
 	organizationBoundPaths,
@@ -31,12 +27,6 @@ export {
 } from "./agent-browser-read-paths";
 
 const uuid = z.uuid();
-
-const billingLedgerInput = z.strictObject({
-	organizationId: z.string(),
-	period: z.enum(["24h", "7d", "30d"]),
-	limit: z.number().int().min(1).max(50),
-});
 
 const keepReadProviders = `(result) => ({ ...result, data: result.data.map((row) => row.duty?.providers ? { ...row, duty: { ...row.duty, providers: row.duty.providers.map(({ id, name, connected, planUsage }) => ({ id, name, connected, planUsage })) } } : row) })`;
 // The Work panel never shows a Work Item's or project's description or
@@ -261,45 +251,6 @@ function connectedAgentsReads(
 	];
 }
 
-function billingReads(
-	billingContract: typeof import("@tedix/api-contract/contracts/billing").billingContract,
-	orgUsageContract: typeof import("@tedix/api-contract/contracts/org-usage").orgUsageContract,
-): [string, Read][] {
-	const overview = billingContract.getOverview["~orpc"];
-	return [
-		[
-			billingOverviewPath,
-			{
-				tool: "billing.get_billing_overview",
-				output: overview.outputSchemas![0]!["~standard"].validate,
-			},
-		],
-		[
-			"/api/rpc/billing/getDailyUsage",
-			{
-				...read(
-					"billing.get_daily_usage",
-					billingContract.getDailyUsage["~orpc"],
-				),
-				output: z
-					.object({ data: BillingDailyUsageSchema })
-					.transform(({ data }) => data)["~standard"].validate,
-			},
-		],
-		[
-			agentBillingLedgerPath,
-			{
-				tool: "organizations.get_billing_ledger",
-				input: async (raw) => billingLedgerInput.parse(raw),
-				output:
-					orgUsageContract.getBillingLedger["~orpc"].outputSchemas![0]![
-						"~standard"
-					].validate,
-			},
-		],
-	];
-}
-
 // The Workspace Work panel: the Workspace, its linked projects, and
 // each project's Work, epics and running Attempts.
 function workspaceReads(
@@ -441,8 +392,6 @@ export async function pageReads(): Promise<Map<string, Read>> {
 		{ osWorkspacesContract },
 		{ dispatcherHealthContract },
 		{ workItemsContract },
-		{ billingContract },
-		{ orgUsageContract },
 		{ projectsContract },
 		{ externalAgentIdentityContract: identity },
 		{ membersContract: members },
@@ -450,8 +399,6 @@ export async function pageReads(): Promise<Map<string, Read>> {
 		import("@tedix/api-contract/contracts/os-workspaces"),
 		import("@tedix/api-contract/contracts/dispatcher-health"),
 		import("@tedix/api-contract/contracts/work-items"),
-		import("@tedix/api-contract/contracts/billing"),
-		import("@tedix/api-contract/contracts/org-usage"),
 		import("@tedix/api-contract/contracts/projects"),
 		import("@tedix/api-contract/contracts/external-agent-identity"),
 		import("@tedix/api-contract/contracts/members"),
@@ -459,7 +406,6 @@ export async function pageReads(): Promise<Map<string, Read>> {
 	return new Map([
 		...teamReads(members),
 		...connectedAgentsReads(identity),
-		...billingReads(billingContract, orgUsageContract),
 		...workspaceReads(
 			osWorkspacesContract,
 			projectsContract,

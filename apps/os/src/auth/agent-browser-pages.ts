@@ -15,7 +15,6 @@ import type {
 import {
 	appDetailPath,
 	appIdentity,
-	billingOverviewPath,
 	fixturePaths,
 	fixtureRead,
 	membersPath,
@@ -113,11 +112,9 @@ export async function handleAgentBrowserPage(
 				? principalsPath
 				: "team" in document
 					? membersPath
-					: "billing" in document
-						? billingOverviewPath
-						: "sidebar" in document
-							? "/api/rpc/osWorkspaces/gadgets/workApps"
-							: "/api/rpc/osWorkspaces/workspaces/get";
+					: "sidebar" in document
+						? "/api/rpc/osWorkspaces/gadgets/workApps"
+						: "/api/rpc/osWorkspaces/workspaces/get";
 	const write = !document && path === principalStatusPath;
 	const read =
 		fixture && fixturePaths.has(path)

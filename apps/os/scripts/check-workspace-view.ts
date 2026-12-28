@@ -6,7 +6,6 @@ import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
 import type { TestAccount } from "../../../packages/cli/src/lane-test-signin";
 import { resolveAgentSession } from "./workspace-view/agent-session";
 import { checkAppBindings } from "./workspace-view/app-pages";
-import { checkBilling } from "./workspace-view/billing-page";
 import { checkChat } from "./workspace-view/chat-page";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
 import { checkHome } from "./workspace-view/home-page";
@@ -34,7 +33,6 @@ async function checkOsView() {
 	const pagesCheck = process.argv[2] === "--computers";
 	const paymentsBudget =
 		signIn && account === "admin" && process.argv[2] === "--payments-budget";
-	const billing = process.argv[2] === "--billing";
 	const team = process.argv[2] === "--team";
 	const providers = signIn && process.argv[2] === "--providers";
 	const apps = signIn && process.argv[2] === "--apps";
@@ -71,7 +69,6 @@ async function checkOsView() {
 	const connectedAgents = process.argv[2] === "--connected-agents";
 	const id =
 		pagesCheck ||
-		billing ||
 		paymentsBudget ||
 		team ||
 		providers ||
@@ -227,13 +224,12 @@ async function checkOsView() {
 			);
 			return;
 		}
-		if (pagesCheck || billing) {
+		if (pagesCheck) {
 			const screenshotDir =
 				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`);
-			const check = billing ? checkBilling : checkSidebarPages;
 			console.log(
 				JSON.stringify(
-					await check(
+					await checkSidebarPages(
 						page,
 						osUrl,
 						authorization,

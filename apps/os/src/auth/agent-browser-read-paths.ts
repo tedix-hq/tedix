@@ -1,4 +1,3 @@
-export const agentBillingLedgerPath = "/api/rpc/orgUsage/getBillingLedger";
 export const principalsPath =
 	"/api/rpc/externalAgentIdentity/listPrincipalStatusPage";
 // The Agent status controls' change. An agent's request runs as the fixture
@@ -11,7 +10,6 @@ export const memberPath = "/api/rpc/members/getMember";
 export const capabilityScopesPath = "/api/rpc/members/listCapabilityScopes";
 /** Reads and changes whose organization must be this host's organization. */
 export const organizationBoundPaths = new Set([
-	agentBillingLedgerPath,
 	principalsPath,
 	principalStatusPath,
 	membersPath,
@@ -19,7 +17,6 @@ export const organizationBoundPaths = new Set([
 	capabilityScopesPath,
 ]);
 
-export const billingOverviewPath = "/api/rpc/billing/getOverview";
 export const workDashboardReads = new Set([
 	"/api/rpc/projects/get",
 	"/api/rpc/workItems/listCases",
@@ -35,9 +32,6 @@ export const readPaths = new Set([
 	"/api/rpc/osWorkspaces/gadgets/workApps",
 	"/api/rpc/dispatcherHealth/list",
 	"/api/rpc/workItems/listResourcePools",
-	billingOverviewPath,
-	"/api/rpc/billing/getDailyUsage",
-	agentBillingLedgerPath,
 	principalsPath,
 	membersPath,
 	memberPath,

@@ -1,7 +1,6 @@
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { billingHandlers } from "../../dev/local-fixtures/billing-handlers";
 import { handleOsRequest } from "../worker";
 import { handleTediConsole } from "./tedi-console";
 
@@ -282,60 +281,35 @@ describe("agent browser pages", () => {
 		expect(api).not.toHaveBeenCalled();
 	});
 
-	it("routes Billing reads through the agent gateway and blocks cross-organization and write requests", async () => {
-		const rows = [
-			{
-				day: "2026-09-10",
-				aiPercent: 1,
-				toolRunPercent: 2,
-				toolPercent: 3,
-				aiCredits: 10,
-				toolRunCredits: 20,
-				toolCredits: 30,
-			},
-		];
+	it("refuses Billing, Usage and Payments before forwarding even with billing read scope", async () => {
 		const { call, gateway, api } = await agentPage(
 			"billing-check",
 			"mcp:billing.read",
-			{
-				"billing.get_billing_overview": billingHandlers["billing/getOverview"]!(
-					undefined as never,
-				),
-				"billing.get_daily_usage": { data: rows },
-				"organizations.get_billing_ledger": new Response(null, { status: 401 }),
-			},
+			{},
 		);
-		const document = await call("/admin/billing");
-		expect(document.status).toBe(200);
-		expect(document.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
-			executionId,
-		);
-		expect(document.headers.get("Set-Cookie")).toBeNull();
-		const daily = "/api/rpc/billing/getDailyUsage";
-		expect(await (await call(daily, { window: "7d" })).json()).toEqual({
-			json: rows,
-		});
-		const ledger = "/api/rpc/orgUsage/getBillingLedger";
-		const ledgerInput = { organizationId, period: "30d", limit: 50 };
-		// A same-organization request reaches the gateway, which may still refuse it.
-		expect((await call(ledger, ledgerInput)).status).toBe(401);
-		gateway.mockClear();
-		expect(
-			(
-				await call(ledger, {
-					...ledgerInput,
-					organizationId: otherOrganizationId,
-				})
-			).status,
-		).toBe(403);
-		expect((await call(ledger, { ...ledgerInput, limit: 51 })).status).toBe(
-			400,
-		);
-		expect((await call("/admin/billing?checkout=success")).status).toBe(403);
-		expect((await call("/api/rpc/billing/setCreditCaps", {})).status).toBe(403);
-		// Usage and Payments never open for an agent, nor do budget changes.
-		for (const path of ["/usage", "/admin/payments"])
+		for (const path of [
+			"/admin/billing",
+			"/admin/billing?tab=overview",
+			"/admin/billing?checkout=success",
+			"/usage",
+			"/admin/payments",
+		])
 			expect((await call(path)).status, path).toBe(403);
+		expect((await call("/api/rpc/billing/getOverview", {})).status).toBe(403);
+		expect(
+			(await call("/api/rpc/billing/getDailyUsage", { window: "7d" })).status,
+		).toBe(403);
+		for (const id of [organizationId, otherOrganizationId])
+			expect(
+				(
+					await call("/api/rpc/orgUsage/getBillingLedger", {
+						organizationId: id,
+						period: "30d",
+						limit: 50,
+					})
+				).status,
+			).toBe(403);
+		expect((await call("/api/rpc/billing/setCreditCaps", {})).status).toBe(403);
 		for (const name of ["listPolicies", "setBudgetPolicy", "disablePolicy"])
 			expect(
 				(await call(`/api/rpc/mcpPayments/${name}`, { id: "budget" })).status,
