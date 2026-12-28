@@ -10,6 +10,28 @@ export function getNestedValue(
 	return current;
 }
 
+/**
+ * Blanks, then numbers by value, then text in natural order. Numbers and text
+ * stay in separate groups: collation ignores signs and decimals, so mixing the
+ * two rules within one column would give contradictory orders.
+ */
+function compareValues(left: unknown, right: unknown): number {
+	const leftText = String(left ?? "");
+	const rightText = String(right ?? "");
+	if (leftText !== "" && rightText !== "") {
+		const leftIsNumber = isFiniteNumber(left);
+		const rightIsNumber = isFiniteNumber(right);
+		if (leftIsNumber && rightIsNumber) return left - right;
+		if (leftIsNumber) return -1;
+		if (rightIsNumber) return 1;
+	}
+	return leftText.localeCompare(rightText, undefined, { numeric: true });
+}
+
+function isFiniteNumber(value: unknown): value is number {
+	return typeof value === "number" && Number.isFinite(value);
+}
+
 export function sortRows(
 	rows: Record<string, unknown>[],
 	field: string | null,
@@ -17,12 +39,9 @@ export function sortRows(
 ): Record<string, unknown>[] {
 	if (!field) return rows;
 	return [...rows].sort((left, right) => {
-		const leftValue = getNestedValue(left, field);
-		const rightValue = getNestedValue(right, field);
-		const comparison = String(leftValue ?? "").localeCompare(
-			String(rightValue ?? ""),
-			undefined,
-			{ numeric: true },
+		const comparison = compareValues(
+			getNestedValue(left, field),
+			getNestedValue(right, field),
 		);
 		return direction === "asc" ? comparison : -comparison;
 	});
