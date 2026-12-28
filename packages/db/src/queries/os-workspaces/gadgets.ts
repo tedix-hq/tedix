@@ -60,6 +60,25 @@ export async function getOsGadget(
 	return row;
 }
 
+/** Whether an app of any status already has exactly this name in the workspace. */
+export async function isOsGadgetNameTaken(
+	db: DbQueryClient,
+	params: { organizationId: string; workspaceId: string; name: string },
+): Promise<boolean> {
+	const rows = await db
+		.select({ id: osGadgets.id })
+		.from(osGadgets)
+		.where(
+			and(
+				eq(osGadgets.organizationId, params.organizationId),
+				eq(osGadgets.workspaceId, params.workspaceId),
+				eq(osGadgets.name, params.name),
+			),
+		)
+		.limit(1);
+	return rows.length > 0;
+}
+
 export async function listOsGadgets(
 	db: DbQueryClient,
 	organizationId: string,

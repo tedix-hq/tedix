@@ -2,7 +2,7 @@ import { callFailureText, CallNotApplied, parseInput } from "./call-failure";
 import {
 	createOsGadget,
 	deleteOsGadget,
-	listOsGadgets,
+	isOsGadgetNameTaken,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { setOsAppTriggerEnabled } from "@tedix/db/queries/os-workspaces/app-triggers";
@@ -89,12 +89,13 @@ async function checkedNewApp(host: AppHost, input: CreateAppInput) {
 		readableInputError(error);
 	}
 	// A name is taken by an archived app too.
-	const existing = await listOsGadgets(
-		host.deps.core,
-		host.deps.organizationId,
-		{ workspaceId: host.deps.workspaceId, limit: 500 },
-	);
-	if (existing.some((app) => app.name === parsed.name))
+	if (
+		await isOsGadgetNameTaken(host.deps.core, {
+			organizationId: host.deps.organizationId,
+			workspaceId: host.deps.workspaceId,
+			name: parsed.name,
+		})
+	)
 		throw new CallNotApplied(APP_NAME_TAKEN);
 	await host.deps.validateAppSource(parsed.files).catch((error: unknown) => {
 		throw new CallNotApplied(callFailureText(error));
