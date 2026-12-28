@@ -14,7 +14,6 @@ test("tool activity uses tenant labels and leaves unconfigured names out of disp
 	});
 	const started = reduceTranscript(reset, {
 		type: "assistant_start",
-		at: 0,
 	});
 	const running = reduceTranscript(started, {
 		type: "frame",

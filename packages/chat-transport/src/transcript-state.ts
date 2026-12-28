@@ -41,7 +41,6 @@ export interface TranscriptTurn {
 	error?: string;
 	/** How the turn reached `finalized`. */
 	finalizedBy?: "done" | "error" | "history";
-	startedAt: number;
 }
 
 export interface TranscriptState {
@@ -53,8 +52,8 @@ export interface TranscriptState {
 
 export type TranscriptAction =
 	| { type: "reset"; conversationId?: string | null }
-	| { type: "user"; id?: string; text: string; at?: number }
-	| { type: "assistant_start"; id?: string; at?: number }
+	| { type: "user"; id?: string; text: string }
+	| { type: "assistant_start"; id?: string }
 	| {
 			type: "history";
 			turns: Array<{

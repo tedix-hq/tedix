@@ -204,7 +204,6 @@ export function reduceTranscript(
 						activities: [],
 						finalized: true,
 						finalizedBy: "history",
-						startedAt: at,
 					},
 				],
 			};
@@ -219,7 +218,6 @@ export function reduceTranscript(
 						text: "",
 						activities: [],
 						finalized: false,
-						startedAt: at,
 					},
 				],
 			};
@@ -235,7 +233,6 @@ export function reduceTranscript(
 						activities: turn.activities ?? [],
 						finalized: true,
 						finalizedBy: "history" as const,
-						startedAt: at,
 					})),
 				],
 			};
