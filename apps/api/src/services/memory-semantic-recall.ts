@@ -22,6 +22,13 @@ import {
 export type SemanticRecallEnv = Partial<Pick<CloudflareEnv, "AI">> &
 	Partial<RetrievalAdmissionEnv>;
 
+/** How long each step of one comparison took. Never any text. */
+interface MeaningSteps {
+	readMs?: number;
+	admitMs?: number;
+	modelMs?: number;
+}
+
 const QUESTION_CHARS = 1_024;
 /** Memories embedded after one search; the next search takes the rest. */
 const EMBED_BATCH = 32;
@@ -36,10 +43,12 @@ async function embed(
 	env: RetrievalAdmissionEnv & Partial<Pick<CloudflareEnv, "AI">>,
 	organizationId: string,
 	texts: string[],
+	steps: MeaningSteps = {},
 ): Promise<number[][]> {
 	const inputTokens = retrievalTokenEstimate(
 		texts.reduce((sum, text) => sum + text.length, 0),
 	);
+	const askedAt = Date.now();
 	const admission = await admitRetrievalCall(env, {
 		organizationId,
 		surface: "memory_embedding",
@@ -48,6 +57,7 @@ async function embed(
 		tedixAccountOnly: false,
 		tedixTransportAvailable: typeof env.AI?.run === "function",
 	});
+	steps.admitMs = Date.now() - askedAt;
 	const input = { text: texts };
 	const startedAt = Date.now();
 	try {
@@ -60,13 +70,14 @@ async function embed(
 			throw new Error("The embedding model returned an incomplete answer");
 		return response.data;
 	} finally {
+		steps.modelMs = Date.now() - startedAt;
 		// A search must not wait for its usage row.
 		trackCoreStoreWork(
 			recordRetrievalUsage(
 				db,
 				env as Parameters<typeof recordRetrievalUsage>[1],
 				admission,
-				{ sent: true, inputTokens, callDurationMs: Date.now() - startedAt },
+				{ sent: true, inputTokens, callDurationMs: steps.modelMs },
 			).catch(() => undefined),
 		);
 	}
@@ -100,13 +111,45 @@ async function embedMissing(
  * words or language it is asked. New and edited memories are embedded after
  * the search that first meets them, so the search itself never waits for it.
  */
-export async function recallByMeaning(
+export function recallByMeaning(
 	db: DbClient,
 	scope: RecallScope & { query: string },
 	env: SemanticRecallEnv | undefined,
 	budgetMs: number,
 ): Promise<RecallCandidate[]> {
-	if (!env) return [];
+	if (!env) return Promise.resolve([]);
+	const steps: MeaningSteps = {};
+	const startedAt = Date.now();
+	const log = (outcome: string) => {
+		const totalMs = Date.now() - startedAt;
+		console.log(
+			`[MemoryGraph.search] meaning ${JSON.stringify({
+				outcome,
+				inTime: totalMs < budgetMs,
+				totalMs,
+				...steps,
+			})}`,
+		);
+	};
+	const work = compareByMeaning(db, scope, env, budgetMs, steps);
+	// The search stops waiting at its limit. The step still ends in the
+	// background, so its usage is settled and its timing is logged.
+	trackCoreStoreWork(
+		work.then(
+			(matches) => log(matches.length ? "matched" : "none"),
+			(error) => log(error instanceof Error ? error.name : "unknown"),
+		),
+	);
+	return work;
+}
+
+async function compareByMeaning(
+	db: DbClient,
+	scope: RecallScope & { query: string },
+	env: SemanticRecallEnv,
+	budgetMs: number,
+	steps: MeaningSteps,
+): Promise<RecallCandidate[]> {
 	const admitted = env as Parameters<typeof embed>[1];
 	const started = performance.now();
 	const memories = await readConfirmedMemoryVectors(
@@ -115,6 +158,7 @@ export async function recallByMeaning(
 		MEMORY_EMBEDDING_MODEL,
 		budgetMs,
 	);
+	steps.readMs = Math.round(performance.now() - started);
 	if (memories.some((memory) => memory.text !== null))
 		trackCoreStoreWork(
 			embedMissing(db, admitted, scope.organizationId, memories).catch(
@@ -128,8 +172,12 @@ export async function recallByMeaning(
 	// No stored vector means nothing to compare with, and nothing to pay for.
 	if (!memories.some((memory) => memory.vector !== null)) return [];
 	if (performance.now() - started >= budgetMs) return [];
-	const [question] = await embed(db, admitted, scope.organizationId, [
-		scope.query.slice(0, QUESTION_CHARS),
-	]);
+	const [question] = await embed(
+		db,
+		admitted,
+		scope.organizationId,
+		[scope.query.slice(0, QUESTION_CHARS)],
+		steps,
+	);
 	return rankByMeaning(question!, memories);
 }
