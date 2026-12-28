@@ -1,4 +1,3 @@
-import { organizationMemoryWriter } from "../../../services/organization-memory-binding";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { autoLinkFactsWithJev } from "../../../services/jev-graph-auto-linking";
@@ -12,7 +11,6 @@ import {
 } from "@tedix/db/queries/memory-graph/facts";
 import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
@@ -222,143 +220,6 @@ const synthesize = authed.synthesize
 // =============================================================================
 // OPINE
 // =============================================================================
-
-export // =============================================================================
-// OPINE
-// =============================================================================
-
-const opine = authed.opine
-	.use(AUTHZ.tedisWrite)
-	.use(withOrg)
-	.handler(async ({ input, context }) => {
-		const orgId = context.organizationId;
-		if (input.tediId !== undefined) {
-			const tedi = await getTediByIdForOrganization(
-				context.db,
-				input.tediId,
-				orgId,
-			);
-			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		}
-
-		// An authenticated tedi principal is its own visibility scope: when the
-		// caller omits tediId, derive it from the tedi JWT so the tedi still
-		// sees its own private facts. Everyone else gets the least-privileged
-		// org + shared read (see isMemorySearchFactEligible).
-		const tediId = input.tediId ?? context.tediId;
-
-		// D1 owns authorization and durable facts.
-		const d1Facts = await searchFactsWithVisibility(context.db, {
-			organizationId: orgId,
-			visibilityTediId: tediId,
-			limit: 30,
-			minConfidence: 0.3,
-		});
-		const relevantFacts = d1Facts.map((fact) => ({
-			factId: fact.id,
-			score: fact.confidence,
-		}));
-
-		// Hydrate facts. getFactById applies no eligibility rules, so re-check
-		// every hydrated fact against the caller's effective tedi identity —
-		// a vector or D1 hit is not an authorization decision. Ineligible
-		// facts (another tedi's private facts, wrong org, archived/invalidated,
-		// graph anchors) are silently excluded, never errored.
-		const facts = (
-			await Promise.all(
-				relevantFacts.map((r) =>
-					getFactById(context.db, { organizationId: orgId }, r.factId),
-				),
-			)
-		).filter(
-			(f): f is Exclude<typeof f, null | undefined> =>
-				f != null && isMemorySearchFactEligible(f, { orgId, tediId }),
-		);
-
-		// Classify as supporting/contradicting (simple heuristic)
-		const contrastMarker = /\b(?:but|however)\b/i;
-		const supporting = facts.filter((f) => !contrastMarker.test(f.content));
-		const contradicting = facts.filter((f) => contrastMarker.test(f.content));
-
-		// Score
-		const total = supporting.length + contradicting.length || 1;
-		const factSupport = supporting.length / total;
-		const now = Date.now();
-		let recencySum = 0;
-		let datedFactCount = 0;
-		for (const fact of facts) {
-			if (fact.createdAt == null) continue;
-			const createdAt = Date.parse(fact.createdAt);
-			if (!Number.isFinite(createdAt)) continue;
-			const daysOld = (now - createdAt) / (1000 * 60 * 60 * 24);
-			recencySum += Math.max(0, 1 - daysOld / 365);
-			datedFactCount += 1;
-		}
-		const factRecency = recencySum / (datedFactCount || 1);
-		const contradictionPenalty = contradicting.length / total;
-		const overall =
-			factSupport * 0.4 +
-			factRecency * 0.2 +
-			(1 - contradictionPenalty) * 0.2 +
-			0.5 * 0.2;
-		const stance =
-			overall > 0.8
-				? ("strong" as const)
-				: overall > 0.6
-					? ("moderate" as const)
-					: overall > 0.4
-						? ("uncertain" as const)
-						: ("conflicted" as const);
-
-		// Build opinion content
-		const opinionContent = `Opinion on: "${input.question}" — Stance: ${stance} (score: ${overall.toFixed(2)}). Based on ${supporting.length} supporting and ${contradicting.length} contradicting facts.`;
-
-		// Determine domain from most common domain in relevant facts
-		const domainCounts: Record<string, number> = {};
-		for (const f of facts) {
-			if (f.domainId)
-				domainCounts[f.domainId] = (domainCounts[f.domainId] ?? 0) + 1;
-		}
-		const topDomainId = Object.entries(domainCounts).sort(
-			(a, b) => b[1] - a[1],
-		)[0]?.[0];
-
-		// Store as opinion fact
-		const opinion = await organizationMemoryWriter(
-			context,
-			"memory_graph_opine",
-		).create({
-			id: crypto.randomUUID(),
-			organizationId: orgId,
-			tediId: tediId ?? null,
-			domainId: topDomainId ?? null,
-			content: opinionContent,
-			factType: "opinion",
-			confidence: overall,
-			source: "reflection",
-			metadata: {
-				question: input.question,
-				supportingFactIds: supporting.map((f) => f.id),
-				contradictingFactIds: contradicting.map((f) => f.id),
-				confidenceBreakdown: {
-					factSupport,
-					factRecency,
-					contradictionPenalty,
-					domainExpertise: 0.5,
-				},
-				stance,
-				lastReviewed: new Date().toISOString(),
-			},
-			visibility: tediId ? "private" : "org",
-			accessCount: 0,
-		});
-		return {
-			opinion,
-			stance,
-			supportingCount: supporting.length,
-			contradictingCount: contradicting.length,
-		};
-	});
 
 // =============================================================================
 // FEEDBACK (retrieval→usage correlation)

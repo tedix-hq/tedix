@@ -31,12 +31,7 @@ import {
 	listRecentRevisions,
 	rollbackRevision,
 } from "./memory-graph/revision-rollback";
-import {
-	feedback,
-	link,
-	opine,
-	synthesize,
-} from "./memory-graph/review-reasoning";
+import { feedback, link, synthesize } from "./memory-graph/review-reasoning";
 import { memoryGraphOs } from "./memory-graph/policy-operations";
 import { importBundle } from "./memory-graph/import-bundle";
 
@@ -69,7 +64,6 @@ export const memoryGraphContractRouter = memoryGraphOs.router({
 	healthFindings,
 	link,
 	synthesize,
-	opine,
 	feedback,
 	graph: graphRoute,
 	optimize: optimizeRoute,

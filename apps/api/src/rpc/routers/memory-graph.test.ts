@@ -32,7 +32,7 @@ import {
 	listRecentRevisions,
 	rollbackRevision,
 } from "./memory-graph/revision-rollback";
-import { link, opine, synthesize } from "./memory-graph/review-reasoning";
+import { link, synthesize } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
 import { audit } from "./memory-graph/memory-audit";
 import { search } from "./memory-graph/memory-search";
@@ -1051,7 +1051,6 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 	const client = createRouterClient(
 		{
 			promote,
-			opine,
 			learn,
 			gapsDetect,
 			gapsResolve,
@@ -1087,16 +1086,6 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 		factId: promoted.id,
 		visibility: "shared",
 		priority: "background",
-	});
-	const { opinion } = await client.opine({
-		question: "Which guide should we use?",
-	});
-	// Opine historically leaves memoryScope to the database's tedi default.
-	expect(opinion).toMatchObject({
-		memoryScope: "tedi",
-		visibility: "org",
-		reviewStatus: "pending",
-		source: "reflection",
 	});
 	const eventId = crypto.randomUUID();
 	await db.insert(learningInteractionEvents).values({
@@ -1174,7 +1163,6 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 	for (const [factId, operations] of [
 		[promoted.id, ["create", "promote", "supersede"]],
 		["previous-guide", ["supersede"]],
-		[opinion.id, ["create"]],
 		[learned.id, ["create", "archive"]],
 		[gap.id, ["create", "archive"]],
 	] as const) {

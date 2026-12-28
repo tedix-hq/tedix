@@ -17,10 +17,8 @@ import {
 import { graphPath, graphSimilar, graphVisualization } from "./graph-queries";
 import {
 	graphCausalChain,
-	graphCommunities,
 	graphEdges,
 	graphHealth,
-	graphInfluence,
 	graphSimilarDecisions,
 	graphTraverse,
 } from "./graph-reads";
@@ -43,8 +41,6 @@ export const graphRoute = {
 	visualization: skipOutputValidation(graphVisualization),
 	similar: skipOutputValidation(graphSimilar),
 	path: skipOutputValidation(graphPath),
-	communities: skipOutputValidation(graphCommunities),
-	influence: skipOutputValidation(graphInfluence),
 	traverse: skipOutputValidation(graphTraverse),
 	edges: skipOutputValidation(graphEdges),
 	causalChain: skipOutputValidation(graphCausalChain),
