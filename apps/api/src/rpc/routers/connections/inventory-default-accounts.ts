@@ -29,6 +29,10 @@ import {
 import { recallMissingTokens } from "./missing-tokens";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import type { ReferencedProviders } from "./provider-credential-profiles";
+import {
+	leftOutPermissions,
+	saveLeftOutPermissions,
+} from "./left-out-permissions";
 import { mapConnectionRecord } from "./url-and-scopes";
 
 /**
@@ -169,6 +173,7 @@ export async function readDefaultInventoryAccounts(
 		check,
 		readRecord,
 		problems,
+		limited,
 		everyProvider,
 	}: {
 		organizationId: string;
@@ -187,6 +192,8 @@ export async function readDefaultInventoryAccounts(
 		readRecord: boolean;
 		/** What the last checks of the person's accounts found. */
 		problems: ReadonlyMap<string, PersonalAccountProblem> | null;
+		/** The accounts whose last check found a permission missing. */
+		limited: ReadonlySet<string> | null;
 		/** True when `providers` is the whole catalog for this scope. */
 		everyProvider: boolean;
 	},
@@ -214,6 +221,7 @@ export async function readDefaultInventoryAccounts(
 			: [undefined, null];
 	const recorded = await recordedRead;
 	const checked = new Map<string, UnnamedCheck>();
+	const leftOut = new Map<string, boolean>();
 	// The list names only valid tokens: an app outside it may hold an expired
 	// one, so it is skipped only when it was recently seen to hold none.
 	const knownMissing = (appId: string) =>
@@ -305,6 +313,11 @@ export async function readDefaultInventoryAccounts(
 				// A remembered miss can be older than a new connection's record.
 				if (!remembered)
 					checked.set(entry, { state: credential.state, tokenId: grantId });
+				if (credential.state === "present")
+					leftOut.set(
+						entry,
+						leftOutPermissions(provider, scope, credential.scopes).length > 0,
+					);
 				const recordedConnected = check ? undefined : recorded?.has(entry);
 				const recordedState = problems?.get(entry);
 				const appReferences = references.references.get(provider.appId) ?? [];
@@ -346,6 +359,7 @@ export async function readDefaultInventoryAccounts(
 						? {}
 						: { hasStoredGrant: recordedConnected }),
 					...(recordedState && { recordedState }),
+					...(limited?.has(entry) && { limitedAccess: true }),
 					accountState: credential.state,
 					accountLabel: scope === "user" ? (context.user?.email ?? null) : null,
 					accountEmail: token?.accessToken
@@ -391,5 +405,10 @@ export async function readDefaultInventoryAccounts(
 			checked,
 			everyProvider,
 		);
+	await saveLeftOutPermissions(
+		context,
+		userId ? { userId } : { organizationId },
+		leftOut,
+	);
 	return { defaultRows: rows, defaultTokenIds };
 }

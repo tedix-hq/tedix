@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { organizationMembers } from "../schema-pg/tables/access";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { connectionInstances } from "../schema-pg/tables/connections";
 import {
 	principalIdentities,
@@ -7,6 +7,10 @@ import {
 } from "../schema-pg/tables/organizations";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createTestPostgres } from "../test/test-postgres";
+import {
+	readLimitedPersonalConnections,
+	recordLimitedConnections,
+} from "./limited-connection-records";
 import {
 	type PersonalAccountOutcome,
 	createPersonalConnections,
@@ -150,6 +154,56 @@ it("keeps each account's last problem until a check or a reconnect clears it", a
 			["user-1", []],
 		]);
 		expect(await due("2026-01-01T05")).toEqual([]);
+	} finally {
+		await close();
+	}
+});
+
+it("saves a missing permission apart from the problems that stop an account", async () => {
+	const { db, engine, close } = await createTestPostgres();
+	try {
+		await engine.exec(
+			"CREATE TABLE organizations (id text PRIMARY KEY, metadata jsonb NOT NULL); INSERT INTO organizations VALUES ('org-1', '{\"kept\": true}')",
+		);
+		for (const ddl of pgTableDdl(userConfigs)) await engine.exec(ddl);
+		const person = { userId: "user-1" };
+		await recordLimitedConnections(db, person, new Map([["docs", false]]));
+		expect(await db.select().from(userConfigs)).toEqual([]);
+
+		await recordLimitedConnections(
+			db,
+			person,
+			new Map([
+				["docs", true],
+				["gmail", true],
+			]),
+		);
+		await recordLimitedConnections(db, person, new Map([["gmail", false]]));
+		expect(await readLimitedPersonalConnections(db, "user-1")).toEqual(
+			new Set(["docs"]),
+		);
+		expect(
+			(await readPersonalAccountOutcomes(db, "user-1")).problems.size,
+		).toBe(0);
+
+		const organization = { organizationId: "org-1" };
+		await recordLimitedConnections(db, organization, new Map([["docs", true]]));
+		const stored = async () =>
+			(
+				await db
+					.select({ metadata: organizations.metadata })
+					.from(organizations)
+			)[0]?.metadata;
+		expect(await stored()).toEqual({
+			kept: true,
+			limitedConnections: { docs: true },
+		});
+		await recordLimitedConnections(
+			db,
+			organization,
+			new Map([["docs", false]]),
+		);
+		expect(await stored()).toEqual({ kept: true, limitedConnections: {} });
 	} finally {
 		await close();
 	}

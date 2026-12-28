@@ -13,6 +13,7 @@ import {
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { readLimitedPersonalConnections } from "@tedix/db/queries/limited-connection-records";
 import { readPersonalAccountOutcomes } from "@tedix/db/queries/personal-connection-records";
 import {
 	getDescopeManagement,
@@ -54,25 +55,39 @@ export async function readConnectionsOverview(
 	const check = input.accountChecks !== "later";
 	const referencesRead = collectReferencedProviders(context.db, organizationId);
 	const templatesRead = listConnectionProviders(context.db);
-	const [catalog, references, org, templates, instances, outcomes] =
-		await Promise.all([
-			descope
-				? readConnectionProviders(context, {
-						forDisplay: !check,
-						references: referencesRead,
-						templates: templatesRead,
-					})
-				: { data: [] },
-			referencesRead,
-			getOrganizationById(context.db, organizationId),
-			templatesRead,
-			listConnectionInstances(
-				context.db,
-				userId ? { userId } : { organizationId },
-			),
-			!check && userId ? readPersonalAccountOutcomes(context.db, userId) : null,
-		]);
+	const [
+		catalog,
+		references,
+		org,
+		templates,
+		instances,
+		outcomes,
+		personalLimits,
+	] = await Promise.all([
+		descope
+			? readConnectionProviders(context, {
+					forDisplay: !check,
+					references: referencesRead,
+					templates: templatesRead,
+				})
+			: { data: [] },
+		referencesRead,
+		getOrganizationById(context.db, organizationId),
+		templatesRead,
+		listConnectionInstances(
+			context.db,
+			userId ? { userId } : { organizationId },
+		),
+		!check && userId ? readPersonalAccountOutcomes(context.db, userId) : null,
+		!check && userId
+			? readLimitedPersonalConnections(context.db, userId)
+			: null,
+	]);
 	const problems = outcomes?.problems ?? null;
+	const limited = check
+		? null
+		: (personalLimits ??
+			new Set(Object.keys(org?.metadata?.limitedConnections ?? {})));
 	const { byDescopeAppId: templateByAppId } =
 		buildConnectionProviderMaps(templates);
 	const client = descope ? getDescopeManagement(context.env, true) : null;
@@ -104,6 +119,7 @@ export async function readConnectionsOverview(
 			// Accounts with a recorded problem are enough for this list.
 			readRecord: check || input.status !== "attention",
 			problems,
+			limited,
 			everyProvider:
 				!input.providerId && !input.providerTemplateId && !providerIds,
 		},
@@ -139,6 +155,7 @@ export async function readConnectionsOverview(
 		appPin,
 		check,
 		problems,
+		limited,
 	});
 	const namedProviders = new Set(
 		instances.map((instance) => instance.providerId),

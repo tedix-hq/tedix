@@ -6,6 +6,9 @@ import { missingGoogleConsentLines } from "@/shared/google-consent-wording";
 export type Reference = ConnectionInventoryRow["references"][number];
 export type AccountOwner = "organization" | "personal";
 
+/** Signed in and working, without a permission Tedix asked for. */
+export const LIMITED_ACCESS = "Connected · Limited access";
+
 export type ServiceHealth = {
 	status: "checking" | "healthy" | "unhealthy" | "error";
 	detail: string;
@@ -114,8 +117,7 @@ export function accountStatus(
 		return attention("Sign-in required");
 	if (row.connection?.status === "revoked") return attention("Access revoked");
 	if (row.accountState === "present" && row.connection) {
-		if (missingPermissions(row).length)
-			return attention("Connected · Limited access");
+		if (missingPermissions(row).length) return attention(LIMITED_ACCESS);
 		return { kind: "connected", label: "Connected" };
 	}
 	// A named slot whose sign-in was never finished is an account the person

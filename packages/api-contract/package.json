@@ -513,6 +513,7 @@
 		"./schemas/config": "./src/schemas/config.ts",
 		"./schemas/connection-provider-templates": "./src/schemas/connection-provider-templates.ts",
 		"./schemas/connections": "./src/schemas/connections.ts",
+		"./schemas/connection-authorization": "./src/schemas/connection-authorization.ts",
 		"./schemas/connection-credentials": "./src/schemas/connection-credentials.ts",
 		"./schemas/connection-inventory": "./src/schemas/connection-inventory.ts",
 		"./schemas/connection-provider-audit": "./src/schemas/connection-provider-audit.ts",

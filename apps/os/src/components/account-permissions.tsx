@@ -25,6 +25,15 @@ function permissionState(
 export function PermissionDetails({ row }: { row: ConnectionInventoryRow }) {
 	const capabilities = row.capabilities ?? [];
 	if (
+		row.accountState === "present" &&
+		capabilities.every((capability) => !capability.requiredScopes.length)
+	)
+		return (
+			<Text role="label" tone="secondary">
+				Tedix can't see this account's permissions.
+			</Text>
+		);
+	if (
 		!capabilities.length ||
 		(capabilities.length === 1 &&
 			capabilities[0]?.id === "access" &&

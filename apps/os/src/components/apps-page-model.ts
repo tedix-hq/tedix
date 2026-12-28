@@ -1,3 +1,4 @@
+import { LIMITED_ACCESS } from "@/components/account-list-model";
 import type {
 	EligibilityBadge,
 	EligibilityResult,
@@ -170,7 +171,9 @@ export function appConnectionStatus(
 	if (rows.some(needsAccountSetup))
 		return { label: "Needs setup", tone: "warn" };
 	if (rows.some((row) => row.hasStoredGrant))
-		return { label: "Connected", tone: "done" };
+		return limitedAccount(rows)
+			? { label: LIMITED_ACCESS, tone: "warn" }
+			: { label: "Connected", tone: "done" };
 	return {
 		label: rows.length
 			? "Not checked"
@@ -221,6 +224,12 @@ export function accountToConnect(rows: readonly ConnectionInventoryRow[]) {
 	return missing.find((row) => row.scope === "user") ?? missing[0];
 }
 
+/** The account to reconnect when every connected one lacks a permission. */
+function limitedAccount(rows: readonly ConnectionInventoryRow[]) {
+	const connected = rows.filter((row) => row.hasStoredGrant);
+	return connected.every((row) => row.limitedAccess) ? connected[0] : undefined;
+}
+
 /** Opens the review step of that account's sign-in. */
 export function appConnectHref(row: ConnectionInventoryRow) {
 	const search = new URLSearchParams({ connect: row.provider.appId });
@@ -249,6 +258,13 @@ export function appRecovery(
 				"This app is turned off. An administrator can set Visibility to Private and save changes.",
 		};
 	const row = accountToConnect(rows);
+	const limited = row ? undefined : limitedAccount(rows);
+	if (limited)
+		return {
+			href: appConnectHref(limited),
+			label: "Reconnect",
+			message: LIMITED_ACCESS,
+		};
 	if (!row) return null;
 	const href = appConnectHref(row);
 	if (row.provider.connectionType === "api_key")

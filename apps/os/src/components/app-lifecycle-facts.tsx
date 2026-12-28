@@ -3,7 +3,10 @@ import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connect
 import type { ReactNode } from "react";
 import { cn } from "@/components/kumo/cn";
 import { Text } from "@/components/kumo/text";
-import { missingPermissions } from "@/components/account-list-model";
+import {
+	LIMITED_ACCESS,
+	missingPermissions,
+} from "@/components/account-list-model";
 
 export function appConnectionRows(
 	app: Pick<App, "id" | "slug" | "metadata">,
@@ -46,7 +49,7 @@ export function appAccountFact(
 	if (complete(personal)) return { value: "Personal account connected" };
 	if (connected([...organization, ...personal]).length)
 		return {
-			value: "Connected · Limited access",
+			value: LIMITED_ACCESS,
 			hint: "Some permissions were left out. Reconnect the account in Connections and allow them.",
 		};
 	if (organization.length + personal.length)

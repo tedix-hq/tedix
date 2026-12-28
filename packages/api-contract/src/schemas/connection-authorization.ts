@@ -28,12 +28,23 @@ export const RedeemConnectTicketInputSchema = z.object({
 	ticket: z.string().min(1).max(200),
 });
 
+/** A permission the person left out while signing in to a provider. */
+export const LeftOutPermissionSchema = z.object({
+	label: z.string(),
+	description: z.string().optional(),
+	/** The provider permissions that are missing. */
+	scopes: z.array(z.string()),
+});
+export type LeftOutPermission = z.infer<typeof LeftOutPermissionSchema>;
+
 export const RedeemConnectTicketOutputSchema = z.object({
 	appId: z.string(),
 	scope: z.enum(["tenant", "user"]),
 	connectionInstanceId: z.uuid().nullable(),
 	/** Whether the provider grant was found and recorded on the named slot. */
 	recorded: z.boolean(),
+	/** Absent or empty when nothing is missing or the provider does not say. */
+	leftOut: z.array(LeftOutPermissionSchema).optional(),
 });
 
 export const InitiateConnectionInputSchema = z.object({

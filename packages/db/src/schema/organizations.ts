@@ -139,6 +139,8 @@ export interface OrganizationMetadata {
 	connectionResourceLimits?: Record<string, ConnectionAllowedResources | null>;
 	/** Providers whose shared account was connected when last seen. */
 	sharedConnections?: string[];
+	/** Shared accounts whose last check found a permission missing. */
+	limitedConnections?: Record<string, true>;
 	portfolioBuckets?: OrganizationContractMetadata["portfolioBuckets"];
 	identityProvider?: import("@tedix/api-contract/schemas/oidc-identity").OidcIdentityConfig;
 	providerCustomerKey?: string;

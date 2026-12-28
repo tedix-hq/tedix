@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => ({
 	sharedWith: vi.fn(),
 	recordChecks: vi.fn(),
 	recordShared: vi.fn(),
+	limited: vi.fn(),
+	recordLimited: vi.fn(),
 	apiKeyProvider: false,
 	providers: ["present", "unused"],
 }));
@@ -97,6 +99,10 @@ vi.mock("@tedix/db/queries/personal-connection-records", async (original) => ({
 		sharedWith: (await mocks.sharedWith()) ?? new Map(),
 	}),
 	recordPersonalAccountChecks: mocks.recordChecks,
+}));
+vi.mock("@tedix/db/queries/limited-connection-records", () => ({
+	readLimitedPersonalConnections: mocks.limited,
+	recordLimitedConnections: mocks.recordLimited,
 }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/app-records")>()),
@@ -194,6 +200,7 @@ beforeEach(() => {
 	mocks.personalRecord.mockResolvedValue(new Set());
 	mocks.problems.mockResolvedValue(null);
 	mocks.sharedWith.mockResolvedValue(null);
+	mocks.limited.mockResolvedValue(new Set());
 	mocks.connectedApps.mockResolvedValue({ ok: true, data: [] });
 	mocks.fetchToken.mockResolvedValue({
 		ok: true,
@@ -360,6 +367,9 @@ it("never sends a non-Google token to Google", async () => {
 });
 
 it("reports stored grants without checking the sign-in provider", async () => {
+	mocks.limited.mockResolvedValue(
+		new Set(["00000000-0000-4000-8000-000000000001"]),
+	);
 	mocks.instances.mockResolvedValue([
 		{
 			id: "00000000-0000-4000-8000-000000000001",
@@ -387,6 +397,7 @@ it("reports stored grants without checking the sign-in provider", async () => {
 		{
 			instanceLabel: "Work",
 			hasStoredGrant: true,
+			limitedAccess: true,
 			accountState: "unknown",
 			connection: null,
 		},

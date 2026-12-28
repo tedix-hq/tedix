@@ -77,6 +77,20 @@ it("routes recovery to the affected account unless the app itself is off", () =>
 		href: "/admin/connections?connect=example&connectionInstanceId=named",
 		label: "Add API key",
 	});
+	// An account that lacks a permission can be fixed, unless another has it all.
+	const limited = {
+		...row,
+		recordedState: undefined,
+		hasStoredGrant: true,
+		limitedAccess: true,
+	} as ConnectionInventoryRow;
+	expect(appRecovery(app, [limited])).toMatchObject({
+		href: "/account/connections?connect=example&connectionInstanceId=named",
+		label: "Reconnect",
+	});
+	expect(
+		appRecovery(app, [limited, { ...limited, limitedAccess: undefined }]),
+	).toBeNull();
 	expect(appRecovery({ ...app, visibility: "disabled" }, [row])?.href).toBe(
 		"/apps/app-id/settings",
 	);
@@ -122,6 +136,11 @@ it.each([
 
 it.each([
 	[{ hasStoredGrant: true }, "Connected", false],
+	[
+		{ hasStoredGrant: true, limitedAccess: true },
+		"Connected · Limited access",
+		false,
+	],
 	[{ hasStoredGrant: false }, "Needs setup", true],
 	[{ hasStoredGrant: true, recordedState: "expired" }, "Needs setup", true],
 	[{ recordedState: "missing" }, "Needs setup", true],

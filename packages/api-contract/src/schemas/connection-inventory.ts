@@ -113,6 +113,12 @@ export const ConnectionInventoryRowSchema = z.object({
 		.describe(
 			"With accountChecks later, the problem Tedix last recorded for this account. It can be hours old; absent means no problem was recorded.",
 		),
+	limitedAccess: z
+		.boolean()
+		.optional()
+		.describe(
+			"With accountChecks later, true when the last check found that this connected account lacks a permission.",
+		),
 	accountLabel: z
 		.string()
 		.nullable()

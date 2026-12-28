@@ -11,6 +11,10 @@ import type { AppPin, InventoryAccount } from "./inventory-accounts";
 import { saveNamedChecks } from "./personal-account-problems";
 import { readGoogleAccountEmail } from "./personal-account-usage";
 import type { ReferencedProviders } from "./provider-credential-profiles";
+import {
+	leftOutPermissions,
+	saveLeftOutPermissions,
+} from "./left-out-permissions";
 import { mapConnectionRecord } from "./url-and-scopes";
 
 export async function readNamedInventoryAccounts(
@@ -27,6 +31,7 @@ export async function readNamedInventoryAccounts(
 		appPin,
 		check,
 		problems,
+		limited,
 	}: {
 		organizationId: string;
 		userId: string | undefined;
@@ -43,11 +48,14 @@ export async function readNamedInventoryAccounts(
 		check: boolean;
 		/** What the last checks of the person's accounts found. */
 		problems: ReadonlyMap<string, PersonalAccountProblem> | null;
+		/** The accounts whose last check found a permission missing. */
+		limited: ReadonlySet<string> | null;
 	},
 ): Promise<InventoryAccount[]> {
 	const scope = userId ? "user" : "tenant";
 	const rows: InventoryAccount[] = [];
 	const checked = new Map<string, InventoryAccount["accountState"]>();
+	const leftOut = new Map<string, boolean>();
 	let instanceCursor = 0;
 	await Promise.all(
 		Array.from({ length: Math.min(6, instances.length) }, async () => {
@@ -86,6 +94,11 @@ export async function readNamedInventoryAccounts(
 						// Leaves the row "unknown"; isInventoryVerified reports it.
 					}
 				checked.set(instance.id, credential.state);
+				if (credential.state === "present")
+					leftOut.set(
+						instance.id,
+						leftOutPermissions(provider, scope, credential.scopes).length > 0,
+					);
 				// An account without a grant is missing without any check.
 				const recordedState = check
 					? undefined
@@ -120,6 +133,7 @@ export async function readNamedInventoryAccounts(
 					isDefault: false,
 					accountState: credential.state,
 					...(recordedState && { recordedState }),
+					...(limited?.has(instance.id) && { limitedAccess: true }),
 					connection:
 						credential.state === "present" || credential.state === "expired"
 							? mapConnectionRecord({
@@ -165,5 +179,10 @@ export async function readNamedInventoryAccounts(
 			userId ? { userId } : { organizationId },
 			checked,
 		);
+	await saveLeftOutPermissions(
+		context,
+		userId ? { userId } : { organizationId },
+		leftOut,
+	);
 	return rows;
 }
