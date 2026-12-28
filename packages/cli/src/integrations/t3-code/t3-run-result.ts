@@ -1,6 +1,7 @@
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { AgentFailure, AgentTurnTelemetry } from "../../agent-adapter";
 import { agentFailure, sessionStatementFailure } from "../../agent-failure";
+import { parseLaneResult } from "../../lane-result-parse";
 import type { T3TurnReceipt } from "../../t3";
 import { T3Unavailable } from "./t3-connection-types";
 import { connection } from "./t3-endpoint";
@@ -290,18 +291,32 @@ function failedRun(
 }
 
 function runResult(state: T3ThreadState, runId: string) {
-	if (
-		state.attempts?.some(
-			(attempt) =>
-				attempt.runId === runId &&
-				failedRunStatuses.includes(attempt.status ?? ""),
-		)
-	)
+	const failedAttempts = state.attempts?.filter(
+		(attempt) =>
+			attempt.runId === runId &&
+			failedRunStatuses.includes(attempt.status ?? ""),
+	);
+	const answers = runAnswers(state, runId);
+	if (failedAttempts?.length) {
+		// A continuation can finish the Work after T3 cancels the original run.
+		// The settlement reader still checks the declaration against the admitted Work.
+		if (failedAttempts.every((attempt) => attempt.status === "cancelled")) {
+			const declaration = answers.reverse().find((answer) => {
+				if (answer.runId === runId || !declaresResult(answer.text))
+					return false;
+				try {
+					return parseLaneResult(answer.text, () => {}) !== undefined;
+				} catch {
+					return false;
+				}
+			});
+			if (declaration) return { exit: 0, message: declaration.text };
+		}
 		return failedRun(state, runId);
+	}
 	// A later run continues this one after a background task ends. Its answer
 	// settles the turn, unless only an earlier answer declares a result (a
 	// note after a heartbeat ended does not replace the declaration).
-	const answers = runAnswers(state, runId);
 	const message =
 		answers.filter((row) => declaresResult(row.text)).at(-1) ?? answers.at(-1);
 	// Some providers finish after committing without a final message. The

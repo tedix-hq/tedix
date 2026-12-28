@@ -394,6 +394,43 @@ it("waits for background work and settles from the continuation or saved declara
 	expect(t3TurnResult(continued, sent)).toMatchObject({ exit: 1 });
 });
 
+it("recovers a later declaration after the watched T3 run was cancelled", () => {
+	const sent = "run:thread:thread-1:ordinal:1";
+	const later = "run:thread:thread-1:ordinal:2";
+	const declared = `TEDIX_LANE_RESULT ${JSON.stringify({
+		workItemId: "11111111-2222-4333-8444-555555555555",
+		workVersion: 1,
+		contractVersion: 1,
+		outcomeText: "Deliver the runner fix",
+		outcome: "landed_unverified",
+		commitSha: "a".repeat(40),
+		unverified: "Release pending",
+	})}`;
+	const state = threadState({ latestRunId: sent, status: "cancelled" }, [
+		{ role: "assistant", runId: sent, text: declared },
+	]);
+	state.attempts = [{ id: "attempt-1", runId: sent, status: "cancelled" }];
+	expect(t3TurnResult(state, sent)).toMatchObject({ exit: 1 });
+
+	state.thread.latestRunId = later;
+	state.thread.status = "completed";
+	state.messages.push({
+		role: "assistant",
+		runId: later,
+		text: "Done.\nTEDIX_LANE_RESULT {",
+	});
+	expect(t3TurnResult(state, sent)).toMatchObject({ exit: 1 });
+
+	state.messages.push({ role: "assistant", runId: later, text: declared });
+	state.thread.status = "running";
+	state.thread.activeRunId = later;
+	expect(t3TurnResult(state, sent)).toBeUndefined();
+
+	state.thread.status = "completed";
+	state.thread.activeRunId = null;
+	expect(t3TurnResult(state, sent)).toEqual({ exit: 0, message: declared });
+});
+
 it("settles a declared answer past a command nobody awaits, but not past an awaited push", () => {
 	const sent = "run:thread:thread-1:ordinal:1";
 	const declared = "Done.\nTEDIX_LANE_RESULT {}";
