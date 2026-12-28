@@ -5,59 +5,9 @@ import * as z from "zod";
 // Sync Workflow Input/Output
 // ============================================================
 
-export const TriggerSyncInputSchema = z.object({
-	searchOnly: z
-		.boolean()
-		.optional()
-		.describe(
-			"Refresh AI Search from existing enabled catalog records without ingestion or removals.",
-		),
-	/**
-	 * Sync mode:
-	 * - "full": Fetch the official registry
-	 * - "r2": Read an official registry snapshot from R2
-	 * - "upload": Accept JSON data in request body (for small datasets)
-	 */
-	syncType: z.enum(["full", "incremental", "upload", "r2"]).default("r2"),
-	/**
-	 * Source dispatch:
-	 * - "claude": fetch from Claude MCP Registry API (no r2Path required)
-	 * Omit only for explicit R2 maintenance imports.
-	 */
-	source: z.enum(["claude"]).optional(),
-	/**
-	 * R2 path to JSON file or folder
-	 * Examples:
-	 * - "catalog/claude/registry_servers.json" - single official registry snapshot
-	 * - "catalog/claude/" - all JSON files in folder
-	 */
-	r2Path: z.string().optional(),
-	/** For upload mode: raw JSON data */
-	data: z.record(z.string(), JsonValueSchema).optional(),
-});
-
-export const TriggerSyncOutputSchema = z.object({
-	success: z.boolean(),
-	syncLogId: z.string(),
-	workflowInstanceId: z.string().optional(),
-	message: z.string(),
-	/** Files queued for processing (R2 mode) */
-	filesQueued: z.array(z.string()).optional(),
-});
-
 // ============================================================
 // Claude Registry Sync Input/Output
 // ============================================================
-
-export const SyncClaudeRegistryInputSchema = z.object({});
-
-export const SyncClaudeRegistryOutputSchema = z.object({
-	success: z.boolean(),
-	serverCount: z.number(),
-	syncLogId: z.string().optional(),
-	workflowInstanceId: z.string().optional(),
-	message: z.string(),
-});
 
 // ============================================================
 // Scan Workflow Input/Output
@@ -149,34 +99,6 @@ export const ToolTestResultSchema = z.object({
 	aiToolSelectionCorrect: z.boolean().nullable(),
 	aiOutputQualityScore: z.number().nullable(),
 	aiTokensUsed: z.number().nullable(),
-});
-
-/**
- * Trigger tool test workflow input
- */
-export const TriggerToolTestInputSchema = z.object({
-	/** Maximum number of tools to test (default 50) */
-	limit: z.coerce.number().min(1).max(200).default(50),
-	/** Max age in hours before re-testing (default 24) */
-	maxAgeHours: z.coerce.number().min(1).max(168).default(24),
-	/** Test type: programmatic (fast, free) or ai_eval (smart, costs tokens) */
-	testType: TestTypeSchema.default("programmatic"),
-	/** Timeout per tool test in ms (default 15000) */
-	timeout: z.coerce.number().min(1000).max(60000).default(15000),
-	/** Optional: specific app IDs to test tools for */
-	appIds: z.array(z.string()).optional(),
-	/** Optional: specific tool names to test */
-	toolNames: z.array(z.string()).optional(),
-});
-
-/**
- * Trigger tool test workflow output
- */
-export const TriggerToolTestOutputSchema = z.object({
-	success: z.boolean(),
-	toolsQueued: z.number(),
-	workflowInstanceId: z.string().optional(),
-	message: z.string(),
 });
 
 /**

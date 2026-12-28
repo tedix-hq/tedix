@@ -3,9 +3,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import {
 	deleteCatalogApp,
-	getCatalogAppById,
 	updateCatalogApp,
-	updateCatalogStoreListing,
 } from "@tedix/db/queries/catalog/get-app";
 import { catalogAppDescription } from "@tedix/db/queries/catalog/catalog-content";
 import { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog/list-with-relations";
@@ -248,60 +246,6 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			})),
 		};
 	});
-
-export const updateCatalogStoreListingProcedure =
-	fleetCatalogOs.updateStoreListing
-		.use(AUTHZ.catalogWrite)
-		.handler(async ({ input, context }) => {
-			requireCatalogOperatorAccess(context);
-			const { db } = context;
-			const { id, ...fields } = input;
-			const updateData: Parameters<typeof updateCatalogStoreListing>[2] = {};
-			if (fields.source !== undefined) updateData.source = fields.source;
-			if (fields.sourceAppId !== undefined)
-				updateData.sourceAppId = fields.sourceAppId;
-			if (fields.regions !== undefined) updateData.regions = fields.regions;
-			if (fields.storeUrl !== undefined) updateData.storeUrl = fields.storeUrl;
-			if (fields.reviewStatus !== undefined)
-				updateData.reviewStatus = fields.reviewStatus;
-			if (fields.authRequired !== undefined)
-				updateData.authRequired = fields.authRequired ?? false;
-			if (fields.storeLogoUrl !== undefined)
-				updateData.storeLogoUrl = fields.storeLogoUrl;
-			if (fields.storeDescription !== undefined)
-				updateData.storeDescription = fields.storeDescription;
-			if (fields.popularityScore !== undefined)
-				updateData.popularityScore = fields.popularityScore;
-			if (fields.trendingScore !== undefined)
-				updateData.trendingScore = fields.trendingScore;
-			if (fields.rank !== undefined) updateData.rank = fields.rank;
-			if (fields.worksWith !== undefined)
-				updateData.worksWith = fields.worksWith;
-			if (fields.lastSyncedAt !== undefined)
-				updateData.lastSyncedAt = fields.lastSyncedAt;
-			if (Object.keys(updateData).length === 0) {
-				throw createError(ErrorCodes.BAD_REQUEST, "No fields to update");
-			}
-			const updated = await updateCatalogStoreListing(db, id, updateData);
-			if (!updated) {
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					`Catalog store listing ${id} not found`,
-				);
-			}
-			return {
-				id: updated.id,
-				source: updated.source,
-				sourceAppId: updated.sourceAppId,
-				regions: updated.regions,
-				storeUrl: updated.storeUrl,
-				reviewStatus: updated.reviewStatus,
-				authRequired: updated.authRequired,
-				storeLogoUrl: publicLogoUrl(updated.storeLogoUrl),
-				storeDescription: sanitizePublicText(updated.storeDescription),
-				lastSyncedAt: updated.lastSyncedAt,
-			};
-		});
 
 export const deleteCatalogAppProcedure = fleetCatalogOs.deleteApp
 	.use(AUTHZ.catalogWrite)

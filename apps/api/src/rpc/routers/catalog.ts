@@ -10,21 +10,14 @@ import {
 	getStatsRoute,
 	getSyncLogsRoute,
 } from "./catalog/catalog-fleet-reads";
-import {
-	syncClaudeRegistryCatalog,
-	triggerSyncCatalog,
-} from "./catalog/discovery-sync";
 import { copyCompletedCatalogHistoryProcedure } from "./catalog/history-archive";
 import { createTenantOpenApiMcpAppProcedure } from "./catalog/catalog-governance-helpers";
 import {
 	checkIntegrityCatalog,
-	propagateToolsCatalog,
 	runOpenApiImportCatalog,
 	syncCatalogToolsToAppCatalog,
 } from "./catalog/catalog-integrity-procedures";
-import { triggerToolTestCatalog } from "./catalog/catalog-tool-tests";
 import {
-	backfillToolProvenanceCatalog,
 	getAppChangelogRoute,
 	getDriftReportsRoute,
 	getRecentChangesRoute,
@@ -44,7 +37,6 @@ import {
 	mergeCatalogAppsProcedure,
 	reassignCatalogPlainSlugProcedure,
 	updateCatalogAppProcedure,
-	updateCatalogStoreListingProcedure,
 } from "./catalog/source-administration";
 import { createFromEndpointCatalog } from "./catalog/source-import";
 import {
@@ -73,8 +65,6 @@ export const catalogContractRouter = catalogOs.router({
 	getHealthSummary: getHealthSummaryRoute,
 	getSyncLogs: getSyncLogsRoute,
 	copyCompletedHistory: copyCompletedCatalogHistoryProcedure,
-	triggerSync: triggerSyncCatalog,
-	syncClaudeRegistry: syncClaudeRegistryCatalog,
 	setScanConnection: setScanConnectionCatalog,
 	triggerScan: triggerScanCatalog,
 	// Install from catalog
@@ -83,16 +73,11 @@ export const catalogContractRouter = catalogOs.router({
 	// Changelog endpoints
 	getAppChangelog: getAppChangelogRoute,
 	getRecentChanges: getRecentChangesRoute,
-	// Tool testing endpoints
-	triggerToolTest: triggerToolTestCatalog,
 	getToolTests: getToolTestsRoute,
 	getToolTestStats: getToolTestStatsRoute,
 	// Drift reports
 	getDriftReports: getDriftReportsRoute,
-	backfillToolProvenance: backfillToolProvenanceCatalog,
 	checkIntegrity: checkIntegrityCatalog,
-	// Template propagation
-	propagateTools: propagateToolsCatalog,
 	// Catalog → base/custom app tool sync
 	syncCatalogToolsToApp: syncCatalogToolsToAppCatalog,
 	// OpenAPI → app tools
@@ -105,7 +90,6 @@ export const catalogContractRouter = catalogOs.router({
 	createFromEndpoint: createFromEndpointCatalog,
 	// Update / Delete
 	updateApp: updateCatalogAppProcedure,
-	updateStoreListing: updateCatalogStoreListingProcedure,
 	deleteApp: deleteCatalogAppProcedure,
 	mergeApps: mergeCatalogAppsProcedure,
 	reassignPlainSlug: reassignCatalogPlainSlugProcedure,

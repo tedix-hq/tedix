@@ -1,52 +1,10 @@
 import { CatalogToolSourceSchema } from "@tedix/api-contract/schemas/catalog";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
-import { TOOL_SCHEMA_SOURCE_VALUES } from "@tedix/api-contract/schemas/tools";
 import * as z from "zod";
 
 // ============================================================
 // Catalog Tool Provenance Maintenance
 // ============================================================
-
-export const BackfillCatalogToolProvenanceInputSchema = z.object({
-	catalogAppId: z
-		.string()
-		.uuid()
-		.optional()
-		.describe("Optional catalog app UUID to backfill a single snapshot."),
-	limit: z
-		.number()
-		.int()
-		.min(1)
-		.max(10_000)
-		.default(500)
-		.describe("Maximum missing snapshot rows to process in this run."),
-	dryRun: z
-		.boolean()
-		.default(true)
-		.describe("Preview without writing when true."),
-});
-
-export const BackfillCatalogToolProvenanceItemSchema = z.object({
-	catalogAppId: z.string().uuid(),
-	catalogAppName: z.string(),
-	toolName: z.string(),
-	schemaSource: z.enum(TOOL_SCHEMA_SOURCE_VALUES),
-	schemaSourceRef: z.string(),
-	schemaSourceHash: z.string(),
-	sourceCopiedFromAppTool: z.boolean(),
-	action: z.enum(["would_update", "updated"]),
-});
-
-export const BackfillCatalogToolProvenanceOutputSchema = z.object({
-	dryRun: z.boolean(),
-	catalogAppId: z.string().uuid().nullable(),
-	totalMissing: z.number().int(),
-	planned: z.number().int(),
-	updated: z.number().int(),
-	remaining: z.number().int(),
-	items: z.array(BackfillCatalogToolProvenanceItemSchema),
-	summary: z.string(),
-});
 
 // ============================================================
 // Catalog Integrity
@@ -216,55 +174,6 @@ export const CheckCatalogIntegrityOutputSchema = z.object({
 // ============================================================
 // Tool Propagation (base app → explicit custom forks)
 // ============================================================
-
-export const PropagateToolsInputSchema = z.object({
-	sourceAppId: z.string().uuid().describe("Base app to propagate FROM"),
-	appIds: z
-		.array(z.string().uuid())
-		.min(1)
-		.max(50)
-		.describe("Explicit custom-fork apps to propagate TO"),
-	applyTypes: z
-		.array(
-			z.enum([
-				"schema_changed",
-				"description_changed",
-				"metadata_changed",
-				"new_tool",
-				"removed_tool",
-			]),
-		)
-		.optional(),
-	preserveFields: z
-		.array(z.string())
-		.optional()
-		.describe("Config fields to preserve on target (e.g., 'auth.scopes')"),
-	dryRun: z.boolean().default(true),
-});
-
-export const PropagateToolsResultItemSchema = z.object({
-	targetAppId: z.string(),
-	targetAppName: z.string(),
-	toolName: z.string(),
-	action: z.enum([
-		"created",
-		"updated_schema",
-		"updated_description",
-		"updated_metadata",
-		"skipped",
-		"would_create",
-		"would_update",
-	]),
-	reason: z.string().optional(),
-});
-
-export const PropagateToolsOutputSchema = z.object({
-	sourceAppId: z.string(),
-	sourceAppName: z.string(),
-	dryRun: z.boolean(),
-	results: z.array(PropagateToolsResultItemSchema),
-	summary: z.string(),
-});
 
 // ============================================================
 // Sync Catalog Tools To App (catalog → app tool rows)

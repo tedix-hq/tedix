@@ -12,7 +12,6 @@ import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
 	syncCatalogToolsToApp: vi.fn(),
-	propagateTools: vi.fn(),
 	getCatalogAppById: vi.fn(),
 	getCatalogBaseApp: vi.fn(),
 	scanUpstreamCatalogAppNow: vi.fn(),
@@ -32,17 +31,6 @@ vi.mock(
 		return {
 			...actual,
 			syncCatalogToolsToApp: mocks.syncCatalogToolsToApp,
-		};
-	},
-);
-
-vi.mock(
-	"@tedix/db/queries/catalog/fork-propagation",
-	async (importOriginal) => {
-		const actual = await importOriginal<Record<string, unknown>>();
-		return {
-			...actual,
-			propagateTools: mocks.propagateTools,
 		};
 	},
 );
@@ -84,7 +72,6 @@ import { catalogContractRouter } from "./catalog";
 
 const CATALOG_APP_ID = "6f0a49a2-8c5f-4d0b-a2e6-1f2d3c4b5a69";
 const TARGET_APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
-const FORK_APP_ID = "9c1de3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const OTHER_FORK_APP_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 const SCHEMA_SYNC_PURGE = "catalog.reconcile_app schema sync";
 
@@ -157,29 +144,16 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-it.each([
-	["sync", () => mocks.syncCatalogToolsToApp, "syncCatalogToolsToApp"],
-	["propagation", () => mocks.propagateTools, "propagateTools"],
-] as const)(
-	"rejects a proxy %s target with PRECONDITION_FAILED",
-	async (_label, mock, procedure) => {
-		const message = "Proxy apps inherit tools through aggregateApps.";
-		mock().mockRejectedValueOnce(new CatalogProxyAppToolMutationError(message));
-		const { client } = makeHarness();
-		const call =
-			procedure === "syncCatalogToolsToApp"
-				? client.syncCatalogToolsToApp(syncInput(false))
-				: client.propagateTools({
-						sourceAppId: TARGET_APP_ID,
-						appIds: [FORK_APP_ID],
-						dryRun: false,
-					});
-		await expect(call).rejects.toMatchObject({
-			code: "PRECONDITION_FAILED",
-			message,
-		});
-	},
-);
+it("rejects a proxy sync target with PRECONDITION_FAILED", async () => {
+	const message = "Proxy apps inherit tools through aggregateApps.";
+	mocks.syncCatalogToolsToApp.mockRejectedValueOnce(
+		new CatalogProxyAppToolMutationError(message),
+	);
+	const { client } = makeHarness();
+	await expect(
+		client.syncCatalogToolsToApp(syncInput(false)),
+	).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message });
+});
 
 describe("catalog tool rewrite subscription publishes", () => {
 	it("publishes list_changed to the target app and refreshes its reviews after a sync", async () => {
@@ -226,40 +200,6 @@ describe("catalog tool rewrite subscription publishes", () => {
 
 		expect(published).toHaveLength(0);
 		expect(mocks.ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
-	});
-
-	it("notifies only fork apps that received propagated changes", async () => {
-		const { client, flush, published } = makeHarness();
-		const fork = (targetAppId: string, action: string) => ({
-			targetAppId,
-			targetAppName: targetAppId,
-			toolName: "list_things",
-			action,
-		});
-		mocks.propagateTools.mockResolvedValue({
-			sourceAppId: TARGET_APP_ID,
-			sourceAppName: "Peec base",
-			dryRun: false,
-			results: [
-				fork(FORK_APP_ID, "updated_schema"),
-				fork(FORK_APP_ID, "created"),
-				fork(OTHER_FORK_APP_ID, "skipped"),
-			],
-			summary: "2 applied, 1 skipped",
-		});
-
-		await client.propagateTools({
-			sourceAppId: TARGET_APP_ID,
-			appIds: [FORK_APP_ID, OTHER_FORK_APP_ID],
-			dryRun: false,
-		});
-		await flush();
-
-		expect(published).toEqual(
-			ALL_INVENTORY_METHODS.map((method) =>
-				expect.objectContaining({ method, appIds: [FORK_APP_ID] }),
-			),
-		);
 	});
 });
 
@@ -316,7 +256,6 @@ describe("catalog reconcile aggregate cache activation", () => {
 		);
 		expect(mocks.scanUpstreamCatalogAppNow).not.toHaveBeenCalled();
 		expect(mocks.syncCatalogToolsToApp).not.toHaveBeenCalled();
-		expect(mocks.propagateTools).not.toHaveBeenCalled();
 		expect(purges).toEqual([]);
 	});
 
@@ -330,7 +269,6 @@ describe("catalog reconcile aggregate cache activation", () => {
 			}),
 		).rejects.toThrow("no custom forks");
 		expect(mocks.ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
-		expect(mocks.propagateTools).not.toHaveBeenCalled();
 	});
 
 	it.each([

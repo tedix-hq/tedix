@@ -360,8 +360,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"catalog/importSnapshot": { audience: "platform" },
 	"catalog/getCategories": { hidden: true, retired: true },
 	"catalog/copyCompletedHistory": { hidden: true },
-	"catalog/triggerSync": { hidden: true, retired: true },
-	"catalog/syncClaudeRegistry": { hidden: true, retired: true },
 	"catalog/setScanConnection": { audience: "platform" },
 	"catalog/createTenantOpenApiMcpApp": {
 		hidden: true,
@@ -370,7 +368,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		nameScopes: { create_tenant_openapi_mcp_app: "mcp:settings" },
 	},
 	"catalog/getAppChangelog": { scope: "mcp:catalog.read" },
-	"catalog/triggerToolTest": { hidden: true, retired: true },
 	"catalog/getToolTests": {
 		hidden: true,
 		retired: true,
@@ -382,24 +379,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:catalog.read",
 	},
 	"catalog/getDriftReports": { scope: "mcp:catalog.write" },
-	"catalog/backfillToolProvenance": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
-	"catalog/propagateTools": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
 	"catalog/runOpenApiImport": { scope: "mcp:catalog.write" },
 	"catalog/reconcileApp": { nameScopes: { reconcile_app: "mcp:settings" } },
 	"catalog/updateApp": { nameScopes: { update_app: "mcp:settings" } },
-	"catalog/updateStoreListing": {
-		hidden: true,
-		retired: true,
-		audience: "platform",
-	},
 	"catalog/deleteApp": { nameScopes: { delete_app: "mcp:settings" } },
 	"tenantCatalog/installTenantMcpApp": {
 		nameScopes: { install_tenant_mcp_app: "mcp:settings" },

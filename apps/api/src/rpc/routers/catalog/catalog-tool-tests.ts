@@ -1,12 +1,9 @@
-import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ } from "../../orpc-authorization";
 import {
 	getLatestToolTests,
 	getToolTestStats,
 	getToolTestsForApp,
-	getToolsNeedingTest,
 } from "@tedix/db/queries/catalog/tool-tests";
-import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { fleetCatalogOs } from "./policy-quality";
 
 // =============================================================================
@@ -99,81 +96,3 @@ export const getToolTestsCatalog = fleetCatalogOs.getToolTests
  * Trigger tool test workflow
  * POST /catalog/test-tools
  */
-
-/**
- * Trigger tool test workflow
- * POST /catalog/test-tools
- */
-export const triggerToolTestCatalog = fleetCatalogOs.triggerToolTest
-	.use(AUTHZ.catalogWrite)
-	.handler(async ({ input, context }) => {
-		requireCatalogOperatorAccess(context);
-		const { db, env } = context;
-		const { limit, maxAgeHours, testType, timeout, appIds, toolNames } = input;
-
-		// Get tools needing tests
-		const toolsToTest = await getToolsNeedingTest(db, {
-			limit,
-			maxAgeHours,
-			healthyAppsOnly: true,
-			catalogAppIds: appIds,
-			toolNames,
-		});
-		if (toolsToTest.length === 0) {
-			return {
-				success: true,
-				toolsQueued: 0,
-				workflowInstanceId: undefined,
-				message: "No tools need testing at this time",
-			};
-		}
-
-		// Trigger the Tool Test Workflow
-		try {
-			const workflow = (
-				env as {
-					TOOL_TEST_WORKFLOW?: Workflow;
-				}
-			).TOOL_TEST_WORKFLOW;
-			if (!workflow) {
-				console.error("[Catalog] TOOL_TEST_WORKFLOW binding not available", {
-					toolsNeedingTest: toolsToTest.length,
-				});
-				return {
-					success: false,
-					toolsQueued: 0,
-					workflowInstanceId: undefined,
-					message: `${toolsToTest.length} tools need testing, but tool testing is not available in this environment`,
-				};
-			}
-			const instance = await workflow.create({
-				params: {
-					tools: toolsToTest.map((t) => ({
-						catalogAppId: t.catalogAppId,
-						toolName: t.toolName,
-					})),
-					testType,
-					timeout,
-				},
-			});
-			console.log(
-				`[Catalog] Tool test workflow started: ${instance.id} for ${toolsToTest.length} tools`,
-			);
-			return {
-				success: true,
-				toolsQueued: toolsToTest.length,
-				workflowInstanceId: instance.id,
-				message: `Tool test workflow started for ${toolsToTest.length} tools (type: ${testType})`,
-			};
-		} catch (error) {
-			console.error("[Catalog] Failed to start tool test workflow", {
-				exception: safeExceptionTopology(error),
-			});
-			return {
-				success: false,
-				toolsQueued: 0,
-				workflowInstanceId: undefined,
-				message: "Failed to start tool test workflow",
-			};
-		}
-	});

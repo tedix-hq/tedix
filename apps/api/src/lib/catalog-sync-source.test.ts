@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isSupportedCatalogR2Path } from "./catalog-sync-source";
+import { catalogSourceForR2Path } from "./catalog-sync-source";
 const policy = {
 	version: 1 as const,
 	frequentProviderSlugs: ["example"],
@@ -14,18 +14,17 @@ const policy = {
 };
 describe("published catalog source policy", () => {
 	it("admits the configured namespace without accepting old or adjacent prefixes", () => {
-		expect(isSupportedCatalogR2Path("catalog/approved", policy)).toBe(true);
+		expect(catalogSourceForR2Path("catalog/approved", policy)).toBe(
+			policy.sources[0],
+		);
 		expect(
-			isSupportedCatalogR2Path(
-				"catalog/approved/registry_servers.json",
-				policy,
-			),
-		).toBe(true);
+			catalogSourceForR2Path("catalog/approved/registry_servers.json", policy),
+		).toBe(policy.sources[0]);
 		for (const path of [
 			"catalog/claude/registry_servers.json",
 			"catalog/approved-old/apps.json",
 			"catalog/approved/../other/servers.json",
 		])
-			expect(isSupportedCatalogR2Path(path, policy)).toBe(false);
+			expect(catalogSourceForR2Path(path, policy)).toBeUndefined();
 	});
 });

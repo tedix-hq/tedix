@@ -5,7 +5,6 @@ import { ErrorCodes, createError } from "../../orpc";
 import { CatalogProxyAppToolMutationError } from "@tedix/db/queries/catalog/tool-source-policy";
 import { getLatestDriftReports } from "@tedix/db/queries/catalog/drift-reports";
 import { previewOpenApiToolImport } from "../../../services/openapi-tool-import";
-import { propagateTools } from "@tedix/db/queries/catalog/fork-propagation";
 import { publishMcpListChangedEventsSoon } from "../../../lib/mcp-cache-invalidation";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { runCatalogIntegrityMaintenance } from "@tedix/db/queries/catalog/maintenance-reports";
@@ -16,7 +15,6 @@ import {
 	requireOpenApiImportAccess,
 } from "./catalog-openapi-sync";
 import { CATALOG_APP_INVENTORY_METHODS } from "./install-scan";
-import { propagationChangedAppIds } from "./upstream-catalog-scan";
 
 // =============================================================================
 // DRIFT REPORTS
@@ -62,48 +60,6 @@ export const checkIntegrityCatalog = fleetCatalogOs.checkIntegrity
  * derived ui:// widget resources, and prompt-type rows in one pass, so
  * affected apps get all three list_changed notifications.
  */
-
-/**
- * Propagate tools from a base app to explicit custom forks.
- * POST /catalog/propagate-tools
- *
- * NOTE: Do not target tenant/project proxy apps. Proxies keep zero app_tools rows
- * and inherit through aggregateApps.
- */
-export const propagateToolsCatalog = fleetCatalogOs.propagateTools
-	.use(AUTHZ.catalogWrite)
-	.handler(async ({ input, context }) => {
-		requireCatalogOperatorAccess(context);
-		const { db } = context;
-		const { sourceAppId, appIds, applyTypes, preserveFields, dryRun } = input;
-		let result: Awaited<ReturnType<typeof propagateTools>>;
-		try {
-			result = await propagateTools(db, {
-				sourceAppId,
-				appIds,
-				applyTypes,
-				preserveFields,
-				dryRun,
-			});
-		} catch (error) {
-			if (error instanceof CatalogProxyAppToolMutationError) {
-				throw createError(ErrorCodes.PRECONDITION_FAILED, error.message);
-			}
-			throw error;
-		}
-		const changedAppIds = propagationChangedAppIds(result);
-		if (changedAppIds.length > 0) {
-			publishMcpListChangedEventsSoon(
-				context.waitUntil,
-				context.env,
-				{
-					apps: await listMcpInventoryApps(db, changedAppIds),
-				},
-				CATALOG_APP_INVENTORY_METHODS,
-			);
-		}
-		return result;
-	});
 
 // =============================================================================
 // FORK CATALOG TOOLS (catalog → base/custom app tool rows)

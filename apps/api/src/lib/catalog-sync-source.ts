@@ -31,10 +31,3 @@ export function catalogSourceForR2Path(
 		({ r2Prefix }) => path === r2Prefix || path.startsWith(`${r2Prefix}/`),
 	);
 }
-
-export function isSupportedCatalogR2Path(
-	path: string,
-	policy: CatalogMaintenancePolicy,
-): boolean {
-	return !!catalogSourceForR2Path(path, policy);
-}

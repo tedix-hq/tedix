@@ -1,10 +1,5 @@
 import { and, eq, ne, notExists } from "drizzle-orm";
-import type {
-	CatalogApp,
-	CatalogStoreListing,
-	NewCatalogApp,
-	NewCatalogStoreListing,
-} from "../../schema/catalog";
+import type { CatalogApp, NewCatalogApp } from "../../schema/catalog";
 import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
 import { catalogNow } from "./clock";
 import {
@@ -229,34 +224,6 @@ export async function updateCatalogApp(
 	}
 
 	return getCatalogAppById(db, id);
-}
-
-export async function updateCatalogStoreListing(
-	db: Database,
-	id: string,
-	data: Partial<NewCatalogStoreListing>,
-): Promise<CatalogStoreListing | null> {
-	const existing = await db
-		.select()
-		.from(appCatalogStoreListings)
-		.where(eq(appCatalogStoreListings.id, id))
-		.limit(1);
-	if (!existing[0]) return null;
-
-	await db
-		.update(appCatalogStoreListings)
-		.set({
-			...data,
-			lastSyncedAt: data.lastSyncedAt ?? new Date().toISOString(),
-		})
-		.where(eq(appCatalogStoreListings.id, id));
-
-	const updated = await db
-		.select()
-		.from(appCatalogStoreListings)
-		.where(eq(appCatalogStoreListings.id, id))
-		.limit(1);
-	return updated[0] ?? null;
 }
 
 export async function deleteCatalogApp(

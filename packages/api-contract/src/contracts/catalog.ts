@@ -53,8 +53,6 @@ import {
 	ReconcileCatalogAppOutputSchema,
 	UpdateCatalogAppInputSchema,
 	UpdateCatalogAppOutputSchema,
-	UpdateCatalogStoreListingInputSchema,
-	UpdateCatalogStoreListingOutputSchema,
 } from "@tedix/api-contract/schemas/catalog-app-lifecycle";
 import {
 	CopyCatalogHistoryInputSchema,
@@ -71,12 +69,8 @@ import {
 	OpenApiImportWorkflowOutputSchema,
 } from "@tedix/api-contract/schemas/catalog-openapi";
 import {
-	BackfillCatalogToolProvenanceInputSchema,
-	BackfillCatalogToolProvenanceOutputSchema,
 	CheckCatalogIntegrityInputSchema,
 	CheckCatalogIntegrityOutputSchema,
-	PropagateToolsInputSchema,
-	PropagateToolsOutputSchema,
 	SyncCatalogToolsToAppInputSchema,
 	SyncCatalogToolsToAppOutputSchema,
 } from "@tedix/api-contract/schemas/catalog-tool-maintenance";
@@ -85,15 +79,9 @@ import {
 	GetToolTestsOutputSchema,
 	SetScanConnectionInputSchema,
 	SetScanConnectionOutputSchema,
-	SyncClaudeRegistryInputSchema,
-	SyncClaudeRegistryOutputSchema,
 	ToolTestStatsSchema,
 	TriggerScanInputSchema,
 	TriggerScanOutputSchema,
-	TriggerSyncInputSchema,
-	TriggerSyncOutputSchema,
-	TriggerToolTestInputSchema,
-	TriggerToolTestOutputSchema,
 } from "@tedix/api-contract/schemas/catalog-workflows";
 
 /**
@@ -244,43 +232,6 @@ export const catalogContract = oc
 		// ============================================================
 
 		/**
-		 * Trigger catalog sync workflow
-		 * POST /catalog/sync
-		 */
-		triggerSync: oc
-			.route({
-				method: "POST",
-				path: "/sync",
-				summary: "Trigger catalog sync",
-				description:
-					"Start a Cloudflare Workflow for official registry imports. Supplier-specific executable skills use the normalized snapshot import capability.",
-				tags: ["service"],
-				mcp: { hidden: true, retired: true },
-			})
-			.input(TriggerSyncInputSchema)
-			.output(TriggerSyncOutputSchema),
-
-		/**
-		 * Sync Claude MCP Registry
-		 * POST /catalog/sync-claude-registry
-		 *
-		 * Fetches the public Claude MCP Registry API, saves to R2,
-		 * and triggers a sync workflow to import servers into the catalog.
-		 */
-		syncClaudeRegistry: oc
-			.route({
-				method: "POST",
-				path: "/sync-claude-registry",
-				summary: "Sync Claude MCP Registry",
-				description:
-					"Fetch servers from Claude's public MCP Registry API and sync them into the catalog.",
-				tags: ["service"],
-				mcp: { hidden: true, retired: true },
-			})
-			.input(SyncClaudeRegistryInputSchema)
-			.output(SyncClaudeRegistryOutputSchema),
-
-		/**
 		 * Trigger scan workflow
 		 * POST /catalog/scan
 		 */
@@ -405,23 +356,6 @@ export const catalogContract = oc
 		// ============================================================
 
 		/**
-		 * Trigger tool test workflow
-		 * POST /catalog/test-tools
-		 */
-		triggerToolTest: oc
-			.route({
-				method: "POST",
-				path: "/test-tools",
-				summary: "Trigger tool test workflow",
-				description:
-					"Start a Cloudflare Workflow to test MCP tools. Supports programmatic (free) or AI-powered (with Workers AI) testing.",
-				tags: ["service"],
-				mcp: { hidden: true, retired: true },
-			})
-			.input(TriggerToolTestInputSchema)
-			.output(TriggerToolTestOutputSchema),
-
-		/**
 		 * Get tool test history
 		 * GET /catalog/tool-tests
 		 */
@@ -477,23 +411,6 @@ export const catalogContract = oc
 			.output(GetDriftReportsOutputSchema),
 
 		/**
-		 * Backfill schema provenance on catalog tool snapshots.
-		 * POST /catalog/tools/backfill-provenance
-		 */
-		backfillToolProvenance: oc
-			.route({
-				method: "POST",
-				path: "/tools/backfill-provenance",
-				summary: "Backfill catalog tool schema provenance",
-				description:
-					"Fill missing schema provenance columns on app_catalog_mcp_tools snapshots. Existing Tedix/OpenAPI projections prefer linked base-app app_tools provenance; upstream MCP snapshots get deterministic MCP provenance.",
-				tags: ["service"],
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(BackfillCatalogToolProvenanceInputSchema)
-			.output(BackfillCatalogToolProvenanceOutputSchema),
-
-		/**
 		 * Check catalog lifecycle integrity and optionally apply safe repairs.
 		 * POST /catalog/integrity/check
 		 */
@@ -512,23 +429,6 @@ export const catalogContract = oc
 		// ============================================================
 		// Custom Fork Propagation
 		// ============================================================
-
-		/**
-		 * Propagate tools from a base app to explicit custom forks
-		 * POST /catalog/propagate-tools
-		 */
-		propagateTools: oc
-			.route({
-				method: "POST",
-				path: "/propagate-tools",
-
-				summary: "Propagate tools from base app to custom forks",
-				description:
-					"Compare tool definitions between a base app and explicit custom-fork target apps, then propagate changes. Tenant/project proxy apps inherit through aggregateApps and should not be propagation targets.",
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(PropagateToolsInputSchema)
-			.output(PropagateToolsOutputSchema),
 
 		// ============================================================
 		// Sync Catalog Tools To App
@@ -622,23 +522,6 @@ export const catalogContract = oc
 			})
 			.input(UpdateCatalogAppInputSchema)
 			.output(UpdateCatalogAppOutputSchema),
-
-		/**
-		 * Update one catalog app store listing's per-source metadata
-		 * PATCH /catalog/store-listings/:id
-		 */
-		updateStoreListing: oc
-			.route({
-				method: "PATCH",
-				path: "/store-listings/{id}",
-				summary: "Update catalog store listing",
-				description:
-					"Update per-source catalog listing metadata such as store URL, source app id, auth flag, logo, description, regions, or review status.",
-				tags: ["service"],
-				mcp: { hidden: true, retired: true, audience: "platform" },
-			})
-			.input(UpdateCatalogStoreListingInputSchema)
-			.output(UpdateCatalogStoreListingOutputSchema),
 
 		/**
 		 * Delete a catalog app and all related data (cascading)

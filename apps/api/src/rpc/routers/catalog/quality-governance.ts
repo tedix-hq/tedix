@@ -1,8 +1,4 @@
-import { AUTHZ } from "../../orpc-authorization";
 import { skipOutputValidation } from "../../orpc";
-import { backfillCatalogToolProvenance } from "@tedix/db/queries/catalog/catalog-provenance-backfill";
-import { requireCatalogOperatorAccess } from "../catalog-operator-access";
-import { fleetCatalogOs } from "./policy-quality";
 import {
 	getAppChangelogCatalog,
 	getRecentChangesCatalog,
@@ -30,11 +26,3 @@ export const getToolTestStatsRoute = skipOutputValidation(
 export const getDriftReportsRoute = skipOutputValidation(
 	getDriftReportsCatalog,
 );
-
-export const backfillToolProvenanceCatalog =
-	fleetCatalogOs.backfillToolProvenance
-		.use(AUTHZ.catalogWrite)
-		.handler(async ({ input, context }) => {
-			requireCatalogOperatorAccess(context);
-			return backfillCatalogToolProvenance(context.db, input);
-		});

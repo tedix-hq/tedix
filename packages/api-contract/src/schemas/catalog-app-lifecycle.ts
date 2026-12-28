@@ -1,5 +1,4 @@
 import {
-	CatalogStoreListingSchema,
 	CatalogToolSourceSchema,
 	CategorySchema,
 	ConnectorTypeSchema,
@@ -173,8 +172,6 @@ export const AppStatusSchema = z.enum([
 	"SUPPRESSED",
 ]);
 
-export const ReviewStatusSchema = z.enum(["RELEASED", "PENDING", "REJECTED"]);
-
 export const UpdateCatalogAppInputSchema = z.object({
 	id: z.string().uuid(),
 	slug: z.string().min(1).max(200).optional(),
@@ -231,26 +228,6 @@ export const UpdateCatalogAppOutputSchema = CatalogAppDetailSchema.nullable();
 // ============================================================
 // Update Catalog Store Listing
 // ============================================================
-
-export const UpdateCatalogStoreListingInputSchema = z.object({
-	id: z.string().uuid(),
-	source: SourceSchema.optional(),
-	sourceAppId: z.string().min(1).max(500).optional(),
-	regions: z.array(z.string().min(1).max(20)).nullable().optional(),
-	storeUrl: z.string().url().nullable().optional(),
-	reviewStatus: ReviewStatusSchema.nullable().optional(),
-	authRequired: z.boolean().nullable().optional(),
-	storeLogoUrl: z.string().url().nullable().optional(),
-	storeDescription: z.string().max(2000).nullable().optional(),
-	popularityScore: z.number().int().nullable().optional(),
-	trendingScore: z.number().int().nullable().optional(),
-	rank: z.number().int().positive().nullable().optional(),
-	worksWith: z.array(z.string().min(1).max(100)).nullable().optional(),
-	lastSyncedAt: z.string().optional(),
-});
-
-export const UpdateCatalogStoreListingOutputSchema =
-	CatalogStoreListingSchema.nullable();
 
 // ============================================================
 // Delete Catalog App
