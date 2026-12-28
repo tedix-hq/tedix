@@ -39,8 +39,11 @@ type CatalogApp = CatalogListData["apps"][number];
 export function AppCard({
 	app,
 	readyIsGiven = false,
+	added = false,
 }: {
 	app: CatalogApp;
+	/** The organization already has this app. */
+	added?: boolean;
 	/** Every app listed here can be added, so the cards leave that pill out. */
 	readyIsGiven?: boolean;
 }) {
@@ -111,7 +114,9 @@ export function AppCard({
 								{catalogCategoryLabel(app.category)}
 							</Badge>
 						) : null}
-						{installable && readyIsGiven ? null : (
+						{added ? (
+							<Badge variant="success">Added</Badge>
+						) : installable && readyIsGiven ? null : (
 							<Badge variant={installable ? "success" : "outline"}>
 								{installable ? "Ready to add" : "Not available yet"}
 							</Badge>

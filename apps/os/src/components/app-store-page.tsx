@@ -5,6 +5,7 @@ import { CATALOG_HEALTH } from "@/components/app-store-shared";
 import { AppCard, CatalogDiagnostics } from "./app-store-catalog";
 import { CatalogGridSkeleton, catalogGridClass } from "./catalog-grid-skeleton";
 import { isLocalSession } from "@/lib/local-inference";
+import { useAddedCatalogApps } from "@/lib/use-added-catalog-apps";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
@@ -104,6 +105,7 @@ export function AppStorePage({
 		}),
 		enabled: browsing,
 	});
+	const added = useAddedCatalogApps();
 	const readyApps = browsing ? everydayAppsFirst(ready.data?.apps ?? []) : [];
 	const categoriesQuery = useQuery(catalogCategoriesQueryOptions());
 	const categories = categoriesQuery.data ?? [];
@@ -337,7 +339,12 @@ export function AppStorePage({
 						<SectionTitle id="ready-apps-heading">Ready to add</SectionTitle>
 						<div className={catalogGridClass}>
 							{readyApps.map((app) => (
-								<AppCard key={app.id} app={app} readyIsGiven />
+								<AppCard
+									key={app.id}
+									app={app}
+									added={added.byCatalogId.has(app.id)}
+									readyIsGiven
+								/>
 							))}
 						</div>
 					</section>
@@ -371,6 +378,7 @@ export function AppStorePage({
 							<AppCard
 								key={app.id}
 								app={app}
+								added={added.byCatalogId.has(app.id)}
 								readyIsGiven={apps.every(
 									(shown) => shown.installability.installable,
 								)}

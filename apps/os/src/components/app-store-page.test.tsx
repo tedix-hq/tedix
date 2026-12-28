@@ -12,7 +12,9 @@ const catalog = vi.hoisted(() => ({
 	getHealthSummary: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({ osApi: { catalog } }));
+const apps = vi.hoisted(() => ({ list: vi.fn() }));
+
+vi.mock("@/lib/api", () => ({ osApi: { catalog, apps } }));
 vi.mock("@/lib/local-inference", () => ({ isLocalSession: () => false }));
 vi.mock("./catalog-admin-activity", () => ({
 	CatalogAdminActivity: () => null,
@@ -32,6 +34,10 @@ it.each([
 	},
 ])("retries only the failed reads: $label", async ({ failed }) => {
 	for (const read of Object.values(catalog)) read.mockReset();
+	apps.list.mockResolvedValue({
+		data: [],
+		pagination: { hasMore: false },
+	});
 	catalog.list.mockResolvedValue({
 		apps: [],
 		total: 0,

@@ -27,6 +27,8 @@ export function toAppListItem(app: AppRecord, inheritedLogoUrl: string | null) {
 		description: app.description,
 		logoUrl: app.logoUrl,
 		inheritedLogoUrl,
+		// A base app defines a catalog entry; nobody added it from the catalog.
+		catalogAppId: app.sourceAppId ? app.catalogAppId : null,
 		visibility: app.visibility ?? "private",
 		discoveryStatus: app.discoveryStatus,
 		customMcpDomain: app.customMcpDomain,

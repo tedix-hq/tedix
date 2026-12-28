@@ -28,6 +28,7 @@ import { copyText } from "@/hooks/use-copy-text";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
 import { isLocalSession } from "@/lib/local-inference";
 import { catalogAppDetailQueryOptions } from "@/lib/query-options/apps";
+import { useAddedCatalogApps } from "@/lib/use-added-catalog-apps";
 
 export function AppStoreDetailPage({ slug }: { slug: string }) {
 	const { data: app } = useSuspenseQuery(catalogAppDetailQueryOptions(slug));
@@ -38,6 +39,8 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 	const [tab, setTab] = useState("overview");
 	const { installable } = app.installability;
+	const added = useAddedCatalogApps();
+	const isAdded = added.byCatalogId.has(app.id);
 	const tools = app.tools ?? [];
 	const showTools = tools.length > 0 && tab === "tools";
 	return (
@@ -55,7 +58,9 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 			title={app.name}
 			description={app.description}
 			status={
-				!installable ? (
+				isAdded ? (
+					<Badge variant="success">Added</Badge>
+				) : !installable ? (
 					<Badge variant="outline">Not available yet</Badge>
 				) : app.healthStatus && app.healthStatus !== "unknown" ? (
 					<CatalogHealthBadge status={app.healthStatus} />
@@ -96,11 +101,12 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				</>
 			}
 			actions={
-				installable ? (
+				installable || isAdded ? (
 					<CatalogInstallButton
 						appId={app.id}
 						name={app.name}
 						authTypes={app.authTypes}
+						added={added}
 					/>
 				) : null
 			}
@@ -130,7 +136,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				) : null
 			}
 		>
-			{installable ? null : (
+			{installable || isAdded ? null : (
 				<Alert
 					action={
 						<Button

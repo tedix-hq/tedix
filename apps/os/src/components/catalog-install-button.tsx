@@ -18,6 +18,7 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { installedAppConnectionsQueryOptions } from "@/lib/query-options/connections";
+import type { AddedCatalogApps } from "@/lib/use-added-catalog-apps";
 
 export function catalogSetupHint(authTypes: readonly string[] | null): string {
 	const methods = new Set(authTypes?.map((type) => type.toUpperCase()));
@@ -43,10 +44,12 @@ export function CatalogInstallButton({
 	appId,
 	name,
 	authTypes,
+	added,
 }: {
 	appId: string;
 	authTypes: readonly string[] | null;
 	name: string;
+	added: AddedCatalogApps;
 }) {
 	const queryClient = useQueryClient();
 	const [reviewOpen, setReviewOpen] = useState(false);
@@ -70,7 +73,7 @@ export function CatalogInstallButton({
 			]);
 		},
 	});
-	const addedId = mutation.data?.app.id;
+	const addedId = mutation.data?.app.id ?? added.byCatalogId.get(appId);
 	const personal = useInfiniteQuery({
 		...installedAppConnectionsQueryOptions("personal"),
 		enabled: Boolean(addedId),
@@ -86,21 +89,24 @@ export function CatalogInstallButton({
 		addedId && accountToConnect(accountsAppUses(accounts, { id: addedId }));
 	return (
 		<>
-			{mutation.isSuccess && account ? (
+			{addedId && account ? (
 				<Button
 					role="link"
 					render={<KumoLink variant="plain" href={appConnectHref(account)} />}
 				>
 					Connect your account
 				</Button>
-			) : mutation.isSuccess ? (
-				<Button variant="outline" render={<KumoLink href="/apps" />}>
-					Open installed apps
+			) : addedId ? (
+				<Button
+					variant="outline"
+					render={<KumoLink href={`/apps/${addedId}`} />}
+				>
+					Open app
 				</Button>
 			) : (
 				<Button
 					className="gap-1.5"
-					disabled={mutation.isPending}
+					disabled={mutation.isPending || added.isPending}
 					onClick={() => setReviewOpen(true)}
 				>
 					<DownloadSimple className="size-3.5" />
