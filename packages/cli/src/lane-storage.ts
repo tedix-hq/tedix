@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordDispatcherReliability } from "./dispatcher-health-record";
-import { readLaneReceipts } from "./lane-receipt-io";
+import { readLaneReceipts, trimSettledReceipt } from "./lane-receipt-io";
 import type { Receipt } from "./lane-receipts";
 import { hasRetryCheckout } from "./lane-retry-state";
 import { requiredRepository } from "./lane-dispatch-assignment";
@@ -90,6 +90,7 @@ export function createLaneStorage(host: ReturnType<WorkRunner["storageHost"]>) {
 				previouslyHeld = JSON.parse(readFileSync(path, "utf8")).held === true;
 			} catch {}
 		}
+		trimSettledReceipt(receipt as unknown as Record<string, unknown>);
 		writeFileSync(`${path}.tmp`, JSON.stringify(receipt), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
 		recordIndexedReceipt(path, receipt);

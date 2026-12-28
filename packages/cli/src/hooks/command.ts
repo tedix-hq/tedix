@@ -71,11 +71,16 @@ export const readHookCommand: ReadJson = async (
 	input,
 	options,
 ) => {
+	// `-w <workspace> [--organization <id>] auth status --json`: hooks run on
+	// every tool call, so a second CLI process here costs about 100 MB each time.
 	if (
-		args.length === 5 &&
+		(args.length === 5 ||
+			(args.length === 7 &&
+				args[2] === "--organization" &&
+				/^[A-Za-z0-9][\w-]{0,63}$/.test(args[3] ?? ""))) &&
 		args[0] === "-w" &&
 		PROFILE.test(args[1] ?? "") &&
-		args.slice(2).join(" ") === "auth status --json" &&
+		args.slice(-3).join(" ") === "auth status --json" &&
 		input === undefined &&
 		(options?.cwd === undefined || options.cwd === process.cwd()) &&
 		(!options?.env || options.env === process.env)

@@ -1404,3 +1404,34 @@ describe("runRetention stale live receipts", () => {
 		}
 	});
 });
+
+test("a settled receipt is kept without its brief; a running one keeps it", () => {
+	const directory = mkdtempSync(join(tmpdir(), "lane-receipt-brief-"));
+	try {
+		const item = "0c3f7a2e-6c1d-4b8a-9f3e-2a5d8e1b7c40";
+		const telemetry = {
+			brief: "do the task",
+			finalMessage: "done",
+			corrections: ["again"],
+		};
+		for (const [version, phase] of [
+			[1, "settled"],
+			[2, "running"],
+		] as const)
+			writeFileSync(
+				join(directory, `${item}-${version}.json`),
+				JSON.stringify({ itemId: item, version, phase, telemetry }),
+			);
+		const rows = readLaneReceipts(directory).receipts.sort(
+			(a, b) => a.version - b.version,
+		);
+		expect(rows[0]!.telemetry).toMatchObject({
+			brief: "",
+			finalMessage: "done",
+			corrections: [],
+		});
+		expect(rows[1]!.telemetry).toMatchObject(telemetry);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});

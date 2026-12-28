@@ -35,9 +35,21 @@ export function readReceipt(path: string): Receipt {
 	return parseReceipt(readFileSync(path, "utf8"));
 }
 
+/**
+ * Drops the text a finished run no longer needs: nothing reads its brief back
+ * (Tedix receives it blank), yet it was over half of what a runner kept in
+ * memory for every run it had ever settled.
+ */
+export function trimSettledReceipt(row: Record<string, unknown>) {
+	if (row.phase !== "settled" || !isRecord(row.telemetry)) return;
+	row.telemetry.brief = "";
+	row.telemetry.corrections = [];
+}
+
 function parseReceipt(text: string): Receipt {
 	const row = JSON.parse(text);
 	if (isRecord(row)) {
+		trimSettledReceipt(row);
 		// Older runners held an unproven landing even after settlement failed.
 		if (
 			row.held &&

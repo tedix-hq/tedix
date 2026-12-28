@@ -42,6 +42,14 @@ test("hook auth reads inspect fresh credentials without a child or cached author
 			"org_orchid",
 		]);
 		expect(JSON.stringify(first)).not.toContain("PRIVATE_SIGNATURE");
+		// A directory bound to an organization is read in this process too.
+		const scoped = [
+			...args.slice(0, 2),
+			"--organization",
+			"org_orchid",
+			...args.slice(2),
+		];
+		expect((await readHookCommand(scoped, 0)).workspace).toBe("fixture");
 		write("org_cedar");
 		expect(
 			(await readHookCommand(args, 0)).storedLogin.accessToken
