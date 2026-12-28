@@ -109,7 +109,7 @@ export async function getUserOrganizationMemberships(
 		},
 		extras: memberSubjectExtra,
 		with: { organization: true },
-		orderBy: { lastActiveAt: "desc" },
+		orderBy: (member) => sql`${member.lastActiveAt} desc nulls last`,
 	});
 	const organizationIds = rows
 		.map((row) => row.organization?.id)
@@ -186,7 +186,7 @@ export async function getUserOsMemberships(
 			RAW: (member) => isMemberSubject(member.userId, descopeUserId),
 		},
 		with: { organization: true },
-		orderBy: { lastActiveAt: "desc" },
+		orderBy: (member) => sql`${member.lastActiveAt} desc nulls last`,
 	});
 
 	return rows.flatMap((row) => {

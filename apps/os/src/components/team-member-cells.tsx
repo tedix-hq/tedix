@@ -76,7 +76,7 @@ function memberActivityLabel(
 	}
 	return member.lastActiveAt
 		? `Active ${relativeTime(normalizeD1Timestamp(member.lastActiveAt))}`
-		: "No recent activity";
+		: "Last active not recorded";
 }
 
 export function MemberStatusBadge({ status }: { status: Member["status"] }) {

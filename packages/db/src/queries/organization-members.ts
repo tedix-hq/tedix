@@ -10,7 +10,7 @@ import { organizationMembers } from "../schema-pg/core";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type {
 	MemberRole,
 	NewOrganizationMember,
@@ -121,6 +121,33 @@ export async function inviteMember(
 	return created;
 }
 
+/** How stale a member's last-active time may get before it is written again. */
+export const MEMBER_ACTIVITY_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * Record that a signed-in member used Tedix, at most once per interval. Leaves
+ * `updatedAt` alone, so the write does not flush the sign-in caches.
+ */
+export async function recordMemberActivity(
+	db: DbQueryClient,
+	memberId: string,
+	now = new Date(),
+): Promise<void> {
+	const cutoff = new Date(now.getTime() - MEMBER_ACTIVITY_INTERVAL_MS);
+	await db
+		.update(organizationMembers)
+		.set({ lastActiveAt: now.toISOString() })
+		.where(
+			and(
+				eq(organizationMembers.id, memberId),
+				or(
+					isNull(organizationMembers.lastActiveAt),
+					lt(organizationMembers.lastActiveAt, cutoff.toISOString()),
+				),
+			),
+		);
+}
+
 /**
  * Accept an invitation
  * Links the canonical user and activates the membership
@@ -144,7 +171,6 @@ export async function acceptInvite(
 			userId,
 			status: "active",
 			inviteAcceptedAt: now,
-			lastActiveAt: now,
 			...(userInfo?.name && { name: userInfo.name }),
 			...(userInfo?.avatarUrl && { avatarUrl: userInfo.avatarUrl }),
 			updatedAt: now,
@@ -197,7 +223,6 @@ export async function acceptPendingInvitations(
 				userId: input.userId,
 				status: "active",
 				inviteAcceptedAt: now,
-				lastActiveAt: now,
 				...(input.name && { name: input.name }),
 				updatedAt: now,
 			})

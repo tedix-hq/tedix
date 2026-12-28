@@ -197,7 +197,7 @@ export async function runMembersCommand(
 				console.log(
 					`  permissions added to role: ${member.customPermissions?.join(", ") || "none"}`,
 				);
-				console.log(`  last active: ${member.lastActiveAt ?? "never"}`);
+				console.log(`  last active: ${member.lastActiveAt ?? "not recorded"}`);
 			}
 			return 0;
 		}

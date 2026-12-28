@@ -13,6 +13,7 @@ import {
 } from "@tedix/worker-kit/request-auth";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { bindBrowserAgentSeat } from "./browser-agent-seat";
+import { noteMemberActivity } from "./member-activity";
 import {
 	isForwardedMcpUserCall,
 	resolveServiceBindingOrganizationId,
@@ -93,6 +94,7 @@ export const withAuth = base.middleware(async (options, input) => {
 				ErrorCodes.FORBIDDEN,
 				"Bootstrap credentials are no longer accepted",
 			);
+		await noteMemberActivity(context);
 		const workspaceWork =
 			options.path[0] === "workItems" &&
 			options.path[1] !== "listActivity" &&

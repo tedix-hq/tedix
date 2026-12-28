@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, getColumns, sql } from "drizzle-orm";
 import { organizationMembers, organizations } from "../schema-pg/core";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
@@ -8,8 +8,11 @@ import {
 	acceptPendingInvitations,
 	addMember,
 	inviteMember,
+	recordMemberActivity,
 } from "./organization-members";
 import { ensureOrgAndMember } from "./organization-sync";
+import { readIdentityRoutingCacheVersion } from "./auth-context-cache";
+import { getMemberById } from "./member-reads";
 
 const ORG = "org-invites";
 
@@ -53,6 +56,47 @@ describe("inviteMember", () => {
 
 		expect(accepted.status).toBe("active");
 		expect(accepted.userId).toBe("user-accepting");
+		// Accepting is not activity: the date stays in inviteAcceptedAt only.
+		expect(accepted.lastActiveAt).toBeNull();
+	});
+});
+
+describe("recordMemberActivity", () => {
+	it("writes at most hourly and never flushes the sign-in cache", async () => {
+		const { db } = await setup();
+		await seedOrganization(db);
+		const { id } = await inviteMember(db, ORG, "active@example.com");
+		await acceptInvite(db, id, "user-active");
+		const version = await readIdentityRoutingCacheVersion(db);
+		const lastActive = async () => (await getMemberById(db, id))?.lastActiveAt;
+
+		const first = new Date("2026-09-01T10:00:00.000Z");
+		await recordMemberActivity(db, id, first);
+		await recordMemberActivity(db, id, new Date("2026-09-01T10:59:00.000Z"));
+		expect(await lastActive()).toBe(first.toISOString());
+
+		const later = new Date("2026-09-01T11:01:00.000Z");
+		await recordMemberActivity(db, id, later);
+		expect(await lastActive()).toBe(later.toISOString());
+		expect(await readIdentityRoutingCacheVersion(db)).toBe(version);
+	});
+
+	it("still flushes the sign-in cache when any other membership column changes", async () => {
+		const { db } = await setup();
+		await seedOrganization(db);
+		const { id } = await inviteMember(db, ORG, "columns@example.com");
+
+		for (const [key, column] of Object.entries(
+			getColumns(organizationMembers),
+		)) {
+			if (key === "lastActiveAt") continue;
+			const version = await readIdentityRoutingCacheVersion(db);
+			await db
+				.update(organizationMembers)
+				.set({ [key]: sql`${sql.identifier(column.name)}` })
+				.where(eq(organizationMembers.id, id));
+			expect(await readIdentityRoutingCacheVersion(db), key).not.toBe(version);
+		}
 	});
 });
 

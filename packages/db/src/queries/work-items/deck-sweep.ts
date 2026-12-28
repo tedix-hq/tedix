@@ -66,7 +66,7 @@ export async function listDeckSweepRecipients(
 				isNotNull(organizationMembers.userId),
 			),
 		)
-		.orderBy(desc(organizationMembers.lastActiveAt))
+		.orderBy(sql`${organizationMembers.lastActiveAt} desc nulls last`)
 		.limit(limit);
 	return rows.map((row) => ({
 		recipientIds: [...new Set([row.userId ?? row.subject, row.subject])],
