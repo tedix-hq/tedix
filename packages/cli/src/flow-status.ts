@@ -48,6 +48,12 @@ export async function watchRun(
 		last = unwrapFlowRow(polled.value);
 		status = (pickString(last, "status", "state") ?? "").toLowerCase();
 		if (TERMINAL_STATUSES.has(status)) break;
+		const remainingMs = deadline - now();
+		if (remainingMs <= WATCH_POLL_INTERVAL_MS) {
+			// Last wait: leave even if the timer fires early, so no poll starts at expiry.
+			if (remainingMs > 0) await sleep(remainingMs);
+			break;
+		}
 		await sleep(WATCH_POLL_INTERVAL_MS);
 	}
 
