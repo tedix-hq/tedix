@@ -14,6 +14,7 @@ import {
 	OS_BROKER_SESSION_COOKIE,
 } from "./auth/session-broker";
 import { handleOsRequest, type OsRouterEnv } from "./worker";
+import { oldDesktopAppPage } from "./os-worker-responses";
 import type { TenantResolver } from "./os-worker-tenant-resolution";
 import { authenticateWidgetBridge } from "./os-worker-mcp-bridge";
 
@@ -111,6 +112,24 @@ function recordingApi(
 		},
 	};
 }
+
+it("refuses only Mac apps older than the oldest supported release", () => {
+	const refused = (version: string, system = "Macintosh") =>
+		Boolean(
+			oldDesktopAppPage(
+				new Request("https://acme.os.tedix.dev/", {
+					headers: {
+						"User-Agent": `Mozilla/5.0 (${system}) TedixDesktop/${version}`,
+					},
+				}),
+			),
+		);
+	for (const version of ["0.1.1", "0.1.120", "0.1.120-nightly.20261211.1"])
+		expect(refused(version)).toBe(true);
+	for (const version of ["0.1.0", "0.1.121", "0.1.1000", "0.2.0", "1.1.5"])
+		expect(refused(version)).toBe(false);
+	expect(refused("0.1.1", "X11; Linux x86_64")).toBe(false);
+});
 
 describe("installation-owned OS host", () => {
 	it("serves only the exact configured launcher and keeps managed hosts out", async () => {

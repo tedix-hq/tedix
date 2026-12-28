@@ -118,7 +118,7 @@ async function unpack(
 }
 
 /**
- * Earlier versions kept the key that decrypts stored secrets inside the
+ * Releases before 0.1.133 kept the key that decrypts stored secrets inside the
  * runtime, so save it beside the data before that runtime goes.
  */
 async function removeRuntime(name: string): Promise<void> {

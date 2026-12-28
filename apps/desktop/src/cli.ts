@@ -23,7 +23,6 @@ import {
 	linkedToApp,
 	other,
 	staged,
-	tidy,
 	versionOf,
 } from "./cli-install";
 import { log } from "./log";
@@ -69,8 +68,6 @@ export interface CliState {
 	/** macOS has not allowed a folder; information only. */
 	access?: string;
 }
-
-let tidied = false;
 let insideVersion: Promise<string> | undefined;
 let firstInstall: Promise<void> | undefined;
 /** The newest published version the app has seen; it only reads the release list. */
@@ -192,10 +189,6 @@ export async function readCli(): Promise<CliState> {
 		return { kind: version ? "own" : "missing", version, canRestore: false };
 	}
 	try {
-		if (!tidied) {
-			tidy();
-			tidied = true;
-		}
 		if (!existsSync(staged()) && !updateRun) {
 			// Setup and the main window can both refresh during the first launch.
 			firstInstall ??= (async () => {

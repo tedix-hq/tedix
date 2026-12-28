@@ -1,9 +1,8 @@
 import { isBrowserGuest } from "./browser-surface";
 import { startDesktopBrowser } from "./desktop-browser";
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, powerMonitor } from "electron";
-import { moveAppFolders, userDataFolder } from "./app-folders";
+import { userDataFolder } from "./app-folders";
 import { desktopName, desktopProtocol, isolatedDesktop } from "./channel";
 import { onCliChange, takeUpdateClick } from "./cli";
 import { createGetHelp } from "./desktop-help";
@@ -46,20 +45,17 @@ restartUnderX11();
 // `tedix://` link type to the installed app, so the two never share a session
 // or take each other's sign-in links. All of the app's data, logs included,
 // lives in ~/Library/Application Support/Tedix; the copy from source uses its
-// dev/ folder. Folders of earlier versions move there before the profile opens.
+// dev/ folder.
 const appFolders = {
 	appData: app.getPath("appData"),
-	home: app.getPath("home"),
 	packaged: app.isPackaged,
 };
-const folderMoves = isolatedDesktop ? [] : moveAppFolders(appFolders);
 const profile = isolatedDesktop
 	? join(appFolders.appData, desktopName)
 	: userDataFolder(appFolders);
 app.setName(app.isPackaged ? desktopName : "Tedix Dev");
 app.setPath("userData", profile);
 app.setAppLogsPath(join(profile, "logs"));
-for (const line of folderMoves) log(line);
 
 /** The app folder: this package in dev, the packed app otherwise. */
 const root = app.getAppPath();
@@ -290,8 +286,6 @@ else {
 		// An update click authorizes finishing the update, not opening Tedix OS.
 		windowState.restoring = cloudWaits() ? undefined : clicked;
 		if (cloudWaits()) reopenLocalPage(clicked?.page);
-		// A wait for tasks does not outlive the app that chose it.
-		rmSync(desktopUpdates.updateWaitingFile(), { force: true });
 		setMenu();
 		setDockMenu();
 

@@ -118,13 +118,6 @@ export function createDesktopUpdates({
 		return kind === "included" && version ? offer : undefined;
 	}
 
-	/** The marker an older app left to tell this Mac's runners to take no new tasks. */
-	const updateWaitingFile = () =>
-		join(
-			process.env.TEDIX_CONFIG_DIR || join(app.getPath("home"), ".tedix"),
-			"app-update-waiting",
-		);
-
 	/** Where the app makes no request by itself, an old version says so. */
 	function reminder(): string | undefined {
 		if (!cloudWaits() || desktopChannel === "local") return;
@@ -562,7 +555,6 @@ export function createDesktopUpdates({
 		restoreSidebarRoom: entry.restoreSidebarRoom,
 		scheduleUpdateChecks,
 		updateView,
-		updateWaitingFile,
 		watchSidebar: entry.watchSidebar,
 		get lastCheck() {
 			return lastCheck;

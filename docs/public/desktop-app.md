@@ -31,6 +31,10 @@ Desktop 0.1.105 and later are signed with Apple Developer ID and notarized.
 If this Mac only allows App Store apps, your administrator can tell you how
 to install software from identified developers.
 
+The oldest supported version is 0.1.121. An older app that opens your team's
+Tedix asks you to install the current one; installing it deletes none of your
+files.
+
 ## Set it up
 
 1. Open the downloaded disk image. In **Tedix Installer**, drag **Tedix** onto **Applications**, wait for the copy to finish, then eject the disk image.

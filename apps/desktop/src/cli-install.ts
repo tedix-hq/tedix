@@ -141,12 +141,3 @@ export async function install(bytes: Buffer, want: string): Promise<void> {
 		rmSync(fresh, { force: true });
 	}
 }
-
-/** Removes what earlier versions of the app left in the data folder. Run once. */
-export function tidy(): void {
-	for (const name of ["update-state.json", "update-state.json.before-clear"])
-		rmSync(join(stagedFolder(), name), { force: true });
-	const old = `${staged()}.previous-app`;
-	if (existsSync(old) && !existsSync(other())) renameSync(old, other());
-	rmSync(old, { force: true });
-}

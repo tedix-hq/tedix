@@ -1,15 +1,8 @@
 import { Computer, computer } from "./computer";
 import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import type { ChildProcess } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app } from "electron";
 import { configDir } from "./shell";
 
 /** Status written by the supervisor controls and read by the desktop. */
@@ -53,17 +46,8 @@ export function notifyRunnersChange(): void {
  * person asks for removes it.
  */
 export const pausedFile = () => join(configDir(), "runners-paused");
-/** Where the app kept it before the supervisor read it. */
-const legacyPausedFile = () => join(app.getPath("userData"), "runners-paused");
 
 export function runnersPaused(): boolean {
-	if (existsSync(legacyPausedFile())) {
-		if (!existsSync(pausedFile())) {
-			mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-			writeFileSync(pausedFile(), new Date().toISOString());
-		}
-		rmSync(legacyPausedFile(), { force: true });
-	}
 	return existsSync(pausedFile());
 }
 

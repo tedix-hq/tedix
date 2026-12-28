@@ -54,6 +54,30 @@ export function isDocumentNavigation(request: Request): boolean {
 	);
 }
 
+/**
+ * Tedix for Mac is supported from 0.1.121, the first release after 15 December
+ * 2026. An older app gets this page in place of Tedix OS, because its own pages
+ * are already shipped. 0.1.0 is a build from source and is never refused.
+ */
+export function oldDesktopAppPage(request: Request): Response | undefined {
+	const agent = request.headers.get("User-Agent") ?? "";
+	const patch = Number(/TedixDesktop\/0\.1\.(\d+)/.exec(agent)?.[1]);
+	if (!agent.includes("Macintosh") || !(patch > 0 && patch < 121)) return;
+	const download = "https://downloads.tedix.dev/desktop/latest/Tedix-darwin";
+	return withSecurityHeaders(
+		new Response(
+			`<!doctype html><meta charset="utf-8"><title>Install the current Tedix app</title>
+<body style="font:16px/1.5 system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem">
+<h1>Install the current Tedix app</h1>
+<p>This version of Tedix for Mac is too old to use. Download the current app and drag it onto Applications, replacing this one.</p>
+<p><a href="${download}-arm64.dmg" target="_blank">Download for Mac with Apple chip</a><br>
+<a href="${download}-x64.dmg" target="_blank">Download for Mac with Intel chip</a></p>
+<p>Installing it deletes none of your files. You may need to sign in again.</p>`,
+			{ headers: { "Content-Type": "text/html; charset=utf-8" } },
+		),
+	);
+}
+
 export function refuse(status: number, reason: string): Response {
 	return withSecurityHeaders(
 		new Response(`${reason}\n`, {

@@ -10,6 +10,7 @@ import { injectWebMcpBridge } from "./webmcp/bridge-injection";
 import {
 	withSecurityHeaders,
 	isDocumentNavigation,
+	oldDesktopAppPage,
 } from "./os-worker-responses";
 import { productSessionMatchesTenant } from "./os-worker-sessions";
 import type { OsRouterEnv } from "./worker";
@@ -63,6 +64,8 @@ export async function serveOsAsset({
 	customSlug: string | undefined;
 	gadgetTiming?: boolean;
 }): Promise<Response> {
+	const oldApp = isDocumentNavigation(request) && oldDesktopAppPage(request);
+	if (oldApp) return oldApp;
 	const isSandboxProxy =
 		url.pathname === "/sandbox_proxy" || url.pathname === "/sandbox_proxy.html";
 	// A tenant document needs this host's product session or the verified,
