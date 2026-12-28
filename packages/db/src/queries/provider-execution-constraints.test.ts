@@ -16,8 +16,17 @@ import {
 } from "./provider-execution-transport-preflight";
 import { buildProviderExecutionInsertStatement } from "./provider-executions";
 
-const validateConstraint = `
-	ALTER TABLE provider_execution_attempts VALIDATE CONSTRAINT ${constraint}`;
+/** The checked-in migration with this clause, in one transaction as Ship runs it. */
+function transportMigration(clause: "ADD" | "VALIDATE"): string {
+	const migration = corePostgresMigrations().find((candidate) =>
+		candidate.sql.some((statement) =>
+			statement.includes(`${clause} CONSTRAINT "${constraint}"`),
+		),
+	);
+	if (!migration)
+		throw new Error(`Missing provider transport ${clause} migration`);
+	return `BEGIN;\n${migration.sql.join("\n")}\nCOMMIT;`;
+}
 const violation = { code: "23514", constraint };
 
 const gateway = { gatewayAccountId: "account", gatewayId: "gateway" };
@@ -74,9 +83,12 @@ function receipt(id: string, identity: ProviderExecutionIdentity) {
 	};
 }
 
-it("reports historical violations and enforces the NOT VALID migration on new writes", async () => {
+it("reports historical violations and rehearses the ADD and VALIDATE migrations", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	try {
+		expect(
+			await readProviderExecutionTransportConstraintStatus(db),
+		).toMatchObject([{ convalidated: true }]);
 		await engine.exec(
 			`ALTER TABLE provider_execution_attempts DROP CONSTRAINT ${constraint}`,
 		);
@@ -115,13 +127,7 @@ it("reports historical violations and enforces the NOT VALID migration on new wr
 			},
 		]);
 
-		const addConstraint = corePostgresMigrations().find((migration) =>
-			migration.sql.some((statement) =>
-				statement.includes(`ADD CONSTRAINT "${constraint}"`),
-			),
-		);
-		if (!addConstraint) throw new Error("Missing provider transport migration");
-		await engine.exec(`BEGIN;\n${addConstraint.sql.join("\n")}\nCOMMIT;`);
+		await engine.exec(transportMigration("ADD"));
 		expect(
 			await readProviderExecutionTransportConstraintStatus(db),
 		).toMatchObject([{ convalidated: false }]);
@@ -158,9 +164,10 @@ it("reports historical violations and enforces the NOT VALID migration on new wr
 				`${id}: ${column} = ${value}`,
 			).rejects.toMatchObject(violation);
 
-		await expect(engine.exec(validateConstraint)).rejects.toMatchObject(
-			violation,
-		);
+		await expect(
+			engine.exec(transportMigration("VALIDATE")),
+		).rejects.toMatchObject(violation);
+		await engine.exec("ROLLBACK");
 		await engine.query(
 			"UPDATE provider_execution_attempts SET provider_origin = $1, api_kind = $2 WHERE id IN ('legacy-early', 'legacy-late', 'legacy-api')",
 			[typeSafeDirect.providerOrigin, typeSafeDirect.apiKind],
@@ -180,7 +187,7 @@ it("reports historical violations and enforces the NOT VALID migration on new wr
 				last_authorized_at: late.authorizedAt,
 			},
 		]);
-		await engine.exec(validateConstraint);
+		await engine.exec(transportMigration("VALIDATE"));
 		expect(
 			await readProviderExecutionTransportConstraintStatus(db),
 		).toMatchObject([{ convalidated: true }]);

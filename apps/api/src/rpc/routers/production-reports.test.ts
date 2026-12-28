@@ -343,7 +343,7 @@ describe("production reports", () => {
 		await expect(
 			replicaClient.run(reportInput("provider_execution_transport_constraint")),
 		).resolves.toMatchObject({
-			rows: [{ database_time: expect.any(String), convalidated: false }],
+			rows: [{ database_time: expect.any(String), convalidated: true }],
 			complete: true,
 		});
 	});
