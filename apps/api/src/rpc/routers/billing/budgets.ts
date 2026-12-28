@@ -5,10 +5,10 @@ import {
 } from "@tedix/db/queries/billing/credit-limits";
 import { resetCreditSubjectUsage } from "@tedix/db/queries/billing/credit-usage-resets";
 import { grantMemberCreditTopUp } from "@tedix/db/queries/billing/member-credit-top-ups";
-import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withAuthorization } from "../../orpc-authorization";
-import { withFleetAuthority } from "../../orpc";
+import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import { requireOrganizationBillingAuthority } from "./authority";
 import {
@@ -17,6 +17,16 @@ import {
 	refreshCreditWallet,
 	requireCreditPool,
 } from "./shared";
+
+/** Whether `userId` is the sign-in subject the overview lists an active member under. */
+async function isActiveMember(
+	context: BaseContext,
+	organizationId: string,
+	userId: string,
+): Promise<boolean> {
+	const member = await getMemberByUserId(context.db, organizationId, userId);
+	return member?.status === "active" && member.descopeUserId === userId;
+}
 
 export const setCreditCapsContract = os.setCreditCaps
 	.use(withAuth)
@@ -42,16 +52,12 @@ export const setCreditCapsContract = os.setCreditCaps
 			});
 		}
 		if (input.memberCaps?.length) {
-			const members = new Set(
-				(
-					await getMembersByOrganization(context.db, organizationId, {
-						status: "active",
-					})
-				).map((member) => member.descopeUserId),
+			const known = await Promise.all(
+				input.memberCaps.map((cap) =>
+					isActiveMember(context, organizationId, cap.userId),
+				),
 			);
-			const unknownMember = input.memberCaps.find(
-				(cap) => !members.has(cap.userId),
-			);
+			const unknownMember = input.memberCaps.find((_, index) => !known[index]);
 			if (unknownMember) {
 				throw baseErrorConstructors.NOT_FOUND({
 					message: `Member ${unknownMember.userId} is not part of this organization`,
@@ -95,10 +101,7 @@ export const topUpMemberContract = os.topUpMember
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
 		const actor = requireOrganizationBillingAuthority(context);
-		const members = await getMembersByOrganization(context.db, organizationId, {
-			status: "active",
-		});
-		if (!members.some((member) => member.descopeUserId === input.userId)) {
+		if (!(await isActiveMember(context, organizationId, input.userId))) {
 			throw baseErrorConstructors.NOT_FOUND({
 				message: `Member ${input.userId} is not part of this organization`,
 			});
@@ -149,11 +152,7 @@ export const resetCreditUsageContract = os.resetCreditUsage
 				? (await getTedisByOrganization(context.db, organizationId)).some(
 						(tedi) => tedi.id === subjectKey,
 					)
-				: (
-						await getMembersByOrganization(context.db, organizationId, {
-							status: "active",
-						})
-					).some((member) => member.descopeUserId === subjectKey);
+				: await isActiveMember(context, organizationId, subjectKey);
 		// A retired tedi or former member keeps its usage row this period.
 		const hasUsage = (
 			await listCreditSubjectUsage(context.db, {

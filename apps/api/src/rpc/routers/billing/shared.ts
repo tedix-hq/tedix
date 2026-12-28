@@ -123,6 +123,9 @@ export async function readBillingCredits(
 		getTedisByOrganization(context.db, organizationId),
 		getMembersByOrganization(context.db, organizationId, {
 			status: "active",
+			// Everyone in one read: the default is the newest 100, and pages can
+			// skip members who joined in the same second.
+			limit: Number.MAX_SAFE_INTEGER,
 		}),
 		getBillingEntitlement(context.db, organizationId),
 		readPendingCredits(context, organizationId, snapshot.periodStart),

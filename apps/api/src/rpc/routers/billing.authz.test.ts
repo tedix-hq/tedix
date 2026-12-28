@@ -1008,6 +1008,11 @@ describe("pay-as-you-go and credit cap authority", () => {
 		});
 	}
 	it("rejects a member cap for a user outside the organization", async () => {
+		liveMember.mockImplementation(async (_db, _organizationId, userId) =>
+			userId === "user-1"
+				? { descopeUserId: "user-1", status: "active" }
+				: undefined,
+		);
 		await expect(
 			client(context(["billing:manage"], true)).setCreditCaps({
 				memberCaps: [
@@ -1015,13 +1020,78 @@ describe("pay-as-you-go and credit cap authority", () => {
 					{ userId: "foreign-user", monthlyCapCredits: 10 },
 				],
 			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(rosterStorage.members).toHaveBeenCalledWith(
-			expect.anything(),
-			organizationId,
-			{ status: "active" },
-		);
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: expect.stringContaining("foreign-user"),
+		});
 		expect(creditStorage.setCreditCaps).not.toHaveBeenCalled();
+	});
+	it("manages and names a member older than the newest 100", async () => {
+		const { ctx, core } = await postgresAdmin();
+		ctx.apiKey!.scopes = ["billing:manage", "billing:write"];
+		await seedCoreOrganizations(core.db, organizationId, "other-org");
+		await seedUnchecked(
+			core.engine,
+			`INSERT INTO organization_members
+				(id, organization_id, user_id, email, name, status, created_at)
+			SELECT 'm-' || n, '${organizationId}', 'person-' || n,
+				n || '@example.test', 'Person ' || n, 'active',
+				CASE WHEN n = 0 THEN '2026-01-01' ELSE '2026-02-01' END
+			FROM generate_series(0, 250) n
+			UNION ALL VALUES
+				('m-former', '${organizationId}', 'former', 'former@example.test',
+					'Former', 'deactivated', '2026-03-01'),
+				('m-foreign', 'other-org', 'foreign', 'foreign@example.test',
+					'Foreign', 'active', '2026-03-01');`,
+		);
+		const reads = await vi.importActual<
+			typeof import("@tedix/db/queries/member-reads")
+		>("@tedix/db/queries/member-reads");
+		const memberships = await vi.importActual<
+			typeof import("@tedix/db/queries/member-memberships")
+		>("@tedix/db/queries/member-memberships");
+		liveMember.mockImplementation(reads.getMemberByUserId);
+		rosterStorage.members.mockImplementation(
+			memberships.getMembersByOrganization as never,
+		);
+		rosterStorage.tedis.mockResolvedValue([]);
+		creditStorage.listCreditSubjectUsage.mockResolvedValue([]);
+		creditStorage.resetCreditSubjectUsage.mockResolvedValue({ id: "reset-1" });
+		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+			periodStart: "2026-12-01T00:00:00.000Z",
+			periodEnd: "2027-01-01T00:00:00.000Z",
+			includedCredits: 0,
+			usedCredits: 0,
+			remainingIncludedCredits: 0,
+			topUpCredits: 0,
+			heldCredits: 0,
+			breakdown: { ai: 0, toolRuns: 0, services: 0 },
+			payAsYouGo: { enabled: false, monthlyCapMicros: null, spentMicros: 0 },
+			defaultMemberCapCredits: null,
+		});
+		const c = client(ctx);
+		const manage = (userId: string) => [
+			() => c.setCreditCaps({ memberCaps: [{ userId, monthlyCapCredits: 1 }] }),
+			() =>
+				c.topUpMember({
+					userId,
+					credits: 1,
+					idempotencyKey: `extra-${userId}`,
+				}),
+			() => c.resetCreditUsage({ subjectKind: "member", subjectKey: userId }),
+		];
+		for (const run of manage("person-0")) {
+			const { members } = await run();
+			expect(new Set(members.map((member) => member.name)).size).toBe(251);
+			expect(members).toContainEqual(
+				expect.objectContaining({ userId: "person-0", name: "Person 0" }),
+			);
+		}
+		for (const run of [...manage("former"), ...manage("foreign")])
+			await expect(run()).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(creditStorage.setCreditCaps).toHaveBeenCalledOnce();
+		expect(creditStorage.grantMemberCreditTopUp).toHaveBeenCalledOnce();
+		expect(creditStorage.resetCreditSubjectUsage).toHaveBeenCalledOnce();
 	});
 	it("rejects enabling pay-as-you-go without a cap before touching storage", async () => {
 		await expect(
@@ -1038,7 +1108,6 @@ it("drops the wallet's cached usage after a tedi's usage is reset", async () => 
 	const ctx = context(["billing:manage"], true);
 	const wallet = vi.fn(async () => ({ refreshed: true }));
 	ctx.env.MCP_SERVICE = { wallet } as never;
-	rosterStorage.members.mockResolvedValue([{ descopeUserId: "user-1" }]);
 	rosterStorage.tedis.mockResolvedValue([{ id: tediId }] as never);
 	creditStorage.listCreditSubjectUsage.mockResolvedValue([]);
 	creditStorage.resetCreditSubjectUsage.mockResolvedValue({ id: "reset-1" });
