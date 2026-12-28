@@ -144,13 +144,6 @@ export async function readProviderKeyLedger(
 	};
 }
 
-export async function listProviderKeyUsage(
-	db: DbClient,
-	params: ProviderKeySpendParams,
-) {
-	return (await readProviderKeyLedger(db, params)).usage;
-}
-
 /**
  * Estimated US dollars the organization's own provider key spent since a
  * time: the priced call costs of executions the organization paid itself
@@ -228,14 +221,4 @@ export function providerKeySpendMonthStart(now = new Date()) {
 	return new Date(
 		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
 	).toISOString();
-}
-
-/** Latest recorded call status for the same attributed ledger window. */
-export async function lastProviderKeyCalls(
-	db: DbClient,
-	params: ProviderKeySpendParams,
-) {
-	const { lastSuccessAt, lastErrorAt, lastErrorModel } =
-		await readProviderKeyLedger(db, params);
-	return { lastSuccessAt, lastErrorAt, lastErrorModel };
 }

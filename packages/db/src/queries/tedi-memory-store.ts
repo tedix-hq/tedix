@@ -9,7 +9,6 @@ import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { DbQueryClient } from "../query-client";
 import type { TediMemoryDocumentKind } from "../schema/tedi-memory";
-import { tediMemoryDocuments as ownerDocuments } from "../tenant-store/memory-schema/tedi-memory";
 import {
 	authorizeMemoryOwner,
 	memoryStoreName,
@@ -137,19 +136,6 @@ export function sharedTediMemoryStore(
 	const bound = { organizationId: scope.organizationId, tediId: scope.tediId };
 	return (query) =>
 		executeTediMemoryQuery({ db, scope: bound, fenced: true }, query);
-}
-
-/** A store inside the owner object, where its move state is the fence. */
-export function localTediMemoryStore(
-	db: DbQueryClient,
-	scope: TediMemoryStoreScope,
-): TediMemoryStore {
-	const bound = { organizationId: scope.organizationId, tediId: scope.tediId };
-	return (query) =>
-		executeTediMemoryQuery(
-			{ db, scope: bound, fenced: false, table: ownerDocuments },
-			query,
-		);
 }
 
 export type OrganizationMemoryOwner = Extract<

@@ -23,7 +23,6 @@ import {
 } from "./bedrock-usage";
 
 import {
-	lastProviderKeyCalls,
 	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 	readProviderKeyLedger,
@@ -281,17 +280,17 @@ describe("Bedrock usage ledger reads", () => {
 			since: providerKeySpendMonthStart(new Date(AT)),
 			...providerKeySpendAttribution({}, "key/anthropic", key),
 		};
-		expect(await lastProviderKeyCalls(db, params)).toEqual({
+		expect(await readProviderKeyLedger(db, params)).toMatchObject({
 			lastSuccessAt: "2026-12-09T10:00:00.000Z",
 			lastErrorAt: "2026-12-09T09:00:00.000Z",
 			lastErrorModel: "claude-bad",
 		});
 		expect(
-			await lastProviderKeyCalls(db, {
+			await readProviderKeyLedger(db, {
 				...params,
 				since: "2026-12-10T00:00:00.000Z",
 			}),
-		).toEqual({
+		).toMatchObject({
 			lastSuccessAt: null,
 			lastErrorAt: null,
 			lastErrorModel: null,

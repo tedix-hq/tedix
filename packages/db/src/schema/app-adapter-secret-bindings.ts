@@ -122,25 +122,3 @@ export interface SafeBindingMetadata {
 	createdAt: string;
 	updatedAt: string;
 }
-
-// =============================================================================
-// TYPE GUARDS
-// =============================================================================
-
-/**
- * Type guard to check if binding references app secret
- */
-export function isAppSecretBinding(
-	binding: AppAdapterSecretBinding | HydratedBinding | SafeBindingMetadata,
-): boolean {
-	return binding.secretScope === "app";
-}
-
-/**
- * Type guard to check if binding references organization secret
- */
-export function isOrgSecretBinding(
-	binding: AppAdapterSecretBinding | HydratedBinding | SafeBindingMetadata,
-): boolean {
-	return binding.secretScope === "organization";
-}

@@ -328,15 +328,6 @@ export function isCustomConfig(
 }
 
 /**
- * Type guard to check if config is Webhook adapter config
- */
-export function isWebhookConfig(
-	config: AdapterConfig | null | undefined,
-): config is WebhookAdapterConfig {
-	return config !== null && config !== undefined && "webhookUrl" in config;
-}
-
-/**
  * Type guard to check if config is MCP adapter config
  */
 export function isMcpConfig(

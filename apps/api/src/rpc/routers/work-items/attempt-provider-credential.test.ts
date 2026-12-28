@@ -1,6 +1,6 @@
 import {
 	hasRelayedAttemptCalls,
-	listProviderKeyUsage,
+	readProviderKeyLedger,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { publishResidencyProvider } from "@tedix/db/queries/data-residency";
 import { withCoreStore } from "@tedix/db/core-store/scope";
@@ -438,7 +438,7 @@ describe("own-key credentials for an Attempt", () => {
 			const keyInstance = { id: provider, historical: true };
 			const ledger = "ledgerModel" in e ? e.ledgerModel : model;
 			await expect(
-				listProviderKeyUsage(context.db, {
+				readProviderKeyLedger(context.db, {
 					organizationId: org,
 					...e.spend,
 					...("gatewayProviderId" in e.spend
@@ -446,7 +446,9 @@ describe("own-key credentials for an Attempt", () => {
 						: { keyInstance: { ...keyInstance, includeBedrockMeter: false } }),
 					since: lastHour(),
 				}),
-			).resolves.toMatchObject([{ model: ledger, calls: 1, tokens: 120 }]);
+			).resolves.toMatchObject({
+				usage: [{ model: ledger, calls: 1, tokens: 120 }],
+			});
 			expect(
 				(await as.engine.query("SELECT work_item_id FROM tedi_call_costs"))
 					.rows,

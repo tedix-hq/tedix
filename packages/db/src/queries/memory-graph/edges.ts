@@ -64,25 +64,6 @@ export async function getEdgesForFacts(
 		);
 }
 
-export async function getEdgesForFact(
-	db: DbClient,
-	tenantScope: TenantScope,
-	factId: string,
-	direction: "outgoing" | "incoming" | "both" = "both",
-): Promise<MemoryEdge[]> {
-	tenantScope = normalizeTenantScope(tenantScope);
-	const edges = await getEdgesForFacts(db, tenantScope, [factId]);
-	if (direction === "outgoing")
-		return edges.filter((edge) => edge.sourceFactId === factId);
-	if (direction === "incoming")
-		return edges.filter((edge) => edge.targetFactId === factId);
-	// A self-edge participates once in each direction, matching the count contract.
-	return [
-		...edges.filter((edge) => edge.sourceFactId === factId),
-		...edges.filter((edge) => edge.targetFactId === factId),
-	];
-}
-
 export async function countEdgesForFact(
 	db: DbClient,
 	tenantScope: TenantScope,

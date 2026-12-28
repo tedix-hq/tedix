@@ -102,7 +102,7 @@ export interface RetireTediParams {
  *    has already purged the `tedi:{slug}` Descope login, so nothing external
  *    still depends on the old value;
  * 3. pins `isolate_agent_id` to the pre-retirement slug when it was null.
- *    `getTediAgentIdBySlug` derives the Durable Object instance name as
+ *    The Durable Object instance name is
  *    `coalesce(isolate_agent_id, slug)`, so without this the rename would
  *    silently repoint the worker at a different, empty DO and strand its
  *    runtime state;

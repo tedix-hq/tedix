@@ -11,7 +11,6 @@ import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	searchFacts: vi.fn(),
 	getEdgesForFacts: vi.fn(),
-	getEdgesForFact: vi.fn(),
 	resetCollapsedConfidence: vi.fn(),
 	decayConfidence: vi.fn(),
 	archiveLowConfidence: vi.fn(),
@@ -27,7 +26,6 @@ vi.mock("@tedix/db/queries/memory-graph/fact-search", async (original) => ({
 vi.mock("@tedix/db/queries/memory-graph/edges", async (original) => ({
 	...(await original<object>()),
 	getEdgesForFacts: mocks.getEdgesForFacts,
-	getEdgesForFact: mocks.getEdgesForFact,
 	createEdge: mocks.createEdge,
 }));
 vi.mock("@tedix/db/queries/memory-graph/fact-lifecycle", async (original) => ({
@@ -110,7 +108,6 @@ describe("interactive reflection scope", () => {
 			{ organizationId: context.organizationId },
 			["one", "two"],
 		);
-		expect(mocks.getEdgesForFact).not.toHaveBeenCalled();
 		expect(mocks.decayConfidence).toHaveBeenCalledWith(
 			context.db,
 			{ organizationId: context.organizationId },

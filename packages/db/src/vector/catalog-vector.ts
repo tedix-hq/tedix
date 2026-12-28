@@ -231,16 +231,3 @@ export async function deleteCatalogApp(
 		await client.items.delete(first.id);
 	}
 }
-
-/**
- * Batch remove catalog apps from the AI Search index.
- */
-export async function batchDeleteCatalogApps(
-	client: CatalogAiSearchInstance,
-	ids: string[],
-): Promise<void> {
-	if (ids.length === 0) return;
-
-	// Delete in parallel, best-effort
-	await Promise.allSettled(ids.map((id) => deleteCatalogApp(client, id)));
-}

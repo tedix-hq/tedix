@@ -156,21 +156,6 @@ export async function listCallableTedisBySlugs(
 	);
 }
 
-/** Durable Object instance name for inbound Agent-runtime email routing. */
-export async function getTediAgentIdBySlug(
-	db: DbClient,
-	slug: string,
-): Promise<string | null> {
-	const [row] = await db
-		.select({
-			agentId: sql<string>`coalesce(${tedis.isolateAgentId}, ${tedis.slug})`,
-		})
-		.from(tedis)
-		.where(eq(tedis.slug, slug))
-		.limit(1);
-	return row?.agentId ?? null;
-}
-
 /**
  * Get active (non-paused) tedi slug by ID.
  * Used by outbound email to resolve the from-address slug.

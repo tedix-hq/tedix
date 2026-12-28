@@ -190,16 +190,6 @@ export function getRetentionPartitionSpec(
 	);
 }
 
-export function getRetentionPartitionExclusion(
-	tableName: string,
-): RetentionPartitionExclusion | null {
-	return (
-		RETENTION_PARTITION_EXCLUSIONS.find(
-			(entry) => entry.tableName === tableName,
-		) ?? null
-	);
-}
-
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 export interface RetentionPartitionMonth {
