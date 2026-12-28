@@ -74,7 +74,7 @@ type PickedElement = PageText & {
 	details: string[];
 };
 type AskRequest =
-	| { kind: AskKind | "look" | "watch" | "watched" }
+	| { kind: AskKind | "look" | "watch" | "watched" | "fields" }
 	| { kind: "at" | "pick"; x: number; y: number };
 /** Why there is nothing to take, in words for the person. */
 type AskRefusal = { refused: string };
@@ -133,8 +133,18 @@ export function isSecretField(
 function readForAsk(
 	request: AskRequest,
 	isSecret: typeof isSecretField,
-): PageText | PickedElement | AskRefusal | AskLook | AskArea | string | null {
+):
+	| PageText
+	| PickedElement
+	| AskRefusal
+	| AskLook
+	| AskArea
+	| string
+	| number
+	| null {
 	const MAX_CHARS = 200_000;
+	/** Of a page with little text, this many elements are read for one text. */
+	const MAX_READ = 20_000;
 	const FRAMES = "iframe,frame,object,embed,fencedframe";
 	const world = globalThis as typeof globalThis & {
 		passwords?: WeakSet<Element>;
@@ -145,16 +155,44 @@ function readForAsk(
 		watch?: { end: () => string };
 	};
 	const passwords = (world.passwords ??= new WeakSet());
-	function allRoots() {
+	const inViewport = ({ left, top, right, bottom }: DOMRect) =>
+		right > left &&
+		bottom > top &&
+		right > 0 &&
+		bottom > 0 &&
+		left < innerWidth &&
+		top < innerHeight;
+	/**
+	 * The page and its open shadow roots. `visible` gets the elements with a part
+	 * in the visible page. Any element can be there, whatever it is in, so all
+	 * are asked for their place; what takes longer is asked of these only.
+	 */
+	function allRoots(visible?: Element[]) {
 		const roots: Array<Document | ShadowRoot> = [document];
-		for (const root of roots)
+		for (const root of roots) {
+			for (const node of root.querySelectorAll("input[type=password]"))
+				passwords.add(node);
 			for (const node of root.querySelectorAll("*")) {
 				if (node.shadowRoot) roots.push(node.shadowRoot);
-				if (node.matches("input[type=password]")) passwords.add(node);
+				if (visible && inViewport(node.getBoundingClientRect()))
+					visible.push(node);
 			}
+		}
 		return roots;
 	}
-	const roots = allRoots();
+	// A watch looks for them itself, each time.
+	const roots = request.kind.startsWith("watch") ? [] : allRoots();
+	if (request.kind === "fields") {
+		// The debugger also finds the fields of templates.
+		const all: Array<Document | DocumentFragment> = [...roots];
+		let found = 0;
+		for (const root of all) {
+			found += root.querySelectorAll(`input,textarea,select,${FRAMES}`).length;
+			for (const node of root.querySelectorAll("template"))
+				all.push(node.content);
+		}
+		return found;
+	}
 	const ids = (world.ids ??= new WeakMap());
 	/** An element's number, which stays with it. */
 	function idOf(node: Element) {
@@ -184,15 +222,21 @@ function readForAsk(
 
 	/**
 	 * The text as it reads on the page, with headings, lists and table cells.
-	 * `spans` gets where in it each element's own part starts and ends.
+	 * With `spans`, only the start of each element in it is read, and where that
+	 * is in the text is put there. `leading` holds every element on the way to
+	 * them. The rest of a long page is passed over.
 	 */
 	function readAll(
 		start: Node,
 		range?: Range,
-		spans?: Map<Element, [start: number, end: number]>,
+		spans?: Map<Element, [start: number, end: number, cut: boolean] | null>,
+		leading?: Set<Node>,
 	) {
-		// Far down a long page there is still text to click.
-		const most = spans ? 5_000_000 : MAX_CHARS;
+		/** Where the text and the count of elements were for the innermost one. */
+		let from = 0;
+		let readBefore = 0;
+		let read = 0;
+		const gaps: number[] = [];
 		const parts: string[] = [];
 		let length = 0;
 		const add = (value: string) => {
@@ -210,7 +254,13 @@ function readForAsk(
 			if (length && last() !== "\n") add("\n");
 		};
 		function visit(node: Node) {
-			if (length > most) return;
+			if (
+				length - from > MAX_CHARS ||
+				(spans && read - readBefore > MAX_READ)
+			) {
+				if (gaps.at(-1) !== length) gaps.push(length);
+				if (!leading?.has(node)) return;
+			}
 			if (node instanceof Text) {
 				if (range && !range.intersectsNode(node)) return;
 				const parent = node.parentElement;
@@ -239,6 +289,7 @@ function readForAsk(
 			)
 				return;
 			if (node.localName === "br") return add("\n");
+			read++;
 			const style = getComputedStyle(node);
 			if (
 				style.display === "none" ||
@@ -246,15 +297,18 @@ function readForAsk(
 			)
 				return;
 			if (node instanceof HTMLImageElement) {
-				const from = length;
+				const before = length;
 				if (plain(node.alt)) add(`[Image: ${plain(node.alt)}]`);
-				spans?.set(node, [from, length]);
+				if (spans?.has(node)) spans.set(node, [before, length, false]);
 				return;
 			}
 			const cell = style.display === "table-cell";
 			const block = !cell && !/^(inline|contents|ruby)/.test(style.display);
 			if (block) line();
-			const from = length;
+			const own = spans?.has(node);
+			const outer = [from, readBefore] as const;
+			const gap = gaps.length;
+			if (own) [from, readBefore] = [length, read];
 			if (/^h[1-6]$/.test(node.localName)) {
 				if (length) add("\n");
 				add("## ");
@@ -267,7 +321,9 @@ function readForAsk(
 						? node.querySelectorAll(":scope > summary")
 						: node.childNodes);
 			for (const child of children) visit(child);
-			spans?.set(node, [from, length]);
+			// What was read after a gap belongs to the elements in there.
+			if (own) spans!.set(node, [from, gaps[gap] ?? length, gap < gaps.length]);
+			[from, readBefore] = outer;
 			if (cell) add(" | ");
 			else if (block) line();
 		}
@@ -316,9 +372,12 @@ function readForAsk(
 	const hiddenAreas = (roots: Array<Document | ShadowRoot>) =>
 		roots.flatMap((root) =>
 			Array.from(root.querySelectorAll(`input,textarea,select,${FRAMES}`))
-				.filter((node) => !isField(node) || isSecret(node, passwords))
-				.map((node) => ({ ...areaOf(node), id: idOf(node) }))
-				.filter(({ width, height }) => width && height),
+				.map((node) => ({ node, area: areaOf(node) }))
+				.filter(
+					({ node, area: { width, height } }) =>
+						width && height && (!isField(node) || isSecret(node, passwords)),
+				)
+				.map(({ node, area }) => ({ ...area, id: idOf(node) })),
 		);
 	if (request.kind === "look")
 		return {
@@ -338,18 +397,28 @@ function readForAsk(
 		// A shape inside an icon says less than the icon.
 		return found?.closest("svg") ?? found;
 	}
-	const inViewport = ({ left, top, right, bottom }: DOMRect) =>
-		right > left &&
-		bottom > top &&
-		right > 0 &&
-		bottom > 0 &&
-		left < innerWidth &&
-		top < innerHeight;
 
+	/** Its place among the elements of its name there, or 0 if it is alone. */
+	function placeOf(element: Element, places: Map<Element, number>) {
+		const known = places.get(element);
+		if (known !== undefined) return known;
+		const alike = new Map<string, Element[]>();
+		for (const node of element.parentElement?.children ?? []) {
+			const { localName } = node;
+			const others = alike.get(localName);
+			if (others) others.push(node);
+			else alike.set(localName, [node]);
+		}
+		for (const nodes of alike.values())
+			for (const [index, node] of nodes.entries())
+				places.set(node, nodes.length > 1 ? index + 1 : 0);
+		return places.get(element) ?? 0;
+	}
 	/** `known` holds what earlier calls found, while the page stays the same. */
 	function selectorOf(
 		element: Element,
 		known = new Map<Element, string>(),
+		places = new Map<Element, number>(),
 	): string {
 		const before = known.get(element);
 		if (before !== undefined) return before;
@@ -360,19 +429,14 @@ function readForAsk(
 		const unique = id && scope.querySelectorAll(id).length === 1;
 		const { localName, parentElement } = element;
 		if (!unique) {
-			const alike = Array.from(parentElement?.children ?? []).filter(
-				(other) => other.localName === localName,
-			);
-			own =
-				alike.length > 1
-					? `${CSS.escape(localName)}:nth-of-type(${alike.indexOf(element) + 1})`
-					: CSS.escape(localName);
+			const place = placeOf(element, places);
+			own = `${CSS.escape(localName)}${place ? `:nth-of-type(${place})` : ""}`;
 		}
 		const selector =
 			!unique && parentElement
-				? `${selectorOf(parentElement, known)} > ${own}`
+				? `${selectorOf(parentElement, known, places)} > ${own}`
 				: root instanceof ShadowRoot
-					? `${selectorOf(root.host, known)} >>> ${own}`
+					? `${selectorOf(root.host, known, places)} >>> ${own}`
 					: own;
 		known.set(element, selector);
 		return selector;
@@ -381,6 +445,7 @@ function readForAsk(
 		node: Element,
 		text: string,
 		selectors?: Map<Element, string>,
+		places?: Map<Element, number>,
 	) {
 		const secret = isField(node) && isSecret(node, passwords);
 		const label = plain(
@@ -411,7 +476,7 @@ function readForAsk(
 		const { width, height } = areaOf(node);
 		return {
 			name: label ? `${kind} “${label}”` : kind,
-			selector: selectorOf(node, selectors).slice(0, 1000),
+			selector: selectorOf(node, selectors, places).slice(0, 1000),
 			details: [
 				`HTML tag: ${node.localName}${role ? `, role ${role}` : ""}`,
 				...(node instanceof HTMLAnchorElement && node.href
@@ -428,24 +493,35 @@ function readForAsk(
 		};
 	}
 
-	/** Which element shows where in the visible page. */
-	function rowsNow(roots: Array<Document | ShadowRoot>) {
+	/**
+	 * Which element shows where in the visible page. Asking the browser takes
+	 * long where thousands of elements lie in layers of their own. Such a page is
+	 * asked about as many places as there is time for, and `pace` keeps how many,
+	 * so that the same page gives the same answer again.
+	 */
+	function rowsNow(visible: Element[], pace: { places: number }) {
+		const MOST_ASKING_MS = 1_000;
 		// Between the edges of elements, one and the same element shows.
-		const edges: Array<{ rect: DOMRect; step: number }> = [
+		const edges: Array<{ rect: DOMRect; step: number; node?: Element }> = [
 			{ rect: new DOMRect(0, 0, innerWidth, innerHeight), step: 32 },
 		];
-		for (const root of roots)
-			for (const node of root.querySelectorAll("*")) {
-				if ((node.closest("svg") ?? node) !== node) continue;
-				const rects = Array.from(node.getClientRects()).filter(inViewport);
-				if (!rects.length) continue;
-				const { borderRadius, clipPath, transform } = getComputedStyle(node);
-				const { b, c } = new DOMMatrix(transform === "none" ? "" : transform);
-				// Round and turned elements do not fill their area.
-				const shaped = borderRadius !== "0px" || clipPath !== "none" || b || c;
-				for (const rect of rects)
-					edges.push({ rect, step: shaped ? 8 : Infinity });
-			}
+		for (const node of visible) {
+			if ((node.closest("svg") ?? node) !== node) continue;
+			const rects = Array.from(node.getClientRects()).filter(inViewport);
+			if (!rects.length) continue;
+			const { borderRadius, clipPath, transform, visibility, pointerEvents } =
+				getComputedStyle(node);
+			const { b, c } = new DOMMatrix(transform === "none" ? "" : transform);
+			// Round and turned elements do not fill their area.
+			const shaped = borderRadius !== "0px" || clipPath !== "none" || b || c;
+			const clickable = visibility === "visible" && pointerEvents !== "none";
+			for (const rect of rects)
+				edges.push({
+					rect,
+					step: shaped ? 8 : Infinity,
+					node: clickable ? node : undefined,
+				});
+		}
 		const linesOf = (from: number, to: number, step: number, end: number) => {
 			const lines = [from, to];
 			for (let at = from + step; at < to; at += step) lines.push(at);
@@ -458,27 +534,86 @@ function readForAsk(
 				linesOf(rect.top, rect.bottom, step, innerHeight),
 			),
 		);
-		const rows: AskRecord["rows"] = [];
-		const shown = new Set<Element>();
-		for (const [index, to] of ys.entries()) {
-			if (!index) continue;
-			const top = ys[index - 1]!;
+		type Place = {
+			x: number;
+			y: number;
+			to: number;
+			size: number;
+			/** The areas it is in, and the last element that has one of them. */
+			within: string;
+			last: Element | undefined;
+			node?: Element | null;
+		};
+		const lines = ys.slice(1).map((to, index) => {
+			const top = ys[index]!;
+			const y = (top + to) / 2;
+			const across = Array.from(edges.entries()).filter(
+				([, { rect }]) => rect.top < to && rect.bottom > top,
+			);
 			const xs = sorted(
-				edges.flatMap(({ rect, step }) =>
-					rect.top < to && rect.bottom > top
-						? linesOf(rect.left, rect.right, step, innerWidth)
-						: [],
+				across.flatMap(([, { rect, step }]) =>
+					linesOf(rect.left, rect.right, step, innerWidth),
 				),
 			);
+			const places = xs.slice(1).map((to_, index): Place => {
+				const left = xs[index]!;
+				const x = (left + to_) / 2;
+				const holding = across.filter(
+					([, { rect }]) =>
+						rect.left < x && rect.right > x && rect.top < y && rect.bottom > y,
+				);
+				return {
+					x,
+					y,
+					to: to_,
+					size: (to_ - left) * (to - top),
+					within: holding.map(([edge]) => edge).join(),
+					last: holding.flatMap(([, { node }]) => node ?? []).at(-1),
+				};
+			});
+			return { to, places };
+		});
+		// Places in the same areas nearly always show the same element, so one of
+		// each comes first, and large places before small ones.
+		const all = lines
+			.flatMap(({ places }) => places)
+			.sort((one, other) => other.size - one.size);
+		const firsts = new Map<string, Place>();
+		for (const place of all)
+			if (!firsts.has(place.within)) firsts.set(place.within, place);
+		const asked = new Map<string, Place[]>();
+		const end = performance.now() + MOST_ASKING_MS;
+		let count = 0;
+		for (const place of new Set([...firsts.values(), ...all])) {
+			if (pace.places === Infinity && performance.now() > end)
+				pace.places = count;
+			if (count >= pace.places) break;
+			count++;
+			place.node = elementUnder(place.x, place.y);
+			const alike = asked.get(place.within);
+			if (alike) alike.push(place);
+			else asked.set(place.within, [place]);
+		}
+		/** What the nearest place in the same areas shows, for one not asked. */
+		function likely({ x, y, within, last }: Place) {
+			const far = (place: Place) => Math.hypot(place.x - x, place.y - y);
+			const alike = asked.get(within);
+			return alike
+				? alike.reduce((one, other) => (far(other) < far(one) ? other : one))
+						.node
+				: last;
+		}
+		const rows: AskRecord["rows"] = [];
+		const shown = new Set<Element>();
+		for (const { to, places } of lines) {
 			const cells: AskRecord["rows"][number]["cells"] = [];
-			for (const [index, to_] of xs.entries()) {
-				if (!index) continue;
-				const node = elementUnder((xs[index - 1]! + to_) / 2, (top + to) / 2);
+			for (const place of places) {
+				const node = place.node === undefined ? likely(place) : place.node;
 				if (node) shown.add(node);
 				const id = node ? idOf(node) : 0;
 				const previous = cells.at(-1);
-				if (previous?.[1] === id) previous[0] = to_;
-				else cells.push([to_, id]);
+				if (previous?.[1] === id) previous[0] = place.to;
+				else cells.push([place.to, id]);
 			}
 			const previous = rows.at(-1);
 			if (JSON.stringify(previous?.cells) === JSON.stringify(cells))
@@ -488,26 +623,48 @@ function readForAsk(
 		return { rows, shown };
 	}
 	/** Everything a click in a picture of the page could ask for. */
-	function recordNow(roots: Array<Document | ShadowRoot>): AskRecord {
-		const { rows, shown } = rowsNow(roots);
-		const spans = new Map<Element, [number, number]>();
-		const all = readAll(document.documentElement, undefined, spans);
-		const selectors = new Map<Element, string>();
-		const texts = new Map<string, number>();
-		const elements: AskRecord["elements"] = {};
+	function recordNow(
+		roots: Array<Document | ShadowRoot>,
+		visible: Element[],
+		pace: { places: number },
+	): AskRecord {
+		const { rows, shown } = rowsNow(visible, pace);
+		const leading = new Set<Node>();
+		const parentOf = (node: Element) => {
+			const above = node.parentNode;
+			return above instanceof ShadowRoot ? above.host : above;
+		};
 		// What an element is in joins the set, and so gets its turn.
 		for (const node of shown) {
-			const above = node.parentNode;
-			const parent = above instanceof ShadowRoot ? above.host : above;
+			const parent = parentOf(node);
 			if (parent instanceof Element) shown.add(parent);
-			const { text, cut } = tidy(all.slice(...(spans.get(node) ?? [0, 0])));
+			// The text goes by where an element shows: in a slot, if it has one.
+			let next: Element | null = node;
+			while (next && !leading.has(next)) {
+				leading.add(next);
+				const above: Node | null = next.assignedSlot ?? parentOf(next);
+				next = above instanceof Element ? above : null;
+			}
+		}
+		const spans: NonNullable<Parameters<typeof readAll>[2]> = new Map(
+			Array.from(shown, (node) => [node, null]),
+		);
+		const all = readAll(document.documentElement, undefined, spans, leading);
+		const selectors = new Map<Element, string>();
+		const places = new Map<Element, number>();
+		const texts = new Map<string, number>();
+		const elements: AskRecord["elements"] = {};
+		for (const node of shown) {
+			const parent = parentOf(node);
+			const [from, to, more] = spans.get(node) ?? [0, 0, false];
+			const { text, cut } = tidy(all.slice(from, to));
 			if (!texts.has(text)) texts.set(text, texts.size);
 			elements[idOf(node)] = {
 				parent: parent instanceof Element ? idOf(parent) : 0,
 				area: areaOf(node),
-				...describe(node, text, selectors),
+				...describe(node, text, selectors, places),
 				text: texts.get(text)!,
-				cut,
+				cut: cut || more,
 			};
 		}
 		return {
@@ -528,37 +685,36 @@ function readForAsk(
 		const MOST_MS = 400;
 		const MOST_RECORDED = 2_000_000;
 		const records = new Set<string>();
+		const pace = { places: Infinity };
 		let recorded = 0;
 		let spent = 0;
 		let changed = true;
 		let looks = "";
 		/** What can change without a change to the page's elements. */
-		const looksNow = (roots: Array<Document | ShadowRoot>) =>
+		const looksNow = (visible: Element[]) =>
 			JSON.stringify([
 				innerWidth,
 				innerHeight,
-				roots.flatMap((root) =>
-					Array.from(root.querySelectorAll("*"), (node) => {
-						const rect = node.getBoundingClientRect();
-						if (!inViewport(rect)) return 0;
-						const style = getComputedStyle(node);
-						return [
-							rect,
-							style.zIndex,
-							style.position,
-							style.visibility,
-							style.pointerEvents,
-							style.opacity,
-							style.clipPath,
-							style.color,
-							style.backgroundColor,
-						];
-					}),
-				),
+				visible.map((node) => {
+					const style = getComputedStyle(node);
+					return [
+						idOf(node),
+						node.getBoundingClientRect(),
+						style.zIndex,
+						style.position,
+						style.visibility,
+						style.pointerEvents,
+						style.opacity,
+						style.clipPath,
+						style.color,
+						style.backgroundColor,
+					];
+				}),
 			]);
 		function look() {
 			const start = performance.now();
-			const roots = allRoots();
+			const visible: Element[] = [];
+			const roots = allRoots(visible);
 			for (const root of roots)
 				observer.observe(root, {
 					subtree: true,
@@ -566,9 +722,9 @@ function readForAsk(
 					attributes: true,
 					characterData: true,
 				});
-			const now = looksNow(roots);
+			const now = looksNow(visible);
 			if (changed || now !== looks) {
-				const record = JSON.stringify(recordNow(roots));
+				const record = JSON.stringify(recordNow(roots, visible, pace));
 				if (!records.has(record)) recorded += record.length;
 				records.add(record);
 			}
@@ -651,48 +807,84 @@ async function ask<T>(send: PageSend, request: AskRequest): Promise<T> {
 	return result.value;
 }
 
-type DebuggerNode = {
-	nodeName: string;
-	backendNodeId: number;
-	shadowRootType?: string;
-	children?: DebuggerNode[];
-	shadowRoots?: DebuggerNode[];
-};
-/** Fields in closed shadow roots, which a script world cannot see. */
+const FIELD_TAGS =
+	"input textarea select iframe frame object embed fencedframe".split(" ");
+/** Runs in the page: where those of `nodes` are that a closed root holds. */
+function areasInClosedRoots(...nodes: Node[]) {
+	return nodes.flatMap((node) => {
+		// Embedded pages are covered whole, so what is in them is passed over.
+		if (!(node instanceof Element) || node.ownerDocument !== document)
+			return [];
+		let root = node.getRootNode();
+		while (root instanceof ShadowRoot && root.mode !== "closed")
+			root = root.host.getRootNode();
+		if (!(root instanceof ShadowRoot)) return [];
+		const { x, y, width, height } = node.getBoundingClientRect();
+		return [{ x, y, width, height }];
+	});
+}
+/**
+ * Fields in closed shadow roots, which a script world cannot see. The debugger
+ * looks for them itself: a large page's whole tree takes too long to send.
+ */
 export async function closedFields(send: PageSend): Promise<AskArea[]> {
-	const { root } = (await send("DOM.getDocument", {
-		depth: -1,
-		pierce: true,
-	})) as { root: DebuggerNode };
-	const found: AskArea[] = [];
-	const queue = [{ node: root, closed: false }];
-	for (const { node, closed } of queue) {
-		if (
-			closed &&
-			/^(INPUT|TEXTAREA|SELECT|IFRAME|FRAME|OBJECT|EMBED)$/.test(node.nodeName)
-		) {
-			const { object } = await send("DOM.resolveNode", {
-				backendNodeId: node.backendNodeId,
-			});
-			const { result } = await send("Runtime.callFunctionOn", {
-				objectId: object.objectId,
-				functionDeclaration:
-					"function () { const { x, y, width, height } = this.getBoundingClientRect(); return { x, y, width, height }; }",
-				returnByValue: true,
-			});
-			found.push(result.value);
+	for (let attempt = 1; ; attempt++) {
+		try {
+			const [, seen, ...searches] = await Promise.all([
+				// A search needs the document to have been asked for.
+				send("DOM.getDocument", { depth: 0 }),
+				ask<number>(send, { kind: "fields" }),
+				...FIELD_TAGS.map(
+					(tag): Promise<{ searchId: string; resultCount: number }> =>
+						send("DOM.performSearch", { query: `<${tag}>` }),
+				),
+			]);
+			const found = searches.reduce((sum, item) => sum + item.resultCount, 0);
+			// The page's own scripts could have found all of them.
+			if (found === seen) return [];
+			const contextId = await askWorld(send);
+			const results = await Promise.all(
+				searches
+					.filter(({ resultCount }) => resultCount)
+					.map(({ searchId, resultCount }) =>
+						send("DOM.getSearchResults", {
+							searchId,
+							fromIndex: 0,
+							toIndex: resultCount,
+						}),
+					),
+			);
+			let gone = 0;
+			const resolved = await Promise.all(
+				results
+					.flatMap(({ nodeIds }): number[] => nodeIds)
+					.map((nodeId) =>
+						send("DOM.resolveNode", {
+							nodeId,
+							executionContextId: contextId,
+						}).catch(() => void gone++),
+					),
+			);
+			// It left the page meanwhile, or is in no page at all.
+			if (gone && attempt < 3) continue;
+			const { result, exceptionDetails } = await send(
+				"Runtime.callFunctionOn",
+				{
+					executionContextId: contextId,
+					functionDeclaration: areasInClosedRoots.toString(),
+					arguments: resolved.flatMap((node) =>
+						node?.object.objectId ? [{ objectId: node.object.objectId }] : [],
+					),
+					returnByValue: true,
+				},
+			);
+			if (exceptionDetails) throw new Error("The page could not be read");
+			return result.value;
+		} catch (error) {
+			// Somebody else asked for the document, which ends a search.
+			if (attempt >= 3) throw error;
 		}
-		// Embedded pages are covered whole, so their documents are not followed.
-		for (const child of node.children ?? [])
-			queue.push({ node: child, closed });
-		for (const shadow of node.shadowRoots ?? [])
-			if (shadow.shadowRootType !== "user-agent")
-				queue.push({
-					node: shadow,
-					closed: closed || shadow.shadowRootType === "closed",
-				});
 	}
-	return found;
 }
 
 /** An address without what could sign somebody in, such as a reset link's key. */
