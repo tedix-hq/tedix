@@ -136,6 +136,45 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	stopRun(...args: unknown[]) {
 		return this.#call("stopRun", args);
 	}
+	editComment(...args: unknown[]) {
+		return this.#call("editComment", args);
+	}
+	deleteComment(...args: unknown[]) {
+		return this.#call("deleteComment", args);
+	}
+	relations(...args: unknown[]) {
+		return this.#call("relations", args);
+	}
+	addRelation(...args: unknown[]) {
+		return this.#call("addRelation", args);
+	}
+	removeRelation(...args: unknown[]) {
+		return this.#call("removeRelation", args);
+	}
+	setParent(...args: unknown[]) {
+		return this.#call("setParent", args);
+	}
+	snooze(...args: unknown[]) {
+		return this.#call("snooze", args);
+	}
+	updateProject(...args: unknown[]) {
+		return this.#call("updateProject", args);
+	}
+	archiveProject(...args: unknown[]) {
+		return this.#call("archiveProject", args);
+	}
+	restoreProject(...args: unknown[]) {
+		return this.#call("restoreProject", args);
+	}
+	pauseFactory(...args: unknown[]) {
+		return this.#call("pauseFactory", args);
+	}
+	resumeFactory(...args: unknown[]) {
+		return this.#call("resumeFactory", args);
+	}
+	runSkill(...args: unknown[]) {
+		return this.#call("runSkill", args);
+	}
 	runs(...args: unknown[]) {
 		return this.#call("runs", args);
 	}

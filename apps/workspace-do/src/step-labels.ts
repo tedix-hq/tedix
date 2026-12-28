@@ -299,6 +299,19 @@ export function stepLabel(
 			readRun: "Reading a coding run",
 			sendRunMessage: "Sending a follow-up to the run",
 			stopRun: "Stopping a coding run",
+			editComment: "Editing a comment",
+			deleteComment: "Deleting a comment",
+			relations: "Reading Work dependencies",
+			addRelation: "Adding a Work dependency",
+			removeRelation: "Removing a Work dependency",
+			setParent: "Changing a Work item's parent",
+			snooze: "Snoozing a Work item",
+			updateProject: "Updating a project",
+			archiveProject: "Archiving a project",
+			restoreProject: "Restoring a project",
+			pauseFactory: "Pausing a factory",
+			resumeFactory: "Resuming a factory",
+			runSkill: "Running a skill now",
 		},
 	};
 	const write =
@@ -335,6 +348,18 @@ export function stepLabel(
 				"comment",
 				"accept",
 				"respondInteraction",
+				"editComment",
+				"deleteComment",
+				"addRelation",
+				"removeRelation",
+				"setParent",
+				"snooze",
+				"updateProject",
+				"archiveProject",
+				"restoreProject",
+				"pauseFactory",
+				"resumeFactory",
+				"runSkill",
 			].includes(method)) ||
 		(binding === "person" && method === "savePriorities") ||
 		(binding === "machine" &&

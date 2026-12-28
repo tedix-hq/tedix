@@ -153,6 +153,9 @@ export interface WorkspaceDoHost {
 	): Promise<WorkspaceFileActionResult>;
 	publishAppDraft(input: WorkspacePublishAppDraft): Promise<CreatedApp>;
 	discardAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
+	workspaceWorkAction(
+		input: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkActionRequest,
+	): Promise<unknown>;
 	saveWorkspaceImage(input: WorkspaceSaveImage): Promise<WorkspaceSavedImage>;
 	generateWorkspaceImage(
 		input: WorkspaceGenerateImage,

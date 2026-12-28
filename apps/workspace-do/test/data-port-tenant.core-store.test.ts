@@ -352,4 +352,63 @@ describe("workspace agent data storage on Postgres", () => {
 			{ attempt_id: devin.attemptId, kind: "stop", body: "" },
 		]);
 	});
+
+	test("a shared workspace can only change Work and projects it links", async () => {
+		const { db, engine } = await corePostgres();
+		const userId = "shared-owner";
+		const linked = crypto.randomUUID();
+		const other = crypto.randomUUID();
+		await engine.query(
+			"INSERT INTO os_workspaces (id, organization_id, name, status, visibility, owner_user_id, created_by_kind, created_by_id) VALUES ($1, $2, 'Shared', 'active', 'organization', $3, 'user', $3)",
+			[workspaceId, organizationId, userId],
+		);
+		await engine.query(
+			`${withSignIn("'shared-owner-id'", "$2")}
+			INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind) VALUES ('shared-member', $1, 'shared-owner-id', 'owner@example.test', 'owner', 'active', 'human')`,
+			[organizationId, userId],
+		);
+		await engine.query(
+			"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id) VALUES ($1, $2, $3, $4, 'active', 'user', $5)",
+			[crypto.randomUUID(), organizationId, workspaceId, linked, userId],
+		);
+		const items = [linked, other].map((projectId) => ({
+			id: crypto.randomUUID(),
+			projectId,
+		}));
+		for (const item of items)
+			await engine.query(
+				"INSERT INTO work_items (id, org_id, title, disposition, accountable_owner_type, accountable_owner_id, admission_spec_revision, created_at, updated_at, project_id) VALUES ($1, $2, 'Item', 'proposed', 'user', $3, 'test', now()::text, now()::text, $4)",
+				[item.id, organizationId, userId, item.projectId],
+			);
+		const data = port({
+			core: db,
+			actingUserId: userId,
+			conversationId: "shared-chat",
+			agentTurnId: "shared-turn",
+		});
+		const [mine, theirs] = items.map((item) => item.id);
+		await data.checkWorkAction({
+			type: "item.snooze",
+			workItemId: mine!,
+			until: null,
+		});
+		// A chat comment names the same author as the screen, so it stays editable.
+		await data.commentOnWork({ workItemId: mine!, body: "From chat" });
+		const { rows } = await engine.query(
+			"SELECT author_id FROM work_item_comments",
+		);
+		expect(rows).toEqual([{ author_id: "shared-owner-id" }]);
+		// Both ends of a dependency must be in reach, not only the item itself.
+		await expect(
+			data.checkWorkAction({
+				type: "relation.add",
+				workItemId: mine!,
+				toWorkItemId: theirs!,
+				kind: "blocks",
+			}),
+		).rejects.toThrow(/reachable/);
+		await expect(
+			data.checkWorkAction({ type: "project.archive", projectId: other }),
+		).rejects.toThrow(/not linked/);
+	});
 });

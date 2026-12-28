@@ -129,8 +129,29 @@ interface Work {
     evidence: Array<{ id: string; attemptId: string | null; claimKey: string; kind: string; uri: string; label: string | null; disposition: string }>;
     moreEvidence: boolean;
     latestRun: { id: string; state: string; outcome: string | null; executor: string; session: string | null; expiresAt: string | null; hasLiveLease: boolean; report: string | null } | null;
-    comments: Array<{ author: string; createdAt: string; body: string }>; url: string;
+    comments: Array<{ id: string; author: string; createdAt: string; body: string }>; url: string;
   }>;
+  /** Change your sender's own comment (author "user:<their id>"); comment ids are in get(). Only when they ask. */
+  editComment(input: { workItemId: string; commentId: string; body: string }): Promise<{ commentId: string; edited: true }>;
+  deleteComment(input: { workItemId: string; commentId: string }): Promise<{ deleted: true }>;
+  /** Dependency edges touching an item. "blocks": fromWorkItemId blocks toWorkItemId. */
+  relations(workItemId: string): Promise<{ relations: Array<{ fromWorkItemId: string; toWorkItemId: string; relationType: "blocks" | "supersedes" | "duplicates" | "references" }>; truncated: boolean }>;
+  /** Changing dependencies or the parent needs the item's steward, or an organization owner or admin. */
+  addRelation(input: { workItemId: string; toWorkItemId: string; kind: "blocks" | "supersedes" | "duplicates" | "references" }): Promise<{ added: boolean }>;
+  removeRelation(input: { workItemId: string; relatedWorkItemId: string; kind: "blocks" | "supersedes" | "duplicates" | "references" }): Promise<{ removed: boolean }>;
+  setParent(input: { workItemId: string; parentWorkItemId: string | null }): Promise<{ parentWorkItemId: string | null }>;
+  /** Hide a proposed item from triage until a future time (ISO 8601 with offset). null ends the snooze. */
+  snooze(input: { workItemId: string; until: string | null }): Promise<{ snoozedUntil: string | null }>;
+  /** Rename or describe a project. Archiving is refused while Work, a factory or sessions still depend on it; the error lists them. */
+  updateProject(input: { projectId: string; name?: string; description?: string | null; targetDate?: string | null }): Promise<{ projectId: string; name: string; description: string | null; targetDate: string | null }>;
+  archiveProject(input: { projectId: string }): Promise<{ projectId: string; status: string }>;
+  /** Organization owners and admins only. */
+  restoreProject(input: { projectId: string }): Promise<{ projectId: string; status: string }>;
+  /** factory is the slug factoryHealth() lists. */
+  pauseFactory(input: { factory: string }): Promise<{ slug: string; scheduleEnabled: boolean; nextFireAt: string | null }>;
+  resumeFactory(input: { factory: string }): Promise<{ slug: string; scheduleEnabled: boolean; nextFireAt: string | null }>;
+  /** Start one of this workspace's linked skills now, as its schedule would. status "needs_access" means nothing ran. */
+  runSkill(input: { skillId: string }): Promise<unknown>;
   /** Comment on an item as the person who sent this message, when they ask. */
   comment(input: { workItemId: string; body: string }): Promise<{ id: string; workItemId: string }>;
   /** Accept a proposed item when the person asks: an organization owner or admin, or a project operator. */

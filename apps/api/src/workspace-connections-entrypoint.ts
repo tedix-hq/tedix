@@ -348,6 +348,17 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** A Work, project or schedule change as the person who sent the turn. */
+	async workspaceWorkAction(
+		input: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkActionRequest,
+	) {
+		return this.withStore(async () => {
+			const { workspaceWorkAction } =
+				await import("./services/workspace-work-action");
+			return workspaceWorkAction(this.env, input);
+		});
+	}
+
 	/** Usage > Limits, when the sender has billing access in the organization. */
 	async readUsageLimits(
 		input: import("@tedix/api-contract/schemas/billing-usage-limits").WorkspaceUsageLimitsInput,

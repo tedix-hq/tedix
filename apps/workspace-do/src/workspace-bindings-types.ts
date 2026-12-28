@@ -111,6 +111,9 @@ export interface WorkspaceBindingHost {
 	workspaceFileAction(
 		input: WorkspaceFileRequest,
 	): Promise<WorkspaceFileActionResult>;
+	workspaceWorkAction(
+		input: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkActionRequest,
+	): Promise<unknown>;
 	saveWorkspaceImage(input: WorkspaceSaveImage): Promise<WorkspaceSavedImage>;
 	generateWorkspaceImage(
 		input: WorkspaceGenerateImage,

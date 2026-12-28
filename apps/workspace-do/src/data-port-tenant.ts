@@ -21,6 +21,7 @@ import {
 	type RegisterAppScheduleInput,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { WorkspaceWorkAction } from "@tedix/api-contract/schemas/workspace-work-action";
 import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
 import {
 	type OsOutputContent,
@@ -93,6 +94,7 @@ import {
 	workInsights,
 	workForChat,
 	getWork,
+	checkWorkAction,
 	commentOnWork,
 	acceptWork,
 	createWork,
@@ -358,6 +360,10 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async getWork(workItemId: string): Promise<WorkItemDetail> {
 		return getWork(this.host, workItemId);
+	}
+
+	async checkWorkAction(action: WorkspaceWorkAction) {
+		return checkWorkAction(this.host, action);
 	}
 
 	async commentOnWork(input: { workItemId: string; body: string }) {

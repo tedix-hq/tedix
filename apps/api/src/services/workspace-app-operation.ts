@@ -1,12 +1,10 @@
 import { call } from "@orpc/server";
-import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import {
 	type AppOperations,
 	WorkspaceListAppOperationsSchema,
 	WorkspaceRunAppOperationSchema,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
-import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { createContext } from "../rpc/context";
+import { workspaceSenderContext } from "./workspace-sender-context";
 
 /**
  * The sender's own context for the app runtime procedures, which still derive
@@ -16,35 +14,11 @@ async function senderContext(
 	env: CloudflareEnv,
 	request: { organizationId: string; userId: string; turnId: string },
 ) {
-	const context = createContext(
-		new Request("https://api.internal/workspace-app-operation"),
+	const context = await workspaceSenderContext(
 		env,
+		request,
+		"workspace-app-operation",
 	);
-	const member = await getMemberByUserId(
-		context.db,
-		request.organizationId,
-		request.userId,
-	);
-	if (
-		member?.status !== "active" ||
-		member.kind === "external_agent" ||
-		member.kind === "browser_agent"
-	)
-		throw new Error("An active person must send the turn to use app steps");
-	context.organizationId = request.organizationId;
-	context.authType = "user";
-	context.user = {
-		sub: request.userId,
-		iss: "workspace-store",
-		aud: "api.internal",
-		iat: 0,
-		exp: 0,
-	};
-	context.userRole = member.role;
-	context.userPermissionOverrides = (member.customPermissions ?? []).filter(
-		isTenantGrantablePermission,
-	);
-	context.workspaceAgentTurnId = request.turnId;
 	const { createOsAppRuntimeRouter } =
 		await import("../rpc/routers/os-app-runtime");
 	return { context, router: createOsAppRuntimeRouter() };

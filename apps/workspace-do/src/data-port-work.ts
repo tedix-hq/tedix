@@ -26,6 +26,7 @@ import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects/crud";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -54,6 +55,8 @@ import type {
 } from "./data-port";
 import type { TenantDataPortDeps } from "./data-port-tenant";
 import { runActor } from "./data-port-actor";
+import { factoryHealth } from "./data-port-work-health";
+import type { WorkspaceWorkAction } from "@tedix/api-contract/schemas/workspace-work-action";
 import {
 	ledProjects,
 	operatesIn,
@@ -75,6 +78,7 @@ interface WorkHost {
 		| "excludedWorkProject"
 		| "organizationId"
 		| "personScope"
+		| "workspaceFiles"
 		| "workspaceId"
 	>;
 	scope: Pick<TenantDataPortDeps, "organizationId" | "workspaceId">;
@@ -416,12 +420,49 @@ export async function getWork(
 				}
 			: null,
 		comments: comments.map((comment) => ({
+			id: comment.id,
 			author: `${comment.authorType}:${comment.authorId}`,
 			createdAt: comment.createdAt,
 			body: wrapUntrustedInput(comment.body.slice(0, 2000), "work_comment"),
 		})),
 		url: "/work/items/" + item.id,
 	};
+}
+
+/**
+ * Refuses a change to Work, a project or a factory this chat cannot reach.
+ * The API still decides whether the sender may make it.
+ */
+export async function checkWorkAction(
+	host: WorkHost,
+	action: WorkspaceWorkAction,
+): Promise<void> {
+	await runActor(host);
+	const items = [
+		"workItemId" in action ? action.workItemId : null,
+		"toWorkItemId" in action ? action.toWorkItemId : null,
+		"relatedWorkItemId" in action ? action.relatedWorkItemId : null,
+		"parentWorkItemId" in action ? action.parentWorkItemId : null,
+	].filter((id): id is string => id !== null);
+	for (const id of items) await reachableWork(host, id);
+	if ("projectId" in action) {
+		const { projectIds, excludeProjectId } = await workReadScope(host);
+		if (
+			action.projectId === excludeProjectId ||
+			(projectIds && !projectIds.includes(action.projectId))
+		)
+			throw new CallNotApplied("That project is not linked to this workspace");
+	}
+	if (action.type === "factory.pause" || action.type === "factory.resume") {
+		const { factories } = await factoryHealth(host, {
+			factory: action.factory,
+			runs: 1,
+		});
+		if (!factories.some((entry) => entry.slug === action.factory))
+			throw new CallNotApplied(
+				"No factory with that slug is reachable from this chat. env.work.factoryHealth() lists them.",
+			);
+	}
 }
 
 export async function commentOnWork(
@@ -431,12 +472,19 @@ export async function commentOnWork(
 	const { actor } = await runActor(host);
 	const body = parseInput(z.string().trim().min(1).max(10_000), input.body);
 	const item = await reachableWork(host, input.workItemId);
+	// The screen records the person's Tedix user id, not their sign-in subject.
+	// Only a comment recorded that way can be edited or deleted by its author.
+	const member = await getMemberAccessByUserId(
+		host.deps.core,
+		item.orgId,
+		actor.id,
+	);
 	const comment = await addWorkItemComment(host.deps.core, {
 		id: crypto.randomUUID(),
 		workItemId: item.id,
 		orgId: item.orgId,
 		authorType: actor.type,
-		authorId: actor.id,
+		authorId: member?.userId ?? actor.id,
 		recordActivity: true,
 		body,
 		metadata: {

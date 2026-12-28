@@ -41,6 +41,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"listProjects",
 		"listGoals",
 		"readRun",
+		"relations",
 	],
 	web: ["fetch"],
 	machine: ["list", "read"],

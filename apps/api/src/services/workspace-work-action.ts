@@ -1,0 +1,179 @@
+import { call } from "@orpc/server";
+import {
+	type WorkspaceWorkActionRequest,
+	WorkspaceWorkActionRequestSchema,
+} from "@tedix/api-contract/schemas/workspace-work-action";
+import { workspaceSenderContext } from "./workspace-sender-context";
+
+/**
+ * Runs one Work, project or schedule change as the person who sent the turn.
+ * Every case calls the procedure the screen calls, so comment authorship,
+ * stewardship, owner and admin checks and approvals stay where they are.
+ */
+export async function workspaceWorkAction(
+	env: CloudflareEnv,
+	input: unknown,
+): Promise<unknown> {
+	const request = WorkspaceWorkActionRequestSchema.parse(input);
+	const context = await workspaceSenderContext(
+		env,
+		request,
+		"workspace-work-action",
+	);
+	return run(request, { context });
+}
+
+/** One key per turn and skill, so a replayed or repeated call returns the same run. */
+async function runKey(turnId: string, skillId: string) {
+	const digest = new Uint8Array(
+		await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(`${turnId}:${skillId}`),
+		),
+	).slice(0, 16);
+	digest[6] = (digest[6]! & 0x0f) | 0x40;
+	digest[8] = (digest[8]! & 0x3f) | 0x80;
+	const hex = Array.from(digest, (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function run(
+	{ action, workspaceId, turnId }: WorkspaceWorkActionRequest,
+	rpc: { context: Awaited<ReturnType<typeof workspaceSenderContext>> },
+) {
+	switch (action.type) {
+		case "comment.edit":
+		case "comment.delete":
+		case "relations.list":
+		case "relation.add":
+		case "relation.remove":
+		case "parent.set":
+		case "item.snooze": {
+			const { workItemsContractRouter: items } =
+				await import("../rpc/routers/work-items");
+			switch (action.type) {
+				case "comment.edit":
+					await call(
+						items.editComment,
+						{
+							id: action.workItemId,
+							commentId: action.commentId,
+							body: action.body,
+						},
+						rpc,
+					);
+					return { commentId: action.commentId, edited: true };
+				case "comment.delete":
+					return call(
+						items.deleteComment,
+						{ id: action.workItemId, commentId: action.commentId },
+						rpc,
+					);
+				case "relations.list":
+					return call(
+						items.listRelations,
+						{ workItemId: action.workItemId, limit: 200 },
+						rpc,
+					);
+				case "relation.add":
+					await call(
+						items.addRelation,
+						{
+							id: action.workItemId,
+							toWorkItemId: action.toWorkItemId,
+							relationType: action.kind,
+						},
+						rpc,
+					);
+					return { added: true };
+				case "relation.remove":
+					return call(
+						items.removeRelation,
+						{
+							workItemId: action.workItemId,
+							relatedWorkItemId: action.relatedWorkItemId,
+							kind: action.kind,
+						},
+						rpc,
+					);
+				case "parent.set":
+					await call(
+						items.setParent,
+						{
+							id: action.workItemId,
+							parentWorkItemId: action.parentWorkItemId,
+						},
+						rpc,
+					);
+					return { parentWorkItemId: action.parentWorkItemId };
+				case "item.snooze":
+					await call(
+						items.snooze,
+						{ id: action.workItemId, until: action.until },
+						rpc,
+					);
+					return { snoozedUntil: action.until };
+			}
+			break;
+		}
+		case "project.update":
+		case "project.archive":
+		case "project.restore":
+		case "factory.pause":
+		case "factory.resume": {
+			const { projectsContractRouter: projects } =
+				await import("../rpc/routers/projects");
+			switch (action.type) {
+				case "project.update": {
+					const { type: _type, projectId, ...changes } = action;
+					const project = await call(
+						projects.update,
+						{ id: projectId, ...changes },
+						rpc,
+					);
+					return {
+						projectId,
+						name: project.name,
+						description: project.description,
+						targetDate: project.targetDate,
+					};
+				}
+				case "project.archive": {
+					const project = await call(
+						projects.archive,
+						{ id: action.projectId },
+						rpc,
+					);
+					return { projectId: action.projectId, status: project.status };
+				}
+				case "project.restore": {
+					const project = await call(
+						projects.restore,
+						{ id: action.projectId },
+						rpc,
+					);
+					return { projectId: action.projectId, status: project.status };
+				}
+				case "factory.pause":
+					return call(projects.pauseFactory, { factory: action.factory }, rpc);
+				case "factory.resume":
+					return call(projects.resumeFactory, { factory: action.factory }, rpc);
+			}
+			break;
+		}
+		case "skill.run": {
+			const { runNow } = await import("../rpc/routers/schedule-actions");
+			return call(
+				runNow,
+				{
+					workspaceId,
+					skillId: action.skillId,
+					idempotencyKey: await runKey(turnId, action.skillId),
+				},
+				rpc,
+			);
+		}
+	}
+}

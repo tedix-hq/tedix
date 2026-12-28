@@ -12,6 +12,10 @@ import {
 import { MACHINE_RETRY_PRIVATE_WORKSPACE } from "@tedix/api-contract/schemas/workspace-machine";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
+	type WorkspaceWorkAction,
+	WorkspaceWorkActionSchema,
+} from "@tedix/api-contract/schemas/workspace-work-action";
+import {
 	WorkspaceWorkAnswerSchema,
 	WorkspaceWorkInboxPageSchema,
 } from "@tedix/api-contract/schemas/workspace-work-inbox";
@@ -55,6 +59,22 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			throw new CallNotApplied("Coding runs are available in workspace chat");
 		return deps.runs;
 	};
+	/** One reviewed change, checked against this chat's reach, then run by the API. */
+	const workAction = async (
+		type: WorkspaceWorkAction["type"],
+		input: unknown,
+	) => {
+		if (!deps.workAction)
+			throw new CallNotApplied(
+				"A person must ask for this change in workspace chat",
+			);
+		const action = parseInput(WorkspaceWorkActionSchema, {
+			...(input as object),
+			type,
+		});
+		await runPort().checkWorkAction(action);
+		return deps.workAction(action);
+	};
 	const work = {
 		listInteractions: async (page?: unknown) => {
 			if (!deps.workInbox || !deps.workInboxSender)
@@ -80,6 +100,20 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 				answer: WorkspaceWorkAnswerSchema.parse(answer),
 			});
 		},
+		editComment: (input: unknown) => workAction("comment.edit", input),
+		deleteComment: (input: unknown) => workAction("comment.delete", input),
+		relations: (workItemId: string) =>
+			workAction("relations.list", { workItemId }),
+		addRelation: (input: unknown) => workAction("relation.add", input),
+		removeRelation: (input: unknown) => workAction("relation.remove", input),
+		setParent: (input: unknown) => workAction("parent.set", input),
+		snooze: (input: unknown) => workAction("item.snooze", input),
+		updateProject: (input: unknown) => workAction("project.update", input),
+		archiveProject: (input: unknown) => workAction("project.archive", input),
+		restoreProject: (input: unknown) => workAction("project.restore", input),
+		pauseFactory: (input: unknown) => workAction("factory.pause", input),
+		resumeFactory: (input: unknown) => workAction("factory.resume", input),
+		runSkill: (input: unknown) => workAction("skill.run", input),
 		list: (options?: WorkListOptions) =>
 			data.listWork({
 				disposition: options?.disposition,
@@ -235,6 +269,49 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			factoryHealth: { riskTier: "read", blastRadius: "none" },
 			comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			accept: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			relations: { riskTier: "read", blastRadius: "none" },
+			editComment: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			deleteComment: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			addRelation: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			removeRelation: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			setParent: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			snooze: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			updateProject: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			archiveProject: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			restoreProject: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			pauseFactory: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			resumeFactory: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
+			runSkill: {
+				riskTier: "high_impact_write",
+				blastRadius: "single_resource",
+			},
 			listProjects: { riskTier: "read", blastRadius: "none" },
 			listGoals: { riskTier: "read", blastRadius: "none" },
 			startRun: { riskTier: "bounded_write", blastRadius: "single_resource" },

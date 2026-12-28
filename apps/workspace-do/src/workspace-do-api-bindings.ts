@@ -11,6 +11,7 @@ import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import type { WorkspaceWorkActionRequest } from "@tedix/api-contract/schemas/workspace-work-action";
 import type {
 	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
@@ -98,6 +99,15 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 			discardWorkspaceAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
 		};
 		await api.discardWorkspaceAppDraft(input);
+	}
+
+	protected workspaceWorkAction(
+		input: WorkspaceWorkActionRequest,
+	): Promise<unknown> {
+		const api = this.env.API_SERVICE as unknown as {
+			workspaceWorkAction(input: WorkspaceWorkActionRequest): Promise<unknown>;
+		};
+		return api.workspaceWorkAction(input);
 	}
 
 	protected saveWorkspaceImage(

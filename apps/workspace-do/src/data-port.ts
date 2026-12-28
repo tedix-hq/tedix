@@ -322,7 +322,12 @@ export interface WorkItemDetail extends WorkItemSummary {
 		hasLiveLease: boolean;
 		report: string | null;
 	} | null;
-	comments: Array<{ author: string; createdAt: string; body: string }>;
+	comments: Array<{
+		id: string;
+		author: string;
+		createdAt: string;
+		body: string;
+	}>;
 	url: string;
 }
 
@@ -348,6 +353,10 @@ export interface WorkspaceSnapshot {
 }
 
 export interface WorkspaceRunPort {
+	/** Refuses a change to Work, a project or a factory this chat cannot reach. */
+	checkWorkAction(
+		action: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkAction,
+	): Promise<void>;
 	/** The projects the person who sent the turn may start a run in. */
 	listRunProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
 	/** The goals of the active areas this turn's Work reaches. */

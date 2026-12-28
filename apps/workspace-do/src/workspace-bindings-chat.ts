@@ -62,6 +62,7 @@ export function workspaceChatBindingDeps(
 	| "tedi"
 	| "chat"
 	| "chatManagement"
+	| "workAction"
 	| "chatSchedules"
 	| "scheduleRegistered"
 > {
@@ -127,6 +128,16 @@ export function workspaceChatBindingDeps(
 					}
 				: undefined,
 		browserApprovalId: approvalRequestId,
+		workAction:
+			accountActor && policy.personSent
+				? (action) =>
+						host.workspaceWorkAction({
+							...scope,
+							userId: accountActor.id,
+							turnId: turn.turnId,
+							action,
+						})
+				: undefined,
 		...(accountActor && policy.personSent && !policy.shared
 			? {
 					workInboxSender: { ...scope, senderSubject: accountActor.id },

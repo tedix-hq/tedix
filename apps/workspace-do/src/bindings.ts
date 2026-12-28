@@ -164,6 +164,10 @@ export interface BindingDeps {
 	tedi?: ReturnType<typeof workspaceTedi>;
 	/** The exact browser call being replayed after its chat card was approved. */
 	browserApprovalId?: string;
+	/** Work, project and schedule changes as the person who sent the turn. */
+	workAction?: (
+		action: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkAction,
+	) => Promise<unknown>;
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
 	chat?: ReturnType<typeof workspaceChat>;
 	/** Direct messages in a workspace only the sender can open. */

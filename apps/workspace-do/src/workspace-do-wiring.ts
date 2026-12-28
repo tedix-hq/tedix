@@ -435,6 +435,7 @@ export function wireWorkspaceDo(
 			blockInvestigation: investigationOffers.blockInvestigation,
 			memory,
 			workspaceFileAction: (input) => host.workspaceFileAction(input),
+			workspaceWorkAction: (input) => host.workspaceWorkAction(input),
 			saveWorkspaceImage: (input) => host.saveWorkspaceImage(input),
 			generateWorkspaceImage: (input) => host.generateWorkspaceImage(input),
 			linkConversationWork: conversationWork.linkConversationWork,
