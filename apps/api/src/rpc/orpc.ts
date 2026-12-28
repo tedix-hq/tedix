@@ -265,10 +265,8 @@ export async function logProcedureCall(options: {
 				: "panel"
 			: undefined;
 	const start = Date.now();
-	const before = context.dbMetrics ? { ...context.dbMetrics } : undefined;
 	const correlation = requestCorrelation(context.headers);
 	const metrics = () => {
-		const current = context.dbMetrics;
 		return {
 			event: "tedix.api.procedure",
 			procedure: route,
@@ -276,21 +274,10 @@ export async function logProcedureCall(options: {
 			...correlation,
 			...(measuresSessionAuth && { serverTiming: context.serverTiming }),
 			...(attentionView && { attentionView }),
-			...(current && before
-				? {
-						d1Queries: current.queries - before.queries,
-						d1KnownRowsRead: current.rowsRead - before.rowsRead,
-						d1KnownRowsWritten: current.rowsWritten - before.rowsWritten,
-						d1QueriesWithoutMeta: current.withoutMeta - before.withoutMeta,
-					}
-				: {}),
 		};
 	};
 	const sampled =
-		!isDev &&
-		!attentionView &&
-		(measuresSessionAuth || Boolean(context.dbMetrics)) &&
-		Math.random() < 0.01;
+		!isDev && !attentionView && measuresSessionAuth && Math.random() < 0.01;
 	if (isDev) console.log(`[oRPC] ${route} - Started`);
 
 	try {
@@ -305,19 +292,13 @@ export async function logProcedureCall(options: {
 			console.log(`[oRPC] ${route} - Completed in ${Date.now() - start}ms`);
 		else {
 			const current = metrics();
-			// Heavy calls are always logged so D1 overload bursts can be traced to
-			// their callers; 1% sampling misses the few calls that cause them.
-			const heavy =
-				(current.d1Queries ?? 0) >= 25 ||
-				(current.d1KnownRowsRead ?? 0) >= 5_000 ||
-				current.durationMs >= 2_000;
-			if (attentionView || sampled || (heavy && context.dbMetrics))
+			if (attentionView || sampled)
 				console.log("[oRPC] procedure", {
 					...current,
 					status: "ok",
 					code: "OK",
 					sampleRate: sampled ? 0.01 : 1,
-					...(heavy ? { heavy: true } : {}),
+					...(current.durationMs >= 2_000 ? { heavy: true } : {}),
 				});
 		}
 		return result;

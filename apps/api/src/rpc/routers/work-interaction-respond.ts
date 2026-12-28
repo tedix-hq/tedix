@@ -71,7 +71,6 @@ export async function saveInteractionResponse(
 		startContext = {
 			env: context.env,
 			db: context.db,
-			dbBookmark: context.dbBookmark,
 			url: context.url,
 			headers: new Headers(),
 			rateLimiter: context.rateLimiter,

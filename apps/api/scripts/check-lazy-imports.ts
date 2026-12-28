@@ -54,7 +54,7 @@ try {
 	]) {
 		assert.ok(
 			!eagerModules(inputs, entry).has("../../packages/db/src/client.ts"),
-			`${entry} eagerly imports @tedix/db/client. Load the D1 client through @tedix/db/d1-client-factory.`,
+			`${entry} eagerly imports @tedix/db/client.`,
 		);
 	}
 	console.log("apps/api lazy import boundaries passed");

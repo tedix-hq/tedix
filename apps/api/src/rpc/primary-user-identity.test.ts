@@ -27,12 +27,10 @@ const input = {
 	},
 	reviewProjectId: "review-one",
 };
-/** A read-only production request that carries a caller bookmark. */
+/** A read-only production request. */
 async function resolveIdentity(env: CloudflareEnv) {
 	const context = createContext(
-		new Request("https://api.example.test/rpc/test", {
-			headers: { "x-d1-bookmark": "untrusted-bookmark" },
-		}),
+		new Request("https://api.example.test/rpc/test"),
 		env,
 	);
 	context.dbReadOnly = true;

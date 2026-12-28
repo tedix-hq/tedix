@@ -7,7 +7,6 @@ import {
 	getApiClient,
 	createLink,
 	createORPCClient,
-	D1BookmarkSession,
 	type RouterContractClient,
 } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
@@ -80,13 +79,9 @@ const osProductHeaders = withWebMcpInvocationHeader(
 	withBearerToken(() => ""),
 );
 
-// All timeout-specific clients participate in the same read-your-writes chain.
-const osBookmarkSession = new D1BookmarkSession();
-
 export const osApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
@@ -94,7 +89,6 @@ export const osApi: RouterContractClient<ApiContract> =
 /** Keep cancellation attached after the server sends the stream headers. */
 const osStreamApi = getApiClient<ApiContract>(OS_API_URL, {
 	credentials: "include",
-	bookmarkSession: osBookmarkSession,
 	getHeaders: osProductHeaders,
 });
 export const osSupervisorStream = osStreamApi.dispatcherHealth.watchSupervisor;
@@ -108,7 +102,6 @@ export const osAppRuntimeCall = createORPCClient<
 	createLink({
 		url: `${OS_API_URL}/rpc`,
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	}),
@@ -118,7 +111,6 @@ export const osAppRuntimeCall = createORPCClient<
 export const osDirectReadApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_DIRECT_READ_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
@@ -126,7 +118,6 @@ export const osDirectReadApi: RouterContractClient<ApiContract> =
 export const osSiteDeprovisionApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_SITE_DEPROVISION_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
@@ -134,7 +125,6 @@ export const osSiteDeprovisionApi: RouterContractClient<ApiContract> =
 export const osChatMutationApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_CHAT_MUTATION_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
@@ -142,7 +132,6 @@ export const osChatMutationApi: RouterContractClient<ApiContract> =
 export const osChatReadApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_CHAT_READ_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
@@ -150,7 +139,6 @@ export const osChatReadApi: RouterContractClient<ApiContract> =
 export const osWorkListReadApi: RouterContractClient<ApiContract> =
 	getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_WORK_LIST_READ_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
@@ -165,7 +153,6 @@ export function createOsInspectionApi(
 ): RouterContractClient<ApiContract> {
 	return getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: async () => ({
 			...(await osProductHeaders()),
@@ -196,7 +183,6 @@ export function getAuthenticatedOsApi(
 	// mutation gets the header, never the shared client or a Cloud request.
 	if (useLocalDemo && token === LOCAL_DEMO_TOKEN) {
 		return getApiClient<ApiContract>(OS_API_URL, {
-			bookmarkSession: osBookmarkSession,
 			timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 			getHeaders: async () => ({
 				...(await osProductHeaders()),
@@ -205,7 +191,6 @@ export function getAuthenticatedOsApi(
 		});
 	}
 	return getApiClient<ApiContract>(__API_URL__, {
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: withBearerToken(() => token),
 	});
@@ -219,7 +204,6 @@ export function prepareFirstOsOrganization(sessionJwt?: string) {
 	if (!sessionJwt) return osApi.organizations.getMyOrganization({});
 	const bootstrapApi = getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "include",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: withBearerToken(() => sessionJwt),
 	});
@@ -236,7 +220,6 @@ export function prepareFirstOsOrganization(sessionJwt?: string) {
 export function createInboundConsentApi(getSessionJwt: () => Promise<string>) {
 	const consentApi = getApiClient<ApiContract>(OS_API_URL, {
 		credentials: "omit",
-		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_API_REQUEST_TIMEOUT_MS,
 		getHeaders: async () => ({
 			Authorization: `Bearer ${await getSessionJwt()}`,

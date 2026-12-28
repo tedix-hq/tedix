@@ -41,9 +41,7 @@ it("uses the Postgres store for fleet access, model policy reads and logout inva
 	try {
 		await withCoreStore(env, async () => {
 			const context = createContext(
-				new Request("https://api.example.test/rpc/read", {
-					headers: { "x-d1-bookmark": "caller-bookmark" },
-				}),
+				new Request("https://api.example.test/rpc/read"),
 				env,
 			);
 			expect(await readAuthContextCacheVersion(context.db)).toBe("before");
@@ -111,8 +109,6 @@ it("uses the Postgres store for fleet access, model policy reads and logout inva
 			expect(response.status).toBe(204);
 			expect(await readAuthContextCacheVersion(context.db)).not.toBe("before");
 			expect(context.db).toBe(pg.db);
-			expect(context.dbBookmark?.()).toBeNull();
-			expect(context.dbMetrics).toBeUndefined();
 		});
 		expect(close).toHaveBeenCalledOnce();
 	} finally {

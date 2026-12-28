@@ -1,6 +1,6 @@
 const bindingKeys = new WeakMap<object, object>();
 
-/** Cache identity survives observation and per-request session wrappers. */
+/** Cache identity survives observation wrappers. */
 export function getD1BindingKey(client: object): object {
 	return bindingKeys.get(client) ?? client;
 }

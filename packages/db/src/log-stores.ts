@@ -11,8 +11,6 @@
  * schema that `client.ts` loads.
  */
 import type { DbClient } from "./client";
-import { coreStore } from "./core-store/client-kind";
-import { d1ClientFactory } from "./d1-client-factory";
 import { createDbQueryClient, type DbQueryClient } from "./query-client";
 import type { LogArchiveSource } from "./utils/log-archive";
 
@@ -41,17 +39,11 @@ export function isLogPartition(db: object): boolean {
 	return logPartitions.has(db);
 }
 
-/**
- * The plain main store for `db`. A registered client keeps its main: on the
- * Postgres core store that is a view of the scope client, while `db.$client`
- * is the pg pool, which a D1 client cannot query.
- */
+/** The plain main store a registered client keeps. */
 function mainStore(db: DbClient): DbClient {
 	const registered = logStores.get(db)?.main;
-	if (registered) return registered;
-	if (coreStore(db) === "postgres")
-		throw new Error("A Postgres client needs an explicit main log store");
-	return d1ClientFactory().createDbClient(db.$client);
+	if (!registered) throw new Error("A client needs an explicit main log store");
+	return registered;
 }
 
 /**

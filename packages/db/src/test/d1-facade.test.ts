@@ -68,7 +68,7 @@ describe("D1 facade: LIKE/GLOB pattern cap", () => {
 			});
 			const query = "select id from t where title LIKE ?";
 			const first = facade.prepare(query).bind("first");
-			const second = facade.withSession().prepare(query).bind("second");
+			const second = facade.prepare(query).bind("second");
 			expect((await first.all()).results).toEqual([{ id: 1 }]);
 			expect((await second.all()).results).toEqual([{ id: 2 }]);
 			expect(() => facade.prepare(query).bind("x".repeat(51))).toThrow(

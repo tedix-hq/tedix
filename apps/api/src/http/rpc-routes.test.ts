@@ -14,8 +14,6 @@ vi.mock("../rpc/orpc", () => ({
 	createContext: (_request: Request, env: CloudflareEnv) => ({
 		env,
 		serverTiming: ["auth-jwt;dur=1.0", "auth-identity;dur=20.0"],
-		dbMetrics: { queries: 2, rowsRead: 3 },
-		dbBookmark: () => "request-bookmark",
 	}),
 	logProcedureCall: ({ next }: { next: () => Promise<unknown> }) => next(),
 }));

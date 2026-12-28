@@ -34,8 +34,8 @@ const logger = createLogger<{
 
 /**
  * `raw()` results carry no meta, and Drizzle selects use `raw()`. One call in
- * this many runs a trivial `SELECT 1` beside it on the same database or session
- * to learn which instance that session reaches.
+ * this many runs a trivial `SELECT 1` beside it on the same database to learn
+ * which instance serves it.
  */
 const RAW_INSTANCE_SAMPLE = 50;
 const observed = new WeakMap<object, object>();
@@ -185,16 +185,6 @@ export function observeD1<T extends Pick<D1Database, "prepare" | "batch">>(
 		get(target, key) {
 			if (key === "prepare")
 				return (sql: string) => wrap(target.prepare(sql), sql);
-			if (key === "withSession")
-				return (...args: unknown[]) =>
-					observeD1(
-						Reflect.apply(
-							Reflect.get(target, key) as D1Database["withSession"],
-							target,
-							args,
-						),
-						database,
-					);
 			if (key === "batch")
 				return async (batch: D1PreparedStatement[]) => {
 					const origin = caller();

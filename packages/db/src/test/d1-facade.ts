@@ -201,24 +201,5 @@ export function createD1Facade(
 			return { count: 0, duration: 0 };
 		},
 		dump: async () => new ArrayBuffer(0),
-		// A single SQLite instance exercises session bookmarks without simulating replica lag.
-		withSession: (constraintOrBookmark?: string) => {
-			let queries = 0;
-			const session = {
-				prepare: (query: string) => {
-					queries += 1;
-					return wrap(query);
-				},
-				batch: async (statements: Array<{ all: () => Promise<unknown> }>) => {
-					queries += 1;
-					return facadeBatch(statements);
-				},
-				getBookmark: () =>
-					queries === 0
-						? null
-						: `${constraintOrBookmark ?? "first-unconstrained"}-${queries}`,
-			};
-			return session;
-		},
 	} as unknown as D1Database;
 }

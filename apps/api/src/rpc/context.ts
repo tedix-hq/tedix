@@ -40,7 +40,7 @@ import { getServiceBindingPrincipal } from "../service-principal";
 // Type-only: erased at compile time, so it costs the eager graph nothing.
 import type { ApiKeyPurpose } from "@tedix/api-contract/schemas/organization-api-keys";
 import type { JWTPayload } from "@tedix/auth/types";
-import type { createDbClient, DbSession } from "@tedix/db/client";
+import type { createDbClient } from "@tedix/db/client";
 
 /** Canonical request-auth discriminator after edge authentication succeeds. */
 export type ApiAuthType =
@@ -69,9 +69,6 @@ export interface BaseContext {
 		actor: import("@tedix/api-contract/schemas/workspace-connection-read").WorkspaceConnectionActor;
 		toolRowId: string;
 	};
-	/** Postgres requests return null and never echo a legacy bookmark. */
-	dbBookmark?: () => string | null;
-	dbMetrics?: DbSession["metrics"];
 	/** `Server-Timing` entries a procedure adds, e.g. `app-runtime;dur=812`. */
 	serverTiming?: string[];
 	/**
@@ -262,7 +259,6 @@ export function createContext(
 			configureApiLogArchive(db, env);
 			return db;
 		},
-		dbBookmark: () => null,
 		serverTiming: [],
 		headers: request.headers,
 		serviceBindingPrincipal: getServiceBindingPrincipal(request),

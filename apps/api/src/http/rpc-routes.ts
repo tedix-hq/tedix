@@ -5,7 +5,6 @@ import {
 	RequestLimitHandlerPlugin,
 	RethrowHandlerPlugin,
 } from "@orpc/server/plugins";
-import { D1_BOOKMARK_HEADER } from "@tedix/db/d1-client-factory";
 import type { Hono } from "hono";
 import { enrichInputValidationError } from "../rpc/input-validation-error";
 import { withD1ReadRouting } from "../rpc/d1-read-routing";
@@ -42,19 +41,8 @@ export function withResponseMetadata(
 	response: Response,
 	context: BaseContext,
 ): Response {
-	const bookmark = context.dbBookmark?.();
-	const metrics = context.dbMetrics;
-	const timing = [
-		...(context.serverTiming ?? []),
-		...(metrics
-			? [`db;desc="queries=${metrics.queries} rows=${metrics.rowsRead}"`]
-			: []),
-	];
+	const timing = context.serverTiming ?? [];
 	const headers = new Headers(response.headers);
-	headers.set(
-		D1_BOOKMARK_HEADER,
-		bookmark ?? context.headers?.get(D1_BOOKMARK_HEADER) ?? "",
-	);
 	if (timing.length) headers.append("Server-Timing", timing.join(", "));
 	return new Response(response.body, {
 		status: response.status,

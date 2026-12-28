@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, createDbSession } from "../client";
-import { configureLogStore, getLogStores } from "../log-stores";
+import { createDbClient } from "../client";
+import * as logStores from "../log-stores";
 import { logPartition } from "../schema/logs-db";
 import { withD1Ledger } from "../d1-ledger";
 import { createD1Facade } from "../test/d1-facade";
@@ -30,6 +30,12 @@ function store(partition?: { from: string; to?: string }) {
 	const binding = createD1Facade(sqlite);
 	return { sqlite, binding, db: createDbClient(binding) };
 }
+
+const configureLogStore = (
+	db: ReturnType<typeof createDbClient>,
+	bindings: object,
+	archives: LogArchiveSource[] = [],
+) => logStores.configureLogStore(db, bindings, archives, db);
 
 afterEach(() => vi.useRealTimers());
 
@@ -60,7 +66,9 @@ describe("log partition directory", () => {
 			LOGS_DB: active.binding,
 			LOGS_DB_COPY: store().binding,
 		});
-		expect(getLogStores(main.db)?.logs?.$client).toBe(active.db.$client);
+		expect(logStores.getLogStores(main.db)?.logs?.$client).toBe(
+			active.db.$client,
+		);
 		const logs = [active.db.$client, old.db.$client, middle.db.$client];
 		expect(await readLogStores(main.db, async (db) => db.$client)).toEqual([
 			main.db.$client,
@@ -101,8 +109,7 @@ describe("log partition directory", () => {
 		vi.useFakeTimers();
 		const main = store();
 		const logs = store({ from: "2026-01-01" });
-		const directPrepare = vi.spyOn(logs.binding, "prepare");
-		// Both binding paths reach SQLite; exclude the observer's sampled SELECT 1.
+		// Exclude the observer's sampled SELECT 1.
 		const sqlitePrepare = vi.spyOn(logs.sqlite, "prepare");
 		const isDirectoryRead = ([sql]: readonly [string, ...unknown[]]) =>
 			sql.includes('from "log_partition"');
@@ -118,8 +125,8 @@ describe("log partition directory", () => {
 			vi.setSystemTime(Date.now() + 7_629);
 			await pending;
 		});
-		const session = createDbSession(logs.binding);
-		configureLogStore(otherRequest, { LOGS_DB_1: session.db.$client });
+		// An observed binding shares the reads of the binding it wraps.
+		configureLogStore(otherRequest, { LOGS_DB_1: logs.db.$client });
 		await vi.advanceTimersByTimeAsync(29_999);
 		await withD1Ledger("second", () => read(otherRequest));
 		expect(directoryReads()).toHaveLength(1);
@@ -128,8 +135,7 @@ describe("log partition directory", () => {
 			withD1Ledger("third", () => read(main.db)),
 			withD1Ledger("fourth", () => read(otherRequest)),
 		]);
-		// Pending reads belong to their own invocation: one per binding path.
-		expect(directPrepare.mock.calls.filter(isDirectoryRead)).toHaveLength(2);
+		// Pending reads belong to their own invocation.
 		expect(directoryReads()).toHaveLength(3);
 	});
 
@@ -143,7 +149,7 @@ describe("log partition directory", () => {
 			LOGS_DB: writer.binding,
 			LOGS_DB_1: sealed.binding,
 		});
-		const bindings = getLogStores(main.db)!.partitions;
+		const bindings = logStores.getLogStores(main.db)!.partitions;
 		const options = {
 			from: "2026-01-15",
 			to: "2026-01-20",
@@ -214,7 +220,7 @@ describe("log partition directory", () => {
 			LOGS_DB_4: logs.binding,
 			LOGS_DB_8: logs.binding,
 		});
-		expect(getLogStores(main.db)?.logs).toBeUndefined();
+		expect(logStores.getLogStores(main.db)?.logs).toBeUndefined();
 		expect(await readLogStores(main.db, async () => [])).toEqual([[], []]);
 	});
 

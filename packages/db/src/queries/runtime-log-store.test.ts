@@ -230,7 +230,7 @@ describe("merged runtime event reads", () => {
 		async (_kind, read) => {
 			const main = store();
 			const logs = store();
-			configureLogStore(main.db, { LOGS_DB_1: logs.binding });
+			configureLogStore(main.db, { LOGS_DB_1: logs.binding }, [], main.db);
 			const controller = new AbortController();
 			const timeout = new Error("Wake timed out");
 			const prepare = logs.binding.prepare.bind(logs.binding);
@@ -455,18 +455,23 @@ describe("merged runtime event reads", () => {
 	it("finds a tedi event past the first archive page only within its tenant and tedi scope", async () => {
 		const main = store();
 		const archived = { id: "old", tediId: TEDI };
-		configureLogStore(main.db, {}, [
-			archiveSource(async <T>({ ownerId, cursor }: LogArchiveReadRequest) => {
-				if (ownerId !== ORG) return { rows: [], hasMore: false };
-				return cursor === "older"
-					? { rows: [archived] as T[], hasMore: false }
-					: {
-							rows: [{ id: "new", tediId: TEDI }] as T[],
-							hasMore: true,
-							nextCursor: "older",
-						};
-			}),
-		]);
+		configureLogStore(
+			main.db,
+			{},
+			[
+				archiveSource(async <T>({ ownerId, cursor }: LogArchiveReadRequest) => {
+					if (ownerId !== ORG) return { rows: [], hasMore: false };
+					return cursor === "older"
+						? { rows: [archived] as T[], hasMore: false }
+						: {
+								rows: [{ id: "new", tediId: TEDI }] as T[],
+								hasMore: true,
+								nextCursor: "older",
+							};
+				}),
+			],
+			main.db,
+		);
 		const read = (eventScope: typeof scope) =>
 			getTediRuntimeEventById(main.db, eventScope, archived.id);
 		expect(await read(scope)).toEqual(archived);
