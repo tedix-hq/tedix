@@ -10,7 +10,12 @@ import {
 	BrowserChatSchema,
 	browserSocketName,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import { readBrowserChat, readBrowserDock } from "./browser-dock-document";
+import type { AskAnswer, AskFile } from "@tedix/api-contract/utils/browser-ask";
+import {
+	offerToChat,
+	readBrowserChat,
+	readBrowserDock,
+} from "./browser-dock-document";
 import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
@@ -62,6 +67,7 @@ export function startDesktopBrowser(
 				},
 				() => updateSelection(key),
 				readOpenChat,
+				addToChat,
 			);
 			personTabs.set(key, tab);
 			updateSelection(key);
@@ -111,6 +117,26 @@ export function startDesktopBrowser(
 			new Promise((resolve) => setTimeout(resolve, 2000, null)),
 		]).catch(() => null)) as string | null;
 		return parseChat(marker);
+	}
+	/** The person takes something from their tab into the message beside it. */
+	async function addToChat(files: AskFile[]): Promise<AskAnswer> {
+		const contents = state.os?.webContents;
+		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
+			return "none";
+		const answer: AskAnswer = await contents.executeJavaScriptInIsolatedWorld(
+			102,
+			[
+				{
+					code: `(${offerToChat.toString()})(${JSON.stringify(JSON.stringify(files))})`,
+				},
+			],
+		);
+		if (answer === "added") {
+			// The question comes next, so typing goes to the message.
+			state.mainWindow?.focus();
+			contents.focus();
+		}
+		return answer;
 	}
 	// Signing out or opening another organization leaves the chats behind.
 	let osOrigin: string | undefined;

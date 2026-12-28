@@ -94,6 +94,21 @@ export function readBrowserDock(
 }
 
 /**
+ * Hands files to the message the person is writing in the OS page. The page
+ * answers at once; one without an open message box, or an older one, does not.
+ */
+export function offerToChat(files: string) {
+	const root = document.documentElement;
+	root.removeAttribute("data-tedix-browser-ask");
+	document.dispatchEvent(
+		new CustomEvent("tedix-browser-ask", { detail: files }),
+	);
+	const answer = root.getAttribute("data-tedix-browser-ask");
+	root.removeAttribute("data-tedix-browser-ask");
+	return answer === "added" || answer === "full" ? answer : "none";
+}
+
+/**
  * The open chat a tab can be shared with, as the OS page names it. "none" is an
  * open chat without a tedi to share with; null names no chat.
  */

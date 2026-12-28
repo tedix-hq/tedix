@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { type BrowserWindow, dialog, Menu, shell } from "electron";
 import type { BrowserChat } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import type { AskAnswer, AskFile } from "@tedix/api-contract/utils/browser-ask";
+import { askFromPage } from "./browser-ask";
 import {
 	chromeStyles,
 	icons,
@@ -41,6 +43,7 @@ const toolbar = (privateTab: boolean) => `<!doctype html>
 ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <a class="action recording" id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
 <a class="icon wide docked-only" href="${controls}/float" aria-label="Float over chat" title="Float over chat">${icons.float}</a>
+<a class="icon" id="ask" href="${controls}/ask" aria-label="Ask in the chat" title="Ask in the chat about this page" hidden>${icons.ask}</a>
 <a class="icon" href="${controls}/menu" aria-label="Browser menu" title="Browser menu">${icons.more}</a>
 <a class="icon floating" href="${controls}/dock" aria-label="Dock in side panel" title="Dock in side panel">${icons.dock}</a>
 <a class="icon floating" href="${controls}/close" aria-label="Close browser" title="Close browser">${icons.close}</a>
@@ -52,6 +55,10 @@ ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <span class="banner-text" id="share-text" role="status" hidden></span>
 <a class="action" id="control" href="${controls}/control" hidden></a>
 <a class="action" id="stop" href="${controls}/stop" hidden>Stop</a>
+</div>
+<div class="row" id="pick" hidden>
+<span class="banner-text" role="status">Click what you want to ask about</span>
+<a class="action" href="${controls}/end-pick" title="Cancel (Esc)">Cancel</a>
 </div>
 <div class="row" id="device" hidden>
 <a class="pick" id="device-name" href="${controls}/device" title="Choose a device size"><span></span>${icons.chevron}</a>
@@ -112,6 +119,8 @@ export function openPersonBrowser(
 	onHandoff: () => void,
 	/** Asks the OS page which chat is open. */
 	readOpenChat: () => Promise<BrowserChat | null>,
+	/** Puts files into the message the person is writing beside this tab. */
+	addToChat: (files: AskFile[]) => Promise<AskAnswer>,
 ) {
 	const surface = createBrowserSurface(
 		parent,
@@ -166,6 +175,17 @@ export function openPersonBrowser(
 	// The person is asked once for each site and chat while the tab is open.
 	const approved = new Set<string>();
 	let shareRow = false;
+	const ask = askFromPage(page, {
+		pageBounds: surface.pageBounds,
+		addToChat,
+		showStatus,
+		onPicking(picking) {
+			if (win.isDestroyed()) return;
+			updateChrome(`document.querySelector("#pick").hidden = ${!picking};`);
+			layoutToolbar();
+		},
+	});
+	win.once("closed", ask.stop);
 	const emulation = emulatePage(page);
 	let device: Device | null = null;
 	/**
@@ -185,6 +205,7 @@ export function openPersonBrowser(
 				(shareRow ? ROW_HEIGHT : 0) +
 				(device ? ROW_HEIGHT : 0) +
 				(finding ? ROW_HEIGHT : 0) +
+				(ask.picking ? ROW_HEIGHT : 0) +
 				(status ? STATUS_HEIGHT : 0),
 		);
 	}
@@ -346,6 +367,7 @@ export function openPersonBrowser(
 			showStatus("The page moved to another site. Share it again.");
 			return;
 		}
+		ask.stop();
 		// This also stops DevTools that is still opening.
 		page.closeDevTools();
 		if (page.isDevToolsOpened()) {
@@ -434,6 +456,7 @@ export function openPersonBrowser(
 			document.querySelector("#forward").disabled = ${!history.canGoForward()};
 			document.querySelector("#reload").disabled = ${!url};
 			document.querySelector("#external").hidden = ${!url};
+			document.querySelector("#ask").hidden = ${!url || Boolean(failure)};
 		}`);
 		renderShare();
 		renderPage();
@@ -560,6 +583,32 @@ export function openPersonBrowser(
 		const url = personBrowserUrl(failure?.url ?? page.getURL());
 		if (url) void shell.openExternal(url.href).catch(() => {});
 	}
+	function askItems(selection: boolean): Electron.MenuItemConstructorOptions[] {
+		return [
+			{
+				label: "Ask about this page",
+				click: () => void ask.about("page"),
+			},
+			{
+				label: "Ask about selection",
+				visible: selection,
+				click: () => void ask.about("selection"),
+			},
+			{
+				label: "Click an element to ask about",
+				click: () => {
+					// A tedi's own steps must not move the page meanwhile.
+					if (takeControl()) void ask.pick();
+				},
+			},
+		];
+	}
+	page.on("context-menu", (_event, { selectionText }) => {
+		if (!ask.picking && personBrowserUrl(page.getURL()))
+			Menu.buildFromTemplate(askItems(Boolean(selectionText.trim()))).popup({
+				window: win,
+			});
+	});
 	function showMenu() {
 		const levels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 		const current = page.getZoomFactor();
@@ -724,6 +773,13 @@ export function openPersonBrowser(
 				break;
 			case "/end-device":
 				setDevice(null);
+				break;
+			case "/ask":
+				if (ask.picking) ask.stop();
+				else Menu.buildFromTemplate(askItems(true)).popup({ window: win });
+				break;
+			case "/end-pick":
+				ask.stop();
 				break;
 			case "/menu":
 				showMenu();

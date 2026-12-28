@@ -78,6 +78,7 @@
 		"./utils/office-docx-pptx": "./src/utils/office-docx-pptx.ts",
 		"./utils/workspace-file-text": "./src/utils/workspace-file-text.ts",
 		"./utils/image-renditions": "./src/utils/image-renditions.ts",
+		"./utils/browser-ask": "./src/utils/browser-ask.ts",
 		"./utils/os-screens-prompt": "./src/utils/os-screens-prompt.ts",
 		"./utils/cloud-push": "./src/utils/cloud-push.ts",
 		"./assets/slides-blueprint": "./src/blueprints/slides/blueprint.ts",

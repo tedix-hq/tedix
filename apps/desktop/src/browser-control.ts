@@ -1,6 +1,9 @@
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	closedFields,
+	isSecretField,
+} from "@tedix/api-contract/utils/browser-ask";
+import {
 	drag,
 	maskedPicture,
 	type MouseStep,
@@ -99,7 +102,7 @@ export function controlPage(
 		action: BrowserAction,
 		{ dropping = false, fields = false, gesture = false } = {},
 	) {
-		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${dropping},${fields})`;
+		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${isSecretField.toString()},${dropping},${fields})`;
 		return page.executeJavaScriptInIsolatedWorld(
 			101,
 			[{ code }],
@@ -166,7 +169,7 @@ export function controlPage(
 	const press = (action: Action<"press">, started: number) =>
 		native(async (access) => {
 			if (!(await painted())) return NOT_PAINTED;
-			const fields = (await closedFields(access)).length > 0;
+			const fields = (await closedFields(access.send)).length > 0;
 			const ready = await inPage(action, { fields });
 			if (typeof ready === "string") return ready;
 			const stop = interrupted(started);
@@ -218,7 +221,7 @@ export function controlPage(
 	async function lookWith(access: Pick<NativePage, "send">, tab: string) {
 		const look = await inPage({ action: "screenshot", tab });
 		if (typeof look === "string" || !("hidden" in look)) return String(look);
-		look.hidden.push(...(await closedFields(access)));
+		look.hidden.push(...(await closedFields(access.send)));
 		return look;
 	}
 

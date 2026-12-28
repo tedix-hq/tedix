@@ -24,6 +24,9 @@ export const icons = {
 	reload: svg('<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/>'),
 	stop: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
 	close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+	ask: svg(
+		'<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.8-3.2A7.5 7.5 0 1 1 20 11.5zM12.5 8.5v6M9.5 11.5h6"/>',
+	),
 	more: svg(
 		'<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
 	),

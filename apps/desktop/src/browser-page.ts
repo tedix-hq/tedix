@@ -1,4 +1,5 @@
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import type { isSecretField } from "@tedix/api-contract/utils/browser-ask";
 
 export type PagePoint = { x: number; y: number };
 export type PageArea = PagePoint & { width: number; height: number };
@@ -23,6 +24,7 @@ export function operatePage(
 	action: BrowserAction,
 	origin: string,
 	epoch: number,
+	isSecret: typeof isSecretField,
 	/** A drag asks for its start and, once it is under way, for its end. */
 	dropping = false,
 	/** The page keeps a field where only the debugger can see it. */
@@ -51,47 +53,9 @@ export function operatePage(
 	for (const root of roots())
 		for (const node of root.querySelectorAll("input[type=password]"))
 			passwords.add(node);
-	/** Whether a field takes a password, a one-time code or card details. */
-	function secret(
+	const secret = (
 		node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
-	) {
-		const text = node instanceof HTMLSelectElement ? null : node;
-		const words = [
-			node.name,
-			node.id,
-			text?.placeholder,
-			node.getAttribute("autocomplete"),
-			node.getAttribute("aria-label"),
-			...(node.getAttribute("aria-labelledby") ?? "")
-				.split(/\s+/)
-				.map((id) => id && document.getElementById(id)?.textContent),
-			...Array.from(node.labels ?? [], (label) => label.textContent),
-		]
-			.join(" ")
-			.replace(/([a-z])([A-Z])/g, "$1 $2")
-			.replace(/[\s_.:-]+/g, " ")
-			.toLowerCase();
-		const length = text?.maxLength ?? -1;
-		const short = length > 0 && length <= 10;
-		return (
-			passwords.has(node) ||
-			node.type === "password" ||
-			length === 1 ||
-			getComputedStyle(node).getPropertyValue("-webkit-text-security") !==
-				"none" ||
-			/passw|passphrase|passcode|\bpwd?\b|kennwort|one ?time|einmal|\bt?otp|\bpin\b|\btan\b|\b[2m]fa\b|two ?factor|\bcc (number|csc|exp|name|type|given|family|additional)|card ?number|kartennummer|\bcv[cv]|\bcsc\b/.test(
-				words,
-			) ||
-			/(verif\w*|security|auth\w*|confirm\w*|log ?in|sign ?in|sms|access|backup|recovery|digit|enter( the| your)?) ?code|(sicherheits|bestätigungs|verifizierungs|anmelde|zugangs)-?code/.test(
-				words,
-			) ||
-			(/code\b/.test(words) &&
-				(short || node.inputMode === "numeric") &&
-				!/zip|post|promo|coupon|discount|voucher|gift|country|area|dial/.test(
-					words,
-				))
-		);
-	}
+	) => isSecret(node, passwords);
 	const isField = (
 		node: Element | null | undefined,
 	): node is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>

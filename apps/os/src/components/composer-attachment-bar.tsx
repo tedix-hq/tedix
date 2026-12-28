@@ -62,7 +62,7 @@ export function ComposerAttachmentPicker({
 				setSelected((files) => {
 					if (files.some((item) => item.outputId === file.outputId))
 						return files;
-					if (files.length >= CHAT_FILE_LIMIT || uploads.full()) {
+					if (files.length >= CHAT_FILE_LIMIT || uploads.room() === 0) {
 						uploads.setNotice(`You can attach up to ${CHAT_FILE_LIMIT} files`);
 						return files;
 					}

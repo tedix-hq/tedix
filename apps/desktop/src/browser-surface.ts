@@ -182,6 +182,7 @@ export function createBrowserSurface(
 		page,
 		close,
 		place,
+		pageBounds: () => view.getBounds(),
 		/** Hides the page while the toolbar window draws something in its place. */
 		setPageShown(shown: boolean) {
 			if (!page.isDestroyed() && view.getVisible() !== shown)

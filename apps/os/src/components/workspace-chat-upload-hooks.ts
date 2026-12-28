@@ -7,6 +7,8 @@ export interface WorkspaceChatComposerFile extends WorkspaceChatAttachmentInput 
 	title: string;
 	localFile?: File;
 	mimeType?: string;
+	/** Still only on this device: it is uploaded when the message is sent. */
+	held?: true;
 }
 
 /** A message carries at most this many files. */
@@ -14,8 +16,10 @@ export const CHAT_FILE_LIMIT = 5;
 
 export type DropTarget = {
 	onFiles: (files: File[]) => void;
-	/** The message already has all the files it can carry. */
-	full: () => boolean;
+	/** Takes files that must stay on this device until the message is sent. */
+	onAsk: (files: File[]) => void;
+	/** How many more files the message can carry. */
+	room: () => number;
 };
 
 export const DropContext = createContext<
@@ -32,7 +36,8 @@ export function useWorkspaceChatFileDrop(target: DropTarget | null) {
 		if (!register || !accepting) return;
 		return register({
 			onFiles: (files) => latest.current?.onFiles(files),
-			full: () => latest.current?.full() ?? true,
+			onAsk: (files) => latest.current?.onAsk(files),
+			room: () => latest.current?.room() ?? 0,
 		});
 	}, [register, accepting]);
 }
@@ -66,14 +71,14 @@ export function useWorkspaceChatUploads({
 	const generation = useRef(0);
 	const inFlight = useRef(0);
 	const removed = useRef(new Set<number>());
-	const full = () =>
-		latest.current.attachedCount + inFlight.current >= CHAT_FILE_LIMIT;
-	const addFiles = (files: File[]) => {
-		if (files.length === 0) return;
-		const capacity = Math.max(
+	const room = () =>
+		Math.max(
 			0,
 			CHAT_FILE_LIMIT - latest.current.attachedCount - inFlight.current,
 		);
+	const addFiles = (files: File[]) => {
+		if (files.length === 0) return;
+		const capacity = room();
 		if (capacity === 0) {
 			setNotice("Messages are limited to 5 attachments.");
 			return;
@@ -127,7 +132,7 @@ export function useWorkspaceChatUploads({
 		setNotice,
 		/** A file is still on its way; sending now would leave it behind. */
 		busy: uploads.some((item) => item.error === null),
-		full,
+		room,
 		addFiles,
 		/** Takes a file off the message; one still uploading is not attached when it lands. */
 		remove: (id: number) => {

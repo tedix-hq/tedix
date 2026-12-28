@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { getChatDraftItem, setChatDraftItem } from "@/lib/chat-draft-storage";
+import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import {
 	CHAT_FILE_LIMIT,
@@ -15,14 +16,20 @@ const attachmentDrafts = new Map<string, WorkspaceChatComposerFile[]>();
 
 export function readDraftAttachments(key: string): WorkspaceChatComposerFile[] {
 	const cached = attachmentDrafts.get(key) ?? [];
+	// Only this page has them; storage never names them.
+	const held = cached.filter((file) => file.held);
 	try {
 		const stored = getChatDraftItem(key);
-		if (!stored) return [];
+		if (!stored) return held;
 		const files = JSON.parse(stored) as WorkspaceChatComposerFile[];
-		if (!Array.isArray(files)) return [];
-		return files.map(
-			(file) => cached.find((item) => item.outputId === file.outputId) ?? file,
-		);
+		if (!Array.isArray(files)) return held;
+		return [
+			...files.map(
+				(file) =>
+					cached.find((item) => item.outputId === file.outputId) ?? file,
+			),
+			...held,
+		];
 	} catch {
 		return cached;
 	}
@@ -34,12 +41,13 @@ export function writeDraftAttachments(
 ) {
 	if (files.length) attachmentDrafts.set(key, files);
 	else attachmentDrafts.delete(key);
+	const uploaded = files.filter((file) => !file.held);
 	try {
 		setChatDraftItem(
 			key,
-			files.length
+			uploaded.length
 				? JSON.stringify(
-						files.map(({ outputId, title, mimeType, chatOnly }) => ({
+						uploaded.map(({ outputId, title, mimeType, chatOnly }) => ({
 							outputId,
 							title,
 							mimeType,
@@ -130,10 +138,79 @@ export function useComposerAttachments(
 					: [...files, file],
 			),
 	});
+	/** Adds files that leave this device only when the message is sent. */
+	const hold = (files: File[]) => {
+		uploads.setNotice(null);
+		setSelected((current) =>
+			mergeComposerFiles([
+				...current,
+				...files.map((file) => ({
+					outputId: crypto.randomUUID(),
+					title: file.name,
+					chatOnly: true as const,
+					localFile: file,
+					mimeType: file.type,
+					held: true as const,
+				})),
+			]),
+		);
+	};
+	const latest = useRef({ attachmentKey, setSelected });
+	latest.current = { attachmentKey, setSelected };
+	const [uploadingHeld, setUploadingHeld] = useState(false);
+	/** Uploads the held files; false when the message cannot go out now. */
+	const uploadHeld = async () => {
+		const held = selected.filter((file) => file.held);
+		setUploadingHeld(true);
+		const ready = new Map<string, WorkspaceChatComposerFile>();
+		await Promise.allSettled(
+			held.map(async ({ held: _, ...file }) => {
+				const saved = await uploadWorkspaceChatFile(
+					workspaceId,
+					file.localFile!,
+				);
+				ready.set(file.outputId, {
+					...file,
+					outputId: saved.resourceId,
+					title: saved.filename,
+					mimeType: saved.mimeType,
+				});
+			}),
+		);
+		const settle = (files: WorkspaceChatComposerFile[]) =>
+			files.map((file) => ready.get(file.outputId) ?? file);
+		// The person can open another chat meanwhile; the draft stays in its own.
+		if (latest.current.attachmentKey !== attachmentKey)
+			writeDraftAttachments(
+				attachmentKey,
+				settle(readDraftAttachments(attachmentKey)),
+			);
+		latest.current.setSelected(settle);
+		setUploadingHeld(false);
+		if (ready.size < held.length)
+			uploads.setNotice(
+				"The files from the browser tab could not be uploaded, so your message was not sent. Send it again to retry.",
+			);
+		const now = readDraftAttachments(latest.current.attachmentKey);
+		return (
+			ready.size === held.length &&
+			[...ready.values()].every((file) =>
+				now.some((item) => item.outputId === file.outputId),
+			)
+		);
+	};
 	useWorkspaceChatFileDrop(
 		disabledReason === null
-			? { onFiles: uploads.addFiles, full: uploads.full }
+			? { onFiles: uploads.addFiles, onAsk: hold, room: uploads.room }
 			: null,
 	);
-	return { attachmentKey, selected, setSelected, setSelectedFiles, uploads };
+	return {
+		attachmentKey,
+		selected,
+		setSelected,
+		setSelectedFiles,
+		uploads,
+		uploadingHeld,
+		uploadHeld,
+	};
 }

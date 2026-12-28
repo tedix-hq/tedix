@@ -28,6 +28,11 @@ import type {
 	WorkspaceCloudBrowserAction,
 	WorkspaceCloudBrowserStatus,
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import {
+	CloudBrowserAskMenu,
+	CloudBrowserElementChoice,
+	useCloudBrowserAsk,
+} from "./cloud-browser-ask";
 import { CloudBrowserTouchBar } from "./cloud-browser-touch-bar";
 
 export const WORKSPACE_CLOUD_BROWSER_ENTRY =
@@ -228,6 +233,7 @@ export function WorkspaceCloudBrowserApp({
 		!pending && active?.state === "person" ? active.view?.url : undefined;
 	const usesTouch = touch && Boolean(controlledView);
 	const viewArea = useRef<HTMLDivElement>(null);
+	const ask = useCloudBrowserAsk(pageInput, controlledView, onClose);
 	useEffect(() => {
 		const area = viewArea.current;
 		if (!controlledView || !area) return;
@@ -342,6 +348,7 @@ export function WorkspaceCloudBrowserApp({
 									: "Take control"}
 							</Button>
 						)}
+						<CloudBrowserAskMenu ask={ask} />
 						<DropdownMenu>
 							<DropdownMenuTrigger
 								render={
@@ -391,6 +398,14 @@ export function WorkspaceCloudBrowserApp({
 						)
 					}
 				/>
+			) : null}
+			{ask.note ? (
+				<p
+					role="status"
+					className="type-tedix-caption shrink-0 border-kumo-line border-b px-3 py-1.5"
+				>
+					{ask.note}
+				</p>
 			) : null}
 			<div ref={viewArea} className="relative min-h-0 flex-1">
 				{active?.view && !pending ? (
@@ -461,8 +476,9 @@ export function WorkspaceCloudBrowserApp({
 						)}
 					</div>
 				)}
+				{ask.choosing ? <CloudBrowserElementChoice {...ask.choosing} /> : null}
 			</div>
-			{usesTouch ? (
+			{usesTouch && !ask.choosing ? (
 				<CloudBrowserTouchBar
 					input={pageInput}
 					note={touchNote}

@@ -3,6 +3,7 @@ import { formatPercentPoints } from "@/lib/format";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	type ComponentProps,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useRef,
@@ -11,6 +12,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { FileText, Paperclip, X } from "@phosphor-icons/react";
 import { officeFileFormat } from "@tedix/api-contract/utils/office-file-read";
+import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	ChatImageOpen,
 	ChatImagePreview,
@@ -30,6 +32,7 @@ import {
 	WorkspaceLocalFilePreview,
 } from "@/components/workspace-file-preview";
 import { osQuery } from "@/lib/os-query-options";
+import { registerAskBox } from "@/lib/browser-ask";
 import { cn } from "@/lib/utils";
 import {
 	DropContext,
@@ -54,9 +57,24 @@ export {
 export function WorkspaceChatDropZone({
 	children,
 	className,
+	ref,
 	...props
-}: ComponentProps<"div">) {
+}: Omit<ComponentProps<"div">, "ref"> & {
+	ref?: RefObject<HTMLDivElement | null>;
+}) {
 	const target = useRef<DropTarget | null>(null);
+	const ownZone = useRef<HTMLDivElement>(null);
+	const zone = ref ?? ownZone;
+	useEffect(
+		() =>
+			zone.current
+				? registerAskBox({
+						element: zone.current,
+						target: () => target.current,
+					})
+				: undefined,
+		[],
+	);
 	const register = useCallback((next: DropTarget) => {
 		target.current = next;
 		return () => {
@@ -65,12 +83,17 @@ export function WorkspaceChatDropZone({
 	}, []);
 	const { active, dropHandlers } = useChatFileDrop(
 		() => target.current !== null,
-		() => target.current?.full() ?? true,
+		() => !target.current?.room(),
 		(files) => target.current?.onFiles(files),
 	);
 	return (
 		<DropContext.Provider value={register}>
-			<div {...props} className={cn("relative", className)} {...dropHandlers}>
+			<div
+				{...props}
+				ref={zone}
+				className={cn("relative", className)}
+				{...dropHandlers}
+			>
 				{children}
 				{active ? (
 					<Surface
@@ -80,9 +103,9 @@ export function WorkspaceChatDropZone({
 					>
 						<Text role="body" className="m-0 flex items-center gap-2">
 							<Paperclip size={20} aria-hidden="true" />
-							{target.current?.full()
-								? "Messages are limited to 5 attachments"
-								: "Drop files to attach"}
+							{target.current?.room()
+								? "Drop files to attach"
+								: "Messages are limited to 5 attachments"}
 						</Text>
 					</Surface>
 				) : null}
@@ -262,6 +285,8 @@ function AttachedFile({
 		(file.localFile || resource?.resourceType === "file") &&
 		(mimeType === "application/pdf" ||
 			(mimeType !== undefined && IMAGE_MIME_TYPES.includes(mimeType)) ||
+			// Text that is still here shows what the message would take along.
+			(file.localFile !== undefined && isTextFile(file.title, mimeType)) ||
 			officeFileFormat(file.title, mimeType) !== null);
 	return (
 		<li data-image={localImage && localUrl ? true : undefined}>

@@ -6,9 +6,20 @@
  * scroll. It also never shrinks a page that is larger than its room, but cuts
  * it off. This types, scrolls and sizes the page over the same connection the
  * Live View uses, straight from the person's browser, so what they type never
- * passes through Tedix. No tool or tedi can reach it, and the page script below
- * is fixed.
+ * passes through Tedix. The person also takes the page, or part of it, into
+ * their message this way. No tool or tedi can reach it, and the page scripts
+ * are fixed.
  */
+import {
+	askAbout,
+	type AskArea,
+	type AskFile,
+	type AskKind,
+	type AskLook,
+	type AskPoint,
+	elementAt,
+	pickElement,
+} from "@tedix/api-contract/utils/browser-ask";
 
 /** What the page's focused element takes. A frame of another site is unknown. */
 export type PageField = "text" | "password" | "unknown" | "none";
@@ -25,6 +36,17 @@ type Send = (
 	params?: Record<string, unknown>,
 	sessionId?: string,
 ) => Promise<Record<string, unknown>>;
+
+/** The page held still while the person chooses an element in it. */
+export type ElementChoice = {
+	/** A picture of the visible page, as an address for an image. */
+	picture: string;
+	/** The page's size, which `outline` answers in. */
+	width: number;
+	height: number;
+	outline: (point: AskPoint) => Promise<AskArea | null>;
+	pick: (point: AskPoint) => Promise<AskFile[] | string>;
+};
 
 const TIMEOUT_MS = 6_000;
 /** The Live View's own margins, tab strip and address bar around the page. */
@@ -45,6 +67,44 @@ const READ_PAGE = `(() => {
 		: e?.tagName === "TEXTAREA" || e?.isContentEditable ? "text" : "none";
 	return { visible: document.visibilityState === "visible", field, width: innerWidth, height: innerHeight };
 })()`;
+
+const LARGEST_PICTURE = 1024;
+
+/** Cuts the element out of a picture of the page, without its hidden fields. */
+async function cutOut(picture: string, look: AskLook, area: AskArea) {
+	const image = new Image();
+	image.src = picture;
+	await image.decode();
+	const taken = image.naturalWidth / look.width;
+	const scale = Math.min(
+		taken,
+		LARGEST_PICTURE / Math.max(area.width, area.height),
+	);
+	const canvas = document.createElement("canvas");
+	canvas.width = Math.max(1, Math.round(area.width * scale));
+	canvas.height = Math.max(1, Math.round(area.height * scale));
+	const context = canvas.getContext("2d");
+	if (!context) return undefined;
+	context.drawImage(
+		image,
+		area.x * taken,
+		area.y * taken,
+		area.width * taken,
+		area.height * taken,
+		0,
+		0,
+		canvas.width,
+		canvas.height,
+	);
+	for (const { x, y, width, height } of look.hidden)
+		context.fillRect(
+			(x - area.x) * scale - 1,
+			(y - area.y) * scale - 1,
+			width * scale + 2,
+			height * scale + 2,
+		);
+	return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
 
 /** The whole browser's connection behind a Live View address. */
 export function browserSocketUrl(viewUrl: string): string | null {
@@ -205,6 +265,29 @@ export function createCloudBrowserPageInput(
 					y: Math.round(height / 2),
 					deltaX: 0,
 					deltaY: Math.round(height * 0.75) * (direction === "up" ? -1 : 1),
+				});
+			}),
+		/** The page or the person's selection for their message. */
+		ask: (kind: AskKind) => onShownPage((_, send) => askAbout(send, kind)),
+		/** Lets the person choose an element until `use` is done. */
+		chooseElement: <T>(use: (choice: ElementChoice) => Promise<T>) =>
+			onShownPage(async ({ width, height }, send) => {
+				const takePicture = async () => {
+					const { data } = await send("Page.captureScreenshot", {
+						format: "jpeg",
+						quality: 85,
+					});
+					return `data:image/jpeg;base64,${String(data)}`;
+				};
+				return use({
+					picture: await takePicture(),
+					width,
+					height,
+					outline: (point) => elementAt(send, point),
+					pick: (point) =>
+						pickElement(send, point, async (look, area) =>
+							cutOut(await takePicture(), look, area),
+						),
 				});
 			}),
 		/** Sizes the page to a Live View of this size, so all of it shows. */

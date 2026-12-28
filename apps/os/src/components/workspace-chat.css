@@ -834,6 +834,8 @@
 
 /* A sent picture opens larger when tapped. */
 .workspace-chat-image-open {
+	/* A wide picture must not push the button out of a narrow chat. */
+	max-width: 320px;
 	display: block;
 	padding: 0;
 	border: 0;

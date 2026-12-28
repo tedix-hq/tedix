@@ -177,6 +177,32 @@ Mac, and shows the site and the name the request gives. It cannot verify that
 name, so allow the tab only if you expect the request. Tedix's own pages are
 refused here too, also when another site redirects to them.
 
+## Ask about a page in your browser tab
+
+You can put what you see in a tab into your chat message without giving the
+tedi the tab. Choose the speech bubble in the tab's toolbar, or right-click the
+page:
+
+- **Ask about this page** adds the page's title, address and readable text.
+- **Ask about selection** adds the text you selected.
+- **Click an element to ask about** outlines what is under the pointer. Click
+  it to add its text, its place in the page and a small picture. The page does
+  not get the click. Press Esc to cancel.
+
+Each one appears as a file in the message box, where you can open it to see
+exactly what it says, or remove it. It stays on your Mac until you write your
+question and press Send; reloading Tedix drops it. A message takes up to five
+files, and a clicked element uses two.
+
+What you typed in fields is left out, unless you selected it in an ordinary
+field. Password, code and card fields are always left out and are blacked out in
+the picture, as are pages embedded from elsewhere. Keys in the page's address,
+such as a sign-in token, are replaced. Other text on the page is included, so
+check the file if the page shows something private.
+
+The cloud browser in a chat's side panel has the same menu while you have
+control. See [Ask about a page in the cloud browser](chat.md#ask-about-a-page-in-the-cloud-browser).
+
 ## Record a browser tab
 
 In the Tedix Desktop app, open the tab's **⋯** menu and choose **Record this

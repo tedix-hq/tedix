@@ -10,6 +10,7 @@ import {
 	BrowserWindow,
 	dialog,
 	Menu,
+	nativeImage,
 	nativeTheme,
 	screen,
 	WebContentsView,
@@ -448,6 +449,157 @@ async function test() {
 		await enterAddress(privateWindow, "https://studio.os.tedix.dev/work");
 		await waitFor(async () => (await label("offer")) === "");
 	}
+	let menu: Electron.MenuItemConstructorOptions[] = [];
+	const build = Menu.buildFromTemplate;
+	Menu.buildFromTemplate = (template) => {
+		menu = template as typeof menu;
+		const built = build(template);
+		built.popup = () => {};
+		return built;
+	};
+	async function openMenu(button = 'a[href$="/menu"]') {
+		menu = [];
+		await privateWindow.webContents.executeJavaScript(
+			`document.querySelector(${JSON.stringify(button)}).click()`,
+		);
+		await waitFor(() => menu.length > 0);
+		return (label: string) => {
+			const items = menu.flatMap((item) => [
+				item,
+				...((item.submenu as typeof menu) ?? []),
+			]);
+			const found = items.find((item) => item.label?.startsWith(label));
+			assert(found, `The menu has ${label}`);
+			return found;
+		};
+	}
+	const choose = async (label: string, button?: string) => {
+		const item = (await openMenu(button))(label);
+		assert.notEqual(item.enabled, false, `${label} is offered`);
+		(item.click as () => void)();
+	};
+	/** The person takes a page, a selection or an element into their message. */
+	async function testAsking() {
+		const page = pageIn(privateWindow);
+		const site = "https://ask.fixture.invalid/";
+		const read = (code: string) => page.executeJavaScript(code);
+		const ask = (label: string) => choose(label, "#ask");
+		await enterAddress(privateWindow, `${site}?token=fixture-key&item=7`);
+		await waitFor(
+			() => page.getURL().startsWith(site) && !page.isLoadingMainFrame(),
+		);
+		await read(`document.body.innerHTML = \`
+			<style>body{margin:0;font:14px system-ui}body>*{position:absolute;margin:0}</style>
+			<h1 style="left:10px;top:10px">Blue kettle</h1>
+			<p id="price" style="left:10px;top:60px">Costs 40 euros<span style="display:none">hidden words</span></p>
+			<button id="buy" style="left:10px;top:100px;width:100px;height:30px">Buy now</button>
+			<div style="left:0;top:140px;width:300px;height:80px"><input id="code" aria-label="One-time code" value="445566" style="position:absolute;left:10px;top:10px;width:120px;height:24px;border:0;background:#f00;color:#f00">
+			<input id="note" aria-label="Note" value="typed note" style="position:absolute;left:150px;top:10px;width:100px;height:24px"></div>\`;
+			clicks = 0; for (const type of ["pointerdown", "mousedown", "click"]) addEventListener(type, () => clicks++, true);`);
+		// Without an open message box nothing is handed over.
+		await ask("Ask about this page");
+		await waitFor(async () =>
+			(await label("status")).startsWith("Open a chat"),
+		);
+		await evaluate(`asked = []; document.addEventListener("tedix-browser-ask", (event) => {
+			asked.push(...JSON.parse(event.detail));
+			document.documentElement.setAttribute("data-tedix-browser-ask", "added");
+		});`);
+		const taken = async (count: number) => {
+			await waitFor(async () => (await evaluate("asked.length")) === count);
+			assert.match(await label("status"), /^Added to your message/);
+			return evaluate("asked.splice(0)");
+		};
+		await ask("Ask about this page");
+		const [whole] = await taken(1);
+		assert.equal(whole.name, "Page - ask.fixture.invalid.md");
+		assert.match(whole.text, /Blue kettle\n+Costs 40 euros/);
+		assert.match(whole.text, /item=7/);
+		assert.doesNotMatch(
+			whole.text,
+			/fixture-key|445566|typed note|hidden words/,
+		);
+		await ask("Ask about selection");
+		await waitFor(async () =>
+			(await label("status")).startsWith("Select some"),
+		);
+		await read(
+			"getSelection().setBaseAndExtent(price.firstChild, 6, price.firstChild, 14)",
+		);
+		await ask("Ask about selection");
+		const [part] = await taken(1);
+		assert.match(part.text, /\n40 euros$/);
+		assert.doesNotMatch(part.text, /Costs|kettle/);
+		await read("code.focus(); code.select()");
+		await ask("Ask about selection");
+		await waitFor(async () => (await label("status")).startsWith("Password"));
+		assert.equal(await evaluate("asked.length"), 0);
+
+		const mouse = (
+			type: "mouseMove" | "mouseDown" | "mouseUp",
+			x: number,
+			y: number,
+		) => page.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+		async function click(x: number, y: number) {
+			await ask("Click an element");
+			await waitFor(async () => (await label("pick")) !== "");
+			await delay(100);
+			mouse("mouseMove", x, y);
+			await delay(150);
+			mouse("mouseDown", x, y);
+			mouse("mouseUp", x, y);
+			const files = await taken(2);
+			assert.equal(await label("pick"), "");
+			return files;
+		}
+		for (const zoom of [1, 1.5]) {
+			page.setZoomFactor(zoom);
+			await delay(200);
+			const [about, picture] = await click(50 * zoom, 115 * zoom);
+			assert.equal(about.name, "Element - button Buy now.md");
+			assert.match(about.text, /Selector: #buy/);
+			assert.equal(picture.type, "image/jpeg");
+			const { width, height } = nativeImage
+				.createFromBuffer(Buffer.from(picture.base64, "base64"))
+				.getSize();
+			// The button with 16 points around it, less what lies off the page.
+			assert(
+				Math.abs(width / height - 126 / 62) < 0.05,
+				`${width} × ${height}`,
+			);
+		}
+		page.setZoomFactor(1);
+		await delay(200);
+		const [about, picture] = await click(280, 210);
+		assert.doesNotMatch(about.text, /445566|typed note/);
+		const image = nativeImage.createFromBuffer(
+			Buffer.from(picture.base64, "base64"),
+		);
+		const { width, height } = image.getSize();
+		const pixels = image.toBitmap();
+		let red = 0;
+		for (let at = 0; at < pixels.length; at += 4)
+			if (pixels[at + 2]! > 150 && pixels[at + 1]! < 90) red++;
+		assert.equal(red, 0, `A code field is black in ${width} × ${height}`);
+		assert.equal(await read("clicks"), 0, "Choosing never clicks in the page");
+		await ask("Click an element");
+		await waitFor(async () => (await label("pick")) !== "");
+		page.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+		await waitFor(async () => (await label("pick")) === "");
+		mouse("mouseDown", 50, 115);
+		mouse("mouseUp", 50, 115);
+		await waitFor(async () => (await read("clicks")) === 3);
+		assert.equal(await evaluate("asked.length"), 0);
+		// While a tedi uses the tab, choosing pauses it like any other input.
+		await openChat("a");
+		// The tab hears of the other chat a moment later.
+		await delay(400);
+		await press("offer");
+		await waitFor(async () => (await list()).length === 1);
+		await click(50, 115);
+		assert.equal((await list())[0].paused, true);
+		await press("stop");
+	}
 	/** Developer tools are the person's: no tedi reaches a tab that has them. */
 	async function testDeveloperTools() {
 		const page = pageIn(privateWindow);
@@ -466,35 +618,6 @@ async function test() {
 		}).listen(0, "localhost");
 		await delay(50);
 		const { port } = server.address() as AddressInfo;
-		let menu: Electron.MenuItemConstructorOptions[] = [];
-		const build = Menu.buildFromTemplate;
-		Menu.buildFromTemplate = (template) => {
-			menu = template as typeof menu;
-			const built = build(template);
-			built.popup = () => {};
-			return built;
-		};
-		async function openMenu(button = 'a[href$="/menu"]') {
-			menu = [];
-			await privateWindow.webContents.executeJavaScript(
-				`document.querySelector(${JSON.stringify(button)}).click()`,
-			);
-			await waitFor(() => menu.length > 0);
-			return (label: string) => {
-				const items = menu.flatMap((item) => [
-					item,
-					...((item.submenu as typeof menu) ?? []),
-				]);
-				const found = items.find((item) => item.label?.startsWith(label));
-				assert(found, `The menu has ${label}`);
-				return found;
-			};
-		}
-		const choose = async (label: string, button?: string) => {
-			const item = (await openMenu(button))(label);
-			assert.notEqual(item.enabled, false, `${label} is offered`);
-			(item.click as () => void)();
-		};
 		const read = (code: string) => page.executeJavaScript(code);
 		const width = () => read("innerWidth");
 		/** What is painted can outgrow the frame while the page's own size is right. */
@@ -634,7 +757,6 @@ async function test() {
 		await waitFor(() => view.getVisible());
 		assert.equal(await label("error"), "");
 		flaky.close();
-		Menu.buildFromTemplate = build;
 		server.close();
 	}
 	await clickProfile("default");
@@ -695,6 +817,7 @@ async function test() {
 	}
 	assert(!privateWindow.isDestroyed());
 	await testSharing();
+	await testAsking();
 	await testDeveloperTools();
 	// A panel that runs past the window says so and still offers the page.
 	await evaluate(`

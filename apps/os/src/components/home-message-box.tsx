@@ -102,7 +102,9 @@ export function HomeMessageBox({
 	});
 	useWorkspaceChatFileDrop({
 		onFiles: addFiles,
-		full: () => attachments.length >= CHAT_FILE_LIMIT,
+		// These files already stay in the message box until it is sent.
+		onAsk: addFiles,
+		room: () => CHAT_FILE_LIMIT - attachments.length,
 	});
 	const sending =
 		send.isPending ||

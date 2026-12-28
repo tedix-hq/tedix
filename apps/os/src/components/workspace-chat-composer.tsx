@@ -178,8 +178,14 @@ export function Composer({
 		disabledReason,
 		isolateNewDraftFiles ? textScope : conversationScope,
 	);
-	const { attachmentKey, selected, setSelected, setSelectedFiles, uploads } =
-		attachments;
+	const {
+		attachmentKey,
+		selected,
+		setSelected,
+		setSelectedFiles,
+		uploads,
+		uploadingHeld,
+	} = attachments;
 	const previousDraft = useRef({
 		workspaceId,
 		draftConversationId,
@@ -343,8 +349,9 @@ export function Composer({
 		retry: false,
 	});
 	const command = directReadIntent(draft, selected.length > 0);
+	const [heldReady, setHeldReady] = useState(false);
 	const submit = () => {
-		if (read.isPending) return;
+		if (read.isPending || uploadingHeld) return;
 		if (command) {
 			if (typeof command === "string") {
 				toast.error(command);
@@ -373,6 +380,10 @@ export function Composer({
 		}
 		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
 			return;
+		if (selected.some((file) => file.held)) {
+			void attachments.uploadHeld().then(setHeldReady);
+			return;
+		}
 		const mentionUnread =
 			recipientPicker.roster !== "ready" && hasMention(draft);
 		if (mentionUnread && recipientPicker.roster === "failed")
@@ -405,6 +416,12 @@ export function Composer({
 			textarea.current?.blur();
 		else textarea.current?.focus({ preventScroll: true });
 	};
+	// Send was pressed; the files it waited for are uploaded now.
+	useEffect(() => {
+		if (!heldReady) return;
+		setHeldReady(false);
+		submit();
+	}, [heldReady]);
 	return (
 		<>
 			{renderFollowUps?.(waitingFor ? 0 : waitingCount)}
@@ -421,11 +438,11 @@ export function Composer({
 					onPickTedi: setPickedTediId,
 				}}
 				dictation={dictation}
-				readOnly={read.isPending}
+				readOnly={read.isPending || uploadingHeld}
 				sendBlocked={read.isPending}
 				disabledReason={disabledReason}
 				hasAttachments={selected.length > 0}
-				uploadsBusy={uploads.busy}
+				uploadsBusy={uploads.busy || uploadingHeld}
 				addFiles={uploads.addFiles}
 				onSubmit={submit}
 				label={label}

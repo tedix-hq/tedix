@@ -297,6 +297,22 @@ A saved sign-in lasts up to 90 days. The site can end it sooner; the tedi then
 asks you to sign in again. Some sites sign you in on a different address, or ask
 again when the browser changes. Those need you each time.
 
+## Ask about a page in the cloud browser
+
+While you have control of the browser in a chat's side panel, choose the speech
+bubble in its toolbar:
+
+- **Ask about this page** adds the page's title, address and readable text to
+  your message.
+- **Ask about selection** adds the text you selected.
+- **Click an element to ask about** shows a still picture of the page. Click or
+  tap something in it to add its text and a small picture of it.
+
+Each one appears as a file in the message box. Open it to see exactly what it
+says, or remove it. Nothing is sent until you press Send. What you typed in
+fields is left out, and password, code and card fields are blacked out in the
+picture. While the tedi has control, choose **Take control** first.
+
 ## Stop, steer or retry a run
 
 While an agent is working, the send button becomes a **Stop** button. Select it

@@ -39,13 +39,16 @@ vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
 	notifyChatPosted,
 }));
-vi.mock("@/lib/workspace-file-upload", async (original) => ({
-	...(await original<typeof import("@/lib/workspace-file-upload")>()),
-	uploadWorkspaceChatFile: async (_workspace: string, file: File) => ({
+const uploadWorkspaceChatFile = vi.hoisted(() =>
+	vi.fn(async (_workspace: string, file: File) => ({
 		resourceId: "photo",
 		filename: file.name,
 		mimeType: file.type,
-	}),
+	})),
+);
+vi.mock("@/lib/workspace-file-upload", async (original) => ({
+	...(await original<typeof import("@/lib/workspace-file-upload")>()),
+	uploadWorkspaceChatFile,
 }));
 vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	...(await original<typeof import("@/lib/use-chat-model-preference")>()),
@@ -1003,6 +1006,49 @@ describe("WorkspaceChat", () => {
 		);
 		expect(input.disabled).toBe(true);
 		expect(sendTurns(fake)).toEqual([]);
+	});
+
+	it("keeps a page from the browser tab on this device until Send", async () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		uploadWorkspaceChatFile.mockClear();
+		// happy-dom has no layout.
+		vi.spyOn(HTMLElement.prototype, "checkVisibility").mockReturnValue(true);
+		// Tedix Desktop hands it over with this event.
+		await act(async () => {
+			document.dispatchEvent(
+				new CustomEvent("tedix-browser-ask", {
+					detail: JSON.stringify([
+						{ name: "Page - Shop.md", type: "text/markdown", text: "# Shop" },
+					]),
+				}),
+			);
+		});
+		expect(
+			document.documentElement.getAttribute("data-tedix-browser-ask"),
+		).toBe("added");
+		document.documentElement.removeAttribute("data-tedix-browser-ask");
+		expect(host.textContent).toContain("Page - Shop.md");
+		expect(uploadWorkspaceChatFile).not.toHaveBeenCalled();
+		expect(JSON.stringify({ ...localStorage })).not.toContain("Shop");
+		expect(sendTurns(fake)).toEqual([]);
+		const send = () =>
+			act(async () =>
+				host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+			);
+		uploadWorkspaceChatFile.mockRejectedValueOnce(new Error("offline"));
+		await send();
+		expect(sendTurns(fake)).toEqual([]);
+		expect(host.textContent).toContain("your message was not sent");
+		await send();
+		expect(sendTurns(fake)).toEqual([
+			[
+				"sendTurn",
+				expect.objectContaining({
+					attachments: [{ outputId: "photo", chatOnly: true }],
+				}),
+			],
+		]);
 	});
 
 	it.each(["Send", "Enter"])(

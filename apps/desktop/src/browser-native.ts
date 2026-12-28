@@ -77,52 +77,6 @@ export function nativeAccess(page: Electron.WebContents) {
 	};
 }
 
-type Node = {
-	nodeName: string;
-	backendNodeId: number;
-	shadowRootType?: string;
-	children?: Node[];
-	shadowRoots?: Node[];
-};
-/** Fields in closed shadow roots, which the page's own script world cannot see. */
-export async function closedFields({
-	send,
-}: Pick<NativePage, "send">): Promise<PageArea[]> {
-	const { root } = (await send("DOM.getDocument", {
-		depth: -1,
-		pierce: true,
-	})) as { root: Node };
-	const found: PageArea[] = [];
-	const queue = [{ node: root, closed: false }];
-	for (const { node, closed } of queue) {
-		if (
-			closed &&
-			/^(INPUT|TEXTAREA|SELECT|IFRAME|FRAME|OBJECT|EMBED)$/.test(node.nodeName)
-		) {
-			const { object } = await send("DOM.resolveNode", {
-				backendNodeId: node.backendNodeId,
-			});
-			const { result } = await send("Runtime.callFunctionOn", {
-				objectId: object.objectId,
-				functionDeclaration:
-					"function () { const { x, y, width, height } = this.getBoundingClientRect(); return { x, y, width, height }; }",
-				returnByValue: true,
-			});
-			found.push(result.value);
-		}
-		// Embedded pages are covered whole, so their documents are not followed.
-		for (const child of node.children ?? [])
-			queue.push({ node: child, closed });
-		for (const shadow of node.shadowRoots ?? [])
-			if (shadow.shadowRootType !== "user-agent")
-				queue.push({
-					node: shadow,
-					closed: closed || shadow.shadowRootType === "closed",
-				});
-	}
-	return found;
-}
-
 const NAMED: Record<string, [code: number, text?: string]> = {
 	Enter: [13, "\r"],
 	Tab: [9],
@@ -290,6 +244,8 @@ export function maskedPicture(
 	picture: Electron.NativeImage,
 	hidden: PageArea[],
 	pageWidth: number,
+	/** Only this part of the page. */
+	part?: PageArea,
 ) {
 	const { width, height } = picture.getSize();
 	if (picture.isEmpty() || !pageWidth) return;
@@ -312,13 +268,24 @@ export function maskedPicture(
 					(row * width + right) * 4,
 				);
 	}
-	const masked = nativeImage.createFromBitmap(pixels, { width, height });
+	let masked = nativeImage.createFromBitmap(pixels, { width, height });
+	if (part) {
+		const x = Math.floor(part.x * scale);
+		const y = Math.floor(part.y * scale);
+		masked = masked.crop({
+			x,
+			y,
+			width: Math.max(1, Math.min(width - x, Math.ceil(part.width * scale))),
+			height: Math.max(1, Math.min(height - y, Math.ceil(part.height * scale))),
+		});
+	}
+	const shown = masked.getSize().width;
 	for (const size of [1024, 896, 768, 640, 512, 384])
 		for (const quality of [60, 40]) {
 			const result =
 				MACHINE_IMAGE_DATA_PREFIX +
 				masked
-					.resize({ width: Math.min(size, width), quality: "best" })
+					.resize({ width: Math.min(size, shown), quality: "best" })
 					.toJPEG(quality)
 					.toString("base64");
 			if (machineImageData(result)) return result;
