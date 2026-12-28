@@ -2,10 +2,12 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import type { Agent } from "agents";
 import { expect, it } from "vite-plus/test";
-import { ensureSessionEntriesTables } from "@tedix/db/session-entries-store/store";
+import {
+	ensureSessionEntriesTables,
+	openSessionEntriesStore,
+} from "@tedix/db/session-entries-store/store";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import { readSessionStore } from "../src/session-store-census";
-import { upgradeSessionStore } from "../src/session-store-upgrade";
 import { readStoreInventory } from "../src/workspace-store-census";
 
 const namespace = (env as unknown as { PI_TEST: DurableObjectNamespace })
@@ -181,7 +183,7 @@ it("preserves latest-marker ties, scoped boundaries, missing boundaries and glob
 	});
 });
 
-it("records the session baseline and rolls back changes to existing rows", async () => {
+it("tells an older session table from a current one and keeps its rows", async () => {
 	const stub = namespace.get(namespace.idFromName(crypto.randomUUID()));
 	await runInDurableObject(stub, async (_agent, state) => {
 		const sql = state.storage.sql;
@@ -201,19 +203,8 @@ it("records the session baseline and rolls back changes to existing rows", async
 			entries: 2,
 			owner: null,
 		});
-		const rejected = upgradeSessionStore(state.storage, (db) => {
-			ensureSessionEntriesTables(db);
-			sql.exec("UPDATE session_entries SET content = 'x' WHERE id = 'b'");
-		});
-		expect(rejected.state).toBe("not_preserved");
-		expect(rows()).toStrictEqual(before);
-		expect(upgradeSessionStore(state.storage)).toStrictEqual({
-			state: "upgraded",
-			entriesBefore: 2,
-			entriesAfter: 2,
-		});
+		ensureSessionEntriesTables(openSessionEntriesStore(state.storage));
 		expect(rows()).toMatchObject(before);
-		expect(upgradeSessionStore(state.storage).state).toBe("current");
 		sql.exec(
 			"CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY, state TEXT)",
 		);

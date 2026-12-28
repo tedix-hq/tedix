@@ -257,7 +257,7 @@ Readers that must merge LOGS_DB before any source delete:
 `flywheel/compounding-signals.ts`, `flywheel/pulse.ts`,
 `skill-retrieval-utility.ts`, `strategy-map.ts` and `skill-draft-sweep.ts` for
 usage; `artifact-policy/releases.ts` for contribution receipts;
-`governance-overview.ts`, `legacy-skill-display-reports.ts`,
+`governance-overview.ts`,
 `flywheel/cron-darkness.ts` and `flywheel/cron-executions.ts` for cron runs.
 Each guard in the table also needs a replacement that works without the core
 row. The probe, workload, delivery and email tables have no history reader.

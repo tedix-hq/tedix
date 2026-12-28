@@ -28,7 +28,6 @@ export async function agentAdminFetch(
 		| "/__admin/pi-recovery"
 		| "/__admin/dequeue"
 		| "/__admin/schedules"
-		| "/__internal/session-store/upgrade"
 		| "/__internal/session-store/census"
 		| "/__internal/session-store/workspace-census"
 		| "/__admin/schedules/cancel"

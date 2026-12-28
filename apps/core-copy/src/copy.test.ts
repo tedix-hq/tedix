@@ -8,16 +8,11 @@ import {
 } from "./postgres-fixture";
 import { applySchema } from "./schema-apply.ts";
 import {
-	readRestoreUniquesReceipt,
-	recordRestoreUniquesNotice,
-} from "./migration-receipt.ts";
-import {
 	apiMigrationManifest,
 	apiMigrationSource,
 	coreCopyMigrationSource,
 } from "../scripts/generate-migrations.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
-import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	ACTIVE_DDL_QUERY_PATTERN,
 	inspectSchemaRolloutLock,
@@ -32,7 +27,6 @@ import {
 	DEFERRED_BUNDLED_MIGRATIONS,
 	MEMORY_RECALL_VECTOR_MIGRATION,
 	parseSchemaRequestBody,
-	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 } from "./schema-rollout.ts";
 import {
 	migrationSha256,
@@ -177,63 +171,6 @@ describe("core-copy worker", () => {
 		});
 	}, 120_000);
 
-	test("restore-uniques receipt combines the exact ledger entry with apply notices", async () => {
-		await withPg(async (engine) => {
-			await engine.exec(`
-				CREATE SCHEMA catalog;
-				CREATE TABLE catalog.app_catalog (id text, slug text, created_at text);
-				CREATE TABLE apps (catalog_app_id text);
-				CREATE TABLE mcp_tasks (
-					id text PRIMARY KEY, task_id text, org_id text, app_id text, subject_user_id text,
-					status text, created_at text, updated_at text, expires_at text
-				);
-				INSERT INTO mcp_tasks VALUES
-					('keeper', 'task', 'one', 'app', NULL, 'working', '2025-01-03', '2025-01-03', NULL),
-					('stale', 'task', 'one', 'app', NULL, 'working', '2025-01-02', '2025-01-02', NULL),
-					('other', 'task', 'two', 'app', NULL, 'working', '2025-01-01', '2025-01-01', NULL);
-				CREATE TABLE core_copy_migrations (
-					name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
-				);
-				INSERT INTO core_copy_migrations (name) VALUES ('another_migration');
-			`);
-			const [migration] = migrationsNamed(
-				RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-			) as [(typeof CORE_COPY_MIGRATIONS)[number]];
-			const counts = {};
-			engine.onNotice = (notice) =>
-				recordRestoreUniquesNotice(counts, notice.message);
-			const query = engine.query;
-			expect(await readRestoreUniquesReceipt(query)).toMatchObject({
-				outcome: "not_recorded",
-			});
-			await applySchema(query, {
-				migrations: [migration],
-				deferredOnly: [migration.name],
-			});
-			const receipt = await readRestoreUniquesReceipt(query, counts);
-			expect(receipt).toEqual({
-				migration: migration.name,
-				reviewedSqlSha256: migrationSha256(migration.sql),
-				outcome: "applied",
-				appliedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
-				applyCounts: {
-					taskDuplicateGroups: 1,
-					taskExtraRows: 2,
-					taskConflictingGroups: 1,
-					catalogDuplicateGroups: 0,
-					catalogExtraRows: 0,
-					catalogConflictingGroups: 0,
-					taskDeletedRows: 1,
-					taskRekeyedRows: 1,
-				},
-			});
-			expect(await readRestoreUniquesReceipt(query)).toEqual({
-				...receipt,
-				applyCounts: null,
-			});
-		});
-	});
-
 	test("API-key JSONB guard repairs spill and validates after an interrupted rollout", async () => {
 		await withPg(async (engine) => {
 			await engine.exec(`
@@ -311,7 +248,7 @@ describe("core-copy worker", () => {
 		});
 	});
 
-	test("reviewed recall vector rollout validates assets and backfills one bounded page", async () => {
+	test("reviewed recall vector rollout validates assets and fills written rows", async () => {
 		await withPg(async (engine) => {
 			const query = engine.query;
 			const only = [MEMORY_RECALL_VECTOR_MIGRATION];
@@ -324,17 +261,6 @@ describe("core-copy worker", () => {
 			await engine.exec("ALTER TABLE memory_facts DROP COLUMN recall_vector");
 
 			await applySchema(query, { only });
-			// One row per page until no row is left without a vector.
-			for (const [after, updated, nextAfter] of [
-				[null, 1, "a"],
-				["a", 1, "b"],
-				[null, 0, null],
-			] as const) {
-				expect(await backfillMemoryRecallVector(query, 1, after)).toEqual({
-					updated,
-					nextAfter,
-				});
-			}
 			await engine.exec(`UPDATE memory_facts SET content = 'cargo' WHERE id = 'a';
 				INSERT INTO memory_facts (id, content) VALUES ('c', 'canal')`);
 			expect(
@@ -344,18 +270,13 @@ describe("core-copy worker", () => {
 				),
 			).toEqual([
 				{ id: "a", vector: "'blue':1 'cargo':2" },
-				{ id: "b", vector: "'orchard':1" },
+				{ id: "b", vector: null },
 				{ id: "c", vector: "'canal':1" },
 			]);
 
-			await engine.exec(`ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector;
-				INSERT INTO memory_facts (id, content) VALUES ('e', 'elm'), ('d', 'dune')`);
-			await expect(
-				backfillMemoryRecallVector(query, 2, "c"),
-			).rejects.toMatchObject({
-				status: 500,
-				message: "The recall vector trigger did not populate row d",
-			});
+			await engine.exec(
+				`ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector`,
+			);
 			await expect(applySchema(query, { only })).rejects.toThrow(
 				/trigger .* differs/,
 			);

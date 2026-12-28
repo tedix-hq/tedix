@@ -80,8 +80,8 @@ export async function runWorkAttemptLeaseSweeperTick(
 }
 
 /**
- * Run records admitted from here on are closed by this schedule. Older ones are
- * closed only by the approved `close_ended_run_records` report.
+ * Run records admitted from here on are closed by this schedule. An older one
+ * that is still open had no proof of its end when they were closed once.
  */
 const ENDED_RUN_CLOSE_FROM = "2026-12-26T12:00:00.000Z";
 const ENDED_RUN_WINDOW_MS = 3 * 86_400_000;

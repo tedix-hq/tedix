@@ -138,10 +138,6 @@ import {
 	type WithholdBillingInput,
 	withholdBillingFigures,
 } from "./request-withhold-billing";
-import {
-	type SessionStoreUpgrade,
-	upgradeSessionStore,
-} from "./session-store-upgrade";
 
 export class AgentTediDO extends AgentTediDOLifecycle {
 	protected parentTurnsHost(): RuntimeParentTurnsHost {
@@ -204,10 +200,6 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	/** Operator RPC; see `session-store-upgrade.ts`. */
-	upgradeSessionStore(): SessionStoreUpgrade {
-		return upgradeSessionStore(this.ctx.storage);
-	}
 	/** Operator RPC; see `request-withhold-billing.ts`. */
 	withholdBillingFigures(
 		input: WithholdBillingInput,
@@ -230,14 +222,13 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		return readStoreInventory(this.ctx.storage);
 	}
 	/** Read-only operator RPC; see `session-store-census.ts`. */
-	async readSessionStore(includeShapes = false): Promise<SessionStoreState> {
+	async readSessionStore(): Promise<SessionStoreState> {
 		const store = readSessionStore(this.ctx.storage);
-		if (includeShapes)
-			store.shapes = await readRuntimeLegacyShapes({
-				ctx: this.ctx,
-				state: this.state,
-				listSchedules: () => this.listSchedules(),
-			});
+		store.shapes = await readRuntimeLegacyShapes({
+			ctx: this.ctx,
+			state: this.state,
+			listSchedules: () => this.listSchedules(),
+		});
 		return store;
 	}
 	private requestHost(): RuntimeRequestHost {

@@ -297,11 +297,6 @@ const CENSUS_LATER_COUNTS = [
  */
 export async function runTediSessionStoreCensus(
 	input: ProductionReportRunInput,
-	inspection?: {
-		retired: number;
-		unmatched: number;
-		migration?: { older: number; entries: number };
-	},
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
@@ -324,7 +319,6 @@ export async function runTediSessionStoreCensus(
 				retired: names.retired,
 				former: names.former,
 				owners: names.owners,
-				inspection,
 			},
 			timeoutMs: Math.max(1, input.deadline - Date.now()),
 		},
@@ -336,32 +330,6 @@ export async function runTediSessionStoreCensus(
 		isRecord(response.json.counts)
 			? response.json.counts
 			: null;
-	if (inspection) {
-		const keys = [
-			...(inspection.migration ? ["upgraded", "entriesBefore"] : []),
-			"retiredStores",
-			"unmatchedStores",
-			"withoutSessionTable",
-			"current",
-			"predatingChain",
-			"unavailable",
-			"sessionEntries",
-		] as const;
-		if (!counts || keys.some((k) => typeof counts[k] !== "number"))
-			throw new Error("Non-live inspection unavailable or inventory changed");
-		return {
-			rows: [Object.fromEntries(keys.map((k) => [k, counts[k] as number]))],
-			complete:
-				counts.unavailable === 0 &&
-				(!inspection.migration ||
-					(counts.upgraded === inspection.migration.older &&
-						counts.predatingChain === 0 &&
-						counts.sessionEntries === inspection.migration.entries &&
-						counts.entriesBefore === counts.sessionEntries)),
-			nextCursor: null,
-			store: null,
-		};
-	}
 	if (!counts || CENSUS_COUNTS.some((key) => typeof counts[key] !== "number"))
 		throw new Error("Tedi runtime census unavailable");
 	const row = Object.fromEntries(
@@ -666,64 +634,7 @@ export async function runUnreadableSavedTurns(
 }
 
 const ORGANIZATION_STORE_CLASS = "OrganizationInteractionStore";
-
-interface OrganizationStoreCensus {
-	organizationStoreCensus(objectIds: string[]): Promise<
-		Array<
-			| {
-					tables: { name: string; rows: number }[];
-			  }
-			| { error: "unavailable" }
-		>
-	>;
-}
-
 const ORGANIZATION_LOG_CLASS = "OrganizationLogStore";
-
-/** Row counts per table over every organization store that holds data. */
-export async function runOrganizationStoreCensus(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const credentials = cloudflareReportCredentials(input.context.env);
-	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const runtime = (
-		input.context.env as unknown as {
-			WORKSPACE_RUNTIME?: OrganizationStoreCensus;
-		}
-	).WORKSPACE_RUNTIME;
-	if (!runtime) throw new Error("Workspace runtime binding unavailable");
-	const ids = await listStoredObjectIds(
-		credentials,
-		await findNamespaceId(credentials, ORGANIZATION_STORE_CLASS),
-	);
-	const stores = await runtime.organizationStoreCensus(ids);
-	const tables = new Map<string, { stores: number; rows: number }>();
-	let unavailable = 0;
-	for (const store of stores) {
-		if ("error" in store) {
-			unavailable++;
-			continue;
-		}
-		for (const { name, rows } of store.tables) {
-			const total = tables.get(name) ?? { stores: 0, rows: 0 };
-			tables.set(name, { stores: total.stores + 1, rows: total.rows + rows });
-		}
-	}
-	return {
-		rows: [
-			{
-				storesRead: stores.length - unavailable,
-				storesUnavailable: unavailable,
-			},
-			...[...tables]
-				.sort(([a], [b]) => a.localeCompare(b))
-				.map(([table, total]) => ({ table, ...total })),
-		],
-		complete: unavailable === 0,
-		nextCursor: null,
-		store: null,
-	};
-}
 
 export const REPOSITORIES_TRACK = "repositories";
 const REPOSITORY_TIMEOUT_MS = 25_000;

@@ -50,18 +50,3 @@ missing/incorrect authorization returns 401, and unavailable service or admin
 configuration returns 503. Disabled grants, conflicts and lost ownership return 409. On a lost reply, inspect before proceeding: retry acquire with the same tuple,
 and never release a different holder. A transport error is not permission to deploy.
 All operations use one statement on writable Postgres, independent of Worker lifetime.
-
-## Restore-uniques migration receipt
-
-An authorized release operator can fetch
-`GET /schema/receipts/restore-task-and-catalog-uniques` from
-core-copy. It returns the migration name, its reviewed SQL SHA-256, and the
-outcome and timestamp recorded in the ledger. A successful `POST /schema` that
-applies this migration also returns a `receipt` with the aggregate counts
-reported by Postgres. `applyCounts: null` means the export has no counts for
-that application. Preserve any original apply receipt and leave absent counts
-unknown.
-
-Post the scoped receipt and the original apply response's build or reviewed
-SQL digest on the Tedix Work and its independent Check. Reviewers read the
-record through their usual Work access.

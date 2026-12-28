@@ -25,7 +25,7 @@ import type { AgentTediDO } from "./do";
 import { durableCodemodeRuntimeName } from "./durable-codemode-runtime-name";
 import { releaseOnExit } from "./rpc-lifetime";
 import { countRepositoryBillingReads } from "./repository-billing-reads";
-import { refuseFleetOperatorRequest } from "./session-store-upgrade";
+import { refuseFleetOperatorRequest } from "./fleet-operator-request";
 import { withholdQuotingChatRows } from "./withheld-billing-figures";
 
 /** Fleet-scoped: a paused or retired agent has no host that resolves. */

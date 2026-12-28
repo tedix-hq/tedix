@@ -15,7 +15,6 @@ const TEDI_CONCURRENCY = 10;
 // Every runtime call spends about 3 s opening its core-store scope; 5 s left
 // tedis that needed slightly longer reported as unavailable on every run.
 const TEDI_TIMEOUT_MS = 8_000;
-const GUEST_TARGET_PREFIX = "workspace-reminder:";
 
 /**
  * Makes one runtime call per live tedi in cursor order until the page or the
@@ -66,163 +65,6 @@ async function scanTediRuntimes(
 	};
 }
 
-function readAdmin(
-	input: ProductionReportRunInput,
-	path: "/__admin/schedules" | "/__admin/legacy-shapes",
-) {
-	return (tedi: TediTarget) =>
-		agentAdminFetch(input.context, tedi, path, {
-			method: "GET",
-			timeoutMs: TEDI_TIMEOUT_MS,
-		});
-}
-
-/**
- * Moves each live tedi's `session_entries` onto its migration chain, including
- * paused and inactive tedis; retired tedis are never addressed. Writes only the
- * stores that predate the chain (approval f6aeee6d).
- */
-export async function runSessionEntriesUpgrade(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const counts = {
-		storesWithoutSessionTable: 0,
-		storesAlreadyCurrent: 0,
-		storesUpgraded: 0,
-		storesNotPreserved: 0,
-		upgradedEntriesBefore: 0,
-		upgradedEntriesAfter: 0,
-	};
-	const scan = await scanTediRuntimes(
-		input,
-		(tedi) =>
-			agentAdminFetch(
-				input.context,
-				tedi,
-				"/__internal/session-store/upgrade",
-				{
-					method: "POST",
-					body: { agentName: tedi.isolateAgentId ?? tedi.slug },
-					timeoutMs: TEDI_TIMEOUT_MS,
-				},
-			),
-		(body) => {
-			const { state, entriesBefore, entriesAfter } = body;
-			if (typeof entriesBefore !== "number" || typeof entriesAfter !== "number")
-				return false;
-			if (state === "no_table") counts.storesWithoutSessionTable++;
-			else if (state === "current") counts.storesAlreadyCurrent++;
-			else if (state === "not_preserved") counts.storesNotPreserved++;
-			else if (state === "upgraded") {
-				counts.storesUpgraded++;
-				counts.upgradedEntriesBefore += entriesBefore;
-				counts.upgradedEntriesAfter += entriesAfter;
-			} else return false;
-			return true;
-		},
-	);
-	return {
-		rows: [
-			{
-				tedisInspected: scan.inspected,
-				tedisUnavailable: scan.unavailable,
-				...counts,
-			},
-		],
-		complete: scan.complete && counts.storesNotPreserved === 0,
-		nextCursor: scan.nextCursor,
-		store: null,
-	};
-}
-
-/** One row per live tedi: its schedules today, without their messages. */
-export async function runCutoverRuntimeSchedules(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const rows: ProductionReportRun["rows"] = [];
-	const read = readAdmin(input, "/__admin/schedules");
-	const bodies = new Map<object, TediTarget>();
-	const scan = await scanTediRuntimes(
-		input,
-		async (tedi) => {
-			const result = await read(tedi);
-			if ("json" in result && isRecord(result.json))
-				bodies.set(result.json, tedi);
-			return result;
-		},
-		(body) => {
-			const tedi = bodies.get(body);
-			if (!tedi || !Array.isArray(body.schedules)) return false;
-			rows.push({
-				tediId: tedi.id,
-				tedi: tedi.slug,
-				schedules: body.schedules
-					.filter(isRecord)
-					.filter((s) => s.callback !== "onParentMaintenance")
-					.slice(0, 200)
-					.map((s) =>
-						`${s.name ?? s.callback} | ${s.expr ?? s.kind} | next ${s.nextRunAt ?? "none"}`.slice(
-							0,
-							500,
-						),
-					),
-			});
-			return true;
-		},
-	);
-	return {
-		rows,
-		complete: scan.complete,
-		nextCursor: scan.nextCursor,
-		store: null,
-	};
-}
-
-export async function runLegacyGuestReminders(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const counts = {
-		schedules: 0,
-		guestReminders: 0,
-		legacyHashedTargets: 0,
-		tedisWithLegacyTargets: 0,
-	};
-	const scan = await scanTediRuntimes(
-		input,
-		readAdmin(input, "/__admin/schedules"),
-		(body) => {
-			if (!Array.isArray(body.schedules)) return false;
-			let legacy = 0;
-			for (const raw of body.schedules) {
-				if (!isRecord(raw)) continue;
-				counts.schedules++;
-				if (
-					typeof raw.sessionTarget !== "string" ||
-					!raw.sessionTarget.startsWith(GUEST_TARGET_PREFIX)
-				)
-					continue;
-				counts.guestReminders++;
-				if (raw.guestReminder == null) legacy++;
-			}
-			counts.legacyHashedTargets += legacy;
-			if (legacy) counts.tedisWithLegacyTargets++;
-			return true;
-		},
-	);
-	return {
-		rows: [
-			{
-				tedisInspected: scan.inspected,
-				tedisUnavailable: scan.unavailable,
-				...counts,
-			},
-		],
-		complete: scan.complete,
-		nextCursor: scan.nextCursor,
-		store: null,
-	};
-}
-
 /** Counts the tedi runtime's `/__admin/legacy-shapes` reports. */
 const RUNTIME_SHAPES = [
 	"guestRemindersWithoutOwner",
@@ -242,7 +84,11 @@ export async function runTediRuntimeLegacyShapes(
 	) as Record<(typeof RUNTIME_SHAPES)[number], number>;
 	const scan = await scanTediRuntimes(
 		input,
-		readAdmin(input, "/__admin/legacy-shapes"),
+		(tedi) =>
+			agentAdminFetch(input.context, tedi, "/__admin/legacy-shapes", {
+				method: "GET",
+				timeoutMs: TEDI_TIMEOUT_MS,
+			}),
 		(body) => {
 			const counts = RUNTIME_SHAPES.map((key) => body[key]);
 			if (!counts.every((n) => typeof n === "number")) return false;

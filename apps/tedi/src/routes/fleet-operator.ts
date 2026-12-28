@@ -10,17 +10,16 @@ import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
 import type { AppEnv } from "../types";
 
-const sessionStoreUpgrade = new Hono<AppEnv>();
+const fleetOperatorRoutes = new Hono<AppEnv>();
 
 // authz: service binding only; public ingress has the marker stripped.
 const PATHS = [
-	"/__internal/session-store/upgrade",
 	"/__internal/session-store/census",
 	"/__internal/session-store/workspace-census",
 	"/__internal/withhold-billing-figures",
 	"/__internal/billing-read-counts",
 ];
-sessionStoreUpgrade.on("POST", PATHS, async (c) => {
+fleetOperatorRoutes.on("POST", PATHS, async (c) => {
 	if (!isServiceBinding(c.req.raw.headers)) {
 		return c.json({ ok: false, error: "Service binding required" }, 401);
 	}
@@ -30,4 +29,4 @@ sessionStoreUpgrade.on("POST", PATHS, async (c) => {
 	return c.env.TEDI_RUNTIME_SERVICE.fetch(c.req.raw);
 });
 
-export { sessionStoreUpgrade };
+export { fleetOperatorRoutes };

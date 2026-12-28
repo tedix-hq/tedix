@@ -1,22 +1,17 @@
 /**
- * Read-only Postgres counts taken before the owner-approved legacy clean-up
- * writes run (Work efa065c0): settings and policy rows (5f4c9376), data
- * fixes (f77380ae, 01bc41ce), identity (07aeeb7a) and
- * memory rows (964409bb), and stored CMS bundles and docs builds (0c96c33e). Each check is one aggregate statement. Its plan is
- * read with EXPLAIN first and the statement runs only when the planner's
- * cost stays under a fixed bound. Returns counts only, never a stored value.
+ * Read-only Postgres counts taken before an owner-approved legacy clean-up:
+ * memberships by sign-in identity (6d9a2fac), stored CMS bundles and docs
+ * builds (0c96c33e) and leftover tables (6f22e035). Each check is one aggregate
+ * statement. Its plan is read with EXPLAIN first and the statement runs only
+ * when the planner's cost stays under a fixed bound. Returns counts only, never
+ * a stored value.
  */
 
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { cmsDocsPreflightChecks } from "./legacy-cleanup-preflight/cms-docs";
-import { columnFixPreflightChecks } from "./legacy-cleanup-preflight/column-fix";
-import { graphRepairChecks } from "./legacy-cleanup-preflight/graph-repair";
 import { identityPreflightChecks } from "./legacy-cleanup-preflight/identity";
 import { leftoverTableChecks } from "./legacy-cleanup-preflight/leftover-tables";
-import { memoryPreflightChecks } from "./legacy-cleanup-preflight/memory";
-import { organizationStoreChecks } from "./legacy-cleanup-preflight/organization-store";
-import { settingsPolicyPreflightChecks } from "./legacy-cleanup-preflight/settings-policy";
 import type { PreflightCheck } from "./legacy-cleanup-preflight/types";
 import { explainReportQuery } from "./report-explain";
 import type { LegacyCleanupPreflightRow } from "./production-reports";
@@ -94,32 +89,11 @@ async function runChecks(
 	return { rows, complete: rows.every((row) => !row.error) };
 }
 
-export function readSettingsPolicyPreflight(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, settingsPolicyPreflightChecks(), input.deadline);
-}
-
-export function readColumnFixPreflight(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, columnFixPreflightChecks(), input.deadline);
-}
-
 export function readIdentityPreflight(
 	db: DbQueryClient,
 	input: { deadline: number },
 ) {
 	return runChecks(db, identityPreflightChecks(), input.deadline);
-}
-
-export function readMemoryPreflight(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, memoryPreflightChecks(), input.deadline);
 }
 
 export function readCmsDocsPreflight(
@@ -129,53 +103,9 @@ export function readCmsDocsPreflight(
 	return runChecks(db, cmsDocsPreflightChecks(), input.deadline);
 }
 
-export function readOrganizationStoreCounts(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, organizationStoreChecks(), input.deadline);
-}
-
 export function readLeftoverTablePreflight(
 	db: DbQueryClient,
 	input: { deadline: number },
 ) {
 	return runChecks(db, leftoverTableChecks(), input.deadline);
-}
-
-/** Only identity columns. A link is scoped by both ends, as in the repair. */
-export async function readUnrepairedMemoryKeys(db: DbQueryClient) {
-	const rows = (await db.all(sql`SELECT o.id AS "organizationId",
- (SELECT json_agg(f.id)::text FROM memory_facts f WHERE f.organization_id=o.id) AS facts,
- (SELECT json_agg(d.id)::text FROM tedi_rationale_records d WHERE d.org_id=o.id) AS decisions,
- (SELECT json_agg(json_build_array(e.source_fact_id,e.target_fact_id,upper(e.relation_type)))::text
- FROM memory_edges e JOIN memory_facts a ON a.id=e.source_fact_id
- JOIN memory_facts b ON b.id=e.target_fact_id
- WHERE a.organization_id=o.id AND b.organization_id=o.id) AS links
- FROM organizations o JOIN memory_fact_org_counts c ON c.organization_id=o.id
- LEFT JOIN graph_projection_readiness g ON g.organization_id=o.id
- WHERE c.total>0 AND g.repair_phase IS NULL
- ORDER BY o.id LIMIT 15`)) as Array<{
-		organizationId: string;
-		facts: string | null;
-		decisions: string | null;
-		links: string | null;
-	}>;
-	return rows.map((row) => {
-		if (!row.facts)
-			throw new Error("Missing canonical facts for graph comparison");
-		return {
-			organizationId: row.organizationId,
-			facts: JSON.parse(row.facts) as string[],
-			decisions: JSON.parse(row.decisions ?? "[]") as string[],
-			links: JSON.parse(row.links ?? "[]") as string[][],
-		};
-	});
-}
-
-export function readGraphRepairState(
-	db: DbQueryClient,
-	input: { deadline: number },
-) {
-	return runChecks(db, graphRepairChecks(), input.deadline);
 }

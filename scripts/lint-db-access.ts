@@ -524,7 +524,6 @@ const SQLITE_QUERY_STORES: Record<string, string> = {
 	"catalog/history-archive.ts": "D1 log partitions",
 	"catalog/snapshot-feed.ts": "D1 log partitions",
 	"catalog/sync-logs.ts": "D1 log partitions",
-	"commit-alias-counts.ts": "D1 log partitions",
 	"d1-retention": "D1 copy, replay and retention",
 	"durable-sqlite/": "Durable Object SQLite",
 	"event-ledger-archive/": "D1 log partitions",

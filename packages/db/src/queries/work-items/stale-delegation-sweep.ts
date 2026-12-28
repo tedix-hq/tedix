@@ -94,7 +94,7 @@ export async function sweepStaleFailedDelegationWorkItems(
 }
 
 /** Open delegated children with no original task contract allocation and no active Attempt. */
-export function uncontractedChildWorkItem(db: DbQueryClient) {
+function uncontractedChildWorkItem(db: DbQueryClient) {
 	return and(
 		inArray(workItems.disposition, ["accepted", "proposed"]),
 		isNotNull(workItems.delegationRootId),

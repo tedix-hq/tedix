@@ -4,12 +4,6 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
-	CommitAliasRewriteInputSchema,
-	CommitAliasRewriteOutputSchema,
-	CommitAliasCountInputSchema,
-	CommitAliasCountOutputSchema,
-} from "../schemas/commit-alias-counts";
-import {
 	RepositoryEventSchema,
 	RepositoryObserverConfigSchema,
 	RepositoryReviewSchema,
@@ -20,24 +14,6 @@ const receipt = z.strictObject({
 	status: z.string(),
 });
 export const repositoryObserverContract = oc.errors(baseErrors).router({
-	rewriteCommitAliases: oc
-		.route({
-			method: "POST",
-			summary:
-				"Rewrite unlocked structured old commit ids, one paced audited page at quiet hours (platform admin); dry run by default",
-			mcp: { kind: "destructive", audience: "platform" },
-		})
-		.input(CommitAliasRewriteInputSchema)
-		.output(CommitAliasRewriteOutputSchema),
-	countCommitAliases: oc
-		.route({
-			method: "POST",
-			summary:
-				"Count stored old commit ids, one read-only paced page at quiet hours (platform admin)",
-			mcp: { kind: "read", audience: "platform" },
-		})
-		.input(CommitAliasCountInputSchema)
-		.output(CommitAliasCountOutputSchema),
 	configure: oc
 		.route({
 			mcp: { tool: "configure_repository_observer", kind: "write" },

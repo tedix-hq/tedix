@@ -2,58 +2,24 @@ import { expect, it, vi } from "vite-plus/test";
 import { handleSessionStoreCensus } from "./session-store-census";
 import { handleWorkspaceStoreCensus } from "./workspace-store-census";
 
-function census(
-	headers: Record<string, string>,
-	inspection?: {
-		retired: number;
-		unmatched: number;
-		migration?: { older: number; entries: number };
-	},
-	unused?: { proven: boolean; storedOwner?: string },
-) {
+function census(headers: Record<string, string>) {
 	const opened: string[] = [];
-	let old = !!inspection?.migration;
 	const env = {
 		SECRETS_MASTER_KEY: "key",
 		TEDI_AGENT: {
-			idFromString: (id: string) => id,
-			get: (id: string) => {
-				opened.push(id);
-				return {
-					readSessionStore: async () =>
-						old
-							? {
-									state: "predates_chain",
-									entries: 3,
-									owner: unused?.storedOwner
-										? { tediId: unused.storedOwner, orgId: "org-a" }
-										: null,
-								}
-							: inspection?.migration
-								? { state: "current", entries: 3 }
-								: { state: "no_table", entries: 0 },
-					upgradeSessionStore: async () => {
-						opened.push("upgrade:" + id);
-						old = false;
-						return { state: "upgraded", entriesBefore: 3, entriesAfter: 3 };
-					},
-				};
-			},
 			idFromName: (name: string) => `id:${name}`,
 			getByName: (name: string) => {
 				opened.push(name);
 				return {
-					readSessionStore: async (includeShapes: boolean) => {
-						const shapes = includeShapes
-							? {
-									guestRemindersWithoutOwner: 0,
-									subAgentRowsNotPathV2: 0,
-									outboxEntriesWithoutClass: 0,
-									pendingDailyEntries: 1,
-									legacyPendingPush: 0,
-									runtimeAdmissionPredatesChain: 0,
-								}
-							: undefined;
+					readSessionStore: async () => {
+						const shapes = {
+							guestRemindersWithoutOwner: 0,
+							subAgentRowsNotPathV2: 0,
+							outboxEntriesWithoutClass: 0,
+							pendingDailyEntries: 1,
+							legacyPendingPush: 0,
+							runtimeAdmissionPredatesChain: 0,
+						};
 						if (name === "broken") throw new Error("unavailable");
 						const owner = { tediId: "tedi-a", orgId: "org-a" };
 						return name === "older"
@@ -70,28 +36,21 @@ function census(
 			method: "POST",
 			headers,
 			body: JSON.stringify({
-				inspection,
 				storedIds: [
 					"id:reused",
 					"id:older",
 					"id:broken",
 					"id:gone",
-					...(inspection?.migration ? [] : ["id:before-rebind"]),
+					"id:before-rebind",
 					"id:nobody",
 				],
-				live: [
-					"reused",
-					"older",
-					"broken",
-					...(inspection && !unused ? [] : ["never-started"]),
-				],
-				...(unused?.proven ? { neverUsed: ["never-started"] } : {}),
+				live: ["reused", "older", "broken", "never-started"],
+				neverUsed: ["never-started"],
 				retired: ["reused", "gone"],
 				former: ["reused", "before-rebind", "never-stored"],
 				owners: {
 					reused: { tediId: "tedi-b", orgId: "org-a" },
 					older: { tediId: "tedi-a", orgId: "org-b" },
-					"never-started": { tediId: "tedi-new", orgId: "org-a" },
 				},
 			}),
 		},
@@ -114,7 +73,7 @@ it("puts every stored object in one group and opens only live tedis' stores", as
 			formerNameStores: 1,
 			unmatchedStores: 1,
 			liveTedisWithoutStore: 1,
-			liveTedisNeverUsedWithoutStore: 0,
+			liveTedisNeverUsedWithoutStore: 1,
 			retiredTedisWithoutStore: 1,
 			liveWithoutSessionTable: 0,
 			liveCurrent: 1,
@@ -141,71 +100,6 @@ it("opens nothing without the operator token", async () => {
 	const { opened, response } = census({ "X-Service-Binding": "true" });
 	expect((await response).status).toBe(403);
 	expect(opened).toStrictEqual([]);
-});
-
-it("checks both inventory counts before opening only retired and unmatched stores", async () => {
-	const headers = { "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" };
-	const drift = census(headers, { retired: 1, unmatched: 2 });
-	expect((await drift.response).status).toBe(409);
-	expect(drift.opened).toEqual([]);
-	const result = census(headers, { retired: 1, unmatched: 1 });
-	expect(await (await result.response).json()).toEqual({
-		ok: true,
-		counts: {
-			retiredStores: 1,
-			unmatchedStores: 1,
-			withoutSessionTable: 1,
-			current: 1,
-			predatingChain: 0,
-			unavailable: 0,
-			sessionEntries: 2,
-		},
-	});
-	expect(result.opened).toEqual(["gone", "id:nobody"]);
-});
-
-it("refuses changed entry counts and upgrades only old non-live tables before recounting", async () => {
-	const run = (entries: number) =>
-		census(
-			{ "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" },
-			{ retired: 1, unmatched: 1, migration: { older: 1, entries } },
-		);
-	const drift = run(4);
-	expect((await drift.response).status).toBe(409);
-	expect(drift.opened).toEqual(["gone", "id:nobody"]);
-	const good = run(5);
-	expect(await (await good.response).json()).toMatchObject({
-		counts: {
-			current: 2,
-			upgraded: 1,
-			predatingChain: 0,
-			entriesBefore: 5,
-			sessionEntries: 5,
-			unavailable: 0,
-		},
-	});
-	expect(good.opened.filter((x) => x.startsWith("upgrade:"))).toEqual([
-		"upgrade:id:nobody",
-	]);
-});
-
-it("migrates past a live tedi without a store only when it is proven unused and owns no other store", async () => {
-	const run = (unused: { proven: boolean; storedOwner?: string }) =>
-		census(
-			{ "X-Service-Binding": "true", "X-Tedix-Admin-Token": "key" },
-			{ retired: 1, unmatched: 1, migration: { older: 1, entries: 5 } },
-			unused,
-		);
-	const unproven = run({ proven: false });
-	expect((await unproven.response).status).toBe(409);
-	expect(unproven.opened).toEqual([]);
-	const misplaced = run({ proven: true, storedOwner: "tedi-new" });
-	expect((await misplaced.response).status).toBe(409);
-	expect(misplaced.opened).toEqual(["gone", "id:nobody"]);
-	const good = run({ proven: true });
-	expect(await (await good.response).json()).toMatchObject({
-		counts: { upgraded: 1, predatingChain: 0, sessionEntries: 5 },
-	});
 });
 
 it("opens only workspace stores that exist and reports an unreadable one", async () => {

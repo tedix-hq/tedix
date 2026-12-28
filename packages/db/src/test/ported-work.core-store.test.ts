@@ -19,16 +19,6 @@ import {
 	saveCalendarCoordinatorPlan,
 	updateCalendarCoordinator,
 } from "../queries/calendar-coordinator";
-import { CommitAliasCountLocationSchema } from "@tedix/api-contract/schemas/commit-alias-counts";
-import {
-	findStoredOldCommits,
-	hasCommitAliases,
-	readCommitAliasCountPage,
-} from "../queries/commit-alias-counts";
-import {
-	readCommitAliasReplacements,
-	rewriteCommitAliasBatch,
-} from "../queries/commit-alias-rewrites";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "./test-postgres";
 import { createWorkInteraction } from "../queries/work-items/interaction-creation";
@@ -38,17 +28,13 @@ import {
 	readAgentScorecardActivity,
 	readAgentScorecardHistory,
 } from "../queries/work-items/agent-scorecard";
-import { explainAgentScorecardReads } from "../queries/report-explain";
 import { readRetentionBacklogReport } from "../queries/retention-backlog-report";
 import {
-	auditEvents,
 	billingPlanVersions,
 	billingUsageCharges,
 	billingUsagePeriods,
 	externalAgentPrincipals,
 	externalAgentSessions,
-	gitCommitAliases,
-	kernelRequests,
 	organizationMembers,
 	organizations,
 	osWorkspaces,
@@ -588,195 +574,7 @@ describe("ported work queries on Postgres", () => {
 		});
 	});
 
-	describe("commit-aliases", () => {
-		const oldSha = "a1".repeat(20);
-		const midSha = "b2".repeat(20);
-		const newSha = "c3".repeat(20);
-		const storedSha = "d4".repeat(20);
-		const snapNew = "77".repeat(20);
-		const cycA = "e5".repeat(20);
-		const cycB = "f6".repeat(20);
-		const zero = "0".repeat(40);
-		const prefixedSha = `deadbeef${"0".repeat(32)}`;
-		const rewrite = (
-			location: Parameters<typeof rewriteCommitAliasBatch>[1]["location"],
-			id: string,
-			from: string,
-			to: string,
-			document: (sha: string) => object,
-		) =>
-			rewriteCommitAliasBatch(db, {
-				location,
-				runId: "run-1",
-				repository: "repo",
-				actor: { actorId: "tester", actorType: "service" },
-				records: [
-					{
-						id,
-						before: JSON.stringify(document(from)),
-						after: JSON.stringify(document(to)),
-						changes: [{ from, to }],
-					},
-				],
-			});
-		beforeAll(async () => {
-			await seedOrganization(db, "ca2-org");
-			await db.insert(tedis).values({
-				runtimeProfileId: "fixture-runtime",
-				id: "ca2-tedi",
-				organizationId: "ca2-org",
-				name: "Observer",
-				slug: "ca2-tedi",
-			});
-			await db.insert(workItems).values({
-				id: "ca2-wi",
-				orgId: "ca2-org",
-				title: "observer",
-				disposition: "accepted",
-				admissionSpecRevision: "rev-ca2",
-				createdAt: now,
-				metadata: { repositoryObserver: 1, sha: midSha },
-			});
-			const identity = {
-				orgId: "ca2-org",
-				workItemId: "ca2-wi",
-				executorType: "tedi",
-				executorId: "ca2-tedi",
-				expiresAt: "2026-11-29T00:00:00.000Z",
-			} as const;
-			await db.insert(workAdmissions).values({
-				...identity,
-				id: "ca2-adm",
-				workItemVersion: 1,
-				admissionSpecRevision: "rev-ca2",
-				decision: "admitted",
-				decidedAt: now,
-				createdAt: now,
-			});
-			await db.insert(workAttempts).values({
-				...identity,
-				id: "ca2-att",
-				admissionId: "ca2-adm",
-				runtimeState: "running",
-				attemptNumber: 1,
-				startedAt: now,
-				heartbeatAt: now,
-				metadata: { sha: oldSha },
-			});
-			await db.insert(kernelRequests).values({
-				id: "ca2-kr",
-				organizationId: "ca2-org",
-				ownerUserId: "user-1",
-				sourceKind: "home",
-				sourceId: "src-1",
-				snapshot: { commit: storedSha } as never,
-				nextOwner: "owner",
-				nextAction: "act",
-				lastEventId: "evt-1",
-				createdAt: now,
-				updatedAt: now,
-			});
-			await db.insert(gitCommitAliases).values([
-				{ oldSha, newSha: midSha, repository: "repo" },
-				{ oldSha: midSha, newSha, repository: "repo" },
-				{ oldSha: storedSha, newSha: snapNew, repository: "repo" },
-				{ oldSha: cycA, newSha: cycB, repository: "repo" },
-				{ oldSha: cycB, newSha: cycA, repository: "repo" },
-				{ oldSha: prefixedSha, newSha: "99".repeat(20), repository: "repo" },
-			]);
-			// repository_observer is persisted separately from metadata.
-			await fixture.engine.query(
-				"UPDATE work_items SET repository_observer = 1 WHERE id = $1",
-				["ca2-wi"],
-			);
-		});
-
-		it("resolves alias chains, detects cycles and counts stored commits", async () => {
-			expect(await hasCommitAliases(db, "repo")).toHaveLength(1);
-			expect(await hasCommitAliases(db, "other")).toHaveLength(0);
-			const replacements = await readCommitAliasReplacements(db, "repo", [
-				oldSha,
-				storedSha,
-				zero,
-			]);
-			expect(replacements).toEqual([
-				{ oldSha, newSha },
-				{ oldSha: storedSha, newSha: snapNew },
-			]);
-			await expect(
-				readCommitAliasReplacements(db, "repo", [cycA]),
-			).rejects.toThrow(/cyclic/i);
-			const stored = (shas: string[], prefix: boolean) =>
-				findStoredOldCommits(db, "repo", shas, prefix);
-			expect(await stored([storedSha, zero], false)).toEqual([
-				{ sha: storedSha },
-			]);
-			expect(await stored(["deadbeef"], true)).toEqual([{ sha: "deadbeef" }]);
-			for (const location of CommitAliasCountLocationSchema.options)
-				expect(await readCommitAliasCountPage(db, location, "zzzz")).toEqual(
-					[],
-				);
-			// The shared store also holds scorecard Attempts from earlier tests,
-			// so keep only this fixture's rows.
-			const attemptPage = (
-				await readCommitAliasCountPage(db, "work_attempts.metadata", "")
-			).filter((row) => row.id.startsWith("ca2-"));
-			expect(attemptPage).toMatchObject([{ id: "ca2-att", state: "running" }]);
-			expect(Number(attemptPage[0]?.eligible)).toBe(1);
-		});
-
-		it("rewrites each stored location through CAS batches with audit", async () => {
-			const attempt = () =>
-				rewrite("work_attempts.metadata", "ca2-att", oldSha, newSha, (sha) => ({
-					sha,
-				}));
-			expect(await attempt()).toBe(1);
-			const item = (sha: string) => ({ repositoryObserver: 1, sha });
-			await rewrite("work_items.metadata", "ca2-wi", midSha, newSha, item);
-			await rewrite(
-				"kernel_requests.snapshot",
-				"ca2-kr",
-				storedSha,
-				snapNew,
-				(commit) => ({ commit }),
-			);
-			const read = async (
-				table: typeof workAttempts | typeof workItems | typeof kernelRequests,
-				id: string,
-			) => (await db.select().from(table).where(eq(table.id, id)))[0];
-			expect(await read(workAttempts, "ca2-att")).toMatchObject({
-				metadata: { sha: newSha },
-				version: 2,
-			});
-			expect(await read(workItems, "ca2-wi")).toMatchObject({
-				metadata: item(newSha),
-				version: 2,
-			});
-			expect(await read(kernelRequests, "ca2-kr")).toMatchObject({
-				snapshot: { commit: snapNew },
-				version: 2,
-			});
-			const audit = await db
-				.select()
-				.from(auditEvents)
-				.where(eq(auditEvents.action, "commit_alias.rewritten"));
-			expect(audit.map((event) => event.resourceId).sort()).toEqual([
-				"ca2-att",
-				"ca2-kr",
-				"ca2-wi",
-			]);
-			await expect(attempt()).rejects.toThrow(/CAS conflict/);
-		});
-	});
-
-	it("explains the scorecard reads and estimates retention backlogs on this store", async () => {
-		const plans = await explainAgentScorecardReads(db, {
-			orgId: "production-report-org",
-			now: new Date(now),
-		});
-		expect(plans.length).toBeGreaterThan(0);
-		for (const { plan } of plans)
-			expect(plan.length && plan.every((line) => line.trim())).toBeTruthy();
+	it("estimates retention backlogs on this store", async () => {
 		const report = await readRetentionBacklogReport(db, {
 			now: new Date(now),
 			deadline: Date.now() + 60_000,

@@ -7,16 +7,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
-import {
-	buildScorecardActivityAttemptsQuery,
-	buildScorecardCodeRunsQuery,
-	buildScorecardHomeRunsQuery,
-} from "./work-items/agent-scorecard-activity-queries";
-import {
-	buildScorecardAsksQuery,
-	buildScorecardHistoryAttemptsQuery,
-} from "./work-items/agent-scorecard-history-queries";
-import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
 import {
@@ -35,84 +25,6 @@ export async function explainReportQuery(
 		sql`EXPLAIN (COSTS TRUE, FORMAT TEXT) ${query.getSQL()}`,
 	)) as Array<Record<string, unknown>>;
 	return rows.map((row) => String(row["QUERY PLAN"] ?? ""));
-}
-
-/**
- * Plans of the scorecard reads (Work 4a2f7397, 7def2138) for one
- * organization. The session and ask reads are planned for a full chunk of
- * placeholder Work ids, the largest list one statement binds; the skill-run
- * read for placeholder tedi ids.
- */
-export async function explainAgentScorecardReads(
-	db: DbQueryClient,
-	input: { orgId: string; now: Date },
-): Promise<Array<{ name: string; plan: string[] }>> {
-	const now = input.now.toISOString();
-	const day = (days: number) =>
-		new Date(input.now.getTime() - days * 86_400_000).toISOString();
-	const workIds = Array.from(
-		{ length: 500 },
-		(_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-	);
-	const statements = [
-		{
-			name: "scorecard_history_attempts_30d",
-			query: buildScorecardHistoryAttemptsQuery(db, {
-				orgId: input.orgId,
-				since: day(30),
-				now,
-			}),
-		},
-		{
-			name: "scorecard_activity_attempts_24h",
-			query: buildScorecardActivityAttemptsQuery(db, {
-				orgId: input.orgId,
-				since: day(1),
-				now,
-			}),
-		},
-		{
-			name: "scorecard_home_runs_24h",
-			query: buildScorecardHomeRunsQuery(db, {
-				orgId: input.orgId,
-				since: day(1),
-				now,
-			}),
-		},
-		{
-			name: "scorecard_skill_runs_24h",
-			query: buildScorecardCodeRunsQuery(
-				db,
-				{ orgId: input.orgId, since: day(1), now },
-				workIds.slice(0, 50),
-			),
-		},
-		{
-			name: "scorecard_asks_for_work_chunk",
-			query: buildScorecardAsksQuery(
-				db,
-				{ orgId: input.orgId, since: day(30), now },
-				workIds,
-			),
-		},
-		{
-			name: "scorecard_sessions_for_work_chunk",
-			query: buildScorecardSessionsQuery(
-				db,
-				input.orgId,
-				"codex",
-				workIds,
-				workIds,
-			),
-		},
-	];
-	const plans: Array<{ name: string; plan: string[] }> = [];
-	for (const statement of statements)
-		plans.push({
-			name: statement.name,
-			plan: await explainReportQuery(db, statement.query),
-		});
-	return plans;
 }
 
 /** Runs a report read the way the page does, without JIT, and returns its plan with row counts, timings and buffers. */

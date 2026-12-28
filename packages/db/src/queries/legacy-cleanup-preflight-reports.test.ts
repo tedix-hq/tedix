@@ -5,14 +5,8 @@ import { createMigratedPGlite } from "../test/pglite-facade";
 import { readDuplicateIndexes } from "./duplicate-index-report";
 import {
 	readCmsDocsPreflight,
-	readColumnFixPreflight,
-	readGraphRepairState,
-	readUnrepairedMemoryKeys,
 	readIdentityPreflight,
 	readLeftoverTablePreflight,
-	readMemoryPreflight,
-	readOrganizationStoreCounts,
-	readSettingsPolicyPreflight,
 } from "./legacy-cleanup-preflight-reports";
 
 async function fixture() {
@@ -22,16 +16,10 @@ async function fixture() {
 	await pg.engine.exec(profileFixture);
 	await db.run(sql`INSERT INTO organizations (id, name, slug, descope_tenant_id)
 		VALUES ('org-a', 'A', 'a', 'tenant-a'), ('org-b', 'B', 'b', 'tenant-b')`);
-	await db.run(sql`INSERT INTO mcp_payment_policies (id, organization_id, network, max_amount, max_transaction_amount)
-		VALUES ('mcp-payment-policy:org-a:solana-devnet', 'org-a', 'solana-devnet', '5', NULL),
-			('mcp-payment-policy:org-a:solana%3Adevnet', 'org-a', 'solana:devnet', '10', '1')`);
 	await db.run(sql`INSERT INTO memory_facts (id, organization_id, content, fact_type, topic_key, archived_at)
 		VALUES ('fact-1', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018', NULL),
 			('fact-2', 'org-a', 'proof', 'observation', 'fictional:orchard-memory-proof-20261018:2', '2026-11-01'),
 			('fact-3', 'org-a', 'real', 'observation', 'fictional:orchard-memory-proof-2026101899', NULL)`);
-	await db.run(sql`INSERT INTO external_agent_principals (id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
-		VALUES ('principal-1', 'org-a', 'p1', 'P1', 'api_key', 'key-1', 'user', 'user-1'),
-			('principal-2', 'org-a', 'p2', 'P2', 'api_key', 'key-missing', 'user', 'user-1')`);
 	await db.run(
 		sql`INSERT INTO users (id, email) VALUES ('user-1', 'owner@example.test')`,
 	);
@@ -46,17 +34,6 @@ async function fixture() {
 			('settings-admin', 'org-b', NULL, 'subject-4', 'admin@example.test', 'admin', 'tedi', '["settings:manage"]')`);
 	await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug, descope_user_id, retired_at)
 		VALUES ('tedi-1', 'org-a', 'One', 'one', 'subject-5', NULL), ('tedi-2', 'org-a', 'Two', 'two', 'subject-6', '2026-11-01')`);
-	await db.run(sql`INSERT INTO tedi_secrets (id, tedi_id, name, encrypted_value, created_at, updated_at)
-		VALUES ('secret-1', 'tedi-1', 'DESCOPE_ACCESS_KEY', 'x', '2026-09-01', '2026-12-25T03:20:01.000Z'),
-			('secret-2', 'tedi-1', 'DESCOPE_ACCESS_KEY_ID', 'x', '2026-09-01', '2026-12-25T03:20:01.000Z'),
-			('secret-3', 'tedi-2', 'DESCOPE_ACCESS_KEY', 'x', '2026-09-01', '2026-10-25T14:00:00.000Z')`);
-	await db.run(sql`INSERT INTO external_agent_principals (id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
-		VALUES ('owner-host', 'org-a', 'owner-host', 'Host', 'owner_user', 'user-1', 'user', 'user-1')`);
-	await db.run(sql`INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
-		harness, harness_version, model_provider, model_id, model_version, identity_source, started_at, last_seen_at, metadata)
-		VALUES ('old', 'org-a', 'principal-1', 'old-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-11-01', '2026-11-01', '{}'),
-			('another', 'org-a', 'owner-host', 'another-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-12-01', '2026-12-01', '{"ownerBound":true,"source":"mcp-plugin"}'),
-			('new', 'org-a', 'owner-host', 'new-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-12-01', '2026-12-01', '{"ownerBound":true,"source":"mcp-plugin"}')`);
 	await db.run(sql`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url, template_slug)
 		VALUES ('site-1', 'org-a', 'old-site', 'Old', 'https://old.example.test', 'marketing')`);
 	await db.run(sql`INSERT INTO tenant_bundles (id, slug, version, r2_prefix, main_module, etag, modules_json, source_revision, is_active, deployed_at)
@@ -74,20 +51,6 @@ const byCheck = (rows: Array<Record<string, unknown>>, prefix: string) =>
 	rows.find((row) => String(row.check).startsWith(prefix));
 
 describe("legacy clean-up preflight reports", () => {
-	it("counts Work rows per organization on the migrated Postgres schema", async () => {
-		const { rows, complete } = await readOrganizationStoreCounts(
-			await fixture(),
-			{ deadline: Date.now() + 60_000 },
-		);
-		expect(rows.filter((row) => row.error)).toEqual([]);
-		expect(complete).toBe(true);
-		expect(byCheck(rows, "external_agent_sessions")).toMatchObject({
-			organizationId: "org-a",
-			rows: 3,
-			open: 3,
-		});
-	});
-
 	it("counts the leftover tables while they exist and reports them absent after the drop", async () => {
 		const db = await fixture();
 		const deadline = Date.now() + 60_000;
@@ -151,53 +114,13 @@ describe("legacy clean-up preflight reports", () => {
 		]);
 	});
 
-	it("tells an organization without a graph baseline repair from a repaired one", async () => {
-		const db = await fixture();
-		await db.run(sql`INSERT INTO graph_projection_readiness (organization_id, state, reason, repair_phase)
-			VALUES ('org-b', 'catching_up', 'poisoned_events:3', 'complete')`);
-		await db.run(
-			sql`INSERT INTO memory_edges (id,source_fact_id,target_fact_id,relation_type) VALUES ('link','fact-1','fact-2','related_to')`,
-		);
-		expect(await readUnrepairedMemoryKeys(db)).toEqual([
-			{
-				organizationId: "org-a",
-				facts: expect.arrayContaining(["fact-1", "fact-2", "fact-3"]),
-				decisions: [],
-				links: [["fact-1", "fact-2", "RELATED_TO"]],
-			},
-		]);
-		const { rows, complete } = await readGraphRepairState(db, {
-			deadline: Date.now() + 60_000,
-		});
-		expect(rows.filter((row) => row.error)).toEqual([]);
-		expect(complete).toBe(true);
-		expect(byCheck(rows, "organizations by")).toMatchObject({
-			repairComplete: 1,
-			neverRepairedWithFacts: 1,
-		});
-		const readiness = rows.filter(
-			(row) => row.check === "graph_projection_readiness",
-		);
-		expect(readiness).toMatchObject([
-			{ organizationId: "org-a", facts: 3, repairPhase: null },
-			{
-				organizationId: "org-b",
-				reason: "poisoned_events",
-				repairPhase: "complete",
-			},
-		]);
-	});
-
 	// Each statement is checked-in SQL against the real Postgres schema; a
 	// renamed column would otherwise surface only as read_failed in production.
 	it("plans and counts every check on the migrated Postgres schema", async () => {
 		const db = await fixture();
 		const deadline = Date.now() + 20_000;
 		const reports = {
-			settings: await readSettingsPolicyPreflight(db, { deadline }),
-			columns: await readColumnFixPreflight(db, { deadline }),
 			identity: await readIdentityPreflight(db, { deadline }),
-			memory: await readMemoryPreflight(db, { deadline }),
 			cmsDocs: await readCmsDocsPreflight(db, { deadline }),
 		};
 		for (const report of Object.values(reports)) {
@@ -205,31 +128,7 @@ describe("legacy clean-up preflight reports", () => {
 			expect(report.complete).toBe(true);
 		}
 
-		const { settings, identity, memory, cmsDocs } = reports;
-		expect(
-			settings.rows.find((row) => row.network === "solana:devnet"),
-		).toMatchObject({
-			enabledWithEnforcedWindowCap: 1,
-			enabledWithEnforcedTransactionCap: 1,
-			unparsedTransactionCaps: 0,
-		});
-		expect(
-			settings.rows.find((row) => row.network === "solana-devnet"),
-		).toMatchObject({ shortName: true, policies: 1 });
-		expect(
-			identity.rows.filter((row) =>
-				String(row.check).startsWith("tedi access"),
-			),
-		).toMatchObject([
-			{ retired: false, accessKeys: 1, beforeClaim: 0, withoutKeyId: 0 },
-			{ retired: true, accessKeys: 1, beforeClaim: 1, withoutKeyId: 1 },
-		]);
-		expect(byCheck(identity.rows, "members and viewers with")).toMatchObject({
-			members: 3,
-			storedAsText: 1,
-			settingsManage: 2,
-			missingOsPermission: 2,
-		});
+		const { identity, cmsDocs } = reports;
 		expect(byCheck(identity.rows, "active human members")).toMatchObject({
 			withoutCanonicalUser: 2,
 			eligible: 1,
@@ -257,9 +156,6 @@ describe("legacy clean-up preflight reports", () => {
 			inviter: "none",
 			rows: 7,
 		});
-		expect(
-			byCheck(memory.rows, "memory_facts matching the orchard"),
-		).toMatchObject({ facts: 2, unarchived: 1, unsuffixed: 1, suffixed: 1 });
 		expect(cmsDocs.rows).toMatchObject([
 			{
 				bundles: 3,

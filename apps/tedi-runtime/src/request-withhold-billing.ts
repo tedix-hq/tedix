@@ -4,7 +4,7 @@ import * as z from "zod";
 import { ConversationFacet } from "./conversation-facet";
 import { releaseOnExit } from "./rpc-lifetime";
 import type { RuntimeRequestHost } from "./runtime-request-host";
-import { refuseFleetOperatorRequest } from "./session-store-upgrade";
+import { refuseFleetOperatorRequest } from "./fleet-operator-request";
 import {
 	compareParentOriginals,
 	withholdParentCopies,

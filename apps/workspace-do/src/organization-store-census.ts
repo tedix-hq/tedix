@@ -7,35 +7,10 @@ import {
 	type BillingReadPosition,
 	type BillingReadSlice,
 	countInStores,
-	tableNames,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import type { WorkspaceEnv } from "./env";
 
-type StoreCensus = ReturnType<typeof storeCensus>;
-
-/** Rows per table. */
-export function storeCensus(sql: SqlStorage) {
-	return {
-		tables: tableNames(sql).map((name) => ({
-			name,
-			rows: sql
-				.exec<{ total: number }>(`SELECT count(*) AS total FROM "${name}"`)
-				.one().total,
-		})),
-	};
-}
-
 type Unavailable = { error: "unavailable" };
-
-/** Reads each named organization store; the IDs come from the provider's inventory. */
-export function readOrganizationStoreCensus(
-	env: WorkspaceEnv,
-	objectIds: string[],
-): Promise<Array<StoreCensus | Unavailable>> {
-	return readStores(env, "ORGANIZATION_INTERACTIONS", objectIds, (store) =>
-		(store as { census(): Promise<StoreCensus> }).census(),
-	);
-}
 
 export type CountedStore =
 	| "WORKSPACE"

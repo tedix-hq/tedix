@@ -63,7 +63,7 @@ const SLICE_CHARS = 4_000_000;
 /** What a row costs besides its text. */
 const ROW_CHARS = 200;
 
-export function tableNames(sql: CountedSql) {
+function tableNames(sql: CountedSql) {
 	return sql
 		.exec(
 			`SELECT name FROM sqlite_master WHERE type = 'table'

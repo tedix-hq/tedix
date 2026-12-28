@@ -7,9 +7,9 @@
  * ledger only; it never starts or re-drives a run and touches no charge.
  */
 
-import { and, asc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { organizations, runtimeSubmissions } from "../../schema-pg/core";
+import { runtimeSubmissions } from "../../schema-pg/core";
 import { getKernelRunForRecovery } from "../kernel-do-storage";
 import { listKernelRuntimeEvents } from "../kernel-runtime-events/reads";
 import { listTediRuntimeEvents } from "../kernel-runtime-events/tedi-reads";
@@ -172,7 +172,7 @@ export interface EndedRunResult {
 }
 
 /**
- * Read open records in id order and, unless `dryRun`, close those proven ended.
+ * Read open records in id order and close those proven ended.
  * Stops at `limit` or `deadline`; `nextCursor` resumes after the last one read.
  */
 export async function closeEndedRuns(
@@ -186,7 +186,6 @@ export async function closeEndedRuns(
 		cursor?: string;
 		limit: number;
 		deadline?: number;
-		dryRun?: boolean;
 	},
 ): Promise<{ results: EndedRunResult[]; nextCursor: string | null }> {
 	const text = (iso: string) => iso.slice(0, 19).replace("T", " ");
@@ -217,7 +216,7 @@ export async function closeEndedRuns(
 			break;
 		const end = await readRunEnd(db, submission, options);
 		let closed = false;
-		if (end.outcome && !options.dryRun) {
+		if (end.outcome) {
 			closed = (
 				await settleSubmission(db, {
 					submissionId: submission.id,
@@ -242,34 +241,4 @@ export async function closeEndedRuns(
 				? (results.at(-1)?.submission.id ?? null)
 				: null,
 	};
-}
-
-/** Open records per organization and status, for counts before and after. */
-export async function countOpenRuns(db: DbClient) {
-	return db
-		.select({
-			organizationId: sql<string>`${runtimeSubmissions.organizationId}`.as(
-				"organizationId",
-			),
-			organization: sql<string | null>`${organizations.slug}`.as(
-				"organization",
-			),
-			status: sql<string>`${runtimeSubmissions.status}`.as("status"),
-			open: sql<number>`count(*)`.mapWith(Number).as("open"),
-		})
-		.from(runtimeSubmissions)
-		.leftJoin(
-			organizations,
-			eq(organizations.id, runtimeSubmissions.organizationId),
-		)
-		.where(inArray(runtimeSubmissions.status, [...OPEN_STATUSES]))
-		.groupBy(
-			runtimeSubmissions.organizationId,
-			organizations.slug,
-			runtimeSubmissions.status,
-		)
-		.orderBy(
-			asc(runtimeSubmissions.organizationId),
-			asc(runtimeSubmissions.status),
-		);
 }

@@ -1,10 +1,9 @@
 /**
- * Census of the AgentTediDO namespace: attributes every stored
- * object to a tedi and reads the session table of live tedis by default.
+ * Census of the AgentTediDO namespace: attributes every stored object to a
+ * tedi and reads the session table of live tedis only.
  *
- * Names become ids with `idFromName`, which opens nothing. Only a separate operator grant
- * permits retired and unmatched reads. Constructing an Agent can migrate the
- * SDK's own tables. Live stores are addressed by name, because an object
+ * Names become ids with `idFromName`, which opens nothing. Constructing an
+ * Agent can migrate the SDK's own tables. Live stores are addressed by name, because an object
  * first loaded by id has no `ctx.id.name` for later callers
  * (cloudflare/workerd#8537). Returns counts only.
  */
@@ -14,14 +13,12 @@ import {
 } from "@tedix/db/session-entries-store/store";
 import {
 	durableObjectIdFromName,
-	durableObjectIdFromString,
-	durableObjectNamespace,
 	durableObjectStubByName,
 } from "@tedix/worker-kit/durable-objects";
 import * as z from "zod";
 import type { RuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import { releaseOnExit } from "./rpc-lifetime";
-import { refuseFleetOperatorRequest } from "./session-store-upgrade";
+import { refuseFleetOperatorRequest } from "./fleet-operator-request";
 
 export const SESSION_STORE_CENSUS_PATH = "/__internal/session-store/census";
 
@@ -29,25 +26,10 @@ const OPEN_CONCURRENCY = 20;
 const OPEN_TIMEOUT_MS = 2_000;
 
 const CensusInput = z.object({
-	inspection: z
-		.strictObject({
-			retired: z.int().nonnegative(),
-			unmatched: z.int().nonnegative(),
-			migration: z
-				.strictObject({
-					older: z.int().positive(),
-					entries: z.int().nonnegative(),
-				})
-				.optional(),
-		})
-		.optional(),
 	storedIds: z.array(z.string().min(1)).max(10_000),
 	/** Current object names of tedis that are not retired. */
 	live: z.array(z.string().min(1)).max(5_000),
-	/**
-	 * Live names the caller proved were never used, so may have no store yet.
-	 * Every other live name without a store stops an inspection or migration.
-	 */
+	/** Live names the caller proved were never used, so may have no store yet. */
 	neverUsed: z.array(z.string().min(1)).max(5_000).default([]),
 	/** Current object names of retired tedis. */
 	retired: z.array(z.string().min(1)).max(5_000),
@@ -125,12 +107,8 @@ export function attributeStoredObjects(
 	const retired = take(input.retired);
 	const former = take(input.former);
 	const neverUsed = new Set(input.neverUsed);
-	const unusedNames = live.withoutStore.filter((name) => neverUsed.has(name));
 	return {
-		unusedNames,
 		liveNames: live.stored,
-		retiredNames: retired.stored,
-		unmatchedIds: [...left],
 		counts: {
 			storedObjects,
 			liveStores: live.stored.length,
@@ -138,7 +116,9 @@ export function attributeStoredObjects(
 			formerNameStores: former.stored.length,
 			unmatchedStores: left.size,
 			liveTedisWithoutStore: live.withoutStore.length,
-			liveTedisNeverUsedWithoutStore: unusedNames.length,
+			liveTedisNeverUsedWithoutStore: live.withoutStore.filter((name) =>
+				neverUsed.has(name),
+			).length,
 			retiredTedisWithoutStore: retired.withoutStore.length,
 		},
 	};
@@ -156,27 +136,9 @@ export async function handleSessionStoreCensus(
 			{ ok: false, error: "Invalid census input" },
 			{ status: 400 },
 		);
-	const { liveNames, unusedNames, retiredNames, unmatchedIds, counts } =
-		attributeStoredObjects(input.data, (name) =>
-			durableObjectIdFromName(env.TEDI_AGENT, env, name).toString(),
-		);
-	const expected = input.data.inspection;
-	if (
-		expected &&
-		(expected.retired !== retiredNames.length ||
-			expected.unmatched !== unmatchedIds.length ||
-			counts.liveTedisWithoutStore !== counts.liveTedisNeverUsedWithoutStore)
-	)
-		return Response.json(
-			{ ok: false, error: "Inventory changed" },
-			{ status: 409 },
-		);
-	const targets = expected
-		? [
-				...retiredNames.map((name) => ({ name })),
-				...unmatchedIds.map((id) => ({ id })),
-			]
-		: liveNames.map((name) => ({ name }));
+	const { liveNames, counts } = attributeStoredObjects(input.data, (name) =>
+		durableObjectIdFromName(env.TEDI_AGENT, env, name).toString(),
+	);
 	const live = {
 		liveWithoutSessionTable: 0,
 		liveCurrent: 0,
@@ -195,25 +157,12 @@ export async function handleSessionStoreCensus(
 		legacyPendingPush: 0,
 		runtimeAdmissionPredatesChain: 0,
 	};
-	type Target = { name: string } | { id: string };
-	const older: { target: Target; entries: number }[] = [];
-	// A store saved under another name disproves that its tedi was never used.
-	const unusedIds = new Set(
-		unusedNames.map((name) => input.data.owners?.[name]?.tediId ?? name),
-	);
-	let unusedOwnStore = false;
-	const stubFor = (target: Target) =>
-		"name" in target
-			? durableObjectStubByName(env.TEDI_AGENT, env, target.name)
-			: durableObjectNamespace(env.TEDI_AGENT, env).get(
-					durableObjectIdFromString(env.TEDI_AGENT, env, target.id),
-				);
-	const read = async (target: Target): Promise<SessionStoreState | null> => {
-		const stub = stubFor(target);
+	const read = async (name: string): Promise<SessionStoreState | null> => {
+		const stub = durableObjectStubByName(env.TEDI_AGENT, env, name);
 		using _stub = releaseOnExit(stub);
 		try {
 			return await Promise.race([
-				stub.readSessionStore(!expected),
+				stub.readSessionStore(),
 				new Promise<null>((resolve) =>
 					setTimeout(() => resolve(null), OPEN_TIMEOUT_MS),
 				),
@@ -228,18 +177,18 @@ export async function handleSessionStoreCensus(
 			return null;
 		}
 	};
-	for (let at = 0; at < targets.length; at += OPEN_CONCURRENCY)
-		for (const { target, store } of await Promise.all(
-			targets
+	for (let at = 0; at < liveNames.length; at += OPEN_CONCURRENCY)
+		for (const { name, store } of await Promise.all(
+			liveNames
 				.slice(at, at + OPEN_CONCURRENCY)
-				.map(async (target) => ({ target, store: await read(target) })),
+				.map(async (name) => ({ name, store: await read(name) })),
 		)) {
 			if (!store) {
 				live.liveUnavailable++;
 				continue;
 			}
 			live.liveSessionEntries += store.entries;
-			if (!expected && store.shapes) {
+			if (store.shapes) {
 				live.liveShapesInspected++;
 				live.guestRemindersWithoutOwner +=
 					store.shapes.guestRemindersWithoutOwner;
@@ -251,10 +200,7 @@ export async function handleSessionStoreCensus(
 				live.runtimeAdmissionPredatesChain +=
 					store.shapes.runtimeAdmissionPredatesChain;
 			}
-			if (store.owner && unusedIds.has(store.owner.tediId))
-				unusedOwnStore = true;
-			const expectedOwner =
-				"name" in target ? input.data.owners?.[target.name] : undefined;
+			const expectedOwner = input.data.owners?.[name];
 			if (!store.owner) live.liveOwnerMissing++;
 			else if (store.owner.tediId !== expectedOwner?.tediId)
 				live.liveOwnerOtherTedi++;
@@ -263,71 +209,7 @@ export async function handleSessionStoreCensus(
 			else live.liveOwnerMatches++;
 			if (store.state === "no_table") live.liveWithoutSessionTable++;
 			else if (store.state === "current") live.liveCurrent++;
-			else {
-				live.livePredatingChain++;
-				older.push({ target, entries: store.entries });
-			}
-		}
-	if (expected && unusedOwnStore)
-		return Response.json(
-			{ ok: false, error: "A live agent's store has another name" },
-			{ status: 409 },
-		);
-	const migration = expected?.migration;
-	const entriesBefore = live.liveSessionEntries;
-	let upgraded = 0;
-	if (migration) {
-		if (
-			counts.formerNameStores !== 0 ||
-			live.liveUnavailable ||
-			older.length !== migration.older ||
-			live.liveSessionEntries !== migration.entries
-		)
-			return Response.json(
-				{ ok: false, error: "Session inventory changed" },
-				{ status: 409 },
-			);
-		for (const { target, entries } of older) {
-			const stub = stubFor(target);
-			using _stub = releaseOnExit(stub);
-			const result = await stub.upgradeSessionStore();
-			if (
-				result.state !== "upgraded" ||
-				result.entriesBefore !== entries ||
-				result.entriesAfter !== entries
-			)
-				break;
-			upgraded++;
-		}
-		live.liveCurrent =
-			live.liveWithoutSessionTable =
-			live.livePredatingChain =
-			live.liveSessionEntries =
-				0;
-		for (const store of await Promise.all(targets.map(read))) {
-			if (!store) {
-				live.liveUnavailable++;
-				continue;
-			}
-			live.liveSessionEntries += store.entries;
-			if (store.state === "current") live.liveCurrent++;
-			else if (store.state === "no_table") live.liveWithoutSessionTable++;
 			else live.livePredatingChain++;
 		}
-	}
-	if (expected)
-		return Response.json({
-			ok: true,
-			counts: {
-				retiredStores: counts.retiredStores,
-				unmatchedStores: counts.unmatchedStores,
-				withoutSessionTable: live.liveWithoutSessionTable,
-				current: live.liveCurrent,
-				...(migration ? { upgraded, entriesBefore } : {}),
-				predatingChain: live.livePredatingChain,
-				unavailable: live.liveUnavailable,
-				sessionEntries: live.liveSessionEntries,
-			},
-		});
 	return Response.json({ ok: true, counts: { ...counts, ...live } });
 }

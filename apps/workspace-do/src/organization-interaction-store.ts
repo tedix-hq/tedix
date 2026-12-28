@@ -10,7 +10,6 @@ import {
 	type BillingReadPosition,
 	countBillingReads,
 } from "@tedix/api-contract/utils/billing-read-counts";
-import { storeCensus } from "./organization-store-census";
 
 export interface InteractionStoreHost {
 	store(orgId: string): SqlStorage;
@@ -53,11 +52,6 @@ export class OrganizationInteractionStore extends DurableObject<WorkspaceEnv> {
 		} finally {
 			await core.close();
 		}
-	}
-
-	/** Counts only, without applying the schema or naming the organization. */
-	census() {
-		return storeCensus(this.ctx.storage.sql);
 	}
 
 	/** Counts only, for the inventory of saved billing answers. */

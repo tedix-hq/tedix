@@ -10,7 +10,6 @@ const postgresTests = [
 	"src/integrations/cloudflare/agent-memory.test.ts",
 	"src/jobs/agent-run-supervision.test.ts",
 	"src/jobs/automation-events.test.ts",
-	"src/jobs/commit-alias-rewrites.test.ts",
 	"src/jobs/commitment-wakes.test.ts",
 	"src/jobs/credit-notice-delivery.test.ts",
 	"src/jobs/deck-pipeline-sweep.test.ts",

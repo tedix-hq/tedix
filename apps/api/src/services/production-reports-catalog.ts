@@ -26,56 +26,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 20_000,
 		pages: false,
 	},
-	cutover_runtime_schedules: {
-		title: "Schedules each live tedi holds now",
-		description:
-			"For Work f015950a: per live tedi, the name, cron expression and next run of every schedule its runtime holds today, so a schedule that stopped can be told apart from one that was removed. Never returns a schedule's message. Pages by tedi.",
-		scope: "platform",
-		source: "tedi_runtime",
-		timeLimitMs: 10_000,
-		pages: true,
-	},
-	open_run_records: {
-		title: "Agent run records that are still open",
-		description:
-			"For Work 2e3efe11: in every organization, the open run records, counted per organization and status, and for each one whether stored records prove its run ended or why they do not. Reads only; returns ids, statuses, kinds and times. Pages by record.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 9_000,
-		pages: true,
-		postgresOnly: true,
-	},
-	run_result_and_export_billing_matches: {
-		title: "Billing figure matches in run results and declared app exports",
-		description:
-			"Counts stored run results and declared exports of completed app executions whose text the shared run reader would change. Counts each export declaration per execution. Returns only counts by storage location, including unreadable and non-text exports. Follow each cursor and sum the page counts.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 8_000,
-		pages: true,
-		postgresOnly: true,
-	},
-	close_ended_run_records: {
-		title: "Close run records whose run ended (writes)",
-		description:
-			"Writes. Closes each open run record, in every organization, whose run is proven ended by a terminal event, a finished run record or its reserved outcome; runs without that proof stay open and are listed. Starts nothing and changes no charge. Returns open counts per organization before and after. Pages by record; follow each cursor.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 9_000,
-		pages: true,
-		postgresOnly: true,
-		writes: true,
-	},
-	legacy_guest_reminder_targets: {
-		title: "Legacy guest reminder targets",
-		description:
-			"Across live tedis, counts scheduled chat reminders and those still addressed only by the older hashed caller-and-chat target (no guestReminder owner). Reads each tedi's schedule list; pages by tedi.",
-		scope: "platform",
-		source: "tedi_runtime",
-		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 10_000,
-		pages: true,
-	},
 	legacy_tedi_runtime_shapes: {
 		title: "Older stored shapes in tedi runtimes",
 		description:
@@ -85,40 +35,10 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
-	session_entries_upgrade: {
-		title: "Upgrade older tedi session tables (writes)",
-		description:
-			"Writes. Across tedis that are not retired, including paused and inactive ones, moves each session table created before its migration chain onto the chain without waking the agent (approval f6aeee6d). Each store's rows are compared before and after in one transaction that rolls back on any difference. Returns counts only; pages by tedi.",
-		scope: "platform",
-		source: "tedi_runtime",
-		timeLimitMs: 10_000,
-		pages: true,
-		writes: true,
-	},
-	migrate_nonlive_session_stores: {
-		title: "Migrate older retired and unmatched session tables (writes)",
-		description:
-			"Checks approved inventory, table and entry counts before migrating older tables. Verifies original row contents within each transaction and reads each upgraded table again. Returns counts only.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 12000,
-		pages: false,
-		writes: true,
-	},
-	inspect_nonlive_session_stores: {
-		title: "Inspect retired and unmatched session stores (may write)",
-		description:
-			"Opening these stores may apply automatic SDK migrations. Checks the approved inventory counts before opening any store. Excludes live and former names. Returns counts only.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 12000,
-		pages: false,
-		writes: true,
-	},
 	tedi_session_store_census: {
 		title: "Every stored tedi object, reconciled",
 		description:
-			"Reads only. Lists every stored object in the tedi runtime namespace and puts each in one group: a live tedi's store, a retired tedi's store, a store under a name a tedi used before a rebind, rename or purge, or unmatched. The four groups add up to storedObjects. Opens only live tedis' stores, paused and inactive included, and counts their session tables: none, on the migration chain, or older. Counts missing runtime profiles across all tedis and checks live stores for older reminders, facet identities, outbox records, daily logs and admission tables. An incomplete set of store checks makes the report incomplete. Also counts live tedis whose store name another tedi, live or retired, has now (liveTedisSharingStoreName) or has or had as a store name or slug (liveTedisOnUsedStoreName), and whether the owner saved in each live store is that tedi and organization. A live tedi without a store is also counted in liveTedisNeverUsedWithoutStore when the core store proves it was never used; the migration refuses to run while any other live tedi has no store. Retired, former and unmatched stores are never opened. Counts only.",
+			"Reads only. Lists every stored object in the tedi runtime namespace and puts each in one group: a live tedi's store, a retired tedi's store, a store under a name a tedi used before a rebind, rename or purge, or unmatched. The four groups add up to storedObjects. Opens only live tedis' stores, paused and inactive included, and counts their session tables: none, on the migration chain, or older. Counts missing runtime profiles across all tedis and checks live stores for older reminders, facet identities, outbox records, daily logs and admission tables. An incomplete set of store checks makes the report incomplete. Also counts live tedis whose store name another tedi, live or retired, has now (liveTedisSharingStoreName) or has or had as a store name or slug (liveTedisOnUsedStoreName), and whether the owner saved in each live store is that tedi and organization. A live tedi without a store is also counted in liveTedisNeverUsedWithoutStore when the core store proves it was never used. Retired, former and unmatched stores are never opened. Counts only.",
 		scope: "platform",
 		source: "cloudflare_api",
 		timeLimitMs: 12_000,
@@ -160,15 +80,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
-	agent_scorecard_query_plan: {
-		title: "Agent scorecard query plans",
-		description:
-			"EXPLAIN (Postgres) or EXPLAIN QUERY PLAN (D1) of the scorecard's 30-day Attempt read, 24-hour Attempt read and session read, for the caller's organization. Plans the statements without running them.",
-		scope: "organization",
-		source: "core_store",
-		timeLimitMs: 15_000,
-		pages: false,
-	},
 	page_read_plans: {
 		title: "Page read plans",
 		description:
@@ -196,15 +107,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 20_000,
 		pages: false,
 	},
-	legacy_skill_run_fallbacks: {
-		title: "Legacy skill run fallbacks",
-		description:
-			"Across the installation: skill runs missing their skill revision (and how many of those are their skill's latest run); open skill-workflow submissions without a workflow epoch; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-	},
 	unreserved_token_calls: {
 		title: "Token calls without a wallet hold",
 		description:
@@ -214,58 +116,10 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 25_000,
 		pages: false,
 	},
-	legacy_display_states: {
-		title: "Stored rows still in a legacy display shape",
-		description:
-			"Across the installation, counts rows that only an old display path still handles: delegation results with the pre-2026-10-27 'Delegated tedi …' text, session-question subjects with Markdown markers, skill runs without revision evidence, artifacts without an access classification, legacy_estimate cost rows and skills with no lifecycle state. One count per state; never returns stored text.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-	},
-	work_item_legacy_shapes: {
-		title: "Legacy Work shapes still stored",
-		description:
-			"Counts of each stored Work shape that only an old writer produced and a compatibility reader still handles: retired acceptance contract claims, metadata.executor, capability blocks without a capability, unclassified Work, null Attempt expiries, legacy lane holds, undated deferrals, retired run questions, legacy evidence claim keys, uncontracted delegated children, old recurring Work priorities, and retired keys in stored blueprint revisions. Counts only; each row names the inventory ids it unblocks.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-	},
-	legacy_settings_policy_preflight: {
-		title: "Payment policies by network",
-		description:
-			"Count payment policies and their configured spending limits by network, marking networks stored under an old short name. Uses a replica when available and skips counts above the query cost limit. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
-	},
-	legacy_column_fix_preflight: {
-		title: "Rows waiting for an approved data fix",
-		description:
-			"For Work f77380ae, 01bc41ce and 8e283d0e: non-UUID user ids, CMS custom domains without a claim, and Work acceptance contracts by stored JSON type. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
-	},
 	legacy_identity_preflight: {
-		title: "Legacy identity scopes and bindings before their clean-up",
+		title: "Memberships by sign-in identity before their clean-up",
 		description:
-			"For Work 07aeeb7a: apps whose mcpConfig.toolScopes hold a bare mcp:<area> scope; tedi access keys last replaced before 26 October 2026; members and viewers whose saved permissions hold settings:manage without every os permission; principals per binding and status without a scope ceiling; and, for Work ad1b8d1d, active members who sign in only through the stored Descope subject. For Work 6d9a2fac: every organization membership by canonical user, provider subject and backfill outcome, and every inviter by shape. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
-	},
-	legacy_memory_preflight: {
-		title: "Test memory rows before their clean-up",
-		description:
-			"For Work 964409bb: memory facts matching the orchard proof browse filter, split archived, suffixed, by key and creation date, with their entity mentions; and duplicate muscle-memory (tedi, name) groups. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+			"For Work ad1b8d1d: active members who sign in only through the stored Descope subject. For Work 6d9a2fac: every organization membership by canonical user, provider subject and backfill outcome, and every inviter by shape. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -281,45 +135,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 25_000,
 		pages: false,
 		postgresOnly: true,
-	},
-	organization_store_counts: {
-		title: "Work rows per organization in the core store",
-		description:
-			"For Work 46aea6d5: per organization, the rows in work_items, work_attempts (and active), work_interactions (coordination and open), responses, deliveries, approval decisions, agent sessions (and active) and workstation_leases, including leases whose details live only in the organization's own store. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Counts only.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25_000,
-		pages: false,
-		postgresOnly: true,
-	},
-	graph_only_memory: {
-		title: "Memory found only in the graph",
-		description:
-			"For organizations with facts and no baseline repair, compare the graph with Postgres. Return only organization IDs and counts of facts, decisions and directed fact links found only in the graph. No memory text or repairs.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 25000,
-		pages: false,
-		postgresOnly: true,
-	},
-	graph_repair_state: {
-		title: "Memory graph repair state per organization",
-		description:
-			"For Work 0776942c: how many organizations have a finished, unfinished or no baseline repair of their memory graph; per organization, its fact count, readiness, repair phase, last certification and waiting updates; and graph maintenance runs per organization and status. Reads the core store replica when the installation has one. Each statement is planned with EXPLAIN first and runs only under a fixed planner-cost bound. Returns organization ids, states, counts and times.",
-		scope: "platform",
-		source: "core_store",
-		timeLimitMs: 12_000,
-		pages: false,
-		postgresOnly: true,
-	},
-	organization_store_census: {
-		title: "Rows inside the organizations' own Work stores",
-		description:
-			"For Work 1a1807c8: opens every organization store that already holds data and returns, per table, how many stores have it and its total rows. Never creates a store. Counts only.",
-		scope: "platform",
-		source: "cloudflare_api",
-		timeLimitMs: 12_000,
-		pages: false,
 	},
 	billing_figure_stores: {
 		title: "Saved rows that name a billing figure tool",
@@ -358,16 +173,6 @@ export const PRODUCTION_REPORTS: Readonly<
 		scope: "platform",
 		source: "core_store",
 		// Leave time for admission and the Work receipt within the 15s gateway call.
-		timeLimitMs: 12_000,
-		pages: true,
-		postgresOnly: true,
-	},
-	cutover_loss_accounting: {
-		title: "Records lost in the 6 November 2026 database move",
-		description:
-			"For Work f015950a: per organization, that day's usage charges with a digest to compare with the frozen copy and how many lack a cost row, run ids named by other records without a run record, comments and attempts without a history line, runs still open from that day, and the schedules that ran before the move and no longer do. Returns ids, schedule names, counts and times; never a record's content. Pages by row.",
-		scope: "platform",
-		source: "core_store",
 		timeLimitMs: 12_000,
 		pages: true,
 		postgresOnly: true,

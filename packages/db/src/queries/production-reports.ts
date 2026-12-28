@@ -42,48 +42,6 @@ export interface LegacyAppMetadataReport {
 	appsWithLabelledAggregateEntries: number;
 }
 
-/**
- * Counts of stored skill-run, scheduler, submission and harness rows
- * that a fallback still reads (Work 4158787a). Each count decides whether that
- * fallback can be deleted: zero means no stored row needs it.
- */
-export interface LegacySkillRunFallbacksReport {
-	/** Open skill_workflow submissions whose metadata has no workflowExecutionEpoch. */
-	openWorkflowSubmissionsWithoutEpoch: number;
-	cronLedgerRows: number;
-	cronLedgerRowsLast24h: number;
-}
-
-/** One stored shape an old display path still handles, and how many rows hold it. */
-export interface LegacyDisplayStateRow {
-	path: string;
-	state: string;
-	rows: number;
-}
-
-export interface WorkLegacyShapeReportRow {
-	/** The legacy cohort counted. */
-	check: string;
-	/** The sweep inventory ids whose removal waits on this count. */
-	inventory: string;
-	count: number | null;
-	/** Set when this count could not be read; the other counts still report. */
-	error?: "read_failed" | "deadline";
-}
-
-/** One table's total, or its rows that still hold a value in an unused column. */
-export type UnusedTableCountReportRow = {
-	table: string;
-	/** The condition counted, or null for the whole table. */
-	filter: string | null;
-	/** Null when the table could not be looked up. */
-	exists: boolean | null;
-	/** Exact row count; null when the table does not exist or was not read. */
-	rows: number | null;
-	/** Set when this count could not be read; the other counts still report. */
-	error?: "read_failed" | "deadline";
-};
-
 /** One legacy clean-up preflight count; the other cells are the check's named counts. */
 export type LegacyCleanupPreflightRow = Record<
 	string,

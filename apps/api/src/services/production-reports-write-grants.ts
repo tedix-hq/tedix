@@ -15,20 +15,6 @@ const WriteGrantsSchema = z.record(
 	z.strictObject({
 		approvalRequestId: z.uuid(),
 		executorId: z.string().min(1),
-		migration: z
-			.strictObject({
-				retired: z.int().nonnegative(),
-				unmatched: z.int().nonnegative(),
-				older: z.int().positive(),
-				entries: z.int().nonnegative(),
-			})
-			.optional(),
-		inspection: z
-			.strictObject({
-				retired: z.int().nonnegative(),
-				unmatched: z.int().nonnegative(),
-			})
-			.optional(),
 		/** The workspace file that holds the reviewed rows of repair_catalog_links. */
 		reviewedFile: z
 			.strictObject({ workspaceId: z.uuid(), resourceId: z.uuid() })

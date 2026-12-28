@@ -18,7 +18,7 @@ const epochSeconds = (value: unknown): number | null => {
 };
 
 /** The session read the scorecard pairs with one chunk of Attempts. */
-export function buildScorecardSessionsQuery(
+function buildScorecardSessionsQuery(
 	db: DbQueryClient,
 	orgId: string,
 	harness: string,

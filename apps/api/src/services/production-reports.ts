@@ -9,12 +9,10 @@ import {
 	runBillingFiguresWithheld,
 } from "./production-reports-billing-figures";
 import { repairCatalogLinks } from "./production-reports-catalog-links";
-import { runGraphOnlyMemory } from "./production-reports-graph";
 import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
 	runDurableObjectInventory,
-	runOrganizationStoreCensus,
 	runTediSessionStoreCensus,
 	runTediWorkspaceStoreCensus,
 	runUnreadableSavedTurns,
@@ -22,31 +20,16 @@ import {
 } from "./production-reports-cloudflare";
 import {
 	runCmsDocsPreflight,
-	runColumnFixPreflight,
 	runDuplicateIndexes,
-	runCutoverLossAccounting,
-	runGraphRepairState,
 	runIdentityPreflight,
 	runLegacyAppMetadataShapes,
-	runLegacyDisplayStates,
 	runLeftoverTablePreflight,
-	runLegacySkillRunFallbacks,
-	runMemoryPreflight,
-	runOrganizationStoreCounts,
 	runRetentionBacklog,
-	runScorecardQueryPlan,
 	runPageReadPlans,
 	runUsagePageTimings,
-	runSettingsPolicyPreflight,
 	runUnreservedTokenCalls,
-	runWorkLegacyShapes,
 } from "./production-reports-core-store";
-import {
-	runCutoverRuntimeSchedules,
-	runLegacyGuestReminders,
-	runSessionEntriesUpgrade,
-	runTediRuntimeLegacyShapes,
-} from "./production-reports-runtime";
+import { runTediRuntimeLegacyShapes } from "./production-reports-runtime";
 import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
@@ -56,8 +39,6 @@ import type {
 	ProductionReportRunInput,
 } from "./production-reports-types";
 import { productionWriteGrant } from "./production-reports-write-grants";
-import { runRunRecords } from "./production-reports-run-records";
-import { runResultAndExportBillingMatches } from "./production-reports-run-billing-matches";
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
 function productionReportOperatorOrganizations(
@@ -114,61 +95,22 @@ const RUNNERS: Record<
 	(input: ProductionReportRunInput) => Promise<ProductionReportRun>
 > = {
 	retention_backlog: runRetentionBacklog,
-	legacy_guest_reminder_targets: runLegacyGuestReminders,
 	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
-	session_entries_upgrade: runSessionEntriesUpgrade,
 	tedi_session_store_census: runTediSessionStoreCensus,
 	tedi_workspace_store_census: runTediWorkspaceStoreCensus,
-	migrate_nonlive_session_stores: (input) => {
-		const migration = productionWriteGrant(
-			"migrate_nonlive_session_stores",
-			input.context.env,
-		)?.migration;
-		if (!migration) throw new Error("Missing approved migration counts");
-		const { retired, unmatched, older, entries } = migration;
-		return runTediSessionStoreCensus(input, {
-			retired,
-			unmatched,
-			migration: { older, entries },
-		});
-	},
-	inspect_nonlive_session_stores: (input) => {
-		const expected = productionWriteGrant(
-			"inspect_nonlive_session_stores",
-			input.context.env,
-		)?.inspection;
-		if (!expected) throw new Error("Missing approved inspection counts");
-		return runTediSessionStoreCensus(input, expected);
-	},
 	durable_object_inventory: runDurableObjectInventory,
 	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
 	unreadable_saved_turns: runUnreadableSavedTurns,
-	agent_scorecard_query_plan: runScorecardQueryPlan,
 	page_read_plans: runPageReadPlans,
 	usage_page_timings: runUsagePageTimings,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
-	legacy_skill_run_fallbacks: runLegacySkillRunFallbacks,
 	unreserved_token_calls: runUnreservedTokenCalls,
-	legacy_display_states: runLegacyDisplayStates,
-	work_item_legacy_shapes: runWorkLegacyShapes,
-	legacy_settings_policy_preflight: runSettingsPolicyPreflight,
-	legacy_column_fix_preflight: runColumnFixPreflight,
 	legacy_identity_preflight: runIdentityPreflight,
-	legacy_memory_preflight: runMemoryPreflight,
 	legacy_cms_docs_preflight: runCmsDocsPreflight,
-	organization_store_counts: runOrganizationStoreCounts,
-	graph_repair_state: runGraphRepairState,
-	graph_only_memory: runGraphOnlyMemory,
-	organization_store_census: runOrganizationStoreCensus,
 	billing_figure_stores: runBillingFigureStores,
 	billing_figures_withheld: runBillingFiguresWithheld,
-	run_result_and_export_billing_matches: runResultAndExportBillingMatches,
 	gateway_tool_calls: runGatewayToolCalls,
 	stored_tool_references: runStoredToolReferences,
-	cutover_loss_accounting: runCutoverLossAccounting,
-	cutover_runtime_schedules: runCutoverRuntimeSchedules,
-	open_run_records: (input) => runRunRecords(input, { dryRun: true }),
-	close_ended_run_records: (input) => runRunRecords(input, { dryRun: false }),
 	leftover_table_preflight: runLeftoverTablePreflight,
 	duplicate_indexes: runDuplicateIndexes,
 	repair_catalog_links: (input) => repairCatalogLinks(input),

@@ -1,28 +1,11 @@
-import {
-	PRODUCTION_REPORT_ROW_LIMIT,
-	type ProductionReportRow,
-} from "@tedix/api-contract/schemas/production-reports";
-import { readCutoverLossReport } from "@tedix/db/queries/cutover-loss-report";
-import {
-	explainAgentScorecardReads,
-	explainPageReads,
-} from "@tedix/db/queries/report-explain";
+import type { ProductionReportRow } from "@tedix/api-contract/schemas/production-reports";
+import { explainPageReads } from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
 import {
-	countLegacyDisplayStates,
-	readLegacySkillRunFallbacksReport,
-} from "@tedix/db/queries/legacy-skill-display-reports";
-import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
-import {
 	readCmsDocsPreflight,
-	readColumnFixPreflight,
-	readGraphRepairState,
 	readIdentityPreflight,
 	readLeftoverTablePreflight,
-	readMemoryPreflight,
-	readOrganizationStoreCounts,
-	readSettingsPolicyPreflight,
 } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
 import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
 import { createLogPartitionClient, getLogStores } from "@tedix/db/log-stores";
@@ -57,28 +40,26 @@ export async function runRetentionBacklog(
 	};
 }
 
-export async function runScorecardQueryPlan(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	return planRows(
-		input,
-		await explainAgentScorecardReads(input.context.db, {
-			orgId: input.organizationId,
-			now: input.now,
-		}),
-	);
-}
-
 export async function runPageReadPlans(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
-	return planRows(
-		input,
-		await explainPageReads(input.context.db, {
-			orgId: input.organizationId,
-			now: input.now,
-		}),
-	);
+	const plans = await explainPageReads(input.context.db, {
+		orgId: input.organizationId,
+		now: input.now,
+	});
+	return {
+		// A report cell holds at most 200 lines of 500 characters; an id list
+		// in an index condition is longer.
+		rows: plans.map((plan) => ({
+			statement: plan.name,
+			plan: plan.plan
+				.slice(0, 200)
+				.map((line) => (line.length > 500 ? `${line.slice(0, 499)}…` : line)),
+		})),
+		complete: true,
+		nextCursor: null,
+		store: "postgres",
+	};
 }
 
 /** The figures stay here: a report row holds timings only. */
@@ -98,26 +79,6 @@ export async function runUsagePageTimings(
 	}
 	return {
 		rows,
-		complete: true,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
-function planRows(
-	input: ProductionReportRunInput,
-	plans: Array<{ name: string; plan: string[] }>,
-): ProductionReportRun {
-	const db = input.context.db;
-	return {
-		// A report cell holds at most 200 lines of 500 characters; an id list
-		// in an index condition is longer.
-		rows: plans.map((plan) => ({
-			statement: plan.name,
-			plan: plan.plan
-				.slice(0, 200)
-				.map((line) => (line.length > 500 ? `${line.slice(0, 499)}…` : line)),
-		})),
 		complete: true,
 		nextCursor: null,
 		store: "postgres",
@@ -169,46 +130,6 @@ export async function runUnreservedTokenCalls(
 	};
 }
 
-export async function runLegacySkillRunFallbacks(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const db = input.context.db;
-	return {
-		rows: [{ ...(await readLegacySkillRunFallbacksReport(db, input.now)) }],
-		complete: true,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
-export async function runLegacyDisplayStates(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const db = input.context.db;
-	const rows = await countLegacyDisplayStates(db);
-	return {
-		rows: rows.map((row) => ({ ...row })),
-		complete: true,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
-export async function runWorkLegacyShapes(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const db = input.context.db;
-	const report = await readWorkLegacyShapesReport(db, {
-		deadline: input.deadline,
-	});
-	return {
-		rows: report.rows.map((row) => ({ ...row })),
-		complete: report.complete,
-		nextCursor: null,
-		store: "postgres",
-	};
-}
-
 function preflightRunner(
 	label: string,
 	read: (
@@ -232,52 +153,13 @@ function preflightRunner(
 	};
 }
 
-export const runSettingsPolicyPreflight = preflightRunner(
-	"legacy_settings_policy_preflight",
-	readSettingsPolicyPreflight,
-);
-export const runColumnFixPreflight = preflightRunner(
-	"legacy_column_fix_preflight",
-	readColumnFixPreflight,
-);
 export const runIdentityPreflight = preflightRunner(
 	"legacy_identity_preflight",
 	readIdentityPreflight,
 );
-export const runMemoryPreflight = preflightRunner(
-	"legacy_memory_preflight",
-	readMemoryPreflight,
-);
 export const runCmsDocsPreflight = preflightRunner(
 	"legacy_cms_docs_preflight",
 	readCmsDocsPreflight,
-);
-/** The findings can pass one call's row limit; the cursor is a row offset. */
-export async function runCutoverLossAccounting(
-	input: ProductionReportRunInput,
-): Promise<ProductionReportRun> {
-	const all = await readCutoverLossReport(input.context.db, {
-		now: input.now,
-		deadline: input.deadline,
-	});
-	const offset = Number(input.cursor ?? 0);
-	const end = offset + PRODUCTION_REPORT_ROW_LIMIT;
-	return {
-		rows: all.slice(offset, end),
-		complete: end >= all.length,
-		nextCursor: end >= all.length ? null : String(end),
-		store: "postgres",
-	};
-}
-
-export const runOrganizationStoreCounts = preflightRunner(
-	"organization_store_counts",
-	readOrganizationStoreCounts,
-);
-
-export const runGraphRepairState = preflightRunner(
-	"graph_repair_state",
-	readGraphRepairState,
 );
 
 const readLeftoverTables = preflightRunner(

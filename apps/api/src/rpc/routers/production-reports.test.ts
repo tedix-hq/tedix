@@ -1,5 +1,3 @@
-import * as preflight from "@tedix/db/queries/legacy-cleanup-preflight-reports";
-import * as graph from "../../integrations/graph-db/client";
 import {
 	kernelConversations,
 	kernelRuntimeEvents,
@@ -19,6 +17,7 @@ import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { runProductionReport } from "../../services/production-reports";
+import * as catalogLinks from "../../services/production-reports-catalog-links";
 import {
 	runUnreadableSavedTurns,
 	runWorkspaceStoreLegacyShapes,
@@ -222,42 +221,9 @@ describe("production logs", () => {
 describe("production reports", () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it("refuses incomplete graph counts and keeps comparison keys out of the report", async () => {
-		const organizations = Array.from({ length: 14 }, (_, i) => ({
-			organizationId: "org-" + i,
-			facts: ["private-key"],
-			decisions: [],
-			links: [],
-		}));
-		vi.spyOn(preflight, "readUnrepairedMemoryKeys").mockResolvedValue(
-			organizations,
-		);
-		const rows = organizations.map(({ organizationId }) => ({
-			organizationId,
-			facts: 0,
-			decisions: 0,
-			links: 1,
-		}));
-		vi.spyOn(graph, "runCypherWithParams")
-			.mockResolvedValueOnce(rows.slice(1))
-			.mockResolvedValueOnce(
-				rows.map((row) => ({ ...row, extra: "private-key" })),
-			);
-		const run = () =>
-			runProductionReport("graph_only_memory", {
-				context: { env: {} } as BaseContext,
-				organizationId: ORG_ID,
-				now: new Date(),
-			});
-		await expect(run()).rejects.toThrow("Incomplete graph comparison");
-		expect((await run()).rows).toEqual(rows);
-	});
-
 	it("runs a catalog report for the runner's admitted Attempt and posts its receipt", async () => {
 		const { clientFor, db } = await fixture();
-		const result = await clientFor().run(
-			reportInput("agent_scorecard_query_plan"),
-		);
+		const result = await clientFor().run(reportInput("page_read_plans"));
 		expect(result).toMatchObject({ store: "postgres", complete: true });
 		expect(result.rows.length).toBeGreaterThan(0);
 		expect(
@@ -276,7 +242,7 @@ describe("production reports", () => {
 			authorId: "runner",
 			metadata: {
 				kind: "production_report_receipt",
-				reportId: "agent_scorecard_query_plan",
+				reportId: "page_read_plans",
 				attemptId: ATTEMPT_ID,
 			},
 		});
@@ -285,7 +251,7 @@ describe("production reports", () => {
 	it("refuses unlisted reports and Attempts outside the caller's Work or organization", async () => {
 		const { clientFor, db } = await fixture();
 		const client = clientFor();
-		const input = reportInput("agent_scorecard_query_plan");
+		const input = reportInput("page_read_plans");
 		await expect(
 			client.run({
 				...input,
@@ -340,21 +306,27 @@ describe("production reports", () => {
 	it("writes only for the granted executor after a person explicitly approves", async () => {
 		const { clientFor, db, engine } = await fixture();
 		const approvalRequestId = "66666666-6666-4666-8666-666666666666";
+		const postgresEnv = { ...operatorEnv, CORE_STORE: "postgres" };
 		const grant = (executorId: string) => ({
-			...operatorEnv,
+			...postgresEnv,
 			PRODUCTION_WRITE_REPORT_GRANTS: JSON.stringify({
-				session_entries_upgrade: { approvalRequestId, executorId },
+				repair_catalog_links: { approvalRequestId, executorId },
 			}),
 		});
-		const targetsRead = vi
-			.spyOn(targets, "listTediRuntimeTargetsPage")
-			.mockResolvedValue([]);
-		const input = reportInput("session_entries_upgrade");
+		const repair = vi
+			.spyOn(catalogLinks, "repairCatalogLinks")
+			.mockResolvedValue({
+				rows: [],
+				complete: true,
+				nextCursor: null,
+				store: "postgres",
+			});
+		const input = reportInput("repair_catalog_links");
 		const refused = async (env: Record<string, string>) =>
 			expect(clientFor(env).run(input)).rejects.toMatchObject({
 				code: "FORBIDDEN",
 			});
-		await refused(operatorEnv);
+		await refused(postgresEnv);
 		await refused(grant("another-runner"));
 		await refused(grant("runner"));
 		const at = new Date().toISOString();
@@ -401,11 +373,11 @@ describe("production reports", () => {
 		await refused(grant("runner"));
 		await setAnswer("Proceed", { decisionChoice: "approve" });
 		await refused(grant("another-runner"));
-		expect(targetsRead).not.toHaveBeenCalled();
+		expect(repair).not.toHaveBeenCalled();
 		await expect(clientFor(grant("runner")).run(input)).resolves.toMatchObject({
 			complete: true,
 		});
-		expect(targetsRead).toHaveBeenCalledOnce();
+		expect(repair).toHaveBeenCalledOnce();
 	});
 
 	function mockRuntimeReads(healthy: object, incomplete: object) {
@@ -425,23 +397,6 @@ describe("production reports", () => {
 				json: { ok: true, ...incomplete },
 			});
 	}
-
-	it("does not certify an empty reminder inventory when a runtime reports a schedule error", async () => {
-		const { clientFor } = await fixture();
-		mockRuntimeReads(
-			{ schedules: [] },
-			{ schedules: [], error: "read failed" },
-		);
-		const result = await clientFor(operatorEnv).run(
-			reportInput("legacy_guest_reminder_targets"),
-		);
-		expect(result).toMatchObject({
-			complete: false,
-			rows: [
-				{ tedisInspected: 1, tedisUnavailable: 1, legacyHashedTargets: 0 },
-			],
-		});
-	});
 
 	it("counts a tedi runtime that omits a legacy-shape count as unavailable, not zero", async () => {
 		const { clientFor } = await fixture();
@@ -669,58 +624,5 @@ describe("production reports", () => {
 		expect(tools).toContain("list_production_reports 6 2 0 0");
 		expect(tools).toHaveLength(3);
 		expect(JSON.stringify(result.rows)).not.toContain("private_name");
-	});
-
-	it("counts stored rows still in a legacy display shape", async () => {
-		const { clientFor, db, engine } = await fixture();
-		const now = new Date().toISOString();
-		await unchecked(engine, () =>
-			db.insert(workAttempts).values({
-				id: "44444444-4444-4444-8444-444444444442",
-				orgId: ORG_ID,
-				workItemId: OTHER_WORK_ID,
-				executorType: "tedi",
-				executorId: "55555555-5555-4555-8555-555555555555",
-				admissionId: "admission-2",
-				runtimeState: "finished",
-				attemptNumber: 1,
-				startedAt: now,
-				heartbeatAt: now,
-				expiresAt: now,
-				finishedAt: now,
-				outcome: "succeeded",
-				summary: "Delegated tedi returned a draft.",
-			}),
-		);
-		const result = await clientFor(operatorEnv).run(
-			reportInput("legacy_display_states"),
-		);
-		expect(result).toMatchObject({
-			complete: true,
-			rows: expect.arrayContaining([
-				expect.objectContaining({ path: "mcp-28", rows: 1 }),
-			]),
-		});
-	});
-
-	it("counts stored legacy Work shapes without a failed statement", async () => {
-		const { clientFor, db } = await fixture();
-		await db
-			.update(workItems)
-			.set({
-				acceptanceContract: { claims: [] } as never,
-				metadata: { executor: { type: "external_agent", id: "old" } },
-			})
-			.where(eq(workItems.id, OTHER_WORK_ID));
-		const result = await clientFor(operatorEnv).run(
-			reportInput("work_item_legacy_shapes"),
-		);
-		expect(result.complete).toBe(true);
-		expect(result.rows.filter((row) => row.error)).toEqual([]);
-		const count = (check: string) =>
-			result.rows.find((row) => row.check === check)?.count;
-		expect(count("work_items.acceptance_contract.claims")).toBe(1);
-		expect(count("work_items.metadata.executor")).toBe(1);
-		expect(count("work_items.work_class NULL (all)")).toBe(2);
 	});
 });

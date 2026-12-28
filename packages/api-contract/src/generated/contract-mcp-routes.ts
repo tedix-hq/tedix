@@ -4710,14 +4710,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:work.write",
 	},
-	"repositoryObserver/rewriteCommitAliases": {
-		kind: "destructive",
-		audience: "platform",
-	},
-	"repositoryObserver/countCommitAliases": {
-		kind: "read",
-		audience: "platform",
-	},
 	"repositoryObserver/configure": {
 		tool: "configure_repository_observer",
 		kind: "write",

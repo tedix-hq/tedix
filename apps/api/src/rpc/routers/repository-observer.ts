@@ -6,10 +6,9 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import * as observations from "@tedix/db/queries/repository-observations";
 import { configureRepositoryObserver } from "@tedix/db/queries/repository-observer-claims";
 import { withAuth } from "../orpc-forwarded-identity";
-import { withAuthorization, AUTHZ } from "../orpc-authorization";
+import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withOrg } from "../org-scope";
-import { auditActor } from "../audit-helpers";
 import { observeRepositoryEvent } from "../../services/repository-observer";
 import {
 	observerConfig,
@@ -22,46 +21,6 @@ const authed = implement(repositoryObserverContract)
 	.use(withAuth);
 const write = authed.use(withAuthorization("tedis:update", "mcp:work.write"));
 export const repositoryObserverContractRouter = {
-	countCommitAliases: authed.countCommitAliases
-		.use(AUTHZ.platformAdmin)
-		.handler(async ({ context, input }) => {
-			const hour = new Date().getUTCHours();
-			const { start, end } = input.quietHoursUtc;
-			const quiet =
-				start < end ? hour >= start && hour < end : hour >= start || hour < end;
-			if (
-				!quiet ||
-				(input.cursor && input.cursor.repository !== input.repository)
-			)
-				throw baseErrorConstructors.BAD_REQUEST({
-					message:
-						"Use the configured quiet UTC hours and the cursor's original repository",
-				});
-			const { countCommitAliasPage } =
-				await import("../../jobs/commit-alias-counts");
-			return countCommitAliasPage(context.db, input);
-		}),
-	rewriteCommitAliases: authed.rewriteCommitAliases
-		.use(AUTHZ.platformAdmin)
-		.handler(async ({ context, input }) => {
-			const hour = new Date().getUTCHours();
-			const { start, end } = input.quietHoursUtc;
-			const quiet =
-				start < end ? hour >= start && hour < end : hour >= start || hour < end;
-			if (
-				!quiet ||
-				(input.cursor &&
-					(input.cursor.repository !== input.repository ||
-						input.cursor.dryRun !== input.dryRun))
-			)
-				throw baseErrorConstructors.BAD_REQUEST({
-					message:
-						"Use quiet UTC hours and the cursor's original repository and dryRun mode",
-				});
-			const { rewriteCommitAliasPage } =
-				await import("../../jobs/commit-alias-rewrites");
-			return rewriteCommitAliasPage(context.db, input, auditActor(context));
-		}),
 	configure: authed.configure
 		.use(withAuthorization("settings:manage", "mcp:work.admin"))
 		.use(withOrg)

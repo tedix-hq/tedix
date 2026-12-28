@@ -17,7 +17,6 @@ const endpoints = [
 	"tediEmail/provisionAddress",
 	"waitlist/updateWaitlistStatus",
 	"descopeAih/repairDevtoolDcrClients",
-	"repositoryObserver/rewriteCommitAliases",
 	"tenantMembership/remove",
 ];
 

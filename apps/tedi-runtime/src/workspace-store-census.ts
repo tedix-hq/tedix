@@ -17,7 +17,7 @@ import {
 	type EditableCronJob,
 } from "./editable-cron-jobs";
 import { releaseOnExit } from "./rpc-lifetime";
-import { refuseFleetOperatorRequest } from "./session-store-upgrade";
+import { refuseFleetOperatorRequest } from "./fleet-operator-request";
 
 export const WORKSPACE_STORE_CENSUS_PATH =
 	"/__internal/session-store/workspace-census";

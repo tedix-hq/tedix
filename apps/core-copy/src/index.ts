@@ -1,14 +1,6 @@
 import { publishBillingPlans } from "./billing-plans.ts";
 import { handleShipLock, shipLockAction } from "./ship-lock.ts";
-import { syncIdentitySequences } from "./identities.ts";
-import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
-import { commitmentPreflight } from "./commitment-preflight.ts";
-import {
-	readRestoreUniquesReceipt,
-	recordRestoreUniquesNotice,
-} from "./migration-receipt.ts";
-import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	inspectSchemaRolloutLock,
 	parseSchemaLockReleaseBody,
@@ -18,7 +10,6 @@ import {
 import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 import {
 	parseSchemaRequestBody,
-	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 	type SchemaRequestOptions,
 } from "./schema-rollout.ts";
 import {
@@ -88,15 +79,7 @@ export default {
 			} catch (error) {
 				return jsonError(error);
 			}
-			const counts = {};
-			const { query, end } = hyperdriveQuery(
-				env.HYPERDRIVE.connectionString,
-				(notice) => {
-					console.log(notice);
-					if (notice.message)
-						recordRestoreUniquesNotice(counts, notice.message);
-				},
-			);
+			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
 			try {
 				const result = await applySchema(
 					query,
@@ -110,35 +93,10 @@ export default {
 									? { regularOnly: true }
 									: {},
 				);
-				const receipt = result.applied.includes(
-					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-				)
-					? await readRestoreUniquesReceipt(query, counts)
-					: undefined;
 				return Response.json({
 					...result,
 					deployedSha: env.GIT_SHA,
-					receipt,
 				});
-			} catch (error) {
-				return jsonError(error);
-			} finally {
-				await end();
-			}
-		}
-		if (
-			url.pathname === "/backfill/memory-recall-vector" &&
-			request.method === "POST"
-		) {
-			const denied = await requireAdmin(request, env);
-			if (denied) return denied;
-			const after = url.searchParams.get("after");
-			const limit = Number(url.searchParams.get("limit") ?? "250");
-			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
-			try {
-				return Response.json(
-					await backfillMemoryRecallVector(query, limit, after),
-				);
 			} catch (error) {
 				return jsonError(error);
 			} finally {
@@ -177,88 +135,12 @@ export default {
 				await end();
 			}
 		}
-		if (url.pathname === "/repair-json-strings" && request.method === "POST") {
-			const denied = await requireAdmin(request, env);
-			if (denied) return denied;
-			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
-			try {
-				return Response.json(
-					await repairJsonStrings(query, {
-						dryRun: url.searchParams.get("dryRun") === "1",
-						table: url.searchParams.get("table") ?? undefined,
-					}),
-				);
-			} catch (error) {
-				return jsonError(error);
-			} finally {
-				await end();
-			}
-		}
-		if (
-			url.pathname === "/inspect-migrations/commitment-wakes" &&
-			request.method === "GET"
-		) {
-			const denied = await requireAdmin(request, env);
-			if (denied) return denied;
-			if (url.search)
-				return Response.json(
-					{ error: "No parameters accepted" },
-					{ status: 400 },
-				);
-			try {
-				const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
-				try {
-					return Response.json(await commitmentPreflight(query), {
-						headers: { "Cache-Control": "no-store" },
-					});
-				} finally {
-					await end();
-				}
-			} catch {
-				return Response.json(
-					{ error: "Preflight unavailable" },
-					{ status: 503 },
-				);
-			}
-		}
 		if (url.pathname === "/inspect-migrations" && request.method === "GET") {
 			const denied = await requireAdmin(request, env);
 			if (denied) return denied;
 			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
 			try {
 				return Response.json(await inspectPendingMigrations(query));
-			} catch (error) {
-				return jsonError(error);
-			} finally {
-				await end();
-			}
-		}
-		if (
-			url.pathname === "/schema/receipts/restore-task-and-catalog-uniques" &&
-			request.method === "GET"
-		) {
-			const denied = await requireAdmin(request, env);
-			if (denied) return denied;
-			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
-			try {
-				return Response.json(await readRestoreUniquesReceipt(query));
-			} catch (error) {
-				return jsonError(error);
-			} finally {
-				await end();
-			}
-		}
-		if (url.pathname === "/sync-identities" && request.method === "POST") {
-			const denied = await requireAdmin(request, env);
-			if (denied) return denied;
-			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
-			try {
-				return Response.json(
-					await syncIdentitySequences(
-						query,
-						url.searchParams.get("dryRun") === "1",
-					),
-				);
 			} catch (error) {
 				return jsonError(error);
 			} finally {

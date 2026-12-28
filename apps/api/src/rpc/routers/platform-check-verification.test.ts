@@ -119,7 +119,7 @@ it("uses the current external Attempt and returns an audited read of only the de
 			externalSessionKey: "external-session",
 		},
 	);
-	expect(result.tools).toHaveLength(6);
+	expect(result.tools).toHaveLength(5);
 	expect(result.tools[0]).toMatchObject({
 		annotations: { destructiveHint: true },
 	});

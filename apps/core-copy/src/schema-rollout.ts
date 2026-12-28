@@ -82,8 +82,6 @@ export const API_KEY_JSONB_GUARDS_MIGRATION =
 	"20261201184209_api-key-jsonb-guards";
 export const LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION =
 	"20261201190740_learning_interaction_org_summaries";
-export const RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION =
-	"20261202094155_restore-task-and-catalog-uniques";
 
 /**
  * Bundled migrations held out of ordinary empty-body POST /schema until the
@@ -140,8 +138,8 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		reason:
 			"Install triggers on the exact learning ledger with separate operator authorization",
 	}),
-	[RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION]: Object.freeze({
-		name: RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+	"20261202094155_restore-task-and-catalog-uniques": Object.freeze({
+		name: "20261202094155_restore-task-and-catalog-uniques",
 		sha256: "6e56189dcea2451697709eb95811ec2ed39bc67fdfae500fd4c1e52f78454c57",
 		reason:
 			"Reconcile duplicate rows and enforce uniqueness after the Postgres cutover",

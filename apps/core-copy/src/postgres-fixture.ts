@@ -8,7 +8,6 @@ import {
 	migratedTemplate,
 	testPostgresUrl,
 } from "@tedix/db/test/test-postgres";
-import type postgres from "postgres";
 import { hyperdriveQuery } from "./hyperdrive-query";
 
 export interface CopyPostgresFixture {
@@ -18,7 +17,6 @@ export interface CopyPostgresFixture {
 		text: string,
 		params?: unknown[],
 	): Promise<{ rows: T[] }>;
-	onNotice?: (notice: postgres.Notice) => void;
 }
 
 export function copyPostgresServer() {
@@ -40,9 +38,7 @@ export function copyPostgresServer() {
 				url,
 				schema === "migrated" ? await migratedTemplate(url) : undefined,
 			);
-			const client = hyperdriveQuery(database.url, (notice) =>
-				engine.onNotice?.(notice),
-			);
+			const client = hyperdriveQuery(database.url);
 			const engine: CopyPostgresFixture = {
 				connectionString: database.url,
 				exec: async (text) => {

@@ -20,7 +20,7 @@ const NODE_LABELS = {
 	entity: "Entity",
 } as const satisfies Record<NodeKind, string>;
 
-export const FACT_EDGE_TYPES =
+const FACT_EDGE_TYPES =
 	"CAUSED_BY|CONTRADICTS|SUPERSEDES|APPLIES_TO|LEARNED_FROM|REQUIRES|RELATED_TO|PROMOTED_FROM";
 
 type RecordScope = { organizationId: string; kind: GraphRecordKind };

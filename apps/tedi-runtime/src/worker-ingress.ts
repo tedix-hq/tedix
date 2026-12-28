@@ -53,10 +53,6 @@ import {
 	WORKSPACE_STORE_CENSUS_PATH,
 } from "./workspace-store-census";
 import {
-	handleSessionStoreUpgrade,
-	SESSION_STORE_UPGRADE_PATH,
-} from "./session-store-upgrade";
-import {
 	handleWithholdBilling,
 	WITHHOLD_BILLING_PATH,
 } from "./request-withhold-billing";
@@ -151,13 +147,6 @@ const worker = {
 			return handleMasterKeyFingerprint(env);
 		}
 
-		// Fleet-scoped operator write: addresses one object by name, so it also
-		// reaches paused and inactive tedis that hostname resolution refuses.
-		if (
-			url.pathname === SESSION_STORE_UPGRADE_PATH &&
-			isServiceBinding(request.headers)
-		)
-			return handleSessionStoreUpgrade(request, env);
 		if (
 			url.pathname === WITHHOLD_BILLING_PATH &&
 			isServiceBinding(request.headers)
