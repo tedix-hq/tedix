@@ -15,7 +15,7 @@ import {
 	dependencySeedsDir,
 	recordSpareSize,
 	retireCacheEntry,
-	spareAllocatedBytes,
+	spareBytes,
 	SPARES_PER_SEED,
 	tryDependencyCacheLock,
 	waitForDependencyCacheLock,
@@ -279,7 +279,15 @@ function hasSpareSlot(seeds: string, key: string): boolean {
 	);
 }
 
-/** Install roots another checkout could reuse, with the space each one takes. */
+/** APFS keeps about this much bookkeeping per file or folder, shared or not. */
+const METADATA_BYTES = 1024;
+
+/**
+ * Install roots another checkout could reuse, with the space each one takes.
+ * A clone shares its file contents with the seed, so only what it holds alone
+ * counts. Counting the shared 2 GB as well filled the budget with 18 spares
+ * that took almost no space, and further checkouts were deleted file by file.
+ */
 function recyclableRoots(repo: string, configDir: string) {
 	const seeds = dependencySeedsDir(configDir);
 	return installRoots(repo)
@@ -289,12 +297,13 @@ function recyclableRoots(repo: string, configDir: string) {
 		)
 		.map((root) => {
 			const dir = root.rel ? join(repo, root.rel) : repo;
-			const blocks = new StorageBlocks(false, true);
-			const bytes = root.folders.reduce(
-				(total, rel) =>
-					total + diskUsage(join(dir, rel), blocks, undefined, true).bytes,
-				4096,
-			);
+			const blocks = new StorageBlocks(true);
+			const bytes = root.folders.reduce((total, rel) => {
+				const usage = diskUsage(join(dir, rel), blocks, undefined, true);
+				return (
+					total + usage.bytes + (usage.files + usage.dirs) * METADATA_BYTES
+				);
+			}, 4096);
 			return { ...root, bytes };
 		});
 }
@@ -311,7 +320,7 @@ function recycleFolders(
 	// Oldest first.
 	const spares = dependencyCacheEntries(configDir).flatMap((entry) => {
 		if (!entry.key) return [];
-		const bytes = spareAllocatedBytes(entry.path) ?? Infinity;
+		const bytes = spareBytes(entry.path) ?? Infinity;
 		remaining -= bytes;
 		return [{ ...entry, bytes }];
 	});

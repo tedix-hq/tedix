@@ -18,9 +18,9 @@ export const SPARE_NAME = /^([a-f0-9]{32})\.spare-[a-f0-9-]{36}$/;
 const TRASH_NAME = /^\.gc-[a-f0-9-]{36}$/;
 const TEMP_SPARE_NAME =
 	/^[a-f0-9]{32}\.spare-[a-f0-9-]{36}\.(?:claimed|staging)-(\d+)$/;
-/** Many runs end within minutes of each other; a spare they cannot leave is
- * deleted file by file. The space budget is the real limit. */
-export const SPARES_PER_SEED = 8;
+/** Many runs end within minutes of each other, and a spare they cannot leave is
+ * deleted file by file: about 183,000 deletions for this repository. */
+export const SPARES_PER_SEED = 24;
 const SIZE_FILE = ".tedix-spare-allocated-bytes";
 
 export function dependencySeedsDir(configDir: string): string {
@@ -72,7 +72,7 @@ export function retireCacheEntry(configDir: string, path: string): string {
 	return trash;
 }
 
-export function spareAllocatedBytes(path: string): number | undefined {
+export function spareBytes(path: string): number | undefined {
 	try {
 		const bytes = Number(readFileSync(join(path, SIZE_FILE), "utf8"));
 		if (Number.isSafeInteger(bytes) && bytes > 0) return bytes;
@@ -225,12 +225,11 @@ export async function pruneDependencyCache({
 		}
 		return;
 	}
-	// Budget by allocated bytes per copy, even on APFS. That conservative
-	// accounting is for cache policy, never a claim about bytes reclaimed.
+	// Budget by the space only that copy holds, as measured when it was left.
 	let allocated = 0;
 	for (const entry of entries) {
 		if (!entry.key || removed.has(entry.path)) continue;
-		const bytes = spareAllocatedBytes(entry.path);
+		const bytes = spareBytes(entry.path);
 		if (bytes === undefined) {
 			await remove(entry);
 			continue;

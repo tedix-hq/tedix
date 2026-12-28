@@ -14,7 +14,9 @@ import { join } from "node:path";
 import { afterAll, expect, test } from "bun:test";
 import {
 	dependencySeedsDir,
+	dependencyCacheEntries,
 	recordSpareSize,
+	spareBytes,
 	tryDependencyCacheLock,
 } from "./lane-dependency-retention";
 import { runRetention } from "./lane-retention";
@@ -49,12 +51,20 @@ test.skipIf(process.platform !== "darwin")(
 	async () => {
 		const config = join(root, "config");
 		const first = checkout("first", true);
+		writeFileSync(
+			join(first, "node_modules/dep/large.bin"),
+			Buffer.alloc(8 * 1024 ** 2, 1),
+		);
 		saveDependencySeeds(first, config);
 		const inode = statSync(join(first, "node_modules/dep/index.js")).ino;
 
 		recycleDependencyFolders(first, config);
 		expect(existsSync(join(first, "node_modules"))).toBe(false);
 		expect(existsSync(join(first, "packages/a/node_modules"))).toBe(false);
+
+		// Contents shared with the seed take no space of their own.
+		const [left] = dependencyCacheEntries(config).filter(({ key }) => key);
+		expect(spareBytes(left!.path)).toBeLessThan(1024 ** 2);
 
 		// A spare outlives the 15-minute lock window and is kept like a seed.
 		const later = Date.now() + 60 * 60_000;
