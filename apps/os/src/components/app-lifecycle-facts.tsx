@@ -35,6 +35,17 @@ export function appAccountFact(
 	const complete = (row: ConnectionInventoryRow) =>
 		connected(row) && !missingPermissions(row).length;
 	const needs = accountsPerNeed(rows, app);
+	const attention = {
+		value: "Connection needs attention",
+		hint: "Reconnect the account in Connections.",
+	};
+	if (
+		needs.some(
+			(accounts) =>
+				accounts.some((row) => row.refusedAt) && !accounts.some(connected),
+		)
+	)
+		return attention;
 	// A complete account does not make up for a limited one the app also needs.
 	if (
 		needs.some(
@@ -59,11 +70,7 @@ export function appAccountFact(
 						? "Organization account connected"
 						: "Personal account connected",
 		};
-	if (rows.length)
-		return {
-			value: "Connection needs attention",
-			hint: "Reconnect the account in Connections.",
-		};
+	if (rows.length) return attention;
 	return { value: "No account requirement discovered" };
 }
 
