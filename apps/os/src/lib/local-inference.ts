@@ -14,7 +14,7 @@ export function isDesktopTry(): boolean {
 }
 
 export const LOCAL_AI_UNAVAILABLE =
-	"AI replies are off. You can still use your workspaces and saved content. To enable Workers AI, restart Local Tedix with --inference and your Cloudflare account ID. AI Gateway is optional.";
+	"AI replies are off. To turn them on, restart with a model: see “Turn on model calls” in the Getting started guide.";
 
 export function desktopDemoChatOff(): string | undefined {
 	if (

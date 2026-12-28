@@ -22,6 +22,7 @@ import {
 	type LocalModelEnv,
 } from "@tedix/api-contract/schemas/local-model";
 import {
+	assertLocalCorePostgresPossible,
 	installLocalCoreSchema,
 	LOCAL_CORE_DATABASE_URL_ENV,
 	type LocalCorePostgres,
@@ -90,7 +91,7 @@ export function assertSupportedNodeRuntime(runtime: unknown): void {
 		!Bun.semver.satisfies(runtime.node, "^22.23.4 || ^24.22.0 || ^26.12.0")
 	) {
 		throw new Error(
-			"Local Tedix requires genuine Node.js 22.23.4+, 24.22+, or 26.12+ on PATH (within those majors) for cf, Wrangler, Astro, and Vite+. Ensure node resolves to a supported Node.js runtime, not a Bun shim; then rerun the command.",
+			"Tedix needs Node.js 22.23.4+, 24.22+ or 26.12+ (within those majors). Run `node --version` to see yours: it must be real Node.js, not Bun standing in for it. Install a supported version, then rerun.",
 		);
 	}
 }
@@ -648,7 +649,16 @@ async function main(): Promise<void> {
 		return;
 	}
 	const options = parseRunLocalOptions(process.argv.slice(2));
-	assertNodeAvailable();
+	try {
+		assertNodeAvailable();
+		// The Mac app's build step starts no database.
+		if (!process.argv.includes("--build-screens"))
+			assertLocalCorePostgresPossible();
+	} catch (error) {
+		// Something to install or start, not a fault: no code trace.
+		console.error(`\n${(error as Error).message}\n`);
+		process.exit(1);
+	}
 	const v8Flags = workerdV8FlagsForThisMac();
 	if (v8Flags) {
 		// Every Wrangler and Vite child inherits this; Miniflare passes it to workerd.

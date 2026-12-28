@@ -19,6 +19,8 @@ a page and the code disagree, the code wins; fix or delete the page.
   services talk to each other.
 - [Development](development.md): local development lanes and how to check a
   change.
+- [Releasing](releasing.md): maintainer pushes, and how the CLI and plugin are
+  released.
 
 ## Platform
 

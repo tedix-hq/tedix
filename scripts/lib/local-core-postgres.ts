@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { startLocalPostgres } from "@tedix/db/test/local-postgres";
+import {
+	assertDockerAvailable,
+	startLocalPostgres,
+} from "@tedix/db/test/local-postgres";
 import { startNativePostgres, stopNativePostgres } from "./native-postgres";
 
 /** Set by `bun run-local`; the local Workers read the core store from it. */
@@ -56,6 +59,11 @@ export function localCorePostgresName(statePath: string): string {
 
 const nativeInstallation = () => process.env[LOCAL_POSTGRES_DIR_ENV]?.trim();
 const nativeData = (statePath: string) => join(resolve(statePath), "postgres");
+
+/** Fails before the long install when nothing here can run Postgres. */
+export function assertLocalCorePostgresPossible(): void {
+	if (!localCoreDatabaseUrl() && !nativeInstallation()) assertDockerAvailable();
+}
 
 /** Starts, or restarts, the state directory's Postgres server. */
 export async function startLocalCorePostgres(

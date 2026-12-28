@@ -4,7 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
 import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
-import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import {
+	operationalContextQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/query-options/admin";
 import { useConnectionCompleteListener } from "@/lib/connections-hooks";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import {
@@ -202,9 +205,14 @@ export function OsShell({
 	useOsDurableTheme();
 	useOsOrganizationTheme();
 	const tenant = resolveOsTenant(window.location.hostname);
+	// A local installation has no organization directory to read the name from.
+	const localContext = useQuery({
+		...operationalContextQueryOptions(),
+		enabled: tenant.kind === "local",
+	});
 	const tenantLabel =
 		tenant.kind === "local"
-			? tenant.slug || "Local workspace"
+			? localContext.data?.organization.name || tenant.slug || "Local workspace"
 			: tenant.kind === "tenant"
 				? tenant.slug
 				: "Tedix";

@@ -25,7 +25,7 @@ rules.
 ## How do I start?
 
 - **Try it on a Mac.** [Download Tedix](docs/public/desktop-app.md), choose
-  **On this Mac** and post a task to yourself in a folder. You can try it
+  **Try on this Mac** and post a task to yourself in a folder. You can try it
   without an account, an AI subscription or a terminal.
 - **Join your team.** If you have a Tedix Cloud invitation,
   [connect ChatGPT, Codex or Claude](docs/public/learning-paths/first-plugin.md).
@@ -72,9 +72,11 @@ also requires signing in and choosing permissions.
 
 ## Try it on your computer
 
-The source is public, and the local demo needs no account. You need Git, Bun,
-and Node.js 22.23.4+, 24.22+, or 26.12+ within those majors (real Node,
-not a Bun shim).
+The local demo needs no account. Install these first:
+
+- Git and [Bun](https://bun.sh)
+- [Node.js](https://nodejs.org) 22.23.4+, 24.22+ or 26.12+ (within those majors)
+- [Docker](https://docs.docker.com/get-started/get-docker/), running
 
 ```sh
 git clone https://github.com/tedix-hq/tedix.git
@@ -82,10 +84,11 @@ cd tedix
 bun run-local --demo
 ```
 
-Open the address printed as `Tedix OS`, normally `http://localhost:3030`.
-The demo lets you explore a fictional company with sample tasks and decisions.
-The launcher rebuilds the default demo data when it is more than a week
-old. To keep your own work separate, run `bun run-local` without `--demo`.
+The first start takes a few minutes. Then open the address printed as
+`Tedix OS`, normally `http://localhost:3030`, and explore a fictional company
+with sample tasks and decisions. To start with an empty organization of your
+own, run `bun run-local` without `--demo`. [Getting started](docs/public/getting-started.md#run-tedix-locally)
+has a first task and every option.
 
 Chat is off by default. You can [use a model on your computer](docs/public/getting-started.md#use-a-model-on-your-computer)
 or [use Workers AI](docs/public/getting-started.md#use-workers-ai) billed to

@@ -33,7 +33,7 @@ import client from "@/gadgets/welcome/client.js?raw";
 const html = buildAppRuntimeDocument({ "client.js": `${kit}\n${client}` });
 
 /**
- * The first-run steps: name, model, tools, this computer, then "You're ready".
+ * The first-run steps: name, model, this computer, then "You're ready".
  * The shell mounts it, and it is the only Get started dialog open at a time.
  */
 export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
@@ -176,7 +176,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 				<DialogHeader>
 					<DialogTitle>Welcome to Tedix</DialogTitle>
 					<DialogDescription>
-						A platform for agents, apps, and work. Four short steps; skip any
+						A platform for agents, apps, and work. A few short steps; skip any
 						and finish later from Get started.
 					</DialogDescription>
 				</DialogHeader>

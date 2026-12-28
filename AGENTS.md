@@ -188,7 +188,7 @@ their own, that starts without a person.
 
 A user-visible CLI change needs a changeset (`bun changeset`) in the same
 commit. Do not bump the CLI version, edit its `CHANGELOG.md`, or tag a release.
-CI cuts CLI releases from certified `main`; see `CONTRIBUTING.md`.
+CI cuts CLI releases from certified `main`; see `docs/engineering/releasing.md`.
 
 Service releases (API, OS, MCP, tedi runtime and docs) and CLI releases start
 by themselves from green `main`, so do not request one or wait for one: report

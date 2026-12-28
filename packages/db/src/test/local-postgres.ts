@@ -31,9 +31,13 @@ export function docker(args: string[]) {
 /** Docker is the one prerequisite: no Postgres install, account or login. */
 export function assertDockerAvailable(): void {
 	const info = docker(["info", "--format", "{{.ServerVersion}}"]);
+	if (info.stderr?.includes("permission denied"))
+		throw new Error(
+			"Docker is running, but your user may not use it. On Linux, run `sudo usermod -aG docker $USER`, sign out and in again, then rerun.",
+		);
 	if (info.error || info.status !== 0)
 		throw new Error(
-			"Local Postgres needs Docker. Install Docker Desktop, OrbStack or Colima and start it, then rerun. " +
+			"Local Postgres needs Docker. Install and start Docker (Docker Desktop, OrbStack or Colima on a Mac), then rerun. " +
 				"To use a Postgres server you already run instead, set TEST_POSTGRES_URL (tests) or TEDIX_LOCAL_CORE_DATABASE_URL (bun run-local) to its loopback URL.",
 		);
 }
