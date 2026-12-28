@@ -1,6 +1,11 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import {
+	pathOutsideProtection,
+	privacyProtected,
+} from "../../supervise-privacy";
 import type { T3TurnReceipt } from "../../t3";
 import { T3Slow, T3Unavailable } from "./t3-connection-types";
 import { connection, t3Cli, t3Endpoint, t3Rpc } from "./t3-endpoint";
@@ -123,9 +128,23 @@ export function mainCheckout(worktree: string) {
 	return realpathSync(dirname(common));
 }
 
-function sameFolder(path: string, root: string) {
+/**
+ * Whether a T3 project's folder is this checkout. T3 lists every project on
+ * the computer, and one in Documents must never be opened: macOS then asks a
+ * question no one sees and the runner waits on it for good.
+ */
+export function sameFolder(
+	path: string,
+	root: string,
+	home = homedir(),
+	platform: NodeJS.Platform = process.platform,
+	real: (path: string) => string = realpathSync,
+) {
+	if (path === root) return true;
 	try {
-		return realpathSync(path) === root;
+		const reached = pathOutsideProtection(path, home, platform);
+		if (privacyProtected(reached, home, platform)) return reached === root;
+		return real(path) === root;
 	} catch {
 		return false;
 	}
