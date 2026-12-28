@@ -52,12 +52,42 @@ type AggregatePrefetchQueue = {
 
 const aggregatePrefetchQueues = new WeakMap<object, AggregatePrefetchQueue>();
 
+function timeBatchBody(
+	response: Response,
+	batchStart: number,
+	marks: Record<string, number>,
+) {
+	if (!response.body) return response;
+	const reader = response.body.getReader();
+	// Follow the decoder's demand without cloning or buffering the batch.
+	const body = new ReadableStream<Uint8Array>(
+		{
+			async pull(stream) {
+				const part = await reader.read();
+				if (part.done) {
+					marks.bodyEndMs = Date.now() - batchStart;
+					stream.close();
+				} else {
+					marks.firstByteMs ??= Date.now() - batchStart;
+					stream.enqueue(part.value);
+				}
+			},
+			cancel: (reason) => reader.cancel(reason),
+		},
+		{ highWaterMark: 0 },
+	);
+	return new Response(body, response);
+}
+
 async function flushAggregatePrefetch(
 	serviceFetch: Fetcher,
 	requests: PrefetchItem[],
 ): Promise<void> {
 	const started = Date.now();
 	let calls = 0;
+	// Report the slowest batch on the existing flush event. Worker lifetime
+	// includes background work, so measure delivery at the receiving end.
+	let slowest: { batchMs: number } | undefined;
 	for (
 		let offset = 0;
 		offset < requests.length;
@@ -65,8 +95,21 @@ async function flushAggregatePrefetch(
 	) {
 		const chunk = requests.slice(offset, offset + AGGREGATE_PREFETCH_CHUNK);
 		const controller = new AbortController();
+		const batchStart = Date.now();
+		const marks: Record<string, number> = {
+			batchStartMs: batchStart - started,
+		};
 		try {
-			const client = getApiClient({ serviceFetch });
+			const client = getApiClient({
+				serviceFetch: {
+					async fetch(request) {
+						marks.sendMs = Date.now() - batchStart;
+						const response = await serviceFetch.fetch(request);
+						marks.headersMs = Date.now() - batchStart;
+						return timeBatchBody(response, batchStart, marks);
+					},
+				},
+			});
 			const apps = chunk.map((item) => item.request);
 			const remaining = UPSTREAM_ATTEMPT_TIMEOUT_MS - (Date.now() - started);
 			if (remaining <= 0)
@@ -89,6 +132,7 @@ async function flushAggregatePrefetch(
 				{ phase: "upstream_timeout" },
 				"strict",
 			);
+			marks.decodedMs = Date.now() - batchStart;
 			let incomplete = 0;
 			for (const [index, item] of chunk.entries()) {
 				const result = results[index];
@@ -123,6 +167,10 @@ async function flushAggregatePrefetch(
 				durationMs: Date.now() - started,
 				error: contentFreeMcpException(error),
 			});
+		} finally {
+			const batchMs = Date.now() - batchStart;
+			if (!slowest || batchMs > slowest.batchMs)
+				slowest = { ...marks, batchMs };
 		}
 	}
 	console.log(
@@ -131,6 +179,7 @@ async function flushAggregatePrefetch(
 			event: "prefetch",
 			apps: requests.length,
 			calls,
+			...slowest,
 			ms: Date.now() - started,
 		}),
 	);

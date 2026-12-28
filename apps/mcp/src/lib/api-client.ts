@@ -8,6 +8,7 @@
 import { gatewayReadBinding } from "./gateway-read-cache";
 import {
 	getInternalApiClient,
+	type FetcherLike,
 	type InternalApiClient,
 } from "@tedix/api-client/internal";
 
@@ -39,7 +40,7 @@ export type ApiClient = InternalApiClient;
  * @returns Typed client for all oRPC procedures
  */
 export function getApiClient(options: {
-	serviceFetch: Fetcher;
+	serviceFetch: FetcherLike;
 	headers?: Record<string, string>;
 	orgId?: string;
 	externalAgent?: {
