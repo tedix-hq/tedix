@@ -4,6 +4,7 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import {
 	organizationMembers,
 	organizations,
@@ -258,6 +259,42 @@ describe("voice transcription", () => {
 				"fictional-azure-key",
 			);
 			expect(env.AI.run).not.toHaveBeenCalled();
+		});
+
+		it("names what the person can open, and transcribes when the names are refused", async () => {
+			vi.spyOn(console, "warn").mockImplementation(() => undefined);
+			const space = (id: string, name: string, owner: string | null) => ({
+				id,
+				organizationId: ORG,
+				name,
+				visibility: owner ? ("private" as const) : ("org" as const),
+				ownerUserId: owner,
+				createdByKind: "user" as const,
+				createdById: "owner-provider",
+				createdAt: "2026-12-01T00:00:00.000Z",
+				updatedAt: "2026-12-01T00:00:00.000Z",
+			});
+			await core.db
+				.insert(osWorkspaces)
+				.values([
+					space("w1", "Zephyrine launch", null),
+					space("w2", "My quillwork", "user"),
+					space("w3", "Hidden takeover", "owner-provider"),
+				]);
+			const sent: string[][] = [];
+			vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+				const names = (init.body as FormData).getAll("keywords[]").map(String);
+				sent.push(names);
+				return names.length
+					? new Response("Unknown parameter", { status: 400 })
+					: Response.json({ text: "without names", duration: 2 });
+			});
+			const response = await dictate();
+			expect(await response.json()).toMatchObject({ text: "without names" });
+			expect(sent.map((names) => names.toSorted())).toEqual([
+				["My quillwork", "Zephyrine launch"],
+				[],
+			]);
 		});
 
 		it("sends audio to Tedix after an own-key failure only with opt-in", async () => {

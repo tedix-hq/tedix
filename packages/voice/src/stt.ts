@@ -73,6 +73,8 @@ export interface TranscriptionResult {
 export interface TranscribeOptions {
 	gatewayMetadata?: VoiceGatewayMetadata;
 	language?: string;
+	/** Names the speaker may say. Whisper takes no list and goes without. */
+	names?: readonly string[];
 	/** Providers admission for each attempt; see `./billing`. */
 	billing?: VoiceBilling;
 }
@@ -137,6 +139,7 @@ export async function transcribeAudioAttachment(
 							attachment,
 							options?.gatewayMetadata,
 							options?.language,
+							options?.names,
 						)
 					: await transcribeWorkersAi(
 							env,

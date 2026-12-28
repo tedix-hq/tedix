@@ -132,6 +132,7 @@ export async function transcribeAzure(
 	attachment: AudioAttachment,
 	metadata?: VoiceGatewayMetadata,
 	language?: string,
+	names: readonly string[] = [],
 ): Promise<ProviderTranscript> {
 	const transport = route.tenant ? null : azureSttTransport(env);
 	if (!route.tenant && !transport) {
@@ -150,6 +151,7 @@ export async function transcribeAzure(
 	const languageHint = /^[a-z]{2,3}$/i.test(language ?? "") ? language : null;
 	if (languageHint) form.append("language", languageHint);
 	form.append("model", route.model);
+	for (const name of names) form.append("keywords[]", name);
 	const headers: Record<string, string> = route.tenant
 		? // The organization's own key pays; the call goes to its resource.
 			{ "api-key": route.tenant.apiKey }
@@ -186,6 +188,13 @@ export async function transcribeAzure(
 	}
 	if (!res.ok) {
 		const detail = await res.text().catch(() => "");
+		if (names.length && (res.status === 400 || res.status === 422)) {
+			// A refused list must not cost the person their dictation.
+			console.warn("[voice-stt] retrying without the list of names", {
+				status: res.status,
+			});
+			return transcribeAzure(env, route, bytes, attachment, metadata, language);
+		}
 		throw new SttError(
 			`Azure STT failed (${res.status})${detail ? `: ${detail.slice(0, 300)}` : ""}`,
 		);

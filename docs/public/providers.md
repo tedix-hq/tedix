@@ -164,6 +164,11 @@ written to the audit log as `provider.transition`. Live voice calls always run o
 your organization requires EU processing, Tedix sends no audio to any
 provider, because no speech route is verified for EU processing yet.
 
+Dictation in a chat also sends up to 50 names with the audio: tedis,
+workspaces, projects and workspace apps the speaker can open. They help the
+speech model spell those names. Someone else's private workspaces are never in
+the list, and dictation still works when the model does not take one.
+
 ## PDF text: content sources, workspace files and Drive PDFs
 
 Reading text from a PDF, whether from a content source, a file uploaded to

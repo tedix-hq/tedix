@@ -13,8 +13,13 @@ import {
 	WorkersAIFluxSTT,
 	withVoiceInput,
 } from "agents/voice";
+import { dictationNames } from "./dictation-names";
 import { logKernelVoiceFailure } from "./kernel-voice-log";
-import { type AiRunner, createVoiceGatewayAi } from "./voice-gateway-ai";
+import {
+	type AiRunner,
+	createVoiceGatewayAi,
+	withoutRefusedKeyterms,
+} from "./voice-gateway-ai";
 import { watchVoiceMembership } from "./voice-membership";
 
 interface DictationContext {
@@ -24,6 +29,8 @@ interface DictationContext {
 	providerStartedAt?: number;
 	gatewayLogId?: string | null;
 	usageRecorded?: boolean;
+	/** Tedis, workspaces, projects and apps the speaker may name. */
+	names: string[];
 }
 
 const VoiceInputBase = withVoiceInput(Agent<Cloudflare.Env>);
@@ -36,7 +43,7 @@ export class KernelVoiceInputDO extends VoiceInputBase {
 	#membershipWatches = new Map<string, () => void>();
 	#speakerGate = new SingleSpeakerGate();
 
-	transcriber = new WorkersAIFluxSTT(
+	#speechAi = withoutRefusedKeyterms(
 		createVoiceGatewayAi({
 			beforeRun: async (organizationId) => {
 				const [
@@ -72,7 +79,6 @@ export class KernelVoiceInputDO extends VoiceInputBase {
 					this.#activeContext.gatewayLogId = gatewayLogId;
 			},
 		}),
-		{ eotTimeoutMs: 3000 },
 	);
 
 	constructor(...args: ConstructorParameters<typeof VoiceInputBase>) {
@@ -84,7 +90,10 @@ export class KernelVoiceInputDO extends VoiceInputBase {
 
 	override createTranscriber(connection: Connection): Transcriber | null {
 		return createInstrumentedVoiceTranscriber({
-			base: this.transcriber,
+			base: new WorkersAIFluxSTT(this.#speechAi, {
+				eotTimeoutMs: 3000,
+				keyterms: this.#contexts.get(connection.id)?.names,
+			}),
 			fields: () => ({
 				conn: connection.id,
 				orgId: this.#contexts.get(connection.id)?.organizationId,
@@ -97,11 +106,16 @@ export class KernelVoiceInputDO extends VoiceInputBase {
 		connection: Connection,
 		context: ConnectionContext,
 	): Promise<void> {
-		const stop = await watchVoiceMembership(
-			connection,
-			context.request,
-			this.env,
-		);
+		const organizationId =
+			context.request.headers.get("X-Kernel-Organization-Id") ?? "";
+		const userId =
+			context.request.headers.get("X-Kernel-Descope-User-Id") ?? "";
+		const [stop, names] = await Promise.all([
+			watchVoiceMembership(connection, context.request, this.env),
+			organizationId && userId
+				? dictationNames(this.env, { organizationId, userId })
+				: [],
+		]);
 		if (!stop) return;
 		this.#membershipWatches.set(connection.id, stop);
 		try {
@@ -109,12 +123,11 @@ export class KernelVoiceInputDO extends VoiceInputBase {
 		} catch {
 			// Blob normalization in installVoiceWireGuard remains the fallback.
 		}
-		const organizationId =
-			context.request.headers.get("X-Kernel-Organization-Id") ?? "";
 		this.#contexts.set(connection.id, {
 			organizationId,
 			callId: `kernel-dictation-${this.name}-${connection.id}-${Date.now()}`,
 			connectedAt: Date.now(),
+			names,
 		});
 		await super.onConnect(connection, context);
 	}

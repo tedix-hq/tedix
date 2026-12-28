@@ -471,6 +471,7 @@
 		"./queries/conversation-session-policies": "./src/queries/conversation-session-policies.ts",
 		"./queries/conversation-artifact-pins": "./src/queries/conversation-artifact-pins.ts",
 		"./queries/tedi-reads": "./src/queries/tedi-reads.ts",
+		"./queries/dictation-names": "./src/queries/dictation-names.ts",
 		"./queries/tedi-roster": "./src/queries/tedi-roster.ts",
 		"./queries/tedi-runtime-leases": "./src/queries/tedi-runtime-leases.ts",
 		"./queries/tedi-runtime-records": "./src/queries/tedi-runtime-records.ts",

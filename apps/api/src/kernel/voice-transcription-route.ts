@@ -2,6 +2,7 @@ import { createVoiceBilling } from "../services/voice-billing";
 import { VoiceCreditRefusal } from "../services/voice-credit-pricing";
 import { encodeBase64Audio, transcribeAudioAttachment } from "@tedix/voice/stt";
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
+import { dictationNames } from "./dictation-names";
 import { authenticateKernelEdge } from "./edge-auth";
 import { logKernelVoiceFailure } from "./kernel-voice-log";
 
@@ -45,6 +46,10 @@ export async function handleKernelVoiceTranscription(
 				mimeType: file.type || "audio/webm",
 			},
 			{
+				names: await dictationNames(env, {
+					organizationId: auth.identity.organizationId,
+					userId: auth.identity.descopeUserId,
+				}),
 				gatewayMetadata: {
 					orgId: auth.identity.organizationId,
 					source: "composer-dictation",

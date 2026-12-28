@@ -124,3 +124,24 @@ export function createVoiceGatewayAi(config: VoiceGatewayAiConfig): AiRunner {
 		},
 	};
 }
+
+/**
+ * Opens the speech session again without the list of names when the model
+ * refuses it: dictation matters more than the spelling of a name.
+ */
+export function withoutRefusedKeyterms(ai: AiRunner): AiRunner {
+	return {
+		run: async (model, input, options) => {
+			if (!input.keyterm) return ai.run(model, input, options);
+			try {
+				const result = await ai.run(model, input, options);
+				if ((result as { webSocket?: unknown } | null)?.webSocket)
+					return result;
+			} catch (error) {
+				logKernelVoiceFailure("voice.names_refused", error);
+			}
+			const { keyterm: _names, ...plain } = input;
+			return ai.run(model, plain, options);
+		},
+	};
+}
