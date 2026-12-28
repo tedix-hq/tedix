@@ -93,8 +93,6 @@
 		"./schemas/task-contract": "./src/schemas/task-contract.ts",
 		"./utils/task-contract": "./src/utils/task-contract.ts",
 		"./schemas/browser-agent-seat": "./src/schemas/browser-agent-seat.ts",
-		"./schemas/decision-cascade": "./src/schemas/decision-cascade.ts",
-		"./assets/decision-cascade.v1.json": "./src/assets/decision-cascade.v1.json",
 		"./schemas/office-activity": "./src/schemas/office-activity.ts",
 		"./schemas/installation-trust": "./src/schemas/installation-trust.ts",
 		"./schemas/catalog-maintenance-policy": "./src/schemas/catalog-maintenance-policy.ts",
