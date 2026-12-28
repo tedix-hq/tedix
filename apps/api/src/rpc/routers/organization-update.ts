@@ -228,6 +228,10 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 			["agentBrowserChat", "organization.agent_browser_chat_changed"],
 			["gatewayVerification", "organization.gateway_verification_changed"],
 			["workGmailDraft", "organization.work_gmail_draft_changed"],
+			[
+				"githubWorkstationCredentials",
+				"organization.github_workstation_credentials_changed",
+			],
 		] as const;
 		const policyAuditEvents = policyAuditActions.flatMap(([key, action]) => {
 			const value = updates.metadata?.[key];
