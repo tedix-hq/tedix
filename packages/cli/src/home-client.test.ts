@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LOCAL_TEDIX_MCP_URL } from "./gateway-urls";
 import { TedixHomeClient } from "./home-client";
+import { readHomeRunSummary } from "./home-client-home-api";
 import { parseMcpResponsePayload } from "./home-client-request";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
 import { summarizeHomePayload } from "./home-payload";
@@ -49,6 +50,22 @@ describe("@tedix/cli home client helpers", () => {
 		expect(summary?.delegationStatus).toBe("rejected");
 		expect(summary?.delegationObjective).toBe("Home objective");
 		expect(summary?.approvedDelegationWorkOrder).toBeUndefined();
+	});
+
+	test("reports a compact Home read error without retrying as a full read", async () => {
+		const failure = new Error("Cannot read the requested view");
+		const calls: unknown[] = [];
+		const client = {
+			async callTool(_tool: string, args: Record<string, unknown>) {
+				calls.push(args.code);
+				throw failure;
+			},
+		};
+
+		await expect(readHomeRunSummary.call(client, "run-1")).rejects.toBe(
+			failure,
+		);
+		expect(calls).toEqual([expect.stringContaining('"view":"compact"')]);
 	});
 
 	test("event streams discover the protocol and send the trace in headers and metadata", async () => {

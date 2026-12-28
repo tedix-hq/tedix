@@ -29,7 +29,6 @@ async function withRunReply(
 	ctx: CommandContext,
 ): Promise<unknown> {
 	if (!isRecord(payload) || !isRecord(payload.run)) return payload;
-	if (isRecord(payload.assistantMessage)) return payload;
 	const run = payload.run;
 	const conversationId = stringField(run.conversationId);
 	const runId = stringField(run.id);

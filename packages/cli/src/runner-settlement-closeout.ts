@@ -111,7 +111,7 @@ export async function closeoutAttempt(
 			receipt.refusedCloseoutVersion !== undefined
 		) {
 			// A refused version may only be retried as Attempt settlement.
-			// Check the contract first in case the server predates this split.
+			// Recheck the accepted contract before reporting success for the Attempt.
 			await host.proof.checkResultFence(receipt);
 		}
 		task = await readTaskResult(host, receipt);

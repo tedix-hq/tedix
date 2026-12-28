@@ -151,7 +151,7 @@ serveLeaseWatches((_state, notify) => {
 		if (receipt.attemptId === "stale")
 			throw new CliReadError("CONFLICT: STALE_ATTEMPT", "CONFLICT", 409);
 		if (receipt.attemptId === "missing")
-			throw new RunStepsUnavailableError("Unknown typed Work endpoint");
+			throw new RunStepsUnavailableError("Native Work callable work.append_work_attempt_steps is not authorized for this login");
 		const reused = receipt === firstReceipt;
 		firstReceipt ??= receipt;
 		await new Promise((done) => setTimeout(done, steps.length * 100));

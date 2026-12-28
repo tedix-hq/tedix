@@ -123,8 +123,8 @@ export const defaultGatewayDeps = (): LaneGatewayDeps => ({
 
 /**
  * Sends a run's steps under the Attempt the run holds and returns the server's
- * answer, which carries the messages people sent to the run. A server without
- * the step tool is reported as RunStepsUnavailableError; anything else is a
+ * answer, which carries the messages people sent to the run. An unusable native
+ * catalog entry is reported as RunStepsUnavailableError; anything else is a
  * failure the caller may retry.
  */
 export function createLaneStepSender(
@@ -251,9 +251,9 @@ export function createLaneInspectionReporter(
 	};
 }
 
-/** Whether a refusal says the server has no usable step tool for this login. */
+/** Whether a refusal means the native tool entry is unusable for this login. */
 export function runStepToolMissing(message: string): boolean {
-	return /^(?:Error: )?(?:Unknown typed Work endpoint|Native Work (?:callable|endpoint|catalog description|descriptor|schema provenance)|Work native descriptor)/.test(
+	return /^(?:Error: )?(?:Native Work (?:callable|endpoint|catalog description|descriptor|schema provenance)|Work native descriptor)/.test(
 		message,
 	);
 }

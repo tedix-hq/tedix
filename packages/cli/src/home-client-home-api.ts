@@ -75,40 +75,20 @@ export async function readHomeRun(
 
 /**
  * Read one Home run through its compact projection, so a run with large
- * metadata comes back as fields rather than an oversized-result handle. A
- * gateway without the projection still answers with the full read.
+ * metadata comes back as fields rather than an oversized-result handle.
  */
 export async function readHomeRunSummary(
 	this: HomeToolClient,
 	homeRunId: string,
 ): Promise<unknown> {
-	const full = async () => {
-		const payload = await callHomeTool.call(
-			this,
-			"read_home_run",
-			{ runId: homeRunId },
-			{ retryable: true },
-		);
-		const normalized = await resolveCodeResult.call(this, payload);
-		return normalized.truncated ? payload : normalized.value;
-	};
-	let payload: unknown;
-	try {
-		payload = await callHomeTool.call(
-			this,
-			"read_home_run",
-			{ runId: homeRunId, view: "compact" },
-			{ retryable: true },
-		);
-	} catch (error) {
-		if (/\bview\b/.test(String((error as Error)?.message))) return full();
-		throw error;
-	}
+	const payload = await callHomeTool.call(
+		this,
+		"read_home_run",
+		{ runId: homeRunId, view: "compact" },
+		{ retryable: true },
+	);
 	const normalized = await resolveCodeResult.call(this, payload);
-	if (normalized.truncated) return payload;
-	return isRecord(normalized.value) && isRecord(normalized.value.run)
-		? normalized.value
-		: full();
+	return normalized.truncated ? payload : normalized.value;
 }
 
 /**

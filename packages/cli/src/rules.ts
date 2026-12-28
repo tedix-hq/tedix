@@ -116,8 +116,7 @@ export function formatRule(rule: Rule): string[] {
 				.split("\n")
 				.map((l) => `    ${l}`),
 		);
-	// Absent from a server older than this CLI.
-	if (rule.replacedProposals?.length) {
+	if (rule.replacedProposals.length) {
 		lines.push("  replaced or withdrawn proposals:");
 		for (const entry of rule.replacedProposals) {
 			lines.push(
