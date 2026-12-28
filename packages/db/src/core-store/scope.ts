@@ -6,6 +6,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DbClient } from "../client";
+import { d1InvocationLabel } from "../d1-ledger";
 import { configureLogStore } from "../log-stores";
 import { type DbQueryClient } from "../query-client";
 import {
@@ -94,6 +95,8 @@ export async function withCoreStore<T>(
 	// Audit writes queue on the core outbox, drained to the organization log
 	// store and LOGS_DB, exactly as the D1 delivery bindings do.
 	configureAuditDelivery(store.db, env);
+	// Cron and queue jobs are already named by their query ledger.
+	label ??= d1InvocationLabel();
 	const background: Promise<unknown>[] = [];
 	const startedAt = Date.now();
 	const isolate = currentIsolate(startedAt);
