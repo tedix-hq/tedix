@@ -1,21 +1,27 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
+
+/** Kept between builds, so a release needs each pinned download once. */
+export const archiveCache = join(homedir(), ".cache", "tedix", "bun-archives");
 
 export async function downloadArchive(
 	url: string,
 	digest: string | undefined,
 	cacheDirectory: string,
 ): Promise<Buffer> {
-	if (!digest || !/^sha256:[a-f0-9]{64}$/.test(digest))
-		throw new Error("The download needs a SHA-256 digest.");
+	const [, kind, hex] =
+		/^(sha256|sha512):([a-f0-9]{64}|[a-f0-9]{128})$/.exec(digest ?? "") ?? [];
+	if (!kind || hex?.length !== (kind === "sha256" ? 64 : 128))
+		throw new Error("The download needs a SHA-256 or SHA-512 digest.");
 	const matches = (bytes: Buffer) =>
-		`sha256:${createHash("sha256").update(bytes).digest("hex")}` === digest;
-	const cached = join(cacheDirectory, `${digest.slice(7)}.zip`);
+		createHash(kind).update(bytes).digest("hex") === hex;
+	const cached = join(cacheDirectory, `${hex}.zip`);
 	try {
 		const bytes = await readFile(cached);
 		if (matches(bytes)) return bytes;

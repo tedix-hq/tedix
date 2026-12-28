@@ -4,37 +4,54 @@ import {
 	mkdirSync,
 	readFileSync,
 	renameSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { downloadArchive } from "./download-archive";
+import { archiveCache, downloadArchive } from "./download-archive";
 import { packagePostgres } from "./package-postgres";
 import { packageScratch } from "./package-scratch";
 
-const arch = process.argv[2];
-if (arch !== "arm64" && arch !== "x64") throw new Error("Choose arm64 or x64.");
+type Arch = "arm64" | "x64";
+const archs = [...new Set(process.argv.slice(2))] as Arch[];
+if (!archs.length || archs.some((arch) => arch !== "arm64" && arch !== "x64"))
+	throw new Error("Choose arm64, x64 or both.");
+/** Leaves each workspace as a folder, for a release that signs the programs in
+ * it before it packs them, instead of unpacking and packing them again. */
+const asFolder = Boolean(process.env.LOCAL_WORKSPACE_FOLDER);
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(desktop, "../..");
 const scratch = packageScratch("local");
 const work = scratch.path;
-const runtime = join(work, "runtime");
-const bin = join(runtime, "bin");
-const output = join(desktop, "local-workspace", arch);
 const rootPackage = JSON.parse(
 	readFileSync(join(root, "package.json"), "utf8"),
 );
 const bunVersion = rootPackage.packageManager.replace(/^bun@/, "");
 const nodeVersion = "26.13.1";
-const nodeName = `node-v${nodeVersion}-darwin-${arch}`;
-const archiveCache = join(homedir(), ".cache", "tedix", "bun-archives");
-const bunName = `bun-darwin-${arch === "arm64" ? "aarch64" : "x64"}`;
 
-function run(executable: string, args: string[], cwd = work) {
-	execFileSync(executable, args, { cwd, stdio: "inherit" });
+async function run(
+	executable: string,
+	args: string[],
+	cwd = work,
+	env = process.env,
+) {
+	const child = Bun.spawn([executable, ...args], {
+		cwd,
+		env,
+		stdio: ["ignore", "inherit", "inherit"],
+	});
+	if ((await child.exited) !== 0)
+		throw new Error(`${executable} ${args[0]} failed (${child.exitCode}).`);
+}
+
+async function timed<T>(step: string, work: () => Promise<T>): Promise<T> {
+	const start = performance.now();
+	const result = await work();
+	const seconds = Math.round((performance.now() - start) / 1000);
+	console.log(`Local workspace: ${step} took ${seconds}s`);
+	return result;
 }
 
 async function download(url: string): Promise<Buffer> {
@@ -58,46 +75,37 @@ async function download(url: string): Promise<Buffer> {
 	}
 }
 
-try {
+/** Node, Bun and Postgres for one processor type, checked against digests. */
+async function addPrograms(arch: Arch, runtime: string) {
+	const work = join(scratch.path, `programs-${arch}`);
+	const bin = join(runtime, "bin");
+	mkdirSync(work, { recursive: true });
 	mkdirSync(bin, { recursive: true });
-	const sources = join(work, "sources.tar");
-	run("git", ["archive", "--format=tar", "-o", sources, "HEAD"], root);
-	// Drizzle's per-migration snapshots are over 1 GB of JSON that only
-	// `drizzle-kit generate` reads. Leaving them out cuts the first unpack
-	// on a customer's Mac by about a third.
-	run("/usr/bin/tar", [
-		"-xf",
-		sources,
-		"-C",
-		runtime,
-		"--exclude",
-		"packages/db/*drizzle*/*/snapshot.json",
-	]);
-	writeFileSync(
-		join(runtime, "source-sha"),
-		execFileSync("git", ["rev-parse", "HEAD"], { cwd: root }),
-	);
-
+	const nodeName = `node-v${nodeVersion}-darwin-${arch}`;
 	const nodeBase = `https://nodejs.org/dist/v${nodeVersion}`;
 	const name = `${nodeName}.tar.gz`;
-	const node = await download(`${nodeBase}/${name}`);
 	const checksums = (await download(`${nodeBase}/SHASUMS256.txt`)).toString();
 	const expected = checksums
 		.split("\n")
 		.find((line) => line.endsWith(`  ${name}`))
 		?.slice(0, 64);
-	if (expected !== createHash("sha256").update(node).digest("hex"))
-		throw new Error("Node download failed its checksum.");
-	writeFileSync(join(work, name), node);
-	run("/usr/bin/tar", [
-		"-xf",
-		name,
-		`${nodeName}/bin/node`,
-		`${nodeName}/LICENSE`,
-	]);
+	writeFileSync(
+		join(work, name),
+		await downloadArchive(
+			`${nodeBase}/${name}`,
+			`sha256:${expected}`,
+			archiveCache,
+		),
+	);
+	await run(
+		"/usr/bin/tar",
+		["-xf", name, `${nodeName}/bin/node`, `${nodeName}/LICENSE`],
+		work,
+	);
 	cpSync(join(work, nodeName, "bin", "node"), join(bin, "node"));
 	cpSync(join(work, nodeName, "LICENSE"), join(bin, "node.LICENSE"));
 
+	const bunName = `bun-darwin-${arch === "arm64" ? "aarch64" : "x64"}`;
 	const bunArchive = `${bunName}.zip`;
 	const bunRelease = await download(
 		`https://api.github.com/repos/oven-sh/bun/releases/tags/bun-v${bunVersion}`,
@@ -113,7 +121,7 @@ try {
 		archiveCache,
 	);
 	writeFileSync(join(work, bunArchive), bun);
-	run("/usr/bin/unzip", ["-q", bunArchive]);
+	await run("/usr/bin/unzip", ["-q", bunArchive], work);
 	cpSync(join(work, bunName, "bun"), join(bin, "bun"));
 	symlinkSync("bun", join(bin, "bunx"));
 	writeFileSync(
@@ -129,65 +137,74 @@ try {
 		target: join(runtime, "postgres"),
 		cacheDirectory: archiveCache,
 	});
+}
 
-	const selectedPackages = [
-		"tedix",
-		"api",
-		"mcp",
-		"os",
-		"workspace-do",
-		"tedi-runtime",
-		"mcp-ui",
-		"db",
-		"core-copy",
-	];
-	const install = (cpu: string) =>
+const selectedPackages = [
+	"tedix",
+	"api",
+	"mcp",
+	"os",
+	"workspace-do",
+	"tedi-runtime",
+	"mcp-ui",
+	"db",
+	"core-copy",
+];
+const install = (cpu: string, runtime: string) =>
+	run(
+		process.execPath,
+		[
+			"install",
+			"--frozen-lockfile",
+			"--ignore-scripts",
+			"--os=darwin",
+			`--cpu=${cpu}`,
+			...selectedPackages.flatMap((name) => [
+				"--filter",
+				name === "tedix" ? name : `@tedix/${name}`,
+			]),
+		],
+		runtime,
+	);
+
+/** The source with its screens built, so a person's Mac does not build them. */
+async function buildSource(runtime: string) {
+	mkdirSync(runtime, { recursive: true });
+	const sources = join(work, "sources.tar");
+	await run("git", ["archive", "--format=tar", "-o", sources, "HEAD"], root);
+	// Drizzle's per-migration snapshots are over 1 GB of JSON that only
+	// `drizzle-kit generate` reads. Leaving them out cuts the first unpack
+	// on a customer's Mac by about a third.
+	await run("/usr/bin/tar", [
+		"-xf",
+		sources,
+		"-C",
+		runtime,
+		"--exclude",
+		"packages/db/*drizzle*/*/snapshot.json",
+	]);
+	const sha = execFileSync("git", ["rev-parse", "HEAD"], {
+		cwd: root,
+		encoding: "utf8",
+	});
+	writeFileSync(join(runtime, "source-sha"), sha);
+	// The build tools are native, so this Mac's are installed first.
+	await timed("install", () => install(process.arch, runtime));
+	await timed("screens", () =>
 		run(
 			process.execPath,
-			[
-				"install",
-				"--frozen-lockfile",
-				"--ignore-scripts",
-				"--os=darwin",
-				`--cpu=${cpu}`,
-				...selectedPackages.flatMap((name) => [
-					"--filter",
-					name === "tedix" ? name : `@tedix/${name}`,
-				]),
-			],
+			["scripts/run-local.ts", "--demo", "--no-install", "--build-screens"],
 			runtime,
-		);
-	// Build the screens here, once, so a person's Mac does not. The build tools
-	// are native, so another architecture's runtime is built with this Mac's and
-	// then installed again.
-	install(process.arch);
-	execFileSync(
-		process.execPath,
-		["scripts/run-local.ts", "--demo", "--no-install", "--build-screens"],
-		{
-			cwd: runtime,
-			stdio: "inherit",
-			env: {
-				...process.env,
-				TEDIX_BUILD_SHA: readFileSync(
-					join(runtime, "source-sha"),
-					"utf8",
-				).trim(),
-			},
-		},
+			{ ...process.env, TEDIX_BUILD_SHA: sha.trim() },
+		),
 	);
-	if (arch !== process.arch) {
-		run(
-			"/usr/bin/find",
-			[".", "-name", "node_modules", "-prune", "-exec", "rm", "-rf", "{}", "+"],
-			runtime,
-		);
-		install(arch);
-	}
+}
+
+async function pack(arch: Arch, runtime: string) {
 	// Type declarations and source maps are a third of the files, and the first
 	// unpack on a customer's Mac takes about as long as there are files to
 	// create. Astro copies its own declarations when it starts, so those stay.
-	run("/usr/bin/find", [
+	await run("/usr/bin/find", [
 		join(runtime, "node_modules"),
 		"-type",
 		"f",
@@ -201,17 +218,66 @@ try {
 		"*/node_modules/astro/*",
 		"-delete",
 	]);
+	const output = join(desktop, "local-workspace", arch);
 	mkdirSync(output, { recursive: true });
+	if (asFolder) {
+		const folder = join(output, "workspace");
+		rmSync(folder, { recursive: true, force: true });
+		return run("/bin/mv", [runtime, folder]);
+	}
 	const archive = join(output, "local-workspace.tar.gz");
 	// Stage on the output volume so the final rename is atomic even with external TMPDIR.
 	const stage = packageScratch("local", output);
 	try {
 		const partial = join(stage.path, "local-workspace.tar.gz");
-		run("/usr/bin/tar", ["-czf", partial, "-C", runtime, "."]);
+		// Otherwise macOS adds a hidden companion for nearly every file, which
+		// doubles the work here and on a person's first start.
+		await run("/usr/bin/tar", [
+			"--no-mac-metadata",
+			"--no-xattrs",
+			"-czf",
+			partial,
+			"-C",
+			runtime,
+			".",
+		]);
 		renameSync(partial, archive);
 	} finally {
 		stage.cleanup();
 	}
+}
+
+try {
+	const native = join(work, "runtime");
+	await buildSource(native);
+	// The screens are the same for both processor types; only the installed
+	// packages and the programs differ.
+	const others = archs.filter((arch) => arch !== process.arch);
+	for (const arch of others) {
+		const runtime = join(work, `runtime-${arch}`);
+		const copy = join(work, "built.tar");
+		mkdirSync(runtime);
+		await run("/usr/bin/tar", [
+			"-cf",
+			copy,
+			"-C",
+			native,
+			"--exclude",
+			"node_modules",
+			".",
+		]);
+		await run("/usr/bin/tar", ["-xf", copy, "-C", runtime]);
+		await timed(`${arch} install`, () => install(arch, runtime));
+	}
+	await Promise.all(
+		archs.map(async (arch) => {
+			const runtime = others.includes(arch)
+				? join(work, `runtime-${arch}`)
+				: native;
+			await timed(`${arch} programs`, () => addPrograms(arch, runtime));
+			await timed(`${arch} packing`, () => pack(arch, runtime));
+		}),
+	);
 } finally {
 	scratch.cleanup();
 }
