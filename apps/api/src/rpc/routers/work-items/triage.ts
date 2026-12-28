@@ -10,6 +10,7 @@ import {
 	markWorkItemDuplicate,
 	snoozeProposedWorkItem,
 } from "@tedix/db/queries/work-items/triage";
+import { asksForNoCodeChange } from "../../../services/work-no-code-outcome";
 import { listProjects } from "@tedix/db/queries/projects/crud";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
@@ -122,6 +123,12 @@ export const acceptTriageProcedure = triageWriteOs.acceptTriage.handler(
 		try {
 			requireFactoryAcceptance(item.metadata, acceptanceContract);
 			return await acceptWorkItem(context.db, {
+				noCodeOutcome: await asksForNoCodeChange(
+					context.env,
+					context.db,
+					item,
+					input.doneLooksLike,
+				),
 				orgId: item.orgId,
 				workItemId: item.id,
 				actor: triage.actor,

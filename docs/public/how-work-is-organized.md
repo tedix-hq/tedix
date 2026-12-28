@@ -170,6 +170,16 @@ to get past an approval; a higher risk can require one.
 | Steward           | A tedi or person who keeps the Work moving and verifies results for the owner. They can complete it too.   |
 | Assigned executor | The agent or person whose Attempt is doing the work now. It holds the lease; it does not become the owner. |
 
+## Coding Work that asks for no code change
+
+Coding Work needs proof of a change, such as a landed commit, before it can
+finish. A task that only asks for an answer, an investigation or written text
+is sometimes filed as coding. When such a proposal is accepted, Tedix reads its
+title, description and done-when. If they clearly ask for no code change, it is
+accepted as research and finishes on its posted result. If they are unclear, it
+stays coding. Editing that text later makes it coding again. Review settings are
+not affected.
+
 ## Who completes a Work Item
 
 Completing is a separate step from settling an Attempt. The rule is the same on

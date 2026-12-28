@@ -38,6 +38,7 @@ import {
 import { buildProposalPromptState } from "./work-proposal-classification-prompt";
 import { findProposalDuplicates } from "./work-proposal-duplicates";
 import { humanOwner } from "./work-proposal-owner";
+import { asksForNoCodeChange } from "../services/work-no-code-outcome";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -373,6 +374,12 @@ export async function judgeProposal(
 		const reason =
 			"Judged worthwhile now based on project fit, expected value, cost and in-flight Work.";
 		await acceptWorkItem(db, {
+			noCodeOutcome: await asksForNoCodeChange(
+				context.env,
+				db,
+				item,
+				contract.doneLooksLike,
+			),
 			...exit,
 			acceptanceContract: contract,
 			acceptedAt: now,

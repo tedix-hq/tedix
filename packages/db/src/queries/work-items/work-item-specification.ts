@@ -364,6 +364,19 @@ export async function updateWorkItemSpecification(
 			: []),
 		...Object.keys(planningChange).map((field) => `planning.${field}`),
 	];
+	// The research kind was read from the accepted text. Once that text
+	// changes it no longer holds, and the Work needs proof again.
+	const restoreCoding =
+		params.workKind === undefined &&
+		prior.workKind === "research" &&
+		prior.metadata?.noCodeOutcome === true &&
+		changedFields.some(
+			(field) =>
+				field === "title" ||
+				field === "description" ||
+				field === "doneLooksLike",
+		);
+	if (restoreCoding) changedFields.push("workKind");
 	const updateMutation = db
 		.update(storeWorkItems)
 		.set({
@@ -398,6 +411,9 @@ export async function updateWorkItemSpecification(
 					? { onlyExecutor: requestedExecutor.id !== "any-local" }
 					: {}),
 				specificationUpdateId,
+				...(restoreCoding || params.workKind !== undefined
+					? { noCodeOutcome: false }
+					: {}),
 				...(dispatch ? { laneDispatchReceiptId: receiptId } : {}),
 				...(laneDispatch?.reason ||
 				laneDispatch?.note ||
@@ -440,7 +456,7 @@ export async function updateWorkItemSpecification(
 			title: params.title,
 			description: params.description,
 			acceptanceContract,
-			workKind: params.workKind,
+			workKind: restoreCoding ? "coding" : params.workKind,
 			objectiveId: params.objectiveId,
 			workClass: params.workClass,
 			purposeExceptionExpiresAt: params.purposeExceptionExpiresAt,

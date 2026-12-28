@@ -1,5 +1,5 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
-import { sql } from "drizzle-orm";
+import { sql, sql as sqlText } from "drizzle-orm";
 import { createProcedure } from "./work-item-create";
 import { setParentProcedure } from "./coordination-git";
 import {
@@ -56,6 +56,19 @@ const native = vi.hoisted(() => ({
 	revision: vi.fn(),
 	gadget: vi.fn(),
 	code: vi.fn(),
+}));
+vi.mock("../../../services/unrouted-model-egress", () => ({
+	organizationModelEnv: (env: unknown) => env,
+	modelEnvOrganization: () => undefined,
+}));
+// Production requests run in a core-store scope; the model call reads it.
+vi.mock("@tedix/db/core-store/scope", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/scope")>()),
+	coreDb: () => ({}),
+}));
+vi.mock("../../../services/jev-judgment", async () => ({
+	executeJevJudgment: (await import("../../../lib/clef-binding.test-fixture"))
+		.clefOnTestBinding,
 }));
 vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: native.output,
@@ -138,13 +151,19 @@ function insertAttempt(
 		})
 		.returning();
 }
-async function admitBot(db: Db, admissionId: string) {
+async function admitBot(
+	db: Db,
+	admissionId: string,
+	workItemId = id,
+	workItemVersion = 1,
+) {
 	const now = new Date().toISOString();
-	const work = await getWorkItemById(db, id);
+	const work = await getWorkItemById(db, workItemId);
 	await db.insert(workAdmissions).values({
 		...bot,
 		id: admissionId,
-		workItemVersion: 1,
+		workItemId,
+		workItemVersion,
 		admissionSpecRevision: work!.admissionSpecRevision,
 		decision: "admitted",
 		createdAt: now,
@@ -233,6 +252,141 @@ async function fixture({
 		);
 	return { db, core, sql, context, item, update, grant, codingWork, query };
 }
+
+describe("coding Work whose outcome asks for no code change", () => {
+	// Work 9d1a8c8a, 1e863591 and bb30979e: each was filed as coding, delivered
+	// its result without a commit, and waited for a person to close it.
+	const cases = [
+		[
+			"Find out what it takes to offer the Desktop browser on Windows and Linux",
+			"Investigate, do not build. Post the findings and file the follow-up Work Items.",
+		],
+		[
+			"Write the SQL for the last three stored connection labels",
+			"The exact SQL for these three is posted here. This item writes nothing to production.",
+		],
+		[
+			"Fix: Tedi ladder 2: post one Work comment",
+			"Exactly one comment from the tedi's own Attempt is on this Work Item with the requested text and its Attempt ID.",
+		],
+	] as const;
+
+	async function replay(
+		[title, doneLooksLike]: readonly [string, string],
+		answer: string,
+		probability: number,
+	) {
+		const { db, sql, context, query } = await fixture({ actions: [] });
+		await sql.exec(
+			"INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-11-30')",
+		);
+		const item = await createWorkItem(db, {
+			id: projectId,
+			orgId: "org",
+			projectId: "project",
+			title,
+			workKind: "coding",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			createdBy: { type: "external_agent", id: "bot", sessionId: "session" },
+			createdAt: new Date().toISOString(),
+		});
+		const AI = {
+			run: vi.fn(async () => ({
+				model: "clef",
+				usage: { input_tokens: 1, output_tokens: 1 },
+				answers: {
+					delivery: {
+						type: "choice",
+						choice: answer,
+						probabilities: { [answer]: probability },
+						confidence: probability,
+					},
+				},
+			})),
+		};
+		await db.insert(organizationMembers).values({
+			id: "membership",
+			organizationId: "org",
+			userId: "owner",
+			email: "owner@example.test",
+			role: "owner",
+			status: "active",
+		});
+		await db.run(sqlText.raw(signInIdentities({ owner: "owner-subject" })));
+		const accepted = await call(
+			acceptProcedure,
+			{
+				db,
+				env: { ...context.env, AI },
+				organizationId: "org",
+				authType: "user",
+				user: { sub: "owner-subject" },
+				headers: new Headers(),
+			} as unknown as BaseContext,
+			{ id: item.id, acceptanceContract: { version: 1, doneLooksLike } },
+		);
+		return { db, sql, context, query, item, accepted, doneLooksLike };
+	}
+
+	it.each(cases)(
+		"finishes after one run with its result posted: %s",
+		async (title, doneLooksLike) => {
+			const { db, context, item, accepted } = await replay(
+				[title, doneLooksLike],
+				"no_change",
+				0.97,
+			);
+			expect(accepted.workKind).toBe("research");
+			await insertAttempt(db, {
+				id: "run",
+				workItemId: item.id,
+				admissionId: "run-admission",
+				metadata: { dispatchVersion: accepted.version },
+			});
+			await admitBot(db, "run-admission", item.id, accepted.version);
+			await call(settleAttemptProcedure, context, {
+				id: item.id,
+				attemptId: "run",
+				outcome: "succeeded",
+				complete: { expectedWorkItemVersion: accepted.version },
+				metadata: {
+					dispatchVersion: accepted.version,
+					laneResult: {
+						outcome: "completed",
+						workItemId: item.id,
+						workVersion: accepted.version,
+						contractVersion: 1,
+						outcomeText: doneLooksLike,
+					},
+				},
+			});
+			expect((await getWorkItemById(db, item.id))?.disposition).toBe(
+				"completed",
+			);
+		},
+	);
+
+	it.each([
+		["change", 0.99],
+		["unclear", 0.99],
+		["no_change", 0.6],
+	])("stays coding when the outcome reads %s at %s", async (answer, sure) => {
+		const { accepted } = await replay(cases[0], answer, sure);
+		expect(accepted.workKind).toBe("coding");
+	});
+
+	it("needs proof again once the accepted text changes", async () => {
+		const { db, item } = await replay(cases[0], "no_change", 0.97);
+		await updateWorkItemSpecification(db, {
+			orgId: "org",
+			workItemId: item.id,
+			actor: { type: "user", id: "owner" },
+			doneLooksLike: "The port is built and landed.",
+		});
+		expect((await getWorkItemById(db, item.id))?.workKind).toBe("coding");
+	});
+});
 
 describe("filing agent stewardship acceptance", () => {
 	async function proposal() {

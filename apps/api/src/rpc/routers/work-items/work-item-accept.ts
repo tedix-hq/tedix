@@ -1,5 +1,6 @@
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createError, ErrorCodes } from "../../orpc";
+import { asksForNoCodeChange } from "../../../services/work-no-code-outcome";
 import {
 	assertActiveWorkItemOwner,
 	assertWorkItemAccess,
@@ -52,7 +53,16 @@ export const acceptProcedure = factoryOs.accept.handler(
 				input.approvalReviewerId ? "user" : undefined,
 				input.approvalReviewerId,
 			);
+			const noCodeOutcome =
+				!input.websiteAuthorization &&
+				(await asksForNoCodeChange(
+					context.env,
+					context.db,
+					workItem,
+					input.acceptanceContract.doneLooksLike,
+				));
 			return await acceptWorkItem(context.db, {
+				noCodeOutcome,
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				acceptanceContract: input.acceptanceContract,

@@ -82,6 +82,11 @@ export async function acceptWorkItem(
 		keepUnfiled?: boolean;
 		/** Use on acceptance where no caller is already starting an executor. */
 		applyProjectDispatchDefault?: boolean;
+		/**
+		 * The accepted outcome clearly asks for no code change: coding Work is
+		 * accepted as research, so it finishes on its posted result.
+		 */
+		noCodeOutcome?: boolean;
 	},
 ): Promise<WorkItem> {
 	const storeWorkItems = workItems;
@@ -183,6 +188,10 @@ export async function acceptWorkItem(
 		purposeBoundingParent(parent),
 		acceptedAt,
 	);
+	const researchInstead =
+		params.noCodeOutcome === true &&
+		prior.workKind === "coding" &&
+		!params.websiteAuthorization;
 	const inbox = defaultToInbox
 		? buildInboxProjectStatements(db, prior.orgId, acceptedAt)
 		: undefined;
@@ -219,6 +228,7 @@ export async function acceptWorkItem(
 		.update(storeWorkItems)
 		.set({
 			disposition: "accepted",
+			workKind: researchInstead ? "research" : undefined,
 			projectId: inbox?.projectId,
 			accountableOwnerType: defaultOwnerId ? "user" : undefined,
 			accountableOwnerId: defaultOwnerId,
@@ -237,6 +247,7 @@ export async function acceptWorkItem(
 				...prior.metadata,
 				...(params.keepUnfiled ? { needsProject: true } : {}),
 				...workAcceptanceLabels({ ...prior, riskLevel }, doneLooksLike),
+				...(researchInstead ? { noCodeOutcome: true } : {}),
 				...(params.proposalVerdict
 					? { proposalDecisionId: params.proposalVerdict.id }
 					: {}),
@@ -284,6 +295,9 @@ export async function acceptWorkItem(
 			...websiteReceipt,
 			...(riskChanged
 				? { riskLevel: { from: prior.riskLevel, to: riskLevel } }
+				: {}),
+			...(researchInstead
+				? { workKind: { from: "coding", to: "research" } }
 				: {}),
 			...(params.proposalVerdict
 				? { proposalVerdict: params.proposalVerdict }
