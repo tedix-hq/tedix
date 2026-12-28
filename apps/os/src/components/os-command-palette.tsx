@@ -1,9 +1,10 @@
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateOutputAppDialog } from "@/components/create-doc-app-dialog";
 import { CommandPalette } from "@/components/kumo/command-palette";
 import { OsCommandPaletteContent } from "@/components/os-command-palette-content";
+import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import {
 	PALETTE_LIST_LIMIT,
 	PALETTE_RECENT_LIMIT,
@@ -18,6 +19,7 @@ import { useCommandPaletteSources } from "@/components/use-command-palette-sourc
 import { WorkspaceFormDialog } from "@/components/workspace-form-dialog";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { desktopShell } from "@/lib/desktop-shell";
+import { usesAppleKeyboard } from "@/lib/keyboard";
 import { matchOsPage } from "@/lib/os-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -41,6 +43,8 @@ export function OsCommandPalette({
 	// A "New …" command hides the search and shows its dialog in the same
 	// place, so the page that opened the palette needs no dialog of its own.
 	const [creating, setCreating] = useState<PaletteCreateKind | null>(null);
+	const [chatShortcutsOpen, setChatShortcutsOpen] = useState(false);
+	const showChatShortcuts = useCallback(() => setChatShortcutsOpen(true), []);
 	const currentPage = matchOsPage(pathname);
 	const currentWorkspaceId =
 		currentPage?.page.id === "workspace"
@@ -93,6 +97,7 @@ export function OsCommandPalette({
 		workspaceActions,
 		workspaceName,
 		startCreating: setCreating,
+		showChatShortcuts,
 	});
 
 	const filteredGroups = useMemo(() => {
@@ -152,7 +157,7 @@ export function OsCommandPalette({
 	const select = (command: PaletteCommand) => {
 		if (command.disabled) return;
 		setQuery("");
-		if (command.id.startsWith("create-")) {
+		if (command.id.startsWith("create-") || command.id === "chat-shortcuts") {
 			// Stay mounted: the dialog replaces the search until it is done.
 			command.run();
 			return;
@@ -204,6 +209,55 @@ export function OsCommandPalette({
 						params: { outputId: output.id },
 					})
 				}
+			/>
+		);
+
+	const macKeys = usesAppleKeyboard();
+	const mod = macKeys ? "⌘" : "Ctrl";
+	const option = macKeys ? "⌥" : "Alt";
+	if (chatShortcutsOpen)
+		return (
+			<ShortcutsDialog
+				open={open}
+				onOpenChange={(nextOpen) => {
+					if (nextOpen) return;
+					setChatShortcutsOpen(false);
+					onOpenChange(false);
+				}}
+				title="Chat shortcuts"
+				description="Switch chats in the Chat directory and control messages from the chat."
+				shortcuts={[
+					{ keys: [`${mod}+K`], does: "Open the command palette" },
+					{
+						keys: [`${mod}+1–9`],
+						does: `Open the first nine chats (Desktop only). Hold ${mod} to show numbers.`,
+					},
+					{ keys: [`${option}+Shift+↑`], does: "Previous chat" },
+					{ keys: [`${option}+Shift+↓`], does: "Next chat" },
+					{ keys: ["Enter"], does: "Send a message" },
+					{ keys: ["Shift+Enter"], does: "Add a line" },
+					{
+						keys: [`${mod}+Enter`],
+						does: "Use the other send mode while the agent works",
+					},
+					{
+						keys: [`${option}+↑`],
+						does: "Edit your latest waiting follow-up from an empty message box",
+					},
+					{
+						keys: [`${mod}+Shift+Enter`],
+						does: "Send your oldest waiting follow-up now",
+					},
+					{
+						keys: ["Esc"],
+						does: "Stop the reply when no menu, dialog, or panel is open",
+					},
+					{ keys: [`${mod}+S`], does: "Stash or restore a draft" },
+					{
+						keys: [`${mod}+B`],
+						does: "Toggle Files in a workspace when not typing",
+					},
+				]}
 			/>
 		);
 

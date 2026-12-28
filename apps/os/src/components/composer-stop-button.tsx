@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Tooltip,
@@ -6,36 +5,21 @@ import {
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
 
-/** A Stop that never lands re-enables after this long, so it can be retried. */
-const STOP_PENDING_MAX_MS = 8_000;
-
 /**
  * Stop for a running turn, drawn in the Send slot while nothing is typed: a
- * round red button with a white square. After a click it stays disabled and
- * says "Stopping…" until the run ends (the button unmounts or `runId`
- * changes) or the timeout lets the person try again.
+ * round red button with a white square.
  */
 export function ComposerStopButton({
-	runId,
+	pending,
 	onStop,
 	disabled = false,
 	tooltip = "Stop",
 }: {
-	runId: string;
+	pending: boolean;
 	onStop: () => void;
 	disabled?: boolean;
 	tooltip?: string;
 }) {
-	const [pendingRunId, setPendingRunId] = useState<string | null>(null);
-	const pending = pendingRunId === runId;
-	useEffect(() => {
-		if (!pending) return;
-		const timeout = setTimeout(
-			() => setPendingRunId(null),
-			STOP_PENDING_MAX_MS,
-		);
-		return () => clearTimeout(timeout);
-	}, [pending]);
 	return (
 		<Tooltip>
 			<TooltipTrigger
@@ -44,11 +28,7 @@ export function ComposerStopButton({
 						aria-label={pending ? "Stopping" : "Stop"}
 						className="!rounded-full"
 						disabled={disabled || pending}
-						onClick={() => {
-							if (pending) return;
-							setPendingRunId(runId);
-							onStop();
-						}}
+						onClick={onStop}
 						size="icon-sm"
 						type="button"
 						variant="destructive"

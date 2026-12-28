@@ -58,6 +58,7 @@ export function ChatDirectoryPanel({
 					event.key === "Escape" &&
 					!event.defaultPrevented
 				) {
+					event.preventDefault();
 					onCloseMobileList();
 				}
 			}}

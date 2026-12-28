@@ -103,6 +103,11 @@ export function CanvasPage({
 							fullHeight
 							width="bleed"
 							className="canvas-surface"
+							data-chat-escape-layer={
+								stage.stageOpen || filesVisible || surface["data-canvas-focus"]
+									? ""
+									: undefined
+							}
 							{...surface}
 						>
 							<CanvasHeader {...header} panel={stage.panel} />

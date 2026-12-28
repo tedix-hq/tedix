@@ -197,7 +197,17 @@ export function ChatReadingLayout({
 			<ChatPanelContext.Provider value={chatPanel}>
 				<ChatOutputLinkContext.Provider value={outputLinks}>
 					<ChatRailContext.Provider value={rail.controls}>
-						<div ref={area} className="relative flex min-h-0 min-w-0 flex-1">
+						<div
+							ref={area}
+							className="relative flex min-h-0 min-w-0 flex-1"
+							data-chat-escape-layer={
+								findOpen ||
+								rail.sidePanel?.open ||
+								(detailsDesktop ? desktopDetails : mobileDetails)
+									? ""
+									: undefined
+							}
+						>
 							<div
 								ref={frame}
 								inert={rail.covers}

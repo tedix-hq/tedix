@@ -1,12 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/kumo/dialog";
-import { Kbd } from "@/components/kumo/kbd";
+import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { shouldIgnorePageShortcut } from "@/lib/keyboard";
 
 /** The palette entry fires this so the open list shows its shortcuts. */
@@ -18,42 +11,6 @@ const SHORTCUTS: readonly { keys: readonly string[]; does: string }[] = [
 	{ keys: ["Enter"], does: "Open the highlighted row" },
 	{ keys: ["?"], does: "Show or hide this list" },
 ];
-
-function ShortcutsSheet({
-	open,
-	onOpenChange,
-}: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-}) {
-	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Keyboard shortcuts</DialogTitle>
-					<DialogDescription>
-						These work on this list when you are not typing in a field.
-					</DialogDescription>
-				</DialogHeader>
-				<ul className="grid gap-2">
-					{SHORTCUTS.map((shortcut) => (
-						<li
-							key={shortcut.does}
-							className="flex items-center justify-between gap-4"
-						>
-							<span>{shortcut.does}</span>
-							<span className="flex gap-1">
-								{shortcut.keys.map((key) => (
-									<Kbd key={key}>{key}</Kbd>
-								))}
-							</span>
-						</li>
-					))}
-				</ul>
-			</DialogContent>
-		</Dialog>
-	);
-}
 
 /**
  * j/k and arrow keys move a highlight through rows, Enter opens the
@@ -136,7 +93,15 @@ export function useListShortcuts(ids: readonly string[]): {
 
 	return {
 		activeId: activeId && ids.includes(activeId) ? activeId : undefined,
-		sheet: <ShortcutsSheet open={helpOpen} onOpenChange={setHelpOpen} />,
+		sheet: (
+			<ShortcutsDialog
+				open={helpOpen}
+				onOpenChange={setHelpOpen}
+				title="Keyboard shortcuts"
+				description="These work on this list when you are not typing in a field."
+				shortcuts={SHORTCUTS}
+			/>
+		),
 	};
 }
 

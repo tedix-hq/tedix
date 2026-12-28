@@ -24,6 +24,7 @@ import {
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
+import { isPoppedOutWindow } from "@/lib/desktop-pop-out";
 import { DotsThree, Plus } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 
@@ -159,6 +160,7 @@ export function ChatSidebar({
 
 	return (
 		<ConversationListView
+			chatShortcuts={!isPoppedOutWindow()}
 			className="gap-2"
 			activeId={activeConversationId}
 			maxTitleLength={200}

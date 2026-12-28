@@ -1,6 +1,14 @@
 import "./workspace-chat.css";
 import { GearSix, Microphone, PaperPlaneRight } from "@phosphor-icons/react";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -21,10 +29,17 @@ import {
 	WithTooltip,
 } from "@/components/kumo/tooltip";
 import type { FollowUpBehavior } from "@/lib/chat-follow-up-setting";
+import { hasOpenShortcutOverlay, isTypingEvent } from "@/lib/keyboard";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import { dictationSupported } from "@/lib/use-composer-dictation";
 import { ComposerInput } from "./composer-input";
 import { ComposerStopButton } from "./composer-stop-button";
+
+const STOP_PENDING_MAX_MS = 8_000;
+
+const isVisible = (element: HTMLElement) =>
+	element.getClientRects().length > 0 &&
+	!element.closest("[hidden], [inert], [aria-hidden=true]");
 
 /**
  * The message box of every chat: a new chat, a workspace conversation and an
@@ -63,6 +78,81 @@ export function ChatMessageBox({
 }) {
 	const { draft, dictation, disabledReason, readOnly, hasAttachments } = input;
 	const [canDictate] = useState(dictationSupported);
+	const form = useRef<HTMLFormElement>(null);
+	const [stopping, setStopping] = useState<string | null>(null);
+	const pending = stop !== null && stopping === stop.runId;
+	const stopReply = () => {
+		if (!stop || stop.disabled || pending) return;
+		setStopping(stop.runId);
+		stop.onStop();
+	};
+	useEffect(() => {
+		if (!pending) return;
+		const timer = setTimeout(() => setStopping(null), STOP_PENDING_MAX_MS);
+		return () => clearTimeout(timer);
+	}, [pending, stop?.runId]);
+	const onChatKey = useEffectEvent((event: KeyboardEvent) => {
+		const escape =
+			event.key === "Escape" &&
+			!event.altKey &&
+			!event.shiftKey &&
+			!event.metaKey &&
+			!event.ctrlKey;
+		const sendWaiting =
+			event.key === "Enter" &&
+			event.shiftKey &&
+			!event.altKey &&
+			event.metaKey !== event.ctrlKey;
+		if (
+			(!escape && !sendWaiting) ||
+			event.defaultPrevented ||
+			event.repeat ||
+			isImeComposingKey(event) ||
+			dictation.phase !== "idle"
+		)
+			return;
+		const node = form.current;
+		if (!node || !isVisible(node) || hasOpenShortcutOverlay()) return;
+		const inside = event.composedPath().includes(node);
+		if (!inside) {
+			// With two chats open, a key outside both must never act on both.
+			if (
+				isTypingEvent(event) ||
+				Array.from(
+					document.querySelectorAll<HTMLElement>(
+						'[data-slot="chat-message-box"]',
+					),
+				).filter(isVisible).length !== 1
+			)
+				return;
+		}
+		if (
+			escape &&
+			stop &&
+			!stop.disabled &&
+			!Array.from(
+				document.querySelectorAll<HTMLElement>("[data-chat-escape-layer]"),
+			).some(isVisible)
+		) {
+			event.preventDefault();
+			stopReply();
+		} else if (
+			sendWaiting &&
+			!isTypingEvent(event) &&
+			!readOnly &&
+			disabledReason === null &&
+			input.onSendFollowUp?.()
+		) {
+			event.preventDefault();
+		}
+	});
+	const listensForChatKeys = Boolean(stop || input.onSendFollowUp);
+	useEffect(() => {
+		if (!listensForChatKeys) return;
+		const onKey = (event: KeyboardEvent) => onChatKey(event);
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [listensForChatKeys]);
 	const localAiRoute = localWorkersAiRouteLabel();
 	const empty = !draft.trim() && !hasAttachments;
 	const submit = (alternate?: boolean) => {
@@ -71,6 +161,7 @@ export function ChatMessageBox({
 	};
 	return (
 		<form
+			ref={form}
 			className="workspace-chat-composer"
 			data-slot="chat-message-box"
 			onSubmit={(event) => {
@@ -116,7 +207,9 @@ export function ChatMessageBox({
 						    Stop. Typing turns it back into Send, which steers the turn. */}
 						{stop && empty && dictation.phase === "idle" ? (
 							<ComposerStopButton
-								{...stop}
+								pending={pending}
+								disabled={stop.disabled}
+								onStop={stopReply}
 								tooltip="Stop. Messages the agent has not read come back here."
 							/>
 						) : (

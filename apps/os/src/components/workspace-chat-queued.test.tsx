@@ -165,6 +165,19 @@ const button = (name: string) =>
 const queuedRow = () =>
 	host.querySelector('[data-testid="workspace-chat-queued-message"]');
 
+function pressComposerKey(key: string, options: KeyboardEventInit = {}) {
+	act(() =>
+		textarea().dispatchEvent(
+			new KeyboardEvent("keydown", {
+				key,
+				bubbles: true,
+				cancelable: true,
+				...options,
+			}),
+		),
+	);
+}
+
 describe("a mention sent before the list of agents has loaded", () => {
 	const enter = () =>
 		act(() =>
@@ -216,11 +229,17 @@ describe("a mention sent before the list of agents has loaded", () => {
 	});
 
 	it("comes back to the box when the list fails, and a second send reads it again", async () => {
-		readRoster.mockRejectedValue(new Error("offline"));
+		let fail!: (error: Error) => void;
+		readRoster.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
 		const calls = mountAndRecord();
 		type("@CTO what changed?");
 		enter();
-		await vi.waitFor(() => expect(textarea().value).toBe("@CTO what changed?"));
+		expect(textarea().value).toBe("");
+		await act(async () => fail(new Error("offline")));
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(textarea().value).toBe("@CTO what changed?");
+		});
 		expect(calls).toEqual([]);
 
 		readRoster.mockResolvedValue({
@@ -229,11 +248,12 @@ describe("a mention sent before the list of agents has loaded", () => {
 			],
 		});
 		enter();
-		await vi.waitFor(() =>
+		await vi.waitFor(async () => {
+			await act(async () => {});
 			expect(calls).toEqual([
 				["sendTurn", expect.objectContaining({ tediId: "cto" })],
-			]),
-		);
+			]);
+		});
 	});
 });
 
@@ -325,6 +345,72 @@ describe("messages sent while the agent works", () => {
 		expect(textarea().value).toBe("And round to cents");
 		expect(queuedRow()).toBeNull();
 		expect(readWorkspaceChatDraft("ws-1", "c1")).toBe("And round to cents");
+	});
+
+	it("edits the latest owned follow-up from an empty box and sends the oldest waiting one without sending the draft", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const oldest = {
+			...message("message.queued", 2, "oldest", "Use euros"),
+			delivery: "queue" as const,
+		};
+		const latest = {
+			...message("message.queued", 3, "latest", "Round to cents"),
+			delivery: "queue" as const,
+		};
+		const other = {
+			...message("message.queued", 4, "other", "Use pounds"),
+			authorId: "other",
+		};
+		act(() => {
+			fake.set({
+				state: { ...fake.client.getSnapshot().state, viewerId: "p" },
+			});
+			fake.feed([
+				started,
+				oldest,
+				latest,
+				other,
+				updated(latest, 5, { next: true }),
+			]);
+		});
+		type("Keep this draft");
+		pressComposerKey("ArrowUp", { altKey: true });
+		expect(fake.calls).toEqual([]);
+		pressComposerKey("Enter", { metaKey: true, shiftKey: true });
+		expect(textarea().value).toBe("Keep this draft");
+		type("");
+		pressComposerKey("ArrowUp", { altKey: true, isComposing: true });
+		pressComposerKey("ArrowUp", { altKey: true });
+		expect(fake.calls).toEqual([
+			["changeQueuedMessage", { action: "send_next", messageId: "oldest" }],
+			["changeQueuedMessage", { action: "begin_edit", messageId: "latest" }],
+		]);
+	});
+
+	it("gives Escape to an open dialog before stopping a reply and ignores repeated stops", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		act(() => fake.feed([started]));
+		type("Keep this draft");
+		const box = host.querySelector("form[data-slot=chat-message-box]")!;
+		vi.spyOn(box, "getClientRects").mockReturnValue([
+			new DOMRect(),
+		] as unknown as DOMRectList);
+		const dialog = host.appendChild(document.createElement("div"));
+		dialog.setAttribute("role", "dialog");
+		dialog.style.visibility = "visible";
+		vi.spyOn(dialog, "getClientRects").mockReturnValue([
+			new DOMRect(),
+		] as unknown as DOMRectList);
+		pressComposerKey("Escape");
+		expect(fake.calls).toEqual([]);
+		dialog.remove();
+		pressComposerKey("Escape", { isComposing: true });
+		pressComposerKey("Escape");
+		pressComposerKey("Escape");
+		expect(fake.calls).toEqual([["cancelTurn", "t1"]]);
+		expect(textarea().value).toBe("Keep this draft");
 	});
 
 	it("Stop restores shared attachments once before applying the file limit", () => {

@@ -5,7 +5,13 @@ import {
 	PencilSimple,
 	X,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import {
+	type Ref,
+	useEffect,
+	useImperativeHandle,
+	useRef,
+	useState,
+} from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -27,6 +33,11 @@ import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 import { ownMessage } from "./workspace-chat-queued";
 
 type ChangeMessage = (change: QueuedMessageChange) => boolean;
+
+export type FollowUpShortcuts = {
+	editLatest: () => boolean;
+	sendOldest: () => boolean;
+};
 
 const PICKED_UP_NOTE_MS = 6_000;
 
@@ -112,6 +123,7 @@ export function FollowUps({
 	catchingUp,
 	lastError,
 	onChangeMessage,
+	shortcutsRef,
 }: {
 	/** Unread messages in the order the agent gets to them. */
 	messages: readonly ChatQueuedMessage[];
@@ -129,6 +141,7 @@ export function FollowUps({
 	lastError: WorkspaceChatState["lastError"];
 	/** Absent for a person who cannot write in this chat. */
 	onChangeMessage?: ChangeMessage;
+	shortcutsRef: Ref<FollowUpShortcuts>;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	// Until the first replay is complete, a message may look unread that the
@@ -169,9 +182,45 @@ export function FollowUps({
 	const isSent = (message: ChatQueuedMessage) =>
 		sent.has(message.messageId) &&
 		sent.get(message.messageId) === message.queueSeq;
+	const canChange = (message: ChatQueuedMessage) =>
+		message.authorKind === "person" &&
+		Boolean(viewerId) &&
+		message.authorId === viewerId;
 
 	// The agent passes over a message while it is being edited.
 	const next = messages.find((message) => !message.editing);
+	useImperativeHandle(shortcutsRef, () => ({
+		editLatest: () => {
+			if (
+				!change ||
+				messages.some((message) => message.editing && canChange(message))
+			)
+				return false;
+			const latest = messages
+				.filter(canChange)
+				.toSorted((a, b) => a.at.localeCompare(b.at))
+				.at(-1);
+			return latest
+				? change({ action: "begin_edit", messageId: latest.messageId })
+				: false;
+		},
+		sendOldest: () => {
+			if (!change) return false;
+			// The list can promote a message to the front; "oldest" still
+			// means when it was sent. An already promoted steer needs no change.
+			const oldest = messages
+				.filter(
+					(message) =>
+						canChange(message) &&
+						!message.editing &&
+						(message !== next || message.delivery),
+				)
+				.toSorted((a, b) => a.at.localeCompare(b.at))[0];
+			if (!oldest) return false;
+			change({ action: "send_next", messageId: oldest.messageId });
+			return true;
+		},
+	}));
 	const rows = expanded
 		? messages
 		: messages.filter((message) => message === next || message.editing);
@@ -255,13 +304,7 @@ export function FollowUps({
 									canSaveFiles={canSaveFiles}
 									tediNames={tediNames}
 									viewerId={viewerId}
-									onChangeMessage={
-										message.authorKind === "person" &&
-										message.authorId &&
-										message.authorId === viewerId
-											? change
-											: undefined
-									}
+									onChangeMessage={canChange(message) ? change : undefined}
 								/>
 							))}
 						</ol>
@@ -430,6 +473,7 @@ function FollowUpEditor({
 		<form
 			ref={form}
 			className="flex w-full flex-col-reverse gap-1"
+			data-chat-escape-layer=""
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (disabled || !text.trim()) return;
@@ -450,13 +494,9 @@ function FollowUpEditor({
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 				onKeyDown={(event) => {
-					if (
-						event.key === "Escape" &&
-						!event.nativeEvent.isComposing &&
-						!disabled
-					) {
+					if (event.key === "Escape" && !event.nativeEvent.isComposing) {
 						event.preventDefault();
-						cancel();
+						if (!disabled) cancel();
 					}
 				}}
 			/>

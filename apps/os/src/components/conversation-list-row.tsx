@@ -21,6 +21,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Loader } from "@/components/kumo/loader";
+import { Kbd } from "@/components/kumo/kbd";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import {
@@ -108,6 +109,7 @@ export function ConversationRowView({
 	onSelectMany,
 	onLeaveSelection,
 	onFiles,
+	shortcutNumber,
 }: {
 	row: ConversationListRow;
 	active: boolean;
@@ -128,6 +130,7 @@ export function ConversationRowView({
 	onSelectMany?: ((mode: SelectMode) => void) | null;
 	onLeaveSelection?: () => void;
 	onFiles?: ((files: File[]) => void) | null;
+	shortcutNumber?: number;
 }) {
 	const actions: ConversationAction[] =
 		selected && selectionActions
@@ -225,6 +228,9 @@ export function ConversationRowView({
 							>
 								{row.title}
 							</Text>
+							{shortcutNumber ? (
+								<Kbd aria-hidden="true">{shortcutNumber}</Kbd>
+							) : null}
 							{row.pinned ? (
 								<PushPin
 									aria-label="Pinned"

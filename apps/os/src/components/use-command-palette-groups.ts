@@ -53,6 +53,7 @@ export function useCommandPaletteGroups({
 	workspaceActions,
 	workspaceName,
 	startCreating,
+	showChatShortcuts,
 }: {
 	sources: ReturnType<typeof useCommandPaletteSources>;
 	currentWorkspaceId: string | undefined;
@@ -61,6 +62,7 @@ export function useCommandPaletteGroups({
 	workspaceActions?: WorkspacePaletteActions;
 	workspaceName?: string;
 	startCreating: (kind: PaletteCreateKind) => void;
+	showChatShortcuts: () => void;
 }) {
 	const locale = useOsLocale();
 	const navigate = useNavigate();
@@ -459,6 +461,14 @@ export function useCommandPaletteGroups({
 			shortcut: "?",
 			run: () => window.dispatchEvent(new Event(SHOW_LIST_SHORTCUTS_EVENT)),
 		};
+		const chatShortcuts: PaletteCommand = {
+			id: "chat-shortcuts",
+			title: "Chat shortcuts",
+			description:
+				"Show the keys for switching chats, sending follow-ups, and stopping a reply",
+			icon: Keyboard,
+			run: showChatShortcuts,
+		};
 		const commands = workspaceActionCommands({
 			workspaceActions,
 			commandsOnly,
@@ -476,6 +486,7 @@ export function useCommandPaletteGroups({
 					})),
 					...create,
 					...accountCommands,
+					chatShortcuts,
 					listShortcuts,
 				],
 			},
@@ -529,6 +540,7 @@ export function useCommandPaletteGroups({
 		pathname,
 		locale,
 		startCreating,
+		showChatShortcuts,
 		outputs.data,
 		people.data,
 		recentChats.data,

@@ -21,6 +21,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
+import { useChatNavigationShortcuts } from "@/components/use-chat-navigation-shortcuts";
 import { cn } from "@/lib/utils";
 
 type ConversationGroupLabel =
@@ -102,6 +103,7 @@ export function ConversationListView({
 	menusDisabled = false,
 	selectionActions,
 	onDropFiles,
+	chatShortcuts = false,
 	className,
 }: {
 	rows: readonly ConversationListRow[];
@@ -134,6 +136,8 @@ export function ConversationListView({
 	) => ConversationAction[];
 	/** Files dropped on a row that takes them. */
 	onDropFiles?: (conversationId: string, files: File[]) => void;
+	/** The Chat directory owns the window-level chat navigation keys. */
+	chatShortcuts?: boolean;
 	className?: string;
 }) {
 	const [renaming, setRenaming] = useState<string | null>(null);
@@ -146,6 +150,10 @@ export function ConversationListView({
 	const clearSelection = () => {
 		setPicked(new Set());
 		anchor.current = null;
+	};
+	const openChat = (id: string) => {
+		clearSelection();
+		onSelect(id);
 	};
 	const selectMany = (id: string, mode: SelectMode) => {
 		if (mode === "range") {
@@ -203,7 +211,25 @@ export function ConversationListView({
 			? [{ key: "imported-side-chats", label: "", rows: listed.filter(folded) }]
 			: []),
 	];
-	const renderRows = (items: readonly ConversationListRow[]) => (
+	const shortcutIds = chatShortcuts
+		? groups.flatMap((group) =>
+				group.rows.filter((row) => !folded(row)).map(({ id }) => id),
+			)
+		: [];
+	const showNumbers = useChatNavigationShortcuts({
+		enabled: chatShortcuts,
+		renaming: renaming !== null,
+		ids: shortcutIds,
+		activeId,
+		onSelect: openChat,
+	});
+	const numbers = showNumbers
+		? new Map(shortcutIds.slice(0, 9).map((id, index) => [id, index + 1]))
+		: undefined;
+	const renderRows = (
+		items: readonly ConversationListRow[],
+		numbered = false,
+	) => (
 		<ul className="m-0 grid min-w-0 grid-cols-1 list-none gap-0.5 p-0">
 			{items.map((row) => (
 				<ConversationRowView
@@ -222,10 +248,7 @@ export function ConversationListView({
 							: null
 					}
 					onLeaveSelection={clearSelection}
-					onSelect={() => {
-						clearSelection();
-						onSelect(row.id);
-					}}
+					onSelect={() => openChat(row.id)}
 					onSelectMany={
 						selectionActions ? (mode) => selectMany(row.id, mode) : null
 					}
@@ -239,6 +262,7 @@ export function ConversationListView({
 					}
 					renaming={renaming === row.id && !!onRename}
 					row={row}
+					shortcutNumber={numbered ? numbers?.get(row.id) : undefined}
 				/>
 			))}
 		</ul>
@@ -359,7 +383,10 @@ export function ConversationListView({
 										{group.label}
 									</Text>
 								)}
-								{renderRows(group.rows.filter((row) => !folded(row)))}
+								{renderRows(
+									group.rows.filter((row) => !folded(row)),
+									true,
+								)}
 								{group.rows.some(folded) && (
 									<Collapsible>
 										<CollapsibleDefaultTrigger className="w-full">

@@ -741,8 +741,9 @@ export function WorkspaceChat({
 				}
 				autoFocus={!chatApproval && (!embedded || autoFocusComposer)}
 				busy={running !== null || state.pendingSend !== null}
-				renderFollowUps={(waitingToSend) => (
+				renderFollowUps={(waitingToSend, shortcutsRef) => (
 					<FollowUps
+						shortcutsRef={shortcutsRef}
 						key={conversationId ?? "new"}
 						messages={state.queued}
 						turns={state.turns}

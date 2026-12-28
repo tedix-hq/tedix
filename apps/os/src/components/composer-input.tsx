@@ -36,7 +36,11 @@ import {
 	insertSkillReference,
 	removeSkillReference,
 } from "@/lib/chat-skill-picker";
-import { enterAddsLine, isImeComposing } from "@/lib/keyboard";
+import {
+	enterAddsLine,
+	hasOpenShortcutOverlay,
+	isImeComposing,
+} from "@/lib/keyboard";
 import {
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
@@ -139,6 +143,8 @@ export function ComposerInput({
 	placeholder,
 	suggestion,
 	onStash,
+	onEditFollowUp,
+	onSendFollowUp,
 }: {
 	/** Markdown is formatted as it is typed. */
 	formatting?: boolean;
@@ -182,6 +188,8 @@ export function ComposerInput({
 	suggestion?: { text: string; dismiss: () => void } | null;
 	/** Cmd or Ctrl+S. */
 	onStash?: () => void;
+	onEditFollowUp?: () => boolean;
+	onSendFollowUp?: () => boolean;
 }) {
 	const [selection, setSelection] = useState<{
 		draft: string;
@@ -458,6 +466,42 @@ export function ComposerInput({
 			event.preventDefault();
 			if (!event.repeat && dictation.phase === "idle" && !readOnly) onStash();
 			return;
+		}
+		if (
+			!commandOpen &&
+			!isImeComposing(event) &&
+			!event.repeat &&
+			!readOnly &&
+			disabledReason === null &&
+			dictation.phase === "idle"
+		) {
+			if (
+				onEditFollowUp &&
+				event.key === "ArrowUp" &&
+				event.altKey &&
+				!mod &&
+				!event.shiftKey &&
+				draft === "" &&
+				!hasAttachments &&
+				!uploadsBusy &&
+				!hasOpenShortcutOverlay() &&
+				onEditFollowUp()
+			) {
+				event.preventDefault();
+				return;
+			}
+			if (
+				onSendFollowUp &&
+				event.key === "Enter" &&
+				event.metaKey !== event.ctrlKey &&
+				event.shiftKey &&
+				!event.altKey &&
+				!hasOpenShortcutOverlay() &&
+				onSendFollowUp()
+			) {
+				event.preventDefault();
+				return;
+			}
 		}
 		if (
 			offered &&

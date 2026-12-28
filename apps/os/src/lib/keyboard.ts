@@ -13,6 +13,10 @@ export function isImeComposing(event: CompositionAwareKeyboardEvent): boolean {
 	return isImeComposingKey(event.nativeEvent);
 }
 
+export function usesAppleKeyboard(): boolean {
+	return /Mac|iPhone|iPad/.test(navigator.platform);
+}
+
 // Only text-entry inputs: a focused checkbox, radio, range or button input
 // takes no typing, so it must not switch page shortcuts off.
 const EDITABLE_SELECTOR =
@@ -39,11 +43,9 @@ export function isTypingEvent(
 }
 
 const SHORTCUT_OVERLAYS =
-	"[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-modal=true], dialog[open], :popover-open";
+	"[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-modal=true], dialog[open], :popover-open, [data-workspace-chat-command-menu]";
 
-/** Leave page shortcuts inactive while an editable control or overlay owns the keys. */
-export function shouldIgnorePageShortcut(event: KeyboardEvent): boolean {
-	if (event.defaultPrevented || isTypingEvent(event)) return true;
+export function hasOpenShortcutOverlay(): boolean {
 	return Array.from(document.querySelectorAll(SHORTCUT_OVERLAYS)).some(
 		(overlay) =>
 			!overlay.closest(
@@ -51,6 +53,13 @@ export function shouldIgnorePageShortcut(event: KeyboardEvent): boolean {
 			) &&
 			overlay.getClientRects().length > 0 &&
 			getComputedStyle(overlay).visibility === "visible",
+	);
+}
+
+/** Leave page shortcuts inactive while an editable control or overlay owns the keys. */
+export function shouldIgnorePageShortcut(event: KeyboardEvent): boolean {
+	return (
+		event.defaultPrevented || isTypingEvent(event) || hasOpenShortcutOverlay()
 	);
 }
 

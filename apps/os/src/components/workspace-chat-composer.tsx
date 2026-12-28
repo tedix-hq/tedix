@@ -24,6 +24,7 @@ import { directReadIntent, type DirectReadRequest } from "./chat-direct-read";
 import { newHomeConversationId } from "./chat-draft";
 import {
 	type ReactNode,
+	type RefObject,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -74,6 +75,7 @@ import {
 	type PendingChatFile,
 } from "@/lib/workspace-chat-state";
 import { useReturnedMessages } from "./workspace-chat-queued";
+import type { FollowUpShortcuts } from "./workspace-chat-follow-ups";
 import { BackgroundTask } from "./workspace-chat-task";
 import { WorkspaceChatGoalStrip } from "./workspace-chat-goal";
 
@@ -160,11 +162,15 @@ export function Composer({
 	 * What waits for the agent, above the message box. It is told how many
 	 * messages this box still holds until the one before them is confirmed.
 	 */
-	renderFollowUps?: (waitingToSend: number) => ReactNode;
+	renderFollowUps?: (
+		waitingToSend: number,
+		shortcutsRef: RefObject<FollowUpShortcuts | null>,
+	) => ReactNode;
 	modelControl: ReactNode;
 }) {
 	const appSelection = useWorkspaceChatFocus();
 	const formatting = useComposerFormatting();
+	const followUpShortcuts = useRef<FollowUpShortcuts>(null);
 	type Submission = {
 		text: string;
 		files: WorkspaceChatComposerFile[];
@@ -621,7 +627,7 @@ export function Composer({
 	}, [heldReady]);
 	return (
 		<>
-			{renderFollowUps?.(waitingFor ? 0 : waitingCount)}
+			{renderFollowUps?.(waitingFor ? 0 : waitingCount, followUpShortcuts)}
 			<ConfirmDialog
 				open={Boolean(shareCheck?.privateWorkspaceIds?.length)}
 				onOpenChange={(open) => {
@@ -649,6 +655,8 @@ export function Composer({
 				setDraft={setDraft}
 				suggestion={suggestion}
 				onStash={stash.shortcut}
+				onEditFollowUp={() => followUpShortcuts.current?.editLatest() ?? false}
+				onSendFollowUp={() => followUpShortcuts.current?.sendOldest() ?? false}
 				commands={WORKSPACE_CHAT_COMMANDS}
 				promptHistory={() => composerPromptHistory(state, draftConversationId)}
 				textarea={textarea}
