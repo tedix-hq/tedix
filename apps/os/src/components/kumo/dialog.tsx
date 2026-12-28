@@ -8,7 +8,8 @@ import {
 import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import { XIcon } from "@phosphor-icons/react";
 import type * as React from "react";
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef } from "react";
+import { useIsDesktop } from "@/lib/use-overlay-desktop";
 
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
@@ -29,22 +30,6 @@ import { Button } from "./button";
  * Backdrop and viewport share the overlay rung of the stacking ladder, so a
  * dialog opened from a Sheet (the same rung, earlier in the DOM) sits above it.
  */
-
-const DESKTOP_QUERY = "(min-width: 640px)";
-
-function subscribeDesktop(notify: () => void) {
-	const query = window.matchMedia?.(DESKTOP_QUERY);
-	query?.addEventListener("change", notify);
-	return () => query?.removeEventListener("change", notify);
-}
-
-function useIsDesktop() {
-	return useSyncExternalStore(
-		subscribeDesktop,
-		() => window.matchMedia?.(DESKTOP_QUERY).matches ?? true,
-		() => true,
-	);
-}
 
 type DialogSize = "sm" | "base" | "lg" | "xl";
 

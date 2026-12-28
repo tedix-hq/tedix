@@ -3,29 +3,14 @@
 import { Drawer as SheetPrimitive } from "@cloudflare/kumo/primitives/drawer";
 import { XIcon } from "@phosphor-icons/react";
 import type * as React from "react";
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext } from "react";
+import { useIsDesktop } from "@/lib/use-overlay-desktop";
 
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
 type SheetSide = "top" | "right" | "bottom" | "left";
 type SheetSize = "sm" | "md" | "lg" | "xl" | "2xl";
-
-const DESKTOP_QUERY = "(min-width: 640px)";
-
-function subscribeDesktop(notify: () => void) {
-	const query = window.matchMedia?.(DESKTOP_QUERY);
-	query?.addEventListener("change", notify);
-	return () => query?.removeEventListener("change", notify);
-}
-
-function useIsDesktop() {
-	return useSyncExternalStore(
-		subscribeDesktop,
-		() => window.matchMedia?.(DESKTOP_QUERY).matches ?? true,
-		() => true,
-	);
-}
 
 const swipeDirectionBySide: Record<
 	SheetSide,
