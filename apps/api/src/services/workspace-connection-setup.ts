@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-connection-setup";
 import {
 	buildConnectionSetupUrl,
+	connectionCheckGuidance,
 	missingCapabilities,
 } from "@tedix/api-contract/utils/connection-capabilities";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
@@ -127,12 +128,7 @@ async function run(
 					label: row.instanceLabel ?? null,
 					connectionScope: request.connectionScope,
 					state: row.accountState,
-					statusNote:
-						row.accountState === "restricted"
-							? "The provider refused the status check. Open the account in Connections and choose Check now. This does not mean the account is missing."
-							: row.accountState === "unknown"
-								? "Status unavailable. Open the account in Connections and choose Check now before suggesting a new sign-in."
-								: null,
+					...connectionCheckGuidance(row),
 					missingAccess: missingCapabilities(row.capabilities).map(
 						({ label }) => label,
 					),

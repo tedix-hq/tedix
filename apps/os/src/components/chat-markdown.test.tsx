@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { connectionCheckGuidance } from "@tedix/api-contract/utils/connection-capabilities";
 import { describe, expect, it } from "vite-plus/test";
 import { ChatMarkdown } from "./chat-markdown";
 
@@ -67,6 +68,32 @@ describe("ChatMarkdown line breaks", () => {
 });
 
 describe("ChatMarkdown links", () => {
+	it.each([
+		[
+			"restricted",
+			"user",
+			"00000000-0000-4000-8000-000000000001",
+			"provider refused",
+			"/account",
+		],
+		["unknown", "tenant", undefined, "Status unavailable", "/admin"],
+	] as const)(
+		"renders the %s status note as a check link to the exact account",
+		(accountState, scope, connectionInstanceId, reason, path) => {
+			const { statusNote } = connectionCheckGuidance({
+				provider: { appId: "mail" },
+				accountState,
+				scope,
+				connectionInstanceId,
+			});
+			const html = render(statusNote!);
+			expect(html).toContain(reason);
+			expect(html).toContain(
+				`href="${path}/connections?check=mail${connectionInstanceId ? `&amp;connectionInstanceId=${connectionInstanceId}` : ""}"`,
+			);
+			expect(html).toContain(">Check now</a>");
+		},
+	);
 	it("opens https links in a new tab with rel=noopener", () => {
 		const html = render("[docs](https://docs.tedix.dev/x)");
 		expect(html).toContain('href="https://docs.tedix.dev/x"');

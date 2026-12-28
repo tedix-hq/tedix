@@ -34,6 +34,7 @@ const adminConnectionsSearchSchema = z.object({
 	view: z.catch(z.optional(z.enum(["accounts", "access"])), undefined),
 	status: z.catch(z.enum(CONNECTION_STATUS_FILTERS), "all"),
 	connect: z.catch(z.optional(z.string()), undefined),
+	check: z.catch(z.optional(z.string()), undefined),
 	capability: z.catch(z.optional(z.string()), undefined),
 	connectionInstanceId: z.catch(z.optional(z.string()), undefined),
 	scopes: z.catch(z.optional(z.string()), undefined),
@@ -68,6 +69,7 @@ export function validateAdminConnectionsSearch(
 		view?: "accounts" | "access";
 		status?: ConnectionStatusFilter;
 		connect?: string;
+		check?: string;
 		capability?: string;
 		connectionInstanceId?: string;
 		scopes?: string;

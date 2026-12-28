@@ -438,13 +438,14 @@ it("reports stored grants without checking the sign-in provider", async () => {
 
 it("lists unnamed personal sign-ins from the record, asking once to start it", async () => {
 	const context = userContext({ permissions: ["apps:read"] });
-	const listed = async () =>
+	const listed = async (connectionInstanceId?: string | null) =>
 		(
 			await readConnectionsOverview(
 				context,
 				ConnectionInventoryInputSchema.parse({
 					scope: "personal",
 					accountChecks: "later",
+					connectionInstanceId,
 				}),
 			)
 		).rows.map((row) => [
@@ -488,6 +489,10 @@ it("lists unnamed personal sign-ins from the record, asking once to start it", a
 	]);
 	expect(mocks.connectedApps).not.toHaveBeenCalled();
 	expect(mocks.fetchToken).not.toHaveBeenCalled();
+	expect(await listed(named([]).id)).toEqual([
+		["present", named([]).id, false],
+	]);
+	expect((await listed(null)).every(([, id]) => id === undefined)).toBe(true);
 
 	// A failed list says nothing, so the next read asks again.
 	mocks.createPersonal.mockClear();

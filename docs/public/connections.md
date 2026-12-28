@@ -101,6 +101,11 @@ answering there, which accounts are connected, which apps and tools are
 installed, and what the app catalog offers. It can list the names of saved
 secrets, but never sees a secret or part of one.
 
+If the provider refuses a status check, or the status is unavailable, the
+agent reports that separately from missing accounts. Follow **Check now** in
+its reply to open the matching personal or organization account in Connections.
+Choose **Check now** to retry. Checking does not change account permissions.
+
 You can also ask it to turn an app tool on or off, make an app available to
 agents, rename an account, or install an app. Each change shows a card and
 waits for you to approve it, in every [approval mode](./approval-settings.md).

@@ -31,6 +31,13 @@ export const ConnectionInventoryInputSchema = z
 				"Personal shows usage in this organization. My accounts lists your personal accounts with usage and grants in the organizations selected for this connection.",
 			),
 		q: z.string().max(200).default(""),
+		connectionInstanceId: z
+			.uuid()
+			.nullable()
+			.optional()
+			.describe(
+				"Limit rows to this named account, or null for the default account.",
+			),
 		providerTemplateId: z
 			.string()
 			.min(1)

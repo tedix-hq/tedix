@@ -42,6 +42,7 @@ import { AccountList } from "@/components/account-list";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import {
 	accountLabel as accountDisplayLabel,
+	accountStatus,
 	friendlyProviderName,
 	groupAccounts,
 } from "@/components/account-list-model";
@@ -120,7 +121,8 @@ export function AdminConnectionsPage({
 		tokenScope === "user" ? canManagePersonalConnections : canManageConnections;
 	const queryClient = useQueryClient();
 	const operationalContext = useOsOperationalContext();
-	const { q, status: statusFilter, connect: autoConnectAppId } = search;
+	const { q, status: statusFilter } = search;
+	const providerId = search.check ?? search.connect;
 	const authority = operationalContext.data?.authority;
 	const connectionTabs: ConnectionsTab[] =
 		authority && canAccessAdminSection(authority)
@@ -145,7 +147,10 @@ export function AdminConnectionsPage({
 	const providersQuery = useQuery(
 		connectionsOverviewQueryOptions({
 			...connectionsPageInput(scope),
-			...(autoConnectAppId ? { providerId: autoConnectAppId } : {}),
+			...(providerId ? { providerId } : {}),
+			...(search.check
+				? { connectionInstanceId: search.connectionInstanceId ?? null }
+				: {}),
 		}),
 	);
 	// Checking every sign-in takes seconds, so the accounts are listed first. A
@@ -155,10 +160,12 @@ export function AdminConnectionsPage({
 			...connectionsPageInput(scope),
 			accountChecks: "later",
 		}),
-		enabled: providersQuery.isPending && !autoConnectAppId,
+		enabled: providersQuery.isPending && !providerId,
 	});
 	const firstCheck =
-		providersQuery.isPending && Boolean(uncheckedQuery.data?.rows.length);
+		!providerId &&
+		providersQuery.isPending &&
+		Boolean(uncheckedQuery.data?.rows.length);
 	const recordedRows = firstCheck ? (uncheckedQuery.data?.rows ?? []) : [];
 	// Until the check, a personal sign-in that may be one of the named accounts
 	// below would be listed twice.
@@ -235,12 +242,22 @@ export function AdminConnectionsPage({
 	const filteredAccounts = filterAccountRows(inventory, q, statusFilter);
 	const accountGroups = groupAccounts(inventory);
 	const totalFiltered = filteredAccounts.length;
+	const checkTarget =
+		search.check &&
+		inventory.find(
+			(row) =>
+				row.provider.appId === search.check &&
+				row.scope === accountScope &&
+				row.connectionInstanceId === search.connectionInstanceId,
+		);
+	const checkStatus =
+		checkTarget && accountStatus(checkTarget, providersQuery.isFetching);
 
 	// ---------------------------------------------------------------------------
 	// Review a setup deep link before opening consent or replacing a credential.
 	// ---------------------------------------------------------------------------
 	useConnectionSetupLink({
-		search,
+		search: search.check ? { ...search, connect: undefined } : search,
 		inventory,
 		setActionError,
 		setReviewedProvider,
@@ -457,7 +474,30 @@ export function AdminConnectionsPage({
 					</AlertDescription>
 				</Alert>
 			)}
-			{!showAccess && (
+			{checkTarget && checkStatus && (
+				<Alert
+					aria-label="Account status"
+					action={
+						<Button
+							disabled={providersQuery.isFetching}
+							onClick={() => void providersQuery.refetch()}
+						>
+							Check now
+						</Button>
+					}
+				>
+					<AlertTitle>
+						{friendlyProviderName(checkTarget.provider)} ·{" "}
+						{accountDisplayLabel(checkTarget)}
+					</AlertTitle>
+					<AlertDescription>
+						{checkStatus.kind === "unchecked"
+							? checkStatus.reason
+							: checkStatus.label}
+					</AlertDescription>
+				</Alert>
+			)}
+			{!showAccess && !search.check && (
 				<ConnectionsStatusSummary
 					rows={inventory}
 					checking={firstCheck}
@@ -480,20 +520,34 @@ export function AdminConnectionsPage({
 					rows={4}
 					isEmpty={inventory.length === 0}
 					empty={
-						<ListEmpty
-							icon={<Plugs aria-hidden="true" />}
-							title="No accounts yet"
-							description={
-								scope === "organization"
-									? "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
-									: "When an app you use needs your own account, it appears here to connect. Browse apps to add one."
-							}
-							action={
-								<Button render={<OsRouterLink to="/explore/apps" />}>
-									Browse apps to add
-								</Button>
-							}
-						/>
+						search.check ? (
+							<ListNoMatches
+								title="This account could not be found"
+								description="Clear the account filter to see the other accounts available to you."
+								onClear={() =>
+									onSearchChange({
+										check: undefined,
+										connectionInstanceId: undefined,
+										connect: undefined,
+									})
+								}
+							/>
+						) : (
+							<ListEmpty
+								icon={<Plugs aria-hidden="true" />}
+								title="No accounts yet"
+								description={
+									scope === "organization"
+										? "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
+										: "When an app you use needs your own account, it appears here to connect. Browse apps to add one."
+								}
+								action={
+									<Button render={<OsRouterLink to="/explore/apps" />}>
+										Browse apps to add
+									</Button>
+								}
+							/>
+						)
 					}
 				>
 					<ListLayout

@@ -57,6 +57,8 @@ export async function assembleInventoryPage(
 		}))
 		.filter(
 			(row) =>
+				(input.connectionInstanceId === undefined ||
+					(row.connectionInstanceId ?? null) === input.connectionInstanceId) &&
 				(!myAccounts ||
 					Boolean(
 						row.connectionInstanceId ||

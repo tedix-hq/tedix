@@ -24,6 +24,29 @@ export function buildConnectionSetupUrl(input: {
 	return `${input.scope === "user" ? "/account" : "/admin"}/connections?${params}`;
 }
 
+/** Reply text for an inconclusive check, linking to the account without opening setup. */
+export function connectionCheckGuidance(
+	row: Pick<
+		ConnectionInventoryRow,
+		"scope" | "connectionInstanceId" | "accountState"
+	> & { provider: Pick<ConnectionProvider, "appId"> },
+) {
+	if (row.accountState !== "restricted" && row.accountState !== "unknown")
+		return { statusNote: null, checkUrl: null };
+	const params = new URLSearchParams({ check: row.provider.appId });
+	if (row.connectionInstanceId)
+		params.set("connectionInstanceId", row.connectionInstanceId);
+	const checkUrl = `${row.scope === "user" ? "/account" : "/admin"}/connections?${params}`;
+	const reason =
+		row.accountState === "restricted"
+			? "The provider refused the status check."
+			: "Status unavailable.";
+	return {
+		checkUrl,
+		statusNote: `${reason} [Check now](${checkUrl}) in Connections. This does not mean the account is missing.`,
+	};
+}
+
 /**
  * What a checked account was not allowed to do. An account that kept back the
  * person's name or picture still does everything.
