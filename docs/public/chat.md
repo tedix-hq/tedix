@@ -440,7 +440,9 @@ Each chat's menu also has these actions:
 - **Pin** or **Unpin** to keep a chat at the top.
 - **Copy link** to copy a link that opens that chat.
 - **Download as Markdown** to save a copy of the messages.
-- **Move to…** to move a workspace chat to another workspace you can use.
+- **Move to…** to move a workspace chat to another workspace you can use. In
+  a private workspace that only you can open, you can also ask the agent to move
+  this chat or another one. It shows a card, and the chat moves when you confirm.
 - **Archive** to hide a chat without deleting it.
 - **Delete** to remove a chat and its messages. This cannot be undone. Files
   saved in a workspace stay there.

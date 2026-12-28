@@ -333,6 +333,20 @@ export type WireEventBody =
 			reason: string;
 	  }
 	| {
+			/**
+			 * The agent suggests moving another of the person's chats. Its own
+			 * type, so a client that only knows `move.proposed` shows no card
+			 * instead of one that names the wrong chat.
+			 */
+			type: "other_chat_move.proposed";
+			turnId: string;
+			requestId: string;
+			conversationId: string;
+			chat: { id: string; title: string | null; workspaceId: string };
+			targetWorkspaceId: string;
+			reason: string;
+	  }
+	| {
 			type: "connections.proposed";
 			turnId: string;
 			requestId: string;

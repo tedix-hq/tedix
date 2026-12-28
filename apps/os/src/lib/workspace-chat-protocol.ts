@@ -567,6 +567,16 @@ export type WorkspaceChatLedgerEvent =
 			reason: string;
 	  })
 	| (Stamped & {
+			/** The same for another of the person's chats, which the card names. */
+			type: "other_chat_move.proposed";
+			turnId: string;
+			requestId: string;
+			conversationId: string;
+			chat: { id: string; title: string | null; workspaceId: string };
+			targetWorkspaceId: string;
+			reason: string;
+	  })
+	| (Stamped & {
 			type: "connections.proposed";
 			turnId: string;
 			requestId: string;

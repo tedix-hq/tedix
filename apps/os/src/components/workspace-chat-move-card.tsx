@@ -1,12 +1,18 @@
 import { ArrowsLeftRight } from "@phosphor-icons/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Link as KumoLink } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
-import { moveChat, useAfterChatMove } from "@/components/chat-move-dialog";
+import {
+	moveChat,
+	useAfterChatMove,
+	useRefreshMovedChat,
+} from "@/components/chat-move-dialog";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { osApi } from "@/lib/api";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import type { ChatMoveProposal } from "@/lib/workspace-chat-state";
@@ -35,6 +41,7 @@ function rememberDeclined(requestId: string) {
  * the move button can be pressed.
  */
 function MoveProposalCard({
+	chatName,
 	targetName,
 	reason,
 	visibilityNotice,
@@ -43,6 +50,8 @@ function MoveProposalCard({
 	onMove,
 	onDecline,
 }: {
+	/** Another chat's name; without it the card is about this chat. */
+	chatName?: string;
 	targetName: string;
 	reason: string;
 	visibilityNotice: string | null;
@@ -55,7 +64,7 @@ function MoveProposalCard({
 		<ChatCard
 			data-testid="workspace-chat-move-proposal"
 			icon={<ArrowsLeftRight />}
-			title={`Move this chat to ${targetName}?`}
+			title={`Move ${chatName ?? "this chat"} to ${targetName}?`}
 			attention
 			actions={
 				<>
@@ -85,6 +94,10 @@ function MoveProposalCard({
 				<Alert>
 					<AlertDescription>{visibilityNotice}</AlertDescription>
 				</Alert>
+			) : chatName ? (
+				<Text role="caption" tone="secondary">
+					{`People who can open ${targetName} will be able to open the chat there.`}
+				</Text>
 			) : null}
 			{error ? (
 				<Alert variant="destructive">
@@ -108,34 +121,54 @@ export function WorkspaceMoveProposalCard({
 	workspaceId: string;
 	proposal: ChatMoveProposal;
 }) {
+	const { otherChat } = proposal;
+	const chat = otherChat
+		? { workspaceId: otherChat.workspaceId, conversationId: otherChat.id }
+		: { workspaceId, conversationId: proposal.conversationId };
+	const chatName = otherChat
+		? otherChat.title
+			? `“${otherChat.title}”`
+			: "your untitled chat"
+		: undefined;
+	const queryClient = useQueryClient();
 	const afterMove = useAfterChatMove();
+	const refreshMoved = useRefreshMovedChat();
 	const [declined, setDeclined] = useState(() =>
 		wasDeclined(proposal.requestId),
 	);
 	const targets = useQuery(
 		osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
-			input: { workspaceId },
+			input: { workspaceId: chat.workspaceId },
 		}),
 	);
+	// This chat moves together with its card. Another chat leaves the card behind.
+	const redirectOptions =
+		osQuery.osWorkspaces.conversations.redirect.queryOptions({ input: chat });
+	const redirect = useQuery({
+		...redirectOptions,
+		enabled: Boolean(otherChat),
+	});
 	const target = targets.data?.items.find(
 		({ id }) => id === proposal.targetWorkspaceId,
 	);
 	const move = useMutation({
 		mutationFn: () =>
 			moveChat({
-				workspaceId,
-				conversationId: proposal.conversationId,
+				...chat,
 				targetWorkspaceId: proposal.targetWorkspaceId,
 				confirmVisibility: Boolean(target?.visibilityNotice),
 				proposal: { reason: proposal.reason },
 			}),
-		onSuccess: ({ destination }) => afterMove(destination),
+		onSuccess: ({ destination }) => {
+			if (!otherChat) return afterMove(destination);
+			queryClient.setQueryData(redirectOptions.queryKey, { destination });
+			refreshMoved();
+		},
 	});
 	const decline = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.conversations.declineMove({
-				workspaceId,
-				conversationId: proposal.conversationId,
+				...chat,
 				targetWorkspaceId: proposal.targetWorkspaceId,
 				reason: proposal.reason,
 			}),
@@ -144,7 +177,34 @@ export function WorkspaceMoveProposalCard({
 			setDeclined(true);
 		},
 	});
-	if (declined || !target) return null;
+	const moved = redirect.data?.destination;
+	if (moved) {
+		const place = targets.data?.items.find(
+			({ id }) => id === moved.workspaceId,
+		);
+		return (
+			<ChatCard
+				data-testid="workspace-chat-moved"
+				icon={<ArrowsLeftRight />}
+				title={`Moved ${chatName} to ${place?.name ?? "another workspace"}`}
+				actions={
+					<Button
+						size="sm"
+						variant="outline"
+						render={
+							<KumoLink
+								variant="plain"
+								href={`/chat?conversation=${encodeURIComponent(tediChatConversationId(moved.workspaceId, moved.conversationId))}`}
+							/>
+						}
+					>
+						Open chat
+					</Button>
+				}
+			/>
+		);
+	}
+	if (declined || !target || (otherChat && redirect.isPending)) return null;
 	const failure = move.isError
 		? errorMessage(move.error, "Could not move the chat")
 		: decline.isError
@@ -152,6 +212,7 @@ export function WorkspaceMoveProposalCard({
 			: null;
 	return (
 		<MoveProposalCard
+			chatName={chatName}
 			targetName={target.name}
 			reason={proposal.reason}
 			visibilityNotice={target.visibilityNotice}

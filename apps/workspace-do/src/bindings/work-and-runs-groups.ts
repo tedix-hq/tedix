@@ -871,7 +871,11 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 			if (!deps.chat) throw new CallNotApplied(MOVE_UNAVAILABLE);
 			return deps.chat.destinations(input);
 		},
-		proposeMove: (input: { workspaceId?: unknown; reason?: unknown }) => {
+		proposeMove: (input: {
+			workspaceId?: unknown;
+			reason?: unknown;
+			chatId?: unknown;
+		}) => {
 			if (!deps.chat) throw new CallNotApplied(MOVE_UNAVAILABLE);
 			return deps.chat.proposeMove(input);
 		},

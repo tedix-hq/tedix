@@ -46,15 +46,23 @@ export async function moveChat(
 	}
 }
 
-/** After a chat moved: refresh what lists it and open it where it now lives. */
-export function useAfterChatMove() {
-	const navigate = useNavigate();
+/** After a chat moved: refresh what lists it. */
+export function useRefreshMovedChat() {
 	const queryClient = useQueryClient();
-	return (destination: { workspaceId: string; conversationId: string }) => {
+	return () => {
 		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 		void queryClient.invalidateQueries({
 			queryKey: osQuery.workspaceUnread.recentChats.key(),
 		});
+	};
+}
+
+/** After a chat moved: refresh what lists it and open it where it now lives. */
+export function useAfterChatMove() {
+	const navigate = useNavigate();
+	const refresh = useRefreshMovedChat();
+	return (destination: { workspaceId: string; conversationId: string }) => {
+		refresh();
 		void navigate({
 			to: "/chat",
 			search: {

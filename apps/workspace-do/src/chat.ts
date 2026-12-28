@@ -13,6 +13,9 @@ export const CHAT_UNAVAILABLE =
 export const MOVE_UNAVAILABLE =
 	"Workspace destinations and move proposals work only in a turn a signed-in person sent themself.";
 
+export const OTHER_MOVE_UNAVAILABLE =
+	"Proposing a move for another chat works only in a private workspace that only the sender can open.";
+
 export interface ChatDestinationService {
 	listChatDestinations(
 		input: WorkspaceChatDestinationsInput,
@@ -27,12 +30,14 @@ const NOTE_CHARS = 500;
 /** The longest reason a move proposal shows the person. */
 export const MOVE_REASON_CHARS = 300;
 
+export type OtherChat = { id: string; title: string | null };
+
 /**
  * The running chat. `handTo` names the tedi that answers the next turn, for
  * the same person; the store checks that person may pick it. `destinations`
  * lists where the person could move the chat, and `proposeMove` shows them a
  * card: it never moves anything. The person's click on the card is the only
- * thing that moves the chat.
+ * thing that moves the chat. The card can also name another of their chats.
  */
 export function workspaceChat(deps: {
 	/** Saves the hand-off for when this turn finishes; throws a refusal. */
@@ -43,7 +48,10 @@ export function workspaceChat(deps: {
 	showMoveProposal?: (proposal: {
 		targetWorkspaceId: string;
 		reason: string;
+		otherChat?: OtherChat;
 	}) => void;
+	/** Another of the sender's chats here, null for this one; throws a refusal. */
+	otherChat?: (chatId: string) => Promise<OtherChat | null>;
 	/** A chat the sender linked; throws a refusal. */
 	readChat?: (link: unknown) => Promise<ParentChat>;
 }) {
@@ -98,7 +106,11 @@ export function workspaceChat(deps: {
 				visibilityNotice: item.visibilityNotice,
 			}));
 		},
-		async proposeMove(input: { workspaceId?: unknown; reason?: unknown }) {
+		async proposeMove(input: {
+			workspaceId?: unknown;
+			reason?: unknown;
+			chatId?: unknown;
+		}) {
 			if (!deps.destinations || !deps.showMoveProposal)
 				throw new CallNotApplied(MOVE_UNAVAILABLE);
 			const workspaceId =
@@ -109,6 +121,13 @@ export function workspaceChat(deps: {
 				);
 			if (typeof input.reason !== "string" || !input.reason.trim())
 				throw new CallNotApplied("Give a short reason the person can read.");
+			let otherChat: OtherChat | null = null;
+			if (input.chatId !== undefined) {
+				if (typeof input.chatId !== "string" || !input.chatId.trim())
+					throw new CallNotApplied("Name the chat by its id from listChats().");
+				if (!deps.otherChat) throw new CallNotApplied(OTHER_MOVE_UNAVAILABLE);
+				otherChat = await deps.otherChat(input.chatId.trim());
+			}
 			const target = (await deps.destinations()).find(
 				({ id }) => id === workspaceId,
 			);
@@ -119,10 +138,11 @@ export function workspaceChat(deps: {
 			deps.showMoveProposal({
 				targetWorkspaceId: target.id,
 				reason: input.reason.trim().slice(0, MOVE_REASON_CHARS),
+				...(otherChat ? { otherChat } : {}),
 			});
 			return {
 				proposed: true,
-				message: `The chat now shows a card asking the person to move this chat${target.visibilityNotice ? " and says who will be able to see it" : ""}. Nothing has moved and nothing moves until they click it. Say the proposal and its reason in one sentence in your reply, and do not propose again in this chat unless they ask.`,
+				message: `The chat now shows a card asking the person to move ${otherChat ? "the other chat, which it names," : "this chat"}${target.visibilityNotice ? " and says who will be able to see it" : ""}. Nothing has moved and nothing moves until they click it. Say the proposal and its reason in one sentence in your reply, and do not propose ${otherChat ? "that move" : "one"} again in this chat unless they ask.`,
 			};
 		},
 	};

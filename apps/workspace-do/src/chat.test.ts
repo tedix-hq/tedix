@@ -1,5 +1,9 @@
 import { describe, expect, it, mock } from "bun:test";
-import { MOVE_UNAVAILABLE, workspaceChat } from "./chat";
+import {
+	MOVE_UNAVAILABLE,
+	OTHER_MOVE_UNAVAILABLE,
+	workspaceChat,
+} from "./chat";
 
 const engineering = {
 	id: "ws-eng",
@@ -55,6 +59,28 @@ describe("chat move proposals", () => {
 		await expect(
 			api.proposeMove({ workspaceId: "ws-eng", reason: "  " }),
 		).rejects.toThrow();
+		expect(showMoveProposal).not.toHaveBeenCalled();
+	});
+
+	it("names another chat on the card, or refuses where its chats are not private", async () => {
+		const showMoveProposal = mock();
+		const input = { workspaceId: "ws-eng", reason: "Asked for.", chatId: "c2" };
+		const destinations = async () => [engineering];
+		await workspaceChat({
+			destinations,
+			showMoveProposal,
+			otherChat: async (id) => ({ id, title: "Runner rollout" }),
+		}).proposeMove(input);
+		expect(showMoveProposal).toHaveBeenCalledWith({
+			targetWorkspaceId: "ws-eng",
+			reason: "Asked for.",
+			otherChat: { id: "c2", title: "Runner rollout" },
+		});
+		showMoveProposal.mockClear();
+		// Without the check it must never fall back to moving this chat.
+		await expect(
+			workspaceChat({ destinations, showMoveProposal }).proposeMove(input),
+		).rejects.toThrow(OTHER_MOVE_UNAVAILABLE);
 		expect(showMoveProposal).not.toHaveBeenCalled();
 	});
 

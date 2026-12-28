@@ -17,6 +17,7 @@ type TurnCardEvent = Extract<
 			| "view.shown"
 			| "image.shown"
 			| "move.proposed"
+			| "other_chat_move.proposed"
 			| "connections.proposed"
 			| "app_draft.staged"
 			| "connection.requested"
@@ -197,6 +198,7 @@ export function reduceTurnCardEvent(
 						},
 			);
 		case "move.proposed":
+		case "other_chat_move.proposed":
 			return place(event.turnId)((turn) => ({
 				...turn,
 				moveProposals: [
@@ -208,6 +210,9 @@ export function reduceTurnCardEvent(
 						conversationId: event.conversationId,
 						targetWorkspaceId: event.targetWorkspaceId,
 						reason: event.reason,
+						...(event.type === "other_chat_move.proposed"
+							? { otherChat: event.chat }
+							: {}),
 					},
 				],
 			}));

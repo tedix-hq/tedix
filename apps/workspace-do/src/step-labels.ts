@@ -392,7 +392,7 @@ export function stepLabel(
 			handTo: "Handing the conversation to a tedi",
 			readChat: "Reading a linked chat",
 			destinations: "Checking where this chat could move",
-			proposeMove: "Proposing a workspace for this chat",
+			proposeMove: "Proposing a workspace for a chat",
 		},
 		tedi: {
 			list: "Looking up the tedi's skills and tools",

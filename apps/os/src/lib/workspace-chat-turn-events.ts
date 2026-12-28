@@ -121,6 +121,7 @@ function reduceSelectedConversationEvent(
 		case "view.shown":
 		case "image.shown":
 		case "move.proposed":
+		case "other_chat_move.proposed":
 		case "connections.proposed":
 		case "app_draft.staged":
 		case "connection.requested":

@@ -12,7 +12,7 @@ import {
 	type WorkspaceChatAttentionInput,
 } from "@tedix/api-contract/schemas/workspace-chat-attention";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
-import { workspaceChat } from "./chat";
+import { OTHER_MOVE_UNAVAILABLE, workspaceChat, type OtherChat } from "./chat";
 import { readReferencedChat } from "./workspace-chat-reference";
 import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
@@ -321,8 +321,38 @@ export function workspaceChatBindingDeps(
 								throw new CallNotApplied(result.message);
 							return result.items;
 						},
+						otherChat:
+							directMessage && !policy.shared
+								? async (chatId) => {
+										if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+											throw new CallNotApplied(OTHER_MOVE_UNAVAILABLE);
+										if (chatId === turn.conversationId) return null;
+										const [chat] = host.store.exec<OtherChat>(
+											"SELECT id, title FROM conversations WHERE id = ?",
+											chatId,
+										);
+										if (!chat)
+											throw new CallNotApplied(
+												"Choose a chat from env.chat.listChats in this workspace.",
+											);
+										return { id: chat.id, title: chat.title };
+									}
+								: undefined,
 						// One card per target, also when the agent asks again.
-						showMoveProposal: ({ targetWorkspaceId, reason }) => {
+						showMoveProposal: ({ targetWorkspaceId, reason, otherChat }) => {
+							if (otherChat) {
+								// Named per turn: declining once must not hide a later request.
+								host.events.append(turn.conversationId, {
+									type: "other_chat_move.proposed",
+									turnId: turn.turnId,
+									requestId: `${turn.turnId}:move:${otherChat.id}:${targetWorkspaceId}`,
+									conversationId: turn.conversationId,
+									chat: { ...otherChat, workspaceId: scope.workspaceId },
+									targetWorkspaceId,
+									reason,
+								});
+								return;
+							}
 							const requestId = `${turn.conversationId}:move:${targetWorkspaceId}`;
 							const shown = host.events
 								.ofTurn(turn.turnId, "move.proposed")

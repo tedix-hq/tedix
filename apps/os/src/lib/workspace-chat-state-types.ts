@@ -124,6 +124,8 @@ export type ChatMoveProposal = {
 	conversationId: string;
 	targetWorkspaceId: string;
 	reason: string;
+	/** Set when the chat to move is not the one that shows the card. */
+	otherChat?: { id: string; title: string | null; workspaceId: string };
 };
 
 /** A tedi's tool call waiting for a decision in Tedix's approvals. */
