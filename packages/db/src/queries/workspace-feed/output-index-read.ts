@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkspaceOutputIndexRow,
@@ -118,6 +119,29 @@ export async function getWorkspaceOutputIndexRevision(
 		)
 		.limit(1);
 	return row;
+}
+
+/** What decides who may see the current revision of each output, by output id. */
+export async function listWorkspaceOutputIndexCurrentAccess(
+	db: DbQueryClient,
+	params: { organizationId: string; outputIds: readonly string[] },
+) {
+	if (!params.outputIds.length) return [];
+	return db
+		.select({
+			id: workspaceOutputIndex.revisionId,
+			workspaceId: workspaceOutputIndex.workspaceId,
+			outputId: workspaceOutputIndex.outputId,
+			accessEnvelope: workspaceOutputIndex.accessEnvelope,
+		})
+		.from(workspaceOutputIndex)
+		.where(
+			and(
+				eq(workspaceOutputIndex.organizationId, params.organizationId),
+				sql`${workspaceOutputIndex.outputId} = ANY(${pgTextArray(params.outputIds)}::text[])`,
+				eq(workspaceOutputIndex.isCurrent, 1),
+			),
+		);
 }
 
 export async function listWorkspaceOutputIndexRevisionAccess(

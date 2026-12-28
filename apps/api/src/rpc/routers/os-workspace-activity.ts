@@ -12,9 +12,9 @@ import {
 } from "@tedix/api-contract/schemas/workspace-feed";
 import {
 	listWorkspaceActivity,
-	getWorkspaceActivitySource,
-	getWorkspaceOutputIndexCurrent,
-	getWorkspaceOutputIndexRevision,
+	listWorkspaceActivitySources,
+	listWorkspaceOutputIndexCurrentAccess,
+	listWorkspaceOutputIndexRevisionAccess,
 	type WorkspaceActivityCursor,
 } from "@tedix/db/queries/workspace-feed/read";
 import type { WorkspaceActivityRow } from "@tedix/db/schema/workspace-feed";
@@ -37,8 +37,10 @@ const readOs = os
 	.use(osAudit(OS_WORKSPACES_AUDIT))
 	.use(AUTHZ.osRead);
 
-const ACTIVITY_SCAN_BATCH = 5;
-const ACTIVITY_SCAN_LIMIT = 20;
+/** Records one request examines at least before it returns an empty page. */
+const ACTIVITY_SCAN_MINIMUM = 20;
+/** Distinct source resources one request checks access to. */
+const ACTIVITY_SOURCE_LIMIT = 50;
 
 function encodeCursor(row: WorkspaceActivityRow): string {
 	return JSON.stringify({
@@ -85,84 +87,132 @@ export function mapWorkspaceActivityRow(
 	};
 }
 
-/** Hide unverifiable records rather than expose stale titles or target identifiers. */
-async function visibleWorkspaceActivity(
-	context: BaseContext,
-	row: WorkspaceActivityRow,
-	budget = { sources: 50, exhausted: false },
-): Promise<WorkspaceActivityItem | null> {
-	const db = queryDb(context);
-	const source = await getWorkspaceActivitySource(db, row);
-	if (!source) return null;
-	let summary;
+function parseSummary(source: string | undefined) {
+	if (source === undefined) return null;
 	try {
-		summary = WorkspaceChangeSummarySchema.parse(JSON.parse(source.summary));
+		return WorkspaceChangeSummarySchema.parse(JSON.parse(source));
 	} catch {
 		return null;
 	}
-	const item = mapWorkspaceActivityRow(row);
-	if (row.kind !== "output" && !(row.kind === "run" && summary.action))
-		return null;
-	if (summary.action) {
-		item.action = summary.action;
-		if (
-			summary.action.resource === "conversation" &&
-			(summary.action.operation === "turn.started" ||
-				(summary.action.operation === "turn.finished" &&
-					summary.action.outcome === "applied"))
-		) {
-			item.conversationId = summary.conversationId;
+}
+
+/**
+ * Whether the caller may use every source of an access envelope. Files made
+ * from the same sources share one answer within a request; null means the
+ * request has no checks left.
+ */
+function sourceAccess(context: BaseContext, organizationId: string) {
+	let left = ACTIVITY_SOURCE_LIMIT;
+	const known = new Map<string, boolean>();
+	return async (envelopes: readonly (string | null)[]) => {
+		const fresh = [...new Set(envelopes)].flatMap((stored) => {
+			if (stored !== null && known.has(stored)) return [];
+			return [{ stored, parsed: parseDerivedAccessEnvelope(stored) }];
+		});
+		if (fresh.some(({ parsed }) => !parsed)) return false;
+		const cost = fresh.reduce(
+			(sum, { parsed }) => sum + (parsed?.sources.length ?? 0),
+			0,
+		);
+		if (cost > left) return null;
+		left -= cost;
+		for (const { stored, parsed } of fresh)
+			if (stored !== null && parsed)
+				known.set(
+					stored,
+					await authorizeDerivedOutputSources(context, {
+						organizationId,
+						accessEnvelope: parsed,
+					}),
+				);
+		return envelopes.every((stored) => stored !== null && known.get(stored));
+	};
+}
+
+/**
+ * The records the caller may see, in order, and how many were examined before
+ * the request ran out of source checks. Unverifiable records are hidden rather
+ * than shown with stale titles or target identifiers.
+ */
+async function visibleWorkspaceActivity(
+	context: BaseContext,
+	organizationId: string,
+	rows: readonly WorkspaceActivityRow[],
+	mayUseSources: ReturnType<typeof sourceAccess>,
+): Promise<{ items: WorkspaceActivityItem[]; examined: number }> {
+	const db = queryDb(context);
+	const sources = await listWorkspaceActivitySources(db, organizationId, rows);
+	const records = rows.map((row) => {
+		const summary = parseSummary(sources.get(row.id));
+		return {
+			row,
+			summary,
+			revisionId:
+				row.kind === "output"
+					? row.changeRecordId
+					: summary?.action?.revisionId,
+		};
+	});
+	const revisions = new Map(
+		(
+			await listWorkspaceOutputIndexRevisionAccess(db, {
+				organizationId,
+				revisionIds: [
+					...new Set(records.flatMap(({ revisionId }) => revisionId ?? [])),
+				],
+			})
+		).map((revision) => [revision.id, revision]),
+	);
+	const currents = new Map(
+		(
+			await listWorkspaceOutputIndexCurrentAccess(db, {
+				organizationId,
+				outputIds: [
+					...new Set([...revisions.values()].map(({ outputId }) => outputId)),
+				],
+			})
+		).map((current) => [current.outputId, current]),
+	);
+	const items: WorkspaceActivityItem[] = [];
+	for (const [examined, { row, summary, revisionId }] of records.entries()) {
+		if (!summary) continue;
+		if (row.kind !== "output" && !(row.kind === "run" && summary.action))
+			continue;
+		const item = mapWorkspaceActivityRow(row);
+		if (summary.action) {
+			item.action = summary.action;
+			if (
+				summary.action.resource === "conversation" &&
+				(summary.action.operation === "turn.started" ||
+					(summary.action.operation === "turn.finished" &&
+						summary.action.outcome === "applied"))
+			) {
+				item.conversationId = summary.conversationId;
+			}
+			item.title = null;
+			item.summary = null;
 		}
-		item.title = null;
-		item.summary = null;
+		if (revisionId) {
+			const revision = revisions.get(revisionId);
+			if (
+				!revision ||
+				revision.workspaceId !== row.workspaceId ||
+				(row.kind === "output" && revision.outputId !== row.entityId)
+			)
+				continue;
+			const current = currents.get(revision.outputId);
+			if (!current || current.workspaceId !== row.workspaceId) continue;
+			const allowed = await mayUseSources([
+				revision.accessEnvelope,
+				current.accessEnvelope,
+			]);
+			if (allowed === null) return { items, examined };
+			if (!allowed) continue;
+			item.artifact = { outputId: revision.outputId, revisionId };
+		}
+		items.push(item);
 	}
-	const revisionId =
-		row.kind === "output" ? row.changeRecordId : summary.action?.revisionId;
-	if (!revisionId) return item;
-	const revision = await getWorkspaceOutputIndexRevision(db, {
-		organizationId: row.organizationId,
-		revisionId,
-	});
-	if (
-		!revision ||
-		revision.workspaceId !== row.workspaceId ||
-		(row.kind === "output" && revision.outputId !== row.entityId)
-	)
-		return null;
-	const current = await getWorkspaceOutputIndexCurrent(db, {
-		organizationId: row.organizationId,
-		outputId: revision.outputId,
-	});
-	if (!current || current.workspaceId !== row.workspaceId) return null;
-	const candidates =
-		revision.revisionId === current.revisionId
-			? [revision]
-			: [revision, current];
-	const envelopes = candidates.map((candidate) =>
-		parseDerivedAccessEnvelope(candidate.accessEnvelope),
-	);
-	if (envelopes.some((envelope) => !envelope)) return null;
-	const cost = envelopes.reduce(
-		(sum, envelope) => sum + (envelope?.sources.length ?? 0),
-		0,
-	);
-	if (cost > budget.sources) {
-		budget.exhausted = true;
-		return null;
-	}
-	budget.sources -= cost;
-	for (const envelope of envelopes) {
-		if (
-			!envelope ||
-			!(await authorizeDerivedOutputSources(context, {
-				organizationId: row.organizationId,
-				accessEnvelope: envelope,
-			}))
-		)
-			return null;
-	}
-	item.artifact = { outputId: revision.outputId, revisionId };
-	return item;
+	return { items, examined: rows.length };
 }
 
 const activity = readOs.workspaces.activity
@@ -175,15 +225,16 @@ const activity = readOs.workspaces.activity
 		const organizationId = context.organizationId;
 		const viewer = await resolveOsWorkspaceViewer(context);
 		// Bound database scans and downstream source authorization independently.
-		// Records the viewer may not see are skipped, so keep reading small batches
-		// until the page has something to show or the scan bound is reached.
-		const batchSize = Math.min(input.limit, ACTIVITY_SCAN_BATCH);
-		const items: WorkspaceActivityItem[] = [];
-		const budget = { sources: 50, exhausted: false };
+		// Records the viewer may not see are skipped, so keep reading until the
+		// page has something to show or the scan bound is reached.
+		const scanLimit = Math.max(input.limit, ACTIVITY_SCAN_MINIMUM);
+		const mayUseSources = sourceAccess(context, organizationId);
+		let items: WorkspaceActivityItem[] = [];
 		let last: WorkspaceActivityRow | undefined;
 		let examined = 0;
 		let more = false;
-		while (examined < ACTIVITY_SCAN_LIMIT && items.length < input.limit) {
+		while (examined < scanLimit) {
+			const batchSize = Math.min(input.limit, scanLimit - examined);
 			const rows = await listWorkspaceActivity(
 				queryDb(context),
 				{ organizationId, viewer },
@@ -194,18 +245,19 @@ const activity = readOs.workspaces.activity
 					before: cursor,
 				},
 			);
-			let batchExamined = 0;
-			for (const row of rows.slice(0, batchSize)) {
-				const item = await visibleWorkspaceActivity(context, row, budget);
-				if (budget.exhausted) break;
-				batchExamined += 1;
-				last = row;
-				if (item) items.push(item);
-			}
-			examined += batchExamined;
-			more = rows.length > batchExamined;
-			if (!more || budget.exhausted || batchExamined === 0 || !last) break;
-			if (items.length > 0) break;
+			const batch = rows.slice(0, batchSize);
+			const visible = await visibleWorkspaceActivity(
+				context,
+				organizationId,
+				batch,
+				mayUseSources,
+			);
+			items = visible.items;
+			examined += visible.examined;
+			last = batch[visible.examined - 1] ?? last;
+			more = rows.length > visible.examined;
+			if (!more || visible.examined < batch.length || items.length > 0) break;
+			if (!last) break;
 			cursor = { occurredAt: last.occurredAt, seq: last.seq, id: last.id };
 		}
 		return {

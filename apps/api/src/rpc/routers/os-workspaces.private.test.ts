@@ -1038,13 +1038,13 @@ it("continues beyond an empty filtered page without skipping recorded activity",
 	}
 	const first = await owner.workspaces.activity({
 		workspaceId: workspace.id,
-		limit: 50,
+		limit: 10,
 	});
 	expect(first.items).toEqual([]);
 	expect(first.next).toBeTruthy();
 	const second = await owner.workspaces.activity({
 		workspaceId: workspace.id,
-		limit: 50,
+		limit: 10,
 		before: first.next!,
 	});
 	expect(second.items.map((item) => item.entityId)).toEqual(["page-0"]);

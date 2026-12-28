@@ -5,7 +5,7 @@
 
 import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
 import type { WorkspaceChangeKind } from "@tedix/api-contract/schemas/workspace-feed";
-import { containsWords } from "../../core-store/pg-sql";
+import { containsWords, pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osWorkspaces,
@@ -37,6 +37,10 @@ export const getWorkspaceOutputLocation: typeof outputIndexRead.getWorkspaceOutp
 export const listWorkspaceOutputIndexRevisionAccess: typeof outputIndexRead.listWorkspaceOutputIndexRevisionAccess =
 	(db, params) =>
 		outputIndexRead.listWorkspaceOutputIndexRevisionAccess(db, params);
+
+export const listWorkspaceOutputIndexCurrentAccess: typeof outputIndexRead.listWorkspaceOutputIndexCurrentAccess =
+	(db, params) =>
+		outputIndexRead.listWorkspaceOutputIndexCurrentAccess(db, params);
 
 export const listWorkspaceOutputIndexSheets: typeof outputIndexRead.listWorkspaceOutputIndexSheets =
 	(db, params, limitPerWorkspace = undefined) =>
@@ -257,27 +261,44 @@ export async function retireWorkspaceOutputIndex(
 		);
 }
 
-/** Exact immutable source metadata; no event body leaves the query owner. */
-export async function getWorkspaceActivitySource(
+/**
+ * The recorded change summary behind each activity row, by row id. No event
+ * body leaves the query owner. A row whose record does not match it exactly
+ * has no entry.
+ */
+export async function listWorkspaceActivitySources(
 	db: DbQueryClient,
-	params: {
-		organizationId: string;
-		workspaceId: string;
-		seq: number;
-		changeRecordId: string;
-	},
-) {
-	const [row] = await db
-		.select({ summary: workspaceFeedLedger.summary })
+	organizationId: string,
+	rows: readonly Pick<
+		WorkspaceActivityRow,
+		"id" | "workspaceId" | "seq" | "changeRecordId"
+	>[],
+): Promise<Map<string, string>> {
+	if (!rows.length) return new Map();
+	const records = await db
+		.select({
+			id: workspaceFeedLedger.id,
+			workspaceId: workspaceFeedLedger.workspaceId,
+			seq: workspaceFeedLedger.seq,
+			changeRecordId: workspaceFeedLedger.changeRecordId,
+			summary: workspaceFeedLedger.summary,
+		})
 		.from(workspaceFeedLedger)
 		.where(
 			and(
-				eq(workspaceFeedLedger.organizationId, params.organizationId),
-				eq(workspaceFeedLedger.workspaceId, params.workspaceId),
-				eq(workspaceFeedLedger.seq, params.seq),
-				eq(workspaceFeedLedger.changeRecordId, params.changeRecordId),
+				eq(workspaceFeedLedger.organizationId, organizationId),
+				sql`${workspaceFeedLedger.id} = ANY(${pgTextArray(rows.map((row) => row.id))}::text[])`,
 			),
-		)
-		.limit(1);
-	return row ?? null;
+		);
+	const byId = new Map(records.map((record) => [record.id, record]));
+	return new Map(
+		rows.flatMap((row): [string, string][] => {
+			const record = byId.get(row.id);
+			return record?.workspaceId === row.workspaceId &&
+				record.seq === row.seq &&
+				record.changeRecordId === row.changeRecordId
+				? [[row.id, record.summary]]
+				: [];
+		}),
+	);
 }
