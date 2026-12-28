@@ -277,4 +277,24 @@ describe("readOrgDispatchPolicyLayer", () => {
 		const db = stubDb({ policy_packs: [{ definition: { gatingPolicy } }] });
 		expect(await readOrgDispatchPolicyLayer(db, "org-1")).toEqual(expected);
 	});
+
+	it("asks a person only while the policy cannot be read", async () => {
+		const shared = { cache: new KernelContextCache() };
+		const unreadable = {
+			select: () => {
+				throw new Error("database unavailable");
+			},
+		} as unknown as DbClient;
+		expect(
+			await readOrgDispatchPolicyLayer(unreadable, "org-1", shared),
+		).toMatchObject({ effect: "deny", platformAutonomy: false });
+		// The failure is not cached, and no saved policy keeps the default.
+		expect(
+			await readOrgDispatchPolicyLayer(
+				stubDb({ policy_packs: [] }),
+				"org-1",
+				shared,
+			),
+		).toBeNull();
+	});
 });

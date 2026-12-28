@@ -57,8 +57,8 @@ export function parseDelegationConcurrency(
 
 /**
  * Read the organization layer of session→tedi→org dispatch policy.
- * An unavailable pack leaves the layer absent; unavailable correction lessons
- * deny autonomy when the pack enables it.
+ * No saved policy leaves the layer absent. A pack that cannot be read, or
+ * unavailable correction lessons, denies autonomy so a person is asked.
  */
 export async function readOrgDispatchPolicyLayer(
 	db: DbClient,
@@ -118,6 +118,10 @@ export async function readOrgDispatchPolicyLayer(
 			};
 		}
 	} catch {
-		return null;
+		return {
+			effect: "deny",
+			reason: "the organization's approval settings could not be read",
+			platformAutonomy: false,
+		};
 	}
 }
