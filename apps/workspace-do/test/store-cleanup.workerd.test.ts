@@ -154,6 +154,54 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 	]);
 });
 
+test("a chat index first opened by a sweep still serves only its own person", async () => {
+	const owner = { organizationId: "org_test", userId: crypto.randomUUID() };
+	const index = testEnv.WORKSPACE.getByName(personChatsName(owner));
+	const rpc = index as unknown as WorkspaceRpc;
+	const chat = {
+		conversationId: "chat",
+		title: "Launch plan",
+		lastMessageAt: "2026-12-27T20:42:00.000Z",
+	};
+	const sweep = async () => {
+		const { stores } = await sweepWorkspaceSchemaVersions(testEnv, [
+			index.id.toString(),
+		]);
+		expect(stores[0]).not.toHaveProperty("error");
+		await runInDurableObject(index, (_instance, { id }) => {
+			expect(id.name).toBeUndefined();
+		});
+	};
+	const refusal = (call: () => Promise<unknown>) =>
+		call().then(
+			() => "no error",
+			(error: unknown) => String(error),
+		);
+	const other = { ...owner, userId: "someone-else" };
+
+	// Nothing is stored yet, so only the object's ID can refuse another person.
+	await sweep();
+	expect(await refusal(async () => rpc.listPersonChats(other))).toContain(
+		"does not match this object",
+	);
+	expect(
+		await rpc.recordPersonChats(owner, {
+			workspaceId: "space",
+			seq: 1,
+			chats: [chat],
+		}),
+	).toBe(true);
+
+	await evictDurableObject(index);
+	await sweep();
+	expect(await rpc.listPersonChats(owner)).toEqual([
+		{ workspaceId: "space", ...chat },
+	]);
+	expect(await refusal(async () => rpc.listPersonChats(other))).toContain(
+		"does not match this object",
+	);
+});
+
 test("takes quoted billing answers out as it counts, and keeps the originals", async () => {
 	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",

@@ -1,6 +1,9 @@
 import type { WorkspaceRpc } from "./workspace-rpc";
 import { trackWorkspaceWaitUntil } from "./core-store";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import {
+	durableObjectIdFromName,
+	durableObjectStubByName,
+} from "@tedix/worker-kit/durable-objects";
 import {
 	applyPersonChats,
 	forgetPersonChatWorkspace as forgetWorkspaceInStore,
@@ -34,7 +37,13 @@ export function createWorkspacePersonChats(host: Host) {
 	 * store, and only ever for the one person it was first written for.
 	 */
 	function personChatsStore(owner: PersonChatsOwner) {
-		if (host.ctx.id.name !== personChatsName(owner))
+		// Compare IDs: an object first opened by raw ID, as reports do, has no name.
+		const expected = durableObjectIdFromName(
+			host.env.WORKSPACE,
+			host.env,
+			personChatsName(owner),
+		);
+		if (!expected.equals(host.ctx.id))
 			throw new Error("Chat index owner does not match this object");
 		if (storeIdentity())
 			throw new Error("A workspace store is not a chat index");
