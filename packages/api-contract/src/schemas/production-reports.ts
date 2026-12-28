@@ -20,7 +20,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"duplicate_indexes",
 	"unapproved_rules_in_graph",
 	"repair_catalog_links",
-	"rule_mount_paths",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);
