@@ -1,4 +1,5 @@
 import { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import type {
 	WebMcpToolDef,
 	WebMcpToolExecuteOptions,
@@ -11,6 +12,7 @@ import {
 import { deriveToolSchema } from "@/lib/webmcp/derive-schema";
 import {
 	CHAT_DEEP_LINK,
+	chatDeepLink,
 	executeArgs,
 	type ChatWebMcpDeps,
 	type ResolveChatWebMcpDeps,
@@ -28,7 +30,7 @@ const SEND_CHAT_MESSAGE_SCHEMA = deriveToolSchema(
 			content: { description: "The message text to send." },
 			conversationId: {
 				description:
-					"Existing conversation id (see list_conversations). Omit to start a NEW conversation; use 'home:main' for the org's main Home thread.",
+					"Existing conversation id (see list_conversations). Omit to start a new chat only the person can open.",
 			},
 			delegateToTediId: {
 				description:
@@ -43,7 +45,7 @@ const SEND_CHAT_MESSAGE_SCHEMA = deriveToolSchema(
 	},
 );
 
-async function sendHomeMessage(
+async function sendMessage(
 	deps: ChatWebMcpDeps,
 	args: {
 		content: string;
@@ -54,8 +56,27 @@ async function sendHomeMessage(
 	options?: WebMcpToolExecuteOptions,
 ) {
 	if (isLocalAiUnavailable()) return webMcpError(LOCAL_AI_UNAVAILABLE);
-	// Omitting the ID at the API would select the default Home thread.
-	const conversationId = args.conversationId ?? `home:os:${deps.randomUuid()}`;
+	const { conversationId } = args;
+	if (!conversationId || parseTediChatConversationId(conversationId)) {
+		const sent = await deps.sendWorkspaceMessage({
+			text: args.content,
+			conversationId,
+			tediId: args.delegateToTediId,
+			idempotencyKey: args.idempotencyKey,
+			signal: options?.signal,
+		});
+		return webMcpResult(
+			{
+				...sent,
+				...(sent.status === "running"
+					? {
+							hint: "Still working. Call get_chat_run_status with this runId and conversationId for the reply.",
+						}
+					: {}),
+			},
+			chatDeepLink(sent.conversationId),
+		);
+	}
 	const output = await deps.enqueueMessage(
 		{
 			conversationId,
@@ -108,7 +129,7 @@ export function buildChatMessageTools(
 				consequentialHint: true,
 			},
 			description:
-				"Send a message into a Tedix Home chat conversation — the chat router handles it, and the human sees the conversation update live in the Chat page. Omit conversationId to start a new conversation; tedis (the org's durable agents) can be targeted via delegateToTediId.",
+				"Send a message in a Tedix chat and get the reply. The person sees the chat update live on the Chat page. Omit conversationId to start a new chat only the person can open; name one of the organization's tedis (its agents) in delegateToTediId to have that tedi answer.",
 			inputSchema: SEND_CHAT_MESSAGE_SCHEMA,
 			execute: async (args, executeOptions) => {
 				try {
@@ -118,7 +139,7 @@ export function buildChatMessageTools(
 							"content is required and must be a non-empty string.",
 						);
 					}
-					return await sendHomeMessage(
+					return await sendMessage(
 						await resolveDeps(),
 						{
 							content,
@@ -147,7 +168,7 @@ export function buildChatMessageTools(
 			name: "delegate_task_to_tedi",
 			annotations: { readOnlyHint: false, consequentialHint: true },
 			description:
-				"Delegate a task to one of the org's tedis (durable agents) by slug — the task is sent as a chat turn routed to that worker, and the human sees the conversation update live in the Chat page.",
+				"Give a task to one of the organization's tedis (its agents) by slug. The task is sent as a chat message that tedi answers, and the person sees the chat update live on the Chat page.",
 			inputSchema: {
 				type: "object",
 				properties: {
@@ -162,7 +183,7 @@ export function buildChatMessageTools(
 					conversationId: {
 						type: "string",
 						description:
-							"Existing conversation id to continue in. Omit to start a NEW conversation for this task.",
+							"Existing conversation id to continue in. Omit to start a new chat for this task that only the person can open.",
 					},
 					idempotencyKey: {
 						type: "string",
@@ -194,7 +215,7 @@ export function buildChatMessageTools(
 							`Unknown tedi slug "${tediSlug}". Valid slugs: ${slugs || "(none — this organization has no live tedis)"}.`,
 						);
 					}
-					return await sendHomeMessage(
+					return await sendMessage(
 						deps,
 						{
 							content: task,

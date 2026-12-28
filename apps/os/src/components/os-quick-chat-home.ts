@@ -1,30 +1,13 @@
 import { osApi } from "@/lib/api";
+import { privateChatWorkspaceId } from "@/lib/private-chat-workspace";
 import {
 	createQuickChatHome,
 	QUICK_CHAT_HOME_LABEL,
 } from "@/lib/quick-chat-home";
 import { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 
-let privateWorkspace: Promise<string> | null = null;
-
-async function openPrivateWorkspace(): Promise<string> {
-	const { workspace } = await osApi.osWorkspaces.workspaces.personal({
-		create: true,
-		defaultChats: true,
-	});
-	if (workspace?.visibility !== "private" || !workspace.ownerUserId)
-		throw new Error("A private Chats workspace is required.");
-	return workspace.id;
-}
-
 const quickChatHome = createQuickChatHome({
-	workspaceId() {
-		privateWorkspace ??= openPrivateWorkspace().catch((error: unknown) => {
-			privateWorkspace = null;
-			throw error;
-		});
-		return privateWorkspace;
-	},
+	workspaceId: privateChatWorkspaceId,
 	createClient: createWorkspaceChatClient,
 	readOlderMessages: async (conversationId) =>
 		(await osApi.kernelRuntime.readMessages({ conversationId, limit: 100 }))

@@ -1,7 +1,9 @@
 import type { WebMcpToolDef } from "@tedix/webmcp-core/model-context";
 import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
+import { parseTediChatConversationId } from "@/lib/chat-tedi-conversations";
 import {
 	CHAT_DEEP_LINK,
+	chatDeepLink,
 	executeArgs,
 	type ResolveChatWebMcpDeps,
 } from "./chat-webmcp-deps";
@@ -104,13 +106,18 @@ export function buildChatRunStatusTool(
 		name: "get_chat_run_status",
 		annotations: { readOnlyHint: true, untrustedContentHint: true },
 		description:
-			"Read the durable outcome of a Home chat or delegated tedi run after send_chat_message or delegate_task_to_tedi returns its runId.",
+			"Read how a message is going after send_chat_message or delegate_task_to_tedi returned its runId, and its reply once there is one. Pass the conversationId they returned too.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				runId: {
 					type: "string",
 					description: "Run id returned by a Chat mutation.",
+				},
+				conversationId: {
+					type: "string",
+					description:
+						"Conversation id returned with the run id. Needed for chats whose id starts with ws:.",
 				},
 			},
 			required: ["runId"],
@@ -124,9 +131,25 @@ export function buildChatRunStatusTool(
 						"runId is required and must be a non-empty string.",
 					);
 				}
-				const { run } = await (
-					await resolveDeps()
-				).readRun({ runId }, ...executeArgs(executeOptions));
+				const deps = await resolveDeps();
+				const conversationId = args["conversationId"];
+				if (
+					typeof conversationId === "string" &&
+					parseTediChatConversationId(conversationId)
+				) {
+					const sent = await deps.readWorkspaceMessage({
+						conversationId,
+						runId,
+						signal: executeOptions?.signal,
+					});
+					return sent
+						? webMcpResult({ ...sent }, chatDeepLink(conversationId))
+						: webMcpError("This chat has no message with that runId.");
+				}
+				const { run } = await deps.readRun(
+					{ runId },
+					...executeArgs(executeOptions),
+				);
 				return webMcpResult(
 					{
 						runId: run.id,

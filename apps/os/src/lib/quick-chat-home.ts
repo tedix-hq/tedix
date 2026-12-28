@@ -7,17 +7,21 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import { tediChatConversationId } from "./chat-tedi-conversations";
-import type {
-	createWorkspaceChatClient,
-	WorkspaceChatClient,
-	WorkspaceChatSnapshot,
-} from "./workspace-chat-client";
+import {
+	CHAT_OPEN_TIMEOUT_MS,
+	chatLink,
+	followChatTurn,
+	hasCards,
+	isWaiting,
+	isWorking,
+	turnAnswer,
+	untilChat,
+} from "./chat-turn-follow";
+import type { createWorkspaceChatClient } from "./workspace-chat-client";
 import type { ChatTurn } from "./workspace-chat-state";
 
 export const QUICK_CHAT_HOME_LABEL = "Agent";
 
-const TURN_TIMEOUT_MS = 180_000;
-const OPEN_TIMEOUT_MS = 20_000;
 /** The model list follows the first hello; without it the default answers. */
 const MODELS_TIMEOUT_MS = 3_000;
 
@@ -36,11 +40,6 @@ export interface QuickChatHomeOpenTurn {
 	runId: string;
 	status: "running" | "failed";
 	failureCode?: "home_turn_failed";
-}
-
-class QuickChatHomeTurnError extends Error {
-	readonly code = "home_turn_failed";
-	override readonly name = "QuickChatHomeTurnError";
 }
 
 /** What the person looks at, attached to the message the way app parts are. */
@@ -73,160 +72,14 @@ export function quickChatPageFocus(
 	};
 }
 
-function chatLink(label: string, conversationId: string): string {
-	return `[${label}](/chat?conversation=${encodeURIComponent(conversationId)})`;
-}
-
 function olderConversationId(widgetConversationId: string): string {
 	return `home:os:${widgetConversationId}`;
-}
-
-function isWorking(turn: ChatTurn): boolean {
-	return turn.status === "running" || turn.status === "retrying";
-}
-
-/** Waits for a person: the quick chat has no cards, so Chat shows them. */
-function isWaiting(turn: ChatTurn): boolean {
-	return (
-		turn.status === "waiting" ||
-		turn.approvals.some((approval) => approval.decision === null)
-	);
-}
-
-function hasCards(turn: ChatTurn): boolean {
-	return Boolean(
-		turn.connectionRequests?.length ||
-		turn.connectionProposals?.length ||
-		turn.moveProposals?.length ||
-		turn.appDrafts?.length ||
-		turn.tediApprovals?.length ||
-		turn.views?.length,
-	);
-}
-
-/** The reply as the quick chat shows it, or null when there is nothing to show. */
-function turnAnswer(turn: ChatTurn, chatId: string): string | null {
-	const reply = turn.reply.trim();
-	const link = isWaiting(turn)
-		? `This is waiting for your approval. ${chatLink("Open it in Chat", chatId)} to review it.`
-		: hasCards(turn)
-			? chatLink("Open this in Chat", chatId)
-			: null;
-	// Without the card, the answer is typed; the choices say what fits.
-	const question = turn.question
-		? [
-				turn.question.text,
-				...turn.question.choices.map((choice) => `- ${choice}`),
-			].join("\n")
-		: null;
-	return [reply, question, link].filter(Boolean).join("\n\n") || null;
 }
 
 export function createQuickChatHome(deps: QuickChatHomeDeps) {
 	/** Threads that only exist as older Home chats, found on restore. */
 	const older = new Set<string>();
 	const reads = new Map<string, Promise<ChatTurn[]>>();
-
-	/** Resolves with the first value `pick` returns; the caller closes the client. */
-	function until<T>(
-		client: WorkspaceChatClient,
-		pick: (snapshot: WorkspaceChatSnapshot) => T | undefined,
-		timeoutMs: number,
-		timeoutMessage: string,
-		signal?: AbortSignal,
-	): Promise<T> {
-		return new Promise((resolve, reject) => {
-			let unsubscribe = () => {};
-			const finish = (settle: () => void) => {
-				clearTimeout(timer);
-				unsubscribe();
-				signal?.removeEventListener("abort", abort);
-				settle();
-			};
-			const abort = () =>
-				finish(() => reject(new DOMException("Aborted", "AbortError")));
-			const check = () => {
-				try {
-					const snapshot = client.getSnapshot();
-					if (snapshot.connection.phase === "unavailable")
-						throw new Error("Chat is not available here.");
-					const value = pick(snapshot);
-					if (value !== undefined) finish(() => resolve(value));
-				} catch (error) {
-					finish(() => reject(error));
-				}
-			};
-			const timer = setTimeout(
-				() => finish(() => reject(new Error(timeoutMessage))),
-				timeoutMs,
-			);
-			if (signal?.aborted) return abort();
-			signal?.addEventListener("abort", abort, { once: true });
-			unsubscribe = client.subscribe(check);
-			check();
-		});
-	}
-
-	/** Follows one turn to its end, handing over reply text as it arrives. */
-	async function follow(
-		client: WorkspaceChatClient,
-		input: {
-			workspaceId: string;
-			conversationId: string;
-			turnId: string;
-			signal?: AbortSignal;
-			onDelta?: (text: string) => void;
-		},
-	): Promise<{ text: string }> {
-		const chatId = tediChatConversationId(
-			input.workspaceId,
-			input.conversationId,
-		);
-		let shown = "";
-		const turnOf = (snapshot: WorkspaceChatSnapshot) =>
-			snapshot.state.turns.find(
-				(turn) =>
-					turn.turnId === input.turnId ||
-					// Sent while another reply was being written: that reply answers it.
-					turn.added?.some((message) => message.messageId === input.turnId),
-			);
-		try {
-			return await until(
-				client,
-				(snapshot) => {
-					const { lastError } = snapshot.state;
-					if (lastError?.clientTurnId === input.turnId)
-						throw new QuickChatHomeTurnError(lastError.message);
-					const turn = turnOf(snapshot);
-					if (!turn) return undefined;
-					// A restarted reply is replaced as a whole by the final text.
-					if (turn.reply.startsWith(shown) && turn.reply !== shown) {
-						input.onDelta?.(turn.reply.slice(shown.length));
-						shown = turn.reply;
-					}
-					if (isWorking(turn) && !isWaiting(turn)) return undefined;
-					if (turn.status === "error" || turn.status === "cancelled")
-						throw new QuickChatHomeTurnError(
-							(turn.errorKind && turn.error) ||
-								"The agent could not answer this message.",
-						);
-					const text = turnAnswer(turn, chatId);
-					if (!text)
-						throw new QuickChatHomeTurnError(
-							"The agent finished without an answer.",
-						);
-					return { text };
-				},
-				TURN_TIMEOUT_MS,
-				"The agent is still working. Open Chat to follow this reply.",
-				input.signal,
-			);
-		} catch (error) {
-			if (input.signal?.aborted)
-				client.cancelTurn(turnOf(client.getSnapshot())?.turnId ?? input.turnId);
-			throw error;
-		}
-	}
 
 	async function turn(input: {
 		conversationId: string;
@@ -246,15 +99,15 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 		input.signal?.throwIfAborted();
 		const client = deps.createClient({ workspaceId, conversationId: null });
 		try {
-			await until(
+			await untilChat(
 				client,
 				({ connection }) => connection.phase === "open" || undefined,
-				OPEN_TIMEOUT_MS,
+				CHAT_OPEN_TIMEOUT_MS,
 				"Chat could not connect. Try again.",
 				input.signal,
 			);
 			const modelId = input.modelRef
-				? await until(
+				? await untilChat(
 						client,
 						({ state }) =>
 							state.models.length
@@ -277,7 +130,7 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 				...(modelId ? { modelId } : {}),
 				...(focus ? { focus } : {}),
 			});
-			return await follow(client, { ...input, workspaceId, turnId });
+			return await followChatTurn(client, { ...input, workspaceId, turnId });
 		} finally {
 			client.close();
 		}
@@ -294,13 +147,13 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 				conversationId,
 			});
 			try {
-				return await until(
+				return await untilChat(
 					client,
 					(snapshot) =>
 						snapshot.connection.phase === "open" && !snapshot.catchingUp
 							? snapshot.state.turns
 							: undefined,
-					OPEN_TIMEOUT_MS,
+					CHAT_OPEN_TIMEOUT_MS,
 					"Chat could not connect. Try again.",
 				);
 			} finally {
@@ -376,7 +229,7 @@ export function createQuickChatHome(deps: QuickChatHomeDeps) {
 			conversationId: input.conversationId,
 		});
 		try {
-			return await follow(client, {
+			return await followChatTurn(client, {
 				...input,
 				workspaceId,
 				turnId: input.runId,

@@ -3,6 +3,7 @@ import type {
 	WebMcpToolExecuteOptions,
 } from "@tedix/webmcp-core/model-context";
 import { webMcpResult } from "@tedix/webmcp-core/model-context";
+import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import {
 	CHAT_DEEP_LINK,
 	executeArgs,
@@ -53,7 +54,7 @@ export function buildChatLookupTools(
 			name: "list_conversations",
 			annotations: { readOnlyHint: true, untrustedContentHint: true },
 			description:
-				"List the organization's Home chat conversations so an existing thread can be continued in the Chat page.",
+				"List the person's recent chats, and older Home chats after them, so an existing one can be continued.",
 			inputSchema: {
 				type: "object",
 				properties: {
@@ -71,19 +72,37 @@ export function buildChatLookupTools(
 					const limit =
 						typeof args["limit"] === "number" ? args["limit"] : undefined;
 					const deps = await resolveDeps();
-					const { conversations } = await deps.listConversations(
-						limit === undefined ? {} : { limit },
-						...executeArgs(executeOptions),
-					);
+					const [{ chats }, { conversations }] = await Promise.all([
+						deps.listWorkspaceChats(
+							limit === undefined ? {} : { limit: Math.min(limit, 100) },
+							...executeArgs(executeOptions),
+						),
+						deps.listConversations(
+							limit === undefined ? {} : { limit },
+							...executeArgs(executeOptions),
+						),
+					]);
 					return webMcpResult(
 						{
-							conversations: conversations.map((conversation) => ({
-								conversationId: conversation.id,
-								title: conversation.title ?? null,
-								status: conversation.status,
-								lastMessageAt: conversation.lastMessageAt ?? null,
-								messageCount: conversation.messageCount ?? null,
-							})),
+							conversations: [
+								...chats.map((chat) => ({
+									conversationId: tediChatConversationId(
+										chat.workspaceId,
+										chat.conversationId,
+									),
+									title: chat.title,
+									status: "active" as const,
+									lastMessageAt: chat.lastMessageAt,
+									messageCount: null,
+								})),
+								...conversations.map((conversation) => ({
+									conversationId: conversation.id,
+									title: conversation.title ?? null,
+									status: conversation.status,
+									lastMessageAt: conversation.lastMessageAt ?? null,
+									messageCount: conversation.messageCount ?? null,
+								})),
+							].slice(0, limit),
 						},
 						CHAT_DEEP_LINK,
 					);

@@ -11,9 +11,26 @@ import type {
 	HomePlanAssignmentApprovalResult,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
+import type { WorkspaceRecentChat } from "@tedix/api-contract/schemas/workspace-unread";
 import type { WebMcpToolExecuteOptions } from "@tedix/webmcp-core/model-context";
+import type {
+	readWorkspaceChatMessage,
+	sendWorkspaceChatMessage,
+	WorkspaceChatMessageResult,
+} from "@/lib/workspace-chat-messages";
 
 export interface ChatWebMcpDeps {
+	/** Sends in a workspace chat; without a chat id a new private one starts. */
+	sendWorkspaceMessage: (
+		input: Parameters<typeof sendWorkspaceChatMessage>[1],
+	) => Promise<WorkspaceChatMessageResult>;
+	readWorkspaceMessage: (
+		input: Parameters<typeof readWorkspaceChatMessage>[1],
+	) => Promise<WorkspaceChatMessageResult | null>;
+	listWorkspaceChats: (
+		input: { limit?: number },
+		options?: WebMcpToolExecuteOptions,
+	) => Promise<{ chats: WorkspaceRecentChat[] }>;
 	enqueueMessage: (
 		input: EnqueueHomeMessageInput,
 		options?: WebMcpToolExecuteOptions,
@@ -44,6 +61,9 @@ export type ResolveChatWebMcpDeps = () => Promise<ChatWebMcpDeps>;
 
 export const CHAT_DEEP_LINK = "/chat";
 
+export const chatDeepLink = (conversationId: string) =>
+	`/chat?conversation=${encodeURIComponent(conversationId)}`;
+
 export const executeArgs = (options?: WebMcpToolExecuteOptions) =>
 	options?.signal ? ([options] as const) : ([] as const);
 
@@ -56,7 +76,28 @@ export function createChatWebMcpDepsLoader(
 		(deps ??= Promise.all([
 			import("@/lib/api"),
 			import("@/lib/query-options/home"),
-		]).then(([api, home]) => ({
+			import("@/lib/workspace-chat-messages"),
+			import("@/lib/workspace-chat-client"),
+			import("@/lib/private-chat-workspace"),
+		]).then(([api, home, messages, client, personal]) => ({
+			sendWorkspaceMessage: (input) =>
+				messages.sendWorkspaceChatMessage(
+					{
+						workspaceId: personal.privateChatWorkspaceId,
+						createClient: client.createWorkspaceChatClient,
+					},
+					input,
+				),
+			readWorkspaceMessage: (input) =>
+				messages.readWorkspaceChatMessage(
+					{ createClient: client.createWorkspaceChatClient },
+					input,
+				),
+			listWorkspaceChats: (input, options) =>
+				api.osChatReadApi.workspaceUnread.recentChats(
+					input,
+					...executeArgs(options),
+				),
 			enqueueMessage: (input, options) =>
 				api.osChatMutationApi.kernelRuntime.enqueueMessage(
 					input,
