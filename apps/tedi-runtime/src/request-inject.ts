@@ -188,6 +188,12 @@ export async function injectTurn(
 	if (payload.async === true) {
 		const sessionKey = payload.session_key || DEFAULT_SESSION_KEY;
 		const runId = buildRunId(host.state.tediId, clientRequestId, "mcp");
+		// Where an accepted turn's wait before the 202 goes, step by step.
+		const acceptStartedAt = Date.now();
+		const acceptSteps: Record<string, number> = {};
+		const acceptStep = (name: string) => {
+			acceptSteps[name] = Date.now() - acceptStartedAt;
+		};
 		return host.imageCleanupJournal().withRun(runId, async () => {
 			try {
 				if (await host.isWorkflowRunCanceled(runId)) {
@@ -270,6 +276,7 @@ export async function injectTurn(
 					operatorConsent,
 				});
 				await host.assertChatTurnActive(runId);
+				acceptStep("acceptedMs");
 				// Resolve attachments (STT transcription + context notes) before
 				// dispatching to the workflow. For text-only turns this is a no-op
 				// pass-through. For voice/attachment turns this produces the
@@ -328,6 +335,7 @@ export async function injectTurn(
 					turnImages,
 					sessionKey,
 				);
+				acceptStep("attachmentsMs");
 				const conversationId = buildTediConversationId({
 					tediRef: slug || tediId,
 					sessionKey,
@@ -370,6 +378,7 @@ export async function injectTurn(
 					throw new Error(
 						`Cannot dispatch tedi run ${runId}: durable context unavailable`,
 					);
+				acceptStep("recordedMs");
 				// The cancel request and this inject can interleave at any awaited
 				// operation above. Re-check immediately before creating the native
 				// Workflow instance; a recorded cancel owns admission.
@@ -435,6 +444,8 @@ export async function injectTurn(
 						// into the DO hooks through it.
 						{ id: workflowInstanceId, agentBinding: "TEDI_AGENT" },
 					);
+					acceptStep("dispatchedMs");
+					console.info({ event: "tedi.inject.accept_steps", ...acceptSteps });
 				} catch (e) {
 					if (isDuplicateWorkflowInstanceError(e)) {
 						// Reconcile native terminal state before reusing a dispatch context
