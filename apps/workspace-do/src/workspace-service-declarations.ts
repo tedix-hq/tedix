@@ -14,10 +14,10 @@ export const WORKSPACE_SERVICE_DECLARATIONS = {
  * Lists return up to 50 rows; pass offset for more. Every change waits on an approval card, also in Auto.
  */
 interface Connections {
-  /** state: present, missing, expired, restricted or unknown. usedBy: slugs of the apps that need the account. A present account does not prove a tool call will work. */
+  /** Use hasMore for pagination. total counts entries including missing ones. Group by state: present, missing, expired, restricted or unknown. usedBy: slugs of the apps that need the account. A present account does not prove a tool call will work. */
   accounts(input?: { connectionScope?: "organization" | "personal"; providerId?: string; needsAttention?: boolean; query?: string; offset?: number }): Promise<{
-    accounts: Array<{ providerId: string; service: string; label: string | null; connectionScope: "organization" | "personal"; state: string; missingAccess: string[]; usedBy: string[]; setupUrl: string }>;
-    total: number; hasMore: boolean; /** false: some accounts could not be checked. */ complete: boolean;
+    accounts: Array<{ providerId: string; service: string; label: string | null; connectionScope: "organization" | "personal"; state: string; statusNote: string | null; missingAccess: string[]; usedBy: string[]; setupUrl: string }>;
+    total: number; hasMore: boolean; /** Verification across the inventory, independent of pagination. For restricted or unknown rows report the affected services and statusNote, linking setupUrl. Never count them as missing. */ complete: boolean;
   }>;
   /** Installed apps. app is the slug the other methods take; id is for handoff. */
   apps(input?: { query?: string; offset?: number }): Promise<{ apps: Array<{ id: string; app: string; name: string; description: string | null; visibility: string; availableToAgents: boolean }>; total: number; hasMore: boolean }>;
