@@ -1,8 +1,14 @@
 import * as z from "zod";
 
-// Machine follow-ups use the stable turn IDs from workspace-run-reports.
+// Automatic turns use the IDs from workspace-chat-schedules and workspace-run-reports.
 const chatTurnId = z.union([
 	z.uuid(),
+	z.templateLiteral([
+		"chat-schedule:",
+		z.uuid(),
+		":",
+		z.string().regex(/^[0-9]{13}$/),
+	]),
 	z.templateLiteral([
 		z.enum(["review", "checkout", "command-investigation", "command-file"]),
 		"-reply:",
