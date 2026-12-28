@@ -42,7 +42,7 @@ export function logFilePath(configRoot: string, app: boolean): string {
 	return join(configRoot, app ? "supervisor.app.log" : "supervisor.log");
 }
 
-function readRange(fd: number, start: number, end: number): string {
+function readRange(fd: number, start: number, end: number): Buffer {
 	const buffer = Buffer.alloc(Math.max(0, end - start));
 	let read = 0;
 	while (read < buffer.length) {
@@ -50,10 +50,10 @@ function readRange(fd: number, start: number, end: number): string {
 		if (n === 0) break;
 		read += n;
 	}
-	return buffer.subarray(0, read).toString("utf8");
+	return buffer.subarray(0, read);
 }
 
-/** The last `count` lines of a file, reading only its end. */
+/** The last `count` lines of a file, reading each byte of its end at most once. */
 export function tailLines(
 	path: string,
 	count: number,
@@ -66,15 +66,23 @@ export function tailLines(
 		const size = end ?? fstatSync(fd).size;
 		const limit = Math.max(0, size - maxBytes);
 		let start = size;
-		let text = "";
-		const chunk = 64 * 1024;
-		while (start > limit) {
-			start = Math.max(limit, start - chunk);
-			text = readRange(fd, start, size);
-			const breaks = text.split("\n").length - 1;
-			if (breaks > count) break;
+		let breaks = 0;
+		const chunks: Buffer[] = [];
+		const chunkSize = 64 * 1024;
+		while (start > limit && breaks <= count) {
+			const chunkEnd = start;
+			start = Math.max(limit, start - chunkSize);
+			const chunk = readRange(fd, start, chunkEnd);
+			for (
+				let at = chunk.indexOf(10);
+				at !== -1;
+				at = chunk.indexOf(10, at + 1)
+			)
+				breaks++;
+			chunks.push(chunk);
 		}
-		const lines = text.split("\n");
+		// Decode in one piece: a character can span two chunks.
+		const lines = Buffer.concat(chunks.reverse()).toString("utf8").split("\n");
 		if (start > 0) lines.shift();
 		if (lines[lines.length - 1] === "") lines.pop();
 		return lines.slice(-count).join("\n");
@@ -131,7 +139,7 @@ export async function runLogs(
 			if ((identity && id !== identity) || stat.size < offset) offset = 0;
 			identity = id;
 			if (stat.size > offset) {
-				deps.write(readRange(fd, offset, stat.size));
+				deps.write(readRange(fd, offset, stat.size).toString("utf8"));
 				offset = stat.size;
 			}
 		} finally {

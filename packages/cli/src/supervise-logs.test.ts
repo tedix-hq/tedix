@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { logFilePath, runLogs } from "./supervise-logs";
+import { logFilePath, runLogs, tailLines } from "./supervise-logs";
 
 test("follow prints lines appended while the initial tail is being written", async () => {
 	const root = fs.mkdtempSync(join(tmpdir(), "tedix-supervise-logs-"));
@@ -74,6 +74,39 @@ test("follow reads the checked file even if the log rotates before the read", as
 		expect(output).toEqual(["appended\n", replacement]);
 	} finally {
 		stat.mockRestore();
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a long tail reads each byte once and keeps characters split between chunks", () => {
+	const root = fs.mkdtempSync(join(tmpdir(), "tedix-supervise-logs-"));
+	const read = spyOn(fs, "readSync");
+	try {
+		const path = logFilePath(root, false);
+		const chunk = 64 * 1024;
+		const wanted = [`${"a".repeat(chunk)}é${"b".repeat(chunk - 7)}`, "last"];
+		const tail = `${wanted.join("\n")}\n`;
+		const bytes = Buffer.from(`${"older line\n".repeat(20_000)}${tail}`);
+		// The first chunk boundary from the end falls inside the two-byte "é".
+		expect(bytes[bytes.length - chunk]! & 0xc0).toBe(0x80);
+		fs.writeFileSync(path, Buffer.concat([bytes, Buffer.from("later\n")]));
+
+		const maxBytes = Buffer.byteLength(tail) + 100;
+		for (const count of [2, 1_000]) {
+			read.mockClear();
+			const lines = tailLines(path, count, bytes.length, maxBytes).split("\n");
+			expect(lines.slice(-2)).toEqual(wanted);
+			expect(lines.slice(0, -2).every((line) => line === "older line")).toBe(
+				true,
+			);
+			const total = read.mock.results.reduce(
+				(sum, result) => sum + Number(result.value),
+				0,
+			);
+			expect(total).toBeLessThanOrEqual(maxBytes);
+		}
+	} finally {
+		read.mockRestore();
 		fs.rmSync(root, { recursive: true, force: true });
 	}
 });
