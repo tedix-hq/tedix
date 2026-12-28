@@ -1,3 +1,4 @@
+import { useGadgetResult } from "./use-gadget-timing";
 import {
 	workSourceManifest,
 	workViewRole,
@@ -83,6 +84,9 @@ export function AppRuntimePreview({
 			? callServer
 			: null;
 	useEffect(() => callsServer?.prime(), [callsServer]);
+	useGadgetResult(
+		!code.isPending && !code.data?.code && !renderWork ? "load" : null,
+	);
 	if (code.isPending)
 		return appRuntimeSettings(revision.manifest).readySignal === true ? (
 			<EditorOpening workspaceId={workspaceId} colorMode={colorMode} />

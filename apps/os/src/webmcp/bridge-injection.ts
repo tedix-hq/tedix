@@ -110,6 +110,7 @@ export function injectWebMcpBridge(
 	response: Response,
 	kind: OsTenantKind,
 	customTenantSlug?: string,
+	gadgetTiming = false,
 ): Response {
 	if (!shouldInjectWebMcpBridge(kind, response)) return response;
 	const Rewriter = (globalThis as { HTMLRewriter?: new () => HtmlRewriterLike })
@@ -126,6 +127,10 @@ export function injectWebMcpBridge(
 						`<meta name="tedix-custom-host-tenant" content="${customTenantSlug}">`,
 						{ html: true },
 					);
+				if (gadgetTiming)
+					element.append('<meta name="gadget-timing" content="enabled">', {
+						html: true,
+					});
 				element.append(webMcpBridgeTag(), { html: true });
 			},
 		})

@@ -1,3 +1,4 @@
+import { useGadgetResult } from "./use-gadget-timing";
 import {
 	callWidgetTool,
 	createWidgetAppBridge,
@@ -80,6 +81,7 @@ function WidgetFallback({
 	unavailable?: ReactNode;
 	onRetry: () => void;
 }) {
+	useGadgetResult("load");
 	if (unavailable != null) {
 		return (
 			<div className="flex flex-wrap items-center gap-2">

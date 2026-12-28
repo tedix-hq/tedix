@@ -1,3 +1,4 @@
+import { useGadgetResult } from "./use-gadget-timing";
 import {
 	PostMessageTransport,
 	type AppBridge,
@@ -62,6 +63,8 @@ export function WidgetAppFrame(props: WidgetAppFrameProps) {
 		iframe.style.flex = fill ? "1 1 0px" : "0 0 auto";
 	}, []);
 	const [readyBridge, setReadyBridge] = useState<AppBridge | null>(null);
+	const [delivered, setDelivered] = useState<AppBridge | null>(null);
+	useGadgetResult(readyBridge && delivered === readyBridge ? "none" : null);
 	const { createBridge, sandbox } = props;
 	useEffect(() => {
 		const bridge = createBridge({
@@ -165,6 +168,7 @@ export function WidgetAppFrame(props: WidgetAppFrameProps) {
 			await readyBridge.sendToolInput({ arguments: props.toolInput ?? {} });
 			if (readyBridge === activeBridge.current && props.toolResult)
 				await readyBridge.sendToolResult(props.toolResult);
+			if (readyBridge === activeBridge.current) setDelivered(readyBridge);
 		})().catch((error: unknown) => {
 			if (readyBridge === activeBridge.current)
 				latest.current.onError(

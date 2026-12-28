@@ -1,3 +1,4 @@
+import { useGadgetResult } from "./use-gadget-timing";
 import { useState, useEffect, type ReactNode } from "react";
 import { AppLoading } from "@/components/app-loading";
 import {
@@ -64,6 +65,19 @@ export function AppRuntimeFrame({
 	const showError =
 		(waiting && stalled) || (missingView && Boolean(emptyError));
 
+	useGadgetResult(
+		state === "failed"
+			? "timeout"
+			: showError
+				? missingView
+					? "empty"
+					: "timeout"
+				: state === "ready" &&
+					  contentEmpty === false &&
+					  (!loadingContent || contentReady)
+					? "none"
+					: null,
+	);
 	return (
 		<div
 			ref={frameRoot}

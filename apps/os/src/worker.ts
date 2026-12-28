@@ -106,6 +106,7 @@ export interface DurableObjectNamespaceLike {
 }
 
 export interface OsRouterEnv extends OsSessionBrokerEnv {
+	readonly GADGET_TIMING_ORG?: string;
 	readonly ASSETS: { fetch(request: Request): Promise<Response> };
 	readonly OS_SCRIPTS?: {
 		get(key: string): Promise<{ body: ReadableStream } | null>;
@@ -290,6 +291,8 @@ export async function handleOsRequest(
 		}
 	}
 
+	const gadgetTiming =
+		!!hostOrganizationId && hostOrganizationId === env.GADGET_TIMING_ORG;
 	const tenantResolvedAt = performance.now();
 	const agentGateway =
 		tenant.kind === "tenant" && hostOrganizationId && env.MCP_SERVICE
@@ -497,6 +500,7 @@ export async function handleOsRequest(
 	if (url.pathname === WEBMCP_TELEMETRY_PATH) {
 		return withSecurityHeaders(
 			await webMcpTelemetryIngest.handle(request, {
+				gadgetTiming,
 				tenant: tenant.kind === "tenant" ? tenant.slug : tenant.kind,
 				deployedSha: String(env.GIT_SHA || "unknown"),
 			}),
@@ -651,6 +655,7 @@ export async function handleOsRequest(
 		oidcOrganization,
 		agentDocument,
 		agentDocumentExecutionId,
+		gadgetTiming,
 		customSlug: customResolution?.slug ?? undefined,
 	});
 }

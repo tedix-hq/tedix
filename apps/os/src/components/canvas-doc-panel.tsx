@@ -1,3 +1,8 @@
+import {
+	GadgetTiming,
+	GadgetDrawn,
+	useGadgetTiming,
+} from "./use-gadget-timing";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { WorkspaceAppRunsInfo } from "@/components/workspace-app-runs-info";
 import { useEffect, useRef } from "react";
@@ -133,6 +138,25 @@ export function CanvasDocPanel({
 		builtinAppView,
 		flushView,
 	} = d;
+	const operations = builtinManifest?.operations;
+	const timing = useGadgetTiming(
+		showRuntimePreview ? doc.id : null,
+		operations?.some((op) => op.name === "readDocument")
+			? "document"
+			: operations?.some((op) => op.name === "readSheet")
+				? "sheet"
+				: operations?.some((op) => op.name === "readPresentation")
+					? "slides"
+					: builtinAppView
+						? "builtin"
+						: gadgetWidgetTarget
+							? "widget"
+							: isRuntimeApp
+								? "app"
+								: "unknown",
+		gadgetDetail.isError ||
+			(gadgetDetail.isSuccess && !gadgetDetail.data?.currentRevision),
+	);
 	// Published or discarded elsewhere, as from the chat's card: the review is
 	// over, so the app comes back and not the code the review kept folded away.
 	const reviewing = useRef(false);
@@ -261,12 +285,15 @@ export function CanvasDocPanel({
 							value={gadgetView}
 						/>
 					)}
-					<WorkspaceAppRenderer
-						key={gadgetDetail.data?.currentRevision?.id}
-						manifest={builtinManifest!}
-						workspaceId={workspaceId}
-						gadgetId={doc.id}
-					/>
+					<GadgetTiming.Provider value={timing}>
+						<GadgetDrawn />
+						<WorkspaceAppRenderer
+							key={gadgetDetail.data?.currentRevision?.id}
+							manifest={builtinManifest!}
+							workspaceId={workspaceId}
+							gadgetId={doc.id}
+						/>
+					</GadgetTiming.Provider>
 				</div>
 			) : session || isRuntimeApp ? (
 				// A runtime app's live view, files and drafts come from its revision,
@@ -334,13 +361,15 @@ export function CanvasDocPanel({
 								showRuntimePreview ? "flex min-h-0 flex-1 flex-col" : "hidden"
 							}`}
 						>
-							<AppRuntimePreview
-								key={gadgetDetail.data.currentRevision.id}
-								workspaceId={workspaceId}
-								gadget={gadgetDetail.data.gadget}
-								revision={gadgetDetail.data.currentRevision}
-								translation={translation.channel}
-							/>
+							<GadgetTiming.Provider value={timing}>
+								<AppRuntimePreview
+									key={gadgetDetail.data.currentRevision.id}
+									workspaceId={workspaceId}
+									gadget={gadgetDetail.data.gadget}
+									revision={gadgetDetail.data.currentRevision}
+									translation={translation.channel}
+								/>
+							</GadgetTiming.Provider>
 						</RuntimePreviewSlot>
 					) : null}
 					{isRuntimeApp &&
@@ -373,20 +402,22 @@ export function CanvasDocPanel({
 										Save your changes to update the app.
 									</Text>
 								</div>
-								<WidgetFrame
-									layout="fill"
-									appSlug={gadgetWidgetTarget.appSlug}
-									resourceUri={gadgetWidgetTarget.resourceUri}
-									title={title ?? "Canvas App"}
-									colorMode={gadgetTheme.mode}
-									onFollowUp={onWidgetFollowUp}
-									toolInput={previewExecution?.input ?? undefined}
-									toolResult={
-										previewExecution
-											? gadgetExecutionToolResult(previewExecution)
-											: undefined
-									}
-								/>
+								<GadgetTiming.Provider value={timing}>
+									<WidgetFrame
+										layout="fill"
+										appSlug={gadgetWidgetTarget.appSlug}
+										resourceUri={gadgetWidgetTarget.resourceUri}
+										title={title ?? "Canvas App"}
+										colorMode={gadgetTheme.mode}
+										onFollowUp={onWidgetFollowUp}
+										toolInput={previewExecution?.input ?? undefined}
+										toolResult={
+											previewExecution
+												? gadgetExecutionToolResult(previewExecution)
+												: undefined
+										}
+									/>
+								</GadgetTiming.Provider>
 							</CardContent>
 						</Card>
 					) : effectiveGadgetView === "runs" &&

@@ -159,6 +159,9 @@ export default defineConfig(({ mode }) => {
 				// Public identity: src/worker.ts reads DESCOPE_PROJECT_ID, and
 				// vite.config.ts bakes all three into the SPA unless a TEDIX_BUILD_*
 				// override is set.
+				GADGET_TIMING_ORG: bindings.text(
+					live.vars("os", "GADGET_TIMING_ORG", "", { optional: true }),
+				),
 				API_URL: bindings.text(local ? localLane.apiUrl : liveUrl("api")),
 				DESCOPE_PROJECT_ID: bindings.text(
 					local

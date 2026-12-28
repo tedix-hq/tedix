@@ -126,14 +126,14 @@ export function useAppRuntimeFrameBridge({
 	const sentHtml = useRef<string | null>(null);
 	const [contentReady, setContentReady] = useState(false);
 	/** The app reported a page with nothing on it. */
-	const [contentEmpty, setContentEmpty] = useState(false);
+	const [contentEmpty, setContentEmpty] = useState<boolean | undefined>();
 	const contentHeight = lastHeights.get(title) ?? 240;
 
 	useEffect(() => {
 		const host = container.current;
 		if (!host) return;
 		setContentReady(false);
-		setContentEmpty(false);
+		setContentEmpty(undefined);
 		const iframe = document.createElement("iframe");
 		iframe.title = title;
 		// The proxy is our own static document on the OS origin; it is the one
@@ -249,7 +249,7 @@ export function useAppRuntimeFrameBridge({
 					height?: unknown;
 					empty?: unknown;
 				};
-				if (alive) setContentEmpty(empty === true);
+				if (alive && typeof empty === "boolean") setContentEmpty(empty);
 				if (layout === "fill") return;
 				if (
 					typeof height === "number" &&

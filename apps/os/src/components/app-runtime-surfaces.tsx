@@ -1,3 +1,4 @@
+import { GadgetDrawn, useGadgetResult } from "./use-gadget-timing";
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { readWorkLayout } from "@tedix/api-contract/blueprints/work-layout";
@@ -131,8 +132,16 @@ export function AppRuntimeSurfaces({
 				: {}),
 		},
 	};
+	useGadgetResult(
+		layoutError
+			? "load"
+			: resolvedWork && !catalogSurface && !dashboard
+				? "none"
+				: null,
+	);
 	const workView = catalogSurface ? (
 		<Suspense fallback={<AppLoading />}>
+			<GadgetDrawn />
 			<CatalogSurfaceApp
 				config={catalogSurface}
 				workspaceId={workspaceId}
@@ -142,6 +151,7 @@ export function AppRuntimeSurfaces({
 	) : dashboard ? (
 		workOptions && (
 			<Suspense fallback={<AppLoading />}>
+				<GadgetDrawn />
 				<WorkDashboardApp config={dashboard} workspaceId={workspaceId} />
 			</Suspense>
 		)

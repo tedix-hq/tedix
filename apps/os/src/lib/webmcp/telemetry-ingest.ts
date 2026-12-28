@@ -15,6 +15,7 @@
  * `tedix_webmcp_analytics_production`, so the write-only dataset was deleted
  * and the log line is the whole lane. The per-isolate rate shed governs it.
  */
+import { gadgetTimingLine } from "../gadget-timing";
 import {
 	MAX_TELEMETRY_BODY_BYTES,
 	normalizeWebMcpTelemetryBatch,
@@ -36,6 +37,7 @@ export type WebMcpTelemetryContext = Readonly<{
 	tenant: string;
 	/** Deploy provenance, so a slow tool can be pinned to the code that shipped it. */
 	deployedSha: string;
+	gadgetTiming?: boolean;
 }>;
 
 export type WebMcpTelemetryLogEventV1 = Readonly<{
@@ -113,7 +115,8 @@ export function createWebMcpTelemetryIngest(
 			} catch {
 				return refuse(400, "Malformed WebMCP telemetry batch.");
 			}
-			const events = normalizeWebMcpTelemetryBatch(parsed);
+			const timing = context.gadgetTiming && gadgetTimingLine(parsed);
+			const events = timing ? [] : normalizeWebMcpTelemetryBatch(parsed);
 			if (!events) return refuse(400, "Unsupported WebMCP telemetry batch.");
 
 			const timestamp = now();
@@ -125,17 +128,19 @@ export function createWebMcpTelemetryIngest(
 			// rejected would retry, which is the opposite of shedding. An empty
 			// normalized batch is accepted without spending a log line.
 			if (
-				events.length > 0 &&
+				(timing || events.length > 0) &&
 				loggedInWindow < MAX_LOGGED_TELEMETRY_BATCHES_PER_WINDOW
 			) {
 				loggedInWindow += 1;
-				sink({
-					event: WEBMCP_CLIENT_LOG_EVENT,
-					receivedAt: new Date(timestamp).toISOString(),
-					tenant: context.tenant.slice(0, MAX_CONTEXT_CHARS),
-					deployedSha: context.deployedSha.slice(0, MAX_CONTEXT_CHARS),
-					events,
-				});
+				if (timing) console.log(`gadget.open ${JSON.stringify(timing)}`);
+				else
+					sink({
+						event: WEBMCP_CLIENT_LOG_EVENT,
+						receivedAt: new Date(timestamp).toISOString(),
+						tenant: context.tenant.slice(0, MAX_CONTEXT_CHARS),
+						deployedSha: context.deployedSha.slice(0, MAX_CONTEXT_CHARS),
+						events,
+					});
 			}
 			return new Response(null, { status: 204 });
 		},

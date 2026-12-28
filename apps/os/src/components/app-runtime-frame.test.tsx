@@ -1,3 +1,8 @@
+import {
+	GadgetTiming,
+	useGadgetTiming,
+	GadgetDrawn,
+} from "./use-gadget-timing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -10,6 +15,50 @@ import { AppRuntimeFrame } from "./app-runtime-frame";
 afterEach(() => vi.restoreAllMocks());
 
 describe("runtime app frame", () => {
+	it("sends one anonymous result per enabled open, even after a second draw", async () => {
+		const node = document.createElement("div");
+		const root = createRoot(node);
+		const meta = document.createElement("meta");
+		meta.name = "gadget-timing";
+		meta.content = "enabled";
+		const send = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(null, { status: 204 }));
+		function Panel({ id }: { id: string }) {
+			const finish = useGadgetTiming(id, "sheet", false);
+			return (
+				<GadgetTiming.Provider value={finish}>
+					<GadgetDrawn />
+					<GadgetDrawn />
+				</GadgetTiming.Provider>
+			);
+		}
+		vi.useFakeTimers();
+		try {
+			await act(async () => root.render(<Panel id="disabled" />));
+			await act(async () => {
+				vi.advanceTimersByTime(60);
+			});
+			expect(send).not.toHaveBeenCalled();
+			document.head.append(meta);
+			await act(async () => root.render(<Panel id="private" />));
+			await act(async () => {
+				vi.advanceTimersByTime(60);
+			});
+			await act(async () => root.unmount());
+			expect(send).toHaveBeenCalledTimes(1);
+			expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toEqual({
+				gadgetOpen: {
+					category: "sheet",
+					failure: "none",
+					usableMs: expect.any(Number),
+				},
+			});
+		} finally {
+			meta.remove();
+			vi.useRealTimers();
+		}
+	});
 	it("lets the app copy and translate and nothing more", async () => {
 		let src = "";
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "set").mockImplementation(

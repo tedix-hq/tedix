@@ -1,3 +1,4 @@
+import { useGadgetResult } from "./use-gadget-timing";
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -82,6 +83,7 @@ export function EditorFileUnavailable({
 	onRetry: () => void;
 }) {
 	const queryClient = useQueryClient();
+	useGadgetResult("unavailable");
 	const outputId = outputIdFromEditorSlot(slot);
 	const file = useQuery({
 		...outputDetailQueryOptions(outputId ?? ""),

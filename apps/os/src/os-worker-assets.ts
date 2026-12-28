@@ -50,6 +50,7 @@ export async function serveOsAsset({
 	agentDocument,
 	agentDocumentExecutionId,
 	customSlug,
+	gadgetTiming,
 }: {
 	request: Request;
 	env: OsRouterEnv;
@@ -60,6 +61,7 @@ export async function serveOsAsset({
 	agentDocument: boolean;
 	agentDocumentExecutionId: string | null;
 	customSlug: string | undefined;
+	gadgetTiming?: boolean;
 }): Promise<Response> {
 	const isSandboxProxy =
 		url.pathname === "/sandbox_proxy" || url.pathname === "/sandbox_proxy.html";
@@ -237,5 +239,5 @@ export async function serveOsAsset({
 					url,
 				)
 			: stamped;
-	return injectWebMcpBridge(page, tenant.kind, customSlug);
+	return injectWebMcpBridge(page, tenant.kind, customSlug, gadgetTiming);
 }
