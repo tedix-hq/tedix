@@ -29,6 +29,7 @@ import {
 	renderThreadTurns,
 } from "./workspace-chat-thread-turns";
 import { Working } from "./workspace-chat-turn-status";
+import { ChatSelectionActions } from "./chat-selection-actions";
 import { ChatFindBar } from "./chat-find";
 import { DesktopBrowserMini } from "./desktop-browser-mini";
 import { useChatReadingMode } from "./chat-reading-context";
@@ -84,6 +85,7 @@ export function Thread({
 	onEdit,
 	onStarter,
 	onInput,
+	onQuote,
 	onStartSideChat,
 	onUseReply,
 	onCarryAnswer,
@@ -127,6 +129,8 @@ export function Thread({
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: string) => void) | null;
 	onInput: (text: string) => boolean;
+	/** Puts a selected passage in the message box; absent when nobody can type. */
+	onQuote?: (text: string) => void;
 	onStartSideChat?: (text: string) => void;
 	onUseReply?: (text: string) => void;
 	onCarryAnswer?: (answer: CarriedAnswer) => void;
@@ -365,6 +369,12 @@ export function Thread({
 					</div>
 				) : null}
 			</div>
+			<ChatSelectionActions
+				key={`selection:${threadKey}`}
+				scroller={scroller}
+				onQuote={onQuote}
+				onAskInSideChat={onStartSideChat}
+			/>
 			{atLatest ? null : (
 				<Button
 					className="workspace-chat-jump"

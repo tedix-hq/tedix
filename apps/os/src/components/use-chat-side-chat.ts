@@ -171,7 +171,7 @@ export function useChatSideChat({
 							writeWorkspaceChatDraft(
 								id,
 								null,
-								`Discuss this message from my parent chat:\n\n${text}`,
+								`Discuss this from my parent chat:\n\n${text}`,
 							);
 						const draftKey = draftListKey(workspace.id, parentId);
 						try {

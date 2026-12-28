@@ -1,3 +1,4 @@
+import type { ParentChat } from "./workspace-side-chat";
 import type {
 	OsChatScheduleChange,
 	OsScheduleRow,
@@ -284,6 +285,12 @@ export interface WorkspaceRpc
 		owner: PersonChatsOwner,
 		workspaceId: string,
 	): Promise<void>;
+	/** Its latest messages, or null for a person who cannot open the chat. */
+	readParentChat(
+		scope: WorkspaceScope,
+		conversationId: string,
+		userId: string,
+	): Promise<ParentChat | null>;
 	conversationRedirect(
 		scope: WorkspaceScope,
 		id: string,

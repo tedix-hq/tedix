@@ -70,6 +70,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		readFileActionUndo: true,
 		readGadgetExecutionOutput: true,
 		readLedger: true,
+		readParentChat: true,
 		readMessages: true,
 		readTurn: true,
 		rebuildPersonChats: true,

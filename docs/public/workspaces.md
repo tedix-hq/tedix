@@ -69,6 +69,14 @@ The linked source must allow writes, and the connected account must already
 have the service's required permissions. Read only refuses changes. Apps
 themselves still use read-only connection tools.
 
+To ask something without interrupting a chat, open a side chat: select text in
+a reply and choose **Ask in side chat**, or choose **Side chat** from the **+**
+menu of the side panel. A side chat is private to you. It can read the latest
+messages of the chat it belongs to, as long as you can open that chat. **Chat
+details** lists the chat's side chats and its automations: the reminders and
+repeating tasks you or a tedi set there. You can edit, pause, run or remove
+each one.
+
 You can ask a tedi about your own Gmail or another personal account in a
 chat only you can open. Your message is the permission for that one request:
 the tedi may read, but not send or change anything, and the reply's steps show

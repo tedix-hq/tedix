@@ -17,6 +17,7 @@ import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
 import type { WorkspaceServices } from "./workspace-do-wiring";
 import type { ApprovalResult } from "./workspace-rpc";
+import { type ParentChat, readParentChat } from "./workspace-side-chat";
 
 /** Conversation and turn RPCs shared by the internal API and chat transport. */
 export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
@@ -83,6 +84,21 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		input: { before?: number | null; limit?: number } = {},
 	): WireEvent[] {
 		return this.svc.turnReads.readLedger(scope, conversationId, input);
+	}
+
+	/** What a side chat in another workspace may know of a chat here. */
+	readParentChat(
+		scope: WorkspaceScope,
+		conversationId: string,
+		userId: string,
+	): Promise<ParentChat | null> {
+		this.bindScope(scope);
+		return readParentChat(
+			{ env: this.env, store: this.svc.store },
+			scope,
+			conversationId,
+			userId,
+		);
 	}
 
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {

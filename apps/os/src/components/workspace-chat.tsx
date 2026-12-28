@@ -17,6 +17,7 @@ import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
+import { quoteMarkdown } from "./chat-selection-actions";
 import { FollowUps } from "./workspace-chat-follow-ups";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
@@ -442,6 +443,15 @@ export function WorkspaceChat({
 				createdId={conversationId === null ? state.conversationId : null}
 				onInput={(text) =>
 					fillComposer.current?.((draft) => draft + text) ?? false
+				}
+				onQuote={
+					viewOnly
+						? undefined
+						: (text) =>
+								fillComposer.current?.(
+									(draft) =>
+										`${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quoteMarkdown(text)}`,
+								)
 				}
 				onStartSideChat={
 					onStartSideChat && !viewOnly

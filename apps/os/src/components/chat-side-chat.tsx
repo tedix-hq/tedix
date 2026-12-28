@@ -168,6 +168,13 @@ export function SideChatBody({
 								onCaughtUp={setCaughtUp}
 								useWorkspaceAgent
 								composerLabel="Message side chat"
+								starters={[]}
+								emptyText={
+									// Home chats are kept elsewhere, so theirs stays unknown here.
+									session.parentId.startsWith("ws:")
+										? "Ask about your chat without interrupting it. This side chat can read its latest messages."
+										: "Ask something on the side."
+								}
 								onUseReply={
 									session.appendToParent
 										? (reply) => {

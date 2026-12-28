@@ -156,6 +156,30 @@ describe("a guest tedi's own skills and tools", () => {
 			expect(await learned(other.conversationId)).toBe(1),
 		);
 		expect(await learned(read.conversationId)).toBe(0);
+
+		// A side chat knows its parent, and so repeats what was read there.
+		const side = await runFinishedTurn(
+			ws,
+			own,
+			"Who asked about lunch?",
+			[{ text: "Ben did." }],
+			{
+				tediId: "tedi1",
+				sideChatParentId: `ws:${own.workspaceId}:${read.conversationId}`,
+			},
+		);
+		expect((await ws.readSystemPrompts(own)).at(-1)).toContain(
+			"Agent: Ben asks about lunch.",
+		);
+		const plain = await runFinishedTurn(ws, own, "Bye", [{ text: "Bye." }], {
+			tediId: "tedi1",
+			sideChatParentId: `ws:${own.workspaceId}:${other.conversationId}`,
+		});
+		await vi.waitFor(async () =>
+			expect(await learned(plain.conversationId)).toBe(1),
+		);
+		expect(await learned(side.conversationId)).toBe(0);
+		expect(await ws.readParentChat(own, read.conversationId, "u2")).toBe(null);
 	});
 
 	test("a pasted GitHub commit returns files or a known read failure in private chat", async () => {

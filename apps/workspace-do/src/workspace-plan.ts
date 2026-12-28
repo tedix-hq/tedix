@@ -54,6 +54,11 @@ import {
 } from "./person-priorities";
 import { INTERRUPTION_CHECK_PROMPT } from "./test-chat-interruption";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
+import {
+	parentChatAddress,
+	parentChatOf,
+	personalReadIn,
+} from "./workspace-side-chat";
 
 const WORKSPACE_MEMORY_CANDIDATE_LIMIT = 200;
 
@@ -139,13 +144,19 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				if (started?.type !== "turn.started") return;
 				// Later replies can repeat what was read, so one personal read keeps
 				// the whole conversation out of what the tedi learns.
-				if (
-					host.store.exec(
-						"SELECT 1 FROM events WHERE conversation_id = ? AND type = 'step.finished' AND json_extract(body, '$.personalRead') = 1 LIMIT 1",
-						guest.scope.conversationId,
-					).length
-				)
-					return;
+				const { conversationId, senderUserId } = guest.scope;
+				if (personalReadIn(host, conversationId)) return;
+				// A side chat repeats its parent. Without a readable parent it is
+				// unknown whether a personal read is in there.
+				if (parentChatAddress(host, conversationId)) {
+					const parent = await parentChatOf(
+						host,
+						scope,
+						conversationId,
+						senderUserId,
+					);
+					if (!parent || parent.personalRead) return;
+				}
 				// What an organization tedi learns can surface in shared chats, so a
 				// turn that repeats or saves the person's priorities teaches it nothing.
 				const priorities = await readPriorities(
@@ -355,6 +366,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			workspaceMemory,
 			curatedMemory,
 			priorities,
+			parentChat,
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
@@ -410,6 +422,13 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 							return { status: "unavailable" };
 						})
 				: undefined,
+			personTurn
+				? onlySender.then((allowed) =>
+						allowed
+							? parentChatOf(host, scope, conversationId, input.actorId)
+							: null,
+					)
+				: null,
 		]);
 		const { history, otherReplyAuthors } = await attributedHistory(
 			conversationId,
@@ -444,6 +463,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 								: null,
 						readOnly: policy.mode === "read_only",
 						priorities,
+						parentChat,
 						capabilities: {
 							mode: policy.mode,
 							organizationWork: !policy.shared,
