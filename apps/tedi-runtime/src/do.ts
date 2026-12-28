@@ -1,3 +1,5 @@
+import { readRuntimeReplicaFirst } from "./runtime-core-store";
+import { resolveTediRuntimeIdentity } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import {
 	countAgentBillingReads,
@@ -235,6 +237,16 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 				return !(await this.cleanupOrphanSchedules()).orphaned;
 			} catch (error) {
 				logTediRuntimeFailure("tedi.runtime.alarm_telemetry_failed", error);
+				return false;
+			}
+		},
+		isPaused: async () => {
+			try {
+				const row = await readRuntimeReplicaFirst(this.env, (db) =>
+					resolveTediRuntimeIdentity(db, this.state.tediId, true),
+				);
+				return row?.status === "paused";
+			} catch {
 				return false;
 			}
 		},

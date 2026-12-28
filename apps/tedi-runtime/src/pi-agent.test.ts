@@ -292,6 +292,7 @@ function maintenanceFixture() {
 		storage: storage as any,
 		dailyLogHasWork: () => true,
 		isCanonical: async () => true,
+		isPaused: async () => false,
 		run: async (
 			taskId: ParentMaintenanceTask,
 			operation: ParentServiceOperation,

@@ -118,6 +118,8 @@ interface MaintenanceHost extends ParentServiceAdmissionHost {
 	listSchedules(): Promise<Schedule<unknown>[]>;
 	/** False only when the canonical-owner lookup proves this DO is orphaned. */
 	isCanonical(): Promise<boolean>;
+	/** True only when the stored tedi is paused; a failed read answers false. */
+	isPaused(): Promise<boolean>;
 	dailyLogHasWork(): boolean;
 	run(
 		taskId: ParentMaintenanceTask,
@@ -286,6 +288,9 @@ export class ParentMaintenanceServices {
 		payload: MaintenancePayload,
 		schedule: Schedule<MaintenancePayload>,
 	): Promise<void> {
+		// The API refuses every call of a paused tedi. Its timers stay, so
+		// maintenance goes on by itself once the tedi is resumed.
+		if (await this.host.isPaused()) return;
 		// Scan one bounded page per cycle, retaining a cursor for old deployments
 		// whose uncertain fires predate recovery support.
 		const cursorKey = `memory:maintenance:recovery-cursor:${payload.taskId}`;

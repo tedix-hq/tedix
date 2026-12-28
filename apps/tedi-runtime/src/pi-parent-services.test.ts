@@ -311,6 +311,7 @@ function maintenance() {
 		outcome?: "void" | "uncertain" | "foreign";
 		failComplete?: boolean;
 		interruptBeforeRun?: boolean;
+		paused?: boolean;
 	} = {};
 	const journal = new Map<string, MaintenanceEffectReceipt>();
 	const host = {
@@ -323,6 +324,7 @@ function maintenance() {
 		},
 		dailyLogHasWork: () => true,
 		isCanonical: async () => true,
+		isPaused: async () => faults.paused === true,
 		schedule: async () => {
 			throw new Error("unused");
 		},
@@ -394,6 +396,15 @@ const schedule = {
 	time: 172800,
 	intervalSeconds: 300,
 };
+{
+	const f = maintenance();
+	f.faults.paused = true;
+	await f.service.run(payload, schedule);
+	assert.equal(f.runs, 0, "a paused tedi must not run maintenance");
+	f.faults.paused = false;
+	await f.service.run(payload, schedule);
+	assert.equal(f.runs, 1, "a resumed tedi runs the next fire");
+}
 {
 	const f = maintenance();
 	await assert.rejects(
