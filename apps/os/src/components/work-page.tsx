@@ -36,6 +36,7 @@ import { ConfiguredApp } from "./configured-app";
 import { useInstalledApp } from "@/lib/use-work-apps";
 import { useInProgress, WorkInProgress } from "./work-in-progress";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
+import { WorkGraphHealth } from "./work-graph-health";
 import { WorkRoleApp } from "./work-role-app";
 import { WorkContinuityPanel } from "./work-continuity-panel";
 import { RecentlyFinishedWork } from "./recently-finished-work";
@@ -297,20 +298,22 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 				</ListLayout>
 			) : tab === "overview" || tab === "updates" ? (
 				<ListLayout>
-					{tab === "overview" ? (
-						<div className="grid w-full min-w-0 gap-4">
-							<RecentlyFinishedWork
-								project={search.project}
-								group={search.group}
-								q={search.q}
-							/>
-							<ActivityOwnerOverview
-								projectIds={search.project ? [search.project] : undefined}
-							/>
-						</div>
-					) : (
-						<WorkRoleApp role="feed" />
-					)}
+					<WorkGraphHealth>
+						{tab === "overview" ? (
+							<div className="grid w-full min-w-0 gap-4">
+								<RecentlyFinishedWork
+									project={search.project}
+									group={search.group}
+									q={search.q}
+								/>
+								<ActivityOwnerOverview
+									projectIds={search.project ? [search.project] : undefined}
+								/>
+							</div>
+						) : (
+							<WorkRoleApp role="feed" />
+						)}
+					</WorkGraphHealth>
 				</ListLayout>
 			) : tab === "needs-you" ? (
 				<WorkNeedsYou

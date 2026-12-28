@@ -1,5 +1,6 @@
 import { Warning } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, type ReactNode } from "react";
 import type {
 	OrgGraphHealthReportOutput,
 	WorkGraphHealthReportOutput,
@@ -166,12 +167,20 @@ function BlockerRanking({
 	);
 }
 
-/**
- * Work graph health for the Work home: a banner naming each kind of problem
- * with links to the tasks involved, and a ranking of the tasks that block the
- * most other work. Renders nothing while the graph is healthy.
- */
-export function WorkGraphHealth() {
+const WorkGraphHealthPresent = createContext(false);
+
+/** Work and its embedded feed share one report. A standalone feed shows its own. */
+export function WorkGraphHealth({ children }: { children?: ReactNode }) {
+	if (useContext(WorkGraphHealthPresent)) return <>{children}</>;
+	return (
+		<WorkGraphHealthPresent.Provider value>
+			<WorkGraphHealthReport />
+			{children}
+		</WorkGraphHealthPresent.Provider>
+	);
+}
+
+function WorkGraphHealthReport() {
 	const client = useQueryClient();
 	const context = useOsOperationalContext();
 	const isAdmin = context.data?.authority

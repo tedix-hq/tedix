@@ -4,10 +4,18 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
+import {
+	orgGraphHealthQueryOptions,
+	workGraphHealthQueryOptions,
+} from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { runningWorkQueryOptions } from "@/lib/running-work";
 import { workHomeSearch } from "@/lib/work-home-search";
 import { workspaceChatApprovalsQueryOptions } from "@/lib/workspace-unread";
+import {
+	orgGraphHealthFor,
+	WORK_GRAPH_HEALTH,
+} from "../../dev/local-fixtures/work";
 import { NeedsYouCard } from "./needs-you-card";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkPage } from "./work-page";
@@ -18,16 +26,29 @@ const { access, getProject, useDeckCount, useWorkApps } = vi.hoisted(() => ({
 	useDeckCount: vi.fn(),
 	useWorkApps: vi.fn<() => unknown>(() => ({ apps: [], pending: false })),
 }));
+const graphApi = vi.hoisted(() => ({
+	getWorkGraphHealth: vi.fn(),
+	getOrgGraphHealth: vi.fn(),
+	runWorkGraphSteward: vi.fn(),
+}));
 
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
 	return {
 		...actual,
 		osApi: new Proxy(actual.osApi, {
-			get: (target, key) =>
-				key === "projects"
-					? { get: getProject, list: actual.osApi.projects.list }
-					: Reflect.get(target, key),
+			get: (target, key) => {
+				if (key === "projects")
+					return { get: getProject, list: actual.osApi.projects.list };
+				if (key === "workItems")
+					return new Proxy(actual.osApi.workItems, {
+						get: (workItems, method) =>
+							Object.hasOwn(graphApi, method)
+								? Reflect.get(graphApi, method)
+								: Reflect.get(workItems, method),
+					});
+				return Reflect.get(target, key);
+			},
 		}),
 	};
 });
@@ -85,6 +106,7 @@ afterEach(async () => {
 	host.remove();
 	client.clear();
 	getProject.mockReset();
+	for (const request of Object.values(graphApi)) request.mockReset();
 	useDeckCount.mockReset();
 	useWorkApps.mockReset();
 	access.role = "member";
@@ -191,6 +213,79 @@ it.each([
 	expect(next.q).toBe("release");
 	await render(<WorkPage search={next} navigate={navigate} />);
 	expect(host.querySelector(`[data-testid="${surface}"]`)).not.toBeNull();
+});
+
+it("shows and refreshes graph health on Work without an installed feed app", async () => {
+	access.role = "admin";
+	client.setDefaultOptions({
+		queries: { enabled: false, staleTime: Infinity },
+	});
+	client.setQueryDefaults(workGraphHealthQueryOptions().queryKey, {
+		enabled: true,
+	});
+	client.setQueryDefaults(orgGraphHealthQueryOptions().queryKey, {
+		enabled: true,
+	});
+	const healthy = {
+		...WORK_GRAPH_HEALTH,
+		duplicates: [],
+		idleAccepted: [],
+		expiredAttempts: [],
+		counts: {
+			duplicateClusters: 0,
+			duplicateItems: 0,
+			idleAccepted: 0,
+			naming: 0,
+			expiredAttempts: 0,
+		},
+	};
+	const orgHealth = orgGraphHealthFor(undefined, 5);
+	graphApi.getWorkGraphHealth
+		.mockResolvedValueOnce(WORK_GRAPH_HEALTH)
+		.mockResolvedValue(healthy);
+	graphApi.getOrgGraphHealth.mockResolvedValue(orgHealth);
+	graphApi.runWorkGraphSteward.mockResolvedValue({
+		actions: {
+			linkedDuplicateRelations: 1,
+			flaggedNaming: 0,
+			flaggedExpiredAttempts: 0,
+		},
+	});
+
+	const region = () => host.querySelector('[aria-label="Work graph health"]');
+	const banner = () => region()?.querySelector('[data-slot="banner"]');
+	await render(<WorkPage search={workHomeSearch({})} navigate={() => {}} />);
+	await act(async () =>
+		vi.waitFor(() => {
+			expect(banner()?.textContent).toContain("Likely duplicate tasks");
+			expect(banner()?.textContent).toContain("Stale tasks");
+			expect(
+				region()?.querySelector('[aria-label="Top blockers"]')?.textContent,
+			).toContain(
+				`${orgHealth.rootBlockers[0]!.downstreamBlockedCount} blocked`,
+			);
+		}),
+	);
+	await render(
+		<WorkPage
+			search={workHomeSearch({ tab: "updates" })}
+			navigate={() => {}}
+		/>,
+	);
+	const run = banner()?.querySelector("button");
+	expect(run?.textContent).toBe("Run steward");
+	await act(async () => run?.click());
+	await act(async () =>
+		vi.waitFor(() => {
+			expect(graphApi.runWorkGraphSteward).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ apply: true }),
+			);
+			expect(graphApi.getWorkGraphHealth).toHaveBeenCalledTimes(2);
+			expect(graphApi.getOrgGraphHealth).toHaveBeenCalledTimes(2);
+			expect(banner()).toBeNull();
+			expect(region()?.textContent).toContain("Steward finished");
+		}),
+	);
 });
 
 it.each([
