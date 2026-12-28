@@ -38,6 +38,8 @@ let grantedScopes: string[] | undefined;
 const fixtureSignInCode = "a".repeat(90);
 let setupListOutput: string | undefined;
 let agentHosts: unknown[] | undefined;
+let agentStatusOutput: string | undefined;
+let tedixMissing = false;
 let codexAccountState = "unknown";
 const enrollOutputs: string[] = [];
 let failingGitCommand: "init" | "commit" | undefined;
@@ -45,7 +47,7 @@ const shell = await import("./shell");
 mock.module("./shell", () => ({
 	...shell,
 	configDir: () => folder,
-	findTedix: () => "/fixture/tedix",
+	findTedix: () => (tedixMissing ? undefined : "/fixture/tedix"),
 	run: async (file: string, args: string[], options: RunOptions) => {
 		if (file === "/fixture/devin" && args[0] === "mcp" && args[1] === "list") {
 			return {
@@ -72,6 +74,8 @@ mock.module("./shell", () => ({
 		}
 		if (args.includes("--status") && args.includes("--json") && agentHosts)
 			return { ok: true, output: JSON.stringify({ hosts: agentHosts }) };
+		if (args.includes("--status") && agentStatusOutput !== undefined)
+			return { ok: true, output: agentStatusOutput };
 		const enrollOutput = args.includes("enroll") && enrollOutputs.shift();
 		if (enrollOutput) return { ok: false, output: enrollOutput };
 		if (args.includes("login")) {
@@ -208,7 +212,8 @@ const { appSignInCode, readSignIn, revokeReplacedSignIns } =
 const { saveSettings, settings, steps } = await import("./setup-runtime");
 const { setupAction } = await import("./setup-actions");
 const { refreshSetup, setupState } = await import("./setup-state");
-const { readAgentStatus } = await import("./setup-routing-status");
+const routingStatus = await import("./setup-routing-status");
+const { readAgentStatus } = routingStatus;
 const { resumeTaskEnrollments } = await import("./setup-tasks");
 const { installDesktopPlugin } = await import("./setup-desktop-plugin");
 const host: SetupHost = {
@@ -617,6 +622,26 @@ test.each(["{}", '{"marketplaces":[null]}'])(
 		}
 	},
 );
+
+test("a failed agent check says whether the result, the tool or the list is at fault", async () => {
+	const problem = async (output: string) => {
+		agentStatusOutput = output;
+		await readAgentStatus();
+		const status = routingStatus.agentStatus;
+		return status && "problem" in status ? status.problem : undefined;
+	};
+	try {
+		const unreadable = await problem("not JSON");
+		expect(unreadable).toContain("could not read");
+		expect(await problem("{}")).toBe(unreadable!);
+		expect(await problem('{"hosts":[]}')).toContain("listed no apps");
+		tedixMissing = true;
+		expect(await problem('{"hosts":[]}')).toContain("is not installed");
+	} finally {
+		agentStatusOutput = undefined;
+		tedixMissing = false;
+	}
+});
 
 test("Devin Connect shows the malformed list message", async () => {
 	const key = `${DESKTOP_LINK_TOOL}:devin`;

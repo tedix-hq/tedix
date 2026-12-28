@@ -239,24 +239,35 @@ async function readAgentStatusNow(): Promise<void> {
 	log(
 		`setup: agents checked in ${Math.round((Date.now() - from) / 1000)} s (${took.join(", ")})${result.ok ? "" : ` (${lastLine(safe(result.output)).slice(0, 160)})`}`,
 	);
+	agentStatus = readHosts(result.output);
+	changed();
+}
+
+/** The tools' status in a check's output, or why there is none to show. */
+function readHosts(output: string): AgentStatus {
+	if (!findTedix())
+		return {
+			problem: `The Tedix command-line tool is not installed on this ${computer} yet. Choose Try again. If this stays, quit and open Tedix again.`,
+		};
 	try {
-		const parsed = JSON.parse(result.output) as {
+		const { hosts } = JSON.parse(output) as {
 			hosts?: Record<string, unknown>[];
 		};
-		if (!Array.isArray(parsed.hosts)) throw new Error("no hosts");
-		agentStatus = {
-			hosts: Object.fromEntries(
-				parsed.hosts.map((host) => [String(host.host), host]),
-			),
+		if (!Array.isArray(hosts)) throw new Error("no hosts");
+		if (!hosts.length)
+			return {
+				problem:
+					"Tedix ran the check, but it listed no apps. Choose Try again.",
+			};
+		return {
+			hosts: Object.fromEntries(hosts.map((host) => [String(host.host), host])),
 		};
 	} catch {
-		agentStatus = {
-			problem: findTedix()
-				? "Tedix cannot check this app yet. It updates itself and checks again when you come back."
-				: `Tedix is still setting up this ${computer}. If this stays, quit and open Tedix again.`,
+		return {
+			problem:
+				"Tedix could not read the result of this check. Choose Try again.",
 		};
 	}
-	changed();
 }
 
 export async function readSessionProjects(
