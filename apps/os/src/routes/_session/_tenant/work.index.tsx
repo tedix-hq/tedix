@@ -5,6 +5,8 @@ import {
 	recentlyFinishedQueryOptions,
 	progressMapQueryOptions,
 } from "@/lib/query-options/work-operations";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { workTriageQueryOptions } from "@/lib/query-options/work";
 import { workAppsQueryOptions } from "@/lib/query-options/workspace-apps";
 import { runningWorkQueryOptions } from "@/lib/running-work";
 import { workHomeSearch } from "@/lib/work-home-search";
@@ -29,6 +31,17 @@ export const Route = createFileRoute("/_session/_tenant/work/")({
 		void context.queryClient.prefetchQuery(workAppsQueryOptions());
 		void context.queryClient.prefetchQuery(firstDecisionPageOptions());
 		void context.queryClient.prefetchQuery(progressMapQueryOptions(deps));
+		// The Needs you count waits for the proposals only an owner or admin sees.
+		const role = context.queryClient.getQueryData(
+			operationalContextQueryOptions().queryKey,
+		)?.authority.role;
+		if (
+			(role === "owner" || role === "admin") &&
+			!deps.project &&
+			!deps.group &&
+			!deps.q
+		)
+			void context.queryClient.prefetchQuery(workTriageQueryOptions());
 	},
 	component: WorkIndex,
 });

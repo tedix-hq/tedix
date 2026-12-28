@@ -7,6 +7,7 @@ import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
 	orgGraphHealthQueryOptions,
 	workGraphHealthQueryOptions,
+	workTriageQueryOptions,
 } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { runningWorkQueryOptions } from "@/lib/running-work";
@@ -250,6 +251,12 @@ it("shows and refreshes graph health on Work without an installed feed app", asy
 	access.role = "admin";
 	client.setDefaultOptions({
 		queries: { enabled: false, staleTime: Infinity },
+	});
+	client.setQueryData(workTriageQueryOptions().queryKey, {
+		data: [],
+		pagination: { total: 0, limit: 100, offset: 0, hasMore: false },
+		queues: [],
+		snoozed: 0,
 	});
 	client.setQueryDefaults(workGraphHealthQueryOptions().queryKey, {
 		enabled: true,

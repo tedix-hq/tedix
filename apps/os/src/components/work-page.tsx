@@ -8,7 +8,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { decisionText } from "@/shared/os-copy-decisions";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { WorkInsightWatch } from "./work-insight-watch";
 import { rememberWorkQueue } from "@/lib/work-queue-return";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
@@ -160,6 +160,15 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 	const tab = search.tab ?? "overview";
 	const progress = useInProgress({ ...search, tab });
 	const scoped = Boolean(search.group || workTitleFilter(search.q));
+	// The organization overview sits below the first screen. Its reads start
+	// after the counts and stay on when a filter reads the counts again.
+	const countsLoading =
+		needsYou.loading ||
+		progress.query.isLoading ||
+		progress.viewer.isLoading ||
+		(progress.running.pending && progress.running.fetching);
+	const [showOverview, setShowOverview] = useState(!countsLoading);
+	if (!countsLoading && !showOverview) setShowOverview(true);
 	const plannedApp = useInstalledApp(
 		PLANNED_WORK_ENTRY,
 		tab === "planned" && !search.plan,
@@ -304,11 +313,13 @@ function WorkLists({ search, navigate }: WorkPageProps) {
 						q={search.q}
 					/>
 					<WorkBlockers progress={progress} search={search} />
-					<WorkGraphHealth>
-						<ActivityOwnerOverview
-							projectIds={search.project ? [search.project] : undefined}
-						/>
-					</WorkGraphHealth>
+					{showOverview && (
+						<WorkGraphHealth>
+							<ActivityOwnerOverview
+								projectIds={search.project ? [search.project] : undefined}
+							/>
+						</WorkGraphHealth>
+					)}
 				</ListLayout>
 			) : tab === "updates" ? (
 				<ListLayout>

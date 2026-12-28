@@ -27,6 +27,7 @@ import { Progress } from "./kumo/progress";
 import { Text } from "./kumo/text";
 import { Link } from "./kumo/link";
 import { ListSkeleton } from "./list-skeleton";
+import { WhenSeen } from "./when-seen";
 
 const WorkInteractionDecisionCard = lazy(() =>
 	import("./work-interaction-decision-card").then((m) => ({
@@ -440,7 +441,9 @@ export function ActivityOwnerOverview({
 				</Section>
 			)}
 			<div className="pt-4">
-				<DecidedForYou />
+				<WhenSeen className="h-24">
+					<DecidedForYou />
+				</WhenSeen>
 			</div>
 		</div>
 	);

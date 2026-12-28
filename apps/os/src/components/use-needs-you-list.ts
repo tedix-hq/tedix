@@ -376,6 +376,12 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			!queue.queuePending &&
 			(!inGroupOrProject || !scope.isPending) &&
 			(!mayDecideProposed || !proposalsQuery.isPending),
+		/** A first read is still running, so the count is not known yet. */
+		loading:
+			pending ||
+			(config.success && !queue.queueFailed && Boolean(queue.queuePending)) ||
+			(inGroupOrProject && scope.isLoading) ||
+			(mayDecideProposed && proposalsQuery.isLoading),
 		error:
 			queue.queueError ??
 			(inGroupOrProject ? scope.error : null) ??
