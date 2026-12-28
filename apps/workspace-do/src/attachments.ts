@@ -247,10 +247,11 @@ export async function resolveAttachments(
 	let bytes = 0;
 	// Uploaded files share one text budget, so a message stays the size of a read.
 	let fileChars = 0;
-	const seen = new Set<string>();
-	for (const { outputId, chatOnly } of requested) {
-		if (seen.has(outputId)) continue;
-		seen.add(outputId);
+	const unique = requested.filter(
+		({ outputId }, index) =>
+			requested.findIndex((other) => other.outputId === outputId) === index,
+	);
+	const read = async ({ outputId, chatOnly }: (typeof unique)[number]) => {
 		const upload = chatOnly ? await readChatUpload?.(outputId) : null;
 		const output = chatOnly
 			? upload && chatAttachmentOutput(upload)
@@ -259,26 +260,36 @@ export async function resolveAttachments(
 			throw new Error(
 				"An attachment is unavailable to this workspace. Remove it and try again.",
 			);
+		const { content, title, revision, revisionId } = output;
 		const attachment = {
 			outputId,
-			title: output.title,
-			revision: output.revision,
-			revisionId: output.revisionId,
+			title,
+			revision,
+			revisionId,
 			...(chatOnly ? { chatOnly } : {}),
 		};
+		const file = content.kind === "document" ? content.file : undefined;
+		if (!file) return { attachment, content };
+		const stored = await data.readFileText({ ...file, chatOnly });
+		const image =
+			stored?.status === "text"
+				? null
+				: await readImage?.(
+						file,
+						async () =>
+							chatOnly === true ||
+							isPublishedChatUpload(data, output.id, file.resourceId),
+					);
+		return { attachment, content, file, stored, image };
+	};
+	// The files are read together; the shared text budgets then go to them in
+	// the order the person chose.
+	for (const { attachment, content, file, stored, image } of await Promise.all(
+		unique.map(read),
+	)) {
+		const { outputId } = attachment;
 		attachments.push(attachment);
-		if (output.content.kind === "document" && output.content.file) {
-			const file = output.content.file;
-			const stored = await data.readFileText({ ...file, chatOnly });
-			const image =
-				stored?.status === "text"
-					? null
-					: await readImage?.(
-							file,
-							async () =>
-								chatOnly === true ||
-								isPublishedChatUpload(data, output.id, file.resourceId),
-						);
+		if (file) {
 			if (image) {
 				images.push(image);
 				contents.push(JSON.stringify({ ...attachment, image: true }));
@@ -321,9 +332,7 @@ export async function resolveAttachments(
 				continue;
 			}
 			// An upload from before whole texts were kept still has its start.
-			const start = stored
-				? ""
-				: officeExtractText(output.content.file.extract ?? []);
+			const start = stored ? "" : officeExtractText(file.extract ?? []);
 			if (start && room >= FILE_TEXT_MIN_INLINE_CHARS) {
 				const fileText = start.slice(0, room);
 				fileChars += fileText.length;
@@ -344,13 +353,12 @@ export async function resolveAttachments(
 			else contents.push(JSON.stringify(attachment));
 			continue;
 		}
-		const content = JSON.stringify({ ...attachment, content: output.content });
-		const size = new TextEncoder().encode(content).byteLength;
-		const inline =
-			bytes + size <= INLINE_BYTES && output.content.kind !== "video";
+		const body = JSON.stringify({ ...attachment, content });
+		const size = new TextEncoder().encode(body).byteLength;
+		const inline = bytes + size <= INLINE_BYTES && content.kind !== "video";
 		if (inline) {
 			bytes += size;
-			contents.push(content);
+			contents.push(body);
 		} else {
 			contents.push(JSON.stringify(attachment));
 		}
