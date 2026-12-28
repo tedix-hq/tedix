@@ -1,11 +1,27 @@
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import type { BaseContext } from "../../orpc";
 import { createDelegationWorkItem } from "./delegation-work-item";
 import { reconcileHomeRunRowsFromChildStatus } from "./run-store-reconciliation";
 import { childRunStatusKey } from "./runtime-shared";
+
+// Authorities the organization's checks keep for the owner to complete.
+const kept = vi.hoisted(() => ({ ownerOnly: [] as string[] }));
+vi.mock("@tedix/db/queries/runner-policy", async (original) => {
+	const real =
+		await original<typeof import("@tedix/db/queries/runner-policy")>();
+	return {
+		...real,
+		getRunnerChecks: async (
+			...args: Parameters<typeof real.getRunnerChecks>
+		) => ({
+			...(await real.getRunnerChecks(...args)),
+			ownerOnly: kept.ownerOnly,
+		}),
+	};
+});
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const NOW = "2026-11-16T08:00:00.000Z";
@@ -69,6 +85,7 @@ async function fixture() {
 
 let f: Awaited<ReturnType<typeof fixture>>;
 beforeEach(async () => {
+	kept.ownerOnly = [];
 	f = await fixture();
 });
 
@@ -185,10 +202,13 @@ describe("Home delegation and the project a request points at", () => {
 	it.each([
 		{ risk: "high", lease: "live" },
 		{ risk: "high", lease: "expired" },
+		{ risk: "medium", lease: "live" },
 		{ risk: "medium", lease: "expired" },
+		{ risk: "medium", lease: "live", ownerOnly: true },
+		{ risk: "medium", lease: "expired", ownerOnly: true },
 	])(
-		"shows the tedi's answer at once and reviews $risk-risk Work whose lease is $lease by its risk",
-		async ({ risk, lease }) => {
+		"shows the tedi's answer at once and reviews $risk-risk Work whose lease is $lease by its risk (kept for its owner: $ownerOnly)",
+		async ({ risk, lease, ownerOnly }) => {
 			const expired = lease === "expired";
 			const settledAt = expired
 				? "2026-11-16T10:00:00.000Z"
@@ -202,6 +222,13 @@ describe("Home delegation and the project a request points at", () => {
 				risk === "high" ? "Draft the fictional invoice" : undefined,
 				{ type: "user", id: "fictional-requester" },
 			);
+			if (ownerOnly) {
+				kept.ownerOnly = ["billing"];
+				await f.engine.query(
+					`UPDATE work_items SET required_authorities='["billing"]', admission_spec_revision='kept-for-owner', version=version+1 WHERE id=$1`,
+					[workItemId],
+				);
+			}
 			if (expired)
 				expect(
 					await sweepElapsedWorkAttempts(f.context.db, { now: settledAt }),
@@ -257,8 +284,8 @@ describe("Home delegation and the project a request points at", () => {
 			expect(work.rows).toEqual([
 				{
 					risk_level: risk,
-					disposition: risk === "high" ? "accepted" : "completed",
-					handed_in: true,
+					disposition: risk === "high" || ownerOnly ? "accepted" : "completed",
+					handed_in: !ownerOnly,
 					check_disposition: risk === "high" ? "accepted" : null,
 				},
 			]);

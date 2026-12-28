@@ -105,6 +105,7 @@ const wrapper = {
 	id: WORK_ITEM_ID,
 	orgId: "org-1",
 	disposition: "accepted",
+	requiredAuthorities: [],
 	acceptanceContract: {
 		version: 1,
 		doneLooksLike:

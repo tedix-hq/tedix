@@ -22,7 +22,11 @@ import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comment
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { workReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
+import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
+import {
+	ownerOnlyCompletionProblem,
+	workReviewPolicy,
+} from "@tedix/db/queries/work-items/work-review-policy";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -453,9 +457,17 @@ export async function disposeDelegationWorkItem(
 				result.pendingReview = pendingReview;
 			} else if (!homeCreatedDelegationWrapper) {
 				// Reused Work keeps the disposition its own lifecycle gives it.
-			} else if (current?.disposition === "accepted" && attemptLeaseExpired) {
-				// The hand-in above completes Work that needs no review, so this
-				// Work waits for its owner or for a newer run.
+			} else if (
+				current?.disposition === "accepted" &&
+				(attemptLeaseExpired ||
+					(current.requiredAuthorities.length > 0 &&
+						ownerOnlyCompletionProblem(
+							current,
+							await getRunnerChecks(context.db, input.organizationId),
+						)))
+			) {
+				// Settlement and the hand-in above complete Work that needs no
+				// review, so this Work waits for its owner or for a newer run.
 			} else if (current?.disposition === "accepted") {
 				try {
 					await completeWorkItem(context.db, {
