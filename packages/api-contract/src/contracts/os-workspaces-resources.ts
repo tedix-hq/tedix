@@ -13,6 +13,7 @@ import {
 	WorkspaceChatFileLocationSchema,
 	WorkspaceFileReferenceSchema,
 	WorkspaceFilePartSchema,
+	WorkspaceFileSourceSchema,
 } from "../schemas/workspace-files";
 import { ExecutionRequirementSchema } from "../schemas/execution-requirement";
 import {
@@ -82,6 +83,7 @@ export const resourcesContract = oc.router({
 			WorkspaceFileMetadataSchema.extend({
 				workspaceId: z.uuid(),
 				chatOnly: z.literal(true).optional(),
+				source: WorkspaceFileSourceSchema.optional(),
 			}),
 		)
 		.output(
@@ -186,6 +188,7 @@ export const resourcesContract = oc.router({
 			WorkspaceFileMetadataSchema.extend({
 				url: z.string(),
 				expiresAt: z.iso.datetime(),
+				source: WorkspaceFileSourceSchema.optional(),
 			}),
 		),
 	list: oc

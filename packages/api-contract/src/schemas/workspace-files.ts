@@ -140,6 +140,27 @@ export const WorkspaceFileMetadataSchema = z.object({
 		.regex(/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/),
 	size: z.number().int().min(1).max(WORKSPACE_FILE_MAX_BYTES),
 });
+/** Where a file downloaded in a browser tab came from. */
+export const WorkspaceFileSourceSchema = z.object({
+	url: z
+		.url({ protocol: /^https?$/ })
+		.max(8192)
+		.overwrite((value) => {
+			const url = URL.parse(value);
+			return url ? `${url.origin}${url.pathname}` : value;
+		})
+		.describe(
+			"Address the file was downloaded from. Its query is dropped, because it can hold a key",
+		),
+	tedi: z
+		.string()
+		.trim()
+		.min(1)
+		.max(80)
+		.optional()
+		.describe("Name of the tedi that downloaded it; absent for a person"),
+});
+export type WorkspaceFileSource = z.infer<typeof WorkspaceFileSourceSchema>;
 export const WorkspaceFilePartSchema = z.object({
 	partNumber: z.number().int().min(1).max(25),
 	etag: z
@@ -162,6 +183,7 @@ export const WorkspaceFileManifestSchema = WorkspaceFileMetadataSchema.extend({
 	mimeValidated: z.boolean().optional(),
 	chatOnly: z.boolean().optional(),
 	chatReady: z.boolean().optional(),
+	source: WorkspaceFileSourceSchema.optional(),
 });
 export type WorkspaceFileManifest = z.infer<typeof WorkspaceFileManifestSchema>;
 export function workspaceFileKey(

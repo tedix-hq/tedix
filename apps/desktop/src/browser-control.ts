@@ -11,6 +11,7 @@ import {
 	type NativePage,
 	pressKey,
 } from "./browser-native";
+import type { TabDownloads } from "./browser-downloads";
 import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
 import type { SavedRecording, TabRecorder } from "./browser-recording";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
@@ -51,6 +52,7 @@ export function controlPage(
 		/** Asks the person for files; null when the tab could not be shown. */
 		pickFiles: (multiple: boolean) => Promise<string[] | null>;
 		recorder: TabRecorder;
+		downloads: TabDownloads;
 	},
 ) {
 	let human = false;
@@ -299,6 +301,25 @@ export function controlPage(
 		]);
 	}
 
+	async function download(action: Action<"download">, started: number) {
+		const result = await host.downloads.byTedi(async () =>
+			String(await inPage(action)),
+		);
+		// The tedi hears it once it may go on.
+		if (started !== epoch && !ended) host.downloads.leaveNotice(result);
+		return result;
+	}
+
+	/** Adds what the tedi has not heard yet about a download. */
+	function withNotice(action: BrowserAction, result: string) {
+		if (action.action === "screenshot") return result;
+		const notice = host.downloads.takeNotice();
+		if (!notice) return result;
+		return action.action === "snapshot" && result.startsWith("{")
+			? JSON.stringify({ notice, ...JSON.parse(result) })
+			: `${result} ${notice}`;
+	}
+
 	async function startRecording(tab: string) {
 		if (host.recorder.current)
 			return "This tab is being recorded already. One recording runs at a time.";
@@ -351,6 +372,8 @@ export function controlPage(
 				return screenshot(action, started);
 			case "upload":
 				return upload(action, started);
+			case "download":
+				return download(action, started);
 			case "start_recording":
 				return startRecording(action.tab);
 			case "stop_recording":
@@ -371,6 +394,7 @@ export function controlPage(
 			ended = true;
 			if (recording && recording === host.recorder.current)
 				void host.recorder.stop();
+			host.downloads.dropTedi();
 			if (page.isDestroyed()) return;
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);
@@ -389,7 +413,7 @@ export function controlPage(
 			try {
 				const result = await perform(action, started);
 				if (ended) return "The person ended your access to this tab.";
-				return started === epoch ? String(result) : PAUSED;
+				return started === epoch ? withNotice(action, String(result)) : PAUSED;
 			} finally {
 				busy = false;
 			}

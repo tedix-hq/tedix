@@ -8,6 +8,7 @@ import {
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
 import { controlPage } from "./browser-control";
+import { downloadRow, tabDownloads } from "./browser-downloads";
 import { tabRecorder } from "./browser-recording";
 import {
 	createBrowserSurface,
@@ -16,6 +17,7 @@ import {
 	secureBrowserUrl,
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
+import type { WorkspaceFiles } from "./workspace-files";
 
 /** In Tedix a tedi could approve its own requests as the person. */
 export const TEDIX_PAGE_REFUSED =
@@ -35,14 +37,17 @@ const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" conte
 <span class="banner-icon">${icons.bot}</span>
 <span class="banner-text" role="status"></span>
 <a class="action" id="control" href="https://controls.invalid/control">Take control</a>
-</div>`;
+</div>
+${downloadRow}`;
 
 export async function openBrowserWindow(
 	parent: BrowserWindow,
 	url: string,
 	onClose: () => void,
 	/** Use the profile that keeps the person's sign-ins between tabs. */
-	keepSignIns = false,
+	keepSignIns: boolean,
+	/** The Files of the chat's workspace, once that chat was open here. */
+	chatFiles: () => WorkspaceFiles | null,
 ) {
 	const origin = new URL(url).origin;
 	const surface = createBrowserSurface(
@@ -51,7 +56,11 @@ export async function openBrowserWindow(
 		onClose,
 	);
 	const { win, page, close, place } = surface;
-	surface.setToolbarHeight(TOOLBAR_HEIGHT + ROW_HEIGHT);
+	function layoutToolbar() {
+		surface.setToolbarHeight(
+			TOOLBAR_HEIGHT + ROW_HEIGHT * (downloads.shown ? 2 : 1),
+		);
+	}
 	const timer = setTimeout(close, 30 * 60_000);
 	win.once("closed", () => clearTimeout(timer));
 	let refusedTedix = false;
@@ -66,8 +75,21 @@ export async function openBrowserWindow(
 	const recorder = tabRecorder(page, () => {
 		if (!win.isDestroyed()) render();
 	});
+	const downloads = tabDownloads(page, {
+		update(code) {
+			if (!win.isDestroyed())
+				void win.webContents.executeJavaScript(code).catch(() => {});
+		},
+		onRow() {
+			if (!win.isDestroyed()) layoutToolbar();
+		},
+		tedi: () =>
+			control.human ? null : { name: "The Tedi", origin, files: chatFiles() },
+	});
+	layoutToolbar();
 	const control = controlPage(page, origin, {
 		recorder,
+		downloads,
 		onTransfer() {
 			render();
 			win.show();
@@ -104,6 +126,8 @@ export async function openBrowserWindow(
 	}
 	win.webContents.on("will-navigate", (event, destination) => {
 		event.preventDefault();
+		const url = URL.parse(destination);
+		if (url && downloads.handle(url)) return;
 		switch (destination) {
 			case "https://controls.invalid/back":
 				if (control.human && page.navigationHistory.canGoBack())
@@ -150,6 +174,7 @@ export async function openBrowserWindow(
 		close,
 		place,
 		origin,
+		setWorkspace: downloads.setWorkspace,
 		get paused() {
 			return control.human;
 		},

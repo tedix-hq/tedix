@@ -21,6 +21,7 @@ import {
 	type ApiKeyProvider,
 } from "./local-api-keys";
 import { log } from "./log";
+import { osCall, OsCallError } from "./os-call";
 import { saveSettings, settings } from "./setup-runtime";
 
 /**
@@ -31,52 +32,6 @@ import { saveSettings, settings } from "./setup-runtime";
  * again. The calls go through the signed-in Tedix OS page's own session, as
  * the person, so the organization's access rules decide.
  */
-export class OsCallError extends Error {
-	constructor(
-		readonly code: string,
-		message: string,
-	) {
-		super(message);
-	}
-}
-
-async function osCall<T>(
-	session: Session,
-	origin: string,
-	path: string,
-	input: object,
-): Promise<T> {
-	const response = await session.fetch(`${origin}/api/rpc/${path}`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ json: input }),
-		credentials: "include",
-		cache: "no-store",
-		redirect: "error",
-		signal: AbortSignal.timeout(60_000),
-	});
-	const body = (await response.json().catch(() => null)) as {
-		json?: unknown;
-	} | null;
-	const payload = body?.json;
-	const isObject =
-		payload !== null && typeof payload === "object" && !Array.isArray(payload);
-	if (!response.ok) {
-		const error = isObject ? (payload as Record<string, unknown>) : {};
-		throw new OsCallError(
-			typeof error.code === "string" ? error.code : String(response.status),
-			typeof error.message === "string"
-				? error.message
-				: `Tedix answered ${response.status}`,
-		);
-	}
-	if (!isObject)
-		throw new OsCallError(
-			"BAD_RESPONSE",
-			`Tedix sent an invalid ${path} reply`,
-		);
-	return payload as T;
-}
 
 const VENDOR_NAMES: Record<ApiKeyProvider, string> = {
 	anthropic: "Anthropic",

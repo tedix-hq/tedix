@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, dialog, screen, WebContentsView } from "electron";
 import { TOOLBAR_HEIGHT } from "./browser-chrome";
+import { guardDownloads } from "./browser-downloads";
 
 const guests = new WeakSet<Electron.WebContents>();
 const restrictedSessions = new WeakSet<Electron.Session>();
@@ -57,7 +58,7 @@ export function createBrowserSurface(
 		session.setPermissionRequestHandler((_contents, _permission, callback) =>
 			callback(false),
 		);
-		session.on("will-download", (event) => event.preventDefault());
+		guardDownloads(session);
 	}
 	page.setWindowOpenHandler(() => ({ action: "deny" }));
 	win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

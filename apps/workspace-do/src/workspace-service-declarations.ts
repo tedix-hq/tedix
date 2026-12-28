@@ -300,7 +300,7 @@ interface Web {
  *   watch. The person chooses there whether it starts signed out or keeps their saved sign-ins. It is listed only while Tedix Desktop is open there. Opening asks the person in chat and then
  *   on the Mac, where they have two minutes to answer. Open one https URL, then snapshot to read the page text
  *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
- *   on the opened site. A click, key, choice, drag or upload uses up the targets: snapshot again after it.
+ *   on the opened site. A click, key, choice, drag, upload or download uses up the targets: snapshot again after it.
  *   scroll moves the page, or the area a target is in, by x and y pixels. hover takes a target or the exact
  *   text shown there, for menus that open under the pointer. press sends one key, such as Enter, Escape,
  *   ArrowDown, Shift+Tab or Meta+a, to a target or to what has the focus; copy and paste are not available.
@@ -311,6 +311,9 @@ interface Web {
  *   and images, and snapshot for text. upload asks the person to pick a file for a file control or upload
  *   button, on their Mac: say first which file you need. You cannot name a path or see the file's name.
  *   There is no way to run a script in the page.
+ *   download saves the file behind a link or button in this workspace's Files, with the address it came from,
+ *   and returns its id there. It takes only files from the opened site, up to 200 MB, and no apps, installers
+ *   or scripts. A file on another site only the person can download: call handoff and ask.
  *   start_recording records the tab as a video until stop_recording, which returns the path of the file in
  *   the person's Downloads folder: tell them that path. The same fields are blacked out, and the video
  *   stands still while such a field moves. It pauses while the person has control and ends with your access.
@@ -344,7 +347,7 @@ interface Machine {
    * push_branch {workspace?, folder?, commit, branch, remote};
    * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
    *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
-   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "screenshot" | "start_recording" | "stop_recording", tab} | {action: "upload", tab, target};
+   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "screenshot" | "start_recording" | "stop_recording", tab} | {action: "upload" | "download", tab, target};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.

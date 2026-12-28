@@ -13,6 +13,7 @@ import {
 	TOOLBAR_HEIGHT,
 } from "./browser-chrome";
 import { controlPage } from "./browser-control";
+import { downloadRow, tabDownloads } from "./browser-downloads";
 import { tabRecorder } from "./browser-recording";
 import {
 	createBrowserSurface,
@@ -24,6 +25,7 @@ import {
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
 import { type Device, devices, emulatePage } from "./page-emulation";
+import type { WorkspaceFiles } from "./workspace-files";
 
 const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
@@ -60,6 +62,7 @@ ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <span class="banner-text" role="status">Click what you want to ask about</span>
 <a class="action" href="${controls}/end-pick" title="Cancel (Esc)">Cancel</a>
 </div>
+${downloadRow}
 <div class="row" id="device" hidden>
 <a class="pick" id="device-name" href="${controls}/device" title="Choose a device size"><span></span>${icons.chevron}</a>
 <span id="device-size"></span>
@@ -121,6 +124,8 @@ export function openPersonBrowser(
 	readOpenChat: () => Promise<BrowserChat | null>,
 	/** Puts files into the message the person is writing beside this tab. */
 	addToChat: (files: AskFile[]) => Promise<AskAnswer>,
+	/** The Files of a chat's workspace. */
+	filesOf: (chat: string) => WorkspaceFiles | null,
 ) {
 	const surface = createBrowserSurface(
 		parent,
@@ -172,6 +177,22 @@ export function openPersonBrowser(
 			showStatus(`Saved in Downloads: ${saved.path.split("/").at(-1)}`);
 		else if (saved === null) showStatus("No recording was saved.");
 	});
+	const downloads = tabDownloads(page, {
+		update(code) {
+			if (!win.isDestroyed()) updateChrome(code);
+		},
+		onRow() {
+			if (!win.isDestroyed()) layoutToolbar();
+		},
+		tedi: () =>
+			share && !share.control.human
+				? {
+						name: share.chat.tedi.name,
+						origin: share.origin,
+						files: filesOf(share.chat.chat),
+					}
+				: null,
+	});
 	// The person is asked once for each site and chat while the tab is open.
 	const approved = new Set<string>();
 	let shareRow = false;
@@ -203,6 +224,7 @@ export function openPersonBrowser(
 		surface.setToolbarHeight(
 			TOOLBAR_HEIGHT +
 				(shareRow ? ROW_HEIGHT : 0) +
+				(downloads.shown ? ROW_HEIGHT : 0) +
 				(device ? ROW_HEIGHT : 0) +
 				(finding ? ROW_HEIGHT : 0) +
 				(ask.picking ? ROW_HEIGHT : 0) +
@@ -345,7 +367,7 @@ export function openPersonBrowser(
 		const answer = await dialog.showMessageBox(win, {
 			type: "question",
 			message: `Let “${name}” use this tab on ${origin}?`,
-			detail: `${name} can see this page and use it on ${origin} as you: read, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+			detail: `${name} can see this page and use it on ${origin} as you: read, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it. This works from the chat that is open now, for up to 30 minutes. It cannot leave this site or read password fields, and gets only files you pick yourself. Click or type in the page to take control. Stop, or opening another chat, ends its access.${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: ["Cancel", "Let it use this tab"],
 			defaultId: 0,
 			cancelId: 0,
@@ -392,6 +414,7 @@ export function openPersonBrowser(
 			},
 			onInput: takeControl,
 			recorder,
+			downloads,
 		});
 		share = {
 			id: randomUUID(),
@@ -706,7 +729,7 @@ export function openPersonBrowser(
 	chrome.on("will-navigate", (event, destination) => {
 		event.preventDefault();
 		const target = URL.parse(destination);
-		if (target?.origin !== controls) return;
+		if (target?.origin !== controls || downloads.handle(target)) return;
 		const history = page.navigationHistory;
 		switch (target.pathname) {
 			case "/navigate": {
@@ -821,6 +844,7 @@ export function openPersonBrowser(
 		close,
 		/** The person signed out, or opened a chat without a tedi to share with. */
 		leaveChat,
+		setWorkspace: downloads.setWorkspace,
 		/** Names the open chat. Opening another one ends a running share. */
 		setChat(next: BrowserChat | null, canShare: boolean) {
 			shareable = canShare;

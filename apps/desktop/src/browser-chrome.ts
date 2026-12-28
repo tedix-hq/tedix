@@ -27,6 +27,7 @@ export const icons = {
 	ask: svg(
 		'<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H4l1.8-3.2A7.5 7.5 0 1 1 20 11.5zM12.5 8.5v6M9.5 11.5h6"/>',
 	),
+	download: svg('<path d="M12 4v11M7 11l5 5 5-5"/><path d="M5 20h14"/>', 14),
 	more: svg(
 		'<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
 	),
@@ -118,6 +119,10 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #share.on .banner-icon{color:var(--primary)}
 #share.human .banner-text{color:var(--fg);font-weight:500}
 #share.human #control{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.row a.action.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+#download-text{color:var(--fg);white-space:normal;line-height:15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.short{display:none}
+@media(max-width:479px){.long{display:none}.short{display:inline}}
 #device-name{min-width:0}
 #device-size{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #find .address{height:28px}

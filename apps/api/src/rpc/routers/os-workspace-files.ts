@@ -193,5 +193,6 @@ export const getFile = read.resources.getFile
 			size: manifest.size,
 			url: `/api/workspace-files/${encodeURIComponent(organizationId)}/${input.workspaceId}/${input.resourceId}/media?${query}`,
 			expiresAt: new Date(exp * 1000).toISOString(),
+			...(manifest.source ? { source: manifest.source } : {}),
 		};
 	});

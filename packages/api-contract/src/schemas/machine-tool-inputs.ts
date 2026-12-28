@@ -222,6 +222,8 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 	z.strictObject({ action: z.literal("stop_recording"), tab }),
 	/** The person picks the file on their Mac; no path is given or returned. */
 	z.strictObject({ action: z.literal("upload"), tab, target }),
+	/** Saves the file of a link or button in the Files of the chat's workspace. */
+	z.strictObject({ action: z.literal("download"), tab, target }),
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
 const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);

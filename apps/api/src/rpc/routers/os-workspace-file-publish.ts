@@ -182,6 +182,7 @@ export async function publishWorkspaceFile(
 			metadata: JSON.stringify({
 				mimeType: manifest.mimeType,
 				size: manifest.size,
+				...(manifest.source ? { source: manifest.source } : {}),
 			}),
 			status: "active",
 			updatedAt: manifest.createdAt,

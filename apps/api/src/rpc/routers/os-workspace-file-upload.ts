@@ -21,7 +21,7 @@ export async function createWorkspaceFileUpload(
 	workspace: { organizationId: string; id: string },
 	input: Pick<
 		WorkspaceFileManifest,
-		"workspaceId" | "filename" | "mimeType" | "size" | "chatOnly"
+		"workspaceId" | "filename" | "mimeType" | "size" | "chatOnly" | "source"
 	>,
 ) {
 	const creator = resolveCreator(context);

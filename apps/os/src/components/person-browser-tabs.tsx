@@ -186,6 +186,18 @@ export function PersonBrowserChat(chat: {
 	) : null;
 }
 
+/**
+ * Tells Tedix Desktop which workspace is open, so a file downloaded in a
+ * browser tab can be saved to its Files.
+ */
+export function PersonBrowserWorkspace({
+	workspaceId,
+}: {
+	workspaceId: string;
+}) {
+	return <span hidden data-tedix-person-browser-workspace={workspaceId} />;
+}
+
 /** An open chat without a tedi to share with, so an earlier share ends. */
 export function NoPersonBrowserChat() {
 	return <span hidden data-tedix-person-browser-chat="none" />;

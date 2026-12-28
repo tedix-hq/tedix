@@ -372,7 +372,8 @@ export function operatePage(
 		action.action !== "click" &&
 		action.action !== "type" &&
 		action.action !== "select" &&
-		action.action !== "upload"
+		action.action !== "upload" &&
+		action.action !== "download"
 	)
 		return "Unsupported action";
 	const node = named(action.target, action.action === "upload");
@@ -380,7 +381,11 @@ export function operatePage(
 		return named(action.target, true) ? "Use upload for this control" : STALE;
 	state.targets?.clear();
 	node.scrollIntoView({ block: "center" });
-	if (action.action === "click" || action.action === "upload") {
+	if (
+		action.action === "click" ||
+		action.action === "upload" ||
+		action.action === "download"
+	) {
 		node.focus({ preventScroll: true });
 		node.click();
 		return "Clicked";

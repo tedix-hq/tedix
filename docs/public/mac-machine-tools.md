@@ -166,6 +166,11 @@ the page; the tedi never chooses one.
 
 Tedix's own pages cannot be shared, so a tedi cannot approve its own requests.
 
+A tedi can download a file from the site you approved. The file always goes to
+the **Files** of the chat's workspace, where its members can open it, and shows
+the address it came from. The tedi cannot save it to your Mac or open it.
+**Stop** also cancels a download that is still running.
+
 A tedi's video is saved in your Downloads folder, and the tedi learns where it
 is. While it records, the tab shows a red dot and a **Stop** button. The
 recording pauses while you have control and ends when the tedi's access ends.
@@ -202,6 +207,20 @@ check the file if the page shows something private.
 
 The cloud browser in a chat's side panel has the same menu while you have
 control. See [Ask about a page in the cloud browser](chat.md#ask-about-a-page-in-the-cloud-browser).
+
+## Save a file you download in a browser tab
+
+When you download a file in a tab of the Tedix Desktop app, a row above the page
+shows its name. Nothing is saved until you choose:
+
+- **Save to workspace Files** puts it in the Files of the workspace you have
+  open. Its members can open it there and see the address it came from.
+- **Save to Downloads** puts it in the Downloads folder on your Mac. Without an
+  open workspace, this is the only choice.
+
+Tedix refuses apps, installers and scripts, also when they carry another name,
+and files over 200 MB. It does not look inside archives such as ZIP files, so
+check what is in them before you open anything.
 
 ## Record a browser tab
 

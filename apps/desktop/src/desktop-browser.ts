@@ -15,10 +15,12 @@ import {
 	offerToChat,
 	readBrowserChat,
 	readBrowserDock,
+	readBrowserWorkspace,
 } from "./browser-dock-document";
 import { openPersonBrowser } from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
+import type { WorkspaceFiles } from "./workspace-files";
 
 const NOBODY_ANSWERED =
 	"Nobody answered on the Mac within two minutes, so no browser tab was opened. You can ask again.";
@@ -68,6 +70,7 @@ export function startDesktopBrowser(
 				() => updateSelection(key),
 				readOpenChat,
 				addToChat,
+				filesOf,
 			);
 			personTabs.set(key, tab);
 			updateSelection(key);
@@ -103,6 +106,25 @@ export function startDesktopBrowser(
 			if (marker === "none") tab.leaveChat();
 			tab.setChat(chat, Boolean(server?.listening));
 		}
+	}
+	/** The workspace of each chat that was open here, by the chat's key. */
+	const workspaces = new Map<string, string>();
+	function filesIn(workspaceId: string | null | undefined) {
+		const contents = state.os?.webContents;
+		if (!workspaceId || !contents || contents.isDestroyed()) return null;
+		const url = contents.getURL();
+		if (!allowsPage(url)) return null;
+		const { origin } = new URL(url);
+		return { session: contents.session, origin, workspaceId };
+	}
+	const filesOf = (chat: string): WorkspaceFiles | null =>
+		filesIn(workspaces.get(chat));
+	function offerWorkspace(id: string | null, marker: string | null) {
+		const chat = parseChat(marker)?.chat;
+		if (id && chat) workspaces.set(chat, id);
+		const files = filesIn(id);
+		for (const tab of personTabs.values()) tab.setWorkspace(files);
+		for (const { browser } of tabs.values()) browser.setWorkspace(files);
 	}
 	/** The chat on screen right now; the offer in a tab can be a moment old. */
 	async function readOpenChat() {
@@ -145,6 +167,7 @@ export function startDesktopBrowser(
 		const origin = URL.parse(contents.getURL())?.origin;
 		if (origin === osOrigin) return;
 		osOrigin = origin;
+		workspaces.clear();
 		for (const tab of personTabs.values()) tab.leaveChat();
 	}
 	let stopped = false;
@@ -160,8 +183,10 @@ export function startDesktopBrowser(
 		let personSlot: Electron.Rectangle | null = null;
 		let cramped = false;
 		followOsPage(contents);
-		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
+		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL())) {
 			offerChat(null);
+			offerWorkspace(null, null);
+		}
 		if (
 			parent &&
 			!parent.isDestroyed() &&
@@ -180,12 +205,13 @@ export function startDesktopBrowser(
 			const data = (await contents
 				.executeJavaScriptInIsolatedWorld(102, [
 					{
-						code: `({chat: (${readBrowserChat.toString()})(), ...(${readBrowserDock.toString()})(${tabs.size > 0}, ${[...tabs.values()].some(({ browser }) => browser.recording)}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2}, ${snapshot.length < personTabs.size})})`,
+						code: `({chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})(${tabs.size > 0}, ${[...tabs.values()].some(({ browser }) => browser.recording)}, ${selected}, ${JSON.stringify(snapshot)}, ${crampedChecks > 2}, ${snapshot.length < personTabs.size})})`,
 					},
 				])
 				.catch(() => null)) as
 				| (ReturnType<typeof readBrowserDock> & {
 						chat: ReturnType<typeof readBrowserChat>;
+						workspace: ReturnType<typeof readBrowserWorkspace>;
 				  })
 				| null;
 			if (
@@ -200,6 +226,7 @@ export function startDesktopBrowser(
 			) {
 				for (const action of data.actions) personAction(parent, action);
 				offerChat(data.chat);
+				offerWorkspace(data.workspace, data.chat);
 				const area = view.getBounds();
 				const screen = parent.getContentBounds();
 				const position = (rect: Electron.Rectangle & { covered: boolean }) => {
@@ -318,7 +345,7 @@ export function startDesktopBrowser(
 					type: "question",
 					message: `Allow a Tedi to use a browser tab on ${origin}?`,
 					// Any program of this Mac user can send a request under any name.
-					detail: `The request says it comes from the Tedi “${tedi}” in “${organization}”. Tedix cannot verify that name, so allow this only if you expect it.\n\nIt can see pages on ${origin} and use them for up to 30 minutes: read, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. It gets only files you pick yourself. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
+					detail: `The request says it comes from the Tedi “${tedi}” in “${organization}”. Tedix cannot verify that name, so allow this only if you expect it.\n\nIt can see pages on ${origin} and use them for up to 30 minutes: read, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Files it downloads from this site go to the Files of its chat's workspace. It gets only files you pick yourself. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
 					buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
 					cancelId: 0,
 					defaultId: 0,
@@ -334,6 +361,7 @@ export function startDesktopBrowser(
 				request.url,
 				() => tabs.delete(tab),
 				answer.response === 2,
+				() => filesOf(chat),
 			);
 			if (typeof browser === "string") return browser;
 			if (signal.aborted) {

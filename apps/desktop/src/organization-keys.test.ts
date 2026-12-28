@@ -10,7 +10,8 @@ mock.module("./setup-runtime", () => ({
 	settings: () => ({}),
 }));
 
-const { moveKey, OsCallError } = await import("./organization-keys");
+const { moveKey } = await import("./organization-keys");
+const { OsCallError } = await import("./os-call");
 
 const origin = "https://example.test";
 

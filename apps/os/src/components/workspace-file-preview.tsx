@@ -4,6 +4,7 @@ import {
 	WORKSPACE_FILE_IMAGE_TYPES,
 	WORKSPACE_FILE_VIDEO_TYPES,
 	type WorkspaceChatFileLocation,
+	type WorkspaceFileSource,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { FILE_LINK_FRESH_MS } from "@/lib/workspace-file-link";
 import { LoadingArea } from "@/components/loading-area";
@@ -111,6 +112,20 @@ export function WorkspaceLocalFilePreview({
 	);
 }
 
+/** The page a file was downloaded from in a browser tab, and by which tedi. */
+function DownloadedFrom({ source }: { source: WorkspaceFileSource }) {
+	return (
+		<>
+			{" · Downloaded "}
+			{source.tedi ? `by ${source.tedi} ` : ""}
+			{"from "}
+			<Link href={source.url} target="_blank" rel="noopener noreferrer">
+				{URL.parse(source.url)?.host ?? source.url}
+			</Link>
+		</>
+	);
+}
+
 function FilePreviewContent({
 	workspaceId,
 	resourceId,
@@ -120,7 +135,13 @@ function FilePreviewContent({
 }: {
 	workspaceId: string;
 	resourceId: string;
-	file: { filename: string; size: number; mimeType: string; url: string };
+	file: {
+		filename: string;
+		size: number;
+		mimeType: string;
+		url: string;
+		source?: WorkspaceFileSource;
+	};
 	allowEditableCopy: boolean;
 	/** The person points at the file, focuses it, or it needs more data. */
 	onUse?: () => void;
@@ -228,6 +249,7 @@ function FilePreviewContent({
 					className="min-w-0 wrap-anywhere"
 				>
 					{file.filename} · {formatBytes(file.size)}
+					{file.source ? <DownloadedFrom source={file.source} /> : null}
 				</Text>
 				<Link
 					variant="plain"

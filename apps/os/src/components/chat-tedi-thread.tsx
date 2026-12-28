@@ -9,6 +9,7 @@ import { ChatRecipientMenu } from "./chat-message-box";
 import {
 	NoPersonBrowserChat,
 	PersonBrowserChat,
+	PersonBrowserWorkspace,
 } from "@/components/person-browser-tabs";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
@@ -219,6 +220,7 @@ export function ChatTediThread({
 			data-new-chat={conversationId === null ? "" : undefined}
 			data-testid="chat-tedi-thread"
 		>
+			{visible ? <PersonBrowserWorkspace workspaceId={workspaceId} /> : null}
 			{visible && conversationId !== null && displayedTediId ? (
 				<PersonBrowserChat
 					workspaceId={workspaceId}

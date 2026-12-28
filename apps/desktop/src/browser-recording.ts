@@ -1,14 +1,9 @@
 import { randomUUID } from "node:crypto";
-import {
-	appendFileSync,
-	constants,
-	copyFileSync,
-	mkdtempSync,
-	rmSync,
-} from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { app, WebContentsView } from "electron";
 import type { PageLook } from "./browser-page";
+import { saveInDownloads } from "./downloads-folder";
 
 // A secure origin that needs no server: only the recorder's own session has it.
 const RECORDER = "http://localhost";
@@ -216,24 +211,10 @@ async function recordVideo(guarded: boolean, settle: number) {
 	return recorded / 1000;
 }
 
-/** Puts the video in Downloads without replacing or reading anything there. */
-function saveInDownloads(file: string, extension: string) {
+function recordingName(extension: string) {
 	const now = new Date();
 	const two = (value: number) => String(value).padStart(2, "0");
-	const name = `Tedix recording ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} at ${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(".")}`;
-	for (let copy = 1; ; copy++) {
-		const path = join(
-			app.getPath("downloads"),
-			`${name}${copy > 1 ? ` (${copy})` : ""}.${extension}`,
-		);
-		try {
-			copyFileSync(file, path, constants.COPYFILE_EXCL);
-			return path;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST" || copy > 99)
-				throw error;
-		}
-	}
+	return `Tedix recording ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} at ${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(".")}.${extension}`;
 }
 
 function startRecording(page: Electron.WebContents, look?: Look) {
@@ -269,7 +250,7 @@ function startRecording(page: Electron.WebContents, look?: Look) {
 		try {
 			if (began)
 				result = {
-					path: saveInDownloads(file, extension),
+					path: saveInDownloads(file, recordingName(extension)),
 					seconds: Math.max(1, Math.round(seconds)),
 				};
 		} catch {

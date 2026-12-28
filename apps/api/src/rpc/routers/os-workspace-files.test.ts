@@ -34,6 +34,7 @@ import {
 	WORKSPACE_FILE_MAX_BYTES,
 	WORKSPACE_FILE_PART_BYTES,
 	WorkspaceFileMetadataSchema,
+	type WorkspaceFileSource,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { buildXlsx } from "../../lib/ooxml/xlsx";
 import { workspaceFileTextKey } from "@tedix/api-contract/utils/workspace-file-text";
@@ -187,6 +188,7 @@ async function fixture() {
 		bytes = new Uint8Array(size),
 		filename = "demo.bin",
 		chatOnly?: true,
+		source?: WorkspaceFileSource,
 	) {
 		const ticket = await request({
 			workspaceId: W,
@@ -194,6 +196,7 @@ async function fixture() {
 			mimeType,
 			size,
 			...(chatOnly ? { chatOnly } : {}),
+			source,
 		});
 		const receipts = [];
 		for (const part of ticket.parts) {
@@ -449,6 +452,42 @@ describe("workspace file uploads", () => {
 			client.outputs.get({ outputId: ticket.resourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(await f.fileEvents()).toBe(eventsOnceSaved + 1);
+	});
+
+	it("keeps where a browser download came from, without a key in its address", async () => {
+		const f = await fixture();
+		const { ticket, receipts } = await f.upload(
+			6,
+			"text/csv",
+			ascii("a,b\n1,"),
+			"report.csv",
+			undefined,
+			{
+				url: "https://robin:pw@files.example.test/report.csv?sig=secret#top",
+				tedi: "Iris",
+			},
+		);
+		const at = { workspaceId: W, resourceId: ticket.resourceId };
+		const { resource } = await f.confirm({
+			...at,
+			parts: receipts,
+			document: true,
+		});
+		const source = {
+			url: "https://files.example.test/report.csv",
+			tedi: "Iris",
+		};
+		expect(resource.metadata).toMatchObject({ source });
+		expect(await f.get(at)).toMatchObject({ source });
+		await expect(
+			f.request({
+				workspaceId: W,
+				filename: "report.csv",
+				mimeType: "text/csv",
+				size: 6,
+				source: { url: "javascript:alert(1)" },
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("attaches, lists, reopens and removes a local file on the resource alone, with audit evidence", async () => {

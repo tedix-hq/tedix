@@ -93,6 +93,18 @@ export function readBrowserDock(
 	};
 }
 
+/** The workspace on screen, which a tab's downloads can be saved to. */
+export function readBrowserWorkspace() {
+	const found = new Set(
+		Array.from(
+			document.querySelectorAll("[data-tedix-person-browser-workspace]"),
+			(node) => node.getAttribute("data-tedix-person-browser-workspace")!,
+		),
+	);
+	const [id] = found;
+	return found.size === 1 && /^[0-9a-f-]{36}$/.test(id!) ? id! : null;
+}
+
 /**
  * Hands files to the message the person is writing in the OS page. The page
  * answers at once; one without an open message box, or an older one, does not.
