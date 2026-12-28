@@ -4,7 +4,12 @@ import {
 	WORKSPACE_ACTION_PROJECTION_CHUNK,
 } from "./action-publication";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import type { WorkspaceChangeEvent } from "@tedix/api-contract/schemas/workspace-feed";
+import type {
+	WorkspaceChangeEvent,
+	WorkspaceFeedSnapshot,
+} from "@tedix/api-contract/schemas/workspace-feed";
+import { and, asc, eq, gt } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
 import { onTestFinished, describe, expect, it, vi } from "vite-plus/test";
 import {
 	osWorkspaces,
@@ -18,7 +23,7 @@ import {
 	getWorkspaceFeedCursor,
 } from "./projection";
 import { listWorkspaceActivity, listWorkspaceOutputLibrary } from "./read";
-import { snapshotWorkspaceProjection } from "./reconcile";
+import { emptyWorkspaceFeedSnapshot, foldSnapshotEvent } from "./snapshot";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const WS = "00000000-0000-4000-8000-000000000002";
@@ -65,6 +70,44 @@ function event(
 		summary: {},
 		...patch,
 	};
+}
+
+/** The projection in the snapshot shape a ledger folds to, so tests can compare them. */
+async function snapshotWorkspaceProjection(
+	db: DbQueryClient,
+	scope: { organizationId: string; workspaceId: string },
+): Promise<WorkspaceFeedSnapshot> {
+	const snapshot = emptyWorkspaceFeedSnapshot(scope.workspaceId);
+	const pageSize = 2_000;
+	let afterSeq = 0;
+	for (;;) {
+		const page = await db
+			.select({
+				seq: workspaceActivity.seq,
+				kind: workspaceActivity.kind,
+				id: workspaceActivity.entityId,
+				revision: workspaceActivity.revision,
+			})
+			.from(workspaceActivity)
+			.where(
+				and(
+					eq(workspaceActivity.organizationId, scope.organizationId),
+					eq(workspaceActivity.workspaceId, scope.workspaceId),
+					gt(workspaceActivity.seq, afterSeq),
+				),
+			)
+			.orderBy(asc(workspaceActivity.seq))
+			.limit(pageSize);
+		for (const row of page) foldSnapshotEvent(snapshot, row);
+		if (page.length < pageSize) break;
+		afterSeq = page[page.length - 1]?.seq ?? afterSeq;
+	}
+	// The cursor is the applied position even when the activity list was pruned.
+	snapshot.lastSeq = Math.max(
+		snapshot.lastSeq,
+		await getWorkspaceFeedCursor(db, scope),
+	);
+	return snapshot;
 }
 
 describe("workspace feed", () => {
@@ -238,6 +281,15 @@ describe("workspace feed", () => {
 					output: { records: 1, events: 2, latest: { [OUTPUT]: 2 } },
 					run: { records: 1, events: 1, latest: { "run-1": 0 } },
 					memory: { records: 1, events: 1, latest: { "fact-1": 1 } },
+				},
+			});
+			// Pruning activity must not move the applied position back.
+			await db.delete(workspaceActivity).where(gt(workspaceActivity.seq, 1));
+			expect(await snapshotWorkspaceProjection(db, scope)).toEqual({
+				workspaceId: WS,
+				lastSeq: 4,
+				kinds: {
+					output: { records: 1, events: 1, latest: { [OUTPUT]: 1 } },
 				},
 			});
 		});
