@@ -26,6 +26,7 @@ import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { getMasterKey } from "./secrets-guards";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 
@@ -113,17 +114,6 @@ function auditTediSecret(
 		resourceId: tedi.id,
 		metadata: { ...actor.actorMetadata, ...metadata },
 	});
-}
-
-function getMasterKey(env: CloudflareEnv): string {
-	const masterKey = (env as { SECRETS_MASTER_KEY?: string }).SECRETS_MASTER_KEY;
-	if (!masterKey) {
-		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			"Secrets encryption not configured. SECRETS_MASTER_KEY is missing.",
-		);
-	}
-	return masterKey;
 }
 
 // =============================================================================
