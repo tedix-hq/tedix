@@ -28,14 +28,13 @@ export function AttentionNowStrip({
 	now: number;
 }) {
 	const start = now - 7_200_000;
-	const lanes = cards
-		.filter(
-			(c) =>
-				c.source !== "backlog" &&
-				attentionTimestamp(c.startedAt) <= now &&
-				attentionTimestamp(c.finishedAt || c.heartbeatAt || "") >= start,
-		)
-		.slice(0, 20);
+	const lanes = cards.filter(
+		(c) =>
+			c.source !== "backlog" &&
+			attentionTimestamp(c.startedAt) <= now &&
+			attentionTimestamp(c.finishedAt || c.heartbeatAt || "") >= start,
+	);
+	const visible = lanes.slice(0, 20);
 	return (
 		<Card>
 			<CardHeader>
@@ -74,7 +73,7 @@ export function AttentionNowStrip({
 					data-attention-phone-lanes
 					aria-label={attentionCopy("recentLanes", { count: lanes.length })}
 				>
-					{lanes.map((c) => {
+					{visible.map((c) => {
 						const source = attentionSource(c);
 						const sourceLabel = attentionSourceLabel(
 							source,
@@ -110,7 +109,7 @@ export function AttentionNowStrip({
 					})}
 				</ul>
 				<div className="hidden max-h-64 space-y-2 overflow-y-auto sm:block">
-					{lanes.map((c) => {
+					{visible.map((c) => {
 						const source = attentionSource(c);
 						const sourceLabel = attentionSourceLabel(
 							source,
@@ -159,6 +158,12 @@ export function AttentionNowStrip({
 						);
 					})}
 				</div>
+				{lanes.length > visible.length && (
+					<Text as="p" role="label" tone="secondary">
+						Showing {visible.length} of {lanes.length} runners. The chart
+						includes all of them.
+					</Text>
+				)}
 				{!lanes.length && (
 					<Text tone="secondary">{ATTENTION_COPY.noRecentActivity}</Text>
 				)}
