@@ -23,6 +23,7 @@ const loginPath = "/account/organizations";
 const statusPath = "/auth/session-broker/status";
 const inboxLimit = 50;
 const timeout = 30_000;
+const mailTimeout = 120_000;
 
 function testOrigin(value: string, label: string): string {
 	const url = URL.parse(value);
@@ -178,7 +179,7 @@ export function mailpitInbox(config: Config): TestInbox {
 }
 
 async function waitForTestMail(inbox: TestInbox, previous: Set<string>) {
-	const deadline = Date.now() + timeout;
+	const deadline = Date.now() + mailTimeout;
 	while (Date.now() < deadline) {
 		const fresh = (await inbox.list()).filter((id) => !previous.has(id));
 		if (fresh.length > 1)

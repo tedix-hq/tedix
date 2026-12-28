@@ -27,6 +27,7 @@ import {
 	tableRows,
 	turnIds,
 	watchChatSocket,
+	workspaceMessageBox,
 } from "./chat-table-inspection";
 import {
 	discover,
@@ -110,7 +111,7 @@ async function main() {
 				widgetLoads.push(response.status());
 		});
 		await openChat(page, chatLocation);
-		const box = page.getByPlaceholder("Ask this workspace…");
+		const box = workspaceMessageBox(page);
 		await box.fill(flags.prompt as string);
 		await box.press("Enter");
 		const view = page.getByTestId("workspace-chat-view").first();

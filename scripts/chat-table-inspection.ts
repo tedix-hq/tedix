@@ -82,6 +82,9 @@ export async function turnIds(page: Page) {
 		);
 }
 
+export const workspaceMessageBox = (page: Page) =>
+	page.getByLabel("Message the workspace", { exact: true });
+
 /** Open the workspace chat, closing the welcome a new account sees first. */
 export async function openChat(
 	page: Page,
@@ -123,7 +126,7 @@ async function loadChat(page: Page, url: URL) {
 	await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
 	if (new URL(page.url()).pathname.includes("login"))
 		throw new Error(`Tedix OS asked for sign-in at ${page.url()}`);
-	const composer = page.getByPlaceholder("Ask this workspace…");
+	const composer = workspaceMessageBox(page);
 	if (
 		!(await composer
 			.waitFor({ timeout: 60_000 })
@@ -173,14 +176,10 @@ async function closeWelcome(page: Page) {
 export async function deleteOpenChat(page: Page) {
 	if (!new URL(page.url()).searchParams.has("conversation"))
 		throw new Error("The page shows no saved chat to delete.");
+	await page.getByRole("button", { name: "Chat actions", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
 	await page
-		.getByRole("button", { name: "Conversation actions", exact: true })
-		.click();
-	await page
-		.getByRole("menuitem", { name: "Delete conversation", exact: true })
-		.click();
-	await page
-		.getByRole("alertdialog")
+		.getByRole("alertdialog", { name: "Delete chat", exact: true })
 		.getByRole("button", { name: "Delete", exact: true })
 		.click();
 	await page.waitForURL((url) => !url.searchParams.has("conversation"), {

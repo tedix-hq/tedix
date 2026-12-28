@@ -5,6 +5,7 @@ import {
 	openChat,
 	screenshot,
 	watchChatSocket,
+	workspaceMessageBox,
 } from "../../../../scripts/chat-table-inspection";
 import { readBrowserSession } from "../../dev/test-email-sign-in";
 
@@ -30,7 +31,7 @@ export async function askWorkspace(
 
 	const frames = watchChatSocket(page);
 	await openChat(page, { organizationUrl, workspaceId });
-	const box = page.getByPlaceholder("Ask this workspace…");
+	const box = workspaceMessageBox(page);
 	await box.fill(question);
 	await box.press("Enter");
 	const turns = page.locator("article.workspace-chat-turn");
