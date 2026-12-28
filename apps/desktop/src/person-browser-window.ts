@@ -38,10 +38,13 @@ import { encodeBrowserPicture } from "./browser-native";
 import { renderBrowserStart } from "./browser-start";
 import { bookmarks, type RecentAddresses } from "./browser-recents";
 import { tabRecorder } from "./browser-recording";
+import { siteAccessOf } from "./browser-site-access";
+import { siteButton, siteRequests, siteRow } from "./browser-site-requests";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
 	isLocalHost,
+	pagePreferences,
 	personBrowserUrl,
 	pickBrowserFiles,
 	secureBrowserUrl,
@@ -60,9 +63,24 @@ const controls = "https://controls.invalid";
 const SHARE_MS = 30 * 60_000;
 const PASSKEY =
 	"Saved passkeys don’t work here. Sign in another way, or use your system browser.";
+/** Which cookies and answers a tab uses, and what its toolbar calls it. */
+export type BrowserProfile = {
+	name: "Default" | "Private" | "Tedi";
+	partition: string;
+};
+export const defaultProfile: BrowserProfile = {
+	name: "Default",
+	partition: "persist:tedix-person-browser",
+};
+/** How a tab starts that a page opened. */
+export type OpenedTab = {
+	from: { webContents: Electron.WebContents } | { url: string };
+	/** The tab that opened it stands in its own window, so this one does too. */
+	floating: boolean;
+};
 /** The start page shows this many; the address field suggests from all. */
 const START_RECENTS = 6;
-const toolbar = (privateTab: boolean) => `<!doctype html>
+const toolbar = ({ name }: BrowserProfile) => `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action ${controls}">
 <style>${chromeStyles}</style>
 <header>
@@ -70,14 +88,15 @@ const toolbar = (privateTab: boolean) => `<!doctype html>
 <form class="wide" action="${controls}/forward"><button class="icon" id="forward" aria-label="Forward" title="Forward" disabled>${icons.forward}</button></form>
 <form action="${controls}/reload"><button class="icon" id="reload" aria-label="Reload" title="Reload" disabled><span class="again">${icons.reload}</span><span class="halt">${icons.stop}</span></button></form>
 <form class="address" id="navigation" action="${controls}/navigate">
-<input id="address" name="url" aria-label="Address" placeholder="Search or enter address" autocomplete="off" spellcheck="false"${privateTab ? "" : ' list="recent"'}>
+${siteButton}
+<input id="address" name="url" aria-label="Address" placeholder="Search or enter address" autocomplete="off" spellcheck="false"${name === "Default" ? ' list="recent"' : ""}>
 <datalist id="recent"></datalist>
-<div class="host" aria-hidden="true"><span id="lock" hidden>${icons.lock}</span><span id="globe" hidden>${icons.globe}</span><span id="host"></span></div>
+<div class="host" aria-hidden="true"><span id="host"></span></div>
 <span class="pill" id="zoom" role="status" hidden></span>
-${privateTab ? "" : `<a class="icon" id="bookmark" role="button" href="${controls}/bookmark" hidden>${icons.star}</a>`}
+${name === "Default" ? `<a class="icon" id="bookmark" role="button" href="${controls}/bookmark" hidden>${icons.star}</a>` : ""}
 <a class="icon" id="external" href="${controls}/external" aria-label="Open in system browser" title="Open in system browser" hidden>${icons.external}</a>
 </form>
-${privateTab ? '<span class="pill wide">Private</span>' : ""}
+${name === "Default" ? "" : `<span class="pill wide">${name}</span>`}
 <a class="action recording" id="recording" href="${controls}/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
 <a class="icon wide docked-only" href="${controls}/float" aria-label="Open in separate window" title="Open in separate window">${icons.float}</a>
 <a class="icon" id="ask" href="${controls}/ask" aria-label="Ask in the chat" title="Ask in the chat about this page" hidden>${icons.ask}</a>
@@ -101,6 +120,7 @@ ${privateTab ? '<span class="pill wide">Private</span>' : ""}
 <a class="action" href="${controls}/end-pick" title="Cancel (Esc)">Cancel</a>
 </div>
 ${downloadRow}
+${siteRow}
 <div class="row" id="device" hidden>
 <a class="pick" id="device-name" href="${controls}/device" title="Choose a device size"><span></span>${icons.chevron}</a>
 <span id="device-size"></span>
@@ -130,8 +150,8 @@ ${downloadRow}
 <span class="media">${icons.globeLarge}</span>
 <h1>New tab</h1>
 <p>Enter a web address above and press Enter.</p>
-${privateTab ? "<p>This private tab forgets everything when you close it.</p>" : ""}
-${privateTab ? "" : '<ul class="recents" id="bookmarks" hidden></ul>'}
+${name === "Private" ? "<p>This private tab forgets everything when you close it.</p>" : ""}
+${name === "Default" ? '<ul class="recents" id="bookmarks" hidden></ul>' : ""}
 <ul class="recents" id="recents" hidden></ul>
 </div>
 <div class="error" id="error" role="alert" hidden>
@@ -163,7 +183,7 @@ function addressUrl(input: string) {
 
 export function openPersonBrowser(
 	parent: BrowserWindow,
-	privateTab: boolean,
+	profile: BrowserProfile,
 	onClose: () => void,
 	onDockChange: () => void,
 	/** The tedi needs the person here; bring this docked tab forward. */
@@ -177,17 +197,27 @@ export function openPersonBrowser(
 	filesOf: (chat: string) => WorkspaceFiles | null,
 	/** The addresses opened in this tab's profile; a private tab has none. */
 	recents: RecentAddresses | null,
+	/** Opens a tab of the same profile for a page that asks for one. */
+	openTab: Parameters<typeof siteRequests>[1]["openTab"],
+	opened?: OpenedTab,
 ) {
+	/** Only the Default profile keeps lists and remembers shared sites. */
+	const privateTab = profile.name !== "Default";
+	const adopted =
+		opened && "webContents" in opened.from
+			? opened.from.webContents
+			: undefined;
 	const surface = createBrowserSurface(
 		parent,
-		privateTab ? randomUUID() : "persist:tedix-person-browser",
+		profile.partition,
 		onClose,
 		true,
+		adopted,
 	);
 	const { chrome, page, close, place } = surface;
 	let floating = false;
 	let ready = false;
-	let focusAddress = true;
+	let focusAddress = !opened;
 	let finding = false;
 	let status = "";
 	let navigation = 0;
@@ -197,7 +227,10 @@ export function openPersonBrowser(
 	/** The page that did not load, until another one starts. */
 	let failure: { url: string; description: string } | null = null;
 	let zoomTimer: ReturnType<typeof setTimeout> | undefined;
+	/** What a page that another tab opened did before the toolbar was there. */
+	const early: string[] = [];
 	const updateChrome = (code: string) => {
+		if (!ready) return void early.push(code);
 		void chrome.executeJavaScript(code).catch(() => {});
 	};
 
@@ -246,6 +279,28 @@ export function openPersonBrowser(
 					}
 				: null,
 	});
+	const requests = siteRequests(page, {
+		update(code) {
+			if (!surface.closed) updateChrome(code);
+		},
+		onRow() {
+			if (!surface.closed) renderShare();
+		},
+		window: surface.host,
+		tedi: () => (share && !share.control.human ? share.chat.tedi.name : null),
+		pauseTedi() {
+			takeControl();
+			if (floating) surface.show();
+			else onHandoff();
+		},
+		resumeTedi() {
+			if (share?.control.human) share.control.transfer();
+		},
+		tellTedi: downloads.leaveNotice,
+		canOpen: (value) => Boolean(personBrowserUrl(value)),
+		openTab,
+		webPreferences: pagePreferences(true),
+	});
 	const unsubscribe = browserPermissions.onRemove((id) => {
 		if (share?.permission?.id === id)
 			endShare("Permission removed. This tab is no longer shared.");
@@ -284,7 +339,9 @@ export function openPersonBrowser(
 	function layoutToolbar() {
 		const { mini } = surface;
 		surface.setToolbarHeight(
-			(mini ? 0 : TOOLBAR_HEIGHT) +
+			(width) =>
+				requests.height(width) +
+				(mini ? 0 : TOOLBAR_HEIGHT) +
 				(shareRow ? ROW_HEIGHT : 0) +
 				(downloads.shown ? ROW_HEIGHT : 0) +
 				(device && !mini ? ROW_HEIGHT : 0) +
@@ -364,9 +421,11 @@ export function openPersonBrowser(
 		layoutToolbar();
 		const human = share?.control.human ?? false;
 		const text = share
-			? human
-				? `You have control · ${share.chat.tedi.name} is paused`
-				: `${share.chat.tedi.name} ${share.permission ? "is reading" : "is using"} ${share.origin}`
+			? requests.asking
+				? `${share.chat.tedi.name} is paused until you answer the site`
+				: human
+					? `You have control · ${share.chat.tedi.name} is paused`
+					: `${share.chat.tedi.name} ${share.permission ? "is reading" : "is using"} ${share.origin}`
 			: "";
 		const label = !human
 			? "Take control"
@@ -388,7 +447,7 @@ export function openPersonBrowser(
 			document.querySelector("#offer span").textContent = document.querySelector("#offer").title = offer;
 			show("#share-text", ${Boolean(share)}, ${JSON.stringify(text)});
 			show("#once", ${Boolean(share?.permission)});
-show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
+show("#control", ${Boolean(share) && !requests.asking}, ${JSON.stringify(label)});
 			show("#stop", ${Boolean(share)});
 		}`);
 	}
@@ -486,6 +545,10 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking || annotation) return;
+		if (requests.asking)
+			return showStatus(
+				"Answer the site’s question first, then share the tab.",
+			);
 		asking = true;
 		const allowed = await mayShare(offered, origin, once)
 			.catch(() => {
@@ -503,6 +566,10 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			browserPermissions.find(allowed.person, offered, origin) !== allowed.id
 		)
 			return;
+		if (requests.asking)
+			return showStatus(
+				"Answer the site’s question first, then share the tab.",
+			);
 		if (siteOrigin() !== origin) {
 			showStatus("The page moved to another site. Share it again.");
 			return;
@@ -531,6 +598,8 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 				);
 			},
 			onInput: takeControl,
+			onAct: requests.tediActs,
+			asking: () => requests.asking,
 			recorder,
 			downloads,
 			cursor: surface.cursor,
@@ -577,7 +646,9 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	/** The start page or the error page stands where the web page would. */
 	function renderPage() {
 		if (surface.closed) return;
-		const empty = !failure && !page.getURL() && !page.isLoadingMainFrame();
+		// A page may write into a tab it opened before that has an address.
+		const empty =
+			!adopted && !failure && !page.getURL() && !page.isLoadingMainFrame();
 		// A shared page stays drawn, so its tedi can still look at it.
 		const broken = Boolean(failure) && !share;
 		const editing = Boolean(annotation?.ready);
@@ -734,14 +805,13 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			address.defaultValue = address.title = url;
 			address.parentElement.classList.toggle("shown", Boolean(url));
 			document.querySelector("#host").textContent = ${JSON.stringify(url?.host ?? "")};
-			document.querySelector("#lock").hidden = ${url?.protocol !== "https:"};
-			document.querySelector("#globe").hidden = ${url?.protocol !== "http:"};
 			document.querySelector("#back").disabled = ${!history.canGoBack()};
 			document.querySelector("#forward").disabled = ${!history.canGoForward()};
 			document.querySelector("#reload").disabled = ${!url};
 			document.querySelector("#external").hidden = ${!url};
 			document.querySelector("#ask").hidden = ${!url || Boolean(failure)};
 		}`);
+		requests.renderSite();
 		renderShare();
 		renderPage();
 	}
@@ -767,10 +837,28 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 		zoomTimer = setTimeout(() => show(false), 1500);
 	}
 	surface.onClosed(() => clearTimeout(zoomTimer));
-	guardBrowserNavigation(page, (value) => {
-		const url = personBrowserUrl(value);
-		return Boolean(url && (!share || share.control.allows(url)));
-	});
+	guardBrowserNavigation(
+		page,
+		(value) => {
+			const url = personBrowserUrl(value);
+			return Boolean(
+				(url && (!share || share.control.allows(url))) ||
+				// A page may show in its new tab what it made itself.
+				(adopted && !share && value.startsWith("blob:https://")),
+			);
+		},
+		(value) => {
+			const url = personBrowserUrl(value);
+			if (!url || !share) return requests.refusedLink(value);
+			const { name } = share.chat.tedi;
+			requests.note(
+				`${name} may use only ${share.origin}, so ${url.host} was not opened. Take control to open it.`,
+			);
+			downloads.leaveNotice(
+				`The page tried to open ${url.host}, which is outside the approved site.`,
+			);
+		},
+	);
 	page.on("did-navigate", () => {
 		// A load that began before the share can still end on another site.
 		if (share && !share.control.onSite()) takeControl();
@@ -838,14 +926,17 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			const answer = await dialog.showMessageBox(surface.host(), {
 				type: "question",
 				message: "Clear cookies for this browser profile?",
-				detail: privateTab
-					? "This clears cookies in this private tab."
-					: "This clears cookies in all Default tabs and may sign you out.",
+				detail: `${
+					profile.name === "Private"
+						? "This clears cookies in this private tab and those it opened."
+						: `This clears cookies in all ${profile.name} tabs and may sign you out.`
+				} Sites also ask again before they use your camera, microphone, location or clipboard.`,
 				buttons: ["Cancel", "Clear cookies"],
 				defaultId: 0,
 				cancelId: 0,
 			});
 			if (answer.response !== 1 || surface.closed) return;
+			siteAccessOf(page.session).forgetAll();
 			await page.session.clearStorageData({ storages: ["cookies"] });
 		} else {
 			await page.session.clearCache();
@@ -1025,7 +1116,7 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 			...shareItems(),
 			{ type: "separator" },
 			{
-				label: `Profile: ${privateTab ? "Private" : "Default (saved sign-ins)"}`,
+				label: `Profile: ${profile.name}${profile.name === "Private" ? "" : " (saved sign-ins)"}`,
 				enabled: false,
 			},
 			...(recents
@@ -1048,7 +1139,12 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	chrome.on("will-navigate", (event, destination) => {
 		event.preventDefault();
 		const target = URL.parse(destination);
-		if (target?.origin !== controls || downloads.handle(target)) return;
+		if (
+			target?.origin !== controls ||
+			downloads.handle(target) ||
+			requests.handle(target)
+		)
+			return;
 		const history = page.navigationHistory;
 		switch (target.pathname) {
 			case "/navigate": {
@@ -1223,12 +1319,17 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 	});
 	void chrome
 		.loadURL(
-			`data:text/html;charset=utf-8,${encodeURIComponent(toolbar(privateTab))}`,
+			`data:text/html;charset=utf-8,${encodeURIComponent(toolbar(profile))}`,
 		)
 		.then(() => {
 			ready = true;
-			renderPage();
+			updateChrome(early.map((code) => `{${code}\n}`).join("\n"));
+			updateAddress();
+			renderLoading();
 			renderRecents();
+			if (opened?.floating) changeDock();
+			if (opened && "url" in opened.from)
+				void page.loadURL(opened.from.url || "about:blank").catch(() => {});
 			// A picked suggestion opens at once; typed text waits for Enter.
 			updateChrome(`document.querySelector("#address").addEventListener("input", (event) => {
 				if (event.inputType === "insertReplacementText") event.target.form.requestSubmit();
@@ -1242,6 +1343,8 @@ show("#control", ${Boolean(share)}, ${JSON.stringify(label)});
 
 	return {
 		close,
+		/** The page's own contents, for the page that opened it. */
+		page,
 		/** The person signed out, or opened a chat without a tedi to share with. */
 		leaveChat,
 		setWorkspace: downloads.setWorkspace,

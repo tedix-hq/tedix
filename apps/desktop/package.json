@@ -72,7 +72,15 @@
 		"mac": {
 			"target": "dir",
 			"identity": "-",
-			"hardenedRuntime": false
+			"hardenedRuntime": false,
+			"entitlements": "assets/entitlements.mac.plist",
+			"entitlementsInherit": "assets/entitlements.mac.plist",
+			"extendInfo": {
+				"NSCameraUsageDescription": "A website you allow in a Tedix browser tab, such as a video call, can use your camera.",
+				"NSMicrophoneUsageDescription": "A website you allow in a Tedix browser tab, such as a video call, can use your microphone.",
+				"NSLocationUsageDescription": "A website you allow in a Tedix browser tab, such as a map, can see where you are.",
+				"NSLocationWhenInUseUsageDescription": "A website you allow in a Tedix browser tab, such as a map, can see where you are."
+			}
 		},
 		"linux": {
 			"target": [

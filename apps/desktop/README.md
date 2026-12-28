@@ -436,6 +436,7 @@ are available, publish `{"version":"<version>"}` to
 | `src/runners.ts`            | Starts and stops `tedix supervise` as a child process |
 | `input.html`                | The menu bar's input bar (`src/input-bar.ts`)         |
 | `src/shell.ts`              | Finds and runs `tedix`                                |
+| `src/browser-site-*.ts`     | Asks before a site uses the camera, location and more |
 | `src/ui-dom.ts`             | Shared DOM, action button and focus helpers           |
 | `src/setup-controls.ts`     | Setup actions and the check-again button              |
 | `src/agent-tool-*.ts`       | Coding tool controls and status rows for setup        |

@@ -158,6 +158,34 @@ A tedi can never use a passkey, a security key or a saved password. While a tedi
 uses a tab, every passkey request from the page is refused and AutoFill is off.
 Take control to sign in yourself.
 
+## Let a site use your camera, microphone, location or clipboard
+
+When a site in a tab of the Tedix Desktop app wants your camera, microphone or
+location, or wants to see what you copied, a row above the page says so. Choose
+**Allow** or **Block**. Tedix remembers the answer for that site, so a video call
+asks once.
+
+- **See or change an answer.** Click the lock in the address field. A dot on it
+  means you answered this site before. Reload the page after a change.
+- **Forget all answers.** Choose **Clear cookies** in the **⋯** menu. A
+  **Private** tab forgets them when you close it.
+- **macOS asks too.** The first time, macOS asks whether Tedix may use the
+  camera, the microphone or your location. If macOS refuses, the tab says so and
+  offers **Open System Settings**. This permission is for the whole app, so a
+  command that Tedix runs on your Mac can then use the device too.
+- **Links to other apps.** A meeting or mail link asks each time before the
+  other app opens.
+- **New tabs.** A window that a page opens becomes a tab beside it. A page that
+  opens tabs without your click asks first.
+
+A tedi never answers for you. When a site asks while a tedi uses the tab, the
+tedi stops, even if you allowed the site before. It goes on after your answer,
+unless you used the page meanwhile; then choose **Hand back**. A tab that a page
+opened for a tedi is yours until you share it.
+
+Some things do not work in a tab, such as notifications from a site and sharing
+your screen. The tab says so and offers **Open in system browser**.
+
 ## Let a tedi use a browser tab you opened
 
 In the Tedix Desktop app, open a tab from the side panel's plus menu under

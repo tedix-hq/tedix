@@ -45,6 +45,12 @@ const NEEDS_SCREEN = new Set<BrowserAction["action"]>([
 	"take_picture",
 	"record_video",
 ]);
+const OPENS_TABS = new Set<BrowserAction["action"]>([
+	"click",
+	"press",
+	"select",
+	"drag",
+]);
 /** Shorter than the caller waits for an answer. */
 const PICK_MS = 95_000;
 const WAIT_SECONDS = 10;
@@ -69,6 +75,10 @@ export function controlPage(
 		onClose: () => string;
 		/** The person clicked or typed while the tedi had control. */
 		onInput?: () => void;
+		/** A step begins that may open a tab, as a person's click may. */
+		onAct: () => void;
+		/** A site asks the person something, so the tedi stays paused. */
+		asking: () => boolean;
 		/** Asks the person for files; null when the tab could not be shown. */
 		pickFiles: (multiple: boolean) => Promise<string[] | null>;
 		recorder: TabRecorder;
@@ -136,7 +146,7 @@ export function controlPage(
 	});
 	function transfer() {
 		// Taking control never waits for the tedi's step in progress.
-		if (human && !onSite()) return;
+		if (human && (!onSite() || host.asking())) return;
 		human = !human;
 		host.passkeys.setRefused(!human);
 		toldPasskey = false;
@@ -457,6 +467,7 @@ export function controlPage(
 
 	async function perform(action: BrowserAction, started: number) {
 		if (NEEDS_SCREEN.has(action.action) && !host.drawn()) return OFF_SCREEN;
+		if (OPENS_TABS.has(action.action)) host.onAct();
 		switch (action.action) {
 			case "console":
 				return diagnostics.console(action.text);

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { BrowserWindow } from "electron";
 import {
@@ -10,9 +9,12 @@ import {
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
 import { tabRecorder } from "./browser-recording";
+import { siteButton, siteRequests, siteRow } from "./browser-site-requests";
 import {
 	createBrowserSurface,
 	guardBrowserNavigation,
+	pagePreferences,
+	personBrowserUrl,
 	pickBrowserFiles,
 	secureBrowserUrl,
 } from "./browser-surface";
@@ -28,7 +30,7 @@ const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" conte
 <style>${chromeStyles}</style>
 <header>
 <a class="icon" href="https://controls.invalid/back" aria-label="Back" title="Go back while in control">${icons.back}</a>
-<div class="address shown"><div class="host">${icons.lock}<span id="host"></span></div></div>
+<div class="address shown">${siteButton}<div class="host"><span id="host"></span></div></div>
 <a class="action recording" id="recording" href="https://controls.invalid/stop-recording" title="This tab is being recorded. Click to stop." hidden>● Stop</a>
 <a class="icon floating wide" href="https://controls.invalid/size" aria-label="Resize" title="Resize">${icons.resize}</a>
 <a class="icon floating" href="https://controls.invalid/min" aria-label="Minimize" title="Minimize">${icons.minimize}</a>
@@ -40,28 +42,29 @@ const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" conte
 <a class="action" id="control" href="https://controls.invalid/control">Take control</a>
 <a class="action mini-only" href="https://controls.invalid/close" title="Close this tab">Stop</a>
 </div>
-${downloadRow}`;
+${downloadRow}
+${siteRow}`;
 
 export async function openBrowserWindow(
 	parent: BrowserWindow,
 	url: string,
 	onClose: () => void,
-	/** Use the profile that keeps the person's sign-ins between tabs. */
-	keepSignIns: boolean,
+	/** Keeps the person's sign-ins between tabs, or forgets them with the tab. */
+	partition: string,
 	/** The Files of the chat's workspace, once that chat was open here. */
 	chatFiles: () => WorkspaceFiles | null,
+	/** Opens a tab for the person in the same profile; the Tedi has no part in it. */
+	openTab: Parameters<typeof siteRequests>[1]["openTab"],
 ) {
 	const origin = new URL(url).origin;
-	const surface = createBrowserSurface(
-		parent,
-		keepSignIns ? "persist:tedix-agent-browser" : randomUUID(),
-		onClose,
-	);
+	const surface = createBrowserSurface(parent, partition, onClose);
 	const { chrome, page, close, place } = surface;
 	function layoutToolbar() {
 		surface.setToolbarHeight(
-			(surface.mini ? 0 : TOOLBAR_HEIGHT) +
-				ROW_HEIGHT * (downloads.shown ? 2 : 1),
+			(width) =>
+				(surface.mini ? 0 : TOOLBAR_HEIGHT) +
+				ROW_HEIGHT * (downloads.shown ? 2 : 1) +
+				requests.height(width),
 		);
 	}
 	surface.setOnMini(layoutToolbar);
@@ -70,19 +73,35 @@ export async function openBrowserWindow(
 	let inChat = false;
 	/** A tab that has its place in a chat does not jump in front of the rest. */
 	const bringForward = () => {
-		if (!inChat) surface.show(true);
+		// A site's question must not take the typing away from the person.
+		if (!inChat) surface.show(!requests.asking);
 	};
 	const timer = setTimeout(close, 30 * 60_000);
 	surface.onClosed(() => clearTimeout(timer));
 	let refusedTedix = false;
-	guardBrowserNavigation(page, (value) => {
-		const next = secureBrowserUrl(value);
-		if (next && isTedixSignInHost(next.hostname)) {
-			refusedTedix ||= !control.human;
-			return false;
-		}
-		return Boolean(next && control.allows(next));
-	});
+	guardBrowserNavigation(
+		page,
+		(value) => {
+			const next = secureBrowserUrl(value);
+			if (next && isTedixSignInHost(next.hostname)) {
+				refusedTedix ||= !control.human;
+				return false;
+			}
+			return Boolean(next && control.allows(next));
+		},
+		(value) => {
+			const next = secureBrowserUrl(value);
+			if (!next) return requests.refusedLink(value);
+			requests.note(
+				isTedixSignInHost(next.hostname)
+					? "A Tedi cannot open Tedix pages, because it could approve its own requests there."
+					: `The Tedi may use only ${origin}, so ${next.host} was not opened. Take control to open it.`,
+			);
+			downloads.leaveNotice(
+				`The page tried to open ${next.host}, which is outside the approved site.`,
+			);
+		},
+	);
 	const recorder = tabRecorder(page, () => {
 		if (!surface.closed) render();
 	});
@@ -96,8 +115,31 @@ export async function openBrowserWindow(
 		tedi: () =>
 			control.human ? null : { name: "The Tedi", origin, files: chatFiles() },
 	});
-	layoutToolbar();
+	const requests = siteRequests(page, {
+		update(code) {
+			if (!surface.closed) void chrome.executeJavaScript(code).catch(() => {});
+		},
+		onRow() {
+			if (surface.closed) return;
+			layoutToolbar();
+			render();
+		},
+		window: surface.host,
+		tedi: () => (control.human ? null : "the Tedi"),
+		pauseTedi() {
+			if (!control.human) control.transfer();
+		},
+		resumeTedi() {
+			if (control.human) control.transfer();
+		},
+		tellTedi: downloads.leaveNotice,
+		canOpen: (value) => Boolean(personBrowserUrl(value)),
+		openTab,
+		webPreferences: pagePreferences(true),
+	});
 	const control = controlPage(page, origin, {
+		onAct: requests.tediActs,
+		asking: () => requests.asking,
 		recorder,
 		downloads,
 		cursor: surface.cursor,
@@ -106,8 +148,9 @@ export async function openBrowserWindow(
 		drawn: surface.drawn,
 		onTransfer() {
 			render();
+			if (!control.human) return;
 			bringForward();
-			if (control.human) page.focus();
+			if (!requests.asking) page.focus();
 		},
 		onClose() {
 			close();
@@ -122,18 +165,23 @@ export async function openBrowserWindow(
 			);
 		},
 	});
+	layoutToolbar();
 	function render() {
+		requests.renderSite();
 		const { human } = control;
 		const host = URL.parse(page.getURL())?.host || new URL(origin).host;
-		const text = human
-			? "You have control · the Tedi is paused"
-			: "The Tedi is using this tab";
+		const text = requests.asking
+			? "The Tedi is paused until you answer the site"
+			: human
+				? "You have control · the Tedi is paused"
+				: "The Tedi is using this tab";
 		void chrome
 			.executeJavaScript(
 				`document.querySelector("#host").textContent=${JSON.stringify(host)};
 				document.querySelector(".banner-text").textContent=${JSON.stringify(text)};
 				document.querySelector("#share").classList.toggle("human",${human});
-				document.querySelector("#control").textContent="${human ? (control.onSite() ? "Hand back" : "Return to site first") : "Take control"}";
+				document.querySelector("#control").textContent="${!human ? "Take control" : control.onSite() ? "Hand back" : "Return to site first"}";
+				document.querySelector("#control").hidden=${requests.asking};
 				document.querySelector("#recording").hidden=${!recorder.current}`,
 			)
 			.catch(close);
@@ -141,7 +189,7 @@ export async function openBrowserWindow(
 	chrome.on("will-navigate", (event, destination) => {
 		event.preventDefault();
 		const url = URL.parse(destination);
-		if (url && downloads.handle(url)) return;
+		if (url && (downloads.handle(url) || requests.handle(url))) return;
 		switch (destination) {
 			case "https://controls.invalid/back":
 				if (control.human && page.navigationHistory.canGoBack())

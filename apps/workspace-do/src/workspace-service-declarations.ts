@@ -339,6 +339,8 @@ interface Web {
  *   or scripts. A file on another site only the person can download: call handoff and ask.
  *   Screenshots and video recordings of the tab are paused until the next Tedix Desktop version. Use snapshot
  *   to read the page. If the person asks for a picture or video, say it is paused.
+ *   If a site asks for the camera, microphone, location or clipboard, or opens another app, you are paused
+ *   until the person answers in the tab. A tab the page opens is theirs: ask them to share it.
  *   Never type a password or other secret: call handoff so the person signs in, wait
  *   until they hand back, then snapshot again. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for

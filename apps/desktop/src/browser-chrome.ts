@@ -9,6 +9,8 @@ import { computer } from "./computer";
 export const TOOLBAR_HEIGHT = 44;
 /** One banner row under the toolbar: sharing, device size or find. */
 export const ROW_HEIGHT = 36;
+/** The same row on a narrow tab, where the text stands above its buttons. */
+export const NARROW_ROW_HEIGHT = 68;
 export const STATUS_HEIGHT = 28;
 /** Below this the toolbar moves secondary controls into the menu. */
 export const NARROW_WIDTH = 340;
@@ -105,21 +107,25 @@ body:not(.mini) .mini-only{display:none}
 #reload .halt,body.loading #reload .again{display:none}
 body.loading #reload .halt{display:block}
 .address{position:relative;display:flex;align-items:center;flex:1;min-width:0;height:32px;border-radius:999px;background:var(--tint);padding:0 12px}
-.address:focus-within{outline:2px solid var(--primary);outline-offset:-1px;background:var(--surface)}
+.address:has(input:focus){outline:2px solid var(--primary);outline-offset:-1px;background:var(--surface)}
 .address input{width:100%;min-width:0;border:0;background:transparent;color:inherit;font:inherit;outline:0;padding:0;user-select:text}
 .address input::placeholder{color:var(--muted)}
 .address input::-webkit-calendar-picker-indicator{display:none!important}
-.host{position:absolute;inset:0 32px 0 12px;display:flex;align-items:center;gap:6px;pointer-events:none;min-width:0}
-.host svg{flex:none;color:var(--muted)}
+.site{position:absolute;left:4px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;color:var(--muted);cursor:default}
+.site:hover{background:var(--line)}
+.site span{display:inline-flex}
+.site.answered::after{content:"";position:absolute;right:2px;bottom:2px;width:6px;height:6px;border-radius:999px;background:var(--primary)}
+.address:has(input:focus) .site{display:none}
+.host{position:absolute;inset:0 32px 0 30px;display:flex;align-items:center;gap:6px;pointer-events:none;min-width:0}
 .host span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .address.shown input{color:transparent}
-.address.shown:focus-within input{color:inherit}
-.address:focus-within .host{display:none}
+.address.shown:has(input:focus) input{color:inherit}
+.address:has(input:focus) .host{display:none}
 .pill{flex:none;border-radius:999px;border:1px solid var(--line);background:var(--surface);padding:1px 8px;font-size:11px;font-weight:500;white-space:nowrap}
 .address .pill{position:absolute;right:4px}
 .address a.icon{position:absolute;right:2px;width:28px;height:28px;border-radius:999px;opacity:0}
 .address.shown:hover a.icon,.address a.icon:focus-visible{opacity:1}
-.address:focus-within #external{display:none}
+.address:has(input:focus) #external{display:none}
 #bookmark{opacity:1}
 #bookmark[aria-pressed=true]{color:var(--primary)}
 #bookmark[aria-pressed=true] svg{fill:currentColor}
@@ -139,9 +145,11 @@ body.loading #progress{opacity:1;animation:load 8s cubic-bezier(.1,.7,.3,1) forw
 #share.human .banner-text{color:var(--fg);font-weight:500}
 #share.human #control{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .row a.action.primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-#download-text{color:var(--fg);white-space:normal;line-height:15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+#download-text,#ask-site-text{color:var(--fg);white-space:normal;line-height:15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
 .short{display:none}
-@media(max-width:479px){.long{display:none}.short{display:inline}}
+@media(max-width:479px){.long{display:none}.short{display:inline}
+#ask-site{height:${NARROW_ROW_HEIGHT}px;flex-wrap:wrap;align-content:center;justify-content:flex-end}
+#ask-site-text{flex-basis:100%}}
 #device-name{min-width:0}
 #device-size{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #find .address{height:28px}

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { answerPermissionQueries } from "./browser-permission-queries";
 
 /**
  * Runs in the web page itself, before its own scripts. Electron has no event
@@ -50,3 +51,9 @@ const cancel = contextBridge.executeInMainWorld({
 	args: [(waiting: boolean) => ipcRenderer.send("browser-passkey", waiting)],
 });
 ipcRenderer.on("browser-passkey-cancel", () => cancel());
+contextBridge.executeInMainWorld({
+	func: answerPermissionQueries,
+	args: [
+		(name: string) => ipcRenderer.invoke("browser-permission-askable", name),
+	],
+});

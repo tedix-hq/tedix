@@ -9,6 +9,7 @@ import {
 import { TOOLBAR_HEIGHT } from "./browser-chrome";
 import { guardDownloads } from "./browser-downloads";
 import { agentCursor } from "./browser-cursor";
+import { guardSiteRequests, opensAnotherApp } from "./browser-site-requests";
 import {
 	answerPasskeyAccounts,
 	pagePasskeys,
@@ -25,10 +26,28 @@ const tabViews = new WeakMap<BaseWindow, () => WebContentsView[]>();
 export const browserTabViews = (ownWindow: BaseWindow) =>
 	tabViews.get(ownWindow)?.();
 const restrictedSessions = new WeakSet<Electron.Session>();
+/** The open tabs of each profile that forgets everything with its last one. */
+const privateTabs = new WeakMap<Electron.Session, number>();
 
 export function isBrowserGuest(contents: Electron.WebContents) {
 	return guests.has(contents);
 }
+
+const guestPreferences = {
+	sandbox: true,
+	contextIsolation: true,
+	nodeIntegration: false,
+	devTools: false,
+	disableDialogs: true,
+};
+/** What every page of a tab starts with, also one that a page opened itself. */
+export const pagePreferences = (devTools: boolean) => ({
+	...guestPreferences,
+	devTools,
+	// A video that fills the screen fills the tab, under its toolbar.
+	disableHtmlFullscreenWindowResize: true,
+	preload: passkeyPreload(),
+});
 
 /**
  * Browser chrome and the untrusted guest never share a renderer or a session.
@@ -42,17 +61,12 @@ export function createBrowserSurface(
 	onClose: () => void,
 	/** Only a tab the person opened gets DevTools, never one a tedi opened. */
 	devTools = false,
+	/** A page that another tab opened; it keeps its profile and its opener. */
+	opened?: Electron.WebContents,
 ) {
 	const bounds = parent.getContentBounds();
 	const width = Math.min(560, bounds.width),
 		height = Math.min(420, bounds.height);
-	const prefs = {
-		sandbox: true,
-		contextIsolation: true,
-		nodeIntegration: false,
-		devTools: false,
-		disableDialogs: true,
-	};
 	/** Holds the tab while it floats, and while it is docked but not on screen. */
 	const win = new BaseWindow({
 		parent,
@@ -66,29 +80,25 @@ export function createBrowserSurface(
 		y: bounds.y + bounds.height - height - 10,
 	});
 	const toolbar = new WebContentsView({
-		webPreferences: { ...prefs, partition: randomUUID() },
+		webPreferences: { ...guestPreferences, partition: randomUUID() },
 	});
 	const chrome = toolbar.webContents;
-	const view = new WebContentsView({
-		webPreferences: {
-			...prefs,
-			devTools,
-			partition,
-			preload: passkeyPreload(),
-		},
-	});
+	const view = new WebContentsView(
+		opened
+			? { webContents: opened }
+			: { webPreferences: { ...pagePreferences(devTools), partition } },
+	);
 	const page = view.webContents;
 	guests.add(page);
 	const session = page.session;
 	if (!restrictedSessions.has(session)) {
 		restrictedSessions.add(session);
-		session.setPermissionCheckHandler(() => false);
-		session.setPermissionRequestHandler((_contents, _permission, callback) =>
-			callback(false),
-		);
+		guardSiteRequests(session);
 		guardDownloads(session);
 		answerPasskeyAccounts(session);
 	}
+	if (!session.isPersistent())
+		privateTabs.set(session, (privateTabs.get(session) ?? 0) + 1);
 	page.setWindowOpenHandler(() => ({ action: "deny" }));
 	chrome.setWindowOpenHandler(() => ({ action: "deny" }));
 	/** The toolbar under the page, then what lies over the page. */
@@ -157,19 +167,20 @@ export function createBrowserSurface(
 	parent.on("blur", leaveParent);
 	parent.on("focus", returnToParent);
 	const showers: Array<() => void> = [];
-	let toolbarHeight = TOOLBAR_HEIGHT;
+	let toolbarHeight = (_width: number) => TOOLBAR_HEIGHT;
 	let fitPage = (area: Electron.Rectangle, _mini: boolean) => area;
 	let onMini = () => {};
 	function layout() {
 		if (closed) return;
 		const { x, y, width: w, height: h } = frame;
+		const top = toolbarHeight(w);
 		toolbar.setBounds(frame);
 		const fitted = fitPage(
 			{
 				x: 0,
-				y: toolbarHeight,
+				y: top,
 				width: w,
-				height: Math.max(0, h - toolbarHeight),
+				height: Math.max(0, h - top),
 			},
 			mini,
 		);
@@ -288,7 +299,9 @@ export function createBrowserSurface(
 		if (!win.isDestroyed()) win.destroy();
 		if (!chrome.isDestroyed()) chrome.close({ waitForBeforeUnload: false });
 		if (!page.isDestroyed()) page.close({ waitForBeforeUnload: false });
-		if (!session.isPersistent()) {
+		const left = (privateTabs.get(session) ?? 0) - 1;
+		privateTabs.set(session, left);
+		if (!session.isPersistent() && left < 1) {
 			void session.clearStorageData().catch(() => {});
 			void session.clearCache().catch(() => {});
 		}
@@ -418,7 +431,8 @@ export function createBrowserSurface(
 			if (!page.isDestroyed() && view.getVisible() !== shown)
 				view.setVisible(shown);
 		},
-		setToolbarHeight(height: number) {
+		/** Some rows are taller in a narrow tab. */
+		setToolbarHeight(height: typeof toolbarHeight) {
 			toolbarHeight = height;
 			layout();
 		},
@@ -486,11 +500,17 @@ export function personBrowserUrl(value: string) {
 export function guardBrowserNavigation(
 	page: Electron.WebContents,
 	allowed: (url: string) => boolean,
+	/** Tells the person why the page stays where it is. */
+	onRefused: (url: string) => void,
 ) {
-	page.on("will-navigate", (event, url) => {
-		if (!allowed(url)) event.preventDefault();
-	});
+	const guard = (event: Electron.Event, url: string) => {
+		// Chromium then asks to open the other app, and the tab asks the person.
+		if (opensAnotherApp(url) || allowed(url)) return;
+		event.preventDefault();
+		onRefused(url);
+	};
+	page.on("will-navigate", guard);
 	page.on("will-redirect", (event, url, _inPlace, main) => {
-		if (main && !allowed(url)) event.preventDefault();
+		if (main) guard(event, url);
 	});
 }

@@ -20,7 +20,12 @@ import {
 } from "./browser-dock-document";
 import { recentAddresses } from "./browser-recents";
 import { browserPerson } from "./desktop-browser-permissions";
-import { openPersonBrowser } from "./person-browser-window";
+import {
+	type BrowserProfile,
+	defaultProfile,
+	type OpenedTab,
+	openPersonBrowser,
+} from "./person-browser-window";
 import { openBrowserWindow, TEDIX_PAGE_REFUSED } from "./browser-window";
 import { isOsPage, isTedixSignInHost } from "./navigation";
 import { computer } from "./computer";
@@ -72,31 +77,57 @@ export function startDesktopBrowser(
 		const docked = [...personTabs].filter(([, tab]) => !tab.floating);
 		selected = preferred ?? docked.at(-1)?.[0] ?? null;
 	}
+	function openPersonTab(
+		parent: BrowserWindow,
+		profile: BrowserProfile,
+		opened?: OpenedTab & {
+			/** The tab that opened it; it comes back when this one closes. */
+			by?: number;
+			/** Stays behind the tab on show, which a tedi is using. */
+			background: boolean;
+		},
+	) {
+		const key = ++nextKey;
+		const tab = openPersonBrowser(
+			parent,
+			profile,
+			() => {
+				personTabs.delete(key);
+				if (selected !== key) return;
+				const { by } = opened ?? {};
+				const opener = by === undefined ? undefined : personTabs.get(by);
+				updateSelection(opener && !opener.floating ? by : undefined);
+			},
+			() => {
+				if (!tab.floating) updateSelection(key);
+				else if (selected === key) updateSelection();
+			},
+			() => updateSelection(key),
+			readOpenChat,
+			() => browserPerson(state),
+			addToChat,
+			filesOf,
+			profile.name === "Default" ? recentAddresses : null,
+			(from, background) =>
+				openPersonTab(parent, profile, {
+					from,
+					background,
+					floating: tab.floating && !background,
+					by: key,
+				}).page,
+			opened,
+		);
+		personTabs.set(key, tab);
+		if (!opened?.background || selected === null) updateSelection(key);
+		return tab;
+	}
 	function personAction(parent: BrowserWindow, action: string) {
-		if (action === "default" || action === "private") {
-			const key = ++nextKey;
-			const tab = openPersonBrowser(
-				parent,
-				action === "private",
-				() => {
-					personTabs.delete(key);
-					if (selected === key) updateSelection();
-				},
-				() => {
-					if (!tab.floating) updateSelection(key);
-					else if (selected === key) updateSelection();
-				},
-				() => updateSelection(key),
-				readOpenChat,
-				() => browserPerson(state),
-				addToChat,
-				filesOf,
-				action === "private" ? null : recentAddresses,
-			);
-			personTabs.set(key, tab);
-			updateSelection(key);
-			return;
-		}
+		if (action === "default") return void openPersonTab(parent, defaultProfile);
+		if (action === "private")
+			return void openPersonTab(parent, {
+				name: "Private",
+				partition: randomUUID(),
+			});
 		const [command, keyText] = action.split(":");
 		const key = Number(keyText);
 		const tab = personTabs.get(key);
@@ -449,12 +480,19 @@ export function startDesktopBrowser(
 			if (answer.response === 0 || signal.aborted || parent.isDestroyed())
 				return "Permission declined";
 			const tab = randomUUID();
+			const profile: BrowserProfile =
+				answer.response === 2
+					? { name: "Tedi", partition: "persist:tedix-agent-browser" }
+					: { name: "Private", partition: randomUUID() };
 			const browser = await openBrowserWindow(
 				parent,
 				request.url,
 				() => tabs.delete(tab),
-				answer.response === 2,
+				profile.partition,
 				() => filesOf(chat),
+				(from, background) =>
+					openPersonTab(parent, profile, { from, background, floating: false })
+						.page,
 			);
 			if (typeof browser === "string") return browser;
 			if (signal.aborted) {
