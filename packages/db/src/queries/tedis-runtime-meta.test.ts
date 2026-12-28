@@ -188,6 +188,7 @@ describe("lookupTediByHostname", () => {
 			organizationId: "org-1",
 			name: id,
 			slug: id,
+			runtimeProfileId: "fixture-runtime",
 			retiredAt,
 		});
 		await db
