@@ -170,7 +170,7 @@ anything is retired.
 Readers that must merge LOGS_DB before any source delete:
 `skill-failure-signals.ts`, `catalog/maintenance.ts`,
 `knowledge-market/skill-usage.ts`, `knowledge-market/inventory.ts`,
-`flywheel/compounding-signals.ts`, `flywheel/pulse.ts`,
+`flywheel/pulse.ts`,
 `skill-retrieval-utility.ts`, `strategy-map.ts` and `skill-draft-sweep.ts` for
 usage; `artifact-policy/releases.ts` for contribution receipts;
 `governance-overview.ts`,

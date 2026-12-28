@@ -11,7 +11,6 @@ import {
 	getFactTierDistribution,
 } from "./fact-lifecycle";
 import { getTaskTypeLearningCurves } from "./learning-curves";
-import { getLearningReplayValidation } from "./learning-replay";
 import { getBrainProducerQuality } from "./producer-quality";
 
 it("keeps a failed episode and its proven recovery linked to the cited fact", async () => {
@@ -71,14 +70,6 @@ it("keeps a failed episode and its proven recovery linked to the cited fact", as
 			totalEpisodes: 2,
 			baseline: { successRate: 0, averageSteps: 1 },
 			recent: { successRate: 1, averageSteps: 1 },
-		},
-	]);
-	const replay = await getLearningReplayValidation(db, access);
-	expect(replay.transitions).toMatchObject([
-		{
-			failureDecisionId: "first",
-			successDecisionId: "second",
-			sharedEvidenceCount: 1,
 		},
 	]);
 	const quality = await getBrainProducerQuality(db, access);

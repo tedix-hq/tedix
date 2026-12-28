@@ -913,13 +913,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "decision_episodes",
 		scope: "mcp:tedis.read",
 	},
-	"flywheelHealth/learningValidation": {
-		hidden: true,
-		retired: true,
-		tool: "validate_flywheel_learning_replay",
-		renameFrom: "learning_validation",
-		scope: "mcp:tedis.read",
-	},
 	"flywheelHealth/learningCurves": {
 		hidden: true,
 		retired: true,
@@ -928,11 +921,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:tedis.read",
 	},
 	"flywheelHealth/getReferenceClassEstimate": {
-		hidden: true,
-		retired: true,
-		scope: "mcp:tedis.read",
-	},
-	"flywheelHealth/validateStrategyMap": {
 		hidden: true,
 		retired: true,
 		scope: "mcp:tedis.read",

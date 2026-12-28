@@ -28,13 +28,10 @@ import {
 	getFactTierDistribution,
 } from "@tedix/db/queries/flywheel/fact-lifecycle";
 import { getTaskTypeLearningCurves } from "@tedix/db/queries/flywheel/learning-curves";
-import { getLearningReplayValidation } from "@tedix/db/queries/flywheel/learning-replay";
 import { getBrainProducerQuality } from "@tedix/db/queries/flywheel/producer-quality";
 import { getFlywheelPulse } from "@tedix/db/queries/flywheel/pulse";
 import { getKnowledgeMarketReport } from "@tedix/db/queries/knowledge-market/report";
 import { getReferenceClassEstimate } from "@tedix/db/queries/reference-class";
-import { getStrategyMapValidation } from "@tedix/db/queries/strategy-map/validation";
-import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
@@ -257,13 +254,6 @@ const decisionEpisodesProcedure = authOs.decisionEpisodes
 		return { episodes, quality: buildDecisionEpisodeQuality(episodes) };
 	});
 
-const learningValidationProcedure = authOs.learningValidation
-	.use(AUTHZ.tedisRead)
-	.handler(async ({ input, context }) => {
-		const access = await requireFlywheelTediAccess(context, input.tediId);
-		return getLearningReplayValidation(context.db, access, input.windowDays);
-	});
-
 const learningCurvesProcedure = authOs.learningCurves
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ input, context }) => {
@@ -278,16 +268,6 @@ const getReferenceClassEstimateProcedure = authOs.getReferenceClassEstimate
 		return getReferenceClassEstimate(context.db, access, {
 			taskType: input.taskType,
 			windowDays: input.windowDays,
-		});
-	});
-
-const validateStrategyMapProcedure = authOs.validateStrategyMap
-	.use(AUTHZ.tedisRead)
-	.handler(async ({ input, context }) => {
-		const access = await requireFlywheelTediAccess(context, input.tediId);
-		return getStrategyMapValidation(context.db, access, {
-			windowDays: input.windowDays,
-			maxLagDays: input.maxLagDays,
 		});
 	});
 
@@ -311,9 +291,7 @@ export const flywheelHealthContractRouter = flywheelOs.router({
 	recordCronExecution: recordCronExecutionProcedure,
 	producerQuality: producerQualityProcedure,
 	decisionEpisodes: decisionEpisodesProcedure,
-	learningValidation: learningValidationProcedure,
 	learningCurves: learningCurvesProcedure,
 	getReferenceClassEstimate: getReferenceClassEstimateProcedure,
-	validateStrategyMap: validateStrategyMapProcedure,
 	getKnowledgeMarketReport: getKnowledgeMarketReportProcedure,
 });

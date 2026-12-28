@@ -26,12 +26,10 @@ import {
 	DecisionEpisodeQualitySchema,
 	DecisionEpisodeSchema,
 	FlywheelWindowInputSchema,
-	LearningReplayValidationSchema,
 } from "../schemas/flywheel-learning-signal";
 import {
 	LearningCurvesReportSchema,
 	ReferenceClassEstimateSchema,
-	StrategyMapValidationSchema,
 } from "../schemas/flywheel-learning-performance";
 import { KnowledgeMarketReportSchema } from "../schemas/knowledge-market";
 
@@ -196,32 +194,6 @@ export const flywheelHealthContract = oc
 			),
 
 		/**
-		 * Validate whether outcomes create replayable learning signal.
-		 * GET /flywheel/learning-validation
-		 */
-		learningValidation: oc
-			.route({
-				method: "GET",
-				path: "/learning-validation",
-				summary: "Validate learning replay signal",
-				description:
-					"Checks whether the tedi has enough completed, evidence-backed, attributed, contrastive decisions to prove that feedback can improve future behavior.",
-				mcp: {
-					hidden: true,
-					retired: true,
-					tool: "validate_flywheel_learning_replay",
-					renameFrom: "learning_validation",
-					scope: "mcp:tedis.read",
-				},
-			})
-			.input(
-				FlywheelWindowInputSchema.extend({
-					windowDays: z.number().min(7).max(180).optional().default(30),
-				}),
-			)
-			.output(LearningReplayValidationSchema),
-
-		/**
 		 * Get evidence-derived learning curves and regression alerts by task type.
 		 * GET /flywheel/learning-curves
 		 */
@@ -284,29 +256,6 @@ export const flywheelHealthContract = oc
 				}),
 			)
 			.output(ReferenceClassEstimateSchema),
-
-		/**
-		 * Empirically validate benchmark v2's strategy map with lagged
-		 * cross-correlations over daily buckets.
-		 * GET /flywheel/strategy-map
-		 */
-		validateStrategyMap: oc
-			.route({
-				method: "GET",
-				path: "/strategy-map",
-				summary: "Validate the benchmark strategy map's causal lags",
-				description:
-					"Tests benchmark v2's leading→lagging causal hypotheses (skill reuse → decision success, linked episodes → completion quality, consolidation → citation) with lagged cross-correlations over daily buckets. Reports effect size (Pearson r) + paired-bucket sample size per lag and an honest supported/unsupported/insufficient_data verdict — no p-values.",
-				mcp: { hidden: true, retired: true, scope: "mcp:tedis.read" },
-			})
-			.input(
-				z.object({
-					tediId: z.uuid(),
-					windowDays: z.number().min(14).max(90).optional().default(28),
-					maxLagDays: z.number().min(1).max(14).optional().default(7),
-				}),
-			)
-			.output(StrategyMapValidationSchema),
 
 		/**
 		 * Get Davenport & Prusak knowledge-market telemetry for the org.
