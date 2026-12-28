@@ -9,7 +9,11 @@ import {
 	workLinkPage,
 	isChatPopOut,
 } from "./navigation";
-import { taskNoticeDestination } from "./task-notifications";
+import {
+	taskNoticeDestination,
+	TaskNotifier,
+	type TaskReceipt,
+} from "./task-notifications";
 
 test("recovery restores the organization and task without replaying sign-in data", () => {
 	const org = "https://example.os.tedix.dev";
@@ -152,4 +156,42 @@ test("only OS pages can hand off to a native thread", async () => {
 		link + "/extra",
 	])
 		assert.ok(!isSessionHandoff(url, origin));
+});
+
+test("a request for an answer survives a receipt that arrives one check late", () => {
+	const receipts = new Map<string, TaskReceipt>();
+	const notifier = new TaskNotifier((task) => receipts.get(task.itemId));
+	const run = (itemId: string, receipt = `${itemId}-1.json`) => ({
+		itemId,
+		runnerKey: "runner",
+		receipt,
+		phase: "running" as const,
+	});
+	const waiting = { phase: "settled", outcome: "waiting_on_user" };
+	notifier.observe(
+		["late", "superseded", "gone", "cancelled", "finished"].map((id) =>
+			run(id),
+		),
+		0,
+	);
+	assert.deepEqual(notifier.observe([], 5_000), []);
+
+	receipts.set("late", waiting);
+	receipts.set("cancelled", { phase: "settled", outcome: "cancelled" });
+	receipts.set("finished", { phase: "settled", outcome: "succeeded" });
+	// A newer run starts before the older run's receipt is read.
+	const newer = run("superseded", "superseded-2.json");
+	receipts.set("superseded", waiting);
+	assert.deepEqual(
+		notifier
+			.observe([newer, run("untracked")], 10_000)
+			.map((notice) => [notice.itemId, notice.end]),
+		[["late", "needs-you"]],
+	);
+	assert.deepEqual(notifier.observe([newer], 15_000), []);
+
+	// Past the wait, a receipt that was permanently missing is not looked for.
+	assert.deepEqual(notifier.observe([newer], 40_000), []);
+	receipts.set("gone", waiting);
+	assert.deepEqual(notifier.observe([newer], 45_000), []);
 });

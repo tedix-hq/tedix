@@ -26,6 +26,8 @@ export interface TaskReceipt {
 const LIVE = new Set(["preparing", "admitted", "running", "settling"]);
 /** A run whose receipt stays live this long after it stopped showing is dropped. */
 const GIVE_UP_MS = 6 * 60 * 60_000;
+/** How long a receipt that is gone is still looked for on the next checks. */
+const MISSING_GRACE_MS = 30_000;
 const REMEMBERED = 500;
 
 /**
@@ -136,11 +138,15 @@ function runKey(task: RunningTask): string {
  * run this app saw running can produce one, so runs that ended before the
  * app started stay quiet. A run that stops showing waits for its receipt to
  * record the end, which also covers a status read that missed it; each run
- * produces at most one notice.
+ * produces at most one notice. A receipt that was missing on a check can only
+ * still ask for an answer, and a newer run of the item drops the older one.
  */
 export class TaskNotifier {
 	private running = new Map<string, RunningTask>();
-	private ending = new Map<string, { task: RunningTask; since: number }>();
+	private ending = new Map<
+		string,
+		{ task: RunningTask; since: number; missedAt?: number }
+	>();
 	private told = new Set<string>();
 
 	constructor(
@@ -153,16 +159,31 @@ export class TaskNotifier {
 		const current = new Map(active.map((task) => [runKey(task), task]));
 		for (const [key, task] of this.running)
 			if (!current.has(key)) this.ending.set(key, { task, since: now });
-		for (const key of current.keys()) this.ending.delete(key);
+		for (const [key, task] of current) {
+			this.ending.delete(key);
+			if (this.running.has(key)) continue;
+			for (const [older, { task: previous }] of this.ending)
+				if (
+					previous.itemId === task.itemId &&
+					previous.organization === task.organization
+				)
+					this.ending.delete(older);
+		}
 		this.running = current;
 
 		const notices: TaskNotice[] = [];
-		for (const [key, { task, since }] of this.ending) {
+		for (const [key, ending] of this.ending) {
+			const { task, since } = ending;
 			const receipt = this.read(task);
+			if (!receipt && task.runnerKey && task.receipt) {
+				ending.missedAt ??= now;
+				if (now - ending.missedAt < MISSING_GRACE_MS) continue;
+			}
 			const end = receipt ? taskEnd(receipt) : "skip";
 			if (end === "wait" && now - since < GIVE_UP_MS) continue;
 			this.ending.delete(key);
 			if (end === "wait" || end === "skip" || this.told.has(key)) continue;
+			if (ending.missedAt !== undefined && end !== "needs-you") continue;
 			this.remember(key);
 			const { itemId, title, organization, workspace } = task;
 			notices.push({ itemId, title, organization, workspace, end });
