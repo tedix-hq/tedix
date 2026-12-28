@@ -109,9 +109,11 @@ export function OperationalContextSection({
 	const failedAccountRead = accountReads.find((read) => read.isError);
 
 	const organizationId = context.data?.organization.id ?? "";
+	const canReadMembers =
+		context.data?.authority.permissions.includes("team:read") === true;
 	const activeMembers = useQuery({
 		...membersListQueryOptions({ organizationId, limit: 1, status: "active" }),
-		enabled: organizationId !== "",
+		enabled: canReadMembers && organizationId !== "",
 		staleTime: 60_000,
 	});
 	const invitedMembers = useQuery({
@@ -120,14 +122,14 @@ export function OperationalContextSection({
 			limit: 1,
 			status: "invited",
 		}),
-		enabled: organizationId !== "",
+		enabled: canReadMembers && organizationId !== "",
 		staleTime: 60_000,
 	});
 	const memberCount = activeMembers.data?.pagination.total;
 	const inviteCount = invitedMembers.data?.pagination.total;
 	const membersSummary =
 		memberCount === undefined || inviteCount === undefined
-			? "Invite people and manage roles on the Team page."
+			? "View team members and their roles."
 			: `${formatCount(memberCount)} ${memberCount === 1 ? "member" : "members"} · ${formatCount(inviteCount)} ${inviteCount === 1 ? "invite" : "invites"} pending`;
 
 	const connected = accountReads
@@ -278,17 +280,22 @@ export function OperationalContextSection({
 						</Button>
 					</SettingsRow>
 
-					<SettingsRow title="Members and roles" description={membersSummary}>
-						<Button
-							render={
-								<MembersLinkComponent search={{ tab: "members" }} to="/team" />
-							}
-							size="sm"
-							variant="outline"
-						>
-							Members
-						</Button>
-					</SettingsRow>
+					{canReadMembers && (
+						<SettingsRow title="Members and roles" description={membersSummary}>
+							<Button
+								render={
+									<MembersLinkComponent
+										search={{ tab: "members" }}
+										to="/team"
+									/>
+								}
+								size="sm"
+								variant="outline"
+							>
+								Members
+							</Button>
+						</SettingsRow>
+					)}
 				</SettingsRows>
 			)}
 		</SettingsSection>

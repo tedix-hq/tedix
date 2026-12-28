@@ -272,7 +272,7 @@ export function OutputsPage() {
 			title={surface.label}
 			description={surface.description}
 			actions={
-				<>
+				canEdit && (
 					<NewResourceMenu
 						size="default"
 						onAppCreated={(gadget) =>
@@ -302,7 +302,7 @@ export function OutputsPage() {
 								});
 						}}
 					/>
-				</>
+				)
 			}
 		>
 			<ListLayout

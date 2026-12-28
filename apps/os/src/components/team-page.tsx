@@ -11,6 +11,7 @@ import { TeamMembersPanel } from "@/components/team-members";
 import { TeamRolesPanel } from "@/components/team-roles";
 import { TediRosterPanel } from "@/components/tedi-roster-panel";
 import { OsIdentityContext } from "@/lib/os-identity-context";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { getOsSurface } from "@/lib/os-surfaces";
 import { TEAM_TABS, type TediRosterSort, type TeamTab } from "@/lib/team-tabs";
 
@@ -48,10 +49,17 @@ export function TeamPage({
 	// A verified agent session reads only the member list and each member's
 	// access, so it gets the Members tab alone.
 	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const permissions = useOsOperationalContext().data?.authority.permissions;
+	const canReadMembers = permissions?.includes("team:read");
 	const tab = agent ? "members" : requestedTab;
 	const tabs = agent
 		? TEAM_TABS.filter((entry) => entry.id === "members")
-		: TEAM_TABS;
+		: TEAM_TABS.filter(
+				(entry) =>
+					entry.id !== "members" ||
+					canReadMembers ||
+					requestedTab === "members",
+			);
 
 	return (
 		<Tabs

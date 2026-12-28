@@ -21,8 +21,8 @@ export function TeamRolesPanel() {
 				<LockKey aria-hidden />
 				<AlertTitle>Tedix has four roles, and they cannot be edited</AlertTitle>
 				<AlertDescription>
-					A role decides what a person can see and change. Choose each person's
-					role on the Members tab.
+					A role determines what a person can see and change in this
+					organization.
 				</AlertDescription>
 			</Alert>
 
@@ -33,8 +33,8 @@ export function TeamRolesPanel() {
 						What each role can do
 					</CardTitle>
 					<CardDescription>
-						These are the same in every organization. To give one person
-						something extra, open them on the Members tab and add a permission.
+						An organization admin can grant individual permissions in addition
+						to a person’s role.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>

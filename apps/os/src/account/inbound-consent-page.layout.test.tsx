@@ -105,7 +105,11 @@ async function clickButton(label: string) {
 
 function workspace(tenantId: string) {
 	return {
-		org: { descopeTenantId: tenantId, provisionComplete: true },
+		org: {
+			descopeTenantId: tenantId,
+			name: tenantId === "org_other" ? "Personal organization" : tenantId,
+			provisionComplete: true,
+		},
 		surfaces: [
 			{ surface: "mcp", provisioned: true, canonicalUrl: resourceUrl },
 		],
@@ -250,7 +254,8 @@ it("authorizes only the chosen scopes and the hinted organization from a later w
 	expect(
 		container.querySelectorAll('[role="checkbox"][aria-checked="true"]'),
 	).toHaveLength(1);
-	expect(container.textContent).toContain("org_other");
+	expect(container.textContent).toContain("Personal organization");
+	expect(container.textContent).not.toContain("org_other");
 	await clickButton("Review access");
 	expect(document.activeElement?.textContent).toBe("Review access");
 	await clickButton("Authorize");

@@ -1,4 +1,4 @@
-import { errorMessage } from "../lib/orpc-error";
+import { workspaceCreationError } from "./workspace-creation-error";
 import { CreateOutputAppDialog } from "./create-doc-app-dialog";
 import {
 	DropdownMenu,
@@ -326,7 +326,7 @@ export function CreateDocumentDialog({
 						<Alert variant="destructive">
 							<AlertTitle>{sentenceCase(`${label} not created`)}</AlertTitle>
 							<AlertDescription>
-								{errorMessage(
+								{workspaceCreationError(
 									create.error,
 									"It could not be created. Try again.",
 								)}

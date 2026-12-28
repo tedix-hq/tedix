@@ -78,8 +78,9 @@ export async function prefetchTeamRoute(
 		reads.push(
 			queryClient
 				.ensureQueryData(operationalContextQueryOptions())
-				.then((context) =>
-					queryClient.ensureQueryData(
+				.then((context) => {
+					if (!context.authority.permissions.includes("team:read")) return;
+					return queryClient.ensureQueryData(
 						membersListQueryOptions({
 							organizationId: context.organization.id,
 							limit: MEMBERS_PAGE_SIZE,
@@ -88,8 +89,8 @@ export async function prefetchTeamRoute(
 							...(deps.status ? { status: deps.status } : {}),
 							...(deps.q ? { search: deps.q } : {}),
 						}),
-					),
-				),
+					);
+				}),
 		);
 	}
 	await Promise.allSettled(reads);

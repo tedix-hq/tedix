@@ -138,6 +138,28 @@ export function TeamMembersPanel({
 		);
 	}
 
+	if (!context.data.authority.permissions.includes("team:read")) {
+		return (
+			<Alert
+				action={
+					<Button
+						variant="outline"
+						size="sm"
+						loading={context.isFetching}
+						onClick={() => void context.refetch()}
+					>
+						Check access
+					</Button>
+				}
+			>
+				<AlertTitle>Member list restricted</AlertTitle>
+				<AlertDescription>
+					Ask an organization admin for permission to view team members.
+				</AlertDescription>
+			</Alert>
+		);
+	}
+
 	return (
 		<TeamMembersPanelBody
 			key={filters.q}

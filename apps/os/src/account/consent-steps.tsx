@@ -223,8 +223,8 @@ export function ConsentReviewStep({
 	return (
 		<>
 			<Text role="body" tone="secondary">
-				Authorizing gives this application the access shown below. You can
-				manage it later in Connected applications.
+				The app can only use permissions you have in each organization. You can
+				review or revoke access in Connected applications.
 			</Text>
 			<Surface className="grid gap-1 p-3">
 				<div className="flex items-center justify-between gap-2">

@@ -30,7 +30,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { errorMessage } from "@/lib/orpc-error";
+import { workspaceCreationError } from "./workspace-creation-error";
 
 export function CreateOutputAppDialog({
 	createImmediately = false,
@@ -137,7 +137,12 @@ export function CreateOutputAppDialog({
 			onCreated(gadget);
 			onClose();
 		} catch (failure) {
-			setError(errorMessage(failure, `Could not create ${label}. Try again.`));
+			setError(
+				workspaceCreationError(
+					failure,
+					`Could not create ${label}. Try again.`,
+				),
+			);
 		} finally {
 			submitting.current = false;
 		}

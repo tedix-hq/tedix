@@ -100,7 +100,7 @@ export function useConsentOrganizations({
 	const [selectedTenantIds, setSelectedTenantIds] = useState<string[]>([]);
 	const [directoryReload, setDirectoryReload] = useState(0);
 	const [workspaceDirectory, setWorkspaceDirectory] = useState<{
-		eligibleTenants: Set<string> | null;
+		eligibleTenants: Map<string, string> | null;
 		error: boolean;
 	} | null>(null);
 	useEffect(() => {
@@ -127,7 +127,7 @@ export function useConsentOrganizations({
 			.then((workspaces) => {
 				if (!active) return;
 				setWorkspaceDirectory({
-					eligibleTenants: new Set(
+					eligibleTenants: new Map(
 						workspaces
 							.filter(
 								(workspace) =>
@@ -139,8 +139,11 @@ export function useConsentOrganizations({
 											Boolean(surface.canonicalUrl),
 									),
 							)
-							.map((workspace) => workspace.org.descopeTenantId)
-							.filter((id): id is string => Boolean(id)),
+							.flatMap(({ org }) =>
+								org.descopeTenantId
+									? [[org.descopeTenantId, org.name] as const]
+									: [],
+							),
 					),
 					error: false,
 				});
@@ -159,13 +162,15 @@ export function useConsentOrganizations({
 	}, [consentApi, directoryReload]);
 	const currentDirectory = workspaceDirectory;
 	const eligibleTenants =
-		currentDirectory?.eligibleTenants ?? new Set<string>();
+		currentDirectory?.eligibleTenants ?? new Map<string, string>();
 	const directoryLoading =
 		!currentDirectory?.eligibleTenants && !currentDirectory?.error;
 	const directoryError = Boolean(currentDirectory?.error);
-	const visibleOrganizations = organizations.filter((organization) =>
-		eligibleTenants.has(organization.id),
-	);
+	// Use the same organization names as Desktop and CLI. The identity
+	// provider can append an internal suffix to a personal organization.
+	const visibleOrganizations = organizations
+		.filter(({ id }) => eligibleTenants.has(id))
+		.map(({ id, name }) => ({ id, name: eligibleTenants.get(id) || name }));
 	const bulkOrganizationIds = firstConsentOrganizationIds(visibleOrganizations);
 	const selectedOrganizations = visibleOrganizations.filter((organization) =>
 		selectedTenantIds.includes(organization.id),
@@ -182,7 +187,7 @@ export function useConsentOrganizations({
 			setOrganizationsError(false);
 			return;
 		}
-		const eligibleTenantIds = [...currentDirectory.eligibleTenants];
+		const eligibleTenantIds = [...currentDirectory.eligibleTenants.keys()];
 		if (eligibleTenantIds.length === 0) {
 			setOrganizationsLoading(false);
 			setOrganizationsError(false);

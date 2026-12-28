@@ -31,6 +31,7 @@ import { CanvasResourceSourcesSection } from "./canvas-resource-sources-section"
 import { useWorkspaceFileUploads } from "./workspace-file-upload";
 
 export function CanvasResourceRail({
+	canAuthorWorkspace,
 	workspaceDetail,
 	workspaceId,
 	gadgets,
@@ -43,6 +44,7 @@ export function CanvasResourceRail({
 	onAddSource,
 	onFileGone,
 }: {
+	canAuthorWorkspace: boolean;
 	workspaceDetail: ReturnType<typeof useCanvasWorkspaceData>["workspaceDetail"];
 	workspaceId: string | null;
 	gadgets: ResourceListQuery<Pick<OsGadget, "id" | "name" | "description">>;
@@ -57,7 +59,9 @@ export function CanvasResourceRail({
 	/** A file was archived or moved away; `ids` are the file and its editor app. */
 	onFileGone?: (ids: string[]) => void;
 }) {
-	const upload = useWorkspaceFileUploads(workspaceId);
+	const upload = useWorkspaceFileUploads(
+		canAuthorWorkspace ? workspaceId : null,
+	);
 	const [query, setQuery] = useState("");
 	// Keep the Files filters when the overview temporarily shows a loading state.
 	const [showHistory, setShowHistory] = useState(false);
@@ -139,7 +143,7 @@ export function CanvasResourceRail({
 					/>
 				)}
 			</WorkspacePaneHeader>
-			{upload.picker}
+			{canAuthorWorkspace && upload.picker}
 			{upload.progress}
 			<div className="canvas-resource-library">
 				{loadingWorkspace && (
@@ -162,27 +166,33 @@ export function CanvasResourceRail({
 					<Empty
 						appearance="quiet"
 						title="No files or apps yet"
-						description="Create a document, a sheet, a slide deck, or an app to get started."
+						description={
+							canAuthorWorkspace
+								? "Create a document, a sheet, a slide deck, or an app to get started."
+								: "Files and apps shared in this workspace will appear here."
+						}
 					>
-						<div className="flex flex-wrap justify-center gap-2">
-							<NewResourceMenu
-								workspaceId={workspaceId}
-								onUpload={upload.pick}
-								onCreated={(output) => onSelectOutput(output.id)}
-								onAppCreated={(gadget) => onOfficeEditorCreated(gadget.id)}
-							/>
-							<Button size="sm" variant="outline" onClick={upload.pick}>
-								Upload file
-							</Button>
-							<Button
-								size="sm"
-								variant="outline"
-								nativeButton={false}
-								render={<a href="/blueprints" />}
-							>
-								Browse templates
-							</Button>
-						</div>
+						{canAuthorWorkspace && (
+							<div className="flex flex-wrap justify-center gap-2">
+								<NewResourceMenu
+									workspaceId={workspaceId}
+									onUpload={upload.pick}
+									onCreated={(output) => onSelectOutput(output.id)}
+									onAppCreated={(gadget) => onOfficeEditorCreated(gadget.id)}
+								/>
+								<Button size="sm" variant="outline" onClick={upload.pick}>
+									Upload file
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									nativeButton={false}
+									render={<a href="/blueprints" />}
+								>
+									Browse templates
+								</Button>
+							</div>
+						)}
 					</Empty>
 				)}
 				{!loadingWorkspace && workspaceId !== null && (
@@ -208,7 +218,9 @@ export function CanvasResourceRail({
 							setStateFilter={setStateFilter}
 							showHistory={showHistory}
 							setShowHistory={setShowHistory}
-							onUpload={emptyWorkspace ? undefined : upload.pick}
+							onUpload={
+								canAuthorWorkspace && !emptyWorkspace ? upload.pick : undefined
+							}
 							openFile={openFile}
 							onFileGone={onFileGone}
 						/>

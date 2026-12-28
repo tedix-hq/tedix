@@ -17,6 +17,13 @@ import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 export function WorkActorDirectory({ children }: { children: ReactNode }) {
 	const context = useQuery(operationalContextQueryOptions());
 	const organizationId = context.data?.organization.id;
+	const authority = context.data?.authority;
+	const canReadMembers = authority?.permissions.includes("team:read") === true;
+	// External principal names use the governance endpoint, not team membership.
+	const canReadPrincipals =
+		authority?.role === "owner" ||
+		authority?.role === "admin" ||
+		authority?.permissions.includes("platform:admin") === true;
 	const profile = useQuery(userProfileQueryOptions());
 	const tedis = useQuery({
 		...tediRosterQueryOptions(100),
@@ -29,14 +36,17 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 			limit: 100,
 			offset: 0,
 		}),
-		enabled: Boolean(organizationId),
+		enabled: Boolean(organizationId) && canReadMembers,
 		retry: false,
 	});
 	const external = useQuery({
 		...workExternalPrincipalsQueryOptions(organizationId ?? ""),
-		enabled: Boolean(organizationId),
+		enabled: Boolean(organizationId) && canReadPrincipals,
 		retry: false,
 	});
+	// A disabled query can still return data cached before a role change.
+	const visibleMembers = canReadMembers ? members.data?.data : undefined;
+	const visiblePrincipals = canReadPrincipals ? external.data : undefined;
 	const directory = useMemo(() => {
 		const rows = new Map<string, ActorProfile>();
 		for (const tedi of tedis.data?.data ?? [])
@@ -44,7 +54,7 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 				name: tedi.displayName || tedi.name,
 				image: tedi.avatar,
 			});
-		for (const member of members.data?.data ?? []) {
+		for (const member of visibleMembers ?? []) {
 			const memberProfile = {
 				name: member.name || member.email,
 				image: member.avatarUrl,
@@ -59,7 +69,7 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 				image:
 					profile.data.avatarUrl ?? rows.get(`user:${profile.data.id}`)?.image,
 			});
-		for (const member of members.data?.data ?? []) {
+		for (const member of visibleMembers ?? []) {
 			if (member.kind !== "browser_agent" || !member.userId) continue;
 			rows.set(`external_agent:${member.userId}`, {
 				name: member.name || member.email,
@@ -70,7 +80,7 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 				},
 			});
 		}
-		for (const principal of external.data ?? []) {
+		for (const principal of visiblePrincipals ?? []) {
 			const identity = PersonalAgentIdentitySchema.safeParse(
 				principal.metadata?.personalAgent,
 			);
@@ -90,7 +100,7 @@ export function WorkActorDirectory({ children }: { children: ReactNode }) {
 			});
 		}
 		return rows;
-	}, [tedis.data, members.data, external.data, profile.data]);
+	}, [tedis.data, visibleMembers, visiblePrincipals, profile.data]);
 	return (
 		<WorkActorDirectoryContext.Provider value={directory}>
 			<WorkActorOwnerContext.Provider value={profile.data?.id}>

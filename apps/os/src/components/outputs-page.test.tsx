@@ -23,7 +23,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: vi.fn() }));
 vi.mock("@/components/create-document-dialog", () => ({
-	NewResourceMenu: () => null,
+	NewResourceMenu: () => <span>New resource</span>,
 }));
 vi.mock("@/components/output-dialogs", () => ({
 	DeleteOutputDialog: () => null,
@@ -34,7 +34,9 @@ vi.mock("@/components/outputs-webmcp-tools", () => ({
 	useOutputsWebMcpTools: vi.fn(),
 }));
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({}),
+	useOsOperationalContext: () => ({
+		data: { authority: { role: "viewer", permissions } },
+	}),
 }));
 vi.mock("@/lib/use-output-library-mutations", () => ({
 	useOutputLibraryMutations: () => ({
@@ -57,6 +59,7 @@ vi.mock("@/components/output-card", () => ({
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const permissions = ["os:read"];
 function file(id: string, title: string) {
 	return {
 		output: {
@@ -200,5 +203,31 @@ it("drops a stale app after its workspace disappears and keeps other apps usable
 		act(() => root.unmount());
 		client.clear();
 		workspaces.mockResolvedValue({ items: [] });
+	}
+});
+
+it("only offers New once a viewer has an explicit author grant", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	library.mockResolvedValue({ items: [], truncated: false });
+	const render = () =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<OutputsPage />
+				</QueryClientProvider>,
+			),
+		);
+	try {
+		await render();
+		expect(host.textContent).not.toContain("New resource");
+		permissions.push("os:author");
+		await render();
+		expect(host.textContent).toContain("New resource");
+	} finally {
+		permissions.splice(1);
+		await act(async () => root.unmount());
+		client.clear();
 	}
 });

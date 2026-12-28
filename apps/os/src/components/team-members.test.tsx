@@ -10,11 +10,14 @@ import { TeamMembersPanel } from "./team-members";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { listMembers, inviteMember, removeMember } = vi.hoisted(() => ({
-	listMembers: vi.fn(),
-	inviteMember: vi.fn(),
-	removeMember: vi.fn(),
-}));
+const { listMembers, inviteMember, removeMember, permissions, refetch } =
+	vi.hoisted(() => ({
+		permissions: ["team:read", "team:manage"],
+		refetch: vi.fn(),
+		listMembers: vi.fn(),
+		inviteMember: vi.fn(),
+		removeMember: vi.fn(),
+	}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -23,9 +26,10 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
+		refetch,
 		data: {
 			organization: { id: "org-1", type: "team" },
-			authority: { permissions: ["team:manage"] },
+			authority: { permissions },
 		},
 	}),
 }));
@@ -170,5 +174,47 @@ it("shows the first page after removing the only member on page two", async () =
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+	}
+});
+
+it("skips restricted reads and honors a new read grant without enabling invites", async () => {
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const render = () =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<TeamMembersPanel inviting page={1} onPageChange={vi.fn()} />
+					</TooltipProvider>
+				</QueryClientProvider>,
+			),
+		);
+	try {
+		listMembers
+			.mockReset()
+			.mockResolvedValue({ data: [], pagination: { total: 0 } });
+		permissions.length = 0;
+		await render();
+		expect(listMembers).not.toHaveBeenCalled();
+		expect(host.textContent).toContain("Member list restricted");
+		refetch.mockImplementationOnce(() => permissions.push("team:read"));
+		const check = Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent === "Check access",
+		);
+		await act(async () => check?.click());
+		expect(refetch).toHaveBeenCalledOnce();
+		await render();
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(listMembers).toHaveBeenCalledOnce();
+		});
+		expect(document.querySelector("#invite-recipients")).toBeNull();
+		expect(host.textContent).not.toContain("Invite member");
+	} finally {
+		permissions.splice(0, permissions.length, "team:read", "team:manage");
+		await act(async () => root.unmount());
+		client.clear();
 	}
 });

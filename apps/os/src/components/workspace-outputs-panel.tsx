@@ -18,20 +18,24 @@ export const WORKSPACE_OUTPUTS_PANEL_ID = "workspace-outputs-panel";
  */
 export function WorkspaceOutputsPanel({
 	expanded,
+	canAuthorWorkspace,
 	workspaceId,
 	onOfficeEditorCreated,
 	...list
 }: Omit<
 	WorkspaceOutputsListProps,
-	"railed" | "emptyActions" | "newFolderRequest"
+	"canRename" | "railed" | "emptyActions" | "newFolderRequest"
 > & {
 	expanded: boolean;
+	canAuthorWorkspace: boolean;
 	onOfficeEditorCreated?: (gadgetId: string) => void;
 }) {
 	const count = list.loading || list.error ? null : list.items.length;
-	const upload = useWorkspaceFileUploads(workspaceId ?? null);
+	const upload = useWorkspaceFileUploads(
+		canAuthorWorkspace ? (workspaceId ?? null) : null,
+	);
 	const [newFolderRequest, setNewFolderRequest] = useState(0);
-	const newMenu = workspaceId && (
+	const newMenu = canAuthorWorkspace && workspaceId && (
 		<NewResourceMenu
 			variant={count === 0 ? "default" : "ghost"}
 			workspaceId={workspaceId}
@@ -59,18 +63,21 @@ export function WorkspaceOutputsPanel({
 					Files
 					{count ? <Badge variant="secondary">{count}</Badge> : null}
 				</h2>
-				{expanded && count !== 0 && <div className="ml-auto">{newMenu}</div>}
+				{expanded && count !== 0 && newMenu && (
+					<div className="ml-auto">{newMenu}</div>
+				)}
 			</header>
-			{upload.picker}
+			{canAuthorWorkspace && upload.picker}
 			{expanded && upload.progress}
 			<WorkspaceOutputsList
 				key={workspaceId}
 				{...list}
+				canRename={canAuthorWorkspace}
 				railed={!expanded}
 				workspaceId={workspaceId}
 				newFolderRequest={newFolderRequest}
 				emptyActions={
-					expanded && workspaceId ? (
+					expanded && newMenu ? (
 						<div className="flex flex-wrap justify-center gap-2">
 							{newMenu}
 							<Button size="sm" variant="outline" onClick={upload.pick}>

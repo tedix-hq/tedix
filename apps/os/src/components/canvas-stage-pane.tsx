@@ -386,6 +386,7 @@ export function CanvasStagePane({
 				) : null}
 				{canvasView === "library" ? (
 					<CanvasResourceRail
+						canAuthorWorkspace={canAuthorWorkspace}
 						workspaceDetail={workspaceDetail}
 						workspaceId={workspaceId}
 						gadgets={gadgets}

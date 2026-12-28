@@ -1,4 +1,4 @@
-import { errorMessage } from "@/lib/orpc-error";
+import { workspaceCreationError } from "./workspace-creation-error";
 import { WorkDefaultsStarter } from "@/components/work-defaults-starter";
 import { useRef, useState } from "react";
 import {
@@ -430,7 +430,9 @@ export function CreateAppDialog({
 				{create.isError && (
 					<Alert variant="destructive">
 						<AlertTitle>App not added</AlertTitle>
-						<AlertDescription>{errorMessage(create.error)}</AlertDescription>
+						<AlertDescription>
+							{workspaceCreationError(create.error)}
+						</AlertDescription>
 					</Alert>
 				)}
 				{outputs.isError && (

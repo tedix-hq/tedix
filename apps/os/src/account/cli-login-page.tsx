@@ -318,7 +318,7 @@ export function CliLoginPage() {
 						<ConsentOrganizationChips organizations={selectedOrganizations} />
 					</Surface>
 					<Text as="h2" role="body" weight="semibold">
-						Permissions
+						Requested permissions
 					</Text>
 					<CliLoginUnavailablePermissions
 						organizations={selectedOrganizations}

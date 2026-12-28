@@ -450,7 +450,7 @@ export function useCanvasDocuments({
 			workspaceId !== null
 				? ({
 						...outputsPanelList,
-						canRename: canAuthorWorkspace,
+						canAuthorWorkspace,
 						workspaceId,
 						expanded: narrow || outputsPanelExpanded,
 						canvasView:
