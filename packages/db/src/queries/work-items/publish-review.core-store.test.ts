@@ -721,6 +721,40 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		).toEqual([{ step: `Fix: Change ${closed}` }]);
 	});
 
+	it.each(["cancel", "vanish"] as const)(
+		"replaces an ordinary Check that high-risk Work waits for (%s)",
+		async (how) => {
+			const handIn = async (riskLevel: "high" | "low") => {
+				const id = crypto.randomUUID();
+				await seedTediWork(id, {
+					riskLevel,
+					reviewPolicy: "check",
+					executorId: "any-local",
+					metadata: {},
+				});
+				await run(id, "ben", landed(sha("7")));
+				const [check] = await openChecks(id);
+				expect(check!.metadata?.coversPublished).toBeUndefined();
+				await (how === "cancel" ? cancel : vanish)(check!.id);
+				return { id, check: check! };
+			};
+			const high = await handIn("high");
+			const low = await handIn("low");
+			await openOwedPublishedChecks(db, { orgId: "org", at: now() });
+			await openOwedPublishedChecks(db, { orgId: "org", at: now() });
+			const [again, ...others] = await openChecks(high.id);
+			expect(others).toEqual([]);
+			expect((await work(high.id)).reviewWorkItemId).toBe(again!.id);
+			expect(again!.metadata).toMatchObject({
+				reviewVersion: high.check.metadata!.reviewVersion,
+				reviewExcludedSessionId: high.check.metadata!.reviewExcludedSessionId,
+			});
+			expect(await openChecks(low.id)).toEqual([]);
+			await run(again!.id, "reviewer", verdict({ verdict: "pass" }));
+			expect((await work(high.id)).disposition).toBe("completed");
+		},
+	);
+
 	it("keeps the Work open for a fault whose Fix was cancelled", async () => {
 		const { id, awaited, sibling } = await handedInWithTwoChecks();
 		await run(

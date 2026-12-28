@@ -62,7 +62,7 @@ describe("obsolete interaction expiry on postgres", () => {
 		]);
 	});
 
-	it("asks again once for current and historical holds, then closes only the unanswered retry", async () => {
+	it("asks again once for current and historical holds, then closes only the unanswered retry, never a Check", async () => {
 		const { db, engine, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		await engine.exec(`
@@ -81,12 +81,18 @@ describe("obsolete interaction expiry on postgres", () => {
 				('historical','tedi','delegate',1,'capability','Please find an executor with access.'),
 				('edited','user','person',2,'person','Please confirm the expected result.')
 			) AS fixture(id, owner_type, owner_id, version, block_kind, prompt);
+			INSERT INTO work_items (id,org_id,title,accountable_owner_type,accountable_owner_id,disposition,version,created_at,admission_spec_revision, metadata)
+			SELECT 'zcheck', org_id, 'zcheck', accountable_owner_type, accountable_owner_id, 'accepted', 1, created_at, 'spec',
+				jsonb_set(metadata || '{"reviewStep":"check"}', '{runBlock,interactionId}', '"zcheck-ask"')
+			FROM work_items WHERE id = 'live';
 			INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,expires_at,created_at,metadata)
 			VALUES
 				('live-ask','org','live','question','open','Answer needed','Can you approve this purchase?','system','tedix','user','person',
 					'2026-11-27T00:00:00.000Z','2026-11-01T00:00:00.000Z','{"source":"work-run-block","triage":{"disposition":"owner"}}'),
 				('historical-ask','org','historical','handoff','open','Review a Work blocker','Please find an executor with access.','system','tedix','tedi','delegate',
 					NULL,'2026-11-01T00:00:00.000Z','{"source":"work-run-block"}'),
+				('zcheck-ask','org','zcheck','question','open','Answer needed','Can you approve this purchase?','system','tedix','user','person',
+					'2026-11-27T00:00:00.000Z','2026-11-01T00:00:00.000Z','{"source":"work-run-block"}'),
 				('edited-ask','org','edited','question','open','Answer needed','Please confirm the expected result.','system','tedix','user','person',
 					NULL,'2026-11-01T00:00:00.000Z','{"source":"work-run-block"}');
 			UPDATE work_interactions SET status='expired', expired_at='2026-11-10T00:00:00.000Z',
@@ -107,7 +113,7 @@ describe("obsolete interaction expiry on postgres", () => {
 					`SELECT id, work_item_id, target_type, target_id, prompt FROM work_interactions WHERE status = 'open' ORDER BY work_item_id`,
 				)
 			).rows;
-		const [agent, human] = await retries();
+		const [agent, human, check] = await retries();
 		expect(await retries()).toEqual([
 			expect.objectContaining({
 				work_item_id: "historical",
@@ -120,6 +126,10 @@ describe("obsolete interaction expiry on postgres", () => {
 				target_type: "user",
 				target_id: "person",
 				prompt: expect.stringContaining("the Work will close as outdated"),
+			}),
+			expect.objectContaining({
+				work_item_id: "zcheck",
+				prompt: expect.stringContaining("This Check waits"),
 			}),
 		]);
 		expect(
@@ -137,7 +147,7 @@ describe("obsolete interaction expiry on postgres", () => {
 			},
 		]);
 		await sweep("2026-11-29T12:00:00.000Z");
-		expect(await retries()).toEqual([agent, human]);
+		expect(await retries()).toEqual([agent, human, check]);
 		await respondToWorkInteraction(db, {
 			id: "reply",
 			orgId: "org",
@@ -168,7 +178,16 @@ describe("obsolete interaction expiry on postgres", () => {
 			{ id: "edited", disposition: "accepted" },
 			{ id: "historical", disposition: "accepted" },
 			{ id: "live", disposition: "cancelled" },
+			{ id: "zcheck", disposition: "accepted" },
 		]);
+		// Without a request, the daily retry asks again.
+		expect(
+			(
+				await engine.query(
+					"SELECT metadata->'runBlock'->>'interactionId' AS request FROM work_items WHERE id='zcheck'",
+				)
+			).rows,
+		).toEqual([{ request: null }]);
 		expect(
 			(
 				await engine.query(

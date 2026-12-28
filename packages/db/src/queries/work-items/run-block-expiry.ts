@@ -153,6 +153,19 @@ export async function buildRunBlockExpiry(
 		expired,
 	);
 	if (runBlock.expiryRetryOf || legacyReview?.status === "expired") {
+		// The Work a Check judges still needs its verdict, so the Check stays open
+		// and the daily retry asks again.
+		if (item.metadata?.reviewStep === "check") {
+			noteWorkItemChange(orgId, workItemId);
+			return [
+				db
+					.update(workItems)
+					.set({
+						metadata: sql`${workItems.metadata} #- '{runBlock,interactionId}' #- '{runBlock,expiryRetryOf}'`,
+					})
+					.where(unchanged),
+			];
+		}
 		const reason =
 			"Closed as outdated because nobody answered the run’s request for help after it was asked twice.";
 		const closed = eq(block("expiryClosedBy"), requestId);
@@ -261,7 +274,7 @@ export async function buildRunBlockExpiry(
 					expiresAt: input.expiresAt,
 					subject: request.subject,
 					prompt: fitInteractionText(
-						`The run’s first request for help expired without an answer. Please respond so this Work can continue. If nobody answers this time, the Work will close as outdated.\n\n${request.prompt}`,
+						`The run’s first request for help expired without an answer. Please respond so this Work can continue. ${item.metadata?.reviewStep === "check" ? "This Check waits until someone does." : "If nobody answers this time, the Work will close as outdated."}\n\n${request.prompt}`,
 						WORK_INTERACTION_PROMPT_MAX,
 						` … [shortened; request ${requestId} keeps the full text]`,
 					),

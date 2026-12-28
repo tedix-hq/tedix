@@ -1,4 +1,5 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
@@ -21,6 +22,7 @@ import { reviewEvent } from "./review-event";
 import { postedReviewFindings, reviewDue } from "./review-findings";
 import {
 	createReviewStep,
+	noOpenCheck,
 	reviewProjectStatements,
 	latestReviewDelivery,
 } from "./review-steps";
@@ -39,9 +41,11 @@ export function replacementCheck(
 		at: string;
 		after: SQL;
 		evidence?: string;
+		/** The Check it replaces, when that one was not of a published change. */
+		instead?: WorkItem;
 	},
 ) {
-	const { commits } = params;
+	const { commits, instead } = params;
 	const earlier = params.steps.filter((step) =>
 		step.commits.some((sha) => commits.includes(sha)),
 	);
@@ -50,7 +54,7 @@ export function replacementCheck(
 		.filter((step) => step.metadata?.reviewStep === "check")
 		.at(-1);
 	const { reviewExcludedSessionId, reviewExcludedSessionKey } =
-		last?.metadata ?? {};
+		(instead ?? last)?.metadata ?? {};
 	const faults = earlier.flatMap((step) => {
 		const verdict = step.metadata?.reviewVerdict;
 		return step.state === "failed" && isRecord(verdict)
@@ -64,7 +68,9 @@ export function replacementCheck(
 		at: params.at,
 		after: params.after,
 		replaces: true,
-		version: `commits ${[...commits].sort().join(", ")}`,
+		version: instead
+			? textOf(instead.metadata?.reviewVersion, 4000)
+			: `commits ${[...commits].sort().join(", ")}`,
 		evidence: `${params.evidence ?? ""}${
 			faults.length
 				? `\n\nAn earlier Check found this fault, and nothing confirmed that it is gone. Confirm it:\n${faults
@@ -79,14 +85,17 @@ export function replacementCheck(
 			sessionId: textOf(reviewExcludedSessionId, 300),
 			sessionKey: textOf(reviewExcludedSessionKey, 300),
 		},
-		excludedLane: textOf(last?.metadata?.reviewExcludedLane, 300),
+		excludedLane: textOf((instead ?? last)?.metadata?.reviewExcludedLane, 300),
 	});
 }
 
 /** How long after it was cancelled the sweep still replaces a Check. */
 const REPLACE_WITHIN_MS = 7 * 24 * 3_600_000;
 
-/** Work whose published commits may need another Check. */
+/** Only a verdict completes these; other Work completes at its Check deadline. */
+const NEVER_LAPSES = ["high", "critical"] as const;
+
+/** Work that may need another Check. */
 async function originalsToRead(db: DbQueryClient, orgId: string, at: string) {
 	const items = workItems;
 	const open = db
@@ -114,12 +123,32 @@ async function originalsToRead(db: DbQueryClient, orgId: string, at: string) {
 				sql`${jsonRead(items.metadata, ["coversPublished"], "json")} IS NOT NULL`,
 			),
 		);
-	const [accepted, ended] = await Promise.all([open, cancelled]);
-	return [...new Set([...accepted, ...ended].map((row) => row.id))];
+	const awaited = alias(items, "awaited");
+	const stranded = db
+		.select({ id: items.id })
+		.from(items)
+		.innerJoin(
+			awaited,
+			and(
+				eq(awaited.orgId, items.orgId),
+				sql`${awaited.id} = ${items.reviewWorkItemId}`,
+				eq(awaited.disposition, "cancelled"),
+			),
+		)
+		.where(
+			and(
+				eq(items.orgId, orgId),
+				eq(items.disposition, "accepted"),
+				inArray(items.riskLevel, [...NEVER_LAPSES]),
+			),
+		);
+	const rows = await Promise.all([open, cancelled, stranded]);
+	return [...new Set(rows.flat().map((row) => row.id))];
 }
 
 /**
- * Give every published commit its verdict, whatever happened to its Check.
+ * Give every published commit its verdict, whatever happened to its Check, and
+ * high-risk Work another Check when the one it waits for was cancelled.
  * However a Check ended without one, this opens another, and points Work that
  * is handed in at a step that can still answer. Returns how many it opened.
  */
@@ -175,14 +204,27 @@ async function openOwedCheck(
 		waits && awaited && !ledger.owed.length && !open.length
 			? coveredCommits(awaited)
 			: ledger.owed;
-	const checkId = owed.length ? crypto.randomUUID() : undefined;
+	// An ordinary Check that was cancelled. A cancelled Fix is a decision that
+	// its fault can stay, so whoever took it closes the Work.
+	const instead =
+		waits &&
+		!owed.length &&
+		!open.length &&
+		awaited?.disposition === "cancelled" &&
+		awaited.metadata?.reviewStep === "check" &&
+		NEVER_LAPSES.some((risk) => risk === original.riskLevel)
+			? awaited
+			: undefined;
+	const checkId = owed.length || instead ? crypto.randomUUID() : undefined;
 	const stepId = checkId ?? open[0]?.id;
 	if (!stepId || (!checkId && !waits)) return false;
 	const delivery =
 		checkId && original.handedInAttemptId
 			? await latestReviewDelivery(db, original)
 			: undefined;
-	const unanswered = sql`NOT EXISTS (SELECT 1 FROM work_items answering
+	const unanswered = instead
+		? noOpenCheck(db, original)
+		: sql`NOT EXISTS (SELECT 1 FROM work_items answering
 		WHERE answering.org_id = ${orgId}
 		AND answering.parent_work_item_id = ${original.id}
 		AND answering.review_of_work_item_id = ${original.id}
@@ -193,9 +235,11 @@ async function openOwedCheck(
 	// The update below locks the Work, and this insert then reads again, so two
 	// sweeps at once cannot both open a Check.
 	const locked = sql`${items}.xmin = pg_current_xact_id_if_assigned()::xid`;
-	const note = checkId
-		? `No verdict stands for published commits ${owed.join(", ")}: their last Check, or the Fix it asked for, ended without an answer. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
-		: `The step this Work waited for ended without an answer. The Work now waits for Work ${stepId}, which covers another published change of it.`;
+	const note = instead
+		? `Check ${instead.id} was cancelled without a verdict. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
+		: checkId
+			? `No verdict stands for published commits ${owed.join(", ")}: their last Check, or the Fix it asked for, ended without an answer. Check ${checkId} replaces it. To close a Check without a verdict, complete it with a note.`
+			: `The step this Work waited for ended without an answer. The Work now waits for Work ${stepId}, which covers another published change of it.`;
 	const [updated] = await db.batch([
 		db
 			.update(items)
@@ -240,6 +284,7 @@ async function openOwedCheck(
 						at,
 						after: sql`${locked} AND ${unanswered}`,
 						evidence: delivery ? originalEvidence(delivery) : undefined,
+						instead,
 					}),
 				]
 			: []),

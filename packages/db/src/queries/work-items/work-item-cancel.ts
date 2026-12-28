@@ -237,8 +237,11 @@ export async function cancelWorkItem(
 		workItemId: item.id,
 		now: cancelledAt,
 	});
-	// A Check of a published change is owed until it has a verdict.
-	if (prior.reviewOfWorkItemId && coveredCommits(prior).length)
+	// Work that still needs a verdict gets another Check.
+	if (
+		prior.reviewOfWorkItemId &&
+		(coveredCommits(prior).length || prior.metadata?.reviewStep === "check")
+	)
 		await openOwedPublishedChecks(db, {
 			orgId: params.orgId,
 			at: cancelledAt,
