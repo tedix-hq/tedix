@@ -193,7 +193,6 @@ jobs:
       - if: ${{ !cancelled() && matrix.check == 'scripts' }}
         run: bun run docs:public:check
       - if: ${{ !cancelled() && matrix.check == 'policy' }}
-        env:
         run: bun run verify --all --ci-policy
 
   aggregate:
