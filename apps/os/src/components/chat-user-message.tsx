@@ -19,6 +19,7 @@ export function UserBubble({
 	text,
 	sentAt,
 	onEdit,
+	editLabel = "Edit message",
 	actions,
 	header,
 	children,
@@ -29,6 +30,7 @@ export function UserBubble({
 	sentAt?: number;
 	/** Puts this message back in the composer to change and resend. */
 	onEdit?: (() => void) | null;
+	editLabel?: string;
 	actions?: ReactNode;
 	/** In the bubble, above and below the text. */
 	header?: ReactNode;
@@ -119,11 +121,11 @@ export function UserBubble({
 					) : null}
 					{onEdit ? (
 						<Button
-							aria-label="Edit message"
+							aria-label={editLabel}
 							icon={<PencilSimple size={16} />}
 							onClick={onEdit}
 							size="icon-sm"
-							title="Edit message"
+							title={editLabel}
 							variant="ghost"
 						/>
 					) : null}

@@ -72,6 +72,16 @@ function reduceSelectedConversationEvent(
 		case "message.read":
 		case "message.returned":
 			return reduceChatQueueEvent(state, event);
+		case "conversation.rewound": {
+			const gone = new Set(event.turnIds);
+			const kept = (row: { turnId: string }) => !gone.has(row.turnId);
+			return {
+				turns: state.turns.filter((turn) => !gone.has(turn.turnId)),
+				queued: state.queued.filter(kept),
+				returned: state.returned.filter(kept),
+				pendingSend: state.pendingSend,
+			};
+		}
 		case "turn.finished":
 			return {
 				turns: reduceTurnProgressEvent(state.turns, event),
@@ -104,6 +114,7 @@ function reduceSelectedConversationEvent(
 		case "connections.proposed":
 		case "app_draft.staged":
 		case "connection.requested":
+		case "conversation.forked":
 		case "conversation.summarized":
 			return { turns: reduceTurnCardEvent(state.turns, event) };
 		case "tedi_approval.requested":

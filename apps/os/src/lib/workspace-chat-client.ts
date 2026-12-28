@@ -34,6 +34,7 @@ import {
 import { type WorkspaceChatCore, send } from "./workspace-chat-core";
 import {
 	cancelTurn,
+	changeHistory,
 	changeQueuedMessage,
 	decide,
 	dismissApprovalNotice,
@@ -158,6 +159,11 @@ export type WorkspaceChatClient = {
 	selectInvestigationOffer(offerId: string): boolean;
 	/** Rename, archive, restore or delete a conversation of this workspace. */
 	changeConversation(change: ConversationChange): void;
+	/**
+	 * "Edit from here" (`rewind`) or "Fork from here" (`fork`) at one turn of
+	 * the open chat. Resolves with the id of the chat to show.
+	 */
+	changeHistory(action: "rewind" | "fork", turnId: string): Promise<string>;
 	loadEarlier(): void;
 	/** Drop the socket now; the ladder reconnects. Used by the drop test. */
 	forceDrop(): void;
@@ -232,6 +238,7 @@ export function createWorkspaceChatClient(
 		outbox: new Map(),
 		draftEvents: [],
 		runs: new Map(),
+		historyRequests: new Map(),
 		stagedRead: null,
 		completedSteps: new Map(),
 		notifiedOutputSteps: new Set(),
@@ -274,6 +281,7 @@ export function createWorkspaceChatClient(
 		changeConversation(change) {
 			send(core, change);
 		},
+		changeHistory: (action, turnId) => changeHistory(core, action, turnId),
 		readStaged: (approvalId) => readStaged(core, approvalId),
 		loadEarlier: () => loadEarlier(core),
 		retry: () => retry(core),

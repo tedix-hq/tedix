@@ -57,6 +57,10 @@ export function fakeWorkspaceChatClient(conversationId: string | null) {
 			calls.push(["selectInvestigationOffer", offerId]);
 			return true;
 		},
+		changeHistory(action, turnId) {
+			calls.push(["changeHistory", action, turnId]);
+			return Promise.resolve(conversationId ?? "");
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

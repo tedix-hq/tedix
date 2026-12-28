@@ -82,7 +82,7 @@ export function mergeComposerFiles(files: WorkspaceChatComposerFile[]) {
 
 export function mergeReturnedAttachments(
 	files: WorkspaceChatComposerFile[],
-	messages: readonly ChatQueuedMessage[],
+	messages: readonly Pick<ChatQueuedMessage, "attachments">[],
 ) {
 	return mergeComposerFiles([
 		...files,

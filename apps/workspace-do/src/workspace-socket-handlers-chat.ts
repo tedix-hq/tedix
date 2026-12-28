@@ -366,6 +366,36 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		);
 	}
 
+	/** "Edit from here" and "Fork from here": a signed-in person's own action. */
+	function changeHistory(
+		ws: WebSocket,
+		attachment: WorkspaceSocketAttachment,
+		frame: Extract<
+			ClientFrame,
+			{ type: "rewind_conversation" | "fork_conversation" }
+		>,
+	) {
+		if (attachment.actorKind !== "user" || attachment.scopes !== null)
+			throw new Error("Only a signed-in person can do that.");
+		const at = {
+			conversationId: String(frame.conversationId),
+			turnId: String(frame.turnId),
+		};
+		let conversationId = at.conversationId;
+		if (frame.type === "fork_conversation")
+			conversationId = host.forkConversation(
+				attachment.scope,
+				attachment.actorId,
+				at,
+			).conversationId;
+		else host.rewindConversation(attachment.scope, attachment.actorId, at);
+		control(ws, {
+			type: "history.changed",
+			requestId: String(frame.requestId),
+			conversationId,
+		});
+	}
+
 	async function changeQueuedMessage(
 		attachment: WorkspaceSocketAttachment,
 		frame: Extract<ClientFrame, { type: "change_queued_message" }>,
@@ -416,6 +446,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		sendTurn,
 		decideApprovals,
 		cancelTurn,
+		changeHistory,
 		changeQueuedMessage,
 		removeCommandRule,
 		setApprovalMode,

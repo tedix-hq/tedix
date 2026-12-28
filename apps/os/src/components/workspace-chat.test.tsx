@@ -127,6 +127,10 @@ function fakeClient(conversationId: string | null) {
 			calls.push(["selectInvestigationOffer", offerId]);
 			return true;
 		},
+		changeHistory(action, turnId) {
+			calls.push(["changeHistory", action, turnId]);
+			return Promise.resolve(conversationId ?? "");
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},
@@ -2177,4 +2181,66 @@ describe("WorkspaceChat", () => {
 		act(() => named("Deny creating Forecast")?.click());
 		expect(fake.calls).toContainEqual(["decideApproval", "a2", "deny"]);
 	});
+});
+
+it("edits from an earlier message only after the warning, and forks from a reply", async () => {
+	const fake = fakeClient("c1");
+	const opened = vi.fn();
+	fake.feed([
+		started,
+		{
+			type: "assistant.done",
+			seq: 2,
+			at,
+			conversationId: "c1",
+			turnId: "t1",
+			messageId: "t1",
+			text: "Three are open.",
+		},
+		{
+			type: "turn.finished",
+			seq: 3,
+			at,
+			conversationId: "c1",
+			turnId: "t1",
+			status: "done",
+			durationMs: 1,
+		},
+		{ ...started, seq: 4, turnId: "t2", text: "Close them all" },
+		{
+			type: "turn.finished",
+			seq: 5,
+			at,
+			conversationId: "c1",
+			turnId: "t2",
+			status: "done",
+			durationMs: 1,
+		},
+	]);
+	fake.set({ state: { ...fake.getSnapshot().state, viewerId: "p" } });
+	mount(fake, undefined, undefined, { onSelectConversation: opened });
+	const press = async (selector: string) =>
+		act(async () => {
+			document.querySelector<HTMLButtonElement>(selector)!.click();
+		});
+
+	await press('[aria-label="Edit from here"]');
+	expect(document.body.textContent).toContain("are not undone");
+	expect(fake.calls).not.toContainEqual(["changeHistory", "rewind", "t1"]);
+	await act(async () => {
+		Array.from(document.querySelectorAll("button"))
+			.filter((button) => button.textContent === "Edit from here")
+			.at(-1)!
+			.click();
+	});
+	expect(fake.calls).toContainEqual(["changeHistory", "rewind", "t1"]);
+	await vi.waitFor(() =>
+		expect(host.querySelector("textarea")!.value).toBe(
+			"How many challenges are open?",
+		),
+	);
+
+	await press('[aria-label="Fork from here"]');
+	expect(fake.calls).toContainEqual(["changeHistory", "fork", "t1"]);
+	expect(opened).toHaveBeenCalledWith("c1");
 });

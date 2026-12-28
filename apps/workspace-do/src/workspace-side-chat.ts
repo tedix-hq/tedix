@@ -27,7 +27,8 @@ interface Host {
 export function personalReadIn(host: Pick<Host, "store">, id: string) {
 	return (
 		host.store.exec(
-			"SELECT 1 FROM events WHERE conversation_id = ? AND type = 'step.finished' AND json_extract(body, '$.personalRead') = 1 LIMIT 1",
+			// A rewind or fork keeps the mark of a read whose step it left behind.
+			"SELECT 1 FROM events WHERE conversation_id = ? AND type IN ('step.finished', 'conversation.rewound', 'conversation.forked') AND json_extract(body, '$.personalRead') = 1 LIMIT 1",
 			id,
 		).length > 0
 	);
@@ -91,7 +92,7 @@ export async function readParentChat(
 /** The side chat's side: which chat of a workspace it belongs to. */
 export function parentChatAddress(host: Pick<Host, "store">, id: string) {
 	const [row] = host.store.exec<{ parent: string | null }>(
-		"SELECT json_extract(body, '$.sideChatParentId') AS parent FROM events WHERE conversation_id = ? AND type = 'turn.started' ORDER BY seq LIMIT 1",
+		"SELECT json_extract(body, '$.sideChatParentId') AS parent FROM events WHERE conversation_id = ? AND type IN ('turn.started', 'conversation.rewound') AND json_extract(body, '$.sideChatParentId') IS NOT NULL ORDER BY seq LIMIT 1",
 		id,
 	);
 	const match = /^ws:([^:\s]+):(\S+)$/.exec(row?.parent ?? "");

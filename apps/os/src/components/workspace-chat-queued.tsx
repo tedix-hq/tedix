@@ -24,7 +24,10 @@ export function AddedMessages({
 	canSaveFiles,
 	tediNames,
 	viewerId = null,
+	onEdit,
 }: {
+	/** "Edit from here" on the turn these were added to; the person's own only. */
+	onEdit?: (() => void) | null;
 	messages: readonly ChatQueuedMessage[] | undefined;
 	tediNames: Record<string, string>;
 	workspaceId: string;
@@ -48,6 +51,8 @@ export function AddedMessages({
 						sentAt={
 							ownMessage(message, viewerId) ? Date.parse(message.at) : undefined
 						}
+						onEdit={ownMessage(message, viewerId) ? onEdit : null}
+						editLabel="Edit from here"
 						files={
 							message.attachments?.length ? (
 								<WorkspaceChatMessageFiles

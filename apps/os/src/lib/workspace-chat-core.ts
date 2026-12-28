@@ -67,6 +67,11 @@ export type WorkspaceChatCore = {
 		Extract<WorkspaceChatClientMessage, { type: "send_turn" }>
 	>;
 	draftEvents: WorkspaceChatLedgerEvent[];
+	/** Rewinds and forks not answered yet, by request id. */
+	readonly historyRequests: Map<
+		string,
+		{ resolve(conversationId: string): void; reject(error: Error): void }
+	>;
 	/** Decisions sent and not answered yet, by run id. */
 	readonly runs: Map<string, ApprovalRun>;
 	stagedRead: {

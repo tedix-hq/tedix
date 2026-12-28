@@ -83,6 +83,8 @@ export function Thread({
 	onContinue,
 	onRetry,
 	onEdit,
+	onFork,
+	onOpenChat,
 	onStarter,
 	onInput,
 	onQuote,
@@ -124,8 +126,12 @@ export function Thread({
 	onContinue: ((turn: ChatTurn) => void) | null;
 	/** Sends a failed or stopped turn's own message again; `null` while busy. */
 	onRetry: RetryTurn | null;
-	/** Puts the newest turn's message back in the composer; `null` while busy. */
-	onEdit: RetryTurn | null;
+	/** "Edit from here" on a message the person sent; `null` while busy. */
+	onEdit: ((turn: ChatTurn) => void) | null;
+	/** "Fork from here" on a reply; `null` when nobody can write. */
+	onFork: ((turn: ChatTurn) => void) | null;
+	/** Opens the chat a fork came from. */
+	onOpenChat?: (conversationId: string) => void;
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: string) => void) | null;
 	onInput: (text: string) => boolean;
@@ -339,6 +345,8 @@ export function Thread({
 							onContinue,
 							onRetry,
 							onEdit,
+							onFork,
+							onOpenChat,
 						})}
 				{pendingSend ? (
 					<div className="workspace-chat-turn" data-pending="true">

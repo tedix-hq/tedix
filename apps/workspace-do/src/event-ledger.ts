@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_conversation ON events(conversation_id, seq);
 CREATE INDEX IF NOT EXISTS events_turn_at ON events(turn_id, at);
 CREATE INDEX IF NOT EXISTS events_reply_usage ON events(conversation_id) WHERE type = 'assistant.done';
+CREATE INDEX IF NOT EXISTS events_removed_usage ON events(conversation_id) WHERE type = 'usage.removed';
 `;
 
 /** Retain this many events; older rows are trimmed when the object is idle. */
@@ -193,8 +194,8 @@ export class SqlEventLedger {
 		const scopeParams = conversationId ? [conversationId] : [];
 		const sizes = this.storage.exec<{ seq: number; size: number }>(
 			direction === "after"
-				? `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}type != ? AND seq > ? ORDER BY seq ASC LIMIT ?`
-				: `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}type != ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+				? `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}type NOT IN (?, 'usage.removed') AND seq > ? ORDER BY seq ASC LIMIT ?`
+				: `SELECT seq, LENGTH(body) AS size FROM events WHERE ${scope}type NOT IN (?, 'usage.removed') AND seq < ? ORDER BY seq DESC LIMIT ?`,
 			...scopeParams,
 			CHANGE_HINT,
 			seq,
@@ -211,7 +212,7 @@ export class SqlEventLedger {
 		const edge = sizes[taken - 1]?.seq;
 		if (edge === undefined) return { events: [], more: false };
 		const rows = this.storage.exec<EventRow>(
-			`SELECT * FROM events WHERE ${scope}type != ? AND seq >= ? AND seq <= ? ORDER BY seq ASC`,
+			`SELECT * FROM events WHERE ${scope}type NOT IN (?, 'usage.removed') AND seq >= ? AND seq <= ? ORDER BY seq ASC`,
 			...scopeParams,
 			CHANGE_HINT,
 			direction === "after" ? seq + 1 : edge,
@@ -317,6 +318,13 @@ export class SqlEventLedger {
 					json_extract(body, '$.usage.costUsd') AS cost
 				FROM events
 				WHERE type = 'assistant.done' AND json_type(body, '$.usage') = 'object'
+				UNION ALL
+				SELECT conversation_id,
+					coalesce(json_extract(body, '$.usage.inputTokens'), 0),
+					coalesce(json_extract(body, '$.usage.outputTokens'), 0),
+					json_extract(body, '$.usage.costUsd')
+				FROM events
+				WHERE type = 'usage.removed'
 			)
 			GROUP BY conversation_id`,
 		);

@@ -221,7 +221,9 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 			const sendReceipt =
 				frame?.type === "send_turn" && typeof frame.clientTurnId === "string"
 					? { clientTurnId: frame.clientTurnId }
-					: {};
+					: frame && "requestId" in frame
+						? { requestId: frame.requestId }
+						: {};
 			if (access === "unknown") {
 				// Nothing was refused: the frame was not carried out, the socket stays.
 				control(ws, {
@@ -316,6 +318,10 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					case "delete_conversation":
 						host.deleteConversation(scope, frame.conversationId);
 						return;
+					case "rewind_conversation":
+					case "fork_conversation":
+						chat.changeHistory(ws, attachment, frame);
+						return;
 					case "read_staged":
 						await outputs.readStaged(ws, attachment, frame);
 						return;
@@ -354,6 +360,9 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					message: error instanceof Error ? error.message : String(error),
 					...(frame && "clientTurnId" in frame
 						? { clientTurnId: frame.clientTurnId }
+						: {}),
+					...(frame && "requestId" in frame
+						? { requestId: frame.requestId }
 						: {}),
 				});
 			}

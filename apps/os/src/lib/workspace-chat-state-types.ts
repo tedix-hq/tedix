@@ -213,6 +213,8 @@ export type ChatTurn = {
 	approvals: ChatApproval[];
 	/** Messages sent while this turn worked that the agent read, oldest first. */
 	added?: ChatQueuedMessage[];
+	/** The chat this one was forked from, on the reply it was forked at. */
+	forkedFrom?: { conversationId: string; title: string };
 	/** Live views the agent put in its answer, in the order shown. */
 	views?: ChatView[];
 	/** Pictures app steps returned in this turn, in the order they came. */

@@ -281,6 +281,12 @@ function handle(
 			};
 			publish(core);
 			return;
+		case "history.changed":
+			core.historyRequests
+				.get(message.requestId)
+				?.resolve(message.conversationId);
+			core.historyRequests.delete(message.requestId);
+			return;
 		case "conversation.deleted":
 			core.state = setWorkspaceUsage(
 				removeConversation(core.state, message.conversationId),

@@ -19,6 +19,7 @@ type TurnCardEvent = Extract<
 			| "connections.proposed"
 			| "app_draft.staged"
 			| "connection.requested"
+			| "conversation.forked"
 			| "conversation.summarized";
 	}
 >;
@@ -260,6 +261,14 @@ export function reduceTurnCardEvent(
 						: [...requests, request],
 				};
 			});
+		case "conversation.forked":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				forkedFrom: {
+					conversationId: event.sourceConversationId,
+					title: event.sourceTitle,
+				},
+			}));
 		case "conversation.summarized":
 			return place(event.turnId)((turn) => ({
 				...turn,

@@ -51,8 +51,6 @@ export function groupThreadTurns(
 			)
 		);
 	});
-	const latestTurn = visibleTurns.at(-1);
-	const latestPromptIndex = repeatedPrompts.lastIndexOf(false);
 	const unreadWorkId = unreadTurnId
 		? turns.find((turn) => turn.turnId === unreadTurnId)?.runReport?.workItemId
 		: undefined;
@@ -76,8 +74,6 @@ export function groupThreadTurns(
 		turnsById,
 		review,
 		repeatedPrompts,
-		latestTurn,
-		latestPromptIndex,
 		foldedUnreadWorkId,
 		unreadIndex,
 	};
@@ -110,6 +106,7 @@ type TurnListProps = Pick<
 	| "onPreview"
 	| "tediNames"
 	| "onRetry"
+	| "onOpenChat"
 > & {
 	firstDrawn: number;
 	firstUnread?: WorkspaceUnreadAnchor;
@@ -120,6 +117,7 @@ type TurnListProps = Pick<
 	models: ReadonlyArray<{ id: string; label: string }>;
 	onContinue: ((turn: ChatTurn) => void) | null;
 	onEdit: ((turn: ChatTurn) => void) | null;
+	onFork: ((turn: ChatTurn) => void) | null;
 };
 
 export function renderThreadTurns(
@@ -130,8 +128,6 @@ export function renderThreadTurns(
 		turnsById,
 		review,
 		repeatedPrompts,
-		latestTurn,
-		latestPromptIndex,
 		foldedUnreadWorkId,
 		unreadIndex,
 	}: ReturnType<typeof groupThreadTurns>,
@@ -146,6 +142,7 @@ export function renderThreadTurns(
 		onContinue,
 		onRetry,
 		onEdit,
+		onFork,
 		...turnProps
 	}: TurnListProps,
 ) {
@@ -199,14 +196,8 @@ export function renderThreadTurns(
 						? onRetry
 						: null
 				}
-				onEdit={
-					onEdit &&
-					latestTurn &&
-					!latestTurn.resumedWork &&
-					index === latestPromptIndex
-						? () => onEdit(latestTurn)
-						: null
-				}
+				onEdit={onEdit && !turn.resumedWork ? () => onEdit(turn) : null}
+				onFork={onFork && turn.status !== "running" ? () => onFork(turn) : null}
 				turn={turn}
 			/>
 		);

@@ -131,6 +131,12 @@ export type WorkspaceChatClientMessage =
 	  }
 	| { type: "delete_conversation"; conversationId: string }
 	| {
+			type: "rewind_conversation" | "fork_conversation";
+			conversationId: string;
+			turnId: string;
+			requestId: string;
+	  }
+	| {
 			type: "read_ledger";
 			conversationId: string;
 			/** Return events with seq below this one. */
@@ -416,6 +422,17 @@ export type WorkspaceChatLedgerEvent =
 			result?: string;
 	  })
 	| (Stamped & {
+			/** "Edit from here": these turns left the chat. */
+			type: "conversation.rewound";
+			turnIds: string[];
+	  })
+	| (Stamped & {
+			type: "conversation.forked";
+			turnId: string;
+			sourceConversationId: string;
+			sourceTitle: string;
+	  })
+	| (Stamped & {
 			/** Earlier messages of the conversation were summarised to fit the model. */
 			type: "conversation.summarized";
 			turnId: string;
@@ -648,6 +665,12 @@ export type WorkspaceChatControlMessage =
 	  } & ApprovalModeState)
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	| {
+			/** A rewind or fork is done; `conversationId` is the chat to show. */
+			type: "history.changed";
+			requestId: string;
+			conversationId: string;
+	  }
+	| {
 			/** A conversation and everything in it is gone; every open chat gets it. */
 			type: "conversation.deleted";
 			conversationId: string;
@@ -710,7 +733,13 @@ export type WorkspaceChatControlMessage =
 			text: string;
 	  }
 	| { type: "pong" }
-	| { type: "error"; code: string; message: string; clientTurnId?: string };
+	| {
+			type: "error";
+			code: string;
+			message: string;
+			clientTurnId?: string;
+			requestId?: string;
+	  };
 
 export type WorkspaceChatServerMessage =
 	| WorkspaceChatLedgerEvent

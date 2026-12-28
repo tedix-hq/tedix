@@ -68,7 +68,35 @@ export function decide(
 }
 
 /** The socket is gone; no answer will come for what was being decided. */
+export function changeHistory(
+	core: WorkspaceChatCore,
+	action: "rewind" | "fork",
+	turnId: string,
+): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const requestId = core.newId();
+		const sent =
+			core.conversationId !== null &&
+			send(core, {
+				type: action === "rewind" ? "rewind_conversation" : "fork_conversation",
+				conversationId: core.conversationId,
+				turnId,
+				requestId,
+			});
+		if (!sent)
+			reject(
+				new Error("Chat is reconnecting. Try again when it is back online."),
+			);
+		else core.historyRequests.set(requestId, { resolve, reject });
+	});
+}
+
 export function abandonRuns(core: WorkspaceChatCore): void {
+	for (const request of core.historyRequests.values())
+		request.reject(
+			new Error("The connection dropped. Check the chat and try again."),
+		);
+	core.historyRequests.clear();
 	core.runs.clear();
 	if (!core.state.approvalRun) return;
 	core.state = {
@@ -331,6 +359,13 @@ export function handleServerError(
 	message: Extract<WorkspaceChatServerMessage, { type: "error" }>,
 ): void {
 	const error = { code: message.code, message: message.message };
+	if (message.requestId) {
+		core.historyRequests
+			.get(message.requestId)
+			?.reject(new Error(error.message));
+		core.historyRequests.delete(message.requestId);
+		return;
+	}
 	if (message.clientTurnId) {
 		core.outbox.delete(message.clientTurnId);
 		if (

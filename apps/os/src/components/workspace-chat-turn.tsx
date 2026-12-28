@@ -50,6 +50,8 @@ import {
 
 import { ChatReplyDisclosure } from "./chat-reply-disclosure";
 import { ContinueInNewChatButton } from "./continue-in-new-chat-button";
+import { ForkFromHereButton } from "./fork-from-here-button";
+import { ForkedFromMarker } from "./workspace-chat-forked-from";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
@@ -128,6 +130,8 @@ export function TurnView({
 	onContinue,
 	onRetry,
 	onEdit,
+	onFork,
+	onOpenChat,
 }: {
 	latest: boolean;
 	foldedReply?: boolean;
@@ -161,8 +165,12 @@ export function TurnView({
 	onContinue: (() => void) | null;
 	/** Sends this turn's message again; only on the newest turn, `null` while busy. */
 	onRetry: RetryTurn | null;
-	/** Edits the latest turn from its visible prompt. */
+	/** "Edit from here" on this turn's message; `null` while busy. */
 	onEdit: (() => void) | null;
+	/** "Fork from here" on this reply; `null` when nobody can write. */
+	onFork: (() => void) | null;
+	/** Opens the chat this one was forked from. */
+	onOpenChat?: (conversationId: string) => void;
 }) {
 	const stopped = isTurnStopped(turn);
 	const settled = turn.status === "done" || stopped;
@@ -296,6 +304,7 @@ export function TurnView({
 				canSaveFiles={canSaveFiles}
 				tediNames={tediNames}
 				viewerId={viewerId}
+				onEdit={onEdit}
 			/>
 			<div className="workspace-chat-reply" key={turn.replyKey}>
 				{unreadPart === "reply" ? unreadDivider : null}
@@ -557,32 +566,36 @@ export function TurnView({
 				/>
 				<TurnFooter
 					replyActions={
-						turn.status === "done" &&
-						turn.reply &&
-						(!reviewResult || replyAfterReview) ? (
+						turn.reply && turn.status !== "running" ? (
 							<>
-								{onToggleReply ? (
-									<ChatReplyDisclosure
-										folded={foldedReply}
-										onToggle={onToggleReply}
-									/>
+								{turn.status === "done" &&
+								(!reviewResult || replyAfterReview) ? (
+									<>
+										{onToggleReply ? (
+											<ChatReplyDisclosure
+												folded={foldedReply}
+												onToggle={onToggleReply}
+											/>
+										) : null}
+										{onStartSideChat ? (
+											<StartSideChatButton
+												onClick={() => onStartSideChat(turn.reply)}
+											/>
+										) : null}
+										{onCarryAnswer ? (
+											<ContinueInNewChatButton
+												onClick={() =>
+													onCarryAnswer({
+														id: turn.turnId,
+														text: turn.reply,
+														tediId: turn.respondingTediId,
+													})
+												}
+											/>
+										) : null}
+									</>
 								) : null}
-								{onStartSideChat ? (
-									<StartSideChatButton
-										onClick={() => onStartSideChat(turn.reply)}
-									/>
-								) : null}
-								{onCarryAnswer ? (
-									<ContinueInNewChatButton
-										onClick={() =>
-											onCarryAnswer({
-												id: turn.turnId,
-												text: turn.reply,
-												tediId: turn.respondingTediId,
-											})
-										}
-									/>
-								) : null}
+								{onFork ? <ForkFromHereButton onClick={onFork} /> : null}
 							</>
 						) : null
 					}
@@ -597,6 +610,9 @@ export function TurnView({
 					onRetry={sendAgain}
 				/>
 			</div>
+			{turn.forkedFrom ? (
+				<ForkedFromMarker {...turn.forkedFrom} onOpen={onOpenChat} />
+			) : null}
 		</article>
 	);
 }

@@ -12,6 +12,7 @@ import type {
 } from "./workspace-binding-call";
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
+import { createWorkspaceConversationHistory } from "./workspace-conversation-history";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
 import { createInvestigationOffers } from "./workspace-investigation-offers";
@@ -260,6 +261,17 @@ export function wireWorkspaceDo(
 		store,
 		bindScope: host.bindScope.bind(host),
 	};
+	const conversationHistory = createWorkspaceConversationHistory({
+		...workspace,
+		events,
+		running,
+		deciding,
+		assertConversationWritable: conversations.assertConversationWritable,
+		announceConversation: conversations.announceConversation,
+		conversationTediId: conversations.conversationTediId,
+		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
+		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
+	});
 	const chatImports = createWorkspaceChatImports({
 		...workspace,
 		events,
@@ -521,6 +533,8 @@ export function wireWorkspaceDo(
 		refreshModelCatalog: (organizationId) =>
 			host.refreshModelCatalog(organizationId),
 		listConversations: conversations.listConversations,
+		rewindConversation: conversationHistory.rewindConversation,
+		forkConversation: conversationHistory.forkConversation,
 		waitingApprovals,
 		configuredModels: () => host.configuredModels(),
 		onlyOpenableBy,

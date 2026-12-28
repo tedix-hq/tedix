@@ -31,6 +31,23 @@ export type {
 } from "./wire-event-types";
 
 export type WireEventBody =
+	/** "Edit from here": these turns left the chat and the model's history. */
+	| {
+			type: "conversation.rewound";
+			conversationId: string;
+			turnIds: string[];
+			/** A removed or earlier turn read a personal account. */
+			personalRead?: true;
+			sideChatParentId?: string;
+	  }
+	/** Where a "Fork from here" chat left its source; on its last copied turn. */
+	| {
+			type: "conversation.forked";
+			turnId: string;
+			sourceConversationId: string;
+			sourceTitle: string;
+			personalRead?: true;
+	  }
 	| { type: "app_draft.staged"; turnId: string; draft: StagedAppDraft }
 	| {
 			type: "turn.started";

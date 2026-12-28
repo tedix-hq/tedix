@@ -55,6 +55,26 @@ Each new chat is saved in your private workspace, so only you can see it
 unless you move it. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
 
+## Edit an earlier message
+
+Point at one of your messages and choose **Edit from here**. After you
+confirm, that message and everything after it leave the chat, and the agent no
+longer uses them. Your message and its files go back to the message box so you
+can change them and send again.
+
+Changes already made are not undone: edited files, sent messages and scheduled
+tasks stay as they are.
+
+To edit, first stop a reply that is still being written and approve or reject
+any waiting change. If someone else wrote after your message, fork from an
+earlier reply instead.
+
+## Fork a chat from a reply
+
+Choose **Fork from here** above any reply. Tedix opens a new chat that holds
+the conversation up to that reply, with a link back to the chat it came from.
+The original chat stays as it is.
+
 ## Carry an answer into a new chat
 
 To act on a decision without typing it again, choose **Continue in new

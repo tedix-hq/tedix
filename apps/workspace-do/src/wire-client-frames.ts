@@ -81,6 +81,14 @@ export type ClientFrame =
 	  }
 	| { type: "delete_conversation"; conversationId: string }
 	| {
+			/** "Edit from here" or "Fork from here" at one turn of a chat. */
+			type: "rewind_conversation" | "fork_conversation";
+			conversationId: string;
+			turnId: string;
+			/** Echoed in the `history.changed` or `error` answer. */
+			requestId: string;
+	  }
+	| {
 			type: "read_ledger";
 			conversationId: string;
 			before: number | null;

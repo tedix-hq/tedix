@@ -17,6 +17,7 @@ import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
+import { useChatHistoryActions } from "./use-chat-history-actions";
 import { quoteMarkdown } from "./chat-selection-actions";
 import { FollowUps } from "./workspace-chat-follow-ups";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
@@ -32,7 +33,7 @@ import {
 import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
 import { WORKSPACE_AGENT } from "./composer-recipients";
 import type { FillComposer } from "./composer-input-controls";
-import { Composer } from "./workspace-chat-composer";
+import { Composer, type RestoredMessage } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { useRememberSeenReplies } from "./workspace-chat-return";
@@ -220,8 +221,9 @@ export function WorkspaceChat({
 	});
 	// Starter prompts replace the draft. Typing in the timeline appends to it.
 	const fillComposer = useRef<FillComposer | null>(null);
-	// The turn whose message is being edited; the next send retries it.
-	const editingTurnId = useRef<string | null>(null);
+	const restoreComposer = useRef<
+		((messages: RestoredMessage[]) => void) | null
+	>(null);
 	const tediNames = useTediNames();
 	const pinnedTediId = useWorkspaceAgent ? WORKSPACE_AGENT : tediId;
 
@@ -248,6 +250,11 @@ export function WorkspaceChat({
 			onSelectConversation,
 			onSendMessageReady,
 		});
+	const history = useChatHistoryActions({
+		client,
+		restoreComposer,
+		onSelectConversation,
+	});
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const sideChats = useSideChatsToDelete(
 		confirmingDelete && conversationId
@@ -437,6 +444,7 @@ export function WorkspaceChat({
 				pendingLabel="Deleting…"
 				title="Delete chat"
 			/>
+			{history.confirmRewind}
 			<Thread
 				workspaceId={workspaceId}
 				conversationId={conversationId}
@@ -560,13 +568,12 @@ export function WorkspaceChat({
 								)
 				}
 				onEdit={
-					viewOnly || running || state.pendingSend
+					!client || chatOff || viewOnly || running || state.pendingSend
 						? null
-						: (turn) => {
-								if (fillComposer.current?.(turn.text))
-									editingTurnId.current = turn.turnId;
-							}
+						: history.askRewind
 				}
+				onFork={!client || viewOnly ? null : history.fork}
+				onOpenChat={onSelectConversation}
 				onStarter={
 					viewOnly || connection.phase === "unavailable"
 						? null
@@ -618,22 +625,19 @@ export function WorkspaceChat({
 			<Composer
 				key="composer"
 				{...composerProps}
-				onSend={(text, attachments, tediId, files, focus, backgroundTask) => {
-					const editing = editingTurnId.current;
-					const lastTurn = state.turns.at(-1)?.turnId;
-					const id = send(
+				onSend={(text, attachments, tediId, files, focus, backgroundTask) =>
+					send(
 						text,
 						attachments,
 						tediId,
-						editing && editing === lastTurn ? editing : undefined,
+						undefined,
 						files,
 						focus,
 						backgroundTask,
-					);
-					if (id) editingTurnId.current = null;
-					return id;
-				}}
+					)
+				}
 				fillRef={fillComposer}
+				restoreRef={restoreComposer}
 				disabledReason={
 					viewOnly
 						? VIEW_ONLY_CHAT_REASON

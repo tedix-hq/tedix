@@ -98,7 +98,8 @@ export function createWorkspaceConversationHelpers(
 				EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running,
 				(SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals,
 				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id,
-				json_extract(first.body, '$.sideChatParentId') AS side_chat_parent_id,
+				COALESCE(json_extract(first.body, '$.sideChatParentId'),
+				 (SELECT json_extract(body, '$.sideChatParentId') FROM events WHERE conversation_id = c.id AND type = 'conversation.rewound' AND json_extract(body, '$.sideChatParentId') IS NOT NULL LIMIT 1)) AS side_chat_parent_id,
 (json_extract(first.body, '$.importedSideChat') = 1 OR
 				 json_extract(first.body, '$.importPart.number') > 1 OR
 				 json_extract(first.body, '$.importedSender') = 'agent' OR

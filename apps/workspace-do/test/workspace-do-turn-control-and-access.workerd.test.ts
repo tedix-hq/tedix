@@ -1456,6 +1456,78 @@ describe("managing conversations", () => {
 		};
 	}
 
+	test("Edit from here and Fork from here keep only the earlier messages and the personal-read mark", async () => {
+		const { ws, privateScope, say } = await fixture();
+		const conversationId = await say("First question");
+		const ask = async (text: string) =>
+			(
+				await runScriptedTurn(
+					ws,
+					privateScope,
+					text,
+					[{ text: `Answer to ${text}` }],
+					{ conversationId },
+				)
+			).turnId;
+		const second = await ask("Second question");
+		const third = await ask("Third question");
+		await runInDurableObject(ws, async (_instance, state) => {
+			state.storage.sql.exec(
+				"INSERT INTO events (conversation_id, turn_id, at, type, body) VALUES (?, ?, '2026-12-28T00:00:00Z', 'step.finished', ?)",
+				conversationId,
+				third,
+				JSON.stringify({
+					type: "step.finished",
+					turnId: third,
+					stepId: "mail",
+					status: "ok",
+					personalRead: true,
+				}),
+			);
+		});
+		const open = await chat(ws, privateScope, conversationId, "u1");
+		onTestFinished(() => open.close());
+		const history = async (id: string) =>
+			JSON.stringify(await ws.readMessages(privateScope, id, 200));
+
+		open.send({
+			type: "fork_conversation",
+			conversationId,
+			turnId: second,
+			requestId: "fork",
+		});
+		await open.got({ type: "history.changed", requestId: "fork" });
+		const fork = open.frames.find((frame) => frame.requestId === "fork")!
+			.conversationId as string;
+		expect(await history(fork)).toContain("Answer to Second question");
+		expect(await history(fork)).not.toContain("Third question");
+		const forked = await conversationEvents(ws, privateScope, fork);
+		expect(ofType(forked, "turn.started")).toHaveLength(2);
+		// The read came after the fork point, and the copy still carries it.
+		expect(ofType(forked, "conversation.forked")).toEqual([
+			expect.objectContaining({
+				sourceConversationId: conversationId,
+				personalRead: true,
+			}),
+		]);
+
+		open.send({
+			type: "rewind_conversation",
+			conversationId,
+			turnId: second,
+			requestId: "rewind",
+		});
+		await open.got({ type: "history.changed", requestId: "rewind" });
+		expect(await history(conversationId)).toContain("First question");
+		expect(await history(conversationId)).not.toContain("Second question");
+		expect(await history(conversationId)).not.toContain("Third question");
+		const events = await conversationEvents(ws, privateScope, conversationId);
+		expect(ofType(events, "turn.started")).toHaveLength(1);
+		expect(ofType(events, "conversation.rewound")).toEqual([
+			expect.objectContaining({ personalRead: true }),
+		]);
+	});
+
 	test("a staged output preview is private to the sender's subscribed conversation and requires output access", async () => {
 		const { ws, privateScope, say } = await fixture();
 		const differentConversation = await say("Another conversation");

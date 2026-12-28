@@ -28,6 +28,8 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"step.started",
 	"step.finished",
 	"conversation.summarized",
+	"conversation.rewound",
+	"conversation.forked",
 	"approval.requested",
 	"approval.restaged",
 	"approval.decided",
@@ -50,6 +52,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 const CONTROL_TYPES = new Set<WorkspaceChatControlMessage["type"]>([
 	"hello",
 	"conversation.deleted",
+	"history.changed",
 	"caught_up",
 	"replay.more",
 	"turn.accepted",

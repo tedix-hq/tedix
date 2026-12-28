@@ -13,6 +13,8 @@ export const FRAME_TYPES = new Set([
 	"rename_conversation",
 	"archive_conversation",
 	"delete_conversation",
+	"rewind_conversation",
+	"fork_conversation",
 	"read_ledger",
 	"read_staged",
 	"set_approval_mode",
@@ -28,6 +30,8 @@ function frameWhat(type: string | undefined) {
 		return "The read-only file search did not start";
 	if (type === "change_queued_message")
 		return "The queued message was not changed";
+	if (type === "rewind_conversation") return "The chat was not rewound";
+	if (type === "fork_conversation") return "The chat was not forked";
 	return type === "send_turn"
 		? "Your message was not sent"
 		: type === "decide_approval" || type === "decide_approvals"

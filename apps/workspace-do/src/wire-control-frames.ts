@@ -76,6 +76,12 @@ export type WireControlFrame =
 	  } & ApprovalModeState)
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	| {
+			/** A rewind or fork is done; `conversationId` is the chat to show. */
+			type: "history.changed";
+			requestId: string;
+			conversationId: string;
+	  }
+	| {
 			/**
 			 * A conversation and everything in it is gone. Its events left the
 			 * ledger with it, so this is a control frame; every open chat gets it.
@@ -131,7 +137,13 @@ export type WireControlFrame =
 			};
 	  }
 	| { type: "pong" }
-	| { type: "error"; code: string; message: string; clientTurnId?: string };
+	| {
+			type: "error";
+			code: string;
+			message: string;
+			clientTurnId?: string;
+			requestId?: string;
+	  };
 
 /** A request waiting for a person, as its `approval.requested` event told it. */
 export interface WaitingApproval {

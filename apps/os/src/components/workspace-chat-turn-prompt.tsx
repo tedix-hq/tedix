@@ -67,6 +67,7 @@ export function TurnPrompt({
 						files={files}
 						sentAt={own ? Date.parse(turn.startedAt) : undefined}
 						onEdit={own && turn.text ? onEdit : null}
+						editLabel="Edit from here"
 						actions={
 							own && turn.text && onStartSideChat ? (
 								<StartSideChatButton

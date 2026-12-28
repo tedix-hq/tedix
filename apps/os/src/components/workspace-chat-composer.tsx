@@ -52,6 +52,7 @@ import { activeTurn } from "@/lib/workspace-chat-selectors";
 import {
 	type WorkspaceChatState,
 	messageAccepted,
+	type ChatQueuedMessage,
 	type PendingChatFile,
 } from "@/lib/workspace-chat-state";
 import { useReturnedMessages } from "./workspace-chat-queued";
@@ -59,6 +60,9 @@ import { BackgroundTask } from "./workspace-chat-task";
 
 /** Turns whose suggestion was dismissed, for every composer on this page. */
 const dismissedSuggestions = new Set<string>();
+
+/** A sent message handed back to the message box. */
+export type RestoredMessage = Pick<ChatQueuedMessage, "text" | "attachments">;
 
 export function Composer({
 	client,
@@ -85,10 +89,13 @@ export function Composer({
 	modelControl,
 	usage,
 	fillRef,
+	restoreRef,
 }: {
 	onDirectReadCreated?: (id: string) => void;
 	/** Updates the message box without submitting it. */
 	fillRef?: { current: FillComposer | null };
+	/** Puts sent messages and their files back, after "Edit from here". */
+	restoreRef?: { current: ((messages: RestoredMessage[]) => void) | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
 	slot?: (canChooseWorkspace: boolean) => ReactNode;
@@ -271,12 +278,14 @@ export function Composer({
 		workspaceId,
 	]);
 	useEffect(() => setSubmitted(null), [client]);
-	// Stop hands back what the agent had not read: it goes ahead of the draft.
-	const returnedMessages = useReturnedMessages(state.returned, (messages) => {
+	// Messages handed back to the person go ahead of the draft.
+	const restore = (messages: RestoredMessage[]) => {
 		const text = messages.map((message) => message.text).join("\n\n");
 		setDraft((current) => (current.trim() ? `${text}\n\n${current}` : text));
 		setSelected((files) => mergeReturnedAttachments(files, messages));
-	});
+	};
+	// Stop hands back what the agent had not read.
+	const returnedMessages = useReturnedMessages(state.returned, restore);
 	const workingTurnId = activeTurn(state)?.turnId ?? null;
 	const { textarea, dictation } = useComposerInputControls({
 		canFocus: autoFocus && disabledReason === null,
@@ -286,6 +295,11 @@ export function Composer({
 		setDraft,
 		setDraftText,
 	});
+	if (restoreRef)
+		restoreRef.current = (messages) => {
+			restore(messages);
+			textarea.current?.focus();
+		};
 	const sendSubmission = (submission: Submission) => {
 		const id = onSend(
 			submission.text,

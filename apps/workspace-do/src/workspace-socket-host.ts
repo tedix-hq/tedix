@@ -1,3 +1,4 @@
+import type { createWorkspaceConversationHistory } from "./workspace-conversation-history";
 import type { createWorkspaceGuestProfile } from "./workspace-guest-profile";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
@@ -127,6 +128,12 @@ export interface WorkspaceSocketHost {
 		userId: string,
 	) => Promise<WorkspaceModelChoice[]>;
 	readonly refreshModelCatalog: (organizationId: string) => Promise<void>;
+	readonly rewindConversation: ReturnType<
+		typeof createWorkspaceConversationHistory
+	>["rewindConversation"];
+	readonly forkConversation: ReturnType<
+		typeof createWorkspaceConversationHistory
+	>["forkConversation"];
 	readonly listConversations: (
 		usage: Map<string, UsageTotals>,
 		archived?: boolean,
