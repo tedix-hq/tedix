@@ -39,6 +39,7 @@ export type AgentRunWorkItem = Pick<
 	| "disposition"
 	| "executorId"
 	| "dispatchState"
+	| "version"
 	| "stewardId"
 	| "sourceSessionKey"
 	| "projectId"
@@ -131,6 +132,7 @@ export async function listAgentRuns(
 			disposition: workItems.disposition,
 			executorId: workItems.executorId,
 			dispatchState: workItems.dispatchState,
+			version: workItems.version,
 			stewardId: workItems.stewardId,
 			sourceSessionKey: workItems.sourceSessionKey,
 			projectId: workItems.projectId,

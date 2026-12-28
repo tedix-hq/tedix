@@ -11,7 +11,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { STEP_LABEL } from "@/lib/work-step-label";
 
 const STATE_LABEL: Record<AgentRun["state"], string> = {
-	waiting_for_runner: "Waiting for a computer",
+	waiting_for_runner: "Waiting to start",
 	running: "Running",
 	ended: "Ended",
 };

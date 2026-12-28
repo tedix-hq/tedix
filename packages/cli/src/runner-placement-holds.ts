@@ -1,4 +1,5 @@
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
+import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
@@ -80,7 +81,7 @@ export class RoutingHolds {
 			const oldestRetry = [...holds].find(([, entry]) => !entry.moveRefused);
 			if (oldestRetry) holds.delete(oldestRetry[0]);
 		}
-		const prefix = `Routing hold for revision ${item.version}.`;
+		const prefix = routingHoldPrefix(item.version);
 		const body = refused
 			? `${prefix} ${reason} Routing will wait for a new Work revision before requesting another move.`
 			: `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;

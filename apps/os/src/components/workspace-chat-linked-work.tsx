@@ -174,6 +174,15 @@ export function LinkedWorkCard({
 						{reason ? sanitizeUntrustedText(reason) : "Wait reason unknown."}
 					</Text>
 				) : null}
+				{status?.retryAt ? (
+					<Text role="caption">
+						Expected to start around{" "}
+						<time dateTime={status.retryAt}>
+							{absoluteTime(status.retryAt)}
+						</time>
+						.
+					</Text>
+				) : null}
 				{status?.delivery === "failed" ? (
 					<Text role="caption">Chat delivery failed.</Text>
 				) : null}

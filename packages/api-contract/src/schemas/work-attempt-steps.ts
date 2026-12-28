@@ -7,6 +7,7 @@ import * as z from "zod";
 import { WorkAttemptOutcomeSchema } from "./work-attempts";
 import { WorkInteractionRequestIdSchema } from "./work-interactions";
 import { WorkItemIdOrPrefixSchema } from "./work-item-id";
+import { WorkUsageHoldSchema } from "../utils/work-usage-hold";
 
 /**
  * The one machine scope that reads a run's steps and steers the run and nothing
@@ -225,6 +226,9 @@ export const ListWorkAttemptStepsResultSchema = z.object({
 		.describe(
 			"True while the run has no outcome and its lease has not expired.",
 		),
+	usageHold: WorkUsageHoldSchema.optional().describe(
+		"Only while no run has started: the usage allowance the task waits for.",
+	),
 	steps: z.array(WorkAttemptStepSchema),
 	messages: z.array(WorkAttemptMessageSchema),
 	earliestSeq: z.number().int().nonnegative().nullable().optional(),

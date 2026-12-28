@@ -13,6 +13,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interaction-reads";
+import { getWorkUsageHold } from "@tedix/db/queries/work-items/comments";
 import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
@@ -82,7 +83,7 @@ export async function readConversationWorkCard(
 				Date.parse(now) - settings.reportStaleAfterSeconds * 1000,
 			).toISOString()
 		: now;
-	const [reports, projection] = await Promise.all([
+	const [reports, projection, usageHold] = await Promise.all([
 		settings
 			? listDispatcherHealthReports(db, orgId, freshAfter).catch(
 					diagnosticUnavailable,
@@ -98,6 +99,11 @@ export async function readConversationWorkCard(
 					limit: 1,
 					observedAt: now,
 				}).catch(diagnosticUnavailable)
+			: null,
+		item.disposition === "accepted" &&
+		item.executorType === "external_agent" &&
+		!attempt
+			? getWorkUsageHold(db, item, now).catch(diagnosticUnavailable)
 			: null,
 	]);
 	const question = ask || checkAsk;
@@ -119,6 +125,7 @@ export async function readConversationWorkCard(
 				? "approval"
 				: Boolean(runBlock),
 		readiness: projection?.data[0]?.readiness.state,
+		usageHold,
 		delivery:
 			attempt?.outcome && attempt.outcome !== "expired"
 				? deliveryFor(attempt.id)
@@ -129,7 +136,7 @@ export async function readConversationWorkCard(
 	const leaseEnd = Date.parse(attempt?.expiresAt ?? "");
 	// Runner diagnostics can change without a Work event. Only sample during a
 	// known lease, or while a new task is queued, so its runner text can expire.
-	const reconcileAt =
+	const sampleAt =
 		!attempt?.outcome && leaseEnd > Date.parse(now)
 			? settings && attempt?.runtimeState === "running"
 				? Math.min(leaseEnd, Date.parse(now) + 60_000)
@@ -137,6 +144,9 @@ export async function readConversationWorkCard(
 			: settings && sampleQueue
 				? Date.parse(now) + settings.reportStaleAfterSeconds * 1000
 				: undefined;
+	const reconcileAt = usageHold
+		? Math.min(sampleAt ?? Infinity, Date.parse(usageHold.retryAt))
+		: sampleAt;
 	const reviewMetadata = review ? review.metadata : null;
 	const verdict =
 		reviewMetadata?.reviewVerdict ??

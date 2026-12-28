@@ -42,6 +42,7 @@ import {
 	workExecutorAgents,
 	workExecutorLabel,
 } from "@tedix/api-contract/utils/work-executor-label";
+import { routingHoldPrefix } from "@tedix/api-contract/utils/work-usage-hold";
 import { reporting } from "./host-agent-updates";
 import { workRunStateLabel } from "./work-executor-labels";
 import { WorkExecutorSelect } from "./work-executor-select";
@@ -184,7 +185,7 @@ export function WorkExecutorChoice({
 		executor &&
 		executor !== "any-local" &&
 		(item.metadata?.onlyExecutor === true || required);
-	const prefix = `Routing hold for revision ${item.version}. `;
+	const prefix = `${routingHoldPrefix(item.version)} `;
 	const hold =
 		queued && comments?.findLast((comment) => comment.body.startsWith(prefix));
 	const otherTools =

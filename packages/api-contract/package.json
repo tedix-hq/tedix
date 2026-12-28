@@ -754,6 +754,7 @@
 		"./schemas/organization-approval-policy": "./src/schemas/organization-approval-policy.ts",
 		"./utils/tool-declared-class": "./src/utils/tool-declared-class.ts",
 		"./utils/work-executor-label": "./src/utils/work-executor-label.ts",
+		"./utils/work-usage-hold": "./src/utils/work-usage-hold.ts",
 		"./utils/work-instructions": "./src/utils/work-instructions.ts",
 		"./utils/owner-tool-execution": "./src/utils/owner-tool-execution.ts",
 		"./utils/delegation-resolution-claim": "./src/utils/delegation-resolution-claim.ts",

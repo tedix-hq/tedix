@@ -47,6 +47,27 @@ async function mount(element: React.ReactElement) {
 }
 
 describe("AgentRunCardView", () => {
+	it("says a queued run waits for usage, not for a computer", async () => {
+		const { host, unmount } = await mount(
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(0, {
+					live: false,
+					attemptId: null,
+					usageHold: {
+						explanation: "Codex waits for its weekly allowance.",
+						retryAt: "2026-12-29T17:49:00.000Z",
+					},
+				})}
+				LinkComponent={TaskLink}
+			/>,
+		);
+		expect(host.textContent).toContain("Waiting for usage allowance");
+		expect(host.textContent).toContain("Codex waits for its weekly allowance.");
+		expect(host.textContent).not.toMatch(/waiting for a computer/i);
+		unmount();
+	});
+
 	it("identifies the executor only after admission", async () => {
 		const { host, rerender, unmount } = await mount(
 			<AgentRunCardView

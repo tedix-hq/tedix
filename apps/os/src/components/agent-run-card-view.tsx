@@ -177,12 +177,16 @@ export function AgentRunCardView({
 			? attempt.metadata.machineName.trim()
 			: "";
 	// Before a runner admits the run there is no machine to name.
+	const usageHold =
+		waiting && !stale && !permissionHold ? run?.usageHold : undefined;
 	const executor = attempt
 		? [agentName ?? "Agent", machineName && `on ${machineName}`]
 				.filter(Boolean)
 				.join(" ")
 		: waiting || (run && !run.live && !run.attemptId)
-			? "Waiting for a computer"
+			? usageHold
+				? null
+				: "Waiting for a computer"
 			: agentName;
 	const needsPerson =
 		attempt?.outcome === "waiting_on_user" ||
@@ -191,6 +195,8 @@ export function AgentRunCardView({
 		steps?.at(-1)?.kind === "question" ? steps.at(-1)?.text : undefined;
 	const waitReason =
 		(needsPerson ? question : permissionHold)?.trim() ||
+		(usageHold &&
+			`${usageHold.explanation} Tedix starts it by itself, around ${absoluteTime(usageHold.retryAt)}. To start sooner, open the task and choose another agent.`) ||
 		(waiting && !stale
 			? "No app has started this task yet."
 			: "Reason unknown.");
@@ -202,7 +208,9 @@ export function AgentRunCardView({
 		if (waiting)
 			status = permissionHold
 				? "Waiting for permission"
-				: "Waiting for an app to start";
+				: usageHold
+					? "Waiting for usage allowance"
+					: "Waiting for an app to start";
 		else if (needsPerson) status = "Waiting on a person";
 		else if (attempt?.runtimeState === "paused") status = "Paused";
 		else if (live && !hasExecution) status = "Preparing to run";

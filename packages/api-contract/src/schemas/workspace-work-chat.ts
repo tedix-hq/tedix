@@ -27,6 +27,10 @@ export const ConversationWorkStatusSchema = z.object({
 		.nullable(),
 	explanation: z.string(),
 	nextAction: z.string(),
+	retryAt: z.iso
+		.datetime()
+		.optional()
+		.describe("About when the task can start, when the wait has a known end."),
 	delivery: z.enum(["pending", "delivered", "failed"]).nullable(),
 	availableSlots: z.number().int().nonnegative().nullable(),
 });

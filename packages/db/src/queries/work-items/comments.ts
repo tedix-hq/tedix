@@ -14,6 +14,11 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
+import {
+	readWorkUsageHold,
+	routingHoldPrefix,
+	type WorkUsageHold,
+} from "@tedix/api-contract/utils/work-usage-hold";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, asc, count, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
@@ -402,6 +407,30 @@ export async function getOldestWorkItemCommentBySource(
 		.orderBy(asc(workItemComments.createdAt), asc(workItemComments.id))
 		.limit(1);
 	return row;
+}
+
+/**
+ * The usage allowance a queued task waits for, from the note its runner left on
+ * this revision. Null when there is no such note or its time has passed.
+ */
+export async function getWorkUsageHold(
+	db: DbQueryClient,
+	item: { orgId: string; id: string; version: number },
+	now: string,
+): Promise<WorkUsageHold | null> {
+	const [row] = await db
+		.select({ body: workItemComments.body })
+		.from(workItemComments)
+		.where(
+			and(
+				eq(workItemComments.orgId, item.orgId),
+				eq(workItemComments.workItemId, item.id),
+				sql`starts_with(${workItemComments.body}, ${routingHoldPrefix(item.version)})`,
+			),
+		)
+		.orderBy(desc(workItemComments.createdAt), desc(workItemComments.id))
+		.limit(1);
+	return row ? readWorkUsageHold(row.body, now) : null;
 }
 
 /** Newest comment by one author on a Work Item, used to skip reposting an identical notice. */

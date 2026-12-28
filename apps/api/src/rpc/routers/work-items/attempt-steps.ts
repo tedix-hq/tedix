@@ -9,6 +9,7 @@ import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-cha
 import { getLogStores } from "@tedix/db/log-stores";
 import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import { appendWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-writes";
+import { getWorkUsageHold } from "@tedix/db/queries/work-items/comments";
 import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";
 import { sendWorkAttemptMessage } from "@tedix/db/queries/work-items/attempt-messages";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
@@ -312,9 +313,17 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 							limit: 10,
 						})
 					: undefined;
+			const usageHold = result.attemptId
+				? null
+				: await getWorkUsageHold(
+						context.db,
+						workItem,
+						new Date().toISOString(),
+					);
 			return {
 				attemptId: result.attemptId,
 				live: result.live,
+				...(usageHold ? { usageHold } : {}),
 				...(desktop
 					? {
 							desktopResult: {

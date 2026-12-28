@@ -10,6 +10,7 @@ import type {
 	AgentRun,
 	AgentRunReason,
 } from "@tedix/api-contract/schemas/work-agent-runs";
+import type { WorkUsageHold } from "@tedix/api-contract/utils/work-usage-hold";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	AGENT_RUN_LIST_WINDOW_DAYS,
@@ -17,6 +18,7 @@ import {
 	type ListAgentRunsParams,
 	listAgentRuns,
 } from "@tedix/db/queries/work-items/agent-runs";
+import { getWorkUsageHold } from "@tedix/db/queries/work-items/comments";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import {
 	deriveWorkItemReadiness,
@@ -82,6 +84,7 @@ export function agentRunReason(
 	row: AgentRunRow,
 	facts: {
 		readiness?: WorkItemReadinessResult;
+		usageHold?: WorkUsageHold | null;
 		reports: readonly DispatcherHealthReportRow[];
 		now: number;
 	},
@@ -116,7 +119,7 @@ export function agentRunReason(
 			code: "not_accepted",
 			detail: "The task has not been accepted, so no runner picks it up.",
 		});
-	const { readiness } = facts;
+	const { readiness, usageHold } = facts;
 	if (readiness && !readiness.ready) {
 		const first = readiness.reasons[0];
 		return known({
@@ -126,6 +129,11 @@ export function agentRunReason(
 			),
 		});
 	}
+	if (usageHold)
+		return known({
+			code: "runner_waiting",
+			detail: `${usageHold.explanation} The runner starts it by itself, around ${usageHold.retryAt}.`,
+		});
 	const executor = row.workItem.executorId ?? "";
 	const lanes = facts.reports.filter((report) => report.executor === executor);
 	for (const report of facts.reports) {
@@ -253,6 +261,7 @@ export async function describeAgentRunRows(
 			? await listDispatcherHealthReports(db, params.orgId)
 			: [];
 	const readiness = new Map<string, WorkItemReadinessResult>();
+	const usageHolds = new Map<string, WorkUsageHold | null>();
 	for (const row of waiting
 		.filter(
 			(candidate) =>
@@ -261,7 +270,15 @@ export async function describeAgentRunRows(
 				candidate.workItem.disposition === "accepted" &&
 				candidate.workItem.dispatchState !== "held",
 		)
-		.slice(0, READINESS_LIMIT))
+		.slice(0, READINESS_LIMIT)) {
+		usageHolds.set(
+			row.workItem.id,
+			await getWorkUsageHold(
+				db,
+				{ ...row.workItem, orgId: params.orgId },
+				listedAt,
+			),
+		);
 		readiness.set(
 			row.workItem.id,
 			await deriveWorkItemReadiness(db, {
@@ -270,6 +287,7 @@ export async function describeAgentRunRows(
 				derivedAt: listedAt,
 			}),
 		);
+	}
 	const now = Date.parse(listedAt);
 	return {
 		listedAt,
@@ -277,6 +295,7 @@ export async function describeAgentRunRows(
 			row,
 			run: describeRun(row, {
 				readiness: readiness.get(row.workItem.id),
+				usageHold: usageHolds.get(row.workItem.id),
 				reports,
 				now,
 			}),

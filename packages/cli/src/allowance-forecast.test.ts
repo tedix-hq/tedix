@@ -6,6 +6,7 @@ import {
 	creditUseWithHeadroom,
 	recordCreditUseWithHeadroom,
 } from "./allowance-credit-use";
+import { readWorkUsageHold } from "@tedix/api-contract/utils/work-usage-hold";
 import { planForecast, routeAllowance } from "./allowance-forecast";
 import { forecastWindows } from "./allowance-window-forecast";
 import type { BudgetSnapshot } from "./scheduler-budget";
@@ -183,6 +184,16 @@ describe("subscription allowance forecast", () => {
 		// The line gains 85 points in 168 hours, so 13.6 points take about 27 hours.
 		expect((held!.opensAt! - now) / HOUR).toBeCloseTo(26.8, 0);
 		expect(paceHold(held)).toContain("Work waits for the line to rise");
+		// Chats read the reason and the time out of this note.
+		expect(
+			readWorkUsageHold(
+				`Waiting for available usage. codex is ${paceHold(held)}. Tedix will check again automatically.`,
+				new Date(0).toISOString(),
+			),
+		).toMatchObject({
+			explanation: expect.stringMatching(/^Codex has used/),
+			retryAt: expect.any(String),
+		});
 	});
 
 	it("carries a quiet day's unused allowance forward", () => {

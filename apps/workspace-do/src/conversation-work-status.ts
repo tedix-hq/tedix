@@ -1,5 +1,6 @@
 import type { ConversationWorkStatus } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { WorkItemReadinessStateSchema } from "@tedix/api-contract/schemas/work-readiness";
+import type { WorkUsageHold } from "@tedix/api-contract/utils/work-usage-hold";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
@@ -14,7 +15,9 @@ type State = Pick<
 	ConversationWorkStatus,
 	"state" | "explanation" | "nextAction"
 > &
-	Partial<Pick<ConversationWorkStatus, "reason" | "availableSlots">>;
+	Partial<
+		Pick<ConversationWorkStatus, "reason" | "availableSlots" | "retryAt">
+	>;
 
 const openWork = "Open Work to see the latest details.";
 const waitingOnPerson: State = {
@@ -177,6 +180,7 @@ export function projectConversationWorkStatus({
 	describeRunners,
 	wait,
 	readiness,
+	usageHold,
 	delivery,
 	observedAt,
 	freshAfter,
@@ -210,6 +214,8 @@ export function projectConversationWorkStatus({
 	describeRunners: boolean;
 	wait: boolean | "approval" | "person";
 	readiness?: string;
+	/** What the task's runner noted about its usage allowance. */
+	usageHold?: WorkUsageHold | null;
 	delivery: ConversationWorkStatus["delivery"];
 	observedAt: string;
 	freshAfter: string;
@@ -424,6 +430,14 @@ export function projectConversationWorkStatus({
 		};
 		progress = "An app started preparing";
 		// The lane snapshot timestamps the observation, not the preparation itself.
+	} else if (usageHold) {
+		status = {
+			state: "blocked",
+			reason: "budget_hold",
+			...usageHold,
+			nextAction:
+				"Tedix starts it by itself. To start sooner, open Work and choose another agent.",
+		};
 	} else if (hold) {
 		status = runnerHold(hold.reason);
 		progress = "An app reported that it must wait";
