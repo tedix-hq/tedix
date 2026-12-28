@@ -90,6 +90,22 @@ Local tests do not prove that Tedix Cloud works or that a change is deployed.
 An area is a standing part of the work with one owner and a goal.
 `docs/public/how-work-is-organized.md` lists every area with its code paths.
 
+## Give agents access to product actions
+
+When adding or changing a user action, make the same outcome available to the
+workspace agent and a named tedi through the existing authorized operation.
+Check discovery, execution and the resulting state for both. A button or an
+MCP listing alone does not establish chat access. Preserve organization,
+workspace, actor, approval, read-only and audit rules. Never expose a raw API
+client to model code. For steps requiring a person, such as sign-in, consent
+or approving the agent's own request, let the agent prepare the action and
+direct the person to the exact control. Record exceptions and remaining
+verification on the Work Item.
+
+Use `bun scripts/report-agent-access.ts` to compare OS and Desktop contract
+references, chat methods and curated tools. Check dynamic dispatch, local
+controls and live permissions separately.
+
 ## Keep these code rules
 
 - When replacing a path, migrate its data and remove the old path, fallback

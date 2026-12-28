@@ -161,6 +161,14 @@ export interface WorkspaceBindingHost {
 		tedi: string,
 	): Promise<Omit<HandOff, "note">>;
 	chatDestinationService(): ChatDestinationService;
+	renameConversation(
+		scope: WorkspaceScope,
+		input: { conversationId: string; title: string },
+	): void;
+	archiveConversation(
+		scope: WorkspaceScope,
+		input: { conversationId: string; archived: boolean },
+	): void;
 	pinConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; pinned: boolean },

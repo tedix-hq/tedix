@@ -224,6 +224,8 @@ export function stepLabel(
 		chat: {
 			remind: "Setting a chat reminder",
 			scheduleTask: "Scheduling a chat task",
+			listChats: "Checking chats",
+			organize: "Organizing a chat",
 			listPins: "Checking pinned chats",
 			unpin: "Unpinning a chat",
 			listSchedules: "Checking chat schedules",

@@ -20,6 +20,11 @@ on Tedix as a product, use `AGENT-REVIEW.md` instead.
    existing test file would suffice. Missing tests are actionable when they
    leave a named risk without adequate verification.
 
+5. **Can both kinds of chat do it?** For a changed user action, check how the
+   workspace agent and a named tedi discover and perform it with equivalent
+   permissions. Flag missing access or a bypass. For human-only decisions,
+   check the handoff and that the agent cannot approve itself.
+
 ## Rules with one enforcement point
 
 Each rule below is checked by code. If the check passes, do not flag the

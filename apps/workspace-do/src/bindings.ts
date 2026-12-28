@@ -162,8 +162,20 @@ export interface BindingDeps {
 	browserApprovalId?: string;
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
 	chat?: ReturnType<typeof workspaceChat>;
-	/** Absent unless a person sent the turn straight to the workspace agent. */
-	chatPins?: {
+	/** Direct messages in a workspace only the sender can open. */
+	chatManagement?: {
+		listChats(
+			input?: unknown,
+		): Promise<
+			Array<{
+				id: string;
+				title: string | null;
+				current: boolean;
+				pinned: boolean;
+				archived: boolean;
+			}>
+		>;
+		organize(input: unknown): Promise<{ id: string; action: string }>;
 		list(): Promise<
 			Array<{ id: string; title: string | null; current: boolean }>
 		>;

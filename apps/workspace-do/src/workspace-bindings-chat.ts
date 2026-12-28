@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { CallNotApplied, parseInput } from "./call-failure";
 import {
 	CancelWorkCommentWatchSchema,
@@ -19,6 +20,23 @@ import type {
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
 
+const listChatsInput = z.strictObject({
+	archived: z.boolean().optional(),
+	after: z.string().optional(),
+});
+const chatTarget = z.string().min(1);
+const organizeInput = z.union([
+	z.strictObject({
+		id: chatTarget,
+		action: z.literal("rename"),
+		title: z.string().trim().min(1).max(80),
+	}),
+	z.strictObject({
+		id: chatTarget,
+		action: z.enum(["pin", "archive", "restore"]),
+	}),
+]);
+
 export function workspaceChatBindingDeps(
 	host: WorkspaceBindingHost,
 	context: WorkspaceBindingContext,
@@ -38,7 +56,7 @@ export function workspaceChatBindingDeps(
 	| "savePriorities"
 	| "tedi"
 	| "chat"
-	| "chatPins"
+	| "chatManagement"
 	| "chatSchedules"
 	| "scheduleRegistered"
 > {
@@ -243,9 +261,65 @@ export function workspaceChatBindingDeps(
 						},
 					})
 				: undefined,
-		chatPins:
+		chatManagement:
 			directMessage && !policy.shared
 				? {
+						async listChats(input = {}) {
+							const { archived = false, after = "" } = parseInput(
+								listChatsInput,
+								input,
+							);
+							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+								throw new CallNotApplied(
+									"Chat management requires a private workspace.",
+								);
+							return host.store
+								.exec<{
+									id: string;
+									title: string | null;
+									pinned_at: string | null;
+								}>(
+									"SELECT id, title, pinned_at FROM conversations WHERE id > ? AND (archived_at IS NOT NULL) = ? ORDER BY id LIMIT 100",
+									after,
+									Number(archived),
+								)
+								.map(({ id, title, pinned_at }) => ({
+									id,
+									title,
+									pinned: pinned_at !== null,
+									archived,
+									current: id === turn.conversationId,
+								}));
+						},
+						async organize(input) {
+							const change = parseInput(organizeInput, input);
+							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+								throw new CallNotApplied(
+									"Chat management requires a private workspace.",
+								);
+							const { id: conversationId, action } = change;
+							const [row] = host.store.exec<{ archived_at: string | null }>(
+								"SELECT archived_at FROM conversations WHERE id = ?",
+								conversationId,
+							);
+							if (!row || (row.archived_at !== null) !== (action === "restore"))
+								throw new CallNotApplied(
+									"Check the chat list and choose a matching chat.",
+								);
+							if (change.action === "rename")
+								host.renameConversation(scope, {
+									conversationId,
+									title: change.title,
+								});
+							else if (action === "pin")
+								host.pinConversation(scope, { conversationId, pinned: true });
+							else
+								host.archiveConversation(scope, {
+									conversationId,
+									archived: action === "archive",
+								});
+							return { id: conversationId, action };
+						},
 						async list() {
 							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
 								throw new CallNotApplied(
