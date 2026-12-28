@@ -48,7 +48,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	usage: ["limits"],
 	person: ["memory"],
 	tedi: ["list", "describe", "githubCommit"],
-	chat: ["listSchedules", "destinations"],
+	chat: ["listPins", "listSchedules", "destinations"],
 };
 
 export function isReadCall(binding: BindingName, method: string) {

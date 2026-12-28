@@ -523,6 +523,8 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 	const chat = {
 		remind: (input: unknown) => schedules().remind(input),
 		scheduleTask: (input: unknown) => schedules().scheduleTask(input),
+		listPins: () => pins().list(),
+		unpin: (input: { id?: unknown }) => pins().unpin(input?.id),
 		listSchedules: () => schedules().listSchedules(),
 		cancelSchedule: (input: unknown) => schedules().cancelSchedule(input),
 		updateSchedule: (input: unknown) => schedules().updateSchedule(input),
@@ -543,6 +545,13 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		},
 	};
 
+	function pins() {
+		if (!deps.chatPins)
+			throw new CallNotApplied(
+				"Chat pins require a direct message in a private workspace.",
+			);
+		return deps.chatPins;
+	}
 	function schedules() {
 		if (!deps.chatSchedules)
 			throw new CallNotApplied(
@@ -560,6 +569,8 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
 			},
+			listPins: { riskTier: "read", blastRadius: "none" },
+			unpin: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			listSchedules: { riskTier: "read", blastRadius: "none" },
 			cancelSchedule: {
 				riskTier: "bounded_write",

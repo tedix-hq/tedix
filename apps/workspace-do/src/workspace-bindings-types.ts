@@ -161,6 +161,10 @@ export interface WorkspaceBindingHost {
 		tedi: string,
 	): Promise<Omit<HandOff, "note">>;
 	chatDestinationService(): ChatDestinationService;
+	pinConversation(
+		scope: WorkspaceScope,
+		input: { conversationId: string; pinned: boolean },
+	): void;
 	conversationRow(conversationId: string): void;
 	webFetch(): FetchFn | undefined;
 	viewAppSlug(organizationId: string): Promise<string>;

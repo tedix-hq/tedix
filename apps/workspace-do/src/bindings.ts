@@ -163,6 +163,12 @@ export interface BindingDeps {
 	/** Absent unless a signed-in person sent the turn and it was not handed over. */
 	chat?: ReturnType<typeof workspaceChat>;
 	/** Absent unless a person sent the turn straight to the workspace agent. */
+	chatPins?: {
+		list(): Promise<
+			Array<{ id: string; title: string | null; current: boolean }>
+		>;
+		unpin(id: unknown): Promise<{ unpinApplied: boolean }>;
+	};
 	chatSchedules?: ReturnType<typeof chatSchedules>;
 }
 

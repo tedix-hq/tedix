@@ -38,6 +38,7 @@ export function workspaceChatBindingDeps(
 	| "savePriorities"
 	| "tedi"
 	| "chat"
+	| "chatPins"
 	| "chatSchedules"
 	| "scheduleRegistered"
 > {
@@ -241,6 +242,44 @@ export function workspaceChatBindingDeps(
 								});
 						},
 					})
+				: undefined,
+		chatPins:
+			directMessage && !policy.shared
+				? {
+						async list() {
+							if (!(await host.onlyOpenableBy(scope, accountActor.id)))
+								throw new CallNotApplied(
+									"Chat pins require a private workspace.",
+								);
+							return host.store
+								.exec<{ id: string; title: string | null }>(
+									"SELECT id,title FROM conversations WHERE pinned_at IS NOT NULL AND archived_at IS NULL",
+								)
+								.map((row) => ({
+									...row,
+									current: row.id === turn.conversationId,
+								}));
+						},
+						async unpin(id) {
+							if (
+								typeof id !== "string" ||
+								!(await host.onlyOpenableBy(scope, accountActor.id))
+							)
+								throw new CallNotApplied(
+									"Choose a pinned chat in your private workspace.",
+								);
+							const [row] = host.store.exec<{ id: string }>(
+								"SELECT id FROM conversations WHERE id = ? AND pinned_at IS NOT NULL AND archived_at IS NULL",
+								id,
+							);
+							if (!row) return { unpinApplied: false };
+							host.pinConversation(scope, {
+								conversationId: id,
+								pinned: false,
+							});
+							return { unpinApplied: true };
+						},
+					}
 				: undefined,
 		chatSchedules:
 			accountActor && policy.personSent && started

@@ -208,6 +208,7 @@ export function capabilitiesBlock(input: AnswererCapabilities): string {
 		input.computer
 			? "- Computer: read files and run commands on the person's connected computer (env.machine). For a second opinion or debate on a proposal, use describe_binding for machine and env.machine.call with run_review. This is the workspace equivalent of request_machine_review. Do not use MCP or a shell to request that review."
 			: "- Computer: not available in this turn.",
+		"- To unpin chats in a private workspace, use env.chat.listPins() then await env.chat.unpin({ id }) for each requested match. The current flag identifies this chat. For nested chats match the group title followed by · and a suffix, leaving parent pins alone.",
 		"- People: what the person's own tedis remember about them (env.person); hand the conversation to another tedi (env.chat).",
 		...(input.tedi
 			? [
