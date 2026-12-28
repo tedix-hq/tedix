@@ -31,7 +31,9 @@ export interface OsSessionBrokerEnv {
 	DESCOPE_PROJECT_ID?: string;
 	/** Exact launcher origin projected from the installation manifest. */
 	OS_URL?: string;
-	OS_SESSION_BROKER?: SessionBrokerRpc;
+	OS_SESSION_BROKER?: SessionBrokerRpc & {
+		customSessionActive?(origin: string, token: string): Promise<boolean>;
+	};
 }
 
 const DESCOPE_TENANT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;

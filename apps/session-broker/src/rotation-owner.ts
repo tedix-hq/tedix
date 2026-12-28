@@ -149,6 +149,20 @@ export class SessionRotationOwner extends DurableObject<BrokerEnv> {
 		});
 	}
 
+	async customSessionsActive(): Promise<boolean> {
+		return (
+			this.readState()?.status === "ready" &&
+			!this.ctx.storage.kv.get("osSignedOut")
+		);
+	}
+
+	async endCustomSessions(): Promise<void> {
+		this.ctx.storage.kv.put("osSignedOut", true);
+		await this.ctx.storage.setAlarm(
+			Date.now() + AUTH_SESSION_MAX_AGE_SECONDS * 1000,
+		);
+	}
+
 	async rotate(input: RotateSessionInput): Promise<RotateSessionResult> {
 		if (!isRotateSessionInput(input)) {
 			return {

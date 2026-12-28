@@ -436,6 +436,49 @@ describe("signing out of Tedix OS", () => {
 		},
 	);
 
+	it("requires sign-in on a custom host after the browser signs out elsewhere", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		mockSession("user-1", "T-host-org", now + 600);
+		const token = session(now - 60, "T-host-org");
+		const active = vi.fn().mockResolvedValue(true);
+		const env = {
+			...recordingApi(() =>
+				Response.json({
+					json: {
+						provisioned: true,
+						slug: "alpha",
+						organizationId: "org-alpha",
+						descopeTenantId: "T-host-org",
+					},
+				}),
+			),
+			OS_SESSION_BROKER: { ...SESSION_BROKER, customSessionActive: active },
+			DESCOPE_PROJECT_ID: "project",
+		};
+		const reload = () =>
+			handleOsRequest(
+				new Request(CUSTOM_ORIGIN + "/", {
+					headers: {
+						Cookie: OS_BROKER_SESSION_COOKIE + "=" + token,
+						Accept: "text/html",
+						"Sec-Fetch-Dest": "document",
+						"Sec-Fetch-Mode": "navigate",
+					},
+				}),
+				env,
+			);
+		expect((await reload()).status).toBe(200);
+		expect(active).toHaveBeenCalledWith(CUSTOM_ORIGIN, token);
+		active.mockResolvedValue(false);
+		const response = await reload();
+		expect(response.status).toBe(302);
+		expect(response.headers.get("Location")).toContain(
+			"/auth/session-broker/continue",
+		);
+		active.mockRejectedValue(new Error("offline"));
+		expect((await reload()).status).toBe(503);
+	});
+
 	it("ignores a sign-out time in the future", async () => {
 		mockSession("user-1", "T-host-org");
 		const [marker] = nameAndValue(signedOutCookie(0, 60));

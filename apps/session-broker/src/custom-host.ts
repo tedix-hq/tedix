@@ -4,6 +4,18 @@ import {
 	type FetcherLike,
 } from "@tedix/api-client/internal";
 import type { SessionBrokerIntent } from "@tedix/auth/session-broker";
+import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import type { BrokerEnv } from "./env";
+import { digestReference } from "./references";
+
+export async function customSessionLink(
+	env: BrokerEnv,
+	origin: string,
+	token: string,
+) {
+	const digest = await digestReference(JSON.stringify([origin, token]));
+	return durableObjectStubByName(env.SESSION_INTENTS, env, `custom:${digest}`);
+}
 
 export class CustomHostMismatchError extends Error {
 	constructor() {

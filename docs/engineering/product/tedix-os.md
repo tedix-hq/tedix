@@ -72,9 +72,10 @@ routing context, never authority.
   OS sign-out the broker sets `__Secure-tedix-signed-out` (a time, no
   credential) for `tedix.dev`, and the OS Worker drops any OS or CLI session
   issued before it. Signing out of the launcher or any organization host
-  therefore ends them all in that browser. A verified custom domain does not
-  receive the cookie: signing out there ends the platform hosts' sessions, but
-  signing out elsewhere leaves its own session until that expires.
+  therefore ends them all in that browser. A verified custom domain cannot
+  receive that cookie. Before using a custom host's OS session, the Worker
+  checks with the broker that the browser session that issued it is still
+  active. A missing or expired link requires a fresh sign-in.
 
 ## State ownership
 

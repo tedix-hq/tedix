@@ -12,7 +12,7 @@ import {
 	type SessionBrokerSurface,
 } from "@tedix/auth/session-broker";
 import { brokerOrigins } from "./broker-response";
-import { assertFreshCustomHost } from "./custom-host";
+import { assertFreshCustomHost, customSessionLink } from "./custom-host";
 import type { BrokerEnv } from "./env";
 import { digestReference, randomReference } from "./references";
 
@@ -86,6 +86,17 @@ abstract class SurfaceSessionBroker extends WorkerEntrypoint<BrokerEnv> {
 
 export class OsSessionBroker extends SurfaceSessionBroker {
 	protected readonly surface = "os" as const;
+
+	async customSessionActive(origin: string, token: string): Promise<boolean> {
+		const link = await customSessionLink(this.env, origin, token);
+		const family = await link.customSessionFamily();
+		if (!family) return false;
+		return durableObjectStubByName(
+			this.env.SESSION_ROTATION,
+			this.env,
+			family,
+		).customSessionsActive();
+	}
 }
 
 export class DocsSessionBroker extends SurfaceSessionBroker {

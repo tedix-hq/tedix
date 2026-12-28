@@ -21,7 +21,7 @@ import {
 	noStoreHeaders,
 	unavailableIntentResponse,
 } from "./broker-response";
-import { assertFreshCustomHost } from "./custom-host";
+import { assertFreshCustomHost, customSessionLink } from "./custom-host";
 import type { BrokerEnv } from "./env";
 import type {
 	SessionIntentOwner,
@@ -292,11 +292,20 @@ export async function authorize(
 	}
 	const traceId = randomReference();
 	if (intent.operation === "logout") {
+		const family =
+			sessionValues.length === 1 && SESSION_ID_PATTERN.test(sessionValues[0]!)
+				? sessionValues[0]
+				: undefined;
+		// Browser sign-out still applies if the refresh cookie is already gone.
+		if (family && intent.surface === "os") {
+			await durableObjectStubByName(
+				env.SESSION_ROTATION,
+				env,
+				family,
+			).endCustomSessions();
+		}
 		if (refreshValues.length === 1 && sessionValues.length <= 1) {
-			const logoutSessionId =
-				sessionValues[0] && SESSION_ID_PATTERN.test(sessionValues[0])
-					? sessionValues[0]
-					: randomReference();
+			const logoutSessionId = family ?? randomReference();
 			await durableObjectStubByName(
 				env.SESSION_ROTATION,
 				env,
@@ -433,6 +442,14 @@ export async function authorize(
 	const code = randomReference();
 	const codeExpiresAt =
 		Math.floor(Date.now() / 1000) + SESSION_BROKER_CODE_TTL_SECONDS;
+	if (intent.customHost) {
+		const link = await customSessionLink(
+			env,
+			intent.targetOrigin,
+			rotated.sessionToken,
+		);
+		await link.bindCustomSession(browserSessionId, claims.exp!);
+	}
 	const grant: StoreSessionGrantInput = {
 		codeExpiresAt,
 		codeHash: await digestReference(code),

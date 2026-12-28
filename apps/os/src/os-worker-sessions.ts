@@ -33,7 +33,34 @@ export function withoutSignedOutSessions(request: Request): Request {
 		OS_BROKER_SESSION_COOKIE,
 		CLI_BROKER_SESSION_COOKIE,
 	]);
-	if (kept === cookie) return request;
+	return withCookieHeader(request, kept);
+}
+
+/** A custom host cannot receive the platform sign-out cookie. Check its
+ * host-only session before any route uses it, including API proxies. */
+export async function checkCustomSession(
+	request: Request,
+	env: OsRouterEnv,
+): Promise<Request> {
+	const cookie = request.headers.get("Cookie");
+	const session = resolveProductSession(cookie, OS_BROKER_SESSION_COOKIE);
+	if (!session) return request;
+	if (
+		await env.OS_SESSION_BROKER?.customSessionActive?.(
+			new URL(request.url).origin,
+			session,
+		)
+	)
+		return request;
+	const kept = cookie!
+		.split(";")
+		.filter((part) => !part.trim().startsWith(OS_BROKER_SESSION_COOKIE + "="))
+		.join(";");
+	return withCookieHeader(request, kept);
+}
+
+function withCookieHeader(request: Request, kept: string | null): Request {
+	if (kept === request.headers.get("Cookie")) return request;
 	const headers = new Headers(request.headers);
 	if (kept) headers.set("Cookie", kept);
 	else headers.delete("Cookie");

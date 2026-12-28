@@ -1,4 +1,8 @@
-import { runInDurableObject, SELF } from "cloudflare:test";
+import {
+	createExecutionContext,
+	runInDurableObject,
+	SELF,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
 	SESSION_BROKER_CALLBACK_PATHS,
@@ -6,7 +10,8 @@ import {
 } from "@tedix/auth/session-broker";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BrokerEnv } from "./env";
-import brokerWorker from "./index";
+import brokerWorker, { OsSessionBroker } from "./index";
+import { authorize } from "./authorize";
 import type { SessionIntentOwner } from "./intent-owner";
 import { startOutboundConnect } from "./outbound-connect";
 import type {
@@ -779,6 +784,76 @@ describe("public Worker isolation", () => {
 			});
 		},
 	);
+
+	it("ends a verified custom-host session at launcher sign-out even without a refresh cookie", async () => {
+		const targetOrigin = "https://share.example.com";
+		const customHost = { organizationId: "org-acme", tenantId: "T-acme" };
+		const brokerEnv = {
+			...env,
+			API_SERVICE: {
+				fetch: async () =>
+					Response.json({
+						json: {
+							provisioned: true,
+							organizationId: customHost.organizationId,
+							descopeTenantId: customHost.tenantId,
+						},
+					}),
+			},
+		} as BrokerEnv;
+		const broker = new OsSessionBroker(createExecutionContext(), brokerEnv);
+		const signIn = async (browser: string) => {
+			const { intentId } = await pendingIntent({
+				customHost,
+				targetOrigin,
+				tenantId: customHost.tenantId,
+				redirectPath: "/",
+			});
+			const sessionToken = jwt({
+				sub: "user-custom",
+				dct: customHost.tenantId,
+				exp: now() + 300,
+				jti: browser,
+			});
+			stubFetch(async () =>
+				selectedSession(sessionToken, "rotated-" + browser),
+			);
+			const issued = await authorize(
+				authorizeRequest(intentId, { Cookie: "DSR=custom-" + browser }),
+				brokerEnv,
+			);
+			expect(issued.status).toBe(302);
+			const family = issued.headers
+				.getSetCookie()
+				.find((c) => c.startsWith("TEDIX_AUTH_SESSION_ID="))!
+				.split(";")[0]!;
+			return { family, sessionToken };
+		};
+		const { family, sessionToken } = await signIn("first");
+		const other = await signIn("second");
+		expect(await broker.customSessionActive(targetOrigin, sessionToken)).toBe(
+			true,
+		);
+		expect(
+			await broker.customSessionActive(
+				"https://other.example.com",
+				sessionToken,
+			),
+		).toBe(false);
+		const logout = await pendingIntent({
+			operation: "logout",
+			targetOrigin: "https://os.tedix.dev",
+			tenantId: null,
+		});
+		const result = await authorizeIntent(logout.intentId, { Cookie: family });
+		expect(result.status).toBe(302);
+		expect(await broker.customSessionActive(targetOrigin, sessionToken)).toBe(
+			false,
+		);
+		expect(
+			await broker.customSessionActive(targetOrigin, other.sessionToken),
+		).toBe(true);
+	});
 
 	it("revokes logout once, expires browser credentials, and grants retries", async () => {
 		const fetchMock = stubFetch(

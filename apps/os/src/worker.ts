@@ -88,6 +88,7 @@ import {
 } from "./os-worker-responses";
 import {
 	withBrokerApiSession,
+	checkCustomSession,
 	withoutSignedOutSessions,
 	reportedUserIdFromSession,
 	withCollabSession,
@@ -168,7 +169,7 @@ export async function handleOsRequest(
 	resolver: TenantResolver = resolveTenantViaApi,
 ): Promise<Response> {
 	const startedAt = performance.now();
-	const request = withoutSignedOutSessions(incoming);
+	let request = withoutSignedOutSessions(incoming);
 	const url = new URL(request.url);
 	// authz: public — identity is bound to this Worker version, never tenant or caller data.
 	if (url.pathname === "/release-manifest.json") {
@@ -223,6 +224,13 @@ export async function handleOsRequest(
 		)
 			return refuse(404, "No Tedix OS organization at this hostname.");
 		tenant = { kind: "tenant", slug: customResolution.slug };
+		if (customResolution.identityProvider !== "oidc") {
+			try {
+				request = await checkCustomSession(request, env);
+			} catch {
+				return refuse(503, "Session check unavailable.");
+			}
+		}
 	}
 	// authz: public — OAuth Client ID Metadata Document (CIMD, currently an
 	// IETF Internet-Draft), distinct from RFC 9728 protected-resource metadata.

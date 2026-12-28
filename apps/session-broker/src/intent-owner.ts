@@ -260,7 +260,22 @@ export class SessionIntentOwner extends DurableObject<Cloudflare.Env> {
 		return result;
 	}
 
+	// Separate, prefixed object names for custom-host lookups. Keep only the
+	// browser family reference, never the session token, until the JWT expires.
+	async bindCustomSession(family: string, expiresAt: number) {
+		await this.ctx.storage.setAlarm(expiresAt * 1000);
+		this.ctx.storage.kv.put("customSession", { family, expiresAt });
+	}
+
+	async customSessionFamily(): Promise<string | null> {
+		const link = this.ctx.storage.kv.get<{ family: string; expiresAt: number }>(
+			"customSession",
+		);
+		return link && link.expiresAt * 1000 > Date.now() ? link.family : null;
+	}
+
 	async alarm(): Promise<void> {
+		if (this.ctx.storage.kv.delete("customSession")) return;
 		await this.fail();
 	}
 
