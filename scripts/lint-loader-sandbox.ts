@@ -493,10 +493,11 @@ function main(): void {
 	for (const path of files) {
 		const rel = relative(REPO_ROOT, path);
 		if (clean.has(rel)) continue;
-		const masked = maskLiterals(readFileSync(path, "utf8"));
+		const bytes = readFileSync(path);
+		const masked = maskLiterals(bytes.toString("utf8"));
 		const detections = detect(rel, masked);
 		if (detections.length > 0) detectionsByFile.set(rel, detections);
-		else clean.add(rel);
+		else clean.add(rel, bytes);
 	}
 	clean.save();
 

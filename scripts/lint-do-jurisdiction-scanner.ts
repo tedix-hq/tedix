@@ -111,14 +111,14 @@ export function collectFindings(repoRoot = REPO_ROOT): readonly Finding[] {
 		for (const file of walk(join(repoRoot, root))) {
 			const rel = relative(repoRoot, file).replaceAll("\\", "/");
 			if (rel === HELPER_MODULE || clean.has(rel)) continue;
-			let source: string;
+			let bytes: Buffer;
 			try {
-				source = readFileSync(file, "utf8");
+				bytes = readFileSync(file);
 			} catch {
 				continue;
 			}
-			const bypasses = findBypasses(source);
-			if (bypasses.length === 0) clean.add(rel);
+			const bypasses = findBypasses(bytes.toString("utf8"));
+			if (bypasses.length === 0) clean.add(rel, bytes);
 			for (const finding of bypasses) {
 				findings.push({ ...finding, file: rel });
 			}

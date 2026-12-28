@@ -26,8 +26,8 @@ import { runtimeImportSpecifiers } from "./runtime-import-specifiers.mjs";
 export interface CleanFiles {
 	/** True when this exact file already passed; it then exists and is tracked. */
 	has(path: string): boolean;
-	/** Records that the file, as read in this run, has no finding. */
-	add(path: string): void;
+	/** Records that the file, as read in this run, has no finding if the bytes match the index. */
+	add(path: string, bytes: Uint8Array): void;
 	save(): void;
 }
 
@@ -51,12 +51,12 @@ function git(root: string, ...args: string[]): string {
 	return result.stdout;
 }
 
-/** `<blob> <path>` of every tracked regular file whose working copy matches the index. */
+/** Git blob IDs of every tracked regular file whose working copy matches the index. */
 function indexedFiles(root: string): Map<string, string> {
 	const entries = new Map<string, string>();
 	for (const line of git(root, "ls-files", "--stage", "-z").split("\0")) {
-		const match = /^100\d{3} ([a-f0-9]+) 0\t([^]+)$/.exec(line);
-		if (match) entries.set(match[2]!, `${match[1]} ${match[2]}`);
+		const match = /^100\d{3} ([a-f0-9]{40}|[a-f0-9]{64}) 0\t([^]+)$/.exec(line);
+		if (match) entries.set(match[2]!, match[1]!);
 	}
 	for (const path of git(root, "diff-files", "--name-only", "-z").split("\0"))
 		entries.delete(path);
@@ -136,15 +136,26 @@ export function openCleanFiles(options: {
 	let added = false;
 	return {
 		has(path) {
-			const entry = indexed.get(path);
-			if (!entry || !known.has(entry)) return false;
+			const blob = indexed.get(path);
+			if (!blob) return false;
+			const entry = blob + " " + path;
+			if (!known.has(entry)) return false;
 			current.add(entry);
 			return true;
 		},
-		add(path) {
-			const entry = indexed.get(path);
-			if (!entry) return;
-			current.add(entry);
+		add(path, bytes) {
+			const blob = indexed.get(path);
+			if (!blob) return;
+			// Git hashes a blob header followed by its raw bytes. Use the
+			// scanner's read because the working copy can change at any point.
+			const inspectedBlob = new Bun.CryptoHasher(
+				blob.length === 64 ? "sha256" : "sha1",
+			)
+				.update("blob " + bytes.byteLength + "\0")
+				.update(bytes)
+				.digest("hex");
+			if (inspectedBlob !== blob) return;
+			current.add(blob + " " + path);
 			added = true;
 		},
 		save() {

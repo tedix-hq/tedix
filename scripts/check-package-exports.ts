@@ -362,7 +362,8 @@ if (import.meta.main) {
 	for (const file of trackedSourceFiles) {
 		if (clean.has(file)) continue;
 		const failuresBefore = failures.length;
-		const source = readFileSync(file, "utf8");
+		const bytes = readFileSync(file);
+		const source = bytes.toString("utf8");
 		if (
 			/\.[cm]?[jt]sx?$/.test(file) &&
 			(source.includes("vite") || source.includes("oxlint"))
@@ -389,7 +390,7 @@ if (import.meta.main) {
 				);
 			}
 		}
-		if (failures.length === failuresBefore) clean.add(file);
+		if (failures.length === failuresBefore) clean.add(file, bytes);
 	}
 	clean.save();
 

@@ -304,7 +304,8 @@ function collectKumoImports(): KumoImportSite[] {
 		for (const file of collectFiles(join(REPO_ROOT, root))) {
 			const repositoryPath = relative(REPO_ROOT, file);
 			if (clean.has(repositoryPath)) continue;
-			const source = readFileSync(file, "utf8");
+			const bytes = readFileSync(file);
+			const source = bytes.toString("utf8");
 			const importsBefore = imports.length;
 			if (file.endsWith(".css")) {
 				const matches = source.matchAll(
@@ -313,7 +314,7 @@ function collectKumoImports(): KumoImportSite[] {
 				for (const match of matches) {
 					imports.push({ file: repositoryPath, source: match[0] });
 				}
-				if (imports.length === importsBefore) clean.add(repositoryPath);
+				if (imports.length === importsBefore) clean.add(repositoryPath, bytes);
 				continue;
 			}
 			for (const statement of parseModuleBody(repositoryPath, source)) {
@@ -333,7 +334,7 @@ function collectKumoImports(): KumoImportSite[] {
 					});
 				}
 			}
-			if (imports.length === importsBefore) clean.add(repositoryPath);
+			if (imports.length === importsBefore) clean.add(repositoryPath, bytes);
 		}
 	}
 	clean.save();
@@ -573,7 +574,8 @@ function sourceFindings(): string[] {
 		for (const file of listSourceFiles(root.dir, root)) {
 			const path = relative(REPO_ROOT, file);
 			if (clean.has(path)) continue;
-			const source = readFileSync(file, "utf8");
+			const bytes = readFileSync(file);
+			const source = bytes.toString("utf8");
 			const findingsBefore = findings.length;
 			if (root.key === "os") {
 				findings.push(...scanOsInteractions(path, source));
@@ -586,7 +588,7 @@ function sourceFindings(): string[] {
 						: `${finding.text} bypasses the OS theme. Use a Kumo semantic token or --tedix-hue-* categorical token.`;
 				findings.push(`${path}:${finding.line}: ${message}`);
 			}
-			if (findings.length === findingsBefore) clean.add(path);
+			if (findings.length === findingsBefore) clean.add(path, bytes);
 		}
 	}
 	clean.save();

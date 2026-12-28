@@ -583,7 +583,7 @@ export function analyzeSqliteTableQueries(files: SourceFile[]): string[] {
 function trackedFiles(
 	pathspecs: readonly string[],
 	include = (path: string) => Boolean(path),
-): SourceFile[] {
+): (SourceFile & { bytes: Buffer })[] {
 	const result = spawnSync(
 		"git",
 		[
@@ -609,10 +609,10 @@ function trackedFiles(
 			}
 		})
 		.sort()
-		.map((path) => ({
-			path,
-			text: readFileSync(join(REPO_ROOT, path), "utf8"),
-		}));
+		.map((path) => {
+			const bytes = readFileSync(join(REPO_ROOT, path));
+			return { path, bytes, text: bytes.toString("utf8") };
+		});
 }
 
 if (import.meta.main) {
@@ -658,9 +658,9 @@ if (import.meta.main) {
 		process.exit(1);
 	}
 	// With no failure, every file that has access is named in the manifest.
-	for (const { path } of sourceFiles) {
+	for (const { path, bytes } of sourceFiles) {
 		if (!manifest.drizzleOutsideDb[path] && !manifest.directD1[path])
-			clean.add(path);
+			clean.add(path, bytes);
 	}
 	clean.save();
 	console.log(

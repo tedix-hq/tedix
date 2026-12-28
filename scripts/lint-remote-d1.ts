@@ -166,15 +166,15 @@ if (import.meta.main) {
 			scanned += 1;
 			continue;
 		}
-		let text: string;
+		let bytes: Buffer;
 		try {
-			text = readFileSync(join(REPO_ROOT, file), "utf8");
+			bytes = readFileSync(join(REPO_ROOT, file));
 		} catch {
 			continue;
 		}
 		scanned += 1;
-		const found = findRemoteD1Findings(file, text);
-		if (found.length === 0) clean.add(file);
+		const found = findRemoteD1Findings(file, bytes.toString("utf8"));
+		if (found.length === 0) clean.add(file, bytes);
 		findings.push(...found);
 	}
 	clean.save();

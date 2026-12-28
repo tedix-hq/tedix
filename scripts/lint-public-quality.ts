@@ -147,8 +147,9 @@ export function scanRepository(root = REPO_ROOT): Finding[] {
 			continue;
 		}
 		if (size > MAX_FILE_BYTES) continue;
-		const found = scanContent(path, readFileSync(absolute, "utf8"), rules);
-		if (found.length === 0) clean.add(path);
+		const bytes = readFileSync(absolute);
+		const found = scanContent(path, bytes.toString("utf8"), rules);
+		if (found.length === 0) clean.add(path, bytes);
 		findings.push(...found);
 	}
 	clean.save();

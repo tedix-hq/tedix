@@ -36,7 +36,7 @@ function scanDemoIdentities(root: string, paths: string[]): string[] {
 			return [];
 		}
 		const found = bytes.includes(0) ? [] : scan(path, bytes.toString("utf8"));
-		if (!found.length) clean.add(path);
+		if (!found.length) clean.add(path, bytes);
 		return found;
 	});
 	clean.save();
