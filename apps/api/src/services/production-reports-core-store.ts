@@ -7,6 +7,7 @@ import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
 import {
 	readCmsDocsPreflight,
+	readApiBranchPreflight,
 	readLeftoverTablePreflight,
 } from "@tedix/db/queries/legacy-cleanup-preflight-reports";
 import { readWidgetEventLogCounts } from "@tedix/db/queries/legacy-cleanup-preflight/leftover-tables";
@@ -166,6 +167,11 @@ function preflightRunner(
 export const runCmsDocsPreflight = preflightRunner(
 	"legacy_cms_docs_preflight",
 	readCmsDocsPreflight,
+);
+
+export const runApiBranchPreflight = preflightRunner(
+	"api_branch_preflight",
+	readApiBranchPreflight,
 );
 
 function withProviderExecutionTransportReplica<T>(

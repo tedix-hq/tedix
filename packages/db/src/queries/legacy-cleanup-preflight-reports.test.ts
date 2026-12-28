@@ -6,6 +6,7 @@ import {
 	readDuplicateIndexes,
 } from "./duplicate-index-report";
 import {
+	readApiBranchPreflight,
 	readCmsDocsPreflight,
 	readLeftoverTablePreflight,
 } from "./legacy-cleanup-preflight-reports";
@@ -37,6 +38,55 @@ const byCheck = (rows: Array<Record<string, unknown>>, prefix: string) =>
 	rows.find((row) => String(row.check).startsWith(prefix));
 
 describe("legacy clean-up preflight reports", () => {
+	it("counts stored rows that reach older API branches", async () => {
+		const db = await fixture();
+		await db.run(sql`INSERT INTO projects (id, org_id, key, name, created_at, updated_at, metadata)
+			VALUES ('p1', 'org-a', 'P', 'P', '2026-12-01', '2026-12-01', '{"recurringWork":[{"priority":"medium"},{"priority":"high"}]}')`);
+		await db.run(sql`INSERT INTO apps (id, organization_id, name, slug, created_at, updated_at, metadata)
+			VALUES ('app-1', 'org-a', 'App', 'app', '2026-12-01', '2026-12-01', '{"mcpConfig":{"authMode":"public","scopeSync":{"enabled":true,"strategy":"descope-api","lastError":null}}}')`);
+		for (const [id, content] of [
+			[
+				"e1",
+				"I couldn't finish this request. Nothing was produced. Please try again.",
+			],
+			[
+				"e2",
+				"The delegated tedi reported that the assignment failed. Latest evidence: a\nb",
+			],
+			[
+				"e3",
+				"I couldn't finish this request. This turn ended without a reply. Reason: x",
+			],
+			["e4", "Done."],
+		])
+			await db.run(sql`INSERT INTO kernel_runtime_events (id, organization_id, kind, conversation_id, payload, created_at)
+				VALUES (${id}, 'org-a', 'message.completed', 'c', jsonb_build_object('content', ${content}::text), '2026-12-01')`);
+		const { rows, complete } = await readApiBranchPreflight(db, {
+			deadline: Date.now() + 60_000,
+		});
+		expect(rows.filter((row) => row.error)).toEqual([]);
+		expect(complete).toBe(true);
+		expect(byCheck(rows, "recurring Work")).toMatchObject({
+			templates: 2,
+			medium: 1,
+			critical: 0,
+		});
+		expect(byCheck(rows, "app MCP")).toMatchObject({
+			apps: 1,
+			capabilities: 1,
+			authMode: 0,
+			scopeSyncEnabled: 0,
+			scopeSyncNullError: 1,
+		});
+		expect(byCheck(rows, "Home replies")).toMatchObject({
+			replies: 4,
+			echoedFailure: 1,
+			failedEvidence: 1,
+			relayedFailure: 1,
+			preflightFailure: 0,
+		});
+	});
+
 	it("counts the leftover tables while they exist and reports them absent after the drop", async () => {
 		const db = await fixture();
 		const deadline = Date.now() + 60_000;
