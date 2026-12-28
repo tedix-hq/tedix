@@ -360,6 +360,13 @@ less 250 ms for the refusal. It never extends the deadline. A slow check
 returns a retryable 503 `grant_check_timeout` without starting the tool.
 A second request after three seconds needs at least two seconds left,
 so it can run on longer checks such as `tools/list`, not on this path.
+Don't lower that three-second wait to fit this path: a second request sent while a
+new checker instance starts usually queues behind that start (51 of 64 logged
+pairs, 26 to 28 Dec 2026). Instead, the first signed-in `/mcp`
+POST of an isolate, or the first after 30 s without one, sends `gateway-auth` a
+`/wake` request on arrival (`src/gateway-checks-wake.ts`). It carries no
+identity and its answer is ignored; it only lets the checker start while this
+gateway reads the body, resolves the app and verifies the token.
 A grant check with no kept snapshot starts its provider reads alongside the
 ledger read.
 

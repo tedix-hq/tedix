@@ -16,6 +16,11 @@ and `mcp-session-auth-app.ts`), served by `apps/api/src/gateway-checks.ts`.
 Change a rule there and not here. A static import added to any of them makes this
 Worker start more slowly.
 
+`POST /wake` loads the grant check and confirms the database schema, without
+reading an identity or deciding anything. The gateway sends it when a call
+arrives, so a new instance here starts while the gateway is still resolving the
+app and verifying the token.
+
 It has no public address. The gateway reaches `GatewayAuthEntrypoint` through its
 `GATEWAY_AUTH` service binding. Every other path answers 404, except `/health` on
 the default entrypoint.

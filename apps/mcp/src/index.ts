@@ -61,6 +61,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 import { walletStub } from "./billing-wallet";
 import { formatGatewayAuthResponse } from "./gateway-auth-error";
+import { wakeGatewayChecks } from "./gateway-checks-wake";
 import { stripRedundantApiKeyHeader } from "./auth-token";
 import { resolveRequestHostname } from "./hostname";
 import {
@@ -175,6 +176,7 @@ const worker = {
 
 		let toolCallName: string | undefined;
 		if (url.pathname === "/mcp") {
+			wakeGatewayChecks(request, env, ctx);
 			phaseTimings.mark("body_read_start");
 			toolCallName = await extractMcpToolCallName(request);
 			phaseTimings.mark("body_read_done");

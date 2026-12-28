@@ -45,6 +45,32 @@ const CHECKS: Readonly<Record<string, Check>> = {
 	},
 };
 
+/**
+ * Prepare a new instance for the check that follows: load the shared code and
+ * confirm the schema. The gateway sends this when a call arrives, so its own
+ * start-up and this one overlap. It reads no identity and decides nothing; the
+ * check itself still runs in full. Only the grant app loads early, because
+ * code for the rarer session check would hold up a waiting grant check.
+ */
+async function wake(env: CloudflareEnv, ctx: ExecutionContext) {
+	await withCoreStore(
+		env,
+		() =>
+			Promise.all([
+				postgresSchemaIssue(env, ctx),
+				import("./http/mcp-grant-app"),
+			]),
+		(promise) => ctx.waitUntil(promise),
+		0,
+		"POST /wake",
+		false,
+		undefined,
+		undefined,
+		false,
+	);
+	return new Response(null, { status: 204 });
+}
+
 /** Call only for a request that arrived on the gateway's own service binding. */
 export async function serveGatewayCheck(
 	request: Request,
@@ -52,6 +78,7 @@ export async function serveGatewayCheck(
 	ctx: ExecutionContext,
 ): Promise<Response> {
 	const { pathname } = new URL(request.url);
+	if (request.method === "POST" && pathname === "/wake") return wake(env, ctx);
 	const check =
 		request.method === "POST" && Object.hasOwn(CHECKS, pathname)
 			? CHECKS[pathname]

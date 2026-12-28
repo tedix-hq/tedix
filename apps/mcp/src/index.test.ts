@@ -596,10 +596,14 @@ it("refuses a stalled human grant within the tool deadline without a second API 
 	const grant = await realHumanGrant();
 	resolveGateway.mockResolvedValue(authenticatedGateway);
 	const started = Promise.withResolvers<void>();
-	const fetch = vi.fn(() => {
+	const check = vi.fn(() => {
 		started.resolve();
 		return new Promise<Response>(() => {});
 	});
+	const fetch = async (input: RequestInfo | URL) =>
+		new Request(input).url.endsWith("/wake")
+			? new Response(null, { status: 204 })
+			: check();
 	vi.mocked(resolveHumanMcpSelection).mockImplementationOnce(
 		(_payload, env, options) =>
 			grant.resolveHumanMcpSelection(grantPayload, env, {
@@ -616,7 +620,7 @@ it("refuses a stalled human grant within the tool deadline without a second API 
 		);
 		await started.promise;
 		await vi.advanceTimersByTimeAsync(4000);
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(check).toHaveBeenCalledTimes(1);
 		const refusal = await response;
 		expect(refusal.status).toBe(503);
 		expect(await refusal.json()).toMatchObject({
