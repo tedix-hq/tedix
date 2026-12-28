@@ -52,10 +52,10 @@ import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-cl
 import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { sendWorkAttemptMessage } from "./attempt-messages";
+import { auditDeliveryOutbox } from "../../schema-pg/tables/access";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
-	auditDeliveryOutbox,
 	projects,
-	tediApprovalRequests,
 	workAdmissions,
 	workAttemptMessages,
 	workAttempts,
@@ -63,15 +63,17 @@ import {
 	workBudgetReservations,
 	workEvents,
 	workEvidence,
-	workInteractionResponses,
-	workInteractions,
 	workItemComments,
 	workItemRelations,
 	workItems,
 	workResourcePools,
 	workResourceRequirements,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/tables/work-interactions";
 
 const start = "2026-10-01T00:00:00.000Z";
 const expiry = "2026-10-01T00:05:00.000Z";

@@ -3,12 +3,11 @@ import { and, eq, exists, gte, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
 import { directUserAnswer, jsonRead } from "./predicates";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import {
-	workEvents,
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 
 /** Captured-finding cohort, exact [start,end) window; each external key contributes once. */
 export async function getPersonalAgentValue(

@@ -11,7 +11,7 @@ import {
 } from "./repository-observer";
 import { selectedStoredColumns } from "./work-items/factory-state";
 import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { projects, workItems } from "../schema-pg/core";
+import { projects, workItems } from "../schema-pg/tables/work";
 
 /** One repair recipe may win per incident, including overlapping requests for different lessons. */
 export async function claimRepositoryRepair(

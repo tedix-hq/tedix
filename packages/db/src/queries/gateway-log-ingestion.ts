@@ -1,10 +1,8 @@
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	organizations,
-	gatewayLogIngestionCursors,
-	tedis,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { gatewayLogIngestionCursors } from "../schema-pg/tables/platform";
+import { tedis } from "../schema-pg/tables/tedis";
 import type { NewGatewayLogIngestionCursor } from "../schema/tedi-usage";
 import { pgTextArray } from "../core-store/pg-sql";
 

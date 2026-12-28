@@ -1,4 +1,4 @@
-import { graphProjectionMaintenanceRuns } from "../schema-pg/core";
+import { graphProjectionMaintenanceRuns } from "../schema-pg/tables/memory";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type {

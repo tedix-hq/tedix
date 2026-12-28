@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
-import { workAttempts } from "../../schema-pg/core";
+import { workAttempts } from "../../schema-pg/tables/work";
 
 describe("historical Attempt reads", () => {
 	it("reads a settled external Attempt without conferring live authority and keeps tenant and Work fences", async ({

@@ -1,10 +1,10 @@
 import { expect, it } from "vite-plus/test";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { connectionInstances } from "../schema-pg/tables/connections";
 import {
-	connectionInstances,
-	organizationMembers,
 	principalIdentities,
 	userConfigs,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/organizations";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createTestPostgres } from "../test/test-postgres";
 import {

@@ -1,7 +1,8 @@
 import { and, desc, eq, exists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
-import { appConfigVersions, apps } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
+import { appConfigVersions } from "../schema-pg/tables/apps";
 import type { AppConfigVersion } from "../schema/app-config-versions";
 
 export const DEFAULT_APP_CONFIG_VERSION_LIMIT = 50;

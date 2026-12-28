@@ -25,12 +25,8 @@ import {
 } from "./tedi-objectives";
 import { createWorkCase } from "./work-items/case-lifecycle";
 import { getWorkCase } from "./work-items/case-reads";
-import {
-	auditDeliveryOutbox,
-	organizations,
-	tediObjectives,
-	tedis,
-} from "../schema-pg/core";
+import { auditDeliveryOutbox, organizations } from "../schema-pg/tables/access";
+import { tediObjectives, tedis } from "../schema-pg/tables/tedis";
 
 const baseParams = {
 	orgId: "org-1",

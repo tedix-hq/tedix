@@ -1,4 +1,5 @@
-import { workInteractions, workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

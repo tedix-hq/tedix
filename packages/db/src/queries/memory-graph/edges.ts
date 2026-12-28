@@ -1,4 +1,4 @@
-import { memoryEdges, memoryFacts } from "../../schema-pg/core";
+import { memoryEdges, memoryFacts } from "../../schema-pg/tables/memory";
 
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";

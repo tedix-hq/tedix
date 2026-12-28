@@ -4,9 +4,9 @@ import {
 	workAttemptMessages,
 	workAttemptSteps,
 	workAttempts,
-	workInteractions,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {

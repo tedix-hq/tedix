@@ -9,7 +9,8 @@ import {
 	listTediConversationActivity,
 	bulkSoftDeleteTediSessionStates,
 } from "./tedi-sessions";
-import { organizations, tediRuntimeEvents, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tediRuntimeEvents, tedis } from "../schema-pg/tables/tedis";
 
 describe("conversation state", () => {
 	let db: DbClient;

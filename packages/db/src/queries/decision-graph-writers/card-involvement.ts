@@ -1,8 +1,6 @@
-import {
-	memoryEntities,
-	organizationMembers,
-	organizationSecrets,
-} from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { memoryEntities } from "../../schema-pg/tables/memory";
+import { organizationSecrets } from "../../schema-pg/tables/organizations";
 import type { DecisionGraphNode } from "@tedix/api-contract/schemas/decision-graph";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

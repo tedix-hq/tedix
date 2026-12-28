@@ -2,11 +2,11 @@
 import { isMemberSubject, memberWithSubject } from "../member-subject";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { organizationMembers as members } from "../../schema-pg/tables/access";
 import {
 	billingAccounts as accounts,
 	billingPlanVersions as plans,
-	organizationMembers as members,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 export async function getHistoricalBillingMember(
 	db: DbQueryClient,

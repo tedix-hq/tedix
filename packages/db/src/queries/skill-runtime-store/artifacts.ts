@@ -1,7 +1,7 @@
 import { announceRunChange } from "../../core-store/work-change";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/tables/skills";
 
 export async function getSkillRunArtifactStorageRow(
 	db: DbClient,

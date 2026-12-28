@@ -1,4 +1,4 @@
-import { skillEntries } from "../schema-pg/core";
+import { skillEntries } from "../schema-pg/tables/skills";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { type SkillEntry } from "../schema/cognitive";

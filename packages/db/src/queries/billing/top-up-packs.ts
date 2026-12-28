@@ -3,7 +3,7 @@
 import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { billingTopUpPackVersions } from "../../schema-pg/core";
+import { billingTopUpPackVersions } from "../../schema-pg/tables/billing";
 
 function topUpPackColumns(pack: typeof billingTopUpPackVersions) {
 	return {

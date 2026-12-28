@@ -20,12 +20,10 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
 import { overlappingLogPartitions } from "../../utils/log-store";
-import {
-	externalAgentAttributions as attributions,
-	kernelRuntimeRuns as runs,
-	skillRuns as skills,
-	tediCallCosts as costs,
-} from "../../schema-pg/core";
+import { externalAgentAttributions as attributions } from "../../schema-pg/tables/external-agents";
+import { kernelRuntimeRuns as runs } from "../../schema-pg/tables/kernel";
+import { skillRuns as skills } from "../../schema-pg/tables/skills";
+import { tediCallCosts as costs } from "../../schema-pg/tables/tedis";
 import { externalAgentAttributions as logAttributions } from "../../schema/external-agent-identity";
 import {
 	type ActivityRow,

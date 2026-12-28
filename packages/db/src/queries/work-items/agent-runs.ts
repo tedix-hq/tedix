@@ -1,5 +1,9 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workAdmissions, workAttempts, workItems } from "../../schema-pg/core";
+import {
+	workAdmissions,
+	workAttempts,
+	workItems,
+} from "../../schema-pg/tables/work";
 /**
  * The agent runs a tedi started from a chat: Work Items it stewards that are
  * assigned to an external agent and carry the conversation they came from.

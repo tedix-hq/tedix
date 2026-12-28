@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
@@ -7,8 +8,7 @@ import {
 	billingCreditUsageTotals,
 	billingUsageCharges,
 	billingUsageReservations,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { settleBillingUsage } from "./settlement";
 

@@ -1,10 +1,9 @@
 import {
 	tediEmailMessages,
 	tediEmailThreads,
-	workItemComments,
-	workItems,
-	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedi-email";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import { informationalCapture } from "@tedix/api-contract/utils/deck-ask";
 import {
 	OUTBOUND_SCHEMA,

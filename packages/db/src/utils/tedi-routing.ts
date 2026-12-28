@@ -17,7 +17,7 @@ import {
 } from "@tedix/tenant-directory";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { tediCustomDomains, tedis } from "../schema-pg/core";
+import { tediCustomDomains, tedis } from "../schema-pg/tables/tedis";
 import type { Tedi } from "../schema/tedis";
 
 /**

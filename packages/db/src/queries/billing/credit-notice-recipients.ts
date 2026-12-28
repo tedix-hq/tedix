@@ -5,7 +5,7 @@
 
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers } from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import { pgTextArray } from "../../core-store/pg-sql";
 
 const ADMIN_ROLES = ["owner", "admin"] as const;

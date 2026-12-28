@@ -1,7 +1,7 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { desc, eq, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { projects, workItems } from "../schema-pg/core";
+import { projects, workItems } from "../schema-pg/tables/work";
 import * as support from "./support/tickets";
 import { repairSupportWorkPurpose } from "./support/work-purpose";
 import { hasActivePurposeContext } from "./work-items/purpose";

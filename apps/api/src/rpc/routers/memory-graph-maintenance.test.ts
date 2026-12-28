@@ -2,16 +2,15 @@ import {
 	getGraphProjectionHighWater,
 	readGraphProjectionBatch,
 } from "@tedix/db/queries/graph-projection/lease-cursor";
+import { auditEvents, organizations } from "@tedix/db/schema-pg/tables/access";
 import {
-	auditEvents,
 	graphProjectionConsumers,
 	graphProjectionOutbox,
 	memoryDomains,
 	memoryEdges,
 	memoryFacts,
-	organizations,
-	tediRationaleRecords,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/memory";
+import { tediRationaleRecords } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

@@ -1,7 +1,8 @@
 import { asc } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { organizations, tediApprovalRequests, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tediApprovalRequests, tedis } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { expireStaleApprovals } from "./approvals/expire";
 import { requeueStaleContinuableOwnerToolApprovals } from "./owner-tool-approvals/sweeps";

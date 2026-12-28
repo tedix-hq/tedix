@@ -1,16 +1,15 @@
+import { dispatcherHealthReports } from "../../schema-pg/tables/external-agents";
+import { tediObjectives, tedis } from "../../schema-pg/tables/tedis";
 import {
-	dispatcherHealthReports,
 	projects,
-	tediObjectives,
-	tedis,
 	workAttempts,
 	workEvents,
-	workInteractions,
 	workItemComments,
 	workItemRelations,
 	workItems,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 /**
  * One read of the organization's live Work for the Work Map: live items with
  * their latest event, comment and Attempt, the epics above them, child

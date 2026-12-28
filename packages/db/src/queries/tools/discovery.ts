@@ -4,7 +4,8 @@ import type {
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { pgTextArray } from "../../core-store/pg-sql";
 
 /** Resolve an exact tool name within the resource's tenant and connection route.

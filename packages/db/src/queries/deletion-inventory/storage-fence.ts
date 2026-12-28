@@ -5,7 +5,7 @@ import { type OrganizationStorageSource } from "../../schema/deletion-inventory"
 import {
 	organizationStorageDeletions,
 	organizationStorageWrites,
-} from "../../schema-pg/access";
+} from "../../schema-pg/tables/access";
 
 export async function beginOrganizationStorageDeletion(
 	db: DbQueryClient,

@@ -4,7 +4,7 @@ import {
 	type learningFeedbackAttributions,
 	learningImprovementProposals,
 	type learningInteractionEvents,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/evaluations";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import { listLearningInteractions } from "./learning-interactions";
 

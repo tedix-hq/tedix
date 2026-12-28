@@ -1,10 +1,10 @@
 import { type DbClient } from "@tedix/db/client";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { projects } from "@tedix/db/schema-pg/tables/work";
 import {
-	organizations,
-	projects,
 	workInteractionResponses,
 	workInteractions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work-interactions";
 import { describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
 

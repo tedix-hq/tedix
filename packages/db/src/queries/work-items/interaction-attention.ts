@@ -1,4 +1,4 @@
-import { workInteractionAttention } from "../../schema-pg/core";
+import { workInteractionAttention } from "../../schema-pg/tables/work-interactions";
 /** The stored attention verdict of one Work interaction request. */
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

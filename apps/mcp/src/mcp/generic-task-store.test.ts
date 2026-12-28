@@ -1,5 +1,5 @@
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { mcpTasks } from "@tedix/db/schema-pg/core";
+import { mcpTasks } from "@tedix/db/schema-pg/tables/mcp";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { startGenericTask } from "./generic-task-handoff";

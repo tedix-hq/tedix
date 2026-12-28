@@ -10,14 +10,13 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
+import { workApprovalProposals, workItems } from "../schema-pg/tables/work";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
 import {
 	osWorkspaceProjects,
 	osWorkspaces,
-	workApprovalProposals,
-	workInteractions,
-	workItems,
 	workspaceOutputIndex,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 
 export async function getTodayProjectTotals(
 	db: DbQueryClient,

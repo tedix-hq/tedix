@@ -15,7 +15,7 @@ runtime replacement, so no runtime-local file or SDK Session block is ever the
 brain.
 
 Tables: `memory_facts`, `memory_edges` and the `memory_entity_*` tables in
-`packages/db/src/schema-pg/core.ts`. Lifecycle logic:
+`packages/db/src/schema-pg/tables/memory.ts`. Lifecycle logic:
 `packages/db/src/queries/fact-lifecycle.ts`. Write quality:
 `apps/api/src/services/brain-write-quality.ts`.
 

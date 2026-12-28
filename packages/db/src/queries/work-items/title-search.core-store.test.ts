@@ -2,11 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
-import {
-	organizations,
-	workItemRelations,
-	workItems,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { workItemRelations, workItems } from "../../schema-pg/tables/work";
 
 describe("Work title search on Postgres", () => {
 	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;

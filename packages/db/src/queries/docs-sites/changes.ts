@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { DocsChange } from "../../schema/docs-sites";
 import { docsNow } from "./clock";
-import { docsBuilds, docsChanges } from "../../schema-pg/core";
+import { docsBuilds, docsChanges } from "../../schema-pg/tables/cms";
 
 interface DocsActorParams {
 	type: string;

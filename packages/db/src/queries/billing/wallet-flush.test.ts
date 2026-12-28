@@ -2,12 +2,12 @@ import { getCreditPoolSnapshot } from "./credit-pool";
 import { postWalletFlush } from "./wallet-flush";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	billingPlanVersions,
 	billingAccounts,
 	billingProviderUsage,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { createMigratedPostgres } from "../../test/test-postgres";
 
 const now = "2026-07-27T12:00:00.000Z";

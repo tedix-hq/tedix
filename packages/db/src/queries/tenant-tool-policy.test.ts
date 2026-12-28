@@ -1,4 +1,4 @@
-import { tenantToolPolicies } from "../schema-pg/core";
+import { tenantToolPolicies } from "../schema-pg/tables/mcp";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";

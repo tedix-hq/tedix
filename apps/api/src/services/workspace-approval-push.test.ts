@@ -1,13 +1,13 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { sql } from "drizzle-orm";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
-	organizationMembers,
 	osWorkspaces,
-	tedis,
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { savePushConfig } from "@tedix/db/queries/web-push";
 import {

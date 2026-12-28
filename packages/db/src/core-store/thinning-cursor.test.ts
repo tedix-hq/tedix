@@ -5,7 +5,8 @@ import {
 	getOutputIndexMaxRowid,
 	listObjectOutputThinningCandidates,
 } from "../queries/os-workspaces/output-revision-thinning";
-import { organizations, workspaceOutputIndex } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { workspaceOutputIndex } from "../schema-pg/tables/workspaces";
 import {
 	corePostgresMigrations,
 	createMigratedPostgres,

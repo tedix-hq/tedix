@@ -1,6 +1,6 @@
 import { alias } from "drizzle-orm/pg-core";
 import { jsonRead } from "../../core-store/pg-sql";
-import { workEvents } from "../../schema-pg/core";
+import { workEvents } from "../../schema-pg/tables/work";
 import { and, eq, notExists, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { WorkControlError } from "./factory-validation";

@@ -10,12 +10,12 @@ import {
 	listRecentWorkItemComments,
 	listWorkItemCommentPage,
 } from "./comments";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 const scope = { orgId: "harbor", workItemId: "reply", commentId: "c1" };
 const ada = { authorType: "user", authorId: "ada" } as const;

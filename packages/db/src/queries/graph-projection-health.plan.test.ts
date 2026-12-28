@@ -1,7 +1,8 @@
 import { eq, inArray, like } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { platformCronCheckpoints as checkpoints } from "../schema-pg/core";
-import { tediRationaleRecords as records } from "../schema-pg/core";
+import { platformCronCheckpoints as checkpoints } from "../schema-pg/tables/platform";
+import { tediRationaleRecords as records } from "../schema-pg/tables/tedis";
+
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	type GraphProjectionManagedCountAttempt,

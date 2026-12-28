@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { projects, workItems } from "../schema-pg/core";
+import { projects, workItems } from "../schema-pg/tables/work";
 import type { WorkItemKind } from "../schema/work-item-enums";
 import { chunkForBoundParams } from "../utils/batch";
 import type { ScannedItem } from "./work-title-similarity";

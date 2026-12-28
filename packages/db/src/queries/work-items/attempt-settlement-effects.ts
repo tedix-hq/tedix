@@ -6,10 +6,10 @@ import {
 	workAttemptSteps,
 	workAttempts,
 	workBudgetReservations,
-	workInteractions,
 	workItems,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import { budgetSettlementValues } from "./attempt-expiry-statements";
 import type { SettleWorkItemAttemptParams } from "./attempt-settlement-state";

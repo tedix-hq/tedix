@@ -1,4 +1,4 @@
-import { kernelRuntimeEvents } from "@tedix/db/schema-pg/core";
+import { kernelRuntimeEvents } from "@tedix/db/schema-pg/tables/kernel";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

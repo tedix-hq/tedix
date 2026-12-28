@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingCloudflareDailyCosts,
 	billingCreditConsumptions,
 	billingPlanVersions as planVersions,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getPlatformCostMargin } from "./platform-cost-margin";
 

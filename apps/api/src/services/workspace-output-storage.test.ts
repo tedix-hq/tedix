@@ -5,7 +5,7 @@ import {
 import {
 	osWorkspaces as coreWorkspaces,
 	workspaceOutputIndex,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import {

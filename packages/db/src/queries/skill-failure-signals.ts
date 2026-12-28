@@ -1,6 +1,6 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { skillUsageEvents } from "../schema-pg/core";
+import { skillUsageEvents } from "../schema-pg/tables/skills";
 import {
 	SKILL_PROVEN_RECENT_WINDOW,
 	type SkillUsageSignals,

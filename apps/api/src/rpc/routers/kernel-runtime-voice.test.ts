@@ -1,9 +1,7 @@
 import { createRouterClient } from "@orpc/server";
-import {
-	kernelRuntimeEvents,
-	organizations,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { kernelRuntimeEvents } from "@tedix/db/schema-pg/tables/kernel";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import type { TranscriptionResult } from "@tedix/voice/stt";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";

@@ -14,7 +14,7 @@ import {
 	workAdmissions,
 	workAttempts,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 
 await using postgres = await runtimeCorePostgres();
 const { db, engine } = postgres;

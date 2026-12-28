@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { tenantToolPolicyResourceGenerations } from "../../schema-pg/core";
+import { tenantToolPolicyResourceGenerations } from "../../schema-pg/tables/mcp";
 import type { DbQueryClient } from "../../query-client";
 import { pgTextArray } from "../../core-store/pg-sql";
 

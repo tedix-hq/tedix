@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, lt, ne, notLike, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { kernelConversations as conversations } from "../../schema-pg/core";
+import { kernelConversations as conversations } from "../../schema-pg/tables/kernel";
 
 export type KernelConversationRow = typeof conversations.$inferSelect;
 export interface KernelConversationCursor {

@@ -1,4 +1,4 @@
-import { dispatcherHealthReports } from "../../schema-pg/core";
+import { dispatcherHealthReports } from "../../schema-pg/tables/external-agents";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";

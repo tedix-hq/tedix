@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { recordWalletUsageCharge } from "../queries/billing/settlement";
 import { createMigratedPostgres } from "./test-postgres";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
@@ -10,8 +11,7 @@ import {
 	billingServiceRateCards,
 	billingUsageCharges,
 	billingUsagePeriods,
-	organizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
 
 const now = "2026-07-01T00:00:00.000Z";
 const periodEnd = "2026-08-01T00:00:00.000Z";

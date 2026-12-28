@@ -1,4 +1,5 @@
-import { providerExecutionAttempts, tediCallCosts } from "../schema-pg/core";
+import { providerExecutionAttempts } from "../schema-pg/tables/routing";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	providerDeploymentScope,

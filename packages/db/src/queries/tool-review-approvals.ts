@@ -17,7 +17,9 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { ApprovalStatus, TediApprovalRequest } from "../schema/approvals";
-import { apps, appTools, tediApprovalRequests } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { tediApprovalRequests } from "../schema-pg/tables/tedis";
 import { pgTextArray } from "../core-store/pg-sql";
 
 const {

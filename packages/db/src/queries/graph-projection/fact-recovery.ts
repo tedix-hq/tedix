@@ -18,9 +18,8 @@ import {
 	memoryEdges,
 	memoryFactOrgCounts,
 	memoryFacts,
-	tediRationaleRecords,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 
 /**
  * What an inserted fact gets for the fields the graph never stored. These are

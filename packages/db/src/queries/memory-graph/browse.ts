@@ -1,4 +1,4 @@
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { containsWords } from "../../core-store/pg-sql";

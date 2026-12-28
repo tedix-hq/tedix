@@ -5,7 +5,10 @@ import type { DbQueryClient } from "../query-client";
 
 import { prefixedColumns } from "../utils/select";
 import type { KernelRuntimeRunRow } from "./cognitive-runtime";
-import { chatDispatchIdempotency, kernelRuntimeRuns } from "../schema-pg/core";
+import {
+	chatDispatchIdempotency,
+	kernelRuntimeRuns,
+} from "../schema-pg/tables/kernel";
 
 export async function upsertChatDispatchIdempotency(
 	db: DbClient,

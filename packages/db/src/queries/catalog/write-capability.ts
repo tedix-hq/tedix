@@ -23,7 +23,8 @@ import {
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 
 /**
  * Why a tool is unclassified. Determines who can fix it and how:

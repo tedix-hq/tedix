@@ -1,6 +1,6 @@
 import { and, asc, ne, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,

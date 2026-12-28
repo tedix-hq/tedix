@@ -8,7 +8,7 @@ import {
 	workAttemptMessages,
 	workAttempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {

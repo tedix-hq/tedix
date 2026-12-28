@@ -1,4 +1,4 @@
-import { memoryFacts, memoryEdges } from "../schema-pg/core";
+import { memoryFacts, memoryEdges } from "../schema-pg/tables/memory";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {

@@ -8,7 +8,7 @@ import type {
 	RuntimeSubmissionSubjectKind,
 } from "../../schema/runtime-submissions";
 import { getSubmissionById, type RuntimeSubmission } from "./read-models";
-import { runtimeSubmissions } from "../../schema-pg/core";
+import { runtimeSubmissions } from "../../schema-pg/tables/tedis";
 
 type NewRuntimeSubmission = typeof runtimeSubmissions.$inferInsert;
 

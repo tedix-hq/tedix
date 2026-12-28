@@ -14,7 +14,7 @@
 import { and, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { SKILL_PACE_LAYERS, type SkillPaceLayer } from "../schema/cognitive";
-import { skillEntries } from "../schema-pg/core";
+import { skillEntries } from "../schema-pg/tables/skills";
 
 /** Healthy pace-layer share envelope (record/differentiation/innovation). */
 const SKILL_PORTFOLIO_HEALTHY_ENVELOPE: Record<SkillPaceLayer, number> = {

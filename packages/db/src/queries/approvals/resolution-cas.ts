@@ -4,7 +4,8 @@ import { type SQL, type SQLWrapper, and, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { DbClient } from "../../client";
 import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
-import { decisionEdges, tediApprovalRequests } from "../../schema-pg/core";
+import { decisionEdges } from "../../schema-pg/tables/memory";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
 	type TediApprovalRequest,
 	approvalRequestStoredColumns,

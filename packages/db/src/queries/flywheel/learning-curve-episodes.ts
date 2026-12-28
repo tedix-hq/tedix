@@ -12,7 +12,10 @@ import {
 	sql,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
-import { tediRationaleRecords, tediRuntimeEvents } from "../../schema-pg/core";
+import {
+	tediRationaleRecords,
+	tediRuntimeEvents,
+} from "../../schema-pg/tables/tedis";
 
 export interface FlywheelAccess {
 	tediId: string;

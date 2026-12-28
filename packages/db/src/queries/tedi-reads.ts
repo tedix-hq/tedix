@@ -2,7 +2,7 @@ import { isMemberSubject } from "./member-subject";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { Tedi } from "../schema/tedis";
-import { tedis } from "../schema-pg/core";
+import { tedis } from "../schema-pg/tables/tedis";
 
 /**
  * Get tedi by ID.

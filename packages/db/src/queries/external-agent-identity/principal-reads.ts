@@ -1,9 +1,9 @@
 import { pgTextArray } from "../../core-store/pg-sql";
+import { apiKeys } from "../../schema-pg/tables/connections";
 import {
-	apiKeys,
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import { ExternalAgentPlatformSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import { and, desc, eq, getColumns, gt, sql } from "drizzle-orm";

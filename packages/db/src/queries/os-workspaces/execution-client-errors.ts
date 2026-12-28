@@ -2,7 +2,7 @@ import { and, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
-import { osGadgetExecutions } from "../../schema-pg/core";
+import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
 import type {
 	NewOsGadgetExecutionRow,
 	OsGadgetExecutionRow,

@@ -13,7 +13,9 @@
  */
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { policyPacks, tedis, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { policyPacks } from "../schema-pg/tables/organizations";
+import { tedis } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getPolicyPackBySlugForOrganization,

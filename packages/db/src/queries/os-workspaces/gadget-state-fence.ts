@@ -6,9 +6,9 @@ import {
 	osGadgetState,
 	osGadgetStateMutations,
 	osGadgets,
-	osWorkspaces,
-	skillRuns,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
+import { skillRuns } from "../../schema-pg/tables/skills";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 
 export function scopeWhere(scope: GadgetStateScope) {
 	return and(

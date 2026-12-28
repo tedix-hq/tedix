@@ -7,10 +7,8 @@ import {
 	providerKeyId,
 } from "@tedix/api-contract/utils/runner-providers";
 import { and, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm";
-import type {
-	providerExecutionAttempts,
-	tediCallCosts,
-} from "../../schema-pg/core";
+import type { providerExecutionAttempts } from "../../schema-pg/tables/routing";
+import type { tediCallCosts } from "../../schema-pg/tables/tedis";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 
 /** Ledger rows of runner Attempts that ran on an organization's own key or gateway. */

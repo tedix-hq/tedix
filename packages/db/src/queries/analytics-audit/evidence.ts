@@ -1,4 +1,7 @@
-import { tediRationaleRecords, tediRuntimeEvents } from "../../schema-pg/core";
+import {
+	tediRationaleRecords,
+	tediRuntimeEvents,
+} from "../../schema-pg/tables/tedis";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { pgTextArray } from "../../core-store/pg-sql";

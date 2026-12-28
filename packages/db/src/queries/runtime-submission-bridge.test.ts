@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getTediSubmissionInputEvent } from "./runtime-submission-bridge";
-import { organizations, tediRuntimeEvents, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tediRuntimeEvents, tedis } from "../schema-pg/tables/tedis";
 
 describe("submission input", () => {
 	let db: DbClient;

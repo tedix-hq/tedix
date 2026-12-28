@@ -1,4 +1,4 @@
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import { hashValue } from "@tedix/agent-governance/hash";
 import type {

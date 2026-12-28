@@ -1,11 +1,7 @@
 import { memberSubject } from "./member-subject";
-import {
-	oidcSessions,
-	organizations,
-	principalIdentities,
-	organizationMembers,
-	users,
-} from "../schema-pg/core";
+import { organizations, organizationMembers } from "../schema-pg/tables/access";
+import { principalIdentities, users } from "../schema-pg/tables/organizations";
+import { oidcSessions } from "../schema-pg/tables/sign-ins";
 import { and, eq, gt, lte, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { prefixedColumns } from "../utils/select";

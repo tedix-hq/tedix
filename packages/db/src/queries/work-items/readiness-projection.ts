@@ -8,7 +8,7 @@ import {
 	workItemRelations,
 	workItems,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import {
 	and,
 	desc,

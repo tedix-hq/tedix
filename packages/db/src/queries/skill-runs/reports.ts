@@ -10,7 +10,8 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { skillRunReconcileOrder } from "../../schema/cognitive";
-import { tediCallCosts as calls, skillRuns } from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
+import { tediCallCosts as calls } from "../../schema-pg/tables/tedis";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,

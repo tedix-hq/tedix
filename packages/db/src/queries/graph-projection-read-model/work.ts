@@ -1,6 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { projects, workItemSources, workItems } from "../../schema-pg/core";
+import {
+	projects,
+	workItemSources,
+	workItems,
+} from "../../schema-pg/tables/work";
 
 import { after, type PageInput } from "./shared";
 

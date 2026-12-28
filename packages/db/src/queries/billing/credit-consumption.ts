@@ -14,7 +14,7 @@ import {
 	billingCreditMeterOutbox,
 	billingCreditTopUps,
 	billingCreditUsageTotals,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { buildCreditNoticeStatements } from "./credit-notice-statements";
 import {
 	creditAdmissionPredicate,

@@ -1,6 +1,9 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { sql } from "drizzle-orm";
-import { organizationMembers, organizations } from "@tedix/db/schema-pg/core";
+import {
+	organizationMembers,
+	organizations,
+} from "@tedix/db/schema-pg/tables/access";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
 import { migratedCoreFixture } from "../../test/core-postgres";

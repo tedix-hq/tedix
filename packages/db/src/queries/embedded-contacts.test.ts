@@ -1,6 +1,7 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { providerInstallations, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { providerInstallations } from "../schema-pg/tables/routing";
 import {
 	getEmbeddedContactCompany,
 	getEmbeddedContactUser,

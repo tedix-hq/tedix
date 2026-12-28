@@ -8,7 +8,7 @@ import {
 	restrictOsShareLink,
 	revokeOsShareLink,
 } from "./os-shares";
-import { osShareSessions } from "../schema-pg/core";
+import { osShareSessions } from "../schema-pg/tables/workspaces";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

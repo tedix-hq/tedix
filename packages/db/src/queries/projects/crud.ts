@@ -1,6 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
-import { projects, workItems } from "../../schema-pg/core";
+import { projects, workItems } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type NewProject,

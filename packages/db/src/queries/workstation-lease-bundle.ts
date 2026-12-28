@@ -31,7 +31,7 @@ import {
 	workstationParticipants,
 	workstationSessions,
 	workstations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
 
 const COMMIT_SHA = /^[a-f0-9]{40}$/;
 

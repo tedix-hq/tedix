@@ -1,11 +1,11 @@
 import { anyIds } from "../../core-store/pg-sql";
+import { externalAgentSessions } from "../../schema-pg/tables/external-agents";
 import {
-	externalAgentSessions,
 	workAttemptMessages,
 	workAttemptSteps,
 	workAttempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";

@@ -1,12 +1,8 @@
 import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
-import {
-	auditEvents,
-	memoryFacts,
-	organizations,
-	tediRationaleRecords,
-	tedis,
-} from "../schema-pg/core";
+import { auditEvents, organizations } from "../schema-pg/tables/access";
+import { memoryFacts } from "../schema-pg/tables/memory";
+import { tediRationaleRecords, tedis } from "../schema-pg/tables/tedis";
 
 import { createMigratedPostgres } from "../test/test-postgres";
 

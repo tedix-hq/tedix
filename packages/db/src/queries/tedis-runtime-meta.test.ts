@@ -7,7 +7,8 @@ import {
 	listCallableTedisBySlugs,
 	listTediRuntimeMetaBySlugs,
 } from "./tedi-slug-lookups";
-import { organizationMembers, organizations, tedis } from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 
 /**
  * Minimal drizzle double: `select().from().where()` resolves to `rows`.

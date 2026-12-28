@@ -4,7 +4,8 @@ import {
 } from "@tedix/api-contract/utils/skill-manifest";
 import { eq, inArray } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { WorkflowCapabilities } from "./skill-tool-metadata";
 import type { SkillValidationIssue } from "./skill-validation";

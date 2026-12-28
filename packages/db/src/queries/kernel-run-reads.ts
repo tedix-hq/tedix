@@ -10,7 +10,10 @@ import {
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { chatDispatchIdempotency, kernelRuntimeRuns } from "../schema-pg/core";
+import {
+	chatDispatchIdempotency,
+	kernelRuntimeRuns,
+} from "../schema-pg/tables/kernel";
 import {
 	kernelRuntimeRunColumns,
 	type KernelRuntimeRun,

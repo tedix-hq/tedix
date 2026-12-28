@@ -5,7 +5,8 @@ import {
 	listPendingDelegationRuns,
 } from "./kernel-run-reads";
 import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-lookups";
-import { kernelRuntimeRuns, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

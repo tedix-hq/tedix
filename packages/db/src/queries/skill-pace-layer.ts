@@ -1,7 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { SkillEntry, SkillPaceLayer } from "../schema/cognitive";
-import { policyPacks, skillEntries, tedis } from "../schema-pg/core";
+import { policyPacks } from "../schema-pg/tables/organizations";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
 
 /**
  * Pace-layer auto-classification (WS6): the strategic layer is derived from

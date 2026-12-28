@@ -4,7 +4,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { WorkAgentSessionHarness } from "../../schema/work-agent-sessions";
 import type { KernelRequestScope } from "./transition-types";
 import { jsonRead } from "../../core-store/pg-sql";
-import { agentSessionRequests } from "../../schema-pg/core";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
 
 /** Replay lookup after extraction: exact private session and source time, never an org-wide prompt scan. */
 export async function listLocalRequestsForKernelCapture(

@@ -11,17 +11,21 @@ import {
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
+} from "../schema-pg/tables/external-agents";
+import {
 	kernelConversationGrants,
 	kernelRuntimeRuns,
-	osGadgetExecutions,
-	osWorkspaces,
+} from "../schema-pg/tables/kernel";
+import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
+import { tediObjectives } from "../schema-pg/tables/tedis";
+import {
 	projects,
-	tediObjectives,
 	workAdmissions,
 	workAttempts,
-	workInteractions,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 
 it("filters snoozed asks before ranking and capping the waiting list", async () => {
 	const { db, engine, close } = await createMigratedPostgres();

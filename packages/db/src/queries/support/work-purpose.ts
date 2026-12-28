@@ -1,12 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import {
-	projects,
-	type SupportTicketRow,
-	workEvents,
-	workItems,
-} from "../../schema-pg/core";
+import type { SupportTicketRow } from "../../schema-pg/tables/platform";
+import { projects, workEvents, workItems } from "../../schema-pg/tables/work";
 import { workItemPurposeFor } from "../work-items/purpose";
 
 /** Generate a new 32-character lowercase hex revision for each insert. */

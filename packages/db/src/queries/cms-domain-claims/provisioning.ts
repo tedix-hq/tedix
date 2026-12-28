@@ -1,6 +1,6 @@
 import { and, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { cmsDomainClaims, cmsSites } from "../../schema-pg/core";
+import { cmsDomainClaims, cmsSites } from "../../schema-pg/tables/cms";
 import type { CmsDomainClaimRow } from "../../schema/cms-domain-claims";
 import { runCmsWrite } from "../cms-write-batch";
 import type { CmsDomainClaimKey } from "./types";

@@ -1,5 +1,6 @@
 import { and, inArray, eq } from "drizzle-orm";
-import { organizations, projects } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { projects } from "../../schema-pg/tables/work";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import { type Organization } from "../../schema/organizations";

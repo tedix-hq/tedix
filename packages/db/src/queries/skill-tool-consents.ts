@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { skillToolConsents } from "../schema-pg/core";
+import { skillToolConsents } from "../schema-pg/tables/mcp";
 import { buildInsertAuditEventStatement } from "./audit/write";
 
 type Consent = typeof skillToolConsents.$inferInsert;

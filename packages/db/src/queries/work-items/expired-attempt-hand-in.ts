@@ -5,7 +5,7 @@ import {
 	noteWorkItemChange,
 } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts } from "../../schema-pg/core";
+import { workAttempts } from "../../schema-pg/tables/work";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";

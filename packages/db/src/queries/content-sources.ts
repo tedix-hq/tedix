@@ -6,11 +6,11 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
+import { apps } from "../schema-pg/tables/access";
 import {
-	apps,
 	contentSourceDocuments,
 	contentSources,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/cms";
 import { prefixedColumns } from "../utils/select";
 
 type App = typeof apps.$inferSelect;

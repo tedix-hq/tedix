@@ -1,7 +1,7 @@
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 /**
  * Owner-host Agent-Sessions: plugin-only MCP hosts authenticate as their human
  * owner, so their accountable principal is an `owner_user` binding to that

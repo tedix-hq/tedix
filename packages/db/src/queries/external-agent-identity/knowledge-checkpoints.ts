@@ -2,7 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { externalAgentSessions } from "../../schema-pg/core";
+import { externalAgentSessions } from "../../schema-pg/tables/external-agents";
 import { ExternalAgentIdentityError } from "./errors";
 import {
 	diagnoseMutableSession,

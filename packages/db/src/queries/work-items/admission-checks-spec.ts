@@ -1,4 +1,4 @@
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { hasRunnerPlacement } from "./idle-reassignment";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import { tediReviewProblem } from "./publish-review";

@@ -2,7 +2,7 @@ import { ownerGrantLevel } from "@tedix/api-contract/schemas/earned-delegation";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { TediOwnerPermissionRow } from "../../schema/earned-delegation-entrustments";
-import { entrustableActivities } from "../../schema-pg/core";
+import { entrustableActivities } from "../../schema-pg/tables/evaluations";
 import type { EntrustableActivityRow } from "../../schema/earned-delegation-roles";
 import { chunkForBoundParams } from "../../utils/batch";
 import { listOwnerPermissionSettings } from "./owner-permissions";

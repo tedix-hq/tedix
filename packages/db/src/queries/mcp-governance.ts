@@ -21,7 +21,7 @@ import {
 } from "@tedix/db/queries/owned-channel-authorization";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { workAttempts, workEvents, workItems } from "../schema-pg/core";
+import { workAttempts, workEvents, workItems } from "../schema-pg/tables/work";
 
 export interface ResolveWorkItemAuthorizationArgs {
 	organizationId: string;

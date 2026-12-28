@@ -11,7 +11,18 @@ import type {
 	tedis,
 	workItems,
 } from "@tedix/db/schema";
-import * as pgTables from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import {
+	kernelConversationGrants as kernelConversationGrantsTable,
+	kernelRuntimeRuns as kernelRuntimeRunsTable,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
+import {
+	tediRuntimeEvents as tediRuntimeEventsTable,
+	tedis as tedisTable,
+	runtimeSubmissions,
+} from "@tedix/db/schema-pg/tables/tedis";
+import { workAttempts, projects } from "@tedix/db/schema-pg/tables/work";
 import { vi } from "vite-plus/test";
 import { createApiPostgresFixture } from "./api-postgres";
 import type { BaseContext } from "../../orpc";
@@ -49,7 +60,7 @@ type KernelConversationInsert = Omit<
 	"id"
 > & { id?: string };
 type WorkItemInsert = typeof workItems.$inferInsert;
-export type WorkAttemptRow = typeof pgTables.workAttempts.$inferSelect;
+export type WorkAttemptRow = typeof workAttempts.$inferSelect;
 type TediRow = Pick<
 	typeof tedis.$inferSelect,
 	| "runtimeStatus"
@@ -218,9 +229,9 @@ export type PolicyPackRow = {
 // Indexed event reads still target this fixture's runtime-event table.
 export function isRuntimeEventSource(source: unknown): boolean {
 	return (
-		source === pgTables.tediRuntimeEvents ||
+		source === tediRuntimeEventsTable ||
 		(source instanceof SQL &&
-			source.queryChunks.includes(pgTables.tediRuntimeEvents))
+			source.queryChunks.includes(tediRuntimeEventsTable))
 	);
 }
 
@@ -282,7 +293,7 @@ export async function createKernelRuntimeDb(opts?: {
 		alter table work_attempts disable trigger work_attempt_admission_update_guard;
 	`);
 	await fixture.seed(
-		pgTables.organizations,
+		organizations,
 		[
 			ORG_ID,
 			"org-2",
@@ -294,7 +305,7 @@ export async function createKernelRuntimeDb(opts?: {
 			"other-org",
 		].map((id) => ({ id, name: id, slug: id })),
 	);
-	await fixture.seed(pgTables.projects, [
+	await fixture.seed(projects, [
 		{
 			id: PROJECT_ID,
 			orgId: ORG_ID,
@@ -304,7 +315,7 @@ export async function createKernelRuntimeDb(opts?: {
 			createdAt: "2026-06-06T08:00:00.000Z",
 		},
 	]);
-	await fixture.seed(pgTables.tedis, [
+	await fixture.seed(tedisTable, [
 		tedi("tedi-cpo", "CPO", "CPO", "cpo"),
 		tedi("tedi-echo", "Echo", "Echo (Isolate)", "echo"),
 		tedi("tedi-cto", "CTO", "CTO", "cto"),
@@ -318,9 +329,9 @@ export async function createKernelRuntimeDb(opts?: {
 			repoConfig: { repoUrl: "https://github.com/acme/ops" },
 		},
 	]);
-	await fixture.seed(pgTables.kernelConversationGrants, opts?.grantRows ?? []);
+	await fixture.seed(kernelConversationGrantsTable, opts?.grantRows ?? []);
 	await fixture.seed(
-		pgTables.policyPacks,
+		policyPacks,
 		(opts?.policyPackRows ?? []).map((row, index) => ({
 			id: `policy-pack-${index + 1}`,
 			name: `Policy pack ${index + 1}`,
@@ -339,7 +350,7 @@ export async function createKernelRuntimeDb(opts?: {
 		/** Seed the admitted submissions each named run opened before these suites start. */
 		async admitSubmissions(...runIds: string[]) {
 			await fixture.seed(
-				pgTables.runtimeSubmissions,
+				runtimeSubmissions,
 				runIds.map((runId) => ({
 					id: `sub:${runId}`,
 					organizationId: ORG_ID,
@@ -352,12 +363,12 @@ export async function createKernelRuntimeDb(opts?: {
 			);
 		},
 		async submissionSettleCalls() {
-			return (await fixture.read(pgTables.runtimeSubmissions))
+			return (await fixture.read(runtimeSubmissions))
 				.filter((row) => ["settled", "failed", "canceled"].includes(row.status))
 				.map((row) => ({ submissionId: row.id, outcome: row.status }));
 		},
 		async submissionAbortStamps() {
-			return (await fixture.read(pgTables.runtimeSubmissions))
+			return (await fixture.read(runtimeSubmissions))
 				.filter((row) => row.abortRequestedAt)
 				.map((row) => ({ submissionId: row.id }));
 		},
@@ -525,7 +536,7 @@ export async function seedDependencyPlanRun(
 		}>;
 	},
 ) {
-	await db.seed(pgTables.kernelRuntimeRuns, [
+	await db.seed(kernelRuntimeRunsTable, [
 		normalizeKernelRuntimeRunInsert({
 			id: input.runId,
 			organizationId: ORG_ID,

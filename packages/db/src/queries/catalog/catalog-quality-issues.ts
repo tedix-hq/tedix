@@ -11,16 +11,15 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpTools,
 	appCatalogStoreListings,
-	apps,
-	appTools,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
+import { appTools } from "../../schema-pg/tables/apps";
 
 export type RunCatalogIntegrityOptions = {
 	apply?: boolean;

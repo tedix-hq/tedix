@@ -5,7 +5,7 @@
 
 import type { TenantMcpBinding } from "@tedix/api-contract/schemas/tenant-mcp-binding";
 import { and, eq, isNull } from "drizzle-orm";
-import { apps } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
 import { aggregateAppLink } from "../aggregate-app-links";
 import { getCatalogAppById } from "./get-app";
 import {

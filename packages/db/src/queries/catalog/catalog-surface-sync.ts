@@ -2,7 +2,8 @@ import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
 import type { CatalogToolSource } from "../../schema/catalog";
-import { appCatalog, apps, appTools } from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { toolDefinitionIsLive } from "../tool-review-visibility";
 import {
 	syncCatalogMcpPrompts as syncPrompts,

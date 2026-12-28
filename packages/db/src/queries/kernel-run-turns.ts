@@ -28,7 +28,7 @@ import {
 	type TransitionKernelRuntimeRunStatusParams,
 	buildTransitionKernelRuntimeRunStatusStatement,
 } from "./kernel-run-updates";
-import { kernelRuntimeRuns } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 
 export interface SettleKernelRuntimeTurnParams {
 	approvalReceipt?: RecordApprovalExecutionReceiptParams;

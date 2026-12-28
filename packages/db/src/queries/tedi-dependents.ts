@@ -15,12 +15,9 @@ import {
 	buildTediScheduleReferencesStatement,
 	buildTediWorkspaceReferencesStatement,
 } from "./tedi-dependent-references";
-import {
-	osGadgetExecutions,
-	skillEntries,
-	workAttempts,
-	workItems,
-} from "../schema-pg/core";
+import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
 import { osWorkspaceDisplayName } from "./os-workspaces/display-name";
 
 const LIVE_ATTEMPT_STATES = [

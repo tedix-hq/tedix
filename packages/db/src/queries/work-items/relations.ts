@@ -1,10 +1,10 @@
 import { jsonParameter } from "../../core-store/pg-sql";
+import { decisionEdges } from "../../schema-pg/tables/memory";
 import {
-	decisionEdges,
 	workEvents,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordWorkRelationEdges } from "../decision-graph-writers/work-relations";
 import { noteWorkItemChange } from "../../core-store/work-change";

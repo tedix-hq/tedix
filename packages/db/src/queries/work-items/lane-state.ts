@@ -2,7 +2,11 @@ import { and, asc, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts, workEvents, workItems } from "../../schema-pg/core";
+import {
+	workAttempts,
+	workEvents,
+	workItems,
+} from "../../schema-pg/tables/work";
 
 const isLane = sql`${jsonRead(workAttempts.metadata, ["lane"], "boolean")} IS TRUE`;
 

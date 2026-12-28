@@ -4,10 +4,9 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	externalAgentSessions,
 	machineToolGrants,
-	tedis,
-	workAttempts,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { isWorkAttemptLive } from "../work-items/attempt-liveness";
 import { ACTIVE_ATTEMPT_STATES } from "../work-items/factory-state";
 

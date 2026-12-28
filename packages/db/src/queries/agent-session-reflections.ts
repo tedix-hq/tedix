@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentSessionEvents } from "../schema-pg/core";
+import { agentSessionEvents } from "../schema-pg/tables/external-agents";
 
 import type { DbQueryClient } from "../query-client";
 import { type AgentSessionEventRow } from "../schema/agent-session-requests";

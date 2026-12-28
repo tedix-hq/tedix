@@ -1,4 +1,5 @@
-import { projects, tediObjectives } from "../../schema-pg/core";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
+import { projects } from "../../schema-pg/tables/work";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { WorkItemClass } from "../../schema/work-item-enums";

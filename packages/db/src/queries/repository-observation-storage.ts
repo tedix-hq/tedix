@@ -14,7 +14,7 @@ import {
 	shipRecoveryTime,
 } from "./work-items/ship-alerts";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { workItemComments, workItems } from "../schema-pg/core";
+import { workItemComments, workItems } from "../schema-pg/tables/work";
 
 export type ObservationInput = {
 	id: string;

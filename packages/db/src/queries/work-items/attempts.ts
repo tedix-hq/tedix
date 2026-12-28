@@ -9,7 +9,7 @@ import {
 	workEvents,
 	workItems,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
 import {

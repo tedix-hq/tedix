@@ -1,6 +1,6 @@
 import type { MemoryConsolidation } from "@tedix/api-contract/schemas/memory-observations";
 import { and, eq, sql } from "drizzle-orm";
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import type { DbQueryClient } from "../../query-client";
 import { type MemoryFact, type NewMemoryFact } from "../../schema/memory-facts";

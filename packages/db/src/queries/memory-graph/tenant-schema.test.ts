@@ -4,11 +4,9 @@ import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import {
-	memoryFactCitations,
-	organizations,
-	tedis,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { memoryFactCitations } from "../../schema-pg/tables/memory";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { tenantStoreMigrations } from "../../tenant-store/migrations";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

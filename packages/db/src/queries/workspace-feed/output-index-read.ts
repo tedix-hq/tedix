@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkspaceOutputIndexRow,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 /**
  * Current sheet rows from `workspace_output_index` for already-authorized

@@ -3,15 +3,19 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
 	auditEvents,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
 	organizationMembers,
 	organizations,
+} from "@tedix/db/schema-pg/tables/access";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
 	runtimeSubmissions,
 	tediApprovalRequests,
 	tedis,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/tedis";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import { and, eq } from "drizzle-orm";
 import * as runQueries from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";

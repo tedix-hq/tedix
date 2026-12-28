@@ -7,7 +7,7 @@
  * code-derived change or non-projection write brings it back.
  */
 
-import { apps } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
 import { upsertTool } from "@tedix/db/queries/tools/app-tools";
 import { describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";

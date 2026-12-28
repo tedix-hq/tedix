@@ -1,18 +1,21 @@
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { organizations } from "../schema-pg/tables/access";
+import { policyPacks, userConfigs } from "../schema-pg/tables/organizations";
 import {
-	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-	organizations,
-	osWorkspaces,
-	osWorkspaceProjects,
-	projects,
 	tedis,
-	userConfigs,
+} from "../schema-pg/tables/tedis";
+import {
+	projects,
 	workAgentSessions,
 	workItemSources,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
+import {
+	osWorkspaces,
+	osWorkspaceProjects,
+} from "../schema-pg/tables/workspaces";
 import type { DbQueryClient } from "../query-client";
 import {
 	countLabel,

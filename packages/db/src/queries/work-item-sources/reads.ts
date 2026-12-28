@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workItemSources } from "../../schema-pg/core";
+import { workItemSources } from "../../schema-pg/tables/work";
 import type {
 	WorkItemSource,
 	WorkItemSourceState,

@@ -1,6 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type SQL, sql } from "drizzle-orm";
-import { projects } from "../../schema-pg/core";
+import { projects } from "../../schema-pg/tables/work";
 
 /** Preserve observer settings and only change triage through its dedicated input. */
 export function buildProjectMetadataUpdate({

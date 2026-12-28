@@ -1,6 +1,7 @@
 import { isMemberSubject, memberSubjectExtra } from "./member-subject";
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { organizationMembers, tedis } from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { pgTextArray } from "../core-store/pg-sql";

@@ -1,4 +1,7 @@
-import { billingAccounts, stripeWebhookEvents } from "../../schema-pg/core";
+import {
+	billingAccounts,
+	stripeWebhookEvents,
+} from "../../schema-pg/tables/billing";
 /** Canonical billing stripe-webhooks queries. */
 
 import { and, eq, exists, gt, isNull, lt, lte, or, sql } from "drizzle-orm";

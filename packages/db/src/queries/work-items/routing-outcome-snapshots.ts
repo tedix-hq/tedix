@@ -1,7 +1,5 @@
-import {
-	routingOutcomeSnapshots,
-	workAttemptOutcomes,
-} from "../../schema-pg/core";
+import { routingOutcomeSnapshots } from "../../schema-pg/tables/routing";
+import { workAttemptOutcomes } from "../../schema-pg/tables/work";
 import { and, eq, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";

@@ -2,13 +2,11 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
 import { anyIds, jsonRead } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import {
-	memoryFacts,
-	osGadgetExecutions,
-	skillRuns,
-	tediArtifacts,
-	workEvidence,
-} from "../schema-pg/core";
+import { memoryFacts } from "../schema-pg/tables/memory";
+import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
+import { skillRuns } from "../schema-pg/tables/skills";
+import { tediArtifacts } from "../schema-pg/tables/tedis";
+import { workEvidence } from "../schema-pg/tables/work";
 import { D1_RETENTION_PAGE_ROWS } from "./d1-retention-tables";
 
 /** `/runs/<id>/` segments of a `skill://` URI; the trailing slash is implied. */

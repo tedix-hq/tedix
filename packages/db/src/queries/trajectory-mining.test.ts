@@ -1,4 +1,4 @@
-import { tediRationaleRecords } from "../schema-pg/core";
+import { tediRationaleRecords } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { SkillWorkshopProposeInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";

@@ -36,10 +36,10 @@ import {
 import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	tediRuntimeEvents,
-	withheldRecords,
-	workspaceOutputIndex,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { withheldRecords } from "../schema-pg/tables/platform";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
+import { workspaceOutputIndex } from "../schema-pg/tables/workspaces";
 
 /** One row per run that read figures, and per run that read a receipt. */
 const READ_SOURCE = "billing_read";

@@ -3,7 +3,7 @@ import {
 	workInteractionReplyDrafts,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { and, desc, eq, exists, lt, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";

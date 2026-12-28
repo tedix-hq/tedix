@@ -5,18 +5,20 @@ import { sql } from "drizzle-orm";
 import postgres from "postgres";
 import { expect, it } from "vite-plus/test";
 import { createCoreStore } from "../../core-store/client";
+import { organizations as pgOrganizations } from "../../schema-pg/tables/access";
 import {
-	organizations as pgOrganizations,
 	osBlueprintRevisions as pgOsBlueprintRevisions,
 	osBlueprints as pgOsBlueprints,
 	osGadgetRevisions as pgOsGadgetRevisions,
 	osGadgets as pgOsGadgets,
+} from "../../schema-pg/tables/os-apps";
+import {
 	osWorkspaceEvents as pgOsWorkspaceEvents,
 	osWorkspaces as pgOsWorkspaces,
 	workspaceActivity as pgWorkspaceActivity,
 	workspaceFeedCursors as pgWorkspaceFeedCursors,
 	workspaceOutputIndex as pgWorkspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { testPostgresUrl } from "../../test/test-postgres";
 import { applyWorkspaceChangeEvents } from "../workspace-feed/projection";

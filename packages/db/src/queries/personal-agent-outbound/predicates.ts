@@ -1,7 +1,8 @@
 import { and, eq, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { jsonRead as coreJsonRead } from "../../core-store/pg-sql";
-import { userConfigs, workInteractionResponses } from "../../schema-pg/core";
+import { userConfigs } from "../../schema-pg/tables/organizations";
+import { workInteractionResponses } from "../../schema-pg/tables/work-interactions";
 
 export const ENROLLMENT_NAMESPACE = "personal-agent-inbound.v1";
 

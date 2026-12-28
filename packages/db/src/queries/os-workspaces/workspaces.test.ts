@@ -19,12 +19,14 @@ import {
 import {
 	kernelConversations,
 	kernelRuntimeRuns,
-	osGadgets,
+} from "../../schema-pg/tables/kernel";
+import { userConfigs } from "../../schema-pg/tables/organizations";
+import { osGadgets } from "../../schema-pg/tables/os-apps";
+import {
 	osWorkspaceResources,
 	osWorkspaceShareLinks,
-	userConfigs,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

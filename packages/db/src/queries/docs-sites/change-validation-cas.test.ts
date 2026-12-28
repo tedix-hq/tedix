@@ -6,12 +6,8 @@ import {
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
 import { getDocsChange, syncDocsChangeValidation } from "./changes";
-import {
-	docsBuilds,
-	docsChanges,
-	docsSites,
-	organizations,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { docsBuilds, docsChanges, docsSites } from "../../schema-pg/tables/cms";
 
 async function setup(
 	buildStatus: DocsBuild["status"] = "complete",

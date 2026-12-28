@@ -4,7 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/routing-profile";
 import { and, eq, lte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { routingProfiles as settings } from "../../schema-pg/core";
+import { routingProfiles as settings } from "../../schema-pg/tables/routing";
 
 type ProfileScope = { scope: RoutingProfileScope; scopeId: string };
 

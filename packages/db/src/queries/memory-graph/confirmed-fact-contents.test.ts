@@ -1,6 +1,6 @@
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import { listConfirmedOrgFactContents } from "./fact-search";
 
 it("reads only confirmed, active, org-visible facts through an index seek", async () => {

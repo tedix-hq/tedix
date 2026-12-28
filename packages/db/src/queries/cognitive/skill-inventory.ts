@@ -16,7 +16,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { containsWords, nameMatchRank } from "../../core-store/pg-sql";
-import { skillEntries } from "../../schema-pg/core";
+import { skillEntries } from "../../schema-pg/tables/skills";
 
 import {
 	type CognitiveVisibility,

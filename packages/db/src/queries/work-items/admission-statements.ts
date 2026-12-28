@@ -13,7 +13,7 @@ import {
 	workItems,
 	workResourcePools,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import {
 	WORK_ADMISSION_BUDGET_ENVELOPE_CAP,

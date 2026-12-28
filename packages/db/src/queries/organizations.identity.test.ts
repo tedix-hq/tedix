@@ -1,12 +1,11 @@
 import {
-	apiKeys,
 	apps,
-	memoryFacts,
 	organizationMembers,
 	organizations,
-	tediRationaleRecords,
-	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/access";
+import { apiKeys } from "../schema-pg/tables/connections";
+import { memoryFacts } from "../schema-pg/tables/memory";
+import { tediRationaleRecords, tedis } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	onTestFinished,

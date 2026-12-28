@@ -12,8 +12,8 @@ import {
 	withExplicitSourceOrder,
 } from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbQueryClient } from "../query-client";
-import { organizationSecrets } from "../schema-pg/core";
-import { runnerPolicyRevisions as revisions } from "../schema-pg/runner-policy";
+import { organizationSecrets } from "../schema-pg/tables/organizations";
+import { runnerPolicyRevisions as revisions } from "../schema-pg/tables/runner-policy";
 
 const revisionFields = {
 	revision: revisions.revision,

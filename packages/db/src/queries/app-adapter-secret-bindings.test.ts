@@ -12,7 +12,8 @@ import {
 	createPostgresSessionStore,
 } from "../test/test-postgres";
 import type { DbClient } from "../client";
-import { appSecrets, organizationSecrets } from "../schema-pg/core";
+import { appSecrets } from "../schema-pg/tables/apps";
+import { organizationSecrets } from "../schema-pg/tables/organizations";
 import { setBinding } from "./app-adapter-secret-bindings/mutations";
 import {
 	getBindingsBatch,

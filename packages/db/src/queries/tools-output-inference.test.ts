@@ -2,13 +2,9 @@ import { and, eq } from "drizzle-orm";
 import { batchNonEmpty } from "../utils/batch";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	appCatalog,
-	apps,
-	appTools,
-	organizations,
-	tenantToolPolicyResourceGenerations,
-} from "../schema-pg/core";
+import { appCatalog, apps, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { tenantToolPolicyResourceGenerations } from "../schema-pg/tables/mcp";
 
 import {
 	deleteTool,

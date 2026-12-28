@@ -1,4 +1,4 @@
-import { workItemComments, workItems } from "../../schema-pg/core";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";

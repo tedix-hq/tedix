@@ -1,12 +1,12 @@
 import { createRouterClient } from "@orpc/server";
 import type { DbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode/profiles";
+import { routingDecisions } from "@tedix/db/schema-pg/tables/routing";
 import {
-	routingDecisions,
 	workAttemptOutcomes,
 	workAttempts,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,

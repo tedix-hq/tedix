@@ -8,6 +8,7 @@ import type { RelationType } from "@tedix/api-contract/schemas/memory-graph";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { anyIds } from "../../core-store/pg-sql";
+import { orgCapabilities } from "../../schema-pg/tables/mcp";
 import {
 	graphProjectionConsumers,
 	graphProjectionOutbox,
@@ -16,11 +17,9 @@ import {
 	memoryEdges,
 	memoryEntities,
 	memoryFacts,
-	orgCapabilities,
-	skillEntries,
-	tediRationaleRecords,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 
 const NODE_TABLES = {
 	fact: {

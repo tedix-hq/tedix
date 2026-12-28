@@ -8,7 +8,7 @@ import { overlappingLogPartitions } from "../utils/log-store";
 import { d1RetentionCutoff } from "./d1-retention";
 import { D1_RETENTION_TABLES } from "./d1-retention-tables";
 import { tediRuntimeEvents as logTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { tediRuntimeEvents } from "../schema-pg/core";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 import { announceRunChange } from "../core-store/work-change";
 
 export type TediRuntimeEventRow = typeof tediRuntimeEvents.$inferSelect;

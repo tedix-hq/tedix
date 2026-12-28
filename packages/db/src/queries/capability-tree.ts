@@ -9,7 +9,7 @@ import {
 	CapabilityParentError,
 	MAX_CAPABILITY_READ_ROWS,
 } from "./capability-errors";
-import { orgCapabilities } from "../schema-pg/core";
+import { orgCapabilities } from "../schema-pg/tables/mcp";
 import { anyIds } from "../core-store/pg-sql";
 
 export interface CapabilityTreeNode extends OrgCapability {

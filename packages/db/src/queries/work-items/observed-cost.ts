@@ -1,8 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
-import {
-	providerModelRateVersions,
-	workAttemptOutcomes as outcomes,
-} from "../../schema-pg/core";
+import { providerModelRateVersions } from "../../schema-pg/tables/routing";
+import { workAttemptOutcomes as outcomes } from "../../schema-pg/tables/work";
 
 const recovered = sql`${outcomes.metadata} -> 'recoveredRunnerMetrics'`;
 const metrics = sql`coalesce(${recovered}, ${outcomes.metadata})`;

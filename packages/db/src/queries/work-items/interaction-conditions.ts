@@ -1,11 +1,8 @@
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import {
-	organizations,
-	platformCronCheckpoints,
-	workInteractions,
-	workItemComments,
-	workItems,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { platformCronCheckpoints } from "../../schema-pg/tables/platform";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { auditWriteTable } from "../audit-delivery/tables";
 import {
 	interactionAuditTime,

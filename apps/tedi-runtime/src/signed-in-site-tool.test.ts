@@ -6,12 +6,11 @@ import {
 	removeBrowserSignIn,
 } from "@tedix/db/queries/browser-sign-ins";
 import {
-	browserSignIns,
 	organizationMembers,
 	organizations,
-	runtimeProfiles,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { browserSignIns } from "@tedix/db/schema-pg/tables/sign-ins";
+import { runtimeProfiles, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import { runtimeCorePostgres } from "../test/core-postgres";
 import { memoryStorage, tediDo } from "../test/tedi-do";

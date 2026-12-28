@@ -1,6 +1,6 @@
 import { and, asc, count, eq, isNull, not, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import { type MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";

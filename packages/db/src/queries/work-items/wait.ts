@@ -2,9 +2,11 @@ import {
 	workAttemptMessages,
 	workAttempts,
 	workEvents,
+} from "../../schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

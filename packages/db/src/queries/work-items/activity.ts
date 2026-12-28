@@ -1,11 +1,8 @@
-import {
-	externalAgentPrincipals,
-	organizationMembers,
-	tedis,
-	users,
-	workEvents,
-	workItems,
-} from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { users } from "../../schema-pg/tables/organizations";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,

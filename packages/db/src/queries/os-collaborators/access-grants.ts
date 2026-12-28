@@ -10,7 +10,7 @@ import type {
 import {
 	osWorkspaceAccessEdges,
 	osWorkspaceCollaborators,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 type Batch = [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
 

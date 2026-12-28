@@ -4,7 +4,7 @@ import {
 	workItems,
 	workResourcePools,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

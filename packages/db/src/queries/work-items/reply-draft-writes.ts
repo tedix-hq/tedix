@@ -3,7 +3,7 @@ import {
 	workInteractionReplyDrafts,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

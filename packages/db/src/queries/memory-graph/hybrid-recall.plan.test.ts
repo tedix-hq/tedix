@@ -3,8 +3,8 @@ import {
 	memoryDomains,
 	memoryFacts,
 	tediExpertise,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { sweepExpiredProbationFacts } from "../fact-lifecycle";
 import { getExpertise } from "./expertise";

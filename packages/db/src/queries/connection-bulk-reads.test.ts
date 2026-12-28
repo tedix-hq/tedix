@@ -5,7 +5,8 @@ import {
 	organizationConnectionAllowedResources,
 } from "./connection-providers";
 import { listOrganizationConnectionInstances } from "./connection-instances";
-import { connectionInstances, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { connectionInstances } from "../schema-pg/tables/connections";
 
 it("reads each large set once and excludes foreign, personal, missing and mismatched pairs", async () => {
 	const { db, close } = await createMigratedPostgres();

@@ -2,7 +2,7 @@ import {
 	memoryDomains,
 	memoryFacts,
 	tediExpertise,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
 /**
  * Memory Graph Query Helpers
  * CRUD operations for the knowledge graph — facts, edges, and domains.

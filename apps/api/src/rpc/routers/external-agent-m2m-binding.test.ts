@@ -1,8 +1,6 @@
-import {
-	apps,
-	apiKeys,
-	externalAgentPrincipals,
-} from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
+import { apiKeys } from "@tedix/db/schema-pg/tables/connections";
+import { externalAgentPrincipals } from "@tedix/db/schema-pg/tables/external-agents";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
@@ -94,17 +92,15 @@ beforeEach(async () => {
 	vi.resetAllMocks();
 	core = await migratedCoreFixture();
 	await seedCoreOrganizations(core.db, ORG);
-	await core.db
-		.insert(apps)
-		.values(
-			["tedix-unified", "connect", "other-app"].map((slug) => ({
-				id: slug,
-				name: slug,
-				slug,
-				organizationId: ORG,
-				metadata: { mcpConfig: { descopeResourceId: "resource" } },
-			})),
-		);
+	await core.db.insert(apps).values(
+		["tedix-unified", "connect", "other-app"].map((slug) => ({
+			id: slug,
+			name: slug,
+			slug,
+			organizationId: ORG,
+			metadata: { mcpConfig: { descopeResourceId: "resource" } },
+		})),
+	);
 
 	db = core.db;
 	await db.insert(apiKeys).values({

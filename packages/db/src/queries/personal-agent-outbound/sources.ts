@@ -13,14 +13,16 @@ import {
 	jsonText,
 } from "./predicates";
 import { booleanValue } from "../../core-store/pg-sql";
+import { userConfigs } from "../../schema-pg/tables/organizations";
 import {
-	userConfigs,
 	workEvents,
 	workEvidence,
+	workItems,
+} from "../../schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 
 export interface PersonalAgentOutcomeSource {
 	orgId: string;

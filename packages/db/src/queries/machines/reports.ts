@@ -9,7 +9,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	dispatcherHealthReports,
 	machineToolPolls,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 
 export interface ListMachinesResult {
 	desktopRoutes?: Machine["desktopRoutes"];

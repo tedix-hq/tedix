@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import { memoryFacts, tedis } from "@tedix/db/schema-pg/core";
+import { memoryFacts } from "@tedix/db/schema-pg/tables/memory";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {

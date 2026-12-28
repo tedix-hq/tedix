@@ -1,18 +1,20 @@
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	organizations,
+} from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
+import {
 	projects,
-	tedis,
 	workAdmissions,
 	workAttempts,
 	workBudgetReservations,
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";

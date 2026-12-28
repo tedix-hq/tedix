@@ -4,8 +4,8 @@ import {
 	tediEntrustmentGrants,
 	promotionDecisions,
 	entrustableActivities,
-	tediRoleAssignments,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { tediRoleAssignments } from "../../schema-pg/tables/tedis";
 import { EarnedDelegationError } from "./authority-policy";
 
 export async function findMatchingPromotionProposal(

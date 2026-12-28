@@ -2,16 +2,16 @@ import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
 import type { DbQueryClient } from "../../query-client";
 
+import { kernelRuntimeRuns } from "../../schema-pg/tables/kernel";
+import { workEvidence } from "../../schema-pg/tables/work";
 import {
-	kernelRuntimeRuns,
 	osCollaborationProposals,
 	osReviewBatches,
 	osShareLinks,
 	osWorkspaces,
-	workEvidence,
 	workspaceActivity,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 /**
  * Thinning of editor auto-save revisions.

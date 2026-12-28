@@ -5,7 +5,7 @@
 
 import { and, desc, eq, gt, gte, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { machineToolGrants as grants } from "../schema-pg/core";
+import { machineToolGrants as grants } from "../schema-pg/tables/external-agents";
 import type { MachineToolCallRequesterType } from "../schema/machines";
 
 type MachineToolGrantRow = typeof grants.$inferSelect;

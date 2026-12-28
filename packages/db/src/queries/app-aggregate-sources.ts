@@ -5,7 +5,9 @@ import type { InstallationTrustPolicy } from "@tedix/api-contract/schemas/instal
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { apps, appTools, providerInstallations } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { providerInstallations } from "../schema-pg/tables/routing";
 
 /** Cross-organization aggregate access needs an installation or provider grant. */
 export function aggregateSourceAllowed(

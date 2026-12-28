@@ -1,4 +1,4 @@
-import { connectionInstances } from "@tedix/db/schema-pg/core";
+import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
 import { expect, it, vi } from "vite-plus/test";
 import {
 	workspaceClient,

@@ -10,7 +10,7 @@ import {
 import {
 	mcpConsentGrants,
 	auditDeliveryOutbox,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
 import {
 	beforeEach,
 	describe,

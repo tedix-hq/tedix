@@ -2,10 +2,9 @@ import {
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
 	chatDispatchIdempotency,
-	workAttempts,
-	workItems,
-	runtimeSubmissions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";

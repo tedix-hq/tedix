@@ -1,4 +1,10 @@
-import { tediRuntimeEvents } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
+import {
+	skillEntries,
+	skillRunArtifacts,
+	skillRuns,
+} from "@tedix/db/schema-pg/tables/skills";
+import { tediRuntimeEvents, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { ensureWorkflowSubmissionStarted } from "../src/workflow-submission";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {
@@ -76,13 +82,6 @@ import {
 	finalizeWorkflowRestart,
 	resolveAcceptedWorkflowRestart,
 } from "../src/workflow-restart-receipt";
-import {
-	apps,
-	skillEntries,
-	skillRunArtifacts,
-	skillRuns,
-	tedis,
-} from "@tedix/db/schema-pg/core";
 
 let workflowFactory: (input: {
 	env: unknown;

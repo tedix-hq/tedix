@@ -3,7 +3,8 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { runtimeReceiptPolicyFence } from "../approval-internals";
-import { tediApprovalRequests, workItems } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 
 /** A single approved gateway call can be claimed once, before dispatch. */
 export async function consumeOwnerToolApproval(

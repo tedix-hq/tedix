@@ -5,7 +5,7 @@ import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
 } from "./git-commit-aliases";
-import { gitCommitAliases } from "../schema-pg/core";
+import { gitCommitAliases } from "../schema-pg/tables/work";
 
 describe("commit resolver", () => {
 	let db: DbQueryClient;

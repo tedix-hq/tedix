@@ -1,6 +1,6 @@
 import { and, asc, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import type { FactChangeRecorder } from "./fact-change-recorder";
 

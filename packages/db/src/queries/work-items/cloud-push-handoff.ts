@@ -7,7 +7,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workItemComments, workItems } from "../../schema-pg/core";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
 import { getWorkAttemptRepositoryAdmission } from "./attempt-repository";

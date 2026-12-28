@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { organizations, auditEvents } from "../schema-pg/core";
+import { organizations, auditEvents } from "../schema-pg/tables/access";
 import { updateOrganization } from "./organizations/records";
 
 const occurredAt = new Date("2026-11-01T00:00:00.000Z");

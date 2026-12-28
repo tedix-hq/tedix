@@ -3,7 +3,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, desc, eq, like, notLike, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { anyIds } from "../core-store/pg-sql";
-import { skillRunArtifacts, skillRuns } from "../schema-pg/core";
+import { skillRunArtifacts, skillRuns } from "../schema-pg/tables/skills";
 
 export interface SkillRunPastEpoch {
 	executionEpoch: number;

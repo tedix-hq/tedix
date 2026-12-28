@@ -29,8 +29,8 @@ import {
 	skillEntries,
 	skillRuns,
 	skillWorkflowSources,
-	tediCallCosts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/skills";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 
 type RunFixture = Pick<typeof skillRuns.$inferInsert, "id"> &
 	Partial<typeof skillRuns.$inferInsert>;

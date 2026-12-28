@@ -11,12 +11,9 @@ import {
 	MAX_CAPABILITY_LINK_READ_ROWS,
 	MAX_CAPABILITY_READ_ROWS,
 } from "./capability-errors";
-import {
-	capabilityLinks,
-	orgCapabilities,
-	skillEntries,
-	tediObjectives,
-} from "../schema-pg/core";
+import { capabilityLinks, orgCapabilities } from "../schema-pg/tables/mcp";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tediObjectives } from "../schema-pg/tables/tedis";
 import { anyIds } from "../core-store/pg-sql";
 
 export interface CapabilityCoverageEntry {

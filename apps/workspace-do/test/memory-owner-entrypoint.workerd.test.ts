@@ -3,7 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { sharedTediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import { TediMemoryAdapter } from "@tedix/db/queries/tedi-memory-adapter";
 import { importTediMemoryToOwner } from "@tedix/db/queries/tedi-memory-move/mutations";
-import { tedis } from "@tedix/db/schema-pg/core";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { MemoryOwnerOrganizationRefusal } from "@tedix/db/tenant-store/memory-owner";
 import { InternalEntrypoint } from "../src/index";
 import type { WorkspaceEnv } from "../src/env";

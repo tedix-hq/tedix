@@ -1,4 +1,5 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as chatDispatchQueries from "@tedix/db/queries/chat-dispatch";
@@ -84,7 +85,7 @@ describe("readSingleChildRunSummary", () => {
 		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const RUN_ID = "child-run-cf-error";
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-18T16:14:00.000Z",
 				id: "child-run.failed-cf",
@@ -113,7 +114,7 @@ describe("readSingleChildRunSummary", () => {
 		const context = createContext(db);
 		const RUN_ID = "child-run-tool-only";
 		const structuredData = { answer: 42 };
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-18T16:14:00.000Z",
 				id: "child-run.completed",
@@ -143,7 +144,7 @@ describe("readSingleChildRunSummary", () => {
 	it("keeps a workstation subprocess artifact non-terminal when run.completed is missing", async () => {
 		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-18T16:14:00.000Z",
 				id: "child-artifact-terminal",
@@ -222,7 +223,7 @@ describe("readSingleChildRunSummary", () => {
 				summary: null,
 				readAvailable: false,
 			});
-			await db.seed(pgTables.tediRuntimeEvents, [
+			await db.seed(tediRuntimeEvents, [
 				childRuntimeEvent({
 					id: "primary-failed",
 					createdAt: "2026-06-06T08:02:00.000Z",
@@ -299,7 +300,7 @@ describe("buildFanoutChildNodes", () => {
 describe("readRunSet", () => {
 	it("omits approvalMirrors when the rebuildable approval projection read fails", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-approval-projection-failure",
 				organizationId: ORG_ID,

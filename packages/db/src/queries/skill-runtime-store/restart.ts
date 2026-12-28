@@ -1,7 +1,7 @@
 import { announceRunStatusChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/tables/skills";
 
 export async function reserveSkillRunExecutionEpoch(
 	db: DbClient,

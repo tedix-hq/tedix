@@ -2,7 +2,8 @@ import {
 	ConnectionAllowedResourcesSchema,
 	type ConnectionAllowedResources,
 } from "@tedix/api-contract/schemas/connection-credentials";
-import { organizations, connectionInstances } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { connectionInstances } from "../schema-pg/tables/connections";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { ConnectionInstanceRow } from "../schema/connection-instances";

@@ -10,12 +10,12 @@
 import { and, asc, desc, eq, gt, inArray, notInArray, sql } from "drizzle-orm";
 import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
+import { userConfigs } from "../schema-pg/tables/organizations";
 import {
-	userConfigs,
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import { batchNonEmpty } from "../utils/batch";
 import { buildUpsertUserConfigStatement } from "./user-configs";
 import { pgTextArray } from "../core-store/pg-sql";

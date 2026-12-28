@@ -1,13 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
-import {
-	apps,
-	billingPlanVersions,
-	organizationPurposeCharters,
-	organizations,
-	tedis,
-	workItems,
-} from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { billingPlanVersions } from "../schema-pg/tables/billing";
+import { organizationPurposeCharters } from "../schema-pg/tables/organizations";
+import { tedis } from "../schema-pg/tables/tedis";
+import { workItems } from "../schema-pg/tables/work";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	inviteMember,

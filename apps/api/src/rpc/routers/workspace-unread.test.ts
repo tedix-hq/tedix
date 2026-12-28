@@ -16,7 +16,7 @@ import {
 	workspaceFeedCursors,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { savePushConfig } from "@tedix/db/queries/web-push";
 import {
 	getWorkspaceReadMarker,

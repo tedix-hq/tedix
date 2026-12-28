@@ -5,12 +5,9 @@ import {
 	COMMITMENT_REMINDER_SOURCE,
 } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
-import {
-	tedis,
-	workEvents,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { chunkForBoundParams } from "../../utils/batch";
 
 const isReminder = sql`${workInteractions.source} = ${COMMITMENT_REMINDER_SOURCE}`;

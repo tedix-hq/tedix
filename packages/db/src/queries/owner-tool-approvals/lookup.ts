@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead } from "../../core-store/pg-sql";
-import { tediApprovalRequests, tedis } from "../../schema-pg/core";
+import { tediApprovalRequests, tedis } from "../../schema-pg/tables/tedis";
 import {
 	approvalRequestStoredColumns,
 	type TediApprovalRequest,

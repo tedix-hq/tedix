@@ -1,7 +1,7 @@
 // @ts-nocheck - package test type dependencies are not part of the db tsconfig.
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { apps, organizations } from "../../schema-pg/core";
+import { apps, organizations } from "../../schema-pg/tables/access";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCatalogAppById, updateCatalogApp } from "./get-app";
 import { syncCatalogAppFromStore } from "./upsert-sync";

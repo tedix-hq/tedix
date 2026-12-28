@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { apps, appTools, organizations } from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { propagateTools } from "./catalog/fork-propagation";
 import { getToolsByAppId, upsertTool } from "./tools/app-tools";

@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { auditWriteTable } from "./audit-delivery/tables";
 import { epochTimestamp, jsonParameter } from "../core-store/pg-sql";
-import { tediObjectives } from "../schema-pg/core";
+import { tediObjectives } from "../schema-pg/tables/tedis";
 
 export async function readObjectiveGateConfig(
 	db: DbQueryClient,

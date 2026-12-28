@@ -1,7 +1,11 @@
 import { eq } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { projects, workItemSources, workItems } from "../../schema-pg/core";
+import {
+	projects,
+	workItemSources,
+	workItems,
+} from "../../schema-pg/tables/work";
 import type {
 	NewWorkItemSource,
 	WorkItemSource,

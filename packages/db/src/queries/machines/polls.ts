@@ -1,6 +1,6 @@
 import { lte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { machineToolPolls as polls } from "../../schema-pg/core";
+import { machineToolPolls as polls } from "../../schema-pg/tables/external-agents";
 
 /** Note that a machine's runner reached the queue, at most once a minute. */
 function buildRecordPollStatement(

@@ -13,7 +13,7 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	tediApprovalRequests,
 	tediProvisionalOutcomes,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 
 export interface CreateProvisionalOutcomeParams {
 	id: string;

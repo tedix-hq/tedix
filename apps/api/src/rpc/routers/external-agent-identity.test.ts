@@ -1,4 +1,4 @@
-import { apps } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
 import { createRouterClient } from "@orpc/server";
 import {
 	createDescopeMcpServerClient,

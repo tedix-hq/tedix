@@ -17,7 +17,10 @@ import type {
 } from "../schema/agent-session-requests";
 import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import { anyIds } from "../core-store/pg-sql";
-import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+} from "../schema-pg/tables/external-agents";
 
 /** Hard ceiling on rows one read returns. */
 export const AGENT_SESSION_REQUEST_LIST_LIMIT = 200;

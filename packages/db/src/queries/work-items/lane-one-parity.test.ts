@@ -49,23 +49,28 @@ import { getDeckDecisionContexts } from "../deck-decision-contexts";
 import { upsertDecisionEdges } from "../decision-edges";
 import { jsonWrite } from "../../core-store/pg-sql";
 import {
-	commitmentWakeOutbox,
 	organizationMembers,
 	organizations,
-	projects,
+} from "../../schema-pg/tables/access";
+import {
 	tediEmailMessages,
 	tediEmailThreads,
-	tediObjectives,
-	tedis,
+} from "../../schema-pg/tables/tedi-email";
+import { tediObjectives, tedis } from "../../schema-pg/tables/tedis";
+import {
+	projects,
 	workAdmissions,
 	workAttempts,
 	workDue,
-	workInteractionResponses,
-	workInteractions,
 	workItemRelations,
 	workItems,
-	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import {
+	commitmentWakeOutbox,
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/tables/work-interactions";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
 
 const at = "2026-11-25T12:00:00.000Z";

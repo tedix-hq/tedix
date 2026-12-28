@@ -1,5 +1,5 @@
 import { jsonRead, jsonType } from "../../core-store/pg-sql";
-import { workInteractionResponses } from "../../schema-pg/core";
+import { workInteractionResponses } from "../../schema-pg/tables/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

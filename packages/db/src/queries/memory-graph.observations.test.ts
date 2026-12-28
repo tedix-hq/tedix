@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
-import { memoryFacts } from "../schema-pg/core";
+import { memoryFacts, memoryEntities } from "../schema-pg/tables/memory";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { recordMemoryEntityMention } from "./memory-entity-mentions";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { memoryEntities } from "../schema-pg/core";
+
 import {
 	proposeMemoryEntityResolution,
 	reviewMemoryEntityResolutionProposal,

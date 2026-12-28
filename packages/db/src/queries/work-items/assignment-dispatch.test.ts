@@ -2,7 +2,7 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { updateWorkItemSpecification } from "./work-item-specification";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 
 const owner = {
 	orgId: "org",

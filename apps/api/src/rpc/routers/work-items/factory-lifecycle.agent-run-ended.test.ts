@@ -1,4 +1,4 @@
-import { externalAgentPrincipals } from "@tedix/db/schema-pg/core";
+import { externalAgentPrincipals } from "@tedix/db/schema-pg/tables/external-agents";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,

@@ -1,5 +1,5 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { tenantBundles } from "../schema-pg/core";
+import { tenantBundles } from "../schema-pg/tables/mcp";
 import { expect, test } from "vite-plus/test";
 
 test("retention protects active, future, newest compressed and captured generations", async () => {

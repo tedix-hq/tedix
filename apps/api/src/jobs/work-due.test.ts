@@ -1,4 +1,4 @@
-import { workDue } from "@tedix/db/schema-pg/core";
+import { workDue } from "@tedix/db/schema-pg/tables/work";
 import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";

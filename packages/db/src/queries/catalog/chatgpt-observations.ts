@@ -1,9 +1,7 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { pgTextArray } from "../../core-store/pg-sql";
-import {
-	appCatalog,
-	appCatalogStoreListings as listings,
-} from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalogStoreListings as listings } from "../../schema-pg/tables/app-catalog";
 import { catalogFeedKey } from "./sync-logs";
 import type { DbQueryClient as Database } from "../../query-client";
 

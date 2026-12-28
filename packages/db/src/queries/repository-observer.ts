@@ -1,7 +1,7 @@
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { jsonRead } from "../core-store/pg-sql";
-import { workItems } from "../schema-pg/core";
+import { workItems } from "../schema-pg/tables/work";
 
 /** Reads a JSON boolean or number as 1 or 0. */
 export function reportFlag(column: SQLWrapper, path: readonly string[]) {

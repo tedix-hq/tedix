@@ -3,7 +3,7 @@ import {
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getRunnerChecks } from "../runner-policy";
 import {

@@ -1,15 +1,15 @@
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { platformCronCheckpoints } from "../../schema-pg/tables/platform";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
-	externalAgentPrincipals,
-	platformCronCheckpoints,
-	tedis,
 	workAttempts,
 	workEvents,
-	workInteractions,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
 import {
 	laneLatestTaskFailure,

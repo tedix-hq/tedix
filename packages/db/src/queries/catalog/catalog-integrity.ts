@@ -14,7 +14,7 @@ import {
 	normalizeVendorName,
 } from "./endpoint-normalization";
 import type { DbClient as Database } from "../../client";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 
 export interface CheckCatalogIntegrityOptions {
 	catalogAppId?: string;

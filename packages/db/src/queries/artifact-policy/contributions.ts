@@ -6,7 +6,7 @@ import {
 	tediArtifactContributionReceipts,
 	tediArtifacts,
 	tediRuntimeEvents,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sameJsonValue } from "../../utils/json";
 

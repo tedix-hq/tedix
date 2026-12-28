@@ -5,7 +5,7 @@ import {
 	memoryEntityResolutionHeads,
 	memoryEntityResolutions,
 	memoryFacts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import type { tenantEntityTables } from "../tenant-store/entity-tables";
 
 export const postgresEntityTables = {

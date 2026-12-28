@@ -13,7 +13,10 @@ import {
 } from "./gadget-revisions";
 import { listOsWorkApps } from "./work-apps";
 import { OsGadgetManifestUnrenderableError } from "./gadget-manifest-guard";
-import { osGadgetCode, osGadgetCodeBlobs } from "../../schema-pg/core";
+import {
+	osGadgetCode,
+	osGadgetCodeBlobs,
+} from "../../schema-pg/tables/os-apps";
 
 const gadget = {
 	id: "gd-1",

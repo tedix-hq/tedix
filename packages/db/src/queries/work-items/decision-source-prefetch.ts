@@ -2,10 +2,9 @@ import { anyIds } from "../../core-store/pg-sql";
 import {
 	tediEmailMessages,
 	tediEmailThreads,
-	workItemComments,
-	workItems,
-	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedi-email";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import { and, count, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";

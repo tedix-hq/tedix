@@ -2,7 +2,7 @@
 
 import { and, desc, eq, lte } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingPlanVersions } from "../../schema-pg/core";
+import { billingPlanVersions } from "../../schema-pg/tables/billing";
 import { type BillingPlanVersion } from "../../schema/billing";
 
 export async function getActiveBillingPlanByKey(

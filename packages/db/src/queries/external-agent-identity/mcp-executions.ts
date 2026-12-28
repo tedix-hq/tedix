@@ -2,7 +2,7 @@ import {
 	externalAgentAttributions,
 	externalAgentMcpCredentials,
 	externalAgentSessions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

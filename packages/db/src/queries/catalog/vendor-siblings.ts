@@ -17,7 +17,8 @@ import { type CatalogApp, type Source } from "../../schema/catalog";
 import { listBaseAppsForCatalogApps } from "../apps";
 import { batchNonEmpty } from "../../utils/batch";
 import { catalogNow } from "./clock";
-import { appCatalog, appCatalogChanges, apps } from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
+import { appCatalogChanges } from "../../schema-pg/tables/app-catalog";
 import {
 	extractVendorDomain,
 	normalizeVendorName,

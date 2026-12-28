@@ -102,7 +102,7 @@ try {
 }
 ```
 
-Core queries import their tables from `@tedix/db/schema-pg/core` and use the
+Core queries import their tables from `@tedix/db/schema-pg/tables/<subject>` and use the
 native Pg builders. Await builders and use explicit `.returning()` projections.
 Raw `db.all`, `get`, `values`, and `run` have compatible result wrappers. The
 Postgres client uses the complete Relations v2 graph generated from the shared
@@ -136,7 +136,7 @@ and `values` preserves SQL column order as arrays. `all` and `get` also accept
 
 ### Changing the core Postgres schema
 
-`src/schema-pg/core.ts` (with `src/schema-pg/runner-policy.ts`) is the
+The files in `src/schema-pg/tables/`, one per subject, are the
 authored core Postgres schema. Edit its `pgTable` definitions directly: they
 declare every column, check, unique and foreign key constraint, partial and
 expression index, the `billing_cost_rollups_id_seq` sequence and the
@@ -145,7 +145,13 @@ create. Tables from `src/schema/catalog.ts`,
 `src/schema/catalog-mcp.ts`, and `src/schema/catalog-sync.ts` live in the
 Postgres `catalog` schema; other core tables stay in `public`. Triggers,
 trigger functions and the few other objects Drizzle cannot declare stay owned
-by their migrations; the comment at the top of `core.ts` lists them.
+by their migrations; they are listed here:
+triggers and their functions, and `memory_facts.recall_vector` with its GIN
+indexes. Retention copies rows into the SQLite log tables in `src/schema` by
+column name, so a table in `queries/d1-retention-tables.ts` keeps the same names
+on both sides. A new table file is picked up by generation; run
+`db:pg:relations` so `db.query` sees it, and add a `package.json` export if
+another package imports it.
 
 Then run, from the repository root:
 
@@ -164,11 +170,11 @@ Drizzle's rename questions. Review the SQL, and give each
 `CREATE INDEX CONCURRENTLY` its own `--> statement-breakpoint` chunk (see
 below). Commit the schema, migration and both generated files together; Ship
 applies the migration before it deploys the API that needs it.
-`drizzle-pg.config.ts` reads only `src/schema-pg` and writes `drizzle-pg/`; it
+`drizzle-pg.config.ts` reads only `src/schema-pg/tables` and writes `drizzle-pg/`; it
 loads no environment files and has no connection credentials, so generation
 never opens a database.
 
-`bun run db:schema:check` fails when `core.ts` and the latest drizzle-pg
+`bun run db:schema:check` fails when those files and the latest drizzle-pg
 snapshot differ, so a schema edit cannot land without its migration.
 
 The D1 migration history in `drizzle/` is closed: nothing applies it and no
@@ -412,7 +418,7 @@ folder and migration chain.
 
 ```typescript
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope"; // Core Postgres client
-import { apps } from "@tedix/db/schema-pg/core"; // Core tables
+import { apps } from "@tedix/db/schema-pg/tables/access"; // Core tables
 import { getAppById } from "@tedix/db/queries/app-records"; // Query functions
 import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts"; // Split domain leaf
 import type { App, NewApp } from "@tedix/db/schema/apps"; // Inferred types
@@ -426,7 +432,7 @@ import { AppCapabilitiesSchema } from "@tedix/api-contract/schemas/app-capabilit
 ```
 packages/db/src/
 ├── core-store/             # Core Postgres client, batch adapter, SQL helpers
-├── schema-pg/core.ts       # Core Postgres tables
+├── schema-pg/tables/       # Core Postgres tables, one file per subject
 ├── client.ts, query-client.ts  # D1 clients and client types
 ├── schema/                 # SQLite tables, row types, relations
 ├── queries/                # <domain>.ts or <domain>/<capability>.ts; no index.ts
@@ -508,7 +514,7 @@ import { getAppById } from "@tedix/db/queries/app-records";
 import { AppSchema } from "@tedix/api-contract/schemas/app";
 
 // WRONG in OS or widget: use the oRPC client instead
-import { apps } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
 ```
 
 ## License

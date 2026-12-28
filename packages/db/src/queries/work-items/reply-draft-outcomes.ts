@@ -1,4 +1,4 @@
-import { tedis } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";

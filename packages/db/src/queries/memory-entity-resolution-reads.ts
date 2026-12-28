@@ -3,7 +3,7 @@ import {
 	memoryEntityMentions,
 	memoryEntityResolutionDecisions,
 	memoryFacts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { inArray, and, desc, eq, gte, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";

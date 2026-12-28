@@ -1,7 +1,7 @@
 /** Skill collaboration for a workspace, on core Postgres. */
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { osShareSkillReadGrants } from "../../schema-pg/core";
+import { osShareSkillReadGrants } from "../../schema-pg/tables/workspaces";
 import {
 	getOsShareSkillReadGrant,
 	setOsShareSkillReadGrants,

@@ -1,11 +1,9 @@
 import { runInDurableObject } from "cloudflare:test";
 import { eq } from "drizzle-orm";
 import { beforeEach, expect, onTestFinished, test } from "vite-plus/test";
-import {
-	apps,
-	osGadgets,
-	osWorkspaceResources,
-} from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
+import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
+import { osWorkspaceResources } from "@tedix/db/schema-pg/tables/workspaces";
 import {
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 	workspaceRoomName,

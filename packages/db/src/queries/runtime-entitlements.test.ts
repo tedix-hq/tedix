@@ -7,11 +7,11 @@ import {
 	runtimeEntitlementFromRow,
 	runtimeEntitlementIsActive,
 } from "./runtime-entitlements";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
-	organizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
 
 const START = "2026-08-01T00:00:00.000Z";
 const END = "2026-09-01T00:00:00.000Z";

@@ -11,12 +11,12 @@ import {
 	listSharedFilingExamples,
 } from "./request-filings/events";
 import { recordRequestFiling } from "./request-filings/record";
+import { projects } from "../schema-pg/tables/work";
 import {
 	osWorkspaceProjects,
 	osWorkspaces,
-	projects,
 	workspaceOutputIndex,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
 async function fixture() {

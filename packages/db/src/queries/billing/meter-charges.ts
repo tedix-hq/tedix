@@ -1,7 +1,7 @@
 import type { BillingMeterId } from "@tedix/api-contract/utils/billing-meters";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingCreditConsumptions as consumptions } from "../../schema-pg/core";
+import { billingCreditConsumptions as consumptions } from "../../schema-pg/tables/billing";
 
 /** The credit kind a meter's charges post as. */
 export const METER_CREDIT_KIND = {

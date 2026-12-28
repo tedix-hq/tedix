@@ -1,7 +1,8 @@
 import { and, eq, exists, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { auditEvents, tediRuntimeEvents } from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 import { buildInsertAuditEventStatement } from "./audit/write";
 import { auditWriteTable } from "./audit-delivery/tables";
 

@@ -1,8 +1,6 @@
-import {
-	organizations,
-	providerExecutionAttempts,
-	tediCallCosts,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { providerExecutionAttempts } from "../../schema-pg/tables/routing";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";

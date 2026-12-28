@@ -1,10 +1,12 @@
 import { jsonRead } from "../../core-store/pg-sql";
 import {
-	workInteractionResponses,
-	workInteractions,
 	workItemComments,
 	workItemRelations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/tables/work-interactions";
 import { and, desc, eq, gt, not, or, sql } from "drizzle-orm";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";

@@ -5,7 +5,10 @@ import {
 } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
 import { type OsWorkspaceEventRow } from "../schema/os-collaborators";
-import { osWorkspaceEvents, osWorkspaces } from "../schema-pg/core";
+import {
+	osWorkspaceEvents,
+	osWorkspaces,
+} from "../schema-pg/tables/workspaces";
 
 export type OsWorkspaceEventKind = OsWorkspaceEventRow["kind"];
 

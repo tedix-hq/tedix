@@ -10,7 +10,7 @@ import {
 	rollbackPolicyPackRevision,
 } from "./revisions";
 import { getActiveSystemPolicy } from "./system-policy";
-import { tedis } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 const trustPolicy = {
 	name: "Trust",

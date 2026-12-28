@@ -14,7 +14,7 @@ import {
 	cmsRestoreFences,
 	cmsRestorePermits,
 	cmsSites,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/cms";
 import { runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 import { deleteExpiredCmsRestorePermitLeases } from "./leases";
 import type { CmsRestoreSiteParams } from "./site-guards";

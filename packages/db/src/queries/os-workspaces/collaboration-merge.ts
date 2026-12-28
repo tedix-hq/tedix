@@ -4,13 +4,15 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osBlueprintRevisions,
-	osCollaborationProposals,
 	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
+} from "../../schema-pg/tables/os-apps";
+import {
+	osCollaborationProposals,
 	osWorkspaces,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import type { OsGadgetRevisionRow } from "../../schema/os-gadgets";
 import type { OsOutputRevisionRow } from "../../tenant-store/outputs-schema";

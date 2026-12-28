@@ -1,13 +1,15 @@
 import { and, asc, desc, eq, gt, lte, sql, type SQL } from "drizzle-orm";
+import { learningInteractionEvents as events } from "../schema-pg/tables/evaluations";
 import {
 	decisionExposures as exposures,
 	decisionOutcomeLabels as labels,
-	learningInteractionEvents as events,
 	memoryFacts as facts,
+} from "../schema-pg/tables/memory";
+import { workItems as items } from "../schema-pg/tables/work";
+import {
 	workInteractions as interactions,
 	workInteractionResponses as responses,
-	workItems as items,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work-interactions";
 import type { DbQueryClient } from "../query-client";
 
 export async function insertDecisionOutcomeLabel(

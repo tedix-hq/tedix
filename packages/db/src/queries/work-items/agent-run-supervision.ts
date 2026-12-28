@@ -1,5 +1,6 @@
 import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { tedis, workItems } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

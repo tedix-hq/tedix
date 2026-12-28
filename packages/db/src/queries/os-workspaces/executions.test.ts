@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty } from "../../utils/batch";
-import { osGadgetExecutions, osWorkspaceEvents } from "../../schema-pg/core";
+import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
+import { osWorkspaceEvents } from "../../schema-pg/tables/workspaces";
 import type { NewOsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {

@@ -23,11 +23,9 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import {
-	cmsSites,
-	organizations,
-	tenantBundles,
-} from "../../../packages/db/src/schema-pg/core";
+import { organizations } from "../../../packages/db/src/schema-pg/tables/access";
+import { cmsSites } from "../../../packages/db/src/schema-pg/tables/cms";
+import { tenantBundles } from "../../../packages/db/src/schema-pg/tables/mcp";
 import { withCmsCoreStore, type CmsCoreStoreEnv } from "../src/core-store";
 import {
 	queryWithRestorePermit,

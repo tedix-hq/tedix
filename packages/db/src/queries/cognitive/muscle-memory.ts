@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediMuscleMemory } from "../../schema-pg/core";
+import { tediMuscleMemory } from "../../schema-pg/tables/skills";
 
 import {
 	type MuscleMemoryKind,

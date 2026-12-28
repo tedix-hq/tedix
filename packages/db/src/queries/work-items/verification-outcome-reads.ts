@@ -1,5 +1,5 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import { workEvents, workItems } from "../../schema-pg/core";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { VerificationOutcomeItemParams } from "./verification-completion-cohort";

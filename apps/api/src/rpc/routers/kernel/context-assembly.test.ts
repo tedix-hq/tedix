@@ -13,15 +13,15 @@ import * as workItemQueries from "@tedix/db/queries/work-items/work-item-lists";
 import * as memberQueries from "@tedix/db/queries/member-reads";
 import * as rationaleQueries from "@tedix/db/queries/rationale-records/list";
 import type { kernelRuntimeEvents } from "@tedix/db/schema";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import {
 	kernelConversationCapabilities,
 	kernelRuntimeEvents as kernelRuntimeEventsTable,
-	memoryFacts,
-	orgCapabilities,
-	organizations,
-	tedis,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/kernel";
+import { orgCapabilities } from "@tedix/db/schema-pg/tables/mcp";
+import { memoryFacts } from "@tedix/db/schema-pg/tables/memory";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { generateText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";

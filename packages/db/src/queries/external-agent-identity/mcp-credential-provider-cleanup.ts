@@ -2,7 +2,7 @@ import {
 	externalAgentBindingCleanup,
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { noOutstandingProviderCleanup } from "./mcp-credential-reaping";

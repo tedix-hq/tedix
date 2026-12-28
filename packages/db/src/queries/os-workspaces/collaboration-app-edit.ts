@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { and, count, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { osCollaborationProposals } from "../../schema-pg/core";
+import { osCollaborationProposals } from "../../schema-pg/tables/workspaces";
 import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import {
 	listOsCollaborationProposals,

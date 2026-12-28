@@ -1,13 +1,12 @@
+import { apps, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { tedis } from "../schema-pg/tables/tedis";
 import {
-	apps,
-	organizations,
 	projects,
-	tedis,
-	appTools,
 	workAttempts,
 	workEvents,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { type DbClient } from "../client";

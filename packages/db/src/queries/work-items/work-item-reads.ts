@@ -1,14 +1,14 @@
 import { isMemberSubject } from "../member-subject";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { anyIds } from "../../core-store/pg-sql";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { workItems } from "../../schema-pg/tables/work";
 import {
-	organizationMembers,
 	osWorkspaceAccessEdges,
 	osWorkspaceProjects,
 	osWorkspaceShareLinks,
 	osWorkspaces,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";

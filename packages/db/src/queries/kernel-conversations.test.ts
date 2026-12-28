@@ -3,8 +3,8 @@ import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelToolResults,
-	runtimeSubmissions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { type KernelConversationOrigin } from "../schema/kernel-conversations";

@@ -21,10 +21,9 @@ import {
 } from "./planning-approval";
 import { and, eq, sql, exists } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { capabilityLinks, orgCapabilities } from "../../schema-pg/tables/mcp";
 import {
-	capabilityLinks,
-	externalAgentPrincipals,
-	orgCapabilities,
 	workApprovalDecisions,
 	workApprovalProposals,
 	workAttempts,
@@ -32,7 +31,7 @@ import {
 	workItemRelations,
 	workItems,
 	workResourcePools,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { workItemStoredColumns } from "../../schema/work-items";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import {

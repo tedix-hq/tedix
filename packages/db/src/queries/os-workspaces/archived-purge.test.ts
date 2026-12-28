@@ -5,7 +5,7 @@ import {
 	countArchivedOsOutputPurgeCandidates,
 	listArchivedOsOutputPurgeCandidateIds,
 } from "./archived-purge";
-import { workspaceOutputIndex } from "../../schema-pg/core";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 
 function indexed(outputId: string, revision = 1) {
 	return {

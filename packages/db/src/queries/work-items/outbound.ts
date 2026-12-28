@@ -5,14 +5,13 @@ import {
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/pg-sql";
+import { organizations } from "../../schema-pg/tables/access";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import {
-	organizations,
-	workEvents,
 	workInteractionCardRevisions,
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { recordPersistedCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { recordPersistedCardResolutionEdges } from "../decision-graph-writers/card-resolution";
 import {

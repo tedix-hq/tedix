@@ -1,16 +1,18 @@
 /** Runtime bootstrap reads; JSON stays text for the runtime's existing parsers. */
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { organizations } from "../schema-pg/tables/access";
 import {
-	apiKeys,
 	billingAccounts,
 	billingPlanVersions,
-	organizations,
-	policyPacks,
+} from "../schema-pg/tables/billing";
+import { apiKeys } from "../schema-pg/tables/connections";
+import { policyPacks } from "../schema-pg/tables/organizations";
+import {
 	tediApprovalRequests,
 	tediSecrets,
 	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 
 export interface TediRuntimeRouteRow {
 	id: string;

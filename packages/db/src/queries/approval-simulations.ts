@@ -6,7 +6,7 @@ import type { DbQueryClient } from "../query-client";
 import {
 	tediApprovalExecutionReceipts,
 	tediApprovalRequests,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 import type {
 	ApprovalExecutionError,
 	ApprovalExecutionProviderReceiptRef,

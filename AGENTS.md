@@ -81,7 +81,7 @@ Local tests do not prove that Tedix Cloud works or that a change is deployed.
 | ------------------------ | ---------------- | ----------------------------------------------------------------------------------------- |
 | Screens and interactions | Tedix OS         | `apps/os/README.md`, `apps/os/AGENTS.md`, then `apps/os/src/routes/`                      |
 | API                      | API              | `apps/api/AGENTS.md`, `packages/api-contract/src/contracts/`, `apps/api/src/rpc/routers/` |
-| Stored data              | Database         | `packages/db/AGENTS.md`, then `src/schema-pg/core.ts` and the `src/queries/` modules      |
+| Stored data              | Database         | `packages/db/AGENTS.md`, then `src/schema-pg/tables/` and the `src/queries/` modules      |
 | Tedi execution           | Tedi runtime     | `apps/tedi-runtime/AGENTS.md`, `apps/tedi-runtime/src/do.ts`, and nearby modules          |
 | MCP tools                | MCP and gateway  | `apps/mcp/AGENTS.md`, `apps/mcp/src/mcp/handler.ts`, `packages/db/src/schema/tools.ts`    |
 | Command-line tool        | CLI and plugins  | `packages/cli/README.md` and the command's implementation                                 |

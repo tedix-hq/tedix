@@ -1,13 +1,8 @@
 import { alias } from "drizzle-orm/pg-core";
 import { anyIds } from "../../core-store/pg-sql";
-import {
-	projects,
-	skillRuns,
-	tediObjectives,
-	tedis,
-	workAttempts,
-	workItems,
-} from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
+import { tediObjectives, tedis } from "../../schema-pg/tables/tedis";
+import { projects, workAttempts, workItems } from "../../schema-pg/tables/work";
 import {
 	and,
 	asc,

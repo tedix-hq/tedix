@@ -23,7 +23,7 @@ import { repoSnapshotManifest } from "./repo-commit-snapshot";
 import { RepoCommitStore } from "./repo-commit-store";
 import type { RuntimeRepositoryHost } from "./runtime-repository";
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
-import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/tables/tedis";
 
 function makeSqlRunner(db: Database): DoSqlRunner {
 	return {

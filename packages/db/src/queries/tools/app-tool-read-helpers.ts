@@ -1,5 +1,5 @@
 import { and, sql } from "drizzle-orm";
-import { appTools } from "../../schema-pg/core";
+import { appTools } from "../../schema-pg/tables/apps";
 
 function toolSearchTerms(query: string | undefined): string[] {
 	return [

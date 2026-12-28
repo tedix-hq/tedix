@@ -3,13 +3,13 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { ConnectionAccessRequestSchema } from "@tedix/api-contract/schemas/connection-credentials";
 import {
 	organizationMembers,
-	connectionInstances,
 	organizations,
-	users,
-	tedis,
-	skillEntries,
-	workInteractionResponses,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import { connectionInstances } from "../../schema-pg/tables/connections";
+import { users } from "../../schema-pg/tables/organizations";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workInteractionResponses } from "../../schema-pg/tables/work-interactions";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";

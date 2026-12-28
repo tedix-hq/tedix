@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { tediArtifacts } from "../../schema-pg/core";
+import { tediArtifacts } from "../../schema-pg/tables/tedis";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export type TediArtifactRow = typeof tediArtifacts.$inferSelect;

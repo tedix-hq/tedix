@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { mcpTasks } from "@tedix/db/schema-pg/core";
+import { mcpTasks } from "@tedix/db/schema-pg/tables/mcp";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { eq } from "drizzle-orm";
 import { flowWatchTaskId, settleFlowWatchTask } from "./flow-watch-task";

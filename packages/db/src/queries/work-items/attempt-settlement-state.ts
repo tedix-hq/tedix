@@ -3,7 +3,7 @@ import {
 	lacksLiveProof,
 	LIVE_EVIDENCE_FORMAT,
 } from "@tedix/api-contract/utils/live-observation";
-import { workInteractions } from "../../schema-pg/core";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	TediCommit,

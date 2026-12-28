@@ -1,5 +1,5 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 /**
  * Triage: a proposed Work Item is in triage, with or without a project. It
  * leaves by being accepted (`acceptWorkItem`), declined, marked a duplicate of

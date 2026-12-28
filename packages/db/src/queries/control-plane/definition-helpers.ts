@@ -1,9 +1,9 @@
 import { and, eq, or, sql } from "drizzle-orm";
+import type { policyPacks } from "../../schema-pg/tables/organizations";
 import type {
-	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 export function normalizeSlug(value: string): string {
 	return value.trim().toLowerCase();

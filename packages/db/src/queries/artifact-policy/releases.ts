@@ -12,12 +12,12 @@ import {
 	getArtifactContributionReceiptForRelease as readContributionReceipt,
 	getArtifactRedactionCandidate as readRedactionCandidate,
 } from "./release-readers";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
 	artifactRedactionCandidates,
 	artifactReleaseReviews,
-	organizationMembers,
-	tediArtifacts,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/platform";
+import { tediArtifacts } from "../../schema-pg/tables/tedis";
 
 export const getArtifactContributionReceiptForRelease = readContributionReceipt;
 export const getArtifactRedactionCandidate = readRedactionCandidate;

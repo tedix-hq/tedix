@@ -9,11 +9,8 @@ import {
 	osWorkspaceVisibleToPredicate,
 	type OsWorkspaceViewer,
 } from "./workspaces";
-import {
-	osGadgetRevisions,
-	osGadgets,
-	osWorkspaces,
-} from "../../schema-pg/core";
+import { osGadgetRevisions, osGadgets } from "../../schema-pg/tables/os-apps";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 
 /**
  * Installed Work apps and their current manifests, authorized before

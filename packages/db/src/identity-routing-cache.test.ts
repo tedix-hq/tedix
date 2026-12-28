@@ -15,7 +15,7 @@ import { eq } from "drizzle-orm";
 import {
 	identityRoutingCacheKeys,
 	organizationStorageWrites,
-} from "./schema-pg/core";
+} from "./schema-pg/tables/access";
 import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,

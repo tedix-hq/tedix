@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
 import type { DbQueryClient } from "../../query-client";
-import { supportConfiguration } from "../../schema-pg/core";
+import { supportConfiguration } from "../../schema-pg/tables/platform";
 
 /** Installation singleton, read only by the reviewed support bridge handlers. */
 export async function getSupportConfiguration(db: DbQueryClient) {

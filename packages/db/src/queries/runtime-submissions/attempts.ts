@@ -13,7 +13,7 @@ import { isTerminalSubmissionStatus } from "./settlement";
 import {
 	runtimeSubmissionAttempts,
 	runtimeSubmissions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 export interface StartAttemptArgs {
 	submissionId: string;

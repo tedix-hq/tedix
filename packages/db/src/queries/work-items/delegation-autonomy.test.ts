@@ -8,7 +8,7 @@ import {
 	recordDelegationAutonomyFeedback,
 	recordDelegationFyi,
 } from "./delegation-autonomy";
-import { workEvents } from "../../schema-pg/core";
+import { workEvents } from "../../schema-pg/tables/work";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

@@ -1,4 +1,4 @@
-import { tediCallCosts } from "@tedix/db/schema-pg/core";
+import { tediCallCosts } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	platformRunnerPolicy,
 	type RunnerProviders,

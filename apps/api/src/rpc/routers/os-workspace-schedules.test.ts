@@ -1,6 +1,7 @@
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../../test/workspace-test-core";
-import { appTools, apps } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
+import { appTools } from "@tedix/db/schema-pg/tables/apps";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -140,7 +141,8 @@ it("recognizes a declared internal session activity read without a provider conn
 });
 
 it("backfills local slots on an existing skill resource without replacing it", async () => {
-	const { osWorkspaces } = await import("@tedix/db/schema-pg/core");
+	const { osWorkspaces } =
+		await import("@tedix/db/schema-pg/tables/workspaces");
 	const { ensureWorkspaceSkillLink } = await import("./os-workspaces-shared");
 	const { listOsWorkspaceResources } =
 		await import("@tedix/db/queries/os-workspaces/resources");

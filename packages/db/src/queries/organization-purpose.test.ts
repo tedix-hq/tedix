@@ -1,8 +1,9 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
-import { tediObjectives } from "../schema-pg/core";
-import { workItems } from "../schema-pg/core";
+import { tediObjectives } from "../schema-pg/tables/tedis";
+import { workItems } from "../schema-pg/tables/work";
+
 import { createPurposeCharterRevision } from "./organization-purpose/charter-revisions";
 import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import { createObjective } from "./tedi-objectives";

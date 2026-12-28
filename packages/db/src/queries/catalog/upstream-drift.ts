@@ -1,11 +1,11 @@
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { batchNonEmpty } from "../../utils/batch";
+import { appCatalog } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpTools,
 	upstreamDriftReports,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import { getCatalogAppById } from "./get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";

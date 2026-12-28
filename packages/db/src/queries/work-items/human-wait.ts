@@ -1,10 +1,11 @@
-import type { workItems as pgWorkItems } from "../../schema-pg/core";
-import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import {
-	workInteractions,
+	type workItems as pgWorkItems,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
+import { anyIds, jsonRead } from "../../core-store/pg-sql";
+
 import {
 	and,
 	eq,

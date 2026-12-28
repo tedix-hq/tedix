@@ -11,15 +11,14 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 
+import { billingUsageCharges as charges } from "../../schema-pg/tables/billing";
+import { kernelRuntimeRuns as home } from "../../schema-pg/tables/kernel";
+import { skillRuns as skills } from "../../schema-pg/tables/skills";
+import { tedis, tediCallCosts as costs } from "../../schema-pg/tables/tedis";
 import {
-	kernelRuntimeRuns as home,
-	skillRuns as skills,
-	tedis,
-	tediCallCosts as costs,
-	billingUsageCharges as charges,
 	workAttempts as attempts,
 	workItems as work,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import {
 	nullableNumber,

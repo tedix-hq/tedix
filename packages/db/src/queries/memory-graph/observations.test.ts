@@ -3,7 +3,7 @@ import {
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import { consolidateMemory } from "./consolidation";
 import { preferConsolidatedFacts } from "./consolidation-evidence";
 import { readConsolidation } from "./consolidation-format";

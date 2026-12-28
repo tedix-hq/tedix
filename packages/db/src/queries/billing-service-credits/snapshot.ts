@@ -12,7 +12,7 @@ import {
 	billingServiceCreditReservations,
 	billingServiceRateCards,
 	billingProviderUsage,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import type { BillingServiceKey } from "../../schema/billing-service-credits";
 import {
 	type CreditRefusalCode,

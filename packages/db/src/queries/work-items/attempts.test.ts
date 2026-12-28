@@ -11,7 +11,7 @@ import {
 	recordWorkAttemptRepositoryCandidatePublication,
 	claimWorkAttemptRepositoryCandidatePublication,
 } from "@tedix/db/queries/work-items/attempt-repository";
-import { workAttempts } from "../../schema-pg/core";
+import { workAttempts } from "../../schema-pg/tables/work";
 
 const NOW = "2026-10-01T00:00:00.000Z";
 const IDS = {

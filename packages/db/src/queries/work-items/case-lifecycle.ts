@@ -1,4 +1,8 @@
-import { workCaseItems, workCases, workItems } from "../../schema-pg/core";
+import {
+	workCaseItems,
+	workCases,
+	workItems,
+} from "../../schema-pg/tables/work";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkCaseStage } from "../../schema/work-case-status";

@@ -1,7 +1,7 @@
 import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { isAutoSyncableDrift, readAutoSyncPolicy } from "./catalog-auto-sync";
-import { appCatalog, apps } from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import {
 	collectDuplicateSlugIssues,
 	collectLeakageIssues,

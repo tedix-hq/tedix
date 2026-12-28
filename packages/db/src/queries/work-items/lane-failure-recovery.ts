@@ -1,12 +1,12 @@
 import { jsonParameter, jsonType } from "../../core-store/pg-sql";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
-	organizationMembers,
 	workAttempts,
 	workEvents,
-	workInteractions,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	and,
 	asc,

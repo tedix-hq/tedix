@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { KernelRuntimeRun } from "../schema/kernel-runtime-runs";
 import { type KernelWakeQueue } from "../schema/kernel-child-run-coordination";
-import { kernelRuntimeRuns, kernelWakeQueue } from "../schema-pg/core";
+import { kernelRuntimeRuns, kernelWakeQueue } from "../schema-pg/tables/kernel";
 import { anyIds, jsonType } from "../core-store/pg-sql";
 import { kernelRunStoredColumns } from "./kernel-run-json";
 

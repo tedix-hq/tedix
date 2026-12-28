@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { organizations, personalAgentSessions } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { personalAgentSessions } from "../schema-pg/tables/sign-ins";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	claimPersonalAgentOAuthProof,

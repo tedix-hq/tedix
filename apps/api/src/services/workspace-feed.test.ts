@@ -1,6 +1,9 @@
 import { env } from "cloudflare:workers";
 import { expect, it } from "vite-plus/test";
-import { osWorkspaces, workspaceOutputIndex } from "@tedix/db/schema-pg/core";
+import {
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { publishWorkspaceChange } from "./workspace-feed";

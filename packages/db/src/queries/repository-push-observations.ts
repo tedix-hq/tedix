@@ -16,7 +16,7 @@ import type { DbQueryClient } from "../query-client";
 import { createCommitResolver } from "./git-commit-aliases";
 import { observerFlag } from "./repository-observer";
 import { anyIds, jsonRead } from "../core-store/pg-sql";
-import { workEvents, workItems } from "../schema-pg/core";
+import { workEvents, workItems } from "../schema-pg/tables/work";
 
 export interface RepositoryPushRecord {
 	id: string;

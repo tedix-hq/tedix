@@ -1,21 +1,21 @@
 import { and, asc, eq, getColumns, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { capabilityLinks, orgCapabilities } from "../../schema-pg/tables/mcp";
 import {
-	capabilityLinks,
 	decisionEdges,
 	knowledgeEntries,
 	memoryDomains,
 	memoryEdges,
 	memoryFacts,
-	orgCapabilities,
-	projects,
-	skillEntries,
 	tediExpertise,
-	tediRationaleRecords,
-	tedis,
+} from "../../schema-pg/tables/memory";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
+import {
+	projects,
 	workItems,
 	workItemSources,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 import { alias } from "drizzle-orm/pg-core";
 import { type GraphProjectionOutboxEvent } from "../../schema/graph-projection";

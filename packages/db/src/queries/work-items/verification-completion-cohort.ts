@@ -1,5 +1,5 @@
 import { jsonRead, jsonType } from "../../core-store/pg-sql";
-import { workEvents, workItems } from "../../schema-pg/core";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import { and, eq, gte, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type {
 	WorkItemReviewPolicy,

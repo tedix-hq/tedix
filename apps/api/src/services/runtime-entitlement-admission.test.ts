@@ -1,6 +1,6 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { sql } from "drizzle-orm";
-import { organizationMembers } from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { RPCHandler } from "@orpc/server/fetch";
 import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";

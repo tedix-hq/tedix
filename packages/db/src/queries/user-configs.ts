@@ -1,4 +1,4 @@
-import { userConfigs } from "../schema-pg/core";
+import { userConfigs } from "../schema-pg/tables/organizations";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";

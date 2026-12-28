@@ -3,11 +3,12 @@ import type { DbQueryClient } from "../query-client";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	workAttempts,
-	workItems,
+} from "../schema-pg/tables/external-agents";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
+import {
 	osWorkspaceProjects,
 	workspaceOutputIndex,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 
 /** Admission covers only the holder's bounded lifecycle and project artifacts. */
 export async function resolveAgentLifecycleAuthorization(

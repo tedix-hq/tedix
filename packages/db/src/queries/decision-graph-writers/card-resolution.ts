@@ -1,8 +1,8 @@
+import { workItems } from "../../schema-pg/tables/work";
 import {
 	workInteractions,
 	workInteractionResponses,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { DecisionEdgeInput } from "../decision-edges";

@@ -1,5 +1,5 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { memoryFacts } from "@tedix/db/schema-pg/core";
+import { memoryFacts } from "@tedix/db/schema-pg/tables/memory";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { WorkflowStep } from "cloudflare:workers";

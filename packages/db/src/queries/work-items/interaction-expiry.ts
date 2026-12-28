@@ -4,14 +4,14 @@ import {
 	jsonRead,
 	savedAs,
 } from "../../core-store/pg-sql";
+import { organizations } from "../../schema-pg/tables/access";
+import { policyPacks } from "../../schema-pg/tables/organizations";
+import { platformCronCheckpoints } from "../../schema-pg/tables/platform";
+import { workItems } from "../../schema-pg/tables/work";
 import {
-	organizations,
-	platformCronCheckpoints,
-	policyPacks,
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import {
 	buildRunBlockExpiry,

@@ -29,15 +29,10 @@ import {
 } from "./capability-errors";
 import { linkCapability, unlinkCapability } from "./capability-links";
 import { getCapabilityTree } from "./capability-tree";
-import {
-	apps,
-	capabilityLinks,
-	orgCapabilities,
-	organizations,
-	skillEntries,
-	tediObjectives,
-	tedis,
-} from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { capabilityLinks, orgCapabilities } from "../schema-pg/tables/mcp";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tediObjectives, tedis } from "../schema-pg/tables/tedis";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";

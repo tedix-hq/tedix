@@ -1,6 +1,6 @@
 import { and, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
 import type { DbClient as Database } from "../../client";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 import { catalogVisibilityConditions } from "./catalog-visibility";
 import {
 	catalogAlias,

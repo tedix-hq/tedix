@@ -1,13 +1,13 @@
 import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
 	projects,
-	tedis,
 	workAgentSessions,
 	workProjectHealthJudgments,
 	workAttempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import { type Project } from "../../schema/projects";
 import type {

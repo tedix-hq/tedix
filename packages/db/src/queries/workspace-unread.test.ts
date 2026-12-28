@@ -3,7 +3,7 @@ import {
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getWorkspaceReadMarker,

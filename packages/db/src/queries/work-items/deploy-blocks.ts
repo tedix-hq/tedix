@@ -4,7 +4,7 @@ import {
 	jsonWrite,
 	pgTextArray,
 } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
 	CORE_COPY_DEPLOY_SURFACE,

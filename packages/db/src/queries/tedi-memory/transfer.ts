@@ -8,7 +8,7 @@ import {
 	tediMemoryDocuments,
 	tediMemoryStoreRoutes,
 	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 /** The route while the restore holding `claim` copies rows back. */
 function restoreHolds(

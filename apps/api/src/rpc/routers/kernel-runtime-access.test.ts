@@ -1,4 +1,7 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import {
+	kernelRuntimeRuns,
+	kernelRuntimeEvents,
+} from "@tedix/db/schema-pg/tables/kernel";
 import "./__tests__/kernel-runtime-work-mocks";
 import * as grants from "@tedix/db/queries/kernel-conversation-access";
 import * as toolResults from "@tedix/db/queries/kernel-tool-results";
@@ -20,7 +23,7 @@ it("logs a retained result bucket failure once and returns SERVICE_UNAVAILABLE",
 	const runId = "home-overload";
 	const resultId = crypto.randomUUID();
 	const sha256 = "a".repeat(64);
-	await db.seed(pgTables.kernelRuntimeRuns, [
+	await db.seed(kernelRuntimeRuns, [
 		normalizeKernelRuntimeRunInsert({
 			id: runId,
 			organizationId: ORG_ID,
@@ -65,7 +68,7 @@ it("logs a retained result bucket failure once and returns SERVICE_UNAVAILABLE",
 describe("Home event reads during a grant lookup outage", () => {
 	it("returns SERVICE_UNAVAILABLE without settling the Home run or its delegation, then resumes", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-overload",
 				organizationId: ORG_ID,
@@ -76,20 +79,20 @@ describe("Home event reads during a grant lookup outage", () => {
 			}),
 		]);
 		const client = createKernelRuntimeClient(createContext(db));
-		const before = structuredClone(await db.read(pgTables.kernelRuntimeRuns));
+		const before = structuredClone(await db.read(kernelRuntimeRuns));
 		const lookup = vi
 			.spyOn(grants, "listKernelConversationGrants")
 			.mockRejectedValue(new Error("D1_ERROR: overloaded"));
 		await expect(
 			client.readRunEvents({ runId: "home-overload", offset: 0 }),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(await db.read(pgTables.kernelRuntimeRuns)).toEqual(before);
-		expect(await db.read(pgTables.kernelRuntimeEvents)).toEqual([]);
+		expect(await db.read(kernelRuntimeRuns)).toEqual(before);
+		expect(await db.read(kernelRuntimeEvents)).toEqual([]);
 		lookup.mockRestore();
 		await expect(
 			client.readRunEvents({ runId: "home-overload", offset: 0 }),
 		).resolves.toMatchObject({ stream: { offset: 0, closed: false } });
-		expect((await db.read(pgTables.kernelRuntimeRuns))[0]).toMatchObject({
+		expect((await db.read(kernelRuntimeRuns))[0]).toMatchObject({
 			status: "running",
 			childRunId: "child-overload",
 		});
@@ -105,7 +108,7 @@ describe("Home event reads during a grant lookup outage", () => {
 				}),
 			],
 		});
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "private-run",
 				organizationId: ORG_ID,

@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
 import { asc } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as members from "@tedix/db/queries/member-reads";

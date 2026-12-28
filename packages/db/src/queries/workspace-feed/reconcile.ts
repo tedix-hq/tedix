@@ -6,7 +6,7 @@
 import type { WorkspaceFeedSnapshot } from "@tedix/api-contract/schemas/workspace-feed";
 import { and, asc, eq, gt } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workspaceActivity } from "../../schema-pg/core";
+import { workspaceActivity } from "../../schema-pg/tables/workspaces";
 import { getWorkspaceFeedCursor } from "./projection";
 import { emptyWorkspaceFeedSnapshot, foldSnapshotEvent } from "./snapshot";
 

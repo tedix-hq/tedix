@@ -59,24 +59,30 @@ import {
 	steeringWithdrawalEventId,
 } from "./kernel-runtime-steering";
 import {
-	agentSessionRequests,
 	auditEvents,
+	organizationMembers,
+	organizations,
+} from "../schema-pg/tables/access";
+import {
+	agentSessionRequests,
+	workstationLeases,
+	workstations,
+} from "../schema-pg/tables/external-agents";
+import {
 	kernelConversationGrants,
 	kernelConversations,
 	kernelRequests,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelWakeQueue,
-	organizationMembers,
-	organizations,
-	policyPacks,
-	tedis,
+} from "../schema-pg/tables/kernel";
+import { policyPacks } from "../schema-pg/tables/organizations";
+import { tedis } from "../schema-pg/tables/tedis";
+import {
 	workAdmissions,
 	workAttempts,
 	workItems,
-	workstationLeases,
-	workstations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 
 const now = "2026-11-26T10:00:00.000Z";
 const later = "2026-11-27T10:00:00.000Z";

@@ -1,5 +1,5 @@
 import { pgTextArray } from "../../core-store/pg-sql";
-import { externalAgentPrincipals } from "../../schema-pg/core";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
 /**
  * Canonical accountable PARTY for separation-of-duties comparisons.
  *

@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, getColumns, sql } from "drizzle-orm";
 import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	osBlueprintRevisions,
 	osBlueprints,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
 import type {
 	NewOsBlueprintRevisionRow,
 	NewOsBlueprintRow,

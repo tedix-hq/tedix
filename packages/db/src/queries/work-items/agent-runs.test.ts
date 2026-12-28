@@ -29,7 +29,7 @@ import {
 	workAttemptSteps,
 	workAttempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 const now = "2026-10-10T12:00:00.000Z";
 const later = "2026-10-10T12:30:00.000Z";

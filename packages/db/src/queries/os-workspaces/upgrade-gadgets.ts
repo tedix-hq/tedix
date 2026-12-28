@@ -2,11 +2,8 @@ import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { booleanValue } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import {
-	osGadgetRevisions,
-	osGadgets,
-	osWorkspaces,
-} from "../../schema-pg/core";
+import { osGadgetRevisions, osGadgets } from "../../schema-pg/tables/os-apps";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import type { OsGadgetRevisionRow, OsGadgetRow } from "../../schema/os-gadgets";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";

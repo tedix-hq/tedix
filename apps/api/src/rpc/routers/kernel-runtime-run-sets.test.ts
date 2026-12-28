@@ -1,5 +1,9 @@
 import { eq } from "drizzle-orm";
-import * as pgTables from "@tedix/db/schema-pg/core";
+import {
+	kernelRuntimeRuns,
+	kernelRuntimeEvents,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
 import "./__tests__/kernel-runtime-work-mocks";
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -63,7 +67,7 @@ function childLedger(
 			createdAt: string,
 			payload?: Record<string, unknown>,
 		) {
-			await db.seed(pgTables.tediRuntimeEvents, [
+			await db.seed(tediRuntimeEvents, [
 				childRuntimeEvent({
 					id: `${runId}:${kind}`,
 					tediId,
@@ -103,7 +107,7 @@ async function historicalDelegation(
 		completedAt,
 		...overrides,
 	});
-	await db.seed(pgTables.kernelRuntimeRuns, [row]);
+	await db.seed(kernelRuntimeRuns, [row]);
 	const fixture = await runSetFixture(db);
 	return {
 		...fixture,
@@ -114,7 +118,7 @@ async function historicalDelegation(
 				childRunIds: ["echo-repair"],
 			}),
 		replies: async () =>
-			(await db.read(pgTables.kernelRuntimeEvents)).filter(({ messageId }) =>
+			(await db.read(kernelRuntimeEvents)).filter(({ messageId }) =>
 				isDelegationReply({ id: messageId }),
 			),
 	};
@@ -130,7 +134,7 @@ describe("kernel runtime router: run-sets", () => {
 			["foreign-run", 4, "org-other", conversationId],
 			["other-conversation", 5, ORG_ID, "home:other"],
 		] as const) {
-			await db.seed(pgTables.kernelRuntimeRuns, [
+			await db.seed(kernelRuntimeRuns, [
 				normalizeKernelRuntimeRunInsert({
 					id,
 					organizationId,
@@ -229,7 +233,7 @@ describe("kernel runtime router: run-sets", () => {
 			]),
 		);
 		expect(
-			(await db.read(pgTables.kernelRuntimeEvents)).filter(({ messageId }) =>
+			(await db.read(kernelRuntimeEvents)).filter(({ messageId }) =>
 				isDelegationReply({ id: messageId }),
 			),
 		).toHaveLength(2);
@@ -241,18 +245,18 @@ describe("kernel runtime router: run-sets", () => {
 			const { db, enqueue, read } = await runSetFixture();
 			const runId = "home-tracked";
 			await enqueue(runId);
-			const row = (await db.read(pgTables.kernelRuntimeRuns)).find(
+			const row = (await db.read(kernelRuntimeRuns)).find(
 				({ id }) => id === runId,
 			)!;
 			await db.pg
-				.update(pgTables.kernelRuntimeRuns)
+				.update(kernelRuntimeRuns)
 				.set({
 					metadata: {
 						...(row.metadata as Record<string, unknown> | null),
 						kernelRequestId: "home:home-tracked",
 					},
 				})
-				.where(eq(pgTables.kernelRuntimeRuns.id, runId));
+				.where(eq(kernelRuntimeRuns.id, runId));
 			const request = {
 				id: "home:home-tracked",
 				organizationId: ORG_ID,
@@ -290,7 +294,7 @@ describe("kernel runtime router: run-sets", () => {
 					: null,
 			);
 			const reply = async () =>
-				(await db.read(pgTables.kernelRuntimeEvents)).find(
+				(await db.read(kernelRuntimeEvents)).find(
 					({ messageId }) =>
 						messageId === "home-tracked:async-completion:assistant",
 				);
@@ -312,8 +316,8 @@ describe("kernel runtime router: run-sets", () => {
 
 			const message = await reply();
 			expect(message?.payload).toMatchObject({ role: "assistant", content });
-			const [persisted] = await db.read(pgTables.kernelRuntimeRuns, {
-				where: eq(pgTables.kernelRuntimeRuns.id, runId),
+			const [persisted] = await db.read(kernelRuntimeRuns, {
+				where: eq(kernelRuntimeRuns.id, runId),
 			});
 			expect(persisted?.outputMessageId).toBe(message?.messageId);
 			expect(reconcile).toHaveBeenCalledTimes(enabled ? 1 : 0);
@@ -368,8 +372,8 @@ describe("kernel runtime router: run-sets", () => {
 		expect((await read()).runs).toMatchObject([
 			{ id: row.id, status: "completed" },
 		]);
-		const [persisted] = await db.read(pgTables.kernelRuntimeRuns, {
-			where: eq(pgTables.kernelRuntimeRuns.id, row.id),
+		const [persisted] = await db.read(kernelRuntimeRuns, {
+			where: eq(kernelRuntimeRuns.id, row.id),
 		});
 		expect(
 			(persisted?.metadata as Record<string, unknown> | null)
@@ -398,15 +402,15 @@ describe("kernel runtime router: run-sets", () => {
 		const answer = "Data check: totals match.";
 		await childLedger(db, "tedi-echo", childRunId).finish(answer);
 
-		const parentFilter = eq(pgTables.kernelRuntimeRuns.id, runId);
+		const parentFilter = eq(kernelRuntimeRuns.id, runId);
 		// A terminal row alone must not close an open chat before the reply is written.
 		await db.pg
-			.update(pgTables.kernelRuntimeRuns)
+			.update(kernelRuntimeRuns)
 			.set({ status: "completed" })
 			.where(parentFilter);
 		expect((await client.readRunEvents({ runId })).stream.closed).toBe(false);
 		await db.pg
-			.update(pgTables.kernelRuntimeRuns)
+			.update(kernelRuntimeRuns)
 			.set({ status: "queued" })
 			.where(parentFilter);
 
@@ -444,7 +448,7 @@ describe("kernel runtime router: run-sets", () => {
 
 		await child.push("run.started", "2026-06-06T08:02:00.000Z");
 		expect((await reconcile()).heldChildRunIds).toEqual(new Set([childRunId]));
-		const parent = (await db.read(pgTables.kernelRuntimeRuns)).find(
+		const parent = (await db.read(kernelRuntimeRuns)).find(
 			({ id }) => id === runId,
 		)!;
 		expect(parent.status).not.toBe("completed");
@@ -454,8 +458,8 @@ describe("kernel runtime router: run-sets", () => {
 
 		await child.finish("Data check: totals match.");
 		expect((await reconcile()).heldChildRunIds.size).toBe(0);
-		const [settledParent] = await db.read(pgTables.kernelRuntimeRuns, {
-			where: eq(pgTables.kernelRuntimeRuns.id, runId),
+		const [settledParent] = await db.read(kernelRuntimeRuns, {
+			where: eq(kernelRuntimeRuns.id, runId),
 		});
 		expect(settledParent?.status).toBe("completed");
 	});

@@ -3,7 +3,7 @@ import {
 	workInteractionDeliveries,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 /**
  * Whether a user's answer reached the agent session that asked. A response is
  * undelivered while it has no delivery row with `delivered_at`; the asking

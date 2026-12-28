@@ -11,14 +11,13 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
+import { skillEntries, skillRuns } from "../../schema-pg/tables/skills";
 import {
-	apps,
-	appTools,
-	skillEntries,
-	skillRuns,
 	tediRationaleRecords,
 	tediRuntimeEvents,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 import {
 	type ExistingSkillForDedupe,

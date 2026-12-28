@@ -2,8 +2,8 @@ import { createRouterClient } from "@orpc/server";
 import {
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/os-apps";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";

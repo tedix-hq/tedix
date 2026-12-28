@@ -3,12 +3,12 @@ import { anyIds } from "../core-store/pg-sql";
 import { batchNonEmpty } from "../utils/batch";
 import { memberWithSubject } from "./member-subject";
 import type { DbQueryClient } from "../query-client";
+import { organizationMembers } from "../schema-pg/tables/access";
 import {
-	organizationMembers,
 	osShareLinks,
 	osShareSessions,
 	osShareSkillReadGrants,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import type {
 	NewOsShareLinkRow,
 	OsShareLinkRow,

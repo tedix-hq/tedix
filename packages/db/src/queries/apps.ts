@@ -5,7 +5,7 @@ import {
 	nameMatchRank,
 	pgTextArray,
 } from "../core-store/pg-sql";
-import { appCatalog, apps } from "../schema-pg/core";
+import { appCatalog, apps } from "../schema-pg/tables/access";
 
 import * as appReferences from "./app-reference-metadata";
 

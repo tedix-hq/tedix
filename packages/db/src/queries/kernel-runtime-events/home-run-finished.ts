@@ -3,8 +3,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	tediRuntimeEvents,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "../../schema-pg/tables/tedis";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export async function listHomeRunFinishedEvents(

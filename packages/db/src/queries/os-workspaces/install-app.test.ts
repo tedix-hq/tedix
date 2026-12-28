@@ -14,9 +14,11 @@ import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgets,
+} from "../../schema-pg/tables/os-apps";
+import {
 	osWorkspaceResources,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

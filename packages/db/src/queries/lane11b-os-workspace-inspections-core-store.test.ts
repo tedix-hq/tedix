@@ -9,11 +9,8 @@ import {
 	listOsWorkspacesForInspection,
 	recordOsWorkspaceInspection,
 } from "./os-workspace-inspections";
-import {
-	organizationMembers,
-	organizations,
-	osWorkspaces,
-} from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 
 const ORG = "org-inspections";
 const ADMIN = "user-admin";

@@ -15,12 +15,12 @@ import type { DbQueryClient } from "../query-client";
 import { chunkForBoundParams } from "../utils/batch";
 import type { ConnectionOwner } from "./connection-instances";
 import { jsonRead } from "../core-store/pg-sql";
+import { apps } from "../schema-pg/tables/access";
 import {
-	apps,
 	providerEventChannels as channels,
 	providerEventDeliveries as deliveries,
 	providerEventSubscriptions as subscriptions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/routing";
 /** Revoke every subscription for the exact disconnected account, across personal workspaces. */
 export async function disableProviderEventSubscriptionsByConnection(
 	db: DbQueryClient,

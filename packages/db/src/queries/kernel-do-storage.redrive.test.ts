@@ -4,7 +4,7 @@ import {
 	claimUnroutedKernelRunForRedrive,
 	getKernelRunForRecovery,
 } from "./kernel-do-storage";
-import { kernelRuntimeRuns } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 
 type RunValues = Partial<typeof kernelRuntimeRuns.$inferInsert>;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { workAttemptOutcomes } from "../../schema-pg/core";
+import { workAttemptOutcomes } from "../../schema-pg/tables/work";
 
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import type { DbQueryClient } from "../../query-client";

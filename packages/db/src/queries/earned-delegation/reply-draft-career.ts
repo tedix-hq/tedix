@@ -15,8 +15,8 @@ import type { DbClient } from "../../client";
 import {
 	competencyObservations,
 	entrustableActivities,
-	tediRoleAssignments,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { tediRoleAssignments } from "../../schema-pg/tables/tedis";
 import type {
 	EntrustableActivityRow,
 	TediRoleAssignmentRow,

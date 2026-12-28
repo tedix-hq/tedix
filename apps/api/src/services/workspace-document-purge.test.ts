@@ -5,7 +5,7 @@ import {
 	osWorkspaces,
 	workspaceDeletionReceipts,
 	workspaceOutputIndex,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";

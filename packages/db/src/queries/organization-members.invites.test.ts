@@ -1,5 +1,5 @@
 import { eq, getColumns, sql } from "drizzle-orm";
-import { organizationMembers, organizations } from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 

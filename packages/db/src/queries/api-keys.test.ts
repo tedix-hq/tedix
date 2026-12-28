@@ -1,6 +1,6 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { apiKeys } from "../schema-pg/core";
+import { apiKeys } from "../schema-pg/tables/connections";
 import { createApiKey, revokeApiKey, rotateApiKey } from "./api-keys/lifecycle";
 import {
 	getApiKeyByHash,

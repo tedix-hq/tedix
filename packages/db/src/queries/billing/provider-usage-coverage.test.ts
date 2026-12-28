@@ -8,7 +8,7 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { billingProviderUsage } from "../../schema-pg/core";
+import { billingProviderUsage } from "../../schema-pg/tables/billing";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getWorkstationCostCoverage } from "./workstation-cost-coverage";
 

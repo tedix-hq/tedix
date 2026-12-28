@@ -3,7 +3,8 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import { transitionKernelRuntimeRunStatus } from "./kernel-run-updates";
 import { compareAndTouchKernelRuntimeRun } from "./kernel-delegation-resolution-claims";
-import { kernelRuntimeRuns, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 
 const READ_AT = "2026-09-26T10:00:01.000Z";
 

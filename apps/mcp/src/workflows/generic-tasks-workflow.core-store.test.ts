@@ -1,7 +1,7 @@
 import { AsyncResource } from "node:async_hooks";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { mcpTasks } from "@tedix/db/schema-pg/core";
+import { mcpTasks } from "@tedix/db/schema-pg/tables/mcp";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";

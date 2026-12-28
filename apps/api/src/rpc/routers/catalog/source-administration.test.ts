@@ -8,9 +8,9 @@ import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
 import {
 	apps,
 	appCatalog,
-	appCatalogMcpTools,
 	organizations,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { appCatalogMcpTools } from "@tedix/db/schema-pg/tables/app-catalog";
 import {
 	createMigratedPostgres,
 	testPostgresUrl,

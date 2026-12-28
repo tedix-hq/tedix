@@ -10,7 +10,7 @@ import {
 	organizationResidencyPolicies,
 	residencyExecutionReceipts,
 	residencyProviderVersions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/organizations";
 import { jsonParameter } from "../core-store/pg-sql";
 
 type ResidencyPolicyRow = typeof organizationResidencyPolicies.$inferSelect;

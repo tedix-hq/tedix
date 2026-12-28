@@ -1,9 +1,6 @@
 import { jsonType } from "../../core-store/pg-sql";
-import {
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workAttemptLimitAvailable } from "./attempt-limit";

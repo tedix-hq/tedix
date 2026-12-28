@@ -5,13 +5,13 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { readLaneStates, recordStaleLanes } from "./lane-state";
 import { notifyStoppedLanes } from "./lane-stop-notices";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
 import {
-	externalAgentPrincipals,
 	workAttempts,
 	workEvents,
-	workInteractions,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";

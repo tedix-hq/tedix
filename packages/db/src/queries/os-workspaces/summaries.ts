@@ -15,10 +15,12 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	kernelConversations,
 	kernelRuntimeRuns,
+} from "../../schema-pg/tables/kernel";
+import {
 	osWorkspaceProjects,
 	osWorkspaceSummaries,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { OsWorkspaceSummaryRow } from "../../schema/os-workspaces";
 import {
 	type OsWorkspaceRunStatusSummary,

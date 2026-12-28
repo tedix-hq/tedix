@@ -1,4 +1,5 @@
-import { mcpPaymentPolicies, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { mcpPaymentPolicies } from "../schema-pg/tables/mcp";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {

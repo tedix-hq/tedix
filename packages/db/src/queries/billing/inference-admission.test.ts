@@ -1,11 +1,11 @@
 import { type DbClient } from "@tedix/db/client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingInferencePolicies,
 	billingPlanVersions,
-	organizations,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { getOrganizationResidencyPolicy } from "../data-residency";

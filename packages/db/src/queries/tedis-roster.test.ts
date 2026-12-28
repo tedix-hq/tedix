@@ -5,12 +5,8 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { createTedi, updateTedi } from "./tedis";
 import { getTediById } from "./tedi-reads";
 import { listTediRoster } from "./tedi-roster";
-import {
-	organizationMembers,
-	organizations,
-	tediRoleAssignments,
-	tedis,
-} from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { tediRoleAssignments, tedis } from "../schema-pg/tables/tedis";
 
 describe("listTediRoster", () => {
 	it("searches and pages beyond 50 live tedis with tenant and retirement boundaries", async () => {

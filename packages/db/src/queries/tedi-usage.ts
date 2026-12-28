@@ -1,4 +1,4 @@
-import { tediCallCosts } from "../schema-pg/core";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import {
 	and,
 	desc,

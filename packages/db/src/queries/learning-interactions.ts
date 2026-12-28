@@ -2,7 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { learningInteractionEvents } from "../schema-pg/core";
+import { learningInteractionEvents } from "../schema-pg/tables/evaluations";
 import {
 	decisionHistoryEvent,
 	sharedDecisionHistory,

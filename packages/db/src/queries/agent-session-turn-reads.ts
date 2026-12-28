@@ -40,8 +40,8 @@ import {
 import {
 	agentSessionEvents,
 	agentSessionRequests,
-	workAgentSessions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
+import { workAgentSessions } from "../schema-pg/tables/work";
 
 /** One of the caller's own rows, or undefined. */
 export async function getAgentSessionRequest(

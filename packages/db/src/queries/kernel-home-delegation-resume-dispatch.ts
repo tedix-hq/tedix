@@ -17,7 +17,8 @@ import {
 	parseApprovedHomeDelegationResumeScope as parseResumeScope,
 } from "./kernel-home-delegation-resume-scope";
 import { jsonRead, jsonType } from "../core-store/pg-sql";
-import { kernelRuntimeRuns, runtimeSubmissions } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
 
 export type ApprovedHomeDelegationResumeScope = ResumeScope;
 

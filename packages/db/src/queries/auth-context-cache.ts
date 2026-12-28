@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { authContextCacheState } from "../schema-pg/core";
+import { authContextCacheState } from "../schema-pg/tables/sign-ins";
 
 export async function readAuthContextCacheVersion(db: DbQueryClient) {
 	const [row] = await db

@@ -3,7 +3,7 @@ import {
 	workAttempts,
 	workEvidence,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
 import * as homeRequestReconciliation from "../../../kernel/request-home-reconcile";
 import * as kernelRequestPolicy from "../../../kernel/request-policy";

@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { jsonRead, savedAs } from "../core-store/pg-sql";
-import { workInteractions } from "../schema-pg/core";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { ANSWER_TABLES, withholdQuotedAnswers } from "./quoted-billing-answers";
 import { createWorkItem } from "./work-items/work-item-create";

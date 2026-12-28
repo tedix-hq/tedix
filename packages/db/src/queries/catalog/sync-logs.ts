@@ -4,7 +4,7 @@ import type {
 	AppCatalogSyncLog,
 	NewAppCatalogSyncLog,
 } from "../../schema/catalog-sync";
-import { appCatalogSyncLogs } from "../../schema-pg/core";
+import { appCatalogSyncLogs } from "../../schema-pg/tables/app-catalog";
 import { archivedCatalogSyncLogs } from "../../schema/logs-db";
 import { getAffectedRows } from "../../utils/d1-result";
 import { mergeLogStoreRows } from "../../utils/log-store";

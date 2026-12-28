@@ -1,11 +1,13 @@
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
 import {
 	memoryFacts,
 	memoryDomains,
 	memoryEdges,
+} from "@tedix/db/schema-pg/tables/memory";
+import {
 	tediOptimizationSignals,
 	tedis,
-	learningInteractionEvents,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/tedis";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

@@ -4,9 +4,8 @@ import { pgTextArray } from "../../core-store/pg-sql";
 import {
 	kernelRequests,
 	kernelRuntimeRuns,
-	workAttempts,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/kernel";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { prefixedColumns } from "../../utils/select";
 import { scoped } from "./request-guards";
 import type { RearmKernelRequestParams } from "./transition-types";

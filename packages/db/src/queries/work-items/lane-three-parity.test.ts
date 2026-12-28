@@ -59,10 +59,10 @@ import {
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 import { readWorkVerificationOutcomes } from "./verification-outcome-reads";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcome-summary";
+import { organizations } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
-	organizations,
 	projects,
-	tedis,
 	workAdmissions,
 	workAgentSessions,
 	workAttempts,
@@ -74,7 +74,7 @@ import {
 	workItems,
 	workResourcePools,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";

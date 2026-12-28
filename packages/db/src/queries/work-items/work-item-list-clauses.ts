@@ -3,7 +3,7 @@ import {
 	workAttempts,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { INTERNAL_WORK_PURPOSE_CONTEXTS } from "@tedix/api-contract/schemas/work-purpose-context";
 import {

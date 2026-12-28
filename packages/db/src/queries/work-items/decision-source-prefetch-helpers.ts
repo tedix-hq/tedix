@@ -1,5 +1,5 @@
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import { workItemComments } from "../../schema-pg/core";
+import { workItemComments } from "../../schema-pg/tables/work";
 import {
 	DecisionEnvelopeSchema,
 	DecisionSourcesSchema,

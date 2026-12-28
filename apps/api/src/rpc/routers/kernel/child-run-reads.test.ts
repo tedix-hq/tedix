@@ -1,12 +1,12 @@
 import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { tediRuntimeEvents } from "@tedix/db/schema";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import {
-	organizations,
 	tediArtifacts as tediArtifactsTable,
 	tediRuntimeEvents as tediRuntimeEventsTable,
 	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/tedis";
 import { describe, expect, it } from "vite-plus/test";
 import { recordOwnKeyFallback } from "../../../services/own-key-fallback-event";
 import type { BaseContext } from "../../orpc";

@@ -12,13 +12,14 @@ import { completeCheckedWork } from "./landed-work-close";
 import { completeWorkItem } from "./work-item-complete";
 import { getWorkItemById } from "./work-item-reads";
 import {
-	externalAgentPrincipals,
-	externalAgentSessions,
 	organizationMembers,
 	organizations,
-	workAttempts,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/tables/external-agents";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 
 const at = "2026-11-28T00:00:00.000Z";
 const finishedAt = "2026-11-28T00:30:00.000Z";

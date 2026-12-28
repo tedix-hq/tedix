@@ -14,7 +14,7 @@ import {
 	redeemConnectionConnectTicket,
 	stageConnectionConnectTicket,
 } from "./connection-connect-tickets";
-import { connectionConnectTickets } from "../schema-pg/core";
+import { connectionConnectTickets } from "../schema-pg/tables/connections";
 
 describe("connection connect tickets", () => {
 	let db: DbClient;

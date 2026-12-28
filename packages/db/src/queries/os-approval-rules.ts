@@ -17,7 +17,10 @@ import {
 } from "@tedix/api-contract/utils/organization-approval-policy";
 import type { DbQueryClient } from "../query-client";
 import { aggregateScalarRows } from "../utils/select";
-import { osApprovalPolicyRevisions, osApprovalRules } from "../schema-pg/core";
+import {
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+} from "../schema-pg/tables/os-apps";
 import type {
 	NewOsApprovalRuleRow,
 	OsApprovalRuleRow,

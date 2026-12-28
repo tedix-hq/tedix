@@ -1,4 +1,5 @@
-import { organizations, platformCronCheckpoints } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { platformCronCheckpoints } from "../../schema-pg/tables/platform";
 import { asc, eq, gt } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";

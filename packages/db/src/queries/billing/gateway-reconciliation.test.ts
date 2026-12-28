@@ -7,13 +7,13 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingGatewayReconciliations,
 	billingPlanVersions,
 	billingUsageCharges,
 	billingUsagePeriods,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import type { NewBillingGatewayReconciliationRow } from "../../schema/billing-gateway-reconciliations";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {

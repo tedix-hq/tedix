@@ -1,7 +1,7 @@
 import {
 	tediApprovalRequests,
 	tediApprovalExecutionReceipts,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/tedis";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

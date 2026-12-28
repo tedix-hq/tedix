@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts, memoryFactVectors } from "../../schema-pg/core";
+import { memoryFacts, memoryFactVectors } from "../../schema-pg/tables/memory";
 import { normalizeTenantScope } from "../../tenant-scope";
 import {
 	eligibleColumns,

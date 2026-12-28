@@ -1,9 +1,5 @@
-import {
-	projects,
-	tediObjectives,
-	workCases,
-	workItems,
-} from "../../schema-pg/core";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
+import { projects, workCases, workItems } from "../../schema-pg/tables/work";
 /**
  * Tell owners and admins when a credit budget reaches 80% or 100% of its
  * limit: one Deck card each, once per limit. A used-up stop budget's card

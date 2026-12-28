@@ -3,8 +3,8 @@ import { sql } from "drizzle-orm";
 import {
 	organizationMembers,
 	organizations,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { call, os } from "@orpc/server";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";

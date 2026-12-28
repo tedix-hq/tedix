@@ -28,7 +28,7 @@ import {
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 export type WorkspaceChangeOutcome = "applied" | "duplicate" | "gap";
 

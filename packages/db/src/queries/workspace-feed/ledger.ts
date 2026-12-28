@@ -16,7 +16,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkspaceFeedLedgerRow,
 	workspaceFeedLedger,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 const APPEND_ATTEMPTS = 64;
 

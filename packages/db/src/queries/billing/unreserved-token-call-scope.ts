@@ -29,10 +29,8 @@ import {
 	sql,
 	type SQL,
 } from "drizzle-orm";
-import {
-	providerExecutionAttempts as executions,
-	tediCallCosts as calls,
-} from "../../schema-pg/core";
+import { providerExecutionAttempts as executions } from "../../schema-pg/tables/routing";
+import { tediCallCosts as calls } from "../../schema-pg/tables/tedis";
 import { VERTEX_DIRECT_GATEWAY_ID } from "../tedi-usage";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 import {

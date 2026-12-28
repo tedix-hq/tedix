@@ -7,7 +7,7 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import { apps } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
 import type { WorkspaceScope } from "../src/env";
 import type { WorkspaceDO } from "../src/do";
 import {

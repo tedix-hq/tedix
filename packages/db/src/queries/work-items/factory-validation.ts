@@ -1,12 +1,10 @@
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	organizationMembers,
-	projects,
-	tedis,
-	workCases,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { projects, workCases, workItems } from "../../schema-pg/tables/work";
 import { and, eq, getColumns, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";

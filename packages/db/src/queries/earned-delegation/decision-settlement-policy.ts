@@ -14,7 +14,7 @@ import {
 	earnedDelegationEvidenceRevisions,
 	promotionDecisionObservations,
 	entrustableActivities,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import type { PromotionDecisionRow } from "../../schema/earned-delegation-promotions";
 import type { EntrustableActivityRow } from "../../schema/earned-delegation-roles";
 import {

@@ -3,10 +3,8 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { jsonRead } from "../core-store/pg-sql";
-import {
-	runtimeApprovalPolicyDecisions,
-	tediApprovalRequests,
-} from "../schema-pg/core";
+import { runtimeApprovalPolicyDecisions } from "../schema-pg/tables/os-apps";
+import { tediApprovalRequests } from "../schema-pg/tables/tedis";
 import type { TediApprovalRequest } from "../schema/approvals";
 import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import { recordCardCreationEdges } from "./decision-graph-writers/card-creation";

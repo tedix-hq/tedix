@@ -1,6 +1,6 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediRationaleRecords } from "../../schema-pg/core";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 
 type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
 

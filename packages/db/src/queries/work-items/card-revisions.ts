@@ -1,11 +1,11 @@
 import { memberSubject } from "../member-subject";
 import { jsonParameter, jsonWrite } from "../../core-store/pg-sql";
+import { learningInteractionEvents } from "../../schema-pg/tables/evaluations";
 import {
-	learningInteractionEvents,
 	workInteractionCardPresentations,
 	workInteractionCardRevisions,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";

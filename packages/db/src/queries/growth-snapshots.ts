@@ -1,12 +1,10 @@
+import { memoryFacts, tediExpertise } from "../schema-pg/tables/memory";
+import { skillEntries, tediMuscleMemory } from "../schema-pg/tables/skills";
 import {
-	memoryFacts,
-	skillEntries,
-	tediExpertise,
 	tediGrowthSnapshots,
-	tediMuscleMemory,
 	tediRationaleRecords,
 	tedis as tedisTable,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 /**
  * Tedi Growth Snapshot Query Helpers
  * CRUD operations for the tedi_growth_snapshots table

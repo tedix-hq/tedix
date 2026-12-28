@@ -6,7 +6,7 @@ import {
 	osShareLinks,
 	osWorkspaceResources,
 	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
 import {
 	createOsShareLink,

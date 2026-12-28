@@ -1,5 +1,9 @@
 import { anyIds, jsonRead, jsonType, jsonWrite } from "../../core-store/pg-sql";
-import { workEvents, workItemComments, workItems } from "../../schema-pg/core";
+import {
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	publicRoutingNote,

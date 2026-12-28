@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { tedis } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 export async function readWorkspaceTedi(
 	database: DbQueryClient,

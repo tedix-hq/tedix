@@ -9,7 +9,7 @@ import {
 	getCatalogScanBacklogSummary,
 	isTedixOwnedMcpEndpoint,
 } from "./catalog-scan-backlog";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 import type { DbClient as Database } from "../../client";
 
 const TEDIX_OWNED_PROTOCOL_SAMPLE_LIMIT = 25;

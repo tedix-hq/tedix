@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { apps, organizations } from "../../schema-pg/core";
+import { apps, organizations } from "../../schema-pg/tables/access";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogIntegrity } from "./catalog-integrity";
 import { normalizeMcpEndpoint } from "./endpoint-normalization";

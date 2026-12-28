@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { routingDecisions } from "../schema-pg/core";
+import { routingDecisions } from "../schema-pg/tables/routing";
 
 import type { DbQueryClient } from "../query-client";
 import { createMigratedPostgres } from "../test/test-postgres";

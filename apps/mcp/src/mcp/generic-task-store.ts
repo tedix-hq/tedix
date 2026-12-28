@@ -10,7 +10,7 @@ import type { DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { McpTask, NewMcpTask } from "@tedix/db/schema/mcp-tasks";
-import { mcpTasks } from "@tedix/db/schema-pg/core";
+import { mcpTasks } from "@tedix/db/schema-pg/tables/mcp";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	McpTaskError,

@@ -7,7 +7,7 @@ import {
 	workEvents,
 	workItems,
 	workResourceReservations as resources,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import type { WorkActorType } from "../../schema/work-item-enums";
 

@@ -1,4 +1,4 @@
-import { workAttemptOutcomes, workAttempts } from "../../schema-pg/core";
+import { workAttemptOutcomes, workAttempts } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

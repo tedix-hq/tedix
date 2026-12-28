@@ -1,6 +1,6 @@
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { pgTextArray } from "../../core-store/pg-sql";
-import { billingHistoricalDecisions } from "../../schema-pg/core";
+import { billingHistoricalDecisions } from "../../schema-pg/tables/billing";
 
 /** Normalize explicit offsets and interpret unzoned stored timestamps as UTC. */
 export function instant(value: string | number | SQLWrapper): SQL {

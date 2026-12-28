@@ -8,7 +8,7 @@ import {
 	getReplyDraftingActivity,
 	readReplyDraftingConfig,
 } from "./reply-draft-career";
-import { entrustableActivities } from "../../schema-pg/core";
+import { entrustableActivities } from "../../schema-pg/tables/evaluations";
 
 const LADDER: CompetencyCareerLadder = {
 	version: 1,

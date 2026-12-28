@@ -2,12 +2,9 @@ import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { getMemberAccessByUserId } from "../member-reads";
-import {
-	tediApprovalRequests,
-	workApprovalProposals,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
+import { workApprovalProposals, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 
 export type WorkPersonNeed = {
 	kind: "answer" | "approval";

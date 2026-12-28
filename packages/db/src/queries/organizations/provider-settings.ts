@@ -3,7 +3,7 @@ import {
 	type ConnectionConsumerGrants,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import { eq, sql } from "drizzle-orm";
-import { organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
 import type { DbQueryClient } from "../../query-client";
 import { type OrganizationMetadata } from "../../schema/organizations";
 

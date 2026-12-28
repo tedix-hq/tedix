@@ -1,9 +1,11 @@
 import {
-	osWorkspaces,
-	workspaceOutputIndex,
 	kernelConversations,
 	kernelRuntimeRuns,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import {

@@ -2,7 +2,7 @@ import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 	externalAgentExchangeLimits,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, lt, or, sql } from "drizzle-orm";

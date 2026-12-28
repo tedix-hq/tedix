@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apps, tedis } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { pgTextArray } from "../../core-store/pg-sql";
 
 export async function listRuntimeAppSlugs(db: DbClient, slugs: string[]) {

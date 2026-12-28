@@ -1,10 +1,7 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import {
-	memoryFacts,
-	organizations,
-	tediRationaleRecords,
-	tedis,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { memoryFacts } from "../../schema-pg/tables/memory";
+import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getFactConfidenceHistogram,

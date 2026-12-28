@@ -1,13 +1,14 @@
 import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import { tediApprovalRequests, tedis } from "../../schema-pg/tables/tedis";
 import {
-	tediApprovalRequests,
-	tedis,
 	workApprovalProposals,
 	workEvidence,
+	workItems,
+} from "../../schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { and, eq, sql } from "drizzle-orm";
 import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";

@@ -5,7 +5,7 @@ import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItem } from "../../schema/work-items";
-import { workItemComments, workItems } from "../../schema-pg/core";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import { getRunnerChecks } from "../runner-policy";
 import { getScopedWorkItem } from "./factory-state";
 import { originalEvidence } from "./hand-in-delivery";

@@ -1,19 +1,23 @@
 import { expect, it } from "vite-plus/test";
 import { eq, is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import * as core from "../schema-pg/core";
+import { getPostgresRelations } from "../schema-pg/relations";
+import {
+	appCatalog as entry,
+	apps as app,
+	organizations,
+} from "../schema-pg/tables/access";
+import { appCatalogStoreListings as listing } from "../schema-pg/tables/app-catalog";
 import { createMigratedPostgres } from "../test/test-postgres";
 
 it("resolves catalog Core API and cross-domain relations with foreign keys enabled", async () => {
 	const fixture = await createMigratedPostgres();
 	const { db } = fixture;
-	const {
-		appCatalog: entry,
-		appCatalogStoreListings: listing,
-		apps: app,
-	} = core;
 	try {
-		const catalogTables = (Object.values(core) as unknown[])
+		const catalogTables = (
+			Object.values(getPostgresRelations()) as { table: unknown }[]
+		)
+			.map((relation) => relation.table)
 			.filter((value): value is PgTable => is(value, PgTable))
 			.map((table) => getTableConfig(table))
 			.filter((table) => table.schema === "catalog");
@@ -28,7 +32,7 @@ it("resolves catalog Core API and cross-domain relations with foreign keys enabl
 				).rows,
 			).toEqual([{ not_public: true, in_catalog: true }]);
 		await db
-			.insert(core.organizations)
+			.insert(organizations)
 			.values({ id: "org", name: "Org", slug: "org" });
 		await db.insert(entry).values({
 			id: "catalog",

@@ -3,7 +3,7 @@ import { anyIds } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
-import { tediRuntimeEvents } from "../../schema-pg/core";
+import { tediRuntimeEvents } from "../../schema-pg/tables/tedis";
 import { recentTediRuntimeEventPrimary } from "../tedi-runtime-event-writes";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {

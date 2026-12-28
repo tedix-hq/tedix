@@ -3,7 +3,7 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import { runtimeReceiptPolicyFence } from "../approval-internals";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 
 /** The recorded outcome of an approved gateway call the platform ran itself. */
 export interface OwnerToolApprovalExecution {

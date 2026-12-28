@@ -5,16 +5,18 @@ import type {
 	osOutputs,
 	osOutputRevisions,
 } from "../../tenant-store/outputs-schema";
+import { skillSchedules } from "../../schema-pg/tables/skills";
 import {
-	osWorkspaceProjects,
-	osWorkspaceResources,
 	projects,
-	skillSchedules,
 	workCaseItems,
 	workCases,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import {
+	osWorkspaceProjects,
+	osWorkspaceResources,
+} from "../../schema-pg/tables/workspaces";
 
 export interface BlueprintProvisioningRows {
 	projects: (typeof projects.$inferInsert)[];

@@ -8,7 +8,8 @@ import {
 import { auditSqlFor } from "./analytics-audit/store-sql";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadTable } from "./audit-delivery/tables";
-import { kernelWakeQueue, workstationLeases } from "../schema-pg/core";
+import { workstationLeases } from "../schema-pg/tables/external-agents";
+import { kernelWakeQueue } from "../schema-pg/tables/kernel";
 import { mergeLogStoreRows } from "../utils/log-store";
 
 export async function listHomeRunAuditReferences(

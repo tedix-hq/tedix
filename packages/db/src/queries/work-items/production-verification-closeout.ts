@@ -1,5 +1,5 @@
 import { jsonWrite } from "../../core-store/pg-sql";
-import { workItemComments, workItems } from "../../schema-pg/core";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import { and, eq, sql } from "drizzle-orm";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";

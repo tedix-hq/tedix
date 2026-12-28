@@ -8,12 +8,10 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import {
-	organizations,
-	providerExecutionAttempts,
-	gatewayLogIngestionCursors,
-	tediCallCosts,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { gatewayLogIngestionCursors } from "../../schema-pg/tables/platform";
+import { providerExecutionAttempts } from "../../schema-pg/tables/routing";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	bedrockMeterCoverageId,

@@ -1,6 +1,6 @@
 import { getColumns } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { kernelRuntimeRuns } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 
 export const {
 	workItemId: _workItemId,

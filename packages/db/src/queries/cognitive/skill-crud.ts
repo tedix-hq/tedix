@@ -1,6 +1,6 @@
 import { and, eq, exists, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries, skillSchedules } from "../../schema-pg/core";
+import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
 import type { NewSkillEntry, SkillEntry } from "../../schema/cognitive";
 import { getAffectedRows } from "../../utils/d1-result";
 import { isUniqueConstraintError } from "../../utils/unique-constraint";

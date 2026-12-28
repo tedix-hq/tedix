@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { and, eq } from "drizzle-orm";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { decisionActionChangeDetail } from "./decision-action-recheck";
 import { buildBlockInteraction } from "./run-block-statements";
 

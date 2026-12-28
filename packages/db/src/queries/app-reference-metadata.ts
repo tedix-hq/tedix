@@ -2,7 +2,7 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
 import { readIdentityRoutingValue } from "../identity-routing-cache";
-import { apps, organizations } from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
 
 type App = typeof apps.$inferSelect;
 

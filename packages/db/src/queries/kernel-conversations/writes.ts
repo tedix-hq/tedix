@@ -1,6 +1,6 @@
 import { isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { kernelConversations as conversations } from "../../schema-pg/core";
+import { kernelConversations as conversations } from "../../schema-pg/tables/kernel";
 import type { KernelConversationOrigin } from "../../schema/kernel-conversations";
 import { kernelConversationRowId } from "./row-id";
 

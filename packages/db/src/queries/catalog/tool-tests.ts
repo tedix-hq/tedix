@@ -13,11 +13,11 @@ import {
 	type ToolTestType,
 } from "../../schema/catalog-mcp";
 import { pgTextArray } from "../../core-store/pg-sql";
+import { appCatalog } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpTools,
 	appCatalogToolTests,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import type { DbClient as Database } from "../../client";
 
 // =============================================================================

@@ -6,13 +6,13 @@ import {
 	listTediEmailThreads,
 	searchTediEmail,
 } from "./threads";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	tediEmailAttachments,
 	tediEmailMessages,
 	tediEmailThreads,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedi-email";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 const SCOPE = { tediId: "tedi-1", organizationId: "org-1" };
 const AT = "2026-10-01T00:00:00Z";

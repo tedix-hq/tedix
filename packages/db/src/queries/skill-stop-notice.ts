@@ -17,16 +17,15 @@ import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import type { DbQueryClient } from "../query-client";
 import { createWorkInteraction } from "./work-items/interaction-creation";
 import { jsonRead } from "../core-store/pg-sql";
+import { organizationMembers } from "../schema-pg/tables/access";
 import {
-	organizationMembers,
-	projects,
 	skillEntries,
 	skillRuns,
 	skillSchedules,
-	tedis,
-	workInteractions,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
+import { projects, workItems } from "../schema-pg/tables/work";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
 
 /** `metadata.schema` of the "skill stopped" inbox item. */
 export const SKILL_STOPPED_SCHEMA = "tedix.skill-stopped.v1";

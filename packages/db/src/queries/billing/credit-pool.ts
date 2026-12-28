@@ -39,7 +39,7 @@ import {
 	billingCreditUsageTotals,
 	billingServiceCreditReservations,
 	billingUsageReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { billingAccessEndsAtSql, includedCreditsSql } from "./access-cutoff";
 import { liveAtSql } from "./usage-window";
 

@@ -15,7 +15,8 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";
-import { appCatalog, appCatalogMcpTools } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalogMcpTools } from "../../schema-pg/tables/app-catalog";
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,

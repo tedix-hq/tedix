@@ -1,6 +1,10 @@
 import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries, skillRuns, skillSchedules } from "../../schema-pg/core";
+import {
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+} from "../../schema-pg/tables/skills";
 import type { SkillSchedule } from "../../schema/cognitive";
 
 export async function listDueSkillSchedules(

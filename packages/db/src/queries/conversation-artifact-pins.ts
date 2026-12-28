@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 
 import type { DbQueryClient } from "../query-client";
-import { kernelConversationArtifactPins } from "../schema-pg/core";
+import { kernelConversationArtifactPins } from "../schema-pg/tables/kernel";
 
 type KernelConversationArtifactPin =
 	typeof kernelConversationArtifactPins.$inferSelect;

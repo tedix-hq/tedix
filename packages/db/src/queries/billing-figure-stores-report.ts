@@ -23,7 +23,8 @@ import {
 import { tediEmailEvents } from "../schema/tedi-email";
 import { workAttemptSteps } from "../schema/work-attempt-activity";
 import { workflowRunLedger } from "../schema/workflow-runs";
-import { cmsSites, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { cmsSites } from "../schema-pg/tables/cms";
 
 export interface BillingFigureStoreRow {
 	[key: string]: string | number | null | undefined;

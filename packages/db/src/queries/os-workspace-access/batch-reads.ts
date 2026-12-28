@@ -7,7 +7,7 @@ import {
 	osWorkspaceAccessEdges,
 	osWorkspaceShareLinks,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { OsWorkspaceRow } from "../../schema/os-workspaces";
 import { getMemberAccessByUserId } from "../member-reads";
 import { listOsWorkspaceOrganizationMemberRoles } from "../os-collaborators/people";

@@ -13,7 +13,7 @@ import {
 	billingAccounts,
 	billingPlanVersions,
 	billingUsageReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import {
 	type BillingUsageReservation,
 	type BillingUsageSource,

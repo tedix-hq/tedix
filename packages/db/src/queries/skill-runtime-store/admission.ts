@@ -1,6 +1,6 @@
 import { and, eq, lt, lte } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRunAdmissionDedup } from "../../schema-pg/core";
+import { skillRunAdmissionDedup } from "../../schema-pg/tables/skills";
 
 export async function claimSkillWorkflowAdmissionFence(
 	db: DbClient,

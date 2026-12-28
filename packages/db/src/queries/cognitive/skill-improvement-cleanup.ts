@@ -1,7 +1,7 @@
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
-import { skillEntries, skillSchedules } from "../../schema-pg/core";
+import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
 
 import { type NewSkillEntry, type SkillEntry } from "../../schema/cognitive";
 import { paceLayerForLifecycle } from "../skill-pace-layer";

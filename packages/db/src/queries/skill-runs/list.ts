@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { skillEntries, skillRuns } from "../../schema-pg/core";
+import { skillEntries, skillRuns } from "../../schema-pg/tables/skills";
 import {
 	skillRunFilterConditions,
 	type SkillRunListFilters,

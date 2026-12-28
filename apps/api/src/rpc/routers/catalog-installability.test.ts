@@ -8,7 +8,11 @@
 
 import { createRouterClient } from "@orpc/server";
 import { catalogRunnableSql } from "@tedix/db/queries/catalog/vendor-variant-sql";
-import { apps, appCatalog, organizations } from "@tedix/db/schema-pg/core";
+import {
+	apps,
+	appCatalog,
+	organizations,
+} from "@tedix/db/schema-pg/tables/access";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { BaseContext } from "../orpc";

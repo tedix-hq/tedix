@@ -1,6 +1,6 @@
 import { integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { organizations } from "./core";
+import { organizations } from "./access";
 
 export const runnerPolicyRevisions = pgTable(
 	"runner_policy_revisions",

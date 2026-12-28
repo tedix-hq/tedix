@@ -1,10 +1,8 @@
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	tenantBundles as bundles,
-	organizations,
-	cmsSites as sites,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { cmsSites as sites } from "../../schema-pg/tables/cms";
+import { tenantBundles as bundles } from "../../schema-pg/tables/mcp";
 import { cmsDateTime, runCmsWrite } from "../cms-write-batch";
 
 /** One statement observes tenant authority and the immutable active generation. */

@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { OfficeActivityRow } from "@tedix/api-contract/schemas/office-activity";
 import type { DbQueryClient } from "../../query-client";
 import { OFFICE_SNAPSHOT_NAMESPACE, officeSnapshotKey } from "./snapshot-key";
-import { userConfigs } from "../../schema-pg/core";
+import { userConfigs } from "../../schema-pg/tables/organizations";
 
 /** Supervisor reply rows keep their own share, so busy hooks cannot evict them. */
 const OFFICE_HOOK_LIMIT = 150;

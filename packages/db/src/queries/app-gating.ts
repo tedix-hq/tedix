@@ -6,7 +6,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { apps, appTools, organizations } from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
 // =============================================================================

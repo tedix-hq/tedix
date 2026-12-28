@@ -1,9 +1,9 @@
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
-	organizationMembers,
-	tedis,
 	workApprovalDecisions,
 	workApprovalProposals,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";

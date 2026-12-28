@@ -1,6 +1,6 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
 import type { DbQueryClient } from "../../query-client";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,

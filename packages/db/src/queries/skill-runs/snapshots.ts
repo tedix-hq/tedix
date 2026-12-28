@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRuns } from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
 import {
 	boundedRunLimit,
 	pinnedWorkflowSource,

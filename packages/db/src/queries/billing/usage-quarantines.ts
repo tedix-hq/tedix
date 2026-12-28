@@ -2,7 +2,7 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { billingUsageQuarantines } from "../../schema-pg/core";
+import { billingUsageQuarantines } from "../../schema-pg/tables/billing";
 
 export async function recordBillingUsageQuarantines(
 	db: DbClient,

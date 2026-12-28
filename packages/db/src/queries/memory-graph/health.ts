@@ -2,8 +2,8 @@ import {
 	memoryDomains,
 	memoryEdges,
 	memoryFacts,
-	tediCuriosityQueue,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { tediCuriosityQueue } from "../../schema-pg/tables/tedis";
 /**
  * Memory Graph Query Helpers
  * CRUD operations for the knowledge graph — facts, edges, and domains.

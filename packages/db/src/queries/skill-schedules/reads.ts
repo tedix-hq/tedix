@@ -1,6 +1,7 @@
 import { and, asc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries, skillSchedules, workItems } from "../../schema-pg/core";
+import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
+import { workItems } from "../../schema-pg/tables/work";
 import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 
 export async function getSkillSchedule(

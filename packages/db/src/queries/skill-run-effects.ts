@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { skillRunEffectObservations } from "../schema-pg/core";
+import { skillRunEffectObservations } from "../schema-pg/tables/skills";
 
 type SkillRunEffectObservation = typeof skillRunEffectObservations.$inferSelect;
 

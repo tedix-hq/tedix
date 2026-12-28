@@ -9,7 +9,7 @@ title: "Data planes: where shared tables belong"
 # Data planes: where shared tables belong
 
 A shared table stays in core Postgres unless this page names another
-destination for it. The tables are in `packages/db/src/schema-pg/core.ts`; to
+destination for it. The tables are in `packages/db/src/schema-pg/tables/`; to
 find a table's readers, writers and batch partners, search for its export under
 `packages/db/src/queries/`. A `db.batch()` is one Postgres transaction, so a
 table written in a batch with others cannot move alone: it needs an outbox or

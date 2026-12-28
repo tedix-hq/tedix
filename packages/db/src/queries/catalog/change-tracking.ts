@@ -5,7 +5,7 @@
 
 import { and, desc, eq } from "drizzle-orm";
 import type { DbQueryClient as Database } from "../../query-client";
-import { appCatalogChanges } from "../../schema-pg/core";
+import { appCatalogChanges } from "../../schema-pg/tables/app-catalog";
 
 type NewAppCatalogChange = typeof appCatalogChanges.$inferInsert;
 

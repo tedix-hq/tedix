@@ -12,7 +12,7 @@ import {
 	billingAccounts,
 	billingMemberCreditNotices,
 	billingCreditUsageTotals,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 export interface ResetCreditSubjectUsageInput {
 	id: string;

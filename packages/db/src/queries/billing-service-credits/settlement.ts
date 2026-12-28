@@ -9,7 +9,7 @@ import type { DbClient } from "../../client";
 import {
 	billingServiceCreditReservations,
 	billingProviderUsage,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { buildCreditConsumptionStatements } from "../billing/credit-consumption";
 
 export interface SettleBillingServiceCreditUsageInput {

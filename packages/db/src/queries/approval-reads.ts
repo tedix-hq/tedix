@@ -4,7 +4,7 @@ import { and, desc, eq, gt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { osWorkspaceChildVisibleToPredicate } from "./os-workspaces/workspaces";
 import { selectedStoredColumns } from "./work-items/factory-state";
-import { tediApprovalRequests } from "../schema-pg/core";
+import { tediApprovalRequests } from "../schema-pg/tables/tedis";
 import {
 	type ApprovalStatus,
 	type TediApprovalRequest,

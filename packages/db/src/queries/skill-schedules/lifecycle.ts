@@ -7,7 +7,7 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 import { and, eq } from "drizzle-orm";
 import { parseDocument } from "yaml";
 import type { DbClient } from "../../client";
-import { skillSchedules } from "../../schema-pg/core";
+import { skillSchedules } from "../../schema-pg/tables/skills";
 import type { SkillEntry, SkillSchedule } from "../../schema/cognitive";
 import { toJsonRecord } from "../../utils/json";
 

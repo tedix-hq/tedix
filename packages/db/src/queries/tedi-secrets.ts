@@ -9,7 +9,7 @@
 import { and, asc, eq, exists, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";
-import { tediSecrets, tedis } from "../schema-pg/core";
+import { tediSecrets, tedis } from "../schema-pg/tables/tedis";
 
 type TediSecret = typeof tediSecrets.$inferSelect;
 

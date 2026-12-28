@@ -17,7 +17,7 @@ import {
 	readPartitionArtifactsPage,
 } from "./artifact-partition-reads";
 import { mergeChunkedArtifacts, validateArtifactPath } from "./artifact-writes";
-import { skillRunArtifacts } from "../schema-pg/core";
+import { skillRunArtifacts } from "../schema-pg/tables/skills";
 
 /**
  * D1 caps bound parameters at 100 per statement. The batch readers below

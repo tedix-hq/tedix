@@ -4,14 +4,11 @@ import type { Organization } from "../schema/organizations";
 import { chunkForBoundParams } from "../utils/batch";
 import { countLabel } from "../utils/row-dependent-helpers";
 import type { RowDependent } from "./row-dependents";
-import {
-	organizations,
-	osWorkspaces,
-	projects,
-	providerInstallations,
-	skillEntries,
-	skillSchedules,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { providerInstallations } from "../schema-pg/tables/routing";
+import { skillEntries, skillSchedules } from "../schema-pg/tables/skills";
+import { projects } from "../schema-pg/tables/work";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 
 const DEPENDENT_LIST_LIMIT = 10;
 const dependentTotal = sql<number>`count(*) over ()`

@@ -1,5 +1,5 @@
 /** Offline projection of the canonical relation definitions onto pg-core tables. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parse } from "@babel/parser";
 
 const root = new URL("../src/schema/", import.meta.url);
@@ -36,6 +36,12 @@ for (const node of ast.program.body) {
 		}
 	}
 }
+// Every table file, so `db.query` covers each table.
+const tables = readdirSync(new URL("../src/schema-pg/tables/", import.meta.url))
+	.map((file) => file.replace(/\.ts$/, ""))
+	.sort();
+const binding = (file: string) =>
+	`${file.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase())}Tables`;
 writeFileSync(
 	new URL("../src/schema-pg/relations.ts", import.meta.url),
 	[
@@ -45,7 +51,13 @@ writeFileSync(
 		"\ttype ExtractTablesFromSchema,",
 		"\ttype RelationsBuilder,",
 		'} from "drizzle-orm";',
-		'import * as schema from "./core";',
+		...tables.map(
+			(file) => `import * as ${binding(file)} from "./tables/${file}";`,
+		),
+		"",
+		"const schema = {",
+		...tables.map((file) => `\t...${binding(file)},`),
+		"};",
 		"",
 		"type PgRelationsBuilder = RelationsBuilder<",
 		"\tExtractTablesFromSchema<typeof schema>",

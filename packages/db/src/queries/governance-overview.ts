@@ -21,11 +21,11 @@ import {
 } from "./audit-delivery/tables";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 import type { DbQueryClient } from "../query-client";
+import { skillEntries } from "../schema-pg/tables/skills";
 import {
-	skillEntries,
 	tediApprovalRequests,
 	tediCronExecutions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 
 /** Grouped count keyed by tedi. `tediId: null` = org-scoped rows. */
 export interface TediGovernanceCount {

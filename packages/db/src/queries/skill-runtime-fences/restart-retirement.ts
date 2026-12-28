@@ -11,7 +11,7 @@ import type { DbClient } from "../../client";
 import { artifactSizeBytes } from "./artifact-size";
 import { receiptField, runEnterable } from "./predicates";
 import { likeText } from "../../core-store/pg-sql";
-import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/tables/skills";
 
 /** The accepted restart receipt that reserved this exact epoch. */
 export async function findAcceptedSkillRunRestartReceipt(

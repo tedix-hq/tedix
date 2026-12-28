@@ -1,5 +1,5 @@
 import { memberWithSubject } from "./member-subject";
-import { organizationMembers } from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";

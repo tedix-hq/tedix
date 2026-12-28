@@ -1,7 +1,7 @@
 /** Catalog persistence for SEP-2640 MCP Skills manifests. */
 
 import { eq, sql } from "drizzle-orm";
-import { appCatalogMcpSkills } from "../../schema-pg/core";
+import { appCatalogMcpSkills } from "../../schema-pg/tables/app-catalog";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { DbClient as Database } from "../../client";
 

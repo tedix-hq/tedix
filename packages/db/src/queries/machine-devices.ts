@@ -7,7 +7,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { machineDevices } from "../schema-pg/core";
+import { machineDevices } from "../schema-pg/tables/external-agents";
 import { buildInsertAuditEventStatement } from "./audit/write";
 import { auditWriteTable } from "./audit-delivery/tables";
 

@@ -6,7 +6,7 @@
  * invited person signs in. Sign-in subjects live in principal_identities.
  */
 import { memberWithSubject } from "./member-subject";
-import { organizationMembers } from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";

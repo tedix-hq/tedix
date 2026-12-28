@@ -17,7 +17,10 @@ import {
 	type TediRuntimeEventRow,
 } from "./tedi-runtime-event-writes";
 import type { DbQueryClient } from "../query-client";
-import { tediRuntimeEvents, tediSessionStates } from "../schema-pg/core";
+import {
+	tediRuntimeEvents,
+	tediSessionStates,
+} from "../schema-pg/tables/tedis";
 
 export type TediConversationCompactionEventRow = Pick<
 	TediRuntimeEventRow,

@@ -1,10 +1,10 @@
 import { createRouterClient } from "@orpc/server";
 import { inviteMember } from "@tedix/db/queries/organization-members";
 import {
-	billingPlanVersions,
 	organizationMembers,
 	organizations,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { billingPlanVersions } from "@tedix/db/schema-pg/tables/billing";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../../test/core-postgres";

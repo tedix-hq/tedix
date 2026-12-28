@@ -6,7 +6,7 @@
 import { and, eq, isNotNull, isNull, like, sql } from "drizzle-orm";
 import type { DbQueryClient as Database } from "../../query-client";
 import type { CatalogApp } from "../../schema/catalog";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 
 // =============================================================================
 // MCP ENDPOINT NORMALIZATION

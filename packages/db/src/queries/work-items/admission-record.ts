@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workAdmissions } from "../../schema-pg/core";
+import { workAdmissions } from "../../schema-pg/tables/work";
 import type { WorkAdmission } from "../../schema/work-factory";
 import {
 	WorkAdmissionError,

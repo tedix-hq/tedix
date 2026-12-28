@@ -2,15 +2,10 @@ import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-c
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import {
-	appTools,
-	apps,
-	auditEvents,
-	decisionEdges,
-	organizations,
-	tediApprovalRequests,
-	tedis,
-} from "../schema-pg/core";
+import { apps, auditEvents, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { decisionEdges } from "../schema-pg/tables/memory";
+import { tediApprovalRequests, tedis } from "../schema-pg/tables/tedis";
 import type { ToolReviewPendingDefinition } from "../schema/tools";
 import type { NewTediApprovalRequest } from "../schema/approvals";
 import { createMigratedPostgres } from "../test/test-postgres";

@@ -12,12 +12,12 @@ import {
 	vi,
 } from "vite-plus/test";
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import {
 	cmsDeprovisionOperations,
 	cmsSites,
-	organizations,
-	tenantBundles,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/cms";
+import { tenantBundles } from "@tedix/db/schema-pg/tables/mcp";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 
 import cmsRuntime from "./index";

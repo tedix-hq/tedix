@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogApp } from "../../schema/catalog";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 import { listActiveProviderCatalogApps } from "./catalog-health-apps";
 import type { DbClient as Database } from "../../client";
 

@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { osWorkspaceCollaborators } from "../../schema-pg/core";
+import { osWorkspaceCollaborators } from "../../schema-pg/tables/workspaces";
 import type { OsWorkspaceCollaboratorRow } from "../../schema/os-collaborators";
 import type { OsWorkspaceGraphScopeParams } from "./permission-graph";
 

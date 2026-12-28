@@ -1,4 +1,4 @@
-import { tediRuntimeEvents } from "@tedix/db/schema-pg/core";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";

@@ -13,7 +13,7 @@ import {
 	revokeOsShareLink,
 	updateOsShareLinkSettings,
 } from "./os-shares";
-import { osShareSessions } from "../schema-pg/core";
+import { osShareSessions } from "../schema-pg/tables/workspaces";
 
 const roles = ["viewer", "use", "edit", "build"] as const;
 const actions = [

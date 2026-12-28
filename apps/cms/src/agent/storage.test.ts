@@ -1,7 +1,8 @@
 import * as coreClient from "@tedix/db/core-store/client";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import { cmsSites, tenantBundles } from "@tedix/db/schema-pg/core";
+import { cmsSites } from "@tedix/db/schema-pg/tables/cms";
+import { tenantBundles } from "@tedix/db/schema-pg/tables/mcp";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { CmsBundle } from "@tedix/provisioning/cms-bundle";
 import type { McpServer } from "@tedix/mcp-shared/server";

@@ -29,26 +29,31 @@ import {
 	readAgentScorecardHistory,
 } from "../queries/work-items/agent-scorecard";
 import { readRetentionBacklogReport } from "../queries/retention-backlog-report";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import {
 	billingPlanVersions,
 	billingUsageCharges,
 	billingUsagePeriods,
+} from "../schema-pg/tables/billing";
+import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	organizationMembers,
-	organizations,
-	osWorkspaces,
-	projects,
+} from "../schema-pg/tables/external-agents";
+import {
 	tediApprovalRequests,
 	tediCallCosts,
 	tedis,
+} from "../schema-pg/tables/tedis";
+import {
+	projects,
 	workAdmissions,
 	workAgentSessions,
 	workAttempts,
 	workEvents,
-	workInteractions,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 
 const now = "2026-11-28T00:00:00.000Z";
 

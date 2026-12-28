@@ -8,15 +8,13 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { appCatalog, apps, organizations } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogBrowseTotals,
 	appCatalogCategoryTotals,
 	appCatalogMcpTools,
 	appCatalogStoreListings,
-	apps,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listCatalogBrowsePage } from "./browse-page";
 import { mergeRichContent } from "./catalog-content";

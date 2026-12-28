@@ -9,7 +9,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { announceUnreadChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
-import { userConfigs } from "../schema-pg/core";
+import { userConfigs } from "../schema-pg/tables/organizations";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { upsertUserConfig } from "./user-configs";
 import type { WorkspaceUnreadScope } from "./workspace-unread";

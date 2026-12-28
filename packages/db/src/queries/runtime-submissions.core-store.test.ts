@@ -19,7 +19,8 @@ import {
 	listPendingReservedSubmissions,
 } from "./runtime-submissions/read-models";
 import { settleSubmission } from "./runtime-submissions/settlement";
-import { organizations, runtimeSubmissions } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
 
 describe("runtime submissions", () => {
 	let db: DbClient;

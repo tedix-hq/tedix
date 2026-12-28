@@ -2,7 +2,7 @@ import { retryLogRead } from "../utils/retry-log-read";
 import { auditFilterCandidates } from "./audit/filter-plan";
 import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { memoryFacts } from "../schema-pg/core";
+import { memoryFacts } from "../schema-pg/tables/memory";
 
 import { readAuditStores } from "./audit-delivery/read";
 import {

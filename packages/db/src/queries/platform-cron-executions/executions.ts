@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import { cronWrites } from "./write-context";
 import { booleanValue, jsonParameter } from "../../core-store/pg-sql";
-import { platformCronExecutions } from "../../schema-pg/core";
+import { platformCronExecutions } from "../../schema-pg/tables/platform";
 
 // Leave a generous margin for slow cron jobs before treating a lost finish as abandoned.
 const PLATFORM_CRON_RUNNING_ABANDONED_HOURS = 6;

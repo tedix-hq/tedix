@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apps } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
 
 import { chunkForBoundParams } from "../../utils/batch";
 import { mcpNamespaceSlugCandidates } from "./skill-mcp-slugs";

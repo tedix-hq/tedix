@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/tables/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { runtimeCorePostgres } from "../test/core-postgres";
 import { memoryStorage, tediDo } from "../test/tedi-do";

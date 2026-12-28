@@ -1,5 +1,5 @@
 import { pgTextArray } from "../../core-store/pg-sql";
-import { externalAgentSessions } from "../../schema-pg/core";
+import { externalAgentSessions } from "../../schema-pg/tables/external-agents";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";

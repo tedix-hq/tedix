@@ -4,7 +4,8 @@ import type {
 	DeletionInventorySourceResult,
 } from "@tedix/api-contract/schemas/deletion-inventory";
 import type { DbQueryClient } from "../../query-client";
-import { deletionInventorySources, skillRuns } from "../../schema-pg/core";
+import { deletionInventorySources } from "../../schema-pg/tables/organizations";
+import { skillRuns } from "../../schema-pg/tables/skills";
 
 interface InventoryOperation {
 	owner: DeletionInventoryOwner;

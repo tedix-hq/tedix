@@ -1,14 +1,14 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbQueryClient } from "../query-client";
+import { organizations } from "../schema-pg/tables/access";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import {
-	organizations,
 	projects,
-	tediCallCosts,
 	workAgentSessions,
 	workAttempts,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import { getOrganizationSessionProjectBindings } from "./organizations/policy";
 import type { LaneTelemetry } from "../schema/work-agent-sessions";
 import { createMigratedPostgres } from "../test/test-postgres";

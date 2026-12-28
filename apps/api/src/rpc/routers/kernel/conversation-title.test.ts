@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	kernelConversations,
 	kernelRuntimeEvents,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/kernel";
 import {
 	afterEach,
 	beforeEach,

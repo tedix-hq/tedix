@@ -1,6 +1,6 @@
 import { keepTaskText } from "./task-text-originals";
 import { booleanValue, jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

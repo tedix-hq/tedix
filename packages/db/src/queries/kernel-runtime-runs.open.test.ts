@@ -9,7 +9,7 @@ import { openKernelRuntimeTurn } from "./kernel-run-turns";
 import { admitSubmission } from "./runtime-submissions/admission";
 import { startAttempt } from "./runtime-submissions/attempts";
 import { getSubmissionById } from "./runtime-submissions/read-models";
-import { runtimeSubmissionAttempts } from "../schema-pg/core";
+import { runtimeSubmissionAttempts } from "../schema-pg/tables/tedis";
 
 const CREATED_AT = "2026-10-11T10:00:00.000Z";
 

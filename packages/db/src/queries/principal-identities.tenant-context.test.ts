@@ -1,9 +1,6 @@
-import {
-	organizations,
-	organizationMembers,
-	projects,
-	principalIdentities,
-} from "../schema-pg/core";
+import { organizations, organizationMembers } from "../schema-pg/tables/access";
+import { principalIdentities } from "../schema-pg/tables/organizations";
+import { projects } from "../schema-pg/tables/work";
 import { eq } from "drizzle-orm";
 import {
 	afterAll,

@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { reportUnclassifiedWriteCapability } from "./write-capability";
 

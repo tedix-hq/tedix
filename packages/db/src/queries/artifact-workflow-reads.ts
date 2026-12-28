@@ -4,7 +4,7 @@ import { and, asc, eq, like, notLike, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { SkillRunArtifact } from "../schema/cognitive";
 import { artifactRunScope } from "./artifact-scope";
-import { skillRunArtifacts } from "../schema-pg/core";
+import { skillRunArtifacts } from "../schema-pg/tables/skills";
 
 function stepPathPredicate() {
 	return or(

@@ -36,12 +36,10 @@ import {
 } from "../queries/deck-curator-budget";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "./test-postgres";
-import {
-	cmsSites,
-	organizations,
-	projects,
-	tenantBundles,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { cmsSites } from "../schema-pg/tables/cms";
+import { tenantBundles } from "../schema-pg/tables/mcp";
+import { projects } from "../schema-pg/tables/work";
 
 const now = "2026-11-28T00:00:00.000Z";
 

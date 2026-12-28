@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { tedis, workstationLeases } from "../schema-pg/core";
+import { workstationLeases } from "../schema-pg/tables/external-agents";
+import { tedis } from "../schema-pg/tables/tedis";
 
 export type RuntimeBodyGenerationStatus =
 	| "armed"

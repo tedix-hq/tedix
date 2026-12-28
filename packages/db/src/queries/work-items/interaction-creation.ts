@@ -1,7 +1,7 @@
 /** Create Work interaction requests and validate who acts on them. */
 import { WORK_INTERACTION_PROMPT_MAX } from "@tedix/api-contract/utils/work-interaction-text";
 import { jsonParameter } from "../../core-store/pg-sql";
-import { workInteractions } from "../../schema-pg/core";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	interactionColumns,
 	removeInteractionPaths,

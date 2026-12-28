@@ -8,7 +8,7 @@ import type {
 	KernelRuntimeEvent,
 	NewKernelRuntimeEvent,
 } from "../../schema/runtime-event-ledgers";
-import { kernelRuntimeEvents } from "../../schema-pg/core";
+import { kernelRuntimeEvents } from "../../schema-pg/tables/kernel";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export class KernelRuntimeEventConflictError extends Error {

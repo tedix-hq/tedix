@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { apps, organizations, tedis } from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 import { likeText } from "../core-store/pg-sql";
 
 export type ImageEntityType = "organization" | "app" | "tedi";

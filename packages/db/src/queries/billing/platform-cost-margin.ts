@@ -15,7 +15,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	billingCreditConsumptions as consumptions,
 	billingPlanVersions as planVersions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import {
 	listCloudflareDailyCosts,
 	type CloudflareDailyCost,

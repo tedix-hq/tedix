@@ -3,7 +3,8 @@ import { isMemberSubject } from "../member-subject";
 import { and, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers, workInteractions } from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { interactionColumns } from "./interaction-store";
 
 export async function getWorkInteraction(

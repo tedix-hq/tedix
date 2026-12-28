@@ -10,12 +10,8 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { booleanValue, jsonParameter, jsonRead } from "../core-store/pg-sql";
-import {
-	projects,
-	userConfigs,
-	workEvents,
-	workItems,
-} from "../schema-pg/core";
+import { userConfigs } from "../schema-pg/tables/organizations";
+import { projects, workEvents, workItems } from "../schema-pg/tables/work";
 
 export const PERSONAL_AGENT_NAMESPACE = "personal-agent-inbound.v1";
 export function personalAgentConfigKey(orgId: string, id: string) {

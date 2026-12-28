@@ -1,13 +1,13 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { sql } from "drizzle-orm";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { mcpEventSubscriptions } from "@tedix/db/schema-pg/tables/mcp";
 import {
-	mcpEventSubscriptions,
-	workInteractions,
-	organizationMembers,
 	projects,
 	workItemComments,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
+import { workInteractions } from "@tedix/db/schema-pg/tables/work-interactions";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

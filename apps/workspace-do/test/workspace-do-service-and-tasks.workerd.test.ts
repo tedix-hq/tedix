@@ -12,7 +12,7 @@ import {
 	osShareSkillReadGrants,
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import {
 	getWorkspaceOutputIndexCurrent,
 	listWorkspaceActivity,

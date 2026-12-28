@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { anyIds } from "../../core-store/pg-sql";
-import { osCollaborationProposals } from "../../schema-pg/core";
+import { osCollaborationProposals } from "../../schema-pg/tables/workspaces";
 import type {
 	NewOsCollaborationProposalRow,
 	OsCollaborationProposalRow,

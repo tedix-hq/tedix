@@ -2,8 +2,8 @@ import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import {
 	organizationMembers,
 	organizations,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { createTediEmailAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { createRouterClient } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";

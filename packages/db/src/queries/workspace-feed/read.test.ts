@@ -6,7 +6,7 @@ import {
 	onTestFinished,
 } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
-import { workspaceOutputIndex } from "../../schema-pg/core";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getWorkspaceOutputLocation } from "./read";
 

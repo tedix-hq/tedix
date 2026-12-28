@@ -21,9 +21,11 @@ import {
 	osGadgetCode,
 	osGadgetRevisions,
 	osGadgets,
+} from "../../schema-pg/tables/os-apps";
+import {
 	osWorkspaceResources,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type {
 	NewOsBlueprintRevisionRow,
 	NewOsBlueprintRow,

@@ -1,13 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	capabilityLinks,
-	memoryDomains,
-	orgCapabilities,
-	skillEntries,
-	tediExpertise,
-	tedis,
-} from "../../schema-pg/core";
+import { capabilityLinks, orgCapabilities } from "../../schema-pg/tables/mcp";
+import { memoryDomains, tediExpertise } from "../../schema-pg/tables/memory";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 import { after, first, type EntityInput, type PageInput } from "./shared";
 

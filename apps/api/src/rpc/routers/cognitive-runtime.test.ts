@@ -4,17 +4,18 @@ import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitiv
 import * as chatDispatch from "@tedix/db/queries/chat-dispatch";
 import { getTediArtifactClaim } from "@tedix/db/queries/cognitive-runtime";
 import { TEDI_RUNTIME_EVENT_KIND_VALUES } from "@tedix/db/schema/cognitive-runtime-enums";
+import { auditEvents, organizations } from "@tedix/db/schema-pg/tables/access";
 import {
-	auditEvents,
 	kernelRuntimeRuns,
 	kernelWakeQueue,
-	organizations,
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
 	tediApprovalRequests,
 	tediArtifacts,
 	tediRuntimeEvents,
 	tediSessionStates,
 	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/tedis";
 import { asc, eq } from "drizzle-orm";
 import {
 	afterEach,

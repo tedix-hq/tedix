@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../query-client";
 import { listDailyCreditUsage } from "../queries/billing/dashboard";
 import { listReadyWork } from "../queries/work-items/scheduler";
-import { workItemComments } from "../schema-pg/core";
+import { workItemComments } from "../schema-pg/tables/work";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { jsonRead } from "./pg-sql";
 

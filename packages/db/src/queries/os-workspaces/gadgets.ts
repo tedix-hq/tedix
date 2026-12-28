@@ -1,12 +1,11 @@
 import { and, asc, desc, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import { containsText, jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { osGadgetRevisions, osGadgets } from "../../schema-pg/tables/os-apps";
 import {
-	osGadgetRevisions,
-	osGadgets,
 	osWorkspaceResources,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { NewOsGadgetRow, OsGadgetRow } from "../../schema/os-gadgets";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {

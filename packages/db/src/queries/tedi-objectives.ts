@@ -21,7 +21,8 @@ import {
 	readObjectiveGateConfig as readGateConfig,
 	saveObjectiveGateProgress as saveGateProgress,
 } from "./tedi-objective-gates";
-import { organizationPurposeCharters, tediObjectives } from "../schema-pg/core";
+import { organizationPurposeCharters } from "../schema-pg/tables/organizations";
+import { tediObjectives } from "../schema-pg/tables/tedis";
 
 // Preserve the existing objective query imports for callers.
 export const readObjectiveGateConfig = readGateConfig;

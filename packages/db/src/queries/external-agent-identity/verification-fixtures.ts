@@ -2,7 +2,7 @@ import { auditWriteTable } from "../audit-delivery/tables";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, exists, inArray, ne, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";

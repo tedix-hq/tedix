@@ -1,4 +1,4 @@
-import { workProjectHealthJudgments } from "../../schema-pg/core";
+import { workProjectHealthJudgments } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

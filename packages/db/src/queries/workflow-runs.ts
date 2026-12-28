@@ -7,7 +7,7 @@ import type {
 	WorkflowRunStatus,
 } from "../schema/workflow-runs";
 import { anyIds } from "../core-store/pg-sql";
-import { workflowRunLedger } from "../schema-pg/core";
+import { workflowRunLedger } from "../schema-pg/tables/platform";
 
 export type WorkflowRunRecordInput = {
 	workflowType: string;

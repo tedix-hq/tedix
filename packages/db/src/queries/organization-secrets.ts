@@ -3,7 +3,7 @@
  * CRUD operations for encrypted customer API keys and credentials
  */
 
-import { organizationSecrets } from "../schema-pg/core";
+import { organizationSecrets } from "../schema-pg/tables/organizations";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {

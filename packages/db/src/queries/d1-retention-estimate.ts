@@ -1,7 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { d1RetentionPolicies } from "../schema-pg/core";
+import { d1RetentionPolicies } from "../schema-pg/tables/platform";
 import type { D1RetentionPolicyCutoff } from "./d1-retention";
 import type { D1RetentionTableSpec } from "./d1-retention-tables";
 import { hasD1RetentionExpiredRows } from "./d1-retention-rows";

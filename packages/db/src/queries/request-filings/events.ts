@@ -3,10 +3,8 @@ import type { DbQueryClient } from "../../query-client";
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
 import { FILING_SURFACE, ledgerOwner, metadataFlag } from "./filing-sql";
 import { jsonRead } from "../../core-store/pg-sql";
-import {
-	agentSessionRequests,
-	learningInteractionEvents,
-} from "../../schema-pg/core";
+import { learningInteractionEvents } from "../../schema-pg/tables/evaluations";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
 
 /** Private examples never cross either the organization or the ledger owner. */
 export async function listRequestFilings(

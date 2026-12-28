@@ -6,7 +6,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { pgTextArray } from "../../core-store/pg-sql";
-import { appCatalog, appCatalogMcpTools } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalogMcpTools } from "../../schema-pg/tables/app-catalog";
 import type { DbClient as Database } from "../../client";
 
 // =============================================================================

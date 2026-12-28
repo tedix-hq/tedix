@@ -15,7 +15,7 @@ import {
 	connectionProviderOwnership,
 	connectionProviders,
 	connectionProviderSettings,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/connections";
 import type { ConnectionProviderRow } from "../schema/connection-providers";
 import * as builders from "./connection-provider-builders";
 

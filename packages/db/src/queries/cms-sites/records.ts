@@ -12,13 +12,13 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
+import { apps } from "../../schema-pg/tables/access";
 import {
-	apps,
 	cmsDeprovisionOperations,
 	cmsDomainClaims,
 	cmsRestoreFences,
 	cmsSites,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/cms";
 import type { CmsSite, NewCmsSite } from "../../schema/cms-sites";
 import { cmsDateTime, runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 

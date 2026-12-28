@@ -5,7 +5,7 @@ import {
 	osWorkspaceCollaborators,
 	osWorkspaceShareLinks,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type {
 	OsWorkspaceAccessEdgeRow,
 	OsWorkspaceCollaboratorRow,

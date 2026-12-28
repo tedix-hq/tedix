@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { tenantProviderIdentityPreparations } from "../../schema-pg/core";
+import { tenantProviderIdentityPreparations } from "../../schema-pg/tables/mcp";
 import type { DbQueryClient } from "../../query-client";
 
 export async function createProviderIdentityPreparation(

@@ -36,7 +36,7 @@ import {
 	prepareKernelAutoRoutingAdmission,
 	type ProviderExecutionAdmissionGuard,
 } from "./provider-executions";
-import { providerExecutionAttempts } from "../schema-pg/core";
+import { providerExecutionAttempts } from "../schema-pg/tables/routing";
 const now = "2026-09-20T07:00:00.000Z";
 function receipt(
 	overrides: Partial<NewProviderExecutionAttemptRow> = {},

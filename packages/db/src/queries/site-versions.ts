@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { SiteVersionReport } from "@tedix/api-contract/schemas/site-versions";
-import { projects, workItems } from "../schema-pg/core";
+import { projects, workItems } from "../schema-pg/tables/work";
 
 export async function findSiteUpgradeWork(
 	db: DbQueryClient,

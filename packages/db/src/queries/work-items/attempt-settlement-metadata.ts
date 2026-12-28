@@ -1,4 +1,4 @@
-import { workAttempts } from "../../schema-pg/core";
+import { workAttempts } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	WorkAttemptRepositorySchema,

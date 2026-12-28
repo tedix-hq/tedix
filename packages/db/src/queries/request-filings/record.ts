@@ -4,13 +4,9 @@ import type { AgentSessionRequestRow } from "../../schema/agent-session-requests
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
 import { FILING_SURFACE } from "./filing-sql";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import {
-	agentSessionRequests,
-	learningInteractionEvents,
-	projects,
-	workEvents,
-	workItems,
-} from "../../schema-pg/core";
+import { learningInteractionEvents } from "../../schema-pg/tables/evaluations";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
+import { projects, workEvents, workItems } from "../../schema-pg/tables/work";
 
 /** Audit and compare-and-swap move commit together; a stale classifier cannot undo a correction. */
 export async function recordRequestFiling(

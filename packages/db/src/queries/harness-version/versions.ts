@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type HarnessVersionRow } from "../../schema/harness-versions";
 import { optionalJsonObject } from "./persistence-json";
-import { harnessVersions } from "../../schema-pg/core";
+import { harnessVersions } from "../../schema-pg/tables/evaluations";
 
 export function serializeHarnessComponents(
 	components: Record<string, string>,

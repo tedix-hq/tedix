@@ -1,6 +1,6 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
-import { organizationMembers } from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
 import { describe, expect, it } from "vite-plus/test";
 import { ensureDefaultOsWorkspace } from "./os-default-workspace";

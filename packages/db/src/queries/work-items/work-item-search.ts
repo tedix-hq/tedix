@@ -1,6 +1,6 @@
 import { and, eq, gte, lt, or, sql } from "drizzle-orm";
 import { containsWords } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 
 export function workItemIdStartsWith(prefix: string) {
 	const id = sql`${workItems.id} COLLATE "C"`;

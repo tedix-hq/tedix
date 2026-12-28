@@ -34,16 +34,18 @@ import {
 	recordApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeStopOutcome,
 } from "./kernel-home-delegation-resume-dispatch";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	chatDispatchIdempotency,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	organizations,
+} from "../schema-pg/tables/kernel";
+import {
 	runtimeSubmissions,
 	tediRuntimeEvents,
 	tedis,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
+import { workItems } from "../schema-pg/tables/work";
 import { closeEndedRuns } from "./runtime-submissions/ended-runs";
 
 const at = "2026-11-20T12:00:00.000Z";

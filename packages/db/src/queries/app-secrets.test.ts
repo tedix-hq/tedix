@@ -12,7 +12,7 @@ import {
 } from "../test/test-postgres";
 import type { DbClient } from "../client";
 import type { AppSecret } from "../schema/app-secrets";
-import { appSecrets } from "../schema-pg/core";
+import { appSecrets } from "../schema-pg/tables/apps";
 import {
 	createAppSecret,
 	deleteAppSecret,

@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { jsonRead } from "../core-store/pg-sql";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 /** Atomic organization-wide UTC-day reservations; failed inference keeps its reservation. */
 export async function reserveDeckRankingBudget(

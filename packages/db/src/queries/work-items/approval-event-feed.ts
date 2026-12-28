@@ -1,4 +1,4 @@
-import { workApprovalProposals } from "../../schema-pg/core";
+import { workApprovalProposals } from "../../schema-pg/tables/work";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkApprovalProposal } from "../../schema/work-approvals";

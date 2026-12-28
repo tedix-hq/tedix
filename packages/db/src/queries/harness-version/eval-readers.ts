@@ -5,7 +5,7 @@ import {
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { HarnessEvalResultRow } from "../../schema/harness-evaluations";
-import { harnessEvalResults } from "../../schema-pg/core";
+import { harnessEvalResults } from "../../schema-pg/tables/evaluations";
 
 export interface ListEvalResultsOptions {
 	organizationId: string;

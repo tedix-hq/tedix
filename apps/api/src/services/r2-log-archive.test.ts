@@ -53,12 +53,12 @@ import {
 import { listTediConversationTranscriptRows } from "@tedix/db/queries/tedi-conversations";
 import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
+import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
 import {
-	auditDeliveryOutbox,
 	auditMetadataRefs,
 	d1RetentionPolicies,
-	skillRunArtifacts,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/platform";
+import { skillRunArtifacts } from "@tedix/db/schema-pg/tables/skills";
 import {
 	getRetentionPartitionSpec,
 	retentionPartitionDdlOptions,

@@ -2,7 +2,8 @@ import { and, desc, eq, getColumns } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { DocsSite } from "../../schema/docs-sites";
 import { docsNow } from "./clock";
-import { docsSites, organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { docsSites } from "../../schema-pg/tables/cms";
 
 export const { activeReleaseId: _activeReleaseId, ...docsSiteColumns } =
 	getColumns(docsSites);

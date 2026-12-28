@@ -43,7 +43,8 @@ import {
 	getPendingToolReviewApprovalId,
 	supersedeToolReviewApprovals,
 } from "@tedix/db/queries/tool-review-approvals";
-import { appTools, apps } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
 
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();

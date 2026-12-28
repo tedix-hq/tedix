@@ -15,7 +15,7 @@
 
 import { sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import { pgTextArray } from "../core-store/pg-sql";
 
 export interface OrganizationSurfaceSignals {

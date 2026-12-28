@@ -24,7 +24,7 @@ import {
 	tediEmailAttachments,
 	tediEmailMessages,
 	tediEmailThreads,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedi-email";
 
 // Keep existing mailbox callers on this module's import path.
 export { markTediEmail, searchTediEmail, TediEmailTargetNotFoundError };

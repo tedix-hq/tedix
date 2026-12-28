@@ -13,7 +13,7 @@ import {
 	skillEntries,
 	skillRunArtifacts as artifacts,
 	skillRuns,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/skills";
 import type { SkillRunSummaryRow, SkillRunTrigger } from "./list";
 import { certificationPassed } from "../skill-eval-gates";
 import { skillRunTimestamp } from "./shared";

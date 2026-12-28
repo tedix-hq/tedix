@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { appCatalogStoreListings } from "../../schema-pg/core";
+import { appCatalogStoreListings } from "../../schema-pg/tables/app-catalog";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	ensureCatalogSnapshotSyncLog,

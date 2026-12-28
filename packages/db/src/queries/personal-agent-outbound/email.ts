@@ -15,12 +15,10 @@ import {
 	jsonText,
 } from "./predicates";
 import { jsonParameter } from "../../core-store/pg-sql";
-import {
-	organizationMembers,
-	tediEmailAddresses,
-	userConfigs,
-	workEvents,
-} from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { userConfigs } from "../../schema-pg/tables/organizations";
+import { tediEmailAddresses } from "../../schema-pg/tables/tedi-email";
+import { workEvents } from "../../schema-pg/tables/work";
 
 export async function getPersonalAgentEmailDestination(
 	db: DbQueryClient,

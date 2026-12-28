@@ -1,7 +1,7 @@
 import { withAuditDelivery } from "./audit-delivery-context";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { tediRuntimeEvents } from "../schema-pg/core";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 import {
 	claimOrphanWorkflowCleanup,
 	confirmOrphanWorkflowCleanup,

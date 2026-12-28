@@ -1,6 +1,9 @@
 import { asc, isNotNull, isNull } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { kernelConversations, kernelToolResults } from "../schema-pg/core";
+import {
+	kernelConversations,
+	kernelToolResults,
+} from "../schema-pg/tables/kernel";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getReadableKernelToolResultBySource,

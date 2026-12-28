@@ -10,9 +10,9 @@ import {
 import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	runtimeSubmissions,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
+import { workItems } from "../schema-pg/tables/work";
 
 export type ApprovedHomeDelegationResumeScope = Pick<
 	ClaimApprovedHomeDelegationResumeParams,

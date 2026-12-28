@@ -3,7 +3,7 @@ import {
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, asc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";

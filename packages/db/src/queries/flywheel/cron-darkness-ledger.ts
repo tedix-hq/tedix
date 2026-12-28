@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRuns, tediCronExecutions, tedis } from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
+import { tediCronExecutions, tedis } from "../../schema-pg/tables/tedis";
 import {
 	COGNITIVE_SKILL_SLUGS,
 	EXPECTED_COGNITIVE_CRONS,

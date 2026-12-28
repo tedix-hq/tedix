@@ -4,15 +4,17 @@ import { saveNewOutput } from "../services/workspace-output-revisions";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	organizationMembers,
-	osWorkspaces,
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { getHomeKernelRequest } from "@tedix/db/queries/kernel-requests/home";
 import type { BaseContext } from "../rpc/orpc";
 import { captureHomeKernelRequest } from "./request-home-capture";

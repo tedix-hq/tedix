@@ -17,7 +17,7 @@ import {
 	mergeRichContent,
 	toISODate,
 } from "./catalog-content";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 
 export async function updateCatalogAppFromStore(
 	db: Database,

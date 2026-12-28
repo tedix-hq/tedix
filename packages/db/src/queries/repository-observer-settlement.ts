@@ -18,7 +18,11 @@ import {
 	shipStepScope,
 } from "./work-items/ship-alerts";
 import { anyIds, jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { workAttempts, workItemComments, workItems } from "../schema-pg/core";
+import {
+	workAttempts,
+	workItemComments,
+	workItems,
+} from "../schema-pg/tables/work";
 
 const PUSH_OBSERVATION_RETENTION_HOURS = 24;
 

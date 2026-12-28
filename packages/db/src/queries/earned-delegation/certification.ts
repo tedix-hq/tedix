@@ -4,8 +4,8 @@ import {
 	competencyObservations,
 	entrustableActivities,
 	harnessEvalRuns,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { workItems } from "../../schema-pg/tables/work";
 import { attestCompetencyObservation } from "./attestations";
 import { EarnedDelegationError } from "./authority-policy";
 

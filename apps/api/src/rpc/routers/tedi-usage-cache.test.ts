@@ -1,4 +1,5 @@
-import { tediCallCosts, tedis, organizations } from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { tediCallCosts, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { readFileSync } from "node:fs";
 import { createRouterClient } from "@orpc/server";

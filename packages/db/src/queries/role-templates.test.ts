@@ -21,7 +21,8 @@ import {
 } from "./role-templates/crud";
 import type { CreateRoleTemplateParams } from "./role-templates/types";
 import { listObjectives } from "./tedi-objectives";
-import { organizations, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";

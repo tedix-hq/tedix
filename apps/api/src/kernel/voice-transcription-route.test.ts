@@ -4,7 +4,10 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
-import { organizationMembers, organizations } from "@tedix/db/schema-pg/core";
+import {
+	organizationMembers,
+	organizations,
+} from "@tedix/db/schema-pg/tables/access";
 import {
 	afterEach,
 	beforeEach,

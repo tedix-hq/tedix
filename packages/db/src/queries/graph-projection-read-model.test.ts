@@ -6,22 +6,18 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
+import { capabilityLinks, orgCapabilities } from "../schema-pg/tables/mcp";
 import {
-	capabilityLinks,
 	knowledgeEntries,
 	memoryDomains,
 	memoryEdges,
 	memoryEntities,
 	memoryFacts,
-	orgCapabilities,
-	projects,
-	skillEntries,
 	tediExpertise,
-	tediRationaleRecords,
-	tedis,
-	workItems,
-	workItemSources,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tediRationaleRecords, tedis } from "../schema-pg/tables/tedis";
+import { projects, workItems, workItemSources } from "../schema-pg/tables/work";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { recordMemoryEntityMention } from "./memory-entity-mentions";
 

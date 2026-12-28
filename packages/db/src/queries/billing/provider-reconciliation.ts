@@ -1,7 +1,7 @@
 import {
 	billingProviderReconciliations,
 	billingUsageCharges,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";

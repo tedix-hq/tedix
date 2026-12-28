@@ -25,11 +25,11 @@ import {
 } from "./skill-runs/list";
 import { retireSkillRunForRevocation } from "./skill-runs/lifecycle";
 import {
-	commitmentWakeOutbox,
 	skillEntries,
 	skillRuns,
 	skillWorkflowSources,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/skills";
+import { commitmentWakeOutbox } from "../schema-pg/tables/work-interactions";
 
 const at = "2026-11-20T12:00:00.000Z";
 const env = "development";

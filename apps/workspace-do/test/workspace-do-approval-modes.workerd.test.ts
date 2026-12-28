@@ -11,7 +11,7 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import { apps } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
 import {
 	MACHINE_REQUEST_BUSY,
 	type WorkspaceMachineResult,

@@ -2,7 +2,7 @@
 
 import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import { type DbQueryClient } from "../../query-client";
-import { providerModelRateVersions } from "../../schema-pg/core";
+import { providerModelRateVersions } from "../../schema-pg/tables/routing";
 import type { NewProviderModelRateVersionRow } from "../../schema/provider-model-rates";
 
 export interface PublishProviderModelRateParams extends NewProviderModelRateVersionRow {}

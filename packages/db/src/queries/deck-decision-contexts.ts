@@ -1,4 +1,5 @@
-import { decisionEdges, workItems } from "../schema-pg/core";
+import { decisionEdges } from "../schema-pg/tables/memory";
+import { workItems } from "../schema-pg/tables/work";
 import type {
 	DecisionContext,
 	DecisionGraphChainStep,

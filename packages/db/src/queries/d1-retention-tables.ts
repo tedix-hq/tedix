@@ -1,6 +1,25 @@
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
-import * as core from "../schema-pg/core";
+import { auditEvents as auditEventsTable } from "../schema-pg/tables/access";
+import { widgetEvents as widgetEventsTable } from "../schema-pg/tables/apps";
+import { billingUsageQuarantines as billingUsageQuarantinesTable } from "../schema-pg/tables/billing";
+import { siteReconciliationRuns as siteReconciliationRunsTable } from "../schema-pg/tables/cms";
+import { externalAgentAttributions as externalAgentAttributionsTable } from "../schema-pg/tables/external-agents";
+import {
+	kernelRuntimeEvents as kernelRuntimeEventsTable,
+	kernelRequestEvents as kernelRequestEventsTable,
+} from "../schema-pg/tables/kernel";
+import {
+	platformCronExecutions as platformCronExecutionsTable,
+	workflowRunLedger as workflowRunLedgerTable,
+} from "../schema-pg/tables/platform";
+import { providerExecutionAttempts as providerExecutionAttemptsTable } from "../schema-pg/tables/routing";
+import { skillRunArtifacts as skillRunArtifactsTable } from "../schema-pg/tables/skills";
+import {
+	tediRuntimeEvents as tediRuntimeEventsTable,
+	tediCallCosts as tediCallCostsTable,
+	tediUsageEvents as tediUsageEventsTable,
+} from "../schema-pg/tables/tedis";
 import { widgetEvents } from "../schema/analytics";
 import { auditEvents } from "../schema/audit-events";
 import { billingUsageQuarantines } from "../schema/billing-usage";
@@ -74,42 +93,42 @@ export const D1_RETENTION_TABLES: Readonly<
 > = Object.freeze({
 	audit_events: spec(
 		"audit_events",
-		core.auditEvents,
+		auditEventsTable,
 		auditEvents,
-		core.auditEvents.timestamp,
+		auditEventsTable.timestamp,
 		"epoch_seconds",
 		// 90 days in D1 covers incident review (decision 5c5512a5).
 		90,
 	),
 	tedi_runtime_events: spec(
 		"tedi_runtime_events",
-		core.tediRuntimeEvents,
+		tediRuntimeEventsTable,
 		tediRuntimeEvents,
-		core.tediRuntimeEvents.createdAt,
+		tediRuntimeEventsTable.createdAt,
 		"text",
 		14,
 	),
 	kernel_runtime_events: spec(
 		"kernel_runtime_events",
-		core.kernelRuntimeEvents,
+		kernelRuntimeEventsTable,
 		kernelRuntimeEvents,
-		core.kernelRuntimeEvents.createdAt,
+		kernelRuntimeEventsTable.createdAt,
 		"text",
 		KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
 	),
 	skill_run_artifacts: spec(
 		"skill_run_artifacts",
-		core.skillRunArtifacts,
+		skillRunArtifactsTable,
 		skillRunArtifacts,
-		core.skillRunArtifacts.createdAt,
+		skillRunArtifactsTable.createdAt,
 		"text",
 		14,
 	),
 	tedi_call_costs: spec(
 		"tedi_call_costs",
-		core.tediCallCosts,
+		tediCallCostsTable,
 		tediCallCosts,
-		core.tediCallCosts.createdAt,
+		tediCallCostsTable.createdAt,
 		"text",
 		// Keep the existing age floor for the finalized platform receipt pilot.
 		90,
@@ -117,9 +136,9 @@ export const D1_RETENTION_TABLES: Readonly<
 	// A request's history; `listKernelRequestEvents` merges both stores.
 	kernel_request_events: spec(
 		"kernel_request_events",
-		core.kernelRequestEvents,
+		kernelRequestEventsTable,
 		kernelRequestEvents,
-		core.kernelRequestEvents.createdAt,
+		kernelRequestEventsTable.createdAt,
 		"text",
 		30,
 	),
@@ -127,9 +146,9 @@ export const D1_RETENTION_TABLES: Readonly<
 	// keep the 90 days the old delete kept.
 	platform_cron_executions: spec(
 		"platform_cron_executions",
-		core.platformCronExecutions,
+		platformCronExecutionsTable,
 		platformCronExecutions,
-		core.platformCronExecutions.createdAt,
+		platformCronExecutionsTable.createdAt,
 		"text",
 		90,
 	),
@@ -137,25 +156,25 @@ export const D1_RETENTION_TABLES: Readonly<
 	// saw older rows, so none of them merges the logs store.
 	tedi_usage_events: spec(
 		"tedi_usage_events",
-		core.tediUsageEvents,
+		tediUsageEventsTable,
 		tediUsageEvents,
-		core.tediUsageEvents.createdAt,
+		tediUsageEventsTable.createdAt,
 		"text",
 		30,
 	),
 	widget_events: spec(
 		"widget_events",
-		core.widgetEvents,
+		widgetEventsTable,
 		widgetEvents,
-		core.widgetEvents.createdAt,
+		widgetEventsTable.createdAt,
 		"text",
 		30,
 	),
 	workflow_run_ledger: spec(
 		"workflow_run_ledger",
-		core.workflowRunLedger,
+		workflowRunLedgerTable,
 		workflowRunLedger,
-		core.workflowRunLedger.startedAt,
+		workflowRunLedgerTable.startedAt,
 		"text",
 		90,
 	),
@@ -163,33 +182,33 @@ export const D1_RETENTION_TABLES: Readonly<
 	// no review evidence cites (`attributionIsMovable`).
 	external_agent_attributions: spec(
 		"external_agent_attributions",
-		core.externalAgentAttributions,
+		externalAgentAttributionsTable,
 		externalAgentAttributions,
-		core.externalAgentAttributions.occurredAt,
+		externalAgentAttributionsTable.occurredAt,
 		"text",
 		EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS,
 	),
 	provider_execution_attempts: spec(
 		"provider_execution_attempts",
-		core.providerExecutionAttempts,
+		providerExecutionAttemptsTable,
 		providerExecutionAttempts,
-		core.providerExecutionAttempts.authorizedAt,
+		providerExecutionAttemptsTable.authorizedAt,
 		"text",
 		90,
 	),
 	billing_usage_quarantines: spec(
 		"billing_usage_quarantines",
-		core.billingUsageQuarantines,
+		billingUsageQuarantinesTable,
 		billingUsageQuarantines,
-		core.billingUsageQuarantines.createdAt,
+		billingUsageQuarantinesTable.createdAt,
 		"text",
 		90,
 	),
 	site_reconciliation_runs: spec(
 		"site_reconciliation_runs",
-		core.siteReconciliationRuns,
+		siteReconciliationRunsTable,
 		siteReconciliationRuns,
-		core.siteReconciliationRuns.completedAt,
+		siteReconciliationRunsTable.completedAt,
 		"text",
 		7,
 	),

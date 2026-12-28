@@ -21,7 +21,7 @@ import {
 	listPendingReservedSubmissions,
 } from "./runtime-submissions/read-models";
 import { settleSubmission } from "./runtime-submissions/settlement";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 const key = { submissionId: "sub:turn", organizationId: "org-1" };
 const admission = {

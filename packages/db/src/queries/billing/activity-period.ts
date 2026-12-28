@@ -1,9 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import type {
-	externalAgentAttributions,
-	tediCallCosts,
-} from "../../schema-pg/core";
+import type { externalAgentAttributions } from "../../schema-pg/tables/external-agents";
+import type { tediCallCosts } from "../../schema-pg/tables/tedis";
 
 export interface BillingActivityPeriod {
 	organizationId: string;

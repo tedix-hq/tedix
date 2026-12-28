@@ -1,7 +1,7 @@
 import {
 	graphProjectionConsumers,
 	graphProjectionOutbox,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
 import { and, eq, lte, min, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 

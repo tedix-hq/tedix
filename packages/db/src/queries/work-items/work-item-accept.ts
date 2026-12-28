@@ -1,6 +1,6 @@
 import { sameOutcome } from "@tedix/api-contract/utils/quoted-billing-answers";
 import { keepTaskText } from "./task-text-originals";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import {
 	WebsiteAuthorizationSchema,

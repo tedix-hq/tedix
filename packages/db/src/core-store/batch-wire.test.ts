@@ -4,7 +4,8 @@ import { eq, sql } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore } from "./client";
 import { withQuerySignal } from "./query-signal";
-import { auditEvents, workDue } from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { workDue } from "../schema-pg/tables/work";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createIsolatedDatabase, testPostgresUrl } from "../test/test-postgres";
 

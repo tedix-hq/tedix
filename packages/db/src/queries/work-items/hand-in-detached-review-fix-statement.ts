@@ -1,5 +1,5 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbQueryClient } from "../../query-client";

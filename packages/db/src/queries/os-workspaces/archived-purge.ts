@@ -15,7 +15,10 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 
-import { osWorkspaces, workspaceOutputIndex } from "../../schema-pg/core";
+import {
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "../../schema-pg/tables/workspaces";
 
 export interface ArchivedPurgePageParams {
 	organizationId: string;

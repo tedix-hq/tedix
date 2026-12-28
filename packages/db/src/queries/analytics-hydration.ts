@@ -1,13 +1,10 @@
 import { isAnyMemberSubject, memberSubject } from "./member-subject";
 import { and, eq, or } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	appTools,
-	apps,
-	organizationMembers,
-	tedis,
-	users,
-} from "../schema-pg/core";
+import { apps, organizationMembers } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { users } from "../schema-pg/tables/organizations";
+import { tedis } from "../schema-pg/tables/tedis";
 import { anyIds } from "../core-store/pg-sql";
 
 export interface AnalyticsAppRow {

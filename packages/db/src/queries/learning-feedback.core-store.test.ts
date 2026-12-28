@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { learningInteractionEvents, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { learningInteractionEvents } from "../schema-pg/tables/evaluations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { listPendingFactoryCardRevisions } from "./factory-card-revisions";
 import {

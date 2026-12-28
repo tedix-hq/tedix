@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../query-client";
-import { gitCommitAliases } from "../schema-pg/core";
+import { gitCommitAliases } from "../schema-pg/tables/work";
 
 /** Keep this resolver within one read invocation, never across requests. */
 export function createCommitResolver(db: DbQueryClient) {

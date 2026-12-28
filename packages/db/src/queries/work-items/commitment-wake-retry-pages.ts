@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { platformCronCheckpoints as checkpoints } from "../../schema-pg/core";
+import { platformCronCheckpoints as checkpoints } from "../../schema-pg/tables/platform";
 import { binary } from "./commitment-changes";
 import type { CommitmentWakeCursor } from "./commitment-wake-cursor";
 

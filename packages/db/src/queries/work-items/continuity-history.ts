@@ -1,10 +1,8 @@
 import { withoutJit } from "../../core-store/statement-budget";
 import { alias } from "drizzle-orm/pg-core";
-import {
-	osGadgetExecutions,
-	osWorkspaceProjects,
-	workAgentSessions,
-} from "../../schema-pg/core";
+import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
+import { workAgentSessions } from "../../schema-pg/tables/work";
+import { osWorkspaceProjects } from "../../schema-pg/tables/workspaces";
 import {
 	and,
 	desc,

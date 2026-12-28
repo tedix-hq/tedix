@@ -5,7 +5,7 @@ import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { pgTextArray } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
-import { skillRunArtifacts } from "../../schema-pg/core";
+import { skillRunArtifacts } from "../../schema-pg/tables/skills";
 import { skillRunArtifacts as logArtifacts } from "../../schema/cognitive";
 import { chunkForBoundParams } from "../../utils/batch";
 import { overlappingLogPartitions } from "../../utils/log-store";

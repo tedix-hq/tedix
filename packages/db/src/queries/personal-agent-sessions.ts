@@ -1,13 +1,13 @@
 import { and, desc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { organizations } from "../schema-pg/tables/access";
 import {
-	organizations,
 	personalAgentClientRates,
 	personalAgentDeviceGrants,
 	personalAgentOAuthClaims,
 	personalAgentRefreshGrants,
 	personalAgentSessions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/sign-ins";
 
 interface PersonalAgentSessionParams {
 	organizationId: string;

@@ -1,6 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { kernelRequestEvents, kernelRequests } from "../../schema-pg/core";
+import {
+	kernelRequestEvents,
+	kernelRequests,
+} from "../../schema-pg/tables/kernel";
 import { requireNextAction, scoped } from "./request-guards";
 import type { TransitionKernelRequestParams } from "./transition-types";
 

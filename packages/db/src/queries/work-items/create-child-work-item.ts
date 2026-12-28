@@ -1,7 +1,7 @@
 import { keepTaskText } from "./task-text-originals";
 import { jsonRead } from "../../core-store/pg-sql";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	workAdmissions,
 	workAttempts,
 	workCaseItems,
@@ -9,7 +9,7 @@ import {
 	workItemRelations,
 	workItems,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";

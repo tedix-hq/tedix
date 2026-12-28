@@ -13,7 +13,7 @@ import {
 	workBudgetReservations,
 	workEvents,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { approvalPolicyRevisionFence } from "../os-approval-rules";
 import { buildActivePrincipalStatement } from "./factory-validation";
 import { ownerWorkApprovalStatements } from "./planning-approval";

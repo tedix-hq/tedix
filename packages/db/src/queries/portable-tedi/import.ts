@@ -11,12 +11,12 @@ import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { assertBulkFactAdmission } from "../memory-graph/bulk-fact-admission";
 import {
-	skillEntries,
 	memoryDomains,
 	memoryFacts,
 	memoryEdges,
-	tediRationaleRecords,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 import { batchNonEmpty } from "../../utils/batch";
 
 type Domain = z.infer<typeof PortableTediDomainSchema>;

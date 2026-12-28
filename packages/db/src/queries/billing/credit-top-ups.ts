@@ -12,7 +12,7 @@ import {
 	billingAccounts,
 	billingCreditTopUps,
 	billingPlanVersions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 /** A billing change refused because current state conflicts; safe to show the caller. */
 export class BillingConflictError extends Error {

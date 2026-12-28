@@ -17,23 +17,23 @@ import {
 	listOutputBodyReferenceWorkspaces,
 	unreferencedObjectOutputRevisions,
 } from "./output-revision-thinning";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	commitmentWakeOutbox,
 	kernelConversations,
 	kernelRuntimeRuns,
-	organizations,
+} from "../../schema-pg/tables/kernel";
+import { osGadgetExecutions, osGadgets } from "../../schema-pg/tables/os-apps";
+import { workEvidence, workItems } from "../../schema-pg/tables/work";
+import { commitmentWakeOutbox } from "../../schema-pg/tables/work-interactions";
+import {
 	osCollaborationProposals,
-	osGadgetExecutions,
-	osGadgets,
 	osReviewBatches,
 	osShareLinks,
 	osWorkspaceResources,
 	osWorkspaces,
-	workEvidence,
-	workItems,
 	workspaceActivity,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 const AUTOSAVE_NOTE = "Auto-saved";
 const EXPORT_ORIGIN = "https://api.example.test";

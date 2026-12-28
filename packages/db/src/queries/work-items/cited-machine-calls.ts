@@ -2,7 +2,7 @@ import { MACHINE_CALL_REF_PREFIX } from "@tedix/api-contract/schemas/machine-con
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, eq, inArray, like, ne } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workEvidence } from "../../schema-pg/core";
+import { workEvidence } from "../../schema-pg/tables/work";
 import type { WorkItem } from "../../schema/work-items";
 import { latestReviewDelivery } from "./review-steps";
 

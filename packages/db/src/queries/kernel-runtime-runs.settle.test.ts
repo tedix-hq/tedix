@@ -7,12 +7,12 @@ import {
 	type SettleKernelRuntimeTurnParams,
 	settleKernelRuntimeTurn,
 } from "./kernel-run-turns";
+import { auditEvents } from "../schema-pg/tables/access";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 import {
-	auditEvents,
-	kernelRuntimeRuns,
 	tediApprovalExecutionReceipts,
 	tediApprovalRequests,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 
 const RUN_UPDATED_AT = "2026-10-09T10:00:04.000Z";
 const SETTLED_AT = "2026-10-09T10:00:05.000Z";

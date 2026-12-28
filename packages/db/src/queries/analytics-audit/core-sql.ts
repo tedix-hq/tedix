@@ -7,7 +7,7 @@ import {
 	likeText,
 	unixTime,
 } from "../../core-store/pg-sql";
-import { auditMetadataRefs } from "../../schema-pg/core";
+import { auditMetadataRefs } from "../../schema-pg/tables/platform";
 import type { AuditSql } from "./store-sql";
 
 export const coreAuditSql: AuditSql = {

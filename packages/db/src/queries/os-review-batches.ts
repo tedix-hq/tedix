@@ -1,13 +1,13 @@
 import { and, desc, eq, exists, gt, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
+import { osGadgets } from "../schema-pg/tables/os-apps";
 import {
-	osGadgets,
 	osReviewBatches,
 	osReviewFeedback,
 	osShareLinks,
 	osShareSessions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import type {
 	OsReviewBatchRow,
 	OsReviewFeedbackRow,

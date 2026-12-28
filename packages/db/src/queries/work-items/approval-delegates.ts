@@ -1,9 +1,9 @@
 import {
-	externalAgentPrincipals,
 	organizationMembers,
 	organizations,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { and, eq, isNull } from "drizzle-orm";
 import { DelegatedApprovalsPolicySchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import type { DbQueryClient } from "../../query-client";

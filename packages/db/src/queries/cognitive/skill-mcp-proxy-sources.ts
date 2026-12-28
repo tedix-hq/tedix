@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apps } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
 import { isAggregateSourceAllowed } from "../app-aggregate-sources";
 import { appColumns, isBindable } from "./skill-mcp-binding-apps";
 

@@ -10,7 +10,7 @@ import { getOrganizationRunnerPolicy } from "./runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 /**
  * The platform's published catalog as published, for validating platform

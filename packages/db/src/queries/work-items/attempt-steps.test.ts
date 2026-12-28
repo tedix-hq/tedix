@@ -14,7 +14,7 @@ import {
 	workAttemptSteps,
 	workAttempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 const start = "2026-10-01T00:00:00.000Z";
 const during = "2026-10-01T00:01:00.000Z";

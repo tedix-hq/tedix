@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { tediRuntimeEvents } from "../schema-pg/core";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 
 export async function getTediSubmissionInputEvent(
 	db: DbClient,

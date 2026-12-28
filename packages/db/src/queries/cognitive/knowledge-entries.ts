@@ -1,6 +1,6 @@
 import { and, desc, eq, like, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { knowledgeEntries } from "../../schema-pg/core";
+import { knowledgeEntries } from "../../schema-pg/tables/memory";
 import type {
 	KnowledgeEntry,
 	KnowledgeEntryType,

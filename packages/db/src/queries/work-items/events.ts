@@ -1,5 +1,9 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import { workCaseItems, workEvents, workItems } from "../../schema-pg/core";
+import {
+	workCaseItems,
+	workEvents,
+	workItems,
+} from "../../schema-pg/tables/work";
 import type { z } from "zod";
 import type { PollWorkStateChangesResultSchema } from "@tedix/api-contract/schemas/mcp-events";
 import {

@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRunArtifacts } from "../../schema-pg/core";
+import { skillRunArtifacts } from "../../schema-pg/tables/skills";
 
 export async function getSkillRunArtifactContentAndSha256(
 	db: DbClient,

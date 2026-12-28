@@ -18,15 +18,15 @@ import {
 	WorkControlError,
 } from "./factory-validation";
 import {
-	externalAgentPrincipals,
-	externalAgentSessions,
 	organizationMembers,
 	organizations,
-	projects,
-	tedis,
-	workCases,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { projects, workCases, workItems } from "../../schema-pg/tables/work";
 
 const ORG = "org-fixture";
 const OTHER_ORG = "org-other";

@@ -1,4 +1,4 @@
-import { workAttempts, workEvents } from "../../schema-pg/core";
+import { workAttempts, workEvents } from "../../schema-pg/tables/work";
 import { and, eq } from "drizzle-orm";
 import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract-terms";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";

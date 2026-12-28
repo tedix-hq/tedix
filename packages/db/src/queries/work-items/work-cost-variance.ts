@@ -1,4 +1,7 @@
-import { workBudgetEnvelopes, workAttemptOutcomes } from "../../schema-pg/core";
+import {
+	workBudgetEnvelopes,
+	workAttemptOutcomes,
+} from "../../schema-pg/tables/work";
 import { and, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemKind } from "../../schema/work-item-enums";

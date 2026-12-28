@@ -1,5 +1,5 @@
 import { workAttemptSteps as partitionAttemptSteps } from "../../schema/work-attempt-activity";
-import { workAttemptSteps, workAttempts } from "../../schema-pg/core";
+import { workAttemptSteps, workAttempts } from "../../schema-pg/tables/work";
 import { and, eq, gt, asc, desc, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkAttempt } from "../../schema/work-attempts";

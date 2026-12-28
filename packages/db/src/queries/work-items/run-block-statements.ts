@@ -1,12 +1,11 @@
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { tediApprovalRequests, tedis } from "../../schema-pg/tables/tedis";
 import {
-	tediApprovalRequests,
-	tedis,
 	workApprovalProposals,
-	workInteractions,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionAuditTime } from "./interaction-store";
 import { and, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";

@@ -19,7 +19,7 @@ import {
 } from "./collaboration";
 import { decideOsCollaborationProposal } from "./collaboration-decision";
 import { mergeOsCollaborationProposal } from "./collaboration-catch-up";
-import { workspaceOutputIndex } from "../../schema-pg/core";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 
 const actions = [
 	"edit",

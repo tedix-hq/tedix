@@ -5,7 +5,7 @@ import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	tenantBehavioralEvalDefinitions as definitions,
 	tenantBehavioralEvalRevisions as revisions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 
 export async function reviseTenantBehavioralEval(
 	db: DbQueryClient,

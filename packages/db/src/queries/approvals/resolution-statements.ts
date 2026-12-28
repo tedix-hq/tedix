@@ -5,11 +5,9 @@ import { jsonParameter, jsonRead, jsonType } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { auditWriteTable } from "../audit-delivery/tables";
 import type { ResolveKernelPolicyApprovalParams } from "./resolution-cas";
-import {
-	decisionEdges,
-	type tediApprovalRequests as TediApprovalRequests,
-	workItems,
-} from "../../schema-pg/core";
+import { decisionEdges } from "../../schema-pg/tables/memory";
+import type { tediApprovalRequests as TediApprovalRequests } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 
 export function buildKernelPolicyAuditStatement(
 	db: DbQueryClient,

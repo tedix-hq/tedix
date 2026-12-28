@@ -1,4 +1,4 @@
-import { workEvidence } from "../../schema-pg/core";
+import { workEvidence } from "../../schema-pg/tables/work";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";

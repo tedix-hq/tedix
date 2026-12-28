@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { personalResourceDelegations } from "../schema-pg/core";
+import { personalResourceDelegations } from "../schema-pg/tables/sign-ins";
 import { type NewPersonalResourceDelegationRow } from "../schema/personal-resource-delegations";
 
 export async function createPersonalResourceDelegation(

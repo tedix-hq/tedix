@@ -1,5 +1,12 @@
 import { eq } from "drizzle-orm";
-import * as pgTables from "@tedix/db/schema-pg/core";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	kernelConversationGrants,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
+import { workAttempts, workItems } from "@tedix/db/schema-pg/tables/work";
 import "./__tests__/kernel-runtime-work-mocks";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as admissions from "@tedix/db/queries/work-items/admission-record";
@@ -132,7 +139,7 @@ describe("kernel runtime router: delegation", () => {
 			},
 		];
 		await db.seed(
-			pgTables.kernelRuntimeEvents,
+			kernelRuntimeEvents,
 			events.map((event, index) =>
 				normalizeKernelRuntimeEventInsert({
 					...event,
@@ -302,7 +309,7 @@ describe("kernel runtime router: delegation", () => {
 				}),
 			}),
 		);
-		expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
+		expect(await db.read(kernelRuntimeEvents)).toContainEqual(
 			expect.objectContaining({
 				kind: "message.received",
 				conversationId,
@@ -397,7 +404,7 @@ describe("kernel runtime router: delegation", () => {
 				"Ask CPO to publish the launch post on LinkedIn",
 			),
 		).rejects.toThrow(/requires a human approval/);
-		await db.insert(pgTables.policyPacks).values({
+		await db.insert(policyPacks).values({
 			id: "auto-mode",
 			organizationId: ORG_ID,
 			name: "Auto mode",
@@ -429,7 +436,7 @@ describe("kernel runtime router: delegation", () => {
 			queueDelegations();
 			const result = await delegate(client, "home-outage");
 			await Promise.all(context.waitUntilPromises);
-			const row = (await db.read(pgTables.kernelRuntimeRuns)).find(
+			const row = (await db.read(kernelRuntimeRuns)).find(
 				(candidate) => candidate.id === result.run.id,
 			)!;
 			if (outage === "mapping")
@@ -443,13 +450,13 @@ describe("kernel runtime router: delegation", () => {
 				updatedAt: "2000-01-01T00:00:00.000Z",
 			});
 			await db.pg
-				.update(pgTables.kernelRuntimeRuns)
+				.update(kernelRuntimeRuns)
 				.set(row)
-				.where(eq(pgTables.kernelRuntimeRuns.id, row.id));
+				.where(eq(kernelRuntimeRuns.id, row.id));
 			const before = structuredClone({
 				row,
-				events: await db.read(pgTables.kernelRuntimeEvents),
-				attempts: await db.read(pgTables.workAttempts),
+				events: await db.read(kernelRuntimeEvents),
+				attempts: await db.read(workAttempts),
 			});
 			const readError = new Error(D1_NETWORK_ERROR);
 			const mapping =
@@ -467,19 +474,19 @@ describe("kernel runtime router: delegation", () => {
 				await client.readRun({ runId: row.id });
 				expect({
 					row: (
-						await db.read(pgTables.kernelRuntimeRuns, {
-							where: eq(pgTables.kernelRuntimeRuns.id, row.id),
+						await db.read(kernelRuntimeRuns, {
+							where: eq(kernelRuntimeRuns.id, row.id),
 						})
 					)[0],
-					events: await db.read(pgTables.kernelRuntimeEvents),
-					attempts: await db.read(pgTables.workAttempts),
+					events: await db.read(kernelRuntimeEvents),
+					attempts: await db.read(workAttempts),
 				}).toEqual(before);
 			} finally {
 				mapping?.mockRestore();
 			}
 			db.controls.childRuntimeSelectError = null;
 			if (recovery === "completed") {
-				await db.seed(pgTables.tediRuntimeEvents, [
+				await db.seed(tediRuntimeEvents, [
 					...childAnswered(
 						row.childRunId!,
 						"The requested result is verified.",
@@ -494,18 +501,18 @@ describe("kernel runtime router: delegation", () => {
 				expect(
 					sighting.runSet.runs.find((run) => run.id === row.id)?.status,
 				).toBe("queued");
-				const [current] = await db.read(pgTables.kernelRuntimeRuns, {
-					where: eq(pgTables.kernelRuntimeRuns.id, row.id),
+				const [current] = await db.read(kernelRuntimeRuns, {
+					where: eq(kernelRuntimeRuns.id, row.id),
 				});
 				await db.pg
-					.update(pgTables.kernelRuntimeRuns)
+					.update(kernelRuntimeRuns)
 					.set({
 						metadata: {
 							...(current?.metadata as Record<string, unknown> | null),
 							staleDispatchObservedAt: "2000-01-01T00:00:00.000Z",
 						},
 					})
-					.where(eq(pgTables.kernelRuntimeRuns.id, row.id));
+					.where(eq(kernelRuntimeRuns.id, row.id));
 			}
 			const recovered = await client.readRunSet({
 				conversationId: "home:test",
@@ -529,7 +536,7 @@ describe("kernel runtime router: delegation", () => {
 					},
 				},
 			});
-			expect(await db.read(pgTables.workAttempts)).toEqual(before.attempts);
+			expect(await db.read(workAttempts)).toEqual(before.attempts);
 			await expect(client.retryRun({ runId: row.id })).rejects.toThrow(
 				/original delegated child may still execute/,
 			);
@@ -555,7 +562,7 @@ describe("kernel runtime router: delegation", () => {
 		});
 
 		const answer = "The deploy plan still needs a rollback step.";
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			...childAnswered(childRunId, `Outcome: needs_follow_up — ${answer}`),
 		]);
 
@@ -587,7 +594,7 @@ describe("kernel runtime router: delegation", () => {
 		const { run } = await delegate(client, "home-partial");
 		const childRunId = "tedi-cpo:mcp:home-partial_delegate_tedi-cpo";
 		await db.seed(
-			pgTables.tediRuntimeEvents,
+			tediRuntimeEvents,
 			childAnswered(
 				childRunId,
 				"Partial result: identified the missing inputs.",
@@ -620,7 +627,7 @@ describe("kernel runtime router: delegation", () => {
 				"CPO completed the task.",
 			);
 			if (answered) {
-				await db.seed(pgTables.tediRuntimeEvents, [
+				await db.seed(tediRuntimeEvents, [
 					childRuntimeEvent({
 						id: "child-failed",
 						runId: childRunId,
@@ -632,7 +639,7 @@ describe("kernel runtime router: delegation", () => {
 					answer!,
 				]);
 			}
-			await db.seed(pgTables.tediRuntimeEvents, [completion!]);
+			await db.seed(tediRuntimeEvents, [completion!]);
 			const { runSet } = await client.readRunSet({
 				conversationId: "home:test",
 				limit: 10,
@@ -737,9 +744,9 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		);
 		changeSeed?.({ work, home, attempt });
 		attempt.orgId = work.orgId;
-		await db.seed(pgTables.workItems, [work]);
-		await db.seed(pgTables.kernelRuntimeRuns, [home]);
-		await db.seed(pgTables.kernelRuntimeEvents, [
+		await db.seed(workItems, [work]);
+		await db.seed(kernelRuntimeRuns, [home]);
+		await db.seed(kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "reused-home-input",
 				organizationId: ORG_ID,
@@ -749,12 +756,12 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 				payload: { role: "user", content: "Recover existing Work" },
 			}),
 		]);
-		await db.seed(pgTables.workAttempts, [attempt]);
+		await db.seed(workAttempts, [attempt]);
 		recoveryAdmissionRows.set("original-admission", {
 			workItemVersion: 2,
 			admissionSpecRevision: "fixture-spec",
 		});
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "original-terminal",
 				runId: "original-child",
@@ -802,13 +809,13 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 	) {
 		const admitted = vi.mocked(admissions.prepareWorkAdmission).mock.calls
 			.length;
-		const attemptRows = (await f.db.read(pgTables.workAttempts)).length;
+		const attemptRows = (await f.db.read(workAttempts)).length;
 		const rejection = expect(action()).rejects;
 		if (error instanceof RegExp) await rejection.toThrow(error);
 		else await rejection.toMatchObject(error);
 		expect(admissions.prepareWorkAdmission).toHaveBeenCalledTimes(admitted);
 		expect(f.runner).not.toHaveBeenCalled();
-		expect(await f.db.read(pgTables.workAttempts)).toHaveLength(attemptRows);
+		expect(await f.db.read(workAttempts)).toHaveLength(attemptRows);
 	}
 
 	it("recovers the complete original request from a runtime-stamped Home run", async () => {
@@ -816,18 +823,18 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		const origin = structuredClone(f.work);
 		const original = `LEAD: ${"Implementation scope and constraints. ".repeat(500)}\nFinal acceptance: preserve the independent oracle.`;
 		await f.db.pg
-			.update(pgTables.kernelRuntimeEvents)
+			.update(kernelRuntimeEvents)
 			.set({ payload: { role: "user", content: original } })
-			.where(eq(pgTables.kernelRuntimeEvents.id, "reused-home-input"));
+			.where(eq(kernelRuntimeEvents.id, "reused-home-input"));
 		(
 			f.home.metadata!.delegationWorkOrder as Record<string, unknown>
 		).sourceContent = "LEAD…";
 		delete f.home.metadata!.workItemId;
 		f.home.runtimeMetadata = { workItemId: f.work.id };
 		await f.db.pg
-			.update(pgTables.kernelRuntimeRuns)
+			.update(kernelRuntimeRuns)
 			.set(f.home)
-			.where(eq(pgTables.kernelRuntimeRuns.id, f.home.id));
+			.where(eq(kernelRuntimeRuns.id, f.home.id));
 
 		const result = await f.retry();
 		expect(f.runner).toHaveBeenCalledExactlyOnceWith(
@@ -845,29 +852,29 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			childRunId: result.childRunId,
 			metadata: { workItemId: f.work.id },
 		});
-		const [home] = await f.db.read(pgTables.kernelRuntimeRuns, {
-			where: eq(pgTables.kernelRuntimeRuns.id, f.home.id),
+		const [home] = await f.db.read(kernelRuntimeRuns, {
+			where: eq(kernelRuntimeRuns.id, f.home.id),
 		});
 		expect(home?.runtimeMetadata).toMatchObject({ workItemId: f.work.id });
 		expect(
-			await f.db.read(pgTables.workItems, {
-				where: eq(pgTables.workItems.id, f.work.id),
+			await f.db.read(workItems, {
+				where: eq(workItems.id, f.work.id),
 			}),
 		).toMatchObject([origin]);
 
 		// A failed retry must itself remain eligible for canonical recovery.
-		const [next] = await f.db.read(pgTables.workAttempts, {
-			where: eq(pgTables.workAttempts.runId, result.childRunId!),
+		const [next] = await f.db.read(workAttempts, {
+			where: eq(workAttempts.runId, result.childRunId!),
 		});
 		expect(next?.runId).toBe(result.childRunId);
 		await f.db.pg
-			.update(pgTables.workAttempts)
+			.update(workAttempts)
 			.set({
 				runtimeState: "failed",
 				outcome: "failed",
 				finishedAt: next!.startedAt,
 			})
-			.where(eq(pgTables.workAttempts.id, next!.id));
+			.where(eq(workAttempts.id, next!.id));
 		const binding = await resolveDelegationRecoveryBinding(f.context, {
 			organizationId: ORG_ID,
 			workItemId: f.work.id,
@@ -878,14 +885,14 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 
 	it("does not admit or dispatch recovery if the original request is unavailable", async () => {
 		const f = await reusedWorkRecoveryFixture();
-		await f.db.pg.delete(pgTables.kernelRuntimeEvents);
+		await f.db.pg.delete(kernelRuntimeEvents);
 		(
 			f.home.metadata!.delegationWorkOrder as Record<string, unknown>
 		).sourceContent = "LEAD…";
 		await f.db.pg
-			.update(pgTables.kernelRuntimeRuns)
+			.update(kernelRuntimeRuns)
 			.set(f.home)
-			.where(eq(pgTables.kernelRuntimeRuns.id, f.home.id));
+			.where(eq(kernelRuntimeRuns.id, f.home.id));
 		await expectRefused(f, /original request is unavailable/);
 	});
 
@@ -1009,7 +1016,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			if (scenario === "missing admission")
 				recoveryAdmissionRows.delete("original-admission");
 			if (scenario === "missing terminal receipt")
-				await f.db.pg.delete(pgTables.tediRuntimeEvents);
+				await f.db.pg.delete(tediRuntimeEvents);
 			if (scenario === "unavailable terminal ledger")
 				f.db.controls.childRuntimeSelectError = new Error(D1_NETWORK_ERROR);
 			await expectRefused(f, error);
@@ -1021,7 +1028,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		const newer = runningWorkAttempt(f.work.id, "tedi-cpo", "new-child");
 		newer.startedAt = "2026-06-06T08:02:00.000Z";
 		newer.attemptNumber = 2;
-		await f.db.seed(pgTables.workAttempts, [newer]);
+		await f.db.seed(workAttempts, [newer]);
 		await expectRefused(f, /canonical failed delegation/);
 	});
 
@@ -1029,7 +1036,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		"requires actual Home EDIT rather than READ through %s",
 		async (surface) => {
 			const f = await reusedWorkRecoveryFixture();
-			await f.db.seed(pgTables.kernelConversationGrants, [
+			await f.db.seed(kernelConversationGrants, [
 				grantRow({
 					access: "read",
 					conversationId: f.home.conversationId,
@@ -1048,10 +1055,10 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		f.work.sourceSessionKey = "home:creation";
 		f.work.metadata = { homeRunId: f.home.id, delegatedTediId: "tedi-cpo" };
 		await f.db.pg
-			.update(pgTables.workItems)
+			.update(workItems)
 			.set(f.work)
-			.where(eq(pgTables.workItems.id, f.work.id));
-		await f.db.seed(pgTables.kernelConversationGrants, [
+			.where(eq(workItems.id, f.work.id));
+		await f.db.seed(kernelConversationGrants, [
 			grantRow({
 				access: "read",
 				conversationId: "home:creation",
@@ -1076,9 +1083,9 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			.mockImplementationOnce(async (...args) => {
 				const receipt = await original(...args);
 				await f.db.pg
-					.update(pgTables.kernelRuntimeRuns)
+					.update(kernelRuntimeRuns)
 					.set({ conversationId: "foreign-conversation" })
-					.where(eq(pgTables.kernelRuntimeRuns.id, f.home.id));
+					.where(eq(kernelRuntimeRuns.id, f.home.id));
 				return receipt;
 			});
 		await expectRefused(f, /changed after authorization/);
@@ -1092,9 +1099,9 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			.mockImplementationOnce(async (...args) => {
 				const evidence = await readEvidence(...args);
 				await f.db.pg
-					.update(pgTables.kernelRuntimeRuns)
+					.update(kernelRuntimeRuns)
 					.set({ conversationId: "foreign-conversation" })
-					.where(eq(pgTables.kernelRuntimeRuns.id, f.home.id));
+					.where(eq(kernelRuntimeRuns.id, f.home.id));
 				return evidence;
 			});
 		try {

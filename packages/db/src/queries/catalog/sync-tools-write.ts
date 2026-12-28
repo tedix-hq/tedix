@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import { apps, appTools, skillEntries } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
+import { skillEntries } from "../../schema-pg/tables/skills";
 import { batchNonEmpty } from "../../utils/batch";
 import type { diffCatalogTools } from "./sync-tools-diff";
 import type { loadCatalogToolSync } from "./sync-tools-load";

@@ -2,7 +2,7 @@ import { and, asc, count, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { McpEventSubscriptionRow } from "../schema/mcp-event-subscriptions";
 import { jsonParameter } from "../core-store/pg-sql";
-import { mcpEventSubscriptions } from "../schema-pg/core";
+import { mcpEventSubscriptions } from "../schema-pg/tables/mcp";
 
 /** Live webhook subscriptions one caller may hold in one organization. */
 export const MAX_MCP_EVENT_SUBSCRIPTIONS_PER_OWNER = 20;

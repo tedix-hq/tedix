@@ -5,7 +5,8 @@ import {
 } from "@tedix/api-contract/utils/output-schema-inference";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 
 /** Public catalog samples must never be inferred for sensitive installed rows. */
 export async function inferCatalogToolOutputSchemas(

@@ -1,4 +1,4 @@
-import { tediRuntimeEvents, tediCallCosts } from "../schema-pg/core";
+import { tediRuntimeEvents, tediCallCosts } from "../schema-pg/tables/tedis";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,

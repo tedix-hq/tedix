@@ -1,6 +1,6 @@
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { describe, expect, it } from "vite-plus/test";
-import { organizations } from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import { createTediOrSlugConflict } from "./create";
 
 const newTedi = (id: string, organizationId: string) => ({

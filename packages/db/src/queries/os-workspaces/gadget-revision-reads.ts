@@ -4,7 +4,7 @@ import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetRevisions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
 import type {
 	OsGadgetCodeRow,
 	OsGadgetRevisionRow,

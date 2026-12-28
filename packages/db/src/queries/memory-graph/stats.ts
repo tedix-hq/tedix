@@ -1,4 +1,8 @@
-import { memoryDomains, memoryEdges, memoryFacts } from "../../schema-pg/core";
+import {
+	memoryDomains,
+	memoryEdges,
+	memoryFacts,
+} from "../../schema-pg/tables/memory";
 /**
  * Memory Graph Query Helpers
  * CRUD operations for the knowledge graph — facts, edges, and domains.

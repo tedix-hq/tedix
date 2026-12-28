@@ -24,7 +24,8 @@ import { insertAuditEvent } from "./audit/write";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
-import { organizationMembers, osWorkspaces } from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 
 const RESOURCE_TYPE = "os_workspace";
 

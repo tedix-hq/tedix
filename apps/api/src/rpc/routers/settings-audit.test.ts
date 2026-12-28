@@ -1,9 +1,9 @@
 import {
-	apiKeys,
 	apps,
 	auditEvents,
 	organizations,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { apiKeys } from "@tedix/db/schema-pg/tables/connections";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import type { DbClient } from "@tedix/db/client";

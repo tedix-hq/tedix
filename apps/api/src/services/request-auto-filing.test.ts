@@ -2,7 +2,7 @@ import {
 	projects,
 	workItems,
 	workAgentSessions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";

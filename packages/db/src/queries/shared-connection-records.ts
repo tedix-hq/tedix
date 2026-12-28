@@ -6,7 +6,7 @@ import {
 	pgTextArray,
 } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 /**
  * Providers whose unnamed shared account was connected when last seen. The

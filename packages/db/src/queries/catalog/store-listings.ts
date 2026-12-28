@@ -10,7 +10,8 @@ import type {
 	Source,
 } from "../../schema/catalog";
 import { pgTextArray } from "../../core-store/pg-sql";
-import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalogStoreListings } from "../../schema-pg/tables/app-catalog";
 import type { DbClient as Database } from "../../client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 

@@ -1,5 +1,5 @@
 import { coreDb } from "@tedix/db/core-store/scope";
-import { mcpTasks } from "@tedix/db/schema-pg/core";
+import { mcpTasks } from "@tedix/db/schema-pg/tables/mcp";
 import { toJsonRecord, toJsonValue } from "@tedix/db/utils/json";
 import { and, eq } from "drizzle-orm";
 import { genericTaskMatch } from "../mcp/generic-task-store";

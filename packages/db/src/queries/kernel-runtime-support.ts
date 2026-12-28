@@ -3,7 +3,9 @@ import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { type Tedi } from "../schema/tedis";
-import { policyPacks, tedis, workItemComments } from "../schema-pg/core";
+import { policyPacks } from "../schema-pg/tables/organizations";
+import { tedis } from "../schema-pg/tables/tedis";
+import { workItemComments } from "../schema-pg/tables/work";
 
 /** Organization authority must never fall back to a platform default. */
 export async function getActiveOrganizationPolicyPack(

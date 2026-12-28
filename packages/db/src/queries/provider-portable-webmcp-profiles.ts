@@ -3,7 +3,7 @@ import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, asc, eq, gt } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { providerInstallations } from "../schema-pg/core";
+import { providerInstallations } from "../schema-pg/tables/routing";
 import type { ProviderInstallation } from "../schema/provider-installations";
 import {
 	getProviderInstallationById,

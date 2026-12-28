@@ -4,7 +4,8 @@ import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared
 import { and, asc, count, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { AppTool, NewAppTool } from "../../schema/tools";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { batchNonEmpty } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
 import {

@@ -15,7 +15,7 @@ import {
 	setProviderInstallationPaused,
 } from "./provider-installations";
 import { listTediDependents } from "./tedi-dependents";
-import { providerInstallations } from "../schema-pg/core";
+import { providerInstallations } from "../schema-pg/tables/routing";
 
 async function fixture(existing?: NewProviderInstallation) {
 	const { db, close, engine } = await createMigratedPostgres();

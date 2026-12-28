@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { cmsRestorePermits } from "../../schema-pg/core";
+import { cmsRestorePermits } from "../../schema-pg/tables/cms";
 import { cmsDateTime } from "../cms-write-batch";
 import type { CmsRestorePermitParams } from "./permits";
 

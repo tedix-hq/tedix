@@ -25,7 +25,7 @@ import {
 	readLogStoresAndArchives,
 } from "../utils/log-store";
 import { tediCallCosts as partitionCosts } from "../schema/tedi-usage";
-import { tediCallCosts, tedis } from "../schema-pg/core";
+import { tediCallCosts, tedis } from "../schema-pg/tables/tedis";
 
 export interface UsageLedgerFilters {
 	organizationId: string;

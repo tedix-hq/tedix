@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../../query-client";
 import { jsonRows, rowField } from "./json-rows";
 import { type CheckpointAdvance, cronWrites } from "./write-context";
 import { booleanValue } from "../../core-store/pg-sql";
-import { platformCronCheckpoints } from "../../schema-pg/core";
+import { platformCronCheckpoints } from "../../schema-pg/tables/platform";
 
 export function buildPlatformCronCheckpointStatement(
 	db: DbQueryClient,

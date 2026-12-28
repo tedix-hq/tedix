@@ -1,12 +1,13 @@
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import {
 	kernelConversations,
 	kernelRuntimeEvents,
-	organizations,
-	workAttempts,
-	workItems,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { workAttempts, workItems } from "@tedix/db/schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work-interactions";
 import { createRouterClient } from "@orpc/server";
 import type { ProductionReportId } from "@tedix/api-contract/schemas/production-reports";
 import { eq } from "drizzle-orm";

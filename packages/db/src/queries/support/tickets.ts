@@ -1,13 +1,15 @@
 import { and, asc, eq, exists, notInArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
-	projects,
 	supportTickets,
 	type SupportTicketRow,
+} from "../../schema-pg/tables/platform";
+import {
+	projects,
 	workEvents,
 	workItems,
 	workItemComments,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { resolveWorkItemSteward } from "../work-items/stewardship";
 import {
 	announceCommittedSupervisorChange,

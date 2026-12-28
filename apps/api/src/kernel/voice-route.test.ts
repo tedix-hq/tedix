@@ -1,7 +1,5 @@
-import {
-	kernelConversationGrants,
-	organizations,
-} from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { kernelConversationGrants } from "@tedix/db/schema-pg/tables/kernel";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";

@@ -10,9 +10,9 @@ import {
 	auditDeliveryOutbox,
 	organizationMembers,
 	organizations,
-	osWorkspaces,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext } from "../orpc";
 import { implement } from "@orpc/server";

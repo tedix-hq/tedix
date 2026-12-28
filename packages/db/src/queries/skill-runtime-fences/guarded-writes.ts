@@ -10,7 +10,7 @@ import {
 import type { DbClient } from "../../client";
 import { artifactSizeBytes, byteLength } from "./artifact-size";
 import { operatorAbortedRestart, runEnterable } from "./predicates";
-import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/tables/skills";
 
 type ArtifactOutcome = "pending" | "success" | "failure";
 

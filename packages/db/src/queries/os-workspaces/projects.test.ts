@@ -1,4 +1,5 @@
-import { projects, osWorkspaces } from "../../schema-pg/core";
+import { projects } from "../../schema-pg/tables/work";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {

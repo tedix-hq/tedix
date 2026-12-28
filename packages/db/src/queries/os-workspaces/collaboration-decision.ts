@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { osCollaborationProposals, osGadgets } from "../../schema-pg/core";
+import { osGadgets } from "../../schema-pg/tables/os-apps";
+import { osCollaborationProposals } from "../../schema-pg/tables/workspaces";
 import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {

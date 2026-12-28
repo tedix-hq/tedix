@@ -1,6 +1,6 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries } from "../../schema-pg/core";
+import { skillEntries } from "../../schema-pg/tables/skills";
 import type { NewSkillEntry, SkillEntry } from "../../schema/cognitive";
 import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import {

@@ -1,16 +1,20 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
-	projects,
-	externalAgentPrincipals,
-	externalAgentSessions,
 	organizationMembers,
 	organizations,
+} from "../../schema-pg/tables/access";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../../schema-pg/tables/external-agents";
+import {
+	projects,
 	workAttempts,
-	workInteractions,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { previewWorkAdmission } from "./admission-record";
 import { settleWorkItemAttempt } from "./attempt-settlement";

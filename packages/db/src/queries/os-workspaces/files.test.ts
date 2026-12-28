@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { confirmOsWorkspaceFile } from "./files";
-import { osWorkspaces } from "../../schema-pg/core";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 
 describe("file resource persistence", () => {
 	it("retains resource-only confirmations idempotently without document tables", async () => {

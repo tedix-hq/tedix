@@ -1,13 +1,13 @@
 import { and, eq, exists, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { pgTextArray } from "../../core-store/pg-sql";
+import { apps } from "../../schema-pg/tables/access";
+import { appSecrets } from "../../schema-pg/tables/apps";
 import {
 	appAdapterSecretBindings as bindings,
 	appAdapters as adapters,
-	apps,
-	appSecrets,
-	organizationSecrets,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/connections";
+import { organizationSecrets } from "../../schema-pg/tables/organizations";
 import type { SafeBindingMetadata } from "../../schema/app-adapter-secret-bindings";
 
 type AppAdapterSecretBinding = typeof bindings.$inferSelect;

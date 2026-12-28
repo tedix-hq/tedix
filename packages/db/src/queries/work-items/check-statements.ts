@@ -3,7 +3,7 @@ import {
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { BatchItem } from "drizzle-orm/batch";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";

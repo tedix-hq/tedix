@@ -1,7 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediRationaleRecords } from "../../schema-pg/core";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 import { type RationaleProofRef, resolveOutcomeStatusForProof } from "./proof";
 import { getRationaleRecordById } from "./reads";
 

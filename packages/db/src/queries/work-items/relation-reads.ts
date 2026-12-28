@@ -1,5 +1,5 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workItemRelations, workItems } from "../../schema-pg/core";
+import { workItemRelations, workItems } from "../../schema-pg/tables/work";
 import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemDisposition } from "../../schema/work-item-enums";

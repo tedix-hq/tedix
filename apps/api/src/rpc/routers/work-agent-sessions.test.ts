@@ -1,12 +1,12 @@
 import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { agentSessionEventBodies } from "../../services/agent-session-event-bodies";
+import { agentSessionEvents } from "@tedix/db/schema-pg/tables/external-agents";
 import {
-	agentSessionEvents,
 	projects,
 	workAgentSessions,
-	workInteractionDeliveries,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
+import { workInteractionDeliveries } from "@tedix/db/schema-pg/tables/work-interactions";
 import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
 import { archivedAgentSessionEvents } from "@tedix/db/schema/logs-db";
 import { and, eq } from "drizzle-orm";

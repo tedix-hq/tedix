@@ -4,7 +4,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	billingHistoricalDecisions as decisions,
 	billingHistoricalExposures as exposuresTable,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import {
 	HistoricalExposureSchema,
 	HistoricalExposureInputSchema,

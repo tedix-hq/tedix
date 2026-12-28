@@ -8,14 +8,14 @@ import { isAnyMemberSubject, memberSubject } from "../member-subject";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
 	billingCreditNoticeDeliveries,
 	billingCreditNotices,
 	billingMemberCreditNotices,
-	organizationMembers,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { pgTextArray } from "../../core-store/pg-sql";
 import { CREDIT_NOTICE_DELIVERY_CHANNELS } from "../../schema/billing-credits";
 import {

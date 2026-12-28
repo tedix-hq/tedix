@@ -2,7 +2,10 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMemoryEventBodies } from "../test/memory-event-bodies";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getAgentSessionRequestPrompts } from "./agent-session-turn-reads";
-import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+} from "../schema-pg/tables/external-agents";
 
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const session = {

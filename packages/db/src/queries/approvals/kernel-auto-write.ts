@@ -2,7 +2,8 @@ import { announceApprovalChange } from "../../core-store/work-change";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { kernelRuntimeRuns, tediApprovalRequests } from "../../schema-pg/core";
+import { kernelRuntimeRuns } from "../../schema-pg/tables/kernel";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import { approvalRequestStoredColumns } from "../../schema/approvals";
 import {
 	buildInsertAuditEventStatement,

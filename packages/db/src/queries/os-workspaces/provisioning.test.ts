@@ -8,12 +8,12 @@ import {
 	getBlueprintApplyReceipt,
 	type BlueprintProvisioningRows,
 } from "./provisioning";
+import { projects } from "../../schema-pg/tables/work";
 import {
 	osWorkspaceProjects,
 	osWorkspaceResources,
 	osWorkspaces,
-	projects,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 const at = "2026-11-20T12:00:00.000Z";
 const closers: Array<() => void | Promise<void>> = [];

@@ -4,7 +4,7 @@ import type {
 	LearningInteractionEvent,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import { recordLearningInteraction } from "./learning-interactions";

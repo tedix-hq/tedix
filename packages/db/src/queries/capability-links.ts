@@ -5,15 +5,11 @@ import {
 	type CapabilityLinkKind,
 } from "../schema/capabilities";
 import { CapabilityLinkEntityError } from "./capability-errors";
-import {
-	apps,
-	capabilityLinks,
-	externalAgentPrincipals,
-	orgCapabilities,
-	skillEntries,
-	tediObjectives,
-	tedis,
-} from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
+import { externalAgentPrincipals } from "../schema-pg/tables/external-agents";
+import { capabilityLinks, orgCapabilities } from "../schema-pg/tables/mcp";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tediObjectives, tedis } from "../schema-pg/tables/tedis";
 
 export async function hasActiveCapabilityLink(
 	db: DbQueryClient,

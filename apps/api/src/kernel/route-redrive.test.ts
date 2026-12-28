@@ -1,4 +1,5 @@
-import { organizations, kernelRuntimeRuns } from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";

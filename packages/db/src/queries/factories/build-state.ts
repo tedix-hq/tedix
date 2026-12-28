@@ -12,15 +12,14 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
+import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
+import { tediObjectives as objectives } from "../../schema-pg/tables/tedis";
 import {
-	osWorkspaces,
 	projects,
-	skillEntries,
-	skillSchedules,
-	tediObjectives as objectives,
 	workAttempts as attempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import {
 	type FactoryBinding,
 	factoryHealthIntentId,

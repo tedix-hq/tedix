@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
-import { osGadgetExecutions } from "../../schema-pg/core";
+import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
 import type {
 	NewOsGadgetExecutionRow,
 	OsGadgetExecutionRow,

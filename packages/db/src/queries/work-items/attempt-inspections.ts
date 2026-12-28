@@ -1,4 +1,7 @@
-import { workAttemptInspections, workAttempts } from "../../schema-pg/core";
+import {
+	workAttemptInspections,
+	workAttempts,
+} from "../../schema-pg/tables/work";
 /**
  * Bounded live repository inspections for external-agent lane runs. A viewer
  * creates a short-lived request bound to the authoritative Attempt; the runner

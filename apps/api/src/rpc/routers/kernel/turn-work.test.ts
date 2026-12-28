@@ -27,11 +27,9 @@ import { OwnProviderFailedError } from "@tedix/api-contract/schemas/model-fallba
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import type { DbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import {
-	kernelRuntimeRuns,
-	osApprovalRules,
-	policyPacks,
-} from "@tedix/db/schema-pg/core";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
+import { osApprovalRules } from "@tedix/db/schema-pg/tables/os-apps";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelRouteDecision } from "./route-schema";

@@ -1,5 +1,8 @@
 import { expect, it } from "vite-plus/test";
-import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
+import {
+	tediEmailMessages,
+	tediEmailThreads,
+} from "../../schema-pg/tables/tedi-email";
 import { createMailboxFixture } from "../../test/tedi-email";
 import { listTediEmailThreads } from "./threads";
 

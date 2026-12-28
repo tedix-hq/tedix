@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead, likeText } from "../../core-store/pg-sql";
-import { skillRunArtifacts, skillRuns } from "../../schema-pg/core";
+import { skillRunArtifacts, skillRuns } from "../../schema-pg/tables/skills";
 
 /** Run row is not tombstoned. */
 export function runEnterable(): SQL {

@@ -14,7 +14,10 @@ import {
 	normalizeStoredMessage,
 	normalizeStoredThread,
 } from "./storage-normalization";
-import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
+import {
+	tediEmailMessages,
+	tediEmailThreads,
+} from "../../schema-pg/tables/tedi-email";
 
 export function emailThreadMatch() {
 	return and(

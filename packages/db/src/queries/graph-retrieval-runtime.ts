@@ -5,7 +5,7 @@ import {
 	graphRetrievalGraduationEvaluations,
 	memoryEdges,
 	memoryFacts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../client";

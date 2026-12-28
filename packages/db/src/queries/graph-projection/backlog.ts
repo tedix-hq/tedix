@@ -1,8 +1,8 @@
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	graphProjectionConsumers,
 	graphProjectionOutbox,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
 import {
 	and,
 	asc,

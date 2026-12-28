@@ -7,12 +7,12 @@ import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { configureLogStore } from "../log-stores";
+import { auditEvents } from "../schema-pg/tables/access";
 import {
 	externalAgentAttributions,
 	externalAgentMcpCredentials,
-	auditEvents,
-	workAttempts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
+import { workAttempts } from "../schema-pg/tables/work";
 import { createD1Facade } from "../test/d1-facade";
 import { readExternalAgentAttributionById } from "./external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";

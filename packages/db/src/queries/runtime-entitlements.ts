@@ -1,7 +1,10 @@
 import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { billingAccounts, billingPlanVersions } from "../schema-pg/core";
+import {
+	billingAccounts,
+	billingPlanVersions,
+} from "../schema-pg/tables/billing";
 import {
 	billingAccessEndsAtSql,
 	includedCreditsSql,

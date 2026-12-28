@@ -9,7 +9,7 @@
 
 import { and, asc, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { runtimeSubmissions } from "../../schema-pg/core";
+import { runtimeSubmissions } from "../../schema-pg/tables/tedis";
 import { getKernelRunForRecovery } from "../kernel-do-storage";
 import { listKernelRuntimeEvents } from "../kernel-runtime-events/reads";
 import { listTediRuntimeEvents } from "../kernel-runtime-events/tedi-reads";

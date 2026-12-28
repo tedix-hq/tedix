@@ -1,10 +1,10 @@
 import type { DbClient } from "@tedix/db/client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
 	billingUsageReservations,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {

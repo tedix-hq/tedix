@@ -13,7 +13,8 @@
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
-import { appCatalog, apps, appTools } from "../schema-pg/core";
+import { appCatalog, apps } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
 import { batchNonEmpty } from "../utils/batch";
 import {
 	AGGREGATE_APPS_PATH,

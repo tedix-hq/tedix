@@ -6,7 +6,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SQL } from "drizzle-orm";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediEmailAddresses } from "../../schema-pg/core";
+import { tediEmailAddresses } from "../../schema-pg/tables/tedi-email";
 import type {
 	TediEmailAddress,
 	TediEmailAddressKind,

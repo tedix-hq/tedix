@@ -4,7 +4,7 @@ import {
 	type ConnectionConsumerGrants,
 } from "@tedix/api-contract/schemas/connection-credentials";
 import type { DbQueryClient } from "../query-client";
-import { users } from "../schema-pg/core";
+import { users } from "../schema-pg/tables/organizations";
 
 export function personalConnectionGrantsKey(
 	organizationId: string,

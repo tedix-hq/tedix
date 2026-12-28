@@ -7,7 +7,7 @@ import { postgresClientView } from "../../core-store/client";
 import {
 	appCatalogHealthHistory,
 	appCatalogSyncLogs,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,

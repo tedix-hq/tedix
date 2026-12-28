@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import {
-	organizationMembers,
-	organizations,
-	runtimeProfiles,
-	tedis,
-} from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { runtimeProfiles, tedis } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getUsableBrowserSignIn,

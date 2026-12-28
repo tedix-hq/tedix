@@ -1,4 +1,4 @@
-import { externalAgentReviewEvidence } from "../../schema-pg/core";
+import { externalAgentReviewEvidence } from "../../schema-pg/tables/external-agents";
 import { and, eq } from "drizzle-orm";
 import { areSameWorkParty } from "./canonical-party";
 import type { DbClient } from "../../client";

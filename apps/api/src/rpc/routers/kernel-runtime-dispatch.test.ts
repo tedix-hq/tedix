@@ -1,4 +1,10 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	kernelConversations,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
+import { tediApprovalRequests, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { remainingKernelTurnBudgetMs } from "./kernel-runtime/operator-commands";
@@ -193,7 +199,7 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 
 		await client.enqueueMessage(message);
 		expect(batch).toHaveBeenCalledTimes(1);
-		const ingress = (await db.read(pgTables.kernelRuntimeEvents)).filter(
+		const ingress = (await db.read(kernelRuntimeEvents)).filter(
 			(event) => event.runId === "home-batched-1",
 		);
 		expect(ingress.map((event) => event.kind)).toEqual([
@@ -205,14 +211,14 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 
 		await client.enqueueMessage(message);
 		expect(
-			(await db.read(pgTables.kernelRuntimeEvents)).filter(
+			(await db.read(kernelRuntimeEvents)).filter(
 				(event) => event.runId === "home-batched-1",
 			),
 		).toHaveLength(3);
-		expect(
-			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.id),
-		).toEqual(["home-batched-1"]);
-		const indexRows = (await db.read(pgTables.kernelConversations)).filter(
+		expect((await db.read(kernelRuntimeRuns)).map((run) => run.id)).toEqual([
+			"home-batched-1",
+		]);
+		const indexRows = (await db.read(kernelConversations)).filter(
 			(row) => row.conversationId === "home:batched",
 		);
 		expect(indexRows).toHaveLength(1);
@@ -238,7 +244,7 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			const from = builder.from.bind(builder);
 			builder.from = (table: unknown) => {
 				const result = from(table);
-				if (table === pgTables.policyPacks && !held) {
+				if (table === policyPacks && !held) {
 					held = true;
 					const then = result.then.bind(result);
 					result.then = ((onfulfilled, onrejected) =>
@@ -261,13 +267,13 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		for (let tick = 0; tick < 20; tick += 1)
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(held).toBe(true);
-		expect(issuedWhileHeld).toContain(pgTables.kernelRuntimeRuns);
-		expect(issuedWhileHeld).toContain(pgTables.kernelRuntimeEvents);
+		expect(issuedWhileHeld).toContain(kernelRuntimeRuns);
+		expect(issuedWhileHeld).toContain(kernelRuntimeEvents);
 		releasePolicy();
 		await pending;
-		expect(
-			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.id),
-		).toEqual(["home-parallel-1"]);
+		expect((await db.read(kernelRuntimeRuns)).map((run) => run.id)).toEqual([
+			"home-parallel-1",
+		]);
 	});
 
 	it("acks immediately when the DO returns the async-dispatch sentinel", async () => {
@@ -285,9 +291,9 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		expect(result.run).toMatchObject({ id: "home-async-1", status: "running" });
 		expect(result.assistantMessage).toBeUndefined();
 		expect(inlineKernel).not.toHaveBeenCalled();
-		expect(
-			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.id),
-		).toEqual(["home-async-1"]);
+		expect((await db.read(kernelRuntimeRuns)).map((run) => run.id)).toEqual([
+			"home-async-1",
+		]);
 	});
 
 	it("falls back to the inline turn body when the DO stub throws", async () => {
@@ -316,12 +322,8 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 
 		expect(inlineKernel).toHaveBeenCalledTimes(1);
 		expect(result.assistantMessage?.content).toBe("INLINE FALLBACK");
-		expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
-			"completed",
-		);
-		expect(
-			(await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata,
-		).toMatchObject({
+		expect((await db.read(kernelRuntimeRuns))[0]?.status).toBe("completed");
+		expect((await db.read(kernelRuntimeRuns))[0]?.metadata).toMatchObject({
 			modelRef: "azure-openai/answering-model",
 			kernelRoute: { routeKind: "answer_directly" },
 		});
@@ -354,17 +356,14 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		expect(inlineKernel).not.toHaveBeenCalled();
 
 		// The DO owns the turn after the ack: its late result writes nothing.
-		const eventCountAtAck = (await db.read(pgTables.kernelRuntimeEvents))
-			.length;
+		const eventCountAtAck = (await db.read(kernelRuntimeEvents)).length;
 		turn.resolve(doTurnResult("home-do-deadline-1"));
 		await settleBackground(context);
 		expect(inlineKernel).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.kernelRuntimeEvents)).toHaveLength(
-			eventCountAtAck,
+		expect(await db.read(kernelRuntimeEvents)).toHaveLength(eventCountAtAck);
+		expect((await db.read(kernelRuntimeRuns)).map((run) => run.status)).toEqual(
+			["running"],
 		);
-		expect(
-			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.status),
-		).toEqual(["running"]);
 	});
 
 	it.each([
@@ -388,11 +387,9 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			});
 			expect(result.status).toBe("queued");
 			const eventIdsAtAck = new Set(
-				(await db.read(pgTables.kernelRuntimeEvents)).map(({ id }) => id),
+				(await db.read(kernelRuntimeEvents)).map(({ id }) => id),
 			);
-			await db.pg
-				.update(pgTables.kernelRuntimeRuns)
-				.set({ status: statusAtRejection });
+			await db.pg.update(kernelRuntimeRuns).set({ status: statusAtRejection });
 			if (failEventInserts) {
 				db.controls.kernelEventInsertError = new Error("event insert failed");
 			}
@@ -403,30 +400,28 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			await settleBackground(context);
 			expect(inlineKernel).not.toHaveBeenCalled();
 			expect(processTurn).toHaveBeenCalledTimes(1);
-			expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(1);
+			expect(await db.read(kernelRuntimeRuns)).toHaveLength(1);
 			if (statusAtRejection !== "running") {
-				expect(await db.read(pgTables.kernelRuntimeEvents)).toHaveLength(
+				expect(await db.read(kernelRuntimeEvents)).toHaveLength(
 					eventIdsAtAck.size,
 				);
-				expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
+				expect((await db.read(kernelRuntimeRuns))[0]?.status).toBe(
 					statusAtRejection,
 				);
 				expect(await db.submissionSettleCalls()).toHaveLength(0);
 				return;
 			}
-			expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
-				"failed",
+			expect((await db.read(kernelRuntimeRuns))[0]?.status).toBe("failed");
+			expect((await db.read(kernelRuntimeRuns))[0]?.progressLabel).toBe(
+				"Interrupted",
 			);
-			expect(
-				(await db.read(pgTables.kernelRuntimeRuns))[0]?.progressLabel,
-			).toBe("Interrupted");
 			expect(await db.submissionSettleCalls()).toContainEqual({
 				submissionId: "sub:home-do-late-error-1",
 				outcome: "failed",
 			});
-			const interruptionEvents = (
-				await db.read(pgTables.kernelRuntimeEvents)
-			).filter(({ id }) => !eventIdsAtAck.has(id));
+			const interruptionEvents = (await db.read(kernelRuntimeEvents)).filter(
+				({ id }) => !eventIdsAtAck.has(id),
+			);
 			if (failEventInserts) {
 				expect(interruptionEvents).toHaveLength(0);
 				return;
@@ -464,11 +459,9 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 
 		expect(delegateRunner).not.toHaveBeenCalled();
 		expect(result.status).toBe("failed");
-		expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
-			"failed",
-		);
+		expect((await db.read(kernelRuntimeRuns))[0]?.status).toBe("failed");
 		const error = (
-			(await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata as {
+			(await db.read(kernelRuntimeRuns))[0]?.metadata as {
 				homeAutoDispatch?: { error?: string };
 			}
 		)?.homeAutoDispatch?.error;
@@ -520,8 +513,8 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 		});
 
 		expect(delegateRunner).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
-		const meta = (await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata as {
+		expect(await db.read(tediApprovalRequests)).toHaveLength(0);
+		const meta = (await db.read(kernelRuntimeRuns))[0]?.metadata as {
 			homeDelegation?: { decision?: { mode?: string; reason?: string } };
 			homeAutoDispatch?: unknown;
 		};
@@ -599,7 +592,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 			vi.fn(async () => writeIntent),
 		);
 		// A write approval needs an anchor tedi.
-		await db.seed(pgTables.tedis, [
+		await db.seed(tedis, [
 			{
 				runtimeStatus: null,
 				displayName: "Anchor",
@@ -618,7 +611,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 		});
 
 		expect(result.status).toBe("requires_approval");
-		const approval = (await db.read(pgTables.tediApprovalRequests)).find(
+		const approval = (await db.read(tediApprovalRequests)).find(
 			(row) => row.actionType === "home.tool_write",
 		);
 		const windowHours =

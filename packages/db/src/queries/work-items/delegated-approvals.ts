@@ -1,4 +1,4 @@
-import { workInteractions } from "../../schema-pg/core";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
 import { and, eq, sql } from "drizzle-orm";

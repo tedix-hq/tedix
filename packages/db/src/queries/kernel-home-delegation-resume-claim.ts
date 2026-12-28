@@ -16,10 +16,9 @@ import {
 	chatDispatchIdempotency,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	runtimeSubmissions,
-	workAttempts,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
 
 export interface ApprovedHomeDelegationApprovalEventSet {
 	digest: string;

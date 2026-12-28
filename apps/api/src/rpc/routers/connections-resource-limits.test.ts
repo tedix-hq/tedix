@@ -1,4 +1,4 @@
-import { organizations, apps } from "@tedix/db/schema-pg/core";
+import { organizations, apps } from "@tedix/db/schema-pg/tables/access";
 import { afterEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createRouterClient } from "@orpc/server";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";

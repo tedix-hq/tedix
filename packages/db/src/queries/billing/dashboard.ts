@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	billingCreditConsumptions,
 	billingCreditTopUps,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 export async function listDailyCreditUsage(
 	db: DbQueryClient,

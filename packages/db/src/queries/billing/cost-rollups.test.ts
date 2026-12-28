@@ -1,12 +1,9 @@
 import { insertFixtureProfile } from "../../test/runtime-profile-fixture";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import {
-	billingProviderCostEvidenceVersions as evidence,
-	organizations,
-	tediCallCosts,
-	tedis,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { billingProviderCostEvidenceVersions as evidence } from "../../schema-pg/tables/billing";
+import { tediCallCosts, tedis } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listCostRollupDaysToBuild,

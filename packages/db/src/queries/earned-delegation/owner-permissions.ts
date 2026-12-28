@@ -10,7 +10,7 @@ import {
 	tediEntrustmentGrants,
 	tediOwnerPermissions,
 	entrustableActivities,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import type {
 	TediEntrustmentRow,
 	TediOwnerPermissionRow,

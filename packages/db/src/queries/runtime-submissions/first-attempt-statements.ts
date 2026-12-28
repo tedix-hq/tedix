@@ -5,7 +5,7 @@ import { submissionNow } from "./clock";
 import {
 	runtimeSubmissionAttempts,
 	runtimeSubmissions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 /**
  * Prepare statements for a freshly admitted submission (`attemptCount` 0)

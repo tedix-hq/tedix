@@ -21,10 +21,8 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import {
-	cmsSites,
-	organizations,
-} from "../../../packages/db/src/schema-pg/core";
+import { organizations } from "../../../packages/db/src/schema-pg/tables/access";
+import { cmsSites } from "../../../packages/db/src/schema-pg/tables/cms";
 import {
 	runWithRestorePermit,
 	type PermitContext,

@@ -8,7 +8,10 @@ import type { TediEmailAttachment } from "../../schema/tedi-email";
 import { prefixedColumns } from "../../utils/select";
 import type { NormalizedTediEmailMessage } from "./recipients";
 import { normalizeStoredMessage } from "./storage-normalization";
-import { tediEmailAttachments, tediEmailMessages } from "../../schema-pg/core";
+import {
+	tediEmailAttachments,
+	tediEmailMessages,
+} from "../../schema-pg/tables/tedi-email";
 
 export function newestEmailMessageOrder(message: {
 	receivedAt: SQLWrapper;

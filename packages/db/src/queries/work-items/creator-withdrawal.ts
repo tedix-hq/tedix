@@ -5,7 +5,7 @@ import {
 	workItemComments,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import { workItemStoredColumns, type WorkItem } from "../../schema/work-items";
 import {

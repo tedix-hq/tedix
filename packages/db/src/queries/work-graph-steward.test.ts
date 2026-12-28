@@ -3,7 +3,7 @@ import {
 	workBudgetEnvelopes,
 	workItemComments,
 	workItemRelations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { findExpiredAttempts, getWorkGraphHealth } from "./work-graph-health";

@@ -3,8 +3,8 @@ import {
 	osBlueprintRevisions,
 	osBlueprints,
 	osGadgets,
-	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	instantiateOsBlueprint,

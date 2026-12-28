@@ -13,10 +13,8 @@ import {
 } from "drizzle-orm";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
-import {
-	routingDecisions as decisions,
-	workAttempts as attempts,
-} from "../../schema-pg/core";
+import { routingDecisions as decisions } from "../../schema-pg/tables/routing";
+import { workAttempts as attempts } from "../../schema-pg/tables/work";
 
 type RoutingDecisionRow = typeof decisions.$inferSelect;
 

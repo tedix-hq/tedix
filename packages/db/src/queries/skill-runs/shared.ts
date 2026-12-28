@@ -1,5 +1,5 @@
 import { eq, type SQL, sql } from "drizzle-orm";
-import { skillRuns } from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
 
 const normalizedError = sql`translate(${skillRuns.error}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')`;
 export const skillRunAdmissionError = sql`(

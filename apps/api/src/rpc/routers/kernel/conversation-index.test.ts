@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { kernelConversations } from "@tedix/db/schema-pg/core";
+import { kernelConversations } from "@tedix/db/schema-pg/tables/kernel";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { describe, expect, it } from "vite-plus/test";
 import {

@@ -12,7 +12,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
-import { apps } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
 
 export type UpstreamCallOutcome =
 	| { ok: true; latencyMs: number; at: string }

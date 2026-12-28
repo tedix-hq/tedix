@@ -1,5 +1,9 @@
 import { booleanValue, jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import { workEvents, workItemComments, workItems } from "../../schema-pg/core";
+import {
+	workEvents,
+	workItemComments,
+	workItems,
+} from "../../schema-pg/tables/work";
 import {
 	and,
 	count,

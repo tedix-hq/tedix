@@ -37,7 +37,10 @@ import {
 	hasAgentSessionLessonCoverage,
 	recordAgentSessionLessonCoverage,
 } from "./agent-session-reflections";
-import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+} from "../schema-pg/tables/external-agents";
 
 const ORG = "org-example";
 const eventBodies = createMemoryEventBodies();

@@ -1,4 +1,5 @@
-import { externalAgentSessions, workAttempts } from "../../schema-pg/core";
+import { externalAgentSessions } from "../../schema-pg/tables/external-agents";
+import { workAttempts } from "../../schema-pg/tables/work";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type ExternalAgentSession } from "../../schema/external-agent-identity";

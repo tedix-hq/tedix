@@ -1,11 +1,7 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 
-import {
-	organizationMembers,
-	organizations,
-	principalIdentities,
-	users,
-} from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { principalIdentities, users } from "../schema-pg/tables/organizations";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import {
 	getUserById,

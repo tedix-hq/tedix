@@ -2,23 +2,23 @@ import { eq, and } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
+import { organizations, apps, auditEvents } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { connectionInstances } from "../schema-pg/tables/connections";
 import {
-	tenantToolPolicies,
-	organizations,
-	apps,
-	appTools,
-	auditEvents,
-	skillEntries,
+	externalAgentAttributions,
+	externalAgentPrincipals,
+} from "../schema-pg/tables/external-agents";
+import { tenantToolPolicies } from "../schema-pg/tables/mcp";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
+import {
 	workItems,
 	workDue,
 	projects,
-	tedis,
 	workAdmissions,
 	workAttempts,
-	connectionInstances,
-	externalAgentAttributions,
-	externalAgentPrincipals,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import { consumeExternalAgentWorkloadToken } from "./external-agent-identity/workload-tokens";
 import {
 	createExternalAgentPrincipal,

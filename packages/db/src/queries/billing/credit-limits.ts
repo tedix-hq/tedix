@@ -14,7 +14,7 @@ import {
 	billingMemberCreditTopUps,
 	billingCreditUsageTotals,
 	billingPlanVersions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { organizationNoticeReached } from "./credit-notice-statements";
 
 export interface CreditNoticeRow {

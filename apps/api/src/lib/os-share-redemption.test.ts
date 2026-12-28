@@ -1,13 +1,13 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
-	organizationMembers,
 	osShareEmailCodes,
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
 	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	requestOsShareEmailCode,

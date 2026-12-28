@@ -1,6 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { billingServiceCreditControls } from "../../schema-pg/core";
+import { billingServiceCreditControls } from "../../schema-pg/tables/billing";
 import type { BillingServiceKey } from "../../schema/billing-service-credits";
 
 export async function setBillingServiceCreditControls(

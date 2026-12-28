@@ -3,7 +3,8 @@ import {
 	memberSubjectExtra,
 	memberWithSubject,
 } from "./member-subject";
-import { apps, organizationMembers, tedis } from "../schema-pg/core";
+import { apps, organizationMembers } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { containsWords, pgTextArray } from "../core-store/pg-sql";

@@ -1,4 +1,15 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	kernelConversationGrants,
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
+	tediApprovalRequests,
+	tedis,
+	tediRuntimeEvents,
+} from "@tedix/db/schema-pg/tables/tedis";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import "./__tests__/kernel-runtime-work-mocks";
 import { and, eq } from "drizzle-orm";
 import { HomeRunSteering } from "../../kernel/run-steering";
@@ -110,7 +121,7 @@ describe("kernel runtime router: core", () => {
 		const client = createKernelRuntimeClient(createContext(db));
 		const conversationId = "home:tied-messages";
 		const createdAt = "2026-07-18T10:00:00.000Z";
-		await db.pg.insert(pgTables.kernelRuntimeEvents).values(
+		await db.pg.insert(kernelRuntimeEvents).values(
 			["message-b", "message-c", "message-a"].map((id) => ({
 				id,
 				organizationId: ORG_ID,
@@ -172,19 +183,19 @@ describe("kernel runtime router: core", () => {
 			}),
 		).rejects.toThrow("This local installation does not run tedis");
 		expect(delegateRunner).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
-		expect(await db.read(pgTables.workItems)).toHaveLength(0);
-		expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(0);
-		expect(await db.read(pgTables.kernelRuntimeEvents)).toHaveLength(0);
+		expect(await db.read(tediApprovalRequests)).toHaveLength(0);
+		expect(await db.read(workItems)).toHaveLength(0);
+		expect(await db.read(kernelRuntimeRuns)).toHaveLength(0);
+		expect(await db.read(kernelRuntimeEvents)).toHaveLength(0);
 	});
 
 	/** A tedi whose cloud computer opens the Tedix repository. */
 	async function createTedixRepositoryDb() {
 		const db = await createKernelRuntimeDb();
 		await db
-			.update(pgTables.tedis)
+			.update(tedis)
 			.set({ repoConfig: { repoUrl: "https://github.com/tedix-hq/tedix.git" } })
-			.where(eq(pgTables.tedis.id, "tedi-cpo"));
+			.where(eq(tedis.id, "tedi-cpo"));
 		return db;
 	}
 
@@ -204,8 +215,8 @@ describe("kernel runtime router: core", () => {
 			}),
 		).rejects.toThrow(/verified runner.*work handoff/);
 		expect(delegateRunner).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.workItems)).toHaveLength(0);
-		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
+		expect(await db.read(workItems)).toHaveLength(0);
+		expect(await db.read(tediApprovalRequests)).toHaveLength(0);
 	});
 
 	it.each([
@@ -241,7 +252,7 @@ describe("kernel runtime router: core", () => {
 	it("reads a delegated child's events and run tree through the authorized parent", async () => {
 		const db = await createKernelRuntimeDb();
 		const childRunId = "tedi-cto:mcp:home-child-stream-1_approved_tedi-cto";
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-child-stream-1",
 				organizationId: ORG_ID,
@@ -252,7 +263,7 @@ describe("kernel runtime router: core", () => {
 				metadata: { delegatedTediSlug: "cto", childRunStatus: "running" },
 			}),
 		]);
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-07-18T10:00:00.000Z",
 				id: "child-tool",
@@ -285,7 +296,7 @@ describe("kernel runtime router: core", () => {
 			],
 		});
 
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				approvalRequestId: "approval-1",
 				createdAt: "2026-07-18T10:00:01.000Z",
@@ -340,7 +351,7 @@ describe("kernel runtime router: core", () => {
 	it("fails a Home run whose delegated child went silent past its deadline", async () => {
 		const db = await createKernelRuntimeDb();
 		const childRunId = "tedi-cfo:mcp:home-child-stall-1_approved_tedi-cfo";
-		await db.seed(pgTables.tedis, [
+		await db.seed(tedis, [
 			{
 				id: "tedi-cfo",
 				name: "CFO",
@@ -349,7 +360,7 @@ describe("kernel runtime router: core", () => {
 				runtimeKind: "agent",
 			},
 		]);
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-child-stall-1",
 				organizationId: ORG_ID,
@@ -367,7 +378,7 @@ describe("kernel runtime router: core", () => {
 				},
 			}),
 		]);
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-01-05T14:50:52.000Z",
 				id: "child-stall-started",
@@ -395,7 +406,7 @@ describe("kernel runtime router: core", () => {
 
 	it("attempts settlement repair for an admitted terminal parent with no receipt", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-missed-settlement",
 				organizationId: ORG_ID,
@@ -404,7 +415,7 @@ describe("kernel runtime router: core", () => {
 				completedAt: "2026-07-19T20:41:24.082Z",
 			}),
 		]);
-		await db.seed(pgTables.kernelRuntimeEvents, [
+		await db.seed(kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "home-admitted",
 				organizationId: ORG_ID,
@@ -439,7 +450,7 @@ describe("kernel runtime router: core", () => {
 
 	it("rejects child selectors that are not referenced by the authorized parent", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-child-stream-auth",
 				organizationId: ORG_ID,
@@ -475,7 +486,7 @@ describe("kernel runtime router: core", () => {
 		const turn = { conversationId: "home:locked", content: "Post to Home" };
 		await reader.enqueueMessage({ ...turn, idempotencyKey: "before-grant" });
 
-		await db.seed(pgTables.kernelConversationGrants, [
+		await db.seed(kernelConversationGrants, [
 			grantRow({
 				access: "read",
 				conversationId: turn.conversationId,
@@ -487,9 +498,7 @@ describe("kernel runtime router: core", () => {
 			code: "FORBIDDEN",
 		});
 
-		await db.pg
-			.update(pgTables.kernelConversationGrants)
-			.set({ access: "edit" });
+		await db.pg.update(kernelConversationGrants).set({ access: "edit" });
 		await reader.enqueueMessage(restrictedTurn);
 	});
 
@@ -503,7 +512,7 @@ describe("kernel runtime router: core", () => {
 				}),
 			],
 		});
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "steering-access",
 				organizationId: ORG_ID,
@@ -531,9 +540,7 @@ describe("kernel runtime router: core", () => {
 				client.controlRunSteering({ runId, action }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(control).not.toHaveBeenCalled();
-		await db.pg
-			.update(pgTables.kernelConversationGrants)
-			.set({ access: "edit" });
+		await db.pg.update(kernelConversationGrants).set({ access: "edit" });
 		await client.steerRun(steer);
 		const queued = await client.controlRunSteering({
 			runId,
@@ -543,7 +550,7 @@ describe("kernel runtime router: core", () => {
 			{ content: steer.instruction, status: "queued" },
 		]);
 
-		await db.pg.update(pgTables.kernelRuntimeRuns).set({ status: "completed" });
+		await db.pg.update(kernelRuntimeRuns).set({ status: "completed" });
 		await client.steerRun(steer);
 		await expect(
 			client.steerRun({ ...steer, instruction: "Different content" }),
@@ -560,7 +567,7 @@ describe("kernel runtime router: core", () => {
 	it("returns a server error when steering a Home run without a kernel binding", async () => {
 		const db = await createKernelRuntimeDb();
 		const runId = "steering-no-kernel";
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: runId,
 				organizationId: ORG_ID,
@@ -577,7 +584,7 @@ describe("kernel runtime router: core", () => {
 	it("returns CONFLICT when the delegated conversation is not ready for steering", async () => {
 		const db = await createKernelRuntimeDb();
 		const runId = "steering-child-not-ready";
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: runId,
 				organizationId: ORG_ID,
@@ -597,7 +604,7 @@ describe("kernel runtime router: core", () => {
 	it("returns CONFLICT when cancelling or steering a terminal Home run", async () => {
 		const runId = "home-terminal";
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: runId,
 				organizationId: ORG_ID,
@@ -652,18 +659,18 @@ describe("kernel runtime router: core", () => {
 				},
 			},
 		});
-		expect((await db.read(pgTables.kernelRuntimeRuns))[0]).toMatchObject({
+		expect((await db.read(kernelRuntimeRuns))[0]).toMatchObject({
 			id: "home-auto-deleg-1",
 			status: "queued",
 			delegatedTediId: "tedi-cpo",
 			childRunId: dispatch.childRunId,
 			completedAt: null,
 		});
-		const terminalEvents = await db.read(pgTables.kernelRuntimeEvents, {
+		const terminalEvents = await db.read(kernelRuntimeEvents, {
 			where: and(
-				eq(pgTables.kernelRuntimeEvents.organizationId, ORG_ID),
-				eq(pgTables.kernelRuntimeEvents.runId, "home-auto-deleg-1"),
-				eq(pgTables.kernelRuntimeEvents.kind, "run.completed"),
+				eq(kernelRuntimeEvents.organizationId, ORG_ID),
+				eq(kernelRuntimeEvents.runId, "home-auto-deleg-1"),
+				eq(kernelRuntimeEvents.kind, "run.completed"),
 			),
 		});
 		expect(terminalEvents).toMatchObject([
@@ -700,7 +707,7 @@ describe("kernel runtime router: core", () => {
 		});
 		expect(result.run.childRunId).toBeNull();
 		expect(
-			(await db.read(pgTables.kernelRuntimeEvents)).find(
+			(await db.read(kernelRuntimeEvents)).find(
 				(event) => event.kind === "run.completed",
 			)?.payload,
 		).toMatchObject({ status: "completed" });
@@ -714,8 +721,8 @@ describe("kernel runtime router: core", () => {
 				executionPolicy: "observe_only",
 			}),
 		).rejects.toThrow(/cannot explicitly delegate/);
-		expect(await db.read(pgTables.workItems)).toHaveLength(0);
-		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
+		expect(await db.read(workItems)).toHaveLength(0);
+		expect(await db.read(tediApprovalRequests)).toHaveLength(0);
 		await expect(
 			client.enqueueMessage({
 				conversationId: "home:observe-attachment",
@@ -828,7 +835,7 @@ describe("kernel runtime router: core", () => {
 		const read = await client.readRun({ runId: "home-cancel-race-1" });
 		expect(read.run.status).toBe("canceled");
 		expect(read.run.metadata).toMatchObject({ kernelRoute: null });
-		expect(await db.read(pgTables.auditEvents)).toContainEqual(
+		expect(await db.read(auditEvents)).toContainEqual(
 			expect.objectContaining({
 				actorId: "api-key-1",
 				actorType: "api_key",
@@ -864,7 +871,7 @@ describe("kernel runtime router: core", () => {
 			instruction,
 		});
 		expect(steered.run.status).toBe("running");
-		expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
+		expect(await db.read(kernelRuntimeEvents)).toContainEqual(
 			expect.objectContaining({
 				kind: "message.received",
 				runId: "home-steer-race-1",
@@ -882,7 +889,7 @@ describe("kernel runtime router: core", () => {
 			kernelRoute: { routeKind: "answer_in_home" },
 			steeringInstructions: [expect.objectContaining({ instruction })],
 		});
-		expect(await db.read(pgTables.auditEvents)).toContainEqual(
+		expect(await db.read(auditEvents)).toContainEqual(
 			expect.objectContaining({
 				actorId: "api-key-1",
 				actorType: "api_key",
@@ -969,7 +976,7 @@ describe("kernel runtime router: core", () => {
 		await expect(
 			otherMember.retryRun({ runId: result.run.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await db.seed(pgTables.kernelConversationGrants, [
+		await db.seed(kernelConversationGrants, [
 			grantRow({
 				conversationId: "home:test",
 				userId: "member-1",
@@ -979,9 +986,7 @@ describe("kernel runtime router: core", () => {
 		await expect(
 			client.retryRun({ runId: result.run.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await db.pg
-			.update(pgTables.kernelConversationGrants)
-			.set({ access: "edit" });
+		await db.pg.update(kernelConversationGrants).set({ access: "edit" });
 		const [retried, duplicate] = await Promise.all([
 			client.retryRun({ runId: result.run.id }),
 			client.retryRun({ runId: result.run.id }),
@@ -1025,7 +1030,7 @@ describe("kernel runtime router: core", () => {
 			{ role: "user", content: "Check the inbox." },
 			{ role: "assistant", content: "The inbox is clear." },
 		]);
-		const events = (await db.read(pgTables.kernelRuntimeEvents)).filter(
+		const events = (await db.read(kernelRuntimeEvents)).filter(
 			(event) => event.runId === run.id,
 		);
 		expect(events).not.toHaveLength(0);
@@ -1080,11 +1085,11 @@ describe("kernel runtime router: core", () => {
 			idempotencyKey: "home-hidden-failure",
 		});
 		await Promise.all(context.waitUntilPromises);
-		const childRunId = (await db.read(pgTables.kernelRuntimeRuns)).find(
+		const childRunId = (await db.read(kernelRuntimeRuns)).find(
 			(run) => run.id === result.run.id,
 		)?.childRunId;
 		if (!childRunId) throw new Error("Delegation did not bind a child run");
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "hidden-failure",
 				createdAt: "2026-06-06T08:01:00.000Z",

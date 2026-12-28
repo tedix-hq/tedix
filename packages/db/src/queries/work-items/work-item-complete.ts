@@ -5,19 +5,20 @@ import {
 	jsonRead,
 	savedAs,
 } from "../../core-store/pg-sql";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
 	kernelRequests,
 	kernelRuntimeRuns,
-	organizationMembers,
-	policyPacks,
-	runtimeSubmissions,
-	tedis,
+} from "../../schema-pg/tables/kernel";
+import { policyPacks } from "../../schema-pg/tables/organizations";
+import { runtimeSubmissions, tedis } from "../../schema-pg/tables/tedis";
+import {
 	workAdmissions,
 	workAttempts,
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	containsCardSecret,

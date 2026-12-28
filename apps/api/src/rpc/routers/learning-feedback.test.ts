@@ -1,4 +1,5 @@
-import { learningInteractionEvents, tedis } from "@tedix/db/schema-pg/core";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

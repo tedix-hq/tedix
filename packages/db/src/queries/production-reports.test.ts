@@ -4,7 +4,7 @@ import type { AppMetadata } from "../schema/apps";
 import type { DbQueryClient } from "../query-client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { readLegacyAppMetadataReport } from "./legacy-app-billing-reports";
-import { appCatalog, apps, organizations } from "../schema-pg/core";
+import { appCatalog, apps, organizations } from "../schema-pg/tables/access";
 
 // A wrong zero here would clear a read path for deletion while stored rows
 // still need it.

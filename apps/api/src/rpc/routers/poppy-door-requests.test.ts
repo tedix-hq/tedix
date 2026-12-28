@@ -1,4 +1,4 @@
-import { auditEvents } from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
 import { createRouterClient } from "@orpc/server";
 import type { PoppyDoorRequest } from "@tedix/api-contract/schemas/audit";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";

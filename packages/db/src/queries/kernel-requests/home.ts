@@ -6,7 +6,7 @@ import {
 	kernelRequests,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/kernel";
 import { scoped } from "./request-guards";
 import type { KernelRequestScope } from "./transition-types";
 

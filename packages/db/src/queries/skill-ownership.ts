@@ -14,7 +14,11 @@ import type { DbClient } from "../client";
 import { auditWriteTable } from "./audit-delivery/tables";
 import type { SkillSchedule } from "../schema/cognitive";
 import { jsonParameter } from "../core-store/pg-sql";
-import { skillEntries, skillRuns, skillSchedules } from "../schema-pg/core";
+import {
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+} from "../schema-pg/tables/skills";
 
 /** Run states that still execute, or wait to, under the run's tedi. */
 const IN_FLIGHT_RUN_STATUSES = ["queued", "running", "paused"] as const;

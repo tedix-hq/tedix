@@ -8,12 +8,9 @@ import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 import { listReadyWork } from "./scheduler";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
-import {
-	agentSessionRequests,
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";

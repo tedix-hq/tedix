@@ -1,13 +1,13 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	graphProjectionOutbox,
 	memoryDomains,
 	memoryEdges,
 	memoryFacts,
-	organizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 
 import {
 	corePostgresMigrations,

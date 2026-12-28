@@ -2,7 +2,7 @@ import {
 	type MemoryEntityTables,
 	postgresEntityTables,
 } from "./memory-entity-tables";
-import { memoryEntities } from "../schema-pg/core";
+import { memoryEntities } from "../schema-pg/tables/memory";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { and, eq, gt } from "drizzle-orm";
 import type { DbClient } from "../client";

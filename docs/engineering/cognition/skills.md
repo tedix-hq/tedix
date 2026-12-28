@@ -18,7 +18,7 @@ scoped to an app, optionally linked to tools, and served over MCP as
 memory (`tedi_muscle_memory`) holds compact proven patterns. User-facing
 choices between skills, flows, Code Mode, and workflows are in
 [Skills, flows, and runs](../../public/skills-flows-workflows.md); tables are in
-`packages/db/src/schema-pg/core.ts`, contract
+`packages/db/src/schema-pg/tables/skills.ts`, contract
 `packages/api-contract/src/contracts/cognitive-skills.ts`.
 
 The kernel never runs a skill as a hidden worker: the accountable tedi loads it

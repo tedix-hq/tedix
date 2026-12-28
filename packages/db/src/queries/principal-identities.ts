@@ -1,10 +1,7 @@
 import { isMemberSubject, memberSubject } from "./member-subject";
-import {
-	organizationMembers,
-	organizations,
-	principalIdentities,
-	projects,
-} from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { principalIdentities } from "../schema-pg/tables/organizations";
+import { projects } from "../schema-pg/tables/work";
 import {
 	identityRoutingCacheConfigured,
 	readIdentityRoutingValue,

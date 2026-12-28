@@ -5,7 +5,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { users } from "../schema-pg/core";
+import { users } from "../schema-pg/tables/organizations";
 import type { ExternalIdentity } from "./principal-identities";
 import {
 	bindPrincipalIdentity,

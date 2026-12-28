@@ -1,10 +1,10 @@
+import { decisionExposures as exposures } from "../schema-pg/tables/memory";
+import { tediApprovalRequests as requests } from "../schema-pg/tables/tedis";
 import {
-	decisionExposures as exposures,
-	workInteractionResponses as responses,
 	workApprovalProposals as proposals,
 	workApprovalDecisions as decisions,
-	tediApprovalRequests as requests,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
+import { workInteractionResponses as responses } from "../schema-pg/tables/work-interactions";
 import { and, asc, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import {

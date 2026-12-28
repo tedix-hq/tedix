@@ -24,7 +24,8 @@ import {
 	setDocsSiteStatus,
 	upsertDocsSite,
 } from "./sites";
-import { docsReleases, docsSites, organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { docsReleases, docsSites } from "../../schema-pg/tables/cms";
 
 const actor = { type: "service", id: "docs-test", sessionId: null };
 const source = {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	appendMemoryPolicyRevision,

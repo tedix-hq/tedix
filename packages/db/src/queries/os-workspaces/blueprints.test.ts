@@ -19,7 +19,10 @@ import {
 	restoreOsBlueprint,
 	importOsBlueprint,
 } from "./blueprints";
-import { osBlueprintRevisions, osBlueprints } from "../../schema-pg/core";
+import {
+	osBlueprintRevisions,
+	osBlueprints,
+} from "../../schema-pg/tables/os-apps";
 
 const closers: Array<() => void | Promise<void>> = [];
 afterEach(async () => {

@@ -8,7 +8,7 @@ import {
 } from "../../schema/runtime-submissions";
 import { submissionNow } from "./clock";
 import { getSubmissionById, type RuntimeSubmission } from "./read-models";
-import { runtimeSubmissions } from "../../schema-pg/core";
+import { runtimeSubmissions } from "../../schema-pg/tables/tedis";
 
 /**
  * Monotonic phase ordering for the turn journal. Higher = further along. Used

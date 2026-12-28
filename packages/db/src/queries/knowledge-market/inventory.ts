@@ -1,7 +1,7 @@
 import { and, eq, exists, gte, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { skillEntries, skillUsageEvents } from "../../schema-pg/core";
+import { skillEntries, skillUsageEvents } from "../../schema-pg/tables/skills";
 
 const SKILL_OWNERSHIP_GROUP_CAP = 200;
 

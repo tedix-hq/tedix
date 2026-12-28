@@ -1,4 +1,5 @@
-import { auditEvents, auditMetadataRefs } from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { auditMetadataRefs } from "../schema-pg/tables/platform";
 import {
 	type PostgresTestEngine,
 	createMigratedPostgres,

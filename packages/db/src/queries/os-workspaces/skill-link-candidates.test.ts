@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { listOsWorkspaceSkillLinkCandidates } from "./resources";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { projects } from "../../schema-pg/tables/work";
 import {
 	osWorkspaceProjects,
 	osWorkspaces,
-	projects,
-	skillEntries,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 const at = "2026-10-01T00:00:00.000Z";
 async function fixture() {

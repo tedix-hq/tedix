@@ -4,8 +4,8 @@ import {
 	billingSettlementCursors,
 	billingUsageCharges,
 	billingUsageQuarantines,
-	tediCallCosts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import type { TediCallCost } from "../schema/tedi-usage";
 import { pendingGatewayCall } from "./pending-gateway-call";
 

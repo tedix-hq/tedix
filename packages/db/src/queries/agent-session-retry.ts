@@ -17,7 +17,10 @@ import type { DbQueryClient } from "../query-client";
 import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
 import type { AgentSessionRequestOwner } from "./agent-session-requests";
 import { anyIds } from "../core-store/pg-sql";
-import { agentSessionEvents, agentSessionRequests } from "../schema-pg/core";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+} from "../schema-pg/tables/external-agents";
 
 /** A failed event rests this long before the schedule retries it. */
 const FAILED_EVENT_RETRY_REST_MS = 60 * 60_000;

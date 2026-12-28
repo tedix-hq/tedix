@@ -1,9 +1,7 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import {
-	organizations,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { PROPOSAL_DIGEST_SCHEMA } from "@tedix/api-contract/utils/proposal-digest";
 import { and, asc, eq, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

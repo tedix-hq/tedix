@@ -2,16 +2,16 @@ import { isMemberSubject } from "./member-subject";
 import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { apiKeys } from "../schema-pg/tables/connections";
+import { externalAgentPrincipals } from "../schema-pg/tables/external-agents";
+import { tedis } from "../schema-pg/tables/tedis";
 import {
-	apiKeys,
-	externalAgentPrincipals,
-	organizationMembers,
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
 	osWorkspaceCollaborators,
-	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import type {
 	NewOsShareLinkInviteeRow,
 	OsShareLinkInviteeRow,

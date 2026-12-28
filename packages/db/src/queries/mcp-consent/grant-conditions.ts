@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { mcpConsentGrants } from "../../schema-pg/access";
+import { mcpConsentGrants } from "../../schema-pg/tables/access";
 
 export interface McpConsentSelectionKey {
 	descopeUserId: string;

@@ -2,11 +2,9 @@ import { memberSubject } from "./member-subject";
 import { and, eq, sql } from "drizzle-orm";
 import { jsonParameter, jsonRead, pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import {
-	connectionInstances,
-	organizationMembers,
-	userConfigs,
-} from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { connectionInstances } from "../schema-pg/tables/connections";
+import { userConfigs } from "../schema-pg/tables/organizations";
 import {
 	buildUpsertUserConfigStatement,
 	getUserConfig,

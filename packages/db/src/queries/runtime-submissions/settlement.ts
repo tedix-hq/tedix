@@ -11,7 +11,7 @@ import { jsonRead } from "../../core-store/pg-sql";
 import {
 	runtimeSubmissionAttempts,
 	runtimeSubmissions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 const TERMINAL_OUTCOMES = ["settled", "failed", "canceled"] as const;
 export type SubmissionSettleOutcome = (typeof TERMINAL_OUTCOMES)[number];

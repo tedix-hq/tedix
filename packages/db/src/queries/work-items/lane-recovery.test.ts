@@ -6,7 +6,7 @@ import { recoverStuckLaneWork } from "./lane-recovery";
 import { CHECK_VERDICT_HOLD_REASON } from "./lane-verdict-hold-grants";
 import { readWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 
 const now = "2026-12-09T12:00:00.000Z";
 const old = "2026-12-01T12:00:00.000Z";

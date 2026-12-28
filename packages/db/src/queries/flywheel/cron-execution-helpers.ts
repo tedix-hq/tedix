@@ -3,7 +3,8 @@ import {
 	GOVERNED_LEARNING_SKILL_SLUGS,
 } from "@tedix/api-contract/utils/governed-learning";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import type { skillRuns, tediCronExecutions } from "../../schema-pg/core";
+import type { skillRuns } from "../../schema-pg/tables/skills";
+import type { tediCronExecutions } from "../../schema-pg/tables/tedis";
 import type {
 	CronExecutionSummaryRow,
 	CronFlywheelHealthEntry,

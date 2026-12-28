@@ -6,7 +6,7 @@ import type { DbClient } from "../../client";
 import {
 	billingAccounts,
 	billingUsageReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { batchNonEmpty } from "../../utils/batch";
 import { type BillingAccount } from "../../schema/billing";
 import { billingAccessEndsAtSql } from "./access-cutoff";

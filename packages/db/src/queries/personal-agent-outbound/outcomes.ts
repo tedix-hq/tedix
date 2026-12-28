@@ -6,11 +6,8 @@ import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { activeEnrollment, jsonRead, jsonText } from "./predicates";
 import { jsonParameter } from "../../core-store/pg-sql";
-import {
-	userConfigs,
-	workEvents,
-	workItemComments,
-} from "../../schema-pg/core";
+import { userConfigs } from "../../schema-pg/tables/organizations";
+import { workEvents, workItemComments } from "../../schema-pg/tables/work";
 
 /** Outcome and its always-on Work comment commit together. Deterministic ids fence races. */
 export async function recordPersonalAgentOutcome(

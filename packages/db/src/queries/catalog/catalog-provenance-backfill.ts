@@ -18,12 +18,9 @@ import {
 	normalizeToolIcons,
 	normalizeToolMeta,
 } from "./tool-metadata";
-import {
-	appCatalog,
-	appCatalogMcpTools,
-	appTools,
-	apps,
-} from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
+import { appCatalogMcpTools } from "../../schema-pg/tables/app-catalog";
+import { appTools } from "../../schema-pg/tables/apps";
 
 export interface BackfillCatalogToolProvenanceOptions {
 	catalogAppId?: string;

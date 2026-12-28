@@ -1,9 +1,7 @@
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	providerExecutionAttempts as execution,
-	tediCallCosts as cost,
-} from "../../schema-pg/core";
+import { providerExecutionAttempts as execution } from "../../schema-pg/tables/routing";
+import { tediCallCosts as cost } from "../../schema-pg/tables/tedis";
 import { getGatewayLogIngestionCursor } from "../gateway-log-ingestion";
 
 /** Sentinel gateway of call-cost rows metered from CloudWatch, not AI Gateway logs. */

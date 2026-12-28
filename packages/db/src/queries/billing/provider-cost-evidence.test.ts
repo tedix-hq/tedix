@@ -4,15 +4,19 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	billingPlanVersions,
 	billingProviderCostEvidenceVersions as evidence,
-	skillRuns,
 	billingUsagePeriods,
 	billingUsageCharges,
 	billingUsageQuarantines,
 	billingProviderReconciliations,
+} from "../../schema-pg/tables/billing";
+import {
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
-	tediCallCosts,
+} from "../../schema-pg/tables/external-agents";
+import { skillRuns } from "../../schema-pg/tables/skills";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
+import {
 	workAdmissions,
 	workApprovalDecisions,
 	workApprovalProposals,
@@ -21,7 +25,7 @@ import {
 	workResourcePools,
 	workResourceRequirements,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { getCallCosts } from "../tedi-usage";
 import { getDailySpendRate } from "../tedi-usage-spend";
 import { listScheduledWorkflowUsageBySkill } from "../skill-runs/reports";

@@ -46,7 +46,7 @@ import {
 	type ApplyRoleTemplateSummary,
 	RoleTemplateError,
 } from "./types";
-import { tedis } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 /**
  * Resolve the effective, non-archived template for an org+key: an org-scoped

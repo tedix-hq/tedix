@@ -1,4 +1,4 @@
-import { decisionEdges } from "../schema-pg/core";
+import { decisionEdges } from "../schema-pg/tables/memory";
 import {
 	DECISION_GRAPH_EDGE_ENDPOINTS,
 	type DecisionGraphEdge,

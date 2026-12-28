@@ -8,7 +8,8 @@ import {
 	organizationConnectionAllowedResources,
 } from "./connection-providers";
 import type { DbClient } from "../client";
-import type { apps, appTools } from "../schema-pg/core";
+import type { apps } from "../schema-pg/tables/access";
+import type { appTools } from "../schema-pg/tables/apps";
 
 type AppToolConfig = typeof appTools.$inferSelect.config;
 

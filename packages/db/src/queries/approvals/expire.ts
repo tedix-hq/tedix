@@ -2,7 +2,7 @@ import { announceApprovalChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { anyIds } from "../../core-store/pg-sql";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import { pendingApproval } from "../../schema/approvals";
 
 /**

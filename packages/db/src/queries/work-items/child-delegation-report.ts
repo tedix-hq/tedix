@@ -9,7 +9,7 @@ import {
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

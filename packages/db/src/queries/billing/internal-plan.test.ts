@@ -8,12 +8,12 @@ import {
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { postgresClientView } from "../../core-store/client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
 	billingUsageReservations,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
 	type OrganizationFeatures,

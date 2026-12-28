@@ -1,4 +1,5 @@
-import { apps, skillEntries } from "@tedix/db/schema-pg/core";
+import { apps } from "@tedix/db/schema-pg/tables/access";
+import { skillEntries } from "@tedix/db/schema-pg/tables/skills";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

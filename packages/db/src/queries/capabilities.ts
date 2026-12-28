@@ -32,7 +32,7 @@ import {
 	subtreeHeight,
 	subtreeIds,
 } from "./capability-tree";
-import { orgCapabilities } from "../schema-pg/core";
+import { orgCapabilities } from "../schema-pg/tables/mcp";
 import { anyIds } from "../core-store/pg-sql";
 
 // ============================================================================

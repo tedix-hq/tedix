@@ -1,12 +1,12 @@
 import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
+import { workItems } from "../../schema-pg/tables/work";
 import {
 	workInteractionAttention,
 	workInteractionDecisionHistory,
 	workInteractionDeliveries,
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { interactionJsonType } from "./interaction-store";
 import {
 	and,

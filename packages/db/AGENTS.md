@@ -88,12 +88,12 @@ depends on tenant scope, write semantics, or result ordering. Exercise core
 batches on Postgres. Reserve the D1 facade for separate SQLite stores.
 Never point a migration, test or recovery command at the old shared D1 database.
 
-The core Postgres schema is authored in `src/schema-pg/core.ts`; edit it
-directly. For a schema change run
+The core Postgres schema is authored in `src/schema-pg/tables/`, one file
+per subject; edit it directly. For a schema change run
 `bun run db:migrate:generate -- --name <change>` (add `--custom` for a data
 change), review the generated `drizzle-pg/` SQL, and commit it with the
 refreshed core-copy bundle and API migration manifest the same command
-writes. Import core tables from `src/schema-pg/core.ts` and SQL helpers from
+writes. Import core tables from their `src/schema-pg/tables/` file and SQL helpers from
 `src/core-store/pg-sql.ts`; no helper picks a table or dialect at runtime.
 A table that retention copies to the logs database
 (`src/queries/d1-retention-tables.ts`) also needs the column on its SQLite

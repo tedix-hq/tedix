@@ -1,11 +1,8 @@
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { jsonParameter } from "../core-store/pg-sql";
-import {
-	skillRuns,
-	skillUsageEvents,
-	tediRuntimeEvents,
-} from "../schema-pg/core";
+import { skillRuns, skillUsageEvents } from "../schema-pg/tables/skills";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 
 const MAX_INJECTIONS = 50;
 const MAX_COMPLETIONS = 1_000;

@@ -10,15 +10,17 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
+import { organizations } from "../schema-pg/tables/access";
+import { kernelRuntimeEvents as pgKernelRuntimeEvents } from "../schema-pg/tables/kernel";
 import {
-	kernelRuntimeEvents as pgKernelRuntimeEvents,
-	organizations,
 	skillEntries,
 	skillRunArtifacts as pgSkillRunArtifacts,
 	skillRuns,
+} from "../schema-pg/tables/skills";
+import {
 	tediRuntimeEvents as pgTediRuntimeEvents,
 	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 import { skillRunArtifacts } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,

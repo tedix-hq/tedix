@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
 import type { FactoryRunContext } from "../factories/build-state";
 import type { DbClient } from "../../client";
-import { appTools } from "../../schema-pg/core";
+import { appTools } from "../../schema-pg/tables/apps";
 import {
 	lintCapabilityManifest,
 	scanForSecretLiterals,

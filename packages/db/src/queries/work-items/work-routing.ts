@@ -1,12 +1,12 @@
 import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import { organizations } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
-	organizations,
 	projects,
-	tedis,
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 /**
  * Work routing facts: accepted non-coding Work that no executor will pick up,
  * with the tedi its organization's stewardship policy names for it. The job in

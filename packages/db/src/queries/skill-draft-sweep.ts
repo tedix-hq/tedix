@@ -5,7 +5,11 @@ import { chunkForBoundParams } from "../utils/batch";
 import { hasBlockingSkillUser } from "./cognitive/skill-users";
 import { freshReadMarkExists, unusedReportNote } from "./read-marks";
 import { paceLayerForLifecycle, skillPolicyKnob } from "./skill-pace-layer";
-import { skillEntries, skillRuns, skillUsageEvents } from "../schema-pg/core";
+import {
+	skillEntries,
+	skillRuns,
+	skillUsageEvents,
+} from "../schema-pg/tables/skills";
 
 /** Days an eligible draft survives before the TTL sweep archives it. */
 const SKILL_DRAFT_TTL_DAYS = 14;

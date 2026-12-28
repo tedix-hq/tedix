@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	billingCostRollups,
 	billingProviderCostEvidenceVersions,
-	tediCallCosts,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {

@@ -12,7 +12,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	appCatalogHealthHistory as coreHealthHistory,
 	appCatalogSyncLogs as coreSyncLogs,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,

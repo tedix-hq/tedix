@@ -3,9 +3,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	supportTickets,
 	type SupportTicketRow,
-	workEvents,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/platform";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import { freshSpecRevision, supportWorkPurpose } from "./work-purpose";
 
 /** Idempotent outbox delivery: only consented fields enter platform Work. */

@@ -4,13 +4,13 @@ import {
 	ConnectionAccessRequestSchema,
 	type ConnectionAccessRequest,
 } from "@tedix/api-contract/schemas/connection-credentials";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
-	organizationMembers,
 	connectionInstances,
 	connectionProviders,
-	tedis,
-	skillEntries,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/connections";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
 import type { DbQueryClient } from "../../query-client";
 import { createWorkItem } from "../work-items/work-item-create";
 import { getWorkItemById } from "../work-items/work-item-reads";

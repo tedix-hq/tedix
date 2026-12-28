@@ -8,8 +8,8 @@ import {
 	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 
 /** Update one switch without overwriting a concurrent choice for another trigger. */
 export async function setOsAppTriggerEnabled(

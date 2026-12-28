@@ -1,4 +1,4 @@
-import { workAttemptOutcomes, workItems } from "../../schema-pg/core";
+import { workAttemptOutcomes, workItems } from "../../schema-pg/tables/work";
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { personalWorkFeedPredicate } from "./personal-feed";

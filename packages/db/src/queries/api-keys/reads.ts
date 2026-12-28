@@ -1,6 +1,6 @@
 import { and, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { apiKeys } from "../../schema-pg/core";
+import { apiKeys } from "../../schema-pg/tables/connections";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {

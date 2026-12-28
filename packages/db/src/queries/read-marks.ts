@@ -1,4 +1,4 @@
-import { readMarks } from "../schema-pg/core";
+import { readMarks } from "../schema-pg/tables/work-interactions";
 /**
  * Read marks — the write and read side of `read_marks` (see
  * `schema/read-marks.ts` for why the store exists).

@@ -1,4 +1,4 @@
-import { memoryFacts } from "../schema-pg/core";
+import { memoryFacts } from "../schema-pg/tables/memory";
 /**
  * Fact admission gate + probation TTL (flywheel remodel WS4).
  *

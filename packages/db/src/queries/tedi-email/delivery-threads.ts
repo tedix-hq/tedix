@@ -17,7 +17,10 @@ import {
 	uniqueRecipients,
 } from "./storage-normalization";
 import { anyIds } from "../../core-store/pg-sql";
-import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
+import {
+	tediEmailMessages,
+	tediEmailThreads,
+} from "../../schema-pg/tables/tedi-email";
 
 /**
  * In-Reply-To, References and the subject are all written by the sender, so

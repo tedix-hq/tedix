@@ -1,6 +1,6 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	getDecisionLearningConfig,
 	setDecisionLearningConfig,

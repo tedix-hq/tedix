@@ -1,5 +1,5 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workAttemptMessages } from "../../schema-pg/core";
+import { workAttemptMessages } from "../../schema-pg/tables/work";
 import { and, eq, isNull, or } from "drizzle-orm";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";

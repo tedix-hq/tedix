@@ -5,7 +5,7 @@ import {
 	type SweepCard,
 } from "@tedix/api-contract/utils/deck-pipeline";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { decisionEdges } from "../schema-pg/core";
+import { decisionEdges } from "../schema-pg/tables/memory";
 import { getDeckDecisionContexts } from "./deck-decision-contexts";
 import { explainChain } from "./decision-chain-text";
 import {

@@ -5,7 +5,8 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getPublishedModelCatalog } from "./model-catalog";
-import { organizations, policyPacks } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { policyPacks } from "../schema-pg/tables/organizations";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();

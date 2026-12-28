@@ -1,9 +1,6 @@
-import {
-	learningInteractionEvents,
-	workInteractions,
-	workItemComments,
-	workItems,
-} from "../../schema-pg/core";
+import { learningInteractionEvents } from "../../schema-pg/tables/evaluations";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import type { DecisionGraphNode } from "@tedix/api-contract/schemas/decision-graph";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

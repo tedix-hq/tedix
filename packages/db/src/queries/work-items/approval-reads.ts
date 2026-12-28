@@ -3,7 +3,7 @@ import {
 	workApprovalDecisions,
 	workApprovalProposals,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, getColumns, inArray, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

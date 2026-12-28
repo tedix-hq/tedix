@@ -1,6 +1,7 @@
 import { and, eq, ne, notExists } from "drizzle-orm";
 import type { CatalogApp, NewCatalogApp } from "../../schema/catalog";
-import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalogStoreListings } from "../../schema-pg/tables/app-catalog";
 import { catalogNow } from "./clock";
 import {
 	domainQualifiedCatalogSlug,

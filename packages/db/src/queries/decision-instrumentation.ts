@@ -2,11 +2,10 @@ import { and, asc, desc, eq, getColumns, gt, sql } from "drizzle-orm";
 import {
 	decisionExposures,
 	decisionOutcomeLabels,
-	tediApprovalRequests,
-	workApprovalProposals,
-	workInteractions,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
+import { tediApprovalRequests } from "../schema-pg/tables/tedis";
+import { workApprovalProposals, workItems } from "../schema-pg/tables/work";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
 
 import type { DbQueryClient } from "../query-client";
 

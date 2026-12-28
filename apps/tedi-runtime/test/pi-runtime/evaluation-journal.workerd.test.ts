@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { getAgentByName } from "agents";
 import { expect, it, vi } from "vite-plus/test";
 import type { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { workAttempts, workItems } from "@tedix/db/schema-pg/core";
+import { workAttempts, workItems } from "@tedix/db/schema-pg/tables/work";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { admittedTediDo } from "../tedi-do";

@@ -70,7 +70,7 @@ import {
 	recordLearningInteractionsBatch,
 } from "@tedix/db/queries/learning-interactions";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
-import { learningInteractionEvents } from "@tedix/db/schema-pg/core";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

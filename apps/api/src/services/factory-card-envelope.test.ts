@@ -1,8 +1,8 @@
 import {
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/os-apps";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {

@@ -11,7 +11,7 @@ import {
 	hasLiveGadgetStateFence,
 	type MutateGadgetStateParams,
 } from "./gadget-state";
-import { osGadgetStateMutations } from "../../schema-pg/core";
+import { osGadgetStateMutations } from "../../schema-pg/tables/os-apps";
 
 const closers: Array<() => void | Promise<void>> = [];
 afterEach(async () => {

@@ -1,6 +1,6 @@
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries } from "../../schema-pg/core";
+import { skillEntries } from "../../schema-pg/tables/skills";
 
 /**
  * Keep one platform-owned skill row per organization in step with the source

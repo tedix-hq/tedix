@@ -1,7 +1,7 @@
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 import { and, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";

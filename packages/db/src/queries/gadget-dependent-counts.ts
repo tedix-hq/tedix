@@ -1,12 +1,12 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { LIVE_EXECUTION_STATES } from "../utils/row-dependent-helpers";
+import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
 import {
 	osCollaborationProposals,
-	osGadgetExecutions,
 	osShareLinks,
 	osShareSkillReadGrants,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 
 export async function loadGadgetDependentCounts(
 	db: DbQueryClient,

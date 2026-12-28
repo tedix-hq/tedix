@@ -1,10 +1,8 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import {
-	externalAgentPrincipals,
-	tedis,
-	users,
-	workInteractions,
-} from "../../schema-pg/core";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { users } from "../../schema-pg/tables/organizations";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";

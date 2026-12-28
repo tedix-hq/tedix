@@ -1,5 +1,6 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workInteractions, workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	OutboundStateSchema,
 	type OutboundRecord,

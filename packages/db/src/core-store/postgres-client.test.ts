@@ -14,15 +14,15 @@ import {
 	likeText,
 	unixTime,
 } from "./pg-sql";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { memoryFacts } from "../schema-pg/tables/memory";
 import {
-	memoryFacts,
-	organizationMembers,
 	workCaseItems,
 	workCases,
 	workDue,
 	workItemComments,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import { claimWorkDue, WORK_DUE_CLAIM_LIMIT } from "../queries/work-due";
 import {
 	listOpenWorkDeployBlockCommits,

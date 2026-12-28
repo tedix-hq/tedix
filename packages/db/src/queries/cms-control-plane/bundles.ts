@@ -1,9 +1,7 @@
 import { and, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	tenantBundles as bundles,
-	cmsSites as sites,
-} from "../../schema-pg/core";
+import { cmsSites as sites } from "../../schema-pg/tables/cms";
+import { tenantBundles as bundles } from "../../schema-pg/tables/mcp";
 import type { NewTenantBundle } from "../../schema/tenant-bundles";
 import { cmsDateTime, runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 

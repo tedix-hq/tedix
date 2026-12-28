@@ -3,8 +3,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	osConnectionDeliveries,
 	osConnectionSubscriptions,
-	skillRuns,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
+import { skillRuns } from "../../schema-pg/tables/skills";
 
 export type ConnectionSubscription =
 	typeof osConnectionSubscriptions.$inferSelect;

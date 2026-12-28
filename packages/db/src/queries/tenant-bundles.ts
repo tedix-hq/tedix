@@ -10,7 +10,7 @@ import type { DbClient } from "../client";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
 import type { TenantBundle } from "../schema/tenant-bundles";
-import { tenantBundles } from "../schema-pg/core";
+import { tenantBundles } from "../schema-pg/tables/mcp";
 
 /**
  * Get the active bundle for a CMS app slug. Returns null when no bundle is

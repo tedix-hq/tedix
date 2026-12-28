@@ -5,19 +5,20 @@ import type { NewWidgetEvent } from "../schema/analytics";
 import {
 	organizations,
 	apps,
-	appTools,
 	organizationMembers,
-	users,
-	tedis,
-	apiKeys,
-	osWorkspaces,
-	providerInstallations,
-	widgetEvents,
 	auditEvents,
-	auditMetadataRefs,
+} from "../schema-pg/tables/access";
+import { appTools, widgetEvents } from "../schema-pg/tables/apps";
+import { apiKeys } from "../schema-pg/tables/connections";
+import { users } from "../schema-pg/tables/organizations";
+import { auditMetadataRefs } from "../schema-pg/tables/platform";
+import { providerInstallations } from "../schema-pg/tables/routing";
+import {
+	tedis,
 	tediRuntimeEvents,
 	tediRationaleRecords,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 import {
 	listAnalyticsAuditActivityWindow,
 	listRecentAnalyticsAuditActivity,

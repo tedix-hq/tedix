@@ -9,7 +9,27 @@ import { setProviderKey } from "@tedix/api-contract/utils/runner-providers";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
 import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
-import * as pgTables from "@tedix/db/schema-pg/core";
+import { organizations, auditEvents } from "@tedix/db/schema-pg/tables/access";
+import {
+	billingPlanVersions,
+	billingAccounts,
+	billingUsageReservations,
+} from "@tedix/db/schema-pg/tables/billing";
+import { harnessSubjectTraceBundles } from "@tedix/db/schema-pg/tables/evaluations";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	kernelConversations,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
+import { providerExecutionAttempts } from "@tedix/db/schema-pg/tables/routing";
+import {
+	tediCallCosts,
+	tediApprovalRequests,
+	tedis,
+	tediRuntimeEvents,
+} from "@tedix/db/schema-pg/tables/tedis";
+import { workItems, workAttempts } from "@tedix/db/schema-pg/tables/work";
 import "./__tests__/kernel-runtime-work-mocks";
 import * as skillLookups from "@tedix/db/queries/cognitive/skill-lookups";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -52,7 +72,7 @@ async function seedAcceptedWork(
 		createdAt: "2026-07-21T00:00:00.000Z",
 		...overrides,
 	});
-	await db.seed(pgTables.workItems, [item]);
+	await db.seed(workItems, [item]);
 	return item.id;
 }
 
@@ -108,10 +128,10 @@ it.each([
 	"answers in Home on $providerId without Tedix's gateway, picked and as background",
 	async ({ providerId, modelRef, url }) => {
 		const core = await createApiPostgresFixture();
-		await core.seed(pgTables.organizations, [
+		await core.seed(organizations, [
 			{ id: ORG_ID, name: ORG_ID, slug: ORG_ID },
 		]);
-		await core.seed(pgTables.billingPlanVersions, [
+		await core.seed(billingPlanVersions, [
 			{
 				id: "test-plan",
 				planKey: "growth",
@@ -124,7 +144,7 @@ it.each([
 				maxIterationsPerTask: 25,
 			},
 		]);
-		await core.seed(pgTables.billingAccounts, [
+		await core.seed(billingAccounts, [
 			{
 				organizationId: ORG_ID,
 				planVersionId: "test-plan",
@@ -204,7 +224,7 @@ it.each([
 				},
 			],
 		});
-		await core.seed(pgTables.policyPacks, [
+		await core.seed(policyPacks, [
 			{
 				name: "Model catalog",
 				slug: "model-catalog",
@@ -300,11 +320,8 @@ it.each([
 						assistantMessage: { content: answer },
 					});
 					expect(
-						await core.read(pgTables.providerExecutionAttempts, {
-							where: eq(
-								pgTables.providerExecutionAttempts.runId,
-								result.run.id,
-							),
+						await core.read(providerExecutionAttempts, {
+							where: eq(providerExecutionAttempts.runId, result.run.id),
 						}),
 					).toEqual([
 						expect.objectContaining({
@@ -319,8 +336,8 @@ it.each([
 				await Promise.all(context.waitUntilPromises);
 			});
 			expect(sent).toHaveBeenCalledTimes(2);
-			const usage = await core.read(pgTables.tediCallCosts);
-			const executions = await core.read(pgTables.providerExecutionAttempts);
+			const usage = await core.read(tediCallCosts);
+			const executions = await core.read(providerExecutionAttempts);
 			expect(usage.map((row) => row.executionId).sort()).toEqual(
 				executions.map((execution) => execution.id).sort(),
 			);
@@ -333,7 +350,7 @@ it.each([
 					success: true,
 				});
 			}
-			expect(await core.read(pgTables.billingUsageReservations)).toEqual([]);
+			expect(await core.read(billingUsageReservations)).toEqual([]);
 		} finally {
 			sent.mockRestore();
 		}
@@ -364,13 +381,13 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				}),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(runner).not.toHaveBeenCalled();
-			expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
+			expect(await db.read(tediApprovalRequests)).toHaveLength(0);
 		},
 	);
 
 	it("refuses forced delegation to a tedi from another organization", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.tedis, [
+		await db.seed(tedis, [
 			{
 				id: "foreign-tedi",
 				name: "Foreign tedi",
@@ -395,7 +412,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(runner).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.workAttempts)).toHaveLength(0);
+		expect(await db.read(workAttempts)).toHaveLength(0);
 	});
 
 	it("reuses an existing Work Item for native delegation without creating a wrapper", async () => {
@@ -423,9 +440,9 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			metadata: { workItemId },
 		});
 
-		expect(await db.read(pgTables.workItems)).toHaveLength(1);
-		expect(await db.read(pgTables.workAttempts)).toHaveLength(1);
-		expect((await db.read(pgTables.workAttempts))[0]).toMatchObject({
+		expect(await db.read(workItems)).toHaveLength(1);
+		expect(await db.read(workAttempts)).toHaveLength(1);
+		expect((await db.read(workAttempts))[0]).toMatchObject({
 			workItemId,
 			executorId: "tedi-cto-agent",
 		});
@@ -438,7 +455,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				}),
 			}),
 		);
-		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
+		expect(await db.read(tediApprovalRequests)).toHaveLength(0);
 	});
 
 	it("fails closed when the requested canonical Work Item belongs to another tedi", async () => {
@@ -459,8 +476,8 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				metadata: { workItemId },
 			}),
 		).rejects.toThrow(`Work Item ${workItemId} is unavailable`);
-		expect(await db.read(pgTables.workItems)).toHaveLength(1);
-		expect(await db.read(pgTables.workAttempts)).toHaveLength(0);
+		expect(await db.read(workItems)).toHaveLength(1);
+		expect(await db.read(workAttempts)).toHaveLength(0);
 		expect(delegateRunner).not.toHaveBeenCalled();
 	});
 
@@ -501,32 +518,30 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 
 		expect(delegateRunner).not.toHaveBeenCalled();
 		expect(result.status).toBe("requires_approval");
-		expect(await db.read(pgTables.workAttempts)).toMatchObject([
+		expect(await db.read(workAttempts)).toMatchObject([
 			{ workItemId, executorId: "tedi-cto-agent", runtimeState: "running" },
 		]);
-		expect(await db.read(pgTables.tediApprovalRequests)).toMatchObject([
+		expect(await db.read(tediApprovalRequests)).toMatchObject([
 			{
 				actionType: "workstation.attach",
 				tediId: "tedi-cto-agent",
 			},
 		]);
-		expect(await db.read(pgTables.harnessSubjectTraceBundles)).toHaveLength(1);
-		const trace = (await db.read(pgTables.harnessSubjectTraceBundles))[0]!;
+		expect(await db.read(harnessSubjectTraceBundles)).toHaveLength(1);
+		const trace = (await db.read(harnessSubjectTraceBundles))[0]!;
 		expect(trace).toMatchObject({
 			runId: result.run.id,
 			outcome: "escalated",
 			metadata: {
 				bodyExecutionResult: {
 					structuredResult: {
-						approvalRequestId: (
-							await db.read(pgTables.tediApprovalRequests)
-						)[0]!.id,
+						approvalRequestId: (await db.read(tediApprovalRequests))[0]!.id,
 					},
 				},
 			},
 		});
 		expect(
-			(await db.read(pgTables.kernelRuntimeEvents))
+			(await db.read(kernelRuntimeEvents))
 				.filter((event) => trace.eventIds.includes(event.id))
 				.map((event) => event.kind),
 		).toEqual(["message.completed", "approval.requested"]);
@@ -546,7 +561,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			objective: "Run the quarterly capacity analysis",
 			sourceContent: "Please run the quarterly…",
 		};
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: failedRunId,
 				organizationId: ORG_ID,
@@ -558,7 +573,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				metadata: { delegationWorkOrder },
 			}),
 		]);
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "terminal-child",
 				createdAt: "2026-06-20T08:01:00.000Z",
@@ -582,8 +597,8 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			/original request is unavailable/,
 		);
 		expect(delegateRunner).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(1);
-		await db.seed(pgTables.kernelRuntimeEvents, [
+		expect(await db.read(kernelRuntimeRuns)).toHaveLength(1);
+		await db.seed(kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "original-request",
 				organizationId: ORG_ID,
@@ -606,7 +621,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				retriedFromRunId: failedRunId,
 			},
 		});
-		expect(await db.read(pgTables.kernelRuntimeRuns)).toMatchObject([
+		expect(await db.read(kernelRuntimeRuns)).toMatchObject([
 			{ id: failedRunId, status: "failed" },
 			{
 				id: result.newRunId,
@@ -614,7 +629,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				metadata: { retriedFromRunId: failedRunId },
 			},
 		]);
-		expect(await db.read(pgTables.auditEvents)).toContainEqual(
+		expect(await db.read(auditEvents)).toContainEqual(
 			expect.objectContaining({
 				action: "kernel.run.retried",
 				resourceId: result.newRunId,
@@ -628,7 +643,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		["a live run", { status: "running" }],
 	] as const)("retryRun refuses a run with %s", async (_label, overrides) => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "retry-refused",
 				organizationId: ORG_ID,
@@ -649,7 +664,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 			client.retryRun({ runId: "retry-refused" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(runner).not.toHaveBeenCalled();
-		expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(1);
+		expect(await db.read(kernelRuntimeRuns)).toHaveLength(1);
 	});
 });
 
@@ -697,9 +712,7 @@ describe("proposeRepoCommit + settle-guard", () => {
 				},
 				...input,
 			});
-			expect(
-				(await db.read(pgTables.tediApprovalRequests))[0]?.payload,
-			).toMatchObject({
+			expect((await db.read(tediApprovalRequests))[0]?.payload).toMatchObject({
 				changeFingerprint: null,
 			});
 		},
@@ -773,8 +786,8 @@ it("refuses to enqueue an operator command after leading skill references", asyn
 			content: "/skill deploy-runbook\n/skill audit-costs\n\n/cancel abc",
 		}),
 	).rejects.toThrow(/operator command, not a message/);
-	expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(0);
-	expect(await db.read(pgTables.workItems)).toHaveLength(0);
+	expect(await db.read(kernelRuntimeRuns)).toHaveLength(0);
+	expect(await db.read(workItems)).toHaveLength(0);
 });
 
 it("refuses an unreadable skill reference before enqueuing the turn", async () => {
@@ -790,7 +803,7 @@ it("refuses an unreadable skill reference before enqueuing the turn", async () =
 				content: "/skill ghost\n\nship the widget",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(0);
+		expect(await db.read(kernelRuntimeRuns)).toHaveLength(0);
 	} finally {
 		read.mockRestore();
 	}
@@ -800,12 +813,12 @@ describe("workstation admission runtime identity", () => {
 	async function fixture(automatic: boolean) {
 		const db = await createKernelRuntimeDb();
 		const [target] = await db.pg
-			.update(pgTables.tedis)
+			.update(tedis)
 			.set({
 				isolateAgentId: "cto-rebind-1782139014003",
 				runtimeStatus: "running",
 			})
-			.where(eq(pgTables.tedis.id, "tedi-cto-agent"))
+			.where(eq(tedis.id, "tedi-cto-agent"))
 			.returning();
 		const context = createContext(db, {
 			...(automatic ? { userSub: "operator-1" } : {}),
@@ -834,15 +847,15 @@ describe("workstation admission runtime identity", () => {
 			return result;
 		};
 		const approve = async (homeRunId: string) => {
-			const approval = (await db.read(pgTables.tediApprovalRequests)).find(
+			const approval = (await db.read(tediApprovalRequests)).find(
 				(row) =>
 					(row.payload as { homeRunId?: string } | null)?.homeRunId ===
 					homeRunId,
 			)!;
 			await db.pg
-				.update(pgTables.tediApprovalRequests)
+				.update(tediApprovalRequests)
 				.set({ status: "approved" })
-				.where(eq(pgTables.tediApprovalRequests.id, approval.id));
+				.where(eq(tediApprovalRequests.id, approval.id));
 			return resolveKernelWorkstationAttachWorkOrder(context, {
 				approvalRequestId: approval.id,
 				organizationId: ORG_ID,
@@ -863,11 +876,11 @@ describe("workstation admission runtime identity", () => {
 	it("returns the same not-found error for out-of-org and missing workstation approvals", async () => {
 		const f = await fixture(false);
 		await f.enqueue("identity-approval-not-found");
-		const approval = (await f.db.read(pgTables.tediApprovalRequests))[0]!;
+		const approval = (await f.db.read(tediApprovalRequests))[0]!;
 		await f.db.pg
-			.update(pgTables.tediApprovalRequests)
+			.update(tediApprovalRequests)
 			.set({ orgId: "org-other", status: "approved" })
-			.where(eq(pgTables.tediApprovalRequests.id, approval.id));
+			.where(eq(tediApprovalRequests.id, approval.id));
 
 		for (const approvalRequestId of [approval.id, crypto.randomUUID()]) {
 			await expect(
@@ -885,8 +898,8 @@ describe("workstation admission runtime identity", () => {
 	it("automatic dispatch admits the canonical runtime run before sending the unchanged delivery key", async () => {
 		const f = await fixture(true);
 		await f.enqueue("identity-auto");
-		expect(await f.db.read(pgTables.workAttempts)).toHaveLength(1);
-		expect((await f.db.read(pgTables.workAttempts))[0]).toMatchObject({
+		expect(await f.db.read(workAttempts)).toHaveLength(1);
+		expect((await f.db.read(workAttempts))[0]).toMatchObject({
 			runId: "tedi-cto-agent:mcp:identity-auto_workstation_tedi-cto-agent",
 			executorType: "tedi",
 			executorId: "tedi-cto-agent",
@@ -897,20 +910,20 @@ describe("workstation admission runtime identity", () => {
 			"identity-auto:workstation:tedi-cto-agent",
 		);
 		expect(
-			(await f.db.read(pgTables.kernelRuntimeRuns)).find(
+			(await f.db.read(kernelRuntimeRuns)).find(
 				(row) => row.id === "identity-auto",
 			)?.childRunId,
-		).toBe((await f.db.read(pgTables.workAttempts))[0]!.runId);
+		).toBe((await f.db.read(workAttempts))[0]!.runId);
 	});
 
 	it("returns conflict when the workstation approval has a different status", async () => {
 		const f = await fixture(false);
 		await f.enqueue("identity-approval-conflict");
-		const approval = (await f.db.read(pgTables.tediApprovalRequests))[0]!;
+		const approval = (await f.db.read(tediApprovalRequests))[0]!;
 		await f.db.pg
-			.update(pgTables.tediApprovalRequests)
+			.update(tediApprovalRequests)
 			.set({ status: "rejected" })
-			.where(eq(pgTables.tediApprovalRequests.id, approval.id));
+			.where(eq(tediApprovalRequests.id, approval.id));
 
 		await expect(
 			f.client.resolveDelegationWorkOrder({
@@ -927,9 +940,9 @@ describe("workstation admission runtime identity", () => {
 		const f = await fixture(false);
 		await f.enqueue("identity-approved");
 		expect(f.delegateRunner).not.toHaveBeenCalled();
-		const before = structuredClone((await f.db.read(pgTables.workAttempts))[0]);
+		const before = structuredClone((await f.db.read(workAttempts))[0]);
 		const result = await f.approve("identity-approved");
-		expect(await f.db.read(pgTables.workAttempts)).toEqual([before]);
+		expect(await f.db.read(workAttempts)).toEqual([before]);
 		expect(result.run.childRunId).toBe(before!.runId);
 		expect(f.delegateRunner).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -951,7 +964,7 @@ describe("workstation admission runtime identity", () => {
 			const f = await fixture(false);
 			const home = `identity-${failure}`;
 			await f.enqueue(home);
-			const attempt = (await f.db.read(pgTables.workAttempts))[0]!;
+			const attempt = (await f.db.read(workAttempts))[0]!;
 			if (failure === "raw_run")
 				attempt.runId = `${home}:workstation:tedi-cto-agent`;
 			if (failure === "wrong_executor") attempt.executorId = "tedi-cpo";
@@ -963,11 +976,11 @@ describe("workstation admission runtime identity", () => {
 			}
 			if (failure === "terminal_home")
 				await f.db.pg
-					.update(pgTables.kernelRuntimeRuns)
+					.update(kernelRuntimeRuns)
 					.set({ status: "canceled" })
-					.where(eq(pgTables.kernelRuntimeRuns.id, home));
+					.where(eq(kernelRuntimeRuns.id, home));
 			if (failure === "cross_org_target") {
-				await f.db.seed(pgTables.tedis, [
+				await f.db.seed(tedis, [
 					{
 						id: "foreign-tedi",
 						name: "Foreign tedi",
@@ -975,26 +988,24 @@ describe("workstation admission runtime identity", () => {
 						organizationId: "other-org",
 					},
 				]);
-				const [approval] = await f.db.read(pgTables.tediApprovalRequests);
+				const [approval] = await f.db.read(tediApprovalRequests);
 				await f.db.pg
-					.update(pgTables.tediApprovalRequests)
+					.update(tediApprovalRequests)
 					.set({
 						payload: {
 							...(approval!.payload as Record<string, unknown>),
 							delegateToTediId: "foreign-tedi",
 						},
 					})
-					.where(eq(pgTables.tediApprovalRequests.id, approval!.id));
+					.where(eq(tediApprovalRequests.id, approval!.id));
 			}
 			await f.db.pg
-				.update(pgTables.workAttempts)
+				.update(workAttempts)
 				.set(attempt)
-				.where(eq(pgTables.workAttempts.id, attempt.id));
-			const before = structuredClone(await f.db.read(pgTables.workAttempts));
+				.where(eq(workAttempts.id, attempt.id));
+			const before = structuredClone(await f.db.read(workAttempts));
 			const homeBefore = structuredClone(
-				(await f.db.read(pgTables.kernelRuntimeRuns)).find(
-					(row) => row.id === home,
-				),
+				(await f.db.read(kernelRuntimeRuns)).find((row) => row.id === home),
 			);
 			if (failure === "cross_org_target") {
 				await expect(f.approve(home)).rejects.toMatchObject({
@@ -1005,11 +1016,9 @@ describe("workstation admission runtime identity", () => {
 				await expect(f.approve(home)).rejects.toThrow();
 			}
 			expect(f.delegateRunner).not.toHaveBeenCalled();
-			expect(await f.db.read(pgTables.workAttempts)).toEqual(before);
+			expect(await f.db.read(workAttempts)).toEqual(before);
 			expect(
-				(await f.db.read(pgTables.kernelRuntimeRuns)).find(
-					(row) => row.id === home,
-				),
+				(await f.db.read(kernelRuntimeRuns)).find((row) => row.id === home),
 			).toEqual(homeBefore);
 		},
 	);
@@ -1039,13 +1048,13 @@ describe("workstation admission runtime identity", () => {
 				admissionId: "existing-admission",
 				expiresAt,
 			};
-			await f.db.seed(pgTables.workAttempts, [attempt]);
+			await f.db.seed(workAttempts, [attempt]);
 			const before = structuredClone(attempt);
 			await expect(f.enqueue("identity-reentry")).rejects.toThrow(
 				/exact admitted runtime run/,
 			);
 			expect(f.delegateRunner).not.toHaveBeenCalled();
-			expect(await f.db.read(pgTables.workAttempts)).toEqual([before]);
+			expect(await f.db.read(workAttempts)).toEqual([before]);
 		},
 	);
 
@@ -1064,11 +1073,11 @@ describe("workstation admission runtime identity", () => {
 			outcome: "expired",
 			finishedAt: "2000-01-01T00:00:00.000Z",
 		};
-		await f.db.seed(pgTables.workAttempts, [expired]);
+		await f.db.seed(workAttempts, [expired]);
 		const before = structuredClone(expired);
 		await f.enqueue("identity-expired");
-		const attempts = await f.db.read(pgTables.workAttempts, {
-			orderBy: [asc(pgTables.workAttempts.attemptNumber)],
+		const attempts = await f.db.read(workAttempts, {
+			orderBy: [asc(workAttempts.attemptNumber)],
 		});
 		expect(attempts).toHaveLength(2);
 		expect(attempts[0]).toEqual(before);
@@ -1168,7 +1177,7 @@ describe("respondApproval — held Home delegation authority and agent review fe
 			code: "FORBIDDEN",
 			message: expect.stringContaining("Work approval plane"),
 		});
-		expect(await db.read(pgTables.workItems)).toHaveLength(0);
+		expect(await db.read(workItems)).toHaveLength(0);
 	});
 
 	it("returns CONFLICT on approve while the agent review is pending, but allows reject", async () => {
@@ -1181,7 +1190,7 @@ describe("respondApproval — held Home delegation authority and agent review fe
 			code: "CONFLICT",
 			message: expect.stringContaining("awaiting CTO"),
 		});
-		expect(await db.read(pgTables.workItems)).toHaveLength(0);
+		expect(await db.read(workItems)).toHaveLength(0);
 
 		const rejected = await client.respondApproval({
 			runId: "held-pending-1",
@@ -1217,7 +1226,7 @@ describe("respondApproval — held Home delegation authority and agent review fe
 describe("readConversationEvents", () => {
 	it("pages the conversation's run-free events and excludes run-scoped events", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelConversations, [
+		await db.seed(kernelConversations, [
 			normalizeKernelConversationInsert({
 				id: `${ORG_ID}:home:conv-events`,
 				organizationId: ORG_ID,
@@ -1225,7 +1234,7 @@ describe("readConversationEvents", () => {
 				lastMessageAt: "2026-07-22T19:00:00.000Z",
 			}),
 		]);
-		await db.seed(pgTables.kernelRuntimeEvents, [
+		await db.seed(kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "evt-title",
 				organizationId: ORG_ID,
@@ -1268,7 +1277,7 @@ describe("readConversationEvents", () => {
 
 	it("serves a deterministic terminal tombstone frame once the ledger is purged", async () => {
 		const db = await createKernelRuntimeDb();
-		await db.seed(pgTables.kernelConversations, [
+		await db.seed(kernelConversations, [
 			normalizeKernelConversationInsert({
 				id: `${ORG_ID}:home:deleted-conv`,
 				organizationId: ORG_ID,

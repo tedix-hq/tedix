@@ -1,9 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	appAdapterSecretBindings as bindings,
-	apps,
-} from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appAdapterSecretBindings as bindings } from "../../schema-pg/tables/connections";
 import type { SecretScope } from "../../schema/app-adapter-secret-bindings";
 import { adapterOwnsBinding } from "./reads";
 

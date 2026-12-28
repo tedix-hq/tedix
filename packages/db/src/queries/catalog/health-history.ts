@@ -4,7 +4,7 @@
  */
 
 import { and, count, eq, gte, inArray, lt, min, sql } from "drizzle-orm";
-import { appCatalogHealthHistory } from "../../schema-pg/core";
+import { appCatalogHealthHistory } from "../../schema-pg/tables/app-catalog";
 import { archivedCatalogHealthHistory } from "../../schema/logs-db";
 import { catalogHistoryPartitions } from "./history-archive";
 import type { DbQueryClient as Database } from "../../query-client";

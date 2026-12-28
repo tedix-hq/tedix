@@ -1,12 +1,8 @@
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { createRouterClient } from "@orpc/server";
-import {
-	auditEvents,
-	kernelRuntimeRuns,
-	organizations,
-	tediApprovalRequests,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+import { auditEvents, organizations } from "@tedix/db/schema-pg/tables/access";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
+import { tediApprovalRequests, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { asc } from "drizzle-orm";
 import {
 	afterEach,

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeAll } from "vite-plus/test";
-import { policyPacks } from "@tedix/db/schema-pg/core";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
 import { workerCorePostgres } from "@tedix/db/test/worker-postgres";
 import {
 	modelCatalogConfig,

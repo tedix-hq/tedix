@@ -1,7 +1,7 @@
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { AppTool } from "../../schema/tools";
-import { appTools } from "../../schema-pg/core";
+import { appTools } from "../../schema-pg/tables/apps";
 import { batchNonEmpty } from "../../utils/batch";
 import { pgTextArray } from "../../core-store/pg-sql";
 

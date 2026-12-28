@@ -4,11 +4,11 @@ import type {
 	AppCatalogSyncLog,
 	NewAppCatalogSyncLog,
 } from "../../schema/catalog-sync";
+import { appCatalog } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogStoreListings,
 	appCatalogSyncLogs,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import { archivedCatalogSyncLogs } from "../../schema/logs-db";
 import { catalogHistoryPartitions } from "./history-archive";
 import { getAffectedRows } from "../../utils/d1-result";

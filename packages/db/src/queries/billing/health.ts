@@ -4,9 +4,9 @@ import {
 	billingUsageCharges as chargesTable,
 	billingUsageQuarantines as quarantinesTable,
 	billingUsageReservations as reservationsTable,
-	providerExecutionAttempts as attemptsTable,
-	tediCallCosts as callsTable,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { providerExecutionAttempts as attemptsTable } from "../../schema-pg/tables/routing";
+import { tediCallCosts as callsTable } from "../../schema-pg/tables/tedis";
 
 export interface BillingSettlementHealth {
 	unsettledReservedSuccessCount: number;

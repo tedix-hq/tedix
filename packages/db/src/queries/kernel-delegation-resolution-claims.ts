@@ -7,8 +7,8 @@ import { jsonRead } from "../core-store/pg-sql";
 import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	runtimeSubmissions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../schema-pg/tables/tedis";
 
 /**
  * A cut-off resolver's `resolving` claim the next decision may take over.

@@ -1,6 +1,6 @@
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { tediRationaleRecords } from "../../schema-pg/core";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 import { getDecisionEpisodeProjections } from "./decision-episodes";
 
 it("caps oversized episode requests before querying their links", async () => {

@@ -1,5 +1,9 @@
 import { jsonParameter } from "../../core-store/pg-sql";
-import { workAttempts, workEvents, workEvidence } from "../../schema-pg/core";
+import {
+	workAttempts,
+	workEvents,
+	workEvidence,
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

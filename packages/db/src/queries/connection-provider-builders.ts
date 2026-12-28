@@ -6,7 +6,7 @@ import type { ConnectionProviderTemplate } from "@tedix/api-contract/schemas/con
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import type { ConnectionProviderRow } from "../schema/connection-providers";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 type OrganizationConnectionAllowedResources = Array<{
 	providerId: string;

@@ -1,10 +1,9 @@
 import { anyIds, jsonParameter } from "../../core-store/pg-sql";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import {
 	workInteractionResponses,
 	workInteractions,
-	workItemComments,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";

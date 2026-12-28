@@ -2,7 +2,7 @@ import { announceRunChange } from "../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
-import { kernelRuntimeRuns } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 import {
 	type KernelRuntimeRun,
 	type KernelRuntimeRunUpdate,

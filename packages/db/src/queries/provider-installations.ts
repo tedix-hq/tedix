@@ -7,7 +7,7 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { providerInstallations } from "../schema-pg/core";
+import { providerInstallations } from "../schema-pg/tables/routing";
 import type {
 	NewProviderInstallation,
 	ProviderInstallation,

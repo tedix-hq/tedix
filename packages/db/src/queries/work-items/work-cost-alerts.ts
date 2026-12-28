@@ -5,7 +5,7 @@ import {
 	workBudgetReservations,
 	workEvents,
 	workItemComments,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

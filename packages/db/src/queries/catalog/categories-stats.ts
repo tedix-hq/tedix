@@ -5,12 +5,12 @@
 
 import { mergeCatalogCategoryCounts } from "@tedix/api-contract/utils/catalog-categories";
 import { and, count, desc, eq, gt, or, sql, type SQL } from "drizzle-orm";
+import { appCatalog } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogBrowseTotals,
 	appCatalogCategoryTotals,
 	appCatalogStoreListings,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import type { DbClient as Database } from "../../client";
 
 /** The exact cohort exposed by unauthenticated catalog list endpoints. */

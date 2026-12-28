@@ -8,7 +8,7 @@
  */
 import { getColumns, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { pgTextArray } from "../core-store/pg-sql";
-import { organizationMembers } from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
 
 /**
  * The subject other records name this person by: their first active sign-in

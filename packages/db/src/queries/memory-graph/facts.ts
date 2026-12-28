@@ -1,4 +1,4 @@
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 import { refreshConsolidatedForFact } from "./consolidation";

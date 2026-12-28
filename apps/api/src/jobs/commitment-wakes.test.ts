@@ -9,7 +9,7 @@ import {
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { tediRuntimeEvents } from "@tedix/db/schema-pg/core";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
 import { listCommitmentChanges } from "@tedix/db/queries/work-items/commitment-change-list";
 import {

@@ -8,14 +8,13 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpTools,
 	appCatalogStoreListings,
-	apps,
-	appTools,
 	upstreamDriftReports,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
+import { appTools } from "../../schema-pg/tables/apps";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	buildCatalogQualityReport,

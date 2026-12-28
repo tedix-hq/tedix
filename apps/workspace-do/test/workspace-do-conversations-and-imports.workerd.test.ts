@@ -7,7 +7,7 @@ import {
 	test,
 	vi,
 } from "vite-plus/test";
-import { osShareLinks } from "@tedix/db/schema-pg/core";
+import { osShareLinks } from "@tedix/db/schema-pg/tables/workspaces";
 import {
 	applyOsWorkspaceSummary,
 	getOsWorkspaceSummary,

@@ -4,12 +4,9 @@ import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
-import {
-	kernelRuntimeRuns,
-	tediArtifacts,
-	tediRuntimeEvents,
-	workDue,
-} from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
+import { tediArtifacts, tediRuntimeEvents } from "../schema-pg/tables/tedis";
+import { workDue } from "../schema-pg/tables/work";
 import { createD1Facade } from "../test/d1-facade";
 import {
 	corePostgresMigrations,

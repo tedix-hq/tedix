@@ -6,8 +6,8 @@ import type { DbClient } from "../../client";
 import {
 	billingAccounts,
 	billingInferencePolicies,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 export interface EffectiveInferencePolicies {
 	organization: AiGatewayAdmissionPolicy;

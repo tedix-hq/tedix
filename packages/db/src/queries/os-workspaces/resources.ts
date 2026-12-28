@@ -11,15 +11,15 @@ import {
 } from "drizzle-orm";
 import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { skillEntries } from "../../schema-pg/tables/skills";
+import { projects } from "../../schema-pg/tables/work";
 import {
 	osWorkspaceProjects,
 	osWorkspaceResources,
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-	projects,
-	skillEntries,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type {
 	NewOsWorkspaceResourceRow,
 	OsWorkspaceResourceRow,

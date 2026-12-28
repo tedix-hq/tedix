@@ -3,7 +3,7 @@ import {
 	workAttempts,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { dependencyBlocks } from "./dependency-readiness";
 import {
 	canonicalSettlementMetadata,

@@ -1,4 +1,4 @@
-import { workEvents } from "../../schema-pg/core";
+import { workEvents } from "../../schema-pg/tables/work";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkActorType } from "../../schema/work-item-enums";

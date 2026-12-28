@@ -1,7 +1,7 @@
 import { and, eq, exists, gt, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";
-import { cmsDomainClaims, cmsSites } from "../../schema-pg/core";
+import { cmsDomainClaims, cmsSites } from "../../schema-pg/tables/cms";
 import type { CmsDomainClaimRow } from "../../schema/cms-domain-claims";
 import { runCmsWrite, runCmsWriteBatch } from "../cms-write-batch";
 import { getCmsDomainClaimForSite } from "./records";

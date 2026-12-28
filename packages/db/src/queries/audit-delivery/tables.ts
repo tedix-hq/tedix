@@ -4,7 +4,7 @@ import { auditEvents as logEvents } from "../../schema/audit-events";
 import {
 	auditDeliveryOutbox as coreOutbox,
 	auditEvents as coreEvents,
-} from "../../schema-pg/access";
+} from "../../schema-pg/tables/access";
 import { auditDeliveryBindings } from "../audit-delivery-context";
 
 const outboxReaders = new WeakSet<object>();

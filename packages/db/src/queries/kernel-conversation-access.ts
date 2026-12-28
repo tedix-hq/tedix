@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { kernelConversationGrants as grants } from "../schema-pg/core";
+import { kernelConversationGrants as grants } from "../schema-pg/tables/kernel";
 
 type KernelConversationGrant = typeof grants.$inferSelect;
 

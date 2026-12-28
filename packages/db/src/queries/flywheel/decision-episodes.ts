@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { mcpPaymentEvents } from "../../schema-pg/tables/mcp";
 import {
 	tediRuntimeEvents,
-	mcpPaymentEvents,
 	tediRationaleRecords,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 import { extractFactIdsFromFlywheelEvidence } from "./evidence-fact-ids";
 
 interface FlywheelAccess {

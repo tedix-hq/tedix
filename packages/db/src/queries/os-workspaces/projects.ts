@@ -1,5 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
-import { osWorkspaceProjects, projects } from "../../schema-pg/core";
+import { projects } from "../../schema-pg/tables/work";
+import { osWorkspaceProjects } from "../../schema-pg/tables/workspaces";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type NewOsWorkspaceProjectRow,

@@ -1,6 +1,6 @@
 import { getTableName, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createMachineDevice,

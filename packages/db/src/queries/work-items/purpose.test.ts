@@ -9,7 +9,7 @@ import {
 	resolveWorkItemPurpose,
 	workItemPurposeFor,
 } from "./purpose";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 const FUTURE = "2026-08-27T12:00:00.000Z";

@@ -1,4 +1,4 @@
-import { billingCreditMeterOutbox } from "../../schema-pg/core";
+import { billingCreditMeterOutbox } from "../../schema-pg/tables/billing";
 /** Pay-as-you-go credit meter outbox queries. */
 
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";

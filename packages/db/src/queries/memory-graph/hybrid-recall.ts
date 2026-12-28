@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
-import { memoryEntities, memoryFacts } from "../../schema-pg/core";
+import { memoryEntities, memoryFacts } from "../../schema-pg/tables/memory";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 import type { DbQueryClient } from "../../query-client";

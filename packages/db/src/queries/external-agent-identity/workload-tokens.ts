@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { externalAgentWorkloadTokenUses } from "../../schema-pg/core";
+import { externalAgentWorkloadTokenUses } from "../../schema-pg/tables/external-agents";
 import type { DbQueryClient } from "../../query-client";
 
 export interface ConsumeExternalAgentWorkloadTokenParams {

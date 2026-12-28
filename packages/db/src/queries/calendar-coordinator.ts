@@ -5,7 +5,7 @@ import {
 	calendarCoordinatorMirrors as mirrors,
 	calendarCoordinatorMutations as mutations,
 	calendarCoordinatorPlans as plans,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/platform";
 type Scope = { organizationId: string; configurationId: string };
 const scoped = (s: Scope) =>
 	and(

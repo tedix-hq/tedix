@@ -5,7 +5,7 @@ import {
 	osGadgetCodeBlobs,
 	osGadgetRevisions,
 	osGadgets,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
 import type { OsGadgetRevisionRow } from "../../schema/os-gadgets";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import { osGadgetCodeSha256 } from "./gadget-code";

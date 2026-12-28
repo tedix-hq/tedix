@@ -1,16 +1,18 @@
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { createRouterClient } from "@orpc/server";
+import { apps } from "@tedix/db/schema-pg/tables/access";
+import { appTools } from "@tedix/db/schema-pg/tables/apps";
+import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
+import { personalResourceDelegations } from "@tedix/db/schema-pg/tables/sign-ins";
 import {
-	appTools,
-	apps,
-	connectionInstances,
-	osWorkspaceAccessEdges,
-	osWorkspaceResources,
-	personalResourceDelegations,
 	skillEntries,
 	skillSchedules,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/skills";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import {
+	osWorkspaceAccessEdges,
+	osWorkspaceResources,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { eq, isNull } from "drizzle-orm";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";

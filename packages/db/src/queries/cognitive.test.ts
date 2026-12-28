@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { organizations, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 
 import { createMigratedPostgres } from "../test/test-postgres";
 import {

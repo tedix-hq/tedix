@@ -4,9 +4,9 @@ import {
 	billingUsageCharges,
 	billingUsageQuarantines,
 	billingUsageReservations,
-	providerExecutionAttempts,
-	tediCallCosts,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { providerExecutionAttempts } from "../../schema-pg/tables/routing";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getBillingSettlementHealth } from "./health";
 import { getRecentProviderAttributionHealth } from "./provider-attribution-health";

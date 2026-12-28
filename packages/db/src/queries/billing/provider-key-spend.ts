@@ -5,10 +5,8 @@ import type {
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
-import {
-	providerExecutionAttempts as execution,
-	tediCallCosts as cost,
-} from "../../schema-pg/core";
+import { providerExecutionAttempts as execution } from "../../schema-pg/tables/routing";
+import { tediCallCosts as cost } from "../../schema-pg/tables/tedis";
 import * as attribution from "./provider-key-attribution";
 import type { ProviderKeySpendParams } from "./provider-key-attribution";
 

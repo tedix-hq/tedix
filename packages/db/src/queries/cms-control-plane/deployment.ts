@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { cmsSites as sites, organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { cmsSites as sites } from "../../schema-pg/tables/cms";
 import { runCmsWrite } from "../cms-write-batch";
 
 export async function getCmsDeploymentRoute(db: DbQueryClient, slug: string) {

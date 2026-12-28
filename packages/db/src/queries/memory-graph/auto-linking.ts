@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, notExists, sql } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
-import { memoryEdges, memoryFacts } from "../../schema-pg/core";
+import { memoryEdges, memoryFacts } from "../../schema-pg/tables/memory";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import type { DbClient } from "../../client";

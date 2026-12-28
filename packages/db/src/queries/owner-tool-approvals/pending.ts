@@ -2,7 +2,7 @@ import { announceApprovalChange } from "../../core-store/work-change";
 import { type SQL, and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 
 /** Cancel one still-pending request that can no longer run. */
 export async function cancelPendingApprovalRequest(

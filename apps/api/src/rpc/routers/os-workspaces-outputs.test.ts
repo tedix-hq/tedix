@@ -1,18 +1,20 @@
 import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
 import {
-	auditDeliveryOutbox,
 	kernelConversationGrants,
 	kernelRuntimeRuns,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
+import { skillRuns } from "@tedix/db/schema-pg/tables/skills";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import {
 	osCollaborationProposals,
-	osGadgets,
 	osWorkspaceAccessEdges,
-	skillRuns,
-	tedis,
 	workspaceActivity,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { unzipSync } from "fflate";
 import { RPCHandler } from "@orpc/server/fetch";
 import {

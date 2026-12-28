@@ -1,7 +1,7 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { workItemRelations, workItems } from "../../schema-pg/core";
+import { workItemRelations, workItems } from "../../schema-pg/tables/work";
 
 import type { WorkItemDisposition } from "../../schema/work-item-enums";
 

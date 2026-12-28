@@ -1,4 +1,4 @@
-import { memoryFacts } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import type { DbClient } from "../../client";

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { tediCallCosts } from "../../schema-pg/core";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import {
 	providerCostEvidenceProjection,
 	reviewedCostMicros,

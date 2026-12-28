@@ -1,11 +1,11 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { osGadgetCode } from "@tedix/db/schema-pg/tables/os-apps";
+import { skillEntries } from "@tedix/db/schema-pg/tables/skills";
 import {
-	organizationMembers,
-	osGadgetCode,
 	osWorkspaceResources,
 	osWorkspaces,
-	skillEntries,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import * as namedVault from "./connections/connection-candidates";
 /**

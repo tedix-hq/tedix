@@ -1,5 +1,5 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import { workEvents } from "../../schema-pg/core";
+import { workEvents } from "../../schema-pg/tables/work";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

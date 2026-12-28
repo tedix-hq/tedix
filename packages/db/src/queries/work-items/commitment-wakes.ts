@@ -10,7 +10,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { commitmentWakeOutbox as outbox } from "../../schema-pg/core";
+import { commitmentWakeOutbox as outbox } from "../../schema-pg/tables/work-interactions";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { CommitmentWakeSource } from "../../schema/commitment-wake-outbox";
 import { type CommitmentChange, binary } from "./commitment-changes";

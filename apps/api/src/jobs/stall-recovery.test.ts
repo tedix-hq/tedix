@@ -1,4 +1,4 @@
-import { learningInteractionEvents } from "@tedix/db/schema-pg/core";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { listContinuityScopes } from "@tedix/db/queries/work-items/continuity-history";
 import { getStallReceipt } from "@tedix/db/queries/work-items/stall-receipts";

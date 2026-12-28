@@ -11,12 +11,12 @@ import type {
 	WorkAttemptOutcome,
 } from "../../schema/work-attempts";
 import type { WorkItem } from "../../schema/work-items";
+import { externalAgentSessions } from "../../schema-pg/tables/external-agents";
 import {
-	externalAgentSessions,
 	workItemComments,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { reviewVerdictOf, type ReviewVerdict } from "./check-statements";
 import { getScopedWorkItem, WorkFactoryError } from "./factory-state";

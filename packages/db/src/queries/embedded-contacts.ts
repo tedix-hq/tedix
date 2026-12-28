@@ -6,11 +6,9 @@ import {
 } from "@tedix/api-contract/schemas/embedded-contact";
 import type { DbClient } from "../client";
 import { anyIds, jsonRead } from "../core-store/pg-sql";
-import {
-	embeddedContactUsers as users,
-	organizations,
-	providerInstallations as installations,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { providerInstallations as installations } from "../schema-pg/tables/routing";
+import { embeddedContactUsers as users } from "../schema-pg/tables/sign-ins";
 
 const userColumns = {
 	installationId: users.installationId,

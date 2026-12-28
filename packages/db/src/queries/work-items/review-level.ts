@@ -1,5 +1,9 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import { projects, workAttempts, workEvidence } from "../../schema-pg/core";
+import {
+	projects,
+	workAttempts,
+	workEvidence,
+} from "../../schema-pg/tables/work";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";

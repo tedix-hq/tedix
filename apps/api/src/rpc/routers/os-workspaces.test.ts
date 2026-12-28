@@ -2,10 +2,12 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	kernelConversations,
 	kernelRuntimeRuns,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { providerInstallations } from "@tedix/db/schema-pg/tables/routing";
+import {
 	osCollaborationProposals,
 	osWorkspaceResources,
-	providerInstallations,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import * as workspaceAccess from "@tedix/db/queries/os-workspace-access/batch-reads";
 import * as appDrafts from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import { eq } from "drizzle-orm";

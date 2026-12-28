@@ -9,12 +9,9 @@ import {
 } from "./artifact-workflow-reads";
 import { recordRunArtifact } from "./artifact-writes";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import {
-	organizations,
-	skillEntries,
-	skillRuns,
-	tedis,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { skillEntries, skillRuns } from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
 const scope = { organizationId: "org" };
 
 describe(`skill run artifacts core store: postgres`, () => {

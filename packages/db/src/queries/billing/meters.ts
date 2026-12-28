@@ -36,14 +36,18 @@ import type { DbClient } from "../../client";
 import {
 	billingAccounts,
 	billingProviderUsage as usage,
-	kernelToolResults as toolResults,
-	runtimeSubmissions as submissions,
+} from "../../schema-pg/tables/billing";
+import { kernelToolResults as toolResults } from "../../schema-pg/tables/kernel";
+import {
 	skillRunArtifacts as runArtifacts,
 	skillRuns as runs,
+} from "../../schema-pg/tables/skills";
+import {
+	runtimeSubmissions as submissions,
 	tediArtifacts as artifacts,
 	tedis,
-	workspaceOutputIndex as outputs,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
+import { workspaceOutputIndex as outputs } from "../../schema-pg/tables/workspaces";
 import { billingAccessEndsAtSql } from "./access-cutoff";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { getBillingEntitlement } from "./entitlements";

@@ -1,8 +1,8 @@
-import { organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
 import { resolveDispatcherHealthSettings } from "@tedix/api-contract/schemas/dispatcher-health";
 import { eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { runnerPolicyRevisions } from "../../schema-pg/runner-policy";
+import { runnerPolicyRevisions } from "../../schema-pg/tables/runner-policy";
 
 /** `metadata.schema` of the "dispatcher stalled" attention item. */
 export const DISPATCHER_HEALTH_SCHEMA = "tedix.dispatcher-health.v1";

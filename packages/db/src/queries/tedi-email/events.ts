@@ -6,7 +6,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediEmailEvents } from "../../schema-pg/core";
+import { tediEmailEvents } from "../../schema-pg/tables/tedi-email";
 
 export async function recordTediEmailEvent(
 	db: DbClient,

@@ -4,8 +4,8 @@ import { pgTextArray } from "../core-store/pg-sql";
 import {
 	billingUsageCharges,
 	billingUsageQuarantines,
-	tediCallCosts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 import { pendingGatewayCall } from "./pending-gateway-call";
 

@@ -1,6 +1,6 @@
 import { and, eq, gt } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { promotionDecisions } from "../../schema-pg/core";
+import { promotionDecisions } from "../../schema-pg/tables/evaluations";
 import { EarnedDelegationError, hashSnapshot } from "./authority-policy";
 import { applyApprovedPromotionDecision } from "./decision-application";
 import {

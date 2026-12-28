@@ -4,12 +4,12 @@ import {
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/pg-sql";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
 import {
-	agentSessionRequests,
 	workInteractionDeliveries,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 /** Record answers to Work interaction requests. */
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { answersAsTarget } from "./approval-actors";

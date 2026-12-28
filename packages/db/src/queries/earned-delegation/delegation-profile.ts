@@ -7,10 +7,9 @@ import {
 	competencyObservations,
 	delegationValueClaims,
 	entrustableActivities,
-	tediRoleAssignments,
-	workAttempts,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { tediRoleAssignments } from "../../schema-pg/tables/tedis";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { chunkForBoundParams } from "../../utils/batch";
 import { requireScopedTedi } from "./authority-policy";
 import { evaluateDelegationYield } from "./delegation-yield";

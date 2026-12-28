@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../query-client";
 import {
 	kernelConversations as conversations,
 	kernelToolResults as table,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
 
 type KernelToolResult = typeof table.$inferSelect;
 type NewKernelToolResult = typeof table.$inferInsert;

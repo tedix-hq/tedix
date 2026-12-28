@@ -4,7 +4,7 @@ import { pgTextArray } from "../../core-store/pg-sql";
 import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { auditEvents } from "../../schema/audit-events";
-import { auditEvents as coreEvents } from "../../schema-pg/core";
+import { auditEvents as coreEvents } from "../../schema-pg/tables/access";
 import { chunkForBoundParams } from "../../utils/batch";
 import { toJsonValue } from "../../utils/json";
 import { readProjectedAuditEventsByIds } from "../audit-delivery/read";

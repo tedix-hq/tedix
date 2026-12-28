@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { getDecisionGraphBackfillCheckpoint } from "@tedix/db/queries/decision-graph-backfill/checkpoints";
-import {
-	memoryFacts,
-	workInteractions,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+import { memoryFacts } from "@tedix/db/schema-pg/tables/memory";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
+import { workInteractions } from "@tedix/db/schema-pg/tables/work-interactions";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

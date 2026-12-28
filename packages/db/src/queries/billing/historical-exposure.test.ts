@@ -15,13 +15,15 @@ import { afterAll, beforeAll, describe, it, expect } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
+	organizationMembers,
+	organizations,
+} from "../../schema-pg/tables/access";
+import {
 	billingAccounts,
 	billingHistoricalDecisions,
 	billingPlanVersions,
-	organizationMembers,
-	organizations,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
 	FiniteExecutionAuthorizationSchema,
 	FiniteExecutionRevocationSchema,

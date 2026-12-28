@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { users } from "../schema-pg/core";
+import { users } from "../schema-pg/tables/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getPersonalConnectionConsumerGrants,

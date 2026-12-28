@@ -4,7 +4,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	osWorkspaceShareKeys,
 	osWorkspaceShareLinks,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { OsWorkspaceShareLinkRow } from "../../schema/os-collaborators";
 import { batchNonEmpty } from "../../utils/batch";
 import { announceOsWorkspaceChange } from "../os-workspace-events";

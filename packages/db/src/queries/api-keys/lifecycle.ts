@@ -1,4 +1,4 @@
-import { apiKeys } from "../../schema-pg/core";
+import { apiKeys } from "../../schema-pg/tables/connections";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {

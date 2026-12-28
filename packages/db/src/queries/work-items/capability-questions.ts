@@ -1,5 +1,6 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workInteractions, workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { runnerCapabilitySchema } from "@tedix/api-contract/schemas/runner-routing";

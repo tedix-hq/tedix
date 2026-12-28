@@ -1,9 +1,9 @@
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingCloudflareDailyCosts,
 	billingProviderReconciliations,
 	billingUsageCharges,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { and, asc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

@@ -1,4 +1,4 @@
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { and, eq, getColumns, type Table } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkActorType } from "../../schema/work-item-enums";

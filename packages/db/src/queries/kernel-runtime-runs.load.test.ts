@@ -1,7 +1,9 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { countActiveDelegatedRunsByTedi } from "./kernel-run-reads";
-import { kernelRuntimeRuns, organizations, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
+import { tedis } from "../schema-pg/tables/tedis";
 
 describe("live delegated load", () => {
 	it("counts only fresh queued or running delegations in the organization", async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { NewMcpTask } from "../schema/mcp-tasks";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { pruneExpiredMcpTasks } from "./mcp-tasks";
-import { mcpTasks } from "../schema-pg/core";
+import { mcpTasks } from "../schema-pg/tables/mcp";
 
 describe("expired MCP task cleanup", () => {
 	it("deletes only finished rows past the grace period, in bounded batches", async () => {

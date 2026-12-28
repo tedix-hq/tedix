@@ -20,9 +20,9 @@ import {
 	type EvictedKernelToolResult,
 } from "../kernel-tool-results";
 import { kernelConversationRowId } from "./row-id";
+import { harnessSubjectTraceBundles } from "../../schema-pg/tables/evaluations";
 import {
 	chatDispatchIdempotency,
-	harnessSubjectTraceBundles,
 	kernelConversationArtifactPins,
 	kernelConversationCapabilities,
 	kernelConversationGrants,
@@ -32,8 +32,8 @@ import {
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelWakeQueue,
-	runtimeSubmissions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/kernel";
+import { runtimeSubmissions } from "../../schema-pg/tables/tedis";
 import { anyIds } from "../../core-store/pg-sql";
 
 /**

@@ -19,12 +19,11 @@ import {
 	normalizeVendorName,
 } from "./endpoint-normalization";
 import type { DbClient as Database } from "../../client";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpTools,
-	apps,
 	upstreamDriftReports,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 
 export interface CatalogIntegritySnapshot {
 	apps: Array<{

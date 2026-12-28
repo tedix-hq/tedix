@@ -28,7 +28,7 @@ import {
 	billingMemberCreditNotices,
 	billingMemberCreditTopUps,
 	billingCreditUsageTotals,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { includedCreditsSql } from "./access-cutoff";
 
 export interface CreditNoticeInput {

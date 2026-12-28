@@ -4,7 +4,7 @@ import {
 } from "../../d1-invocation-read";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { policyPacks } from "../../schema-pg/core";
+import { policyPacks } from "../../schema-pg/tables/organizations";
 
 /** Read an ownerless platform publication; tenant-owned and revoked heads grant nothing. */
 export async function getActiveSystemPolicyDefinition(

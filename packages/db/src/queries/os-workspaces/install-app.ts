@@ -15,8 +15,8 @@ import {
 	osGadgetCode,
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaceResources,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
+import { osWorkspaceResources } from "../../schema-pg/tables/workspaces";
 
 export interface InstallWorkspaceAppParams {
 	blueprint: typeof osBlueprints.$inferInsert;

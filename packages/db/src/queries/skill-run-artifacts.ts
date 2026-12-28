@@ -23,7 +23,7 @@ import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { artifactRunScope } from "./artifact-scope";
-import { skillRunArtifacts } from "../schema-pg/core";
+import { skillRunArtifacts } from "../schema-pg/tables/skills";
 
 /**
  * Cascade-delete all artifacts for a run. Called by `revoke_skill_run` after

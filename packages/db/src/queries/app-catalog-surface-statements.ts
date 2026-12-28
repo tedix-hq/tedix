@@ -8,17 +8,14 @@ import type {
 	appCatalogMcpResources as schemaAppCatalogMcpResources,
 	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
 } from "../schema/catalog-mcp";
+import { appCatalog, apps, organizations } from "../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
-	appToolCspDomains,
-	appTools,
-	apps,
-	cmsSites,
-	organizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/app-catalog";
+import { appToolCspDomains, appTools } from "../schema-pg/tables/apps";
+import { cmsSites } from "../schema-pg/tables/cms";
 import { toolDefinitionIsLive } from "./tool-review-visibility";
 
 import type { ToolSelectionOptions } from "./app-catalog-surface";

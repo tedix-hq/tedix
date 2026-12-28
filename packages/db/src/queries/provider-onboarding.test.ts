@@ -1,4 +1,4 @@
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { type OrganizationMetadata } from "../schema/organizations";

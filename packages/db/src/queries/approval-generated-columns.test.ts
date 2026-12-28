@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { expect, it } from "vite-plus/test";
 import { createTestPostgres } from "../test/test-postgres";
-import { organizations, tediApprovalRequests, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tediApprovalRequests, tedis } from "../schema-pg/tables/tedis";
 
 const PG_MIGRATIONS_DIR = fileURLToPath(
 	new URL("../../drizzle-pg", import.meta.url),

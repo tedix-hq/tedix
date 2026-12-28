@@ -7,7 +7,7 @@ import {
 	organizationMembers,
 	mcpConsentGrants,
 	mcpConsentPending,
-} from "../../schema-pg/access";
+} from "../../schema-pg/tables/access";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { prefixedColumns } from "../../utils/select";
@@ -29,7 +29,7 @@ interface AppAudienceColumns {
 }
 
 // The Postgres forms match idx_app_mcp_audience / idx_app_mcp_descope_resource
-// in schema-pg/core.ts; metadata is jsonb there, so it needs no validity guard.
+// in schema-pg/tables/access.ts; metadata is jsonb there, so it needs no validity guard.
 function appAudience(app: AppAudienceColumns) {
 	return sql`COALESCE(NULLIF(${app.metadata} #>> '{mcpConfig,expectedAudience}', ''), 'https://' || COALESCE(${app.customMcpDomain}, ${app.slug} || '.mcp.tedix.dev') || '/mcp')`;
 }

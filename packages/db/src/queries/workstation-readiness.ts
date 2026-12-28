@@ -19,7 +19,7 @@ import {
 	workstationParticipants,
 	workstationSessions,
 	workstations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
 
 /**
  * Lease statuses that mean the workstation environment is provisioned / warm /

@@ -1,5 +1,5 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
-import { tedis } from "@tedix/db/schema-pg/core";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

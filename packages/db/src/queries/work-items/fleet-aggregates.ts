@@ -3,10 +3,10 @@ import {
 	workApprovalProposals,
 	workAttempts,
 	workBudgetEnvelopes,
-	workInteractions,
 	workItems,
 	workResourcePools,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";

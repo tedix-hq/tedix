@@ -8,7 +8,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { type DbClient } from "../client";
-import { readMarks } from "../schema-pg/core";
+import { readMarks } from "../schema-pg/tables/work-interactions";
 
 import { createMigratedPostgres } from "../test/test-postgres";
 

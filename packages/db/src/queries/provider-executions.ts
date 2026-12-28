@@ -33,7 +33,7 @@ import {
 	buildProviderExecutionInsertStatement as buildAdmissionInsertStatement,
 } from "./provider-execution-admission";
 import { anyIds } from "../core-store/pg-sql";
-import { providerExecutionAttempts } from "../schema-pg/core";
+import { providerExecutionAttempts } from "../schema-pg/tables/routing";
 
 export function buildProviderExecutionInsertStatement(
 	db: DbQueryClient,

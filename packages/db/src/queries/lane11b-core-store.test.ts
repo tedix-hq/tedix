@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
+import { organizations, appCatalog, apps } from "../schema-pg/tables/access";
+import { memoryFacts } from "../schema-pg/tables/memory";
+import { policyPacks } from "../schema-pg/tables/organizations";
+import { skillEntries } from "../schema-pg/tables/skills";
 import {
-	memoryFacts,
-	organizations,
 	tedis,
 	tediApprovalRequests,
-	skillEntries,
 	tediCronExecutions,
-	policyPacks,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getAlertState,
@@ -23,7 +23,7 @@ import {
 } from "./governance-overview";
 import { hasActiveMemoryFactSource } from "./home-reflection";
 import { getActivePolicyPackDefinition } from "./kernel-runtime-support";
-import { appCatalog, apps } from "../schema-pg/core";
+
 import {
 	listMcpInventoryApps,
 	listMcpSubscriptionTargetsForCatalogApp,

@@ -57,10 +57,12 @@ import {
 	osGadgetCodeBlobs,
 	osGadgetRevisions,
 	osGadgets,
+} from "../../schema-pg/tables/os-apps";
+import {
 	osWorkspaceResources,
 	osWorkspaces,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 const at = "2026-11-20T12:00:00.000Z";
 

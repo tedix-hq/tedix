@@ -4,7 +4,7 @@ import {
 	workCaseItems,
 	workCases,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, asc, desc, eq, exists, gt, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkCase } from "../../schema/work-cases";

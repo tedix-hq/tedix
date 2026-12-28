@@ -1,9 +1,9 @@
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
 	kernelConversationGrants,
-	organizationMembers,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/kernel";
 import { describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import {

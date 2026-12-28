@@ -2,9 +2,9 @@ import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	workDue,
 	workEvents,
-	workInteractions,
 	workItemComments,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import type { BatchItem } from "drizzle-orm/batch";
 import { informationalCapture } from "@tedix/api-contract/utils/deck-ask";
 import { and, eq, type SQL, sql } from "drizzle-orm";

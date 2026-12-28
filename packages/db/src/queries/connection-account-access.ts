@@ -4,11 +4,9 @@ import {
 	CONNECTION_ACCOUNT_USED,
 } from "@tedix/api-contract/utils/connection-account-audit";
 import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
-import {
-	connectionInstances,
-	organizationMembers,
-	users,
-} from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { connectionInstances } from "../schema-pg/tables/connections";
+import { users } from "../schema-pg/tables/organizations";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import { readAuditStores } from "./audit-delivery/read";

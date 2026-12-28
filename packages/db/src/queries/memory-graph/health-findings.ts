@@ -1,4 +1,4 @@
-import { memoryEdges, memoryFacts } from "../../schema-pg/core";
+import { memoryEdges, memoryFacts } from "../../schema-pg/tables/memory";
 /**
  * Memory health findings: plain-English, bounded checks over one
  * organization's facts and edges. Every statement is org-scoped, ends in a

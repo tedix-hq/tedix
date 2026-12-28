@@ -6,7 +6,7 @@ import {
 	cmsRestoreFences,
 	cmsRestorePermits,
 	cmsSites,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/cms";
 
 type CmsDeprovisionOperationRow = typeof cmsDeprovisionOperations.$inferSelect;
 

@@ -3,16 +3,11 @@ import { buildAgentSessionRequestsStatement } from "./agent-session-requests";
 import { buildUserConfigStatement } from "./user-configs";
 import { ATTENTION_LAYOUT_NAMESPACE } from "@tedix/api-contract/schemas/attention-layout";
 import { booleanValue, jsonRead } from "../core-store/pg-sql";
-import {
-	kernelRuntimeRuns,
-	projects,
-	skillRuns,
-	tediObjectives,
-	tedis,
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
+import { skillRuns } from "../schema-pg/tables/skills";
+import { tediObjectives, tedis } from "../schema-pg/tables/tedis";
+import { projects, workAttempts, workItems } from "../schema-pg/tables/work";
+import { workInteractions } from "../schema-pg/tables/work-interactions";
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { observerFlag } from "./repository-observer";

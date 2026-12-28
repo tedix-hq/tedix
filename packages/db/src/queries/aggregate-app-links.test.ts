@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import type { PostgresTestEngine } from "../test/test-postgres";
-import { appCatalog } from "../schema-pg/core";
+import { appCatalog } from "../schema-pg/tables/access";
 import { deleteApp } from "./app-records";
 import { installFromCatalog } from "./catalog/install";
 

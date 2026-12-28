@@ -15,7 +15,7 @@ import {
 	type DeckSweepReceipt,
 } from "@tedix/api-contract/schemas/deck-pipeline";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 export async function getDecisionLearningConfig(
 	db: DbQueryClient,

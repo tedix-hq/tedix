@@ -6,7 +6,7 @@ import type { RuntimeSubmissionAttempt } from "../../schema/runtime-submissions"
 import {
 	runtimeSubmissionAttempts,
 	runtimeSubmissions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 
 export type RuntimeSubmission = typeof runtimeSubmissions.$inferSelect;
 

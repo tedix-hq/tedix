@@ -1,7 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { learningFeedbackAttributions } from "../schema-pg/core";
+import { learningFeedbackAttributions } from "../schema-pg/tables/evaluations";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 
 type LearningFeedbackAttributionRow =

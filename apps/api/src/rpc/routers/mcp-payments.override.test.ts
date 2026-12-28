@@ -1,8 +1,6 @@
-import {
-	auditEvents,
-	tediApprovalRequests,
-	mcpPaymentEvents,
-} from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
+import { mcpPaymentEvents } from "@tedix/db/schema-pg/tables/mcp";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/tables/tedis";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {

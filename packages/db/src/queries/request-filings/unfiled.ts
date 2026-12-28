@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { AgentSessionRequestRow } from "../../schema/agent-session-requests";
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
 import { FILING_SURFACE, ledgerOwner } from "./filing-sql";
-import { agentSessionRequests } from "../../schema-pg/core";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
 
 function unfiledRequestPredicate(
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },

@@ -2,7 +2,7 @@
 
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingProviderUsage as usage } from "../../schema-pg/core";
+import { billingProviderUsage as usage } from "../../schema-pg/tables/billing";
 import {
 	allocationTimestamp,
 	EVIDENCE_TRIM_CHARS,

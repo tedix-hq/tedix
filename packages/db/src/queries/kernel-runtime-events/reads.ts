@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
-import { kernelRuntimeEvents } from "../../schema-pg/core";
+import { kernelRuntimeEvents } from "../../schema-pg/tables/kernel";
 import { getLogStores } from "../../log-stores";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";

@@ -3,13 +3,15 @@ import { anyIds, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import {
 	organizationMembers,
 	organizations,
+} from "../../schema-pg/tables/access";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
+import {
 	projects,
-	tediObjectives,
 	workAttempts,
-	workInteractions,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { dependencyBlocks } from "./dependency-readiness";
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type {

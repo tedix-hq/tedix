@@ -14,7 +14,10 @@ import type {
 	HarnessSubjectTraceBundleRow,
 	TraceBundleRow,
 } from "../../schema/harness-trace-bundles";
-import { harnessSubjectTraceBundles, traceBundles } from "../../schema-pg/core";
+import {
+	harnessSubjectTraceBundles,
+	traceBundles,
+} from "../../schema-pg/tables/evaluations";
 
 type TraceBundleArchiveScope = {
 	organizationId: string;

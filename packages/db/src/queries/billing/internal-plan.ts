@@ -12,11 +12,11 @@ import { readAuditEventById } from "../audit-delivery/read";
 import { coreAuditWriteTable } from "../audit-delivery/tables";
 import { and, eq, exists, isNull, lte, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingUsageReservations,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 import type { BillingAccount } from "../../schema/billing";
 import {

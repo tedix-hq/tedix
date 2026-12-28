@@ -16,8 +16,8 @@ import {
 	harnessSubjectEvalResults,
 	harnessSubjectEvalRuns,
 	harnessVersions,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 // Core Postgres stores these columns as jsonb, which reorders object keys, so
 // compare key-order-insensitively or every write reads back as a conflict.

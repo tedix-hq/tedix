@@ -1,4 +1,5 @@
-import { organizations, principalIdentities } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { principalIdentities } from "../schema-pg/tables/organizations";
 import {
 	afterAll,
 	beforeAll,

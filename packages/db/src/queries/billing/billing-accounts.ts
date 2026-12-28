@@ -3,7 +3,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingAccounts } from "../../schema-pg/core";
+import { billingAccounts } from "../../schema-pg/tables/billing";
 import {
 	type BillingAccount,
 	type BillingAccountStatus,

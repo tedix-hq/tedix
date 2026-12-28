@@ -1,14 +1,15 @@
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
 import {
-	capabilityLinks,
 	externalAgentPrincipals,
 	externalAgentSessions,
-	orgCapabilities,
+} from "../../schema-pg/tables/external-agents";
+import { capabilityLinks, orgCapabilities } from "../../schema-pg/tables/mcp";
+import {
 	workAttempts,
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import {
 	capabilityKeys,
 	findMissingCapability,

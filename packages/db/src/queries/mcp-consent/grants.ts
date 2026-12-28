@@ -7,7 +7,7 @@ import {
 	mcpConsentSelections,
 	organizations,
 	organizationMembers,
-} from "../../schema-pg/access";
+} from "../../schema-pg/tables/access";
 import type { DbQueryClient } from "../../query-client";
 import { type McpConsentGrantRow } from "../../schema/mcp-consent";
 import { MAX_MCP_INBOUND_CLIENT_INVENTORY } from "../mcp-inbound-client-attempts";

@@ -10,12 +10,12 @@ import {
 	FILING_SESSION_KEY,
 	type FilingCase,
 } from "./fixtures";
+import { tediObjectives } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	projects,
-	tediObjectives,
 	workAgentSessions,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 
 export async function seedFilingCase(
 	test: FilingCase,

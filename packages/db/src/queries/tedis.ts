@@ -15,7 +15,7 @@ import type {
 } from "../schema/tedi-custom-domains";
 import { canonicalTediOwner, getTediById } from "./tedi-reads";
 import { unixTime } from "../core-store/pg-sql";
-import { tediCustomDomains, tedis } from "../schema-pg/core";
+import { tediCustomDomains, tedis } from "../schema-pg/tables/tedis";
 
 // ============================================================================
 // Write Operations

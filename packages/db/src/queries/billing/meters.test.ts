@@ -1,14 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
-	tedis,
-	runtimeSubmissions,
-	tediArtifacts,
 	billingAccounts,
 	billingPlanVersions,
 	billingProviderUsage,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import {
+	tedis,
+	runtimeSubmissions,
+	tediArtifacts,
+} from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCreditPoolSnapshot } from "./credit-pool";
 import { getOrgMeterRollup, settleOrgBillingMeters } from "./meters";

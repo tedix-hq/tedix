@@ -1,13 +1,15 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import {
 	skillEntries,
 	skillUsageEvents,
 	tediMuscleMemory,
-	memoryFacts,
+} from "../../schema-pg/tables/skills";
+import {
 	tediRationaleRecords,
 	tediRuntimeEvents,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 import { notWaitingRule } from "../memory-graph/recall-query";
 
 export interface FlywheelAccess {

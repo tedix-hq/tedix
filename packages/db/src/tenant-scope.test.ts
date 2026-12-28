@@ -1,4 +1,5 @@
-import { memoryFacts, organizations } from "./schema-pg/core";
+import { organizations } from "./schema-pg/tables/access";
+import { memoryFacts } from "./schema-pg/tables/memory";
 
 import { createMigratedPostgres } from "./test/test-postgres";
 

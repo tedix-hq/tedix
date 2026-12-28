@@ -1,8 +1,6 @@
-import {
-	organizationMembers,
-	workInteractionResponses,
-	tediEmailAddresses,
-} from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { tediEmailAddresses } from "@tedix/db/schema-pg/tables/tedi-email";
+import { workInteractionResponses } from "@tedix/db/schema-pg/tables/work-interactions";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";

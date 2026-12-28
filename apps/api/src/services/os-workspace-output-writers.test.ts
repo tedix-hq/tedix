@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { osWorkspaces } from "@tedix/db/schema-pg/core";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	confirmOsWorkspaceFile,

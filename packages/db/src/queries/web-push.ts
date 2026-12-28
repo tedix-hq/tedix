@@ -7,7 +7,7 @@ import {
 	upsertUserConfig,
 } from "./user-configs";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { userConfigs } from "../schema-pg/core";
+import { userConfigs } from "../schema-pg/tables/organizations";
 import { pgTextArray } from "../core-store/pg-sql";
 
 const pushNamespace = (organizationId: string) => `os.push:${organizationId}`;

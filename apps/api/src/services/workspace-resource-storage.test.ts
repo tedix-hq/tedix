@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vite-plus/test";
+import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
 import {
-	osGadgets,
 	osWorkspaceResources,
 	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";

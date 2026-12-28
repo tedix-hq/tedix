@@ -9,7 +9,7 @@
 
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { mcpToolApprovalGrants } from "../schema-pg/core";
+import { mcpToolApprovalGrants } from "../schema-pg/tables/mcp";
 import { pgTextArray } from "../core-store/pg-sql";
 import {
 	type McpToolApprovalGrant,

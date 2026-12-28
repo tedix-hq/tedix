@@ -1,7 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { organizations, tediSecrets, tedis } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tediSecrets, tedis } from "../schema-pg/tables/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {

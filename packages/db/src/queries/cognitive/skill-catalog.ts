@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillEntries } from "../../schema-pg/core";
+import { skillEntries } from "../../schema-pg/tables/skills";
 import type { SkillEntry } from "../../schema/cognitive";
 import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import { chunkForBoundParams } from "../../utils/batch";

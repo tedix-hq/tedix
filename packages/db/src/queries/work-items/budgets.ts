@@ -1,10 +1,10 @@
+import { tediObjectives } from "../../schema-pg/tables/tedis";
 import {
-	tediObjectives,
 	workAttempts,
 	workItems,
 	workBudgetEnvelopes,
 	workCaseItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, asc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { listRunnerPolicyRevisions } from "../runner-policy";

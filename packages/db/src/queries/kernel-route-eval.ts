@@ -11,12 +11,12 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { harnessSubjectEvalResults } from "../schema-pg/tables/evaluations";
 import {
-	harnessSubjectEvalResults,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	tediRuntimeEvents,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 
 import { getColumns } from "drizzle-orm";
 

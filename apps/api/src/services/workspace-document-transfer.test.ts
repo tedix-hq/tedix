@@ -1,4 +1,4 @@
-import { workspaceOutputIndex } from "@tedix/db/schema-pg/core";
+import { workspaceOutputIndex } from "@tedix/db/schema-pg/tables/workspaces";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";

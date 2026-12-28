@@ -1,10 +1,10 @@
 import { announceApprovalChange } from "../../core-store/work-change";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
-	tediApprovalRequests,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { and, desc, eq, sql } from "drizzle-orm";

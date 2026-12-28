@@ -1,5 +1,5 @@
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
-import { workAttempts, workItems } from "../../schema-pg/core";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { buildInboxProjectStatements } from "../projects/crud";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { and, desc, eq, getColumns, inArray, sql, type SQL } from "drizzle-orm";

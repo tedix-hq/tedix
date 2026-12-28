@@ -1,12 +1,11 @@
 import { and, count, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogStoreListing } from "../../schema/catalog";
+import { appCatalog, apps as baseApps } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogBrowseTotals,
 	appCatalogStoreListings as listings,
-	apps as baseApps,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import { prefixedColumns } from "../../utils/select";
 import {
 	buildCatalogListCriteria,

@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { jsonRead, jsonType } from "../../core-store/pg-sql";
-import { workAttempts } from "../../schema-pg/core";
+import { workAttempts } from "../../schema-pg/tables/work";
 
 /** How far back the tick looks for dispatcher settlements not yet tracked. */
 export const DISPATCHER_ATTEMPT_CAPTURE_LOOKBACK_MS = 6 * 3_600_000;

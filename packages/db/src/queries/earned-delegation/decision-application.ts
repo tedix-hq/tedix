@@ -16,8 +16,8 @@ import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	tediEntrustmentGrants,
 	promotionDecisions,
-	tediRoleAssignments,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { tediRoleAssignments } from "../../schema-pg/tables/tedis";
 import type { PromotionDecisionRow } from "../../schema/earned-delegation-promotions";
 import type { EntrustableActivityRow } from "../../schema/earned-delegation-roles";
 import {

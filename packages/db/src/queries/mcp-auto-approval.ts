@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { mcpToolApprovalGrants } from "../schema-pg/core";
+import { mcpToolApprovalGrants } from "../schema-pg/tables/mcp";
 import { normalizeScopeSegment } from "@tedix/db/queries/mcp-grants";
 import {
 	ACTION_TYPE_OPT_IN_SUBJECT,

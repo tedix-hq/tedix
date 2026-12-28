@@ -3,7 +3,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItem } from "../../schema/work-items";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 
 /** Published commits of one Work that no agent reviewed first. */
 export type PublishedWithoutReview = {

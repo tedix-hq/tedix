@@ -1,4 +1,4 @@
-import { workCases } from "../../schema-pg/core";
+import { workCases } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

@@ -6,10 +6,12 @@ import {
 	workAgentSessions,
 	workAttempts,
 	workEvents,
+} from "../../schema-pg/tables/work";
+import {
 	workInteractionDeliveries,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { jsonRead } from "../../core-store/pg-sql";
 
 export async function readOfficeObservations(

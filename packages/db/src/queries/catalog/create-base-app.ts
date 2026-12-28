@@ -5,7 +5,7 @@
 
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
-import { apps } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
 import type { FirstPartyRelease } from "./catalog-mcp-auth";
 import { generateSlug, getCatalogAppById } from "./get-app";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";

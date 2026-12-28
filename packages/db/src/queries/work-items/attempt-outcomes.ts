@@ -19,12 +19,12 @@
  */
 
 import { and, desc, eq, gte, lte, ne, sql, type SQL } from "drizzle-orm";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
-	tedis,
 	workAttemptOutcomes as outcomes,
 	workItems as items,
-	workInteractions as interactions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions as interactions } from "../../schema-pg/tables/work-interactions";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttemptOutcomeRow } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";

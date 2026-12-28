@@ -1,4 +1,14 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
+import {
+	kernelRuntimeRuns,
+	kernelRuntimeEvents,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
+import {
+	workItems,
+	workAttempts,
+	workItemComments,
+} from "@tedix/db/schema-pg/tables/work";
 import "./__tests__/kernel-runtime-work-mocks";
 import { reconcileInboxWakeRuns } from "./kernel-runtime/inbox-wake-reconcile";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -36,7 +46,7 @@ async function seedRun(
 	id: string,
 	fields: Partial<Parameters<typeof normalizeKernelRuntimeRunInsert>[0]> = {},
 ) {
-	await db.seed(pgTables.kernelRuntimeRuns, [
+	await db.seed(kernelRuntimeRuns, [
 		normalizeKernelRuntimeRunInsert({
 			id,
 			organizationId: ORG_ID,
@@ -92,9 +102,7 @@ describe("kernel runtime router: run-control", () => {
 			await expect(
 				client.cancelRun({ runId: "other-run" }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
-				"running",
-			);
+			expect((await db.read(kernelRuntimeRuns))[0]?.status).toBe("running");
 		},
 	);
 
@@ -124,7 +132,7 @@ describe("kernel runtime router: run-control", () => {
 				await vi.advanceTimersByTimeAsync(3_001);
 				const canceled = await result;
 				expect(canceled.run.status).toBe("canceled");
-				expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
+				expect(await db.read(kernelRuntimeEvents)).toContainEqual(
 					expect.objectContaining({
 						runId: "slow-cancel",
 						kind: "run.canceled",
@@ -219,12 +227,10 @@ describe("kernel runtime router: run-control", () => {
 				homeRunId: "home-steer-child-1",
 			}),
 		);
-		expect(
-			(await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata,
-		).toMatchObject({
+		expect((await db.read(kernelRuntimeRuns))[0]?.metadata).toMatchObject({
 			delegatedChildSteer: { childInjectRunId: "child-steer-inject-1" },
 		});
-		expect(await db.read(pgTables.auditEvents)).toContainEqual(
+		expect(await db.read(auditEvents)).toContainEqual(
 			expect.objectContaining({
 				action: "kernel.run.steered",
 				resourceId: "home-steer-child-1",
@@ -250,7 +256,7 @@ describe("kernel runtime router: run-control", () => {
 			},
 			completedAt: "2026-06-06T08:03:00.000Z",
 		});
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "runtime-steer-result-inject-message",
 				kind: "message.completed",
@@ -310,7 +316,7 @@ describe("kernel runtime router: run-control", () => {
 		});
 
 		expect(steered.run.status).toBe("running");
-		expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
+		expect(await db.read(kernelRuntimeEvents)).toContainEqual(
 			expect.objectContaining({
 				kind: "message.received",
 				runId: "home-steer-child-fail-1",
@@ -367,7 +373,7 @@ describe("kernel runtime router: run-control", () => {
 				reason: "operator aborted the delegation",
 			}),
 		);
-		expect(await db.read(pgTables.auditEvents)).toContainEqual(
+		expect(await db.read(auditEvents)).toContainEqual(
 			expect.objectContaining({
 				action: "kernel.run.canceled",
 				resourceId: "home-cancel-child-1",
@@ -443,7 +449,7 @@ describe("kernel runtime router: run-control", () => {
 			idFromName: (name: string) => name,
 			get: (doId: string) => ({
 				cancelTurn: async (runId: string) => {
-					const row = (await db.read(pgTables.kernelRuntimeRuns)).find(
+					const row = (await db.read(kernelRuntimeRuns)).find(
 						(run) => run.id === runId,
 					);
 					cancelTurnCalls.push({ doId, runId, statusAtCall: row?.status });
@@ -512,7 +518,7 @@ describe("kernel runtime router: run-control", () => {
 			childRunId,
 			metadata: { workItemId },
 		});
-		await db.seed(pgTables.workItems, [
+		await db.seed(workItems, [
 			normalizeWorkItemInsert({
 				id: workItemId,
 				orgId: ORG_ID,
@@ -530,7 +536,7 @@ describe("kernel runtime router: run-control", () => {
 				createdAt: "2026-06-06T07:00:00.000Z",
 			}),
 		]);
-		await db.seed(pgTables.workAttempts, [
+		await db.seed(workAttempts, [
 			runningWorkAttempt(workItemId, "tedi-cto", childRunId),
 		]);
 		kernelRuntimeTestHooks.setChildStopperForTest(async () => ({
@@ -545,7 +551,7 @@ describe("kernel runtime router: run-control", () => {
 		});
 
 		expect(
-			(await db.read(pgTables.workAttempts)).find(
+			(await db.read(workAttempts)).find(
 				(attempt) => attempt.workItemId === workItemId,
 			),
 		).toMatchObject({
@@ -572,7 +578,7 @@ describe("kernel runtime router: run-control", () => {
 				},
 			},
 		});
-		await db.seed(pgTables.workItems, [
+		await db.seed(workItems, [
 			normalizeWorkItemInsert({
 				id: workItemId,
 				orgId: ORG_ID,
@@ -586,10 +592,10 @@ describe("kernel runtime router: run-control", () => {
 				createdAt: "2026-06-06T08:00:00.000Z",
 			}),
 		]);
-		await db.seed(pgTables.workAttempts, [
+		await db.seed(workAttempts, [
 			runningWorkAttempt(workItemId, "tedi-cto", childRunId),
 		]);
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "runtime-primary-started",
 				kind: "run.started",
@@ -639,14 +645,14 @@ describe("kernel runtime router: run-control", () => {
 			runId: homeRunId,
 			reason: "operator stopped before the steering proof arrived",
 		});
-		await db.seed(pgTables.tediRuntimeEvents, [...steeringProofEvents]);
+		await db.seed(tediRuntimeEvents, [...steeringProofEvents]);
 		await reconcileInboxWakeRuns(createContext(db), {
 			organizationId: ORG_ID,
 			childRunIds: [childRunId],
 		});
 		await client.readRun({ runId: homeRunId });
 
-		const terminalComment = (await db.read(pgTables.workItemComments)).find(
+		const terminalComment = (await db.read(workItemComments)).find(
 			(comment) => comment.id === `${workItemId}:terminal:canceled`,
 		);
 		expect(terminalComment).toMatchObject({
@@ -665,9 +671,7 @@ describe("kernel runtime router: run-control", () => {
 			}),
 		});
 		expect(
-			(await db.read(pgTables.workItems)).find(
-				(item) => item.id === workItemId,
-			),
+			(await db.read(workItems)).find((item) => item.id === workItemId),
 		).toMatchObject({
 			disposition: "cancelled",
 		});
@@ -684,7 +688,7 @@ describe("kernel runtime router: run-control", () => {
 			childRunId,
 			metadata: { workItemId },
 		});
-		await db.seed(pgTables.workItems, [
+		await db.seed(workItems, [
 			normalizeWorkItemInsert({
 				id: workItemId,
 				orgId: ORG_ID,
@@ -698,10 +702,10 @@ describe("kernel runtime router: run-control", () => {
 				createdAt: "2026-06-06T08:00:00.000Z",
 			}),
 		]);
-		await db.seed(pgTables.workAttempts, [
+		await db.seed(workAttempts, [
 			runningWorkAttempt(workItemId, "tedi-cto", childRunId),
 		]);
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "runtime-cancel-race-message",
 				kind: "message.completed",
@@ -739,19 +743,19 @@ describe("kernel runtime router: run-control", () => {
 		const read = await client.readRun({ runId: homeRunId });
 		expect(read.run.status).toBe("completed");
 		expect(
-			(await db.read(pgTables.kernelRuntimeEvents)).some(
+			(await db.read(kernelRuntimeEvents)).some(
 				(event) => event.kind === "run.canceled" && event.runId === homeRunId,
 			),
 		).toBe(false);
 		expect(
-			(await db.read(pgTables.auditEvents)).some(
+			(await db.read(auditEvents)).some(
 				(row) =>
 					(row as Record<string, unknown>).action === "kernel.run.canceled" &&
 					(row as Record<string, unknown>).resourceId === homeRunId,
 			),
 		).toBe(false);
 		expect(
-			(await db.read(pgTables.workAttempts)).find(
+			(await db.read(workAttempts)).find(
 				(attempt) => attempt.workItemId === workItemId,
 			),
 		).toMatchObject({
@@ -759,7 +763,7 @@ describe("kernel runtime router: run-control", () => {
 			outcome: "succeeded",
 		});
 		expect(
-			(await db.read(pgTables.workItemComments)).find(
+			(await db.read(workItemComments)).find(
 				(comment) => comment.id === `${workItemId}:terminal:completed`,
 			),
 		).toMatchObject({
@@ -783,7 +787,7 @@ describe("kernel runtime router: run-control", () => {
 			metadata: { delegatedChildStop: null },
 			completedAt: "2026-06-06T08:00:30.000Z",
 		});
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-06T08:01:00.000Z",
 				id: "child-cancel-race-started",
@@ -835,7 +839,7 @@ describe("kernel runtime router: run-control", () => {
 				metadata: { delegatedChildStop: null },
 				completedAt: "2026-06-06T08:00:30.000Z",
 			});
-			await db.seed(pgTables.tediRuntimeEvents, [
+			await db.seed(tediRuntimeEvents, [
 				childRuntimeEvent({
 					createdAt: "2026-06-06T08:01:00.000Z",
 					id: "child-cancel-settled-message",
@@ -866,7 +870,7 @@ describe("kernel runtime router: run-control", () => {
 			});
 
 			expect(stopper).not.toHaveBeenCalled();
-			const row = (await db.read(pgTables.kernelRuntimeRuns)).find(
+			const row = (await db.read(kernelRuntimeRuns)).find(
 				(candidate) => candidate.id === "home-cancel-settled-1",
 			);
 			expect(
@@ -898,7 +902,7 @@ describe("kernel runtime router: run-control", () => {
 		const childRunId = "tedi-echo:mcp:home-progress-1_delegate_tedi-echo";
 		// A non-terminal child advance: the worker started and emitted a streaming
 		// delta, but has not completed.
-		await db.seed(pgTables.tediRuntimeEvents, [
+		await db.seed(tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-06T08:01:00.000Z",
 				id: "child-progress-started",
@@ -923,7 +927,7 @@ describe("kernel runtime router: run-control", () => {
 
 		await client.readRunSet({ conversationId: "home:progress", limit: 10 });
 		await client.readRunSet({ conversationId: "home:progress", limit: 10 });
-		const progressEvents = (await db.read(pgTables.kernelRuntimeEvents)).filter(
+		const progressEvents = (await db.read(kernelRuntimeEvents)).filter(
 			(event) =>
 				event.kind === "message.delta" && event.runId === "home-progress-1",
 		);

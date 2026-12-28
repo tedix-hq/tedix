@@ -1,10 +1,10 @@
 import { isMember } from "../member-subject";
 import {
-	externalAgentPrincipals,
 	organizationMembers,
 	organizations,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
 	DelegatedApprovalsPolicySchema,

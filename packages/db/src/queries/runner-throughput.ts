@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { ReportRunnerThroughputInputSchema } from "@tedix/api-contract/schemas/runner-throughput";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { runnerThroughput } from "../schema-pg/core";
+import { runnerThroughput } from "../schema-pg/tables/external-agents";
 
 export async function saveRunnerThroughput(
 	db: DbQueryClient,

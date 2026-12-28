@@ -1,12 +1,9 @@
 import { resolveEnabledGovernedLearningCronNames } from "@tedix/api-contract/utils/governed-learning";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	skillEntries,
-	skillSchedules,
-	policyPacks,
-	tedis,
-} from "../../schema-pg/core";
+import { policyPacks } from "../../schema-pg/tables/organizations";
+import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
 import type { FleetCronExecutionRow } from "./cron-darkness-ledger";
 import { COGNITIVE_SKILL_SLUGS } from "./cron-executions";
 

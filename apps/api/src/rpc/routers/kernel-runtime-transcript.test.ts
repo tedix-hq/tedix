@@ -1,4 +1,8 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import {
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "@tedix/db/schema-pg/tables/tedis";
 import "./__tests__/kernel-runtime-work-mocks";
 import { recordOwnKeyFallback } from "../../services/own-key-fallback-event";
 import { describe, expect, it } from "vite-plus/test";
@@ -34,7 +38,7 @@ async function transcriptFixture() {
 				Parameters<typeof normalizeKernelRuntimeEventInsert>[0]
 			>,
 		) =>
-			await db.seed(pgTables.kernelRuntimeEvents, [
+			await db.seed(kernelRuntimeEvents, [
 				normalizeKernelRuntimeEventInsert({
 					conversationId,
 					organizationId: ORG_ID,
@@ -43,7 +47,7 @@ async function transcriptFixture() {
 				}),
 			]),
 		finishChild: async () =>
-			await db.seed(pgTables.tediRuntimeEvents, [
+			await db.seed(tediRuntimeEvents, [
 				childRuntimeEvent({
 					id: "child-completed",
 					kind: "run.completed",
@@ -61,7 +65,7 @@ describe("kernel runtime router: transcript", () => {
 		const { db, addEvent, read } = await transcriptFixture();
 		const runs = ["at-limit", "failed-call", "own-key-only"];
 		await db.seed(
-			pgTables.kernelRuntimeRuns,
+			kernelRuntimeRuns,
 			runs.map((id) =>
 				normalizeKernelRuntimeRunInsert({
 					id,
@@ -170,7 +174,7 @@ describe("kernel runtime router: transcript", () => {
 			const { db, addEvent, finishChild, read } = await transcriptFixture();
 			const canceledAt = "2026-06-06T08:01:00.000Z";
 			const canceledPreview = "Home run canceled by operator";
-			await db.seed(pgTables.kernelRuntimeRuns, [
+			await db.seed(kernelRuntimeRuns, [
 				normalizeKernelRuntimeRunInsert({
 					id: delegation.runId,
 					organizationId: ORG_ID,

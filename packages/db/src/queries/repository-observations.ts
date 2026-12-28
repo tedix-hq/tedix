@@ -22,7 +22,7 @@ import {
 } from "./repository-observer-settlement";
 import { selectedStoredColumns } from "./work-items/factory-state";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { workItemComments, workItems } from "../schema-pg/core";
+import { workItemComments, workItems } from "../schema-pg/tables/work";
 
 /** Observation state lives on canonical Work; repeated failures add evidence there. */
 export async function createRepositoryObservation(

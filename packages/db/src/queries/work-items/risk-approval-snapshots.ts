@@ -1,5 +1,5 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workApprovalProposals, workItems } from "../../schema-pg/core";
+import { workApprovalProposals, workItems } from "../../schema-pg/tables/work";
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkItem } from "../../schema/work-items";

@@ -19,9 +19,9 @@ import {
 import {
 	harnessSubjectTraceBundles,
 	harnessVersions,
-	tedis,
 	traceBundles,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 /**
  * Where an organization's trace bundle bodies are read from. `shared` serves

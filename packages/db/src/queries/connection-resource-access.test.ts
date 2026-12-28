@@ -1,6 +1,8 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { apps, appTools, organizations, policyPacks } from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
+import { policyPacks } from "../schema-pg/tables/organizations";
 import {
 	filterAppConnectionResourceTools,
 	filterAppConnectionResourceToolsForApps,

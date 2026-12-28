@@ -1,4 +1,5 @@
-import { cmsDomainClaims, cmsSites, organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { cmsDomainClaims, cmsSites } from "../schema-pg/tables/cms";
 import {
 	and,
 	eq,

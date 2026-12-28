@@ -26,7 +26,7 @@ import { catalogFeedKey, SNAPSHOT_FEED_MARKER } from "./sync-logs";
 import { updateCatalogAppFromStore } from "./sync-update-existing";
 import type { DbClient as Database } from "../../client";
 import { normalizeRichContent, toISODate } from "./catalog-content";
-import { appCatalog } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
 
 /**
  * Sync a catalog app from a store source

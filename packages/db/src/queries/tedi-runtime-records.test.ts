@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { cleanupOldSnapshots } from "./tedi-runtime-records";
-import { tediRuntimeSnapshots } from "../schema-pg/core";
+import { tediRuntimeSnapshots } from "../schema-pg/tables/tedis";
 
 it("bounds snapshot deletions and preserves the cutoff", async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });

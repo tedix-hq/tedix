@@ -1,7 +1,7 @@
 import {
 	billingGatewayReconciliations,
 	billingUsageCharges,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 /** Daily ledger-vs-AI-Gateway cost reconciliation rows. */
 
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";

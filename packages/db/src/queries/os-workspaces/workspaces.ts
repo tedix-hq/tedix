@@ -19,14 +19,16 @@ import { getUserConfig, upsertUserConfig } from "../user-configs";
 import {
 	kernelConversations,
 	kernelRuntimeRuns,
+} from "../../schema-pg/tables/kernel";
+import { userConfigs } from "../../schema-pg/tables/organizations";
+import {
 	osWorkspaceAccessEdges,
 	osWorkspaceCollaborators,
 	osWorkspaceShareKeys,
 	osWorkspaceShareLinks,
 	osWorkspaces,
-	userConfigs,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type {
 	NewOsWorkspaceRow,
 	OsWorkspaceRow,

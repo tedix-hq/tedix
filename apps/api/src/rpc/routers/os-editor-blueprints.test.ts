@@ -1,4 +1,4 @@
-import { osGadgets } from "@tedix/db/schema-pg/core";
+import { osGadgets } from "@tedix/db/schema-pg/tables/os-apps";
 import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import { describe, expect, it } from "vite-plus/test";

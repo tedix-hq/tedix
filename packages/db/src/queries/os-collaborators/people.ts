@@ -5,7 +5,8 @@ import {
 } from "../member-subject";
 import { and, asc, eq, isNotNull, ne, not, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { organizationMembers, tedis } from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 export interface TedixPersonResult {
 	principalKind: "user" | "tedi";

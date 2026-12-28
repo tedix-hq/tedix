@@ -4,11 +4,12 @@ import {
 	workApprovalDecisions,
 	workApprovalProposals,
 	workItems,
-} from "../../schema-pg/core";
+	type workItems as pgWorkItems,
+} from "../../schema-pg/tables/work";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import type { DbQueryClient } from "../../query-client";
-import type { workItems as pgWorkItems } from "../../schema-pg/core";
+
 import { type WorkItem } from "../../schema/work-items";
 
 type ApprovalWork = Pick<

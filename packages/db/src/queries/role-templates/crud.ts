@@ -9,7 +9,7 @@ import type {
 	ListRoleTemplatesOptions,
 	UpdateRoleTemplateParams,
 } from "./types";
-import { roleTemplates } from "../../schema-pg/core";
+import { roleTemplates } from "../../schema-pg/tables/organizations";
 
 export async function createRoleTemplate(
 	db: DbClient,

@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { workItemPurposeFor } from "../work-items/purpose";
 import {
 	createWorkItem,

@@ -5,7 +5,7 @@ import {
 	workBudgetEnvelopes,
 	workBudgetReservations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { realizedTaskFeatures } from "./realized-task-features";

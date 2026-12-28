@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { memoizeD1InvocationRead } from "../../d1-invocation-read";
 import type { DbClient } from "../../client";
-import { policyPacks } from "../../schema-pg/core";
+import { policyPacks } from "../../schema-pg/tables/organizations";
 import { getPolicyPackById } from "./definitions";
 
 /**

@@ -1,7 +1,7 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { memoryFacts } from "../schema-pg/core";
+import { memoryFacts } from "../schema-pg/tables/memory";
 import {
 	countLinkableSameDomainFacts,
 	evaluateFactAdmission,

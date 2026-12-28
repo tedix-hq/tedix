@@ -5,7 +5,7 @@
 import { and, eq, exists, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { CatalogApp } from "../../schema/catalog";
-import { appCatalog, apps } from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import { catalogNow } from "./clock";
 import { getCatalogAppById } from "./get-app";
 import type { McpScanResult } from "./health-metrics";

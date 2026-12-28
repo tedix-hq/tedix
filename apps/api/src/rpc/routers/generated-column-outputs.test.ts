@@ -15,11 +15,9 @@ import {
 	listPendingDelegationRuns,
 } from "@tedix/db/queries/kernel-run-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
-import {
-	kernelRuntimeRuns,
-	tediApprovalRequests,
-	workInteractions,
-} from "@tedix/db/schema-pg/core";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/tables/tedis";
+import { workInteractions } from "@tedix/db/schema-pg/tables/work-interactions";
 import { beforeEach, expect, it } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { normalizeHomeRunRecord } from "./kernel/run-store-normalization";

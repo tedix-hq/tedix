@@ -15,11 +15,15 @@ import {
 	kernelConversationGrants,
 	kernelConversations,
 	kernelRuntimeRuns,
-	osCollaborationProposals,
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
 	osGadgetRevisions,
 	osGadgets,
+} from "@tedix/db/schema-pg/tables/os-apps";
+import {
+	osCollaborationProposals,
 	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
 import { announceCoreChanges } from "../../services/work-change-signal";

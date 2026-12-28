@@ -1,9 +1,6 @@
-import {
-	organizations,
-	projects,
-	tedis,
-	workItems,
-} from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { projects, workItems } from "../../schema-pg/tables/work";
 import { WorkStewardshipPolicySchema } from "@tedix/api-contract/schemas/work-stewardship";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

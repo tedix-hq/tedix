@@ -1,4 +1,5 @@
-import { projects, agentSessionEvents } from "@tedix/db/schema-pg/core";
+import { agentSessionEvents } from "@tedix/db/schema-pg/tables/external-agents";
+import { projects } from "@tedix/db/schema-pg/tables/work";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {

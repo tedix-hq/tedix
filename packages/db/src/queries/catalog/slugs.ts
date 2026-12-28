@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { DbQueryClient as Database } from "../../query-client";
-import { appCatalog, apps } from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import { catalogNow } from "./clock";
 import {
 	isTemplatedMcpEndpoint,

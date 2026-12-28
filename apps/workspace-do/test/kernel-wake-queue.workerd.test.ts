@@ -2,7 +2,7 @@ import {
 	acknowledgeKernelWake,
 	listPendingKernelWakes,
 } from "@tedix/db/queries/kernel-do-storage";
-import { kernelWakeQueue } from "@tedix/db/schema-pg/core";
+import { kernelWakeQueue } from "@tedix/db/schema-pg/tables/kernel";
 import { expect, test } from "vite-plus/test";
 import { coreSql } from "./storage-fence-setup";
 

@@ -5,7 +5,7 @@
 
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { mcpPaymentPolicies } from "../schema-pg/core";
+import { mcpPaymentPolicies } from "../schema-pg/tables/mcp";
 import { type McpPaymentPolicy } from "../schema/mcp-payments";
 import { nowTimestamp } from "./mcp-payments-sql";
 

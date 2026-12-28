@@ -4,12 +4,12 @@ import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtim
 import { and, inArray, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
-	apiKeys,
 	apps,
 	organizationMembers,
 	organizations,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import { apiKeys } from "../../schema-pg/tables/connections";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { readIdentityRoutingValue } from "../../identity-routing-cache";
 import type { DbQueryClient } from "../../query-client";
 import {

@@ -11,7 +11,7 @@ import type { DbClient } from "../../client";
 import {
 	billingServiceCreditReservations,
 	billingServiceRateCards,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import type {
 	BillingServiceKey,
 	BillingServiceOperationKey,

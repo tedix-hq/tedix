@@ -5,7 +5,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient as Database } from "../../query-client";
-import { upstreamDriftReports } from "../../schema-pg/core";
+import { upstreamDriftReports } from "../../schema-pg/tables/app-catalog";
 import type { ToolMetadataSnapshot } from "./tool-metadata";
 
 type UpstreamDriftReport = typeof upstreamDriftReports.$inferSelect;

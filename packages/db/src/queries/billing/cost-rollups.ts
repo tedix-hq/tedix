@@ -4,9 +4,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	billingCostRollups as rollups,
 	billingProviderCostEvidenceVersions as evidence,
-	tediCallCosts,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { tediCallCosts, tedis } from "../../schema-pg/tables/tedis";
 import {
 	ROLLUP_GRAIN,
 	requireDay,

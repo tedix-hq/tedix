@@ -11,17 +11,21 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	organizationMembers,
 	organizations,
+} from "@tedix/db/schema-pg/tables/access";
+import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
+} from "@tedix/db/schema-pg/tables/os-apps";
+import {
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
 	osWorkspaceResources,
 	osWorkspaces,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import {
 	createOsShareLink,

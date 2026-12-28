@@ -1,9 +1,10 @@
-import type { workInteractions as pgWorkInteractions } from "../../schema-pg/core";
-import { jsonRead } from "../../core-store/pg-sql";
 import {
+	type workInteractions as pgWorkInteractions,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
+import { jsonRead } from "../../core-store/pg-sql";
+
 /** Identifier-only keyset feeds of interaction requests and responses for MCP events. */
 import { and, asc, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

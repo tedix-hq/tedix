@@ -5,7 +5,7 @@ import {
 	pinConnectionProviderIssuer,
 	recordConnectionProviderRegistration,
 } from "./connection-providers";
-import { connectionProviders } from "../schema-pg/core";
+import { connectionProviders } from "../schema-pg/tables/connections";
 
 const exception = {
 	justification: "Upstream offers no client ID metadata document support.",

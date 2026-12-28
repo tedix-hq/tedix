@@ -18,12 +18,14 @@ import {
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
+	organizationMembers,
+	organizations,
+} from "../../schema-pg/tables/access";
+import {
 	billingAccounts,
 	billingCreditNoticeDeliveries,
 	billingPlanVersions,
-	organizationMembers,
-	organizations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { pgTextArray } from "../../core-store/pg-sql";
 import { includedCreditsSql } from "./access-cutoff";
 import { organizationNoticeMeasurable } from "./credit-notice-statements";

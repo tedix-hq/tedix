@@ -1,12 +1,10 @@
 import { createMigratedPostgres } from "../test/test-postgres";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
-	organizationMembers,
-	organizations,
-	principalIdentities,
-	users,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
+import { principalIdentities, users } from "../schema-pg/tables/organizations";
 import {
 	beforeEach,
 	describe,

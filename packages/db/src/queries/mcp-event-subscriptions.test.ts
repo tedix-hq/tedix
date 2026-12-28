@@ -8,7 +8,7 @@ import {
 	recordMcpEventDelivery,
 	upsertMcpEventSubscription,
 } from "./mcp-event-subscriptions";
-import { mcpEventSubscriptions } from "../schema-pg/core";
+import { mcpEventSubscriptions } from "../schema-pg/tables/mcp";
 
 const T0 = "2026-10-15T12:00:00.000Z";
 const T1 = "2026-10-15T12:01:00.000Z";

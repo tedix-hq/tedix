@@ -1,7 +1,7 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workItemSources } from "../../schema-pg/core";
+import { workItemSources } from "../../schema-pg/tables/work";
 import { chunkForBoundParams } from "../../utils/batch";
 
 /** Grace period before a source observed missing is eligible for tombstoning. */

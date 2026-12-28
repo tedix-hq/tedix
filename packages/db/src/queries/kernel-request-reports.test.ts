@@ -1,9 +1,6 @@
-import {
-	kernelRuntimeEvents,
-	workAttempts,
-	workItems,
-	organizationMembers,
-} from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { kernelRuntimeEvents } from "../schema-pg/tables/kernel";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import { createMigratedPostgres } from "../test/test-postgres";

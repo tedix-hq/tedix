@@ -1,11 +1,11 @@
+import { kernelRequests } from "@tedix/db/schema-pg/tables/kernel";
+import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
 import {
-	policyPacks,
-	kernelRequests,
 	workAttempts,
 	workEvents,
 	workItemComments,
 	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 import {
 	afterEach,
 	beforeEach,

@@ -1,6 +1,7 @@
 import { postgresClientView } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { organizations, tediCallCosts as pgCallCosts } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { tediCallCosts as pgCallCosts } from "../schema-pg/tables/tedis";
 import { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,

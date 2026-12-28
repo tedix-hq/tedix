@@ -5,9 +5,8 @@ import {
 	delegationValueClaims,
 	entrustableActivities,
 	harnessEvalRuns,
-	workAttempts,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import {
 	advanceEvidenceRevision,
 	EarnedDelegationError,

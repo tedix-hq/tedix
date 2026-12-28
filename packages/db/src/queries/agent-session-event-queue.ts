@@ -6,7 +6,7 @@ import type { AgentSessionEventRow } from "../schema/agent-session-requests";
 import type { AgentSessionRequestOwner } from "./agent-session-requests";
 import { failedEventDueForRetry } from "./agent-session-retry";
 import { insertionSequence } from "../core-store/pg-sql";
-import { agentSessionEvents } from "../schema-pg/core";
+import { agentSessionEvents } from "../schema-pg/tables/external-agents";
 
 /** A processing lease older than this may be taken over. */
 const EVENT_LEASE_MS = 2 * 60_000;

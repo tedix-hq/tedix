@@ -4,7 +4,7 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import { organizationMembers } from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
 
 async function seeded(rows: Array<[string, string | null, string | null]>) {
 	const { db, engine, close } = await createMigratedPostgres();

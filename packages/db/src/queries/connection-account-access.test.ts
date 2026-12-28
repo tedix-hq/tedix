@@ -3,11 +3,11 @@ import { sql } from "drizzle-orm";
 import {
 	auditEvents,
 	auditDeliveryOutbox,
-	connectionInstances,
 	organizations,
 	organizationMembers,
-	users,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/access";
+import { connectionInstances } from "../schema-pg/tables/connections";
+import { users } from "../schema-pg/tables/organizations";
 import { postgresClientView } from "../core-store/client";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vite-plus/test";

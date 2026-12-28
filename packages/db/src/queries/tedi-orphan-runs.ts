@@ -17,7 +17,8 @@ import {
 	type TediRuntimeEventRow,
 } from "./tedi-runtime-event-writes";
 import { anyIds, jsonRead } from "../core-store/pg-sql";
-import { chatDispatchIdempotency, tediRuntimeEvents } from "../schema-pg/core";
+import { chatDispatchIdempotency } from "../schema-pg/tables/kernel";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 
 export type OrphanRunCandidate = {
 	tediId: string;

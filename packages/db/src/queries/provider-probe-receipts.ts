@@ -3,9 +3,11 @@ import type { DbQueryClient } from "../query-client";
 import {
 	providerProbeReceipts,
 	providerProbeResults,
+} from "../schema-pg/tables/connections";
+import {
 	machineProviderProbeResults,
 	machineProviderProbeAuthorizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
 
 export async function createMachineProviderProbeAuthorization(
 	db: DbQueryClient,

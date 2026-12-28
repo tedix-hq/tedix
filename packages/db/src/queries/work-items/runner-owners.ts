@@ -1,8 +1,11 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { dispatcherHealthReports } from "../../schema-pg/core";
+import {
+	dispatcherHealthReports,
+	externalAgentPrincipals,
+} from "../../schema-pg/tables/external-agents";
 import { and, asc, eq, gte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { externalAgentPrincipals } from "../../schema-pg/core";
+
 import type { WorkItem } from "../../schema/work-items";
 import { canonicalWorkPartyOwner } from "../external-agent-identity/canonical-party";
 

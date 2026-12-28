@@ -22,11 +22,8 @@ import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
 import type { DbQueryClient } from "../query-client";
 import type { SkillRunArtifact } from "../schema/cognitive";
-import {
-	osGadgetExecutions,
-	skillRunArtifacts,
-	skillRuns,
-} from "../schema-pg/core";
+import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
+import { skillRunArtifacts, skillRuns } from "../schema-pg/tables/skills";
 
 /** Control-plane lookup after a signed capability is verified; never authorizes access. */
 export async function resolveRunArtifactTenantScope(

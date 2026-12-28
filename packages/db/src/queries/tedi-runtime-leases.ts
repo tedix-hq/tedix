@@ -1,6 +1,6 @@
 import { and, eq, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { tediRuntimeLeases as leases } from "../schema-pg/core";
+import { tediRuntimeLeases as leases } from "../schema-pg/tables/tedis";
 
 export interface TryAcquireTediRuntimeLeaseParams {
 	tediId: string;

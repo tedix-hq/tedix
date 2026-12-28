@@ -9,7 +9,7 @@ import type { DbClient } from "../../client";
 import {
 	billingAccounts,
 	billingMemberCreditTopUps,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 export interface MemberCreditTopUpRow {
 	id: string;

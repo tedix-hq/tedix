@@ -5,7 +5,7 @@ import {
 	migratedTemplate,
 	testPostgresUrl,
 } from "../../test/test-postgres";
-import { externalAgentExchangeLimits } from "../../schema-pg/core";
+import { externalAgentExchangeLimits } from "../../schema-pg/tables/external-agents";
 import {
 	EXTERNAL_AGENT_EXCHANGES_PER_MINUTE as LIMIT,
 	consumeExternalAgentExchangeBudget,

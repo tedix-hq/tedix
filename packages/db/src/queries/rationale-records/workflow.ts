@@ -1,7 +1,8 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, like, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRunArtifacts, tediRationaleRecords } from "../../schema-pg/core";
+import { skillRunArtifacts } from "../../schema-pg/tables/skills";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 import { toJsonRecord } from "../../utils/json";
 import type { RationaleProofRef } from "./proof";
 

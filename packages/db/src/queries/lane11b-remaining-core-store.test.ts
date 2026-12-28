@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { type DbClient } from "../client";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import {
 	graphRetrievalBenchmarkCases,
 	graphRetrievalBenchmarkResults,
@@ -8,19 +9,16 @@ import {
 	graphRetrievalBenchmarkSuites,
 	memoryEdges,
 	memoryFacts,
-	oidcSessions,
-	organizationMembers,
-	organizations,
+} from "../schema-pg/tables/memory";
+import {
 	policyPacks,
 	principalIdentities,
-	skillEntries,
-	skillUsageEvents,
-	tediRationaleRecords,
-	tedis,
 	users,
-	workItemRelations,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/organizations";
+import { oidcSessions } from "../schema-pg/tables/sign-ins";
+import { skillEntries, skillUsageEvents } from "../schema-pg/tables/skills";
+import { tediRationaleRecords, tedis } from "../schema-pg/tables/tedis";
+import { workItemRelations, workItems } from "../schema-pg/tables/work";
 
 import { createMigratedPostgres } from "../test/test-postgres";
 import { recordGraphRetrievalBenchmarkResult } from "./benchmark-results";

@@ -1,5 +1,5 @@
 import { jsonRead, pgTextArray } from "../../core-store/pg-sql";
-import { workInteractions } from "../../schema-pg/core";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { getColumns, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

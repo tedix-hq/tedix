@@ -21,8 +21,8 @@
 
 import { eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogChanges,
 	appCatalogHealthHistory,
 	appCatalogMcpPrompts,
@@ -31,9 +31,8 @@ import {
 	appCatalogMcpTools,
 	appCatalogStoreListings,
 	appCatalogToolTests,
-	apps,
 	upstreamDriftReports,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import { batchNonEmpty } from "../../utils/batch";
 import { getCatalogAppById } from "./get-app";
 import type { DbClient as Database } from "../../client";

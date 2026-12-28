@@ -5,7 +5,7 @@ import {
 	learningFeedbackAttributions,
 	learningFeedbackMeasurements,
 	learningInteractionEvents,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/evaluations";
 import { prefixedColumns } from "../utils/select";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 

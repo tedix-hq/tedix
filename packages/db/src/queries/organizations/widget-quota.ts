@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
 import type { DbQueryClient } from "../../query-client";
 import { type OrganizationMetadata } from "../../schema/organizations";
 

@@ -7,7 +7,7 @@
 
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { tediEmailTrustedRecipients } from "../../schema-pg/core";
+import { tediEmailTrustedRecipients } from "../../schema-pg/tables/tedi-email";
 import type { TediEmailTrustedRecipientRow } from "../../schema/tedi-email";
 
 export interface TediEmailTrustedRecipientScopeParams {

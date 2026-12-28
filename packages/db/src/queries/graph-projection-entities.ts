@@ -2,7 +2,7 @@ import {
 	memoryEntities,
 	memoryEntityMentions,
 	memoryEntityResolutions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";

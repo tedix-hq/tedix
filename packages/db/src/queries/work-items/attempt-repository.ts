@@ -1,5 +1,5 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workAdmissions, workAttempts } from "../../schema-pg/core";
+import { workAdmissions, workAttempts } from "../../schema-pg/tables/work";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	RepositoryCandidateDescriptor,

@@ -2,7 +2,7 @@
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { isLogPartition } from "../../log-stores";
 import type { auditMetadataRefs } from "../../schema/audit-metadata-refs";
-import type { auditMetadataRefs as coreAuditMetadataRefs } from "../../schema-pg/core";
+import type { auditMetadataRefs as coreAuditMetadataRefs } from "../../schema-pg/tables/platform";
 import { coreAuditSql } from "./core-sql";
 import { partitionAuditSql } from "./partition-sql";
 

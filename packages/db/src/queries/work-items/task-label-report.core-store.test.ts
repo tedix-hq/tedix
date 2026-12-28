@@ -1,14 +1,14 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
+import { organizations } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
 import {
-	organizations,
-	tedis,
 	workAdmissions,
 	workAttemptOutcomes,
 	workAttempts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";

@@ -1,6 +1,7 @@
 import { alias } from "drizzle-orm/pg-core";
 import { jsonRead, unixTime } from "../../core-store/pg-sql";
-import { workEvents, workInteractions } from "../../schema-pg/core";
+import { workEvents } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	and,
 	eq,

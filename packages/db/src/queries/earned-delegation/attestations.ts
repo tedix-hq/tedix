@@ -3,7 +3,7 @@ import type { DbClient } from "../../client";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import {
 	advanceEvidenceRevision,
 	EarnedDelegationError,

@@ -1,4 +1,4 @@
-import { organizations, apps } from "@tedix/db/schema-pg/core";
+import { organizations, apps } from "@tedix/db/schema-pg/tables/access";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { RPCHandler } from "@orpc/server/fetch";
 import { appTools } from "@tedix/db/schema";

@@ -15,7 +15,7 @@ import {
 	workspaceActivity,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import { prefixedColumns } from "../../utils/select";
 import {
 	type OsWorkspaceViewer,

@@ -8,7 +8,7 @@ import {
 } from "../../test/test-postgres";
 import { listWorkActivity } from "./activity";
 import { recordObservedWorkDeployments } from "./events";
-import { gitCommitAliases, workEvents } from "../../schema-pg/core";
+import { gitCommitAliases, workEvents } from "../../schema-pg/tables/work";
 
 async function seed(equalTimes = false, onQuery?: (query: string) => void) {
 	const { db, engine, close } = await createMigratedPostgres(onQuery);

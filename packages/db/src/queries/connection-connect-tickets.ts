@@ -4,7 +4,7 @@ import {
 	type ConnectionConnectTicketRow,
 	type NewConnectionConnectTicketRow,
 } from "../schema/connection-connect-tickets";
-import { connectionConnectTickets } from "../schema-pg/core";
+import { connectionConnectTickets } from "../schema-pg/tables/connections";
 
 export async function stageConnectionConnectTicket(
 	db: DbQueryClient,

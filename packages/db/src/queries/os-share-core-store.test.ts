@@ -41,12 +41,12 @@ import {
 	getActiveOsWorkspaceShareLinkByKeyHash,
 	revokeOsWorkspaceShareLink,
 } from "./os-collaborators/share-links";
+import { organizationMembers } from "../schema-pg/tables/access";
 import {
-	organizationMembers,
 	osShareLinkInvitees,
 	osShareSkillReadGrants,
 	osWorkspaces,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 
 const at = "2026-11-20T12:00:00.000Z";
 const expiresAt = "2026-11-21T12:00:00.000Z";

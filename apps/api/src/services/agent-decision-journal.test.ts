@@ -1,9 +1,7 @@
-import {
-	organizationMembers,
-	decisionEdges,
-	learningInteractionEvents,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
+import { decisionEdges } from "@tedix/db/schema-pg/tables/memory";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import { describe, expect, it } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";

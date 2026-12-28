@@ -5,7 +5,8 @@ import {
 } from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { learningInteractionEvents, memoryFacts } from "../../schema-pg/core";
+import { learningInteractionEvents } from "../../schema-pg/tables/evaluations";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 
 import type { DbQueryClient } from "../../query-client";
 

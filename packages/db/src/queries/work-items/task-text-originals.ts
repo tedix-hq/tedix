@@ -2,7 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkItemAcceptanceContract } from "../../schema/work-items";
-import { withheldRecords } from "../../schema-pg/core";
+import { withheldRecords } from "../../schema-pg/tables/platform";
 
 interface TaskText {
 	title?: string;

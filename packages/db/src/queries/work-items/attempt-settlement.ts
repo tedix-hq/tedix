@@ -12,7 +12,7 @@ import {
 } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import { workEvents, workItems } from "../../schema-pg/core";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import type { WorkItem } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
 import {

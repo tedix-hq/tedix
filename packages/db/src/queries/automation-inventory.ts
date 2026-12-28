@@ -6,19 +6,13 @@ import {
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { listFactoryHealth } from "./factories/health";
 import { booleanValue, jsonRead } from "../core-store/pg-sql";
-import {
-	cmsSites,
-	commitmentWakeOutbox,
-	mcpEventSubscriptions,
-	organizations,
-	osGadgetRevisions,
-	osGadgets,
-	projects,
-	skillEntries,
-	skillSchedules,
-	tenantBundles,
-	workDue,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { cmsSites } from "../schema-pg/tables/cms";
+import { mcpEventSubscriptions, tenantBundles } from "../schema-pg/tables/mcp";
+import { osGadgetRevisions, osGadgets } from "../schema-pg/tables/os-apps";
+import { skillEntries, skillSchedules } from "../schema-pg/tables/skills";
+import { projects, workDue } from "../schema-pg/tables/work";
+import { commitmentWakeOutbox } from "../schema-pg/tables/work-interactions";
 
 export async function listAutomationInventory(
 	db: DbQueryClient,

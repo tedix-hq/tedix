@@ -1,10 +1,8 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
-import {
-	auditEvents,
-	learningInteractionEvents,
-	memoryFacts,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
+import { memoryFacts } from "@tedix/db/schema-pg/tables/memory";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { migratedCoreFixture } from "../../../test/core-postgres";
 import { CLEF_FLASH_MODEL } from "@tedix/api-contract/constants/model-ids";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";

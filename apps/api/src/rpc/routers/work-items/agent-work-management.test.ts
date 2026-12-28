@@ -7,17 +7,16 @@ import {
 	deleteWorkItemComment,
 } from "@tedix/db/queries/work-items/comments";
 import { declineProcedure } from "./triage";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { cmsSites } from "@tedix/db/schema-pg/tables/cms";
+import { externalAgentPrincipals } from "@tedix/db/schema-pg/tables/external-agents";
+import { skillEntries, skillRuns } from "@tedix/db/schema-pg/tables/skills";
 import {
-	cmsSites,
-	externalAgentPrincipals,
 	gitCommitAliases,
-	organizationMembers,
-	skillEntries,
-	skillRuns,
 	workAttempts,
 	workEvidence,
 	workAdmissions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import {

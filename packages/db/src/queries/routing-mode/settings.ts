@@ -1,6 +1,6 @@
 import { and, desc, eq, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { routingModeSettings } from "../../schema-pg/core";
+import { routingModeSettings } from "../../schema-pg/tables/routing";
 
 type RoutingModeSettingRow = typeof routingModeSettings.$inferSelect;
 type Scope = RoutingModeSettingRow["scope"];

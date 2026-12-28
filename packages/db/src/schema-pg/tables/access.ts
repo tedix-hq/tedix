@@ -1,8 +1,8 @@
-import type { OrganizationStorageSource } from "../schema/deletion-inventory";
+import type { OrganizationStorageSource } from "../../schema/deletion-inventory";
 import type {
 	OrganizationFeatures,
 	OrganizationMetadata,
-} from "../schema/organizations";
+} from "../../schema/organizations";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
@@ -22,7 +22,7 @@ import type {
 	RichContent as CatalogRichContent,
 	Scores as CatalogScores,
 	SystemHints as CatalogSystemHints,
-} from "../schema/catalog";
+} from "../../schema/catalog";
 import type { UpstreamHealthRecord } from "@tedix/api-contract/schemas/upstream-health";
 import {
 	pgSchema,
@@ -37,14 +37,12 @@ import {
 	uniqueIndex,
 	index,
 } from "drizzle-orm/pg-core";
-import type { AppMetadata } from "../schema/apps";
+import type { AppMetadata } from "../../schema/apps";
 
 /**
- * Tables an access check reads or writes. They sit apart from `core.ts` because
- * a new isolate builds every table of a file it imports: a first grant check
- * spent half its CPU building the other 340. `core.ts` still exports them, so
- * only code on the gateway's grant path needs to import this file. It must not
- * import `core.ts`, and a table here can only reference tables here.
+ * Tables an access check reads or writes. A new isolate builds every table of a
+ * file it imports, so code on the gateway's grant path imports only this file:
+ * a table here can only reference tables here.
  */
 
 export const catalogSchema = pgSchema("catalog");

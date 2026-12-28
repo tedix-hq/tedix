@@ -15,7 +15,9 @@ import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { type NewWidgetEvent } from "../schema/analytics";
 import { chunkForBoundParams } from "../utils/batch";
-import { apps, providerInstallations, widgetEvents } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
+import { widgetEvents } from "../schema-pg/tables/apps";
+import { providerInstallations } from "../schema-pg/tables/routing";
 import { anyIds, jsonRead, unixTime } from "../core-store/pg-sql";
 
 // =============================================================================

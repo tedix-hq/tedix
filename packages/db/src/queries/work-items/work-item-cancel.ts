@@ -5,7 +5,7 @@ import {
 	workItemComments,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, not, sql } from "drizzle-orm";

@@ -1,6 +1,7 @@
 import { asc } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { appCatalog, appCatalogStoreListings } from "../../schema-pg/core";
+import { appCatalog } from "../../schema-pg/tables/access";
+import { appCatalogStoreListings } from "../../schema-pg/tables/app-catalog";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	autoDelistStaleCatalogAppsWithStats,

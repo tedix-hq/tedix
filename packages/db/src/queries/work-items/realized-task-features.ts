@@ -1,5 +1,5 @@
 import { booleanValue, jsonRead, jsonType } from "../../core-store/pg-sql";
-import { workAttemptOutcomes, workAttempts } from "../../schema-pg/core";
+import { workAttemptOutcomes, workAttempts } from "../../schema-pg/tables/work";
 import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

@@ -4,7 +4,7 @@ import {
 	type PostgresTestEngine,
 } from "../../test/test-postgres";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
-import { gitCommitAliases } from "../../schema-pg/core";
+import { gitCommitAliases } from "../../schema-pg/tables/work";
 
 const openedAt = "2026-08-20T10:00:00Z";
 const startedAt = "2026-08-20T12:00:00Z";

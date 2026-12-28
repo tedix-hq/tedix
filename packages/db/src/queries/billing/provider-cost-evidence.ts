@@ -8,8 +8,10 @@ import {
 	billingProviderCostEvidenceVersions as evidence,
 	billingUsageQuarantines,
 	billingUsageReservations,
-	providerExecutionAttempts,
-	tediCallCosts,
+} from "../../schema-pg/tables/billing";
+import { providerExecutionAttempts } from "../../schema-pg/tables/routing";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
+import {
 	workAdmissions,
 	workApprovalDecisions as decisions,
 	workApprovalProposals as proposals,
@@ -17,7 +19,7 @@ import {
 	workItems as items,
 	workResourceRequirements as requirementsTable,
 	workResourceReservations as reservationsTable,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { getLogStores } from "../../log-stores";
 import { findLogArchiveRow } from "../../utils/log-archive";
 import { LOG_ARCHIVE_PLATFORM_OWNER } from "../../utils/log-archive-catalog";

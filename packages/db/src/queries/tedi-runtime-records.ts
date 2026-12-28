@@ -13,7 +13,7 @@ import {
 	tediUsageEvents,
 	tediRuntimeSnapshots,
 	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 import { getAffectedRows } from "../utils/d1-result";
 

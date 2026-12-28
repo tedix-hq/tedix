@@ -1,9 +1,6 @@
 import { jsonRead } from "../../core-store/pg-sql";
-import {
-	workInteractions,
-	workItemComments,
-	workItems,
-} from "../../schema-pg/core";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, asc, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workInteractionStoredColumns } from "../../schema/work-interactions";

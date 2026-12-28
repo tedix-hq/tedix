@@ -3,11 +3,13 @@ import { jsonParameter } from "../../core-store/pg-sql";
 import {
 	organizationMembers,
 	organizations,
+} from "../../schema-pg/tables/access";
+import {
 	workApprovalDecisions,
 	workApprovalProposals,
 	workEvents,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import {
 	acceptedWorkRiskLevel,

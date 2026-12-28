@@ -8,7 +8,7 @@ import {
 	workItemRelations,
 	workItems,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

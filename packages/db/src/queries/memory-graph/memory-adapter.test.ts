@@ -17,7 +17,7 @@ import {
 } from "@tedix/agent-governance/memory-transfer";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { hashValue } from "@tedix/agent-governance/hash";
-import { memoryFacts, memoryEdges } from "../../schema-pg/core";
+import { memoryFacts, memoryEdges } from "../../schema-pg/tables/memory";
 import { OrganizationMemoryAdapter } from "./memory-adapter";
 import { getFactById } from "./facts";
 import { searchFacts } from "./fact-search";

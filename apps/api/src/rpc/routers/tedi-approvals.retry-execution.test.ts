@@ -5,7 +5,7 @@
  * the side ledgers are stubbed.
  */
 
-import { tediApprovalRequests } from "@tedix/db/schema-pg/core";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/tables/tedis";
 import { createRouterClient } from "@orpc/server";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";

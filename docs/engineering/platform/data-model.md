@@ -10,7 +10,7 @@ title: "Data model"
 # Data Model
 
 Query ownership, layout, and naming rules are in `packages/db/AGENTS.md`; the
-core tables are in `packages/db/src/schema-pg/core.ts`. Which of them may move to
+core tables are in `packages/db/src/schema-pg/tables/`. Which of them may move to
 another store is in [Data planes](../data-planes.md). This page covers where state
 belongs and the traps that are not visible from the code.
 
@@ -150,7 +150,7 @@ Postgres is the source; Neo4j is rebuildable.
 
 ## Migrations
 
-The core Postgres schema is authored in `packages/db/src/schema-pg/core.ts`.
+The core Postgres schema is authored in `packages/db/src/schema-pg/tables/`.
 `db:migrate:generate` diffs it against the latest `packages/db/drizzle-pg/`
 snapshot and writes the next Postgres migration, plus the core-copy bundle
 and the API's required-migration list; `--custom` writes an empty migration

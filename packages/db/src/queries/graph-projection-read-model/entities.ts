@@ -6,9 +6,8 @@ import {
 	memoryEntityMentions,
 	memoryEntityResolutions,
 	memoryFacts,
-	tediRationaleRecords,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { tediRationaleRecords, tedis } from "../../schema-pg/tables/tedis";
 
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

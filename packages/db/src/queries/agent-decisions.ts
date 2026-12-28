@@ -1,9 +1,7 @@
 import { isMember } from "./member-subject";
 import { sql } from "drizzle-orm";
-import {
-	learningInteractionEvents,
-	organizationMembers,
-} from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { learningInteractionEvents } from "../schema-pg/tables/evaluations";
 /**
  * Agent decision journal reads. Records live in `learning_interaction_events`
  * on surface `agent_decision`: a decision is an event of kind `decided`; an

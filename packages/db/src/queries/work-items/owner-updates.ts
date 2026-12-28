@@ -7,10 +7,12 @@ import {
 import {
 	workAttemptMessages,
 	workAttempts,
+	workItems,
+} from "../../schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { WORK_ATTEMPT_MESSAGE_BODY_MAX } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { and, eq, inArray, sql } from "drizzle-orm";

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { appTools } from "../schema-pg/core";
+import { appTools } from "../schema-pg/tables/apps";
 
 /**
  * True when the row's stored definition is approved and may be offered.

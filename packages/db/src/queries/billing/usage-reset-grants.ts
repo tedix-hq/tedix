@@ -6,7 +6,7 @@
 
 import { and, desc, eq, gte, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingUsageResetGrants } from "../../schema-pg/core";
+import { billingUsageResetGrants } from "../../schema-pg/tables/billing";
 
 export type UsageResetGrantRow = typeof billingUsageResetGrants.$inferSelect;
 

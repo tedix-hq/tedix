@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { KernelRequestSnapshot } from "@tedix/api-contract/schemas/kernel-request";
-import { kernelRequests } from "../../schema-pg/core";
+import { kernelRequests } from "../../schema-pg/tables/kernel";
 import type { KernelRequestScope } from "./transition-types";
 
 export function scoped(s: KernelRequestScope) {

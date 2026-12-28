@@ -1,4 +1,4 @@
-import { projects } from "../../schema-pg/core";
+import { projects } from "../../schema-pg/tables/work";
 import { and, eq, inArray } from "drizzle-orm";
 import {
 	ProjectReviewRuleSchema,

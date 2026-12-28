@@ -1,5 +1,8 @@
 import { createRouterClient } from "@orpc/server";
-import { skillEntries, skillSchedules } from "@tedix/db/schema-pg/core";
+import {
+	skillEntries,
+	skillSchedules,
+} from "@tedix/db/schema-pg/tables/skills";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	migratedCoreFixture,

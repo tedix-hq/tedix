@@ -1,7 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
-import { osGadgets, osWorkspaces } from "../../schema-pg/core";
+import { osGadgets } from "../../schema-pg/tables/os-apps";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import type {
 	NewOsGadgetRevisionRow,
 	NewOsGadgetRow,

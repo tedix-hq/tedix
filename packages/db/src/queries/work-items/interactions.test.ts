@@ -41,7 +41,7 @@ import {
 } from "@tedix/db/queries/work-items/interaction-expiry";
 import { closeRequestsOfClosedWork } from "@tedix/db/queries/work-items/closed-work-requests";
 import { auditEvents as logAuditEvents } from "../../schema/audit-events";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 
 const NOW = "2026-08-21T12:00:00.000Z";
 type Db = DbQueryClient;

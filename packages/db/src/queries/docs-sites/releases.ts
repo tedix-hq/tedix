@@ -2,7 +2,7 @@ import { and, desc, eq, getColumns, isNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { DbQueryClient } from "../../query-client";
 import type { DocsRelease, DocsSite } from "../../schema/docs-sites";
-import { docsReleases, docsSites } from "../../schema-pg/core";
+import { docsReleases, docsSites } from "../../schema-pg/tables/cms";
 import { getDocsBuild } from "./builds";
 import { docsSiteColumns, getDocsSiteById } from "./sites";
 import { docsNow } from "./clock";

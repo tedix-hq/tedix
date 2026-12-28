@@ -1,5 +1,6 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { organizations, workAttempts } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { workAttempts } from "../../schema-pg/tables/work";
 import { and, eq, sql } from "drizzle-orm";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";

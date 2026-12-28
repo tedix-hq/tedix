@@ -1,8 +1,6 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import {
-	organizationPurposeCharters,
-	tediObjectives,
-} from "../../schema-pg/core";
+import { organizationPurposeCharters } from "../../schema-pg/tables/organizations";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
 import type { DbQueryClient } from "../../query-client";
 import { type OrganizationPurposeCharter } from "../../schema/organization-purpose";
 

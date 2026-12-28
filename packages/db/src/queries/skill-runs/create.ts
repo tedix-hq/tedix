@@ -18,7 +18,7 @@ import {
 	skillEntries,
 	skillRuns,
 	skillWorkflowSources,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/skills";
 import { toJsonValue } from "../../utils/json";
 import {
 	boundedRunLimit,

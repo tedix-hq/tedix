@@ -7,7 +7,7 @@ import {
 	jsonParameter,
 	jsonRead,
 } from "../../core-store/pg-sql";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
 	approvalRequestStoredColumns,
 	openOwnerToolRun,

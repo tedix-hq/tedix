@@ -11,7 +11,7 @@ import {
 	osWorkspaceResources,
 	workspaceActivity,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
 import {
 	applyWorkspaceChangeEvents,

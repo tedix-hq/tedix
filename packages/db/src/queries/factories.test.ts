@@ -5,12 +5,11 @@ import { configureLogStore } from "../log-stores";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
-	projects,
 	skillEntries,
 	skillRuns,
 	skillSchedules,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/skills";
+import { projects, workItems } from "../schema-pg/tables/work";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {

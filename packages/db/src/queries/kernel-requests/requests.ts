@@ -1,7 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { getLogStores } from "../../log-stores";
-import { kernelRequestEvents, kernelRequests } from "../../schema-pg/core";
+import {
+	kernelRequestEvents,
+	kernelRequests,
+} from "../../schema-pg/tables/kernel";
 import { kernelRequestEvents as logEvents } from "../../schema/kernel-requests";
 import {
 	archiveColumnFilter,

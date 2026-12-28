@@ -5,7 +5,7 @@
 
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingCreditConsumptions } from "../../schema-pg/core";
+import { billingCreditConsumptions } from "../../schema-pg/tables/billing";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import {
 	type CreditRefusalCode,

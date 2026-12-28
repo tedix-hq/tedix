@@ -1,5 +1,5 @@
 import { and, asc, gt, isNull, sql } from "drizzle-orm";
-import { projects } from "../../schema-pg/core";
+import { projects } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import { type Project } from "../../schema/projects";
 

@@ -1,7 +1,10 @@
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { jsonRead } from "../core-store/pg-sql";
-import { tediRuntimeEvents, tediSessionStates } from "../schema-pg/core";
+import {
+	tediRuntimeEvents,
+	tediSessionStates,
+} from "../schema-pg/tables/tedis";
 
 export type TediSessionState = typeof tediSessionStates.$inferSelect;
 

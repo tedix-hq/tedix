@@ -5,7 +5,7 @@ import { chunkForBoundParams } from "../../utils/batch";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import {
 	EarnedDelegationError,
 	readEvidenceRevision,

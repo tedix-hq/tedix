@@ -1,4 +1,4 @@
-import { memoryDomains, memoryFacts } from "../../schema-pg/core";
+import { memoryDomains, memoryFacts } from "../../schema-pg/tables/memory";
 
 import { prefixedColumns } from "../../utils/select";
 /**

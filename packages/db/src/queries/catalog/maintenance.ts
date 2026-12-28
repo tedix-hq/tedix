@@ -10,14 +10,18 @@ import {
 	appCatalogChanges,
 	appCatalogHealthHistory,
 	appCatalogToolTests,
+} from "../../schema-pg/tables/app-catalog";
+import {
 	harnessEvalResults,
 	harnessEvalRuns,
 	learningInteractionEvents,
-	runtimeSubmissions,
-	skillUsageEvents,
-	tediCronExecutions,
 	traceBundles,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
+import { skillUsageEvents } from "../../schema-pg/tables/skills";
+import {
+	runtimeSubmissions,
+	tediCronExecutions,
+} from "../../schema-pg/tables/tedis";
 import { getAffectedRows } from "../../utils/d1-result";
 
 /**

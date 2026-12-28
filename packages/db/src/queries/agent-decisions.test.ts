@@ -9,11 +9,8 @@ import {
 	it,
 } from "vite-plus/test";
 import { type DbClient } from "../client";
-import {
-	learningInteractionEvents,
-	organizationMembers,
-	organizations,
-} from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { learningInteractionEvents } from "../schema-pg/tables/evaluations";
 
 import { createMigratedPostgres } from "../test/test-postgres";
 import {

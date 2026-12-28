@@ -1,11 +1,11 @@
 import { booleanValue, jsonRead } from "../../core-store/pg-sql";
+import { agentSessionRequests } from "../../schema-pg/tables/external-agents";
+import { tediRuntimeEvents } from "../../schema-pg/tables/tedis";
+import { workAttempts } from "../../schema-pg/tables/work";
 import {
-	agentSessionRequests,
-	tediRuntimeEvents,
-	workAttempts,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import { interactionColumns } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, sql } from "drizzle-orm";

@@ -1,13 +1,13 @@
 import { and, desc, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter } from "../../core-store/pg-sql";
+import { policyPacks } from "../../schema-pg/tables/organizations";
 import {
 	tediControlPlaneBindingHistory,
-	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
 	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 import type {
 	ControlPlaneStatus,
 	PolicyPack,

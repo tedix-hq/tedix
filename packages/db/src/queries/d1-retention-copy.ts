@@ -3,7 +3,7 @@ import { inArray, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import { auditMetadataRefs } from "../schema-pg/core";
+import { auditMetadataRefs } from "../schema-pg/tables/platform";
 import { chunkForBoundParams } from "../utils/batch";
 import type { D1RetentionTableSpec } from "./d1-retention-tables";
 import { D1RetentionRow, tableColumnNames } from "./d1-retention-rows";

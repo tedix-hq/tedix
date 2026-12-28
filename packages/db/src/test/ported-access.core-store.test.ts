@@ -48,17 +48,17 @@ import {
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "./test-postgres";
 import {
-	apiKeys,
 	apps,
-	contentSources,
-	embeddedContactUsers,
 	organizationMembers,
 	organizations,
-	osWorkspaces,
-	providerInstallations,
-	tedis,
-	workInteractionResponses,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/access";
+import { contentSources } from "../schema-pg/tables/cms";
+import { apiKeys } from "../schema-pg/tables/connections";
+import { providerInstallations } from "../schema-pg/tables/routing";
+import { embeddedContactUsers } from "../schema-pg/tables/sign-ins";
+import { tedis } from "../schema-pg/tables/tedis";
+import { workInteractionResponses } from "../schema-pg/tables/work-interactions";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 
 const now = "2026-11-28T00:00:00.000Z";
 const longContactName =

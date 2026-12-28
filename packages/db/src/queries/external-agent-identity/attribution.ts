@@ -1,4 +1,4 @@
-import { externalAgentAttributions } from "../../schema-pg/core";
+import { externalAgentAttributions } from "../../schema-pg/tables/external-agents";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";

@@ -1,11 +1,14 @@
-import type { workInteractions as pgWorkInteractions } from "../../schema-pg/core";
+import {
+	type workInteractions as pgWorkInteractions,
+	workInteractions,
+} from "../../schema-pg/tables/work-interactions";
 import {
 	anyIds,
 	booleanValue,
 	jsonRead,
 	jsonWrite,
 } from "../../core-store/pg-sql";
-import { workInteractions } from "../../schema-pg/core";
+
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";

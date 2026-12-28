@@ -4,9 +4,8 @@ import {
 	chatDispatchIdempotency,
 	kernelRuntimeRuns,
 	kernelWakeQueue,
-	tediApprovalRequests,
-	tediArtifacts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { tediApprovalRequests, tediArtifacts } from "../schema-pg/tables/tedis";
 
 import { type TediApprovalRequest } from "../schema/approvals";
 

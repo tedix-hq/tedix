@@ -28,7 +28,7 @@ import {
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/external-agents";
 import { GatewayChangeRecordSchema } from "@tedix/api-contract/schemas/audit";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";

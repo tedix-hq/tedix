@@ -1,9 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	kernelHomeApprovalMirrors,
-	tediApprovalRequests,
-} from "../schema-pg/core";
+import { kernelHomeApprovalMirrors } from "../schema-pg/tables/kernel";
+import { tediApprovalRequests } from "../schema-pg/tables/tedis";
 
 export type ActiveKernelApprovalMirror = Pick<
 	typeof kernelHomeApprovalMirrors.$inferSelect,

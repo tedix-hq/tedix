@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	workAttemptOutcomes as outcomes,
 	workItems as items,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import {
 	historicalTaskFeatures,

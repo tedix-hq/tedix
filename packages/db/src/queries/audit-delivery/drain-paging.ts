@@ -9,7 +9,7 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { auditDeliveryOutbox as outbox } from "../../schema-pg/core";
+import { auditDeliveryOutbox as outbox } from "../../schema-pg/tables/access";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { auditEvents } from "../../schema/audit-events";
 import { chunkForBoundParams } from "../../utils/batch";

@@ -1,13 +1,9 @@
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import {
-	capabilityLinks,
-	orgCapabilities,
-	tediObjectives,
-	workItemRelations,
-	workItems,
-} from "../../schema-pg/core";
+import { capabilityLinks, orgCapabilities } from "../../schema-pg/tables/mcp";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
+import { workItemRelations, workItems } from "../../schema-pg/tables/work";
 
 import { type CapabilityPaceLayer } from "../../schema/capabilities";
 

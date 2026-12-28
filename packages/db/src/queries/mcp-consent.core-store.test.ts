@@ -4,7 +4,7 @@ import {
 	mcpConsentGrants,
 	organizationMembers,
 	organizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	finalizeMcpConsentGrant,

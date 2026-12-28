@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/os-card-review";
 import type { DbQueryClient } from "../query-client";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 /** At most this many factory sources keep a latest proposal per organization. */
 const MAX_PROPOSALS = 30;

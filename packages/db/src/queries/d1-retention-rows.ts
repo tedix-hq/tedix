@@ -3,13 +3,10 @@ import { getColumns, sql, type SQL } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
-import {
-	auditEvents,
-	billingCallCostArchiveOutbox,
-	skillRuns,
-	tediCallCosts,
-	tedis,
-} from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { billingCallCostArchiveOutbox } from "../schema-pg/tables/billing";
+import { skillRuns } from "../schema-pg/tables/skills";
+import { tediCallCosts, tedis } from "../schema-pg/tables/tedis";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import {
 	auditRetentionRanges,

@@ -1,5 +1,5 @@
 import { contentUpdateBody } from "emdash/api/schemas";
-import { tenantBundles } from "@tedix/db/schema-pg/core";
+import { tenantBundles } from "@tedix/db/schema-pg/tables/mcp";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	beforeEach,

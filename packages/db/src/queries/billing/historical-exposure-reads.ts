@@ -4,7 +4,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	billingHistoricalDecisions as decisions,
 	billingHistoricalExposures as exposures,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { historicalRequestHash } from "./historical-request-hash";
 
 export async function listHistoricalExposures(

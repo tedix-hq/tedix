@@ -1,12 +1,12 @@
 import { auditWriteTable } from "../audit-delivery/tables";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import {
-	organizationMembers,
 	externalAgentBindingCleanup,
 	externalAgentPrincipals,
 	externalAgentSessions,
 	externalAgentMcpCredentials,
 	externalAgentMcpIssuanceLeases,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/external-agents";
 
 import * as z from "zod";
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";

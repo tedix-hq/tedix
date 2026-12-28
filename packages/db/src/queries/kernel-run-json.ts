@@ -1,6 +1,6 @@
 import { getColumns, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { jsonRead, pgTextArray } from "../core-store/pg-sql";
-import { kernelRuntimeRuns } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 
 /** A bound value as a JSON document. */
 export function jsonLiteral(value: unknown): SQL {

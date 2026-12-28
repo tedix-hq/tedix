@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import type { Project } from "../../schema/projects";
 

@@ -10,7 +10,7 @@ import {
 	workstationParticipants,
 	workstationSessions,
 	workstations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
 
 export type WorkstationReleaseContext = {
 	reason?: string | null;

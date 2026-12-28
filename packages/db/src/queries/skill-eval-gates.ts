@@ -10,7 +10,11 @@ import {
 } from "./skill-lifecycle-types";
 import { skillPolicyKnob } from "./skill-pace-layer";
 import { jsonRead } from "../core-store/pg-sql";
-import { skillEntries, skillRunArtifacts, skillRuns } from "../schema-pg/core";
+import {
+	skillEntries,
+	skillRunArtifacts,
+	skillRuns,
+} from "../schema-pg/tables/skills";
 
 export function isSkillLifecyclePromotion(
 	current: SkillEntry["lifecycleState"],

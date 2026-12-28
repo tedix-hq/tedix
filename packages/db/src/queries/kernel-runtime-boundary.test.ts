@@ -6,7 +6,7 @@ import {
 	tediRuntimeEvents,
 } from "../schema/runtime-event-ledgers";
 import { kernelRuntimeRuns as sqliteRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { kernelRuntimeRuns } from "../schema-pg/core";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
 import {
 	policyPacks,
 	runtimeProfiles,

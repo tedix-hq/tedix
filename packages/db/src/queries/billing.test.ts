@@ -1,4 +1,4 @@
-import { billingPlanVersions } from "../schema-pg/core";
+import { billingPlanVersions } from "../schema-pg/tables/billing";
 import { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,

@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { appCatalogMcpSkills } from "../../schema-pg/core";
+import { appCatalogMcpSkills } from "../../schema-pg/tables/app-catalog";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { syncCatalogMcpSkills } from "./mcp-skills";
 

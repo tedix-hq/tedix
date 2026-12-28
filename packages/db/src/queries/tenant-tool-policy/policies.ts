@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
 	tenantToolPolicies,
 	tenantToolPolicyMountRevisions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/mcp";
 import type { DbQueryClient } from "../../query-client";
 import { tenantPolicySubjectKey } from "./subject-key";
 

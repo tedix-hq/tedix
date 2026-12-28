@@ -4,7 +4,7 @@ import {
 	type ProviderCostEvidenceProjection,
 } from "@tedix/api-contract/schemas/provider-cost-evidence";
 import type { tediCallCosts as archiveCallCosts } from "../../schema/tedi-usage";
-import { tediCallCosts } from "../../schema-pg/core";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import { snapshotValue } from "./snapshot-json-sql";
 
 export function normalizeEffectiveCallCost<

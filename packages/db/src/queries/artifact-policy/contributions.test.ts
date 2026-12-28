@@ -4,7 +4,7 @@ import {
 	recordTediArtifactContributionReceipt,
 	TediArtifactContributionReceiptConflictError,
 } from "./contributions";
-import { tediArtifacts, tediRuntimeEvents } from "../../schema-pg/core";
+import { tediArtifacts, tediRuntimeEvents } from "../../schema-pg/tables/tedis";
 
 async function fixture(
 	artifact: Partial<typeof tediArtifacts.$inferInsert> = {},

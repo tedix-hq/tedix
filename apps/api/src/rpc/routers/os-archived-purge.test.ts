@@ -1,10 +1,14 @@
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
 import {
-	auditDeliveryOutbox,
 	kernelConversations,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
+	osShareLinks,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import * as providerInstallations from "@tedix/db/queries/provider-installations";
 
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
@@ -17,7 +21,6 @@ import {
 	apiKeyContext,
 	userContext,
 } from "./__tests__/os-workspaces-clients";
-import { osShareLinks, osWorkspaces } from "@tedix/db/schema-pg/core";
 
 const ADMIN = ["os:read", "os:admin", "os:author", "tedis:update"];
 

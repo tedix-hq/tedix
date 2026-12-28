@@ -1,13 +1,16 @@
 import { announceCommittedSupervisorChange } from "../core-store/work-change";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { workAgentSessions } from "../schema-pg/core";
 import {
 	tediCallCosts as callCosts,
 	tediRuntimeEvents,
+} from "../schema-pg/tables/tedis";
+import {
+	workAgentSessions,
 	projects,
 	workAttempts,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
+
 /**
  * Local agent session status board persistence.
  *

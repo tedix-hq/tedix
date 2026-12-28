@@ -12,15 +12,11 @@
  */
 
 import type { PgTable } from "drizzle-orm/pg-core";
-import {
-	auditEvents,
-	kernelRuntimeEvents,
-	platformCronExecutions,
-	tediRuntimeEvents,
-	tediUsageEvents,
-	widgetEvents,
-	workflowRunLedger,
-} from "./core";
+import { auditEvents } from "./tables/access";
+import { widgetEvents } from "./tables/apps";
+import { kernelRuntimeEvents } from "./tables/kernel";
+import { platformCronExecutions, workflowRunLedger } from "./tables/platform";
+import { tediRuntimeEvents, tediUsageEvents } from "./tables/tedis";
 
 export type RetentionPartitionTenantScope =
 	| "organization"

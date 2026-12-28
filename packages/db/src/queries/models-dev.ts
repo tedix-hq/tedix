@@ -4,7 +4,10 @@ import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { NewModelsDevModelRow } from "../schema/models-dev";
 import { chunkForBoundParams } from "../utils/batch";
-import { modelsDevModels, modelsDevSnapshots } from "../schema-pg/core";
+import {
+	modelsDevModels,
+	modelsDevSnapshots,
+} from "../schema-pg/tables/app-catalog";
 
 /** Snapshots kept besides the newest; older ones and their rows are deleted. */
 const SNAPSHOTS_KEPT = 4;

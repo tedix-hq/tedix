@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { identityRoutingCacheKeys } from "../../schema-pg/access";
+import { identityRoutingCacheKeys } from "../../schema-pg/tables/access";
 
 export async function registerIdentityRoutingCacheKeys(
 	db: DbQueryClient,

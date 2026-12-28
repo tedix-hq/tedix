@@ -3,7 +3,7 @@ import type { DbClient } from "../../client";
 import {
 	graphProjectionConsumers,
 	graphProjectionOutbox,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
 
 import {
 	type GraphProjectionEntityKind,

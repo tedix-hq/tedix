@@ -10,7 +10,8 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { osGadgetExecutions, osWorkspaces } from "../../schema-pg/core";
+import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
+import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import type { OsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 
 /** Publish or clear against the exact receipt version which was archived. */

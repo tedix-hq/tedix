@@ -1,5 +1,7 @@
 import { jsonWrite } from "../../core-store/pg-sql";
-import { tedis, workInteractions, workItems } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 /** Delegate, cancel or snooze an open Work interaction request without answering it. */
 import { interactionColumns } from "./interaction-store";
 import { retireDecisionReviews } from "./decision-review-retirement";

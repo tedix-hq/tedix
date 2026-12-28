@@ -1,4 +1,4 @@
-import { connectionProviders } from "../schema-pg/core";
+import { connectionProviders } from "../schema-pg/tables/connections";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { type NewConnectionProviderRow } from "../schema/connection-providers";
 import { createMigratedPostgres } from "../test/test-postgres";

@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { skillRuns } from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
 
 export async function loadSkillRunSnapshotRow(db: DbClient, runId: string) {
 	const [row] = await db

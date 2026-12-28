@@ -13,7 +13,7 @@ import {
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { projects } from "../../schema-pg/core";
+import { projects } from "../../schema-pg/tables/work";
 import { createWorkInteraction } from "../work-items/interaction-creation";
 import { getWorkInteraction } from "../work-items/interaction-reads";
 import type { ClaimedCreditNoticeDelivery } from "./credit-notice-deliveries";

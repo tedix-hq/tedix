@@ -11,15 +11,14 @@ import {
 	unique,
 	primaryKey,
 } from "drizzle-orm/pg-core";
+import { appCatalog, organizationMembers } from "../schema-pg/tables/access";
 import {
-	appCatalog,
 	billingServiceCreditReservations,
 	billingUsageCharges,
-	mcpTasks,
-	organizationMembers,
-	organizationPurposeCharters,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
+import { mcpTasks } from "../schema-pg/tables/mcp";
+import { organizationPurposeCharters } from "../schema-pg/tables/organizations";
+import { workItems } from "../schema-pg/tables/work";
 import { createTestPostgres } from "./test-postgres";
 import { pgTableDdl } from "./pg-schema-ddl";
 

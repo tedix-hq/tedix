@@ -8,17 +8,16 @@ import {
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
 import { eq } from "drizzle-orm";
+import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
+import { skillEntries, skillRuns } from "@tedix/db/schema-pg/tables/skills";
 import {
-	auditDeliveryOutbox,
 	osWorkspaceAccessEdges,
 	osWorkspaceResources,
-	skillEntries,
-	skillRuns,
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { publishWorkspaceAction } from "@tedix/db/queries/workspace-feed/action-publication";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";

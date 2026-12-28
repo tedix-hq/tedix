@@ -1,12 +1,12 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 import {
 	osWorkspaceProjects,
 	osWorkspaces,
-	tediObjectives,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 export async function filingWorkspaceBriefs(
 	db: DbQueryClient,

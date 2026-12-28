@@ -2,7 +2,7 @@ import {
 	fitInteractionText,
 	WORK_INTERACTION_PROMPT_MAX,
 } from "@tedix/api-contract/utils/work-interaction-text";
-import type { SupportTicketRow } from "@tedix/db/schema-pg/core";
+import type { SupportTicketRow } from "@tedix/db/schema-pg/tables/platform";
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {

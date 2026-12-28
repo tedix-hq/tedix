@@ -1,18 +1,15 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { learningInteractionEvents } from "../schema-pg/tables/evaluations";
+import { decisionExposures, memoryFacts } from "../schema-pg/tables/memory";
+import { tedis, tediApprovalRequests } from "../schema-pg/tables/tedis";
+import { projects } from "../schema-pg/tables/work";
 import {
-	organizationMembers,
-	organizations,
-	projects,
-	tedis,
-	decisionExposures,
-	learningInteractionEvents,
-	memoryFacts,
-	tediApprovalRequests,
 	workInteractions,
 	workInteractionResponses,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work-interactions";
 import {
 	listDeckSourceObjectivesAndWorkFacts,
 	recordDeckSweepReceipt,

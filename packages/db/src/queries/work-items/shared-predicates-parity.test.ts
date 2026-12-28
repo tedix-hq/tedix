@@ -1,9 +1,10 @@
 import {
-	workItems as pgWorkItems,
 	organizationMembers,
 	organizations,
-	tediApprovalRequests,
-	tedis,
+} from "../../schema-pg/tables/access";
+import { tediApprovalRequests, tedis } from "../../schema-pg/tables/tedis";
+import {
+	workItems as pgWorkItems,
 	workAdmissions,
 	workApprovalDecisions,
 	workApprovalProposals,
@@ -12,7 +13,7 @@ import {
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";

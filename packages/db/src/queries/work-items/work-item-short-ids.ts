@@ -1,6 +1,6 @@
 import type { DbQueryClient } from "../../query-client";
 import { and, eq, or } from "drizzle-orm";
-import { workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
 import { workItemIdStartsWith } from "./work-item-search";
 
 export function normalizeWorkItemShortIds(

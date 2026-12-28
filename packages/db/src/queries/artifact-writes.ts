@@ -17,7 +17,7 @@ import {
 	withArtifactD1Retry,
 	withArtifactReadRetry,
 } from "./artifact-scope";
-import { skillRunArtifacts } from "../schema-pg/core";
+import { skillRunArtifacts } from "../schema-pg/tables/skills";
 
 /**
  * Merge chunked batch-read results back into the single-statement contract:

@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { cmsSites } from "../../schema-pg/core";
+import { cmsSites } from "../../schema-pg/tables/cms";
 import { runCmsWrite } from "../cms-write-batch";
 
 export interface RotateCmsSitePageCacheRevisionParams {

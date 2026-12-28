@@ -1,9 +1,7 @@
 import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	apiKeys as keys,
-	apiKeyUsageReceipts as receipts,
-} from "../../schema-pg/core";
+import { apiKeyUsageReceipts as receipts } from "../../schema-pg/tables/billing";
+import { apiKeys as keys } from "../../schema-pg/tables/connections";
 import { chunkForBoundParams } from "../../utils/batch";
 
 // Keep receipts longer than the source queue's 14-day maximum retention.

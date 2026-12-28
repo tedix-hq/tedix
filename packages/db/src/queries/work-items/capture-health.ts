@@ -1,13 +1,15 @@
 import { isMember } from "../member-subject";
 import { jsonRead } from "../../core-store/pg-sql";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { learningInteractionEvents } from "../../schema-pg/tables/evaluations";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	learningInteractionEvents,
-	organizationMembers,
+} from "../../schema-pg/tables/external-agents";
+import {
 	workInteractionReplyDrafts,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 /**
  * Decision-capture health: whether captured agent turns, tedi reply drafts
  * and lesson deliveries are still arriving for a user.

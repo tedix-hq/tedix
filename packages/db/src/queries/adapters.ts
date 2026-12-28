@@ -9,7 +9,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { AppAdapter, NewAppAdapter } from "../schema/adapters";
-import { appAdapters } from "../schema-pg/core";
+import { appAdapters } from "../schema-pg/tables/connections";
 
 // ============================================================================
 // Read Operations

@@ -1,9 +1,6 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
-import {
-	learningInteractionEvents,
-	memoryDomains,
-	memoryFacts,
-} from "@tedix/db/schema-pg/core";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
+import { memoryDomains, memoryFacts } from "@tedix/db/schema-pg/tables/memory";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

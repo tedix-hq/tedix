@@ -1,10 +1,8 @@
 import { eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { type OrganizationStorageSource } from "../../schema/deletion-inventory";
-import {
-	organizationStorageReceipts,
-	workspaceDeletionReceipts,
-} from "../../schema-pg/core";
+import { organizationStorageReceipts } from "../../schema-pg/tables/organizations";
+import { workspaceDeletionReceipts } from "../../schema-pg/tables/workspaces";
 
 export async function readWorkspaceDeletionReceipts(
 	db: DbQueryClient,

@@ -1,8 +1,8 @@
+import { apps } from "@tedix/db/schema-pg/tables/access";
 import {
-	apps,
 	externalAgentPrincipals,
 	externalAgentSessions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/external-agents";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

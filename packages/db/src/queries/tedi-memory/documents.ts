@@ -26,7 +26,7 @@ import {
 	routeLock,
 	TEDI_MEMORY_MOVING_MESSAGE,
 } from "./routes";
-import { tediMemoryDocuments } from "../../schema-pg/core";
+import { tediMemoryDocuments } from "../../schema-pg/tables/tedis";
 
 /** The name the core document is stored under. */
 export const TEDI_CORE_MEMORY_NAME = "core";

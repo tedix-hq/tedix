@@ -1,13 +1,10 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import {
-	appCatalog,
-	appCatalogMcpTools,
-	apps,
-	appTools,
-	connectionProviders,
-} from "../../schema-pg/core";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
+import { appCatalogMcpTools } from "../../schema-pg/tables/app-catalog";
+import { appTools } from "../../schema-pg/tables/apps";
+import { connectionProviders } from "../../schema-pg/tables/connections";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { batchNonEmpty } from "../../utils/batch";
 import { getEnabledToolIdsForApp } from "../app-gating";

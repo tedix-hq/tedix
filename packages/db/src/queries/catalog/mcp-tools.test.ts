@@ -13,14 +13,13 @@ import {
 	syncCatalogMcpTools,
 } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { listInstalledMcpCatalogApps } from "./catalog-health-apps";
+import { appCatalog, apps } from "../../schema-pg/tables/access";
 import {
-	appCatalog,
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpTools,
-	apps,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 import { getLatestDriftReports, saveDriftReport } from "./drift-reports";
 import { getCatalogAppById } from "./get-app";
 import { checkUpstreamDrift } from "./upstream-drift";

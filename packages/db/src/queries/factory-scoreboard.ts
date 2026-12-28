@@ -12,17 +12,18 @@
 import { and, eq, isNotNull, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../query-client";
+import { osBlueprints, osGadgetExecutions } from "../schema-pg/tables/os-apps";
 import {
-	osBlueprints,
-	osGadgetExecutions,
-	osWorkspaces,
 	skillEntries,
 	skillRuns,
 	skillSchedules,
-	tedis,
-	workItems,
+} from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
+import { workItems } from "../schema-pg/tables/work";
+import {
+	osWorkspaces,
 	workspaceOutputIndex,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import { aggregateFactoryScoreboard } from "./factory-scoreboard-aggregation";
 
 const FACTORY_WINDOW_DAYS = 7;

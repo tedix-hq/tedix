@@ -13,7 +13,7 @@ import {
 	billingMemberCreditNotices,
 	billingCreditUsageTotals,
 	billingUsageResetGrants,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import {
 	cutBreakdown,
 	type OrganizationCreditUsageReset,

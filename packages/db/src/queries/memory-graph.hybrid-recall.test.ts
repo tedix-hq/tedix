@@ -12,7 +12,7 @@ import {
 	recordRecallAccess,
 	temporalRecall,
 } from "./memory-graph/hybrid-recall";
-import { memoryFacts } from "../schema-pg/core";
+import { memoryFacts } from "../schema-pg/tables/memory";
 import { rawSources } from "./memory-graph/consolidation-sources";
 import { lexicalRecall } from "./memory-graph/lexical-recall";
 import { recallWindow } from "./memory-graph/recall-window";

@@ -1,8 +1,6 @@
+import { capabilityLinks, orgCapabilities } from "../schema-pg/tables/mcp";
 import {
-	capabilityLinks,
-	orgCapabilities,
 	knowledgeEntries,
-	skillEntries,
 	memoryEntities,
 	memoryEntityResolutions,
 	memoryDomains,
@@ -11,10 +9,10 @@ import {
 	memoryEdgeOrgCounts,
 	memoryEdges,
 	tediExpertise,
-	platformCronCheckpoints,
-	tediRationaleRecords,
-	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
+import { platformCronCheckpoints } from "../schema-pg/tables/platform";
+import { skillEntries } from "../schema-pg/tables/skills";
+import { tediRationaleRecords, tedis } from "../schema-pg/tables/tedis";
 /**
  * Canonical core-store sample used to assess Neo4j projection coverage and freshness.
  *

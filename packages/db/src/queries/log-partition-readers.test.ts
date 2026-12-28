@@ -8,12 +8,12 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { postgresClientView } from "../core-store/client";
 import { configureLogStore, createLogPartitionClient } from "../log-stores";
+import { organizations } from "../schema-pg/tables/access";
+import { kernelRuntimeEvents as pgKernelRuntimeEvents } from "../schema-pg/tables/kernel";
 import {
-	kernelRuntimeEvents as pgKernelRuntimeEvents,
-	organizations,
 	tediRuntimeEvents as pgTediRuntimeEvents,
 	tedis as pgTedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import {

@@ -12,7 +12,7 @@ import {
 	skillSchedules,
 	skillUsageEvents,
 	skillWorkflowSources,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/skills";
 
 import { createMigratedPostgres } from "../../test/test-postgres";
 

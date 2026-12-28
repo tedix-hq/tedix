@@ -1,12 +1,12 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
+import { dispatcherHealthReports } from "@tedix/db/schema-pg/tables/external-agents";
 import {
-	dispatcherHealthReports,
-	projects,
 	skillEntries,
 	skillSchedules,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/skills";
+import { projects } from "@tedix/db/schema-pg/tables/work";
 import {
 	afterEach,
 	beforeEach,

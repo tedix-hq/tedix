@@ -1,9 +1,10 @@
 import { anyIds, jsonRead, unixTime } from "../../core-store/pg-sql";
 import {
 	workAttempts,
-	workInteractions,
 	workItems,
-} from "../../schema-pg/core";
+	workAttemptUsageFacts,
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	and,
 	eq,
@@ -16,7 +17,7 @@ import {
 } from "drizzle-orm";
 import { observerFlag } from "../repository-observer";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptUsageFacts } from "../../schema-pg/core";
+
 import type { ScorecardScope } from "./agent-scorecard-query-support";
 import { personalWorkFeedPredicate } from "./personal-feed";
 

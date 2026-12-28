@@ -2,7 +2,7 @@ import {
 	graphProjectionConsumers,
 	graphProjectionMaintenanceRuns,
 	graphProjectionReadiness,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";

@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
-import { auditEvents, tediRuntimeEvents, tedis } from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { tediRuntimeEvents, tedis } from "../schema-pg/tables/tedis";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import {
 	archiveColumnFilter,

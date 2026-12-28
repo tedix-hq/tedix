@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { tedis } from "../../schema-pg/core";
+import { tedis } from "../../schema-pg/tables/tedis";
 
 function recentlyActiveTediFilter(params: { since: string }) {
 	// Reflection is off only when `runtime_overrides.memoryReflection` is the

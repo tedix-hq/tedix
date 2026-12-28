@@ -11,7 +11,7 @@ import type {
 	OpsAlertStateRow,
 } from "../schema/ops-alert-state";
 import { anyIds } from "../core-store/pg-sql";
-import { opsAlertState } from "../schema-pg/core";
+import { opsAlertState } from "../schema-pg/tables/platform";
 
 /** All currently-open (firing) alert conditions. */
 export async function listOpenAlertStates(

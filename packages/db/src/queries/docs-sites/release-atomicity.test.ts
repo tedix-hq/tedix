@@ -7,7 +7,8 @@ import {
 	listDocsReleases,
 } from "./releases";
 import { getDocsSiteById } from "./sites";
-import { docsBuilds, docsSites, organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
+import { docsBuilds, docsSites } from "../../schema-pg/tables/cms";
 
 const ACTOR = {
 	type: "external_agent",

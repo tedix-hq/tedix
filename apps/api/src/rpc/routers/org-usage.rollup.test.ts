@@ -1,10 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import {
-	billingProviderCostEvidenceVersions as evidence,
-	organizations,
-	tedis,
-	tediCallCosts,
-} from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { billingProviderCostEvidenceVersions as evidence } from "@tedix/db/schema-pg/tables/billing";
+import { tedis, tediCallCosts } from "@tedix/db/schema-pg/tables/tedis";
 import { createRouterClient } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";

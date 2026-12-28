@@ -2,7 +2,8 @@ import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared
 import { eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { pgTextArray } from "../../core-store/pg-sql";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { batchNonEmpty } from "../../utils/batch";
 import { CatalogProxyAppToolMutationError } from "./tool-source-policy";
 import type { DbClient as Database } from "../../client";

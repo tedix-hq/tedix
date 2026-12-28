@@ -1,10 +1,7 @@
-import {
-	osGadgetExecutions,
-	osWorkspaces,
-	tediObjectives,
-	workAttempts,
-	workItems,
-} from "../schema-pg/core";
+import { osGadgetExecutions } from "../schema-pg/tables/os-apps";
+import { tediObjectives } from "../schema-pg/tables/tedis";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
+import { osWorkspaces } from "../schema-pg/tables/workspaces";
 import {
 	and,
 	desc,

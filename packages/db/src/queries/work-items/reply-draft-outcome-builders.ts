@@ -3,7 +3,7 @@ import {
 	workInteractionReplyDrafts,
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import {
 	and,
 	asc,

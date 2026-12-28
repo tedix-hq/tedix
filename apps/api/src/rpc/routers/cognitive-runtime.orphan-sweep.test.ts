@@ -1,9 +1,6 @@
-import {
-	chatDispatchIdempotency,
-	organizations,
-	tediRuntimeEvents,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { chatDispatchIdempotency } from "@tedix/db/schema-pg/tables/kernel";
+import { tediRuntimeEvents, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { asc, inArray } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createApiPostgresFixture } from "./__tests__/api-postgres";

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createTestPostgres } from "../test/test-postgres";
 import {

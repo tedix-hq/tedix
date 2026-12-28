@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { tenantToolPolicyPreparations } from "../../schema-pg/core";
+import { tenantToolPolicyPreparations } from "../../schema-pg/tables/mcp";
 import type { DbQueryClient } from "../../query-client";
 
 export async function createTenantToolPolicyPreparation(

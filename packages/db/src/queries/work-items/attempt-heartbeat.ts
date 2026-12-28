@@ -5,7 +5,7 @@ import {
 	workAttempts,
 	workBudgetReservations,
 	workResourceReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import {
 	attemptWrittenInBatch,

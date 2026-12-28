@@ -1,6 +1,6 @@
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias, type PgTable } from "drizzle-orm/pg-core";
-import { apps } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
 
 type Columns<K extends string> = Record<K, SQLWrapper>;
 type VendorIdentityColumns = Columns<"website" | "name">;

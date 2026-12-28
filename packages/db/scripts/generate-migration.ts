@@ -32,7 +32,7 @@ function namedArg(argv: string[], flag: string): string[] {
 }
 
 /**
- * Writes the drizzle-pg migration from the authored `src/schema-pg` tables,
+ * Writes the drizzle-pg migration from the authored `src/schema-pg/tables`,
  * then the core-copy bundle and the API's required-migration manifest that
  * Ship applies before the Workers go live (1 Dec outage, Work 30cd7514).
  * `--custom` writes an empty migration for a reviewed data change.

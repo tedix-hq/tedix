@@ -2,7 +2,7 @@ import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-provider
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { jsonRead, jsonWrite } from "../core-store/pg-sql";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 type ProviderCheck = {
 	providerId: string;

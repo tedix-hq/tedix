@@ -2,7 +2,7 @@ import { announceApprovalChange } from "../../core-store/work-change";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { eq, gt } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import type { TediApprovalRequest } from "../../schema/approvals";
 import { runtimePolicyResolutionGate } from "../approval-internals";
 import { getApprovalRequestById } from "../approval-reads";

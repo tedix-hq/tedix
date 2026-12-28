@@ -1,4 +1,4 @@
-import { graphRetrievalBenchmarkRuns } from "../schema-pg/core";
+import { graphRetrievalBenchmarkRuns } from "../schema-pg/tables/memory";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type {

@@ -1,4 +1,4 @@
-import { stripeWebhookEvents } from "../../schema-pg/core";
+import { stripeWebhookEvents } from "../../schema-pg/tables/billing";
 import { and, eq, gt, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type StripeWebhookEvent } from "../../schema/billing";

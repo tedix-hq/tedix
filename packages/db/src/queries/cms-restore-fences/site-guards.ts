@@ -4,7 +4,7 @@ import {
 	cmsDeprovisionOperations,
 	cmsRestoreFences,
 	cmsSites,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/cms";
 
 export interface CmsRestoreSiteParams {
 	siteId: string;

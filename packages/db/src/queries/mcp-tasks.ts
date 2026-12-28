@@ -1,6 +1,6 @@
 import { and, asc, inArray, isNotNull, lt } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { mcpTasks } from "../schema-pg/core";
+import { mcpTasks } from "../schema-pg/tables/mcp";
 
 /** Finished rows stay readable this long after their TTL before deletion. */
 export const MCP_TASK_DELETE_GRACE_MS = 24 * 60 * 60 * 1000;

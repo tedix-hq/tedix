@@ -13,12 +13,9 @@ import {
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { DbClient } from "@tedix/db/client";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import {
-	cmsSites,
-	docsSites,
-	organizations,
-	tenantBundles,
-} from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { cmsSites, docsSites } from "@tedix/db/schema-pg/tables/cms";
+import { tenantBundles } from "@tedix/db/schema-pg/tables/mcp";
 import {
 	getCmsSiteBySlug,
 	setCmsSiteStatus,

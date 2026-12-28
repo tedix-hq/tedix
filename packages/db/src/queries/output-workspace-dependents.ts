@@ -1,16 +1,16 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { organizations } from "../schema-pg/tables/access";
+import { osGadgets } from "../schema-pg/tables/os-apps";
+import { providerInstallations } from "../schema-pg/tables/routing";
+import { projects } from "../schema-pg/tables/work";
 import {
-	organizations,
 	osCollaborationProposals,
-	osGadgets,
 	osReviewBatches,
 	osShareLinks,
 	osWorkspaceProjects,
-	projects,
-	providerInstallations,
 	workspaceOutputIndex,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 import { countLabel } from "../utils/row-dependent-helpers";
 import { loadGadgetDependentCounts } from "./gadget-dependent-counts";
 import type { RowDependent } from "./row-dependents";

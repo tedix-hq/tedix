@@ -25,7 +25,7 @@ import {
 	osWorkspaceResources,
 	osWorkspaces,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import { tenantOsWorkspaceResources } from "../../tenant-store/outputs-schema";
 
 const scope = { organizationId: "org-1", workspaceId: "ws-1" };

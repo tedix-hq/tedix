@@ -1,5 +1,5 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workItemComments, workItems } from "../../schema-pg/core";
+import { workItemComments, workItems } from "../../schema-pg/tables/work";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
 	containsCardSecret,

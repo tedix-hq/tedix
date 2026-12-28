@@ -1,10 +1,8 @@
 import { inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import {
-	auditEvents,
-	billingHistoricalExposures,
-	tedis,
-} from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { billingHistoricalExposures } from "../schema-pg/tables/billing";
+import { tedis } from "../schema-pg/tables/tedis";
 
 const ROW_LIMIT = 5_000;
 /**

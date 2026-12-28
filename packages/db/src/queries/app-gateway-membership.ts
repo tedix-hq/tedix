@@ -3,7 +3,7 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { apps } from "../schema-pg/core";
+import { apps } from "../schema-pg/tables/access";
 import { aggregateAppEntryMatchesSql } from "./aggregate-app-links";
 
 export function aggregateArrayRead(

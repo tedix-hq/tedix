@@ -25,7 +25,7 @@ import { withPlatformCronWriteBatch } from "./platform-cron-executions/write-bat
 import {
 	platformCronCheckpoints,
 	platformCronExecutions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/platform";
 
 const start = {
 	id: "receipt",

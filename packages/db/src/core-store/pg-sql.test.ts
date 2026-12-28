@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { expect, it } from "vite-plus/test";
-import { workItemComments } from "../schema-pg/core";
+import { workItemComments } from "../schema-pg/tables/work";
 import {
 	createIsolatedDatabase,
 	migratedTemplate,

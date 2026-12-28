@@ -16,7 +16,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { learningInteractionEvents } from "../schema-pg/core";
+import { learningInteractionEvents } from "../schema-pg/tables/evaluations";
 import { sharedDecisionHistory } from "../schema/decision-history-predicates";
 import { prefixedColumns } from "../utils/select";
 

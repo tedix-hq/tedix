@@ -18,12 +18,12 @@ import {
 	touchRuntimeBodyGenerationHeartbeat,
 	updateRuntimeBodyGenerationStatus,
 } from "./runtime-body-generations";
+import { organizations } from "../schema-pg/tables/access";
 import {
-	organizations,
-	tedis,
 	workstationLeases,
 	workstations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/external-agents";
+import { tedis } from "../schema-pg/tables/tedis";
 
 const NOW = "2026-10-22T08:00:00.000Z";
 const LATER = "2026-10-22T08:01:00.000Z";

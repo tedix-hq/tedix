@@ -5,7 +5,7 @@ import type { DbClient } from "../../client";
 import {
 	harnessSubjectVersions,
 	harnessSubjectEvalResults,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import type { HarnessSubjectVersionRow } from "../../schema/harness-versions";
 import { effectiveKernelEvalRows } from "./effective-kernel-evals";
 import { optionalJsonObject, safeJsonObject } from "./persistence-json";

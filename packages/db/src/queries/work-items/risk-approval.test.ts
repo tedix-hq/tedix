@@ -6,13 +6,10 @@ import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import { listWorkApprovalInbox } from "./approval-reads";
 import { decideWorkApproval } from "./approvals";
 import { ensureWorkRiskApproval } from "./risk-approvals";
-import {
-	organizationMembers,
-	policyPacks,
-	tedis,
-	workApprovalProposals,
-	workItems,
-} from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { policyPacks } from "../../schema-pg/tables/organizations";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workApprovalProposals, workItems } from "../../schema-pg/tables/work";
 
 const now = "2026-10-20T12:00:00.000Z";
 const approverTedi = "approval-tedi";

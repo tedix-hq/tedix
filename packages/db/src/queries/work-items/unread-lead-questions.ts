@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workDue, workInteractions } from "../../schema-pg/core";
+import { workDue } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { WorkDueRow } from "../work-due";
 

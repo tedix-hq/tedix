@@ -18,15 +18,15 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
-	organizations,
 	projects,
 	workAttempts as attempts,
 	workEvents as events,
-	workInteractions as interactions,
 	workItemRelations as edges,
 	workItems as items,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions as interactions } from "../../schema-pg/tables/work-interactions";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import {

@@ -10,7 +10,8 @@ import {
 	type SQL,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { organizationMembers, tedis } from "../schema-pg/core";
+import { organizationMembers } from "../schema-pg/tables/access";
+import { tedis } from "../schema-pg/tables/tedis";
 import { type RuntimeState, type TediStatus } from "../schema/tedi-status";
 import type { Tedi } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";

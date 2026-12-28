@@ -9,8 +9,8 @@ import {
 	skillEntries,
 	skillRuns,
 	skillSchedules,
-	tediCronExecutions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/skills";
+import { tediCronExecutions } from "../../schema-pg/tables/tedis";
 import { batchNonEmpty } from "../../utils/batch";
 
 import {

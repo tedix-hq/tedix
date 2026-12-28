@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { providerInstallations } from "../schema-pg/core";
+import { providerInstallations } from "../schema-pg/tables/routing";
 import type { ProviderInstallation } from "../schema/provider-installations";
 
 export const PROVIDER_INSTALLATION_LIST_LIMIT = 200;

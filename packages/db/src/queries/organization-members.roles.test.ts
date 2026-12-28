@@ -1,4 +1,4 @@
-import { organizationMembers, organizations } from "../schema-pg/core";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";

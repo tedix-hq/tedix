@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, gte, inArray, isNull, lte } from "drizzle-orm";
-import { tediObjectives, workItems } from "../../schema-pg/core";
+import { tediObjectives } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 
 import type {

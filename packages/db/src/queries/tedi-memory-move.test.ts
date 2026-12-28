@@ -1,10 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { organizations } from "../schema-pg/tables/access";
 import {
-	organizations,
 	tedis,
 	tediMemoryDocuments as sharedDocuments,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/tedis";
 import { createDbClient } from "../client";
 import type { TediMemoryDocumentRow } from "../schema/tedi-memory";
 import { tediMemoryDocuments } from "../tenant-store/memory-schema/tedi-memory";

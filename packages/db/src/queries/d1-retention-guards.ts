@@ -1,19 +1,22 @@
 import { sql, type SQL } from "drizzle-orm";
 import { anyIds, jsonType } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
+import { billingUsageQuarantines } from "../schema-pg/tables/billing";
 import {
-	billingUsageQuarantines,
-	externalAgentAttributions,
-	externalAgentReviewEvidence,
-	platformCronExecutions,
-	providerExecutionAttempts,
 	siteReconciliationFindings,
 	siteReconciliationRuns,
-	skillRunArtifacts,
-	skillRuns,
-	tediCallCosts,
+} from "../schema-pg/tables/cms";
+import {
+	externalAgentAttributions,
+	externalAgentReviewEvidence,
+} from "../schema-pg/tables/external-agents";
+import {
+	platformCronExecutions,
 	workflowRunLedger,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/platform";
+import { providerExecutionAttempts } from "../schema-pg/tables/routing";
+import { skillRunArtifacts, skillRuns } from "../schema-pg/tables/skills";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import {
 	type D1RetentionPolicyCutoff,
 	retentionExpiredPredicate,

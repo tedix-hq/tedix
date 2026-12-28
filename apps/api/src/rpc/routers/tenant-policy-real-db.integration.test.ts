@@ -1,11 +1,11 @@
 import {
-	tedis,
 	organizations,
 	organizationMembers,
 	apps,
-	appTools,
-	tenantToolPolicyMountRevisions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/access";
+import { appTools } from "@tedix/db/schema-pg/tables/apps";
+import { tenantToolPolicyMountRevisions } from "@tedix/db/schema-pg/tables/mcp";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { fictionalPolicyProvider } from "../../../../mcp/src/mcp/fictional-policy-provider.test-helper";
 import { callUpstreamMcpTool } from "../../../../mcp/src/mcp/upstream-mcp-client";
 import { type CodeModeExecutionRefs } from "../../../../mcp/src/mcp/codemode-execution";

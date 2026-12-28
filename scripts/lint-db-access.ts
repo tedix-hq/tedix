@@ -573,7 +573,7 @@ export function analyzeSqliteTableQueries(files: SourceFile[]): string[] {
 				.filter((specifier) => tables.has(specifier));
 			if (used.length > 0)
 				failures.push(
-					`${file.path}:${lineNumber(source, match.index ?? 0)} imports the SQLite table ${used.join(", ")}; core queries use @tedix/db/schema-pg/core. For another store, name it in SQLITE_QUERY_STORES.`,
+					`${file.path}:${lineNumber(source, match.index ?? 0)} imports the SQLite table ${used.join(", ")}; core queries use @tedix/db/schema-pg/tables/*. For another store, name it in SQLITE_QUERY_STORES.`,
 				);
 		}
 	}

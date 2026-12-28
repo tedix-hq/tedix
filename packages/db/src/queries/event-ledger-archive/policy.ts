@@ -1,7 +1,21 @@
 import type { EventLedgerTable } from "@tedix/api-contract/schemas/event-ledger-archive";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
-import * as core from "../../schema-pg/core";
+import {
+	providerProbeReceipts as providerProbeReceiptsTable,
+	providerProbeResults as providerProbeResultsTable,
+} from "../../schema-pg/tables/connections";
+import {
+	externalAgentWorkloadTokenUses as externalAgentWorkloadTokenUsesTable,
+	machineProviderProbeResults as machineProviderProbeResultsTable,
+} from "../../schema-pg/tables/external-agents";
+import { providerEventDeliveries as providerEventDeliveriesTable } from "../../schema-pg/tables/routing";
+import { skillUsageEvents as skillUsageEventsTable } from "../../schema-pg/tables/skills";
+import { tediEmailEvents as tediEmailEventsTable } from "../../schema-pg/tables/tedi-email";
+import {
+	tediArtifactContributionReceipts as tediArtifactContributionReceiptsTable,
+	tediCronExecutions as tediCronExecutionsTable,
+} from "../../schema-pg/tables/tedis";
 import { skillUsageEvents } from "../../schema/cognitive";
 import { tediCronExecutions } from "../../schema/cron-executions";
 import { externalAgentWorkloadTokenUses } from "../../schema/external-agent-identity";
@@ -41,35 +55,35 @@ export const EVENT_LEDGER_TABLES: Readonly<
 	Record<EventLedgerTable, EventLedgerSpec>
 > = Object.freeze({
 	external_agent_workload_token_uses: {
-		core: core.externalAgentWorkloadTokenUses,
+		core: externalAgentWorkloadTokenUsesTable,
 		table: externalAgentWorkloadTokenUses,
 		organization: "organizationId",
 		age: "tokenExpiresAt",
 		floorDays: 30,
 	},
 	machine_provider_probe_results: {
-		core: core.machineProviderProbeResults,
+		core: machineProviderProbeResultsTable,
 		table: machineProviderProbeResults,
 		organization: "organizationId",
 		age: "expiresAt",
 		floorDays: 30,
 	},
 	provider_probe_receipts: {
-		core: core.providerProbeReceipts,
+		core: providerProbeReceiptsTable,
 		table: providerProbeReceipts,
 		organization: "organizationId",
 		age: "expiresAt",
 		floorDays: 30,
 	},
 	provider_probe_results: {
-		core: core.providerProbeResults,
+		core: providerProbeResultsTable,
 		table: providerProbeResults,
 		organization: "organizationId",
 		age: "expiresAt",
 		floorDays: 30,
 	},
 	provider_event_deliveries: {
-		core: core.providerEventDeliveries,
+		core: providerEventDeliveriesTable,
 		table: providerEventDeliveries,
 		organization: "organizationId",
 		age: "createdAt",
@@ -77,21 +91,21 @@ export const EVENT_LEDGER_TABLES: Readonly<
 		terminal: { column: "status", values: ["sent", "discarded"] },
 	},
 	skill_usage_events: {
-		core: core.skillUsageEvents,
+		core: skillUsageEventsTable,
 		table: skillUsageEvents,
 		organization: "organizationId",
 		age: "createdAt",
 		floorDays: 90,
 	},
 	tedi_artifact_contribution_receipts: {
-		core: core.tediArtifactContributionReceipts,
+		core: tediArtifactContributionReceiptsTable,
 		table: tediArtifactContributionReceipts,
 		organization: "organizationId",
 		age: "createdAt",
 		floorDays: 90,
 	},
 	tedi_cron_executions: {
-		core: core.tediCronExecutions,
+		core: tediCronExecutionsTable,
 		table: tediCronExecutions,
 		organization: "orgId",
 		age: "startedAt",
@@ -99,7 +113,7 @@ export const EVENT_LEDGER_TABLES: Readonly<
 		terminal: { column: "status", values: ["success", "failure"] },
 	},
 	tedi_email_events: {
-		core: core.tediEmailEvents,
+		core: tediEmailEventsTable,
 		table: tediEmailEvents,
 		organization: "organizationId",
 		age: "createdAt",

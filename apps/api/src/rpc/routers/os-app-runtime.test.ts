@@ -16,24 +16,27 @@ import { validateAppSourceFixture } from "../../../test/app-source-validation-fi
 import type { DbClient } from "@tedix/db/client";
 import {
 	auditDeliveryOutbox,
-	externalAgentPrincipals,
-	externalAgentSessions,
-	kernelConversations,
-	kernelRuntimeRuns,
 	organizationMembers,
 	organizations,
-	osCollaborationProposals,
+} from "@tedix/db/schema-pg/tables/access";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "@tedix/db/schema-pg/tables/external-agents";
+import {
+	kernelConversations,
+	kernelRuntimeRuns,
+} from "@tedix/db/schema-pg/tables/kernel";
+import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceResources,
-	osWorkspaces,
+} from "@tedix/db/schema-pg/tables/os-apps";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import {
 	projects,
-	tedis,
 	workAttemptOutcomes,
 	workAttempts,
 	workCaseItems,
@@ -42,8 +45,15 @@ import {
 	workEvidence,
 	workItemRelations,
 	workItems,
+} from "@tedix/db/schema-pg/tables/work";
+import {
+	osCollaborationProposals,
+	osWorkspaceAccessEdges,
+	osWorkspaceCollaborators,
+	osWorkspaceResources,
+	osWorkspaces,
 	workspaceOutputIndex,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	osOutputs,

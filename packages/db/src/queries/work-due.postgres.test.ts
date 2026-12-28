@@ -1,17 +1,18 @@
 import { eq } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	organizations,
-	tedis,
-	tediApprovalRequests,
+} from "../schema-pg/tables/external-agents";
+import { tedis, tediApprovalRequests } from "../schema-pg/tables/tedis";
+import {
 	workAdmissions,
 	workApprovalProposals,
 	workAttempts,
 	workEvents,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { claimWorkDue, releaseWorkDue } from "./work-due";
 import { heartbeatWorkItemAttempt } from "./work-items/attempt-heartbeat";

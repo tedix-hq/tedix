@@ -1,11 +1,11 @@
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import {
 	projects,
-	tediCallCosts,
 	workAttemptOutcomes,
 	workAttempts,
 	workAttemptUsageFacts,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {

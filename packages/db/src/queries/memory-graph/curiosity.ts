@@ -1,4 +1,4 @@
-import { tediCuriosityQueue } from "../../schema-pg/core";
+import { tediCuriosityQueue } from "../../schema-pg/tables/tedis";
 
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";

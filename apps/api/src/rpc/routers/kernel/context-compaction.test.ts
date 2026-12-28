@@ -1,4 +1,4 @@
-import { kernelRuntimeEvents } from "@tedix/db/schema-pg/core";
+import { kernelRuntimeEvents } from "@tedix/db/schema-pg/tables/kernel";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { seedCoreOrganizations } from "../../../../test/core-postgres";

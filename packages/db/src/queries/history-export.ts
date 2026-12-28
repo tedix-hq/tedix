@@ -13,7 +13,22 @@ import {
 } from "drizzle-orm";
 import { PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
-import * as core from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { widgetEvents } from "../schema-pg/tables/apps";
+import { externalAgentAttributions } from "../schema-pg/tables/external-agents";
+import {
+	kernelRuntimeEvents,
+	kernelRequestEvents,
+} from "../schema-pg/tables/kernel";
+import { auditMetadataRefs } from "../schema-pg/tables/platform";
+import { skillRunArtifacts, skillRuns } from "../schema-pg/tables/skills";
+import {
+	tediRuntimeEvents,
+	tediCallCosts,
+	tediUsageEvents,
+	tedis,
+} from "../schema-pg/tables/tedis";
+import { workEvents } from "../schema-pg/tables/work";
 
 /** Raw storage rows for evidence, without Drizzle's timestamp/JSON coercion. */
 export type HistoryRow = Record<string, unknown>;
@@ -183,19 +198,19 @@ export function createHistoryReader(source: HistoryRead) {
 }
 
 const CORE_TABLES: Readonly<Record<string, PgTable>> = {
-	audit_events: core.auditEvents,
-	audit_metadata_refs: core.auditMetadataRefs,
-	tedi_runtime_events: core.tediRuntimeEvents,
-	kernel_runtime_events: core.kernelRuntimeEvents,
-	skill_run_artifacts: core.skillRunArtifacts,
-	external_agent_attributions: core.externalAgentAttributions,
-	tedi_call_costs: core.tediCallCosts,
-	kernel_request_events: core.kernelRequestEvents,
-	tedi_usage_events: core.tediUsageEvents,
-	widget_events: core.widgetEvents,
-	work_events: core.workEvents,
-	skill_runs: core.skillRuns,
-	tedis: core.tedis,
+	audit_events: auditEvents,
+	audit_metadata_refs: auditMetadataRefs,
+	tedi_runtime_events: tediRuntimeEvents,
+	kernel_runtime_events: kernelRuntimeEvents,
+	skill_run_artifacts: skillRunArtifacts,
+	external_agent_attributions: externalAgentAttributions,
+	tedi_call_costs: tediCallCosts,
+	kernel_request_events: kernelRequestEvents,
+	tedi_usage_events: tediUsageEvents,
+	widget_events: widgetEvents,
+	work_events: workEvents,
+	skill_runs: skillRuns,
+	tedis: tedis,
 };
 
 /**

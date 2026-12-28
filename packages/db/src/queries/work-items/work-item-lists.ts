@@ -1,5 +1,5 @@
 import { anyIds } from "../../core-store/pg-sql";
-import { workItemOrgCounts, workItems } from "../../schema-pg/core";
+import { workItemOrgCounts, workItems } from "../../schema-pg/tables/work";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";

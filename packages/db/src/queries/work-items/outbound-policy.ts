@@ -1,5 +1,5 @@
 import { jsonWrite } from "../../core-store/pg-sql";
-import { organizations } from "../../schema-pg/core";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	OutboundPolicySchema,
 	type OutboundPolicy,

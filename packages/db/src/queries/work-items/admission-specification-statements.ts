@@ -4,7 +4,7 @@ import {
 	workItems,
 	workResourcePools,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { and, eq, sql } from "drizzle-orm";
 import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
 import type { DbQueryClient } from "../../query-client";

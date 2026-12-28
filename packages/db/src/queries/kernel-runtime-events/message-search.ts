@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { anyIds, containsText, jsonRead } from "../../core-store/pg-sql";
 import type { KernelRuntimeEvent } from "../../schema/runtime-event-ledgers";
-import { kernelRuntimeEvents } from "../../schema-pg/core";
+import { kernelRuntimeEvents } from "../../schema-pg/tables/kernel";
 
 const SEARCH_BATCH_SIZE = 50;
 

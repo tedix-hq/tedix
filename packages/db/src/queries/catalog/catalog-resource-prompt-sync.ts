@@ -7,7 +7,7 @@ import {
 	appCatalogMcpPrompts,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpResources,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/app-catalog";
 
 /**
  * Sync MCP resources for a catalog app (from scan results)

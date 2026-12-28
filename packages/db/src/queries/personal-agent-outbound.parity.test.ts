@@ -19,20 +19,21 @@ import {
 } from "./personal-agent-outbound/outcomes";
 import { listPersonalAgentOutcomeSources } from "./personal-agent-outbound/sources";
 import { getPersonalAgentValue } from "./personal-agent-outbound/value";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
+import { userConfigs } from "../schema-pg/tables/organizations";
+import { tediEmailAddresses } from "../schema-pg/tables/tedi-email";
+import { tedis } from "../schema-pg/tables/tedis";
 import {
-	organizationMembers,
-	organizations,
 	projects,
-	tediEmailAddresses,
-	tedis,
-	userConfigs,
 	workEvents,
 	workEvidence,
-	workInteractionResponses,
-	workInteractions,
 	workItemComments,
 	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../schema-pg/tables/work-interactions";
 
 const at = "2026-11-20T12:00:00.000Z";
 const enrollment: PersonalAgentEnrollment = {

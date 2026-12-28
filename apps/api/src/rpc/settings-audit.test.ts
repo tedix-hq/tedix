@@ -1,4 +1,4 @@
-import { auditEvents } from "@tedix/db/schema-pg/core";
+import { auditEvents } from "@tedix/db/schema-pg/tables/access";
 import "@orpc/openapi/extensions/route";
 import { createRouterClient, os } from "@orpc/server";
 import * as z from "zod";

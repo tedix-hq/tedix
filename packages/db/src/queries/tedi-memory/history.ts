@@ -9,7 +9,7 @@ import {
 	type TediDocumentTable,
 	type TediMemoryDocumentParams,
 } from "./documents";
-import { tediMemoryDocuments } from "../../schema-pg/core";
+import { tediMemoryDocuments } from "../../schema-pg/tables/tedis";
 
 export async function getTediMemoryDocumentVersion(
 	db: DbQueryClient,

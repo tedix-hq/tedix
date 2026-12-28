@@ -1,8 +1,5 @@
-import {
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	type LaneDispatchPlan,
 	isLaneReadyExecutorReference,

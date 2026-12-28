@@ -2,7 +2,7 @@ import { announceRunStatusChange } from "../../core-store/work-change";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { likeText } from "../../core-store/pg-sql";
-import { skillRuns } from "../../schema-pg/core";
+import { skillRuns } from "../../schema-pg/tables/skills";
 
 export async function updateSkillRunAfterControl(
 	db: DbClient,

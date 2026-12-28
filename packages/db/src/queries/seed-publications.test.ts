@@ -3,7 +3,7 @@ import { agentTurnDefaults } from "@tedix/api-contract/test/agent-turn-defaults"
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getAgentTurnDefaults } from "./agent-turn-defaults";
 import { getWorkOnboarding } from "./work-onboarding";
-import { policyPacks } from "../schema-pg/core";
+import { policyPacks } from "../schema-pg/tables/organizations";
 
 const cases = [
 	{

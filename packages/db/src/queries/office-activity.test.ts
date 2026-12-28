@@ -17,20 +17,23 @@ import {
 	officeReplyReference,
 	readOfficeCanonicalSources,
 } from "./office-activity/reads";
+import { organizationMembers, organizations } from "../schema-pg/tables/access";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
-	organizationMembers,
-	organizations,
-	userConfigs,
+} from "../schema-pg/tables/external-agents";
+import { userConfigs } from "../schema-pg/tables/organizations";
+import {
 	workAdmissions,
 	workAgentSessions,
 	workAttempts,
 	workEvents,
+	workItems,
+} from "../schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work-interactions";
 
 async function fixture() {
 	const fixture = await createMigratedPostgres();

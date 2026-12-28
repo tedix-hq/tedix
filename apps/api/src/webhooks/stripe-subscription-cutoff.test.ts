@@ -26,7 +26,7 @@ import {
 	getRuntimeEntitlement,
 	runtimeEntitlementIsActive,
 } from "@tedix/db/queries/runtime-entitlements";
-import { billingPlanVersions } from "@tedix/db/schema-pg/core";
+import { billingPlanVersions } from "@tedix/db/schema-pg/tables/billing";
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";
 import { Hono } from "hono";
 import {

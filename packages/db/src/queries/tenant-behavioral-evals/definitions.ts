@@ -4,7 +4,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	tenantBehavioralEvalDefinitions as definitions,
 	tenantBehavioralEvalRevisions as revisions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 
 export async function createTenantBehavioralEval(
 	db: DbQueryClient,

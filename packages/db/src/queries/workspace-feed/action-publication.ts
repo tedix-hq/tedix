@@ -6,7 +6,10 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
-import { workspaceActivity, workspaceFeedLedger } from "../../schema-pg/core";
+import {
+	workspaceActivity,
+	workspaceFeedLedger,
+} from "../../schema-pg/tables/workspaces";
 import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
 import {
 	applyWorkspaceChangeEvents,

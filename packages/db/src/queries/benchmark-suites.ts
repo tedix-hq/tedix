@@ -1,7 +1,7 @@
 import {
 	graphRetrievalBenchmarkCases,
 	graphRetrievalBenchmarkSuites,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, count, eq } from "drizzle-orm";
 import type { DbClient } from "../client";

@@ -3,7 +3,7 @@
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { getD1BindingKey } from "../../d1-binding-key";
-import { providerModelRateVersions } from "../../schema-pg/core";
+import { providerModelRateVersions } from "../../schema-pg/tables/routing";
 import {
 	computeCostMicros,
 	type ProviderTokenUsage,

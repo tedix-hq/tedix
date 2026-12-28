@@ -1,12 +1,11 @@
+import { dispatcherHealthReports } from "../../schema-pg/tables/external-agents";
+import { skillEntries, skillSchedules } from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { projects } from "../../schema-pg/tables/work";
 import {
-	dispatcherHealthReports,
 	osWorkspaceResources,
 	osWorkspaces,
-	projects,
-	skillEntries,
-	skillSchedules,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 /**
  * Who depends on a skill, read from what the dependents themselves wrote:
  * a local runner names its rules skill in the health report it already sends,

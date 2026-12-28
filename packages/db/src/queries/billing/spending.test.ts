@@ -13,7 +13,7 @@ import type { DbClient } from "../../client";
 import {
 	billingUsageCharges,
 	billingUsageReservations,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { sumRunCredits, sumRunCreditsByRun } from "./spending";
 

@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { workAttempts, workItems } from "../schema-pg/core";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
 import type {
 	WorkItemDisposition,
 	WorkItemReadiness,

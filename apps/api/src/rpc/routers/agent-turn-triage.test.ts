@@ -1,10 +1,12 @@
 import {
 	routingOutcomeSnapshots,
+	routingDecisions,
+} from "@tedix/db/schema-pg/tables/routing";
+import {
 	workAttemptOutcomes,
 	workAttempts,
 	workItems,
-	routingDecisions,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work";
 import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
 import testDefaults from "./agent-turn-triage.test-fixture";
 import { AgentTurnDefaultsSchema } from "@tedix/api-contract/schemas/agent-turn-defaults";

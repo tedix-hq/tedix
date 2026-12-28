@@ -1,4 +1,4 @@
-import { workEvents } from "../../schema-pg/core";
+import { workEvents } from "../../schema-pg/tables/work";
 import { and, gt, inArray, lte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { listRunnerPolicyOrgs } from "../runner-policy";

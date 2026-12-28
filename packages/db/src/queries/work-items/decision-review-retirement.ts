@@ -4,7 +4,7 @@ import {
 	jsonRead,
 	savedAs,
 } from "../../core-store/pg-sql";
-import { workInteractions } from "../../schema-pg/core";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionColumns, interactionAuditTime } from "./interaction-store";
 import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";

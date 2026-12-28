@@ -1,7 +1,10 @@
 import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { osWorkspaces, workspaceOutputIndex } from "@tedix/db/schema-pg/core";
+import {
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";

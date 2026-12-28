@@ -1,11 +1,11 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
+import { osGadgetExecutions } from "../../schema-pg/tables/os-apps";
 import {
-	osGadgetExecutions,
 	osWorkspaceEvents,
 	osWorkspaces,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 import type { OsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import type {

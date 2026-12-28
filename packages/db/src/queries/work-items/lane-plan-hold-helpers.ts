@@ -1,12 +1,12 @@
 import { jsonParameter, jsonRead, jsonWrite } from "../../core-store/pg-sql";
+import { organizations } from "../../schema-pg/tables/access";
+import { externalAgentSessions } from "../../schema-pg/tables/external-agents";
 import {
-	externalAgentSessions,
-	organizations,
 	workAgentSessions,
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, asc, eq, exists, gt, inArray, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

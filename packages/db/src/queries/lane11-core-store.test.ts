@@ -22,10 +22,21 @@ import { inferCatalogToolOutputSchemas } from "./tools/output-inference";
 import {
 	appCatalog as pgAppCatalog,
 	apps as pgApps,
-	appTools as pgAppTools,
-	organizationSecrets as pgOrganizationSecrets,
 	organizations,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/access";
+import { appTools as pgAppTools } from "../schema-pg/tables/apps";
+import {
+	memoryDomains,
+	memoryFacts,
+	tediExpertise,
+} from "../schema-pg/tables/memory";
+import { organizationSecrets as pgOrganizationSecrets } from "../schema-pg/tables/organizations";
+import { skillEntries, tediMuscleMemory } from "../schema-pg/tables/skills";
+import {
+	tediRationaleRecords,
+	tedis as pgTedis,
+} from "../schema-pg/tables/tedis";
+import { projects } from "../schema-pg/tables/work";
 import {
 	createIsolatedDatabase,
 	migratedTemplate,
@@ -61,15 +72,7 @@ import {
 } from "./cognitive-runtime";
 import { deleteAdapter, upsertAdapter } from "./adapters";
 import { createAppSecret, updateAppSecret } from "./app-secrets";
-import {
-	memoryDomains,
-	memoryFacts,
-	tediExpertise,
-	tediRationaleRecords,
-	skillEntries,
-	tediMuscleMemory,
-	tedis as pgTedis,
-} from "../schema-pg/core";
+
 import {
 	collectAllTediGrowthMetrics,
 	createGrowthSnapshot,
@@ -80,7 +83,7 @@ import {
 	getLatestSiteReconciliation,
 } from "./site-reconciliation";
 import { batchNonEmpty } from "../utils/batch";
-import { projects } from "../schema-pg/core";
+
 import {
 	listSiteVersionProjects,
 	saveSiteVersionReport,

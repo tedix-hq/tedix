@@ -1,5 +1,6 @@
 import { jsonRead, jsonType } from "../../core-store/pg-sql";
-import { tediApprovalRequests, workAttempts } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
+import { workAttempts } from "../../schema-pg/tables/work";
 import { and, eq, gt, sql, exists, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

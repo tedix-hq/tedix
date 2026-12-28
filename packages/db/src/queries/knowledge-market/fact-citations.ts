@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts, tediRationaleRecords } from "../../schema-pg/core";
+import { memoryFacts } from "../../schema-pg/tables/memory";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 import { chunkForBoundParams } from "../../utils/batch";
 import { extractFactIdsFromFlywheelEvidence } from "../flywheel/evidence-fact-ids";
 

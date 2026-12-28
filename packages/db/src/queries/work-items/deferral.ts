@@ -1,12 +1,12 @@
 import { anyIds, jsonRead, jsonType } from "../../core-store/pg-sql";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
-	tediApprovalRequests,
 	workAdmissions,
 	workApprovalProposals,
 	workAttempts,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import {
 	and,
 	eq,

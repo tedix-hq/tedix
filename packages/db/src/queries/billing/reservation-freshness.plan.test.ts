@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { type DbClient } from "../../client";
+import { organizations } from "../../schema-pg/tables/access";
 import {
 	billingPlanVersions,
 	billingUsageReservations,
-	organizations,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getBillingReservationFreshness } from "./reservation-reads";
 

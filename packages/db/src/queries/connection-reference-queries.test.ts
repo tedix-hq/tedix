@@ -6,7 +6,8 @@ import {
 	listAppReferenceMetadataBySlugs,
 } from "./apps";
 import { listConnectionToolPoliciesByAppIds } from "./tools/discovery";
-import { appTools, apps, organizations } from "../schema-pg/core";
+import { apps, organizations } from "../schema-pg/tables/access";
+import { appTools } from "../schema-pg/tables/apps";
 
 function makeReadDb() {
 	const selections: string[][] = [];

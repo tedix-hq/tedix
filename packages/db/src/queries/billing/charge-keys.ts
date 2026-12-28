@@ -1,5 +1,5 @@
 import { eq, or } from "drizzle-orm";
-import { billingUsageCharges } from "../../schema-pg/core";
+import { billingUsageCharges } from "../../schema-pg/tables/billing";
 import type { DbQueryClient } from "../../query-client";
 import { type BillingUsageCharge } from "../../schema/billing-usage";
 

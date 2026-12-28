@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { CmsTemplateUpstreamReport } from "@tedix/api-contract/schemas/cms-template-upstream";
-import { projects, workItems } from "../schema-pg/core";
+import { projects, workItems } from "../schema-pg/tables/work";
 
 export async function findOpenCmsTemplateUpstreamWork(
 	db: DbQueryClient,

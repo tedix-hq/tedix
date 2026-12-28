@@ -1,4 +1,5 @@
-import { userConfigs, osWorkspaces } from "@tedix/db/schema-pg/core";
+import { userConfigs } from "@tedix/db/schema-pg/tables/organizations";
+import { osWorkspaces } from "@tedix/db/schema-pg/tables/workspaces";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

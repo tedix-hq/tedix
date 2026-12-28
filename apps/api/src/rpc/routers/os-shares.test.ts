@@ -10,14 +10,14 @@ import {
  */
 
 import { createRouterClient } from "@orpc/server";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
+import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
-	kernelRuntimeRuns,
-	organizationMembers,
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
-	tedis,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {

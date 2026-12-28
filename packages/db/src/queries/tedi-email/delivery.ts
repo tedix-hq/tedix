@@ -4,7 +4,7 @@ import {
 	tediEmailAttachments,
 	tediEmailMessages,
 	tediEmailThreads,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedi-email";
 import type { TediEmailSenderTrust } from "../../schema/tedi-email";
 import { toJsonRecord } from "../../utils/json";
 import {

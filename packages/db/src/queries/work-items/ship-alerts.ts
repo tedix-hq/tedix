@@ -10,7 +10,7 @@ import {
 	workAttempts,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import {
 	and,
 	desc,

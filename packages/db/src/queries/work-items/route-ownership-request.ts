@@ -1,4 +1,5 @@
-import { organizationMembers, workInteractions } from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workInteractionStoredColumns } from "../../schema/work-interactions";

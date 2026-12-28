@@ -1,9 +1,9 @@
 import {
 	workAttempts,
 	workEvents,
-	workInteractions,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	and,
 	eq,

@@ -4,7 +4,8 @@ import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-rout
 import { signedInOnlyRole } from "@tedix/api-contract/utils/signed-in-route";
 import * as toolJsonSchema from "@tedix/api-contract/utils/tool-json-schema";
 import type { AppTool } from "@tedix/db/schema";
-import { apps, appTools, organizations } from "@tedix/db/schema-pg/core";
+import { apps, organizations } from "@tedix/db/schema-pg/tables/access";
+import { appTools } from "@tedix/db/schema-pg/tables/apps";
 import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as z from "zod";

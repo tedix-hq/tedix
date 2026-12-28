@@ -1,5 +1,5 @@
 import type { DbQueryClient } from "../../query-client";
-import { osWorkspaceResources } from "../../schema-pg/core";
+import { osWorkspaceResources } from "../../schema-pg/tables/workspaces";
 import type { NewOsWorkspaceResourceRow } from "../../schema/os-workspaces";
 import type {
 	NewOsOutputRow,

@@ -1,4 +1,4 @@
-import { organizations } from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import {
 	afterEach,
 	describe,

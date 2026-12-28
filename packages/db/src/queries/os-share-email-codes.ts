@@ -1,6 +1,9 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { osShareEmailCodes, osShareLinks } from "../schema-pg/core";
+import {
+	osShareEmailCodes,
+	osShareLinks,
+} from "../schema-pg/tables/workspaces";
 
 export async function reserveOsShareEmailCode(
 	db: DbQueryClient,

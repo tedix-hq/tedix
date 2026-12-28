@@ -2,7 +2,11 @@ import { count, eq, sql } from "drizzle-orm";
 import { listGovernanceAuditEvents } from "./governance-overview";
 import { listHomeOperatorDecisionAuditEvents } from "./home-reflection";
 import { coreDb, withCoreStore } from "../core-store/scope";
-import { organizations } from "../schema-pg/core";
+import {
+	organizations,
+	auditDeliveryOutbox as coreOutbox,
+	auditEvents as coreEvents,
+} from "../schema-pg/tables/access";
 import {
 	getOrganizationById,
 	updateOrganization,
@@ -27,10 +31,7 @@ import {
 	testPostgresUrl,
 } from "../test/test-postgres";
 import { auditEvents } from "../schema/audit-events";
-import {
-	auditDeliveryOutbox as coreOutbox,
-	auditEvents as coreEvents,
-} from "../schema-pg/core";
+
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";

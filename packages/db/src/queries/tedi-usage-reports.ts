@@ -1,4 +1,4 @@
-import { tediCallCosts } from "../schema-pg/core";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import type { ReviewedProviderCostSummary as CostSummary } from "@tedix/api-contract/schemas/cost-provenance";
 import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";

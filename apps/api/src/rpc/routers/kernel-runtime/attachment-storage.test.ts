@@ -1,4 +1,7 @@
-import * as pgTables from "@tedix/db/schema-pg/core";
+import {
+	kernelRuntimeRuns,
+	kernelRuntimeEvents,
+} from "@tedix/db/schema-pg/tables/kernel";
 import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -84,7 +87,7 @@ describe("private chat attachments", () => {
 		const ownerMetadata = {
 			redriveInput: { descopeUserId: "owner-1" },
 		};
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "source-run",
 				organizationId: "org-1",
@@ -99,7 +102,7 @@ describe("private chat attachments", () => {
 				createdAt: "2026-06-06T08:01:00.000Z",
 			}),
 		]);
-		await db.seed(pgTables.kernelRuntimeEvents, [
+		await db.seed(kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "source-run:0",
 				organizationId: "org-1",
@@ -135,7 +138,7 @@ describe("private chat attachments", () => {
 			"org-1",
 			textFile("Must not cross the fence."),
 		);
-		await db.seed(pgTables.kernelRuntimeRuns, [
+		await db.seed(kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "other-owner-run",
 				organizationId: "org-1",
@@ -149,7 +152,7 @@ describe("private chat attachments", () => {
 				metadata: { redriveInput: { descopeUserId: "owner-1" } },
 			}),
 		]);
-		await db.seed(pgTables.kernelRuntimeEvents, [
+		await db.seed(kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "other-owner-run:0",
 				organizationId: "org-1",

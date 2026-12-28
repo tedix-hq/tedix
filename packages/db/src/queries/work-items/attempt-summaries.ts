@@ -1,5 +1,9 @@
 import { jsonRead, jsonType } from "../../core-store/pg-sql";
-import { workAttempts, workEvidence, workItems } from "../../schema-pg/core";
+import {
+	workAttempts,
+	workEvidence,
+	workItems,
+} from "../../schema-pg/tables/work";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,

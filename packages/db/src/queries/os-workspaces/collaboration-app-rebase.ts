@@ -8,7 +8,7 @@ import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetRevisions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/os-apps";
 import type { OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import { normalizeStoredJsonText } from "../../utils/json";
 import { getOsGadgetRevision } from "./gadget-revisions";

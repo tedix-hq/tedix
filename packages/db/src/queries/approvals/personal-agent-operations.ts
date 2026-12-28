@@ -7,7 +7,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import { announceApprovalChange } from "../../core-store/work-change";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import { getApprovalRequestById } from "../approval-reads";
 import { buildInsertApprovalExecutionReceiptStatement } from "../approval-simulations";
 

@@ -2,7 +2,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { TediMemoryStorePlane } from "../../schema/tedi-memory";
 import { batchNonEmpty } from "../../utils/batch";
-import { tediMemoryStoreRoutes } from "../../schema-pg/core";
+import { tediMemoryStoreRoutes } from "../../schema-pg/tables/tedis";
 
 /** Thrown, and sent across the owner RPC, while an organization's memory moves stores. */
 export const TEDI_MEMORY_MOVING_MESSAGE =

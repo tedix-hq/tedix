@@ -1,12 +1,12 @@
 import { isMemberSubject } from "./member-subject";
 import { and, desc, eq, gt, lte, notExists, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
+import { organizationMembers } from "../schema-pg/tables/access";
 import {
 	browserSignIns,
 	browserSignInTedis,
-	organizationMembers,
-	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/sign-ins";
+import { tedis } from "../schema-pg/tables/tedis";
 
 /** One person's sign-in to one site in one organization. */
 export interface BrowserSignInOwner {

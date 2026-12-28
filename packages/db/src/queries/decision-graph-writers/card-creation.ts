@@ -1,4 +1,5 @@
-import { workInteractions, workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";

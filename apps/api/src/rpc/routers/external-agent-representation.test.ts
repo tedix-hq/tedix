@@ -1,4 +1,5 @@
-import { apiKeys, organizationMembers } from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { apiKeys } from "@tedix/db/schema-pg/tables/connections";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

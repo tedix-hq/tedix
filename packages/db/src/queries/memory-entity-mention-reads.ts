@@ -6,7 +6,7 @@ import {
 	memoryEntities,
 	memoryEntityAliases,
 	memoryEntityResolutionHeads,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { inArray, and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";

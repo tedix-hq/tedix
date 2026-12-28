@@ -2,8 +2,8 @@ import { eq } from "drizzle-orm";
 import {
 	memoryEdges,
 	memoryEntityResolutions,
-	tedis,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
+import { tedis } from "../../schema-pg/tables/tedis";
 import { consolidateMemory } from "./consolidation";
 import { readConsolidation } from "./consolidation-format";
 import { getEdgesForFacts, getRelatedFactsForFacts } from "./edges";

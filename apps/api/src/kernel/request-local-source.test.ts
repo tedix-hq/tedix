@@ -1,9 +1,7 @@
-import {
-	kernelRequests,
-	agentSessionRequests,
-	workItems,
-	organizationMembers,
-} from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { agentSessionRequests } from "@tedix/db/schema-pg/tables/external-agents";
+import { kernelRequests } from "@tedix/db/schema-pg/tables/kernel";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";

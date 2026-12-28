@@ -1,7 +1,5 @@
-import {
-	tediApprovalRequests,
-	organizationMembers,
-} from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { tediApprovalRequests } from "@tedix/db/schema-pg/tables/tedis";
 import type { DbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { migratedCoreFixture } from "../../test/core-postgres";

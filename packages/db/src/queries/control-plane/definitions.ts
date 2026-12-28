@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { chunkForBoundParams } from "../../utils/batch";
+import { policyPacks } from "../../schema-pg/tables/organizations";
 import {
-	policyPacks,
 	runtimeProfiles,
 	workspaceTemplateSets,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/tedis";
 import type {
 	NewPolicyPack,
 	NewRuntimeProfile,

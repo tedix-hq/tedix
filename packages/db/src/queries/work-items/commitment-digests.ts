@@ -14,13 +14,10 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { chunkForBoundParams } from "../../utils/batch";
-import {
-	organizationMembers,
-	tedis,
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { type CommitmentChange } from "./commitment-changes";
 
 /** Recheck canonical ownership/state before creating an operator-visible ask. */

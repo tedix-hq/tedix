@@ -8,7 +8,8 @@ import {
 	getActiveArtifactReleaseApproval,
 	getArtifactReleaseReviewHead,
 } from "./releases";
-import { artifactReleaseReviews, tediArtifacts } from "../../schema-pg/core";
+import { artifactReleaseReviews } from "../../schema-pg/tables/platform";
+import { tediArtifacts } from "../../schema-pg/tables/tedis";
 
 const PARENT_DIGEST = "a".repeat(64);
 const CHILD_DIGEST = "b".repeat(64);

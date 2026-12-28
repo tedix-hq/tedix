@@ -1,7 +1,6 @@
 import { anyIds } from "../../core-store/pg-sql";
+import { capabilityLinks, orgCapabilities } from "../../schema-pg/tables/mcp";
 import {
-	capabilityLinks,
-	orgCapabilities,
 	workApprovalDecisions,
 	workApprovalProposals,
 	workBudgetEnvelopes,
@@ -11,7 +10,7 @@ import {
 	workItems,
 	workResourcePools,
 	workResourceRequirements,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import {
 	capabilityKeys,
 	findMissingCapability,

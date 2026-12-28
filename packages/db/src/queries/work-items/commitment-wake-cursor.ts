@@ -1,6 +1,6 @@
 import { eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { platformCronCheckpoints as checkpoints } from "../../schema-pg/core";
+import { platformCronCheckpoints as checkpoints } from "../../schema-pg/tables/platform";
 import { binary } from "./commitment-changes";
 
 export type CommitmentWakeCursor = NonNullable<

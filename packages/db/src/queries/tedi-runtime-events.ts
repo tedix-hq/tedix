@@ -23,7 +23,7 @@ import {
 	runtimeRowsBefore,
 } from "./tedi-runtime-event-writes";
 import { anyIds } from "../core-store/pg-sql";
-import { tediRuntimeEvents } from "../schema-pg/core";
+import { tediRuntimeEvents } from "../schema-pg/tables/tedis";
 
 export const MAX_TEDI_RUNTIME_EVENT_READ_LIMIT = 1_000;
 

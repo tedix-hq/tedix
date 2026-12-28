@@ -6,7 +6,7 @@ import {
 	workEvents,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import {
 	and,
 	asc,

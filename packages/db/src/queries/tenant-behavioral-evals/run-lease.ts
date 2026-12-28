@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { tenantBehavioralEvalRuns as runs } from "../../schema-pg/core";
+import { tenantBehavioralEvalRuns as runs } from "../../schema-pg/tables/evaluations";
 
 export async function acquireTenantBehavioralEvalRunLease(
 	db: DbQueryClient,

@@ -12,14 +12,11 @@ import {
 	type SQL,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	memoryFacts as mf,
-	organizationMembers as m,
-	tedis as t,
-	workAttempts as a,
-	workInteractions as wi,
-	workItems as w,
-} from "../../schema-pg/core";
+import { organizationMembers as m } from "../../schema-pg/tables/access";
+import { memoryFacts as mf } from "../../schema-pg/tables/memory";
+import { tedis as t } from "../../schema-pg/tables/tedis";
+import { workAttempts as a, workItems as w } from "../../schema-pg/tables/work";
+import { workInteractions as wi } from "../../schema-pg/tables/work-interactions";
 import {
 	type CommitmentChange,
 	binary,

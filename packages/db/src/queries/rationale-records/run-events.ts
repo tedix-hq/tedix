@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediRuntimeEvents } from "../../schema-pg/core";
+import { tediRuntimeEvents } from "../../schema-pg/tables/tedis";
 
 /** Count terminal tool events for one rationale episode's runtime run. */
 export async function countRationaleRunToolEvents(

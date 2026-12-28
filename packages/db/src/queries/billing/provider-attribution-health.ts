@@ -6,9 +6,9 @@ import {
 	billingUsageCharges as charges,
 	billingUsageQuarantines as quarantines,
 	billingUsageReservations as reservations,
-	providerExecutionAttempts as attempts,
-	tediCallCosts as call,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
+import { providerExecutionAttempts as attempts } from "../../schema-pg/tables/routing";
+import { tediCallCosts as call } from "../../schema-pg/tables/tedis";
 import {
 	attributionTotals,
 	formatAttributionHealth,

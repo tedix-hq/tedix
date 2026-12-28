@@ -1,6 +1,10 @@
 import {
-	osWorkspaces,
-	osWorkspaceResources,
+	organizations,
+	auditDeliveryOutbox,
+	organizationMembers,
+} from "@tedix/db/schema-pg/tables/access";
+import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
+import {
 	osGadgets,
 	osGadgetRevisions,
 	osGadgetCode,
@@ -8,13 +12,12 @@ import {
 	osConnectionSubscriptions,
 	osConnectionDeliveries,
 	osGadgetExecutions,
-	organizations,
-	auditDeliveryOutbox,
-	connectionInstances,
-	organizationMembers,
-	skillEntries,
-	skillRuns,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/os-apps";
+import { skillEntries, skillRuns } from "@tedix/db/schema-pg/tables/skills";
+import {
+	osWorkspaces,
+	osWorkspaceResources,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import { createRouterClient } from "@orpc/server";

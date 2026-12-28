@@ -1,4 +1,4 @@
-import { workEvents, workItems } from "../../schema-pg/core";
+import { workEvents, workItems } from "../../schema-pg/tables/work";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { noteWorkItemChange } from "../../core-store/work-change";

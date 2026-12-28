@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { withD1Ledger } from "../d1-ledger";
-import { policyPacks } from "../schema-pg/core";
+import { policyPacks } from "../schema-pg/tables/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getActiveSystemPolicy } from "./control-plane/system-policy";
 import { getInstallationTrustPolicy } from "./installation-trust";

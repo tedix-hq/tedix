@@ -1,10 +1,10 @@
 import { createRouterClient } from "@orpc/server";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import {
 	billingAccounts,
 	billingPlanVersions,
-	organizationMembers,
-	principalIdentities,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/billing";
+import { principalIdentities } from "@tedix/db/schema-pg/tables/organizations";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
 import { beforeEach, describe, expect, it } from "vite-plus/test";

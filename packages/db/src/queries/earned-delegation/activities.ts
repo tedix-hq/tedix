@@ -7,7 +7,7 @@ import type { DbClient } from "../../client";
 import {
 	tediEntrustmentGrants,
 	entrustableActivities,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import {
 	EarnedDelegationError,
 	hashSnapshot,

@@ -1,5 +1,6 @@
 import { eq, sql, type SQL } from "drizzle-orm";
-import { auditEvents, d1RetentionPolicies } from "../schema-pg/core";
+import { auditEvents } from "../schema-pg/tables/access";
+import { d1RetentionPolicies } from "../schema-pg/tables/platform";
 import { anyIds } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import {

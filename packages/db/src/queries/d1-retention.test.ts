@@ -4,13 +4,13 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
+import { billingUsageQuarantines } from "../schema-pg/tables/billing";
 import {
-	billingUsageQuarantines,
-	providerExecutionAttempts,
 	siteReconciliationFindings,
 	siteReconciliationRuns,
-	tediCallCosts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/cms";
+import { providerExecutionAttempts } from "../schema-pg/tables/routing";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 import { auditEvents } from "../schema/audit-events";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

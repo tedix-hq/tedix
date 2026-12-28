@@ -8,10 +8,8 @@ import {
 	getExistingGatewayLogIds,
 	insertCallCosts,
 } from "@tedix/db/queries/tedi-usage";
-import {
-	gatewayLogIngestionCursors,
-	tediCallCosts,
-} from "@tedix/db/schema-pg/core";
+import { gatewayLogIngestionCursors } from "@tedix/db/schema-pg/tables/platform";
+import { tediCallCosts } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	afterEach,
 	beforeEach,

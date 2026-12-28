@@ -24,15 +24,17 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
-	projects,
 	skillEntries,
 	skillRuns,
 	skillSchedules,
-	tedis,
+} from "../../schema-pg/tables/skills";
+import { tedis } from "../../schema-pg/tables/tedis";
+import {
+	projects,
 	workItemComments,
 	workItems,
-	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import { type FactoryBinding, readFactoryBinding } from "./binding";
 import { countFactoryEmailSends } from "./email-delivery";
 import {

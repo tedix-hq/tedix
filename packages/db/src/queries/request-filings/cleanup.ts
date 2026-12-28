@@ -2,11 +2,11 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { AgentSessionRequestOwner } from "../agent-session-requests";
 import { metadataFlag } from "./filing-sql";
+import { projects } from "../../schema-pg/tables/work";
 import {
 	osWorkspaces,
-	projects,
 	workspaceOutputIndex,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/workspaces";
 
 export function buildEmptyAutoCreatedProjectsStatement(
 	db: DbQueryClient,

@@ -1,8 +1,6 @@
-import {
-	workItems,
-	workInteractions,
-	organizationMembers,
-} from "@tedix/db/schema-pg/core";
+import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
+import { workInteractions } from "@tedix/db/schema-pg/tables/work-interactions";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import { materializeDeadlineDecisions } from "./deadline-decisions";

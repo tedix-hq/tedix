@@ -1,4 +1,8 @@
-import { apps, organizationMembers, organizations } from "../schema-pg/core";
+import {
+	apps,
+	organizationMembers,
+	organizations,
+} from "../schema-pg/tables/access";
 import { createMigratedPostgres } from "../test/test-postgres";
 import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";

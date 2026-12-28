@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "./test-postgres";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 it("gives each Postgres fixture its own database and rolls back a failed batch whole", async () => {
 	const [first, second] = await Promise.all([

@@ -3,10 +3,8 @@ import {
 	listLearningInteractionsForReflection,
 	recordLearningInteractionsBatch,
 } from "@tedix/db/queries/learning-interactions";
-import {
-	learningInteractionEvents,
-	memoryFacts,
-} from "@tedix/db/schema-pg/core";
+import { learningInteractionEvents } from "@tedix/db/schema-pg/tables/evaluations";
+import { memoryFacts } from "@tedix/db/schema-pg/tables/memory";
 import { eq, like } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import {

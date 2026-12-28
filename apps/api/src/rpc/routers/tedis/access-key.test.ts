@@ -3,7 +3,8 @@ import {
 	getTediSecret,
 	upsertTediAccessKeySecrets,
 } from "@tedix/db/queries/tedi-secrets";
-import { organizations, tediSecrets, tedis } from "@tedix/db/schema-pg/core";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
+import { tediSecrets, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	decryptTediSecret,
 	encryptTediSecret,

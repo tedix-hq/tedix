@@ -2,10 +2,12 @@ import { deckAsk } from "@tedix/api-contract/utils/deck-ask";
 import {
 	organizations,
 	organizationMembers,
+} from "@tedix/db/schema-pg/tables/access";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
+import {
 	workInteractionResponses,
 	workInteractions,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/work-interactions";
 import type { DbClient } from "@tedix/db/client";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

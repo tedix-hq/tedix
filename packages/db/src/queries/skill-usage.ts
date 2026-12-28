@@ -1,4 +1,8 @@
-import { skillEntries, skillRuns, skillUsageEvents } from "../schema-pg/core";
+import {
+	skillEntries,
+	skillRuns,
+	skillUsageEvents,
+} from "../schema-pg/tables/skills";
 /**
  * Skill Usage Ledger — canonical recording for every skill execution path.
  *

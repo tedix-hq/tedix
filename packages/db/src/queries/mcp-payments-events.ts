@@ -5,7 +5,7 @@
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { mcpPaymentEvents } from "../schema-pg/core";
+import { mcpPaymentEvents } from "../schema-pg/tables/mcp";
 import {
 	type McpPaymentEvent,
 	type McpPaymentStatus,

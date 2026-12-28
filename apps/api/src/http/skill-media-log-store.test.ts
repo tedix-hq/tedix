@@ -2,12 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { skillRunArtifacts as partitionArtifacts } from "@tedix/db/schema/cognitive";
+import { organizations } from "@tedix/db/schema-pg/tables/access";
 import {
-	organizations,
 	skillEntries,
 	skillRunArtifacts,
 	skillRuns,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/skills";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { Hono } from "hono";

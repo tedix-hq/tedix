@@ -16,9 +16,8 @@ import {
 import {
 	routingCalibrationAdjustments,
 	routingDecisions,
-	workAttemptOutcomes,
-	workItems,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/routing";
+import { workAttemptOutcomes, workItems } from "../schema-pg/tables/work";
 
 import type { DbQueryClient } from "../query-client";
 import { type RoutingCalibrationAdjustmentRow } from "../schema/routing-mode";

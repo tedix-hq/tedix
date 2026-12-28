@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { kernelConversationSessionPolicies } from "../schema-pg/core";
+import { kernelConversationSessionPolicies } from "../schema-pg/tables/kernel";
 
 type KernelConversationSessionPolicyRow =
 	typeof kernelConversationSessionPolicies.$inferSelect;

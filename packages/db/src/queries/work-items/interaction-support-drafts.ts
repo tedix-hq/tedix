@@ -1,5 +1,6 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workInteractions, workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { interactionJsonType } from "./interaction-store";
 import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";

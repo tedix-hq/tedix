@@ -1,5 +1,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { mcpConsentGrants, mcpConsentSelections } from "../../schema-pg/core";
+import {
+	mcpConsentGrants,
+	mcpConsentSelections,
+} from "../../schema-pg/tables/access";
 import type { DbQueryClient } from "../../query-client";
 import { type McpConsentSelectionRow } from "../../schema/mcp-consent";
 import {

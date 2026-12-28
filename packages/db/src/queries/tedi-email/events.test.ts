@@ -6,7 +6,10 @@ import {
 	findUniqueInboundTediEmailMessageIdentityByHeader,
 	getInboundTediEmailMessageIdentity,
 } from "./messages";
-import { tediEmailMessages, tediEmailThreads } from "../../schema-pg/core";
+import {
+	tediEmailMessages,
+	tediEmailThreads,
+} from "../../schema-pg/tables/tedi-email";
 
 async function fixture() {
 	const { db, engine } = await createMailboxFixture();

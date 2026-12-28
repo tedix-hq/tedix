@@ -1,4 +1,4 @@
-import { gitCommitAliases } from "@tedix/db/schema-pg/core";
+import { gitCommitAliases } from "@tedix/db/schema-pg/tables/work";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,

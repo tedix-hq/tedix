@@ -1,5 +1,6 @@
 import { jsonRead, jsonWrite } from "../../core-store/pg-sql";
-import { workInteractions, workItems } from "../../schema-pg/core";
+import { workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {

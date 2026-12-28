@@ -25,15 +25,14 @@ import {
 	grantConversationSessionPolicy,
 	listConversationSessionPolicies,
 } from "./conversation-session-policies";
+import { organizations } from "../schema-pg/tables/access";
 import {
 	kernelConversationArtifactPins,
 	kernelConversationCapabilities,
 	kernelConversationSessionPolicies,
-	orgCapabilities,
-	organizations,
-	tediArtifacts,
-	tedis,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/kernel";
+import { orgCapabilities } from "../schema-pg/tables/mcp";
+import { tediArtifacts, tedis } from "../schema-pg/tables/tedis";
 
 describe("conversation references and policies on Postgres", () => {
 	let db: DbClient;

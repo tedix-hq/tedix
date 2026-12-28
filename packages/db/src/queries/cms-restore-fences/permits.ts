@@ -4,7 +4,7 @@ import {
 	cmsCaptureCronPauses,
 	cmsRestorePermits,
 	cmsSites,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/cms";
 import {
 	cmsDateTime,
 	cmsEpochNow,

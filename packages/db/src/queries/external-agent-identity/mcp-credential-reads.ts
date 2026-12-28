@@ -1,4 +1,4 @@
-import { externalAgentMcpCredentials } from "../../schema-pg/core";
+import { externalAgentMcpCredentials } from "../../schema-pg/tables/external-agents";
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type ExternalAgentMcpCredential } from "../../schema/external-agent-identity";

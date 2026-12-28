@@ -3,10 +3,12 @@ import { anyIds, jsonRead } from "../../core-store/pg-sql";
 import {
 	learningImprovementProposals,
 	learningInteractionEvents,
+} from "../../schema-pg/tables/evaluations";
+import { workItems } from "../../schema-pg/tables/work";
+import {
 	workInteractionAttention,
 	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 import {
 	and,
 	desc,

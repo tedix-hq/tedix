@@ -12,11 +12,8 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { jsonParameter, jsonRead } from "../../core-store/pg-sql";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 import type { WorkInteraction } from "../../schema/work-interactions";
 import { systemComment } from "./publish-review";
 import { buildBlockInteraction } from "./run-block-statements";

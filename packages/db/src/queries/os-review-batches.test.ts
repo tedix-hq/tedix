@@ -16,12 +16,12 @@ import {
 	listOsReviewFeedback,
 	saveOsReviewFeedback,
 } from "./os-review-batches";
+import { osGadgets } from "../schema-pg/tables/os-apps";
 import {
-	osGadgets,
 	osShareLinks,
 	osShareSessions,
 	osWorkspaces,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/workspaces";
 
 const now = "2026-10-06T12:00:00.000Z";
 const past = "2026-10-06T11:00:00.000Z";

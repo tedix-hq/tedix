@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { organizations } from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
 
 const today = sql`to_char(timezone('UTC', now()), 'YYYY-MM-DD')`;
 const budgets = sql`${organizations.metadata} -> 'organizationDailyBudgets'`;

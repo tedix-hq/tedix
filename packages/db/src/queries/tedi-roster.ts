@@ -16,7 +16,7 @@ import type { DbQueryClient } from "../query-client";
 import type { Tedi } from "../schema/tedis";
 import { type TediStatus } from "../schema/tedi-status";
 import { anyIds } from "../core-store/pg-sql";
-import { tediRoleAssignments, tedis } from "../schema-pg/core";
+import { tediRoleAssignments, tedis } from "../schema-pg/tables/tedis";
 
 /**
  * List an organization's live tedis.

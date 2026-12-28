@@ -2,8 +2,8 @@ import { and, eq, isNotNull, isNull, ne, or } from "drizzle-orm";
 import {
 	billingUsageCharges,
 	billingUsageQuarantines,
-	tediCallCosts,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/billing";
+import { tediCallCosts } from "../schema-pg/tables/tedis";
 
 export function pendingGatewayCall() {
 	return and(

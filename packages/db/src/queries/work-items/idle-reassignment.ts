@@ -4,7 +4,7 @@ import {
 	workEvents,
 	workItemComments,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import type { RunnerRoutingPick } from "@tedix/api-contract/schemas/runner-routing";
 import { and, eq, sql } from "drizzle-orm";

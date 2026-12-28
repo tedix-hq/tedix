@@ -1,8 +1,10 @@
-import { workAttempts } from "../../schema-pg/core";
+import {
+	workAttempts,
+	workAttemptOutcomes as outcomes,
+} from "../../schema-pg/tables/work";
 import { and, eq, getTableName, sql, type SQL } from "drizzle-orm";
 
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes as outcomes } from "../../schema-pg/core";
 
 /**
  * Who a failed or rejected Attempt's failure belongs to.

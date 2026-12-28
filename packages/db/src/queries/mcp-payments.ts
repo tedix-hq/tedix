@@ -5,7 +5,10 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { mcpPaymentAccounts, mcpPaymentReservations } from "../schema-pg/core";
+import {
+	mcpPaymentAccounts,
+	mcpPaymentReservations,
+} from "../schema-pg/tables/mcp";
 import {
 	type McpPaymentAccount,
 	type McpPaymentReservation,

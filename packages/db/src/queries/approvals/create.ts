@@ -1,7 +1,7 @@
 import { announceApprovalChange } from "../../core-store/work-change";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import { tediApprovalRequests } from "../../schema-pg/core";
+import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import {
 	type TediApprovalRequest,
 	approvalRequestStoredColumns,

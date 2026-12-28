@@ -2,12 +2,9 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { listSkillRunsAwaitingReconcile } from "./skill-runs/reports";
-import {
-	organizations,
-	skillEntries,
-	skillRuns,
-	tedis,
-} from "../schema-pg/core";
+import { organizations } from "../schema-pg/tables/access";
+import { skillEntries, skillRuns } from "../schema-pg/tables/skills";
+import { tedis } from "../schema-pg/tables/tedis";
 import { createMigratedPostgres } from "../test/test-postgres";
 
 const at = (minute: number) =>

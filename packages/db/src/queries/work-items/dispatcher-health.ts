@@ -1,14 +1,13 @@
 import { booleanValue, jsonRead } from "../../core-store/pg-sql";
 import {
-	kernelRequests,
 	organizationMembers,
 	organizations,
-	platformCronCheckpoints,
-	policyPacks,
-	workAttempts,
-	workInteractions,
-	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/access";
+import { kernelRequests } from "../../schema-pg/tables/kernel";
+import { policyPacks } from "../../schema-pg/tables/organizations";
+import { platformCronCheckpoints } from "../../schema-pg/tables/platform";
+import { workAttempts, workItems } from "../../schema-pg/tables/work";
+import { workInteractions } from "../../schema-pg/tables/work-interactions";
 /**
  * Alarm facts about Work waiting while admissions or request-tracker activity
  * have gone quiet.

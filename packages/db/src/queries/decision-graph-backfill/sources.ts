@@ -1,17 +1,21 @@
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import {
 	tediApprovalRequests,
-	memoryFacts,
-	workspaceOutputIndex,
 	tediRationaleRecords,
+} from "../../schema-pg/tables/tedis";
+import {
 	workApprovalDecisions,
 	workApprovalProposals,
-	workInteractionResponses,
-	workInteractions,
 	workEvidence,
 	workItemComments,
 	workItemRelations,
 	workItems,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "../../schema-pg/tables/work-interactions";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import {
 	and,
 	eq,

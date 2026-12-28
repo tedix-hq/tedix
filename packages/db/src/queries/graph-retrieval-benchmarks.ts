@@ -1,7 +1,7 @@
 import {
 	graphRetrievalBenchmarkRuns,
 	graphRetrievalBenchmarkSuites,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/memory";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {

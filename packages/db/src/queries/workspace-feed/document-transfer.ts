@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { workspaceOutputIndex } from "../../schema-pg/core";
+import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
 import type { DocumentTransferPackage } from "../durable-sqlite/output-rpc";
 
 /** Move every revision location; the source object holds the document's write fence. */

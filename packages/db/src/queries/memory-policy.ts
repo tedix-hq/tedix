@@ -1,7 +1,7 @@
 import type { MemoryPolicyOverrides } from "@tedix/api-contract/schemas/memory-policy";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
-import { memoryPolicyRevisions } from "../schema-pg/core";
+import { memoryPolicyRevisions } from "../schema-pg/tables/memory";
 
 export type MemoryPolicyRevisionRow = typeof memoryPolicyRevisions.$inferSelect;
 

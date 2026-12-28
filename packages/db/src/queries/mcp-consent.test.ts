@@ -10,7 +10,7 @@ import {
 	mcpConsentGrants,
 	mcpConsentSelections,
 	mcpConsentPending,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/access";
 import { mcpConsentSelections as legacySelections } from "../schema/mcp-consent";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

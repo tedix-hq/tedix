@@ -2,7 +2,7 @@ import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { containsWords } from "../../core-store/pg-sql";
 import { recallTerms } from "../memory-graph/lexical-recall-terms";
-import { tediRationaleRecords } from "../../schema-pg/core";
+import { tediRationaleRecords } from "../../schema-pg/tables/tedis";
 
 type TediRationaleRecord = typeof tediRationaleRecords.$inferSelect;
 

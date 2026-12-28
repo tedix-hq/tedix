@@ -18,12 +18,8 @@ import {
 	transitionKernelRequest,
 	transitionKernelRequests,
 } from "./kernel-requests/transitions";
-import {
-	kernelRequests,
-	kernelRuntimeRuns,
-	workAttempts,
-	workItems,
-} from "../schema-pg/core";
+import { kernelRequests, kernelRuntimeRuns } from "../schema-pg/tables/kernel";
+import { workAttempts, workItems } from "../schema-pg/tables/work";
 
 const now = "2026-10-17T10:00:00.000Z";
 const later = "2026-10-18T10:00:00.000Z";

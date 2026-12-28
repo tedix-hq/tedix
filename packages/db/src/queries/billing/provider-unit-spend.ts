@@ -2,7 +2,7 @@
 
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { billingProviderUsage } from "../../schema-pg/core";
+import { billingProviderUsage } from "../../schema-pg/tables/billing";
 import { type BillingProviderUsage } from "../../schema/billing-usage";
 
 /** Daily provider-unit spend with the same anomaly shape as token spend. */

@@ -9,7 +9,7 @@ import {
 	tenantBehavioralEvalDefinitions as definitions,
 	tenantBehavioralEvalRevisions as revisions,
 	tenantBehavioralEvalRuns as runs,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/evaluations";
 import { getTenantBehavioralEvalRevision } from "./revisions";
 
 export async function getRunByIdempotency(

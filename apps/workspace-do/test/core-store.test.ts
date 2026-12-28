@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "@tedix/db/client";
+import { providerModelRateVersions } from "@tedix/db/schema-pg/tables/routing";
 import {
 	osWorkspaceSummaries,
 	osWorkspaces,
 	workspaceActivity,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/workspaces";
 import {
 	coreQueryDb,
 	TRACKED_CLOSE_DELAY_MS,
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
-import { providerModelRateVersions } from "@tedix/db/schema-pg/core";
+
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,

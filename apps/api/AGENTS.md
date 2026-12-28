@@ -91,7 +91,7 @@ The MCP gateway's grant and session checks run in a Worker of their own,
 through `src/gateway-checks.ts`. The gateway refuses a check after four seconds,
 so do not add a static import to that file, `http/mcp-grant-app.ts` or
 `http/mcp-session-auth-app.ts`. Grant queries import from
-`packages/db/src/schema-pg/access.ts` instead of `core.ts`, and their client has
+`packages/db/src/schema-pg/tables/access.ts` only, and their client has
 no `db.query.*`, so a first check does not build every core table.
 
 To see what ran together in a new isolate, group the `new_isolate_scope` and

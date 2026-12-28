@@ -14,11 +14,11 @@ import { SensitiveDataLatchSchema } from "@tedix/api-contract/schemas/sensitive-
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
-	skillRuns,
-	kernelRuntimeRuns,
 	connectionInstances,
 	connectionProviders,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/connections";
+import { kernelRuntimeRuns } from "../schema-pg/tables/kernel";
+import { skillRuns } from "../schema-pg/tables/skills";
 
 export interface RunSensitiveDataLatchParams {
 	organizationId: string;

@@ -2,7 +2,7 @@
 
 import { and, desc, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediCallCosts } from "../../schema-pg/core";
+import { tediCallCosts } from "../../schema-pg/tables/tedis";
 import {
 	effectiveCallCostsRelation,
 	reviewedCostMicros,

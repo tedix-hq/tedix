@@ -2,7 +2,7 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 import { getRepositoryObservation } from "./repository-observations";
 import { overdueRepositoryObservations } from "./repository-observer-claims";
 import { settleAgedRepositoryPushObservations } from "./repository-observer-settlement";
-import { workItems } from "../schema-pg/core";
+import { workItems } from "../schema-pg/tables/work";
 import { createMigratedPostgres } from "../test/test-postgres";
 
 it("claims and settles only the scheduled organization's selected work", async () => {

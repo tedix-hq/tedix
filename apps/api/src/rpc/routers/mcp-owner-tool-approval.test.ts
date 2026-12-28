@@ -1,13 +1,9 @@
 import { createRouterClient } from "@orpc/server";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import {
-	auditEvents,
-	organizations,
-	tediApprovalRequests,
-	tedis,
-	workItems,
-} from "@tedix/db/schema-pg/core";
+import { auditEvents, organizations } from "@tedix/db/schema-pg/tables/access";
+import { tediApprovalRequests, tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { workItems } from "@tedix/db/schema-pg/tables/work";
 import { and, asc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";

@@ -7,7 +7,7 @@ import { withinStatementBudget } from "../../core-store/statement-budget";
 import {
 	billingUsageCharges as charge,
 	billingUsageReservations as reservation,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/billing";
 
 export type RunCreditTotal = { credits: number; chargeCount: number };
 

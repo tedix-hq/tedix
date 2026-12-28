@@ -1,4 +1,4 @@
-import { tediOptimizationSignals } from "../../schema-pg/core";
+import { tediOptimizationSignals } from "../../schema-pg/tables/tedis";
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";

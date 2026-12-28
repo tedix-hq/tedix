@@ -3,9 +3,11 @@ import { sql } from "drizzle-orm";
 import {
 	organizations,
 	organizationMembers,
+} from "@tedix/db/schema-pg/tables/access";
+import {
 	principalIdentities,
 	users,
-} from "@tedix/db/schema-pg/core";
+} from "@tedix/db/schema-pg/tables/organizations";
 import { describe, it, expect, vi } from "vite-plus/test";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {

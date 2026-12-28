@@ -6,7 +6,7 @@ import {
 	workItems,
 	workProjectHealthJudgments,
 	workAgentSessions,
-} from "../schema-pg/core";
+} from "../schema-pg/tables/work";
 import {
 	createProject,
 	getProjectByIdForOrganization,

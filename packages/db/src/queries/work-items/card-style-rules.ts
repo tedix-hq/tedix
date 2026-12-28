@@ -1,10 +1,8 @@
 import { isMember, memberSubject } from "../member-subject";
 import { jsonRead } from "../../core-store/pg-sql";
-import {
-	learningImprovementProposals,
-	memoryFacts,
-	organizationMembers,
-} from "../../schema-pg/core";
+import { organizationMembers } from "../../schema-pg/tables/access";
+import { learningImprovementProposals } from "../../schema-pg/tables/evaluations";
+import { memoryFacts } from "../../schema-pg/tables/memory";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 

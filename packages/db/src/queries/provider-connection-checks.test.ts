@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
-import { organizations, organizationSecrets } from "../schema-pg/core";
-import { runnerPolicyRevisions } from "../schema-pg/runner-policy";
+import { organizations } from "../schema-pg/tables/access";
+import { organizationSecrets } from "../schema-pg/tables/organizations";
+import { runnerPolicyRevisions } from "../schema-pg/tables/runner-policy";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createTestPostgres } from "../test/test-postgres";
 import {

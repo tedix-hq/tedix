@@ -1,7 +1,7 @@
 import {
 	graphProjectionOutbox,
 	graphProjectionReadiness,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/memory";
 import {
 	and,
 	asc,

@@ -1,7 +1,8 @@
 import type { ToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { eq } from "drizzle-orm";
 import { getConnectionProviderByDescopeAppId } from "../connection-providers";
-import { apps, appTools } from "../../schema-pg/core";
+import { apps } from "../../schema-pg/tables/access";
+import { appTools } from "../../schema-pg/tables/apps";
 import { getCatalogMcpTools } from "./catalog-tool-sync";
 import { getCatalogAppById } from "./get-app";
 import type { SyncCatalogToolsToAppOptions } from "./sync-tools-to-app";

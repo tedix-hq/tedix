@@ -1,4 +1,4 @@
-import { skillEntries, skillUsageEvents } from "../../schema-pg/core";
+import { skillEntries, skillUsageEvents } from "../../schema-pg/tables/skills";
 import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbQueryClient } from "../../query-client";

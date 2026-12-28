@@ -4,7 +4,55 @@ import {
 	type ExtractTablesFromSchema,
 	type RelationsBuilder,
 } from "drizzle-orm";
-import * as schema from "./core";
+import * as accessTables from "./tables/access";
+import * as appCatalogTables from "./tables/app-catalog";
+import * as appsTables from "./tables/apps";
+import * as billingTables from "./tables/billing";
+import * as cmsTables from "./tables/cms";
+import * as connectionsTables from "./tables/connections";
+import * as evaluationsTables from "./tables/evaluations";
+import * as externalAgentsTables from "./tables/external-agents";
+import * as kernelTables from "./tables/kernel";
+import * as mcpTables from "./tables/mcp";
+import * as memoryTables from "./tables/memory";
+import * as organizationsTables from "./tables/organizations";
+import * as osAppsTables from "./tables/os-apps";
+import * as platformTables from "./tables/platform";
+import * as routingTables from "./tables/routing";
+import * as runnerPolicyTables from "./tables/runner-policy";
+import * as signInsTables from "./tables/sign-ins";
+import * as skillsTables from "./tables/skills";
+import * as tediEmailTables from "./tables/tedi-email";
+import * as tedisTables from "./tables/tedis";
+import * as workTables from "./tables/work";
+import * as workInteractionsTables from "./tables/work-interactions";
+import * as workspacesTables from "./tables/workspaces";
+
+const schema = {
+	...accessTables,
+	...appCatalogTables,
+	...appsTables,
+	...billingTables,
+	...cmsTables,
+	...connectionsTables,
+	...evaluationsTables,
+	...externalAgentsTables,
+	...kernelTables,
+	...mcpTables,
+	...memoryTables,
+	...organizationsTables,
+	...osAppsTables,
+	...platformTables,
+	...routingTables,
+	...runnerPolicyTables,
+	...signInsTables,
+	...skillsTables,
+	...tediEmailTables,
+	...tedisTables,
+	...workTables,
+	...workInteractionsTables,
+	...workspacesTables,
+};
 
 type PgRelationsBuilder = RelationsBuilder<
 	ExtractTablesFromSchema<typeof schema>

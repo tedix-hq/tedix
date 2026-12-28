@@ -2,7 +2,7 @@ import { jsonRead } from "../../core-store/pg-sql";
 import {
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema-pg/core";
+} from "../../schema-pg/tables/work-interactions";
 /**
  * A user's own past answers to decision-capture questions, as few-shot
  * examples for drafting their next reply.
