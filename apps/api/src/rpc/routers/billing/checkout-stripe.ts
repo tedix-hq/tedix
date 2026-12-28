@@ -9,6 +9,8 @@ export async function topUpCheckoutIdempotencyKey(input: {
 	packVersionId: string;
 	priceId: string;
 	stripeEnvironment: "test" | "live";
+	customerId: string | undefined;
+	customerEmail: string | undefined;
 	successUrl: string;
 	cancelUrl: string;
 	nowMs: number;
@@ -23,6 +25,10 @@ export async function topUpCheckoutIdempotencyKey(input: {
 			input.successUrl,
 			input.cancelUrl,
 			String(bucket),
+			// Old keys did not distinguish new customers from existing ones.
+			...(input.customerId || input.customerEmail
+				? [JSON.stringify([input.customerId, input.customerEmail])]
+				: []),
 		].join("\n"),
 	)}`;
 }

@@ -69,7 +69,7 @@ const secondOrganizationId = "5eed0027-0000-4000-8000-000000000027";
 
 function context(
 	mode: "test" | "live",
-	request: { organizationId?: string; origin?: string } = {},
+	request: { organizationId?: string; origin?: string; email?: string } = {},
 ): BaseContext {
 	return {
 		authType: "user",
@@ -95,6 +95,7 @@ function context(
 		url: new URL("https://api.example.test/rpc/billing"),
 		user: {
 			sub: "owner",
+			email: request.email,
 			permissions: ["billing:read", "billing:manage"],
 			roles: [],
 		},
@@ -357,6 +358,67 @@ describe("credit top-up checkout", () => {
 			client().createTopUpCheckout({ packKey: "credits-999" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+	});
+});
+
+describe.each([
+	{
+		name: "plan",
+		open: (api: ReturnType<typeof client>) =>
+			api.createCheckout({ tier: "growth" }),
+	},
+	{
+		name: "credit pack",
+		open: (api: ReturnType<typeof client>) =>
+			api.createTopUpCheckout({ packKey: pack.packKey }),
+	},
+])("$name checkout email", ({ open }) => {
+	function openAs(email?: string) {
+		return open(
+			createRouterClient(billingContractRouter, {
+				context: context("live", { email }),
+			}),
+		);
+	}
+
+	it("prefills the signed-in email and reuses the key only for identical requests", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(new Date("2026-12-28T12:00:00Z"));
+			const email = "owner@example.test";
+			await openAs(); // Same Stripe parameters as a checkout before email prefill.
+			const result = await openAs(email);
+			vi.setSystemTime(new Date("2026-12-28T12:05:00Z"));
+			await expect(openAs(email)).resolves.toEqual(result);
+			await openAs("other-admin@example.test");
+
+			expect(checkoutParams(0).customer_email).toBeUndefined();
+			expect(checkoutParams(1).customer_email).toBe(email);
+			expect(checkoutParams(1).customer).toBeUndefined();
+			const [withoutEmail, first, retry, otherAdmin] =
+				stripe.checkout.sessions.create.mock.calls;
+			expect(retry).toEqual(first);
+			expect(first[1].idempotencyKey).not.toBe(withoutEmail[1].idempotencyKey);
+			expect(otherAdmin[1].idempotencyKey).not.toBe(first[1].idempotencyKey);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("leaves the existing Stripe customer's email to Stripe", async () => {
+		storage.entitlement.mockResolvedValue({
+			account: {
+				status: "trial",
+				stripeEnvironment: "live",
+				stripeCustomerId: "cus_1",
+			},
+		});
+
+		await openAs("owner@example.test");
+
+		const params = checkoutParams();
+		expect(params.customer).toBe("cus_1");
+		expect(params.customer_email).toBeUndefined();
 	});
 });
 

@@ -140,6 +140,7 @@ export async function stripeCheckoutIdempotencyKey(input: {
 	planVersionId: string;
 	lineItems: ReadonlyArray<{ price: string; quantity?: number }>;
 	customerId: string | undefined;
+	customerEmail?: string;
 	interval: "month" | "year";
 	payAsYouGoMonthlyCapMicros: number | null;
 	successUrl: string;
@@ -157,6 +158,8 @@ export async function stripeCheckoutIdempotencyKey(input: {
 		input.successUrl,
 		input.cancelUrl,
 		String(bucket),
+		// Keep the previous key when the request still has no email parameter.
+		...(input.customerEmail ? [JSON.stringify(input.customerEmail)] : []),
 	].join("\n");
 	const suffix = await sha256Hex(payload);
 	// Raise the version when the session's fixed options change: Stripe refuses a

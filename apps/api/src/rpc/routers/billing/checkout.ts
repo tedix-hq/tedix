@@ -137,6 +137,9 @@ export const createCheckoutContract = os.createCheckout
 			entitlement.account.stripeEnvironment === stripeEnvironment
 				? (entitlement.account.stripeCustomerId ?? undefined)
 				: undefined;
+		const customerEmail = customerId
+			? undefined
+			: context.user?.email?.trim() || undefined;
 
 		// Base subscription, plus the metered pay-as-you-go credit price on a
 		// plan that offers it. Nothing is metered until an owner opts in, here
@@ -213,6 +216,7 @@ export const createCheckoutContract = os.createCheckout
 			planVersionId: plan.id,
 			lineItems,
 			customerId,
+			customerEmail,
 			interval: input.interval,
 			payAsYouGoMonthlyCapMicros,
 			successUrl,
@@ -232,6 +236,7 @@ export const createCheckoutContract = os.createCheckout
 			{
 				mode: "subscription",
 				customer: customerId,
+				customer_email: customerEmail,
 				...checkoutBusinessTermsParams({
 					hasExistingCustomer: customerId !== undefined,
 				}),
@@ -324,20 +329,20 @@ export const createTopUpCheckoutContract = os.createTopUpCheckout
 			buildBillingSettingsUrl({ osUrl, state: "topup-cancelled" });
 		const nowMs = now.getTime();
 		const bucket = Math.floor(nowMs / (30 * 60 * 1_000));
-		const customerParams: Record<string, unknown> = {};
-		if (
-			entitlement.account.stripeEnvironment === stripeEnvironment &&
-			entitlement.account.stripeCustomerId
-		) {
-			customerParams.customer = entitlement.account.stripeCustomerId;
-		} else {
-			customerParams.customer_creation = "always";
-		}
+		const customerId =
+			entitlement.account.stripeEnvironment === stripeEnvironment
+				? (entitlement.account.stripeCustomerId ?? undefined)
+				: undefined;
+		const customerEmail = customerId
+			? undefined
+			: context.user?.email?.trim() || undefined;
 		const idempotencyKey = await topUpCheckoutIdempotencyKey({
 			organizationId,
 			packVersionId: pack.id,
 			priceId,
 			stripeEnvironment,
+			customerId,
+			customerEmail,
 			successUrl,
 			cancelUrl,
 			nowMs,
@@ -352,9 +357,11 @@ export const createTopUpCheckoutContract = os.createTopUpCheckout
 			{
 				mode: "payment",
 				allowed_payment_method_types: ["card"],
-				...customerParams,
+				...(customerId
+					? { customer: customerId }
+					: { customer_creation: "always", customer_email: customerEmail }),
 				...checkoutBusinessTermsParams({
-					hasExistingCustomer: "customer" in customerParams,
+					hasExistingCustomer: Boolean(customerId),
 				}),
 				client_reference_id: organizationId,
 				line_items: [{ price: priceId, quantity: 1 }],
