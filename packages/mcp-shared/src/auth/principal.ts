@@ -88,18 +88,3 @@ export function jwtPrincipal(params: {
 		verified: params.verified,
 	};
 }
-
-export function apiKeyPrincipal(params: {
-	subject?: string;
-	orgId?: string;
-	scopes?: string[];
-}): AuthPrincipal {
-	return {
-		authenticated: true,
-		source: "api-key",
-		subject: params.subject,
-		orgId: params.orgId,
-		scopes: params.scopes ?? [],
-		audiences: [],
-	};
-}

@@ -52,11 +52,6 @@ export const costLedgerQueryOptions = (
 		input: { organizationId, period, limit: COST_LEDGER_LIMIT },
 	});
 
-/** Canvas' compute chip and the Compute surface share one posture fetch. */
-export const computePostureQueryOptions = (
-	window: NonNullable<ClientInput<typeof osApi.osCompute.posture>["window"]>,
-) => osQuery.osCompute.posture.queryOptions({ input: { window } });
-
 /**
  * The billing catalog backing the subscription section. The procedure declares
  * no `.input()`, so /admin/organization and /admin/billing share one cache row.

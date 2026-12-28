@@ -73,13 +73,6 @@ export function isMemberConsentScope(scope: string): boolean {
 		scope === "connections.execute"
 	);
 }
-/** What a third-party MCP host declares and is first asked to request. */
-export const MEMBER_CLIENT_SCOPE = [
-	...CONSENT_PROTOCOL_SCOPES,
-	...HUMAN_CONNECT_CONSENT_SCOPES,
-]
-	.filter(isMemberConsentScope)
-	.join(" ");
 export function selectConsentPreset(
 	offered: readonly { name: string; required?: boolean }[],
 	preset: Exclude<HumanConsentPreset, "custom">,

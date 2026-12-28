@@ -1,10 +1,3 @@
-/** Small payloads can grow under gzip framing. */
-export async function compressCacheJson(
-	body: string,
-): Promise<ArrayBuffer | null> {
-	return compressCacheJsonStream(() => new Blob([body]).stream(), body.length);
-}
-
 /**
  * Compress JSON produced by `body` without holding its text. `length` is the
  * JSON length in UTF-16 code units, as `string.length` reports it.

@@ -14,38 +14,6 @@ export const RECORD_ARTIFACT_SCHEMA = zodToToolInputJsonSchema(
 	RecordArtifactInputSchema.omit({ tediId: true }),
 );
 
-export const READ_SKILL_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		id: { type: "string" },
-		slug: { type: "string" },
-	},
-	additionalProperties: false,
-};
-
-export const READ_RESOURCE_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		uri: { type: "string" },
-	},
-	required: ["uri"],
-	additionalProperties: false,
-};
-
-export const LIST_SKILLS_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		limit: { type: "number", minimum: 1, maximum: 50 },
-		appId: { type: "string" },
-		appSlug: { type: "string" },
-		lifecycleState: {
-			type: "string",
-			enum: ["draft", "active", "proven", "crystallized", "stale", "archived"],
-		},
-	},
-	additionalProperties: false,
-};
-
 export const RUN_SKILL_WORKFLOW_SCHEMA: ToolInputJsonSchema = withoutTediId(
 	zodToToolInputJsonSchema(procedureInputSchema(skillsContract.runWorkflow)),
 );

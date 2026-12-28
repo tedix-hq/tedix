@@ -213,9 +213,3 @@ export function vertexUsageTokens(usageMetadata: unknown): {
 		totalTokens: count(meta.totalTokenCount),
 	};
 }
-
-/** Best-effort Vertex model id from a request path, or null. */
-export function vertexModelFromPath(pathname: string): string | null {
-	const match = /\/models\/([^/:?]+)/.exec(pathname);
-	return match?.[1] ?? null;
-}

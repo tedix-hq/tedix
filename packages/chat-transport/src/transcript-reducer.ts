@@ -340,16 +340,3 @@ export function reduceTranscript(
 			return state;
 	}
 }
-
-/**
- * Milliseconds since the last frame touched the open assistant turn, or
- * `null` when no turn is streaming. Hosts use it to detect a missing `done`.
- */
-export function openTurnIdleMs(
-	state: TranscriptState,
-	now = Date.now(),
-): number | null {
-	const turn = lastAssistantTurn(state);
-	if (!turn || turn.finalized) return null;
-	return Math.max(0, now - (turn.lastFrameAt ?? turn.startedAt));
-}

@@ -252,14 +252,6 @@ export interface CloudflareAutoRouterRequest {
 	signal?: AbortSignal;
 }
 
-export interface CloudflareAutoRouterResult {
-	body: unknown;
-	routedModel: string | null;
-	routingReason: string | null;
-	routingDecisionId: string | null;
-	requestId: string | null;
-}
-
 /** Validate deployment-owned candidate policy before reserving paid inference. */
 export function cloudflareAutoRouterCandidateHeaders(
 	env: AiGatewayTransportEnv,
@@ -395,27 +387,6 @@ export async function openCloudflareAutoRouterResponse(
 		);
 	}
 	return response;
-}
-
-export async function callCloudflareAutoRouter(
-	env: AiGatewayTransportEnv,
-	gatewayId: string,
-	request: CloudflareAutoRouterRequest,
-	beforeDispatch?: ProviderBeforeDispatch,
-): Promise<CloudflareAutoRouterResult> {
-	const response = await openCloudflareAutoRouterResponse(
-		env,
-		gatewayId,
-		request,
-		beforeDispatch,
-	);
-	return {
-		body: await response.json(),
-		routedModel: response.headers.get("cf-aig-routed-model"),
-		routingReason: response.headers.get("cf-aig-routing-reason"),
-		routingDecisionId: response.headers.get("cf-aig-routing-decision-id"),
-		requestId: response.headers.get("cf-aig-request-id"),
-	};
 }
 
 /**

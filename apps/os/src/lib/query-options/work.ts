@@ -156,12 +156,6 @@ export const projectActiveAttemptsQueryOptions = (projectId: string) =>
 		meta: LIVE_QUERY_META,
 	});
 
-/** The dependency graph's scoped slice of the same list procedure. */
-export const workGraphItemsQueryOptions = (
-	scope: { projectId?: string },
-	limit: number,
-) => workItemListQueryOptions({ ...scope, limit });
-
 export const WORKSPACE_WORK_PAGE_SIZE = 100;
 
 /** One page of a project's open Work, read again on every live notice. */
@@ -204,12 +198,6 @@ export const workspaceFinishedWorkQueryOptions = (
 			...filters,
 		},
 	});
-
-export const workItemRelationsQueryOptions = (
-	scope: { projectId?: string },
-	limit: number,
-) =>
-	osQuery.workItems.listRelations.queryOptions({ input: { ...scope, limit } });
 
 /** Verification results (completed, reopened, would-block) for a window of up to 90 days. */
 export const workVerificationOutcomesQueryOptions = (window: {
