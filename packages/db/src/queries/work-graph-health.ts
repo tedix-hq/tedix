@@ -280,20 +280,22 @@ export async function getWorkGraphHealth(
 	const scanned: ScannedItem[] = scanRows.slice(0, scanCap);
 
 	const duplicates = clusterDuplicateTitles(scanned, dupThreshold);
-	const naming = await detectNamingIssues(db, params.orgId, scanned);
-	const idleResult = await findIdleAcceptedWorkItems(db, {
-		orgId: params.orgId,
-		now,
-		idleThresholdDays,
-		projectId: params.projectId,
-		limit: detectorCap,
-	});
-	const expiredAttemptResult = await findExpiredAttempts(db, {
-		orgId: params.orgId,
-		now,
-		projectId: params.projectId,
-		limit: detectorCap,
-	});
+	const [naming, idleResult, expiredAttemptResult] = await Promise.all([
+		detectNamingIssues(db, params.orgId, scanned),
+		findIdleAcceptedWorkItems(db, {
+			orgId: params.orgId,
+			now,
+			idleThresholdDays,
+			projectId: params.projectId,
+			limit: detectorCap,
+		}),
+		findExpiredAttempts(db, {
+			orgId: params.orgId,
+			now,
+			projectId: params.projectId,
+			limit: detectorCap,
+		}),
+	]);
 
 	return {
 		orgId: params.orgId,
