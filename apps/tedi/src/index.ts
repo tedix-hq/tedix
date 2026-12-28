@@ -15,7 +15,7 @@ import {
 	createWorkstationLease,
 } from "@tedix/api-contract/schemas/workstation";
 
-import { coreDb } from "@tedix/db/core-store/scope";
+import { coreDb, coreStoreStats } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "./core-store";
 import { updateTediLastHeartbeat } from "@tedix/db/queries/tedis";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
@@ -55,6 +55,9 @@ import { getWorkstationLeaseBundle } from "./workstation/persistence";
 
 const USER_HEARTBEAT_DEBOUNCE_MS = 5 * 60 * 1000;
 const userHeartbeatAt = new Map<string, number>();
+
+/** Set by the first message this instance forwards; startup has no clock. */
+let firstForwardAt: number | undefined;
 
 const app = new Hono<AppEnv>();
 const log = createTediLogger("tedi.edge");
@@ -318,6 +321,8 @@ app.use("*", async (c, next) => {
 	// Must run before resolving the workstation Durable Object so workstation setup only happens for
 	// the workstation path.
 	if (!isWorkstationRequestInternal) {
+		const startedAt = Date.now();
+		firstForwardAt ??= startedAt;
 		// The tedi row is enough to forward. Secrets, runtime profile and
 		// organization are read for the workstation path only.
 		const tedi = await lookupRoutableTedi(
@@ -326,6 +331,7 @@ app.use("*", async (c, next) => {
 			c.env.ENVIRONMENT,
 			reachPaused,
 		);
+		const tediReadAt = Date.now();
 		if (!tedi) return c.json({ error: "Not found" }, 404);
 		if (!c.env.TEDI_RUNTIME_SERVICE) {
 			return new Response("agent runtime not bound", { status: 503 });
@@ -371,7 +377,24 @@ app.use("*", async (c, next) => {
 			headers: forwardHeaders,
 			method: c.req.method,
 		});
-		return c.env.TEDI_RUNTIME_SERVICE.fetch(forwardRequest);
+		if (requestPath !== "/hooks/inject")
+			return c.env.TEDI_RUNTIME_SERVICE.fetch(forwardRequest);
+		// The clock stands still between I/O, so `forwardedAt` is when the last
+		// read settled. The runtime Worker's own start time minus this is what
+		// the first call to another Worker costs.
+		const forwardedAt = Date.now();
+		const response = await c.env.TEDI_RUNTIME_SERVICE.fetch(forwardRequest);
+		console.info({
+			event: "tedi_forward",
+			sinceFirstForwardMs: startedAt - firstForwardAt,
+			startedAt,
+			tediReadMs: tediReadAt - startedAt,
+			generationReadMs: forwardedAt - tediReadAt,
+			runtimeAnswerMs: Date.now() - forwardedAt,
+			dbWaitMs: coreStoreStats()?.maxDispatchWaitMs,
+			dbSlowestMs: coreStoreStats()?.slowestStatementMs,
+		});
+		return response;
 	}
 
 	// Resolve tedi from hostname (supports subdomains + custom domains)
