@@ -28,6 +28,11 @@
 		flex: 0 1 auto;
 	}
 
+	/* Keep sticky headers and tab controls inside the covered side panel. */
+	.canvas-workbench[data-files-cover] > .canvas-stage {
+		isolation: isolate;
+	}
+
 	/* No room beside the chat and the side panel: Files lies over the side
 	 * panel until it is hidden again. */
 	.canvas-workbench[data-files-cover] .workspace-outputs-panel {
