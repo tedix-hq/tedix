@@ -538,10 +538,7 @@ export function WorkspaceCloudBrowserApp({
 					</div>
 				)}
 				{ask.choosing ? (
-					<CloudBrowserElementChoice
-						key={ask.choosing.frame}
-						{...ask.choosing}
-					/>
+					<CloudBrowserElementChoice {...ask.choosing} />
 				) : null}
 			</div>
 			{usesTouch && !ask.choosing ? (

@@ -17,10 +17,8 @@ import {
 	type AskFile,
 	type AskKind,
 	type AskLook,
-	type AskPoint,
-	elementAt,
-	pickElement,
-	rememberAskFrame,
+	type AskStill,
+	takeStill,
 } from "@tedix/api-contract/utils/browser-ask";
 
 /** What the page's focused element takes. A frame of another site is unknown. */
@@ -49,24 +47,6 @@ type Send = (
 	params?: Record<string, unknown>,
 	sessionId?: string,
 ) => Promise<Record<string, unknown>>;
-
-/** The page held still while the person chooses an element in it. */
-export type ElementChoice = {
-	/** A picture of the visible page, as an address for an image. */
-	picture: string;
-	/** The page's size, which `outline` answers in. */
-	width: number;
-	height: number;
-	outline: (point: AskPoint) => Promise<AskArea | null>;
-	/**
-	 * The element the picture shows at this place, or null when the page no
-	 * longer has it. With `asItIs`, whatever is at this place now.
-	 */
-	pick: (
-		point: AskPoint,
-		asItIs?: boolean,
-	) => Promise<AskFile[] | string | null>;
-};
 
 const TIMEOUT_MS = 6_000;
 /** The Live View's own margins, tab strip and address bar around the page. */
@@ -100,7 +80,11 @@ const READ_PAGE = `(() => {
 const LARGEST_PICTURE = 1024;
 
 /** Cuts the element out of a picture of the page, without its hidden fields. */
-async function cutOut(picture: string, look: AskLook, area: AskArea) {
+async function cutOut(
+	picture: string,
+	look: Pick<AskLook, "width" | "hidden">,
+	area: AskArea,
+) {
 	const image = new Image();
 	image.src = picture;
 	await image.decode();
@@ -297,32 +281,21 @@ export function createCloudBrowserPageInput(
 			}),
 		/** The page or the person's selection for their message. */
 		ask: (kind: AskKind) => onShownPage((_, send) => askAbout(send, kind)),
-		/** Lets the person choose an element until `use` is done. */
-		chooseElement: <T>(use: (choice: ElementChoice) => Promise<T>) =>
-			onShownPage(async ({ width, height }, send) => {
-				const takePicture = async () => {
-					const { data } = await send("Page.captureScreenshot", {
-						format: "jpeg",
-						quality: 85,
-					});
-					return `data:image/jpeg;base64,${String(data)}`;
-				};
-				const frame = await rememberAskFrame(send);
-				const picture = await takePicture();
-				return use({
-					picture,
-					width,
-					height,
-					outline: (point) => elementAt(send, point),
-					pick: (point, asItIs) =>
-						pickElement(
-							send,
-							point,
-							async (look, area) => cutOut(await takePicture(), look, area),
-							asItIs ? undefined : frame,
-						),
-				});
-			}),
+		/** A still of the page for the person to choose an element in. */
+		still: (): Promise<AskStill> =>
+			onShownPage((_, send) =>
+				takeStill(
+					send,
+					async () => {
+						const { data } = await send("Page.captureScreenshot", {
+							format: "jpeg",
+							quality: 85,
+						});
+						return `data:image/jpeg;base64,${String(data)}`;
+					},
+					cutOut,
+				),
+			),
 		/** Sizes the page to a Live View of this size, so all of it shows. */
 		fit: (viewWidth: number, viewHeight: number) =>
 			onShownPage(async (page, send) => {

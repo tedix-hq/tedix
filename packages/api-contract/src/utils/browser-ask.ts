@@ -15,8 +15,34 @@ export type AskLook = {
 	height: number;
 	/** Password, code and card fields, and pages embedded in this one. */
 	hidden: AskArea[];
-	/** The element the person clicked, where it is now, while it is still that. */
+	/** The element the person clicked, where it is now. */
 	picked: AskArea | null;
+};
+/** The visible page at one moment: which element shows where, and what it says. */
+type AskRecord = {
+	title: string;
+	url: string;
+	width: number;
+	height: number;
+	hidden: Array<AskArea & { id: number }>;
+	/** From top to bottom, each cell with where it ends and its element's id. */
+	rows: Array<{ to: number; cells: Array<[to: number, id: number]> }>;
+	/** Every element in `rows` and what it is in. */
+	elements: Record<
+		number,
+		{
+			/** The element it is in; 0 for none. */
+			parent: number;
+			area: AskArea;
+			name: string;
+			selector: string;
+			details: string[];
+			/** Its place in `texts`. */
+			text: number;
+			cut: boolean;
+		}
+	>;
+	texts: string[];
 };
 export type AskFile =
 	| { name: string; type: "text/markdown"; text: string }
@@ -46,16 +72,10 @@ type PickedElement = PageText & {
 	details: string[];
 };
 type AskRequest =
-	| { kind: AskKind | "look" }
-	| { kind: "frame"; id: string }
-	| { kind: "at"; x: number; y: number }
-	/** With `frame`, the element that frame showed at this place. */
-	| { kind: "pick"; x: number; y: number; frame?: string };
+	| { kind: AskKind | "look" | "watch" | "watched" }
+	| { kind: "at" | "pick"; x: number; y: number };
 /** Why there is nothing to take, in words for the person. */
 type AskRefusal = { refused: string };
-/** `changed`: it may yet turn out to be a clock or a counter. */
-type AskStale = { stale: "gone" | "changed" };
-
 /**
  * Runs in the page. Whether a field takes a password, a one-time code or card
  * details. `passwords` holds the password fields seen so far: a page can show
@@ -111,15 +131,7 @@ export function isSecretField(
 function readForAsk(
 	request: AskRequest,
 	isSecret: typeof isSecretField,
-):
-	| PageText
-	| PickedElement
-	| AskRefusal
-	| AskStale
-	| AskLook
-	| AskArea
-	| boolean
-	| null {
+): PageText | PickedElement | AskRefusal | AskLook | AskArea | string | null {
 	const MAX_CHARS = 200_000;
 	const FRAMES = "iframe,frame,object,embed,fencedframe";
 	const world = globalThis as typeof globalThis & {
@@ -127,38 +139,22 @@ function readForAsk(
 		picked?: Element;
 		ids?: WeakMap<Element, number>;
 		lastId?: number;
-		frame?: {
-			id: string;
-			url: string;
-			size: string;
-			parts: Map<number, Part>;
-			/** Parts that changed since, as they were when that was noticed. */
-			changed: Map<number, string>;
-			/** Parts that changed again after that, such as a clock. */
-			live: Set<number>;
-		};
-	};
-	/** An element as it was at one moment. */
-	type Part = AskArea & {
-		/** The page's background, which is wherever nothing else is. */
-		whole: boolean;
-		shown: boolean;
-		/** What decides which of two overlapping elements a click takes. */
-		layer: string;
-		clickable: boolean;
-		/** What it says and shows itself, and which elements are in it. */
-		own: string;
-		children: number[];
+		/** Ends the watch under way and answers with everything it recorded. */
+		watch?: { end: () => string };
 	};
 	const passwords = (world.passwords ??= new WeakSet());
-	const roots: Array<Document | ShadowRoot> = [document];
-	for (const root of roots)
-		for (const node of root.querySelectorAll("*")) {
-			if (node.shadowRoot) roots.push(node.shadowRoot);
-			if (node.matches("input[type=password]")) passwords.add(node);
-		}
-
+	function allRoots() {
+		const roots: Array<Document | ShadowRoot> = [document];
+		for (const root of roots)
+			for (const node of root.querySelectorAll("*")) {
+				if (node.shadowRoot) roots.push(node.shadowRoot);
+				if (node.matches("input[type=password]")) passwords.add(node);
+			}
+		return roots;
+	}
+	const roots = allRoots();
 	const ids = (world.ids ??= new WeakMap());
+	/** An element's number, which stays with it. */
 	function idOf(node: Element) {
 		let id = ids.get(node);
 		if (id === undefined) {
@@ -166,107 +162,6 @@ function readForAsk(
 			ids.set(node, id);
 		}
 		return id;
-	}
-	/** Every element as it is now. Ids stay with their element. */
-	function takeStock() {
-		const parts = new Map<number, Part>();
-		const nodes = new Map<number, Element>();
-		// Backwards, so that what is in an element comes before it.
-		for (const node of roots
-			.flatMap((root) => Array.from(root.querySelectorAll("*")))
-			.reverse()) {
-			const id = idOf(node);
-			const style = getComputedStyle(node);
-			const { x, y, width, height } = node.getBoundingClientRect();
-			const inside = [
-				...(node.shadowRoot?.childNodes ?? []),
-				...node.childNodes,
-			];
-			const children = inside.flatMap((child) =>
-				child instanceof Element && parts.get(idOf(child))?.shown
-					? [idOf(child)]
-					: [],
-			);
-			nodes.set(id, node);
-			parts.set(id, {
-				x,
-				y,
-				width,
-				height,
-				whole: node === document.documentElement || node === document.body,
-				shown:
-					style.display === "contents" ||
-					node.checkVisibility({
-						opacityProperty: true,
-						visibilityProperty: true,
-					}),
-				layer: `${style.zIndex} ${style.pointerEvents}`,
-				// A click on a shape inside an icon takes the icon.
-				clickable:
-					style.pointerEvents !== "none" &&
-					(node.closest("svg") ?? node) === node,
-				own: JSON.stringify([
-					...[
-						"id",
-						"href",
-						"src",
-						"alt",
-						"title",
-						"aria-label",
-						"placeholder",
-						"d",
-					].map((name) => node.getAttribute(name)),
-					node.matches("input[type=button],input[type=submit]") &&
-						node.getAttribute("value"),
-					node instanceof HTMLImageElement && node.currentSrc,
-					style.backgroundImage,
-					inside
-						.map((child) => (child instanceof Text ? child.data : " "))
-						.join("")
-						.replace(/\s+/g, " "),
-					children,
-				]),
-				children,
-			});
-		}
-		return { parts, nodes };
-	}
-	if (request.kind === "frame") {
-		world.frame = {
-			id: request.id,
-			url: location.href,
-			size: `${innerWidth} ${innerHeight}`,
-			parts: takeStock().parts,
-			changed: new Map(),
-			live: new Set(),
-		};
-		world.picked = undefined;
-		return true;
-	}
-	/**
-	 * Whether the element still says what it did in the frame. A part that keeps
-	 * changing is a clock or a counter; one that changed once is something else.
-	 */
-	function saysTheSame(
-		node: Element,
-		{ parts, changed, live }: NonNullable<typeof world.frame>,
-		now: Map<number, Part>,
-	) {
-		let same = true;
-		const queue = [idOf(node)];
-		for (const id of queue) {
-			const was = parts.get(id);
-			const is = now.get(id);
-			// A new or lost element shows in the element it is in.
-			if (!was || !is) continue;
-			queue.push(...is.children);
-			if (was.own === is.own || live.has(id)) continue;
-			const first = changed.get(id);
-			if (first === undefined) changed.set(id, is.own);
-			if (first === undefined || first === is.own) same = false;
-			else live.add(id);
-		}
-		return same;
 	}
 	const isField = (
 		node: Element | null | undefined,
@@ -285,15 +180,35 @@ function readForAsk(
 		return { x, y, width, height };
 	};
 
-	/** The text as it reads on the page, with headings, lists and table cells. */
-	function readable(start: Node, range?: Range) {
-		let text = "";
+	/**
+	 * The text as it reads on the page, with headings, lists and table cells.
+	 * `spans` gets where in it each element's own part starts and ends.
+	 */
+	function readAll(
+		start: Node,
+		range?: Range,
+		spans?: Map<Element, [start: number, end: number]>,
+	) {
+		// Far down a long page there is still text to click.
+		const most = spans ? 5_000_000 : MAX_CHARS;
+		const parts: string[] = [];
+		let length = 0;
+		const add = (value: string) => {
+			if (value) parts.push(value);
+			length += value.length;
+		};
+		const last = () => parts.at(-1)?.at(-1);
 		const line = () => {
-			text = text.replace(/ +$/, "");
-			if (text && !text.endsWith("\n")) text += "\n";
+			while (last() === " ") {
+				const part = parts.pop()!;
+				const kept = part.replace(/ +$/, "");
+				length -= part.length;
+				add(kept);
+			}
+			if (length && last() !== "\n") add("\n");
 		};
 		function visit(node: Node) {
-			if (text.length > MAX_CHARS) return;
+			if (length > most) return;
 			if (node instanceof Text) {
 				if (range && !range.intersectsNode(node)) return;
 				const parent = node.parentElement;
@@ -306,9 +221,8 @@ function readForAsk(
 					value = value.slice(range.startOffset);
 				if (!style.whiteSpace.startsWith("pre"))
 					value = value.replace(/\s+/g, " ");
-				if (!text || /\s$/.test(text)) value = value.replace(/^ +/, "");
-				text += value;
-				return;
+				if (!length || /\s/.test(last()!)) value = value.replace(/^ +/, "");
+				return add(value);
 			}
 			if (!(node instanceof Element)) {
 				for (const child of node.childNodes) visit(child);
@@ -322,7 +236,7 @@ function readForAsk(
 				)
 			)
 				return;
-			if (node.localName === "br") return void (text += "\n");
+			if (node.localName === "br") return add("\n");
 			const style = getComputedStyle(node);
 			if (
 				style.display === "none" ||
@@ -330,16 +244,19 @@ function readForAsk(
 			)
 				return;
 			if (node instanceof HTMLImageElement) {
-				if (plain(node.alt)) text += `[Image: ${plain(node.alt)}]`;
+				const from = length;
+				if (plain(node.alt)) add(`[Image: ${plain(node.alt)}]`);
+				spans?.set(node, [from, length]);
 				return;
 			}
 			const cell = style.display === "table-cell";
 			const block = !cell && !/^(inline|contents|ruby)/.test(style.display);
 			if (block) line();
+			const from = length;
 			if (/^h[1-6]$/.test(node.localName)) {
-				if (text) text += "\n";
-				text += "## ";
-			} else if (style.display === "list-item") text += "- ";
+				if (length) add("\n");
+				add("## ");
+			} else if (style.display === "list-item") add("- ");
 			const children: Iterable<Node> =
 				node.shadowRoot?.childNodes ??
 				(node instanceof HTMLSlotElement && node.assignedNodes().length
@@ -348,19 +265,22 @@ function readForAsk(
 						? node.querySelectorAll(":scope > summary")
 						: node.childNodes);
 			for (const child of children) visit(child);
-			if (cell) text += " | ";
+			spans?.set(node, [from, length]);
+			if (cell) add(" | ");
 			else if (block) line();
 		}
 		visit(start);
-		return {
-			text: text
-				.replace(/( \| )+$/gm, "")
-				.replace(/\n{3,}/g, "\n\n")
-				.trim()
-				.slice(0, MAX_CHARS),
-			cut: text.length > MAX_CHARS,
-		};
+		return parts.join("");
 	}
+	const tidy = (text: string) => ({
+		text: text
+			.replace(/( \| )+$/gm, "")
+			.replace(/\n{3,}/g, "\n\n")
+			.trim()
+			.slice(0, MAX_CHARS),
+		cut: text.length > MAX_CHARS,
+	});
+	const readable = (start: Node, range?: Range) => tidy(readAll(start, range));
 
 	if (request.kind === "page") {
 		const { text, cut } = readable(document.body ?? document);
@@ -391,32 +311,21 @@ function readForAsk(
 			? { ...about(), ...taken }
 			: { refused: "Select some text in the page first." };
 	}
-	if (request.kind === "look") {
-		const hidden: AskArea[] = [];
-		for (const root of roots)
-			for (const node of root.querySelectorAll(
-				`input,textarea,select,${FRAMES}`,
-			)) {
-				if (isField(node) && !isSecret(node, passwords)) continue;
-				const area = areaOf(node);
-				if (area.width && area.height) hidden.push(area);
-			}
+	const hiddenAreas = (roots: Array<Document | ShadowRoot>) =>
+		roots.flatMap((root) =>
+			Array.from(root.querySelectorAll(`input,textarea,select,${FRAMES}`))
+				.filter((node) => !isField(node) || isSecret(node, passwords))
+				.map((node) => ({ ...areaOf(node), id: idOf(node) }))
+				.filter(({ width, height }) => width && height),
+		);
+	if (request.kind === "look")
 		return {
 			width: innerWidth,
 			height: innerHeight,
-			hidden,
-			picked:
-				world.picked?.isConnected &&
-				(!world.frame ||
-					saysTheSame(world.picked, world.frame, takeStock().parts))
-					? areaOf(world.picked)
-					: null,
+			hidden: hiddenAreas(roots).map(({ id: _, ...area }) => area),
+			picked: world.picked?.isConnected ? areaOf(world.picked) : null,
 		};
-	}
 
-	if (!("x" in request)) return null;
-	const x = request.x * innerWidth;
-	const y = request.y * innerWidth;
 	function elementUnder(x: number, y: number) {
 		let found = document.elementFromPoint(x, y);
 		while (found?.shadowRoot) {
@@ -427,174 +336,288 @@ function readForAsk(
 		// A shape inside an icon says less than the icon.
 		return found?.closest("svg") ?? found;
 	}
-	function isIn(node: Element, outer: Element) {
-		let step: Node | null = node;
-		while (step && step !== outer)
-			step = step instanceof ShadowRoot ? step.host : step.parentNode;
-		return step !== null;
-	}
-	/**
-	 * The element the person saw at this place in the frame, also when it has
-	 * moved since. What is there now can be something they never saw.
-	 */
-	function elementSeen(
-		{ parts }: NonNullable<typeof world.frame>,
-		now: ReturnType<typeof takeStock>,
-	): Element | null {
-		const covers = (part: Part, at: AskPoint) =>
-			part.whole ||
-			(at.x >= part.x &&
-				at.y >= part.y &&
-				at.x < part.x + part.width &&
-				at.y < part.y + part.height);
-		const current = elementUnder(x, y);
-		const there: Array<{ node: Element; part: Part; at: AskPoint }> = [];
-		for (const [id, was] of parts) {
-			if (!was.shown || !was.clickable || !covers(was, { x, y })) continue;
-			const node = now.nodes.get(id);
-			const part = now.parts.get(id);
-			if (!node || !part || part.layer !== was.layer) return null;
-			// Something that blinks still takes the click.
-			if (!part.shown && !(current && isIn(current, node))) return null;
-			there.push({
-				node,
-				part,
-				at: was.whole
-					? { x, y }
-					: {
-							x: part.x + ((x - was.x) / was.width) * part.width,
-							y: part.y + ((y - was.y) / was.height) * part.height,
-						},
-			});
-		}
-		// Text can reach outside its element, so its area may not cover the place.
-		const was = current && parts.get(idOf(current));
-		const part = current && now.parts.get(idOf(current));
-		if (
-			was &&
-			part &&
-			!there.some(({ node }) => node === current) &&
-			was.shown === part.shown &&
-			was.layer === part.layer &&
-			was.x === part.x &&
-			was.y === part.y &&
-			was.width === part.width &&
-			was.height === part.height
-		)
-			there.push({ node: current, part, at: { x, y } });
-		const seen = there.filter(
-			({ node, at }) =>
-				elementUnder(at.x, at.y) === node &&
-				// Whatever else was at this place is still behind it.
-				there.every(
-					(other) => covers(other.part, at) || isIn(node, other.node),
-				),
-		);
-		const [innermost, another] = seen.filter(
-			({ node }) =>
-				!seen.some((other) => other.node !== node && isIn(other.node, node)),
-		);
-		return innermost && !another ? innermost.node : null;
-	}
+	const inViewport = ({ left, top, right, bottom }: DOMRect) =>
+		right > left &&
+		bottom > top &&
+		right > 0 &&
+		bottom > 0 &&
+		left < innerWidth &&
+		top < innerHeight;
 
-	let node: Element | null;
-	if (request.kind === "pick" && request.frame) {
-		const { frame } = world;
-		if (
-			frame?.id !== request.frame ||
-			frame.url !== location.href ||
-			frame.size !== `${innerWidth} ${innerHeight}`
-		)
-			return { stale: "gone" };
-		const now = takeStock();
-		node = elementSeen(frame, now);
-		// Not even the page's background was, or is, there to click.
-		if (!node && !elementUnder(x, y)) return null;
-		if (!node) return { stale: "gone" };
-		if (!saysTheSame(node, frame, now.parts)) return { stale: "changed" };
-	} else {
-		node = elementUnder(x, y);
-		if (!node) return null;
-		if (request.kind === "at") return areaOf(node);
-		world.frame = undefined;
-	}
-	world.picked = node;
-
-	function selectorOf(element: Element): string {
+	/** `known` holds what earlier calls found, while the page stays the same. */
+	function selectorOf(
+		element: Element,
+		known = new Map<Element, string>(),
+	): string {
+		const before = known.get(element);
+		if (before !== undefined) return before;
 		const root = element.getRootNode();
 		const scope = root instanceof ShadowRoot ? root : document;
-		const unique = (selector: string) =>
-			scope.querySelectorAll(selector).length === 1;
-		const path: string[] = [];
-		for (let step: Element | null = element; step; step = step.parentElement) {
-			const id = step.id && `#${CSS.escape(step.id)}`;
-			if (id && unique(id)) {
-				path.unshift(id);
-				break;
-			}
-			const { localName, parentElement } = step;
+		const id = element.id && `#${CSS.escape(element.id)}`;
+		let own = id;
+		const unique = id && scope.querySelectorAll(id).length === 1;
+		const { localName, parentElement } = element;
+		if (!unique) {
 			const alike = Array.from(parentElement?.children ?? []).filter(
 				(other) => other.localName === localName,
 			);
-			path.unshift(
+			own =
 				alike.length > 1
-					? `${CSS.escape(localName)}:nth-of-type(${alike.indexOf(step) + 1})`
-					: CSS.escape(localName),
-			);
+					? `${CSS.escape(localName)}:nth-of-type(${alike.indexOf(element) + 1})`
+					: CSS.escape(localName);
 		}
-		const own = path.join(" > ");
-		return root instanceof ShadowRoot
-			? `${selectorOf(root.host)} >>> ${own}`
-			: own;
+		const selector =
+			!unique && parentElement
+				? `${selectorOf(parentElement, known)} > ${own}`
+				: root instanceof ShadowRoot
+					? `${selectorOf(root.host, known)} >>> ${own}`
+					: own;
+		known.set(element, selector);
+		return selector;
 	}
-	const secret = isField(node) && isSecret(node, passwords);
+	function describe(
+		node: Element,
+		text: string,
+		selectors?: Map<Element, string>,
+	) {
+		const secret = isField(node) && isSecret(node, passwords);
+		const label = plain(
+			node.getAttribute("aria-label") ||
+				(isField(node) &&
+					Array.from(node.labels ?? [], (item) => item.innerText).join(" ")) ||
+				node.getAttribute("alt") ||
+				node.getAttribute("placeholder") ||
+				node.getAttribute("title") ||
+				// A whole section is not named by its first words.
+				(text.length <= 80 && text.replace(/^(## |- )/gm, "")),
+		).slice(0, 80);
+		const role = node.getAttribute("role");
+		const kind =
+			{
+				a: "link",
+				img: "image",
+				svg: "icon",
+				input: "field",
+				textarea: "field",
+				select: "list",
+				p: "paragraph",
+				iframe: "embedded page",
+			}[node.localName] ??
+			role ??
+			(/^h[1-6]$/.test(node.localName) ? "heading" : node.localName);
+		const style = getComputedStyle(node);
+		const { width, height } = areaOf(node);
+		return {
+			name: label ? `${kind} “${label}”` : kind,
+			selector: selectorOf(node, selectors).slice(0, 1000),
+			details: [
+				`HTML tag: ${node.localName}${role ? `, role ${role}` : ""}`,
+				...(node instanceof HTMLAnchorElement && node.href
+					? [`Link: ${node.href}`]
+					: []),
+				`Size: ${Math.round(width)} × ${Math.round(height)}`,
+				`Style: ${style.fontSize} ${style.fontFamily.split(",")[0]}, weight ${style.fontWeight}, text ${style.color}, background ${style.backgroundColor}, padding ${style.padding}`,
+				...(secret
+					? [
+							"This field takes a password, a code or card details. It is left out.",
+						]
+					: []),
+			],
+		};
+	}
+
+	/** Which element shows where in the visible page. */
+	function rowsNow(roots: Array<Document | ShadowRoot>) {
+		// Between the edges of elements, one and the same element shows.
+		const edges: Array<{ rect: DOMRect; step: number }> = [
+			{ rect: new DOMRect(0, 0, innerWidth, innerHeight), step: 32 },
+		];
+		for (const root of roots)
+			for (const node of root.querySelectorAll("*")) {
+				if ((node.closest("svg") ?? node) !== node) continue;
+				const rects = Array.from(node.getClientRects()).filter(inViewport);
+				if (!rects.length) continue;
+				const { borderRadius, clipPath, transform } = getComputedStyle(node);
+				const { b, c } = new DOMMatrix(transform === "none" ? "" : transform);
+				// Round and turned elements do not fill their area.
+				const shaped = borderRadius !== "0px" || clipPath !== "none" || b || c;
+				for (const rect of rects)
+					edges.push({ rect, step: shaped ? 8 : Infinity });
+			}
+		const linesOf = (from: number, to: number, step: number, end: number) => {
+			const lines = [from, to];
+			for (let at = from + step; at < to; at += step) lines.push(at);
+			return lines.map((at) => Math.min(end, Math.max(0, Math.round(at))));
+		};
+		const sorted = (lines: number[]) =>
+			[...new Set(lines)].sort((one, other) => one - other);
+		const ys = sorted(
+			edges.flatMap(({ rect, step }) =>
+				linesOf(rect.top, rect.bottom, step, innerHeight),
+			),
+		);
+		const rows: AskRecord["rows"] = [];
+		const shown = new Set<Element>();
+		for (const [index, to] of ys.entries()) {
+			if (!index) continue;
+			const top = ys[index - 1]!;
+			const xs = sorted(
+				edges.flatMap(({ rect, step }) =>
+					rect.top < to && rect.bottom > top
+						? linesOf(rect.left, rect.right, step, innerWidth)
+						: [],
+				),
+			);
+			const cells: AskRecord["rows"][number]["cells"] = [];
+			for (const [index, to_] of xs.entries()) {
+				if (!index) continue;
+				const node = elementUnder((xs[index - 1]! + to_) / 2, (top + to) / 2);
+				if (node) shown.add(node);
+				const id = node ? idOf(node) : 0;
+				const previous = cells.at(-1);
+				if (previous?.[1] === id) previous[0] = to_;
+				else cells.push([to_, id]);
+			}
+			const previous = rows.at(-1);
+			if (JSON.stringify(previous?.cells) === JSON.stringify(cells))
+				previous!.to = to;
+			else rows.push({ to, cells });
+		}
+		return { rows, shown };
+	}
+	/** Everything a click in a picture of the page could ask for. */
+	function recordNow(roots: Array<Document | ShadowRoot>): AskRecord {
+		const { rows, shown } = rowsNow(roots);
+		const spans = new Map<Element, [number, number]>();
+		const all = readAll(document.documentElement, undefined, spans);
+		const selectors = new Map<Element, string>();
+		const texts = new Map<string, number>();
+		const elements: AskRecord["elements"] = {};
+		// What an element is in joins the set, and so gets its turn.
+		for (const node of shown) {
+			const above = node.parentNode;
+			const parent = above instanceof ShadowRoot ? above.host : above;
+			if (parent instanceof Element) shown.add(parent);
+			const { text, cut } = tidy(all.slice(...(spans.get(node) ?? [0, 0])));
+			if (!texts.has(text)) texts.set(text, texts.size);
+			elements[idOf(node)] = {
+				parent: parent instanceof Element ? idOf(parent) : 0,
+				area: areaOf(node),
+				...describe(node, text, selectors),
+				text: texts.get(text)!,
+				cut,
+			};
+		}
+		return {
+			...about(),
+			width: innerWidth,
+			height: innerHeight,
+			hidden: hiddenAreas(roots),
+			rows,
+			elements,
+			texts: [...texts.keys()],
+		};
+	}
+	/**
+	 * Records the page now and whenever it changes until `end`, so that what a
+	 * picture taken meanwhile shows is among the records.
+	 */
+	function watch() {
+		const MOST_MS = 400;
+		const MOST_RECORDED = 2_000_000;
+		const records = new Set<string>();
+		let recorded = 0;
+		let spent = 0;
+		let changed = true;
+		let looks = "";
+		/** What can change without a change to the page's elements. */
+		const looksNow = (roots: Array<Document | ShadowRoot>) =>
+			JSON.stringify([
+				innerWidth,
+				innerHeight,
+				roots.flatMap((root) =>
+					Array.from(root.querySelectorAll("*"), (node) => {
+						const rect = node.getBoundingClientRect();
+						if (!inViewport(rect)) return 0;
+						const style = getComputedStyle(node);
+						return [
+							rect,
+							style.zIndex,
+							style.position,
+							style.visibility,
+							style.pointerEvents,
+							style.opacity,
+							style.clipPath,
+							style.color,
+							style.backgroundColor,
+						];
+					}),
+				),
+			]);
+		function look() {
+			const start = performance.now();
+			const roots = allRoots();
+			for (const root of roots)
+				observer.observe(root, {
+					subtree: true,
+					childList: true,
+					attributes: true,
+					characterData: true,
+				});
+			const now = looksNow(roots);
+			if (changed || now !== looks) {
+				const record = JSON.stringify(recordNow(roots));
+				if (!records.has(record)) recorded += record.length;
+				records.add(record);
+			}
+			looks = now;
+			changed = false;
+			spent += performance.now() - start;
+		}
+		/** The page has to go on, so a busy one is not recorded every time. */
+		function lookAgain() {
+			if (spent < MOST_MS && recorded < MOST_RECORDED) look();
+		}
+		const observer = new MutationObserver(() => {
+			changed = true;
+			lookAgain();
+		});
+		let next = requestAnimationFrame(function onFrame() {
+			next = requestAnimationFrame(onFrame);
+			lookAgain();
+		});
+		function stop() {
+			clearTimeout(timer);
+			cancelAnimationFrame(next);
+			observer.disconnect();
+			world.watch = undefined;
+		}
+		// Nobody may be there any more to end it.
+		const timer = setTimeout(stop, 20_000);
+		look();
+		return {
+			end() {
+				changed ||= observer.takeRecords().length > 0;
+				look();
+				stop();
+				return `[${[...records].join()}]`;
+			},
+		};
+	}
+	if (request.kind === "watch") {
+		world.watch?.end();
+		world.watch = watch();
+		return null;
+	}
+	if (request.kind === "watched") return world.watch?.end() ?? null;
+
+	if (!("x" in request)) return null;
+	const node = elementUnder(request.x * innerWidth, request.y * innerWidth);
+	if (!node) return null;
+	if (request.kind === "at") return areaOf(node);
+	world.picked = node;
 	const { text, cut } = readable(node);
-	const label = plain(
-		node.getAttribute("aria-label") ||
-			(isField(node) &&
-				Array.from(node.labels ?? [], (item) => item.innerText).join(" ")) ||
-			node.getAttribute("alt") ||
-			node.getAttribute("placeholder") ||
-			node.getAttribute("title") ||
-			// A whole section is not named by its first words.
-			(text.length <= 80 && text.replace(/^(## |- )/gm, "")),
-	).slice(0, 80);
-	const role = node.getAttribute("role");
-	const kind =
-		{
-			a: "link",
-			img: "image",
-			svg: "icon",
-			input: "field",
-			textarea: "field",
-			select: "list",
-			p: "paragraph",
-			iframe: "embedded page",
-		}[node.localName] ??
-		role ??
-		(/^h[1-6]$/.test(node.localName) ? "heading" : node.localName);
-	const style = getComputedStyle(node);
-	const { width, height } = areaOf(node);
-	return {
-		...about(),
-		name: label ? `${kind} “${label}”` : kind,
-		selector: selectorOf(node).slice(0, 1000),
-		text,
-		cut,
-		details: [
-			`HTML tag: ${node.localName}${role ? `, role ${role}` : ""}`,
-			...(node instanceof HTMLAnchorElement && node.href
-				? [`Link: ${node.href}`]
-				: []),
-			`Size: ${Math.round(width)} × ${Math.round(height)}`,
-			`Style: ${style.fontSize} ${style.fontFamily.split(",")[0]}, weight ${style.fontWeight}, text ${style.color}, background ${style.backgroundColor}, padding ${style.padding}`,
-			...(secret
-				? [
-						"This field takes a password, a code or card details. It is left out.",
-					]
-				: []),
-		],
-	};
+	return { ...about(), ...describe(node, text), text, cut };
 }
 
 /** The page's own frame keeps its id, so it is asked for once. */
@@ -736,16 +759,6 @@ export async function askAbout(
 	];
 }
 
-/**
- * Remembers what the page shows now, for a picture of it the person clicks in.
- * Give the answer to `pickElement`. What it remembers stays in the page.
- */
-export async function rememberAskFrame(send: PageSend) {
-	const id = crypto.randomUUID();
-	await ask(send, { kind: "frame", id });
-	return id;
-}
-
 /** The element at this place, to outline it before the person clicks. */
 export const elementAt = (send: PageSend, point: AskPoint) =>
 	ask<AskArea | null>(send, { kind: "at", ...point });
@@ -758,7 +771,10 @@ export async function lookForAsk(send: PageSend) {
 }
 
 /** The element with a little of its surroundings, within the visible page. */
-function around(area: AskArea, { width, height }: AskLook): AskArea | null {
+function around(
+	area: AskArea,
+	{ width, height }: Pick<AskLook, "width" | "height">,
+): AskArea | null {
 	const margin = 16;
 	const x = Math.max(0, area.x - margin);
 	const y = Math.max(0, area.y - margin);
@@ -770,65 +786,45 @@ function around(area: AskArea, { width, height }: AskLook): AskArea | null {
 }
 
 type Shoot = (look: AskLook, area: AskArea) => Promise<string | undefined>;
-/** Long enough to see a clock that shows seconds tick again. */
-const CLOCK_MS = 1_500;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const NOTHING_THERE = "Nothing is there. Click something in the page.";
+const CHANGING =
+	"This part of the page was changing while its picture was taken, so the text can be a moment older or newer than the picture.";
+
+const elementText = (element: PickedElement, more: string[] = []): AskFile => ({
+	name: fileName("Element", element.name, "md"),
+	type: "text/markdown",
+	text: markdown(`Clicked on ${element.title}: ${element.name}`, element, [
+		...element.details,
+		`Selector: ${element.selector}`,
+		`${FROM} ${LEFT_OUT}`,
+		...more,
+	]),
+});
+const elementPicture = (element: PickedElement, base64: string): AskFile => ({
+	name: fileName("Element", element.name, "jpg"),
+	type: "image/jpeg",
+	base64,
+});
 
 /**
- * The element the person clicked as a file and a small picture. `shoot` takes
- * the picture, blacks out `look.hidden` and cuts it to the area it is given.
- * With `frame`, it is the element that frame showed at this place, or null when
- * that is gone or says something else.
+ * The element the person clicked in the page itself, as a file and a small
+ * picture. `shoot` takes the picture, blacks out `look.hidden` and cuts it to
+ * the area it is given.
  */
 export async function pickElement(
 	send: PageSend,
 	point: AskPoint,
 	shoot: Shoot,
-): Promise<AskFile[] | string>;
-export async function pickElement(
-	send: PageSend,
-	point: AskPoint,
-	shoot: Shoot,
-	frame: string | undefined,
-): Promise<AskFile[] | string | null>;
-export async function pickElement(
-	send: PageSend,
-	point: AskPoint,
-	shoot: Shoot,
-	frame?: string,
-): Promise<AskFile[] | string | null> {
-	const until = Date.now() + CLOCK_MS;
-	const read = () =>
-		ask<PickedElement | AskStale | null>(send, {
-			kind: "pick",
-			...point,
-			frame,
-		});
-	let element = await read();
-	while (element && "stale" in element) {
-		if (element.stale === "gone" || Date.now() > until) return null;
-		await pause(100);
-		element = await read();
-	}
-	if (!element) return "Nothing is there. Click something in the page.";
-	const files: AskFile[] = [
-		{
-			name: fileName("Element", element.name, "md"),
-			type: "text/markdown",
-			text: markdown(`Clicked on ${element.title}: ${element.name}`, element, [
-				...element.details,
-				`Selector: ${element.selector}`,
-				`${FROM} ${LEFT_OUT}`,
-			]),
-		},
-	];
+): Promise<AskFile[] | string> {
+	const element = await ask<PickedElement | null>(send, {
+		kind: "pick",
+		...point,
+	});
+	if (!element) return NOTHING_THERE;
+	const files = [elementText(element)];
 	for (let attempt = 0; attempt < 4; attempt++) {
 		const before = await lookForAsk(send);
-		if (!before.picked && frame) {
-			// A clock that ticked for the first time ticks again.
-			await pause(300);
-			continue;
-		}
 		const area = before.picked && around(before.picked, before);
 		if (!area) break;
 		const base64 = await shoot(before, area);
@@ -837,13 +833,172 @@ export async function pickElement(
 			await pause(200);
 			continue;
 		}
-		if (base64)
-			files.push({
-				name: fileName("Element", element.name, "jpg"),
-				type: "image/jpeg",
-				base64,
-			});
+		if (base64) files.push(elementPicture(element, base64));
 		break;
 	}
 	return files;
+}
+
+/** The smallest area around all of these. */
+function join(areas: AskArea[]): AskArea {
+	const x = Math.min(...areas.map((area) => area.x));
+	const y = Math.min(...areas.map((area) => area.y));
+	return {
+		x,
+		y,
+		width: Math.max(...areas.map((area) => area.x + area.width)) - x,
+		height: Math.max(...areas.map((area) => area.y + area.height)) - y,
+	};
+}
+
+/** A picture of the page and what it shows, whatever the page does next. */
+export type AskStill = {
+	picture: string;
+	width: number;
+	height: number;
+	/** Where the element at this place is in the picture. */
+	outline: (point: AskPoint) => AskArea | null;
+	/** That element as a file and a small picture, or why there is none. */
+	pick: (point: AskPoint) => Promise<AskFile[] | string>;
+};
+
+/**
+ * Takes a still of the page for the person to click in. The page keeps running,
+ * so what is at a place now can differ from what they see. A click is therefore
+ * answered only from what was recorded together with the picture. The record
+ * stays with the picture on the person's device.
+ */
+export async function takeStill(
+	send: PageSend,
+	/** Takes the picture of the visible page. */
+	takePicture: () => Promise<string>,
+	/** Blacks out `look.hidden` in the picture and cuts it to the area. */
+	cutOut: (
+		picture: string,
+		look: Omit<AskLook, "picked">,
+		area: AskArea,
+	) => Promise<string | undefined>,
+): Promise<AskStill> {
+	const start = Date.now();
+	for (let attempt = 1; ; attempt++) {
+		try {
+			await ask(send, { kind: "watch" });
+			const [before, picture] = await Promise.all([
+				closedFields(send),
+				takePicture(),
+			]);
+			const [after, watched] = await Promise.all([
+				closedFields(send),
+				ask<string | null>(send, { kind: "watched" }),
+			]);
+			const records = JSON.parse(watched ?? "[]") as AskRecord[];
+			const [first] = records;
+			if (
+				first &&
+				records.every(
+					({ width, height }) =>
+						width === first.width && height === first.height,
+				) &&
+				// A page that never keeps still is taken as it is.
+				(records.length === 1 || attempt >= 3 || Date.now() - start > 2_000)
+			)
+				return stillOf(
+					picture,
+					records,
+					before.length === after.length
+						? before.map((area, index) => join([area, after[index]!]))
+						: [...before, ...after],
+					cutOut,
+				);
+		} catch (error) {
+			// The page went to another address meanwhile, or does not answer.
+			if (Date.now() - start > 6_000) throw error;
+		}
+		if (Date.now() - start > 12_000)
+			throw new Error("The page did not hold still");
+		await pause(100);
+	}
+}
+
+function stillOf(
+	picture: string,
+	records: AskRecord[],
+	closed: AskArea[],
+	cutOut: Parameters<typeof takeStill>[2],
+): AskStill {
+	const { width, height } = records[0]!;
+	const hidden = new Map<number, AskArea>();
+	for (const { id, ...area } of records.flatMap((record) => record.hidden))
+		hidden.set(id, join([area, hidden.get(id) ?? area]));
+	/** An element and everything it is in, from the inside out. */
+	function chain({ elements }: AskRecord, id: number) {
+		const found: number[] = [];
+		for (let step = id; step; step = elements[step]!.parent) found.push(step);
+		return found;
+	}
+	/** Where this element, with what is in it, shows in the visible page. */
+	const shownArea = (record: AskRecord, id: number) =>
+		record.rows.flatMap(({ to, cells }, row) => {
+			const y = record.rows[row - 1]?.to ?? 0;
+			return cells.flatMap(([end, shown], cell) => {
+				const x = cells[cell - 1]?.[0] ?? 0;
+				return chain(record, shown).includes(id)
+					? [{ x, y, width: end - x, height: to - y }]
+					: [];
+			});
+		});
+	/**
+	 * The element at this place. Where the page changed while the picture was
+	 * taken, it is the innermost one that was there all the time, so it holds
+	 * whichever the picture shows.
+	 */
+	function elementAtPlace(point: AskPoint) {
+		const x = point.x * width;
+		const y = point.y * width;
+		const [first, ...others] = records.map((record) => {
+			const { rows } = record;
+			const row = rows.find(({ to }) => y < to) ?? rows.at(-1);
+			const cell = row?.cells.find(([to]) => x < to) ?? row?.cells.at(-1);
+			return chain(record, cell?.[1] ?? 0);
+		});
+		const id = first?.find((id) => others.every((found) => found.includes(id)));
+		if (id === undefined) return null;
+		const moments = records.map((record) => {
+			const element = record.elements[id]!;
+			return { ...record, ...element, text: record.texts[element.text]! };
+		});
+		const box = join(moments.map(({ area }) => area));
+		const inBox =
+			x >= box.x &&
+			y >= box.y &&
+			x <= box.x + box.width &&
+			y <= box.y + box.height;
+		// The page's background and long text show outside their element's box.
+		const area = inBox
+			? box
+			: join(records.flatMap((record) => shownArea(record, id)));
+		return { moments, area };
+	}
+	return {
+		picture,
+		width,
+		height,
+		outline: (point) => elementAtPlace(point)?.area ?? null,
+		async pick(point) {
+			const found = elementAtPlace(point);
+			if (!found) return NOTHING_THERE;
+			const element = found.moments.at(-1)!;
+			const says = found.moments.map(({ url, name, text, details }) =>
+				JSON.stringify([url, name, text, details]),
+			);
+			const files = [
+				elementText(element, new Set(says).size > 1 ? [CHANGING] : []),
+			];
+			const look = { width, height, hidden: [...hidden.values(), ...closed] };
+			const area = around(found.area, look);
+			const base64 = area && (await cutOut(picture, look, area));
+			if (base64) files.push(elementPicture(element, base64));
+			return files;
+		},
+	};
 }

@@ -5,6 +5,7 @@ import {
 	type AskArea,
 	type AskFile,
 	type AskPoint,
+	type AskStill,
 } from "@tedix/api-contract/utils/browser-ask";
 import {
 	type PointerEvent,
@@ -22,21 +23,12 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import { askInChat } from "@/lib/browser-ask";
-import type {
-	CloudBrowserPageInput,
-	ElementChoice,
-} from "@/lib/cloud-browser-page-input";
+import type { CloudBrowserPageInput } from "@/lib/cloud-browser-page-input";
 
 type Choosing = {
-	frame: number;
-	choice: ElementChoice;
-	/** Where the person clicked before the page changed. */
-	last?: AskPoint;
-	/**
-	 * Ends the choice, with the clicked place unless it was cancelled. `asItIs`
-	 * takes what is there now, for a part that never stays the same.
-	 */
-	onEnd: (point?: AskPoint, asItIs?: boolean) => void;
+	still: AskStill;
+	/** Ends the choice, with the clicked place unless it was cancelled. */
+	onEnd: (point?: AskPoint) => void;
 };
 
 /**
@@ -101,26 +93,12 @@ export function useCloudBrowserAsk(
 			take(async () => {
 				const mine = running.current;
 				try {
-					let last: AskPoint | undefined;
-					for (let frame = 0; mine === running.current; frame++) {
-						const result = await input.chooseElement(async (choice) => {
-							if (mine !== running.current) return undefined;
-							const { point, asItIs } = await new Promise<{
-								point?: AskPoint;
-								asItIs?: boolean;
-							}>((resolve) =>
-								setChoosing({
-									choice,
-									frame,
-									last,
-									onEnd: (point, asItIs) => resolve({ point, asItIs }),
-								}),
-							);
-							last = point;
-							return point && choice.pick(point, asItIs);
-						});
-						if (result !== null) return result;
-					}
+					const still = await input.still();
+					if (mine !== running.current) return undefined;
+					const point = await new Promise<AskPoint | undefined>((onEnd) =>
+						setChoosing({ still, onEnd }),
+					);
+					return point && (await still.pick(point));
 				} finally {
 					if (mine === running.current) setChoosing(undefined);
 				}
@@ -164,12 +142,10 @@ export function CloudBrowserAskMenu({
 }
 
 /** A still of the page to click in, so the page itself gets no click. */
-export function CloudBrowserElementChoice({ choice, onEnd, last }: Choosing) {
+export function CloudBrowserElementChoice({ still, onEnd }: Choosing) {
 	const [area, setArea] = useState<AskArea | null>(null);
 	const [picked, setPicked] = useState(false);
 	const [loaded, setLoaded] = useState(false);
-	const pointer = useRef<AskPoint | null>(null);
-	const outlining = useRef(false);
 
 	const placeOf = (event: PointerEvent<HTMLElement>): AskPoint => {
 		const { left, top, width } = event.currentTarget.getBoundingClientRect();
@@ -178,28 +154,6 @@ export function CloudBrowserElementChoice({ choice, onEnd, last }: Choosing) {
 			y: (event.clientY - top) / width,
 		};
 	};
-	async function outline() {
-		if (outlining.current) return;
-		outlining.current = true;
-		try {
-			while (pointer.current) {
-				const at = pointer.current;
-				const found = await choice.outline(at);
-				if (pointer.current) setArea(found);
-				if (pointer.current === at) break;
-			}
-		} catch {
-			// The next move tries again.
-		} finally {
-			outlining.current = false;
-		}
-	}
-	// Shows what "Add what is there now" would take.
-	const outlineLast = useEffectEvent(() => {
-		pointer.current = last ?? null;
-		void outline();
-	});
-	useEffect(() => outlineLast(), []);
 	const cancel = useEffectEvent(() => onEnd());
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
@@ -220,25 +174,9 @@ export function CloudBrowserElementChoice({ choice, onEnd, last }: Choosing) {
 					<span role="status">
 						{picked
 							? "Adding it to your message…"
-							: last
-								? "The page changed. Click again on the updated page."
-								: "Click what you want to ask about"}
+							: "Click what you want to ask about"}
 					</span>
 				</Text>
-				{last ? (
-					<Button
-						size="sm"
-						variant="secondary"
-						disabled={picked}
-						onClick={() => {
-							pointer.current = null;
-							setPicked(true);
-							onEnd(last, true);
-						}}
-					>
-						Add what is there now
-					</Button>
-				) : null}
 				<Button
 					size="sm"
 					variant="secondary"
@@ -255,27 +193,23 @@ export function CloudBrowserElementChoice({ choice, onEnd, last }: Choosing) {
 					data-slot="element-choice"
 					className="relative cursor-crosshair touch-none overflow-hidden"
 					style={{
-						aspectRatio: `${choice.width} / ${choice.height}`,
-						width: `min(100cqw, ${choice.width}px, ${(100 * choice.width) / choice.height}cqh)`,
+						aspectRatio: `${still.width} / ${still.height}`,
+						width: `min(100cqw, ${still.width}px, ${(100 * still.width) / still.height}cqh)`,
 					}}
 					onPointerMove={(event) => {
-						if (picked) return;
-						pointer.current = placeOf(event);
-						void outline();
+						if (!picked) setArea(still.outline(placeOf(event)));
 					}}
 					onPointerLeave={() => {
-						pointer.current = null;
 						if (!picked) setArea(null);
 					}}
 					onPointerUp={(event) => {
 						if (!loaded || picked || event.button !== 0) return;
-						pointer.current = null;
 						setPicked(true);
 						onEnd(placeOf(event));
 					}}
 				>
 					<img
-						src={choice.picture}
+						src={still.picture}
 						onLoad={() => setLoaded(true)}
 						alt="The page as it is now"
 						draggable={false}
@@ -286,10 +220,10 @@ export function CloudBrowserElementChoice({ choice, onEnd, last }: Choosing) {
 							aria-hidden
 							className="pointer-events-none absolute border-2 border-kumo-brand bg-kumo-brand/15"
 							style={{
-								left: percent(area.x, choice.width),
-								top: percent(area.y, choice.height),
-								width: percent(area.width, choice.width),
-								height: percent(area.height, choice.height),
+								left: percent(area.x, still.width),
+								top: percent(area.y, still.height),
+								width: percent(area.width, still.width),
+								height: percent(area.height, still.height),
 							}}
 						/>
 					) : null}

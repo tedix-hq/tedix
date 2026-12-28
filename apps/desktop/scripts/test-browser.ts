@@ -38,7 +38,9 @@ import {
 } from "../src/desktop-window-preload";
 import { windowState } from "../src/desktop-window-state";
 import { createDesktopWindows } from "../src/desktop-windows";
+import { holdDebugger, releaseDebugger } from "../src/page-debugger";
 import { machineGrantCovers } from "@tedix/api-contract/schemas/machine-grants";
+import { takeStill } from "@tedix/api-contract/utils/browser-ask";
 
 async function test() {
 	assert(resolve(homedir()).startsWith(resolve(tmpdir()) + "/browser-test."));
@@ -611,6 +613,45 @@ async function test() {
 		assert.notEqual(item.enabled, false, `${label} is offered`);
 		(item.click as () => void)();
 	};
+	/** The cloud browser's still answers for what it shows, not the page now. */
+	async function testStill(page: Electron.WebContents) {
+		const user = {};
+		holdDebugger(page, user);
+		const read = (code: string) => page.executeJavaScript(code);
+		const place =
+			"position:absolute;left:10px;top:10px;width:100px;height:30px";
+		await read(
+			`document.body.innerHTML = '<div id="both"><button id="back" style="${place}">Back</button><button id="front" style="${place}">Front</button></div>'`,
+		);
+		const pick = async (meanwhile?: string) => {
+			const still = await takeStill(
+				(method, params) => page.debugger.sendCommand(method, params),
+				async () => {
+					await delay(100);
+					return "";
+				},
+				async () => undefined,
+			);
+			if (meanwhile) await read(meanwhile);
+			const files = await still.pick({
+				x: 50 / still.width,
+				y: 25 / still.width,
+			});
+			assert(typeof files !== "string" && files[0]?.type === "text/markdown");
+			return files[0].text;
+		};
+		assert.match(
+			await pick(`both.append(back); front.textContent = "New"`),
+			/button “Front”[^]*Selector: #front\n/,
+		);
+		// No telling which one a picture shows, so it is what holds both.
+		await read(
+			"swapping = setInterval(() => both.append(both.firstElementChild), 5); null",
+		);
+		assert.match(await pick(), /Selector: #both\n/);
+		await read("clearInterval(swapping)");
+		releaseDebugger(page, user);
+	}
 	/** The person takes a page, a selection or an element into their message. */
 	async function testAsking() {
 		const page = pageIn(privateWindow);
@@ -621,6 +662,7 @@ async function test() {
 		await waitFor(
 			() => page.getURL().startsWith(site) && !page.isLoadingMainFrame(),
 		);
+		await testStill(page);
 		await read(`document.body.innerHTML = \`
 			<style>body{margin:0;font:14px system-ui}body>*{position:absolute;margin:0}</style>
 			<h1 style="left:10px;top:10px">Blue kettle</h1>
