@@ -182,7 +182,7 @@ export function SourceRow({
 									variant="ghost"
 									size="sm"
 									className="text-kumo-danger hover:text-kumo-danger"
-									aria-label="Remove source"
+									aria-label={`Remove source ${source.title || source.sourceUrl}`}
 									disabled={!canManage || removeMutation.isPending}
 									title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
 									icon={<Trash size={14} />}
@@ -193,8 +193,11 @@ export function SourceRow({
 							<AlertDialogHeader>
 								<AlertDialogTitle>Remove content source?</AlertDialogTitle>
 								<AlertDialogDescription>
-									This will remove the source and its synced content. This
-									action cannot be undone.
+									This will remove{" "}
+									<strong className="wrap-anywhere">
+										{source.title || source.sourceUrl}
+									</strong>{" "}
+									and its synced content. This action cannot be undone.
 								</AlertDialogDescription>
 							</AlertDialogHeader>
 							<AlertDialogFooter>
