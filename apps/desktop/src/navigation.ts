@@ -1,3 +1,4 @@
+import { isNativeThread } from "@tedix/api-contract/utils/session-destinations";
 export const isOsHost = (host: string): boolean =>
 	/^([a-z0-9-]+\.)?os\.tedix\.dev$/.test(host);
 
@@ -83,4 +84,9 @@ export function workLinkPage(
 	if (!path || (org !== null && !ORGANIZATION_SLUG.test(org))) return;
 	const page = URL.parse(path, org ? `https://${org}.os.tedix.dev` : origin);
 	return page && isOsPage(page.href) ? page.href : undefined;
+}
+
+/** Only navigation to a session, never prompts, pairing or arbitrary protocols. */
+export function isSessionHandoff(url: string, opener: string) {
+	return isOsPage(opener) && isNativeThread(url);
 }

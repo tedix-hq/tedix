@@ -33,6 +33,7 @@ import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { ChatApproval, ChatTurn } from "@/lib/workspace-chat-state";
+import { JobProgress, workspaceJobs } from "./job-progress";
 import { Activity } from "./workspace-chat-activity";
 import { AddedMessages } from "./workspace-chat-queued";
 import {
@@ -351,6 +352,9 @@ export function TurnView({
 						ranOn={ranOn}
 					/>
 				) : null}
+				{Array.from(workspaceJobs(turn.steps), ([id, action]) => (
+					<JobProgress key={id} action={action} />
+				))}
 				{Array.from(createdGadgets(turn), ([appId, name]) => (
 					<ChatCard
 						key={appId}

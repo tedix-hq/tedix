@@ -1,3 +1,4 @@
+import { nativeThreads } from "@tedix/api-contract/utils/session-destinations";
 import {
 	homeBrowserActivity,
 	workspaceBrowserActivity,
@@ -281,4 +282,45 @@ it("keeps typed secrets, raw results and private address parts out of both chat 
 	expect(JSON.stringify([...entries, ...cloud])).not.toMatch(
 		/secret|private|user:/,
 	);
+});
+
+it("restricts job handoffs to recognized session addresses in receipts", async () => {
+	const { jobDestination } = await import("./job-progress");
+	const destination = (sessionUrl: string) =>
+		jobDestination("Exit code 0\n" + JSON.stringify({ sessionUrl }));
+	expect(destination("https://chatgpt.com/c/abc")?.name).toBe("ChatGPT");
+	expect(destination("https://claude.ai/chat/a")?.name).toBe("Claude");
+	expect(destination("https://opncd.ai/s/a")?.name).toBe("OpenCode");
+	expect(destination(nativeThreads.t3.address("env", "mcp:abc"))?.name).toBe(
+		nativeThreads.t3.name,
+	);
+	expect(destination("file:///tmp/report")).toBeUndefined();
+	expect(destination("https://chatgpt.com.evil.example/c/abc")).toBeUndefined();
+	expect(
+		jobDestination('{"reply":"https://chatgpt.com/c/abc"}'),
+	).toBeUndefined();
+});
+
+it("keeps a single progress card for repeated workspace receipts", async () => {
+	const { workspaceJobs } = await import("./job-progress");
+	const step = {
+		stepId: "one",
+		label: "Run",
+		kind: "tool" as const,
+		tool: "machine.call",
+		status: "ok" as const,
+		startedAt: "",
+		finishedAt: null,
+		input: { summaryLabel: "Export" },
+		result: JSON.stringify({
+			tool: "run_command",
+			callId: "job",
+			machine: "Mac",
+			status: "claimed",
+		}),
+	};
+	const jobs = workspaceJobs([step, step, { ...step, result: "{" }]);
+	expect([...jobs.values()]).toMatchObject([
+		{ callId: "job", title: "Export" },
+	]);
 });

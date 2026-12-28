@@ -11,6 +11,7 @@ import {
 	verifyCheckoutCommandStart,
 } from "./lane-machine-command-isolation";
 import { refusedMachineCommand } from "./lane-machine-refused";
+import { t3CommandReceipt } from "./integrations/t3-code/command-receipt";
 import { runShellCommand } from "./lane-shell-command";
 
 export type MachineCommandContext = {
@@ -200,7 +201,10 @@ export function machineWorkspaceCommands(options: {
 				const status = statusLine(ran, seconds);
 				const proof =
 					isolation && ran.cwd === cwd ? `Isolated checkout: ${cwd}\n` : "";
-				return `${status}\n${proof}${ran.output || "(no output)"}`;
+				const result = isolation
+					? ran.output
+					: await t3CommandReceipt(command, ran.output);
+				return `${status}\n${proof}${result || "(no output)"}`;
 			})();
 			if (context)
 				commands.set(context.callId, {

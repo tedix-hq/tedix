@@ -121,9 +121,9 @@ export function AgentRunCardView({
 	stopError?: unknown;
 	permissionHold?: string;
 	children?: ReactNode;
-	/** Takes a plain click on "Open task", to show the run beside the chat. */
+	/** Takes a plain click on "View progress", to show the run beside the chat. */
 	onOpenTask?: (event: MouseEvent) => void;
-	/** More links after "Open task". */
+	/** More links after "View progress". */
 	actions?: ReactNode;
 	LinkComponent?: ComponentType<AgentRunTaskLinkProps>;
 }) {
@@ -423,7 +423,7 @@ export function AgentRunCardView({
 						className={buttonVariants({ variant: "link", size: "sm" })}
 						onClick={onOpenTask}
 					>
-						Open task
+						View progress
 						<CaretRight size={11} aria-hidden />
 					</LinkComponent>
 					{actions}

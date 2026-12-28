@@ -37,6 +37,7 @@ export type MachineAction = {
 	change: { removed: string; added: string } | null;
 	/** Set when the machine's call can be read again for its full result. */
 	callId: string | null;
+	background?: boolean;
 	/** The command to run on a cloud computer when its machine never ran it. */
 	cloudOffer?: string;
 };
@@ -233,6 +234,8 @@ export function machineActionsFromEvents(
 		}
 		if (event.kind === "tool.started") {
 			action.target = targetOf(action.kind, args);
+			action.background =
+				isRecord(payload.arguments) && payload.arguments.background === true;
 			action.machine = oneLine(String(args.get("machine") ?? ""));
 			if (action.kind === "edit")
 				action.change = {
@@ -259,6 +262,11 @@ export function machineActionsFromEvents(
 		}
 		const kind = result.get("kind");
 		const status = result.get("status");
+		if (
+			kind === "machine_tool_pending" &&
+			(action.kind === "command" || result.get("tool") === "run_review")
+		)
+			action.background = true;
 		const queueWaitMs = result.get("queueWaitMs");
 		if (typeof queueWaitMs === "number") action.queueWaitMs = queueWaitMs;
 		const error = oneLine(

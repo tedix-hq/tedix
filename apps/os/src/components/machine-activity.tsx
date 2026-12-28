@@ -32,6 +32,7 @@ import {
 	summarizeMachineActions,
 } from "@/lib/machine-activity";
 import { cn } from "@/lib/utils";
+import { JobProgress } from "./job-progress";
 import { MachineActionDetail } from "./machine-action-detail";
 import {
 	type MachineToolCallResult,
@@ -167,6 +168,24 @@ export function MachineActivity({
 	const [open, setOpen] = useState(false);
 	const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
 	if (actions.length === 0) return null;
+	const jobs = actions.filter((a) => a.background && a.callId && !a.cloudOffer);
+	if (jobs.length) {
+		const rest = actions.filter((a) => !jobs.includes(a));
+		return (
+			<>
+				{jobs.map((action) => (
+					<li className="w-full min-w-0" key={action.callId}>
+						<JobProgress action={action} load={loadFull} />
+					</li>
+				))}
+				<MachineActivity
+					actions={rest}
+					loadFull={loadFull}
+					onRunInCloud={onRunInCloud}
+				/>
+			</>
+		);
+	}
 	const offers = onRunInCloud
 		? actions.filter((action) => action.cloudOffer && !taken.has(action.key))
 		: [];

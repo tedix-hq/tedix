@@ -7,6 +7,7 @@ import { osOrigin, tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import {
 	isChatPopOut,
+	isSessionHandoff,
 	isDesktopOauthHandoff,
 	isOsHost,
 	isOsPage,
@@ -155,6 +156,17 @@ export function createWindowNavigation({
 	/** Editors and other sites belong in the browser, outside the OS view. */
 	function configureWindowOpen(contents: Electron.WebContents): void {
 		contents.setWindowOpenHandler(({ url }) => {
+			if (isSessionHandoff(url, contents.getURL())) {
+				void shell
+					.openExternal(url)
+					.catch(() =>
+						tell(
+							"Could not open session",
+							"Check that the app is installed on this computer.",
+						),
+					);
+				return { action: "deny" };
+			}
 			// One chat in its own window, in the same signed-in session.
 			if (isChatPopOut(url, contents.getURL()))
 				return {

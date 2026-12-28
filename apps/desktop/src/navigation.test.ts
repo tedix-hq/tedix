@@ -1,3 +1,4 @@
+import { nativeThreads } from "@tedix/api-contract/utils/session-destinations";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -137,4 +138,18 @@ test("only the open organization's chat pops out into a window", () => {
 	);
 	assert.equal(isChatPopOut(`https://example.com${chat}`, opener), false);
 	assert.equal(isChatPopOut("https://acme.os.tedix.dev/chat", opener), false);
+});
+
+test("only OS pages can hand off to a native thread", async () => {
+	const { isSessionHandoff } = await import("./navigation");
+	const origin = "https://example.os.tedix.dev/chat";
+	const link = nativeThreads.t3.address("env", "mcp:one");
+	assert.ok(isSessionHandoff(link, origin));
+	assert.ok(!isSessionHandoff(link, "https://other.example"));
+	for (const url of [
+		link + "?prompt=run",
+		new URL(link).protocol + "//new?prompt=run",
+		link + "/extra",
+	])
+		assert.ok(!isSessionHandoff(url, origin));
 });
