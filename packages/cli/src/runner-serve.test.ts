@@ -267,6 +267,17 @@ it.each([
 		let elapsed = 0;
 		const clock = spyOn(performance, "now").mockImplementation(() => elapsed);
 		const resumeUpdateCheck = Promise.withResolvers<void>();
+		// The folder poll can take 250 ms, longer than until's polling budget.
+		const requestHandled = Promise.withResolvers<boolean>();
+		const startRequested = WorkRunner.prototype.startRequested;
+		const pickup = spyOn(
+			WorkRunner.prototype,
+			"startRequested",
+		).mockImplementation(function (this: WorkRunner, id) {
+			const result = startRequested.call(this, id);
+			if (id === item(3).id) requestHandled.resolve(result);
+			return result;
+		});
 		const originalDrain = WorkRunner.prototype.drain;
 		const drain = spyOn(WorkRunner.prototype, "drain").mockImplementation(
 			function (this: WorkRunner, deadline) {
@@ -306,9 +317,8 @@ it.each([
 			f.items.push({ ...item(3), metadata: { executor } });
 			const request = join(dispatchRequestsDirectory(directory), item(3).id);
 			writeFileSync(request, "");
-			await until(() =>
-				readFileSync(log, "utf8").includes('"event":"request-held"'),
-			);
+			expect(await requestHandled.promise).toBe(false);
+			expect(readFileSync(log, "utf8")).toContain('"event":"request-held"');
 			elapsed = 2 * 60_000;
 			resumeUpdateCheck.resolve();
 			await until(() => updateChecks >= 3);
@@ -333,6 +343,7 @@ it.each([
 			resumeUpdateCheck.resolve();
 			await f.cleanup();
 			await running;
+			pickup.mockRestore();
 			drain.mockRestore();
 			clock.mockRestore();
 			delay.mockRestore();
