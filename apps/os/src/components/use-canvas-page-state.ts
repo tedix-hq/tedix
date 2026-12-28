@@ -209,6 +209,7 @@ export function useCanvasPageState(requestedWorkspaceId: string) {
 		pushVisibilityRef: chatPanel.pushVisibilityRef,
 		agentWorking: chatState.agentWorking,
 		filesVisible: stageLayout.filesVisible,
+		filesCover: stageLayout.filesCover,
 		filesPanel: stageLayout.filesPanel,
 		sidePanel: stageLayout.sidePanel,
 		visibleMobilePane: stageLayout.visibleMobilePane,

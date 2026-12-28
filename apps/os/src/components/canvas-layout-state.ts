@@ -91,6 +91,17 @@ export function useCanvasPanelLayout({
 	);
 	const filesVisible =
 		workspaceId !== null && outputsPanelExpanded && !narrow && !focusMode;
+	const sidePanelVisible =
+		stageOpen && !chatCollapsedActive && !narrow && !focusMode;
+	// Too little room for Files beside the chat and the side panel: Files lies
+	// over the side panel at its own width, as the side panel covers a chat.
+	const filesCover =
+		filesVisible &&
+		sidePanelVisible &&
+		roomWidth <
+			CANVAS_CHAT_AND_DIVIDER_WIDTH +
+				CANVAS_PANEL_WIDTH_MIN +
+				CANVAS_FILES_WIDTH_MIN;
 	const filesPanel = useCanvasPanelResize({
 		storageKey: CANVAS_FILES_WIDTH_KEY,
 		defaultWidth: CANVAS_FILES_WIDTH_DEFAULT,
@@ -99,7 +110,9 @@ export function useCanvasPanelLayout({
 			CANVAS_FILES_WIDTH_MIN,
 			Math.min(
 				CANVAS_FILES_WIDTH_MAX,
-				roomWidth - CANVAS_CHAT_AND_DIVIDER_WIDTH - CANVAS_PANEL_WIDTH_MIN,
+				roomWidth -
+					CANVAS_CHAT_AND_DIVIDER_WIDTH -
+					(filesCover ? 0 : CANVAS_PANEL_WIDTH_MIN),
 			),
 		),
 		visible: filesVisible,
@@ -111,14 +124,14 @@ export function useCanvasPanelLayout({
 		maxWidth: clampCanvasPanelWidth(
 			CANVAS_PANEL_WIDTH_MAX,
 			roomWidth,
-			filesVisible
+			filesVisible && !filesCover
 				? Math.max(
 						CANVAS_CHAT_MIN_WIDTH,
 						CANVAS_CHAT_AND_DIVIDER_WIDTH + filesPanel.width,
 					)
 				: CANVAS_CHAT_MIN_WIDTH,
 		),
-		visible: stageOpen && !chatCollapsedActive && !narrow && !focusMode,
+		visible: sidePanelVisible,
 	});
 	const resizingPanel = sidePanel.dragging || filesPanel.dragging;
 	return {
@@ -126,6 +139,7 @@ export function useCanvasPanelLayout({
 		visibleMobilePane,
 		chatHidden,
 		filesVisible,
+		filesCover,
 		filesPanel,
 		sidePanel,
 		resizingPanel,

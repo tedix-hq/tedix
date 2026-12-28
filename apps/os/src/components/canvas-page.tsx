@@ -47,6 +47,7 @@ export function CanvasPage({
 		pushVisibilityRef,
 		agentWorking,
 		filesVisible,
+		filesCover,
 		filesPanel,
 		sidePanel,
 		visibleMobilePane,
@@ -105,6 +106,7 @@ export function CanvasPage({
 							) : null}
 							<div
 								className="canvas-workbench min-w-0"
+								data-files-cover={filesCover ? "" : undefined}
 								id={WORKSPACE_WORKBENCH_ID}
 								style={
 									{
@@ -153,7 +155,7 @@ export function CanvasPage({
 									}
 									aria-label="Resize files panel"
 									className="canvas-files-resizer"
-									hidden={!filesVisible}
+									hidden={!filesVisible || filesCover}
 								/>
 								{files ? <WorkspaceOutputsPanel {...files} /> : null}
 							</div>

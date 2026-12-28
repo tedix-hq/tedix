@@ -27,6 +27,17 @@
 		min-width: var(--workspace-outputs-rail);
 		flex: 0 1 auto;
 	}
+
+	/* No room beside the chat and the side panel: Files lies over the side
+	 * panel until it is hidden again. */
+	.canvas-workbench[data-files-cover] .workspace-outputs-panel {
+		position: absolute;
+		z-index: 4;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		box-shadow: var(--shadow-tedix-floating);
+	}
 }
 
 .canvas-surface[data-resizing-panel] .workspace-outputs-panel {
