@@ -140,42 +140,48 @@ export class LoaderAgentSandbox implements AgentSandbox {
 			globalOutbound: null,
 		};
 
-		let entrypoint: SandboxEntrypoint;
-		let bindings: Record<string, unknown>;
-		try {
-			bindings = this.bindings.env(input.bindings);
-			entrypoint = this.loader
-				.load(manifest)
-				.getEntrypoint<SandboxEntrypoint>();
-			await entrypoint.verify();
-		} catch (error) {
-			return {
-				ok: false,
-				reason: "load",
-				error: describeError(error),
-				logs: [],
-				durationMs: elapsed(),
-			};
-		}
+		const timedOut = (): SandboxRunResult => ({
+			ok: false,
+			reason: "timeout",
+			error: `The snippet did not finish within ${limits.timeoutMs} ms`,
+			logs: [],
+			durationMs: elapsed(),
+		});
 
+		// One deadline covers verification and execution, so time spent verifying
+		// comes out of the run's budget.
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const timeout = new Promise<"timeout">((resolve) => {
 			timer = setTimeout(() => resolve("timeout"), limits.timeoutMs);
 		});
 		try {
-			const outcome = await Promise.race([
-				entrypoint.run(bindings, limits.maxLogLines),
-				timeout,
-			]);
-			if (outcome === "timeout") {
+			let entrypoint: SandboxEntrypoint;
+			let bindings: Record<string, unknown>;
+			try {
+				bindings = this.bindings.env(input.bindings);
+				entrypoint = this.loader
+					.load(manifest)
+					.getEntrypoint<SandboxEntrypoint>();
+				const verified = await Promise.race([entrypoint.verify(), timeout]);
+				if (verified === "timeout") return timedOut();
+			} catch (error) {
 				return {
 					ok: false,
-					reason: "timeout",
-					error: `The snippet did not finish within ${limits.timeoutMs} ms`,
+					reason: "load",
+					error: describeError(error),
 					logs: [],
 					durationMs: elapsed(),
 				};
 			}
+			// Verification can settle past the deadline before the timer callback
+			// gets its turn; the snippet must not start then either.
+			if (elapsed() >= limits.timeoutMs) return timedOut();
+
+			const outcome = await Promise.race([
+				entrypoint.run(bindings, limits.maxLogLines),
+				timeout,
+			]);
+			if (outcome === "timeout") return timedOut();
 			if (!outcome.ok) {
 				return {
 					ok: false,
