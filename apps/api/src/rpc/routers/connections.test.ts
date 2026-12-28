@@ -165,6 +165,7 @@ describe("connection credential scope resolution", () => {
 					aggregateApps: [
 						{
 							slug: "base",
+							appId: "base-app",
 							connectionProviderId: "calendar",
 							connectionScopes: ["calendar.readonly"],
 						},
@@ -180,7 +181,7 @@ describe("connection credential scope resolution", () => {
 				mcpConfig: {
 					connectionProviderId: "gmail",
 					connectionScopes: ["gmail.modify"],
-					aggregateApps: [{ slug: "host" }],
+					aggregateApps: [{ slug: "host", appId: "host-app" }],
 				},
 			},
 		};
@@ -201,7 +202,6 @@ describe("connection credential scope resolution", () => {
 					connectionId: "nested-tool",
 				},
 			],
-			[host],
 		]);
 
 		const referenced = await collectReferencedProviders(db, "org-1");

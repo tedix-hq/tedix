@@ -139,21 +139,6 @@ function listPreviewSourceApps(db: DbClient, predicate: SQL) {
 }
 
 /** Resolve aggregate preview sources and their ownership in one set lookup. */
-export async function listPreviewSourceAppsBySlugs(
-	db: DbClient,
-	slugs: string[],
-): Promise<PreviewSourceAppRow[]> {
-	const normalizedSlugs = [
-		...new Set(slugs.map((slug) => slug.trim().toLowerCase()).filter(Boolean)),
-	];
-	if (!normalizedSlugs.length) return [];
-	return listPreviewSourceApps(
-		db,
-		sql`${apps.slug} = ANY(${pgTextArray(normalizedSlugs)}::text[])`,
-	);
-}
-
-/** {@link listPreviewSourceAppsBySlugs} for entries that link by `appId`. */
 export async function listPreviewSourceAppsByIds(
 	db: DbClient,
 	ids: string[],

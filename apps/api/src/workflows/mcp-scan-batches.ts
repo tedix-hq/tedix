@@ -56,8 +56,7 @@ export interface BatchResult {
 	unhealthy: number;
 	blocked: number;
 	errors: string[];
-	/** Absent in step outputs recorded before this field existed. */
-	unhealthyApps?: McpScanUnhealthyApp[];
+	unhealthyApps: McpScanUnhealthyApp[];
 	toolSchemaRefreshes?: ToolSchemaRefresh[];
 }
 
@@ -107,7 +106,7 @@ export function summarizeMcpScanCompletion(batchResults: BatchResult[]) {
 		blocked: sum((r) => r.blocked),
 		errors: sum((r) => r.errors.length),
 		unhealthyServers: batchResults
-			.flatMap((r) => r.unhealthyApps ?? [])
+			.flatMap((r) => r.unhealthyApps)
 			.slice(0, MAX_LOGGED_UNHEALTHY_APPS),
 	};
 }

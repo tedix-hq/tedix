@@ -137,7 +137,7 @@ it("lets an owner's ordinary Tedix session allow a tool until the skill is edite
 		VALUES ('owner','org-fixture','user-1','owner@example.test','owner','active');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES ('files-app', 'org-fixture', 'Files', 'files');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES ('source', 'org-fixture', 'Provider', 'file-provider');
-		UPDATE apps SET metadata='{"mcpConfig":{"aggregateApps":[{"slug":"file-provider","prefix":"provider"}]}}' WHERE id='files-app';
+		UPDATE apps SET metadata='{"mcpConfig":{"aggregateApps":[{"slug":"file-provider","appId":"source","prefix":"provider"}]}}' WHERE id='files-app';
 		INSERT INTO app_tools (id, tool_type_id, title, description, app_id, tool_id, annotations)
 		VALUES ('delete', 'fixture', 'Delete file', 'Removes a file for good.', 'source', 'delete-file', '{"destructiveHint":true}');
 		UPDATE skill_entries SET lifecycle_state='active', revision=2, files='{"scripts/workflow.ts":"export function run() {}"}' WHERE id='skill-1';

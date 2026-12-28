@@ -12,7 +12,6 @@
  * `cognitiveRuntime.enqueueMessage`). The minted key makes delivery idempotent;
  * the returned childRunId identifies the Agent runtime ledger. Persist that
  * acknowledged id so Home reads the same run as the runtime's terminal events.
- * Legacy raw-key rows can still resolve through `chat_dispatch_idempotency`.
  *
  * No I/O beyond the injected deps — `enqueue` and `recordDispatchFailure` are
  * provided by kernel-runtime.ts so tests can stub the delivery without a live

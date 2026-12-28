@@ -4,7 +4,6 @@ import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-aggregate-sources";
 import {
 	listPreviewSourceAppsByIds,
-	listPreviewSourceAppsBySlugs,
 	type PreviewSourceAppRow,
 } from "@tedix/db/queries/apps";
 import {
@@ -15,8 +14,7 @@ import type { App, McpConfig } from "@tedix/db/schema/apps";
 
 type AggregateEntry = {
 	slug: string;
-	/** Stable app id; preferred over slug when present. */
-	appId?: string;
+	appId: string;
 	prefix?: string;
 	connectionLabel?: string;
 };
@@ -54,15 +52,10 @@ type SkippedPreviewSource = {
 type PreviewApp = Pick<App, "id" | "slug" | "organizationId" | "metadata">;
 
 type PreviewGraph = {
-	/** Keyed by {@link previewRef}: `id:<appId>` or a lowercased slug. */
-	appsByRef: Map<string, PreviewApp>;
+	appsById: Map<string, PreviewApp>;
 	unavailable: Map<string, string>;
 	toolsByAppId: Map<string, ToolScopePreviewResult[]>;
 };
-
-function previewSlug(slug: string): string {
-	return slug.toLowerCase();
-}
 
 function getAggregateApps(
 	mcpConfig: McpConfig | null | undefined,
@@ -82,98 +75,66 @@ function prefixToolId(prefix: string, toolId: string): string {
 	return `${prefix}__${toolId}`;
 }
 
-/**
- * Graph key for one aggregate entry. An entry with a stable `appId` is linked
- * by id; only entries written before ids were stored fall back to the slug.
- */
-function previewRef(entry: Pick<AggregateEntry, "slug" | "appId">): string {
-	return typeof entry.appId === "string" && entry.appId
-		? `id:${entry.appId}`
-		: previewSlug(entry.slug);
-}
-
 /** Hydrate each aggregate depth in bulk; recurse only after ownership checks. */
 export async function loadPreviewGraph(
 	db: DbClient,
 	root: App,
 ): Promise<PreviewGraph> {
-	const appsByRef = new Map<string, PreviewApp>([
-		[previewSlug(root.slug), root],
-		[`id:${root.id}`, root],
-	]);
+	const appsById = new Map<string, PreviewApp>([[root.id, root]]);
 	const unavailable = new Map<string, string>();
 	const pending = new Set(
-		getAggregateApps(getAppMetadataJson(root)?.mcpConfig).map(previewRef),
+		getAggregateApps(getAppMetadataJson(root)?.mcpConfig).map(
+			(entry) => entry.appId,
+		),
 	);
 
 	while (pending.size > 0) {
-		const refs = [...pending].filter(
-			(ref) => !appsByRef.has(ref) && !unavailable.has(ref),
+		const ids = [...pending].filter(
+			(id) => !appsById.has(id) && !unavailable.has(id),
 		);
 		pending.clear();
-		if (refs.length === 0) break;
-		const slugs = refs.filter((ref) => !ref.startsWith("id:"));
-		const ids = refs
-			.filter((ref) => ref.startsWith("id:"))
-			.map((ref) => ref.slice(3));
-		const candidatesByRef = new Map<string, PreviewSourceAppRow[]>();
-		const addCandidate = (ref: string, row: PreviewSourceAppRow) => {
-			const candidates = candidatesByRef.get(ref) ?? [];
-			candidates.push(row);
-			candidatesByRef.set(ref, candidates);
-		};
-		if (slugs.length > 0) {
-			for (const row of await listPreviewSourceAppsBySlugs(db, slugs)) {
-				addCandidate(previewSlug(row.slug), row);
-			}
-		}
-		if (ids.length > 0) {
-			for (const row of await listPreviewSourceAppsByIds(db, ids)) {
-				addCandidate(`id:${row.id}`, row);
-			}
-		}
+		if (ids.length === 0) break;
+		const candidates = new Map<string, PreviewSourceAppRow>(
+			(await listPreviewSourceAppsByIds(db, ids)).map((row) => [row.id, row]),
+		);
 		const allowedOrganizations = await getAggregateAllowedSourceOrganizationIds(
 			db,
 			root.organizationId,
-			[...candidatesByRef.values()].flatMap((rows) =>
-				rows.map((row) => row.organizationId),
-			),
+			[...candidates.values()].map((row) => row.organizationId),
 		);
-		for (const ref of refs) {
-			const candidates = candidatesByRef.get(ref) ?? [];
-			// Slugs can repeat across organizations. Prefer the caller's own app;
-			// never select an unrelated tenant merely because its row came first.
-			// An id names exactly one row, which must pass the same boundary.
-			const source =
-				candidates.find((row) => row.organizationId === root.organizationId) ??
-				candidates.find((row) => allowedOrganizations.has(row.organizationId));
-			if (!source) {
+		for (const id of ids) {
+			const source = candidates.get(id);
+			if (
+				!source ||
+				(source.organizationId !== root.organizationId &&
+					!allowedOrganizations.has(source.organizationId))
+			) {
 				unavailable.set(
-					ref,
-					candidates.length > 0
+					id,
+					source
 						? "aggregate app is outside the allowed preview boundary"
 						: "aggregate app not found",
 				);
 				continue;
 			}
-			appsByRef.set(ref, source);
+			appsById.set(id, source);
 			for (const entry of getAggregateApps(
 				getAppMetadataJson(source)?.mcpConfig,
 			)) {
-				pending.add(previewRef(entry));
+				pending.add(entry.appId);
 			}
 		}
 	}
 
 	const toolsByAppId = new Map<string, ToolScopePreviewResult[]>();
 	for (const tool of await listToolsForScopePreviewByAppIds(db, [
-		...new Set([...appsByRef.values()].map((app) => app.id)),
+		...appsById.keys(),
 	])) {
 		const tools = toolsByAppId.get(tool.appId) ?? [];
 		tools.push(tool);
 		toolsByAppId.set(tool.appId, tools);
 	}
-	return { appsByRef, unavailable, toolsByAppId };
+	return { appsById, unavailable, toolsByAppId };
 }
 
 export function collectPreviewToolsForApp(
@@ -242,12 +203,11 @@ export function collectPreviewToolsForApp(
 	}
 
 	for (const entry of getAggregateApps(mcpConfig)) {
-		const sourceApp = graph.appsByRef.get(previewRef(entry));
+		const sourceApp = graph.appsById.get(entry.appId);
 		if (!sourceApp) {
 			skippedSources.push({
 				slug: entry.slug,
-				reason:
-					graph.unavailable.get(previewRef(entry)) ?? "aggregate app not found",
+				reason: graph.unavailable.get(entry.appId) ?? "aggregate app not found",
 			});
 			continue;
 		}

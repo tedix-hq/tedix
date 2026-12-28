@@ -7,7 +7,7 @@ import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	getAppById: vi.fn(),
 	getAggregateAllowedSourceOrganizationIds: vi.fn(),
-	listPreviewSourceAppsBySlugs: vi.fn(),
+	listPreviewSourceAppsByIds: vi.fn(),
 	listToolsForScopePreviewByAppIds: vi.fn(),
 }));
 
@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
 		...actual,
-		listPreviewSourceAppsBySlugs: mocks.listPreviewSourceAppsBySlugs,
+		listPreviewSourceAppsByIds: mocks.listPreviewSourceAppsByIds,
 	};
 });
 
@@ -133,16 +133,16 @@ function source(
 }
 
 function stubSources(...sources: PreviewSourceAppRow[]) {
-	mocks.listPreviewSourceAppsBySlugs.mockImplementation(
-		async (_db: unknown, slugs: string[]) =>
-			sources.filter((row) => slugs.includes(row.slug)),
+	mocks.listPreviewSourceAppsByIds.mockImplementation(
+		async (_db: unknown, ids: string[]) =>
+			sources.filter((row) => ids.includes(row.id)),
 	);
 }
 
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.getAggregateAllowedSourceOrganizationIds.mockResolvedValue(new Set());
-	mocks.listPreviewSourceAppsBySlugs.mockResolvedValue([]);
+	mocks.listPreviewSourceAppsByIds.mockResolvedValue([]);
 });
 
 describe("previewToolScopes reports enforced scopes", () => {
@@ -213,7 +213,7 @@ describe("aggregate scope preview", () => {
 		stubApp(
 			{
 				toolScopes: {},
-				aggregateApps: [{ slug: "cms", prefix: "cms_site" }],
+				aggregateApps: [{ slug: "cms", appId: "cms-id", prefix: "cms_site" }],
 			},
 			[
 				{
@@ -243,13 +243,17 @@ describe("aggregate scope preview", () => {
 		stubApp(
 			{
 				toolScopes: { bundle: ["mcp:apps.read"] },
-				aggregateApps: [{ slug: "parent", prefix: "bundle" }],
+				aggregateApps: [
+					{ slug: "parent", appId: "parent-id", prefix: "bundle" },
+				],
 			},
 			[{ appId: "child-id", toolId: "get_status" }],
 		);
 		stubSources(
 			source("parent", {
-				metadata: { mcpConfig: { aggregateApps: [{ slug: "child" }] } },
+				metadata: {
+					mcpConfig: { aggregateApps: [{ slug: "child", appId: "child-id" }] },
+				},
 			}),
 			source("child"),
 		);
@@ -259,7 +263,7 @@ describe("aggregate scope preview", () => {
 		});
 	});
 
-	it("prefers the tenant's own slug and skips foreign, missing, and cyclic sources", async () => {
+	it("follows the linked app and skips foreign, missing, and cyclic sources", async () => {
 		mocks.getAggregateAllowedSourceOrganizationIds.mockResolvedValue(
 			new Set(["publisher-org"]),
 		);
@@ -267,10 +271,10 @@ describe("aggregate scope preview", () => {
 			{
 				toolScopes: { "*": ["mcp:apps.read"] },
 				aggregateApps: [
-					{ slug: "shared", prefix: "mine" },
-					{ slug: "cloud" },
-					{ slug: "evil" },
-					{ slug: "missing" },
+					{ slug: "shared", appId: "shared-id", prefix: "mine" },
+					{ slug: "cloud", appId: "cloud-id" },
+					{ slug: "evil", appId: "evil-id" },
+					{ slug: "missing", appId: "missing-id" },
 				],
 			},
 			[
@@ -286,7 +290,9 @@ describe("aggregate scope preview", () => {
 				organizationId: "publisher-org",
 			}),
 			source("shared", {
-				metadata: { mcpConfig: { aggregateApps: [{ slug: "acme" }] } },
+				metadata: {
+					mcpConfig: { aggregateApps: [{ slug: "acme", appId: APP_ID }] },
+				},
 			}),
 			source("cloud", { organizationId: "publisher-org" }),
 			source("evil", { organizationId: "foreign-org" }),

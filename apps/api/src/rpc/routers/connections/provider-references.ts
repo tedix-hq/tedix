@@ -3,7 +3,6 @@ import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy
 import {
 	listAppReferenceMetadataByOrganization,
 	listAppReferenceMetadataByIds,
-	listAppReferenceMetadataBySlugs,
 } from "@tedix/db/queries/apps";
 import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-aggregate-sources";
 import { listConnectionToolPoliciesByAppIds } from "@tedix/db/queries/tools/discovery";
@@ -97,9 +96,6 @@ export async function collectReferencedProviders(
 			}
 			if (currentApps.length === 0) break;
 
-			const aggregateSlugs: string[] = [];
-			// Entries that carry a stable `appId` follow it; only older entries
-			// without one are followed by slug.
 			const aggregateIds: string[] = [];
 			for (const app of currentApps) {
 				const recordReference = (id: unknown, source: "app" | "aggregate") => {
@@ -136,8 +132,7 @@ export async function collectReferencedProviders(
 				);
 				const aggregateApps = mcpConfig?.aggregateApps as
 					| Array<{
-							slug?: string;
-							appId?: string;
+							appId: string;
 							connectionProviderId?: string;
 							connectionScope?: string;
 							connectionInstanceId?: string;
@@ -164,11 +159,7 @@ export async function collectReferencedProviders(
 						entry.credentialProfile,
 						entry.connectionScopes,
 					);
-					if (typeof entry.appId === "string" && entry.appId) {
-						if (!visitedAppIds.has(entry.appId)) aggregateIds.push(entry.appId);
-					} else if (entry.slug) {
-						aggregateSlugs.push(entry.slug);
-					}
+					if (!visitedAppIds.has(entry.appId)) aggregateIds.push(entry.appId);
 				}
 			}
 
@@ -271,32 +262,18 @@ export async function collectReferencedProviders(
 					);
 			}
 
-			const slugRows = await listAppReferenceMetadataBySlugs(
-				db,
-				aggregateSlugs,
-			);
 			const idRows =
 				aggregateIds.length > 0
 					? await listAppReferenceMetadataByIds(db, aggregateIds)
 					: [];
 			// Follow an aggregate only into a source the organization may use, as
-			// the aggregate preview does. Slugs repeat across organizations, so a
-			// slug resolves to the organization's own app before an allowed one.
+			// the aggregate preview does.
 			const allowed = await getAggregateAllowedSourceOrganizationIds(
 				db,
 				orgId,
-				[...slugRows, ...idRows].map((row) => row.organizationId),
+				idRows.map((row) => row.organizationId),
 			);
-			const bySlug = new Map<string, (typeof slugRows)[number]>();
-			for (const row of slugRows) {
-				if (!allowed.has(row.organizationId)) continue;
-				const current = bySlug.get(row.slug);
-				if (!current || row.organizationId === orgId) bySlug.set(row.slug, row);
-			}
-			appWave = [
-				...bySlug.values(),
-				...idRows.filter((row) => allowed.has(row.organizationId)),
-			];
+			appWave = idRows.filter((row) => allowed.has(row.organizationId));
 		}
 	} catch (error) {
 		referenced.complete = false;

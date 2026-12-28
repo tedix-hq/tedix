@@ -127,19 +127,14 @@ export async function runDurableObjectInventory(
 	let page = Number(pageCursor?.[1] ?? 1);
 	if (!Number.isSafeInteger(page) || page < 1)
 		throw new Error("Invalid namespace page cursor");
-	const [
-		legacyNamespaceId = "",
-		legacyObjectCursor,
-		resumeNamespaceId = "",
-		resumeCursor,
-	] = cursor.slice(pageCursor?.[0].length ?? 0).split("|", pageCursor ? 4 : 2);
-	let namespaceId = resumeNamespaceId;
-	let resumeObjectCursor = resumeCursor;
+	let [namespaceId = "", resumeObjectCursor] = cursor
+		.slice(pageCursor?.[0].length ?? 0)
+		.split("|", 2) as [string?, string?];
 	const rows: ProductionReportRow[] = [];
 	const incomplete = (): ProductionReportRun => ({
 		rows,
 		complete: false,
-		nextCursor: `page:${page}|${legacyNamespaceId}|${legacyObjectCursor ?? ""}|${namespaceId}|${resumeObjectCursor ?? ""}`,
+		nextCursor: `page:${page}|${namespaceId}|${resumeObjectCursor ?? ""}`,
 		store: null,
 	});
 
@@ -154,15 +149,12 @@ export async function runDurableObjectInventory(
 		if (pageCount === null || page > pageCount || !Array.isArray(json.result))
 			return incomplete();
 
-		// Older cursors mark a position in the first ten pages sorted together by id.
-		const legacyFloor =
-			page <= CF_NAMESPACE_PAGE_LIMIT ? legacyNamespaceId : "";
 		const namespaces = json.result
 			.filter(
 				(entry): entry is Record<string, unknown> & { id: string } =>
 					isRecord(entry) && typeof entry.id === "string",
 			)
-			.filter((entry) => entry.id >= legacyFloor && entry.id >= namespaceId)
+			.filter((entry) => entry.id >= namespaceId)
 			.sort((a, b) => a.id.localeCompare(b.id));
 		for (const namespace of namespaces) {
 			if (rows.length >= PRODUCTION_REPORT_ROW_LIMIT) {
@@ -171,8 +163,7 @@ export async function runDurableObjectInventory(
 				return incomplete();
 			}
 			const previousObjectCursor =
-				(namespace.id === namespaceId ? resumeObjectCursor : undefined) ||
-				(namespace.id === legacyFloor ? legacyObjectCursor : undefined);
+				namespace.id === namespaceId ? resumeObjectCursor : undefined;
 			let objectCursor = previousObjectCursor || undefined;
 			let objects = 0;
 			let withStorage = 0;

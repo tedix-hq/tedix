@@ -224,7 +224,6 @@ it("stores and selects a member's personal key only in the organization where it
 			},
 		},
 	]);
-	vi.spyOn(appQueries, "listAppReferenceMetadataBySlugs").mockResolvedValue([]);
 	vi.spyOn(toolQueries, "listConnectionToolPoliciesByAppIds").mockResolvedValue(
 		[],
 	);

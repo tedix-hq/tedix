@@ -46,8 +46,7 @@ export async function deleteObjectWorkspaceDocuments(
 	const outputIds = await workspaceDocumentRuntime().outputQuery(scope, {
 		op: "purge",
 	});
-	// An older Workspace DO may still return no IDs during a rolling deploy.
-	for (const outputId of outputIds ?? []) {
+	for (const outputId of outputIds) {
 		await deleteOutputAssets({
 			organizationId: scope.organizationId,
 			outputId,

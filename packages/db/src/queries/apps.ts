@@ -190,13 +190,6 @@ export function listAppReferenceMetadataByIds(
 	return appReferences.listAppReferenceMetadataByIds(db, ids);
 }
 
-export function listPreviewSourceAppsBySlugs(
-	db: DbClient,
-	slugs: string[],
-): Promise<PreviewSourceAppRow[]> {
-	return appReferences.listPreviewSourceAppsBySlugs(db, slugs);
-}
-
 export function listPreviewSourceAppsByIds(
 	db: DbClient,
 	ids: string[],

@@ -117,9 +117,9 @@ describe("summarizeMcpScanCompletion", () => {
 		): BatchResult => ({
 			batchIndex: 0,
 			durationMs: 1,
-			checked: unhealthyApps?.length ?? 0,
+			checked: unhealthyApps.length,
 			healthy: 0,
-			unhealthy: unhealthyApps?.length ?? 0,
+			unhealthy: unhealthyApps.length,
 			blocked: 0,
 			errors: [],
 			unhealthyApps,
@@ -142,7 +142,7 @@ describe("summarizeMcpScanCompletion", () => {
 		const summary = summarizeMcpScanCompletion([
 			batch([leaked]),
 			batch(timeouts),
-			batch(undefined),
+			batch([]),
 		]);
 
 		expect(summary).toMatchObject({

@@ -75,9 +75,6 @@ export function registerCatalogAssets(app: Hono<{ Bindings: CloudflareEnv }>) {
 		const hit = edge
 			? await edge.cache.match(cacheKey).catch(() => undefined)
 			: undefined;
-		// Older entries have only the original one-hour edge TTL.
-		if (hit && !hit.headers.has(storedAtHeader))
-			return c.req.method === "HEAD" ? new Response(null, hit) : hit;
 		const storedAt = Number(hit?.headers.get(storedAtHeader));
 		const age = Math.max(0, Math.floor((Date.now() - storedAt) / 1000));
 		if (hit && age < freshSeconds)
