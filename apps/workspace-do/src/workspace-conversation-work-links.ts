@@ -357,13 +357,11 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		const endedAt = item.cancelledAt ?? item.completedAt;
 		if (!event || (endedAt && Date.parse(event.at) >= Date.parse(endedAt)))
 			return null;
-		// Even older notices end with their link as Markdown.
-		const text = event.text.replace(/ \[Open Work Item\]\([^)\s]*\)\.$/, "");
 		return {
 			turnId: event.turnId,
-			text,
+			text: event.text,
 			...(event.links ? { links: event.links } : {}),
-			...(text.includes("/work/items/") ? { oldWords: true } : {}),
+			...(event.text.includes("/work/items/") ? { oldWords: true } : {}),
 			...(requesterId ? { requesterId } : {}),
 		};
 	}
