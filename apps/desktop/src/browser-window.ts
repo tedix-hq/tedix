@@ -147,7 +147,7 @@ export async function openBrowserWindow(
 			if (control.human) control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
-		maySend: () => control.maySend(),
+		maySend: (sent) => control.maySend(sent),
 		canOpen: (value) => Boolean(personBrowserUrl(value)),
 		openTab,
 		webPreferences: pagePreferences(true),

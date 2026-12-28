@@ -21,14 +21,37 @@ export type PageAnswer =
 	| { point: PagePoint; width: number }
 	| { focus: "ready" }
 	/** The person decides first. `ask` stands for this very step. */
-	| { ask: string; step: RiskyStep }
+	| { ask: string; step: RiskyStep; form: FormContent | null }
 	| PageLook;
+/** What a form sends to load a new page. */
+export type FormContent = {
+	url: string;
+	enctype: "application/x-www-form-urlencoded" | "multipart/form-data";
+	entries: {
+		name: string;
+		value: string;
+		/** A file field in which nothing was chosen. */
+		noFile?: boolean;
+	}[];
+};
+/** The form a step sends, and what presses it. */
+type Sends = {
+	form: HTMLFormElement | null;
+	submitter: Element | null;
+	content: FormContent | null;
+};
 /** Kept in the page between a question and its answer. */
 type PageGuard = {
 	/** The tedi's step the person is asked about. */
-	asked?: { id: string; node: Element; step: RiskyStep };
-	/** What the person allowed a moment ago; its form may still be on its way. */
-	passed?: { node: Element; form: Element | null; until: number };
+	asked?: { id: string; node: Element; step: RiskyStep; sends: Sends };
+	/** What the person allowed a moment ago. It goes through once. */
+	passed?: {
+		id: string;
+		node: Element;
+		sends: Sends;
+		until: number;
+		clicked?: boolean;
+	};
 	guard?: {
 		on: boolean;
 		/** Answers the app's wait for the next step it holds back. */
@@ -38,6 +61,7 @@ type PageGuard = {
 			id: string;
 			node: Element;
 			step: RiskyStep;
+			sends: Sends;
 			told: boolean;
 			judge: () => RiskyStep | null;
 			go: () => void;
@@ -61,23 +85,98 @@ export type PageStep = {
 };
 
 /**
+ * The form that a step on this element sends, as it is now. Runs in the page.
+ * Without `content` it cannot be told, so the person is asked when it is sent.
+ */
+export function findSending(
+	node: Element,
+	how: "press" | "key" | "submit",
+	sentBy: Element | null = null,
+): Sends {
+	const SUBMIT =
+		"button:not([type]),button[type=submit],input[type=submit],input[type=image]";
+	const isForm = (item: unknown) => item instanceof HTMLFormElement;
+	const button = node.closest(SUBMIT);
+	const owner =
+		button ?? node.closest("input,textarea,select,button,output") ?? node;
+	const owned = "form" in owner ? owner.form : null;
+	const form = (
+		how === "submit" ? node : isForm(owned) ? owned : node.closest("form")
+	) as HTMLFormElement | null;
+	if (!form) return { form, submitter: null, content: null };
+	const submitter =
+		how === "submit"
+			? sentBy
+			: (button ??
+				// Enter in a field presses the form's first button.
+				(how === "key" && node.matches("input")
+					? (Array.from(form.elements).find((item) => item.matches(SUBMIT)) ??
+						null)
+					: null));
+	const nothing = { form, submitter, content: null };
+	if (submitter && (submitter as HTMLButtonElement).form !== form)
+		return nothing;
+	// Not `form.action`: a field with that name would answer instead.
+	const setting = (name: string) =>
+		submitter?.getAttribute(`form${name}`) ?? form.getAttribute(name) ?? "";
+	if (setting("method").trim().toLowerCase() !== "post") return nothing;
+	const enctype = setting("enctype").trim().toLowerCase();
+	if (enctype === "text/plain") return nothing;
+	const url = URL.parse(
+		setting("action").trim() || document.URL,
+		document.baseURI,
+	);
+	if (!url) return nothing;
+	url.hash = "";
+	const lines = (text: string) => text.replace(/\r\n|\r|\n/g, "\r\n");
+	const entries: FormContent["entries"] = [];
+	for (const [name, value] of new FormData(form, submitter as HTMLElement)) {
+		if (typeof value === "string")
+			entries.push({ name: lines(name), value: lines(value) });
+		// What is in a chosen file cannot be compared when it is sent.
+		else if (value.name || value.size) return nothing;
+		else entries.push({ name: lines(name), value: "", noFile: true });
+	}
+	return {
+		form,
+		submitter,
+		content: {
+			url: url.href,
+			enctype:
+				enctype === "multipart/form-data"
+					? enctype
+					: "application/x-www-form-urlencoded",
+			entries,
+		},
+	};
+}
+
+/**
  * Runs in the same world as `operatePage`. While a tedi has control, a page's
  * own script may not press what the tedi would have to ask for, such as a click
  * on “Buy” after a harmless one. "watch" answers with the next step it holds
- * back, "go" lets that step through and "drop" forgets it.
+ * back, "go" lets that step through and "drop" forgets it. "done" ends what the
+ * person allowed as `id`.
  */
 export function guardPage(
-	mode: "watch" | "go" | "drop" | "off",
+	mode: "watch" | "go" | "drop" | "done" | "off",
 	id: string,
 	risk: typeof findRisk,
 	says: typeof saysRisk,
+	sending: typeof findSending,
 ): PageAnswer | Promise<PageAnswer> {
 	const state = globalThis as typeof globalThis & PageGuard;
 	const guard = (state.guard ??= { on: false });
 	if (mode === "off") {
 		guard.on = false;
 		guard.held = undefined;
+		state.asked = state.passed = undefined;
 		guard.tell?.("");
+		return "";
+	}
+	if (mode === "done") {
+		if (state.asked?.id === id) state.asked = undefined;
+		if (state.passed?.id === id) state.passed = undefined;
 		return "";
 	}
 	if (mode === "go" || mode === "drop") {
@@ -92,8 +191,9 @@ export function guardPage(
 		)
 			return "";
 		state.passed = {
+			id,
 			node: held.node,
-			form: held.node.closest("form"),
+			sends: held.sends,
 			until: Date.now() + 5000,
 		};
 		held.go();
@@ -103,23 +203,33 @@ export function guardPage(
 		const { held } = guard;
 		if (!held || held.told) return;
 		held.told = true;
-		return { ask: held.id, step: held.step };
+		return { ask: held.id, step: held.step, form: held.sends.content };
 	};
 	if (!guard.on) {
 		guard.on = true;
 		const hold = (
 			event: Event,
 			node: Element,
+			/** What sends the form; undefined for a click. */
+			submitter: Element | null | undefined,
 			judge: () => RiskyStep | null,
 			go: () => void,
 		) => {
 			const { passed } = state;
-			if (
-				passed &&
-				Date.now() < passed.until &&
-				(passed.node === node || passed.form === node)
-			)
-				return;
+			if (passed && Date.now() < passed.until) {
+				if (submitter === undefined) {
+					if (passed.node === node && !passed.clicked) {
+						passed.clicked = true;
+						return;
+					}
+				} else if (
+					passed.sends.form === node &&
+					passed.sends.submitter === submitter
+				) {
+					state.passed = undefined;
+					return;
+				}
+			}
 			const step = judge();
 			if (!step) return;
 			event.preventDefault();
@@ -130,6 +240,10 @@ export function guardPage(
 				id: crypto.randomUUID(),
 				node,
 				step,
+				sends:
+					submitter === undefined
+						? sending(node, "press")
+						: sending(node, "submit", submitter),
 				told: false,
 				judge,
 				go,
@@ -146,6 +260,7 @@ export function guardPage(
 			hold(
 				event,
 				node,
+				undefined,
 				() => risk(node, { how: "press" }, says),
 				() => node.click(),
 			);
@@ -157,6 +272,7 @@ export function guardPage(
 			hold(
 				event,
 				form,
+				submitter,
 				() => risk(form, { how: "submit", submitter }, says),
 				() => form.requestSubmit(submitter),
 			);
@@ -182,6 +298,7 @@ export function operatePage(
 	isSecret: typeof isSecretField,
 	risk: typeof findRisk,
 	says: typeof saysRisk,
+	sending: typeof findSending,
 	{ phase, closedFields, allowed, declared }: PageStep,
 ): PageAnswer {
 	if (location.origin !== origin) return "Outside approved site";
@@ -480,15 +597,17 @@ export function operatePage(
 		) {
 			state.asked = undefined;
 			state.passed = {
+				id: asked.id,
 				node,
-				form: node.closest("form"),
+				sends: asked.sends,
 				until: Date.now() + 5000,
 			};
 			return null;
 		}
 		const id = crypto.randomUUID();
-		state.asked = { id, node, step };
-		return { ask: id, step };
+		const sends = sending(node, step.how === "key" ? "key" : "press");
+		state.asked = { id, node, step, sends };
+		return { ask: id, step, form: sends.content };
 	}
 	function focused() {
 		let active = document.activeElement;

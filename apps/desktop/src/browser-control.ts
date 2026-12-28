@@ -16,6 +16,7 @@ import type { TabDownloads } from "./browser-downloads";
 import type { AgentCursor } from "./browser-cursor";
 import type { PagePasskeys } from "./browser-passkeys";
 import {
+	findSending,
 	guardPage,
 	operatePage,
 	type PageAnswer,
@@ -252,7 +253,7 @@ export function controlPage(
 			declared: permit.declared,
 			...step,
 		};
-		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${isSecretField.toString()},${findRisk.toString()},${saysRisk.toString()},${JSON.stringify(how)})`;
+		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${isSecretField.toString()},${findRisk.toString()},${saysRisk.toString()},${findSending.toString()},${JSON.stringify(how)})`;
 		return page.executeJavaScriptInIsolatedWorld(
 			101,
 			[{ code }],
@@ -261,7 +262,7 @@ export function controlPage(
 	}
 	function guard(mode: Parameters<typeof guardPage>[0], id = "") {
 		if (page.isDestroyed()) return Promise.resolve("" as PageAnswer);
-		const code = `(${guardPage.toString()})(${JSON.stringify(mode)},${JSON.stringify(id)},${findRisk.toString()},${saysRisk.toString()})`;
+		const code = `(${guardPage.toString()})(${JSON.stringify(mode)},${JSON.stringify(id)},${findRisk.toString()},${saysRisk.toString()},${findSending.toString()})`;
 		return (
 			page.executeJavaScriptInIsolatedWorld(101, [
 				{ code },
@@ -279,8 +280,11 @@ export function controlPage(
 				await guard("drop", held.ask);
 				return `The page itself then wanted to press “${held.step.text.slice(0, 60)}”. ${ANSWERS[answer]}`;
 			}
-			sending.allowNext();
-			return (await guard("go", held.ask)) === "Clicked"
+			const endSending = sending.allow(held.form);
+			const clicked = (await guard("go", held.ask)) === "Clicked";
+			await endSending(clicked);
+			await guard("done", held.ask);
+			return clicked
 				? "The person allowed what the page wanted to press next."
 				: "The page wanted to press something else, but changed before the person answered.";
 		};
@@ -297,7 +301,20 @@ export function controlPage(
 		]) as Promise<boolean>;
 	}
 	/** Set for one step: what the person allowed and what the tedi declared. */
-	let permit: { allowed?: string; declared: boolean } = { declared: false };
+	let permit: {
+		allowed?: string;
+		declared: boolean;
+		/** Ends what the person allowed the page to send. */
+		endSending?: ReturnType<typeof sending.allow>;
+	} = { declared: false };
+	/** What the person allowed ends with the step it was for. */
+	async function endPermit(finished: boolean) {
+		const { allowed, endSending } = permit;
+		permit = { declared: false };
+		if (!allowed) return;
+		await endSending?.(finished);
+		await guard("done", allowed);
+	}
 	/** Asks the person first when the step needs it. Says why it may not go on. */
 	async function cleared(action: BrowserAction, started: number) {
 		const found = await inPage(action, {
@@ -315,7 +332,7 @@ export function controlPage(
 		if (stop) return stop;
 		if (answer !== "allow") return ANSWERS[answer];
 		permit.allowed = found.ask;
-		sending.allowNext();
+		permit.endSending = sending.allow(found.form);
 	}
 	/** Why the step that began in this epoch may not go on. */
 	function interrupted(started: number) {
@@ -655,7 +672,7 @@ export function controlPage(
 		},
 		onSite,
 		allows: (url: URL) => human || url.origin === origin,
-		/** The person just allowed a step that sends a form, also to a new tab. */
+		/** Whether the person just allowed this very form, also to a new tab. */
 		maySend: sending.passes,
 		transfer: () => transfer(),
 		/** Ends the tedi's use for good, also of an answer still on its way. */
@@ -720,11 +737,13 @@ export function controlPage(
 				// What the page does with the step belongs to it.
 				if (acts) {
 					await delay(120);
+					await endPermit(true);
 					if (pageAsks) await Promise.race([pageAsks, delay(left())]);
 				}
 				if (ended) return "The person ended your access to this tab.";
 				return started === epoch ? withNotice(action, result) : PAUSED;
 			} finally {
+				await endPermit(false);
 				busy = false;
 			}
 		},

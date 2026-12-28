@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { app, type BaseWindow, Menu, shell, systemPreferences } from "electron";
 import { icons, NARROW_ROW_HEIGHT, ROW_HEIGHT } from "./browser-chrome";
+import type { Submission } from "./browser-sending";
 import {
 	type SiteFeature,
 	siteAccessOf,
@@ -135,8 +136,8 @@ type Host = {
 	resumeTedi: () => void;
 	/** Tells the tedi something with its next step. */
 	tellTedi: (message: string) => void;
-	/** Whether a form the page sends to a new tab is part of an allowed step. */
-	maySend: () => boolean;
+	/** Whether the person just allowed this very form, for a new tab. */
+	maySend: (sent: Submission) => boolean;
 	/** Whether a tab may show this address. */
 	canOpen: (url: string) => boolean;
 	/**
@@ -513,6 +514,15 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 				for (const one of urls) host.openTab({ url: one }, one !== urls[0]);
 		});
 	}
+	const submission = (url: string, body: Electron.PostBody): Submission => ({
+		url,
+		type: body.boundary
+			? `${body.contentType}; boundary=${body.boundary}`
+			: body.contentType,
+		body: body.data.every((part) => part.type === "rawData")
+			? Buffer.concat(body.data.map((part) => part.bytes)).toString()
+			: undefined,
+	});
 	function newTab({
 		url,
 		postBody,
@@ -530,7 +540,7 @@ export function siteRequests(page: Electron.WebContents, host: Host) {
 			return { action: "deny" };
 		}
 		const tedi = host.tedi();
-		if (postBody && tedi !== null && !host.maySend()) {
+		if (postBody && tedi !== null && !host.maySend(submission(url, postBody))) {
 			const to = URL.parse(url)?.host;
 			setNote(
 				`This page wanted to send a form to ${to} in a new tab, which was not sent. Take control to send it yourself.`,

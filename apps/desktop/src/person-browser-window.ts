@@ -309,7 +309,7 @@ export function openPersonBrowser(
 			if (share?.control.human) share.control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
-		maySend: () => Boolean(share?.control.maySend()),
+		maySend: (sent) => Boolean(share?.control.maySend(sent)),
 		canOpen: (value) => Boolean(personBrowserUrl(value)),
 		openTab,
 		webPreferences: pagePreferences(true),
