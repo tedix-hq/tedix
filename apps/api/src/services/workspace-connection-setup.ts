@@ -129,9 +129,9 @@ async function run(
 					state: row.accountState,
 					statusNote:
 						row.accountState === "restricted"
-							? "The provider refused the status check. Open setupUrl and choose Check now. This does not mean the account is missing."
+							? "The provider refused the status check. Open the account in Connections and choose Check now. This does not mean the account is missing."
 							: row.accountState === "unknown"
-								? "Status unavailable. Open setupUrl and choose Check now before suggesting a new sign-in."
+								? "Status unavailable. Open the account in Connections and choose Check now before suggesting a new sign-in."
 								: null,
 					missingAccess: missingCapabilities(row.capabilities).map(
 						({ label }) => label,

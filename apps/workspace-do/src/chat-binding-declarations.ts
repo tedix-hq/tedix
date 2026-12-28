@@ -92,8 +92,8 @@ interface Organization {
   listPurposeRevisions(limit?:number): Promise<unknown>;
   getGovernance(): Promise<unknown>;
   listApprovalRules(): Promise<unknown>;
-  /** Use env.settings.manageRule for edits. An owner or admin approves or retires team rules in Brain → Rules (/brain?tab=rules). For custom domains open Organization overview (/account/settings/workspace), for data residency open /admin/organization#organization-data-residency and for MCP sign-ins open /account/authorizations. These security settings require a person. */
-  listRules(filters?:{scope?:"organization"|"personal";limit?:number;offset?:number}): Promise<unknown>;
+  /** Returns at most 25 rules per page. Use nextOffset as offset until null. Use env.settings.manageRule for edits. An owner or admin approves or retires team rules in Brain → Rules (/brain?tab=rules). For custom domains open Organization overview (/account/settings/workspace), for data residency open /admin/organization#organization-data-residency and for MCP sign-ins open /account/authorizations. These security settings require a person. */
+  listRules(filters?:{scope?:"organization"|"personal";state?:"pending"|"active"|"retired"|"rejected";limit?:number;offset?:number}): Promise<{rules:unknown[];nextOffset:number|null}>;
   searchAudit(filters?:{action?:string;actorId?:string;resourceType?:string;resourceId?:string;startDate?:string;endDate?:string;limit?:number;cursor?:string}): Promise<unknown>;
 }
 `.trim(),

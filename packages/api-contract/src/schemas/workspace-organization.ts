@@ -10,7 +10,11 @@ export const OrganizationReadSchema = z.discriminatedUnion("action", [
 	z.strictObject({ action: z.literal("listApprovalRules") }),
 	z.strictObject({
 		action: z.literal("listRules"),
-		filters: ListRulesInputSchema.extend({ limit: page }),
+		filters: ListRulesInputSchema.extend({
+			limit: ListRulesInputSchema.shape.limit
+				.default(10)
+				.transform((limit) => Math.min(limit, 25)),
+		}),
 	}),
 	z.strictObject({
 		action: z.literal("searchAudit"),

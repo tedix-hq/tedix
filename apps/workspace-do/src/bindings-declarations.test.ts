@@ -134,6 +134,17 @@ for (const tediId of [null, "named"]) {
 		expect(readWorkspaceDiagnostics).toHaveBeenCalledTimes(1);
 	});
 
+	test(`rule pages preserve the offset and cap larger requests (${tediId ?? "workspace"})`, async () => {
+		const { organization } = privateChat(tediId, false, {
+			readWorkspaceOrganization: mock(async (request: unknown) => request),
+		});
+		expect(
+			await organization.listRules({ limit: 50, offset: 25 }),
+		).toMatchObject({
+			read: { action: "listRules", filters: { limit: 25, offset: 25 } },
+		});
+	});
+
 	test(`audit searches stay with the direct sender in private chat (${tediId ?? "workspace"})`, async () => {
 		const readWorkspaceOrganization = mock(async (request: unknown) => request);
 		const { organization } = privateChat(tediId, false, {
