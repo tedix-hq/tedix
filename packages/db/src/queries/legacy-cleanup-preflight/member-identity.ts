@@ -66,6 +66,27 @@ export function memberIdentityPreflightChecks(): PreflightCheck[] {
 				GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5`,
 		},
 		{
+			check:
+				"linked memberships whose first active sign-in identity differs from the stored subject",
+			statement: sql`SELECT m.kind, coalesce(m.status, 'none') AS status,
+					count(*)::int AS rows,
+					count(*) FILTER (WHERE i.first IS NULL)::int AS "withoutIdentity",
+					count(*) FILTER (WHERE i.first <> m.descope_user_id)::int AS "differentFirst",
+					count(*) FILTER (WHERE m.descope_user_id <> m.user_id
+						AND NOT coalesce(m.descope_user_id = ANY(i.subjects), false))::int AS "storedNotListed",
+					count(*) FILTER (WHERE cardinality(i.subjects) > 1)::int AS "severalIdentities"
+				FROM organization_members m
+				LEFT JOIN LATERAL (
+					SELECT array_agg(p.subject ORDER BY p.created_at, p.id) AS subjects,
+						(array_agg(p.subject ORDER BY p.created_at, p.id))[1] AS first
+					FROM principal_identities p
+					WHERE p.principal_type = 'user' AND p.principal_id = m.user_id
+						AND p.provider = 'descope' AND p.status = 'active'
+				) i ON true
+				WHERE m.user_id IS NOT NULL
+				GROUP BY 1, 2 ORDER BY 1, 2`,
+		},
+		{
 			check: "inviters by status and shape",
 			statement: sql`${MEMBERS}
 				SELECT status,
