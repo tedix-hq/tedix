@@ -80,6 +80,22 @@ function writeDuties(...runners: RunnerDuty[]) {
 	);
 }
 
+test("reads the menu once when a scope gains an enabled policy-controlled runner", async () => {
+	const duties = new RunnerDuties({ env });
+	const read = vi.fn(async () => null);
+	const override = runner({ runnerMenuOverride: true });
+	writeDuties(override, runner({ executor: "claude-code", enabled: false }));
+	await duties.refreshPolicies(read);
+	expect(read).not.toHaveBeenCalled();
+	writeDuties(
+		override,
+		runner({ executor: "claude-code" }),
+		runner({ executor: "opencode" }),
+	);
+	await duties.refreshPolicies(read);
+	expect(read).toHaveBeenCalledTimes(1);
+});
+
 describe("supervising machine tools", () => {
 	test.each([true, false])(
 		"waits for the exit callback before replacing the child (exits on SIGTERM: %s)",

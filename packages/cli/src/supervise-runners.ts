@@ -250,13 +250,15 @@ export class RunnerDuties {
 		);
 	}
 
-	/** Refresh each enrolled organization independently. A failed read keeps its menu. */
+	/** Refresh only menus that can affect an enabled runner. A failed read keeps its menu. */
 	async refreshPolicies(read = readRunnerPolicy): Promise<void> {
 		const scopes = new Map(
-			readRunnerDuties(this.deps.env).map(({ organization, workspace }) => [
-				JSON.stringify([workspace, organization]),
-				{ organization, workspace },
-			]),
+			readRunnerDuties(this.deps.env)
+				.filter((row) => row.enabled && !row.runnerMenuOverride)
+				.map(({ organization, workspace }) => [
+					JSON.stringify([workspace, organization]),
+					{ organization, workspace },
+				]),
 		);
 		await Promise.all(
 			[...scopes].map(async ([key, scope]) => {

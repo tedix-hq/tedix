@@ -1,6 +1,8 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { useHostAgentUpdates } from "./host-agent-updates";
 import { Button } from "@/components/kumo/button";
 import { SettingsRow } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
@@ -38,6 +40,7 @@ export function MachineToolsPanel({
 	const [pausing, setPausing] = useState(false);
 	const tediNames = useTediNames();
 	const people = useChatMentionPeople(true);
+	const updates = useHostAgentUpdates();
 	const approvals = useQuery({
 		...osQuery.tediApprovals.list.queryOptions({
 			input: {
@@ -46,7 +49,8 @@ export function MachineToolsPanel({
 				decidableOnly: true,
 			},
 		}),
-		refetchInterval: 15_000,
+		meta: LIVE_QUERY_META,
+		refetchInterval: updates === "live" ? false : 15_000,
 	});
 	const thisMachine = status.machineName.toLowerCase();
 	const pending = (approvals.data?.data ?? []).filter((approval) => {

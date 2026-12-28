@@ -28,7 +28,10 @@ export interface SupervisorHealthState {
 	healthReportedAt: number;
 	healthPass: Promise<void> | undefined;
 	fullHealth: Map<string, LocalDispatcherHealth>;
-	reportedHealth: Map<string, { fingerprint: string; at: number }>;
+	reportedHealth: Map<
+		string,
+		{ fingerprint: string; at: number; sample?: string }
+	>;
 	beating: boolean;
 }
 
@@ -137,13 +140,21 @@ function changedHealth(
 			]),
 		]);
 		const previous = state.reportedHealth.get(key);
+		// Only the collection time may differ. Preserve the duty's own observation
+		// and changes outside the fast fingerprint, such as a new top reason.
+		const sample = duty?.admission
+			? JSON.stringify({ ...report, observedAt: undefined })
+			: undefined;
 		if (
 			!full &&
 			previous?.fingerprint === fingerprint &&
-			(!duty?.admission || now - previous.at < LIVE_ADMISSION_INTERVAL_MS)
+			(!duty?.admission ||
+				now - previous.at < LIVE_ADMISSION_INTERVAL_MS ||
+				// Keep the full heartbeat, but skip an identical interim sample.
+				previous.sample === sample)
 		)
 			return [];
-		return [{ report, key, fingerprint, at: now }];
+		return [{ report, key, fingerprint, sample, at: now }];
 	});
 }
 
@@ -157,6 +168,7 @@ async function reportHealth(
 		report: LocalDispatcherHealth;
 		key: string;
 		fingerprint: string;
+		sample?: string;
 		at: number;
 	}[],
 ): Promise<void> {
@@ -165,6 +177,7 @@ async function reportHealth(
 		report: { workspace, organization, ...report },
 		key,
 		fingerprint,
+		sample,
 		at,
 	} of reports) {
 		const started = clock();
@@ -195,7 +208,7 @@ async function reportHealth(
 					wait: state.deps.sleep,
 				},
 			);
-			state.reportedHealth.set(key, { fingerprint, at });
+			state.reportedHealth.set(key, { fingerprint, at, sample });
 		} catch (error) {
 			state.log(
 				`dispatcher ${report.executor} health report failed after ${Math.round(clock() - started)} ms and ${attempts} attempt${attempts === 1 ? "" : "s"}: ${(error as Error).message?.slice(0, 200)}`,
