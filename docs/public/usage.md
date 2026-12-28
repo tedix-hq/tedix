@@ -63,15 +63,15 @@ runs, each with a link to its Work Item.
 
 **Usage by model** has one row per model:
 
-| Column             | What it shows                                          |
-| ------------------ | ------------------------------------------------------ |
-| Runs               | Runs that used the model                               |
-| Tokens             | Input and output tokens, or — when none were reported  |
-| Cached %           | Share of input tokens served from the provider's cache |
-| Cost               | Estimated cost of the priced runs                      |
-| Cost per run       | Cost divided by the priced runs                        |
-| Cost per 1M tokens | Cost for each million tokens                           |
-| Unpriced runs      | Share of runs with no recorded cost                    |
+| Column        | What it shows                                          |
+| ------------- | ------------------------------------------------------ |
+| Runs          | Runs that used the model                               |
+| Tokens        | Input and output tokens, or — when none were reported  |
+| Cached %      | Share of input tokens served from the provider's cache |
+| Cost          | Estimated cost of the priced runs                      |
+| Cost per run  | Cost divided by the priced runs                        |
+| Per 1M tokens | Cost for each million tokens                           |
+| Unpriced runs | Share of runs with no recorded cost                    |
 
 Choose a model name, or **View breakdown** in its row menu, to see the same
 model split by agent: runs, cost, input, cached and output tokens, and
@@ -111,8 +111,8 @@ organization has it set up:
 **Limits** shows each plan your agents use, such as Codex, Claude Max or
 Tedix credits. For each plan it shows the share of each allowance window
 used, when the window resets, and a dotted marker for an even pace through
-the window. **Plan usage not linked to recorded runs** lists plan use that
-recorded runs do not explain.
+the window. **Shared account usage** lists plan use that recorded
+runs do not explain.
 
 ## Where you can see billing figures
 

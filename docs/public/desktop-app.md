@@ -40,8 +40,8 @@ files.
 1. Open the downloaded disk image. In **Tedix Installer**, drag **Tedix** onto **Applications**, wait for the copy to finish, then eject the disk image.
 2. Open **Tedix** from Applications. If macOS shows its standard first-open
    confirmation for an app downloaded from the internet, choose **Open**.
-3. Choose **Try on this Mac** to work in a folder, or **Sign in to your
-   team** to [use Tedix Cloud](#use-tedix-cloud).
+3. Choose **Try on this Mac** to work in a folder, or **Sign in to Tedix
+   Cloud** to [use Tedix Cloud](#use-tedix-cloud).
 
 ## Work on a folder on this Mac
 

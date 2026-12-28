@@ -4,7 +4,7 @@ import nimbus, {
 import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
-import { configuredSidebarItems } from "./docs-navigation";
+import { configuredRedirects, configuredSidebarItems } from "./docs-navigation";
 import { sitemapLastUpdated } from "./src/lib/sitemap-last-updated";
 
 // Source files retain repository-relative Markdown links. Human navigation
@@ -81,9 +81,8 @@ function required(name: string): string {
 	return value;
 }
 
-const docsSidebarItems = configuredSidebarItems(
-	required("TEDIX_DOCS_SITE_SLUG"),
-);
+const docsSiteSlug = required("TEDIX_DOCS_SITE_SLUG");
+const docsSidebarItems = configuredSidebarItems(docsSiteSlug);
 
 const nimbusConfig = defineNimbusConfig({
 	site: required("TEDIX_DOCS_SITE_URL"),
@@ -103,6 +102,7 @@ const nimbusConfig = defineNimbusConfig({
 
 export default defineConfig({
 	output: "static",
+	redirects: configuredRedirects(docsSiteSlug),
 	// Tenant builds symlink the image's pinned dependencies into an isolated
 	// workspace. Vite 8/Rolldown must keep that logical path so Astro's compiled
 	// module and its virtual style modules share one cache key.

@@ -63,14 +63,14 @@ run before it can change a Work Item.
 
 ## Where Tedix OS shows it
 
-| View                                  | Shows                                                                                                                                                                                                                          |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Work → In progress                    | What agents and people are working on now, grouped into Running, Waiting for you, Ready to start, Cannot start yet (with the reason) and Stuck, with the latest updates below. Opening Work lands here when nothing needs you. |
-| Work → Planned → Goals                | Projects grouped into buckets, each card with its brief line and next item. A "Needs you" strip lists open questions in your inbox and approvals you can decide.                                                               |
-| Project page                          | The project's **Brief** and **Contributors**: sessions that reported activity in the project or had an admitted run on a Work Item. Shows their state, current item and number of runs, with active sessions first.            |
-| Files → Apps → Agents                 | Your sessions grouped by project, most urgent project first. Sessions with no binding sit under "No project".                                                                                                                  |
-| Work → Needs you                      | The questions and handoffs those sessions raised, with their answers.                                                                                                                                                          |
-| Files → Apps → Office → Your requests | Your private requests, promises and open loops across your local sessions, with status and evidence.                                                                                                                           |
+| View                                  | Shows                                                                                                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Work → In progress                    | What agents and people are working on now, grouped into Running, Waiting for you, Ready to start, Cannot start yet (with the reason) and Stuck. Work opens on **Overview**; the latest updates are under **Work → Updates**. |
+| Work → Planned → Goals                | Projects grouped into buckets, each card with its brief line and next item. A "Needs you" strip lists open questions in your inbox and approvals you can decide.                                                             |
+| Project page                          | The project's **Brief** and **Contributors**: sessions that reported activity in the project or had an admitted run on a Work Item. Shows their state, current item and number of runs, with active sessions first.          |
+| Files → Apps → Agents                 | Your sessions grouped by project, most urgent project first. Sessions with no binding sit under "No project".                                                                                                                |
+| Work → Needs you                      | The questions and handoffs those sessions raised, with their answers.                                                                                                                                                        |
+| Files → Apps → Office → Your requests | Your private requests, promises and open loops across your local sessions, with status and evidence.                                                                                                                         |
 
 The Activity's Today post reads **Needs you** from the current Decisions projection,
 not the saved document's interaction totals. An incomplete projection shows
@@ -176,7 +176,7 @@ bucket, fall under "Other". Placeholder briefs read as empty.
 
 ## A typical day
 
-1. The owner opens Work. Activity shows ranked updates with receipts; Office’s
+1. The owner opens Work. **Updates** shows ranked updates with receipts; Office’s
    Your requests section holds their unfinished chat requests.
 2. A session that cannot continue reports "waiting for you" and the question
    appears in Decisions.

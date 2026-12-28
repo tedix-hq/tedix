@@ -311,9 +311,8 @@ bubble in its toolbar:
   your message.
 - **Ask about selection** adds the text you selected.
 - **Click an element to ask about** shows a still picture of the page. Click or
-  tap something in it to add its text and a small picture of it. Something that
-  does not hold still can come without the picture. If the page has changed, you
-  see a new picture: click again, or choose **Add what is there now**.
+  tap something in it to add its text and a small picture of it. The click is
+  answered from the picture you see, even if the page changes meanwhile.
 
 Each one appears as a file in the message box. Open it to see exactly what it
 says, or remove it. Nothing is sent until you press Send. What you typed in
@@ -343,7 +342,7 @@ If a run fails, a **Retry** control appears on that run.
 
 - **Search:** Type in the search box above the conversation list. Search looks
   at titles and, for workspace chats, at the words in your messages.
-- **Older chats:** Select **Show older conversations** at the bottom of the
+- **Older chats:** Select **Show older chats** at the bottom of the
   list.
 - **Archived chats:** Open the list's options menu (⋯) and choose **Show
   archived**. Select a chat's menu and choose **Restore** to bring it back.

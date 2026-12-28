@@ -25,7 +25,7 @@ much work replying would take. A low-effort reply can still be a poor fit.
 1. Open the link you received. If prompted, sign in with your own Tedix
    account in the organization that shared it. The page shows the batch
    title, the suggestions, and your progress.
-2. Select a suggestion. Use **Open original conversation** for context and
+2. Select a suggestion. Use **Open original chat** for context and
    read **Why this suggestion**, **Still to check**, and **Sources** when
    they appear.
 3. Edit **Suggested reply** if you have changes, or write a draft if the

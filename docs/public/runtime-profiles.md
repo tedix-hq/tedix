@@ -1,7 +1,7 @@
 ---
 sidebar:
   order: 43
-title: "Runtime profiles"
+title: "Agent settings profiles"
 topic: "Platform"
 resource_type: guide
 description: "Create, publish and restore runtime profiles in Tedix OS, and see which model settings a tedi uses and when a change applies."
@@ -13,16 +13,16 @@ read_when:
 visibility: public
 ---
 
-# Runtime profiles
+# Agent settings profiles
 
-A runtime profile is a saved set of runtime settings for tedis. Its main job
-is to choose the model a tedi uses. You manage profiles on the **Runtime
-profiles** page for your organization. Choose **Settings**, then choose
-**Runtime profiles**. The page address is `/admin/runtime-profiles`.
+An agent settings profile (the API calls it a runtime profile) is a saved set
+of settings for tedis. Its main job is to choose the model a tedi uses. Choose
+**Settings**, then **Agent settings profiles** under **Organization**. The page
+address is `/admin/runtime-profiles`.
 
 ## What a profile controls
 
-A profile's config holds a **model policy**. The policy names the model for
+A profile's settings hold a **model policy**. The policy names the model for
 each kind of turn a tedi takes:
 
 - **Chat** (`chatModelRef`): replies in conversations. Chat is also the fallback
@@ -42,9 +42,9 @@ Tool access and spending or iteration limits are not part of a profile's
 model policy. They are set on each tedi. Changing a profile does not change
 which tools a tedi may use or how many runs it may take.
 
-Each profile has a name, a short slug, an optional description and a
-**Config (JSON)** field. The config is JSON text. The model policy sits under
-the key `modelPolicy`.
+Each profile has a name, a short name, an optional description and a
+**Settings (JSON)** field. The settings are JSON text. The model policy sits
+under the key `modelPolicy`.
 
 ## Read the list
 
@@ -61,20 +61,18 @@ profile your organization owns.
 
 ## Create a profile
 
-1. Choose **New runtime profile**.
-2. Enter a **Name**, a **Slug** and an optional **Description**.
-3. Enter the **Config (JSON)** with the model policy.
-4. Choose the create button at the bottom of the dialog. The profile starts at
-   version 1.
-
-The button stays disabled until you enter a name and the config is valid JSON.
+1. Choose **New agent settings profile**.
+2. Enter a **Name** and an optional **Description**. Tedix suggests a
+   **Short name**, which you can change.
+3. Enter the **Settings (JSON)** with the model policy.
+4. Choose **Create**. The profile starts at version 1.
 
 ## Publish a new version
 
 Each saved version is never edited. A change creates a new version.
 
 1. Choose **More actions** on the profile, then **Publish version**.
-2. Edit the config. You can also fill in **What changed (optional)** to say
+2. Edit the settings. You can also fill in **What changed (optional)** to say
    what changed.
 3. Publish. The new version gets the next number and becomes the version new
    pins use. Existing tedis keep the version they use now.
@@ -133,7 +131,7 @@ new version, it keeps the version it uses.
 
 ## Related pages
 
-- [Policy packs](./policy-packs.md) set the rules a tedi follows, such as how
+- [Rules for tedis](./policy-packs.md) set the rules a tedi follows, such as how
   much work it takes at once.
 - [Add your own model keys, gateways and spend limits](./providers.md) set up
   the models a profile can name.

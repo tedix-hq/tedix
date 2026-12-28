@@ -103,9 +103,8 @@ shortcut: **Y** to approve and **N** to decline.
   without a draft, **Change…** lets you write what the asker should change.
 - **Confirm decision.** If a dialog appears, read what the choice does, then
   choose **Confirm** to go ahead or **Go back** to leave the card open.
-- **Something changed since this was asked.** The asker added a newer note
-  after the card was written. Read it, then choose **Save with the latest
-  version**.
+- **Your answer was not saved.** The task got a newer note after you were asked.
+  The card shows the note. Read it, then choose **Save my answer**.
 
 When you choose, Tedix shows **Decision saved**, saves your answer and moves
 to the next card. When the batch is done the deck says so and shows what is

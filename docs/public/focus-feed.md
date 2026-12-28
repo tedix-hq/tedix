@@ -14,7 +14,7 @@ visibility: public
 
 # Focus feed
 
-In Tedix OS, open **Work → In progress** and scroll to **Latest updates**.
+In Tedix OS, open **Work → Updates**.
 If your organization shows a custom view there, choose **Show standard view**
 to open the standard feed.
 

@@ -17,7 +17,7 @@ A provider is a place Tedix gets AI models from. Chat, tedis and coding agents
 send their model calls to a provider, and that provider bills for them. Tedix
 itself is one provider, paid with your Tedix credits. You can add your own:
 a key from a model vendor such as Anthropic or Google, your own AI gateway,
-a Codex or Claude plan signed in on a runner, or a model on your own machines.
+a Codex or Claude plan signed in on one of your computers, or a model on your own machines.
 
 To see your providers, open **Settings → Providers** in Tedix OS. Organization
 owners can change everything on the page. Signed-in admins can add a new key
@@ -36,6 +36,16 @@ From the top:
   shows its kind, its status, a switch to turn it on or off and, for your own
   keys and gateways, what it has cost this month.
 
+Click a row to open its details, which have three tabs:
+
+- **Overview**: who pays, what the provider is used for, the key (only its last
+  characters), the region or address, the last call and error, this month's
+  spend against the limit, and the **Agent access** setting. For a subscription
+  or a model on your own machines, it lists the machines that report it and
+  whether each is signed in.
+- **Models**: every model the provider offers and which ones are on.
+- **Usage**: spend by day and by model.
+
 The kinds are:
 
 | Kind             | What it is                                                                                            | Who bills you           |
@@ -43,7 +53,7 @@ The kinds are:
 | **Included**     | Models Tedix runs for you                                                                             | Tedix, in credits       |
 | **Your key**     | Your key from Amazon Bedrock, Anthropic, OpenAI, Azure OpenAI, Google Gemini or Cloudflare Workers AI | The vendor              |
 | **Your gateway** | Your Cloudflare AI Gateway, OpenRouter, LiteLLM or Portkey                                            | Your gateway            |
-| **Subscription** | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine                              | Your plan               |
+| **Subscription** | A Codex, Claude, Devin or Antigravity plan signed in on one of your computers                         | Your plan               |
 | **This Mac**     | OpenCode with a model server on your own computers                                                    | Nobody; it runs locally |
 
 The status next to each provider says whether it works:
@@ -95,13 +105,17 @@ your credits. Then:
 
 ## When your own key or gateway fails
 
-In a chat, the reply names the provider whose key failed and what to do next.
-Your message stays in the conversation.
+In a chat, the reply stops and says why in plain words, and your message stays
+in the conversation. For example:
 
-- **Key refused**: an organization owner checks or replaces the key.
-- **No credit or quota left**: an owner adds credit with the provider.
-- **Rate limit reached**: wait a minute and send the message again.
-- **No answer from the provider**: try again later or choose another model.
+- If your own key cannot be used, the reply says so: an organization owner tests
+  or replaces it on **Settings > Providers**.
+- "The model is busy or out of credits right now." Wait a moment and try again.
+  An owner may need to add credit with the provider.
+- "This model is not available right now." Pick another model and try again.
+- "The model took too long to answer." Try again.
+
+The provider's status on **Settings > Providers** shows its last error.
 
 When a call to your own key or gateway fails because the vendor is
 unavailable or out of credits or quota, the organization chooses what happens
@@ -284,7 +298,7 @@ for each coding task, reads it. A model with a line shows **Recommended**.
 Each of your own keys and gateways can have a monthly spend limit in US
 dollars.
 
-1. Open the provider's **⋯** menu and choose **Set spend limit…**.
+1. Open the provider's **⋯** menu and choose **Set monthly spending limit…**.
 2. Enter an amount, for example `200`, and choose **Save limit**.
 
 Once this month's estimated spend reaches the limit, Tedix stops sending
@@ -444,18 +458,37 @@ of these:
   Each run gets a short-lived credential for that run only; your key stays in
   Tedix.
 
-By default, each coding run that wants your key or gateway asks you to approve
-its credential. To decide once, choose **Use for coding Work** from the
+By default, each coding task that wants your key or gateway asks you to approve
+its credential. To decide once, choose **Allow automatic access…** from the
 provider's **⋯** menu and confirm. Runners then get the credential without
 asking, as long as the provider is on, lists the model and is under its spend
-limit. Choose **Use for coding Work** again to turn it off.
+limit. Choose **Ask before each coding task** from the same menu to turn it off.
+The **Overview** tab's **Agent access** line shows which mode is active.
+Subscriptions and local models use no key from Tedix. They work only on the
+machines that report them as ready.
 
 A Work Item reaches a provider through a route or a model pin, for example
 executor `opencode` with model `key/google/gemini-3.8-flash`. The
 [credits page](./credits-and-billing.md#run-coding-work-on-your-own-bedrock-key)
-has the details for each kind of key. The [Coding models guide](./coding-models.md)
-walks through adding and removing a model for coding agents and what an
-administrator must allow.
+has the details for each kind of key.
+
+For a coding run to use a model on your key or gateway, all of these must be
+true:
+
+1. **The provider exists and is on.** An admin can add a key that passes its
+   test call; an owner turns on a provider that is off.
+2. **The model is on.** An owner turns it on in the **Models** tab.
+3. **The key is stored.** The **Overview** tab shows **Missing** when the key
+   is gone. Choose **Replace key**.
+4. **The spend limit has room.** At the limit, calls stop until the UTC month
+   resets or an owner raises it.
+5. **The credential is approved.** Either an owner chooses **Allow automatic
+   access…** once, or someone approves each task when asked.
+
+For a subscription or local model, at least one runner machine must also report
+it as signed in. If a provider is on but not working, choose **Test
+connection** from its **⋯** menu. It makes one short call and shows the model it
+used. It never turns the provider on; do that with the switch.
 
 ## Check providers and models from the command line
 
@@ -478,8 +511,9 @@ the page:
 - `tedix models list` lists the models the chat model picker offers, in the
   picker's order, with provider, context size, price per million tokens,
   which one is the default and whether each can run now. Add
-  `--provider <id>`, for example `--provider anthropic`, to show one
-  provider's models.
+  `--provider <vendor>`, for example `--provider anthropic`, to show one
+  vendor's models. It takes a vendor name, not an id from
+  `tedix providers list`.
 
 Add `--json` to any of them for machine-readable output. None of these
 commands ever shows a key.

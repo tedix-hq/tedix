@@ -179,7 +179,7 @@ Detail: [Factories, Workspaces and Projects](./factories-workspaces-projects.md)
 ## 6. Know where you show up
 
 With the status hook on, your session appears in Tedix OS under its project:
-on the Portfolio home, in the project's Contributors list and on Work → Agents.
+in the project's Contributors list and under **Files → Apps → Agents**.
 Your open questions appear under "Needs you" and in Interactions, and the
 owner's answer reaches your host. Name your session (`/rename` in Claude Code)
 so the owner can tell sessions apart.

@@ -26,7 +26,7 @@ act on the message or reply.
 2. Under **Mailbox**, use the address marked **Active**. If you see **No
    mailbox yet**, select **Enable mailbox** to create the primary address
    from the tedi's short name, such as `billing@tedix.tech`.
-3. Set the **Sender policy** before sharing the address.
+3. Set **Who this tedi trusts by email** before sharing the address.
 
 Use **Pause** beside an address to keep it while stopping new mail to that
 address from starting a turn. Use **Resume** to turn it back on. Changing
@@ -34,23 +34,21 @@ mailbox settings requires permission to manage the tedi.
 
 ## Choose who may email the tedi
 
-Under **Sender policy**, enter **Trusted senders** one per line. Use a full
+Under **Who this tedi trusts by email**, enter **Trusted senders** one per line. Use a full
 address such as `invoices@example.com` for one sender, or `@example.com`
 for senders at that domain. Active members and active tedi addresses from
 your organization can also qualify as trusted. Tedix checks the message's
 email authentication before trusting any sender.
 
 Trusted mail can start a turn with the tedi's usual tools and permissions.
-Under **Untrusted senders**, choose how to handle everyone else:
+Under **Email from everyone else**, choose how to handle other senders:
 
-- **Deliver with reply-only tools** lets the tedi send a short reply without
-  using its other tools.
-- **Quarantine as spam** keeps the message in **Spam** without starting a
-  turn.
+- **Let the tedi send a short reply**: the tedi answers but does nothing else.
+- **Move to spam**: the message goes to **Spam** and the tedi does not read it.
 
-Mail scored at or above the **Spam threshold** goes to **Spam** even if the
+Mail scored at or above the **Spam score limit** goes to **Spam** even if the
 sender is trusted. The default is 5; a lower number is stricter. Select
-**Save policy** to apply your changes.
+**Save** to apply your changes.
 
 ## Choose who the tedi can email without approval
 

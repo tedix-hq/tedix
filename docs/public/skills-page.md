@@ -174,8 +174,8 @@ Folders keep a long list tidy. They do not change what a skill does.
 
 1. Open the skill.
 2. Open **More skill actions** and choose **Move to folder**.
-3. In the **Move** dialog, choose one of **Your folders**, or type a name under **Or type
-   a new folder**. Use lowercase letters, numbers and hyphens, and a slash for
+3. Type a name under **Destination folder**, or pick one with **Choose an
+   existing folder**. Use lowercase letters, numbers and hyphens, and a slash for
    a subfolder, such as `reports/weekly`.
 4. Choose **Move skill**. To take it out of a folder, choose **No folder**.
 

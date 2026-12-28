@@ -31,7 +31,7 @@ ask someone with that permission to add one for you.
 1. In **Team → Tedis**, choose **Add a tedi**.
 2. Enter a **Tedi name** and select a **Model** from the organization's
    allowed models. You can also enter a **Display name**.
-3. Choose a **Connection**. Pick **Webchat only** for web chat or
+3. Choose a **Connection**. Pick **Chat in Tedix only** to chat in Tedix, or
    **Connect later** to start without a channel. For **Telegram**, enter
    the bot token, use **Test Connection**, and review who can message the
    bot in direct messages and groups.
@@ -58,7 +58,7 @@ Open **Permissions** on the tedi's profile. Find the activity and check its
 current level, such as **observe only** or **act with prior approval**.
 A signed-in organization owner can switch an activity on or off. The switch
 saves the change and records it in the audit log. An owner grant is labeled
-**Granted by owner**. If an owner switches off an earned permission, it stays
+**Turned on by owner**. If an owner switches off an earned permission, it stays
 on the record as **Earned, turned off by owner**.
 
 To change the apps available to the tedi, open **Settings** and use

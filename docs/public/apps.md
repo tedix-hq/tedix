@@ -55,14 +55,14 @@ apps** is a listing, not a live test.
 
 ## Change settings or remove an app
 
-- **Edit app details.** Open **Settings → General → Details**. Change the
+- **Edit app details.** Open **Settings** and find **Details**. Change the
   **Name**, **Description** or **Visibility** under **App details**, then
   select **Save changes**. If editing is disabled, ask someone with the
   **Update apps** permission to make the change.
 - **Change discovery.** Where available, **Available in unified gateway**
   controls whether connected AI clients can discover the app. Turning it off
   keeps the app installed and leaves its account connection in place.
-- **Remove the app for everyone.** Open **Settings → General → Danger** and
+- **Remove the app for everyone.** Open **Settings → Danger** and
   select **Delete app**. This permanently deletes the installed app and its
   associated tools, adapters, content and analytics. To proceed, type the app
   name exactly as shown and select **Delete forever**. If you only want to
