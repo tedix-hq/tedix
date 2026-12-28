@@ -120,6 +120,7 @@ export function AgentRunCardView({
 	LinkComponent?: ComponentType<AgentRunTaskLinkProps>;
 }) {
 	useOsFormattingPreferences();
+	const [showCommits, setShowCommits] = useState(false);
 	const [showAll, setShowAll] = useState(false);
 	const [stopTarget, setStopTarget] = useState<string>();
 	const [sentStop, setSentStop] = useState<string>();
@@ -372,23 +373,37 @@ export function AgentRunCardView({
 						className="m-0 [overflow-wrap:anywhere]"
 					>
 						Landed:{" "}
-						{commits.shas.slice(0, 10).map((sha, index) => (
-							<span key={sha}>
-								{index ? ", " : ""}
-								{commits.repository ? (
-									<a
-										href={`https://github.com/${commits.repository}/commit/${sha}`}
-										target="_blank"
-										rel="noreferrer"
-										className="font-mono underline"
-									>
-										{sha.slice(0, 7)}
-									</a>
-								) : (
-									<code>{sha.slice(0, 7)}</code>
-								)}
-							</span>
-						))}
+						{commits.shas
+							.slice(0, showCommits ? undefined : 10)
+							.map((sha, index) => (
+								<span key={sha}>
+									{index ? ", " : ""}
+									{commits.repository ? (
+										<a
+											href={`https://github.com/${commits.repository}/commit/${sha}`}
+											target="_blank"
+											rel="noreferrer"
+											className="font-mono underline"
+										>
+											{sha.slice(0, 7)}
+										</a>
+									) : (
+										<code>{sha.slice(0, 7)}</code>
+									)}
+								</span>
+							))}
+						{commits.shas.length > 10 && (
+							<Button
+								variant="link"
+								size="sm"
+								aria-expanded={showCommits}
+								onClick={() => setShowCommits(!showCommits)}
+							>
+								{showCommits
+									? "Show fewer commits"
+									: `Show all ${commits.shas.length} commits`}
+							</Button>
+						)}
 					</Text>
 				) : null}
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
