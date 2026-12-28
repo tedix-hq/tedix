@@ -306,16 +306,14 @@ interface Web {
  *   ArrowDown, Shift+Tab or Meta+a, to a target or to what has the focus; copy and paste are not available.
  *   select picks an option, by its label, in a control that a snapshot lists with options. drag moves a
  *   target to another target or to the place showing toText. wait_for waits up to 20 seconds for visible
- *   text or for the control with that label. screenshot attaches a picture of the visible part of the
- *   page to the step, with password, code and card fields and embedded pages blacked out; use it for layout
- *   and images, and snapshot for text. upload asks the person to pick a file for a file control or upload
+ *   text or for the control with that label. upload asks the person to pick a file for a file control or upload
  *   button, on their Mac: say first which file you need. You cannot name a path or see the file's name.
  *   There is no way to run a script in the page.
  *   download saves the file behind a link or button in this workspace's Files, with the address it came from,
  *   and returns its id there. It takes only files from the opened site, up to 200 MB, and no apps, installers
  *   or scripts. A file on another site only the person can download: call handoff and ask.
- *   Recording the tab as a video is paused until the next Tedix Desktop version: if the person asks for one,
- *   say so and offer a screenshot.
+ *   Screenshots and video recordings of the tab are paused until the next Tedix Desktop version. Use snapshot
+ *   to read the page. If the person asks for a picture or video, say it is paused.
  *   Never type a password or other secret: call handoff so the person signs in, wait
  *   until they hand back, then snapshot again. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
@@ -346,7 +344,7 @@ interface Machine {
    * push_branch {workspace?, folder?, commit, branch, remote};
    * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot" | "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
    *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
-   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "screenshot", tab} | {action: "upload" | "download", tab, target};
+   *   | {action: "drag", tab, target, to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "upload" | "download", tab, target};
    * read_command_output {callId}; stop_command {callId};
    * terminal_open {command?, workspace?, folder?}; terminal_write {terminal, text? | key?: "ctrl_c" | "ctrl_d"};
    * terminal_read {terminal, offset?, waitSeconds?}; terminal_close {terminal}.

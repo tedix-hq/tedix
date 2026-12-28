@@ -236,23 +236,21 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		await image.run("read_machine_tool_result", { callId }),
 		read,
 	);
-	// A browser tab answers with text, or with a picture the tedi must see.
+	// Pictures of a browser tab are paused: the call never reaches the computer.
 	const tab = crypto.randomUUID();
-	const screenshot = build({
-		write: true,
-		answer: {
-			tool: "browser_tab",
-			status: "done",
-			result: "data:image/jpeg;base64,/9j/2Q==",
-		},
-	});
-	assert.deepEqual(
-		await screenshot.run("use_machine_browser", {
-			machine: "Studio",
-			request: { action: "screenshot", tab },
-		}),
-		read,
-	);
+	for (const action of ["screenshot", "start_recording"]) {
+		const paused = build({ write: true });
+		assert.match(
+			JSON.stringify(
+				await paused.run("use_machine_browser", {
+					machine: "Studio",
+					request: { action, tab },
+				}),
+			),
+			/paused until the next Tedix Desktop version/,
+		);
+		assert.deepEqual(paused.requests, []);
+	}
 }
 
 // Listing needs no machine and passes the machines through.

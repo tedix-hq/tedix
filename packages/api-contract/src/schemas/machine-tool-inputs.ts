@@ -237,15 +237,26 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 ]);
 export type BrowserAction = z.infer<typeof BrowserActionSchema>;
 /**
- * Tedis cannot start a recording for now: the released app can keep a picture
- * in which a hidden field is not blacked out. The app still accepts the action.
+ * Tedis cannot take pictures of a tab for now: the released app can leave a
+ * hidden field uncovered in one. The app still accepts these actions.
  */
-export const BROWSER_RECORDING_PAUSED =
-	"Recording a browser tab is paused until the next Tedix Desktop version, so nothing was recorded. Tell the person that; a screenshot still works.";
-export const isPausedBrowserRecording = (tool: string, input: unknown) =>
-	tool === "browser_tab" &&
-	(input as { action?: unknown } | null | undefined)?.action ===
-		"start_recording";
+const PAUSED_BROWSER_PICTURES = new Map<unknown, string>([
+	[
+		"screenshot",
+		"Screenshots of a browser tab are paused until the next Tedix Desktop version, so none was taken. Use snapshot to read the page as text. If the person needs you to see it, ask them to attach a picture.",
+	],
+	[
+		"start_recording",
+		"Recording a browser tab is paused until the next Tedix Desktop version, so nothing was recorded. Tell the person that; snapshot still reads the page as text.",
+	],
+]);
+/** Why this call is refused for now; undefined when it may go ahead. */
+export const pausedBrowserPicture = (tool: string, input: unknown) =>
+	tool === "browser_tab"
+		? PAUSED_BROWSER_PICTURES.get(
+				(input as { action?: unknown } | null | undefined)?.action,
+			)
+		: undefined;
 const identity = z.string().regex(/^[a-zA-Z0-9._:@-]{1,160}$/);
 const browserChat = z.string().regex(/^[a-f0-9]{64}$/);
 /** The open chat and its tedi, as the person's own page tells Tedix Desktop. */
