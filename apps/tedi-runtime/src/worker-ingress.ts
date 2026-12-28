@@ -21,6 +21,7 @@
  *   4. Forward to the DO with `X-Tedi-Id`/`X-Tedi-Org-Id`/`X-Tedi-Slug`
  *      headers so the DO can hydrate identity without a second D1 query.
  */
+import { OBJECT_CALLED_AT_HEADER } from "./object-start-marks";
 import {
 	TRACKED_CLOSE_DELAY_MS,
 	trackedExecutionContext,
@@ -455,6 +456,7 @@ const worker = {
 			headersForDo.set("X-Tedi-Id", tedi.id);
 			if (tedi.orgId) headersForDo.set("X-Tedi-Org-Id", tedi.orgId);
 			headersForDo.set("X-Tedi-Slug", tedi.slug);
+			headersForDo.set(OBJECT_CALLED_AT_HEADER, String(Date.now()));
 			const internalUrl = new URL(request.url);
 			internalUrl.pathname = isInjectHook
 				? "/__internal/inject"
