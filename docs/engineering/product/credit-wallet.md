@@ -51,9 +51,12 @@ fit under the remaining pay-as-you-go cap to the meter. Tedix absorbs the rest.
 - Settlement replaces the hold with the actual cost, also when that is higher
   than the hold. An ended call's own usage report only shrinks the hold; the
   Gateway log settles it.
-- An expired hold frees its credits but can still settle for 48 hours. After
-  that the wallet no longer knows it, and settlement quarantines the call. Never
-  charge a call with an unknown hold another way.
+- An expired hold frees its credits but can still settle while the wallet keeps
+  it. The wallet's alarm deletes unsettled holds that expired more than 48 hours
+  ago. That is a cleanup threshold, not a cutoff: a late Gateway log still
+  settles after 48 hours if the cleanup has not run yet. Once the hold is gone,
+  settlement quarantines the call. Never charge a call with an unknown hold
+  another way.
 - Retries reuse the same keys: the idempotency key for a hold, the Gateway log
   ID for a charge, and the flush ID for a pool posting. A failed flush retries
   its original claim. A new ID there would charge twice.

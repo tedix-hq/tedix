@@ -1456,8 +1456,19 @@ one minute, doubling up to an hour; a refused admission after 10 minutes, doubli
 up to an hour. After a failed or expired Attempt, Tedix waits 5 minutes, then 20,
 then 60 when the same cause repeats. When a Work revision uses up its task failures (two,
 unless the Work sets a maximum), low and medium risk Work gets one more run.
-After that, its owner is asked whether to allow another, which
-`tedix work attempt-grant <id>` does too.
+After that, its owner is asked whether to allow another. The accountable owner, or
+an organization owner or admin, can also allow it from the CLI. Name the latest
+failed Attempt, the current Work revision and a reason:
+
+```bash
+tedix work attempt-grant <id> --input '{"attemptId":"<failed-attempt-id>","expectedWorkItemVersion":<version>,"reason":"<why>"}'
+```
+
+`tedix work attempts <id> --json` returns the full Attempt IDs, and
+`tedix work show <id> --json` returns the revision as `version`. Without
+`attemptId` the command raises the shared run limit instead; see
+`tedix work attempt-grant --help`.
+
 Before retrying, complete canonical Attempt history and current
 readiness must exclude a live Attempt or a completed result for that revision.
 Unknown or truncated history holds admission; lease expiry alone cannot retire
