@@ -16,7 +16,6 @@
 		"package": "bun scripts/package.ts",
 		"build": "bun run compile && electron-builder --dir --publish never",
 		"test:run": "bun test --isolate src",
-		"test:browser": "bash scripts/test-browser.sh",
 		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"
 	},
 	"devDependencies": {
