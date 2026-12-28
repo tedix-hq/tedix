@@ -220,4 +220,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261228042741_mcp-repeat-access-token-revocation",
 	"20261228044348_member-last-active",
 	"20261228045128_validate-provider-execution-transport",
+	"20261228175426_memory-facts-early-vacuum",
 ];
