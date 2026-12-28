@@ -1,9 +1,6 @@
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import {
-	isWorkspaceSkillResource,
-	WORKSPACE_SKILL_RESOURCE,
-} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { WORKSPACE_SKILL_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	type PersonalAccessLevel,
 	personalAccessLevel,
@@ -13,8 +10,9 @@ import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
-	listOsWorkspaceResources,
+	listOsWorkspacePersonalResources,
 	listOsWorkspaceSkillLinkCandidates,
+	listOsWorkspaceSkillResources,
 } from "@tedix/db/queries/os-workspaces/resources";
 import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
@@ -102,19 +100,13 @@ export const runNow = authorOs.schedules.runNow.handler(
 				const need = await personalAccessNeed(context, organizationId, skill);
 				const account = need
 					? (
-							await listOsWorkspaceResources(db, {
+							await listOsWorkspacePersonalResources(db, {
 								organizationId,
 								workspaceId: workspace.id,
-								status: "active",
-								limit: 200,
+								personalOwnerUserId: caller,
+								providerId: need.providerId,
 							})
-						).find(
-							(row) =>
-								row.connectionScope === "user" &&
-								row.personalOwnerUserId === caller &&
-								row.providerId === need.providerId &&
-								row.resourceType === need.resourceType,
-						)
+						).find((row) => row.resourceType === need.resourceType)
 					: undefined;
 				return {
 					status: "needs_access" as const,
@@ -245,13 +237,9 @@ export const linkFactorySkills = authorOs.schedules.linkFactorySkills.handler(
 		const db = coreQueryDb(context.env);
 		const [candidates, resources] = await Promise.all([
 			listOsWorkspaceSkillLinkCandidates(db, scope),
-			listOsWorkspaceResources(db, { ...scope, status: "active", limit: 500 }),
+			listOsWorkspaceSkillResources(db, scope),
 		]);
-		const linked = new Set(
-			resources
-				.filter(isWorkspaceSkillResource)
-				.map((row) => row.providerResourceId),
-		);
+		const linked = new Set(resources.map((row) => row.providerResourceId));
 		const items = [];
 		for (const candidate of candidates.slice(0, MAX_SCHEDULES)) {
 			const base = {

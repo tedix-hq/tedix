@@ -10,7 +10,11 @@ import {
 	listConnectionInstances,
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
-import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import {
+	getOsWorkspaceResourceCopy,
+	listOsWorkspacePersonalResources,
+	listOsWorkspaceSkillResources,
+} from "@tedix/db/queries/os-workspaces/resources";
 import { queryWorkspaceResource } from "../../services/workspace-resource-storage";
 import {
 	createPersonalResourceDelegation,
@@ -111,11 +115,11 @@ export const allowPersonalRead = authorOs.schedules.allowPersonalRead.handler(
 				"Session activity requires the owner's canonical user identity",
 			);
 		const localResourceId = crypto.randomUUID();
-		const resources = await listOsWorkspaceResources(db, {
+		const resources = await listOsWorkspacePersonalResources(db, {
 			organizationId,
 			workspaceId: workspace.id,
-			status: "active",
-			limit: 200,
+			personalOwnerUserId: owner,
+			providerId: need.providerId,
 		});
 		const chosen = chooseAttachedAccount(resources, {
 			ownerUserId: owner,
@@ -343,14 +347,12 @@ export const setPersonalAccess = authorOs.schedules.setPersonalAccess.handler(
 		const organizationId = workspace.organizationId;
 		const caller = signedInPerson(context);
 		const db = coreQueryDb(context.env);
-		const resources = await listOsWorkspaceResources(db, {
+		const resource = await getOsWorkspaceResourceCopy(db, {
 			organizationId,
 			workspaceId: workspace.id,
-			status: "active",
-			limit: 200,
+			resourceId: input.resourceId,
 		});
-		const resource = resources.find((row) => row.id === input.resourceId);
-		if (!resource || resource.connectionScope !== "user")
+		if (resource?.status !== "active" || resource.connectionScope !== "user")
 			throw createError(ErrorCodes.NOT_FOUND, "Personal account not found");
 		if (!caller || resource.personalOwnerUserId !== caller)
 			throw createError(
@@ -373,7 +375,11 @@ export const setPersonalAccess = authorOs.schedules.setPersonalAccess.handler(
 			grantId: string | null;
 			toolIds: string[];
 		}[] = [];
-		for (const link of resources.filter(isWorkspaceSkillResource)) {
+		const links = await listOsWorkspaceSkillResources(db, {
+			organizationId,
+			workspaceId: workspace.id,
+		});
+		for (const link of links) {
 			const skill = await getSkillEntry(
 				context.db,
 				link.providerResourceId,
