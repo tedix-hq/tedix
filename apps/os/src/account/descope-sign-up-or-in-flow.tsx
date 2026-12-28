@@ -76,6 +76,7 @@ export function TedixSignUpOrInFlow(props: SignUpOrInFlowProps) {
 				<SignUpOrInFlow
 					{...props}
 					{...descopeStyleProps()}
+					{...(props.logger ? { logger: props.logger } : {})}
 					onReady={onReady}
 					onScreenUpdate={onScreenUpdate}
 					theme={resolveThemeMode(preference)}

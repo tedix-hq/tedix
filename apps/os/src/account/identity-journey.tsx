@@ -25,6 +25,7 @@ export function IdentityJourneyFrame({
 	eyebrow,
 	loading = false,
 	loadingLabel = "Opening sign-in…",
+	loadingProblem,
 	kind = "login",
 	status,
 	title,
@@ -36,6 +37,8 @@ export function IdentityJourneyFrame({
 	eyebrow?: string;
 	loading?: boolean;
 	loadingLabel?: string;
+	/** Replaces the placeholder while `children` stay mounted and may still load. */
+	loadingProblem?: ReactNode;
 	kind?: IdentityJourneyKind;
 	status?: string | null;
 	title: string;
@@ -87,7 +90,10 @@ export function IdentityJourneyFrame({
 	return (
 		<>
 			{loading ? (
-				<main className="product-login-page" aria-busy="true">
+				<main
+					className="product-login-page"
+					aria-busy={loadingProblem ? undefined : true}
+				>
 					<PageShell
 						width="bleed"
 						className="product-login-panel"
@@ -95,14 +101,18 @@ export function IdentityJourneyFrame({
 						description={description}
 						above={above}
 					>
-						<div className="grid gap-3">
-							<Skeleton className="h-10 w-full" />
-							<Skeleton className="h-10 w-full" />
-							<Skeleton className="h-10 w-full" />
-						</div>
-						<Text role="control" tone="secondary" aria-live="polite">
-							{loadingLabel}
-						</Text>
+						{loadingProblem ?? (
+							<>
+								<div className="grid gap-3">
+									<Skeleton className="h-10 w-full" />
+									<Skeleton className="h-10 w-full" />
+									<Skeleton className="h-10 w-full" />
+								</div>
+								<Text role="control" tone="secondary" aria-live="polite">
+									{loadingLabel}
+								</Text>
+							</>
+						)}
 					</PageShell>
 				</main>
 			) : null}

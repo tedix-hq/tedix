@@ -23,7 +23,10 @@ vi.mock("@descope/react-sdk/flows", () => ({
 	},
 }));
 
-import { AccountAuthProvider } from "./account-login-primitives";
+import {
+	AccountAuthProvider,
+	CredentialPostLoginScreen,
+} from "./account-login-primitives";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -59,4 +62,102 @@ it("leaves credential persistence and rotation exclusively to the broker", () =>
 	});
 	expect(props).not.toHaveProperty("refreshTokenViaCookie");
 	expect(props).not.toHaveProperty("sessionTokenViaCookie");
+});
+
+const loginForm = () => (
+	<AccountAuthProvider>
+		<CredentialPostLoginScreen
+			title="Sign in"
+			description="Continue to Tedix."
+			redirectUrl={window.location.href}
+			buildAction={() => "/authorize"}
+		/>
+	</AccountAuthProvider>
+);
+
+it("starts sign-in again after a failure, but never once an emailed link's code was sent", () => {
+	vi.useFakeTimers();
+	const link = "/login?intent=request-1&descope-login-flow=flow&t=code";
+	const flow = () => container.querySelector("[data-descope-flow]");
+	const alert = () => container.querySelector('[role="alert"]');
+	const fail = () =>
+		act(() => (descope.flowProps!.logger as Console).error("missing file"));
+	const wait = () => act(() => vi.advanceTimersByTime(2_000));
+	const open = () => {
+		window.history.replaceState({}, "", link);
+		act(() => root.render(loginForm()));
+	};
+	try {
+		open();
+		for (let retry = 0; retry < 2; retry += 1) {
+			const before = flow();
+			fail();
+			wait();
+			expect(flow()).not.toBe(before);
+			expect(alert()).toBeNull();
+		}
+		const last = flow();
+		fail();
+		wait();
+		expect(flow()).toBe(last);
+		expect(alert()).not.toBeNull();
+
+		act(() => root.unmount());
+		root = createRoot(container);
+		open();
+		const sent = flow();
+		window.history.replaceState({}, "", "/login?intent=request-1");
+		fail();
+		wait();
+		expect(flow()).toBe(sent);
+		expect(alert()).not.toBeNull();
+	} finally {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		window.history.replaceState({}, "", "/");
+	}
+});
+
+it("reopens the emailed link when sign-in does not start, and still shows a late form", () => {
+	vi.useFakeTimers();
+	const replace = vi
+		.spyOn(window.location, "replace")
+		.mockImplementation(() => {});
+	const link = "/login?intent=request-1&descope-login-flow=flow&t=code";
+	window.history.replaceState({}, "", link);
+	const opened = window.location.href;
+	const visiblePage = () => container.querySelector("main:not([aria-hidden])");
+	const press = (label: string) =>
+		act(() =>
+			[...container.querySelectorAll("button")]
+				.find((button) => button.textContent === label)!
+				.click(),
+		);
+	try {
+		act(() => {
+			root.render(loginForm());
+		});
+		// The sign-in service takes the one-time code out of the address.
+		window.history.replaceState({}, "", "/login?intent=request-1");
+		expect(container.querySelector('[role="alert"]')).toBeNull();
+
+		act(() => vi.advanceTimersByTime(15_000));
+		expect(visiblePage()?.querySelector('[role="alert"]')).not.toBeNull();
+		press("Try again");
+		expect(replace).toHaveBeenLastCalledWith(opened);
+		press("Get a new link");
+		expect(replace).toHaveBeenLastCalledWith(window.location.href);
+
+		act(() =>
+			(descope.flowProps!.onReady as (event: unknown) => void)({
+				currentTarget: document.createElement("div"),
+			}),
+		);
+		expect(container.querySelector('[role="alert"]')).toBeNull();
+		expect(visiblePage()?.querySelector("[data-descope-flow]")).not.toBeNull();
+	} finally {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		window.history.replaceState({}, "", "/");
+	}
 });

@@ -311,6 +311,8 @@ async function shownSignInStep(tab: Page) {
 		[IDENTITY_JOURNEY_COPY.errors.linkExpired, true],
 		[IDENTITY_JOURNEY_COPY.errors.flowFailed, true],
 		[IDENTITY_JOURNEY_COPY.errors.continuation, true],
+		// The form may still arrive after this message.
+		[IDENTITY_JOURNEY_COPY.errors.signInStalled, false],
 		["Opening sign-in…", false],
 		["Finishing sign-in…", false],
 		["Opening Tedix…", false],
