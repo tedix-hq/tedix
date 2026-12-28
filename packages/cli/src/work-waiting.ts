@@ -18,6 +18,8 @@ const STATE_LABELS: Record<string, string> = {
  */
 export function waitingFor(readiness: unknown): string | null {
 	if (!isRecord(readiness) || readiness.ready !== false) return null;
+	if (readiness.waitingFor === "person") return "person's answer";
+	if (readiness.waitingFor === "agent") return "agent's answer";
 	const state = typeof readiness.state === "string" ? readiness.state : "";
 	const reason = typeof readiness.reason === "string" ? readiness.reason : "";
 	const match = (pattern: RegExp) => pattern.exec(reason)?.[1];
@@ -47,7 +49,11 @@ export function waitingFor(readiness: unknown): string | null {
 		case "budget_blocked":
 			return /^Shared run limit/.test(reason) ? "run limit" : "budget";
 		case "evaluation_required":
-			if (/Waiting on a person's answer/.test(reason)) return "person's answer";
+			if (
+				readiness.waitingFor === undefined &&
+				/Waiting on a person's answer/.test(reason)
+			)
+				return "person's answer";
 			if (/failure limit|retry limit/.test(reason)) return "failure limit";
 			if (/^Handed in\./.test(reason))
 				return / for approval by /.test(reason)

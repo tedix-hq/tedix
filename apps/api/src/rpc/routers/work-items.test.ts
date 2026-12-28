@@ -1876,6 +1876,79 @@ describe("bounded CLI projections", () => {
 			},
 		});
 	});
+	it("lists and counts waiting Checks by their open request recipient", async () => {
+		await seed({ id: PARENT });
+		await exec(`INSERT INTO external_agent_principals
+			(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('local-runner','${ORG_ID}','local-runner','Local runner','active','owner_user','owner-1','user','owner-1')`);
+		const id = (n: number) => `00000000-0000-4000-8000-00000000005${n}`;
+		const [person, tedi, localAgent, expired] = [id(1), id(2), id(3), id(4)];
+		for (const [check, request, targetType, targetId, expiresAt] of [
+			[person, id(5), "user", "owner-1", null],
+			[tedi, id(6), "tedi", "tedi-nova", null],
+			[localAgent, id(7), "external_agent", "local-runner", null],
+			[expired, id(8), "tedi", "tedi-nova", AT],
+		] as const) {
+			await seed({
+				id: check,
+				disposition: "accepted",
+				workClass: "objective",
+				objectiveId: OBJECTIVE_ID,
+			});
+			await sql(
+				`INSERT INTO work_interactions
+					(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,source,created_at,expires_at)
+				VALUES ($1,$2,$3,'question','Check prerequisite','Please provide the receipt','system','tedix',$4,$5,'work-run-block',$6,$7)`,
+				[request, ORG_ID, check, targetType, targetId, AT, expiresAt],
+			);
+			// Legacy supplier metadata can disagree with the current recipient.
+			await sql(
+				`UPDATE work_items SET review_of_work_item_id=$2,
+					metadata=jsonb_build_object('reviewStep','check','runBlock',
+						jsonb_build_object('kind','person','version',version,'interactionId',$3::text,
+						'checkPrerequisite',true,'supplierKind','person','detail','Please provide the receipt'))
+				WHERE id=$1`,
+				[check, PARENT, request],
+			);
+		}
+
+		const c = projectionClient();
+		for (const [waitingFor, ids] of [
+			["person", [person]],
+			["agent", [tedi, localAgent]],
+			["other", [expired]],
+		] as const) {
+			const page = await c.list({ waitingFor });
+			expect(page.pagination.total, waitingFor).toBe(ids.length);
+			expect(page.data.map((item) => item.id).sort()).toEqual(ids);
+			expect(page.data.map((item) => item.readiness?.waitingFor)).toEqual(
+				ids.map(() => waitingFor),
+			);
+		}
+		const cli = await c.listCliProjection({
+			view: "board",
+			disposition: "accepted",
+			includeReadiness: true,
+		});
+		expect(cli.data).toHaveLength(4);
+		expect(cli.data).toEqual(
+			expect.arrayContaining(
+				(
+					[
+						[person, "person"],
+						[tedi, "agent"],
+						[localAgent, "agent"],
+						[expired, "other"],
+					] as const
+				).map(([id, waitingFor]) =>
+					expect.objectContaining({
+						id,
+						readiness: expect.objectContaining({ waitingFor }),
+					}),
+				),
+			),
+		);
+	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
 		const id = "00000000-0000-4000-8000-000000000009";
 		await seedUnchecked(

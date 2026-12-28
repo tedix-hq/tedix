@@ -26,6 +26,7 @@ export const WorkMapSignalKindSchema = z.enum([
 	"stalled",
 	"held",
 	"waiting_on_person",
+	"waiting_on_agent",
 	"waiting_for_approval",
 	"blocked",
 	"overlap",

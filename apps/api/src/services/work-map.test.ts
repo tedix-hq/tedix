@@ -198,6 +198,15 @@ describe("buildWorkMap", () => {
 		expect(map.items.find(({ id }) => id === "a")?.signals).toContainEqual(
 			expect.objectContaining({ kind: "waiting_on_person" }),
 		);
+		expect(map.items.find(({ id }) => id === "b")?.signals).toContainEqual(
+			expect.objectContaining({
+				kind: "waiting_on_agent",
+				interactionId: "received",
+			}),
+		);
+		expect(map.items.find(({ id }) => id === "b")?.signals).not.toContainEqual(
+			expect.objectContaining({ kind: "waiting_on_person" }),
+		);
 		expect(JSON.stringify(map)).not.toContain("Owner question");
 		expect(
 			map.notMoving.map(({ workItemId, interactionId }) => [

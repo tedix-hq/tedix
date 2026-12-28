@@ -137,6 +137,9 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 				),
 			),
 			item("waiting", "Waiting Work", [waiting]),
+			item("agent-check", "Check waiting on an agent", [
+				{ ...waiting, kind: "waiting_on_agent" },
+			]),
 		],
 	});
 	// A finished try exercises the agent filter during the initial render.
@@ -223,8 +226,10 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		"true",
 	);
 	expect(visibleTitles()).toEqual(["Paused Work 0", "Waiting Work"]);
+	await act(async () => reason("Waiting on an agent 1").click());
+	expect(visibleTitles()).toEqual(["Check waiting on an agent"]);
 	expect(reason("Deferred 12")).toBeDefined();
-	await act(async () => reason("All 13").click());
+	await act(async () => reason("All 14").click());
 	expect(visibleTitles()).toHaveLength(12);
 });
 

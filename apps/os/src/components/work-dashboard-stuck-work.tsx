@@ -112,7 +112,11 @@ export function StuckWork({
 }
 
 function reasonVariant(label: string): BadgeVariant {
-	if (label === "Waiting on a person" || label === "Waiting for approval")
+	if (
+		label === "Waiting on a person" ||
+		label === "Waiting on an agent" ||
+		label === "Waiting for approval"
+	)
 		return "info";
 	if (label === "Deferred") return "secondary";
 	return "warning";

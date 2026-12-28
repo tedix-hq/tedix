@@ -29,6 +29,7 @@ const NOT_READY_LABELS: Partial<Record<ReadinessState, string>> = {
 export const WAIT_LABELS = {
 	capability: "Capability",
 	person: "A person’s answer",
+	agent: "An agent’s answer",
 	start_date: "Start date",
 	check: "Independent check",
 	failure_limit: "Failure limit",

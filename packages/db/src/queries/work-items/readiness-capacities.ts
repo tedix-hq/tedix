@@ -51,13 +51,15 @@ import {
 } from "./planning-approval";
 import type { deriveReadiness } from "./readiness-projection";
 import { reassignmentWait } from "./reassignment-wait";
-import { workRunBlockWait } from "./run-block-waits";
+import { checkRequestTarget, workRunBlockWait } from "./run-block-waits";
+import type { ReadinessFacts } from "./readiness-evaluate";
 
 export type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 export interface ReadinessCapacity {
 	reassignmentWait: string | null;
 	approvalPolicy: OrganizationApprovalPolicy;
 	runBlockWait: string | null;
+	checkRequestTarget: ReadinessFacts["checkRequestTarget"];
 	laneRetryWait: string | null;
 	humanWait: boolean;
 	item: WorkItem;
@@ -200,6 +202,9 @@ export async function loadReadinessCapacities(
 					})
 					.as("deferral_history"),
 				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
+				checkRequestTarget: checkRequestTarget(derivedAt).as(
+					"check_request_target",
+				),
 				reassignmentWait: reassignmentWait(db, derivedAt).as(
 					"reassignment_wait",
 				),

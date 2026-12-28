@@ -1392,8 +1392,8 @@ describe("work comment mutations", () => {
 
 test("work list does not hide why blocked items cannot start", async () => {
 	const dependency = "77777777-7777-4777-8777-777777777777";
-	const row = (state: string, reason: string) =>
-		boardRow({ readiness: { state, ready: false, reason } });
+	const row = (state: string, reason: string, waitingFor?: string) =>
+		boardRow({ readiness: { state, ready: false, reason, waitingFor } });
 	const { ctx } = makeContext({ readiness: "not-ready" }, undefined, () => ({
 		view: "board",
 		data: [
@@ -1407,6 +1407,8 @@ test("work list does not hide why blocked items cannot start", async () => {
 				"evaluation_required",
 				"Waiting on a person's answer to an open request",
 			),
+			row("evaluation_required", "Please provide the receipt", "person"),
+			row("not_before", "Please provide the receipt", "agent"),
 			row(
 				"evaluation_required",
 				"Attempt retry limit (3) exhausted; the owner must grant one.",
@@ -1416,7 +1418,7 @@ test("work list does not hide why blocked items cannot start", async () => {
 				`Landed, verifying. Waiting for its independent Check ${dependency}.`,
 			),
 		],
-		pagination: { limit: 20, offset: 0, total: 6, hasMore: false },
+		pagination: { limit: 20, offset: 0, total: 8, hasMore: false },
 	}));
 	const { out } = await capture("list", ctx);
 	expect(
@@ -1426,6 +1428,8 @@ test("work list does not hide why blocked items cannot start", async () => {
 		"start date 2026-12-20T00:00:00.000Z",
 		"capability gh:push",
 		"person's answer",
+		"person's answer",
+		"agent's answer",
 		"failure limit",
 		`check ${dependency}`,
 	]);

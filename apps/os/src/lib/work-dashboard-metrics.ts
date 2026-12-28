@@ -188,6 +188,7 @@ const SIGNAL_LABEL: Partial<
 	stalled: "Stalled",
 	held: "Deferred",
 	waiting_on_person: "Waiting on a person",
+	waiting_on_agent: "Waiting on an agent",
 	waiting_for_approval: "Waiting for approval",
 	blocked: "Blocked",
 	dependencies_blocked: "Blocked by other Work",
@@ -200,6 +201,7 @@ const STUCK_MAP_SIGNALS = new Set<WorkMapSignalKind>([
 	"stalled",
 	"held",
 	"waiting_on_person",
+	"waiting_on_agent",
 	"waiting_for_approval",
 	"blocked",
 ]);

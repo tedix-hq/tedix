@@ -92,6 +92,8 @@ function waitKind(code: string, detail: string): WorkWaitKind {
 			return "capability";
 		case "waiting_for_person":
 			return "person";
+		case "waiting_for_agent":
+			return "agent";
 		case "waiting_for_check":
 			return "check";
 		case "waiting_for_review":

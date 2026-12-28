@@ -258,6 +258,7 @@ export const WorkBudgetEnvelopeProjectionSchema = z.object({
 export const WorkWaitKindSchema = z.enum([
 	"capability",
 	"person",
+	"agent",
 	"start_date",
 	"check",
 	"failure_limit",

@@ -15,6 +15,7 @@ import { buildWorkMapLanes, iso, principal } from "./work-map-lanes";
 const NOT_MOVING: ReadonlySet<WorkMapSignal["kind"]> = new Set([
 	"held",
 	"waiting_on_person",
+	"waiting_on_agent",
 	"waiting_for_approval",
 	"blocked",
 	"stalled",
@@ -142,12 +143,14 @@ export function buildWorkMap(
 		const quiet = lastAt ? now - Date.parse(lastAt) >= stalledMs : false;
 
 		for (const ask of waiting.get(row.id) ?? []) {
+			if (!ask.targetType) continue;
 			const canOpen =
 				!p.viewerTediId ||
 				(ask.targetType === "tedi" && ask.targetId === p.viewerTediId) ||
 				(ask.creatorType === "tedi" && ask.creatorId === p.viewerTediId);
 			signals.push({
-				kind: "waiting_on_person",
+				kind:
+					ask.targetType === "user" ? "waiting_on_person" : "waiting_on_agent",
 				reason: canOpen
 					? `Waiting for an answer to “${ask.subject.slice(0, 200)}”.`
 					: "Waiting for an answer to a Work request.",

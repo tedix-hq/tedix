@@ -2,6 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import type { WorkItemReadiness } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
+import type { workInteractions } from "../../schema-pg/tables/work-interactions";
 import {
 	secondRiskApprovalDetail,
 	type WorkAdmissionApprovalDecision,
@@ -28,6 +29,9 @@ export interface ReadinessFacts {
 	approvalPolicy: OrganizationApprovalPolicy;
 	humanWait: boolean;
 	runBlockWait?: string | null;
+	checkRequestTarget?:
+		| (typeof workInteractions.$inferSelect)["targetType"]
+		| null;
 	deferralWait?: string;
 	contractRefusal?: string;
 	item: WorkItem;
@@ -127,25 +131,26 @@ export function evaluateWorkItemReadiness(
 				: eligibility.detail!;
 	} else if (facts.humanWait) {
 		state = "evaluation_required";
-		const block = item.metadata?.runBlock;
-		// A Check that only a person can unblock names that person.
 		detail =
-			facts.runBlockWait && isRecord(block) && block.supplierKind === "person"
-				? facts.runBlockWait
-				: HUMAN_WAIT_DETAIL;
+			(facts.checkRequestTarget === "user" ? facts.runBlockWait : null) ??
+			HUMAN_WAIT_DETAIL;
 		listReason = "waiting_for_person";
 	} else if (notBefore || facts.deferralWait) {
 		state = "not_before";
 		detail = notBefore ? notBeforeDetail(notBefore) : facts.deferralWait;
 		if (!notBefore) {
 			const block = item.metadata?.runBlock;
-			listReason = facts.runBlockWait
-				? isRecord(block) && block.kind === "capability"
-					? "waiting_for_executor"
-					: isRecord(block) && block.kind === "time"
-						? "deferred"
-						: "run_blocked"
-				: "deferred";
+			if (!facts.runBlockWait) listReason = "deferred";
+			else if (facts.checkRequestTarget)
+				listReason =
+					facts.checkRequestTarget === "user"
+						? "waiting_for_person"
+						: "waiting_for_agent";
+			else if (isRecord(block) && block.kind === "capability")
+				listReason = "waiting_for_executor";
+			else if (isRecord(block) && block.kind === "time")
+				listReason = "deferred";
+			else listReason = "run_blocked";
 		}
 	} else if (item.executorType === "external_agent" && !item.projectId) {
 		// The runners skip it, so it must not read as Ready.

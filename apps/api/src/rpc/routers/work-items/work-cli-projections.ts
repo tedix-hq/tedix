@@ -53,6 +53,7 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 			{
 				filter: input.readiness,
 				rows: withReadiness,
+				includeWaitingFor: withReadiness,
 				reasonCounts: input.includeReadinessReasons,
 				includeCapabilityBlockers:
 					input.view === "board" && input.includeCapabilityBlockers,

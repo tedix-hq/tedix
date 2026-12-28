@@ -98,6 +98,28 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 	END`}`;
 }
 
+/** The open recipient of the current Check blocker, including shared requests. */
+export function checkRequestTarget(now: string) {
+	const item = workItems;
+	const field = (name: string) => jsonRead(item.metadata, ["runBlock", name]);
+	return sql<
+		(typeof workInteractions.$inferSelect)["targetType"] | null
+	>`${sql`CASE
+		WHEN ${item.reviewOfWorkItemId} IS NOT NULL
+			AND ${jsonRead(item.metadata, ["reviewStep"])} = 'check'
+			AND ${field("kind")} = 'person'
+			AND ${jsonRead(item.metadata, ["runBlock", "version"], "number")} = ${item.version}
+		THEN (
+			SELECT request.target_type FROM ${workInteractions} request
+			WHERE request.org_id = ${item.orgId}
+				AND request.id = ${field("interactionId")}
+				AND request.work_item_id IN (${item.id}, ${field("capabilityWorkItemId")})
+				AND request.status = 'open'
+				AND (request.expires_at IS NULL OR request.expires_at > ${now})
+		)
+	END`}`;
+}
+
 /** What a Work Item's run blocker is still waiting for, or null when it may run. */
 export async function getWorkRunBlockWait(
 	db: DbQueryClient,

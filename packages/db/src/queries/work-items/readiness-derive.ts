@@ -50,6 +50,7 @@ export async function deriveReadinessFromCapacity(
 	return evaluateWorkItemReadiness({
 		approvalPolicy: capacity.approvalPolicy,
 		runBlockWait: capacity.runBlockWait,
+		checkRequestTarget: capacity.checkRequestTarget,
 		reassignmentWait: capacity.reassignmentWait,
 		deferralWait:
 			capacity.runBlockWait ??

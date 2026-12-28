@@ -136,8 +136,9 @@ export function waitingForDetails(item: WorkItemRow, context: RowContext) {
 				href = context.capabilityLinks[label];
 			break;
 		}
-		case "person": {
-			label = WAIT_LABELS.person;
+		case "person":
+		case "agent": {
+			label = WAIT_LABELS[wait.waitingFor];
 			break;
 		}
 		case "start_date": {

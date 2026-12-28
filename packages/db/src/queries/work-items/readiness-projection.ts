@@ -75,7 +75,7 @@ import {
 } from "./readiness-review";
 import { reassignmentWait } from "./reassignment-wait";
 import { readinessSharedRunLimit } from "./shared-run-limit";
-import { workRunBlockWait } from "./run-block-waits";
+import { checkRequestTarget, workRunBlockWait } from "./run-block-waits";
 import { taskContractRefusal } from "./task-contract";
 
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
@@ -188,6 +188,9 @@ export async function listWorkItemReadinessProjection(
 					"waits_for_children",
 				),
 				runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
+				checkRequestTarget: checkRequestTarget(observedAt).as(
+					"check_request_target",
+				),
 				reassignmentWait: reassignmentWait(db, observedAt).as(
 					"reassignment_wait",
 				),
@@ -511,6 +514,7 @@ export async function listWorkItemReadinessProjection(
 			approvalPolicy,
 			humanWait: Boolean(rows[index]?.humanWait),
 			runBlockWait: rows[index]?.runBlockWait,
+			checkRequestTarget: rows[index]?.checkRequestTarget,
 			reassignmentWait: rows[index]?.reassignmentWait,
 			deferralWait:
 				rows[index]?.runBlockWait ??
