@@ -5,19 +5,15 @@ import {
 	VALIDATED_EXPERIENCE_POINTS_PER_UNIT,
 	VALIDATED_EXPERIENCE_TOTAL_CAP_UNITS,
 } from "@tedix/api-contract/schemas/earned-delegation";
-import type {
-	competencyObservationAttestations,
-	competencyObservations,
-} from "../../schema/competency-observations";
-
-type ObservationForEvaluation = typeof competencyObservations.$inferSelect;
-type AttestationForEvaluation =
-	typeof competencyObservationAttestations.$inferSelect;
-function mean(values: number[]): number {
-	return values.length === 0
-		? 0
-		: values.reduce((sum, value) => sum + value, 0) / values.length;
-}
+import {
+	type AttestationForEvaluation,
+	hasCanonicalEvaluationProvenance,
+	mean,
+	rounded,
+	trustedIndependentAttestation,
+	trustedIndependentSupport,
+	type ObservationForEvaluation,
+} from "./trusted-evidence";
 
 const VALIDATED_EXPERIENCE_OUTCOME_WEIGHT = {
 	success: 1,
@@ -25,49 +21,6 @@ const VALIDATED_EXPERIENCE_OUTCOME_WEIGHT = {
 	failure: 0,
 	unverified: 0,
 } as const;
-
-function rounded(value: number, digits = 4): number {
-	const factor = 10 ** digits;
-	return Math.round(value * factor) / factor;
-}
-
-function trustedIndependentAttestation(
-	attestation: AttestationForEvaluation,
-	observation: ObservationForEvaluation,
-): boolean {
-	return (
-		attestation.independenceVerified &&
-		(attestation.principalType === "user" ||
-			attestation.principalType === "certification_service") &&
-		(attestation.principalType !== observation.evaluatorType ||
-			attestation.principalId !== observation.evaluatorId)
-	);
-}
-
-function trustedIndependentSupport(
-	attestation: AttestationForEvaluation,
-	observation: ObservationForEvaluation,
-): boolean {
-	return (
-		attestation.verdict === "supports" &&
-		trustedIndependentAttestation(attestation, observation)
-	);
-}
-
-function hasCanonicalEvaluationProvenance(
-	observation: ObservationForEvaluation,
-): boolean {
-	return (
-		observation.sourceKind === "harness_eval_run" &&
-		Boolean(observation.evaluationRunId) &&
-		observation.sourceId === observation.evaluationRunId &&
-		observation.classificationMethod.startsWith(
-			"canonical_harness_eval_run:",
-		) &&
-		typeof observation.metadata?.experienceClusterId === "string" &&
-		observation.metadata.experienceClusterId.length > 0
-	);
-}
 
 function validatedExperienceUnits(
 	observation: ObservationForEvaluation,

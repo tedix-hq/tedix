@@ -1,15 +1,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { EvidencePolicy } from "@tedix/api-contract/schemas/earned-delegation";
-import type {
-	competencyObservationAttestations,
-	competencyObservations,
-} from "../../schema/competency-observations";
-
-function mean(values: number[]): number {
-	return values.length === 0
-		? 0
-		: values.reduce((sum, value) => sum + value, 0) / values.length;
-}
+import {
+	type AttestationForEvaluation,
+	hasCanonicalEvaluationProvenance,
+	mean,
+	trustedIndependentAttestation,
+	trustedIndependentSupport,
+	type ObservationForEvaluation,
+} from "./trusted-evidence";
 
 /** Conservative 95% Wilson lower bound for a Bernoulli success rate. */
 export function wilsonLowerBound(successes: number, total: number): number {
@@ -22,56 +20,6 @@ export function wilsonLowerBound(successes: number, total: number): number {
 	const margin =
 		z * Math.sqrt((proportion * (1 - proportion) + z2 / (4 * total)) / total);
 	return Math.max(0, (centre - margin) / denominator);
-}
-
-const _VALIDATED_EXPERIENCE_OUTCOME_WEIGHT = {
-	success: 1,
-	partial: 0.4,
-	failure: 0,
-	unverified: 0,
-} as const;
-
-function _rounded(value: number, digits = 4): number {
-	const factor = 10 ** digits;
-	return Math.round(value * factor) / factor;
-}
-
-function trustedIndependentAttestation(
-	attestation: AttestationForEvaluation,
-	observation: ObservationForEvaluation,
-): boolean {
-	return (
-		attestation.independenceVerified &&
-		(attestation.principalType === "user" ||
-			attestation.principalType === "certification_service") &&
-		(attestation.principalType !== observation.evaluatorType ||
-			attestation.principalId !== observation.evaluatorId)
-	);
-}
-
-function trustedIndependentSupport(
-	attestation: AttestationForEvaluation,
-	observation: ObservationForEvaluation,
-): boolean {
-	return (
-		attestation.verdict === "supports" &&
-		trustedIndependentAttestation(attestation, observation)
-	);
-}
-
-function hasCanonicalEvaluationProvenance(
-	observation: ObservationForEvaluation,
-): boolean {
-	return (
-		observation.sourceKind === "harness_eval_run" &&
-		Boolean(observation.evaluationRunId) &&
-		observation.sourceId === observation.evaluationRunId &&
-		observation.classificationMethod.startsWith(
-			"canonical_harness_eval_run:",
-		) &&
-		typeof observation.metadata?.experienceClusterId === "string" &&
-		observation.metadata.experienceClusterId.length > 0
-	);
 }
 
 export interface PromotionReadiness extends Record<string, JsonValue> {
@@ -99,9 +47,6 @@ export interface PromotionReadiness extends Record<string, JsonValue> {
 	} & Record<string, JsonValue>;
 }
 
-type ObservationForEvaluation = typeof competencyObservations.$inferSelect;
-type AttestationForEvaluation =
-	typeof competencyObservationAttestations.$inferSelect;
 export function evaluatePromotionReadiness(input: {
 	policy: EvidencePolicy;
 	observations: ObservationForEvaluation[];
