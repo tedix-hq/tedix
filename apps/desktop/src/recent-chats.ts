@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { CHAT_IMPORT_MAX_EXPORT_BYTES } from "@tedix/api-contract/schemas/chat-import";
 import { readLocalChat } from "@tedix/api-contract/utils/local-chat-import";
 
+const SHOWN_PER_SOURCE = 6;
+const SCANNED_PER_SOURCE = 24;
+
 async function sessions(root: string, levels: RegExp[], filename: RegExp) {
 	const files: { path: string; time: number }[] = [];
 	async function visit(dir: string, depth: number) {
@@ -64,10 +67,13 @@ export async function recentChats(home: string) {
 	]);
 	const chats = [];
 	for (const files of sources) {
-		for (const file of files.slice(0, 6)) {
+		let shown = 0;
+		for (const file of files.slice(0, SCANNED_PER_SOURCE)) {
 			// A live session may still be writing its last line.
 			const chat = await preview(file.path).catch(() => undefined);
-			if (chat) chats.push({ time: file.time, chat });
+			if (!chat) continue;
+			chats.push({ time: file.time, chat });
+			if (++shown === SHOWN_PER_SOURCE) break;
 		}
 	}
 	return chats.sort((a, b) => b.time - a.time);
