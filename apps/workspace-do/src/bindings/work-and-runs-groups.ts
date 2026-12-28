@@ -706,6 +706,7 @@ export function buildSettingsBinding(deps: BindingDeps, common: BindingCommon) {
 			read: run("read"),
 			updateProfile: run("updateProfile"),
 			updatePreferences: run("updatePreferences"),
+			manageRule: run("manageRule"),
 			setRoutingMode: run("setRoutingMode"),
 			setRoutingProfile: run("setRoutingProfile"),
 			promoteAgentVersion: run("promoteAgentVersion"),
@@ -718,7 +719,8 @@ export function buildSettingsBinding(deps: BindingDeps, common: BindingCommon) {
 				read: { riskTier: "read", blastRadius: "none" },
 				updateProfile: change,
 				updatePreferences: change,
-				// These four always wait on a card: `HUMAN_ONLY` in approval-modes.ts.
+				// These always wait on a card: `HUMAN_ONLY` in approval-modes.ts.
+				manageRule: change,
 				setRoutingMode: change,
 				setRoutingProfile: change,
 				promoteAgentVersion: change,

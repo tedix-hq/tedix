@@ -565,6 +565,28 @@ async function applySettings(
 			return updateProfile(context, action.input.name);
 		case "updatePreferences":
 			return updatePreferences(context, action.input);
+		case "manageRule": {
+			const options = {
+				context: { ...context, workspaceRuleApprovalId: approved() },
+			};
+			const { rulesContractRouter: rules } =
+				await import("../rpc/routers/rules");
+			switch (action.input.action) {
+				case "create": {
+					const { action: _, ...input } = action.input;
+					return call(rules.create, input, options);
+				}
+				case "update": {
+					const { action: _, ...input } = action.input;
+					return call(rules.update, input, options);
+				}
+				case "retire":
+				case "restore": {
+					const { action: method, ...input } = action.input;
+					return call(rules[method], input, options);
+				}
+			}
+		}
 		case "setRoutingMode": {
 			approved();
 			const { routingModeRouter } = await import("../rpc/routers/routing-mode");

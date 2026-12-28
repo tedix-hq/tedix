@@ -69,6 +69,51 @@ const read = (
 	view: "profile" | "preferences" | "computers" | "routing" | "computer_calls",
 ) => ({ operation: "read", input: { view } }) as const;
 
+it("requires a private approved request and never signs off a team rule as the owner", async () => {
+	const { run } = await fixture();
+	const action = {
+		operation: "manageRule",
+		input: {
+			action: "create",
+			scope: "organization",
+			text: "Check links before publication.",
+		},
+	} as const;
+	const approvalId = "card-1";
+	expect(await run("owner", action)).toMatchObject({ status: "refused" });
+	expect(
+		await run("owner", action, { approvalId, workspaceId: "ws-team" }),
+	).toMatchObject({ status: "refused" });
+	const team = await run("owner", action, { approvalId });
+	expect(team).toMatchObject({ status: "ok", value: { state: "pending" } });
+	const personal = await run(
+		"owner",
+		{ operation: "manageRule", input: { ...action.input, scope: "personal" } },
+		{ approvalId: "card-2" },
+	);
+	expect(personal).toMatchObject({ status: "ok", value: { state: "active" } });
+	if (personal.status !== "ok") throw new Error("Missing rule");
+	const { id: ruleId, revision: expectedRevision } = personal.value as {
+		id: string;
+		revision: number;
+	};
+	const edit = {
+		operation: "manageRule",
+		input: {
+			action: "update",
+			ruleId,
+			expectedRevision,
+			text: "Verify the sources.",
+		},
+	} as const;
+	expect(await run("owner", edit, { approvalId: "card-3" })).toMatchObject({
+		status: "ok",
+		value: { text: edit.input.text },
+	});
+	expect(await run("owner", edit, { approvalId: "card-4" })).toMatchObject({
+		status: "refused",
+	});
+});
 it("reads and changes only the sender's own settings, and keeps their approval rules", async () => {
 	const { db, engine, run } = await fixture();
 	const key = {

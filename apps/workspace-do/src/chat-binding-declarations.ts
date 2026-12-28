@@ -92,6 +92,7 @@ interface Organization {
   listPurposeRevisions(limit?:number): Promise<unknown>;
   getGovernance(): Promise<unknown>;
   listApprovalRules(): Promise<unknown>;
+  /** Use env.settings.manageRule for edits. An owner or admin approves or retires team rules in Brain → Rules (/brain?tab=rules). For custom domains open Organization overview (/account/settings/workspace), for data residency open /admin/organization#organization-data-residency and for MCP sign-ins open /account/authorizations. These security settings require a person. */
   listRules(filters?:{scope?:"organization"|"personal";limit?:number;offset?:number}): Promise<unknown>;
   searchAudit(filters?:{action?:string;actorId?:string;resourceType?:string;resourceId?:string;startDate?:string;endDate?:string;limit?:number;cursor?:string}): Promise<unknown>;
 }
@@ -176,6 +177,8 @@ interface Settings {
   updateProfile(input: { name: string }): Promise<{ name: string | null; updatedAt: string }>;
   /** null locale or timezone follows the browser; null conversationModelRef or conversationTediId uses the default. */
   updatePreferences(input: { theme?: "system" | "light" | "dark"; density?: "comfortable" | "compact"; locale?: string | null; timezone?: string | null; accessibility?: { motion?: "system" | "full" | "reduced"; contrast?: "system" | "high" }; notifications?: { approvals?: boolean; runFailures?: boolean; budgetAlerts?: boolean }; conversationModelRef?: string | null; conversationTediId?: string | null; suggestNextMessage?: boolean; favoriteModelRefs?: string[]; decisionCards?: { density?: "compact" | "full"; writingStyle?: string; language?: string | null; contextItems?: Record<string, Array<"last_decision" | "source" | "due" | "asker" | "stakes">> } }): Promise<unknown>;
+  /** Each change requires its own approval card. Get the current revision via env.organization.listRules. Team proposals still need review in Brain → Rules. Only a person can retire a team rule. */
+  manageRule(input: { action:"create"; scope:"personal"|"organization"; text:string; reason?:string; source?:string } | {action:"update"; ruleId:string; expectedRevision:number; text:string; reason?:string; source?:string} | {action:"retire"|"restore"; ruleId:string; expectedRevision:number; reason?:string}): Promise<unknown>;
   /** mode null removes a project's or Work Item's own mode. */
   setRoutingMode(input: { scope: "organization"; mode: RoutingMode; economySuccessFloor?: number } | { scope: "project" | "work_item"; scopeId: string; mode: RoutingMode | null }): Promise<unknown>;
   /** Read routing_profile first. A given field replaces that whole field; patch null removes the scope's own choices. */

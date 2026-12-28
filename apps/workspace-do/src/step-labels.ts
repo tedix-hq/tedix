@@ -364,6 +364,7 @@ export function stepLabel(
 			read: "Checking your settings",
 			updateProfile: "Changing your display name",
 			updatePreferences: "Changing your preferences",
+			manageRule: "Requesting a rule change",
 			setRoutingMode: "Changing how work is routed",
 			setRoutingProfile: "Changing the preferred agents and models",
 			promoteAgentVersion: "Promoting an agent version",

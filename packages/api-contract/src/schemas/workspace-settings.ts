@@ -1,3 +1,8 @@
+import {
+	CreateRuleInputSchema,
+	UpdateRuleInputSchema,
+	ChangeRuleInputSchema,
+} from "./rules";
 import * as z from "zod";
 import { MachineToolCallListCursorSchema } from "./machine-tool-calls";
 import { MachineNameSchema } from "./machines";
@@ -144,6 +149,15 @@ export const WorkspaceSettingsActionSchema = z.discriminatedUnion("operation", [
 		input: WorkspacePreferencesPatchSchema,
 	}),
 	z.strictObject({
+		operation: z.literal("manageRule"),
+		input: z.discriminatedUnion("action", [
+			CreateRuleInputSchema.extend({ action: z.literal("create") }),
+			UpdateRuleInputSchema.extend({ action: z.literal("update") }),
+			ChangeRuleInputSchema.extend({ action: z.literal("retire") }),
+			ChangeRuleInputSchema.extend({ action: z.literal("restore") }),
+		]),
+	}),
+	z.strictObject({
 		operation: z.literal("setRoutingMode"),
 		input: SetRoutingModeInputSchema,
 	}),
@@ -170,6 +184,7 @@ export type WorkspaceSettingsOperation = WorkspaceSettingsAction["operation"];
  * The card's id travels with the call, and the API refuses one without it.
  */
 export const APPROVED_SETTINGS_OPERATIONS = [
+	"manageRule",
 	"setRoutingMode",
 	"setRoutingProfile",
 	"promoteAgentVersion",

@@ -528,6 +528,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	updatePreferences(...args: unknown[]) {
 		return this.#call("updatePreferences", args);
 	}
+	manageRule(...args: unknown[]) {
+		return this.#call("manageRule", args);
+	}
 	/** `settings.setRoutingMode`. */
 	setRoutingMode(...args: unknown[]) {
 		return this.#call("setRoutingMode", args);
