@@ -57,8 +57,11 @@ export async function attentionProjectExists(
 
 const WAITING_LIMIT = 100;
 
-/** Bounded canonical sources; no inferred Work admission or invented Attempts. */
-function buildAttentionSourceStatements(
+/**
+ * Bounded canonical sources; no inferred Work admission or invented Attempts.
+ * The production plan report runs them too.
+ */
+export function buildAttentionSourceStatements(
 	db: DbQueryClient,
 	orgId: string,
 	since: string,

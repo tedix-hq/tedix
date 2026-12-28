@@ -9,6 +9,7 @@ import { withoutJit } from "../core-store/statement-budget";
 import type { DbQueryClient } from "../query-client";
 import { buildFactLifecycleRead } from "./flywheel/fact-lifecycle";
 import { buildMemoryHealthReads } from "./memory-graph/health";
+import { buildAttentionSourceStatements } from "./work-attention";
 import { buildWorkMapReads } from "./work-items/map";
 import { buildAttemptOutcomeQueries } from "./work-items/attempt-outcomes";
 import {
@@ -46,8 +47,8 @@ async function measureReportQuery(
 /**
  * Measured plans of the two heaviest page reads for one organization: the
  * 7-day Usage page (Work 9cc6625e, 8435eabf) and the Work page (Work 1b51d956).
- * Also the 30-day routing outcome summary (Work 11d979f0) and the Brain
- * figures and charts (Work b9efbb3d).
+ * Also the 30-day routing outcome summary (Work 11d979f0), the Brain figures
+ * and charts (Work b9efbb3d) and the Work attention list (Work a973b299).
  */
 export async function explainPageReads(
 	db: DbQueryClient,
@@ -78,6 +79,25 @@ export async function explainPageReads(
 		workMap.push({
 			name: `work_map_${index + 1}`,
 			plan: await measureReportQuery(db, read),
+		});
+	const attention: Array<{ name: string; plan: string[] }> = [];
+	const [projects, activity, attempts, backlog, skills, runs] =
+		buildAttentionSourceStatements(
+			db,
+			input.orgId,
+			new Date(input.now.getTime() - 86_400_000).toISOString(),
+		);
+	for (const [name, query] of Object.entries({
+		projects,
+		activity,
+		attempts,
+		backlog,
+		skills,
+		runs,
+	}))
+		attention.push({
+			name: `attention_${name}`,
+			plan: await measureReportQuery(db, query),
 		});
 	const to = input.now.toISOString();
 	const outcomes = buildAttemptOutcomeQueries(db, {
@@ -121,6 +141,7 @@ export async function explainPageReads(
 			),
 		},
 		...brain,
+		...attention,
 		...workMap,
 		...usagePlans,
 		{
