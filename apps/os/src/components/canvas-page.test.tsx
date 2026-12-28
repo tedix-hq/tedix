@@ -1,3 +1,4 @@
+import { workspacePreferencesQueryOptions } from "@/lib/query-options/workspaces";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
 	OsGadget,
@@ -498,6 +499,7 @@ function createPageHarness(
 		topbar.remove();
 	});
 	return {
+		client,
 		container,
 		topbar,
 		leave: () => act(() => root.render(null)),
@@ -574,6 +576,14 @@ beforeEach(() => {
 	});
 	workspaces.get.mockResolvedValue({ workspace: workspaceFixture() });
 	workspacePreferences.list.mockResolvedValue(emptyList);
+	workspacePreferences.touch.mockResolvedValue({
+		preference: {
+			workspaceId: WORKSPACE_ID,
+			favorite: false,
+			lastOpenedAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		},
+	});
 	gadgets.list.mockResolvedValue({ ...emptyList, items: [gadgetFixture()] });
 	gadgets.get.mockResolvedValue({
 		gadget: gadgetFixture(),
@@ -638,6 +648,25 @@ it("toggles quick search across shortcuts without repeating or interrupting comp
 	expect(palette()).not.toBeNull();
 	expect(press(close)).toBe(true);
 	expect(palette()).toBeNull();
+});
+
+it("updates the visit time without undoing a pending favorite", async () => {
+	const { client } = createPageHarness();
+	const { queryKey } = workspacePreferencesQueryOptions();
+	client.setQueryData(queryKey, {
+		items: [
+			{
+				workspaceId: WORKSPACE_ID,
+				favorite: true,
+				lastOpenedAt: null,
+				updatedAt: "2025-12-31T00:00:00.000Z",
+			},
+		],
+	});
+	await flush();
+	expect(client.getQueryData(queryKey)?.items).toMatchObject([
+		{ favorite: true, lastOpenedAt: "2026-01-01T00:00:00.000Z" },
+	]);
 });
 
 it("renders the workspace trail and working pane controls in the shell", async () => {

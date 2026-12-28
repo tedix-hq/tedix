@@ -31,6 +31,7 @@ import {
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
 	workspaceDetailQueryOptions,
+	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import {
@@ -38,7 +39,6 @@ import {
 	appRuntimeCodeQueryOptions,
 	workspaceOpenQueryOptions,
 } from "@/lib/query-options/workspace-apps";
-import { osQueryKeys } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import { canEditOutputs } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -116,10 +116,35 @@ export function useCanvasWorkspaceData({
 	const touchWorkspace = useMutation({
 		mutationFn: (workspaceId: string) =>
 			osApi.osWorkspaces.workspacePreferences.touch({ workspaceId }),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: osQueryKeys.workspacePreferences(),
-			}),
+		onSuccess: ({ preference }) => {
+			const { queryKey } = workspacePreferencesQueryOptions();
+			const list = queryClient.getQueryState(queryKey);
+			// A list started before this visit may still overwrite the new timestamp.
+			if (list?.fetchStatus !== "idle" || !list.data) {
+				return queryClient.invalidateQueries({ queryKey });
+			}
+			queryClient.setQueryData(queryKey, (previous) => {
+				if (!previous) return previous;
+				const current = previous.items.find(
+					(item) => item.workspaceId === preference.workspaceId,
+				);
+				if (!current) return { items: [...previous.items, preference] };
+				// A visit changes recency only. Preserve an optimistic pin or unpin.
+				if (
+					current.lastOpenedAt &&
+					preference.lastOpenedAt &&
+					current.lastOpenedAt >= preference.lastOpenedAt
+				)
+					return previous;
+				return {
+					items: previous.items.map((item) =>
+						item === current
+							? { ...preference, favorite: current.favorite }
+							: item,
+					),
+				};
+			});
+		},
 	});
 	const selectedWorkspace =
 		workspaceDetail.data?.workspace.status === "active"
