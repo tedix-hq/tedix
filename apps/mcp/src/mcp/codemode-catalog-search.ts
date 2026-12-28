@@ -1,3 +1,4 @@
+import { PLATFORM_NAMESPACE_MERGES } from "@tedix/api-contract/utils/platform-namespaces";
 import {
 	type CatalogSearchMatch,
 	type CatalogToolEntry,
@@ -9,6 +10,11 @@ import {
 	textContains,
 } from "./codemode-catalog-query";
 import { schemaContains } from "./codemode-catalog-schema-index";
+import {
+	isAction,
+	leadsWithAction,
+	platformWords,
+} from "./codemode-catalog-vocabulary";
 
 /**
  * Indexed prefix of tool descriptions. Vendor tools ship multi-KB REST
@@ -38,6 +44,8 @@ type PreparedSearchTerm = {
 	variants: string[];
 	patterns: RegExp[];
 	word: RegExp;
+	/** Matches a two-word Tedix name such as `work_item`. */
+	phrase: RegExp | undefined;
 	cacheKey: string;
 };
 
@@ -63,20 +71,24 @@ function termPattern(variant: string): RegExp {
 	return pattern;
 }
 
-const preparedTerms = new WeakMap<
-	string[],
-	{ query: string; terms: PreparedSearchTerm[] }
->();
+type PreparedTerms = { query: string; terms: PreparedSearchTerm[] };
+const preparedTerms = new WeakMap<string[], PreparedTerms>();
+// Tedix's own rows also match Tedix's names for the everyday words.
+const preparedPlatformTerms = new WeakMap<string[], PreparedTerms>();
 
 function prepareSearchTerms(
 	terms: string[],
 	query: string,
+	platform: boolean,
 ): PreparedSearchTerm[] {
-	const cached = preparedTerms.get(terms);
+	const cache = platform ? preparedPlatformTerms : preparedTerms;
+	const cached = cache.get(terms);
 	if (cached?.query === query) return cached.terms;
 	const prepared = terms.map((term) => {
 		const variants = searchTermVariants(term);
+		if (platform) variants.push(...platformWords(term));
 		const patterns = variants.map(termPattern);
+		const phrases = variants.filter((variant) => variant.includes("_"));
 		return {
 			term,
 			variants,
@@ -85,10 +97,13 @@ function prepareSearchTerms(
 				`(?:^|[^a-z0-9])(?:${patterns.map((p) => p.source).join("|")})s?(?:$|[^a-z0-9])`,
 				"i",
 			),
+			phrase: phrases.length
+				? new RegExp(`^(?:${phrases.join("|")})s?$`)
+				: undefined,
 			cacheKey: variants.join("\0"),
 		};
 	});
-	preparedTerms.set(terms, { query, terms: prepared });
+	cache.set(terms, { query, terms: prepared });
 	return prepared;
 }
 
@@ -151,6 +166,7 @@ const lastCatalogMatch = new WeakMap<
 		namespace: string;
 		toolName: string;
 		scoreSchema: boolean;
+		platform: boolean;
 		match: CatalogSearchMatch | null;
 	}
 >();
@@ -174,6 +190,8 @@ export function scoreCatalogSearch(
 	toolName: string,
 	meta: CatalogToolEntry,
 	scoreSchema = true,
+	/** One of Tedix's own tools, as opposed to a connected app's or a skill. */
+	platform = false,
 ): CatalogSearchMatch | null {
 	if (terms.length === 0) {
 		return { score: 1, matchedTerms: [], unmatchedTerms: [] };
@@ -192,7 +210,8 @@ export function scoreCatalogSearch(
 		cached?.query === query &&
 		cached.namespace === namespace &&
 		cached.toolName === toolName &&
-		cached.scoreSchema === scoreSchema
+		cached.scoreSchema === scoreSchema &&
+		cached.platform === platform
 	) {
 		return cached.match;
 	}
@@ -203,32 +222,77 @@ export function scoreCatalogSearch(
 		toolName,
 		meta,
 		scoreSchema,
+		platform,
 	);
 	lastCatalogMatch.set(matchKey, {
 		query,
 		namespace,
 		toolName,
 		scoreSchema,
+		platform,
 		match,
 	});
 	return match;
 }
 
-// A leading action can distinguish a lookup from a mutation even when
-// both descriptions mention the same objects. Never expand the candidate set.
-const actionNames = new Map<string, RegExp>([
-	["show", /^(list|get|read|search)_/],
-	["find", /^(search|list|get)_/],
-	["look", /^(search|list|get)_/],
-	["view", /^(get|read|list)_/],
-	["open", /^(get|read|open)_/],
-	["make", /^(create|add)_/],
-	["new", /^create_/],
-	["change", /^(update|set|patch)_/],
-	["edit", /^(update|edit|patch)_/],
-	["remove", /^(remove|delete)_/],
-	["download", /^(download|export)_/],
-]);
+/**
+ * Without an app's name, a request means Tedix: "leave a comment on a task" is
+ * the task here, so another app's tool must match clearly better. Naming the
+ * app, or most of a recorded skill's name, outweighs that: "add a task in
+ * todoist" means Todoist.
+ */
+const PLATFORM_BONUS = 16;
+const NAMED_SOURCE_BONUS = 48;
+
+const platformNouns = new Set(Object.entries(PLATFORM_NAMESPACE_MERGES).flat());
+const appNames = new Map<string, string>();
+
+/**
+ * The word that names a namespace's app: "todoist" for `todoist_tedix`. Empty
+ * when the word is Tedix's own ("support") or an action ("find").
+ */
+function appName(namespace: string): string {
+	let name = appNames.get(namespace);
+	if (name === undefined) {
+		name = namespace.split("_", 1)[0]!;
+		if (platformNouns.has(name) || isAction(name)) name = "";
+		if (appNames.size >= 1_024) appNames.clear();
+		appNames.set(namespace, name);
+	}
+	return name;
+}
+
+/** The share of a name's words the query accounts for, ignoring a bare `os`. */
+function nameCoverage(
+	name: string,
+	prepared: readonly PreparedSearchTerm[],
+	actionFits: boolean,
+): { share: number; last: boolean } {
+	const words = name.toLowerCase().split(/[^a-z0-9]+/);
+	let total = 0;
+	let hits = 0;
+	let last = false;
+	for (let index = 0; index < words.length; index++) {
+		const word = words[index]!;
+		if (word === "os") continue;
+		const before = index > 0 ? `${words[index - 1]}_${word}` : undefined;
+		const after =
+			index + 1 < words.length ? `${word}_${words[index + 1]}` : undefined;
+		last = index === 0 && actionFits;
+		for (let term = 0; !last && term < prepared.length; term++) {
+			const { word: pattern, phrase } = prepared[term]!;
+			// `work_item` is one thing spelled as two words.
+			last =
+				pattern.test(word) ||
+				(phrase !== undefined &&
+					((before !== undefined && phrase.test(before)) ||
+						(after !== undefined && phrase.test(after))));
+		}
+		total++;
+		if (last) hits++;
+	}
+	return { share: total ? hits / total : 0, last };
+}
 
 function computeCatalogSearch(
 	terms: string[],
@@ -237,13 +301,15 @@ function computeCatalogSearch(
 	toolName: string,
 	meta: CatalogToolEntry,
 	scoreSchema: boolean,
+	platform: boolean,
 ): CatalogSearchMatch | null {
 	let score = 0;
 	let nameHits = 0;
+	let actionWeight = 0;
 	// Most rows match no term; they allocate no term lists.
 	let matchedTerms: string[] | undefined;
 	let unmatchedTerms: string[] | undefined;
-	const prepared = prepareSearchTerms(terms, query);
+	const prepared = prepareSearchTerms(terms, query, platform);
 	for (let index = 0; index < prepared.length; index++) {
 		const term = prepared[index]!;
 		let best = namespaceWeight(namespace, term.variants, term.patterns);
@@ -256,6 +322,7 @@ function computeCatalogSearch(
 				else if (best === 12) best = 3;
 			}
 			score += best;
+			if (index === 0) actionWeight = best;
 			if (!matchedTerms) {
 				matchedTerms = [];
 				unmatchedTerms = prepared.slice(0, index).map((prior) => prior.term);
@@ -266,39 +333,51 @@ function computeCatalogSearch(
 		}
 	}
 	if (!matchedTerms || !unmatchedTerms) return null;
-	score += Math.round((matchedTerms.length / terms.length) * 20);
+	let actionFits = false;
 	if (terms.length > 1) {
 		const action = terms[0]!;
-		if (
-			matchedTerms.length > 1 &&
-			toolName.startsWith(action) &&
-			toolName[action.length] === "_"
-		)
-			score += 14;
-		else if (actionNames.get(action)?.test(toolName)) score += 12;
-		if (nameHits) {
-			let words = 1;
-			for (let i = 0; i < toolName.length; i++)
-				if (toolName[i] === "_") words++;
-			score += (16 * nameHits) / words;
+		// The action alone never makes a match: "show" fits every list tool.
+		actionFits =
+			(matchedTerms.length > 1 || matchedTerms[0] !== action) &&
+			leadsWithAction(toolName, action);
+		if (actionFits) {
+			score += 12 + Math.max(0, 11 - actionWeight);
+			if (!actionWeight) {
+				matchedTerms.unshift(action);
+				unmatchedTerms.shift();
+			}
+			if (toolName.startsWith("list_") && terms.some(isPlural)) score += 4;
 		}
+		// The object follows the action: "comments" in "show the comments on
+		// this task".
+		if (prepared[1]!.word.test(toolName)) score += 8;
 	}
+	// The last word of a name says what the tool returns or changes: a comment,
+	// not the work item it belongs to.
+	const coverage = nameHits
+		? nameCoverage(toolName, prepared, actionFits)
+		: undefined;
+	if (coverage) score += 16 * coverage.share + (coverage.last ? 6 : 0);
+	score += Math.round((matchedTerms.length / terms.length) * 20);
+	if (platform) score += PLATFORM_BONUS;
+	else if (
+		namespace === "skills"
+			? coverage && nameHits > 1 && coverage.share > 0.5
+			: terms.includes(appName(namespace))
+	)
+		score += NAMED_SOURCE_BONUS;
 	// A name token equal to a term contains it, so a name that misses any term
-	// as a substring cannot earn either bonus below. Most matched rows miss one;
-	// testing first skips tokenizing their names.
+	// as a substring cannot be the query. Most matched rows miss one; testing
+	// first skips tokenizing their names.
 	let toolNamesQuery = false;
 	if (containsEveryTerm(toolName, prepared)) {
-		// When the name contains every query term, favour names devoted to those
-		// terms over longer vendor names. Count repeated tokens in the denominator.
-		const nameTokens = normalizeSearchText(toolName).split(" ").filter(Boolean);
-		const nameTokenSet = new Set(nameTokens);
-		if (terms.every((term) => nameTokenSet.has(term))) {
-			score += (terms.length / nameTokens.length) * 16;
-			// Every term can hit a high-weight field of a sibling tool too ("list
-			// tedis" scores tedis.list_addresses like tedis.list_tedis), so a query
-			// that IS the tool's name must outrank its namespace neighbours.
-			toolNamesQuery = nameTokenSet.size === terms.length;
-		}
+		// Every term can hit a high-weight field of a sibling tool too ("list
+		// tedis" scores tedis.list_addresses like tedis.list_tedis), so a query
+		// that IS the tool's name must outrank its namespace neighbours.
+		const nameTokens = new Set(normalizeSearchTerms(toolName));
+		toolNamesQuery =
+			nameTokens.size === terms.length &&
+			terms.every((term) => nameTokens.has(term));
 	}
 	let callableNamesQuery = false;
 	if (!toolNamesQuery && containsEveryTerm(meta.callable, prepared)) {
@@ -308,7 +387,13 @@ function computeCatalogSearch(
 			terms.every((term) => callableTokens.has(term));
 	}
 	if (toolNamesQuery || callableNamesQuery) score += 20;
+	// The same words in the same order: `activity_list` is not `list_activity`.
+	if (toolNamesQuery && normalizeSearchText(toolName) === query) score += 20;
 	return { score, matchedTerms, unmatchedTerms };
+}
+
+function isPlural(term: string): boolean {
+	return term.length > 3 && term.endsWith("s") && !term.endsWith("ss");
 }
 
 /** Whether `text` contains every term itself (not a plural variant). */

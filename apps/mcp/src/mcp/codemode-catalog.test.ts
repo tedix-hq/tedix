@@ -215,6 +215,40 @@ it("prefers a collection read over a mutation containing a partial word", async 
 	expect(exact.results[0]?.callable).toBe("service.install_plugins");
 });
 
+it("prefers Tedix's own tool unless the request names a connected app", async () => {
+	const rows = [
+		tool({
+			toolId: "todoist_tedix__add_comments",
+			description: "Add comments to a task",
+			toolTypeId: "mcp",
+		}),
+		tool({
+			toolId: "tedix__add_work_item_comment",
+			description: "Append discussion to a Work Item",
+			config: { transport: "rpc", endpoint: "workItems/addComment" },
+		}),
+		tool({
+			toolId: "tedix__create_os_workspace",
+			config: { transport: "rpc", endpoint: "osWorkspaces/create" },
+		}),
+		tool({
+			toolId: "tedix__set_os_workspace_icon",
+			config: { transport: "rpc", endpoint: "osWorkspaces/setIcon" },
+		}),
+	];
+	const discover = discovery(contextFor(rows));
+	const first = async (query: string) =>
+		(await search(discover, query)).results[0]?.callable;
+	expect(await first("leave a comment on a task")).toBe(
+		"work.add_work_item_comment",
+	);
+	expect(await first("leave a comment on a todoist task")).toBe(
+		"todoist_tedix.add_comments",
+	);
+	expect(await first("set up a new workspace")).toBe("os.create_os_workspace");
+	expect(await first("add_comments")).toBe("todoist_tedix.add_comments");
+});
+
 it("sends only authorized descriptions for ranking and uses the returned order", async () => {
 	const rankDiscovery = vi.fn<DiscoveryRanker>(async () => ({
 		rankedIds: ["work.list_items", "work.get_item"],

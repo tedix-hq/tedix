@@ -84,18 +84,21 @@ export function scoreDiscoveryCatalog(
 		scoreSchema,
 		tediOwners,
 		roleGroups,
+		platformNamespaces,
 	}: {
 		canonicalCatalog: Catalog;
 		terms: string[];
 		scoreSchema: boolean;
 		tediOwners: ReturnType<typeof workflowTediOwners>;
 		roleGroups: ReturnType<typeof tediNativeInterfaceGroups> | null;
+		platformNamespaces: ReadonlySet<string>;
 	},
 ): CatalogPageEntry[] {
 	const rankedByCallable = new Map<string, CatalogPageEntry>();
 	// for...in: Object.entries allocated a pair per row per search.
 	for (const ns in searchCatalog) {
 		const tools = searchCatalog[ns]!;
+		const platform = platformNamespaces.has(ns);
 		for (const name in tools) {
 			const meta = tools[name]!;
 			const roleGroup = roleGroups?.get(name);
@@ -104,7 +107,14 @@ export function scoreDiscoveryCatalog(
 			if (isGroupedRoleVerb && ns !== roleGroup[0]!.namespace) {
 				continue;
 			}
-			const match = scoreCatalogSearch(terms, ns, name, meta, scoreSchema);
+			const match = scoreCatalogSearch(
+				terms,
+				ns,
+				name,
+				meta,
+				scoreSchema,
+				platform,
+			);
 			if (!match) continue;
 			const mirror = mirroredSkillWorkflowSurface(ns, name, meta);
 			const canonical = mirror

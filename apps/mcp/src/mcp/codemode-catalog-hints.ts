@@ -9,6 +9,7 @@ import { scoreCatalogSearch } from "./codemode-catalog-search";
 export function nearestCatalogNamespaces(
 	query: string,
 	catalog: Record<string, Record<string, CatalogToolEntry>>,
+	platformNamespaces?: ReadonlySet<string>,
 ): Array<{
 	namespace: string;
 	score: number;
@@ -40,6 +41,7 @@ export function nearestCatalogNamespaces(
 				toolName,
 				tools[toolName]!,
 				scoreSchema,
+				platformNamespaces?.has(namespace),
 			);
 			if (match && match.score > score) score = match.score;
 		}

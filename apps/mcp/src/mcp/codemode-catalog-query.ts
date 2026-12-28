@@ -70,12 +70,30 @@ const QUERY_FILLER_TERMS = new Set([
 // Each term can be scored against every row in the catalog.
 export const MAX_QUERY_TERMS = 16;
 
+/**
+ * Phrases whose words mislead a word-by-word match: "to-do" splits into two
+ * filler words, "set up" reads as the verb "set", and "agent's" leaves an "s".
+ */
+const QUERY_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
+	[/['\u2019]s\b/gi, ""],
+	[/\bto-?do(s?)\b/gi, "task$1"],
+	[/\bset up\b/gi, "create"],
+	[/\bbring back\b/gi, "restore"],
+	[/\bmake a copy\b/gi, "copy"],
+	// A question about what exists asks for a read.
+	[/^\s*(?:which|what)\b(?! (?:can|could|do|does|should)\b)/i, "show "],
+	[/^\s*who\b/i, "show who "],
+];
+
 /** A discovery query's search terms, without filler words when any remain. */
 export function searchQueryTerms(query: string): string[] {
-	// "to-do" would split into two filler words; Tedix tools call it a task.
-	const terms = normalizeSearchTerms(
-		query.replace(/\bto-?do(s?)\b/gi, "task$1"),
-	);
+	// A tool name is searched as written: `list_me_events` needs its "me".
+	if (/^\s*[\w.]*_[\w.]*\s*$/.test(query))
+		return normalizeSearchTerms(query).slice(0, MAX_QUERY_TERMS);
+	let plain = query;
+	for (const [phrase, words] of QUERY_PHRASES)
+		plain = plain.replace(phrase, words);
+	const terms = normalizeSearchTerms(plain);
 	const meaningful = terms.filter((term) => !QUERY_FILLER_TERMS.has(term));
 	return (meaningful.length > 0 ? meaningful : terms).slice(0, MAX_QUERY_TERMS);
 }

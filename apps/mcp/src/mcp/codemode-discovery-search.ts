@@ -216,6 +216,7 @@ export function buildDiscoverySearch(
 				scoreSchema: catalogSearchesSchemas(catalog, Boolean(namespaceFilter)),
 				tediOwners,
 				roleGroups,
+				platformNamespaces,
 			});
 			// Recorded org skills rank alongside tools in unfiltered search:
 			// a task query surfaces the procedure, not just the verbs.
@@ -340,7 +341,11 @@ export function buildDiscoverySearch(
 								mode: rankedEntries.length > 0 ? "ranked" : "empty",
 								order: reranked.usedJev ? "jev" : "lexical",
 								...(namespaceFilter ? { namespace: namespaceFilter } : {}),
-								nearestNamespaces: nearestCatalogNamespaces(q, catalog),
+								nearestNamespaces: nearestCatalogNamespaces(
+									q,
+									catalog,
+									platformNamespaces,
+								),
 								suggestedQueries: suggestedCatalogQueries(terms, catalog),
 							},
 						},
