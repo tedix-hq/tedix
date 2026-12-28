@@ -14,6 +14,7 @@ import {
 import type { TabDownloads } from "./browser-downloads";
 import { operatePage, type PageAnswer, type PagePoint } from "./browser-page";
 import type { SavedRecording, TabRecorder } from "./browser-recording";
+import { tabDiagnostics } from "./browser-diagnostics";
 import { holdDebugger, releaseDebugger } from "./page-debugger";
 
 type Action<Name extends BrowserAction["action"]> = Extract<
@@ -66,6 +67,11 @@ export function controlPage(
 	let expected: (PagePoint & { type: string }) | null = null;
 	const native = nativeAccess(page);
 	const onSite = () => URL.parse(page.getURL())?.origin === origin;
+	const diagnostics = tabDiagnostics(
+		page,
+		origin,
+		() => !ended && !human && onSite(),
+	);
 	// The tedi's keys do not pass here; its mouse steps do.
 	function onKey(event: Electron.Event, input: Electron.Input) {
 		if (human) return;
@@ -96,6 +102,7 @@ export function controlPage(
 		// Taking control never waits for the tedi's step in progress.
 		if (human && !onSite()) return;
 		human = !human;
+		diagnostics.clear();
 		epoch = ++epochs;
 		host.onTransfer();
 	}
@@ -360,6 +367,10 @@ export function controlPage(
 
 	function perform(action: BrowserAction, started: number) {
 		switch (action.action) {
+			case "console":
+				return diagnostics.console(action.text);
+			case "network":
+				return diagnostics.network(action.failedOnly);
 			case "hover":
 				return hover(action, started);
 			case "press":
@@ -392,6 +403,7 @@ export function controlPage(
 		/** Ends the tedi's use for good, also of an answer still on its way. */
 		end() {
 			ended = true;
+			diagnostics.stop();
 			if (recording && recording === host.recorder.current)
 				void host.recorder.stop();
 			host.downloads.dropTedi();

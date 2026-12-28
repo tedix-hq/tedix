@@ -144,6 +144,16 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 			}),
 	}),
 	z.strictObject({ action: z.literal("list") }),
+	z.strictObject({
+		action: z.literal("console"),
+		tab,
+		text: z.string().max(120).optional(),
+	}),
+	z.strictObject({
+		action: z.literal("network"),
+		tab,
+		failedOnly: z.boolean().optional(),
+	}),
 	z.strictObject({ action: z.enum(["snapshot", "handoff", "close"]), tab }),
 	z.strictObject({ action: z.literal("click"), tab, target }),
 	z.strictObject({

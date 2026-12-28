@@ -35,6 +35,8 @@ async function test() {
 	app.on("session-created", (session) => {
 		session.protocol.handle("https", (request) => {
 			const to = new URL(request.url).searchParams.get("to");
+			if (new URL(request.url).pathname === "/broken")
+				return new Response("private-body", { status: 503 });
 			if (to && request.url.includes("/redirect"))
 				return new Response(null, { status: 302, headers: { Location: to } });
 			return new Response(
@@ -148,6 +150,10 @@ async function test() {
 	await guest.webContents.executeJavaScript(
 		"document.cookie='fixture=1';localStorage.fixture='one'",
 	);
+	await guest.webContents.executeJavaScript(
+		'console.warn("agent tab warning")',
+	);
+	assert.match(await call({ action: "console", tab }), /agent tab warning/);
 	guest.webContents.openDevTools({ mode: "detach" });
 	await delay(400);
 	assert(
@@ -314,6 +320,7 @@ async function test() {
 		assert.match(asked.at(-1)!, /Iris.*second\.fixture\.invalid/);
 		assert.deepEqual(await list(), [], "Declining shares nothing");
 		allow = true;
+		await page.executeJavaScript('console.warn("before grant")');
 		const questions = asked.length;
 		await press("offer");
 		await waitFor(async () => (await list()).length === 1);
@@ -325,9 +332,47 @@ async function test() {
 			paused: false,
 		});
 		const snapshot = { action: "snapshot", tab: shared.tab };
+		const logs = { action: "console", tab: shared.tab };
+		const network = { action: "network", tab: shared.tab, failedOnly: true };
+		await page.executeJavaScript(`
+			(async () => { console.warn("Widget missing");
+			console.error("Authorization: Bearer private-key");
+			console.log("Cookie: private-cookie");
+			console.log("another line");
+			console.log("ghp_123456789012345");
+			await fetch("https://elsewhere.fixture.invalid/broken",{mode:"no-cors"});
+			await fetch("/broken?token=private-query", {method:"POST",headers:{Authorization:"Bearer private-auth"},body:"private-input"}).then(r=>r.text()); })()
+		`);
+		assert.deepEqual(
+			JSON.parse(await call({ ...logs, text: "WIDGET" })).messages,
+			[{ level: "warning", message: "Widget missing" }],
+		);
+		assert.doesNotMatch(await call(logs), /private-|before grant|ghp_/);
+		await waitFor(async () => (await call(network)).includes("503"));
+		const summary = await call(network);
+		assert.doesNotMatch(summary, /private-|token|elsewhere/);
+		const [failure] = JSON.parse(summary).requests;
+		assert.equal(failure.address, site + "/broken");
+		assert.equal(failure.method, "POST");
+		assert(failure.durationMs >= 0);
+		await page.executeJavaScript(
+			'for(let i=0;i<60;i++) console.log("bounded "+i)',
+		);
+		const bounded = JSON.parse(
+			await call({ ...logs, text: "bounded" }),
+		).messages;
+		assert.equal(bounded.length, 50);
+		assert.equal(bounded[0].message, "bounded 10");
 		for (const who of strangers) {
 			assert.deepEqual(await list(...who), []);
-			for (const action of ["snapshot", "screenshot", "handoff", "close"])
+			for (const action of [
+				"snapshot",
+				"screenshot",
+				"console",
+				"network",
+				"handoff",
+				"close",
+			])
 				await assert.rejects(call({ action, tab: shared.tab }, ...who));
 		}
 		await page.executeJavaScript(`
@@ -395,6 +440,8 @@ async function test() {
 		await waitFor(async () => (await label("control")) === "Hand back");
 		assert.match(await call(snapshot), /Paused/);
 		assert.match(await call({ action: "close", tab: shared.tab }), /Paused/);
+		assert.match(await call(network), /Paused/);
+		await page.executeJavaScript('console.error("during pause")');
 		await enterAddress(privateWindow, "https://elsewhere.fixture.invalid/");
 		await waitFor(
 			async () => (await label("control")) === "Return to site first",
@@ -410,9 +457,13 @@ async function test() {
 			/fresh snapshot/,
 		);
 		assert.match(await call(snapshot), /second/);
+		assert.doesNotMatch(await call(logs), /Widget missing|during pause/);
+		assert.doesNotMatch(await call(network), /broken/);
 		await press("stop");
 		await waitFor(async () => (await label("offer")) !== "");
 		await assert.rejects(call(snapshot));
+		await assert.rejects(call(logs));
+		await assert.rejects(call(network));
 		assert.deepEqual(await list(), []);
 		assert(!privateWindow.isDestroyed());
 		// The site and chat were approved before, so this asks nothing.

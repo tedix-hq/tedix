@@ -345,7 +345,7 @@ export function startDesktopBrowser(
 					type: "question",
 					message: `Allow a Tedi to use a browser tab on ${origin}?`,
 					// Any program of this Mac user can send a request under any name.
-					detail: `The request says it comes from the Tedi “${tedi}” in “${organization}”. Tedix cannot verify that name, so allow this only if you expect it.\n\nIt can see pages on ${origin} and use them for up to 30 minutes: read, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Files it downloads from this site go to the Files of its chat's workspace. It gets only files you pick yourself. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
+					detail: `The request says it comes from the Tedi “${tedi}” in “${organization}”. Tedix cannot verify that name, so allow this only if you expect it.\n\nIt can see pages on ${origin} and use them for up to 30 minutes: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Files it downloads from this site go to the Files of its chat's workspace. It gets only files you pick yourself. Take control before signing in. Handing back shares visible page content with the Tedi.\n\nA private tab starts signed out and forgets everything when it closes. A tab with saved sign-ins keeps you signed in on this Mac, so the Tedi acts on ${origin} as you.`,
 					buttons: ["Cancel", "Allow private tab", "Allow with saved sign-ins"],
 					cancelId: 0,
 					defaultId: 0,

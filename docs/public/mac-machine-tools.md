@@ -164,6 +164,10 @@ details; it asks you to take control for those. If the page needs a file, the
 tedi asks, and your Mac opens a file dialog. Only a file you pick there goes to
 the page; the tedi never chooses one.
 
+While a tedi has control it can read recent console messages and request
+summaries for the shared site. Taking control clears both lists. Request
+summaries omit headers, bodies, query strings and fragments.
+
 Tedix's own pages cannot be shared, so a tedi cannot approve its own requests.
 
 A tedi can download a file from the site you approved. The file always goes to
