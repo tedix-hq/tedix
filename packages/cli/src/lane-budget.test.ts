@@ -58,3 +58,27 @@ it("uses the latest file or run reading while keeping older transcript credits",
 		rmSync(directory, { recursive: true, force: true });
 	}
 });
+
+it("shares an unavailable native probe across runners but separates account homes", async () => {
+	const { sharedPlanProbe } = await import("./shared-plan-probe");
+	const dir = mkdtempSync(join(tmpdir(), "plan-probe-"));
+	try {
+		let calls = 0;
+		const probe = (home: string) =>
+			sharedPlanProbe(
+				"fake",
+				{ TEDIX_CONFIG_DIR: dir, CODEX_HOME: home },
+				async () => {
+					calls++;
+					await Bun.sleep(10);
+					return undefined;
+				},
+			);
+		await Promise.all(Array.from({ length: 6 }, () => probe("a")));
+		expect(calls).toBe(1);
+		await probe("b");
+		expect(calls).toBe(2);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

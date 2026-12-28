@@ -1,3 +1,4 @@
+import { sharedPlanProbe } from "./shared-plan-probe";
 import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
@@ -184,17 +185,27 @@ const openCodeOutput = z.object({
 });
 
 async function openCodeLimits(executable: string, env: NodeJS.ProcessEnv) {
+	// A detached group survives a runner crash. Keep its leader reading a
+	// private pipe: EOF on runner death kills only this probe's process group.
+	const [command, args] = heavyCommand(
+		executable,
+		["serve", "--hostname", "127.0.0.1", "--port", "0"],
+		{ env },
+	);
 	const child = spawn(
-		...heavyCommand(
-			executable,
-			["serve", "--hostname", "127.0.0.1", "--port", "0"],
-			{ env },
-		),
+		"/bin/sh",
+		[
+			"-c",
+			' "$@" </dev/null & read -r line; kill -KILL 0',
+			"tedix-plan-probe",
+			command,
+			...args,
+		],
 		{
 			cwd: homedir(),
 			env: { ...env, OPENCODE_DISABLE_AUTOUPDATE: "true" },
 			detached: true,
-			stdio: ["ignore", "pipe", "ignore"],
+			stdio: ["pipe", "pipe", "ignore"],
 		},
 	);
 	const lines = createInterface({ input: child.stdout });
@@ -265,6 +276,7 @@ async function openCodeLimits(executable: string, env: NodeJS.ProcessEnv) {
 		);
 	} finally {
 		lines.close();
+		child.stdin.destroy();
 		if (child.pid && child.exitCode === null && child.signalCode === null) {
 			try {
 				process.kill(-child.pid, "SIGKILL");
@@ -282,12 +294,17 @@ const readers = {
 export async function readNativePlanLimits(
 	source: keyof typeof readers,
 	env: NodeJS.ProcessEnv,
+	refresh = false,
 ): Promise<BudgetSnapshot | undefined> {
 	const [command, read] = readers[source];
 	const executable = Bun.which(command, { PATH: env.PATH ?? "" });
 	if (!executable) return undefined;
 	try {
-		return await read(executable, laneChildEnv(env));
+		const sample = () =>
+			read(executable, laneChildEnv(env)).catch(() => undefined);
+		return refresh
+			? await sample()
+			: await sharedPlanProbe(source + ":" + executable, env, sample);
 	} catch {
 		return undefined;
 	}

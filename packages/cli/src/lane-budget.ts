@@ -1,3 +1,4 @@
+import { sharedPlanProbe } from "./shared-plan-probe";
 import { agentTraits } from "./agent-traits";
 import {
 	freshPlanReading,
@@ -59,7 +60,7 @@ export async function readExecutorBudgets(
 			const reader = agentTraits(executor).planLimits;
 			const cost =
 				reader?.probe === "opencode-server"
-					? openCodeDailyCost(env)
+					? sharedPlanProbe("opencode-stats", env, () => openCodeDailyCost(env))
 					: undefined;
 			let hostQuota: BudgetSnapshot | undefined;
 			if (reader) {
@@ -90,7 +91,13 @@ export async function readExecutorBudgets(
 						reader.backupCredits &&
 						reader.probe &&
 						!quota.credits
-							? runnerPlanUsage(await readNativePlanLimits(reader.probe, env))
+							? runnerPlanUsage(
+									await readNativePlanLimits(
+										reader.probe,
+										env,
+										refreshHostQuota,
+									),
+								)
 							: undefined;
 					if (
 						refreshHostQuota ||
@@ -108,7 +115,7 @@ export async function readExecutorBudgets(
 				}
 				const native =
 					!hostQuota && reader.probe
-						? await readNativePlanLimits(reader.probe, env)
+						? await readNativePlanLimits(reader.probe, env, refreshHostQuota)
 						: undefined;
 				if (native)
 					return [
