@@ -178,11 +178,47 @@ const { revision } = await this.env.TEDIX.outputsRead(slot, {});
 const content = revision.content;
 ```
 
-To show a project's live Work board, bind a slot to a Tedix `project`
-resource and grant it `work.read`; then
+For a Work board, bind a workspace slot to an active Tedix `project` and grant
+that slot `work.read`. Use a tenant-scoped binding for a group picker. A machine
+caller also needs `mcp:work.read`. Read on open and Reload. The board read
 `await this.env.TEDIX.workRead(slot, {limit, offset})` returns
-`{project, rows, pagination}` for that project only (limit at most 50). Read
-on open and on Reload instead of copying Work into a sheet.
+`{project, rows, pagination}` with at most 50 rows.
+
+For a group picker, use this server method. Take the slot from app settings.
+On first open, call without a selection. Use the returned project and group
+IDs for the next call. Keep the picker available even when no groups exist.
+
+```js
+async board(selection) {
+  const slot = this.env.CONFIG.settings.slot;
+  const page = await this.env.TEDIX.workRead(slot, { view: "groups" });
+  if (!selection || selection.projectId !== page.project.id ||
+      !page.groups.some(group => group.id === selection.epicId)) {
+    return { page, members: null };
+  }
+  const members = await this.env.TEDIX.workRead(slot, {
+    view: "group", projectId: page.project.id, epicId: selection.epicId
+  });
+  return { page, members };
+}
+```
+
+This example shows the first page. For more groups, pass `nextCursor` as
+`cursor` with the returned `project.id` as `projectId` and validate against
+that page. Clear old rows on a project change. If a member refresh fails
+because an item moved, reload the group without `workItemIds`. If the group
+is no longer available, return to the picker. On a denied picker read, show
+“Ask the workspace owner to check the project link and your Work access.”
+Offer Reload. Never try another slot or present a denied read as an empty list.
+
+Check the first build with a test project and a fake Work reader.
+
+1. Open without a saved project. The first call passes only the slot and
+   `{ view: "groups" }`. An empty result still shows the bound project.
+2. Select a group, then remove it from the test reader's next page. Reopen
+   with the old selection. The picker stays visible and sends no member read.
+3. Reject the picker read with `FORBIDDEN`. Confirm the client shows the
+   access message and Reload. Restore access and reload the same slot.
 
 Build callers may also use `outputsWrite(slot, {content, expectedRevision})`,
 `connectionsCall` and `skillsRun` when the

@@ -155,7 +155,7 @@ async function readWorkData(
 		const { data, count } = await readWorkspaceWorkGroup(
 			context.db,
 			resource.organizationId,
-			args,
+			{ ...args, projectId: project.id },
 		);
 		return {
 			data: { project: projectSummary, ...data },

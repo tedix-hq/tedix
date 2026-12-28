@@ -2532,6 +2532,9 @@ describe("workspace app live Work board reads", () => {
 		expect(receipts).toMatchObject([
 			{ createdByKind: "service", createdById: "key-1" },
 		]);
+		expect(
+			await f.internal.capability({ ...read, args: { view: "groups" } }),
+		).toMatchObject({ project: { id: projectId }, groups: [] });
 		for (const view of ["progress", "ship"])
 			expect(
 				await f.internal.capability({ ...read, args: { view, projectId } }),
@@ -2544,6 +2547,7 @@ describe("workspace app live Work board reads", () => {
 			{ ...read, slot: "ungranted" },
 			{ ...read, args: { projectId: otherProjectId } },
 			{ ...read, args: { view: "areaSummary", projectId } },
+			{ ...read, args: { view: "groups", projectId: otherProjectId } },
 		])
 			await expectErrorCode(f.internal.capability(denied), "FORBIDDEN");
 		machineContext.apiKey!.scopes = ["apps:read"];
@@ -2807,11 +2811,23 @@ describe("workspace app live Work board reads", () => {
 		const group = { view: "group", ...query };
 		const changes = { view: "groupChanges", ...query };
 		const baseline = (await f.readBoard(changes)) as { afterSequence: number };
-		expect(await f.readBoard({ view: "groups", projectId })).toMatchObject({
+		const picker = (await f.readBoard({ view: "groups" })) as {
+			project: { id: string };
+			groups: { id: string }[];
+		};
+		expect(picker).toMatchObject({
+			project: { id: projectId },
 			groups: [{ id: epicId }],
 			nextCursor: null,
 		});
-		expect(await f.readBoard({ ...group, limit: 1 })).toMatchObject({
+		expect(
+			await f.readBoard({
+				view: "group",
+				projectId: picker.project.id,
+				epicId: picker.groups[0]!.id,
+				limit: 1,
+			}),
+		).toMatchObject({
 			rows: [expect.anything()],
 			nextOffset: 1,
 		});

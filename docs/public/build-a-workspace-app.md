@@ -1359,9 +1359,12 @@ Other views read the same bound project:
   result per surface for that commit (`green`, `occurredAt`, `evidenceUrl`).
   The first push is the branch head; the newest push with a green result is
   what Ship last reported live.
-- `{ view: "groups", projectId, limit, cursor }` lists work groups for a
-  picker. Pass `nextCursor` as `cursor` to continue. Each page contains up to
-  50 groups.
+- Start a group picker with `{ view: "groups" }` on the granted project slot.
+  Use the returned `project.id` and the selected group's `id` for member reads.
+  Pass `nextCursor` as `cursor` to continue, with the same `projectId` to catch
+  a changed binding. Each page contains up to 50 groups. If the selection
+  disappears, clear its rows and reopen the picker. If the slot is denied,
+  show how to check the project binding and Work access.
 - `{ view: "group", projectId, epicId, limit, offset }` reads up to 20
   members, with `nextOffset` for the next page. It includes readiness,
   active agent, blockers, CI, Ship, verification evidence and reported run

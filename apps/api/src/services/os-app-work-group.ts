@@ -49,7 +49,7 @@ function evidenceHref(value: string | null) {
 export async function readWorkspaceWorkGroup(
 	db: DbQueryClient,
 	orgId: string,
-	args: GroupRead,
+	args: GroupRead & { projectId: string },
 ) {
 	const scope = { orgId, projectId: args.projectId };
 	if (args.view === "groups") {

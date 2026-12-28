@@ -471,7 +471,8 @@ export const AppRuntimeWorkReadSchema = z.union([
 	AppRuntimeWorkPageSchema,
 	z.strictObject({
 		view: z.literal("groups"),
-		projectId: z.uuid(),
+		// The first picker read discovers the bound project. A supplied ID remains a guard.
+		projectId: z.uuid().optional(),
 		cursor: z
 			.strictObject({ createdAt: z.iso.datetime(), id: z.uuid() })
 			.optional(),
