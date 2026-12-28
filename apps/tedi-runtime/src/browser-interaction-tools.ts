@@ -74,7 +74,7 @@ export function browserInteractionTools(
 		}),
 		browser_click: tool({
 			description:
-				"Click a visible element by CSS selector in a tab from browser_open: a button, link, checkbox or radio button. Clicking a submit button submits its form. If the click loads a new page, returns after it has loaded, with navigated: true and the new URL and title.",
+				"Click a visible element by CSS selector in a tab from browser_open: a button, link, checkbox or radio button. Clicking a submit button submits its form. If the click loads a new page, returns after it has loaded, with navigated: true and the new URL and title. This cloud browser cannot save downloads. For a download, ask the person to open the site in a Tedix Desktop tab on their Mac with the workspace open, download the file and choose Save to workspace Files.",
 			inputSchema: z.object({ tabId, selector }),
 			execute: async (input, options) => {
 				const output = await run({ ...input, kind: "click" }, options);

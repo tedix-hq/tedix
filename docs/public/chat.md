@@ -299,6 +299,11 @@ again when the browser changes. Those need you each time.
 
 ## Ask about a page in the cloud browser
 
+The cloud browser cannot save downloads. On a Mac, open the workspace in
+Tedix Desktop, open the site in a Desktop browser tab and download the file.
+Choose **Save to workspace Files**. Workspace members can see the file and
+its source address. See [download limits and options](./mac-machine-tools.md#save-a-file-you-download-in-a-browser-tab).
+
 While you have control of the browser in a chat's side panel, choose the speech
 bubble in its toolbar:
 
