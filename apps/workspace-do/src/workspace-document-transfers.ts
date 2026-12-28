@@ -7,7 +7,7 @@ import {
 	type DocumentTransfer,
 	type DocumentTransferPackage,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import { getWorkspaceOutputIndexRevision } from "@tedix/db/queries/workspace-feed/read";
+import { listWorkspaceOutputIndexRevisionAccess } from "@tedix/db/queries/workspace-feed/read";
 import type {
 	TenantStoreImportBatch,
 	TenantStoreImportRow,
@@ -259,14 +259,20 @@ export function createWorkspaceDocumentTransfers(host: Host) {
 			);
 			if (JSON.stringify(confirmed) !== JSON.stringify(saved.snapshot))
 				throw new Error("Document transfer confirmation mismatch");
-			for (const revision of confirmed.revisions) {
-				const indexed = await getWorkspaceOutputIndexRevision(
-					coreQueryDb(host.env),
-					{ organizationId: scope.organizationId, revisionId: revision.id },
-				);
-				if (indexed?.workspaceId !== target.workspaceId)
-					throw new Error("Document transfer index is not repointed");
-			}
+			const indexed = await listWorkspaceOutputIndexRevisionAccess(
+				coreQueryDb(host.env),
+				{
+					organizationId: scope.organizationId,
+					revisionIds: confirmed.revisions.map(({ id }) => id),
+				},
+			);
+			const repointed = new Set(
+				indexed
+					.filter(({ workspaceId }) => workspaceId === target.workspaceId)
+					.map(({ id }) => id),
+			);
+			if (!confirmed.revisions.every(({ id }) => repointed.has(id)))
+				throw new Error("Document transfer index is not repointed");
 			await host.serializeOutput(async () => {
 				if (
 					!host.store.get(`document-transfer-removed:${transfer.transferId}`)
