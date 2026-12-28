@@ -459,7 +459,6 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		config.ai = { binding: "AI", remote: true };
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
-		delete vars.KERNEL_FORCE_WORKERS_AI;
 		// Native inference needs an explicit provider ref; Auto requires Gateway auth.
 		vars.KERNEL_WORKERS_AI_MODEL = LOCAL_WORKERS_AI_MODEL;
 		vars.AI_GATEWAY_ACCOUNT_ID = localWorkersAiAccountId!;

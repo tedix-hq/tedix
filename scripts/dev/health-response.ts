@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-export type HealthMode = "json" | "fixtures" | "worker";
+export type HealthMode = "json" | "fixtures";
 
 /** HTTP 200 from Vite's HTML fallback is not a Worker health response. */
 export function healthResponseError(
@@ -21,23 +21,13 @@ export function healthResponseError(
 	if (mode === "fixtures" && health.runtime !== "fixtures") {
 		return "expected OS fixtures; check which dev command owns port 3010";
 	}
-	if (
-		mode === "worker" &&
-		(health.runtime === "fixtures" ||
-			typeof health.deployedSha !== "string" ||
-			health.deployedSha.trim().length === 0)
-	) {
-		return "expected OS Worker; stop fixtures and start the Worker-backed OS";
-	}
 	return null;
 }
 
 if (import.meta.main) {
 	const [file, mode] = process.argv.slice(2);
-	if (!file || !["json", "fixtures", "worker"].includes(mode ?? "")) {
-		throw new Error(
-			"usage: health-response.ts <body-file> <json|fixtures|worker>",
-		);
+	if (!file || !["json", "fixtures"].includes(mode ?? "")) {
+		throw new Error("usage: health-response.ts <body-file> <json|fixtures>");
 	}
 	const error = healthResponseError(
 		readFileSync(file, "utf8"),

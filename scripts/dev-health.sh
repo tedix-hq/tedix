@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HTTP_TIMEOUT_SECONDS="${TEDIX_DEV_HEALTH_HTTP_TIMEOUT_SECONDS:-15}"
 FULL_STACK=false
 OS_STACK=false
-OS_MODE=fixtures
 
 for arg in "$@"; do
 	case "$arg" in
@@ -157,12 +156,12 @@ cd "$ROOT_DIR"
 
 echo "Tedix local dev health"
 echo "log dir: $LOG_DIR"
-echo "expected OS mode: $OS_MODE (liveness only; not login, binding execution, or rendering proof)"
+echo "expected OS mode: fixtures (liveness only; not login, binding execution, or rendering proof)"
 echo
 
 check_http "api" "http://localhost:8787/health"
 if [ "$OS_STACK" = true ]; then
-	check_http "os-$OS_MODE" "http://localhost:3010/health" "$OS_MODE"
+	check_http "os-fixtures" "http://localhost:3010/health" fixtures
 	check_http "mcp" "http://localhost:3000/health"
 	echo "Sidecars outside the OS profile are not checked; this does not certify their features."
 else
@@ -170,7 +169,7 @@ else
 	check_http "tedi-workstation-runtime" "http://localhost:3017/health"
 	check_http "tedi-runtime" "http://localhost:3014/health"
 	if [ "$FULL_STACK" = true ]; then
-		check_http "os-$OS_MODE" "http://localhost:3010/health" "$OS_MODE"
+		check_http "os-fixtures" "http://localhost:3010/health" fixtures
 		check_http "mcp" "http://localhost:3000/health"
 		check_http "skill-runtime" "http://localhost:3011/health"
 	fi
@@ -203,7 +202,7 @@ fi
 if [ "$failures" -gt 0 ]; then
 	echo
 	if [ "$OS_STACK" = true ]; then
-		echo "OS dev health failed with $failures issue(s). Start bun run dev:os-stack (fixtures) or bun run dev:os-stack:remote (real login); inspect $LOG_DIR."
+		echo "OS dev health failed with $failures issue(s). Start bun run dev:os-stack; inspect $LOG_DIR."
 		echo "If local OS health passes but os-tunnel fails, inspect the managed cloudflared tunnel and TLS. Session-broker failure is an upstream auth issue."
 	else
 		echo "Dev health failed with $failures issue(s). For runtime or workstation validation, restart the root 'bun dev' stack or run the focused stack with the required sidecars once ports are clear."
