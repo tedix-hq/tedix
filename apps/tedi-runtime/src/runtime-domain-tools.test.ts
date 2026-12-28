@@ -12,6 +12,7 @@ import {
 	runtimeBrowserTakeover,
 } from "./runtime-browser-takeover";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
+import { sizeTediPage } from "./runtime-workspace-cloud-browser";
 
 const options = { toolCallId: "domain-test", messages: [] };
 
@@ -596,4 +597,49 @@ const options = { toolCallId: "domain-test", messages: [] };
 	]);
 	assert.equal(launches, 1);
 	assert.equal(charged, 2);
+}
+
+// A watched tedi's page takes the panel's size by resizing the window only.
+{
+	const sent: [string, unknown][] = [];
+	const cdp = (page: { clientWidth: number; clientHeight: number }) => ({
+		attachToTarget: async () => "page-session",
+		send: async (method: string, params: unknown) => {
+			sent.push([method, params]);
+			if (method === "Target.getTargets")
+				return {
+					targetInfos: [
+						{ type: "page", targetId: "blank", url: "about:blank" },
+						{ type: "page", targetId: "shown", url: "https://example.com/" },
+					],
+				};
+			if (method === "Browser.getWindowForTarget")
+				return { windowId: 7, bounds: { width: 800, height: 700 } };
+			if (method === "Page.getLayoutMetrics")
+				return { cssLayoutViewport: page };
+			return {};
+		},
+	});
+	const size = { width: 418, height: 560 };
+	await sizeTediPage(
+		cdp({ clientWidth: 780, clientHeight: 600 }) as never,
+		size,
+	);
+	assert.deepEqual(sent.at(-1), [
+		"Browser.setWindowBounds",
+		{ windowId: 7, bounds: { width: 438, height: 660 } },
+	]);
+	assert.deepEqual(sent[1], [
+		"Browser.getWindowForTarget",
+		{ targetId: "shown" },
+	]);
+	sent.length = 0;
+	await sizeTediPage(
+		cdp({ clientWidth: 418, clientHeight: 560 }) as never,
+		size,
+	);
+	assert.equal(
+		sent.some(([method]) => method === "Browser.setWindowBounds"),
+		false,
+	);
 }

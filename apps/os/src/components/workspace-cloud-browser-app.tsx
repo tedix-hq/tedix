@@ -20,7 +20,10 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { CloudBrowserSignIn } from "@/components/workspace-cloud-browser-sign-in";
 import { osApi } from "@/lib/api";
-import { createCloudBrowserPageInput } from "@/lib/cloud-browser-page-input";
+import {
+	createCloudBrowserPageInput,
+	pageSizeForLiveView,
+} from "@/lib/cloud-browser-page-input";
 import { TEDIX_DESKTOP_DOWNLOAD_URL } from "@/lib/public-links-config";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { GuestBrowserViewSchema } from "@tedix/api-contract/schemas/tedi-guest-turn";
@@ -254,6 +257,37 @@ export function WorkspaceCloudBrowserApp({
 			setTouchNote("");
 		};
 	}, [controlledView, pageInput]);
+	// A person in control sizes the page from here; a tedi's page is sized by
+	// Tedix, so watching it never needs a connection into the page.
+	const watching = !pending && active?.state === "tedi" && Boolean(active.view);
+	useEffect(() => {
+		const area = viewArea.current;
+		if (!watching || !area) return;
+		const abort = new AbortController();
+		let timer: ReturnType<typeof setTimeout>;
+		// Also reports the first size.
+		const sizes = new ResizeObserver(() => {
+			clearTimeout(timer);
+			timer = setTimeout(async () => {
+				const fit = pageSizeForLiveView(area.clientWidth, area.clientHeight);
+				// A browser busy with another request takes the size on a later try.
+				for (let attempt = 0; fit && attempt < 3; attempt++) {
+					const next = await request(
+						{ type: "status", fit },
+						abort.signal,
+					).catch(() => undefined);
+					if (abort.signal.aborted || next?.state !== "busy") return;
+					await new Promise((resolve) => setTimeout(resolve, 1_000));
+				}
+			}, 400);
+		});
+		sizes.observe(area);
+		return () => {
+			clearTimeout(timer);
+			sizes.disconnect();
+			abort.abort();
+		};
+	}, [watching, workspaceId, conversationId]);
 	async function runTouch(action: () => Promise<unknown>) {
 		setTouchNote("");
 		try {

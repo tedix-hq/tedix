@@ -12,6 +12,14 @@ export const WorkspaceCloudBrowserActionSchema = z.object({
 			type: z.literal("status"),
 			connect: z.boolean().optional(),
 			viewRevision: browserRevision.optional(),
+			/** The page size that fills the watching person's panel. It is applied
+			 * only while a tedi has the browser; a person in control sizes it. */
+			fit: z
+				.object({
+					width: z.int().min(200).max(4_000),
+					height: z.int().min(100).max(4_000),
+				})
+				.optional(),
 		}),
 		z.object({
 			type: z.literal("open"),

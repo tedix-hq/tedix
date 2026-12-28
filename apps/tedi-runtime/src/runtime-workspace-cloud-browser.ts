@@ -11,6 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { BrowserBudgetExceededError } from "./browser-budget-store-do";
 import { browserEgressDecision } from "./browser-egress-policy";
+import { type CdpConnection, connectBrowserSession } from "agents/browser";
 import type { TediBrowserSession } from "./browser-session";
 import {
 	decideBrowserTakeoverGate,
@@ -127,6 +128,58 @@ async function startCloudBrowser(
 		});
 		await launch.close("operator_end");
 		throw new Error("The cloud browser could not open this address.");
+	}
+}
+
+/**
+ * Size the page a tedi is using to the panel of the person watching it. The
+ * Live View cuts off a page wider than its room. Only the window changes: the
+ * page is not reloaded, keeps what was typed, and the tedi keeps control.
+ */
+export async function sizeTediPage(
+	cdp: Pick<CdpConnection, "send" | "attachToTarget">,
+	size: { width: number; height: number },
+) {
+	const { targetInfos } = await cdp.send("Target.getTargets", {});
+	const pages = targetInfos.filter((target) => target.type === "page");
+	const tab = pages.find((target) => /^https?:/.test(target.url)) ?? pages[0];
+	if (!tab) return;
+	const { windowId, bounds } = await cdp.send("Browser.getWindowForTarget", {
+		targetId: tab.targetId,
+	});
+	const page = await cdp.attachToTarget(tab.targetId);
+	const { cssLayoutViewport } = await cdp.send(
+		"Page.getLayoutMetrics",
+		{},
+		{ sessionId: page },
+	);
+	const width = size.width - cssLayoutViewport.clientWidth;
+	const height = size.height - cssLayoutViewport.clientHeight;
+	if (
+		(!width && !height) ||
+		bounds.width === undefined ||
+		bounds.height === undefined
+	)
+		return;
+	// The window is larger than its page by the browser's own frame.
+	await cdp.send("Browser.setWindowBounds", {
+		windowId,
+		bounds: { width: bounds.width + width, height: bounds.height + height },
+	});
+}
+
+async function fitTediPage(
+	host: RuntimeToolAuthorityHost,
+	sessionId: string,
+	size: { width: number; height: number },
+) {
+	const cdp = await connectBrowserSession(host.env.BROWSER, sessionId, {
+		timeoutMs: 10_000,
+	});
+	try {
+		await sizeTediPage(cdp, size);
+	} finally {
+		cdp.disconnect();
 	}
 }
 
@@ -254,6 +307,13 @@ export async function workspaceCloudBrowser(
 				...(stored.signedInSite && { signedInSite: stored.signedInSite }),
 				...(signIn && { signIn }),
 			};
+			if (command.type === "status" && command.fit && stored.owner === "tedi")
+				await fitTediPage(host, stored.sessionId, command.fit).catch(
+					(error: unknown) =>
+						console.warn("[cloud-browser] page not sized to the panel", {
+							exception: exceptionTopology(error),
+						}),
+				);
 			if (
 				command.type !== "status" ||
 				!command.connect ||

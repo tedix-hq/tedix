@@ -54,6 +54,15 @@ const LIVE_VIEW_FRAME = { width: 32, height: 110 };
 /** Less room than this, e.g. above a keyboard in landscape, keeps the last size. */
 const SMALLEST_PAGE = { width: 200, height: 100 };
 
+/** The page size that fills a Live View of this size, if it has the room. */
+export function pageSizeForLiveView(viewWidth: number, viewHeight: number) {
+	const width = Math.round(viewWidth - LIVE_VIEW_FRAME.width);
+	const height = Math.round(viewHeight - LIVE_VIEW_FRAME.height);
+	return width < SMALLEST_PAGE.width || height < SMALLEST_PAGE.height
+		? null
+		: { width, height };
+}
+
 const READ_PAGE = `(() => {
 	let e = document.activeElement;
 	for (;;) {
@@ -293,14 +302,10 @@ export function createCloudBrowserPageInput(
 		/** Sizes the page to a Live View of this size, so all of it shows. */
 		fit: (viewWidth: number, viewHeight: number) =>
 			onShownPage(async (page, send) => {
-				const width = Math.round(viewWidth - LIVE_VIEW_FRAME.width);
-				const height = Math.round(viewHeight - LIVE_VIEW_FRAME.height);
-				if (
-					width < SMALLEST_PAGE.width ||
-					height < SMALLEST_PAGE.height ||
-					(width === page.width && height === page.height)
-				)
-					return;
+				const size = pageSizeForLiveView(viewWidth, viewHeight);
+				if (!size) return;
+				const { width, height } = size;
+				if (width === page.width && height === page.height) return;
 				const { windowId, bounds } = (await send(
 					"Browser.getWindowForTarget",
 				)) as {
