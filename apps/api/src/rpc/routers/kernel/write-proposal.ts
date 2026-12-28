@@ -55,7 +55,11 @@ import type { JevActionEnv } from "./jev-action-selection";
 import type { KernelRouteDecision } from "./route-schema";
 import { workCreateProjectName } from "./work-create-projects";
 import type { KernelWriteTransport } from "./write-codemode";
-import { readEditTargetOutput } from "./write-edit-target";
+import {
+	readEditTargetOutput,
+	type EditTarget,
+	type EditTargetMatch,
+} from "./write-edit-target";
 import {
 	planWriteArguments,
 	readFactoryPreview,
@@ -65,8 +69,12 @@ import {
 	type CanonicalLookupOutcome,
 } from "./write-proposal-catalog";
 import { selectWriteTool } from "./write-proposal-selection";
-import { canonicalWriteToolName, correctWriteRoute } from "./write-tool-intent";
-import { isWriteCapable } from "./write-tool-policy";
+import {
+	canonicalWriteToolName,
+	correctWriteRoute,
+	OUTPUT_EDIT_TOOLS,
+} from "./write-tool-intent";
+import { isWriteCapable, type McpTool } from "./write-tool-policy";
 
 export interface WriteProposalEnv extends JevActionEnv {
 	MCP_SERVICE?: {
@@ -129,17 +137,50 @@ export interface KernelWriteProposalDeclined {
 		| "address_uncallable"
 		| "validation_failed"
 		| "factory_preview"
+		| "edit_target_unreadable"
+		| "edit_target_ambiguous"
 		| "error";
 	detail?: string;
 	/** The tool's own refusal, safe to show the operator (bounded, no trace). */
 	reason?: string;
 	preview?: string;
 	invalidFields?: string[];
+	/** The sheets that share the title the person named. */
+	editTargetMatches?: { title: string; matches: EditTargetMatch[] };
 	canonicalLookup?: {
 		capability: "work_items.create";
 		tool: "work.create_work_items";
 		outcome: CanonicalLookupOutcome;
 	};
+}
+
+/**
+ * Why this write must stop at its edit target, or null. A tool fixed by the
+ * route that does not edit an output (a create, a run) never needs one. For
+ * the rest a failed read always stops, and a shared title stops when the
+ * chosen tool changes an existing output: `titled "X"` can also name a new
+ * item, or a document or presentation with the same title as two sheets.
+ */
+function editTargetProblem(
+	target: EditTarget,
+	canonical: string | null,
+	tool: McpTool | undefined,
+): KernelWriteProposalDeclined | null {
+	if (canonical && !OUTPUT_EDIT_TOOLS.has(canonical)) return null;
+	if (target.status === "unreadable")
+		return { stage: "edit_target_unreadable" };
+	if (
+		target.status === "ambiguous" &&
+		(tool
+			? tool.inputSchema?.properties?.outputId &&
+				!/\bpatch_os_(?:document|slides)$/.test(tool.name)
+			: target.namesSheet)
+	)
+		return {
+			stage: "edit_target_ambiguous",
+			editTargetMatches: { title: target.title, matches: target.matches },
+		};
+	return null;
 }
 
 /**
@@ -230,7 +271,7 @@ export async function planKernelWriteProposal(args: {
 			organizationId,
 			viewer: { userIds: actingUserId ? [actingUserId] : [] },
 			texts: [content, route.rationale],
-		}).catch(() => null);
+		});
 		const capability = route.toolIntent?.capability ?? null;
 		const canonical = canonicalWriteToolName(capability, content);
 		const selection = await selectWriteTool({
@@ -253,6 +294,15 @@ export async function planKernelWriteProposal(args: {
 			onExecutionAttempts: args.onExecutionAttempts,
 			onStage: args.onStage,
 		});
+		const editTarget = await editTargetPromise;
+		// Reported even when no tool was selected: that is often because the
+		// output is missing, and this is the reason the person can act on.
+		const targetProblem = editTargetProblem(
+			editTarget,
+			canonical,
+			selection?.exactTool,
+		);
+		if (targetProblem) return decline(targetProblem);
 		if (!selection) return null;
 		const { exactTool, transport, documentDraft } = selection;
 		if (!exactTool?.inputSchema || !isWriteCapable(exactTool))
@@ -267,7 +317,7 @@ export async function planKernelWriteProposal(args: {
 				detail: `${exactTool.name}: ${addressProblem}`,
 			});
 		args.onStage?.("writeSchemaReady");
-		const editTarget = await editTargetPromise;
+		const target = editTarget.status === "found" ? editTarget : null;
 		const call = await planWriteArguments({
 			db,
 			organizationId,
@@ -280,7 +330,7 @@ export async function planKernelWriteProposal(args: {
 			capability,
 			canonical,
 			isWorkCreate,
-			editTarget,
+			editTarget: target?.body ?? null,
 			documentDraft,
 			decline,
 			gatewayContext: args.gatewayContext,
@@ -320,9 +370,6 @@ export async function planKernelWriteProposal(args: {
 			tool: validated.tool.name,
 			argKeys: Object.keys(validated.args),
 		});
-		const target = editTarget
-			? (JSON.parse(editTarget) as { outputId: string; title: string })
-			: null;
 		const destinationTitle = workCreateProjectName(
 			workProjects,
 			validated.args.projectId,
@@ -335,8 +382,7 @@ export async function planKernelWriteProposal(args: {
 			toolName: validated.tool.name,
 			args: validated.args,
 			...(additionalArgs.length ? { additionalArgs } : {}),
-			...(target?.outputId === validated.args.outputId &&
-			typeof target?.title === "string"
+			...(target && target.outputId === validated.args.outputId
 				? { outputTitle: target.title }
 				: {}),
 			...(destinationTitle ? { destinationTitle } : {}),

@@ -74,6 +74,14 @@ const OUTPUT_RENAME_CAPABILITY_RE =
 export const RENAME_GADGET_TOOL = "os.rename_os_gadget";
 export const RENAME_OUTPUT_TOOL = "os.rename_os_output";
 
+/** The canonical tools that change an existing output. */
+export const OUTPUT_EDIT_TOOLS: ReadonlySet<string> = new Set([
+	"os.patch_os_document",
+	"os.set_os_sheet_range",
+	"os.patch_os_slides",
+	RENAME_OUTPUT_TOOL,
+]);
+
 export const MOVE_SKILL_TO_TEDI_TOOL = "skills.move_skill_to_tedi";
 
 export const RUN_SKILL_WORKFLOW_TOOL = "skills.run_workflow";

@@ -14,7 +14,14 @@ import * as z from "zod";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import type { DbClient } from "@tedix/db/client";
 import { MockLanguageModelV3 } from "ai/test";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import type { KernelRouteDecision } from "./route-schema";
 import {
 	planKernelWriteProposal,
@@ -28,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 	selectJevAction: vi.fn(),
 	getOsOutput: vi.fn(async () => undefined),
 	readFullOutputRevision: vi.fn(async () => undefined),
+	listWorkspaceOutputLibrary: vi.fn(async () => [] as unknown[]),
 	readOpenWorkRequests: vi.fn(async () => [] as unknown[]),
 	readWorkCreateProjects: vi.fn(async (): Promise<string | null> => null),
 }));
@@ -41,6 +49,9 @@ vi.mock("./open-work-requests", async (importOriginal) => ({
 }));
 vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: mocks.getOsOutput,
+}));
+vi.mock("@tedix/db/queries/workspace-feed/read", () => ({
+	listWorkspaceOutputLibrary: mocks.listWorkspaceOutputLibrary,
 }));
 vi.mock("../../../services/workspace-output-revisions", () => ({
 	readFullOutputRevision: mocks.readFullOutputRevision,
@@ -485,22 +496,27 @@ describe("readEditTargetOutput", () => {
 			viewer: { userIds: [] },
 			texts: [`append a paragraph to ${OUTPUT_ID}`, OUTPUT_ID.toUpperCase()],
 		});
-		expect(JSON.parse(target ?? "null")).toMatchObject({
+		expect(target).toMatchObject({
+			status: "found",
 			outputId: OUTPUT_ID,
 			kind: "document",
-			revision: 3,
-			content: expect.stringContaining("First draft."),
+			body: expect.stringMatching(/"revision":3.*First draft\./),
 		});
 		expect(mocks.getOsOutput).toHaveBeenCalledExactlyOnceWith(DB, {
 			organizationId: "org-1",
 			outputId: OUTPUT_ID,
 		});
 	});
-	it("skips a revision belonging to another output and caps the returned body", async () => {
-		const otherId = "00000000-0000-4000-8000-0000000000b2";
-		mocks.getOsOutput
-			.mockResolvedValueOnce(output as never)
-			.mockResolvedValueOnce({ ...output, id: otherId } as never);
+	it("stops at a revision belonging to another output and caps the returned body", async () => {
+		const read = () =>
+			readEditTargetOutput({
+				db: DB,
+				organizationId: "org-1",
+				viewer: { userIds: [] },
+				texts: [OUTPUT_ID],
+			});
+		mocks.getOsOutput.mockResolvedValue(output as never);
+		onTestFinished(() => void mocks.getOsOutput.mockResolvedValue(undefined));
 		mocks.readFullOutputRevision
 			.mockResolvedValueOnce({
 				...revision([]),
@@ -508,19 +524,96 @@ describe("readEditTargetOutput", () => {
 			} as never)
 			.mockResolvedValueOnce({
 				...revision([]),
-				outputId: otherId,
 				content: "x".repeat(12001),
 			} as never);
-		const target = JSON.parse(
-			(await readEditTargetOutput({
+		expect(await read()).toEqual({ status: "unreadable" });
+		const target = await read();
+		const body = JSON.parse(target.status === "found" ? target.body : "null");
+		expect(body).toMatchObject({ outputId: OUTPUT_ID, truncated: true });
+		expect(body.content).toHaveLength(12000);
+	});
+	it.each([
+		{ failed: "title lookup", stage: "edit_target_unreadable" },
+		{ failed: "content read", stage: "edit_target_unreadable" },
+		{ failed: null, stage: "edit_target_ambiguous" },
+	])(
+		"proposes no edit of a sheet named by title ($failed, $stage)",
+		async ({ failed, stage }) => {
+			const row = (outputId: string, name: string) => ({
+				index: { outputId, updatedAt: "2026-12-20T08:00:00.000Z" },
+				workspace: { id: name, name, status: "active" },
+			});
+			const other = "00000000-0000-4000-8000-0000000000b2";
+			if (failed === "title lookup")
+				mocks.listWorkspaceOutputLibrary.mockRejectedValueOnce(
+					new Error("connection lost"),
+				);
+			else
+				mocks.listWorkspaceOutputLibrary.mockResolvedValueOnce([
+					row(OUTPUT_ID, "Finance"),
+					...(failed ? [] : [row(other, "Sales")]),
+				]);
+			if (failed === "content read") {
+				mocks.getOsOutput.mockResolvedValueOnce({
+					...output,
+					kind: "sheet",
+				} as never);
+				mocks.readFullOutputRevision.mockRejectedValueOnce(
+					new Error("body unavailable"),
+				);
+			}
+			const toolName = "os.set_os_sheet_range";
+			const onDecline = vi.fn();
+			const route = writeRoute();
+			const proposal = await planKernelWriteProposal({
 				db: DB,
+				env: baseEnv(
+					mcpService(() =>
+						toolList({
+							name: toolName,
+							annotations: { readOnlyHint: false },
+							inputSchema: {
+								properties: { outputId: { type: "string" } },
+								required: ["outputId"],
+							},
+						}),
+					),
+				),
 				organizationId: "org-1",
-				viewer: { userIds: [] },
-				texts: [OUTPUT_ID, otherId],
-			}))!,
+				route,
+				content: 'Add a totals row to the sheet titled "Budget"',
+				model: objectModel({ toolName, args: { outputId: OUTPUT_ID } }),
+				onDecline,
+			});
+			expect(proposal).toBeNull();
+			const declined = onDecline.mock.lastCall?.[0];
+			expect(declined.stage).toBe(stage);
+			const message = renderWriteDeclined(declined, route);
+			if (failed) expect(message).toContain("could not read the file");
+			else {
+				expect(message).toContain("Which one should I change?");
+				expect(message).toContain(`Finance, last changed 2026-12-20`);
+				expect(message).toContain(`(/outputs/${other})`);
+			}
+		},
+	);
+	it("still creates an item whose title two sheets already have", async () => {
+		mocks.listWorkspaceOutputLibrary.mockResolvedValueOnce(
+			[OUTPUT_ID, "other"].map((outputId) => ({
+				index: { outputId, updatedAt: "2026-12-20T08:00:00.000Z" },
+				workspace: null,
+			})),
 		);
-		expect(target).toMatchObject({ outputId: otherId, truncated: true });
-		expect(target.content).toHaveLength(12000);
+		const proposal = await planKernelWriteProposal({
+			...invoiceRequest(),
+			content: 'Create an invoice titled "Budget" for 100',
+			model: objectModel({
+				toolName: "globex__create_invoice",
+				args: { amount: 100 },
+				reasoning: null,
+			}),
+		});
+		expect(proposal?.toolName).toBe("globex__create_invoice");
 	});
 	it("never reads a protected revision", async () => {
 		mocks.getOsOutput.mockResolvedValueOnce(output as never);
@@ -534,7 +627,7 @@ describe("readEditTargetOutput", () => {
 				viewer: { userIds: [] },
 				texts: [OUTPUT_ID],
 			}),
-		).toBeNull();
+		).toEqual({ status: "none" });
 	});
 });
 

@@ -6,9 +6,12 @@ import {
 	onTestFinished,
 } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
-import { workspaceOutputIndex } from "../../schema-pg/tables/workspaces";
+import {
+	osWorkspaces,
+	workspaceOutputIndex,
+} from "../../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { getWorkspaceOutputLocation } from "./read";
+import { getWorkspaceOutputLocation, listWorkspaceOutputLibrary } from "./read";
 
 const params = { organizationId: "org-1", outputId: "out-1" };
 
@@ -73,4 +76,54 @@ describe("getWorkspaceOutputLocation", () => {
 			.values({ ...indexRow(1, "other-ws", 1), organizationId: "org-2" });
 		expect(await getWorkspaceOutputLocation(db, params)).toBeUndefined();
 	});
+});
+
+it("finds a sheet by its exact title behind 200 newer ones, except in another person's private workspace", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	const at = "2026-11-07T00:00:00.000Z";
+	await db.insert(osWorkspaces).values(
+		(["org", "private"] as const).map((visibility) => ({
+			id: `${visibility}-ws`,
+			organizationId: "org-1",
+			name: visibility,
+			status: "active" as const,
+			visibility,
+			ownerUserId: "ada",
+			createdByKind: "user" as const,
+			createdById: "ada",
+			createdAt: at,
+			updatedAt: at,
+		})),
+	);
+	const sheet = (outputId: string, title: string, workspaceId = "org-ws") => ({
+		...indexRow(1, workspaceId, 1),
+		id: `${outputId}:1`,
+		outputId,
+		revisionId: `${outputId}-rev`,
+		outputKind: "sheet" as const,
+		title,
+	});
+	await db
+		.insert(workspaceOutputIndex)
+		.values([
+			{ ...sheet("old", "\u00a0Budget\n"), updatedAt: "2026-01-01" },
+			sheet("hidden", "Budget", "private-ws"),
+			...Array.from({ length: 200 }, (_, i) =>
+				sheet(`new-${i}`, `Budget ${i}`),
+			),
+		]);
+	const find = async (userId: string) =>
+		(
+			await listWorkspaceOutputLibrary(
+				db,
+				{ organizationId: "org-1", viewer: { userIds: [userId] } },
+				{ kind: "sheet", status: "active", title: " Budget ", limit: 10 },
+			)
+		).map((row) => row.index.outputId);
+	expect(await find("grace")).toEqual(["old"]);
+	expect(await find("ada")).toEqual(["hidden", "old"]);
 });

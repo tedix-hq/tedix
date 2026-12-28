@@ -134,9 +134,15 @@ export interface ListWorkspaceOutputLibraryOptions {
 	status?: WorkspaceOutputIndexRow["status"];
 	/** Every word occurs in the title or the indexed excerpt, in any order. */
 	search?: string;
+	/** Exactly this title, ignoring spaces around either one. */
+	title?: string;
 	limit?: number;
 	offset?: number;
 }
+
+/** What `String.trim` removes; Postgres `btrim` alone removes only spaces. */
+const TRIMMED_CHARACTERS =
+	"\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
 /**
  * Current-revision rows for the output library and search, newest change
@@ -167,6 +173,10 @@ export async function listWorkspaceOutputLibrary(
 		conditions.push(eq(workspaceOutputIndex.outputKind, options.kind));
 	if (options.status)
 		conditions.push(eq(workspaceOutputIndex.status, options.status));
+	if (options.title !== undefined)
+		conditions.push(
+			sql`btrim(${workspaceOutputIndex.title}, ${TRIMMED_CHARACTERS}) = ${options.title.trim()}`,
+		);
 	// The index stores the excerpt in lowercase.
 	if (options.search)
 		conditions.push(

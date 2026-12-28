@@ -19,7 +19,7 @@ import {
 	parseDescribedCatalog,
 	writeDiscoveryQuery,
 } from "./write-codemode";
-import { editTargetKind } from "./write-edit-target";
+import type { EditTarget } from "./write-edit-target";
 import type {
 	KernelWriteProposalDeclined,
 	KernelWriteProposalStage,
@@ -64,7 +64,7 @@ export async function selectWriteTool(args: {
 	capability: string | null;
 	canonical: string | null;
 	isWorkCreate: boolean;
-	editTargetPromise: Promise<string | null>;
+	editTargetPromise: Promise<EditTarget>;
 	decline: (declined: KernelWriteProposalDeclined) => null;
 	canonicalDecline: (outcome: CanonicalLookupOutcome) => null;
 }) {
@@ -195,7 +195,13 @@ export async function selectWriteTool(args: {
 	// Editing a Tedix output ("append a paragraph to this document") often
 	// routes with no capability, and the request's own words rank other
 	// providers' patch tools first. Search for the output's edit tools.
-	const editKind = editTargetKind(await editTargetPromise);
+	const editTarget = await editTargetPromise;
+	const editKind =
+		editTarget.status === "found"
+			? editTarget.kind
+			: editTarget.status === "ambiguous" && editTarget.namesSheet
+				? "sheet"
+				: null;
 	const discoveryQuery =
 		editKind && !EXTERNAL_OFFICE_PROVIDER_RE.test(content)
 			? `os output ${editKind} edit`
@@ -284,7 +290,7 @@ export async function selectWriteTool(args: {
 	if (!selected.toolName && selected.reason !== "invalid_candidates") {
 		const pick = await planWriteCall({
 			conversationId: args.gatewayContext?.sessionKey,
-			editTarget: await editTargetPromise,
+			editTarget: editTarget.status === "found" ? editTarget.body : null,
 			content,
 			capability,
 			tools: catalog,

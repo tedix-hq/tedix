@@ -47,6 +47,16 @@ export function renderWriteDeclined(
 			return "Home couldn't confirm the Work-creation tool for this workspace. No Work item was created. Retry, or ask the workspace owner to check the connection.";
 		case "address_uncallable":
 			return `That tool in ${app} has a web address that can't be called, so I didn't ask for approval and nothing was sent. Ask the app's owner to correct the tool's address.`;
+		case "edit_target_unreadable":
+			return "I could not read the file this change is for, so nothing was changed. Try again.";
+		case "edit_target_ambiguous": {
+			const named = declined.editTargetMatches;
+			const sheets = (named?.matches ?? []).map(
+				(match) =>
+					`- ${match.workspaceName ?? "No workspace"}, last changed ${match.updatedAt.slice(0, 10)}: [Open sheet](/outputs/${match.outputId})`,
+			);
+			return `More than one sheet is titled "${named?.title}". Which one should I change? Nothing was changed yet.\n${sheets.join("\n")}`;
+		}
 		case "no_provider":
 		case "no_write_tools":
 			return `I can't update ${app} from this chat yet. Ask me to delegate this to a tedi with access.`;
