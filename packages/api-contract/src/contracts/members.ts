@@ -353,5 +353,3 @@ export const membersContract = oc
 				}),
 			),
 	});
-
-export type MembersContract = typeof membersContract;

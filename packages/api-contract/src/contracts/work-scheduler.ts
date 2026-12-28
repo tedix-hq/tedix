@@ -87,5 +87,3 @@ export const workSchedulerContract = oc
 			)
 			.output(WorkExecutionClusterPlanSchema),
 	});
-
-export type WorkSchedulerContract = typeof workSchedulerContract;

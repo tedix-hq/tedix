@@ -307,5 +307,3 @@ export const workAgentSessionsContract = oc
 			.input(FileAgentSessionRequestInputSchema)
 			.output(UpdateAgentSessionRequestResultSchema),
 	});
-
-export type WorkAgentSessionsContract = typeof workAgentSessionsContract;

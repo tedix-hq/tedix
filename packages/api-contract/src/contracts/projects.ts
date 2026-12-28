@@ -53,7 +53,6 @@ export const ProjectStatusSchema = z.enum([
 	"archived",
 	"done",
 ]);
-export type ProjectStatusInput = z.infer<typeof ProjectStatusSchema>;
 
 export const ProjectSchema = z.object({
 	id: z.string(),
@@ -584,5 +583,3 @@ export const projectsContract = oc
 			)
 			.output(z.array(ProjectHealthJudgmentSchema)),
 	});
-
-export type ProjectsContract = typeof projectsContract;

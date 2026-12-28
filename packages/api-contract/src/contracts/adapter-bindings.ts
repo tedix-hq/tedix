@@ -35,16 +35,6 @@ export const BindingMetadataSchema = z.object({
 });
 
 /**
- * Input for creating/updating a binding
- */
-export const SetBindingInputSchema = z.object({
-	adapterId: z.string().min(1), // Not .uuid() — some adapters have non-UUID IDs
-	configPath: z.string().min(1),
-	secretId: z.uuid(),
-	secretScope: SecretScopeSchema,
-});
-
-/**
  * Binding validation result
  */
 export const BindingValidationResultSchema = z.object({
@@ -248,5 +238,3 @@ export const adapterBindingsContract = oc
 				}),
 			),
 	});
-
-export type AdapterBindingsContract = typeof adapterBindingsContract;

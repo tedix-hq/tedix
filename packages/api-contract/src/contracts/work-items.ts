@@ -547,5 +547,3 @@ export const workItemsContract = oc
 		...workItemAttemptRepositoryProcedures,
 		...workItemActivityProcedures,
 	});
-
-export type WorkItemsContract = typeof workItemsContract;

@@ -419,5 +419,3 @@ export const workInteractionsContract = oc
 			.input(RecordReplyDraftDeliveryInputSchema)
 			.output(RecordReplyDraftDeliveryResultSchema),
 	});
-
-export type WorkInteractionsContract = typeof workInteractionsContract;

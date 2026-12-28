@@ -38,9 +38,6 @@ export const RoleCapabilityProfileSchema = z.enum([
 	"org_admin",
 	"platform_admin",
 ]);
-export type RoleCapabilityProfileInput = z.infer<
-	typeof RoleCapabilityProfileSchema
->;
 
 const RiskLevelSchema = z.enum(["low", "medium", "high", "critical"]);
 
@@ -266,5 +263,3 @@ export const roleTemplatesContract = oc
 			)
 			.output(ApplyRoleTemplateSummarySchema),
 	});
-
-export type RoleTemplatesContract = typeof roleTemplatesContract;

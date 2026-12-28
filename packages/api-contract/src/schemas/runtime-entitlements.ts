@@ -616,7 +616,3 @@ export type RecordGatewayUsageInput = z.infer<
 export const RecordGatewayUsageResponseSchema = z.object({
 	recorded: z.boolean(),
 });
-
-export const ReleaseInferenceReservationResponseSchema = z.object({
-	released: z.boolean(),
-});

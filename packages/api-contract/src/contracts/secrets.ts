@@ -110,13 +110,6 @@ export type MasterKeyFingerprintsResponse = z.infer<
 	typeof MasterKeyFingerprintsResponseSchema
 >;
 
-export type SecretIdParam = z.infer<typeof SecretIdParamSchema>;
-export type SecretName = z.infer<typeof SecretNameSchema>;
-export type SecretListItem = z.infer<typeof SecretListItemSchema>;
-export type SecretWithValue = z.infer<typeof SecretWithValueSchema>;
-export type SecretsListResponse = z.infer<typeof SecretsListResponseSchema>;
-export type SecretDeleteResponse = z.infer<typeof SecretDeleteResponseSchema>;
-
 // =============================================================================
 // ORGANIZATION SECRETS CONTRACT
 // =============================================================================
@@ -228,8 +221,6 @@ export const organizationSecretsContract = {
 		.output(MasterKeyFingerprintsResponseSchema),
 };
 
-export type OrganizationSecretsContract = typeof organizationSecretsContract;
-
 // =============================================================================
 // APP SECRETS CONTRACT
 // =============================================================================
@@ -308,5 +299,3 @@ export const appSecretsContract = {
 		.input(AppIdParamSchema.extend(SecretIdParamSchema.shape))
 		.output(SecretDeleteResponseSchema),
 };
-
-export type AppSecretsContract = typeof appSecretsContract;

@@ -64,5 +64,3 @@ export const workApprovalsContract = oc
 			.input(ListWorkApprovalAuditInputSchema)
 			.output(ListWorkApprovalInboxResultSchema),
 	});
-
-export type WorkApprovalsContract = typeof workApprovalsContract;

@@ -37,7 +37,6 @@ export const CapabilityLinkKindSchema = z.enum([
 	"external_agent",
 	"objective",
 ]);
-export type CapabilityLinkKindInput = z.infer<typeof CapabilityLinkKindSchema>;
 
 export const CapabilitySchema = z.object({
 	id: z.string(),
@@ -65,8 +64,6 @@ export const CapabilityLinkSchema = z.object({
 	entityId: z.string(),
 	createdAt: z.string(),
 });
-
-export type CapabilityLinkOutput = z.infer<typeof CapabilityLinkSchema>;
 
 // Tree depth is a hard invariant (≤3), so the node schema is expressed as
 // three finite levels instead of z.lazy() recursion — keeps the projected
@@ -332,5 +329,3 @@ export const capabilitiesContract = oc
 			)
 			.output(z.object({ removed: z.boolean() })),
 	});
-
-export type CapabilitiesContract = typeof capabilitiesContract;

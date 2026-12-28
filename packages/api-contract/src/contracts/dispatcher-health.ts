@@ -297,5 +297,3 @@ export const dispatcherHealthContract = oc
 			})
 			.output(RunnerRulesResultSchema),
 	});
-
-export type DispatcherHealthContract = typeof dispatcherHealthContract;

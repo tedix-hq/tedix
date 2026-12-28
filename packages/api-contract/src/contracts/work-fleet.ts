@@ -41,5 +41,3 @@ export const workFleetContract = oc
 			.input(z.strictObject({}))
 			.output(TedixDeploymentSchema),
 	});
-
-export type WorkFleetContract = typeof workFleetContract;

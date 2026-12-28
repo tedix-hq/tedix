@@ -62,9 +62,6 @@ export const ProviderReconciliationInputSchema = z
 			path: ["periodEnd"],
 		},
 	);
-export type ProviderReconciliationInput = z.infer<
-	typeof ProviderReconciliationInputSchema
->;
 
 export const ProviderReconciliationResponseSchema = z.object({
 	id: z.string(),
@@ -75,9 +72,6 @@ export const ProviderReconciliationResponseSchema = z.object({
 	usageRowCount: z.number().int(),
 	reconciledAt: z.string().nullable(),
 });
-export type ProviderReconciliationResponse = z.infer<
-	typeof ProviderReconciliationResponseSchema
->;
 
 export const CloudflareCostsInputSchema = z.object({ day: z.iso.date() });
 export const CloudflareCostsResponseSchema = z.object({

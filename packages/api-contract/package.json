@@ -293,7 +293,6 @@
 		"./constants/enums": "./src/constants/enums.ts",
 		"./constants/model-ids": "./src/constants/model-ids.ts",
 		"./constants/workflow-definition-keys": "./src/constants/workflow-definition-keys.ts",
-		"./contract-versions": "./src/contract-versions.ts",
 		"./contracts/adapter-bindings": "./src/contracts/adapter-bindings.ts",
 		"./contracts/aeo": "./src/contracts/aeo.ts",
 		"./contracts/agent-turn-triage": "./src/contracts/agent-turn-triage.ts",

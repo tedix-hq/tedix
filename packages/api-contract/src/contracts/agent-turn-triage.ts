@@ -368,5 +368,3 @@ export const agentTurnTriageContract = oc
 			.input(ImportAgentSessionDecisionsInputSchema)
 			.output(ImportAgentSessionDecisionsResultSchema),
 	});
-
-export type AgentTurnTriageContract = typeof agentTurnTriageContract;

@@ -99,5 +99,3 @@ export const decisionGraphContract = oc
 			.input(ListAgentDecisionsInputSchema)
 			.output(ListAgentDecisionsResultSchema),
 	});
-
-export type DecisionGraphContract = typeof decisionGraphContract;

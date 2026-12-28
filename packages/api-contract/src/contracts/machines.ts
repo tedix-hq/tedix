@@ -213,5 +213,3 @@ export const machinesContract = oc
 			.input(RevokeMachineToolGrantInputSchema)
 			.output(MachineToolGrantSchema),
 	});
-
-export type MachinesContract = typeof machinesContract;

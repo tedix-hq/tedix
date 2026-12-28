@@ -29,7 +29,6 @@ import {
 export const AdapterIdParamSchema = z.object({
 	adapterId: z.string().min(1, "Adapter ID is required"),
 });
-export type AdapterIdParam = z.infer<typeof AdapterIdParamSchema>;
 
 /**
  * App Adapter schema for API responses.
@@ -57,7 +56,6 @@ export const AppAdapterListItemSchema = z.object({
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 });
-export type AppAdapterListItem = z.infer<typeof AppAdapterListItemSchema>;
 
 // =============================================================================
 // INPUT SCHEMAS
@@ -76,7 +74,6 @@ export const CreateAppAdapterInputSchema = z.object({
 	enabled: z.boolean().optional().default(true),
 	priority: z.number().optional().default(0),
 });
-export type CreateAppAdapterInput = z.infer<typeof CreateAppAdapterInputSchema>;
 
 /**
  * Update adapter input schema
@@ -91,7 +88,6 @@ export const UpdateAppAdapterInputSchema = z.object({
 	enabled: z.boolean().optional(),
 	priority: z.number().optional(),
 });
-export type UpdateAppAdapterInput = z.infer<typeof UpdateAppAdapterInputSchema>;
 
 export const AppConfigValidationIssueSchema = z.object({
 	path: z.string(),
@@ -280,5 +276,3 @@ export const appAdaptersContract = oc
 			.input(AppIdParamSchema.extend(AdapterPreflightInputSchema.shape))
 			.output(AdapterPreflightResponseSchema),
 	});
-
-export type AppAdaptersContract = typeof appAdaptersContract;

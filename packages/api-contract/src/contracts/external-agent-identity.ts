@@ -15,6 +15,3 @@ export const externalAgentIdentityContract = oc
 		...createExternalAgentCredentialProcedures(),
 		...createExternalAgentAttributionProcedures(),
 	});
-
-export type ExternalAgentIdentityContract =
-	typeof externalAgentIdentityContract;
