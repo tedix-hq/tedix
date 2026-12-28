@@ -443,15 +443,14 @@ function classifySignIn(output: string): string {
  * browser is open; they stay here, whichever button started the sign-in and
  * however the rest of it ends, until the next sign-in starts.
  */
-export let signInLeftOut = "";
+export const signInLeftOut = new Set<string>();
 
 function noteLeftOut(text: string): void {
 	const notices = safe(text).match(/^.+? does not offer .*?\)\./gm);
 	if (!notices) return;
-	const fresh = notices.filter((notice) => !signInLeftOut.includes(notice));
-	if (!fresh.length) return;
-	signInLeftOut = [signInLeftOut, ...new Set(fresh)].filter(Boolean).join(" ");
-	changed();
+	const before = signInLeftOut.size;
+	for (const notice of notices) signInLeftOut.add(notice);
+	if (signInLeftOut.size > before) changed();
 }
 
 export async function signInOnMac(
@@ -459,7 +458,7 @@ export async function signInOnMac(
 	say: (line: string) => void,
 	target?: { org?: string; slug?: string; workspace?: string },
 ): Promise<string> {
-	signInLeftOut = "";
+	signInLeftOut.clear();
 	say(`Finish authorizing this ${computer} in your browser…`);
 	const recovering =
 		target?.workspace &&

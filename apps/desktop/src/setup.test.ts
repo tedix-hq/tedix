@@ -77,7 +77,12 @@ mock.module("./shell", () => ({
 		if (args.includes("login")) {
 			options.onLine?.("https://example.com/authorize");
 			const result = new Promise<RunResult>((resolve) => {
-				approve = resolve;
+				approve = (approved) => {
+					// As the real command does: each line while it runs, then all of it.
+					for (const line of approved.output.split("\n"))
+						if (line.trim()) options.onLine?.(line.trim());
+					resolve(approved);
+				};
 				options.onStart?.(() => resolve({ ok: false, output: "cancelled" }));
 			});
 			started();
@@ -492,11 +497,13 @@ test("turning on an agent keeps what the sign-in left out, also when the step th
 });
 
 test("a sign-in to several organizations names each one that left something out", async () => {
-	for (const [without, expected] of [
-		[["Sample"], leftOutBy("Sample")],
-		[["Example", "Sample"], `${leftOutBy("Example")} ${leftOutBy("Sample")}`],
-		[[], ""],
-	] as const) {
+	for (const [first, without] of [
+		["Example", ["Sample"]],
+		["Example", ["Example", "Sample"]],
+		// One name ends with the other, so one notice contains the other.
+		["Team Sample", ["Team Sample", "Sample"]],
+		["Example", []],
+	] as [string, string[]][]) {
 		saved.clear();
 		waitForLogin();
 		const adding = setupAction("add-organization", "", host);
@@ -506,10 +513,10 @@ test("a sign-in to several organizations names each one that left something out"
 		current = "sample";
 		approve({
 			ok: true,
-			output: ["Example", "Sample"]
+			output: [first, "Sample"]
 				.flatMap((name) => [
 					`Resolving the gateway for organization "${name.toLowerCase()}"…`,
-					...(without.some((one) => one === name)
+					...(without.includes(name)
 						? [`${leftOutBy(name)} The sign-in continues without them.`]
 						: []),
 					signedInMessage(name.toLowerCase()),
@@ -517,7 +524,7 @@ test("a sign-in to several organizations names each one that left something out"
 				.join("\n"),
 		});
 		await adding;
-		expect(setupState().signInLeftOut).toBe(expected);
+		expect(setupState().signInLeftOut).toBe(without.map(leftOutBy).join(" "));
 	}
 });
 

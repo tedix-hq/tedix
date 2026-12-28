@@ -235,7 +235,7 @@ export function setupState(): SetupState {
 		cli,
 		app: appSignIn,
 		signedIn,
-		signInLeftOut,
+		signInLeftOut: [...signInLeftOut].join(" "),
 		loginRecovery: loginRecovery(),
 		loginRecovered,
 		reach,
