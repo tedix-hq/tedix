@@ -1,5 +1,6 @@
 import {
 	and,
+	getColumns,
 	desc,
 	eq,
 	inArray,
@@ -8,11 +9,13 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
+import { getLogStores } from "../log-stores";
 import type { DbClient } from "../client";
 import { pgTextArray } from "../core-store/pg-sql";
 import type { DbQueryClient } from "../query-client";
 import {
 	chatDispatchIdempotency,
+	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 } from "../schema-pg/tables/kernel";
 import { KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS } from "../schema/runtime-event-ledgers";
@@ -102,11 +105,11 @@ export async function hasUnacceptedChatDispatch(
 	return rows.length > 0;
 }
 
-export async function getKernelRuntimeRunStatus(
+function runStatusQuery(
 	db: DbClient,
 	input: { id: string; organizationId: string },
-): Promise<KernelRuntimeRun["status"] | undefined> {
-	const [row] = await db
+) {
+	return db
 		.select({ status: kernelRuntimeRuns.status })
 		.from(kernelRuntimeRuns)
 		.where(
@@ -116,7 +119,82 @@ export async function getKernelRuntimeRunStatus(
 			),
 		)
 		.limit(1);
+}
+
+export async function getKernelRuntimeRunStatus(
+	db: DbClient,
+	input: { id: string; organizationId: string },
+): Promise<KernelRuntimeRun["status"] | undefined> {
+	const [row] = await runStatusQuery(db, input);
 	return row?.status;
+}
+
+// A run's events cannot predate the run. Only older runs can need a merge
+// across stores. Recheck the cutoff on each poll, including long waits.
+export async function readCurrentRunEventPage(
+	db: DbClient,
+	run: Pick<KernelRuntimeRun, "id" | "organizationId" | "createdAt">,
+	input: {
+		offset: number;
+		limit: number;
+		receiptKinds: readonly (typeof kernelRuntimeEvents.$inferSelect.kind)[];
+		receiptLimit: number;
+	},
+) {
+	const stores = getLogStores(db);
+	if (
+		stores &&
+		!(
+			Date.parse(run.createdAt) >
+			Date.now() - KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS * 86_400_000
+		)
+	)
+		return null;
+	const main = stores?.main ?? db;
+	const events = kernelRuntimeEvents;
+	const scope = and(
+		eq(events.organizationId, run.organizationId),
+		eq(events.runId, run.id),
+	);
+	// Match the binary tie-breaker used when merging archived pages.
+	const id = sql`${events.id} collate "C"`;
+	const selectEvents = (receipt: boolean) =>
+		main
+			.select({
+				...getColumns(events),
+				isReceipt: sql<boolean>`${receipt}::boolean`.as("is_receipt"),
+			})
+			.from(events);
+	const page = selectEvents(false)
+		.where(scope)
+		.orderBy(events.createdAt, id)
+		.limit(input.limit)
+		.offset(input.offset);
+	const latest = selectEvents(true)
+		// bound-params: the run events route supplies five fixed RUN_EVENT_RECEIPT_KINDS.
+		.where(and(scope, inArray(events.kind, input.receiptKinds)))
+		.orderBy(desc(events.createdAt), desc(id))
+		.limit(input.receiptLimit);
+	const matches = page.unionAll(latest).as("matches");
+	const state = runStatusQuery(main, run).as("state");
+	// Keep a status row even when neither selection found events.
+	const result = await main
+		.select()
+		.from(state)
+		.leftJoin(matches, sql`true`)
+		.orderBy(matches.createdAt, sql`${matches.id} collate "C"`);
+	const rows: (typeof events.$inferSelect)[] = [];
+	const receipts: (typeof events.$inferSelect)[] = [];
+	for (const { matches: event } of result) {
+		if (!event?.id) continue;
+		const { isReceipt, ...row } = event;
+		(isReceipt ? receipts : rows).push(row);
+	}
+	return {
+		rows,
+		receipts: receipts.reverse(),
+		status: result[0]?.state.status,
+	};
 }
 
 export async function listKernelRuntimeRuns(

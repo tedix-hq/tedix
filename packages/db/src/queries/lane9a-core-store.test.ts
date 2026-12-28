@@ -8,6 +8,7 @@ import {
 	getDurableKernelRuntimeRun,
 	getKernelRuntimeRun,
 	getKernelRuntimeRunStatus,
+	readCurrentRunEventPage,
 	hasUnacceptedChatDispatch,
 	listKernelRuntimeRunMetadata,
 	listKernelRuntimeRunObjectiveSourcesByIds,
@@ -694,5 +695,46 @@ describe("kernel runtime runs on Postgres", () => {
 			"end-paused": [false, "run_completed_requires_approval"],
 		});
 		expect(Object.keys(await byId())).not.toContain("end-failed");
+	});
+
+	it("returns status on an empty poll and keeps later receipts outside the offset page", async () => {
+		const run = {
+			id: "poll",
+			organizationId: "org",
+			conversationId: "poll",
+			status: "completed",
+			createdAt: at,
+			updatedAt: at,
+			latestEventAt: at,
+		} as const;
+		await db.insert(kernelRuntimeRuns).values(run);
+		const opts = {
+			limit: 1,
+			offset: 1,
+			receiptKinds: ["run.completed"],
+			receiptLimit: 32,
+		} as const;
+		expect(await readCurrentRunEventPage(db, run, opts)).toEqual({
+			rows: [],
+			receipts: [],
+			status: "completed",
+		});
+		await db
+			.insert(kernelRuntimeEvents)
+			.values(
+				["c", "a", "b"].map((id) => ({
+					id: "poll-" + id,
+					conversationId: run.conversationId,
+					organizationId: run.organizationId,
+					runId: run.id,
+					createdAt: at,
+					kind:
+						id === "c" ? ("run.completed" as const) : ("run.started" as const),
+					payload: {},
+				})),
+			);
+		const result = await readCurrentRunEventPage(db, run, opts);
+		expect(result?.rows.map((r) => r.id)).toEqual(["poll-b"]);
+		expect(result?.receipts.map((r) => r.id)).toEqual(["poll-c"]);
 	});
 });

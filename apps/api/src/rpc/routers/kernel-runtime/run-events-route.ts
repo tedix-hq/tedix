@@ -6,6 +6,7 @@ import {
 	findKernelRuntimeRunByChild,
 	getKernelRuntimeRun,
 	getKernelRuntimeRunStatus,
+	readCurrentRunEventPage,
 } from "@tedix/db/queries/kernel-run-reads";
 import {
 	countTediRuntimeEvents,
@@ -126,6 +127,7 @@ export const readRunEventsRoute = authed.readRunEvents
 			let rows: RunEventStreamRow[] = [];
 			let receiptRows: RunEventStreamRow[] = [];
 			let tailStart: number | null = null;
+			let statusRead = false;
 			try {
 				if (childRef) {
 					if (input.tail) {
@@ -192,26 +194,39 @@ export const readRunEventsRoute = authed.readRunEvents
 					).map(kernelStreamRow);
 				} else {
 					const start = input.offset ?? 0;
-					const [parentRows, parentReceiptRows] = await Promise.all([
-						listKernelRuntimeEvents(context.db, {
-							organizationId,
-							runId: homeRunId,
-							order: "asc",
-							limit: pageLimit,
-							offset: start,
-						}),
-						listKernelRuntimeEvents(context.db, {
-							organizationId,
-							runId: homeRunId,
-							kinds: RUN_EVENT_RECEIPT_KINDS,
-							order: "desc",
-							limit: RUN_EVENT_RECEIPT_ROWS,
-						}),
-					]);
-					rows = parentRows.map(kernelStreamRow);
-					receiptRows = parentReceiptRows.map(kernelStreamRow);
+					const current = await readCurrentRunEventPage(context.db, runRow, {
+						offset: start,
+						limit: pageLimit,
+						receiptKinds: RUN_EVENT_RECEIPT_KINDS,
+						receiptLimit: RUN_EVENT_RECEIPT_ROWS,
+					});
+					if (current) {
+						rows = current.rows.map(kernelStreamRow);
+						receiptRows = current.receipts.map(kernelStreamRow);
+						statusRead = true;
+						currentRowStatus = current.status ?? currentRowStatus;
+					} else {
+						const [parentRows, parentReceiptRows] = await Promise.all([
+							listKernelRuntimeEvents(context.db, {
+								organizationId,
+								runId: homeRunId,
+								order: "asc",
+								limit: pageLimit,
+								offset: start,
+							}),
+							listKernelRuntimeEvents(context.db, {
+								organizationId,
+								runId: homeRunId,
+								kinds: RUN_EVENT_RECEIPT_KINDS,
+								order: "desc",
+								limit: RUN_EVENT_RECEIPT_ROWS,
+							}),
+						]);
+						rows = parentRows.map(kernelStreamRow);
+						receiptRows = parentReceiptRows.map(kernelStreamRow);
+					}
 				}
-				if (!childRef) {
+				if (!childRef && !statusRead) {
 					const freshStatus = await getKernelRuntimeRunStatus(context.db, {
 						id: homeRunId,
 						organizationId,
