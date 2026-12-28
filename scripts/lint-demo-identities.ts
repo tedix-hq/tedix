@@ -2,8 +2,7 @@
 /**
  * Reject known private identities in sample text without publishing the names.
  *
- * The scan covers ~400 MB (mostly immutable migration snapshots) and took about
- * a minute of every local push. clean-file-cache.ts remembers the files already
+ * The scan reads every tracked text file. clean-file-cache.ts remembers the files already
  * found clean by this script and denylist, so only new or changed files are
  * read. Within a scan, repeated normalized blocks and their incoming token
  * context share verdicts across snapshots.

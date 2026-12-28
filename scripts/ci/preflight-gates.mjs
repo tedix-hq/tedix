@@ -57,11 +57,7 @@ import {
 	runBoundedAsync,
 	TIMED_OUT,
 } from "../dev/push-timeout.ts";
-import {
-	gateInProfile,
-	migrationOrderGate,
-	procedureParityGates,
-} from "./preflight-profiles.mjs";
+import { gateInProfile, procedureParityGates } from "./preflight-profiles.mjs";
 import {
 	existsSync,
 	mkdtempSync,
@@ -473,12 +469,6 @@ const changedScriptTests = relatedTestTargets.filter((f) =>
 	/^scripts\/.*\.test\.(ts|mjs|js)$/.test(f),
 );
 
-// A migration file is not a test target, so `vitest related` maps it to nothing
-// on its own; any change under the migration directory runs the packages/db
-// migration suite.
-const migrationsTouched = (files ?? []).some((f) =>
-	/^packages\/db\/drizzle\//.test(f),
-);
 // A dependency, patch or workspace-license change can bring in a license the
 // product cannot ship, or a patch with no third-party notice.
 const licenseInputsTouched = touched(
@@ -601,7 +591,7 @@ const gates = [
 		fix: "bun run installation-manifest:overlay",
 	},
 	{
-		name: "D1 schema, history, chain, destructive-DDL",
+		name: "database schemas match their migrations",
 		when: dbTouched,
 		cmd: ["bun", "run", "--cwd", "packages/db", "db:migrate:check"],
 		// Diagnose the environment BEFORE the gate can fail incomprehensibly.
@@ -718,21 +708,6 @@ const gates = [
 		fix: "name the patch in THIRD_PARTY_NOTICES.md, or replace the dependency whose license is not on the allow-list in scripts/oss/dependency-licenses.ts",
 	},
 	{
-		name: "migration gates for a changed migration",
-		when: migrationsTouched,
-		cmd: [
-			"bun",
-			"run",
-			"--cwd",
-			"packages/db",
-			"test:run",
-			"scripts/check-migrations.test.ts",
-			"scripts/check-migrations-cascade.test.ts",
-			"scripts/migration-integrity.test.ts",
-		],
-		fix: "fix the migration the gate names — a destructive rebuild needs a reviewed directive; applied migrations are never edited",
-	},
-	{
 		name: "core-copy schema bundle matches its sources",
 		when: (files ?? []).some((file) =>
 			/^(packages\/db\/(drizzle-pg\/|src\/schema(?:-pg)?\/)|apps\/core-copy\/(scripts\/generate-migrations\.ts$|src\/(?:schema-(?:reviewed-migrations|rollout)\.ts|migrations\.generated\.ts)$)|apps\/api\/src\/core-schema-migrations\.generated\.ts$)/.test(
@@ -748,7 +723,6 @@ const gates = [
 		],
 		fix: "run generate:migrations in apps/core-copy and commit the generated changes",
 	},
-	migrationOrderGate(files, pushRanges),
 	{
 		name: "CMS Tedix starter template build",
 		when: cmsTedixTemplateTouched,

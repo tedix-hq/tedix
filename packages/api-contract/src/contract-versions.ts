@@ -198,10 +198,9 @@ export const PLATFORM_SURFACE_VERSIONS = {
 		deprecationPolicy: "none",
 	},
 	/**
-	 * Shared-D1 schema lineage. The version is the append-only drizzle
-	 * journal in `packages/db/drizzle` (head tag, not semver); enforced by
-	 * `db:migrate:history-check` / `db:migrate:chain-check` and the guarded
-	 * `db:push`.
+	 * Closed shared-D1 schema lineage: the drizzle journal in
+	 * `packages/db/drizzle` (head tag, not semver). `db:migrate:check` fails
+	 * when a recorded file changes.
 	 */
 	"db-migrations": {
 		surface: "db-migrations",

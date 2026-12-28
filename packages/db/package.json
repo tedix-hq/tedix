@@ -1166,7 +1166,6 @@
 		"test:run": "python3 scripts/admit-db-check.py vp test run",
 		"db:migrate:generate": "bun scripts/generate-migration.ts",
 		"db:pg:relations": "bun scripts/generate-pg-relations.ts",
-		"migration:restamp": "bun scripts/generate-migration.ts --restamp",
 		"db:schema:check": "bun scripts/generate-migration.ts --check && bun scripts/generate-tenant-store-migration.ts --check",
 		"db:tenant-store:generate": "bun scripts/generate-tenant-store-migration.ts",
 		"db:wallet-store:generate": "bun scripts/generate-tenant-store-migration.ts --store wallet-store",
@@ -1175,10 +1174,7 @@
 		"db:poppy-store:generate": "bun scripts/generate-tenant-store-migration.ts --store poppy-store",
 		"db:runtime-admission-store:generate": "bun scripts/generate-tenant-store-migration.ts --store runtime-admission-store",
 		"db:session-entries-store:generate": "bun scripts/generate-tenant-store-migration.ts --store session-entries-store",
-		"db:migrate:history-check": "bun scripts/check-migration-history.ts",
-		"db:migrate:chain-check": "bun scripts/check-d1-migration-chain.ts",
-		"db:migrate:check": "python3 scripts/admit-db-check.py bun scripts/check-migration-suite.ts",
-		"db:migrate:collision-check": "drizzle-kit check"
+		"db:migrate:check": "python3 scripts/admit-db-check.py bun scripts/check-migration-suite.ts"
 	},
 	"dependencies": {
 		"@babel/parser": "^8.1.6",

@@ -8,7 +8,7 @@ describe("migration suite", () => {
 		let finished = false;
 		const result = checkMigrationSuite(async () => {
 			if (index++ === 0) throw new Error("executable missing");
-			if (index === 4)
+			if (index === 3)
 				return new Promise<number>((resolve) => {
 					finish = resolve;
 				});

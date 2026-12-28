@@ -26,11 +26,11 @@ export const MAX_BASE_RERUNS = 2;
 
 /**
  * Gates whose command depends on the tree alone. Formatting, related tests,
- * the secret scan and migration order take the changed files or the pushed
- * range as arguments and mean nothing on the base.
+ * and the secret scan take the changed files or the pushed range as arguments
+ * and mean nothing on the base.
  */
 export function gateComparableOnBase(name) {
-	return /^(lint:|actionlint$|workflow timeouts|generated Worker types|D1 schema|widget build$|cms-runtime build$|office editor client |type-check|procedure parity |tests \(|license map|CMS )/.test(
+	return /^(lint:|actionlint$|workflow timeouts|generated Worker types|database schemas |widget build$|cms-runtime build$|office editor client |type-check|procedure parity |tests \(|license map|CMS )/.test(
 		name,
 	);
 }

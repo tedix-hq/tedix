@@ -26,16 +26,7 @@ export async function checkMigrationSuite(run = runCheck): Promise<number> {
 			"bun",
 			["scripts/generate-tenant-store-migration.ts", "--check"],
 		],
-		["history and collisions", "bun", ["run", "db:migrate:history-check"]],
-		[
-			"cascade safety",
-			"node",
-			[
-				"../../node_modules/jiti/lib/jiti-cli.mjs",
-				"scripts/check-migrations.ts",
-			],
-		],
-		["D1 chain", "bun", ["run", "db:migrate:chain-check"]],
+		["logs migration numbers", "bun", ["scripts/check-logs-migrations.ts"]],
 	];
 	const results = await Promise.allSettled(
 		checks.map(async ([name, command, args]) => {

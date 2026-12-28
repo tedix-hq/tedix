@@ -10,7 +10,7 @@ export function gateInProfile(name, profile) {
 	// Seconds, not minutes: a push from a laptop shared by many agents must not
 	// hold the push queue while broad suites run. Main verify checks types;
 	// full suites run on demand.
-	return /^(node_modules matches|lint:code|lint:repo|lint:deps|OSS secret|core-copy schema bundle|office editor client |migration order |procedure parity |type-check scripts\/$)/.test(
+	return /^(node_modules matches|lint:code|lint:repo|lint:deps|OSS secret|core-copy schema bundle|office editor client |procedure parity |type-check scripts\/$)/.test(
 		name,
 	);
 }
@@ -84,20 +84,4 @@ export function procedureParityGates(files) {
 		cmd: ["bun", "run", "--cwd", workspace, script, ...tests],
 		fix,
 	}));
-}
-
-export function migrationOrderGate(files, ranges) {
-	return {
-		name: "migration order against the push base",
-		when:
-			files === null ||
-			files.some((file) => /^packages\/db\/drizzle\//.test(file)),
-		cmd: [
-			"bun",
-			"packages/db/scripts/generate-migration.ts",
-			"--check-order",
-			...ranges.flatMap(({ base, head }) => ["--base", base, "--head", head]),
-		],
-		fix: "run the migration:restamp command above, then retry bun run push",
-	};
 }

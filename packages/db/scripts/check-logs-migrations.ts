@@ -1,17 +1,5 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import {
-	exitForDrizzleKitError,
-	requireOk,
-	runDrizzleKit,
-	type DrizzleKitResponse,
-} from "./drizzle-kit-command";
-
-export function assertMigrationHistoryConsistent(
-	response: DrizzleKitResponse,
-): void {
-	requireOk(response, "Drizzle migration history check");
-}
 
 const LOGS_MIGRATIONS = fileURLToPath(
 	new URL("../logs-db/migrations/", import.meta.url),
@@ -35,17 +23,7 @@ export function assertLogsMigrationNumbersUnique(files: string[]): void {
 	}
 }
 
-export function checkMigrationHistory(): void {
-	const response = runDrizzleKit(["check"]);
-	assertMigrationHistoryConsistent(response);
-	assertLogsMigrationNumbersUnique(readdirSync(LOGS_MIGRATIONS));
-	console.log("Drizzle migration history is consistent");
-}
-
 if (import.meta.main) {
-	try {
-		checkMigrationHistory();
-	} catch (error) {
-		exitForDrizzleKitError(error);
-	}
+	assertLogsMigrationNumbersUnique(readdirSync(LOGS_MIGRATIONS));
+	console.log("Logs migration numbers are unique");
 }

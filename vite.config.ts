@@ -7,7 +7,6 @@ export default defineConfig({
 			// Vendored and generated sources retain their owning toolchain's formatting.
 			"**/*.astro",
 			"docs/DOCS_MAP.md",
-			"packages/db/drizzle/**/snapshot.json",
 			"**/worker-configuration.d.ts",
 			"apps/core-copy/src/*.generated.ts",
 			"**/routeTree.gen.ts",

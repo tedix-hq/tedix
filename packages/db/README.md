@@ -44,8 +44,6 @@ Key principles:
   govern module access, while the [DB access checker](../../scripts/lint-db-access.ts)
   and [storage-owner manifest](../../scripts/db-access-exceptions.json)
   govern statement and raw-D1 ownership.
-- Wrangler consumes Drizzle's timestamped migration directories directly; the
-  append-only integrity manifest pins every applied path and SQL digest.
 - Core Postgres tables are authored in `src/schema-pg/`. Keep `src/schema/`
   for separate SQLite stores, row types and local upgrades.
 - Canonical Tedix principals map to external identity providers through exact
@@ -349,12 +347,6 @@ using the same home directory queue before starting expensive DB checks.
 Do not delete the lock file to release it: the kernel releases the lock when
 its holders exit. Admission logs include queue time, load, wall time and child
 CPU time.
-Locally the chain check restores the newest digest-verified workerd snapshot
-of applied migrations and replays only the pending remainder, publishing the
-extended snapshot after the ledger and foreign-key inspection pass. CI
-replays the entire fresh chain unless the run sets
-`TEDIX_D1_CHAIN_CACHE_DIR` to a persisted snapshot cache, and
-`TEDIX_D1_CHAIN_FULL_REPLAY=1` always forces the clean run.
 
 ### Generated sequence tests
 
@@ -379,19 +371,10 @@ and shrinking enabled in committed tests.
 
 ### SQLite migration history
 
-Nothing applies the shared D1 migrations any more: they build the SQLite test
-database and describe the tables retention copies to the logs databases. The
-repository keeps every `migration.sql` and its `snapshot.json` under
-`drizzle/<timestamp>_<slug>/`; Wrangler's `migrations_pattern` reads that layout
-directly. The set is about a
-gigabyte in the working tree but packs well in git. A worktree that never runs `db:migrate:*` may
-instead exclude `packages/db/drizzle` with `git sparse-checkout`.
-`.gitattributes` marks the snapshots generated so they stay out of diffs and
-reviews.
-
-A few intermediate snapshots are labeled reconstructions of SQL-replay states
-rather than original generated files. Their IDs link the neighbouring
-snapshots; the corresponding SQL and integrity hashes are unchanged.
+`drizzle/<timestamp>_<slug>/migration.sql` holds the closed shared D1 history.
+Nothing applies it and no command adds to it. Test fixtures replay it to build
+their SQLite database, and `db:migrate:check` fails when a file differs from
+`migration-integrity.json`.
 
 Run these commands from `packages/db`:
 
@@ -405,8 +388,8 @@ Own-account activation follows the
 [installation manifest lifecycle](../../docs/public/installation-manifests.md#backup-restore-and-upgrade).
 See the [database operating rules](AGENTS.md#validation) for migration review
 and immutability requirements.
-`db:migrate:check` rejects a core schema without its migration, changed D1
-SQL and an inconsistent D1 history.
+`db:migrate:check` rejects a core or workspace store schema without its
+migration, a changed D1 history, and two logs migrations with one number.
 The schema snapshot check passes only when pinned Drizzle Kit returns the
 machine-readable `no_changes` status; an exit-zero `ok` response means the
 dry-run found SQL changes and fails the gate. Drizzle commands run through the

@@ -1,8 +1,8 @@
 /**
- * Whether a changed path is an input to the D1 schema gate
- * (`packages/db` `db:migrate:check`: Drizzle snapshot, migration history and
- * collision, destructive DDL, local migration chain). The gate takes ~45s, so
- * it runs only for the paths it reads.
+ * Whether a changed path is an input to the schema gate
+ * (`packages/db` `db:migrate:check`: core and workspace store snapshots, the
+ * closed D1 history, logs migration numbers). It runs only for the paths it
+ * reads.
  *
  * Its inputs are the SQLite schema (`src/schema/`, which the core Postgres
  * schema imports; it imports nothing else under `src/`), the closed D1

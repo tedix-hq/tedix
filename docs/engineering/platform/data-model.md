@@ -163,24 +163,7 @@ applies it to a database and no command adds to it.
 
 ```bash
 bun run db:migrate:generate -- --name <change>
-bun run db:migrate:check   # schema, history, digests, gates, D1 chain rehearsal
-                           # (pending delta on a verified snapshot, or full
-                           # empty-D1 replay when no cache is configured)
+bun run db:migrate:check
 ```
-
-- `packages/db/migration-integrity.json` pins each path and SHA-256; history is
-  append-only and corrections are new migrations. Generation never adopts
-  unrecorded drafts.
-- **Destructive DDL** (drops, renames, table rebuilds, row deletion) fails
-  without `-- tedix: destructive-reviewed Work-Item: <uuid>` pointing at a
-  reviewed export/verify/rollback plan.
-- **Cascade gate.** D1 ignores `PRAGMA foreign_keys=OFF` inside an applied
-  migration, so drizzle-kit's rebuild header does not protect child rows.
-  Before a drop or rename the replay fails if another table references the
-  target `ON DELETE CASCADE`, unless acknowledged per table with
-  `-- tedix: cascade-reviewed Work-Item: <uuid> Table: <table>`. FK
-  disablement always refuses.
-- These gates judge only migrations after `APPLIED_BASELINE`
-  (`packages/db/scripts/check-migrations.ts`).
 
 Ship applies the Postgres schema before deploying Workers. No Worker, job or script uses the old shared D1 database.

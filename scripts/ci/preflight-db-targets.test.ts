@@ -10,8 +10,8 @@ test("schema, migrations, checker scripts and config run the gate", () => {
 	for (const file of [
 		"packages/db/src/schema/relations/mcp.ts",
 		"packages/db/drizzle/20260101000000_add_column/migration.sql",
-		"packages/db/scripts/check-migrations.ts",
-		"packages/db/drizzle.config.ts",
+		"packages/db/scripts/generate-migration.ts",
+		"packages/db/drizzle-pg.config.ts",
 	]) {
 		expect(isD1SchemaGateInput(file)).toBe(true);
 	}
