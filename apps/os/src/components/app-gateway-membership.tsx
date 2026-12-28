@@ -38,7 +38,7 @@ export function AppGatewayMembership({
 				description={
 					isGateway
 						? "This app is the unified gateway for your organization."
-						: "Choose whether connected AI clients can discover this app through your organization’s gateway."
+						: "Choose whether Chat and connected AI clients can find this app’s tools."
 				}
 			/>
 			<div className="space-y-3">
@@ -52,24 +52,22 @@ export function AppGatewayMembership({
 					/>
 				) : isGateway ? (
 					<Text as="p" role="body" tone="secondary">
-						Self-membership does not apply. Manage availability from each
-						installed app. Client permissions and account access still apply.
+						To make an app available in Chat, open that app’s settings.
 					</Text>
 				) : state ? (
 					<>
 						<div className="flex items-center justify-between gap-4">
 							<Text as="span" role="body" weight="medium">
-								Available in unified gateway
+								Available in Chat and connected AI clients
 							</Text>
 							<Switch
-								aria-label="Available in unified gateway"
+								aria-label="Available in Chat and connected AI clients"
 								checked={state.enabled}
 								disabled={
 									!canManage ||
 									mutation.isPending ||
 									!state.gateway ||
-									(!state.enabled && !!state.unavailableReason) ||
-									state.gateway.id === appId
+									(!state.enabled && !!state.unavailableReason)
 								}
 								onCheckedChange={(checked) => mutation.mutate(checked)}
 							/>
@@ -78,8 +76,8 @@ export function AppGatewayMembership({
 							{mutation.isPending
 								? "Saving…"
 								: state.enabled
-									? "Included in the gateway. Client permissions and account access still apply."
-									: "Not included. This app stays installed and its account connection is unchanged."}
+									? "Included in the gateway. Tool approvals and account access still apply."
+									: "Chat and connected AI clients won’t find this app through the gateway. Account connections stay the same."}
 						</Text>
 						{state.gateway && (
 							<Link

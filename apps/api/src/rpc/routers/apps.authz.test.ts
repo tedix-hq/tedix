@@ -358,6 +358,80 @@ describe("tenant gateway membership", () => {
 			true,
 		);
 	});
+
+	it("mounts a custom app by id for gateway discovery with its tool policy intact", async () => {
+		const { db, engine } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, "org-1");
+		await engine.exec(`
+			INSERT INTO apps (id, organization_id, slug, name, metadata) VALUES
+				('${gatewayId}', 'org-1', 'org-unified', 'Gateway', '{"mcpConfig":{"authMode":"authenticated","codeMode":true}}'),
+				('${APP_ID}', 'org-1', 'custom-app', 'Custom app', NULL);
+			INSERT INTO app_tools (id, app_id, tool_id, tool_type_id, title, auth_required, write_capability) VALUES
+				('custom-tool', '${APP_ID}', 'change_record', 'rpc', 'Change record', true, 'write');
+		`);
+		const { getAppsByOrganization } = await vi.importActual<
+			typeof import("@tedix/db/queries/apps")
+		>("@tedix/db/queries/apps");
+		const { setAppGatewayMembership } = await vi.importActual<
+			typeof import("@tedix/db/queries/app-gateway-membership")
+		>("@tedix/db/queries/app-gateway-membership");
+		gatewayMocks.records.mockImplementation(getAppsByOrganization);
+		gatewayMocks.write.mockImplementation(setAppGatewayMembership);
+
+		const owner = client(db);
+		const edge = createRouterClient(appsContractRouter, {
+			context: {
+				...userContext({
+					db,
+					headers: {
+						"X-Service-Binding": "true",
+						"X-Tedix-Tedi-Scopes": "apps:read",
+					},
+				}),
+				user: undefined,
+				serviceBindingPrincipal: "mcp-edge",
+			},
+		});
+		const members = async () => {
+			const { results } = await edge.getBySlugsWithTools({
+				apps: [{ slug: gateway.slug, hostOrganizationId: "org-1" }],
+			});
+			return results[0]?.app?.metadata?.mcpConfig?.aggregateApps ?? [];
+		};
+		await expect(
+			owner.getGatewayMembership({ appId: APP_ID }),
+		).resolves.toMatchObject({
+			enabled: false,
+			unavailableReason: null,
+		});
+		expect(await members()).toEqual([]);
+		await owner.setGatewayMembership({ appId: APP_ID, enabled: true });
+		await expectMembershipAudit(db, true);
+		const mounted = await members();
+		expect(mounted).toEqual([{ appId: APP_ID, slug: "custom-app" }]);
+		const { results } = await edge.getBySlugsWithTools({
+			apps: mounted.map(({ appId, slug }) => ({
+				appId,
+				slug,
+				hostOrganizationId: "org-1",
+				projection: "contract" as const,
+			})),
+		});
+		expect(results[0]?.tools).toEqual([
+			expect.objectContaining({
+				toolId: "change_record",
+				authRequired: true,
+				writeCapability: "write",
+			}),
+		]);
+		expect(gatewayMocks.purgeAggregate).toHaveBeenCalledWith(
+			expect.anything(),
+			"gateway-membership-changed",
+		);
+		await owner.setGatewayMembership({ appId: APP_ID, enabled: false });
+		expect(await members()).toEqual([]);
+	});
+
 	it("lists every installed app membership in one tenant-scoped read", async () => {
 		gatewayMocks.records.mockResolvedValue([
 			{
@@ -390,19 +464,32 @@ describe("tenant gateway membership", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(gatewayMocks.write).not.toHaveBeenCalled();
 	});
-	it("rejects a catalog proxy that already references the tenant gateway", async () => {
-		gatewayMocks.records.mockResolvedValue([
-			gateway,
-			{
-				...installed,
-				metadata: { mcpConfig: { aggregateApps: [{ slug: gateway.slug }] } },
-			},
-		]);
-		await expect(
-			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(gatewayMocks.write).not.toHaveBeenCalled();
-	});
+	it.each([
+		{ slug: gateway.slug },
+		{ appId: gatewayId, slug: "old-gateway-slug" },
+	])(
+		"rejects a custom app that already links to the gateway via %j",
+		async (entry) => {
+			gatewayMocks.records.mockResolvedValue([
+				gateway,
+				{
+					id: APP_ID,
+					slug: "custom-app",
+					metadata: { mcpConfig: { aggregateApps: [entry] } },
+				},
+			]);
+			await expect(
+				client().getGatewayMembership({ appId: APP_ID }),
+			).resolves.toMatchObject({
+				enabled: false,
+				unavailableReason: expect.stringContaining("Remove the link back"),
+			});
+			await expect(
+				client().setGatewayMembership({ appId: APP_ID, enabled: true }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expect(gatewayMocks.write).not.toHaveBeenCalled();
+		},
+	);
 	it("enables a CMS authoring proxy under its site prefix", async () => {
 		const proxy = {
 			id: APP_ID,
@@ -450,8 +537,14 @@ describe("tenant gateway membership", () => {
 	it("allows removal of a disabled app but rejects enabling it", async () => {
 		gatewayMocks.records.mockResolvedValue([
 			gateway,
-			{ ...installed, visibility: "disabled" },
+			{ id: APP_ID, slug: "custom-app", visibility: "disabled" },
 		]);
+		await expect(
+			client().getGatewayMembership({ appId: APP_ID }),
+		).resolves.toMatchObject({
+			enabled: false,
+			unavailableReason: expect.stringContaining("change Visibility"),
+		});
 		await expect(
 			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });

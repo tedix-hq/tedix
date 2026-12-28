@@ -1,7 +1,10 @@
 import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
 import type { DbClient } from "@tedix/db/client";
-import { aggregateAppEntryMatches } from "@tedix/db/queries/aggregate-app-links";
+import {
+	aggregateAppEntryMatches,
+	aggregateAppLink,
+} from "@tedix/db/queries/aggregate-app-links";
 import { setAppGatewayMembership } from "@tedix/db/queries/app-gateway-membership";
 import { getCmsSiteByAuthoringApp } from "@tedix/db/queries/cms-sites/records";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
@@ -44,21 +47,22 @@ async function gatewayMembershipContext(
 	// Reject a tenant graph that already reaches the gateway. Catalog base apps
 	// live outside this tenant; their installation is an existing trust boundary.
 	const visited = new Set<string>();
-	const reachesGateway = (slug: string): boolean => {
-		if (slug === gateway?.slug) return true;
-		if (visited.has(slug)) return false;
-		visited.add(slug);
-		const members = records.find((record) => record.slug === slug)?.metadata
-			?.mcpConfig?.aggregateApps;
+	const reachesGateway = (candidate: (typeof records)[number]): boolean => {
+		if (candidate.id === gateway?.id) return true;
+		if (visited.has(candidate.id)) return false;
+		visited.add(candidate.id);
+		const members = candidate.metadata?.mcpConfig?.aggregateApps;
 		return (
 			Array.isArray(members) &&
-			members.some(
-				(entry) =>
-					typeof entry?.slug === "string" && reachesGateway(entry.slug),
-			)
+			members.some((entry) => {
+				const target = records.find((record) =>
+					aggregateAppEntryMatches(entry, aggregateAppLink(record)),
+				);
+				return target !== undefined && reachesGateway(target);
+			})
 		);
 	};
-	const createsCycle = gateway && reachesGateway(app.slug);
+	const createsCycle = gateway && reachesGateway(app);
 	const cmsSiteSlug = isCmsAuthoringProxy(
 		app,
 		orgId,
@@ -72,16 +76,14 @@ async function gatewayMembershipContext(
 			)?.slug ?? null)
 		: null;
 	const unavailableReason = !gateway
-		? "This organization has no unified gateway yet."
+		? "This organization has no Chat gateway yet. Ask your organization admin to set one up."
 		: app.id === gateway.id
-			? "This app is the unified gateway. Manage availability from an installed app."
+			? "This app is the gateway itself. To make another app available in Chat, open that app’s settings."
 			: createsCycle
-				? "This app already references the gateway. Remove that reference first."
-				: (!app.catalogAppId || !app.sourceAppId) && !cmsSiteSlug
-					? "Gateway availability is managed here for installed catalog apps and CMS authoring apps."
-					: app.visibility === "disabled"
-						? "Enable this app before adding it to the gateway."
-						: null;
+				? "This app already reaches the Chat gateway through its app links. Remove the link back to the gateway before turning this on."
+				: app.visibility === "disabled"
+					? "This app is disabled. In App details, change Visibility to Private or Public and save before turning this on."
+					: null;
 	const members = gateway?.metadata?.mcpConfig?.aggregateApps;
 	const enabled =
 		Array.isArray(members) &&
