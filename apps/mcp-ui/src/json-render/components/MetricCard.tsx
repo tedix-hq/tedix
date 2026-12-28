@@ -27,13 +27,13 @@ export function MetricCardComponent({
 		<Card>
 			<CardContent className="p-4">
 				<p className="font-medium text-muted-foreground text-sm">{label}</p>
-				<div className="mt-1 flex items-baseline gap-2">
-					<p className="font-bold text-2xl text-foreground">
+				<div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+					<p className="wrap-anywhere min-w-0 font-bold text-2xl text-foreground">
 						{formatMetricValue(value, format)}
 					</p>
 					{change && (
 						<span
-							className={`font-medium text-sm ${changeColor[changeType ?? "neutral"]}`}
+							className={`wrap-anywhere min-w-0 font-medium text-sm ${changeColor[changeType ?? "neutral"]}`}
 						>
 							{change}
 						</span>
