@@ -28,7 +28,12 @@ import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
 import { settleMacNotifications } from "./mac-notifications";
 import { isOsPage } from "./navigation";
-import { placesWindows, restartUnderX11 } from "./platform";
+import {
+	placesWindows,
+	refuseWithoutSandbox,
+	restartUnderX11,
+	withoutSandbox,
+} from "./platform";
 import { onRunnersChange, whileStarting } from "./runner-state";
 import { onSetupChange, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
@@ -224,7 +229,8 @@ const {
 	setMenu,
 } = desktopMenu;
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (withoutSandbox()) void refuseWithoutSandbox();
+else if (!app.requestSingleInstanceLock()) app.quit();
 else {
 	if (app.isPackaged) app.setAsDefaultProtocolClient(desktopProtocol);
 	// macOS hands a clicked link over here; other systems pass it as an argument.

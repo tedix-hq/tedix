@@ -175,13 +175,14 @@ export function createDesktopRunners({
 	}
 
 	/**
-	 * The first start on a Mac that ran the runners with the CLI's login
-	 * service removes that service and opens Tedix at login instead, so the
-	 * runners still start at login. A Mac without runners starts them from
-	 * Set up this Mac.
+	 * Starts this computer's saved runners when the app opens. The first start
+	 * on a Mac that ran them with the CLI's login service removes that service
+	 * and opens Tedix at login instead, so they still start at login; other
+	 * systems have no such service. A computer without runners starts them from
+	 * its setup.
 	 */
 	async function takeOverRunners(): Promise<void> {
-		if (process.platform !== "darwin") return;
+		if (!runsRunners) return;
 		const tookOver = await removeLoginService();
 		if (tookOver && app.isPackaged && !app.getLoginItemSettings().openAtLogin) {
 			app.setLoginItemSettings({ openAtLogin: true });

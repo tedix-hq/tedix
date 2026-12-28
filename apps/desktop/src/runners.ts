@@ -129,9 +129,28 @@ async function stopLeftBehind(): Promise<void> {
 	});
 	if (!ps.ok) return;
 	const [ppid, ...command] = ps.output.trim().split(/\s+/);
-	if (ppid !== "1" || !command.join(" ").includes("supervise")) return;
+	if (!command.join(" ").includes("supervise")) return;
+	if (ppid !== "1" && !leftByApp(pid, ppid)) return;
 	log(`runners: taking over from a supervisor left behind (pid ${pid})`);
 	await stopPid(pid, SUPERVISOR_HANDOVER_SIGNAL);
+}
+
+/**
+ * On a Linux desktop the person's own systemd adopts a process whose parent
+ * is gone, not process 1, and also runs services the person set up. Only a
+ * supervisor that an app started names that app, and it is no longer its parent.
+ */
+function leftByApp(pid: number, ppid: string | undefined): boolean {
+	if (process.platform !== "linux") return false;
+	try {
+		const startedBy = readFileSync(`/proc/${pid}/environ`, "utf8")
+			.split("\0")
+			.find((entry) => entry.startsWith("TEDIX_SUPERVISOR_PARENT="))
+			?.split("=")[1];
+		return Boolean(startedBy) && startedBy !== ppid;
+	} catch {
+		return false;
+	}
 }
 
 async function stopPid(

@@ -24,7 +24,17 @@ const restartSupervisor =
 const cli = await import("./cli");
 mock.module("./cli", () => ({ ...cli, restartSupervisor }));
 const realRunners = await import("./runners");
-mock.module("./runners", () => ({ ...realRunners, pauseRunners: reject }));
+const startRunners = mock(async () => ({ ok: true, output: "" }));
+mock.module("./runners", () => ({
+	...realRunners,
+	pauseRunners: reject,
+	startRunners,
+}));
+const runnerState = await import("./runner-state");
+mock.module("./runner-state", () => ({
+	...runnerState,
+	runnersPaused: () => true,
+}));
 
 const { createDesktopRunners } = await import("./desktop-runners");
 
@@ -110,4 +120,22 @@ test("failed panel reads cannot stop Resume or hide the supervisor error from th
 	expect(runners.restartState.pending).toBe(false);
 	expect(runners.restartState.error).toContain("Supervisor exited");
 	expect(panel.notes.lastOutput).toBe(runners.restartState.error);
+});
+
+test("opening the app on Linux starts saved runners and keeps a pause", async () => {
+	Object.defineProperty(process, "platform", { value: "linux" });
+	try {
+		const panel = {
+			loadedStatus: async () => ({ runners: [{}] }),
+			refresh: async () => {},
+		};
+		const runners = createDesktopRunners({
+			panel: panel as unknown as DesktopPanel,
+			ask: async () => ({ response: 0, checkboxChecked: false }),
+		});
+		await runners.takeOverRunners();
+		expect(startRunners).toHaveBeenCalledWith({ keepPaused: true });
+	} finally {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+	}
 });

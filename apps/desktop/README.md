@@ -288,9 +288,10 @@ to, such as Applications. The first install is still by hand.
 
 ## Build for Linux
 
-A Mac or a Linux computer builds one AppImage file for each chip. It holds
-the Linux command-line tool and the plugin, and no local workspace, so the
-person signs in to Tedix Cloud. It is not signed.
+A Mac or a Linux computer builds two files for each chip: a `.deb` package for
+Ubuntu and Debian, and an AppImage for other systems. Both hold the Linux
+command-line tool and the plugin, and no local workspace, so the person signs
+in to Tedix Cloud. They are not signed.
 
 ```sh
 bun scripts/fetch-cli.ts arm64 --linux
@@ -298,17 +299,27 @@ bun scripts/fetch-cli.ts x64 --linux
 bun run package stable X.Y.Z arm64 x64 --linux
 ```
 
-This writes `dist/Tedix-X.Y.Z-linux-arm64.AppImage` and
-`dist/Tedix-X.Y.Z-linux-x64.AppImage`; a nightly build is named
-`Tedix-Nightly-<version>-linux-<arch>.AppImage`. The person makes the file
-executable and opens it. A computer without FUSE runs it with
+This writes `dist/Tedix-X.Y.Z-linux-<arch>.deb` and
+`dist/Tedix-X.Y.Z-linux-<arch>.AppImage`; the names of a nightly build start
+with `Tedix-Nightly-`. Install the package with
+`sudo apt install ./Tedix-X.Y.Z-linux-<arch>.deb`. Tedix and Tedix Nightly are
+separate packages, so both can be installed. The person makes an AppImage
+executable and opens it; a computer without FUSE runs it with
 `--appimage-extract-and-run`.
+
+Web pages run only inside Chromium's sandbox. Ubuntu 24.04 blocks the user
+namespaces the sandbox needs, except for programs with an AppArmor profile,
+and the `.deb` installs one for Tedix. An AppImage cannot, and its launcher adds
+`--no-sandbox` there. The installed app never runs that way: it opens no page,
+says what to do instead, offers the download page and ends. Check the sandbox
+on a virtual machine, because a container does not have Ubuntu's restriction.
 
 The app on Linux starts `tedix supervise` and keeps its command-line tool
 current the way the Mac app does. It does not replace itself: when
 `latest.json` names a newer version it says so once and offers the download
-page, so a Linux release needs no entry in `manifest.json`. Open at login and
-the menu bar item are for macOS only.
+page, so a Linux release needs no entry in `manifest.json`. Opening the app
+starts the saved runners again and keeps a pause. Open at login is for macOS
+only, so after a restart of the computer the person opens Tedix themselves.
 
 ## Check the app on a throwaway Mac
 

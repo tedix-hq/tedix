@@ -1,4 +1,6 @@
-import { app } from "electron";
+import { app, dialog, shell } from "electron";
+import { log } from "./log";
+import { DOWNLOAD_PAGE } from "./update-install-location";
 
 /** The systems where the app runs `tedix supervise` and keeps its tool current. */
 export const runsRunners =
@@ -36,4 +38,32 @@ export function restartUnderX11() {
 			: {}),
 	});
 	app.exit(0);
+}
+
+/**
+ * True when Linux started the installed app without Chromium's sandbox. The
+ * AppImage's own launcher adds `--no-sandbox` where the system refuses user
+ * namespaces, as Ubuntu 24.04 does for a program without an AppArmor profile.
+ */
+export const withoutSandbox = () =>
+	process.platform === "linux" &&
+	app.isPackaged &&
+	app.commandLine.hasSwitch("no-sandbox");
+
+/** Says why Tedix opens no page without the sandbox, and ends the app. */
+export async function refuseWithoutSandbox(): Promise<void> {
+	await app.whenReady();
+	log("start: refused, the web page sandbox is off");
+	const { response } = await dialog.showMessageBox({
+		type: "error",
+		title: "Tedix",
+		message: "Tedix can’t open web pages safely on this computer",
+		detail:
+			"This computer blocks the sandbox that keeps web pages away from your files, so Tedix did not start.\n\nOn Ubuntu or Debian, install the .deb file from the download page. It allows the sandbox for Tedix.\n\nOn another system, allow unprivileged user namespaces, then open Tedix again. If you added --no-sandbox yourself, leave it out.",
+		buttons: ["Open download page", "Quit"],
+		defaultId: 0,
+		cancelId: 1,
+	});
+	if (response === 0) await shell.openExternal(DOWNLOAD_PAGE);
+	app.exit(1);
 }

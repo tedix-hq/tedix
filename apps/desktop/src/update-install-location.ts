@@ -6,7 +6,7 @@ import { DOCS_URL } from "./help-menu";
 
 const replacesItself = process.platform === "darwin";
 /**
- * On Linux the app is one file the person downloaded. It says when a newer
+ * On Linux the person installs a package or file they downloaded. It says when a newer
  * one is published and opens the download page; it replaces nothing.
  */
 export const downloadsByHand = process.platform === "linux";

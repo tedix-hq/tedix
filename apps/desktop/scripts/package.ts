@@ -15,7 +15,7 @@ import { packageScratch } from "./package-scratch";
 
 const [channel, version, ...args] = process.argv.slice(2);
 const dir = args.includes("--dir");
-/** An AppImage for Linux instead of the Mac app. It can be built on a Mac. */
+/** A .deb and an AppImage for Linux instead of the Mac app. A Mac can build them. */
 const linux = args.includes("--linux");
 const architectures = args.filter(
 	(arg) => arg !== "--dir" && arg !== "--linux",
@@ -42,8 +42,12 @@ const artifactName = nightly
 	? "Tedix-Nightly-${version}-darwin-${arch}.dmg"
 	: pkg.build.dmg.artifactName;
 const linuxArtifactName = nightly
-	? "Tedix-Nightly-${version}-linux-${arch}.AppImage"
+	? "Tedix-Nightly-${version}-linux-${arch}.${ext}"
 	: pkg.build.linux.artifactName;
+/** Both channels can be installed at once, so each has its own command and package. */
+const linuxName = nightly
+	? "tedix-desktop-nightly"
+	: pkg.build.linux.executableName;
 const icon = nightly ? "assets/icon-nightly.png" : pkg.build.icon;
 const output = local ? "dist/local" : nightly ? "dist/nightly" : "dist";
 
@@ -86,9 +90,17 @@ const config = {
 			? [{ name, schemes: [`tedix-${channel}`] }]
 			: pkg.build.protocols,
 	directories: { output },
-	extraMetadata: { version: version ?? pkg.version },
+	extraMetadata: {
+		version: version ?? pkg.version,
+		desktopName: `${linuxName}.desktop`,
+	},
 	dmg: { ...pkg.build.dmg, artifactName },
-	linux: { ...pkg.build.linux, artifactName: linuxArtifactName },
+	linux: {
+		...pkg.build.linux,
+		artifactName: linuxArtifactName,
+		executableName: linuxName,
+	},
+	deb: { ...pkg.build.deb, packageName: linuxName },
 };
 const scratch = packageScratch("desktop");
 try {
@@ -103,7 +115,7 @@ try {
 			"--publish",
 			"never",
 			...(linux
-				? ["--linux", dir ? "dir" : "AppImage"]
+				? ["--linux", ...(dir ? ["dir"] : pkg.build.linux.target)]
 				: ["--mac", local || dir ? "dir" : "dmg"]),
 			...archs.map((arch) => `--${arch}`),
 		],
@@ -113,15 +125,21 @@ try {
 	scratch.cleanup();
 }
 
-// The builder calls this chip x86_64 in an AppImage's name; every other
-// Tedix file calls it x64.
-if (linux && !dir && archs.includes("x64")) {
-	const built = linuxArtifactName.replace("${version}", version);
-	renameSync(
-		join(output, built.replace("${arch}", "x86_64")),
-		join(output, built.replace("${arch}", "x64")),
-	);
-}
+// The builder names this chip amd64 in a .deb and x86_64 in an AppImage; every
+// other Tedix file calls it x64.
+if (linux && !dir && archs.includes("x64"))
+	for (const [ext, chip] of [
+		["deb", "amd64"],
+		["AppImage", "x86_64"],
+	] as const) {
+		const built = linuxArtifactName
+			.replace("${version}", version!)
+			.replace("${ext}", ext);
+		renameSync(
+			join(output, built.replace("${arch}", chip)),
+			join(output, built.replace("${arch}", "x64")),
+		);
+	}
 
 if (local) {
 	const applications = join(homedir(), "Applications");

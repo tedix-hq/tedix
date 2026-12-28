@@ -445,7 +445,7 @@ export function createDesktopUpdates({
 			void publish();
 			const choice = await tell(
 				`Tedix ${toDownload} is available`,
-				`You’re using ${desktopName} ${app.getVersion()}. This copy doesn’t update itself: download the new version and open it in place of this one.`,
+				`You’re using ${desktopName} ${app.getVersion()}. This copy doesn’t update itself: download and install the new version.`,
 				["Open download page", "Later"],
 			);
 			if (choice === 0) void shell.openExternal(DOWNLOAD_PAGE);
