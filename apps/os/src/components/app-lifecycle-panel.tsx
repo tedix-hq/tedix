@@ -47,6 +47,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 	const organizationConnections = useQuery(
 		connectionsOverviewQueryOptions({
 			scope: "organization",
+			appId: app.id,
 			q: "",
 			status: "all",
 			limit: 100,
@@ -56,6 +57,7 @@ export function AppLifecyclePanel({ app }: { app: App }) {
 	const personalConnections = useQuery(
 		connectionsOverviewQueryOptions({
 			scope: "personal",
+			appId: app.id,
 			q: "",
 			status: "all",
 			limit: 100,

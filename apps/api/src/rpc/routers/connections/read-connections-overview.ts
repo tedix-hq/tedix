@@ -55,7 +55,9 @@ export async function readConnectionsOverview(
 	const check = input.accountChecks !== "later";
 	const referencesRead = collectReferencedProviders(context.db, organizationId);
 	const templatesRead = listConnectionProviders(context.db);
+	const { appId } = input;
 	const [
+		app,
 		catalog,
 		references,
 		org,
@@ -64,9 +66,13 @@ export async function readConnectionsOverview(
 		outcomes,
 		personalLimits,
 	] = await Promise.all([
+		appId
+			? getAppByIdForOrganization(context.db, appId, organizationId)
+			: undefined,
 		descope
 			? readConnectionProviders(context, {
-					forDisplay: !check,
+					// One app's page only shows its accounts.
+					forDisplay: !check || Boolean(appId),
 					references: referencesRead,
 					templates: templatesRead,
 				})
@@ -88,6 +94,23 @@ export async function readConnectionsOverview(
 		? null
 		: (personalLimits ??
 			new Set(Object.keys(org?.metadata?.limitedConnections ?? {})));
+	const included = app && getAppMetadataJson(app)?.mcpConfig?.aggregateApps;
+	const appSlugs = new Set(
+		[
+			app?.slug,
+			...(Array.isArray(included)
+				? included.map((entry: { slug?: unknown }) => entry.slug)
+				: []),
+		].flatMap((slug) =>
+			typeof slug === "string" ? [slug.trim().toLowerCase()] : [],
+		),
+	);
+	const usedByApp = (providerId: string) =>
+		(references.references.get(providerId) ?? []).some(
+			(reference) =>
+				reference.appId === appId ||
+				appSlugs.has(reference.appSlug.trim().toLowerCase()),
+		);
 	const { byDescopeAppId: templateByAppId } =
 		buildConnectionProviderMaps(templates);
 	const client = descope ? getDescopeManagement(context.env, true) : null;
@@ -100,6 +123,7 @@ export async function readConnectionsOverview(
 					templateByAppId.get(provider.appId)?.id ===
 						input.providerTemplateId) &&
 				(!providerIds || providerIds.has(provider.appId)) &&
+				(!appId || usedByApp(provider.appId)) &&
 				provider.supportedScopes.includes(scope),
 		);
 	const tenantId = org?.descopeTenantId;
@@ -121,7 +145,10 @@ export async function readConnectionsOverview(
 			problems,
 			limited,
 			everyProvider:
-				!input.providerId && !input.providerTemplateId && !providerIds,
+				!input.providerId &&
+				!input.providerTemplateId &&
+				!providerIds &&
+				!appId,
 		},
 	);
 

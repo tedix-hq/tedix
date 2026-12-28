@@ -47,6 +47,14 @@ export const ConnectionInventoryInputSchema = z
 			.describe(
 				"Omit to list relevant accounts; provide an ID to inspect a catalog provider explicitly.",
 			),
+		appId: z
+			.string()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"Limit accounts to those one installed app uses, itself or through the apps it includes. Only these are checked.",
+			),
 		status: z
 			.enum(["all", "attention", "unchecked", "in_use", "unused"])
 			.default("all")

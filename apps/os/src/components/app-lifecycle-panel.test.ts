@@ -35,7 +35,7 @@ it("does not call an account without a needed permission connected", () => {
 		({
 			accountState: "present",
 			connection: { status: "connected" },
-			capabilities: [{ verified: true, state }],
+			capabilities: [{ verified: true, state, requiredScopes: ["drive.file"] }],
 		}) as ConnectionInventoryRow;
 
 	expect(appAccountFact([], [account("not_configured")])).toMatchObject({

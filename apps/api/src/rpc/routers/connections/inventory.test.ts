@@ -277,6 +277,19 @@ it("lists a personal API key only for its vault tenant, even when the unscoped i
 	expect(foreign.rows).toEqual([]);
 });
 
+it("checks no account of a provider the asked app does not use", async () => {
+	const rows = async (appId: string) =>
+		(
+			await readConnectionsOverview(
+				userContext({ userId: "user-1", permissions: ["apps:read"] }),
+				ConnectionInventoryInputSchema.parse({ appId }),
+			)
+		).rows.length;
+	expect(await rows("app-3")).toBe(0);
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
+	expect(await rows("app-2")).toBe(2);
+});
+
 it("refuses personal scope with 403 when no member is forwarded", async () => {
 	const context = userContext({ permissions: ["apps:read"] });
 	delete context.user;
