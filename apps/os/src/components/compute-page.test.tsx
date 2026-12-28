@@ -28,7 +28,7 @@ import * as workQueries from "@/lib/query-options/work-operations";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { AdminBillingPage } from "./admin-billing-page";
 import { ComputePage } from "./compute-page";
-import { sidebarPageAt } from "./sidebar-app";
+import { sidebarPageAt } from "@/lib/sidebar-pages";
 
 const authority = vi.hoisted(() => ({
 	permissions: [] as string[],

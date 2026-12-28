@@ -27,14 +27,14 @@ import {
 	useBlueprintUpdate,
 } from "@/components/workspace-blueprint-update";
 import { ShareButton } from "@/components/share-controls";
-import { WorkspaceFormDialog } from "@/components/workspace-form-dialog";
+import { WorkspaceFormDialog } from "@/components/workspace-dialogs-on-open";
 import { useWorkspaceLeave } from "@/components/workspace-leave";
 import type { WorkspaceShareItem } from "@/components/workspace-item-access";
 import {
 	useWorkspaceMute,
 	WorkspaceMuteDialog,
 } from "@/components/workspace-mute-dialog";
-import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
+import { WorkspaceShareDialog } from "@/components/workspace-dialogs-on-open";
 
 export function CanvasWorkspaceControls({
 	workspace,

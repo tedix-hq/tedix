@@ -223,6 +223,15 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 										minShareCount: 10,
 										includeDependenciesRecursively: false,
 									},
+									// App code most pages share stays in one file. Left to the
+									// default, it becomes dozens of small files that every
+									// signed-in page requests.
+									{
+										name: "shared-app",
+										test: /packages[\\/]api-contract[\\/]|apps[\\/]os[\\/]src[\\/](?:lib|shared|hooks|components[\\/]kumo)[\\/]/,
+										minShareCount: 25,
+										includeDependenciesRecursively: false,
+									},
 									{
 										name: "shared-icons",
 										test: /@phosphor-icons[\\/]react[\\/]/,

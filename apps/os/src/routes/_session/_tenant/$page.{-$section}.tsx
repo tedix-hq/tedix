@@ -1,8 +1,9 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { OsRouteNotFound } from "@/components/os-route-boundaries";
-import { SidebarApp, sidebarPageAt } from "@/components/sidebar-app";
+import { SidebarApp } from "@/components/sidebar-app";
 import { memorySearchSchema } from "@/lib/memory-browser";
 import { prefetchSidebarAppRoute } from "@/lib/os-route-loaders";
+import { sidebarPageAt } from "@/lib/sidebar-pages";
 import { sidebarAppSearch } from "@/lib/work-route-search";
 import { ListPending } from "@/routes/-pending";
 

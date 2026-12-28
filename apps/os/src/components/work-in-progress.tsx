@@ -31,7 +31,10 @@ import {
 } from "@/components/work-surface-primitives";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemsReadinessQueryOptions } from "@/lib/query-options/work";
-import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import {
+	STALLED_AFTER_HOURS,
+	workMapQueryOptions,
+} from "@/lib/query-options/work-operations";
 import {
 	workGroupScopeFilters,
 	workTitleFilter,
@@ -49,9 +52,6 @@ import {
 	type InProgressRow,
 } from "./work-in-progress-rows";
 import type { QueuedCheck } from "./work-wait-reasons";
-
-/** Work stops counting as moving after this many quiet hours. */
-export const STALLED_AFTER_HOURS = 12;
 
 const GROUPS: readonly {
 	id: InProgressGroup;

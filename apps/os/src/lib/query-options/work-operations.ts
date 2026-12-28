@@ -149,6 +149,9 @@ export const workRunningAttemptsQueryOptions = () =>
 		input: { includeLaneState: false, runtimeStates: ["running"], limit: 100 },
 	});
 
+/** Work stops counting as moving after this many quiet hours. */
+export const STALLED_AFTER_HOURS = 12;
+
 export const workMapQueryOptions = (
 	stalledAfterHours: number,
 	scope: Omit<

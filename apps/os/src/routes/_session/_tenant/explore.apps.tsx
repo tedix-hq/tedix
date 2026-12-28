@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AppStorePage, CatalogGridSkeleton } from "@/components/app-store-page";
+import { AppStorePage } from "@/components/app-store-page";
+import { CatalogGridSkeleton } from "@/components/catalog-grid-skeleton";
 import { PageShell } from "@/components/kumo/page-shell";
 import { OsRouteError } from "@/components/os-route-boundaries";
 import { catalogSearchSchema } from "@/lib/catalog-route-search";

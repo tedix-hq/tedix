@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { STALLED_AFTER_HOURS } from "@/components/work-in-progress";
 import { WorkPage } from "@/components/work-page";
 import {
 	firstDecisionPageOptions,
+	STALLED_AFTER_HOURS,
 	workMapQueryOptions,
 } from "@/lib/query-options/work-operations";
 import { workAppsQueryOptions } from "@/lib/query-options/workspace-apps";

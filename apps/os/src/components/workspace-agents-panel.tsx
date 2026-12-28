@@ -10,7 +10,7 @@ import {
 	WorkspacePaneHeader,
 	WorkspacePaneSkeleton,
 } from "@/components/workspace-pane";
-import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
+import { WorkspaceShareDialog } from "@/components/workspace-dialogs-on-open";
 import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 

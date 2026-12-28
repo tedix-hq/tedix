@@ -11,7 +11,7 @@ import {
 	WORKSPACE_OUTPUTS_PANEL_ID,
 	WorkspaceOutputsPanel,
 } from "@/components/workspace-outputs-panel";
-import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
+import { WorkspaceShareDialog } from "@/components/workspace-dialogs-on-open";
 import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
 import { CanvasAddSourceDialog } from "./canvas-add-source-dialog";
 import { CanvasChatColumn } from "./canvas-chat-column";

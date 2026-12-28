@@ -2,12 +2,8 @@ import { LoadError } from "@/components/kumo/alert";
 import { formatCount } from "@/lib/format";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { CATALOG_HEALTH } from "@/components/app-store-shared";
-import {
-	AppCard,
-	CatalogDiagnostics,
-	CatalogGridSkeleton,
-	catalogGridClass,
-} from "./app-store-catalog";
+import { AppCard, CatalogDiagnostics } from "./app-store-catalog";
+import { CatalogGridSkeleton, catalogGridClass } from "./catalog-grid-skeleton";
 import { isLocalSession } from "@/lib/local-inference";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
@@ -48,8 +44,6 @@ import {
 	catalogCategoriesQueryOptions,
 	catalogListQueryOptions,
 } from "@/lib/query-options/apps";
-
-export { CatalogGridSkeleton };
 
 const CONNECTOR_OPTIONS = {
 	MCP: "MCP server",
