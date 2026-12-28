@@ -613,6 +613,9 @@ These limits are the same for every run, including independent Checks:
   button. Pressing it is part of the test account's own sign-in and gives no
   one else access. It is allowed for the two test accounts, through
   `testSignIn`.
+- **Open only your own sign-in link.** Runs share the test accounts and their
+  mail. Open only a link that arrived after your own request. If two arrive, open
+  neither and ask again.
 - **Do not sign a test account out.** Runs share the two accounts, so
   **Sign out** can end a sign-in another run is using. Close your browser or
   remove your test computer instead.
@@ -640,6 +643,26 @@ mailbox that receives the test account's mail, so it needs
 link and checks that the session belongs to the test account. Runs share the
 two accounts, so if two sign in at the same moment, the command waits a few
 seconds and tries again, up to three times.
+
+To sign Tedix Desktop in on a test Mac, choose **Sign in to Tedix Cloud** in the
+app. It opens a page in Safari that moves on at once, so read the first address
+from the test Mac's Safari history:
+
+```bash
+sqlite3 -readonly ~/Library/Safari/History.db "select url from history_items
+  where url like 'https://os.tedix.dev/auth/desktop/sign-in%' order by id desc limit 1"
+```
+
+Then run this on the computer that holds your Attempt:
+
+```bash
+TEDIX_WORK_ITEM_ID=<your-work-id> \
+  bun apps/os/scripts/sign-in-desktop-app.ts "<page address>" <new-file>
+```
+
+It signs in as the test admin, presses **Continue** and saves the one-time app
+link in the new file. Run `open` with that link on the test Mac within two
+minutes, then delete the file. The link is a secret and is never printed.
 
 To open the Work page and one Work Item of the test organization:
 
