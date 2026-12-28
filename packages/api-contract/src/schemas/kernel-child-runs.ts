@@ -26,9 +26,6 @@ export const ReadHomeChildRunEvidenceInputSchema = z.object({
 	limit: z.number().int().positive().max(500).optional(),
 	artifactLimit: z.number().int().positive().max(100).optional(),
 });
-export type ReadHomeChildRunEvidenceInput = z.infer<
-	typeof ReadHomeChildRunEvidenceInputSchema
->;
 
 export const HomeChildRunEvidenceSchema = z.object({
 	organizationId: z.string(),
@@ -60,9 +57,6 @@ export const ReadHomeChildRunTreeInputSchema = z.object({
 	conversationId: z.string(),
 	limit: z.number().int().positive().max(100).optional(),
 });
-export type ReadHomeChildRunTreeInput = z.infer<
-	typeof ReadHomeChildRunTreeInputSchema
->;
 
 /**
  * Whether a failed delegation can be started again, read from the Work Item's

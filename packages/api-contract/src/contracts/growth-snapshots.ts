@@ -28,7 +28,6 @@ export const GrowthSnapshotMetricsSchema = z.object({
 	autonomyRate: z.number(),
 	expertiseLevels: z.record(z.string(), z.string()),
 });
-export type GrowthSnapshotMetrics = z.infer<typeof GrowthSnapshotMetricsSchema>;
 
 export const GrowthSnapshotSchema = z.object({
 	id: z.string(),
@@ -123,5 +122,3 @@ export const growthSnapshotsContract = oc
 			)
 			.output(GrowthSnapshotSchema),
 	});
-
-export type GrowthSnapshotsContract = typeof growthSnapshotsContract;

@@ -192,10 +192,3 @@ export const WorkExecutionClusterPlanSchema =
 		maxParallelism: z.number().int().positive().max(50),
 		advisory: z.literal(true),
 	});
-
-export type WorkSchedulerReadyQueue = z.infer<
-	typeof WorkSchedulerReadyQueueSchema
->;
-export type WorkExecutionClusterPlan = z.infer<
-	typeof WorkExecutionClusterPlanSchema
->;

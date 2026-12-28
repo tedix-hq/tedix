@@ -15,6 +15,10 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import { QueryBooleanSchema } from "../schemas/common";
+import {
+	ModelBreakdownSchema,
+	SourceBreakdownSchema,
+} from "@tedix/api-contract/schemas/usage-breakdown";
 
 const OrgUsagePeriodSchema = z.enum(["24h", "7d", "30d"]);
 const OrgUsageWindowSchema = z
@@ -51,44 +55,6 @@ const OrgUsageDailySchema = z.object({
 		),
 	inputTokens: z.number(),
 	outputTokens: z.number(),
-});
-
-const OrgModelBreakdownSchema = z.object({
-	...ReviewedProviderCostSummarySchema.shape,
-	model: z.string(),
-	provider: z.string().nullable(),
-	providerResource: z.string().nullable(),
-	deployment: z.string().nullable(),
-	totalInputTokens: z.number(),
-	totalOutputTokens: z.number(),
-	totalCacheReadTokens: z.number(),
-	totalCacheWriteTokens: z.number(),
-	totalTokens: z.number(),
-	totalCostUsd: z
-		.number()
-		.nullable()
-		.describe(
-			"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
-		),
-	snapshotCount: z.number(),
-});
-
-const OrgSourceBreakdownSchema = z.object({
-	...ReviewedProviderCostSummarySchema.shape,
-	source: z.string(),
-	sessionType: z.string(),
-	totalInputTokens: z.number(),
-	totalOutputTokens: z.number(),
-	totalCacheReadTokens: z.number(),
-	totalCacheWriteTokens: z.number(),
-	totalTokens: z.number(),
-	totalCostUsd: z
-		.number()
-		.nullable()
-		.describe(
-			"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
-		),
-	rowCount: z.number(),
 });
 
 const CostAggregateSchema = z.object({
@@ -443,8 +409,8 @@ const OrgUsageOutputSchema = z.object({
 	}),
 	daily: z.array(OrgUsageDailySchema),
 	tediBreakdown: z.array(OrgUsageTediBreakdownSchema),
-	modelBreakdown: z.array(OrgModelBreakdownSchema),
-	sourceBreakdown: z.array(OrgSourceBreakdownSchema),
+	modelBreakdown: z.array(ModelBreakdownSchema),
+	sourceBreakdown: z.array(SourceBreakdownSchema),
 });
 
 export const orgUsageContract = oc
@@ -527,7 +493,6 @@ export const orgUsageContract = oc
 			.output(BillingLedgerOutputSchema),
 	});
 
-export type OrgUsageContract = typeof orgUsageContract;
 export type OrgUsageOutput = z.infer<typeof OrgUsageOutputSchema>;
 export type CostDrilldownOutput = z.infer<typeof CostDrilldownOutputSchema>;
 export type BillingLedgerOutput = z.infer<typeof BillingLedgerOutputSchema>;

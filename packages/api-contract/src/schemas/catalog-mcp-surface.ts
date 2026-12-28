@@ -38,7 +38,6 @@ export const CatalogMcpToolSchema = z.object({
 	lastSeenAt: z.string(),
 	removedAt: z.string().nullable(),
 });
-export type CatalogMcpTool = z.infer<typeof CatalogMcpToolSchema>;
 
 /**
  * MCP tool schema with test metrics and example I/O for API responses
@@ -97,7 +96,6 @@ export const CatalogMcpResourceSchema = z.object({
 	lastSeenAt: z.string(),
 	removedAt: z.string().nullable(),
 });
-export type CatalogMcpResource = z.infer<typeof CatalogMcpResourceSchema>;
 
 export const CatalogMcpResourceTemplateSchema = z.object({
 	id: z.string(),
@@ -144,9 +142,6 @@ export const CatalogMcpResourceTemplateSchema = z.object({
 	lastSeenAt: z.string(),
 	removedAt: z.string().nullable(),
 });
-export type CatalogMcpResourceTemplate = z.infer<
-	typeof CatalogMcpResourceTemplateSchema
->;
 
 export const CatalogMcpPromptSchema = z.object({
 	id: z.string(),
@@ -224,4 +219,3 @@ export const CatalogMcpSkillSchema = z.object({
 	detectedAt: z.string(),
 	lastSeenAt: z.string(),
 });
-export type CatalogMcpPrompt = z.infer<typeof CatalogMcpPromptSchema>;

@@ -103,10 +103,6 @@ export const ConnectionProviderConfigSchema = z.object({
 	credentialProfile: ConnectionCredentialProfileSchema.optional(),
 });
 
-export type ConnectionProviderConfig = z.infer<
-	typeof ConnectionProviderConfigSchema
->;
-
 export const CreateProviderFromMcpInputSchema = z.object({
 	/** Optional stable Descope outbound app ID. Defaults to the catalog app slug when a catalog app is used. */
 	id: z.string().min(1).max(100).optional(),
@@ -226,7 +222,3 @@ export const CreateProviderFromMcpOutputSchema = z.object({
 	discovery: McpConnectionDiscoverySchema.nullable(),
 	warnings: z.array(z.string()),
 });
-
-export type CreateProviderFromMcpOutput = z.infer<
-	typeof CreateProviderFromMcpOutputSchema
->;

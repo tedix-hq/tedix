@@ -58,7 +58,6 @@ export const GatingToolDefinitionSchema = z.object({
 	/** Per-tool additional requirements beyond the app-level ones */
 	requires: AppRequirementsSchema.optional(),
 });
-export type GatingToolDefinition = z.infer<typeof GatingToolDefinitionSchema>;
 
 export const WidgetLayoutPositionSchema = z.object({
 	id: z.string(),
@@ -79,7 +78,6 @@ export const AppProvidesSchema = z.object({
 	prompts: z.array(PromptTemplateSchema).optional(),
 	triggers: z.array(z.string()).optional(),
 });
-export type AppProvides = z.infer<typeof AppProvidesSchema>;
 
 // =============================================================================
 // GATING CONFIG
@@ -91,7 +89,6 @@ export const GatingConfigSchema = z.object({
 	/** Tools available without full requirements (only in degraded mode) */
 	degradedTools: z.array(z.string()).optional(),
 });
-export type GatingConfig = z.infer<typeof GatingConfigSchema>;
 
 // =============================================================================
 // DISPLAY
@@ -104,7 +101,6 @@ export const AppDisplaySchema = z.object({
 	screenshots: z.array(z.string()).optional(),
 	homepage: z.string().optional(),
 });
-export type AppDisplay = z.infer<typeof AppDisplaySchema>;
 
 // =============================================================================
 // APP GATING METADATA (the full "tedix" envelope)
@@ -129,7 +125,6 @@ export const ResolutionSchema = z.object({
 	label: z.string(),
 	href: z.string(),
 });
-export type Resolution = z.infer<typeof ResolutionSchema>;
 
 // =============================================================================
 // REQUIREMENT MISSING
@@ -159,7 +154,6 @@ export const UnavailableToolSchema = z.object({
 	reason: z.string(),
 	missing: z.array(RequirementMissingSchema),
 });
-export type UnavailableTool = z.infer<typeof UnavailableToolSchema>;
 
 // =============================================================================
 // ELIGIBILITY RESULT

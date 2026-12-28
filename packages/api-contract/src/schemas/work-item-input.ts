@@ -197,7 +197,6 @@ export const UpdateWorkItemInputSchema = CreateWorkItemInputSchema.extend({
 		id: z.uuid(),
 		disposition: z.never().optional(),
 	});
-export type UpdateWorkItemInput = z.infer<typeof UpdateWorkItemInputSchema>;
 
 export const RestoreWorkFilingInputSchema = z.strictObject({
 	id: z.uuid(),

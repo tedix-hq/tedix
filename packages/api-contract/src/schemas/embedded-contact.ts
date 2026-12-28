@@ -126,6 +126,3 @@ export const EmbeddedContactIdentitySchema = z.object({
 	user: EmbeddedContactUserSchema,
 	company: EmbeddedContactCompanySchema,
 });
-export type EmbeddedContactIdentity = z.infer<
-	typeof EmbeddedContactIdentitySchema
->;

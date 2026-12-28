@@ -21,10 +21,6 @@ export const ConnectionProviderAuditIssueSchema = z.object({
 	details: z.record(z.string(), JsonValueSchema).optional(),
 });
 
-export type ConnectionProviderAuditIssue = z.infer<
-	typeof ConnectionProviderAuditIssueSchema
->;
-
 export const ConnectionProviderAuditAppSchema = z.object({
 	appId: z.string(),
 	name: z.string(),
@@ -92,9 +88,6 @@ export const AuditConnectionProviderSettingsOutputSchema = z.object({
 	apps: z.array(ConnectionProviderAuditAppSchema),
 });
 
-export type AuditConnectionProviderSettingsInput = z.infer<
-	typeof AuditConnectionProviderSettingsInputSchema
->;
 export type AuditConnectionProviderSettingsOutput = z.infer<
 	typeof AuditConnectionProviderSettingsOutputSchema
 >;

@@ -502,5 +502,3 @@ export const harnessContract = {
 			.output(z.object({ decision: PromoteHarnessVersionOutputSchema })),
 	}),
 };
-
-export type HarnessContract = typeof harnessContract;

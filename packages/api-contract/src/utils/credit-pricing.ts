@@ -74,11 +74,6 @@ export function aiCreditsForProviderCost(
 	);
 }
 
-/** Pay-as-you-go price of credits beyond the pool, in EUR micros. */
-export function payAsYouGoMicros(credits: number): number {
-	return credits * CREDIT_VALUE_EUR_MICROS;
-}
-
 /** EUR micros as an amount to read, without empty cents: "€1", "€12.50". */
 export function formatEuroMicros(micros: number): string {
 	return new Intl.NumberFormat("en-US", {
@@ -86,10 +81,4 @@ export function formatEuroMicros(micros: number): string {
 		currency: "EUR",
 		minimumFractionDigits: micros % 1_000_000 === 0 ? 0 : 2,
 	}).format(micros / 1_000_000);
-}
-
-/** Credits used as a whole percentage of a limit; a zero limit reads as 100%. */
-export function creditUsagePercent(used: number, limit: number): number {
-	if (limit <= 0) return used > 0 ? 100 : 0;
-	return Math.floor((used * 100) / limit);
 }

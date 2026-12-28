@@ -60,8 +60,6 @@ export const PaginationSchema = z.strictObject({
 	offset: z.coerce.number().int().min(0).default(0),
 });
 
-export type PaginationInput = z.infer<typeof PaginationSchema>;
-
 /**
  * Pagination metadata for responses
  */
@@ -71,8 +69,6 @@ export const PaginationMetaSchema = z.object({
 	total: z.number(),
 	hasMore: z.boolean(),
 });
-
-export type PaginationMeta = z.infer<typeof PaginationMetaSchema>;
 
 /**
  * Generic paginated response schema factory
@@ -101,8 +97,6 @@ export const UuidParamSchema = z.object({
 	id: z.uuid("Invalid ID format"),
 });
 
-export type UuidParam = z.infer<typeof UuidParamSchema>;
-
 /**
  * Owner override for archive, retire and delete calls: every dependent that
  * would stop working must be named by the key the refusal lists. Same shape as
@@ -123,8 +117,6 @@ export const AppIdParamSchema = z.object({
 	appId: z.uuid("App ID must be a valid UUID"),
 });
 
-export type AppIdParam = z.infer<typeof AppIdParamSchema>;
-
 /**
  * App ID or slug parameter — accepts either a UUID or a human-readable slug.
  * Used by MCP tools so tedis can reference apps by name or ID interchangeably.
@@ -136,8 +128,6 @@ export const AppIdOrSlugParamSchema = z.object({
 		.describe("App UUID or slug (e.g. '4d156152-...' or 'cloudflare')"),
 });
 
-export type AppIdOrSlugParam = z.infer<typeof AppIdOrSlugParamSchema>;
-
 /**
  * Organization ID path parameter
  */
@@ -145,16 +135,12 @@ export const OrgIdParamSchema = z.object({
 	organizationId: z.uuid("Organization ID must be a valid UUID"),
 });
 
-export type OrgIdParam = z.infer<typeof OrgIdParamSchema>;
-
 /**
  * Member ID path parameter
  */
 export const MemberIdParamSchema = z.object({
 	memberId: z.uuid("Member ID must be a valid UUID"),
 });
-
-export type MemberIdParam = z.infer<typeof MemberIdParamSchema>;
 
 // =============================================================================
 // SLUG SCHEMAS
@@ -167,8 +153,6 @@ export const SlugParamSchema = z.object({
 	slug: z.string().min(1).max(100),
 });
 
-export type SlugParam = z.infer<typeof SlugParamSchema>;
-
 // =============================================================================
 // COMMON RESPONSE SCHEMAS
 // =============================================================================
@@ -180,37 +164,6 @@ export const SuccessResponseSchema = z.object({
 	success: z.literal(true),
 	message: z.string().optional(),
 });
-
-export type SuccessResponse = z.infer<typeof SuccessResponseSchema>;
-
-/**
- * Generic delete response with deleted resource ID
- */
-export const DeleteResponseSchema = z.object({
-	success: z.literal(true),
-	deletedId: z.uuid(),
-});
-
-export type DeleteResponse = z.infer<typeof DeleteResponseSchema>;
-
-// =============================================================================
-// TIMESTAMP SCHEMAS
-// =============================================================================
-
-/**
- * ISO 8601 timestamp string
- */
-export const TimestampSchema = z.iso.datetime().nullable();
-
-/**
- * Common timestamp fields for entities
- */
-export const TimestampsSchema = z.object({
-	createdAt: TimestampSchema,
-	updatedAt: TimestampSchema,
-});
-
-export type Timestamps = z.infer<typeof TimestampsSchema>;
 
 // =============================================================================
 // JSON VALUE SCHEMAS

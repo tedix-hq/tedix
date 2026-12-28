@@ -38,6 +38,7 @@ import {
 	ToolMetaSchema,
 	ToolWriteCapabilitySchema,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { AppConfigValidationIssueSchema } from "./app-adapters";
 
 // =============================================================================
 // PARAMETER SCHEMAS
@@ -50,8 +51,6 @@ export const ToolIdParamSchema = z.object({
 	toolId: z.uuid("Tool ID must be a valid UUID"),
 });
 
-export type ToolIdParam = z.infer<typeof ToolIdParamSchema>;
-
 // =============================================================================
 // INPUT SCHEMAS
 // =============================================================================
@@ -60,7 +59,7 @@ export type ToolIdParam = z.infer<typeof ToolIdParamSchema>;
  * Create app tool input schema
  *
  * Create is an upsert. The transport contract therefore accepts any bounded
- * stored id; apps/api applies the strict ToolIdSchema verdict only after it can
+ * stored id; apps/api applies the strict naming verdict only after it can
  * distinguish a new id from an existing grandfathered D1 row.
  */
 export const CreateAppToolInputSchema = z.object({
@@ -215,16 +214,9 @@ export const ReorderToolsInputSchema = z.object({
 	toolIds: z.array(z.uuid()),
 });
 
-export type ReorderToolsInput = z.infer<typeof ReorderToolsInputSchema>;
-
-export const AppConfigValidationIssueSchema = z.object({
-	path: z.string(),
-	message: z.string(),
-});
-
 export const ToolPreflightInputSchema = z.object({
 	/**
-	 * Deliberately NOT ToolIdSchema: preflight is the dry-run advisory surface,
+	 * Deliberately no naming rule here: preflight is the dry-run advisory surface,
 	 * so a non-conforming id must reach the handler and come back as a
 	 * structured `errors[]` entry (via validateToolIdStyle) instead of a
 	 * contract-level 400.
@@ -468,5 +460,3 @@ export const appToolsContract = oc
 			.input(AppIdParamSchema.extend(ToolPreflightInputSchema.shape))
 			.output(ToolPreflightResponseSchema),
 	});
-
-export type AppToolsContract = typeof appToolsContract;

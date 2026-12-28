@@ -43,15 +43,6 @@ export const CALL_COST_ANALYTICS_DOUBLE = {
 	calls: "double9",
 } as const;
 
-export const CALL_COST_ANALYTICS_BLOB_ORDER = [
-	"eventType",
-	"provider",
-	"model",
-	"tediId",
-	"dataQuality",
-	"sessionType",
-] as const;
-
 export const CALL_COST_ANALYTICS_DOUBLE_ORDER = [
 	"costUsd",
 	"priced",
@@ -63,11 +54,6 @@ export const CALL_COST_ANALYTICS_DOUBLE_ORDER = [
 	"reasoningTokens",
 	"calls",
 ] as const;
-
-/** Org attribution rides `index1` for cheap org-sharded scans. */
-export const CALL_COST_ANALYTICS_INDEX = {
-	organizationId: "index1",
-} as const;
 
 /**
  * Transport shape for one call-cost datapoint. Writers map their ledger row

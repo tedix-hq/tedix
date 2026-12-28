@@ -38,9 +38,6 @@ export const AgentReplyDeliveryGateQuestionSchema = z.strictObject({
 		])
 		.describe("The pass condition; every check must pass for `auto`"),
 });
-export type AgentReplyDeliveryGateQuestion = z.infer<
-	typeof AgentReplyDeliveryGateQuestionSchema
->;
 
 /**
  * Independent Clef review of a draft before it may be sent without review.

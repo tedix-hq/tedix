@@ -715,5 +715,3 @@ export const catalogContract = oc
 			.input(CreateFromEndpointInputSchema)
 			.output(CreateFromEndpointOutputSchema),
 	});
-
-export type CatalogContract = typeof catalogContract;

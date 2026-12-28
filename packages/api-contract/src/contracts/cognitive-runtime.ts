@@ -417,5 +417,3 @@ export const cognitiveRuntimeContract = {
 			.output(AutomationEmitOutputSchema),
 	}),
 };
-
-export type CognitiveRuntimeContract = typeof cognitiveRuntimeContract;

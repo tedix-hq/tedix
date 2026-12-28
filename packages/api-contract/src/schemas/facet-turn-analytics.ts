@@ -19,21 +19,6 @@ export function hashAnalyticsLabel(value: string): string {
 	return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-export const FACET_TURN_ANALYTICS_BLOB_ORDER = [
-	"facet_turn",
-	"surface",
-	"tediId",
-	"outcome",
-	"errorClass",
-	"facetNameHash",
-] as const;
-export const FACET_TURN_ANALYTICS_DOUBLE_ORDER = [
-	"turnMs",
-	"totalMs",
-	"firstFacetTurn",
-	"turnCount",
-] as const;
-
 export interface FacetTurnAnalyticsDataPointEvent {
 	/** Which migrated chat surface ran the turn. */
 	surface: "mcp" | "sse" | "email" | "judge";
@@ -72,14 +57,6 @@ export function buildFacetTurnAnalyticsDataPoint(
 		indexes: [event.tediId || "unknown"],
 	};
 }
-
-export const DANGLING_TURN_ANALYTICS_BLOB_ORDER = [
-	"dangling_turn",
-	"surface",
-	"tediId",
-	"sessionKeyHash",
-] as const;
-export const DANGLING_TURN_ANALYTICS_DOUBLE_ORDER = ["ageMs"] as const;
 
 export interface DanglingTurnAnalyticsDataPointEvent {
 	/** Surface whose incoming turn observed the dangling prior user turn. */

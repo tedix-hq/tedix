@@ -14,16 +14,12 @@ export const SsoSetupDisabledFeaturesSchema = z.object({
 	ssoDomains: z.boolean().optional(),
 	groupMapping: z.boolean().optional(),
 });
-export type SsoSetupDisabledFeatures = z.infer<
-	typeof SsoSetupDisabledFeaturesSchema
->;
 
 export const SsoSetupSuiteSettingsSchema = z.object({
 	enabled: z.boolean().optional(),
 	styleId: z.string().optional(),
 	disabledFeatures: SsoSetupDisabledFeaturesSchema.optional(),
 });
-export type SsoSetupSuiteSettings = z.infer<typeof SsoSetupSuiteSettingsSchema>;
 
 /**
  * SSO status surfaced to the OS admin UI. `enabled` reflects whether S4 is
@@ -36,4 +32,3 @@ export const SsoStatusSchema = z.object({
 	disabledFeatures: SsoSetupDisabledFeaturesSchema.nullable(),
 	styleId: z.string().nullable(),
 });
-export type SsoStatus = z.infer<typeof SsoStatusSchema>;

@@ -1,10 +1,8 @@
 import {
 	SignedToolFactoryArtifactSchema,
 	ToolFactoryArtifactManifestSchema,
-	ToolFactoryTaskReceiptSchema,
 	type SignedToolFactoryArtifact,
 	type ToolFactoryArtifactManifest,
-	type ToolFactoryTaskReceipt,
 } from "../schemas/tool-factory-artifact";
 
 const encoder = new TextEncoder();
@@ -210,37 +208,4 @@ export async function verifyAndImportToolFactoryArtifact(input: {
 		},
 		taskContract: artifact.manifest.taskContract,
 	};
-}
-
-export async function createToolFactoryTaskReceipt(input: {
-	imported: ImportedToolFactoryArtifact;
-	receiptId: string;
-	scheduledAt: string;
-	runId: string;
-	status: "completed" | "failed";
-}): Promise<ToolFactoryTaskReceipt> {
-	return ToolFactoryTaskReceiptSchema.parse({
-		receiptId: input.receiptId,
-		contractId: input.imported.taskContract.contractId,
-		contractVersion: input.imported.taskContract.version,
-		artifactDigest: input.imported.artifactDigest,
-		contractDigest: await sha256(canonicalJson(input.imported.taskContract)),
-		scheduledAt: input.scheduledAt,
-		runId: input.runId,
-		status: input.status,
-	});
-}
-
-export async function verifyToolFactoryTaskReceipt(input: {
-	receipt: ToolFactoryTaskReceipt;
-	imported: ImportedToolFactoryArtifact;
-}): Promise<boolean> {
-	const receipt = ToolFactoryTaskReceiptSchema.parse(input.receipt);
-	return (
-		receipt.contractId === input.imported.taskContract.contractId &&
-		receipt.contractVersion === input.imported.taskContract.version &&
-		receipt.artifactDigest === input.imported.artifactDigest &&
-		receipt.contractDigest ===
-			(await sha256(canonicalJson(input.imported.taskContract)))
-	);
 }

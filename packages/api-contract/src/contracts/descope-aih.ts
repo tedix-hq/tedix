@@ -365,5 +365,3 @@ export const descopeAihContract = oc
 				}),
 			),
 	});
-
-export type DescopeAihContract = typeof descopeAihContract;

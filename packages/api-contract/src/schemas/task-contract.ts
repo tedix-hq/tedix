@@ -127,6 +127,5 @@ export type TaskContract = z.infer<typeof TaskContractSchema>;
 export type TaskApproval = z.infer<typeof TaskApprovalSchema>;
 export type TaskResult = z.infer<typeof TaskResultSchema>;
 export type SignedTaskApproval = z.infer<typeof SignedTaskApprovalSchema>;
-export type SignedTaskResult = z.infer<typeof SignedTaskResultSchema>;
 export type TaskVerifiedOutcome = z.infer<typeof TaskVerifiedOutcomeSchema>;
 export type TaskReceipt = z.infer<typeof TaskReceiptSchema>;

@@ -77,7 +77,6 @@ export const CardReviewRunSchema = z
 			),
 	})
 	.strict();
-export type CardReviewRun = z.infer<typeof CardReviewRunSchema>;
 
 const featureName = z
 	.string()
@@ -188,7 +187,6 @@ export const CardScoringSchema = z
 			),
 	})
 	.strict();
-export type CardScoring = z.infer<typeof CardScoringSchema>;
 
 export const CardReviewSourceSchema = z
 	.object({

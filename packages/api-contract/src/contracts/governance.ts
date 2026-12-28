@@ -38,7 +38,6 @@ export const GovernanceDomainSchema = z.enum([
 	"application_needs",
 	"investment",
 ]);
-export type GovernanceDomain = z.infer<typeof GovernanceDomainSchema>;
 
 /**
  * Honest enforcement status of a decision-rights cell:
@@ -72,7 +71,6 @@ export const GovernanceControlSchema = z.object({
 	status: GovernanceControlStatusSchema,
 	notes: z.string().nullable(),
 });
-export type GovernanceControl = z.infer<typeof GovernanceControlSchema>;
 
 export const DecisionRightsRowSchema = z.object({
 	domain: GovernanceDomainSchema,
@@ -216,5 +214,3 @@ export const governanceContract = oc
 			.input(z.object({ organizationId: OrganizationIdInputSchema }).optional())
 			.output(GovernanceOverviewSchema),
 	});
-
-export type GovernanceContract = typeof governanceContract;

@@ -22,19 +22,11 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import { PaginationMetaSchema, PaginationSchema } from "../schemas/common";
+import { SkillPaceLayerSchema } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 
 // =============================================================================
 // SCHEMAS
 // =============================================================================
-
-export const CapabilityPaceLayerSchema = z.enum([
-	"innovation",
-	"differentiation",
-	"record",
-]);
-export type CapabilityPaceLayerInput = z.infer<
-	typeof CapabilityPaceLayerSchema
->;
 
 const CapabilityStatusSchema = z.enum(["active", "archived"]);
 
@@ -55,7 +47,7 @@ export const CapabilitySchema = z.object({
 	slug: z.string(),
 	description: z.string().nullable(),
 	valueStream: z.string().nullable(),
-	paceLayer: CapabilityPaceLayerSchema,
+	paceLayer: SkillPaceLayerSchema,
 	maturityScore: z.number().nullable(),
 	status: CapabilityStatusSchema,
 	createdAt: z.string(),
@@ -98,7 +90,7 @@ const CapabilityCoverageEntrySchema = z.object({
 	slug: z.string(),
 	parentId: z.string().nullable(),
 	depth: z.number(),
-	paceLayer: CapabilityPaceLayerSchema,
+	paceLayer: SkillPaceLayerSchema,
 	valueStream: z.string().nullable(),
 	maturityScore: z.number().nullable(),
 	linkedSkillCount: z.number(),
@@ -191,7 +183,7 @@ export const capabilitiesContract = oc
 						.max(500)
 						.optional()
 						.describe("Which tenant value stream this capability serves"),
-					paceLayer: CapabilityPaceLayerSchema,
+					paceLayer: SkillPaceLayerSchema,
 					maturityScore: z.number().min(0).max(1).optional(),
 				}),
 			)
@@ -215,7 +207,7 @@ export const capabilitiesContract = oc
 						.optional(),
 					description: z.string().max(5000).nullable().optional(),
 					valueStream: z.string().max(500).nullable().optional(),
-					paceLayer: CapabilityPaceLayerSchema.optional(),
+					paceLayer: SkillPaceLayerSchema.optional(),
 					maturityScore: z.number().min(0).max(1).nullable().optional(),
 					parentId: z.uuid().nullable().optional(),
 				}),
@@ -249,7 +241,7 @@ export const capabilitiesContract = oc
 					.object({
 						organizationId: OrganizationIdInputSchema,
 						status: CapabilityStatusSchema.optional(),
-						paceLayer: CapabilityPaceLayerSchema.optional(),
+						paceLayer: SkillPaceLayerSchema.optional(),
 						parentId: z.uuid().nullable().optional(),
 					})
 					.extend(PaginationSchema.shape)

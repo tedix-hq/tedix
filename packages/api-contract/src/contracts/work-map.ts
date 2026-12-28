@@ -19,5 +19,3 @@ export const workMapContract = oc
 			.input(WorkMapReadInputSchema)
 			.output(WorkMapSchema),
 	});
-
-export type WorkMapContract = typeof workMapContract;

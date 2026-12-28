@@ -89,9 +89,6 @@ export const GetAgentSessionLessonsInputSchema = z.strictObject({
 			"The agent host's chat id. With it, which lessons reached this session is recorded so their effect can be measured, and a stable 10% of sessions (by this id) are a holdout that receives no learned lessons.",
 		),
 });
-export type GetAgentSessionLessonsInput = z.input<
-	typeof GetAgentSessionLessonsInputSchema
->;
 
 export const AgentSessionLessonSchema = z.object({
 	triggers: LessonTriggersSchema.optional(),
@@ -135,7 +132,6 @@ export const ListAgentLessonsInputSchema = z.strictObject({
 		.default(50)
 		.describe("How many lessons to return, newest first"),
 });
-export type ListAgentLessonsInput = z.input<typeof ListAgentLessonsInputSchema>;
 
 export const AgentLessonEntrySchema = z.object({
 	fromCallerFeedback: z.boolean().optional(),
@@ -174,9 +170,6 @@ export type ListAgentLessonsResult = z.infer<
 >;
 
 export const MineAgentSessionLessonsInputSchema = z.strictObject({});
-export type MineAgentSessionLessonsInput = z.input<
-	typeof MineAgentSessionLessonsInputSchema
->;
 
 export const MineAgentSessionLessonsResultSchema = z.object({
 	organizationId: z.string(),
@@ -193,9 +186,6 @@ export const MineAgentSessionLessonsResultSchema = z.object({
 	 * the counts are what was done by then. Ask again in a minute. */
 	inProgress: z.boolean().optional(),
 });
-export type MineAgentSessionLessonsResult = z.infer<
-	typeof MineAgentSessionLessonsResultSchema
->;
 
 export const GetLessonEffectivenessInputSchema = z.strictObject({
 	weeks: z
@@ -206,9 +196,6 @@ export const GetLessonEffectivenessInputSchema = z.strictObject({
 		.default(4)
 		.describe("How many recent weeks of sessions to measure"),
 });
-export type GetLessonEffectivenessInput = z.input<
-	typeof GetLessonEffectivenessInputSchema
->;
 
 const LessonEffectivenessArmSchema = z.object({
 	/** Sessions in this arm. */

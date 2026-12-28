@@ -13,5 +13,3 @@ export const AnalyticsMetricsSchema = z.object({
 	successRate: z.number(),
 	successRateChange: z.number().optional(),
 });
-
-export type AnalyticsMetrics = z.infer<typeof AnalyticsMetricsSchema>;

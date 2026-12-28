@@ -69,7 +69,6 @@ export const RoutingPickSchema = z.object({
 			"The evidence Clef was given for its pick, or why it did not answer",
 		),
 });
-export type RoutingPick = z.infer<typeof RoutingPickSchema>;
 
 /** Organization-wide outcomes in one window, from recorded Work Attempts. */
 export const RoutingOutcomeWindowSchema = z.object({

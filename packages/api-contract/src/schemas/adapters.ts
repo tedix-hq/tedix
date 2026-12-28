@@ -60,7 +60,6 @@ export const BaseAdapterConfigSchema = z.object({
 		})
 		.optional(),
 });
-export type BaseAdapterConfig = z.infer<typeof BaseAdapterConfigSchema>;
 
 /**
  * Klarna Shopping MCP adapter configuration
@@ -73,7 +72,6 @@ export const KlarnaAdapterConfigSchema = BaseAdapterConfigSchema.extend({
 	fetchOffers: z.boolean().optional(),
 	maxProducts: z.number().optional(),
 });
-export type KlarnaAdapterConfig = z.infer<typeof KlarnaAdapterConfigSchema>;
 
 /**
  * Shopify Storefront API adapter configuration
@@ -87,7 +85,6 @@ export const ShopifyAdapterConfigSchema = BaseAdapterConfigSchema.extend({
 	includeVariants: z.boolean().optional(),
 	collectionIds: z.array(z.string()).optional(),
 });
-export type ShopifyAdapterConfig = z.infer<typeof ShopifyAdapterConfigSchema>;
 
 /**
  * Custom REST API adapter configuration
@@ -125,7 +122,6 @@ export const CustomAdapterConfigSchema = BaseAdapterConfigSchema.extend({
 	itemsPath: z.string().optional(),
 	totalPath: z.string().optional(),
 });
-export type CustomAdapterConfig = z.infer<typeof CustomAdapterConfigSchema>;
 
 /**
  * Webhook adapter configuration
@@ -138,7 +134,6 @@ export const WebhookAdapterConfigSchema = BaseAdapterConfigSchema.extend({
 	events: z.array(z.string()).optional(),
 	registrationUrl: z.string().optional(),
 });
-export type WebhookAdapterConfig = z.infer<typeof WebhookAdapterConfigSchema>;
 
 /**
  * MCP adapter configuration (external MCP server as data source)
@@ -201,7 +196,6 @@ export const McpAdapterConfigSchema = BaseAdapterConfigSchema.extend({
 		})
 		.optional(),
 });
-export type McpAdapterConfig = z.infer<typeof McpAdapterConfigSchema>;
 
 /**
  * Internal API adapter configuration
@@ -239,7 +233,6 @@ export const InternalAdapterConfigSchema = BaseAdapterConfigSchema.extend({
 	/** Optional static source label override */
 	sourceLabel: z.string().optional(),
 });
-export type InternalAdapterConfig = z.infer<typeof InternalAdapterConfigSchema>;
 
 /**
  * Union type for all adapter configurations
@@ -252,7 +245,6 @@ export const AdapterConfigSchema = z.union([
 	McpAdapterConfigSchema,
 	InternalAdapterConfigSchema,
 ]);
-export type AdapterConfig = z.infer<typeof AdapterConfigSchema>;
 
 // =============================================================================
 // APP ADAPTER SCHEMA
@@ -275,4 +267,3 @@ export const AppAdapterSchema = z.object({
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 });
-export type AppAdapter = z.infer<typeof AppAdapterSchema>;

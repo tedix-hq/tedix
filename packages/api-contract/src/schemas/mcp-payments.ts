@@ -7,14 +7,12 @@ export const McpPaymentEventTypeSchema = z.enum([
 	"payment_settled",
 	"payment_rejected",
 ]);
-export type McpPaymentEventType = z.infer<typeof McpPaymentEventTypeSchema>;
 
 export const McpPaymentStatusSchema = z.enum([
 	"required",
 	"settled",
 	"rejected",
 ]);
-export type McpPaymentStatus = z.infer<typeof McpPaymentStatusSchema>;
 
 const JsonRecordSchema = z.record(z.string(), JsonValueSchema);
 /**
@@ -77,16 +75,10 @@ export const McpPaymentListEventsInputSchema = z.strictObject({
 	status: McpPaymentStatusSchema.optional(),
 	limit: z.coerce.number().int().min(1).max(500).default(100),
 });
-export type McpPaymentListEventsInput = z.infer<
-	typeof McpPaymentListEventsInputSchema
->;
 
 export const McpPaymentListEventsOutputSchema = z.object({
 	events: z.array(McpPaymentEventSchema),
 });
-export type McpPaymentListEventsOutput = z.infer<
-	typeof McpPaymentListEventsOutputSchema
->;
 
 export const McpPaymentRequestBudgetOverrideInputSchema = z.object({
 	rejectedEventId: z.uuid(),
@@ -101,17 +93,11 @@ export const McpPaymentRequestBudgetOverrideOutputSchema = z.object({
 export const McpPaymentGetReceiptInputSchema = z.object({
 	id: z.string().min(1).max(200),
 });
-export type McpPaymentGetReceiptInput = z.infer<
-	typeof McpPaymentGetReceiptInputSchema
->;
 
 export const McpPaymentGetReceiptOutputSchema = z.object({
 	receipt: McpPaymentEventSchema,
 	events: z.array(McpPaymentEventSchema),
 });
-export type McpPaymentGetReceiptOutput = z.infer<
-	typeof McpPaymentGetReceiptOutputSchema
->;
 
 export const McpPaymentSpendSummaryInputSchema = z.object({
 	tediId: z.uuid().optional(),
@@ -131,9 +117,6 @@ export const McpPaymentSpendSummaryInputSchema = z.object({
 		.default(24),
 	limit: z.coerce.number().int().min(1).max(250).default(100),
 });
-export type McpPaymentSpendSummaryInput = z.infer<
-	typeof McpPaymentSpendSummaryInputSchema
->;
 
 export const McpPaymentSpendSummaryRowSchema = z.object({
 	appSlug: z.string(),
@@ -146,9 +129,6 @@ export const McpPaymentSpendSummaryRowSchema = z.object({
 	firstSettledAt: z.string().nullable(),
 	lastSettledAt: z.string().nullable(),
 });
-export type McpPaymentSpendSummaryRow = z.infer<
-	typeof McpPaymentSpendSummaryRowSchema
->;
 
 export const McpPaymentSpendSummaryOutputSchema = z.object({
 	lastHours: z.number(),
@@ -208,9 +188,6 @@ export const McpPaymentSpendSummaryOutputSchema = z.object({
 			"Finished scheduled runs started in the window, grouped by skill, ordered by run count then skill ID, up to limit. Provider costs are separate from MCP payments and agentUsage. Receipts include all execution epochs of each run.",
 		),
 });
-export type McpPaymentSpendSummaryOutput = z.infer<
-	typeof McpPaymentSpendSummaryOutputSchema
->;
 
 export const McpPaymentPolicyModeSchema = z.enum(["enforce", "warn"]);
 export type McpPaymentPolicyMode = z.infer<typeof McpPaymentPolicyModeSchema>;
@@ -244,16 +221,10 @@ export const McpPaymentListPoliciesInputSchema = z.strictObject({
 	enabled: z.boolean().optional(),
 	limit: z.coerce.number().int().min(1).max(500).default(100),
 });
-export type McpPaymentListPoliciesInput = z.infer<
-	typeof McpPaymentListPoliciesInputSchema
->;
 
 export const McpPaymentListPoliciesOutputSchema = z.object({
 	policies: z.array(McpPaymentPolicySchema),
 });
-export type McpPaymentListPoliciesOutput = z.infer<
-	typeof McpPaymentListPoliciesOutputSchema
->;
 
 export const McpPaymentSetBudgetPolicyInputSchema = z.object({
 	tediId: z.uuid().optional(),
@@ -288,16 +259,10 @@ export const McpPaymentSetBudgetPolicyInputSchema = z.object({
 		.default(86_400),
 	mode: McpPaymentPolicyModeSchema.default("enforce"),
 });
-export type McpPaymentSetBudgetPolicyInput = z.infer<
-	typeof McpPaymentSetBudgetPolicyInputSchema
->;
 
 export const McpPaymentSetBudgetPolicyOutputSchema = z.object({
 	policy: McpPaymentPolicySchema,
 });
-export type McpPaymentSetBudgetPolicyOutput = z.infer<
-	typeof McpPaymentSetBudgetPolicyOutputSchema
->;
 
 export const McpPaymentGetEffectivePolicyInputSchema = z.object({
 	tediId: z.uuid().optional(),
@@ -306,39 +271,24 @@ export const McpPaymentGetEffectivePolicyInputSchema = z.object({
 	currency: z.string().min(1).max(32).default("USDC"),
 	network: PaymentNetworkSchema.default("solana:devnet"),
 });
-export type McpPaymentGetEffectivePolicyInput = z.infer<
-	typeof McpPaymentGetEffectivePolicyInputSchema
->;
 
 export const McpPaymentGetEffectivePolicyOutputSchema = z.object({
 	policy: McpPaymentPolicySchema.nullable(),
 });
-export type McpPaymentGetEffectivePolicyOutput = z.infer<
-	typeof McpPaymentGetEffectivePolicyOutputSchema
->;
 
 export const McpPaymentDisablePolicyInputSchema = z.object({
 	id: z.string().min(1).max(300),
 });
-export type McpPaymentDisablePolicyInput = z.infer<
-	typeof McpPaymentDisablePolicyInputSchema
->;
 
 export const McpPaymentDisablePolicyOutputSchema = z.object({
 	policy: McpPaymentPolicySchema,
 });
-export type McpPaymentDisablePolicyOutput = z.infer<
-	typeof McpPaymentDisablePolicyOutputSchema
->;
 
 export const McpPaymentAccountStatusSchema = z.enum([
 	"active",
 	"paused",
 	"disabled",
 ]);
-export type McpPaymentAccountStatus = z.infer<
-	typeof McpPaymentAccountStatusSchema
->;
 
 export const McpPaymentCustodyModeSchema = z.enum([
 	"mock",
@@ -346,7 +296,6 @@ export const McpPaymentCustodyModeSchema = z.enum([
 	"delegated",
 	"non_custodial",
 ]);
-export type McpPaymentCustodyMode = z.infer<typeof McpPaymentCustodyModeSchema>;
 
 export const McpPaymentSignerProviderSchema = z.enum([
 	"mock",
@@ -355,9 +304,6 @@ export const McpPaymentSignerProviderSchema = z.enum([
 	"solana_pay",
 	"manual",
 ]);
-export type McpPaymentSignerProvider = z.infer<
-	typeof McpPaymentSignerProviderSchema
->;
 
 export const McpPaymentAccountSchema = z.object({
 	id: z.string(),
@@ -377,7 +323,6 @@ export const McpPaymentAccountSchema = z.object({
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });
-export type McpPaymentAccount = z.infer<typeof McpPaymentAccountSchema>;
 
 export const McpPaymentListAccountsInputSchema = z.strictObject({
 	tediId: z.uuid().optional(),
@@ -387,16 +332,10 @@ export const McpPaymentListAccountsInputSchema = z.strictObject({
 	status: McpPaymentAccountStatusSchema.optional(),
 	limit: z.coerce.number().int().min(1).max(500).default(100),
 });
-export type McpPaymentListAccountsInput = z.infer<
-	typeof McpPaymentListAccountsInputSchema
->;
 
 export const McpPaymentListAccountsOutputSchema = z.object({
 	accounts: z.array(McpPaymentAccountSchema),
 });
-export type McpPaymentListAccountsOutput = z.infer<
-	typeof McpPaymentListAccountsOutputSchema
->;
 
 export const McpPaymentRegisterAccountInputSchema = z.object({
 	tediId: z.uuid().optional(),
@@ -410,16 +349,10 @@ export const McpPaymentRegisterAccountInputSchema = z.object({
 	signerProvider: McpPaymentSignerProviderSchema.default("mock"),
 	metadata: JsonRecordSchema.optional(),
 });
-export type McpPaymentRegisterAccountInput = z.infer<
-	typeof McpPaymentRegisterAccountInputSchema
->;
 
 export const McpPaymentRegisterAccountOutputSchema = z.object({
 	account: McpPaymentAccountSchema,
 });
-export type McpPaymentRegisterAccountOutput = z.infer<
-	typeof McpPaymentRegisterAccountOutputSchema
->;
 
 export const McpPaymentReservationStatusSchema = z.enum([
 	"reserved",
@@ -428,9 +361,6 @@ export const McpPaymentReservationStatusSchema = z.enum([
 	"expired",
 	"canceled",
 ]);
-export type McpPaymentReservationStatus = z.infer<
-	typeof McpPaymentReservationStatusSchema
->;
 
 export const McpPaymentReservationSchema = z.object({
 	id: z.string(),
@@ -456,7 +386,6 @@ export const McpPaymentReservationSchema = z.object({
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });
-export type McpPaymentReservation = z.infer<typeof McpPaymentReservationSchema>;
 
 export const McpPaymentListReservationsInputSchema = z.strictObject({
 	tediId: z.uuid().optional(),
@@ -466,13 +395,7 @@ export const McpPaymentListReservationsInputSchema = z.strictObject({
 	status: McpPaymentReservationStatusSchema.optional(),
 	limit: z.coerce.number().int().min(1).max(500).default(100),
 });
-export type McpPaymentListReservationsInput = z.infer<
-	typeof McpPaymentListReservationsInputSchema
->;
 
 export const McpPaymentListReservationsOutputSchema = z.object({
 	reservations: z.array(McpPaymentReservationSchema),
 });
-export type McpPaymentListReservationsOutput = z.infer<
-	typeof McpPaymentListReservationsOutputSchema
->;

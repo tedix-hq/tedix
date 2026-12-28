@@ -181,4 +181,3 @@ export const PortableWebMcpProfileSchema = z.object({
 });
 
 export type PortableWebMcpProfile = z.infer<typeof PortableWebMcpProfileSchema>;
-export type PortableWebMcpTool = z.infer<typeof PortableWebMcpToolSchema>;

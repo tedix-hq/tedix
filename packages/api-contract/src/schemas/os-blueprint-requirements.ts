@@ -62,9 +62,6 @@ export const OsBlueprintSkillRequirementSchema = z
 			});
 		}
 	});
-export type OsBlueprintSkillRequirement = z.infer<
-	typeof OsBlueprintSkillRequirementSchema
->;
 
 /**
  * A version-pinned policy-pack constraint.
@@ -85,9 +82,6 @@ export const OsBlueprintPolicyRequirementSchema = z
 		version: z.number().int().positive(),
 	})
 	.strict();
-export type OsBlueprintPolicyRequirement = z.infer<
-	typeof OsBlueprintPolicyRequirementSchema
->;
 
 /**
  * Model/runtime compatibility the blueprint's gadgets need. Resolved against a
@@ -111,9 +105,6 @@ export const OsBlueprintRuntimeRequirementSchema = z
 		requiresReasoning: z.boolean().default(false),
 	})
 	.strict();
-export type OsBlueprintRuntimeRequirement = z.infer<
-	typeof OsBlueprintRuntimeRequirementSchema
->;
 
 /**
  * What instantiation needs to create a steward tedi in an organization that
@@ -204,9 +195,6 @@ export const OsBlueprintLayoutRequirementSchema = z
 		placements: z.array(OsBlueprintLayoutPlacementSchema).max(100).default([]),
 	})
 	.strict();
-export type OsBlueprintLayoutRequirement = z.infer<
-	typeof OsBlueprintLayoutRequirementSchema
->;
 
 /**
  * Instantiation creates an empty native output and binds its workspace slot.

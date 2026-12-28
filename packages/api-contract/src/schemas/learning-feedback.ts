@@ -437,7 +437,6 @@ export type LearningInteractionKind = z.infer<
 export type LearningSignalClass = z.infer<typeof LearningSignalClassSchema>;
 export type LearningScopeKind = z.infer<typeof LearningScopeKindSchema>;
 export type LearningSubjectKind = z.infer<typeof LearningSubjectKindSchema>;
-export type LearningChangeKind = z.infer<typeof LearningChangeKindSchema>;
 export type LearningInteractionEvent = z.infer<
 	typeof LearningInteractionEventSchema
 >;
@@ -446,9 +445,6 @@ export type LearningFeedbackAttribution = z.infer<
 >;
 export type LearningFeedbackMeasurement = z.infer<
 	typeof LearningFeedbackMeasurementSchema
->;
-export type LearningFeedbackSummary = z.infer<
-	typeof GetLearningFeedbackSummaryOutputSchema
 >;
 export type LearningImprovementStatus = z.infer<
 	typeof LearningImprovementStatusSchema

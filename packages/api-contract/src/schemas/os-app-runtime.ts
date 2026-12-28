@@ -170,8 +170,6 @@ export const APP_RUNTIME_WORK_TRIGGER_STATES = [
 	"needs_you",
 	"landed_unchecked",
 ] as const;
-export type AppRuntimeWorkTriggerState =
-	(typeof APP_RUNTIME_WORK_TRIGGER_STATES)[number];
 
 /**
  * Something that runs an app method without anyone clicking. The method is
@@ -285,9 +283,6 @@ export const AppRuntimeTriggerStateSchema = z.object({
 	enabled: z.boolean(),
 	lastRunAt: z.string().nullable(),
 });
-export type AppRuntimeTriggerState = z.infer<
-	typeof AppRuntimeTriggerStateSchema
->;
 
 /**
  * A person's on/off choice for one trigger, tied to what the trigger did when
@@ -390,7 +385,6 @@ export const AppRuntimeConfigSchema = z.strictObject({
 			"Interactions, schedules, webhooks, skill results and Work states that run an app method",
 		),
 });
-export type AppRuntimeConfig = z.infer<typeof AppRuntimeConfigSchema>;
 
 /**
  * Who is calling an app. `owner` and `build` may change the app and write what

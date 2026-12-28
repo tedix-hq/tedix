@@ -102,7 +102,6 @@ export const ApprovalRequestSchema = z.object({
 	approvalBlocker: z.string().optional(),
 });
 
-export type ApprovalReview = z.infer<typeof ApprovalReviewSchema>;
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
 
 const Sha256Schema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -637,5 +636,3 @@ export const tediApprovalsContract = oc
 			)
 			.output(ApprovalRequestSchema),
 	});
-
-export type TediApprovalsContract = typeof tediApprovalsContract;

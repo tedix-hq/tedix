@@ -151,7 +151,6 @@ export const AppToolPendingReviewSchema = z.object({
 	before: AppToolReviewSnapshotSchema.nullable(),
 	after: AppToolReviewSnapshotSchema,
 });
-export type AppToolPendingReview = z.infer<typeof AppToolPendingReviewSchema>;
 
 export const AppToolPendingReviewsSchema = z.object({
 	/** The open approval card for these changes; null when none was created. */
@@ -160,7 +159,6 @@ export const AppToolPendingReviewsSchema = z.object({
 	/** More changes are held than `reviews` carries; the approval lists all. */
 	hasMore: z.boolean(),
 });
-export type AppToolPendingReviews = z.infer<typeof AppToolPendingReviewsSchema>;
 
 export const AppCatalogMcpMetadataSchema = z.object({
 	id: z.string(),
@@ -197,7 +195,6 @@ export const AppWithToolsSchema = z.object({
 		.optional(),
 	catalogPrompts: z.array(CatalogMcpPromptSchema).optional(),
 });
-export type AppWithTools = z.infer<typeof AppWithToolsSchema>;
 
 /** Fresh mount ownership and enabled row identities, without tool schemas. */
 export const AppPolicyMountMetadataSchema = z.object({
@@ -225,4 +222,3 @@ export const AppByDomainSchema = z.object({
 		})
 		.nullable(),
 });
-export type AppByDomain = z.infer<typeof AppByDomainSchema>;

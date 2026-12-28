@@ -19,22 +19,16 @@ export const SessionCanonicalStoreSchema = z.enum([
 	"tedix-ledger",
 	"body-local",
 ]);
-export type SessionCanonicalStore = z.infer<typeof SessionCanonicalStoreSchema>;
 
 export const SessionCompactionSchema = z.enum([
 	"tedix-repo",
 	"sdk-overlay",
 	"none",
 ]);
-export type SessionCompaction = z.infer<typeof SessionCompactionSchema>;
 
 export const ApprovalsModelSchema = z.enum(["first-class", "none"]);
-export type ApprovalsModel = z.infer<typeof ApprovalsModelSchema>;
 
 export const ApprovalsTimeoutBehaviorSchema = z.enum(["deny", "allow", "n/a"]);
-export type ApprovalsTimeoutBehavior = z.infer<
-	typeof ApprovalsTimeoutBehaviorSchema
->;
 
 export const CertificationProofKindSchema = z.enum([
 	"source",
@@ -55,9 +49,6 @@ export const CertificationProofStatusSchema = z.enum([
 	"blocked",
 	"unknown",
 ]);
-export type CertificationProofStatus = z.infer<
-	typeof CertificationProofStatusSchema
->;
 
 /** Session harness (load-bearing). */
 export const BodySessionSchema = z.object({
@@ -70,7 +61,6 @@ export const BodySessionSchema = z.object({
 	cacheLossRecovery: z.boolean(),
 	compaction: SessionCompactionSchema,
 });
-export type BodySession = z.infer<typeof BodySessionSchema>;
 
 /**
  * Voice surface (structured; advisory — NOT a load-bearing cert gate).
@@ -86,7 +76,6 @@ export const BodyVoiceSchema = z.object({
 	/** Twilio/PSTN telephony */
 	telephony: z.boolean(),
 });
-export type BodyVoice = z.infer<typeof BodyVoiceSchema>;
 
 /** Capabilities (declared; gate: PRIMITIVE-COVERAGE capability manifest). */
 export const BodyCapabilitiesSchema = z.object({
@@ -103,7 +92,6 @@ export const BodyCapabilitiesSchema = z.object({
 	durableWork: z.boolean(),
 	subagents: z.boolean(),
 });
-export type BodyCapabilities = z.infer<typeof BodyCapabilitiesSchema>;
 
 /** Cognitive-runtime event coverage (the canonical ledger). */
 export const BodyEventsSchema = z.object({
@@ -117,7 +105,6 @@ export const BodyEventsSchema = z.object({
 	/** completed / error / aborted */
 	terminalStates: z.boolean(),
 });
-export type BodyEvents = z.infer<typeof BodyEventsSchema>;
 
 /** Telemetry / result envelope (modeled on a comparable AdapterExecutionResult pattern). */
 export const BodyTelemetrySchema = z.object({
@@ -132,7 +119,6 @@ export const BodyTelemetrySchema = z.object({
 	failures: z.boolean(),
 	artifacts: z.boolean(),
 });
-export type BodyTelemetry = z.infer<typeof BodyTelemetrySchema>;
 
 /** Lifecycle / operability. */
 export const BodyLifecycleSchema = z.object({
@@ -145,7 +131,6 @@ export const BodyLifecycleSchema = z.object({
 	/** can lose runtime-local state without losing cognitive state */
 	runtimeStateLossTolerant: z.boolean(),
 });
-export type BodyLifecycle = z.infer<typeof BodyLifecycleSchema>;
 
 /** Policy / isolation. */
 export const BodyIsolationSchema = z.object({
@@ -154,7 +139,6 @@ export const BodyIsolationSchema = z.object({
 	secretBoundary: z.boolean(),
 	traceSafety: z.boolean(),
 });
-export type BodyIsolation = z.infer<typeof BodyIsolationSchema>;
 
 /** Approval semantics. */
 export const BodyApprovalsSchema = z.object({
@@ -162,14 +146,12 @@ export const BodyApprovalsSchema = z.object({
 	/** certified bodies that support approvals MUST default-deny */
 	timeoutBehavior: ApprovalsTimeoutBehaviorSchema,
 });
-export type BodyApprovals = z.infer<typeof BodyApprovalsSchema>;
 
 /** Cost envelope. */
 export const BodyCostEnvelopeSchema = z.object({
 	perTurnUsdCeiling: z.number().nullable(),
 	biller: z.string().nullable(),
 });
-export type BodyCostEnvelope = z.infer<typeof BodyCostEnvelopeSchema>;
 
 /** Concrete evidence reference used to prove manifest claims. */
 export const CertificationProofReferenceSchema = z.object({
@@ -181,9 +163,6 @@ export const CertificationProofReferenceSchema = z.object({
 	surface: z.string(),
 	observedAt: z.string().nullable(),
 });
-export type CertificationProofReference = z.infer<
-	typeof CertificationProofReferenceSchema
->;
 
 /**
  * Certification evidence index. Candidate bodies may carry partial/unknown refs;

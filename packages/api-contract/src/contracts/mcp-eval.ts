@@ -61,5 +61,3 @@ export const mcpEvalContract = oc
 			.input(RunEvalInputSchema)
 			.output(EvalResultSchema),
 	});
-
-export type McpEvalContract = typeof mcpEvalContract;

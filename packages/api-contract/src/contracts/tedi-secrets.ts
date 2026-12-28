@@ -78,5 +78,3 @@ export const tediSecretsContract = oc
 			.input(TediIdParamSchema.extend(SecretIdParamSchema.shape))
 			.output(SecretDeleteResponseSchema),
 	});
-
-export type TediSecretsContract = typeof tediSecretsContract;

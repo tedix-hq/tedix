@@ -61,9 +61,6 @@ export const WorkAttemptStepSchema = z.object({
 export type WorkAttemptStep = z.infer<typeof WorkAttemptStepSchema>;
 
 export const WorkAttemptMessageKindSchema = z.enum(["follow_up", "stop"]);
-export type WorkAttemptMessageKind = z.infer<
-	typeof WorkAttemptMessageKindSchema
->;
 
 export const WorkAttemptMessageSenderTypeSchema = z.enum([
 	"user",
@@ -90,9 +87,6 @@ export const WorkAttemptPendingMessageSchema = z.object({
 		),
 	createdAt: z.iso.datetime(),
 });
-export type WorkAttemptPendingMessage = z.infer<
-	typeof WorkAttemptPendingMessageSchema
->;
 
 export const WorkAttemptMessageSchema = WorkAttemptPendingMessageSchema.extend({
 	deliveredAt: z.iso
@@ -136,9 +130,6 @@ export const WorkAttemptInspectionClaimSchema = z.object({
 		.datetime()
 		.describe("The runner ignores a claim handed to it after this time."),
 });
-export type WorkAttemptInspectionClaim = z.infer<
-	typeof WorkAttemptInspectionClaimSchema
->;
 
 export const AppendWorkAttemptStepsResultSchema = z.object({
 	approvalWait: z
@@ -390,9 +381,6 @@ export const WorkAttemptRepositoryInspectionReportSchema = z.strictObject({
 		.optional(),
 	size: z.number().int().nonnegative().optional(),
 });
-export type WorkAttemptRepositoryInspectionReport = z.infer<
-	typeof WorkAttemptRepositoryInspectionReportSchema
->;
 
 /**
  * The runner's answer to one inspection claim. `inspectionId` is the claim id

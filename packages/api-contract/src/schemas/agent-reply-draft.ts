@@ -81,9 +81,6 @@ export const RequestAgentReplyDraftResultSchema = z.object({
 		"Why the question cannot be drafted; present only when ineligible",
 	),
 });
-export type RequestAgentReplyDraftResult = z.infer<
-	typeof RequestAgentReplyDraftResultSchema
->;
 
 export const ProposeAgentReplyDraftInputSchema = z.strictObject({
 	requestId: z.uuid().describe("The question being drafted for"),

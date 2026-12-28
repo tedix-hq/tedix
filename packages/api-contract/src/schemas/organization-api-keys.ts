@@ -16,13 +16,11 @@ export type ApiKeyPurpose = z.infer<typeof ApiKeyPurposeSchema>;
  * Must match packages/db/src/schema/api-keys.ts
  */
 export const ApiKeyEnvironmentSchema = z.enum(["test", "live"]);
-export type ApiKeyEnvironment = z.infer<typeof ApiKeyEnvironmentSchema>;
 
 /**
  * API key status
  */
 export const ApiKeyStatusSchema = z.enum(["active", "revoked", "expired"]);
-export type ApiKeyStatus = z.infer<typeof ApiKeyStatusSchema>;
 
 /**
  * API key scopes
@@ -83,9 +81,6 @@ export const TENANT_DELEGABLE_API_KEY_SCOPES = ApiKeyScopeSchema.options.filter(
 	(scope): scope is Exclude<ApiKeyScope, PlatformOnlyApiKeyScope> =>
 		!(PLATFORM_ONLY_API_KEY_SCOPES as readonly string[]).includes(scope),
 );
-
-export type TenantDelegableApiKeyScope =
-	(typeof TENANT_DELEGABLE_API_KEY_SCOPES)[number];
 
 /** Coarse grouping used to section a rendered scope picker. */
 export const API_KEY_SCOPE_GROUPS = [
@@ -309,4 +304,3 @@ export const CreateApiKeyInputSchema = z
 		rotationScheduleDays: z.number().positive().optional(),
 	})
 	.strict();
-export type CreateApiKeyInput = z.infer<typeof CreateApiKeyInputSchema>;

@@ -1,7 +1,7 @@
 import { errorMessage } from "@/lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
-import type { PresentationContent } from "@tedix/api-contract/utils/os-output-content";
+import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import { showEditorSaveStatus } from "./editor-save-status";
 import type { OutputMergePreference } from "@tedix/api-contract/utils/output-merge";
 import type { SlidesContext } from "./slides-context";

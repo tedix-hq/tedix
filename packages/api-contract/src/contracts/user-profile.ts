@@ -154,5 +154,3 @@ export const userProfileContract = oc
 				}),
 			),
 	});
-
-export type UserProfileContract = typeof userProfileContract;

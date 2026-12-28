@@ -46,10 +46,6 @@ export const TediAppAssignmentManagedPreviewSchema = z.object({
 	unchanged: z.array(ManagedTediAppAssignmentSchema),
 });
 
-export type TediAppAssignmentManagedPreview = z.infer<
-	typeof TediAppAssignmentManagedPreviewSchema
->;
-
 /**
  * Outcome of the Descope AIH client sync that accompanies an assignment write.
  *
@@ -97,10 +93,6 @@ export const TediAppAssignmentManagedReconcileResultSchema =
 		aihClientSyncs: z.array(TediAppAssignmentAihClientSyncResultSchema),
 	});
 
-export type TediAppAssignmentManagedReconcileResult = z.infer<
-	typeof TediAppAssignmentManagedReconcileResultSchema
->;
-
 /**
  * `create` / `updateRole` response: the assignment plus the AIH client sync
  * outcome for it.
@@ -126,10 +118,6 @@ export const TediAppAssignmentMutationResultSchema =
 	TediAppAssignmentSchema.extend({
 		aihClientSync: TediAppAssignmentAihClientSyncResultSchema,
 	});
-
-export type TediAppAssignmentMutationResult = z.infer<
-	typeof TediAppAssignmentMutationResultSchema
->;
 
 export const TediMcpAccessValidationSchema = z.object({
 	status: z.enum(["valid", "invalid", "skipped"]),
@@ -206,16 +194,10 @@ export const TediMcpAccessBatchResultSchema = z.object({
 	items: z.array(TediMcpAccessBatchItemSchema),
 });
 
-export type TediMcpAccessBatchResult = z.infer<
-	typeof TediMcpAccessBatchResultSchema
->;
-
 export const TediMcpAccessHealthSchema = TediMcpAccessBatchResultSchema.extend({
 	healthy: z.boolean(),
 	checkedAt: z.string(),
 });
-
-export type TediMcpAccessHealth = z.infer<typeof TediMcpAccessHealthSchema>;
 
 // =============================================================================
 // FGA RELATION READS
@@ -278,8 +260,6 @@ export const AppFgaRelationsSchema = z.object({
 	unresolvedTargetCount: z.number().int(),
 });
 
-export type AppFgaRelations = z.infer<typeof AppFgaRelationsSchema>;
-
 export const TediFgaRelationSchema = z.object({
 	namespace: z.string(),
 	relation: z.string(),
@@ -309,8 +289,6 @@ export const TediFgaRelationsSchema = z.object({
 	 */
 	unresolvedRelationCount: z.number().int(),
 });
-
-export type TediFgaRelations = z.infer<typeof TediFgaRelationsSchema>;
 
 // =============================================================================
 // INPUT SCHEMAS
@@ -352,29 +330,17 @@ export const PreviewManagedAssignmentsByTediInputSchema = z.object({
 	tediId: z.uuid("Tedi ID must be a valid UUID"),
 });
 
-export type PreviewManagedAssignmentsByTediInput = z.infer<
-	typeof PreviewManagedAssignmentsByTediInputSchema
->;
-
 export const ReconcileManagedAssignmentsByTediInputSchema = z.object({
 	tediId: z.uuid("Tedi ID must be a valid UUID"),
 	dryRun: z.boolean().optional().default(false),
 	pruneExtra: z.boolean().optional().default(false),
 });
 
-export type ReconcileManagedAssignmentsByTediInput = z.infer<
-	typeof ReconcileManagedAssignmentsByTediInputSchema
->;
-
 export const ValidateTediMcpAccessInputSchema = z.object({
 	tediId: z.uuid("Tedi ID must be a valid UUID"),
 	appId: z.uuid("App ID must be a valid UUID").optional(),
 	appSlug: z.string().min(1, "App slug is required").optional(),
 });
-
-export type ValidateTediMcpAccessInput = z.infer<
-	typeof ValidateTediMcpAccessInputSchema
->;
 
 export const ValidateTediMcpAccessBatchInputSchema = z.object({
 	tediId: z.uuid("Tedi ID must be a valid UUID").optional(),
@@ -385,19 +351,11 @@ export const ValidateTediMcpAccessBatchInputSchema = z.object({
 	includeNonAih: z.boolean().optional().default(false),
 });
 
-export type ValidateTediMcpAccessBatchInput = z.infer<
-	typeof ValidateTediMcpAccessBatchInputSchema
->;
-
 export const RepairTediMcpAccessBatchInputSchema =
 	ValidateTediMcpAccessBatchInputSchema.extend({
 		dryRun: z.boolean().optional().default(false),
 		includeValid: z.boolean().optional().default(false),
 	});
-
-export type RepairTediMcpAccessBatchInput = z.infer<
-	typeof RepairTediMcpAccessBatchInputSchema
->;
 
 export const RunTediMcpAccessHealthWorkflowInputSchema =
 	RepairTediMcpAccessBatchInputSchema.extend({
@@ -406,17 +364,9 @@ export const RunTediMcpAccessHealthWorkflowInputSchema =
 		repairInvalid: z.boolean().optional().default(false),
 	});
 
-export type RunTediMcpAccessHealthWorkflowInput = z.infer<
-	typeof RunTediMcpAccessHealthWorkflowInputSchema
->;
-
 export const RunTediMcpAccessHealthWorkflowResultSchema = z.object({
 	workflowId: z.string(),
 	status: z.literal("queued"),
 	repairInvalid: z.boolean(),
 	dryRun: z.boolean(),
 });
-
-export type RunTediMcpAccessHealthWorkflowResult = z.infer<
-	typeof RunTediMcpAccessHealthWorkflowResultSchema
->;

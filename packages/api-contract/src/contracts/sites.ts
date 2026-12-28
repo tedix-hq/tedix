@@ -644,5 +644,3 @@ export const sitesContract = oc.errors(baseErrors).router({
 		.input(SiteIdParamSchema)
 		.output(SiteDeprovisionStatusSchema),
 });
-
-export type SitesContract = typeof sitesContract;

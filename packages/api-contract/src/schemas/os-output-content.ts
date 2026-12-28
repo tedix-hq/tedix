@@ -484,3 +484,9 @@ export type OsOutputRevision = z.infer<typeof OsOutputRevisionSchema>;
 export type OsOutputLibraryPreview = z.infer<
 	typeof OsOutputLibraryPreviewSchema
 >;
+export type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
+export type SheetContent = Extract<OsOutputContent, { kind: "sheet" }>;
+export type PresentationContent = Extract<
+	OsOutputContent,
+	{ kind: "presentation" }
+>;

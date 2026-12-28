@@ -56,5 +56,3 @@ export const mcpCredentialsContract = oc
 			.input(ResolveCredentialsInputSchema)
 			.output(ResolveCredentialsOutputSchema),
 	});
-
-export type McpCredentialsContract = typeof mcpCredentialsContract;

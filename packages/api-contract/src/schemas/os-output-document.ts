@@ -147,4 +147,3 @@ export const OsDocumentPatchOpSchema = z.discriminatedUnion("op", [
 
 export type OsDocumentBlock = z.infer<typeof OsDocumentBlockSchema>;
 export type OsRichTextDocument = z.infer<typeof OsRichTextDocumentSchema>;
-export type OsDocumentPatchOp = z.infer<typeof OsDocumentPatchOpSchema>;

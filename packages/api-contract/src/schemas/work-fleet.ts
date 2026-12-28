@@ -100,8 +100,6 @@ export const WorkFleetControlTowerSchema = z.strictObject({
 	}),
 });
 
-export type WorkFleetControlTower = z.infer<typeof WorkFleetControlTowerSchema>;
-
 export const TedixDeploymentSchema = z.strictObject({
 	readAt: z.iso.datetime(),
 	surfaces: z.array(

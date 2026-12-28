@@ -7,7 +7,6 @@ export const ReadHomeRunInputSchema = z.object({
 	organizationId: z.string().optional(),
 	runId: z.string().min(1),
 });
-export type ReadHomeRunInput = z.infer<typeof ReadHomeRunInputSchema>;
 
 export const HomeRunTraceBranchSchema = z.object({
 	delegatedTediId: z.string(),
@@ -174,6 +173,3 @@ export const ReadHomeRunEventsInputSchema = z.object({
 	childRunId: z.string().min(1).optional(),
 	delegatedTediId: z.string().min(1).optional(),
 });
-export type ReadHomeRunEventsInput = z.infer<
-	typeof ReadHomeRunEventsInputSchema
->;

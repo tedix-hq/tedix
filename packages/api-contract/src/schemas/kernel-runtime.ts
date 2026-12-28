@@ -28,7 +28,6 @@ export const HomeAttentionRouteSchema = z.object({
 		.enum(["proposed", "approved", "dispatched", "completed", "rejected"])
 		.default("proposed"),
 });
-export type HomeAttentionRoute = z.infer<typeof HomeAttentionRouteSchema>;
 
 export const HomePlanAssignmentSchema = z.object({
 	id: z.string(),
@@ -142,9 +141,6 @@ export const ApproveHomePlanAssignmentsInputSchema = z.object({
 	dispatch: z.boolean().default(true),
 	approvalNote: z.string().max(2000).optional(),
 });
-export type ApproveHomePlanAssignmentsInput = z.infer<
-	typeof ApproveHomePlanAssignmentsInputSchema
->;
 
 export const HomePlanAssignmentApprovalResultSchema = z.object({
 	assignmentId: z.string(),
@@ -262,9 +258,6 @@ export const ExecuteHomeReadOnlyToolInputSchema = z.object({
 	arguments: z.record(z.string(), JsonValueSchema).default({}),
 	idempotencyKey: z.string().min(1).max(200),
 });
-export type ExecuteHomeReadOnlyToolInput = z.infer<
-	typeof ExecuteHomeReadOnlyToolInputSchema
->;
 
 export const ExecuteHomeReadOnlyToolOutputSchema = z.object({
 	requestMessage: HomeMessageSchema,

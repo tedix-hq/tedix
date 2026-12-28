@@ -151,9 +151,6 @@ export const ProviderCostBasisFactsSchema = z.discriminatedUnion(
 			),
 	],
 );
-export type ProviderCostBasisFacts = z.infer<
-	typeof ProviderCostBasisFactsSchema
->;
 export const RecordProviderCostEvidenceResponseSchema = z.strictObject({
 	mode: z.enum(["validate_only", "append"]),
 	writes: integer,
@@ -233,9 +230,6 @@ export const ProviderCostFinancialManifestSchema = z
 				message: "Manifest total exceeds approved cap",
 			});
 	});
-export type ProviderCostFinancialManifest = z.infer<
-	typeof ProviderCostFinancialManifestSchema
->;
 
 export async function providerCostEvidenceDigest(
 	domain: "source" | "basis" | "manifest" | "payload",

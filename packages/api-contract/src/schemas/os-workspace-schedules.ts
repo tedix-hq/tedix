@@ -498,9 +498,6 @@ export const LinkWorkspaceFactorySkillsResultSchema = z
 		),
 	})
 	.strict();
-export type LinkWorkspaceFactorySkillsResult = z.infer<
-	typeof LinkWorkspaceFactorySkillsResultSchema
->;
 
 export const SetWorkspacePersonalAccessResultSchema = z
 	.object({

@@ -49,7 +49,6 @@ export const EmbeddedModelChoiceSchema = z.object({
 	label: z.string().min(1),
 	reasoning: z.boolean(),
 });
-export type EmbeddedModelChoice = z.infer<typeof EmbeddedModelChoiceSchema>;
 
 /** Effort levels a widget may offer. Mirrors `ModelGenerationSettings`. */
 export const EmbeddedReasoningEffortSchema = z.enum([
@@ -58,9 +57,6 @@ export const EmbeddedReasoningEffortSchema = z.enum([
 	"medium",
 	"high",
 ]);
-export type EmbeddedReasoningEffort = z.infer<
-	typeof EmbeddedReasoningEffortSchema
->;
 
 export const EmbeddedModelSelectionSchema = z.object({
 	defaultRef: z

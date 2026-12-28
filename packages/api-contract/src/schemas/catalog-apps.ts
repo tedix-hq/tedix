@@ -20,30 +20,6 @@ import * as z from "zod";
 // App Summary Schema (for list views)
 // ============================================================
 
-export const CatalogAppSummarySchema = z.object({
-	id: z.string(),
-	slug: z.string().nullable(),
-	name: z.string(),
-	description: z.string().nullable(),
-	logoUrl: z.string().nullable(),
-	// Use string to accept any category from DB (may have values not in our enum)
-	category: z.string().nullable(),
-	developer: z.string().nullable(),
-	website: z.string().nullable(),
-	// Use string to accept any connector type from DB
-	connectorType: z.string().nullable(),
-	// Use string to accept any developer type from DB
-	developerType: z.string().nullable(),
-	hasWrites: z.boolean().nullable(),
-	hasInteractive: z.boolean().nullable(),
-	// Use string to accept any health status from DB
-	healthStatus: z.string().nullable(),
-	healthUptimePercent: z.number().nullable(),
-	mcpToolCount: z.number().nullable(),
-	screenshotUrl: z.string().nullable(),
-});
-export type CatalogAppSummary = z.infer<typeof CatalogAppSummarySchema>;
-
 export const CatalogQualitySchema = z.object({
 	score: z.number().min(0).max(100),
 	label: z.enum(["Excellent", "Good", "Fair", "Thin"]),
@@ -128,7 +104,6 @@ export const CatalogAppListItemSchema = z.object({
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 });
-export type CatalogAppListItem = z.infer<typeof CatalogAppListItemSchema>;
 
 // ============================================================
 // Full App Schema (for detail views)

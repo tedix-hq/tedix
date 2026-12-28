@@ -56,7 +56,6 @@ export const GetArtifactInputSchema = z.object({
 	tediId: z.string(),
 	artifactId: z.string(),
 });
-export type GetArtifactInput = z.infer<typeof GetArtifactInputSchema>;
 
 export const CreateArtifactShareLinkInputSchema = z.object({
 	tediId: z.string(),
@@ -64,18 +63,12 @@ export const CreateArtifactShareLinkInputSchema = z.object({
 	/** Link lifetime; defaults to 1h, capped at 7d server-side. */
 	ttlSeconds: z.number().int().positive().optional(),
 });
-export type CreateArtifactShareLinkInput = z.infer<
-	typeof CreateArtifactShareLinkInputSchema
->;
 
 export const CreateArtifactShareLinkOutputSchema = z.object({
 	url: z.string(),
 	expiresAt: z.string(),
 	artifactId: z.string(),
 });
-export type CreateArtifactShareLinkOutput = z.infer<
-	typeof CreateArtifactShareLinkOutputSchema
->;
 
 export const ArtifactReleaseSourceStatusSchema = z.enum([
 	"unknown_history",
@@ -128,9 +121,6 @@ export const ArtifactReleaseSourcePreviewSchema = z.object({
 	sourceNotice: z.string(),
 	parentPreview: ArtifactReleasePreviewSchema,
 });
-export type ArtifactReleaseSourcePreview = z.infer<
-	typeof ArtifactReleaseSourcePreviewSchema
->;
 
 export const CreateRedactedArtifactRevisionInputSchema = z.object({
 	tediId: z.string().min(1),

@@ -13,9 +13,6 @@ export const RuntimeDeviceObservationSchema = z.object({
 	status: z.enum(["pending", "paired", "revoked"]),
 	observedAt: z.string().optional(),
 });
-export type RuntimeDeviceObservation = z.infer<
-	typeof RuntimeDeviceObservationSchema
->;
 
 export const RuntimeChannelStatusSchema = z.object({
 	channel: z.string(),
@@ -26,8 +23,6 @@ export const RuntimeChannelStatusSchema = z.object({
 	lastError: z.string().nullable().optional(),
 	observedAt: z.string().optional(),
 });
-
-export type RuntimeChannelStatus = z.infer<typeof RuntimeChannelStatusSchema>;
 
 export const TediRuntimeSnapshotSchema = z.object({
 	id: z.uuid(),
@@ -40,7 +35,6 @@ export const TediRuntimeSnapshotSchema = z.object({
 	observedAt: z.string(),
 	createdAt: z.string().nullable(),
 });
-export type TediRuntimeSnapshotType = z.infer<typeof TediRuntimeSnapshotSchema>;
 
 export const TediUsageEventSchema = z.object({
 	id: z.uuid(),
@@ -53,7 +47,6 @@ export const TediUsageEventSchema = z.object({
 	metadata: z.record(z.string(), JsonValueSchema).nullable().optional(),
 	createdAt: z.string().nullable(),
 });
-export type TediUsageEventType = z.infer<typeof TediUsageEventSchema>;
 
 export const IngestRuntimeProjectionInputSchema = z.object({
 	tediId: z.uuid(),
@@ -76,23 +69,14 @@ export const IngestRuntimeProjectionInputSchema = z.object({
 		)
 		.optional(),
 });
-export type IngestRuntimeProjectionInput = z.infer<
-	typeof IngestRuntimeProjectionInputSchema
->;
 
 export const TediRuntimeProjectionResponseSchema = z.object({
 	snapshot: TediRuntimeSnapshotSchema.nullable(),
 	usageEvents: z.array(TediUsageEventSchema),
 });
-export type TediRuntimeProjectionResponse = z.infer<
-	typeof TediRuntimeProjectionResponseSchema
->;
 
 export const TediIngestProjectionResponseSchema = z.object({
 	ok: z.boolean(),
 	snapshotId: z.uuid(),
 	usageEventCount: z.number(),
 });
-export type TediIngestProjectionResponse = z.infer<
-	typeof TediIngestProjectionResponseSchema
->;

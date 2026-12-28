@@ -303,7 +303,6 @@ export const ListMcpSignInsResultSchema = z.strictObject({
 	/** True when one agent client already holds the per-client sign-in cap. */
 	capWarning: z.boolean(),
 });
-export type ListMcpSignInsResult = z.infer<typeof ListMcpSignInsResultSchema>;
 
 export const RevokeMcpSignInInputSchema = z.strictObject({
 	mcpServerId: z.string().min(1).max(256),
@@ -328,9 +327,6 @@ export const ListOrganizationMcpSignInsResultSchema = z.strictObject({
 	items: z.array(OrganizationMcpSignInSchema),
 	hasMore: z.boolean(),
 });
-export type ListOrganizationMcpSignInsResult = z.infer<
-	typeof ListOrganizationMcpSignInsResultSchema
->;
 
 export const RevokeOrganizationMcpSignInInputSchema =
 	RevokeMcpSignInInputSchema.extend({

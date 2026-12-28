@@ -75,9 +75,6 @@ export const OsPresentationElementPropsSchema = z.object({
 			"The point of an image or SVG that stays in view inside its frame, as a 0-1 fraction from the top-left; omitted for centered",
 		),
 });
-export type OsPresentationElementProps = z.infer<
-	typeof OsPresentationElementPropsSchema
->;
 
 export const OsPresentationElementSchema = z.object({
 	id: z.string().min(1).max(80),

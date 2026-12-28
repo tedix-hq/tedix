@@ -21,7 +21,6 @@ import { JsonValueSchema } from "../schemas/common";
 export const WorkflowIdParamSchema = z.object({
 	workflowId: z.string().min(1, "Workflow ID is required"),
 });
-export type WorkflowIdParam = z.infer<typeof WorkflowIdParamSchema>;
 
 /**
  * Workflow status mapping
@@ -70,9 +69,6 @@ export const WorkflowDefinitionKindSchema = z.enum([
 	"static_platform",
 	"dynamic_skill",
 ]);
-export type WorkflowDefinitionKind = z.infer<
-	typeof WorkflowDefinitionKindSchema
->;
 
 const WorkflowOperatorSurfaceSchema = z.object({
 	namespace: z.enum(["workflows", "skills"]),
@@ -540,5 +536,3 @@ export const workflowsContract = oc
 			.input(WorkflowRunsInputSchema)
 			.output(WorkflowRunsOutputSchema),
 	});
-
-export type WorkflowsContract = typeof workflowsContract;

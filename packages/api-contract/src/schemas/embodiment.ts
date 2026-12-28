@@ -6,7 +6,6 @@ export const EmbodimentClassSchema = z.enum([
 	"system2-org-body",
 	"specialist",
 ]);
-export type EmbodimentClass = z.infer<typeof EmbodimentClassSchema>;
 
 export const BodyCertificationStatusSchema = z.enum([
 	"certified",
@@ -14,6 +13,3 @@ export const BodyCertificationStatusSchema = z.enum([
 	"experimental",
 	"deprecated",
 ]);
-export type BodyCertificationStatus = z.infer<
-	typeof BodyCertificationStatusSchema
->;

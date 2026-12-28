@@ -29,13 +29,10 @@ export const TediStatusSchema = z.enum([
 	"error",
 	"provisioning",
 ]);
-export type TediStatus = z.infer<typeof TediStatusSchema>;
 
 export const TediBillingStateSchema = z.enum(["cold", "warm", "active"]);
-export type TediBillingState = z.infer<typeof TediBillingStateSchema>;
 
 export const RuntimeStateSchema = z.enum(["active", "standby", "archived"]);
-export type RuntimeState = z.infer<typeof RuntimeStateSchema>;
 
 export const RuntimeStatusSchema = z.enum([
 	"running",
@@ -44,7 +41,6 @@ export const RuntimeStatusSchema = z.enum([
 	"error",
 	"unknown",
 ]);
-export type RuntimeStatus = z.infer<typeof RuntimeStatusSchema>;
 
 // =============================================================================
 // ENTITY SCHEMAS
@@ -54,8 +50,6 @@ export const TediScopeSchema = z.enum(["personal", "organization"]);
 
 /** Columns the Team roster can sort by. */
 export const TediRosterSortSchema = z.enum(["name", "status", "lastActivity"]);
-export type TediRosterSort = z.infer<typeof TediRosterSortSchema>;
-export type TediScope = z.infer<typeof TediScopeSchema>;
 
 export const TediSchema = z
 	.object({
@@ -232,7 +226,6 @@ export const UpdateTediInputSchema = z.object({
 		"Who can use the tedi: personal (only its owner) or organization (every member). Only the owner or an organization admin may change it.",
 	),
 });
-export type UpdateTediInput = z.infer<typeof UpdateTediInputSchema>;
 
 // =============================================================================
 // ID PARAMETER SCHEMAS
@@ -241,7 +234,6 @@ export type UpdateTediInput = z.infer<typeof UpdateTediInputSchema>;
 export const TediIdParamSchema = z.object({
 	tediId: z.uuid("Tedi ID must be a valid UUID"),
 });
-export type TediIdParam = z.infer<typeof TediIdParamSchema>;
 
 // =============================================================================
 // CUSTOM DOMAIN SCHEMAS
@@ -258,7 +250,6 @@ export const CustomDomainSchema = z.object({
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 });
-export type CustomDomainType = z.infer<typeof CustomDomainSchema>;
 
 export const AddCustomDomainInputSchema = z.object({
 	hostname: z
@@ -270,17 +261,10 @@ export const AddCustomDomainInputSchema = z.object({
 			"Must be a valid domain (e.g. ai.acme.com)",
 		),
 });
-export type AddCustomDomainInput = z.infer<typeof AddCustomDomainInputSchema>;
 
 // =============================================================================
 // RESPONSE SCHEMAS (extracted from tedis contract)
 // =============================================================================
-
-export const TediSuccessMessageSchema = z.object({
-	success: z.boolean(),
-	message: z.string(),
-});
-export type TediSuccessMessage = z.infer<typeof TediSuccessMessageSchema>;
 
 export const ChannelTokenSchema = z.string().min(1).max(256);
 
@@ -308,9 +292,6 @@ export const ChannelTokenValidationSchema = z.object({
 	botId: z.string().optional(),
 	error: z.string().optional(),
 });
-export type ChannelTokenValidation = z.infer<
-	typeof ChannelTokenValidationSchema
->;
 
 export const TediRuntimeStatusSchema = z.object({
 	runtimeStatus: z.string(),
@@ -320,7 +301,6 @@ export const TediRuntimeStatusSchema = z.object({
 	processCount: z.number(),
 	slug: z.string(),
 });
-export type TediRuntimeStatus = z.infer<typeof TediRuntimeStatusSchema>;
 
 /**
  * One schedule on a tedi's Agent-runtime Durable Object (Agents-SDK scheduler,
@@ -390,7 +370,6 @@ export const TediWakeResponseSchema = z.object({
 	attempts: z.number().optional(),
 	message: z.string().optional(),
 });
-export type TediWakeResponse = z.infer<typeof TediWakeResponseSchema>;
 
 export const TediCronSyncResponseSchema = z.object({
 	success: z.boolean(),
@@ -410,7 +389,6 @@ export const TediCronSyncResponseSchema = z.object({
 		errors: z.array(z.string()),
 	}),
 });
-export type TediCronSyncResponse = z.infer<typeof TediCronSyncResponseSchema>;
 
 export const TediChannelGroupConfigSchema = z.object({
 	groupPolicy: z.enum(["open", "allowlist", "disabled"]).optional(),
@@ -418,9 +396,6 @@ export const TediChannelGroupConfigSchema = z.object({
 	allowFrom: z.array(z.string()).optional(),
 	enabled: z.boolean().optional(),
 });
-export type TediChannelGroupConfig = z.infer<
-	typeof TediChannelGroupConfigSchema
->;
 
 export const TediChannelConfigSchema = z.object({
 	// Common fields (all channels)
@@ -443,7 +418,6 @@ export const TediChannelConfigSchema = z.object({
 	outboundMode: z.enum(["conversation", "notify"]).optional(),
 	enabled: z.boolean().optional(),
 });
-export type TediChannelConfig = z.infer<typeof TediChannelConfigSchema>;
 
 export const TediChannelConfigUpdateResponseSchema = z.object({
 	success: z.boolean(),
@@ -455,9 +429,6 @@ export const TediChannelConfigUpdateResponseSchema = z.object({
 		})
 		.optional(),
 });
-export type TediChannelConfigUpdateResponse = z.infer<
-	typeof TediChannelConfigUpdateResponseSchema
->;
 
 export const TediRotateAccessKeyResponseSchema = z.object({
 	success: z.boolean(),
@@ -466,9 +437,6 @@ export const TediRotateAccessKeyResponseSchema = z.object({
 	oldKeyDeactivated: z.boolean(),
 	runtimeRefreshed: z.boolean(),
 });
-export type TediRotateAccessKeyResponse = z.infer<
-	typeof TediRotateAccessKeyResponseSchema
->;
 
 export const TediSyncConfigResponseSchema = z.object({
 	success: z.boolean(),
@@ -489,9 +457,6 @@ export const TediSyncConfigResponseSchema = z.object({
 		})
 		.optional(),
 });
-export type TediSyncConfigResponse = z.infer<
-	typeof TediSyncConfigResponseSchema
->;
 
 /**
  * Per-role model policy for a tedi, resolved from
@@ -533,7 +498,6 @@ export const TediRepairResponseSchema = z.object({
 	alreadyPresent: z.array(z.string()),
 	errors: z.array(z.string()),
 });
-export type TediRepairResponse = z.infer<typeof TediRepairResponseSchema>;
 
 // =============================================================================
 // GOVERNANCE OVERRIDE
@@ -554,9 +518,6 @@ export const UpdateTediGovernanceInputSchema = z.object({
 			"true = gated (requires approval), false = autonomous, null = clear override (revert to policy pack)",
 		),
 });
-export type UpdateTediGovernanceInput = z.infer<
-	typeof UpdateTediGovernanceInputSchema
->;
 
 export const UpdateTediGovernanceResponseSchema = z.object({
 	tediId: z.uuid(),
@@ -570,6 +531,3 @@ export const UpdateTediGovernanceResponseSchema = z.object({
 	requiresApproval: z.boolean(),
 	autonomy: z.enum(["gated", "autonomous"]),
 });
-export type UpdateTediGovernanceResponse = z.infer<
-	typeof UpdateTediGovernanceResponseSchema
->;

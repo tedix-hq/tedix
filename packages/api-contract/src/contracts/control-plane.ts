@@ -554,5 +554,3 @@ export const controlPlaneContract = oc
 			.input(z.object({ appId: z.string() }))
 			.output(EffectiveAppConfigSchema),
 	});
-
-export type ControlPlaneContract = typeof controlPlaneContract;

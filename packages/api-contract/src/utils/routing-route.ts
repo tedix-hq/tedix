@@ -238,8 +238,3 @@ export function t3RouteRecorded(
 		recorded === [instance, namespace].filter(Boolean).join("/")
 	);
 }
-
-/** "t3/opencode via azure: gpt-6.2" */
-export function describeRoute(identity: RouteIdentity) {
-	return `${identity.harness}${identity.provider ? ` via ${identity.provider}` : ""}${identity.model ? `: ${identity.model}` : ""}`;
-}

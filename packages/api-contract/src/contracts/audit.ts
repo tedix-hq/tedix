@@ -276,5 +276,3 @@ export const auditContract = oc
 			)
 			.output(SuccessResponseSchema),
 	});
-
-export type AuditContract = typeof auditContract;

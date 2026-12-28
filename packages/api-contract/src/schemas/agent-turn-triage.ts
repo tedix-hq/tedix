@@ -38,9 +38,6 @@ export const AgentTurnTriageQuestionSchema = z.strictObject({
 			.describe("The turn is urgent when this label's probability is ≥ gte"),
 	}),
 });
-export type AgentTurnTriageQuestion = z.infer<
-	typeof AgentTurnTriageQuestionSchema
->;
 
 /**
  * Whether a captured agent turn needs its user, stored by the server on the

@@ -388,25 +388,6 @@ export function buildKernelRuntimeEvent(input: {
 	};
 }
 
-export function isRunLifecycleEventKind(
-	kind: string | null | undefined,
-): kind is "run.started" | "run.completed" | "run.failed" | "run.canceled" {
-	return (
-		kind === "run.started" ||
-		kind === "run.completed" ||
-		kind === "run.failed" ||
-		kind === "run.canceled"
-	);
-}
-
-export function isTerminalRunEventKind(
-	kind: string | null | undefined,
-): kind is "run.completed" | "run.failed" | "run.canceled" {
-	return (
-		kind === "run.completed" || kind === "run.failed" || kind === "run.canceled"
-	);
-}
-
 export function subagentOutcomeEventKind(
 	status: TediRunStatus,
 ): "subagent.completed" | "subagent.failed" | null {

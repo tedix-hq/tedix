@@ -55,6 +55,3 @@ export const OsWorkspaceInspectionRecordSchema = z.object({
 	at: z.string(),
 	inspectorName: z.string().nullable(),
 });
-export type OsWorkspaceInspectionRecord = z.infer<
-	typeof OsWorkspaceInspectionRecordSchema
->;

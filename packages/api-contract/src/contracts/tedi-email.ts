@@ -454,5 +454,3 @@ export const tediEmailContract = oc
 			.input(ResolveTrustedRecipientSendInputSchema)
 			.output(ResolveTrustedRecipientSendOutputSchema),
 	});
-
-export type TediEmailContract = typeof tediEmailContract;

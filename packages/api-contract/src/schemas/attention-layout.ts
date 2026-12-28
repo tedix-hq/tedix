@@ -1,5 +1,5 @@
 import * as z from "zod";
-const AttentionColumnSchema = z.enum([
+export const AttentionColumnSchema = z.enum([
 	"moving",
 	"waiting",
 	"blocked",

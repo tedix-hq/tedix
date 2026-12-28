@@ -15,6 +15,10 @@ import * as z from "zod";
 import { baseErrors } from "../errors";
 import { QueryBooleanSchema } from "../schemas/common";
 import { TediIdParamSchema } from "../schemas/tedi";
+import {
+	ModelBreakdownSchema,
+	SourceBreakdownSchema,
+} from "@tedix/api-contract/schemas/usage-breakdown";
 
 const TokenTotalsSchema = z.object({
 	...ReviewedProviderCostSummarySchema.shape,
@@ -36,24 +40,6 @@ const TokenTotalsSchema = z.object({
 	/** Null when Analytics Engine could not be read; never a stand-in zero. */
 	toolCallsTotal: z.number().nullable(),
 	toolCallsFailed: z.number().nullable(),
-});
-
-const SourceBreakdownEntrySchema = z.object({
-	...ReviewedProviderCostSummarySchema.shape,
-	source: z.string(),
-	sessionType: z.string(),
-	totalInputTokens: z.number(),
-	totalOutputTokens: z.number(),
-	totalCacheReadTokens: z.number(),
-	totalCacheWriteTokens: z.number(),
-	totalTokens: z.number(),
-	totalCostUsd: z
-		.number()
-		.nullable()
-		.describe(
-			"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
-		),
-	rowCount: z.number(),
 });
 
 const CallerBreakdownEntrySchema = z.object({
@@ -175,28 +161,8 @@ const CallCostsOutputSchema = z.object({
 	tediId: z.string(),
 	period: z.enum(["24h", "7d", "30d"]),
 	costs: z.array(CallCostEntrySchema),
-	summary: z.array(
-		z.object({
-			...ReviewedProviderCostSummarySchema.shape,
-			model: z.string(),
-			provider: z.string().nullable(),
-			providerResource: z.string().nullable(),
-			deployment: z.string().nullable(),
-			totalInputTokens: z.number(),
-			totalOutputTokens: z.number(),
-			totalCacheReadTokens: z.number(),
-			totalCacheWriteTokens: z.number(),
-			totalTokens: z.number(),
-			totalCostUsd: z
-				.number()
-				.nullable()
-				.describe(
-					"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
-				),
-			snapshotCount: z.number(),
-		}),
-	),
-	sourceSummary: z.array(SourceBreakdownEntrySchema),
+	summary: z.array(ModelBreakdownSchema),
+	sourceSummary: z.array(SourceBreakdownSchema),
 });
 
 const TediUsageOutputSchema = z.object({
@@ -223,7 +189,7 @@ const TediUsageOutputSchema = z.object({
 				"Null when contributing cost evidence is incomplete; known subtotal remains separate and explicit zero is preserved.",
 			),
 		modelBreakdown: z.array(ModelBreakdownEntrySchema),
-		sourceBreakdown: z.array(SourceBreakdownEntrySchema),
+		sourceBreakdown: z.array(SourceBreakdownSchema),
 		callerBreakdown: z.array(CallerBreakdownEntrySchema),
 	}),
 	recommendations: z.array(z.string()),
@@ -281,6 +247,5 @@ export const tediUsageContract = oc
 			.output(CallCostsOutputSchema),
 	});
 
-export type TediUsageContract = typeof tediUsageContract;
 export type TediUsageOutput = z.infer<typeof TediUsageOutputSchema>;
 export type CallCostsOutput = z.infer<typeof CallCostsOutputSchema>;

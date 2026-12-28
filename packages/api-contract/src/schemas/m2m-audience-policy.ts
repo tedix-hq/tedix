@@ -29,4 +29,3 @@ export const M2mAudiencePolicySchema = z
 		auditRetiresAt: z.iso.datetime().optional(),
 	})
 	.strict();
-export type M2mAudiencePolicy = z.infer<typeof M2mAudiencePolicySchema>;

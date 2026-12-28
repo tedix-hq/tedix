@@ -30,7 +30,6 @@ import { ExtractionConfigExpandedSchema } from "./extraction-config";
  * - disabled: Hidden from all MCP agents (admin-only access)
  */
 export const AppVisibilitySchema = z.enum(["public", "private", "disabled"]);
-export type AppVisibility = z.infer<typeof AppVisibilitySchema>;
 
 /**
  * Discovery pipeline status
@@ -47,7 +46,6 @@ export const DiscoveryStatusSchema = z.enum([
 	"scraped",
 	"failed",
 ]);
-export type DiscoveryStatus = z.infer<typeof DiscoveryStatusSchema>;
 
 /**
  * App Store submission status
@@ -64,7 +62,6 @@ export const AppStoreStatusSchema = z.enum([
 	"approved",
 	"rejected",
 ]);
-export type AppStoreStatus = z.infer<typeof AppStoreStatusSchema>;
 
 /**
  * Config version lifecycle status
@@ -74,9 +71,6 @@ export const AppConfigVersionStatusSchema = z.enum([
 	"published",
 	"archived",
 ]);
-export type AppConfigVersionStatus = z.infer<
-	typeof AppConfigVersionStatusSchema
->;
 
 /**
  * App metadata schema (stored as JSON)
@@ -214,7 +208,6 @@ export const AppConfigVersionSchema = z.object({
 	createdAt: z.string().nullable(),
 	updatedAt: z.string().nullable(),
 });
-export type AppConfigVersion = z.infer<typeof AppConfigVersionSchema>;
 
 /**
  * App list item schema (simplified for list views)
@@ -261,7 +254,6 @@ export const CreateAppInputSchema = z.object({
 	visibility: AppVisibilitySchema.optional().default("private"),
 	metadata: AppMetadataSchema.optional(),
 });
-export type CreateAppInput = z.infer<typeof CreateAppInputSchema>;
 
 /**
  * Update app input schema
@@ -293,21 +285,14 @@ export const UpdateAppInputSchema = z.object({
 	visibility: AppVisibilitySchema.optional(),
 	metadata: AppMetadataUpdateSchema.optional(),
 });
-export type UpdateAppInput = z.infer<typeof UpdateAppInputSchema>;
 
 export const CreateAppConfigVersionInputSchema = z.object({
 	appId: z.uuid(),
 	config: JsonValueSchema,
 	changeSummary: z.string().max(1000).nullable().optional(),
 });
-export type CreateAppConfigVersionInput = z.infer<
-	typeof CreateAppConfigVersionInputSchema
->;
 
 export const AppConfigVersionIdParamSchema = z.object({
 	appId: z.uuid(),
 	versionId: z.uuid(),
 });
-export type AppConfigVersionIdParam = z.infer<
-	typeof AppConfigVersionIdParamSchema
->;

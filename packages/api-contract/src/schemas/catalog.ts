@@ -27,7 +27,6 @@ export const CatalogToolSourceSchema = z.enum([
 	"openapi",
 	"google-discovery",
 ]);
-export type CatalogToolSource = z.infer<typeof CatalogToolSourceSchema>;
 
 export const ConnectorTypeSchema = z.enum([
 	"MCP",
@@ -35,7 +34,6 @@ export const ConnectorTypeSchema = z.enum([
 	"FIRST_PARTY_ECOSYSTEM",
 	"NATIVE",
 ]);
-export type ConnectorType = z.infer<typeof ConnectorTypeSchema>;
 
 export const DeveloperTypeSchema = z.enum([
 	"TRUSTED_PARTNER",
@@ -43,7 +41,6 @@ export const DeveloperTypeSchema = z.enum([
 	"THIRD_PARTY",
 	"UNTRUSTED",
 ]);
-export type DeveloperType = z.infer<typeof DeveloperTypeSchema>;
 
 export const CategorySchema = z.enum([
 	"PRODUCTIVITY",
@@ -65,7 +62,6 @@ export const CategorySchema = z.enum([
 	"BUSINESS_AND_ANALYTICS",
 	"MESSAGING_AND_SOCIAL",
 ]);
-export type Category = z.infer<typeof CategorySchema>;
 
 export const HealthStatusSchema = z.enum([
 	"healthy",
@@ -76,7 +72,6 @@ export const HealthStatusSchema = z.enum([
 	"unsupported",
 	"unknown",
 ]);
-export type HealthStatus = z.infer<typeof HealthStatusSchema>;
 
 // ============================================================
 // Store Listing Schema
@@ -103,7 +98,6 @@ export const CatalogStoreListingSchema = z.object({
 	storeDescription: z.string().nullable(),
 	lastSyncedAt: z.string(),
 });
-export type CatalogStoreListing = z.infer<typeof CatalogStoreListingSchema>;
 
 export const CatalogEmptyInputSchema = z.object({});
 
@@ -116,10 +110,8 @@ export const CategoryCountSchema = z.object({
 	label: z.string(),
 	count: z.number(),
 });
-export type CategoryCount = z.infer<typeof CategoryCountSchema>;
 
 export const GetCategoriesOutputSchema = z.array(CategoryCountSchema);
-export type GetCategoriesOutput = z.infer<typeof GetCategoriesOutputSchema>;
 
 // ============================================================
 // Statistics
@@ -140,7 +132,6 @@ export const CatalogStatsSchema = z.object({
 	syncSource: z.string().nullable(),
 	autoSyncEnabledBaseApps: z.number().optional(),
 });
-export type CatalogStats = z.infer<typeof CatalogStatsSchema>;
 
 // ============================================================
 // Health Summary
@@ -246,7 +237,6 @@ export const HealthSummarySchema = z.object({
 		})
 		.optional(),
 });
-export type HealthSummary = z.infer<typeof HealthSummarySchema>;
 
 // ============================================================
 // Changelog Schemas
@@ -264,19 +254,16 @@ export const CatalogChangeSchema = z.object({
 	detectedAt: z.string(),
 	syncLogId: z.string().nullable(),
 });
-export type CatalogChange = z.infer<typeof CatalogChangeSchema>;
 
 export const GetAppChangelogInputSchema = z.object({
 	id: z.string(),
 	limit: z.coerce.number().int().min(1).max(200).default(50),
 });
-export type GetAppChangelogInput = z.infer<typeof GetAppChangelogInputSchema>;
 
 export const GetAppChangelogOutputSchema = z.object({
 	changes: z.array(CatalogChangeSchema),
 	total: z.number(),
 });
-export type GetAppChangelogOutput = z.infer<typeof GetAppChangelogOutputSchema>;
 
 export const GetRecentChangesInputSchema = z.object({
 	limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -284,12 +271,8 @@ export const GetRecentChangesInputSchema = z.object({
 		.enum(["added", "removed", "updated", "version_bump"])
 		.optional(),
 });
-export type GetRecentChangesInput = z.infer<typeof GetRecentChangesInputSchema>;
 
 export const GetRecentChangesOutputSchema = z.object({
 	changes: z.array(CatalogChangeSchema),
 	total: z.number(),
 });
-export type GetRecentChangesOutput = z.infer<
-	typeof GetRecentChangesOutputSchema
->;

@@ -34,6 +34,3 @@ export const NativeStewardCloseoutInputSchema = z.strictObject({
 		id: z.uuid(),
 	}).strict(),
 });
-export type NativeStewardCloseoutInput = z.infer<
-	typeof NativeStewardCloseoutInputSchema
->;

@@ -27,8 +27,6 @@ export const BlameChainEntrySchema = z.object({
 	reason: z.string(),
 });
 
-export type BlameChainEntry = z.infer<typeof BlameChainEntrySchema>;
-
 /**
  * Span-checkable proof reference for an outcome claim (WS1 flywheel remodel).
  * `ref` identifies the evidence span: a runtime runId, a tool-call ref from
@@ -39,8 +37,6 @@ export const RationaleProofRefSchema = z.object({
 	kind: z.enum(RATIONALE_PROOF_REF_KINDS),
 	ref: z.string().min(1).max(512),
 });
-
-export type RationaleProofRef = z.infer<typeof RationaleProofRefSchema>;
 
 /**
  * Tool-call refs are identifiers/spans from the runtime event ledger

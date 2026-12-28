@@ -9,13 +9,10 @@ export const KnowledgeEntryTypeSchema = z.enum([
 	"opinion",
 	"decision",
 ]);
-export type KnowledgeEntryType = z.infer<typeof KnowledgeEntryTypeSchema>;
 
 export const CognitiveVisibilitySchema = z.enum(["private", "shared", "org"]);
-export type CognitiveVisibility = z.infer<typeof CognitiveVisibilitySchema>;
 
 export const MuscleMemoryOriginSchema = z.enum(MUSCLE_ORIGIN);
-export type MuscleMemoryOrigin = z.infer<typeof MuscleMemoryOriginSchema>;
 
 export const KnowledgeEntrySchema = z.object({
 	id: z.string(),

@@ -54,7 +54,6 @@ export const WorkspaceUnreadCountsSchema = z.object({
 	files: z.number().int().nonnegative(),
 	total: z.number().int().nonnegative(),
 });
-export type WorkspaceUnreadCounts = z.infer<typeof WorkspaceUnreadCountsSchema>;
 
 export const WorkspaceUnreadSummarySchema = z.object({
 	/** A scan limit was reached; more unread items may exist. */
@@ -177,4 +176,3 @@ export const WorkspaceRecentChatsSchema = z.object({
 	/** Set on a `before` page while still older chats remain. */
 	more: z.boolean().optional(),
 });
-export type WorkspaceRecentChats = z.infer<typeof WorkspaceRecentChatsSchema>;

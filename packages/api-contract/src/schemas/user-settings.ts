@@ -29,10 +29,8 @@ import { OrganizationOsThemeSchema } from "./os-theme";
 // =============================================================================
 
 export const OsThemePreferenceSchema = z.enum(["system", "light", "dark"]);
-export type OsThemePreference = z.infer<typeof OsThemePreferenceSchema>;
 
 export const OsDensityPreferenceSchema = z.enum(["comfortable", "compact"]);
-export type OsDensityPreference = z.infer<typeof OsDensityPreferenceSchema>;
 
 /**
  * Motion and contrast are TRI-state, not booleans: the OS already honors the
@@ -42,10 +40,8 @@ export type OsDensityPreference = z.infer<typeof OsDensityPreferenceSchema>;
  * system's own accessibility setting.
  */
 export const OsMotionPreferenceSchema = z.enum(["system", "full", "reduced"]);
-export type OsMotionPreference = z.infer<typeof OsMotionPreferenceSchema>;
 
 export const OsContrastPreferenceSchema = z.enum(["system", "high"]);
-export type OsContrastPreference = z.infer<typeof OsContrastPreferenceSchema>;
 
 function isCanonicalLocale(value: string): boolean {
 	try {
@@ -101,9 +97,6 @@ export const OsAccessibilityPreferencesSchema = z.object({
 	motion: OsMotionPreferenceSchema,
 	contrast: OsContrastPreferenceSchema,
 });
-export type OsAccessibilityPreferences = z.infer<
-	typeof OsAccessibilityPreferencesSchema
->;
 
 /**
  * Signal subscriptions stored on the user's profile.
@@ -123,9 +116,6 @@ export const OsNotificationPreferencesSchema = z.object({
 		.boolean()
 		.describe("Runtime admission blocks caused by budget or entitlement state"),
 });
-export type OsNotificationPreferences = z.infer<
-	typeof OsNotificationPreferencesSchema
->;
 
 /** The `user_configs` namespace that holds {@link OsUserPreferencesSchema}, keyed by organization id. */
 export const OS_PREFERENCES_NAMESPACE = "os.preferences";
@@ -154,9 +144,6 @@ export const DecisionCardContextItemSchema = z.enum([
 	"asker",
 	"stakes",
 ]);
-export type DecisionCardContextItem = z.infer<
-	typeof DecisionCardContextItemSchema
->;
 
 const cardTypeKey = z.string().min(1).max(100);
 const perCardType = <T extends z.ZodType>(value: T) =>
@@ -421,7 +408,6 @@ export const OsContextOrganizationSchema = z.object({
 		"Published organization appearance profile; null uses the Tedix product theme",
 	),
 });
-export type OsContextOrganization = z.infer<typeof OsContextOrganizationSchema>;
 
 export const OsCallerAuthTypeSchema = z.enum([
 	"user",
@@ -502,14 +488,10 @@ export const OsOperationalContextSchema = z.object({
 		})
 		.optional(),
 });
-export type OsOperationalContext = z.infer<typeof OsOperationalContextSchema>;
 
 export const BrowserMcpAuthorizationSchema = z.object({
 	policyVersion: z.literal(1),
 	scopes: z.array(z.string()),
 });
-export type BrowserMcpAuthorization = z.infer<
-	typeof BrowserMcpAuthorizationSchema
->;
 
 export const UserWelcomeStateSchema = z.object({ completed: z.boolean() });

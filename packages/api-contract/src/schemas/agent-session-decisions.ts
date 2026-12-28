@@ -69,9 +69,6 @@ export const ImportAgentSessionDecisionsInputSchema = z.strictObject({
 		.min(1)
 		.max(AGENT_SESSION_DECISION_LIMITS.perCall),
 });
-export type ImportAgentSessionDecisionsInput = z.infer<
-	typeof ImportAgentSessionDecisionsInputSchema
->;
 
 export const ImportAgentSessionDecisionsResultSchema = z.object({
 	received: z.number().int(),

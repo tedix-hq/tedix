@@ -18,12 +18,6 @@ export const AgentOwnershipLabelsSchema = z.strictObject({
 	dataSensitivity: DataSensitivitySchema,
 });
 
-export const AgentRequestActionSchema = z.enum([
-	"agent.create",
-	"agent.connect",
-	"resource.grant",
-]);
-
 export const AgentRequestProposalSchema = z.discriminatedUnion("kind", [
 	AgentOwnershipLabelsSchema.extend({
 		kind: z.literal("tedi"),
@@ -65,11 +59,3 @@ export const AgentRequestProposalSchema = z.discriminatedUnion("kind", [
 	}),
 ]);
 export type AgentRequestProposal = z.infer<typeof AgentRequestProposalSchema>;
-
-export function agentRequestAction(proposal: AgentRequestProposal) {
-	return proposal.kind === "connection"
-		? "agent.connect"
-		: proposal.kind === "connection_grant"
-			? "resource.grant"
-			: "agent.create";
-}

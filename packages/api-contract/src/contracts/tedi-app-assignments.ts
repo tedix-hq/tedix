@@ -278,5 +278,3 @@ export const tediAppAssignmentsContract = oc
 			)
 			.output(TediAppAssignmentMutationResultSchema),
 	});
-
-export type TediAppAssignmentsContract = typeof tediAppAssignmentsContract;

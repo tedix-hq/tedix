@@ -24,7 +24,6 @@ export const WAITLIST_STATUS_VALUES = [
 ] as const;
 
 export const WaitlistStatusSchema = z.enum(WAITLIST_STATUS_VALUES);
-export type WaitlistStatus = z.infer<typeof WaitlistStatusSchema>;
 
 /**
  * The read surface. `pending` also covers a finished application whose stored
@@ -75,7 +74,6 @@ export const WaitlistUserRefSchema = z.object({
 		.optional()
 		.describe("Descope login ID / email. Provide this or userId."),
 });
-export type WaitlistUserRef = z.infer<typeof WaitlistUserRefSchema>;
 
 /**
  * Input for listing the waitlist queue.
@@ -87,7 +85,6 @@ export const ListWaitlistInputSchema = z.strictObject({
 	limit: z.coerce.number().int().min(1).max(100).default(50),
 	page: z.coerce.number().int().min(0).default(0),
 });
-export type ListWaitlistInput = z.infer<typeof ListWaitlistInputSchema>;
 
 export const ListWaitlistResponseSchema = z.object({
 	users: z.array(WaitlistUserSchema),
@@ -99,7 +96,6 @@ export const ListWaitlistResponseSchema = z.object({
 	page: z.number(),
 	limit: z.number(),
 });
-export type ListWaitlistResponse = z.infer<typeof ListWaitlistResponseSchema>;
 
 /**
  * Input for setting a user's waitlist status. The refine checks one user
@@ -120,14 +116,8 @@ export const UpdateWaitlistStatusInputSchema = WaitlistUserRefSchema.extend({
 		path: ["userId"],
 	})
 	.meta({ anyOf: [{ required: ["userId"] }, { required: ["loginId"] }] });
-export type UpdateWaitlistStatusInput = z.infer<
-	typeof UpdateWaitlistStatusInputSchema
->;
 
 export const UpdateWaitlistStatusResponseSchema = z.object({
 	user: WaitlistUserSchema,
 	previousStatus: WaitlistStatusStateSchema,
 });
-export type UpdateWaitlistStatusResponse = z.infer<
-	typeof UpdateWaitlistStatusResponseSchema
->;

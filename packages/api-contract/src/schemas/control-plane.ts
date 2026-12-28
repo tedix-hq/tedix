@@ -11,20 +11,10 @@ import { JsonValueSchema } from "./common";
 // =============================================================================
 
 export const ControlPlaneScopeSchema = z.enum(["system", "organization"]);
-export type ControlPlaneScope = z.infer<typeof ControlPlaneScopeSchema>;
 
 export const ControlPlaneStatusSchema = z.enum(["draft", "active", "archived"]);
-export type ControlPlaneStatus = z.infer<typeof ControlPlaneStatusSchema>;
 
 export const PolicyPackTargetSchema = z.enum(["tedi", "app", "shared"]);
-export type PolicyPackTarget = z.infer<typeof PolicyPackTargetSchema>;
-
-export const EvolutionStrategySchema = z.enum([
-	"balanced",
-	"harden",
-	"repair-only",
-]);
-export type EvolutionStrategy = z.infer<typeof EvolutionStrategySchema>;
 
 // =============================================================================
 // OBJECT SCHEMAS
@@ -190,7 +180,6 @@ export const EffectiveAppConfigSchema = z.object({
 	source: z.enum(["live_app", "active_version"]),
 	config: z.record(z.string(), JsonValueSchema),
 });
-export type EffectiveAppConfig = z.infer<typeof EffectiveAppConfigSchema>;
 
 // =============================================================================
 // DESCOPE RBAC DRIFT
@@ -236,4 +225,3 @@ export const DescopeRbacDriftSchema = z.object({
 		}),
 	),
 });
-export type DescopeRbacDrift = z.infer<typeof DescopeRbacDriftSchema>;

@@ -27,9 +27,6 @@ const SkillRunRuntimeEnvironmentSchema = z.enum([
 	"staging",
 	"production",
 ]);
-export type SkillRunRuntimeEnvironment = z.infer<
-	typeof SkillRunRuntimeEnvironmentSchema
->;
 
 /**
  * Best-effort per-run cost/effort rollup computed from the current execution
@@ -185,9 +182,6 @@ export const SkillWorkflowRetryCandidateSchema = z.object({
 	failedAt: z.string().nullable(),
 	error: z.string().nullable(),
 });
-export type SkillWorkflowRetryCandidate = z.infer<
-	typeof SkillWorkflowRetryCandidateSchema
->;
 
 export const SkillScheduleSchema = z.object({
 	id: z.string(),

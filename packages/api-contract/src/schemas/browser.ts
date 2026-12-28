@@ -278,9 +278,3 @@ export const BrowserCrawlStartOutputSchema = z.object({
 	timing: BrowserTimingSchema,
 	source: z.literal("cloudflare-browser-run-quick-action"),
 });
-
-export type BrowserWaitUntil = z.infer<typeof BrowserWaitUntilSchema>;
-export type BrowserEngine = z.infer<typeof BrowserEngineSchema>;
-export type BrowserQuickActionBaseInput = z.infer<
-	typeof BrowserQuickActionBaseInputSchema
->;

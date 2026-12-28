@@ -17,7 +17,6 @@ export const WorkApprovalStatusSchema = z.enum([
 	"cancelled",
 	"expired",
 ]);
-export type WorkApprovalStatus = z.infer<typeof WorkApprovalStatusSchema>;
 
 export const WorkApprovalDecisionSchema = z.enum(["approved", "rejected"]);
 

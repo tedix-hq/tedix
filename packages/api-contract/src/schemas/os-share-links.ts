@@ -174,7 +174,6 @@ export const OsShareChangeSchema = z.discriminatedUnion("kind", [
 		})
 		.strict(),
 ]);
-export type OsShareChange = z.infer<typeof OsShareChangeSchema>;
 
 export type OsShareResourceType = z.infer<typeof OsShareResourceTypeSchema>;
 export type OsShareRole = z.infer<typeof OsShareRoleSchema>;

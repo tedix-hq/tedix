@@ -15,7 +15,6 @@ export const TediRuntimeBackendSchema = z.enum([
 	"langgraph",
 	"custom",
 ]);
-export type TediRuntimeBackend = z.infer<typeof TediRuntimeBackendSchema>;
 
 export const TediRuntimeEventKindSchema = z.enum([
 	"conversation.created",
@@ -76,38 +75,11 @@ export const TediRuntimeEventKindSchema = z.enum([
 ]);
 export type TediRuntimeEventKind = z.infer<typeof TediRuntimeEventKindSchema>;
 
-export const TediCognitiveActivityKindSchema = z.enum([
-	"context.injected",
-	"context.compacted",
-	"context.directives",
-	"memory.observed",
-	"memory.persisted",
-	"memory.bridged",
-	"memory.retrieved",
-	"decision.retrieved",
-	"decision.recorded",
-	"decision.completed",
-	"skill.used",
-	"skill.crystallized",
-	"task.detected",
-	"task.needs_context",
-	"task.external_candidate",
-	"task.sync_planned",
-	"task.synced",
-	"work_item.promoted",
-]);
-export type TediCognitiveActivityKind = z.infer<
-	typeof TediCognitiveActivityKindSchema
->;
-
 export const TediConversationStatusSchema = z.enum([
 	"active",
 	"archived",
 	"deleted",
 ]);
-export type TediConversationStatus = z.infer<
-	typeof TediConversationStatusSchema
->;
 
 export const TediMessageRoleSchema = z.enum([
 	"system",
@@ -125,7 +97,6 @@ export const TediMessageStatusSchema = z.enum([
 	"failed",
 	"canceled",
 ]);
-export type TediMessageStatus = z.infer<typeof TediMessageStatusSchema>;
 
 export const TediRunStatusSchema = z.enum([
 	"queued",
@@ -137,16 +108,6 @@ export const TediRunStatusSchema = z.enum([
 ]);
 export type TediRunStatus = z.infer<typeof TediRunStatusSchema>;
 
-export const TediToolCallStatusSchema = z.enum([
-	"queued",
-	"running",
-	"completed",
-	"failed",
-	"canceled",
-	"requires_approval",
-]);
-export type TediToolCallStatus = z.infer<typeof TediToolCallStatusSchema>;
-
 export const TediApprovalStatusSchema = z.enum([
 	"pending",
 	"approved",
@@ -154,7 +115,6 @@ export const TediApprovalStatusSchema = z.enum([
 	"canceled",
 	"expired",
 ]);
-export type TediApprovalStatus = z.infer<typeof TediApprovalStatusSchema>;
 
 export const TediRuntimeHealthSchema = z.enum([
 	"healthy",
@@ -185,9 +145,6 @@ export const TediRuntimeBackendDiagnosticsKindSchema = z.enum([
 	"adapter",
 	"unknown",
 ]);
-export type TediRuntimeBackendDiagnosticsKind = z.infer<
-	typeof TediRuntimeBackendDiagnosticsKindSchema
->;
 
 export const TediLivenessVerdictSchema = z.enum([
 	"alive",

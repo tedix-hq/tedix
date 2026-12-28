@@ -155,9 +155,6 @@ export const CreateFromEndpointOutputSchema = z.object({
 	healthStatus: z.string(),
 	connectTimeMs: z.number().nullable(),
 });
-export type CreateFromEndpointOutput = z.infer<
-	typeof CreateFromEndpointOutputSchema
->;
 
 // ============================================================
 // Sync Logs (Pipeline Insights)
@@ -176,17 +173,14 @@ export const SyncLogSchema = z.object({
 	status: z.string().nullable(),
 	error: z.string().nullable(),
 });
-export type SyncLog = z.infer<typeof SyncLogSchema>;
 
 export const GetSyncLogsInputSchema = z.object({
 	limit: z.number().int().min(1).max(50).optional().default(20),
 });
-export type GetSyncLogsInput = z.infer<typeof GetSyncLogsInputSchema>;
 
 export const GetSyncLogsOutputSchema = z.object({
 	logs: z.array(SyncLogSchema),
 });
-export type GetSyncLogsOutput = z.infer<typeof GetSyncLogsOutputSchema>;
 
 /** One verified page of the guarded catalog history copy to LOGS_DB. */
 export const CopyCatalogHistoryInputSchema = z.discriminatedUnion("table", [

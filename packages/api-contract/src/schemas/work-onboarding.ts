@@ -8,4 +8,3 @@ export const WorkOnboardingSchema = z.strictObject({
 		"Default Work onboarding cannot bypass blueprint requirements",
 	),
 });
-export type WorkOnboarding = z.infer<typeof WorkOnboardingSchema>;

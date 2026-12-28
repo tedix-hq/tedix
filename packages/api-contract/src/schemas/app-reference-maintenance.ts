@@ -86,7 +86,6 @@ export const RenameAppSlugInputSchema = z.object({
 		),
 	dryRun,
 });
-export type RenameAppSlugInput = z.infer<typeof RenameAppSlugInputSchema>;
 
 export const RenameAppSlugOutputSchema = z.object({
 	dryRun: z.boolean(),
@@ -102,7 +101,6 @@ export const RenameAppSlugOutputSchema = z.object({
 			"Linking entries without appId whose slug is ambiguous. Apply is refused while any remain.",
 		),
 });
-export type RenameAppSlugOutput = z.infer<typeof RenameAppSlugOutputSchema>;
 
 export const RelinkConnectionProviderInputSchema = z
 	.object({
@@ -118,9 +116,6 @@ export const RelinkConnectionProviderInputSchema = z
 		message: "from and to must differ",
 		path: ["to"],
 	});
-export type RelinkConnectionProviderInput = z.infer<
-	typeof RelinkConnectionProviderInputSchema
->;
 
 export const RelinkConnectionProviderOutputSchema = z.object({
 	dryRun: z.boolean(),
@@ -129,6 +124,3 @@ export const RelinkConnectionProviderOutputSchema = z.object({
 	to: z.string(),
 	changes: z.array(AppReferenceChangeSchema),
 });
-export type RelinkConnectionProviderOutput = z.infer<
-	typeof RelinkConnectionProviderOutputSchema
->;

@@ -27,10 +27,3 @@ export const DerivedRuntimeEventEnvelopeSchema = z
 export type DerivedRuntimeEventEnvelope = z.infer<
 	typeof DerivedRuntimeEventEnvelopeSchema
 >;
-
-/** Stable idempotency key shared by every independent replay consumer. */
-export function derivedRuntimeEventKey(
-	event: Pick<DerivedRuntimeEventEnvelope, "version" | "eventId">,
-): string {
-	return `runtime-event:v${event.version}:${event.eventId}`;
-}

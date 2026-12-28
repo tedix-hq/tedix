@@ -23,5 +23,3 @@ export const webSearchContract = oc
 			.input(WebSearchInputSchema)
 			.output(WebSearchOutputSchema),
 	});
-
-export type WebSearchContract = typeof webSearchContract;

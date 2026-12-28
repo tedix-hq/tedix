@@ -14,13 +14,11 @@ import {
 	blocksFromRichText,
 	richTextFromBlocks,
 } from "@tedix/api-contract/utils/os-document";
-
-export type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
-export type SheetContent = Extract<OsOutputContent, { kind: "sheet" }>;
-export type PresentationContent = Extract<
-	OsOutputContent,
-	{ kind: "presentation" }
->;
+import type {
+	DocumentContent,
+	SheetContent,
+	PresentationContent,
+} from "@tedix/api-contract/schemas/os-output-content";
 
 /**
  * A content body a writer may send before the store canonicalizes it: the

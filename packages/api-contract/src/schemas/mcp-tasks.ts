@@ -8,7 +8,6 @@ export const McpTaskStatusSchema = z.enum([
 	"cancelled",
 	"failed",
 ]);
-export type McpTaskStatus = z.infer<typeof McpTaskStatusSchema>;
 
 export const McpTaskJsonRpcErrorSchema = z.object({
 	code: z.number().int(),
@@ -88,40 +87,20 @@ export const McpDetailedTaskSchema = z.discriminatedUnion("status", [
 	McpFailedTaskSchema,
 	McpCancelledTaskSchema,
 ]);
-export type McpDetailedTask = z.infer<typeof McpDetailedTaskSchema>;
 
 export const McpCreateTaskResultSchema = McpDetailedTaskSchema.and(
 	z.object({ resultType: z.literal("task") }),
 );
-export type McpCreateTaskResult = z.infer<typeof McpCreateTaskResultSchema>;
-
-export const McpGetTaskInputSchema = z.object({
-	taskId: z.string().min(1),
-});
-export type McpGetTaskInput = z.infer<typeof McpGetTaskInputSchema>;
 
 export const McpGetTaskResultSchema = McpDetailedTaskSchema.and(
 	z.object({ resultType: z.literal("complete") }),
 );
 export type McpGetTaskResult = z.infer<typeof McpGetTaskResultSchema>;
 
-export const McpUpdateTaskInputSchema = z.object({
-	taskId: z.string().min(1),
-	inputResponses: McpTaskInputResponsesSchema,
-});
-export type McpUpdateTaskInput = z.infer<typeof McpUpdateTaskInputSchema>;
-
 export const McpUpdateTaskResultSchema = z.object({
 	resultType: z.literal("complete"),
 });
-export type McpUpdateTaskResult = z.infer<typeof McpUpdateTaskResultSchema>;
-
-export const McpCancelTaskInputSchema = z.object({
-	taskId: z.string().min(1),
-});
-export type McpCancelTaskInput = z.infer<typeof McpCancelTaskInputSchema>;
 
 export const McpCancelTaskResultSchema = z.object({
 	resultType: z.literal("complete"),
 });
-export type McpCancelTaskResult = z.infer<typeof McpCancelTaskResultSchema>;

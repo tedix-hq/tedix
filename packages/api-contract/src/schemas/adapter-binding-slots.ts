@@ -31,13 +31,3 @@ export interface BindingSlot {
 	/** Where to find this credential (help link) */
 	docsUrl?: string;
 }
-
-export const BindingSlotSchema = z.object({
-	secretName: z.string().min(1),
-	label: z.string().min(1),
-	description: z.string(),
-	required: z.boolean(),
-	configKey: z.string().min(1),
-	example: z.string().optional(),
-	docsUrl: z.url().optional(),
-});

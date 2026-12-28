@@ -103,7 +103,6 @@ export const BrowserLoginSessionSchema = z.object({
 	approvedAt: z.string(),
 	expiresAt: z.string(),
 });
-export type BrowserLoginSession = z.infer<typeof BrowserLoginSessionSchema>;
 
 /** Browser Run's server-side `keep_alive` bounds for a tedi's persistent browser. */
 export const BROWSER_SESSION_KEEP_ALIVE_MIN_MS = 60_000;

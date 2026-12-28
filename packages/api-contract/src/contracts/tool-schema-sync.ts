@@ -173,9 +173,6 @@ export const ToolSchemaSyncCheckResultSchema = z.object({
 
 export type ToolSchemaSyncInput = z.infer<typeof ToolSchemaSyncInputSchema>;
 export type ToolSchemaSyncResult = z.infer<typeof ToolSchemaSyncResultSchema>;
-export type ToolSchemaSyncCheckResult = z.infer<
-	typeof ToolSchemaSyncCheckResultSchema
->;
 
 export const toolSchemaSyncContract = oc
 	.errors(baseErrors)
@@ -231,5 +228,3 @@ export const toolSchemaSyncContract = oc
 				}),
 			),
 	});
-
-export type ToolSchemaSyncContract = typeof toolSchemaSyncContract;

@@ -161,7 +161,6 @@ export const ChatImportPartSchema = z
 		previousImportId: z.uuid().optional(),
 	})
 	.refine(({ number, count }) => number <= count);
-export type ChatImportPart = z.infer<typeof ChatImportPartSchema>;
 
 /** A saved part's place in its conversation, with the chat before it. */
 export type ChatImportPartLink = {
@@ -183,7 +182,6 @@ export const ChatImportSectionSchema = z
 		before: z.int().min(0),
 	})
 	.refine(({ number, count }) => number <= count);
-export type ChatImportSection = z.infer<typeof ChatImportSectionSchema>;
 
 export const ChatImportConfirmInputSchema = z
 	.object({

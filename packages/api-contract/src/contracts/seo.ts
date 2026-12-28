@@ -563,5 +563,3 @@ export const seoContract = oc
 				}),
 			),
 	});
-
-export type SeoContract = typeof seoContract;

@@ -212,25 +212,9 @@ export const SignedToolFactoryArtifactSchema = z
 	})
 	.strict();
 
-export const ToolFactoryTaskReceiptSchema = z
-	.object({
-		receiptId: z.uuid(),
-		contractId: z.uuid(),
-		contractVersion: z.number().int().positive(),
-		artifactDigest: Sha256Schema,
-		contractDigest: Sha256Schema,
-		scheduledAt: z.iso.datetime(),
-		runId: z.uuid(),
-		status: z.enum(["completed", "failed"]),
-	})
-	.strict();
-
 export type ToolFactoryArtifactManifest = z.infer<
 	typeof ToolFactoryArtifactManifestSchema
 >;
 export type SignedToolFactoryArtifact = z.infer<
 	typeof SignedToolFactoryArtifactSchema
->;
-export type ToolFactoryTaskReceipt = z.infer<
-	typeof ToolFactoryTaskReceiptSchema
 >;

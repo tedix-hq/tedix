@@ -230,35 +230,3 @@ export function canonicalizeAgentSessionKey(input: {
 	}
 	return parts.join(":");
 }
-
-export function resolveRuntimeSessionKey(input: {
-	candidates: unknown[];
-	defaultValue?: string;
-	errorLabel?: string;
-}): string | undefined {
-	for (const candidate of input.candidates) {
-		if (typeof candidate !== "string") continue;
-		const value = candidate.trim();
-		if (!value) continue;
-		return canonicalizeAgentSessionKey({
-			value,
-			errorLabel: input.errorLabel,
-		});
-	}
-	if (!input.defaultValue) return undefined;
-	return canonicalizeAgentSessionKey({
-		value: input.defaultValue,
-		errorLabel: input.errorLabel,
-	});
-}
-
-export function agentSessionKeyWasExpanded(input: {
-	raw: string;
-	canonical: string;
-}): boolean {
-	return (
-		input.raw.toLowerCase().startsWith("agent:") &&
-		input.raw.split(":").filter(Boolean).length === 2 &&
-		input.canonical !== input.raw
-	);
-}

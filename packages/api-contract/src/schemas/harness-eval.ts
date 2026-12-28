@@ -138,24 +138,3 @@ export const HarnessSubjectEvalRunSchema = z.object({
 	metadata: z.record(z.string(), JsonValueSchema).optional(),
 });
 export type HarnessSubjectEvalRun = z.infer<typeof HarnessSubjectEvalRunSchema>;
-
-export const EXAMPLE_HARNESS_EVAL_RESULT: HarnessEvalResult =
-	HarnessEvalResultSchema.parse({
-		id: "her_01",
-		harnessVersionId: "hv_01",
-		tediId: "tedi_cto",
-		orgId: "org_example",
-		score: 0.87,
-		gates: {
-			task_success: true,
-			grounding: true,
-			cost: true,
-			latency: true,
-			approval_burden: true,
-			data_exposure: true,
-		},
-		passed: true,
-		lane: "validation",
-		taskSetId: "taskset_support_v1",
-		createdAt: "2026-05-31T00:01:00.000Z",
-	});

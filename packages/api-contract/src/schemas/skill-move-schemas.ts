@@ -28,7 +28,6 @@ export const SkillMoveToTediInputSchema = z.object({
 		.optional()
 		.describe("Why the skill moves; kept on the audit event"),
 });
-export type SkillMoveToTediInput = z.infer<typeof SkillMoveToTediInputSchema>;
 
 export const SkillMoveCheckSchema = z.object({
 	id: z.enum([
@@ -207,9 +206,6 @@ export const SkillWorkflowStepAuthorMetadataSchema = z
 			value.usedNext !== undefined,
 		{ message: "At least one author metadata field is required" },
 	);
-export type SkillWorkflowStepAuthorMetadata = z.infer<
-	typeof SkillWorkflowStepAuthorMetadataSchema
->;
 
 export const SkillWorkflowStepSchema = z.object({
 	path: z.string(),

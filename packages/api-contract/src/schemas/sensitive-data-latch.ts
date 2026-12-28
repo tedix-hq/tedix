@@ -17,7 +17,6 @@
 import * as z from "zod";
 
 export const SecretEgressModeSchema = z.enum(["block", "warn"]);
-export type SecretEgressMode = z.infer<typeof SecretEgressModeSchema>;
 
 export const ResolveSecretEgressPolicyInputSchema = z.object({
 	organizationId: z.string().min(1),
@@ -31,9 +30,6 @@ export const SensitiveDataLatchReasonSchema = z.enum([
 	"connection_restricted",
 	"untrusted_source",
 ]);
-export type SensitiveDataLatchReason = z.infer<
-	typeof SensitiveDataLatchReasonSchema
->;
 
 export const SensitiveDataLatchSchema = z.object({
 	version: z.literal(1),
@@ -76,9 +72,6 @@ export const LatchRunSensitiveDataInputSchema = z.object({
 		untrustedSource: z.boolean().optional(),
 	}),
 });
-export type LatchRunSensitiveDataInput = z.infer<
-	typeof LatchRunSensitiveDataInputSchema
->;
 
 export const RunSensitiveDataLatchStateSchema = z.object({
 	/** False when no run row matches; the gateway treats that as not latched. */
@@ -87,9 +80,6 @@ export const RunSensitiveDataLatchStateSchema = z.object({
 	exactFetchApprovalEnabled: z.boolean().optional(),
 	latch: SensitiveDataLatchSchema.nullable(),
 });
-export type RunSensitiveDataLatchState = z.infer<
-	typeof RunSensitiveDataLatchStateSchema
->;
 
 export const ResolveRunSensitiveDataLatchInputSchema = z.object({
 	organizationId: z.string().min(1),
@@ -104,9 +94,6 @@ export const PersonalDataRedactionPolicySchema = z.object({
 	/** The organization masks personal data in sensitive_data tool results. */
 	enabled: z.boolean(),
 });
-export type PersonalDataRedactionPolicy = z.infer<
-	typeof PersonalDataRedactionPolicySchema
->;
 
 export const ResolveConnectionSensitivityInputSchema = z.object({
 	organizationId: z.string().min(1),
@@ -117,7 +104,6 @@ export const ConnectionSensitivitySchema = z.object({
 	/** The organization's account for the provider, or the provider default, is `restricted`. */
 	restricted: z.boolean(),
 });
-export type ConnectionSensitivity = z.infer<typeof ConnectionSensitivitySchema>;
 
 export const RunSensitiveDataLatchQuerySchema = z.object({
 	runRef: RunRefSchema,

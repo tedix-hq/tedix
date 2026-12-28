@@ -110,5 +110,3 @@ export const mcpHealthContract = oc
 				}),
 			),
 	});
-
-export type McpHealthContract = typeof mcpHealthContract;

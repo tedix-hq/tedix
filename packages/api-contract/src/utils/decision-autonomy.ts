@@ -18,9 +18,6 @@ export const DecisionAutonomyActionSchema = z.strictObject({
 	agentOwned: z.boolean().optional(),
 	actionContent: z.string().optional(),
 });
-export type DecisionAutonomyAction = z.infer<
-	typeof DecisionAutonomyActionSchema
->;
 
 export const DecisionAutonomyConfigSchema = z.object({
 	version: z.literal(1),
@@ -34,9 +31,6 @@ export const DecisionAutonomyConfigSchema = z.object({
 		}),
 	),
 });
-export type DecisionAutonomyConfig = z.infer<
-	typeof DecisionAutonomyConfigSchema
->;
 export const DEFAULT_DECISION_AUTONOMY =
 	DecisionAutonomyConfigSchema.parse(defaults);
 

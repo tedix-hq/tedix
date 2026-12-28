@@ -22,4 +22,3 @@ export const DOCS_TOOL_SCOPES = {
 } as const;
 
 export type DocsToolName = keyof typeof DOCS_TOOL_SCOPES;
-export type DocsDelegatedScope = (typeof DOCS_TOOL_SCOPES)[DocsToolName];

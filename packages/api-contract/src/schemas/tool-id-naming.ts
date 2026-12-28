@@ -1,5 +1,3 @@
-import * as z from "zod";
-
 // =============================================================================
 // TOOL ID NAMING
 // =============================================================================
@@ -10,8 +8,8 @@ import * as z from "zod";
  * row, so no static lint can see it — this is the single source of truth for
  * the naming rule, reused by the state-aware `apps/api` write validation.
  * A schema cannot decide whether a non-conforming id is a grandfathered D1
- * row, so `ToolIdSchema` expresses the rule while the router decides whether
- * to enforce or warn after checking the existing app/tool key.
+ * row, so the router decides whether to enforce or warn after checking the
+ * existing app/tool key.
  */
 export const TOOL_ID_SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
@@ -179,19 +177,3 @@ export function getToolIdNamingViolation(toolId: string): string | null {
 	}
 	return `"${toolId}" is not verb-first — lead with an approved verb (list, get, create, update, delete, record, run, ...) like list_skills or run_skill_workflow. Noun prefixes are reserved for multi-product disambiguation (gmail_send) via TOOL_ID_NAMESPACE_PREFIXES; a genuinely new verb or product namespace belongs in the allowlists in @tedix/api-contract/schemas/tool-id-naming, added deliberately (CLAUDE.md "MCP Tool Naming")`;
 }
-
-/**
- * Strict schema for a newly named `app_tools.tool_id`. Create/upsert contracts
- * keep the transport shape as a bounded string because only the API router can
- * distinguish a new id from an existing grandfathered D1 row.
- */
-export const ToolIdSchema = z
-	.string()
-	.min(1)
-	.max(100)
-	.superRefine((toolId, ctx) => {
-		const violation = getToolIdNamingViolation(toolId);
-		if (violation) {
-			ctx.addIssue({ code: "custom", message: violation });
-		}
-	});

@@ -48,7 +48,6 @@ import { ModelCatalogSelectionKindSchema } from "../schemas/model-catalog-projec
  */
 
 export const CostComputeWindowSchema = z.enum(["24h", "7d", "30d"]);
-export type CostComputeWindow = z.infer<typeof CostComputeWindowSchema>;
 
 /**
  * Budget in Tedix credits, projected from the canonical credit pool.
@@ -102,7 +101,6 @@ export const CostBudgetSchema = z.object({
 		),
 	detail: z.string(),
 });
-export type CostBudget = z.infer<typeof CostBudgetSchema>;
 
 export const CostSpendTotalsSchema = z.object({
 	rowCount: z.number().int().min(0),
@@ -124,7 +122,6 @@ export const CostSpendTotalsSchema = z.object({
 		"Null when no row contributed to this total. An empty window has no provenance, and a labeled zero would be the exact defect this shape exists to prevent",
 	),
 });
-export type CostSpendTotals = z.infer<typeof CostSpendTotalsSchema>;
 
 export const CostModelRoutingSchema = z.object({
 	/**
@@ -169,7 +166,6 @@ export const CostModelRoutingSchema = z.object({
 			"Null when the served provider matched the selected one, so no divergence exists to explain. A non-null value reports the divergence WITHOUT a reason or trip time: runtime fallback is an in-memory per-isolate breaker and records neither",
 		),
 });
-export type CostModelRouting = z.infer<typeof CostModelRoutingSchema>;
 
 export const ComputePostureSchema = z.object({
 	window: CostComputeWindowSchema,
@@ -188,7 +184,6 @@ export const ComputePostureSchema = z.object({
 	admissionPolicy: CostAdmissionPolicySchema,
 	attribution: CostAttributionGapSchema,
 });
-export type ComputePosture = z.infer<typeof ComputePostureSchema>;
 
 export const osComputeContract = oc
 	.route({ tags: ["os-compute"], prefix: "/os-compute" })
@@ -214,5 +209,3 @@ export const osComputeContract = oc
 			)
 			.output(ComputePostureSchema),
 	});
-
-export type OsComputeContract = typeof osComputeContract;

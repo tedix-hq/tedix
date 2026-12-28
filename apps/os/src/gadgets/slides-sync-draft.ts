@@ -1,8 +1,6 @@
 import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
-import {
-	projectDeck,
-	type PresentationContent,
-} from "@tedix/api-contract/utils/os-output-content";
+import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
+import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { SlidesContext } from "./slides-context";
 
 type DraftTarget = { slot: string; outputId: string };

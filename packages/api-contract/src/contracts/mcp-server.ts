@@ -231,5 +231,3 @@ export const mcpServerContract = oc
 			.input(AppIdParamSchema)
 			.output(McpServerPreviewToolScopesOutputSchema),
 	});
-
-export type McpServerContract = typeof mcpServerContract;

@@ -44,9 +44,6 @@ export const IdentityCoverageWarningDetailSchema = z.object({
 	message: z.string(),
 	recommendedAction: z.string().nullable(),
 });
-export type IdentityCoverageWarningDetail = z.infer<
-	typeof IdentityCoverageWarningDetailSchema
->;
 
 export const IdentityCoverageSchema = z.object({
 	actorResolved: z.boolean(),
@@ -109,7 +106,6 @@ export const ExecutionDrilldownSchema = z.object({
 	searchedSince: SearchedSinceSchema,
 });
 
-export type ExecutionActor = z.infer<typeof ExecutionActorSchema>;
 export type ExecutionDrilldown = z.infer<typeof ExecutionDrilldownSchema>;
 
 /**
@@ -176,4 +172,3 @@ export const RecentActivitySchema = z.object({
 	items: z.array(ActivityItemSchema),
 	searchedSince: SearchedSinceSchema,
 });
-export type RecentActivity = z.infer<typeof RecentActivitySchema>;

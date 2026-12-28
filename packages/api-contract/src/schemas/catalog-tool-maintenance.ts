@@ -25,9 +25,6 @@ export const BackfillCatalogToolProvenanceInputSchema = z.object({
 		.default(true)
 		.describe("Preview without writing when true."),
 });
-export type BackfillCatalogToolProvenanceInput = z.infer<
-	typeof BackfillCatalogToolProvenanceInputSchema
->;
 
 export const BackfillCatalogToolProvenanceItemSchema = z.object({
 	catalogAppId: z.string().uuid(),
@@ -50,9 +47,6 @@ export const BackfillCatalogToolProvenanceOutputSchema = z.object({
 	items: z.array(BackfillCatalogToolProvenanceItemSchema),
 	summary: z.string(),
 });
-export type BackfillCatalogToolProvenanceOutput = z.infer<
-	typeof BackfillCatalogToolProvenanceOutputSchema
->;
 
 // ============================================================
 // Catalog Integrity
@@ -87,9 +81,6 @@ export const CheckCatalogIntegrityInputSchema = z.object({
 			"Read-only quality threshold for active snapshot rows whose lastSeenAt is stale.",
 		),
 });
-export type CheckCatalogIntegrityInput = z.infer<
-	typeof CheckCatalogIntegrityInputSchema
->;
 
 export const CatalogIntegrityIssueSchema = z.object({
 	catalogAppId: z.string().uuid(),
@@ -117,7 +108,6 @@ export const CatalogIntegrityIssueSchema = z.object({
 		"none",
 	]),
 });
-export type CatalogIntegrityIssue = z.infer<typeof CatalogIntegrityIssueSchema>;
 
 export const CatalogQualityIssueSchema = z.object({
 	code: z.enum([
@@ -140,7 +130,6 @@ export const CatalogQualityIssueSchema = z.object({
 	catalogAppSlug: z.string().nullable(),
 	details: z.record(z.string(), JsonValueSchema).optional(),
 });
-export type CatalogQualityIssue = z.infer<typeof CatalogQualityIssueSchema>;
 
 export const CatalogQualityReportSchema = z.object({
 	checkedAt: z.string(),
@@ -152,7 +141,6 @@ export const CatalogQualityReportSchema = z.object({
 	issues: z.array(CatalogQualityIssueSchema),
 	summary: z.string(),
 });
-export type CatalogQualityReport = z.infer<typeof CatalogQualityReportSchema>;
 
 /**
  * One tool whose write capability nobody has declared.
@@ -195,9 +183,6 @@ export const UnclassifiedWriteCapabilityItemSchema = z.object({
 			"What a re-sync would derive from the row's existing annotations, or null when the annotations state nothing and only an explicit declaration can classify the tool.",
 		),
 });
-export type UnclassifiedWriteCapabilityItem = z.infer<
-	typeof UnclassifiedWriteCapabilityItemSchema
->;
 
 export const WriteCapabilityReportSchema = z.object({
 	checkedAt: z.string(),
@@ -208,7 +193,6 @@ export const WriteCapabilityReportSchema = z.object({
 	items: z.array(UnclassifiedWriteCapabilityItemSchema),
 	summary: z.string(),
 });
-export type WriteCapabilityReport = z.infer<typeof WriteCapabilityReportSchema>;
 
 export const CheckCatalogIntegrityOutputSchema = z.object({
 	apply: z.boolean(),
@@ -228,9 +212,6 @@ export const CheckCatalogIntegrityOutputSchema = z.object({
 	),
 	summary: z.string(),
 });
-export type CheckCatalogIntegrityOutput = z.infer<
-	typeof CheckCatalogIntegrityOutputSchema
->;
 
 // ============================================================
 // Tool Propagation (base app → explicit custom forks)
@@ -260,7 +241,6 @@ export const PropagateToolsInputSchema = z.object({
 		.describe("Config fields to preserve on target (e.g., 'auth.scopes')"),
 	dryRun: z.boolean().default(true),
 });
-export type PropagateToolsInput = z.infer<typeof PropagateToolsInputSchema>;
 
 export const PropagateToolsResultItemSchema = z.object({
 	targetAppId: z.string(),
@@ -285,7 +265,6 @@ export const PropagateToolsOutputSchema = z.object({
 	results: z.array(PropagateToolsResultItemSchema),
 	summary: z.string(),
 });
-export type PropagateToolsOutput = z.infer<typeof PropagateToolsOutputSchema>;
 
 // ============================================================
 // Sync Catalog Tools To App (catalog → app tool rows)
@@ -314,9 +293,6 @@ export const SyncCatalogToolsToAppInputSchema = z.object({
 	connectionScopes: z.array(z.string()).optional(),
 	dryRun: z.boolean().default(true),
 });
-export type SyncCatalogToolsToAppInput = z.infer<
-	typeof SyncCatalogToolsToAppInputSchema
->;
 
 export const SyncCatalogToolsToAppResultItemSchema = z.object({
 	toolName: z.string(),
@@ -342,6 +318,3 @@ export const SyncCatalogToolsToAppOutputSchema = z.object({
 	results: z.array(SyncCatalogToolsToAppResultItemSchema),
 	summary: z.string(),
 });
-export type SyncCatalogToolsToAppOutput = z.infer<
-	typeof SyncCatalogToolsToAppOutputSchema
->;

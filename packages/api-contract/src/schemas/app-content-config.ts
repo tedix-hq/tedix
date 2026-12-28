@@ -90,7 +90,6 @@ export const ContentToolUIConfigSchema = z.object({
 	title: z.string().optional(),
 	description: z.string().optional(),
 });
-export type ContentToolUIConfig = z.infer<typeof ContentToolUIConfigSchema>;
 
 /**
  * Content AI config
@@ -103,7 +102,6 @@ export const ContentAIConfigSchema = z.object({
 	systemPrompt: z.string().optional(),
 	syncInterval: z.enum(["daily", "weekly", "monthly", "disabled"]).optional(),
 });
-export type ContentAIConfig = z.infer<typeof ContentAIConfigSchema>;
 
 /**
  * Blog image generation config
@@ -114,7 +112,6 @@ export const BlogImageStyleSchema = z.enum([
 	"diagram",
 	"abstract",
 ]);
-export type BlogImageStyle = z.infer<typeof BlogImageStyleSchema>;
 
 export const BlogImageGenerationSchema = z.object({
 	enabled: z.boolean().optional(),
@@ -124,7 +121,6 @@ export const BlogImageGenerationSchema = z.object({
 	size: z.enum(["1792x1024", "1024x1024", "1024x1792"]).optional(),
 	model: z.string().optional(),
 });
-export type BlogImageGeneration = z.infer<typeof BlogImageGenerationSchema>;
 
 /**
  * Blog config (metadata.blogConfig)
@@ -136,7 +132,6 @@ export const VoicePersonaSchema = z.object({
 	dontList: z.array(z.string()).optional(),
 	examplePhrases: z.array(z.string()).optional(),
 });
-export type VoicePersona = z.infer<typeof VoicePersonaSchema>;
 
 export const BlogCompanyDataSchema = z.object({
 	companyName: z.string().optional(),
@@ -149,7 +144,6 @@ export const BlogCompanyDataSchema = z.object({
 	painPoints: z.string().optional(),
 	valuePropositions: z.string().optional(),
 });
-export type BlogCompanyData = z.infer<typeof BlogCompanyDataSchema>;
 
 export const ContentStrategySchema = z.object({
 	targetAeoScore: z.number().optional(),
@@ -157,7 +151,6 @@ export const ContentStrategySchema = z.object({
 	maxPostsPerWeek: z.number().optional(),
 	focusKeywords: z.array(z.string()).optional(),
 });
-export type ContentStrategy = z.infer<typeof ContentStrategySchema>;
 
 export const BlogConfigSchema = z.object({
 	enabled: z.boolean().optional(),
@@ -199,4 +192,3 @@ export const BlogConfigSchema = z.object({
 	 */
 	templateSlug: z.string().optional(),
 });
-export type BlogConfig = z.infer<typeof BlogConfigSchema>;

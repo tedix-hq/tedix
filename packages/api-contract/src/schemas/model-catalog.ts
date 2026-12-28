@@ -123,7 +123,6 @@ export type ModelImageInputSupport = z.infer<
  * selection; it is not an inference authorization decision.
  */
 export const ModelCatalogLifecycleSchema = z.enum(["active", "superseded"]);
-export type ModelCatalogLifecycle = z.infer<typeof ModelCatalogLifecycleSchema>;
 
 /** Governance facts that remain true independently of pricing or health. */
 export const ModelWeightAccessSchema = z.enum([
@@ -131,24 +130,20 @@ export const ModelWeightAccessSchema = z.enum([
 	"closed-weights",
 	"mixed",
 ]);
-export type ModelWeightAccess = z.infer<typeof ModelWeightAccessSchema>;
 
 export const ModelResidencyControlSchema = z.enum([
 	"cloudflare-network",
 	"customer-provider",
 	"router-selected",
 ]);
-export type ModelResidencyControl = z.infer<typeof ModelResidencyControlSchema>;
 
 export const ModelRoutingModeSchema = z.enum(["fixed", "adaptive"]);
-export type ModelRoutingMode = z.infer<typeof ModelRoutingModeSchema>;
 
 export const ModelGovernanceSchema = z.object({
 	weightAccess: ModelWeightAccessSchema,
 	residencyControl: ModelResidencyControlSchema,
 	routingMode: ModelRoutingModeSchema,
 });
-export type ModelGovernance = z.infer<typeof ModelGovernanceSchema>;
 
 /**
  * Minimal catalog entry. This is only the cognition-layer selection surface:

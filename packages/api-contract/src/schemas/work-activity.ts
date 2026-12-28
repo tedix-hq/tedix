@@ -42,9 +42,6 @@ export const WorkActivitySettlementSchema = z.object({
 	mode: z.string(),
 	commitSha: z.string().nullable(),
 });
-export type WorkActivitySettlement = z.infer<
-	typeof WorkActivitySettlementSchema
->;
 
 /**
  * The Work Item's own commit behind a `work.went_live` event. Present only when

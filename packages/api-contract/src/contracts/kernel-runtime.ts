@@ -17,5 +17,3 @@ export const kernelRuntimeContract = oc
 		...kernelRuntimeToolsContract,
 		...kernelRuntimeWriteApprovalsContract,
 	});
-
-export type KernelRuntimeContract = typeof kernelRuntimeContract;

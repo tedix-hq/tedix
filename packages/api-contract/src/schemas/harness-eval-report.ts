@@ -31,9 +31,6 @@ export const HarnessEvalCacheBoundarySchema = z
 			});
 		}
 	});
-export type HarnessEvalCacheBoundary = z.infer<
-	typeof HarnessEvalCacheBoundarySchema
->;
 
 export const HarnessEvalTrialStepSchema = z
 	.object({
@@ -57,7 +54,6 @@ export const HarnessEvalTrialStepSchema = z
 			keys.add(boundary.key);
 		}
 	});
-export type HarnessEvalTrialStep = z.infer<typeof HarnessEvalTrialStepSchema>;
 
 export const HarnessEvalTrialSchema = z
 	.object({

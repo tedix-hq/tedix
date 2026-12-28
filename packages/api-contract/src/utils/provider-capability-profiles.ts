@@ -420,12 +420,3 @@ export function scopesGrantingConsent(
 	const profile = consentScopeProfile(profileId);
 	return granted.filter((scope) => profile.anyOf.includes(scope));
 }
-
-/** Every reviewed profile, for audit listings and the version pin test. */
-export const PROVIDER_CAPABILITY_PROFILES: readonly ProviderCapabilityProfileBase[] =
-	[
-		...Object.values(RESOURCE_PROFILES),
-		...Object.values(PERSONAL_PROFILES),
-		...SCOPE_IMPLICATION_PROFILES,
-		...Object.values(CONSENT_SCOPE_PROFILES),
-	];

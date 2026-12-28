@@ -6,25 +6,6 @@
 import * as z from "zod";
 
 // =============================================================================
-// CONTENT CATEGORIES
-// =============================================================================
-
-/**
- * Valid categories for content
- */
-export const CONTENT_CATEGORIES = [
-	"blog",
-	"docs",
-	"guide",
-	"faq",
-	"news",
-	"product",
-] as const;
-
-export const ContentCategorySchema = z.enum(CONTENT_CATEGORIES);
-export type ContentCategory = z.infer<typeof ContentCategorySchema>;
-
-// =============================================================================
 // CONTENT SEARCH SCHEMAS
 // =============================================================================
 
@@ -41,7 +22,6 @@ export const ContentSearchResultSchema = z.object({
 	publishedAt: z.string().optional(),
 	author: z.string().optional(),
 });
-export type ContentSearchResult = z.infer<typeof ContentSearchResultSchema>;
 
 // =============================================================================
 // CONTENT SYNC SCHEMAS
@@ -59,7 +39,6 @@ export const ContentSyncResultSchema = z.object({
 	deleted: z.number().optional(),
 	error: z.string().optional(),
 });
-export type ContentSyncResult = z.infer<typeof ContentSyncResultSchema>;
 
 // =============================================================================
 // CONTENT DOCUMENT SCHEMAS
@@ -74,6 +53,3 @@ export const ContentDocumentSummarySchema = z.object({
 	url: z.string(),
 	excerpt: z.string().optional(),
 });
-export type ContentDocumentSummary = z.infer<
-	typeof ContentDocumentSummarySchema
->;

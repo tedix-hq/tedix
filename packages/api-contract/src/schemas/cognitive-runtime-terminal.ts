@@ -25,14 +25,6 @@
 // it, `runtimeMetadata.source: RunTerminalSource` identifies the sealing path.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The terminal kinds a run can seal to. */
-export const RUN_TERMINAL_KINDS = [
-	"run.completed",
-	"run.failed",
-	"run.canceled",
-] as const;
-export type RunTerminalKind = (typeof RUN_TERMINAL_KINDS)[number];
-
 /**
  * Canonical machine-readable reason a run sealed to a non-success terminal.
  * `run.completed` carries no reason. Keep this the only place these strings are
@@ -101,13 +93,3 @@ export function classifyRunTerminalReason(input: {
 	// `payload.error`; the category is honest instead of a false empty_message.
 	return "llm_error";
 }
-
-/** Which code path sealed the run (observability — see the writer list above). */
-export const RUN_TERMINAL_SOURCES = {
-	isolate_body: "apps/tedi-runtime AgentTediDO",
-	api_dispatch:
-		"apps/api cognitiveRuntime.enqueueMessage dispatch-failure catch",
-	orphan_sweep: "apps/api sweepOrphanRuns (scheduled)",
-	runtime_resident: "resident runtime path",
-} as const;
-export type RunTerminalSource = keyof typeof RUN_TERMINAL_SOURCES;

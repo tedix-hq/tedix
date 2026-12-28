@@ -57,7 +57,6 @@ export const ToolActionTypeSchema = z
 		/^[a-z][a-z0-9_]{1,62}$/,
 		"Use lowercase snake_case, for example comment_on_issue",
 	);
-export type ToolActionType = z.infer<typeof ToolActionTypeSchema>;
 
 /**
  * Operator-intent kind for first-party platform tools. Mirrors the in-memory
@@ -188,7 +187,6 @@ export const TOOL_POLICY_RISK_VALUES = [
 	"high",
 	"critical",
 ] as const;
-export type ToolPolicyRisk = (typeof TOOL_POLICY_RISK_VALUES)[number];
 
 export const TOOL_OPERATIONAL_RISK_TIER_VALUES = [
 	"read",
@@ -214,8 +212,6 @@ export const TOOL_POLICY_SENSITIVITY_VALUES = [
 	"confidential",
 	"restricted",
 ] as const;
-export type ToolPolicySensitivity =
-	(typeof TOOL_POLICY_SENSITIVITY_VALUES)[number];
 
 const Sha256DigestSchema = z
 	.string()
@@ -401,8 +397,6 @@ export const TOOL_SKILL_COVERAGE_STATUS_VALUES = [
 	"required",
 	"excluded",
 ] as const;
-export type ToolSkillCoverageStatus =
-	(typeof TOOL_SKILL_COVERAGE_STATUS_VALUES)[number];
 
 /**
  * Tedix skill coverage metadata carried in

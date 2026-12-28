@@ -90,10 +90,8 @@ export type MemoryOwnerScope = z.infer<typeof MemoryOwnerScopeSchema>;
 // ============================================================================
 
 export const FactTypeSchema = z.enum(MEMORY_FACT_TYPES);
-export type FactType = z.infer<typeof FactTypeSchema>;
 
 export const MemoryFeedbackSignalSchema = z.enum(MEMORY_FEEDBACK_SIGNALS);
-export type MemoryFeedbackSignal = z.infer<typeof MemoryFeedbackSignalSchema>;
 
 export const RelationTypeSchema = z.enum([
 	"caused_by",
@@ -108,10 +106,8 @@ export const RelationTypeSchema = z.enum([
 export type RelationType = z.infer<typeof RelationTypeSchema>;
 
 export const PrioritySchema = z.enum(["core", "active", "background"]);
-export type Priority = z.infer<typeof PrioritySchema>;
 
 export const VisibilitySchema = z.enum(["private", "shared", "org"]);
-export type Visibility = z.infer<typeof VisibilitySchema>;
 
 export const MemoryScopeSchema = z.enum([
 	"org",
@@ -120,7 +116,6 @@ export const MemoryScopeSchema = z.enum([
 	"session",
 	"graph",
 ]);
-export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
 
 export const MemoryUsePolicySchema = z.enum([
 	"can_use_as_instruction",
@@ -128,7 +123,6 @@ export const MemoryUsePolicySchema = z.enum([
 	"requires_user_confirmation",
 	"do_not_inject_automatically",
 ]);
-export type MemoryUsePolicy = z.infer<typeof MemoryUsePolicySchema>;
 
 export const MemoryReviewStatusSchema = z.enum([
 	"pending",
@@ -140,7 +134,6 @@ export const MemoryReviewStatusSchema = z.enum([
 	"rejected",
 	"superseded",
 ]);
-export type MemoryReviewStatus = z.infer<typeof MemoryReviewStatusSchema>;
 
 /** Per-part caps; together they keep the judged bundle under 8k characters. */
 export const MEMORY_SOURCE_EVIDENCE_LIMITS = {
@@ -185,17 +178,6 @@ export const ExpertiseLevelSchema = z.enum([
 export type ExpertiseLevel = z.infer<typeof ExpertiseLevelSchema>;
 
 export const GapSeveritySchema = z.enum(["critical", "moderate", "minor"]);
-export type GapSeverity = z.infer<typeof GapSeveritySchema>;
-
-export const GapDetectedBySchema = z.enum([
-	"failure",
-	"self_test",
-	"comparison",
-	"reflection",
-	"human",
-	"boundary",
-]);
-export type GapDetectedBy = z.infer<typeof GapDetectedBySchema>;
 
 export const CuriositySourceSchema = z.enum([
 	"gap_detection",
@@ -264,7 +246,6 @@ export const EdgeSchema = z.object({
 	context: z.string().nullable().optional(),
 	createdAt: z.string().nullable().optional(),
 });
-export type Edge = z.infer<typeof EdgeSchema>;
 
 export const DomainSchema = z.object({
 	id: z.string(),
@@ -274,7 +255,6 @@ export const DomainSchema = z.object({
 	description: z.string().nullable().optional(),
 	createdAt: z.string().nullable().optional(),
 });
-export type Domain = z.infer<typeof DomainSchema>;
 
 export const RecallProvenanceSchema = z.object({
 	arms: z.array(

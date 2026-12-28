@@ -509,18 +509,7 @@ export const OsGadgetExecutionSchema = z.object({
 		.describe("Set when the receipt settled; null while running or denied"),
 });
 
-export type OsGadgetExecutionStatus = z.infer<
-	typeof OsGadgetExecutionStatusSchema
->;
-export type OsGadgetExecutionPolicyDecision = z.infer<
-	typeof OsGadgetExecutionPolicyDecisionSchema
->;
-export type OsGadgetExecutionLineage = z.infer<
-	typeof OsGadgetExecutionLineageSchema
->;
 export type OsGadgetExecution = z.infer<typeof OsGadgetExecutionSchema>;
-
-export type OsGadgetStatus = z.infer<typeof OsGadgetStatusSchema>;
 
 export type OsGadget = z.infer<typeof OsGadgetSchema>;
 export type OsGadgetManifest = z.infer<typeof OsGadgetManifestSchema>;

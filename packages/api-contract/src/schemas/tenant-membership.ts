@@ -33,9 +33,6 @@ export const TenantMembershipUserRefSchema = z
 		message: "Provide userId or loginId to identify the user",
 		path: ["userId"],
 	});
-export type TenantMembershipUserRef = z.infer<
-	typeof TenantMembershipUserRefSchema
->;
 
 /** One tenant membership, enriched with its Tedix org + D1 presence. */
 export const TenantMembershipSchema = z.object({
@@ -71,9 +68,6 @@ export const ListTenantMembershipsResponseSchema = z.object({
 		.describe("Primary Descope login ID, or null when the user has none"),
 	memberships: z.array(TenantMembershipSchema),
 });
-export type ListTenantMembershipsResponse = z.infer<
-	typeof ListTenantMembershipsResponseSchema
->;
 
 /** The refine checks one identifier; the anyOf states it to MCP clients. */
 export const RemoveTenantMembershipInputSchema = z
@@ -94,9 +88,6 @@ export const RemoveTenantMembershipInputSchema = z
 		path: ["userId"],
 	})
 	.meta({ anyOf: [{ required: ["userId"] }, { required: ["loginId"] }] });
-export type RemoveTenantMembershipInput = z.infer<
-	typeof RemoveTenantMembershipInputSchema
->;
 
 export const RemoveTenantMembershipResponseSchema = z.object({
 	userId: z.string(),
@@ -114,6 +105,3 @@ export const RemoveTenantMembershipResponseSchema = z.object({
 		.number()
 		.describe("Descope tenant memberships remaining after removal"),
 });
-export type RemoveTenantMembershipResponse = z.infer<
-	typeof RemoveTenantMembershipResponseSchema
->;

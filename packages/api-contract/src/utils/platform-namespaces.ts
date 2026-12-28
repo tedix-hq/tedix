@@ -75,13 +75,6 @@ export const PLATFORM_NAMESPACE_MERGES: Readonly<Record<string, string>> = {
  */
 export const PLATFORM_ADMIN_NAMESPACE = "platform";
 
-/** Router roots that now share `namespace`, for legacy-name compatibility. */
-export function legacyPlatformNamespaces(namespace: string): string[] {
-	return Object.entries(PLATFORM_NAMESPACE_MERGES)
-		.filter(([, target]) => target === namespace)
-		.map(([root]) => root);
-}
-
 export function mergedPlatformNamespace(root: string): string {
 	return PLATFORM_NAMESPACE_MERGES[root] ?? root;
 }

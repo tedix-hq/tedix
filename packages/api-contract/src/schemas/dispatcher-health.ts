@@ -326,9 +326,6 @@ export const MachineAdmissionHealthSchema = z.object({
 	minAvailableDiskBytes: z.number().int().positive().optional(),
 	holdReason: z.string().max(500).nullable(),
 });
-export type MachineAdmissionHealth = z.infer<
-	typeof MachineAdmissionHealthSchema
->;
 
 export const SUPERVISOR_MACHINE_EVENT_KINDS = [
 	"watchdog_kill",
@@ -491,9 +488,6 @@ export const ListDispatcherHealthResultSchema = z.object({
 	data: z.array(DispatcherHealthReportSchema),
 });
 
-export type ReportDispatcherHealthInput = z.infer<
-	typeof ReportDispatcherHealthInputSchema
->;
 export type DispatcherHealthReport = z.infer<
 	typeof DispatcherHealthReportSchema
 >;

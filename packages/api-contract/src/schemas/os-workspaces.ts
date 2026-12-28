@@ -203,7 +203,6 @@ export const OsWorkspaceSummarySchema = z
 		appliedAt: z.string(),
 	})
 	.strict();
-export type OsWorkspaceSummary = z.infer<typeof OsWorkspaceSummarySchema>;
 
 /** A Tedix OS workspace: the org-scoped container for gadgets. */
 export const OsWorkspaceSchema = z.object({
@@ -338,7 +337,6 @@ export const OsOutputLibraryItemSchema = z.object({
 
 export type OsOutputLibraryItem = z.infer<typeof OsOutputLibraryItemSchema>;
 
-export type OsWorkspaceStatus = z.infer<typeof OsWorkspaceStatusSchema>;
 export type OsWorkspacePreference = z.infer<typeof OsWorkspacePreferenceSchema>;
 
 export type OsWorkspace = z.infer<typeof OsWorkspaceSchema>;

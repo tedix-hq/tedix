@@ -9,7 +9,6 @@ export const TediSessionKeySchema = z
 	.min(1)
 	.max(512)
 	.regex(/^[a-zA-Z0-9:._-]+$/);
-export type TediSessionKey = z.infer<typeof TediSessionKeySchema>;
 
 export const TediSessionStateSchema = z.object({
 	id: z.string(),
@@ -24,7 +23,6 @@ export const TediSessionStateSchema = z.object({
 	createdAt: z.string(),
 	updatedAt: z.string(),
 });
-export type TediSessionState = z.infer<typeof TediSessionStateSchema>;
 
 export const TediSessionStatePatchSchema = z.object({
 	title: z.string().trim().min(1).max(80).nullable().optional(),
@@ -33,12 +31,10 @@ export const TediSessionStatePatchSchema = z.object({
 	deleted: z.boolean().optional(),
 	lastSeenAt: z.number().int().nonnegative().optional(),
 });
-export type TediSessionStatePatch = z.infer<typeof TediSessionStatePatchSchema>;
 
 export const TediSessionStateListSchema = z.object({
 	states: z.array(TediSessionStateSchema),
 });
-export type TediSessionStateList = z.infer<typeof TediSessionStateListSchema>;
 
 /**
  * `sendMessage` receipt. The runtime drives every inject through the durable
@@ -87,9 +83,6 @@ export const TediSessionDeleteResponseSchema = z.object({
 	success: z.boolean(),
 	sessionKey: TediSessionKeySchema,
 });
-export type TediSessionDeleteResponse = z.infer<
-	typeof TediSessionDeleteResponseSchema
->;
 
 /**
  * Bulk session delete (`deleteSessions`). `matched` is the resolved target set
@@ -102,6 +95,3 @@ export const TediSessionsBulkDeleteResponseSchema = z.object({
 	deleted: z.number().int(),
 	dryRun: z.boolean(),
 });
-export type TediSessionsBulkDeleteResponse = z.infer<
-	typeof TediSessionsBulkDeleteResponseSchema
->;

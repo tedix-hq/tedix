@@ -1,10 +1,5 @@
-import type { DecisionLearningModel } from "../schemas/decision-learning";
-import type {
-	ActivityFeedConfig,
-	ActivityFeedItem,
-} from "../schemas/os-activity-feed";
+import type { ActivityFeedItem } from "../schemas/os-activity-feed";
 import type { OsUserPreferences } from "../schemas/user-settings";
-import { scoreLearning } from "./decision-learning";
 
 export interface FeedCopy {
 	actors: Record<string, string>;
@@ -91,114 +86,6 @@ export const EMPTY_FEED_PREFERENCES: FeedPreferences = {
 export function safeSource(source: string): boolean {
 	return (
 		/^\/(?!\/)[^\\\s]*$/.test(source) || /^https?:\/\/[^\s]+$/.test(source)
-	);
-}
-
-/** Explainable personal rank, recomputed as time passes; recency only breaks ties. */
-export function rankFeed(
-	items: ActivityFeedItem[],
-	config: ActivityFeedConfig,
-	prefs: FeedPreferences,
-	now: Date,
-	model?: DecisionLearningModel,
-) {
-	const allowed = new Set(config.projects.map((p) => p.id));
-	const seen = new Set<string>();
-	return items
-		.filter((item) => {
-			if (!safeSource(item.source) || !item.sentence || seen.has(item.id))
-				return false;
-			seen.add(item.id);
-			if (
-				item.projectId &&
-				((config.scope !== "organization" && !allowed.has(item.projectId)) ||
-					(prefs.projectIds.length > 0 &&
-						!prefs.projectIds.includes(item.projectId)))
-			)
-				return false;
-			return (
-				!prefs.mutedClasses.includes(item.classId) ||
-				item.needsAction ||
-				item.importance === "critical"
-			);
-		})
-		.map((item) => {
-			const deadline =
-				item.dueAt && !item.done
-					? Math.max(
-							0,
-							Math.min(
-								2,
-								1 - (Date.parse(item.dueAt) - now.getTime()) / 86_400_000,
-							),
-						)
-					: 0;
-			const unseen = !prefs.lastSeenAt || item.at > prefs.lastSeenAt;
-			const importance = { low: 0, normal: 1, high: 2, critical: 3 }[
-				item.importance
-			];
-			const score =
-				importance * config.weights.importance +
-				Number(item.needsAction) * config.weights.action +
-				deadline * config.weights.deadline +
-				Number(unseen) * config.weights.unseen +
-				Number(prefs.preferredClasses.includes(item.classId)) *
-					config.weights.preference;
-			const learned = model
-				? scoreLearning(
-						{
-							id: item.id,
-							classId: item.classId,
-							text: item.sentence,
-							projectId: item.projectId,
-							tediId: item.tediId,
-							source: item.source,
-							dueAt: item.done ? null : item.dueAt,
-							protected: item.needsAction || item.importance === "critical",
-							lessons: item.decision?.lessons.map((l) => ({
-								...l,
-								classId: item.classId,
-								text: item.sentence,
-							})),
-						},
-						model,
-						now,
-					)
-				: null;
-			const why = learned?.factors
-				.map((f) => `${f.reason} [${f.evidenceIds.join(", ")}]`)
-				.join("; ");
-			return {
-				...item,
-				explanation: [
-					item.explanation,
-					why,
-					learned?.lessonIds.length
-						? `Lessons: ${learned.lessonIds.join(", ")}`
-						: "",
-				]
-					.filter(Boolean)
-					.join("\n"),
-				score: score + (learned?.score ?? 0),
-				unseen,
-				deadline: deadline > 0,
-			};
-		})
-		.sort(
-			(a, b) =>
-				b.score - a.score ||
-				b.at.localeCompare(a.at) ||
-				b.id.localeCompare(a.id),
-		);
-}
-
-export function quietNow(config: ActivityFeedConfig, hour: number) {
-	const q = config.quietHours;
-	return (
-		!!q &&
-		(q.start < q.end
-			? hour >= q.start && hour < q.end
-			: hour >= q.start || hour < q.end)
 	);
 }
 

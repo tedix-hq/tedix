@@ -12,7 +12,6 @@ import { JsonValueSchema } from "./common";
 import {
 	TediApprovalStatusSchema,
 	TediArtifactKindSchema,
-	TediCognitiveActivityKindSchema,
 	TediConversationStatusSchema,
 	TediLivenessVerdictSchema,
 	TediMessageRoleSchema,
@@ -22,7 +21,6 @@ import {
 	TediRuntimeBackendSchema,
 	TediRuntimeEventKindSchema,
 	TediRuntimeHealthSchema,
-	TediToolCallStatusSchema,
 } from "./cognitive-runtime-enums";
 
 // =============================================================================
@@ -62,43 +60,6 @@ export const TediArtifactSchema = z.object({
 });
 export type TediArtifact = z.infer<typeof TediArtifactSchema>;
 
-export const TediToolResultSchema = z.object({
-	id: z.string(),
-	toolCallId: z.string(),
-	status: z.enum(["completed", "failed", "canceled"]),
-	output: z.unknown().optional(),
-	error: z
-		.object({
-			code: z.string().optional(),
-			message: z.string(),
-			details: RuntimeMetadataSchema.optional(),
-		})
-		.optional(),
-	startedAt: z.string().nullable().optional(),
-	completedAt: z.string().nullable().optional(),
-	metadata: RuntimeMetadataSchema.optional(),
-});
-export type TediToolResult = z.infer<typeof TediToolResultSchema>;
-
-export const TediToolCallSchema = z.object({
-	id: z.string(),
-	tediId: z.string(),
-	conversationId: z.string().optional(),
-	runId: z.string().optional(),
-	messageId: z.string().optional(),
-	name: z.string(),
-	provider: z.string().nullable().optional(),
-	namespace: z.string().nullable().optional(),
-	args: z.record(z.string(), z.unknown()).optional(),
-	status: TediToolCallStatusSchema,
-	result: TediToolResultSchema.optional(),
-	approvalRequestId: z.string().nullable().optional(),
-	startedAt: z.string().nullable().optional(),
-	completedAt: z.string().nullable().optional(),
-	metadata: RuntimeMetadataSchema.optional(),
-});
-export type TediToolCall = z.infer<typeof TediToolCallSchema>;
-
 export const TediApprovalRequestSchema = z.object({
 	id: z.string(),
 	tediId: z.string(),
@@ -119,21 +80,6 @@ export const TediApprovalRequestSchema = z.object({
 	metadata: RuntimeMetadataSchema.optional(),
 });
 export type TediApprovalRequest = z.infer<typeof TediApprovalRequestSchema>;
-
-export const TediCognitiveActivitySchema = z.object({
-	id: z.string().optional(),
-	kind: TediCognitiveActivityKindSchema,
-	tediId: z.string().optional(),
-	conversationId: z.string().optional(),
-	runId: z.string().optional(),
-	title: z.string(),
-	summary: z.string().optional(),
-	counts: z.record(z.string(), z.number()).optional(),
-	refs: z.record(z.string(), z.array(z.string())).optional(),
-	details: RuntimeMetadataSchema.optional(),
-	createdAt: z.string().optional(),
-});
-export type TediCognitiveActivity = z.infer<typeof TediCognitiveActivitySchema>;
 
 // =============================================================================
 // CORE OBJECT SCHEMAS
@@ -261,9 +207,6 @@ export const TediConversationReplayCheckpointSchema = z.object({
 	truncated: z.boolean().default(false),
 	checkpointDigest: ReplayCheckpointFingerprintSchema,
 });
-export type TediConversationReplayCheckpoint = z.infer<
-	typeof TediConversationReplayCheckpointSchema
->;
 
 /**
  * Latest durable session-compaction marker projected alongside a conversation
@@ -282,32 +225,6 @@ export const TediConversationCompactionSchema = z.object({
 export type TediConversationCompaction = z.infer<
 	typeof TediConversationCompactionSchema
 >;
-
-export const TediRunSchema = z.object({
-	id: z.string(),
-	tediId: z.string(),
-	conversationId: z.string(),
-	status: TediRunStatusSchema,
-	inputMessageId: z.string().optional(),
-	outputMessageId: z.string().nullable().optional(),
-	activeToolCallId: z.string().nullable().optional(),
-	requiredApprovalIds: z.array(z.string()).optional(),
-	error: z
-		.object({
-			code: z.string().optional(),
-			message: z.string(),
-			details: RuntimeMetadataSchema.optional(),
-		})
-		.nullable()
-		.optional(),
-	runtime: TediRuntimeRefSchema.optional(),
-	startedAt: z.string().nullable().optional(),
-	completedAt: z.string().nullable().optional(),
-	createdAt: z.string(),
-	updatedAt: z.string().nullable().optional(),
-	metadata: RuntimeMetadataSchema.optional(),
-});
-export type TediRun = z.infer<typeof TediRunSchema>;
 
 export const TediRuntimeEventSchema = z.object({
 	id: z.string(),
@@ -347,9 +264,6 @@ export const TediRuntimeCanonicalStatusSchema = z.object({
 	startedAt: z.string().nullable().optional(),
 	checkedAt: z.string(),
 });
-export type TediRuntimeCanonicalStatus = z.infer<
-	typeof TediRuntimeCanonicalStatusSchema
->;
 
 export const TediRuntimeBackendDiagnosticsSchema = z.object({
 	backend: TediRuntimeBackendSchema,
@@ -367,9 +281,6 @@ export const TediRuntimeBackendDiagnosticsSchema = z.object({
 	checkedAt: z.string().optional(),
 	livenessVerdict: TediLivenessVerdictSchema.optional(),
 });
-export type TediRuntimeBackendDiagnostics = z.infer<
-	typeof TediRuntimeBackendDiagnosticsSchema
->;
 
 export const TediRuntimeStatusSchema = z.object({
 	tediId: z.string(),

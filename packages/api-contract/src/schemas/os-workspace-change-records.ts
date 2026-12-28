@@ -1,9 +1,5 @@
 import * as z from "zod";
-
-const timestamp = z
-	.string()
-	.datetime({ offset: true })
-	.transform((value) => new Date(value).toISOString());
+import { GatewayChangeRecordTimestampSchema } from "./audit";
 
 export const OsWorkspaceMemoryExportInputSchema = z.object({
 	workspaceId: z.string().uuid(),
@@ -12,8 +8,12 @@ export const OsWorkspaceMemoryExportInputSchema = z.object({
 export const OsWorkspaceChangeRecordsInputSchema = z
 	.object({
 		workspaceId: z.string().uuid(),
-		from: timestamp.describe("Inclusive start of the recorded-at time range"),
-		until: timestamp.describe("Exclusive end of the recorded-at time range"),
+		from: GatewayChangeRecordTimestampSchema.describe(
+			"Inclusive start of the recorded-at time range",
+		),
+		until: GatewayChangeRecordTimestampSchema.describe(
+			"Exclusive end of the recorded-at time range",
+		),
 		afterSequence: z.number().int().nonnegative().optional(),
 		limit: z.number().int().min(1).max(200).default(100),
 	})

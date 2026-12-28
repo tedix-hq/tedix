@@ -152,15 +152,9 @@ export const GetDecisionContextInputSchema = z.strictObject({
 		.max(DECISION_GRAPH_MAX_HOPS)
 		.default(DECISION_GRAPH_MAX_HOPS),
 });
-export type GetDecisionContextInput = z.infer<
-	typeof GetDecisionContextInputSchema
->;
 
 export const GetDecisionContextOutputSchema = z.object({
 	context: DecisionContextSchema,
 	/** One plain-English line, e.g. "You decided this on 20 Oct → …". */
 	explanation: z.string(),
 });
-export type GetDecisionContextOutput = z.infer<
-	typeof GetDecisionContextOutputSchema
->;

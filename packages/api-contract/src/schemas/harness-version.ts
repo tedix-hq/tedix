@@ -70,30 +70,3 @@ export const HarnessSubjectVersionSchema = z.object({
 	metadata: z.record(z.string(), JsonValueSchema).optional(),
 });
 export type HarnessSubjectVersion = z.infer<typeof HarnessSubjectVersionSchema>;
-
-/**
- * Representative objects that MUST parse — these double as documentation of the
- * minimal shape an emitter writes and as a module-load assertion (parse throws
- * on drift). Mirrors the `*.parse(...)` declared-manifest pattern in
- * `./body-manifests.ts`.
- */
-export const EXAMPLE_HARNESS_VERSION: HarnessVersion =
-	HarnessVersionSchema.parse({
-		id: "hv_01",
-		tediId: "tedi_cto",
-		orgId: "org_example",
-		version: "1",
-		runtimeKind: "agent",
-		components: {
-			model: "tedi-system1-v1",
-			context_policy: "sha256:ctx-abc",
-			retrieval_policy: "sha256:ret-def",
-			skill_policy: "sha256:skl-ghi",
-			mcp_routing: "sha256:mcp-jkl",
-			directive_set: "sha256:dir-mno",
-		},
-		parentVersionId: null,
-		reason: "initial baseline harness",
-		promotionStatus: "active",
-		createdAt: "2026-05-31T00:00:00.000Z",
-	});

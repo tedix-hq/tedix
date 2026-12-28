@@ -83,5 +83,3 @@ export const organizationPurposeContract = oc
 			)
 			.output(OrganizationOwnerBriefSchema),
 	});
-
-export type OrganizationPurposeContract = typeof organizationPurposeContract;

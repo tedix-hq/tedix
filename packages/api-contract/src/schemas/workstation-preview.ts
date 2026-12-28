@@ -42,9 +42,6 @@ export const WorkstationPreviewOpenResultSchema = z.object({
 	truncated: z.boolean(),
 	fetchedAt: z.string(),
 });
-export type WorkstationPreviewOpenResult = z.infer<
-	typeof WorkstationPreviewOpenResultSchema
->;
 
 export const OpenAttemptWorkstationPreviewResultSchema =
 	WorkstationPreviewOpenResultSchema.extend({
@@ -58,16 +55,10 @@ export const OpenAttemptWorkstationPreviewResultSchema =
 			})
 			.nullable(),
 	});
-export type OpenAttemptWorkstationPreviewResult = z.infer<
-	typeof OpenAttemptWorkstationPreviewResultSchema
->;
 
 export const RevokeAttemptWorkstationPreviewResultSchema = z.object({
 	preview: WorkstationPreviewDeclarationSchema,
 });
-export type RevokeAttemptWorkstationPreviewResult = z.infer<
-	typeof RevokeAttemptWorkstationPreviewResultSchema
->;
 
 export const OpenAttemptWorkstationPreviewInputSchema = z.object({
 	id: z.uuid(),

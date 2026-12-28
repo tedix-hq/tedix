@@ -53,7 +53,6 @@ export const MachineStateSnapshotSchema = z.object({
 		}),
 	),
 });
-export type MachineStateSnapshot = z.infer<typeof MachineStateSnapshotSchema>;
 
 export const RestoreMachineStateInputSchema = z.object({
 	/** Names this restore; sending it again changes nothing. */

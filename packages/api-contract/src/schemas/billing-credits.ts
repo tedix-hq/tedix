@@ -69,7 +69,6 @@ export const MemberCreditTopUpSchema = z.object({
 	reason: z.string().nullable(),
 	createdAt: z.string(),
 });
-export type MemberCreditTopUp = z.infer<typeof MemberCreditTopUpSchema>;
 
 /** One plan usage meter: included allowance, used units, credits charged. */
 export const BillingMeterSchema = z.object({
@@ -193,9 +192,6 @@ export const CreateTopUpCheckoutInputSchema = z.object({
 			"Optional caller return URL; defaults to the canonical OS billing settings cancellation state.",
 		),
 });
-export type CreateTopUpCheckoutInput = z.infer<
-	typeof CreateTopUpCheckoutInputSchema
->;
 
 const CreditCapInputSchema = CreditCountSchema.max(1_000_000_000).nullable();
 
@@ -226,7 +222,6 @@ export const SetCreditCapsInputSchema = z
 		defaultMemberCapCredits: CreditCapInputSchema.optional(),
 	})
 	.strict();
-export type SetCreditCapsInput = z.infer<typeof SetCreditCapsInputSchema>;
 
 export const MAX_MEMBER_TOP_UP_CREDITS = 100_000_000;
 
@@ -255,7 +250,6 @@ export const ResetCreditUsageInputSchema = z
 		reason: z.string().max(500).optional(),
 	})
 	.strict();
-export type ResetCreditUsageInput = z.infer<typeof ResetCreditUsageInputSchema>;
 
 export const GrantUsageResetInputSchema = z
 	.object({
@@ -283,12 +277,10 @@ export const GrantUsageResetInputSchema = z
 			),
 	})
 	.strict();
-export type GrantUsageResetInput = z.infer<typeof GrantUsageResetInputSchema>;
 
 export const UseUsageResetInputSchema = z
 	.object({ reason: z.string().max(500).optional() })
 	.strict();
-export type UseUsageResetInput = z.infer<typeof UseUsageResetInputSchema>;
 
 export const ListUsageResetsInputSchema = z
 	.object({
@@ -303,7 +295,6 @@ export const ListUsageResetsInputSchema = z
 	})
 	.strict()
 	.optional();
-export type ListUsageResetsInput = z.infer<typeof ListUsageResetsInputSchema>;
 
 export const UsageResetSchema = z.object({
 	id: z.string(),
@@ -350,7 +341,6 @@ export const SetPayAsYouGoInputSchema = z
 			});
 		}
 	});
-export type SetPayAsYouGoInput = z.infer<typeof SetPayAsYouGoInputSchema>;
 
 export const SetAccountCreditsInputSchema = z
 	.object({
@@ -359,9 +349,6 @@ export const SetAccountCreditsInputSchema = z
 		reason: z.string().min(3).max(500),
 	})
 	.strict();
-export type SetAccountCreditsInput = z.infer<
-	typeof SetAccountCreditsInputSchema
->;
 
 export const SetAccountCreditsResponseSchema = z.object({
 	organizationId: z.string(),
@@ -369,9 +356,6 @@ export const SetAccountCreditsResponseSchema = z.object({
 	includedCreditsOverride: CreditCountSchema.nullable(),
 	entitlementVersion: z.number().int().positive(),
 });
-export type SetAccountCreditsResponse = z.infer<
-	typeof SetAccountCreditsResponseSchema
->;
 
 export const GrantTopUpCreditsInputSchema = z
 	.object({
@@ -381,9 +365,6 @@ export const GrantTopUpCreditsInputSchema = z
 		reason: z.string().min(3).max(500),
 	})
 	.strict();
-export type GrantTopUpCreditsInput = z.infer<
-	typeof GrantTopUpCreditsInputSchema
->;
 
 export const GrantTopUpCreditsResponseSchema = z.object({
 	topUpId: z.string(),

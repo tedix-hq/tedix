@@ -167,5 +167,3 @@ export const mcpPaymentsContract = oc
 			.input(McpPaymentListReservationsInputSchema)
 			.output(McpPaymentListReservationsOutputSchema),
 	});
-
-export type McpPaymentsContract = typeof mcpPaymentsContract;

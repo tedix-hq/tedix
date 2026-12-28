@@ -16,7 +16,6 @@ export const AiGatewayModelTierSchema = z.enum([
 	"balanced",
 	"frontier",
 ]);
-export type AiGatewayModelTier = z.infer<typeof AiGatewayModelTierSchema>;
 
 export const AiGatewayAdmissionPolicySchema = z.object({
 	allowedModelTiers: z.array(AiGatewayModelTierSchema).min(1).max(3).optional(),
@@ -139,4 +138,3 @@ export const RepoConfigSchema = z.object({
 			"Explicit per-tedi GitHub App authority switch; absence remains fail-closed for existing repo configurations.",
 		),
 });
-export type RepoConfig = z.infer<typeof RepoConfigSchema>;

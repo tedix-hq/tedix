@@ -133,8 +133,6 @@ export const AuditExportInputSchema = AuditSearchFiltersSchema.extend({
 		.default(AUDIT_EXPORT_DEFAULT_LIMIT),
 });
 
-export type AuditExportInput = z.input<typeof AuditExportInputSchema>;
-
 /**
  * Attribution keys lifted out of `metadata` into their own CSV columns, in
  * column order. The full `metadata` object is still exported alongside.
@@ -320,7 +318,7 @@ export const GatewayChangeRecordBodySchema = z.object({
  * `Date.prototype.toISOString()` (UTC, milliseconds). Range reads compare the
  * column as text so its index is used, which is only correct in this form.
  */
-const GatewayChangeRecordTimestampSchema = z
+export const GatewayChangeRecordTimestampSchema = z
 	.string()
 	.datetime({ offset: true })
 	.transform((value) => new Date(value).toISOString());

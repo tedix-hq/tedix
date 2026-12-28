@@ -711,9 +711,6 @@ export const WorkAttemptPauseResultSchema = z.object({
 	attempt: WorkAttemptSchema,
 	pause: WorkAttemptPauseSchema,
 });
-export type WorkAttemptPauseResult = z.infer<
-	typeof WorkAttemptPauseResultSchema
->;
 
 export const ReadAttemptRepositoryInputSchema =
 	WorkAttemptRepositoryReadRequestSchema.and(

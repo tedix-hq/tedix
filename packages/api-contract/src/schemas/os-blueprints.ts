@@ -85,5 +85,4 @@ export type OsBlueprintInstalledAssets = z.infer<
 	typeof OsBlueprintInstalledAssetsSchema
 >;
 
-export type OsBlueprint = z.infer<typeof OsBlueprintSchema>;
 export type OsBlueprintRevision = z.infer<typeof OsBlueprintRevisionSchema>;

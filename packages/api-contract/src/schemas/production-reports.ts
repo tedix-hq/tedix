@@ -137,6 +137,3 @@ export const RunProductionReportOutputSchema = z.object({
 		commentId: z.string(),
 	}),
 });
-export type RunProductionReportOutput = z.infer<
-	typeof RunProductionReportOutputSchema
->;

@@ -38,7 +38,6 @@ const ObjectiveRiskLevelSchema = z.enum(["low", "medium", "high", "critical"]);
 // =============================================================================
 
 const AutonomyLevelSchema = z.enum(["manual", "supervised", "autonomous"]);
-export type AutonomyLevel = z.infer<typeof AutonomyLevelSchema>;
 
 /**
  * Graduation complexity floor for new gates. Conservative: with the mechanical complexity formula
@@ -313,5 +312,3 @@ export const tediObjectivesContract = oc
 			.input(z.object({ id: z.uuid() }))
 			.output(z.object({ success: z.literal(true), deletedId: z.string() })),
 	});
-
-export type TediObjectivesContract = typeof tediObjectivesContract;

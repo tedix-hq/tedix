@@ -47,5 +47,3 @@ export const voiceContract = oc
 			.input(SynthesizeSpokenReplyInputSchema)
 			.output(SynthesizeSpokenReplyOutputSchema),
 	});
-
-export type VoiceContract = typeof voiceContract;

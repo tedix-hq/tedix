@@ -21,9 +21,6 @@ export const InstallFromCatalogInputSchema = z.object({
 		.describe("Token scope for the installed proxy app"),
 	connectionScopes: z.array(z.string()).optional(),
 });
-export type InstallFromCatalogInput = z.infer<
-	typeof InstallFromCatalogInputSchema
->;
 
 export const InstallFromCatalogOutputSchema = z.object({
 	app: z.object({
@@ -41,9 +38,6 @@ export const InstallFromCatalogOutputSchema = z.object({
 	catalogAppId: z.string(),
 	catalogAppName: z.string(),
 });
-export type InstallFromCatalogOutput = z.infer<
-	typeof InstallFromCatalogOutputSchema
->;
 
 // ============================================================
 // Tenant MCP App Install (catalog → org proxy → aggregator)
@@ -344,14 +338,11 @@ export const DriftReportSchema = z.object({
 	checkedAt: z.string(),
 	resolvedAt: z.string().nullable(),
 });
-export type DriftReport = z.infer<typeof DriftReportSchema>;
 
 export const GetDriftReportsInputSchema = z.object({
 	catalogAppId: z.string().uuid().optional(),
 });
-export type GetDriftReportsInput = z.infer<typeof GetDriftReportsInputSchema>;
 
 export const GetDriftReportsOutputSchema = z.object({
 	reports: z.array(DriftReportSchema),
 });
-export type GetDriftReportsOutput = z.infer<typeof GetDriftReportsOutputSchema>;

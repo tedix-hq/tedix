@@ -29,11 +29,6 @@ export interface RuntimeApprovalTimeoutDecision {
 	reason: string;
 }
 
-export interface RuntimeInputGateDecision {
-	allowed: boolean;
-	reason: string;
-}
-
 export type RuntimeApprovalReviewIntent =
 	| "tool_write"
 	| "workstation_attach"
@@ -115,25 +110,6 @@ export function runtimeApprovalAuditAction(input: {
 	status: RuntimeApprovalAuditStatus;
 }): RuntimeApprovalAuditAction {
 	return `approval.${input.status}`;
-}
-
-export function runtimeApprovalResolverMetadata(input: {
-	authority: RuntimeApprovalAuthority;
-	extraMetadata?: Record<string, unknown>;
-	principal?: RuntimeApprovalResolverPrincipal;
-	source: string;
-}): Record<string, unknown> {
-	const principal = input.principal;
-	const metadata: Record<string, unknown> = {
-		...input.extraMetadata,
-		source: input.source,
-		resolverProvenance: input.authority.provenance,
-		resolverPolicyReason: input.authority.reason,
-	};
-	if (principal?.authType) metadata.resolvedByAuthType = principal.authType;
-	if (principal?.subject) metadata.resolvedBySubject = principal.subject;
-	if (principal?.clientId) metadata.resolvedByClientId = principal.clientId;
-	return metadata;
 }
 
 export function runtimeApprovalResolvedPayload(input: {
@@ -264,24 +240,6 @@ export function resolveRuntimeApprovalTimeout(input: {
 		defaultDecision: "deny",
 		reason: "approval review window expired",
 	};
-}
-
-export function resolveRuntimeInputGate(input: {
-	channelId?: string;
-	senderIsOwner?: boolean;
-}): RuntimeInputGateDecision {
-	const channelId = input.channelId ?? "";
-	const internalChannel =
-		channelId === "internal" ||
-		channelId.startsWith("agent:") ||
-		channelId.startsWith("system:");
-	if (input.senderIsOwner === false && !internalChannel) {
-		return {
-			allowed: false,
-			reason: "non-owner external sender cannot submit container work",
-		};
-	}
-	return { allowed: true, reason: "sender is authorized for input" };
 }
 
 function recordFrom(value: unknown): Record<string, unknown> | null {

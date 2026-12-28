@@ -14,5 +14,3 @@ export const connectionsContract = oc
 		...connectionTokensProcedures,
 		...connectionEvidenceProcedures,
 	});
-
-export type ConnectionsContract = typeof connectionsContract;

@@ -386,5 +386,3 @@ export const earnedDelegationContract = oc
 			)
 			.output(PromotionDecisionSchema),
 	});
-
-export type EarnedDelegationContract = typeof earnedDelegationContract;

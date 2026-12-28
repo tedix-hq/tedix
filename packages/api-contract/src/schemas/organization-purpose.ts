@@ -19,9 +19,6 @@ export const OrganizationPurposeCharterSchema = z.object({
 	activatedAt: z.string(),
 	supersededAt: z.string().nullable(),
 });
-export type OrganizationPurposeCharter = z.infer<
-	typeof OrganizationPurposeCharterSchema
->;
 
 const CharterListFieldSchema = z
 	.array(z.string().trim().min(1).max(500))
@@ -37,9 +34,6 @@ export const CreatePurposeCharterRevisionInputSchema = z.object({
 	reviewCadenceDays: z.number().int().min(7).max(365).default(30),
 	revisionReason: z.string().trim().min(3).max(1000),
 });
-export type CreatePurposeCharterRevisionInput = z.infer<
-	typeof CreatePurposeCharterRevisionInputSchema
->;
 
 export const OwnerAttentionItemSchema = z.object({
 	id: z.uuid(),
@@ -72,9 +66,6 @@ export const OrganizationOwnerBriefSchema = z.object({
 		summary: z.string(),
 	}),
 });
-export type OrganizationOwnerBrief = z.infer<
-	typeof OrganizationOwnerBriefSchema
->;
 
 /** The active objective a piece of Work serves, as shown on a Deck card. */
 export const ServedObjectiveSchema = z.strictObject({

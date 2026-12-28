@@ -200,5 +200,3 @@ export const osApprovalRulesContract = oc
 				}),
 			),
 	});
-
-export type OsApprovalRulesContract = typeof osApprovalRulesContract;

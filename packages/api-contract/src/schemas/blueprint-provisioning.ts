@@ -177,7 +177,6 @@ export const BlueprintProvisioningSchema = z
 				});
 		}
 	});
-export type BlueprintProvisioning = z.infer<typeof BlueprintProvisioningSchema>;
 
 export const BlueprintApplyInputSchema = z.object({
 	blueprintId: z.uuid(),

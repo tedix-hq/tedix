@@ -131,11 +131,3 @@ export function getWorkstationProfile(
 ): WorkstationProfile {
 	return WORKSTATION_PROFILES[id];
 }
-
-export function recommendWorkstationProfileId(input: {
-	objective?: string;
-	requiredCapabilities?: WorkstationCapability[];
-}): WorkstationProfileId {
-	void input;
-	return "general";
-}

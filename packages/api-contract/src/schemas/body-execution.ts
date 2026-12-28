@@ -13,7 +13,6 @@ export const BodyExecutionStatusSchema = z.enum([
 	"timed_out",
 	"blocked",
 ]);
-export type BodyExecutionStatus = z.infer<typeof BodyExecutionStatusSchema>;
 
 export const BodyExecutionErrorKindSchema = z.enum([
 	"model",
@@ -24,9 +23,6 @@ export const BodyExecutionErrorKindSchema = z.enum([
 	"policy",
 	"unknown",
 ]);
-export type BodyExecutionErrorKind = z.infer<
-	typeof BodyExecutionErrorKindSchema
->;
 
 export const BodyExecutionWorkstationSchema = z.object({
 	profileId: WorkstationProfileIdSchema,
@@ -35,9 +31,6 @@ export const BodyExecutionWorkstationSchema = z.object({
 	sessionId: z.string().nullable().default(null),
 	participantIds: z.array(z.string()).default([]),
 });
-export type BodyExecutionWorkstation = z.infer<
-	typeof BodyExecutionWorkstationSchema
->;
 
 /**
  * Canonical, body-neutral per-turn token usage. Every body turn result carries

@@ -18,9 +18,6 @@ export const BedrockUsageMeterAccountSchema = z.strictObject({
 		.min(1)
 		.max(10),
 });
-export type BedrockUsageMeterAccount = z.infer<
-	typeof BedrockUsageMeterAccountSchema
->;
 
 export const BedrockUsageMeterPolicySchema = z
 	.strictObject({

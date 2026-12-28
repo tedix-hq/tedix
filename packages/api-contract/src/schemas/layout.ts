@@ -59,9 +59,6 @@ export const LayoutItemShippingSchema = z.object({
 	maxDays: z.number().optional(),
 	method: z.string().optional(),
 });
-export type LayoutItemShippingSchemaType = z.infer<
-	typeof LayoutItemShippingSchema
->;
 
 // =============================================================================
 // LAYOUT ITEM STOCK SCHEMA
@@ -75,7 +72,6 @@ export const LayoutItemStockSchema = z.object({
 	quantity: z.number().optional(),
 	lowStockThreshold: z.number().optional(),
 });
-export type LayoutItemStockSchemaType = z.infer<typeof LayoutItemStockSchema>;
 
 // =============================================================================
 // LAYOUT ITEM SAVINGS SCHEMA
@@ -89,9 +85,6 @@ export const LayoutItemSavingsSchema = z.object({
 	percentage: z.number(),
 	originalPrice: z.number(),
 });
-export type LayoutItemSavingsSchemaType = z.infer<
-	typeof LayoutItemSavingsSchema
->;
 
 // =============================================================================
 // LAYOUT ITEM PRICE POINT SCHEMA
@@ -104,9 +97,6 @@ export const LayoutItemPricePointSchema = z.object({
 	timestamp: z.string(),
 	amount: z.number(),
 });
-export type LayoutItemPricePointSchemaType = z.infer<
-	typeof LayoutItemPricePointSchema
->;
 
 // =============================================================================
 // LAYOUT ITEM SCHEMA

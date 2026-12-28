@@ -16,7 +16,6 @@ import { decodeClientSource } from "../decode-client-source";
 export const DOC_CLIENT_SOURCE = decodeClientSource(
 	portableDocClient.sourceBrotliBase64,
 );
-export const DOC_CLIENT_SHA256 = portableDocClient.sha256;
 
 export const DOC_SERVER_SOURCE = String.raw`
 function supportsBlockEditing(content) {

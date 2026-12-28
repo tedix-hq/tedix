@@ -123,5 +123,3 @@ export const modelCatalogContract = oc
 			)
 			.output(ModelsDevCatalogSchema),
 	});
-
-export type ModelCatalogContract = typeof modelCatalogContract;

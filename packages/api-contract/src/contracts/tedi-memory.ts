@@ -132,5 +132,3 @@ export const tediMemoryContract = oc
 			.input(TediMemoryRevisionInputSchema)
 			.output(MemoryRevisionReceiptSchema),
 	});
-
-export type TediMemoryContract = typeof tediMemoryContract;

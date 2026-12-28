@@ -222,5 +222,3 @@ export const learningFeedbackContract = oc
 			.input(ReviewLearningImprovementInputSchema)
 			.output(ReviewLearningImprovementOutputSchema),
 	});
-
-export type LearningFeedbackContract = typeof learningFeedbackContract;

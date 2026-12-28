@@ -696,5 +696,3 @@ export const mcpGovernanceContract = oc
 			.input(ResolvePersonalDataRedactionInputSchema)
 			.output(PersonalDataRedactionPolicySchema),
 	});
-
-export type McpGovernanceContract = typeof mcpGovernanceContract;

@@ -10,8 +10,6 @@ export const ListServersInputSchema = z.strictObject({
 	tediId: z.string(),
 });
 
-export type ListServersInput = z.infer<typeof ListServersInputSchema>;
-
 export const ListServersOutputSchema = z.object({
 	servers: z.array(
 		z.object({
@@ -23,8 +21,6 @@ export const ListServersOutputSchema = z.object({
 		}),
 	),
 });
-
-export type ListServersOutput = z.infer<typeof ListServersOutputSchema>;
 
 export const ResolveCredentialsInputSchema = z.object({
 	/** The tedi requesting credentials */
@@ -44,10 +40,6 @@ export const ResolveCredentialsInputSchema = z.object({
 		),
 });
 
-export type ResolveCredentialsInput = z.infer<
-	typeof ResolveCredentialsInputSchema
->;
-
 export const ConnectionRequiredSchema = z.object({
 	/** Descope outbound app ID for the required provider */
 	providerId: z.string(),
@@ -57,16 +49,12 @@ export const ConnectionRequiredSchema = z.object({
 	providerName: z.string(),
 });
 
-export type ConnectionRequired = z.infer<typeof ConnectionRequiredSchema>;
-
 export const CatalogRefusedSchema = z.object({
 	/** Normalized endpoint that failed the catalog-allowlist gate */
 	endpoint: z.string(),
 	/** Machine-readable refusal reason (e.g. "not_in_catalog", "invalid_url") */
 	reason: z.string(),
 });
-
-export type CatalogRefused = z.infer<typeof CatalogRefusedSchema>;
 
 export const ResolveCredentialsOutputSchema = z.object({
 	/** Auth headers to include in the MCP connection */
@@ -86,7 +74,3 @@ export const ResolveCredentialsOutputSchema = z.object({
 	 */
 	catalogRefused: CatalogRefusedSchema.optional(),
 });
-
-export type ResolveCredentialsOutput = z.infer<
-	typeof ResolveCredentialsOutputSchema
->;

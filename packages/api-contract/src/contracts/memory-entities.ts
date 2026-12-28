@@ -468,5 +468,3 @@ export const memoryEntitiesContract = oc
 			)
 			.output(MemoryEntityMentionStateSchema),
 	});
-
-export type MemoryEntitiesContract = typeof memoryEntitiesContract;

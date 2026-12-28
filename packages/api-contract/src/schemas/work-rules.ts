@@ -59,7 +59,6 @@ export const WorkRuleMatcherSchema = z
 			),
 		"A rule needs at least one of paths, added, text or tools",
 	);
-export type WorkRuleMatcher = z.infer<typeof WorkRuleMatcherSchema>;
 
 export const WorkRuleSourceSchema = z.strictObject({
 	label: z
@@ -104,7 +103,6 @@ export const WorkRuleSchema = z.strictObject({
 	),
 	addedAt: z.iso.date().optional(),
 });
-export type WorkRule = z.infer<typeof WorkRuleSchema>;
 
 export const WorkRulesSchema = z
 	.array(WorkRuleSchema)
@@ -134,7 +132,6 @@ export const MatchWorkRulesInputSchema = z.strictObject({
 		.default([])
 		.describe("Tools or commands the Work used"),
 });
-export type MatchWorkRulesInput = z.input<typeof MatchWorkRulesInputSchema>;
 
 export const MatchedWorkRuleSchema = z.object({
 	id: z.string(),
@@ -144,7 +141,6 @@ export const MatchedWorkRuleSchema = z.object({
 	sources: z.array(WorkRuleSourceSchema),
 	reasons: z.array(z.string()).describe("Why this rule applies to this Work"),
 });
-export type MatchedWorkRule = z.infer<typeof MatchedWorkRuleSchema>;
 
 export const MatchWorkRulesResultSchema = z.object({
 	workItemId: z.string(),

@@ -15,8 +15,6 @@ export const McpServerScopeSchema = z
 	})
 	.passthrough();
 
-export type McpServerScope = z.infer<typeof McpServerScopeSchema>;
-
 /** Descope uses a categorized scope object (not a flat array) for both input and output. */
 export const ApprovedScopesSchema = z
 	.object({
@@ -25,8 +23,6 @@ export const ApprovedScopesSchema = z
 		connectionsScopes: z.array(McpServerScopeSchema).optional(),
 	})
 	.passthrough();
-
-export type ApprovedScopes = z.infer<typeof ApprovedScopesSchema>;
 
 export const McpServerDynamicRegistrationSchema = z
 	.object({
@@ -141,10 +137,6 @@ export const DescopeAihMcpServerReconcileActionSchema = z.object({
 	}),
 });
 
-export type DescopeAihMcpServerReconcileAction = z.infer<
-	typeof DescopeAihMcpServerReconcileActionSchema
->;
-
 export const DescopeAihClientAuditSchema = z.object({
 	id: z.string(),
 	name: z.string().nullish(),
@@ -154,8 +146,6 @@ export const DescopeAihClientAuditSchema = z.object({
 	scopes: z.array(z.string()),
 	tags: z.array(z.string()),
 });
-
-export type DescopeAihClientAudit = z.infer<typeof DescopeAihClientAuditSchema>;
 
 export const DescopeAihClientRepairActionSchema = z.object({
 	id: z.string(),
@@ -179,10 +169,6 @@ export const DescopeAihClientRepairActionSchema = z.object({
 		tags: z.array(z.string()),
 	}),
 });
-
-export type DescopeAihClientRepairAction = z.infer<
-	typeof DescopeAihClientRepairActionSchema
->;
 
 export const DescopeAihServerAuditSchema = z.object({
 	id: z.string(),
@@ -209,8 +195,6 @@ export const DescopeAihServerAuditSchema = z.object({
 	/** Legacy per-session external-agent clients (`external-agent-session:*`). */
 	sessionClientCount: z.number(),
 });
-
-export type DescopeAihServerAudit = z.infer<typeof DescopeAihServerAuditSchema>;
 
 export const DescopeAihD1AppReferenceSchema = z.object({
 	id: z.string(),

@@ -6,7 +6,6 @@ export const CancelHomeRunInputSchema = z.object({
 	runId: z.string().min(1),
 	reason: z.string().max(2000).optional(),
 });
-export type CancelHomeRunInput = z.infer<typeof CancelHomeRunInputSchema>;
 
 export const SteerHomeRunInputSchema = z.object({
 	organizationId: z.string().optional(),
@@ -62,7 +61,6 @@ export const RetryHomeRunInputSchema = z.object({
 	organizationId: z.string().optional(),
 	runId: z.string().min(1),
 });
-export type RetryHomeRunInput = z.infer<typeof RetryHomeRunInputSchema>;
 
 export const RespondHomeApprovalInputSchema = z.union([
 	z

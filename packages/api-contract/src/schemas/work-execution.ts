@@ -17,9 +17,6 @@ export const WorkItemCapabilityToolRefSchema = z
 		toolId: z.string().trim().min(1).max(200),
 	})
 	.strict();
-export type WorkItemCapabilityToolRef = z.infer<
-	typeof WorkItemCapabilityToolRefSchema
->;
 
 export const WorkItemCapabilityConnectionRefSchema = z
 	.object({
@@ -28,9 +25,6 @@ export const WorkItemCapabilityConnectionRefSchema = z
 		scopes: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
 	})
 	.strict();
-export type WorkItemCapabilityConnectionRef = z.infer<
-	typeof WorkItemCapabilityConnectionRefSchema
->;
 
 /**
  * Versioned, config-driven execution request stored canonically at

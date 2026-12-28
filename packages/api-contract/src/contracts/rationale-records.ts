@@ -237,5 +237,3 @@ export const rationaleRecordsContract = oc
 			.input(z.object({ id: z.uuid() }))
 			.output(z.object({ success: z.boolean(), deletedId: z.string() })),
 	});
-
-export type RationaleRecordsContract = typeof rationaleRecordsContract;

@@ -676,5 +676,3 @@ export const organizationsContract = oc
 				}),
 			),
 	});
-
-export type OrganizationsContract = typeof organizationsContract;

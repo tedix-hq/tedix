@@ -3,10 +3,8 @@ import { createDateFormatter } from "@/lib/time";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mountSlidesClient } from "./slides-client";
 import type { SlidesClientBridge } from "./slides-context";
-import {
-	projectDeck,
-	type PresentationContent,
-} from "@tedix/api-contract/utils/os-output-content";
+import { projectDeck } from "@tedix/api-contract/utils/os-output-content";
+import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	applyOutputPatch,
 	diffOutputContent,

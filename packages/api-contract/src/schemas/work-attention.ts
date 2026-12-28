@@ -10,13 +10,7 @@ import {
 import { WorkItemPrioritySchema } from "./work-item-record";
 import { ProductionVerificationCadenceSchema } from "./runner-policy";
 import { WorkRulesSchema } from "./work-rules";
-export const AttentionColumnSchema = z.enum([
-	"moving",
-	"waiting",
-	"blocked",
-	"done",
-	"backlog",
-]);
+import { AttentionColumnSchema } from "./attention-layout";
 export const AttentionCardSchema = z.strictObject({
 	id: z.string(),
 	who: z.string(),

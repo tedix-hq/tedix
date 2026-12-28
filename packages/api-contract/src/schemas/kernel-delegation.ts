@@ -13,9 +13,6 @@ export const DelegationWorkOrderStatusSchema = z.enum([
 	"failed",
 	"rejected",
 ]);
-export type DelegationWorkOrderStatus = z.infer<
-	typeof DelegationWorkOrderStatusSchema
->;
 
 /**
  * Bounded-authority budget for a delegated specialist run (the "specialist
@@ -140,9 +137,6 @@ export const ListPendingHomeDelegationsInputSchema = z
 			.describe("Only holds from conversations in this workspace"),
 	})
 	.strict();
-export type ListPendingHomeDelegationsInput = z.infer<
-	typeof ListPendingHomeDelegationsInputSchema
->;
 
 export const ResolveHomeDelegationWorkOrderInputSchema = z.object({
 	organizationId: z.string().optional(),
@@ -150,17 +144,11 @@ export const ResolveHomeDelegationWorkOrderInputSchema = z.object({
 	status: z.enum(["approved", "rejected"]),
 	resolution: z.string().max(2000).optional(),
 });
-export type ResolveHomeDelegationWorkOrderInput = z.infer<
-	typeof ResolveHomeDelegationWorkOrderInputSchema
->;
 
 export const RetryDelegationWorkItemInputSchema = z.object({
 	organizationId: z.string().optional(),
 	workItemId: z.string().min(1),
 });
-export type RetryDelegationWorkItemInput = z.infer<
-	typeof RetryDelegationWorkItemInputSchema
->;
 
 export const SweepDelegationAutonomyInputSchema = z.object({
 	organizationId: z.string().optional(),

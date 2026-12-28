@@ -588,6 +588,3 @@ export const graphRetrievalBenchmarksContract = oc
 				}),
 			),
 	});
-
-export type GraphRetrievalBenchmarksContract =
-	typeof graphRetrievalBenchmarksContract;

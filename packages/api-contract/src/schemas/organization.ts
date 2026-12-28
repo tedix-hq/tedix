@@ -17,7 +17,6 @@ import { OrganizationMetadataSchema } from "./organization-metadata";
  * Must match packages/db/src/schema/organizations.ts
  */
 export const OrganizationTypeSchema = z.enum(["personal", "organization"]);
-export type OrganizationType = z.infer<typeof OrganizationTypeSchema>;
 
 /**
  * Member role
@@ -66,7 +65,6 @@ export const OrganizationListItemSchema = z.object({
 	appsCount: z.number().nullable(),
 	createdAt: z.string().nullable(),
 });
-export type OrganizationListItem = z.infer<typeof OrganizationListItemSchema>;
 
 // =============================================================================
 // MEMBER ENTITY SCHEMAS
@@ -165,26 +163,6 @@ export const UpdateOrganizationInputSchema = z.object({
 	description: z.string().max(500).nullable().optional(),
 	metadata: OrganizationMetadataSchema.strict().optional(),
 });
-export type UpdateOrganizationInput = z.infer<
-	typeof UpdateOrganizationInputSchema
->;
-
-/**
- * Invite member input schema
- */
-export const InviteMemberInputSchema = z.object({
-	email: z.email("Valid email is required"),
-	role: MemberRoleSchema.optional().default("member"),
-});
-export type InviteMemberInput = z.infer<typeof InviteMemberInputSchema>;
-
-/**
- * Update member role input schema
- */
-export const UpdateMemberRoleInputSchema = z.object({
-	role: MemberRoleSchema,
-});
-export type UpdateMemberRoleInput = z.infer<typeof UpdateMemberRoleInputSchema>;
 
 export const MembershipDivergenceSchema = z.object({
 	kind: z.enum([

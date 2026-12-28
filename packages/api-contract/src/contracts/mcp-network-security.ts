@@ -72,5 +72,3 @@ export const mcpNetworkSecurityContract = oc
 			.input(ApplyMcpPortalOnlyPolicyInputSchema)
 			.output(ApplyMcpPortalOnlyPolicyOutputSchema),
 	});
-
-export type McpNetworkSecurityContract = typeof mcpNetworkSecurityContract;

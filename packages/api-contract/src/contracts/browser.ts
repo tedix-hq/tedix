@@ -112,5 +112,3 @@ export const browserContract = oc
 			.input(BrowserCrawlStartInputSchema)
 			.output(BrowserCrawlStartOutputSchema),
 	});
-
-export type BrowserContract = typeof browserContract;

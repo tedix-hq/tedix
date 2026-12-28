@@ -611,5 +611,3 @@ export const analyticsContract = oc
 				}),
 			),
 	});
-
-export type AnalyticsContract = typeof analyticsContract;

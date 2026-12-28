@@ -93,19 +93,6 @@ export function normalizeCatalogCategory(
 	return null;
 }
 
-export function formatCatalogCategory(
-	category: string | null | undefined,
-): string {
-	const normalized = normalizeCatalogCategory(category);
-	if (normalized) return CATALOG_CATEGORY_LABELS[normalized];
-	if (!category) return "Other";
-	return category
-		.replace(/[_-]+/g, " ")
-		.replace(/\s+/g, " ")
-		.trim()
-		.replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
 export function getCatalogCategoryAliases(
 	category: string | null | undefined,
 ): string[] {

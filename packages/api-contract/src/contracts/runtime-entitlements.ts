@@ -160,5 +160,3 @@ export const runtimeEntitlementsContract = oc
 			.input(ReportEndedCallInputSchema)
 			.output(z.object({ reported: z.boolean() })),
 	});
-
-export type RuntimeEntitlementsContract = typeof runtimeEntitlementsContract;

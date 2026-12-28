@@ -27,7 +27,6 @@ export const ToolGatewayAuthSchema = z.strictObject({
 	header: z.enum(["authorization", "api-key"]).default("authorization"),
 	credentialRef: CredentialRefSchema,
 });
-export type ToolGatewayAuth = z.infer<typeof ToolGatewayAuthSchema>;
 
 export const ToolGatewayPolicySchema = z.strictObject({
 	version: z.literal(1),

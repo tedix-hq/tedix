@@ -52,9 +52,6 @@ export const ReconcileCatalogAppInputSchema = z.object({
 		.describe("Explicit custom-fork app IDs to propagate copied rows to."),
 	dryRun: z.boolean().default(true),
 });
-export type ReconcileCatalogAppInput = z.infer<
-	typeof ReconcileCatalogAppInputSchema
->;
 
 export const ReconcileCatalogAppStageSchema = z.object({
 	stage: z.enum([
@@ -95,9 +92,6 @@ export const ReconcileCatalogAppOutputSchema = z.object({
 	stages: z.array(ReconcileCatalogAppStageSchema),
 	summary: z.string(),
 });
-export type ReconcileCatalogAppOutput = z.infer<
-	typeof ReconcileCatalogAppOutputSchema
->;
 
 // ============================================================
 // Create Base App From Catalog
@@ -166,9 +160,6 @@ export const CreateBaseAppFromCatalogOutputSchema = z.object({
 		),
 	sync: SyncCatalogToolsToAppOutputSchema,
 });
-export type CreateBaseAppFromCatalogOutput = z.infer<
-	typeof CreateBaseAppFromCatalogOutputSchema
->;
 
 // ============================================================
 // Update Catalog App
@@ -181,10 +172,8 @@ export const AppStatusSchema = z.enum([
 	"DELISTED",
 	"SUPPRESSED",
 ]);
-export type AppStatus = z.infer<typeof AppStatusSchema>;
 
 export const ReviewStatusSchema = z.enum(["RELEASED", "PENDING", "REJECTED"]);
-export type ReviewStatus = z.infer<typeof ReviewStatusSchema>;
 
 export const UpdateCatalogAppInputSchema = z.object({
 	id: z.string().uuid(),
@@ -236,12 +225,8 @@ export const UpdateCatalogAppInputSchema = z.object({
 	scanConnectionHeader: z.string().max(100).nullish(),
 	scanConnectionTemplate: z.string().max(200).nullish(),
 });
-export type UpdateCatalogAppInput = z.infer<typeof UpdateCatalogAppInputSchema>;
 
 export const UpdateCatalogAppOutputSchema = CatalogAppDetailSchema.nullable();
-export type UpdateCatalogAppOutput = z.infer<
-	typeof UpdateCatalogAppOutputSchema
->;
 
 // ============================================================
 // Update Catalog Store Listing
@@ -263,15 +248,9 @@ export const UpdateCatalogStoreListingInputSchema = z.object({
 	worksWith: z.array(z.string().min(1).max(100)).nullable().optional(),
 	lastSyncedAt: z.string().optional(),
 });
-export type UpdateCatalogStoreListingInput = z.infer<
-	typeof UpdateCatalogStoreListingInputSchema
->;
 
 export const UpdateCatalogStoreListingOutputSchema =
 	CatalogStoreListingSchema.nullable();
-export type UpdateCatalogStoreListingOutput = z.infer<
-	typeof UpdateCatalogStoreListingOutputSchema
->;
 
 // ============================================================
 // Delete Catalog App
@@ -280,16 +259,12 @@ export type UpdateCatalogStoreListingOutput = z.infer<
 export const DeleteCatalogAppInputSchema = z.object({
 	id: z.string().uuid(),
 });
-export type DeleteCatalogAppInput = z.infer<typeof DeleteCatalogAppInputSchema>;
 
 export const DeleteCatalogAppOutputSchema = z.object({
 	success: z.boolean(),
 	id: z.string(),
 	name: z.string().nullable(),
 });
-export type DeleteCatalogAppOutput = z.infer<
-	typeof DeleteCatalogAppOutputSchema
->;
 
 export const MergeCatalogAppsInputSchema = z.object({
 	/** The orphan/duplicate catalog app to merge and delete. */
@@ -299,7 +274,6 @@ export const MergeCatalogAppsInputSchema = z.object({
 	/** Preview the merge without mutating (default true). */
 	dryRun: z.boolean().optional().default(true),
 });
-export type MergeCatalogAppsInput = z.infer<typeof MergeCatalogAppsInputSchema>;
 
 export const MergeCatalogAppsOutputSchema = z.object({
 	dryRun: z.boolean(),
@@ -316,9 +290,6 @@ export const MergeCatalogAppsOutputSchema = z.object({
 	deletedOrphan: z.boolean(),
 	summary: z.string(),
 });
-export type MergeCatalogAppsOutput = z.infer<
-	typeof MergeCatalogAppsOutputSchema
->;
 
 export const ReassignCatalogPlainSlugInputSchema = z.object({
 	/** The plain vendor slug to reassign, e.g. `hubspot`. */
@@ -326,9 +297,6 @@ export const ReassignCatalogPlainSlugInputSchema = z.object({
 	/** Preview the plan without mutating (default true). */
 	dryRun: z.boolean().optional().default(true),
 });
-export type ReassignCatalogPlainSlugInput = z.infer<
-	typeof ReassignCatalogPlainSlugInputSchema
->;
 
 const CatalogPlainSlugPlanEntrySchema = z.object({
 	catalogAppId: z.string(),
@@ -352,6 +320,3 @@ export const ReassignCatalogPlainSlugOutputSchema = z.object({
 	ranked: z.array(CatalogPlainSlugPlanEntrySchema),
 	applied: z.boolean(),
 });
-export type ReassignCatalogPlainSlugOutput = z.infer<
-	typeof ReassignCatalogPlainSlugOutputSchema
->;

@@ -85,5 +85,3 @@ export const tenantCatalogContract = oc
 			)
 			.output(OpenApiImportResultSchema),
 	});
-
-export type TenantCatalogContract = typeof tenantCatalogContract;

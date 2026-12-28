@@ -9,10 +9,6 @@ export const WorkItemCommentAuthorTypeSchema = z.enum([
 	"system",
 ]);
 
-export type WorkItemCommentAuthorType = z.infer<
-	typeof WorkItemCommentAuthorTypeSchema
->;
-
 export const WorkItemCommentIdSchema = z.string().min(1);
 
 export const WorkItemCommentMentionSchema = z

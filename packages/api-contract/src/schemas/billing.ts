@@ -25,7 +25,6 @@ export const CreditFxRateSchema = z.object({
 export type CreditFxRate = z.infer<typeof CreditFxRateSchema>;
 
 export const BillingIntervalSchema = z.enum(["month", "year"]);
-export type BillingInterval = z.infer<typeof BillingIntervalSchema>;
 
 export const StripeEnvironmentSchema = z.enum(["test", "live"]);
 export type StripeEnvironment = z.infer<typeof StripeEnvironmentSchema>;
@@ -76,20 +75,17 @@ export const CheckoutInputSchema = z.object({
 			"Optional caller return URL; defaults to the canonical OS billing settings cancellation state.",
 		),
 });
-export type CheckoutInput = z.infer<typeof CheckoutInputSchema>;
 
 export const CheckoutResponseSchema = z.object({
 	checkoutUrl: z.string().url(),
 	sessionId: z.string(),
 	stripeEnvironment: StripeEnvironmentSchema,
 });
-export type CheckoutResponse = z.infer<typeof CheckoutResponseSchema>;
 
 export const PortalResponseSchema = z.object({
 	portalUrl: z.string().url(),
 	stripeEnvironment: StripeEnvironmentSchema,
 });
-export type PortalResponse = z.infer<typeof PortalResponseSchema>;
 
 export const BillingServiceCreditSnapshotSchema = z.object({
 	serviceKey: z.enum(["seo", "web_search"]),
@@ -107,9 +103,6 @@ export const BillingServiceCreditSnapshotSchema = z.object({
 	providerCostMicros: z.number().int().nonnegative(),
 	reservedProviderCostMicros: z.number().int().nonnegative(),
 });
-export type BillingServiceCreditSnapshot = z.infer<
-	typeof BillingServiceCreditSnapshotSchema
->;
 
 export const SetBillingServiceCreditControlsInputSchema = z.object({
 	serviceKey: z.literal("seo").default("seo"),
@@ -123,16 +116,10 @@ export const SetBillingServiceCreditControlsInputSchema = z.object({
 		.nullable()
 		.optional(),
 });
-export type SetBillingServiceCreditControlsInput = z.infer<
-	typeof SetBillingServiceCreditControlsInputSchema
->;
 
 export const SetBillingServiceCreditControlsResponseSchema = z.object({
 	snapshot: BillingServiceCreditSnapshotSchema,
 });
-export type SetBillingServiceCreditControlsResponse = z.infer<
-	typeof SetBillingServiceCreditControlsResponseSchema
->;
 
 const WorkstationCoverageGroupSchema = z
 	.object({

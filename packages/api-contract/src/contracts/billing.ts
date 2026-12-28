@@ -604,5 +604,3 @@ export const billingContract = oc
 			.input(ProviderReconciliationInputSchema)
 			.output(ProviderReconciliationResponseSchema),
 	});
-
-export type BillingContract = typeof billingContract;

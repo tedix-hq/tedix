@@ -93,7 +93,6 @@ export const EmailTrustedRecipientSchema = z.object({
 	revokedAt: z.string().nullable(),
 	revokedBy: z.string().nullable(),
 });
-export type EmailTrustedRecipient = z.infer<typeof EmailTrustedRecipientSchema>;
 
 export const ListEmailTrustedRecipientsInputSchema = z
 	.object({
@@ -132,9 +131,6 @@ export const ResolveTrustedRecipientSendOutputSchema = z.object({
 	reason: z.string(),
 	addresses: z.array(z.string()),
 });
-export type ResolveTrustedRecipientSendInput = z.infer<
-	typeof ResolveTrustedRecipientSendInputSchema
->;
 export type ResolveTrustedRecipientSendOutput = z.infer<
 	typeof ResolveTrustedRecipientSendOutputSchema
 >;

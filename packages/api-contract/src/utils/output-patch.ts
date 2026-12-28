@@ -449,8 +449,3 @@ export function projectOutputContent<T extends OsOutputContent>(
 		return { ...content, slides: options.presentationSlides(content.deck) };
 	return content;
 }
-
-/** The parts a patch touches, as short paths; for messages and logs. */
-export function outputPatchParts(patch: OutputPatch): string[] {
-	return [...new Set(patch.ops.map((op) => show(op.path)))];
-}

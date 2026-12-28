@@ -7,9 +7,6 @@ export const WORKSTATION_EGRESS_LOGGING_MODE_VALUES = [
 export const WorkstationEgressLoggingModeSchema = z.enum(
 	WORKSTATION_EGRESS_LOGGING_MODE_VALUES,
 );
-export type WorkstationEgressLoggingMode = z.infer<
-	typeof WorkstationEgressLoggingModeSchema
->;
 
 export const WorkstationEgressHostPatternSchema = z.string().trim().min(1);
 export const WorkstationEgressHeaderNameSchema = z
@@ -43,9 +40,6 @@ export const WorkstationEgressHeaderInjectionRuleSchema = z.object({
 		suffix: z.string().optional(),
 	}),
 });
-export type WorkstationEgressHeaderInjectionRule = z.input<
-	typeof WorkstationEgressHeaderInjectionRuleSchema
->;
 
 export const WorkstationEgressPolicySchema = z.object({
 	allowedHosts: z.array(WorkstationEgressHostPatternSchema).optional(),

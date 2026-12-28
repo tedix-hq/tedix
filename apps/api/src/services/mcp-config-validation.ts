@@ -133,7 +133,7 @@ export function validateAdapterScopeString(
  * "MCP Tool Naming" (`list_skills`, `run_skill_workflow`). The rule itself —
  * regex, verb allowlist, and the grandfather set for pre-convention D1 rows —
  * lives in `@tedix/api-contract/schemas/tool-id-naming` (`getToolIdNamingViolation`),
- * the same source of truth `ToolIdSchema` enforces on the create contract.
+ * the same source of truth the create path enforces.
  *
  * `enforce: true` (default) returns violations as errors, matching the
  * contract. Pass `enforce: false` on advisory paths where a violation must

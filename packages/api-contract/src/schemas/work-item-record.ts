@@ -63,7 +63,6 @@ export const WorkItemPrioritySchema = z.enum([
 	"normal",
 	"low",
 ]);
-export type WorkItemPriority = z.infer<typeof WorkItemPrioritySchema>;
 
 /**
  * Planning labels kept in Work metadata. `complexity` picks the runner tier;
@@ -102,16 +101,12 @@ export const WorkItemClassSchema = z.enum([
 ]);
 export type WorkItemClass = z.infer<typeof WorkItemClassSchema>;
 
-export const WorkItemExecutorTypeSchema = z.enum(["tedi", "external_agent"]);
-export type WorkItemExecutorType = z.infer<typeof WorkItemExecutorTypeSchema>;
-
 export const WorkItemRelationTypeSchema = z.enum([
 	"blocks",
 	"supersedes",
 	"duplicates",
 	"references",
 ]);
-export type WorkItemRelationType = z.infer<typeof WorkItemRelationTypeSchema>;
 
 export const WorkItemSchema = z.object({
 	id: z.uuid(),

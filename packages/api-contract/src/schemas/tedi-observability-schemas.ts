@@ -389,5 +389,3 @@ export const TraceActivitySchema = z.object({
 	payloadsConfigured: z.boolean(),
 	searchedSince: SearchedSinceSchema,
 });
-
-export type TraceActivity = z.infer<typeof TraceActivitySchema>;

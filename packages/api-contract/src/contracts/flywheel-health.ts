@@ -328,5 +328,3 @@ export const flywheelHealthContract = oc
 			)
 			.output(KnowledgeMarketReportSchema),
 	});
-
-export type FlywheelHealthContract = typeof flywheelHealthContract;

@@ -74,7 +74,6 @@ export const ModelCatalogFilterSchema = z.enum([
 	"runtime_compatibility",
 	"caller_authority",
 ]);
-export type ModelCatalogFilter = z.infer<typeof ModelCatalogFilterSchema>;
 
 /**
  * `deny` is the only verdict that removes a model. `not_configured` means the
@@ -87,7 +86,6 @@ export const ModelCatalogVerdictSchema = z.enum([
 	"not_configured",
 	"unknown",
 ]);
-export type ModelCatalogVerdict = z.infer<typeof ModelCatalogVerdictSchema>;
 
 /**
  * The input a check consulted. `source` is the canonical read location so a
@@ -206,13 +204,9 @@ export const ModelCatalogSelectionKindSchema = z.enum([
 	"user_conversational",
 	"utility",
 ]);
-export type ModelCatalogSelectionKind = z.infer<
-	typeof ModelCatalogSelectionKindSchema
->;
 
 /** The routing slot a selection steers. */
 export const ModelCatalogSlotSchema = z.enum(["chat", "cron", "observer"]);
-export type ModelCatalogSlot = z.infer<typeof ModelCatalogSlotSchema>;
 
 export const ModelCatalogSelectionSchema = z.object({
 	kind: ModelCatalogSelectionKindSchema,

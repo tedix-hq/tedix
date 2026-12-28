@@ -37,7 +37,6 @@ export const HomeRunSettledChargeSchema = z.object({
 	credits: z.number().int().nonnegative().safe(),
 	chargeCount: z.number().int().positive(),
 });
-export type HomeRunSettledCharge = z.infer<typeof HomeRunSettledChargeSchema>;
 
 export const HomeRunSchema = z.object({
 	id: z.string(),
@@ -90,7 +89,6 @@ export const HomeApprovalMirrorSchema = z.object({
 	escalateAt: z.number().int(),
 	escalatedAt: z.string().nullable().optional(),
 });
-export type HomeApprovalMirror = z.infer<typeof HomeApprovalMirrorSchema>;
 
 export const HomeRunSetSchema = z.object({
 	organizationId: z.string(),
@@ -130,7 +128,6 @@ export const ReadHomeRunSetInputSchema = z.object({
 	/** Set false for live membership polling that never displays billing. */
 	includeSettledCharges: z.boolean().optional(),
 });
-export type ReadHomeRunSetInput = z.infer<typeof ReadHomeRunSetInputSchema>;
 
 export const ReadHomeConversationChargesInputSchema = z.object({
 	organizationId: z.string().optional(),
@@ -148,6 +145,3 @@ export const HomeConversationChargesSchema = z.object({
 	chargeCount: z.number().int().nonnegative(),
 	runCount: z.number().int().nonnegative(),
 });
-export type HomeConversationCharges = z.infer<
-	typeof HomeConversationChargesSchema
->;

@@ -184,9 +184,6 @@ export const RequestSkillToolApprovalResponseSchema = z.object({
 });
 
 export const McpToolApprovalGrantKindSchema = z.enum(["once", "always"]);
-export type McpToolApprovalGrantKind = z.infer<
-	typeof McpToolApprovalGrantKindSchema
->;
 
 export const ResolveMcpToolApprovalGrantInputSchema = z.object({
 	organizationId: z.string().min(1),
@@ -196,17 +193,11 @@ export const ResolveMcpToolApprovalGrantInputSchema = z.object({
 	toolId: z.string().min(1),
 	grantKind: McpToolApprovalGrantKindSchema,
 });
-export type ResolveMcpToolApprovalGrantInput = z.infer<
-	typeof ResolveMcpToolApprovalGrantInputSchema
->;
 
 export const ResolveMcpToolApprovalGrantResponseSchema = z.object({
 	approved: z.boolean(),
 	grantId: z.string().nullable(),
 });
-export type ResolveMcpToolApprovalGrantResponse = z.infer<
-	typeof ResolveMcpToolApprovalGrantResponseSchema
->;
 
 /** Gateway lookup: did an org admin let this declared action type run without asking? */
 export const ResolveActionTypeOptInInputSchema = z.object({
@@ -489,9 +480,6 @@ export const ResolveWorkItemAuthorizationResponseSchema = z.object({
 	campaignKey: z.string().nullable(),
 	validUntil: z.string().nullable(),
 });
-export type ResolveWorkItemAuthorizationResponse = z.infer<
-	typeof ResolveWorkItemAuthorizationResponseSchema
->;
 
 export const AgentLifecycleEndpointSchema = z.enum([
 	"workItems/addComment",

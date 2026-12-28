@@ -85,9 +85,6 @@ export type ConversationArtifactPin = z.infer<
  * make look like anything.
  */
 export const HomeConversationOriginSchema = z.enum(["human", "agent"]);
-export type HomeConversationOrigin = z.infer<
-	typeof HomeConversationOriginSchema
->;
 
 export const HomeConversationSchema = z.object({
 	match: z.string().optional(),
@@ -180,7 +177,6 @@ export const ReadHomeMessagesInputSchema = z.object({
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: z.string().optional(),
 });
-export type ReadHomeMessagesInput = z.infer<typeof ReadHomeMessagesInputSchema>;
 
 export const ListHomeConversationWaitsInputSchema = z
 	.object({
@@ -227,6 +223,3 @@ export const ReadHomeConversationEventsInputSchema = z.object({
 	limit: z.number().int().positive().optional(),
 	waitMs: z.number().int().min(0).max(30000).optional(),
 });
-export type ReadHomeConversationEventsInput = z.infer<
-	typeof ReadHomeConversationEventsInputSchema
->;

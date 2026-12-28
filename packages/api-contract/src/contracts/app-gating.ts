@@ -116,5 +116,3 @@ export const appGatingContract = oc
 				}),
 			),
 	});
-
-export type AppGatingContract = typeof appGatingContract;

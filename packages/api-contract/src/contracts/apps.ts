@@ -552,5 +552,3 @@ export const appsContract = oc
 			.input(RelinkConnectionProviderInputSchema)
 			.output(RelinkConnectionProviderOutputSchema),
 	});
-
-export type AppsContract = typeof appsContract;

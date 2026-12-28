@@ -17,7 +17,6 @@ export const CatalogRegistrySourceSchema = z.strictObject({
 		.max(200)
 		.regex(/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/),
 });
-export type CatalogRegistrySource = z.infer<typeof CatalogRegistrySourceSchema>;
 
 /** Published system policy; callers cannot choose arbitrary registry URLs. */
 export const CatalogMaintenancePolicySchema = z

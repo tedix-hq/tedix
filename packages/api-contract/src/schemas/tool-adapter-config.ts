@@ -1,13 +1,3 @@
-import type {
-	AdapterToolConfig,
-	BookingToolConfig,
-	CheckoutToolConfig,
-	ContentToolConfig,
-	MemoryToolConfig,
-	PromptToolConfig,
-	SearchToolConfig,
-	TradingToolConfig,
-} from "./built-in-tool-config";
 import type { PersonalResourceToolBinding } from "./personal-resource-tool-binding";
 
 /**
@@ -425,17 +415,3 @@ export interface ToolConfig {
 	 */
 	codeModule?: string;
 }
-
-/**
- * Union of all tool configuration types
- */
-export type AnyToolConfig =
-	| SearchToolConfig
-	| ContentToolConfig
-	| CheckoutToolConfig
-	| TradingToolConfig
-	| BookingToolConfig
-	| MemoryToolConfig
-	| AdapterToolConfig
-	| PromptToolConfig
-	| ToolConfig;

@@ -13,9 +13,6 @@ export const OsBlueprintStatusSchema = z.enum([
 
 /** How a fork crossed the organization boundary. */
 export const OsBlueprintForkChannelSchema = z.enum(["gallery", "export"]);
-export type OsBlueprintForkChannel = z.infer<
-	typeof OsBlueprintForkChannelSchema
->;
 
 /**
  * One ancestor in a blueprint's fork chain: everything needed to NAME the

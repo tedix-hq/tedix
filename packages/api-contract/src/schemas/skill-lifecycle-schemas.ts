@@ -22,7 +22,6 @@ export const SkillPaceLayerSchema = z.enum([
 	"differentiation",
 	"record",
 ]);
-export type SkillPaceLayer = z.infer<typeof SkillPaceLayerSchema>;
 
 /**
  * Optional catalog-only hierarchy. It deliberately excludes the skill slug:
@@ -36,7 +35,6 @@ export const SkillFolderPathSchema = z
 		/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/,
 		"Folder paths must be slash-separated lowercase kebab-case segments",
 	);
-export type SkillFolderPath = z.infer<typeof SkillFolderPathSchema>;
 
 export const SkillPreconditionsSchema = z.object({
 	requires: z.array(z.string()).optional(),
@@ -44,7 +42,6 @@ export const SkillPreconditionsSchema = z.object({
 	validUntil: z.string().optional(),
 	staleSince: z.string().optional(),
 });
-export type SkillPreconditions = z.infer<typeof SkillPreconditionsSchema>;
 
 /** One declared use of a skill: who depends on it, in plain words. */
 export const SkillUserSchema = z.object({
@@ -88,7 +85,6 @@ export const SkillSummarySchema = z.object({
 	lifecycleState: SkillLifecycleStateSchema.nullable().optional(),
 	paceLayer: SkillPaceLayerSchema,
 });
-export type SkillSummary = z.infer<typeof SkillSummarySchema>;
 
 export const SkillPromotionCandidateSchema = SkillSummarySchema.extend({
 	tediId: z.string().nullable().optional(),
@@ -152,4 +148,3 @@ export const SkillPortfolioBalanceSchema = z.object({
 	stagnation: z.boolean(),
 	stagnationKind: z.enum(["all_innovation", "all_record"]).nullable(),
 });
-export type SkillPortfolioBalance = z.infer<typeof SkillPortfolioBalanceSchema>;

@@ -168,4 +168,3 @@ export const LaneAttemptGrantSchema = z
 		occurredAt: z.string(),
 	})
 	.strict();
-export type LaneAttemptGrant = z.infer<typeof LaneAttemptGrantSchema>;

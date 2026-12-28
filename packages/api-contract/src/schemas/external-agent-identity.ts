@@ -153,22 +153,6 @@ export const ExternalAgentIdentitySourceSchema = z.enum([
 	"explicit",
 	"derived",
 ]);
-export const ExternalAgentKnowledgeDomainSchema = z.enum([
-	"engineering",
-	"architecture",
-	"platform",
-	"security",
-	"product",
-	"design",
-	"marketing",
-	"growth",
-	"content",
-	"finance",
-	"billing",
-	"operations",
-	"strategy",
-	"cross_domain",
-]);
 
 export const ExternalAgentKnowledgeCheckpointSchema = z.object({
 	idempotencyKey: z.string().min(1).max(200),
@@ -402,12 +386,3 @@ export type ExternalAgentPrincipal = z.infer<
 	typeof ExternalAgentPrincipalSchema
 >;
 export type ExternalAgentSession = z.infer<typeof ExternalAgentSessionSchema>;
-export type ExternalAgentAttribution = z.infer<
-	typeof ExternalAgentAttributionSchema
->;
-export type ExternalAgentReviewEvidence = z.infer<
-	typeof ExternalAgentReviewEvidenceSchema
->;
-export type ExternalAgentContextualReputation = z.infer<
-	typeof ExternalAgentContextualReputationSchema
->;

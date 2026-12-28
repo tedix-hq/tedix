@@ -76,16 +76,6 @@ export const OpenOwnerHostSessionOutputSchema = z.object({
 	principal: OwnerHostSessionPrincipalSchema,
 });
 
-export type OpenOwnerHostSessionInput = z.infer<
-	typeof OpenOwnerHostSessionInputSchema
->;
-export type OpenOwnerHostSessionOutput = z.infer<
-	typeof OpenOwnerHostSessionOutputSchema
->;
-
-export type ExternalAgentSessionExchangeInput = z.infer<
-	typeof ExternalAgentSessionExchangeInputSchema
->;
 export type ExternalAgentSessionExchangeOutput = z.infer<
 	typeof ExternalAgentSessionExchangeOutputSchema
 >;

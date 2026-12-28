@@ -7,44 +7,6 @@ import {
 	type ToolWriteCapability,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 
-/**
- * The actions that never run on a standing approval, an organization policy
- * or any other automatic approval. A person decides each one, every time.
- *
- * A tool that can do one of these must be declared so: a delete is
- * `writeCapability: "destructive"`, and the other four carry a risk tier above
- * `bounded_write`. {@link declaredAutoApproval} then refuses it whatever the
- * tool is called. This is the only list; gates read the declaration, they do
- * not keep their own copy.
- */
-export const NEVER_AUTO_APPROVED_ACTIONS = [
-	{
-		id: "delete",
-		action: "Deleting data",
-		declaredAs: 'writeCapability "destructive"',
-	},
-	{
-		id: "external_send",
-		action: "Sending a message or file outside the organization",
-		declaredAs: 'riskTier "external_side_effect"',
-	},
-	{
-		id: "spend",
-		action: "Spending or moving money",
-		declaredAs: 'riskTier "external_side_effect" or "high_impact_write"',
-	},
-	{
-		id: "code_execution",
-		action: "Running arbitrary code or commands",
-		declaredAs: 'riskTier "high_impact_write"',
-	},
-	{
-		id: "sharing_change",
-		action: "Changing who can see or use something",
-		declaredAs: 'riskTier "high_impact_write"',
-	},
-] as const;
-
 export const DeclaredToolClassSchema = z.object({
 	writeCapability: ToolWriteCapabilitySchema,
 	riskTier: z.enum(TOOL_OPERATIONAL_RISK_TIER_VALUES),

@@ -27,34 +27,6 @@ export const MCP_ANALYTICS_DOUBLE = {
 	responseBytesAfter: "double7",
 } as const;
 
-export const MCP_ANALYTICS_BLOB_ORDER = [
-	"eventType",
-	"appId",
-	"appSlug",
-	"organizationId",
-	"toolName",
-	"errorCode",
-	"sessionId",
-	"userId",
-	"tediId",
-	"authType",
-	"executionId",
-	"traceId",
-	"registrationMethod",
-	"clientComponent",
-	"cliVersion",
-] as const;
-
-export const MCP_ANALYTICS_DOUBLE_ORDER = [
-	"success",
-	"durationMs",
-	"toolInputSize",
-	"toolOutputSize",
-	"tokensUsed",
-	"responseBytesBefore",
-	"responseBytesAfter",
-] as const;
-
 export const MCP_CODEMODE_ANALYTICS_DOUBLE = {
 	success: "double1",
 	durationMs: "double2",
@@ -84,23 +56,3 @@ export const MCP_CODEMODE_ANALYTICS_DOUBLE = {
 	// exec: double14/15 measure the caller's underlying catalog, not the wrapper.
 	catalogComplete: "double17",
 } as const;
-
-export const MCP_CODEMODE_ANALYTICS_DOUBLE_ORDER = [
-	"success",
-	"durationMs",
-	"codeLength",
-	"toolCount",
-	"namespaceCount",
-	"resultChars",
-	"resultTokensApprox",
-	"resultTruncated",
-	"discoverCalls",
-	"discoverParameterRequests",
-	"innerResultChars",
-	"discoverResultChars",
-	"listChars",
-	"catalogChars",
-	"catalogToolCount",
-	"workerLoads",
-	"catalogComplete",
-] as const;

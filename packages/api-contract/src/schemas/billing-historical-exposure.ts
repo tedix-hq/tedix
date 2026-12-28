@@ -67,9 +67,6 @@ export const HistoricalExposureInputSchema = z
 	.describe(
 		"Record one server-audited physical object under canonical root custody; an empty path selects the root. This does not establish complete graph, historical financial or execution coverage.",
 	);
-export type HistoricalExposureInput = z.infer<
-	typeof HistoricalExposureInputSchema
->;
 export const HistoricalExposureSchema = z
 	.strictObject({
 		id: z.uuid(),
@@ -245,9 +242,6 @@ export const FiniteExecutionAuthorizationInputSchema = z
 	.describe(
 		"Explicit human finite fresh-execution permission within existing funding. The prepared distinct root must be held or quarantined with positive custody; requested execution epoch is permission scope, not caller attestation. Future leaves require actual accepted origin matching class/positive epoch scope. Each later send window is clamped to maxSendDurationSeconds, expiry and funding period end; revocation stops new admission but an already admitted finite outstanding window may remain. UNKNOWN exposure is unbounded and unresolved. Recording alone does not enforce provider dispatch or release actors.",
 	);
-export type FiniteExecutionAuthorizationInput = z.infer<
-	typeof FiniteExecutionAuthorizationInputSchema
->;
 export const FiniteExecutionRevocationInputSchema = z.strictObject({
 	kind: z.literal("revoke_fresh_execution"),
 	tediId: z.uuid(),

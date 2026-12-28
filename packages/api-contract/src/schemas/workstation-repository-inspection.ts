@@ -36,9 +36,6 @@ export const RepositoryChangeStatusSchema = z.enum([
 	"untracked",
 	"unknown",
 ]);
-export type RepositoryChangeStatus = z.infer<
-	typeof RepositoryChangeStatusSchema
->;
 
 export const RepositoryInspectionTruncationReasonSchema = z.enum([
 	"byte_limit",

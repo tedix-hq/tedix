@@ -117,5 +117,3 @@ export const userSettingsContract = oc
 			.input(z.object({}))
 			.output(BrowserMcpAuthorizationSchema),
 	});
-
-export type UserSettingsContract = typeof userSettingsContract;

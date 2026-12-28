@@ -39,9 +39,6 @@ export const WorkAdmissionRejectionSchema = z
 		reason: z.string().min(1).max(2_000),
 	})
 	.strict();
-export type WorkAdmissionRejection = z.infer<
-	typeof WorkAdmissionRejectionSchema
->;
 
 /** `replaceAdmissionSpecification` names resource keys that have no enabled pool. */
 export const WorkAdmissionSpecificationRejectionSchema = z

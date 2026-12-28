@@ -37,7 +37,6 @@ export const AgentRunStateSchema = z.enum([
 	"running",
 	"ended",
 ]);
-export type AgentRunState = z.infer<typeof AgentRunStateSchema>;
 
 export const AgentRunReasonCodeSchema = z.enum([
 	"not_accepted",
@@ -52,7 +51,6 @@ export const AgentRunReasonCodeSchema = z.enum([
 	"lease_lost",
 	"stopped",
 ]);
-export type AgentRunReasonCode = z.infer<typeof AgentRunReasonCodeSchema>;
 
 export const AgentRunReasonSchema = z.object({
 	code: AgentRunReasonCodeSchema.describe(

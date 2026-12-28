@@ -8,7 +8,6 @@ export const TelemetryBillingTypeSchema = z.enum([
 	"included",
 	"unknown",
 ]);
-export type TelemetryBillingType = z.infer<typeof TelemetryBillingTypeSchema>;
 
 export const KernelPricingEvidenceSchema = z
 	.object({
@@ -107,23 +106,6 @@ export const CostProvenanceSchema = z.enum([
 ]);
 export type CostProvenance = z.infer<typeof CostProvenanceSchema>;
 
-/**
- * Which labels this deployment can currently EARN. `provider_reported` is
- * false: no model provider's billed amount is read anywhere in the model-spend
- * path. A surface renders an unearnable label only to explain that it is empty
- * and why — never as the provenance of a rendered number.
- */
-export const COST_PROVENANCE_PRODUCED_TODAY: Readonly<
-	Record<CostProvenance, boolean>
-> = {
-	provider_reported: false,
-	gateway_reported: true,
-	pricing_table_estimate: true,
-	reviewed_provider_estimate: true,
-	unknown: true,
-	quarantined: true,
-};
-
 /** One-line operator explanation per label. Stable text; assertable in tests. */
 export const COST_PROVENANCE_DETAIL: Readonly<Record<CostProvenance, string>> =
 	{
@@ -139,20 +121,6 @@ export const COST_PROVENANCE_DETAIL: Readonly<Record<CostProvenance, string>> =
 			"The row exists but nothing on it records which branch produced the number, so its basis cannot be attested.",
 		quarantined:
 			"Held out of spend totals by ingestion or settlement. A recorded zero differs from an unknown amount; neither is included in spend.",
-	};
-
-/** The canonical read location backing each label, quoted in explanations. */
-export const COST_PROVENANCE_SOURCE: Readonly<Record<CostProvenance, string>> =
-	{
-		provider_reported:
-			"billing_provider_reconciliations (administrative billing only)",
-		gateway_reported:
-			"tedi_call_costs.estimated_cost_usd (provider=workers-ai)",
-		pricing_table_estimate: "tedi_call_costs.cost_basis / rate_version_id",
-		reviewed_provider_estimate:
-			"billing_provider_cost_evidence_versions current leaf",
-		unknown: "tedi_call_costs.cost_basis / cost_reason",
-		quarantined: "tedi_call_costs.data_quality / billing_usage_quarantines",
 	};
 
 /** Historical no-pricing placeholders remain raw evidence, never attested zero. */
@@ -248,9 +216,6 @@ export const CostLedgerFreshnessStateSchema = z.enum([
 	"dark",
 	"never_ingested",
 ]);
-export type CostLedgerFreshnessState = z.infer<
-	typeof CostLedgerFreshnessStateSchema
->;
 
 export const CostLedgerFreshnessSchema = z.object({
 	state: CostLedgerFreshnessStateSchema,
@@ -444,7 +409,6 @@ export const CostAdmissionPolicySchema = z.object({
 		),
 	detail: z.string(),
 });
-export type CostAdmissionPolicy = z.infer<typeof CostAdmissionPolicySchema>;
 
 export const COST_ADMISSION_POLICY_DETAIL =
 	"D1 is the sole inference-admission authority. Each call reserves Tedix credits from the organization's monthly pool atomically; AI Gateway only records provider usage and cost.";
@@ -472,7 +436,6 @@ export const CostAttributionGapSchema = z.object({
 	orphanedRowsVisible: z.literal(false),
 	detail: z.string(),
 });
-export type CostAttributionGap = z.infer<typeof CostAttributionGapSchema>;
 
 export const COST_ATTRIBUTION_GAP_DETAIL =
 	"Unattributed rows that still carry this organization. Rows with no organization at all are invisible to every org-scoped read, so this is a floor on unattributed calls, never a total.";

@@ -19,22 +19,12 @@
 
 import * as z from "zod";
 import { DataSensitivitySchema } from "./agent-requests";
-import {
-	type ConnectionCredentialFieldSchema,
-	ConnectionCredentialProfileSchema,
-	type ConnectionCredentialScopeGroupSchema,
-} from "./connections";
+import { ConnectionCredentialProfileSchema } from "./connections";
 import {
 	ConnectionProviderDcrExceptionSchema,
 	ConnectionProviderRegistrationProvenanceSchema,
 } from "./connection-provider-config";
 
-export type ConnectionCredentialField = z.input<
-	typeof ConnectionCredentialFieldSchema
->;
-export type ConnectionCredentialScopeGroup = z.input<
-	typeof ConnectionCredentialScopeGroupSchema
->;
 export type ConnectionCredentialProfile = z.input<
 	typeof ConnectionCredentialProfileSchema
 >;

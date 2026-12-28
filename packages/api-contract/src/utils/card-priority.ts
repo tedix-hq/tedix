@@ -10,18 +10,3 @@ export function factoryCardScore(card: {
 		? score
 		: undefined;
 }
-
-/**
- * Factory score after critical classes: a scored card leads unscored ones,
- * higher scores first; two unscored cards tie so the caller's order decides.
- */
-export function compareFactoryScore(
-	a: { score?: unknown } | undefined,
-	b: { score?: unknown } | undefined,
-): number {
-	const left = a ? factoryCardScore(a) : undefined;
-	const right = b ? factoryCardScore(b) : undefined;
-	if (left === undefined || right === undefined)
-		return Number(right !== undefined) - Number(left !== undefined);
-	return right - left;
-}

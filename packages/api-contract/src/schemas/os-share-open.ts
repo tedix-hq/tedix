@@ -1,6 +1,5 @@
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import {
-	OS_SHARE_PUBLIC_ID_PATTERN,
 	OsShareAccessSchema,
 	OsShareResourceTypeSchema,
 	OsShareRevisionModeSchema,
@@ -9,17 +8,6 @@ import {
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 
-/**
- * `POST /os-shared/open` on the organization's OS host: the public route
- * behind `/s/<id>`. It is not an oRPC procedure because it must answer
- * signed-out visitors; the host proxy forwards the visitor's own session for
- * `organization` and `invited` links. A link resolves only on its own
- * organization's host; anywhere else, and for revoked, expired, unknown or
- * refused links, the answer is the same 404.
- */
-export const OsShareOpenInputSchema = z.object({
-	id: z.string().regex(OS_SHARE_PUBLIC_ID_PATTERN),
-});
 /**
  * Why people without a Tedix account cannot open an app through a link.
  * `connection_grant`: it can reach a connected account through `slot`;
@@ -80,7 +68,6 @@ export const OsShareOpenResultSchema = z.object({
 	/** Email-verified sessions last 7 days; other sessions last 12 hours. Keep in sessionStorage. */
 	sessionToken: z.string().optional(),
 });
-export type OsShareOpenInput = z.infer<typeof OsShareOpenInputSchema>;
 export type OsShareOpenResult = z.infer<typeof OsShareOpenResultSchema>;
 
 /**

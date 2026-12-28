@@ -25,7 +25,6 @@ export const WorkItemDispositionSchema = z.enum([
 	"completed",
 	"cancelled",
 ]);
-export type WorkItemDisposition = z.infer<typeof WorkItemDispositionSchema>;
 
 /** Open, adapter-neutral classification used for routing and policy. */
 export const WorkItemKindSchema = z.enum([
@@ -60,4 +59,3 @@ export const WorkItemOwnerTypeSchema = z.enum([
 	"team",
 	"system",
 ]);
-export type WorkItemOwnerType = z.infer<typeof WorkItemOwnerTypeSchema>;

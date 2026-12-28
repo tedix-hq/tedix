@@ -614,5 +614,3 @@ export const tedisContract = oc
 				}),
 			),
 	});
-
-export type TedisContract = typeof tedisContract;

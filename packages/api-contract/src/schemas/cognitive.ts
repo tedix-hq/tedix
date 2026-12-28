@@ -13,7 +13,6 @@ import {
 } from "./skill-lifecycle-schemas";
 
 export const MuscleMemoryKindSchema = z.enum(MUSCLE_KIND);
-export type MuscleMemoryKind = z.infer<typeof MuscleMemoryKindSchema>;
 
 export const SkillEntrySchema = z.object({
 	id: z.string(),
@@ -124,7 +123,6 @@ export const MuscleMemorySchema = z.object({
 	createdAt: z.string().nullable().optional(),
 	updatedAt: z.string().nullable().optional(),
 });
-export type MuscleMemory = z.infer<typeof MuscleMemorySchema>;
 
 export const WorkspaceSkillDraftTargetSchema = z
 	.object({

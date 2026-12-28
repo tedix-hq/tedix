@@ -177,5 +177,3 @@ export const aeoContract = oc
 				}),
 			),
 	});
-
-export type AeoContract = typeof aeoContract;

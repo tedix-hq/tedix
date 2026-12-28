@@ -92,9 +92,6 @@ export type WorkGraphHealthReportOutput = z.infer<
 >;
 
 export const WorkGraphStewardActionSchema = z.enum(["link_duplicates", "flag"]);
-export type WorkGraphStewardAction = z.infer<
-	typeof WorkGraphStewardActionSchema
->;
 
 export const WorkGraphStewardOutcomeSchema = z.object({
 	applied: z.boolean(),
@@ -108,9 +105,6 @@ export const WorkGraphStewardOutcomeSchema = z.object({
 	}),
 	errors: z.array(z.string()),
 });
-export type WorkGraphStewardOutcomeOutput = z.infer<
-	typeof WorkGraphStewardOutcomeSchema
->;
 
 export const GetWorkGraphHealthInputSchema = z.object({
 	projectId: z.uuid().optional(),
@@ -118,9 +112,6 @@ export const GetWorkGraphHealthInputSchema = z.object({
 	dupThreshold: z.number().min(0.1).max(1).default(0.85),
 	scanCap: z.number().int().min(10).max(2000).default(500),
 });
-export type GetWorkGraphHealthInput = z.infer<
-	typeof GetWorkGraphHealthInputSchema
->;
 
 export const RunWorkGraphStewardInputSchema = z.object({
 	confirmDestructive: z
@@ -146,9 +137,6 @@ export const RunWorkGraphStewardInputSchema = z.object({
 		.default(["link_duplicates", "flag"]),
 	limit: z.number().int().min(1).max(1000).default(200),
 });
-export type RunWorkGraphStewardInput = z.infer<
-	typeof RunWorkGraphStewardInputSchema
->;
 
 // =============================================================================
 // Org graph health — the blocked-work dependency read (org "digital twin",
@@ -205,6 +193,3 @@ export const GetOrgGraphHealthInputSchema = z.object({
 	/** Root blockers to return, ranked by downstream impact (default 20). */
 	limit: z.number().int().min(1).max(100).default(20),
 });
-export type GetOrgGraphHealthInput = z.infer<
-	typeof GetOrgGraphHealthInputSchema
->;

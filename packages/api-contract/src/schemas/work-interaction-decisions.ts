@@ -48,33 +48,6 @@ export const WorkInteractionReplyDraftSchema = z.strictObject({
 			"Audit of the Clef delivery gate behind `delivery`; null when the gate was not reached",
 		),
 });
-export type WorkInteractionReplyDraft = z.infer<
-	typeof WorkInteractionReplyDraftSchema
->;
-
-/**
- * Answer metadata convention for a response that started from a reply draft.
- * Clients write these keys into `respond_to_work_interaction.metadata`; draft
- * acceptance (`get_agent_reply_draft_acceptance`) is measured from them.
- */
-export const WorkInteractionDraftAnswerMetadataSchema = z.object({
-	draftId: z.uuid().describe("The `latestDraft.id` the answer started from"),
-	draftOutcome: z
-		.enum(["accepted", "edited", "replaced"])
-		.describe(
-			"`accepted`: sent unchanged; `edited`: sent after edits; `replaced`: the draft was discarded and the user wrote their own answer",
-		),
-	editRatio: z
-		.number()
-		.min(0)
-		.max(1)
-		.describe(
-			"Normalized edit distance between draft and sent body: 0 unchanged, 1 fully rewritten",
-		),
-});
-export type WorkInteractionDraftAnswerMetadata = z.infer<
-	typeof WorkInteractionDraftAnswerMetadataSchema
->;
 
 export const RefreshDecisionSourcesInputSchema = z.strictObject({
 	projectId: z.uuid().optional(),

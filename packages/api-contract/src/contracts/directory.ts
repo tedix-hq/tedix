@@ -93,9 +93,6 @@ export const DirectoryWorkspaceRecordSchema = z.object({
 });
 
 export type DirectorySurface = z.infer<typeof DirectorySurfaceSchema>;
-export type DirectorySurfaceRecord = z.infer<
-	typeof DirectorySurfaceRecordSchema
->;
 export type DirectoryWorkspaceRecord = z.infer<
 	typeof DirectoryWorkspaceRecordSchema
 >;

@@ -23,9 +23,6 @@ export type RoutingRouteRef = z.infer<typeof RoutingRouteRefSchema>;
 export const RoutingRoutePreferenceSchema = RoutingRouteRefSchema.extend({
 	enabled: z.boolean(),
 });
-export type RoutingRoutePreference = z.infer<
-	typeof RoutingRoutePreferenceSchema
->;
 
 const routes = z.array(RoutingRoutePreferenceSchema).max(64);
 const routeDescriptions = z.record(

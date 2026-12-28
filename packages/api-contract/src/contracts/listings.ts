@@ -33,7 +33,6 @@ export const MarketCodeSchema = z.enum([
 	"IT",
 	"NL",
 ]);
-export type MarketCode = z.infer<typeof MarketCodeSchema>;
 
 /**
  * Sort options for listing search
@@ -48,7 +47,6 @@ export const SortOptionSchema = z.enum([
 	"trending",
 	"hot",
 ]);
-export type SortOption = z.infer<typeof SortOptionSchema>;
 
 // Note: Using standardized PaginationMetaSchema from common schemas
 // which includes: limit, offset, total, hasMore
@@ -242,5 +240,3 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			}),
 		),
 });
-
-export type ListingsContract = typeof listingsContract;

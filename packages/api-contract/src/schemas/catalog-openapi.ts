@@ -202,9 +202,6 @@ export const OpenApiImportWorkflowOutputSchema = z.object({
 
 export type OpenApiImportInput = z.infer<typeof OpenApiImportInputSchema>;
 export type OpenApiImportResult = z.infer<typeof OpenApiImportResultSchema>;
-export type OpenApiImportWorkflowOutput = z.infer<
-	typeof OpenApiImportWorkflowOutputSchema
->;
 
 // ============================================================
 // Tenant OpenAPI MCP App Creation
@@ -380,6 +377,3 @@ export const CreateTenantOpenApiMcpAppOutputSchema = z.object({
 	}),
 	summary: z.string(),
 });
-export type CreateTenantOpenApiMcpAppOutput = z.infer<
-	typeof CreateTenantOpenApiMcpAppOutputSchema
->;

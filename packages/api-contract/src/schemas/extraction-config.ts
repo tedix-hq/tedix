@@ -3,9 +3,7 @@ import * as z from "zod";
 import { JsonValueSchema } from "./common";
 
 export const ExtractionMethodSchema = z.literal("agent");
-export type ExtractionMethod = z.infer<typeof ExtractionMethodSchema>;
 export const AgentModelSchema = z.enum(["spark-1-mini", "spark-1-pro"]);
-export type AgentModel = z.infer<typeof AgentModelSchema>;
 
 export const AgentConfigSchema = z.strictObject({
 	model: AgentModelSchema.optional().describe(
@@ -29,7 +27,6 @@ export const AgentConfigSchema = z.strictObject({
 		.optional()
 		.describe("Optional provider URL restriction; omitted when absent."),
 });
-export type AgentConfig = z.infer<typeof AgentConfigSchema>;
 
 export const StopConditionsSchema = z.strictObject({
 	maxDetailPages: z
@@ -57,7 +54,6 @@ export const StopConditionsSchema = z.strictObject({
 		.optional()
 		.describe("Optional click limit added to the agent prompt."),
 });
-export type StopConditions = z.infer<typeof StopConditionsSchema>;
 
 export const QualityGatesSchema = z.strictObject({
 	minScore: z
@@ -85,7 +81,6 @@ export const QualityGatesSchema = z.strictObject({
 			"Optional fields checked when rejectIncomplete is true; no field filter applies when absent.",
 		),
 });
-export type QualityGates = z.infer<typeof QualityGatesSchema>;
 
 export const ExtractionConfigExpandedSchema = z.strictObject({
 	method: ExtractionMethodSchema,

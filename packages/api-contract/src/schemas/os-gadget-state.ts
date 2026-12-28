@@ -44,10 +44,6 @@ export const OsGadgetStateMutationResultSchema = z
 		record: OsGadgetStateRecordSchema.nullable(),
 	})
 	.strict();
-export type OsGadgetStateRecord = z.infer<typeof OsGadgetStateRecordSchema>;
 export type OsGadgetStateExecution = z.infer<
 	typeof OsGadgetStateExecutionSchema
->;
-export type OsGadgetStateMutationResult = z.infer<
-	typeof OsGadgetStateMutationResultSchema
 >;

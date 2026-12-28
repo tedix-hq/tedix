@@ -11,7 +11,6 @@ export const RUNNER_RULES_SLUG = "runner-rules";
 export const RunnerRulesSchema = z.strictObject({
 	content: z.string().trim().min(1).max(20_000),
 });
-export type RunnerRules = z.infer<typeof RunnerRulesSchema>;
 
 export const RunnerRulesResultSchema = z.object({
 	/** Null until an installation administrator publishes the pack. */

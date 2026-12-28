@@ -443,14 +443,6 @@ export const CompetencyObservationAttestationSchema = z.object({
 	createdAt: IsoDateTimeSchema,
 });
 
-export const PromotionDecisionObservationSchema = z.object({
-	id: z.uuid(),
-	organizationId: z.uuid(),
-	decisionId: z.uuid(),
-	observationId: z.uuid(),
-	createdAt: IsoDateTimeSchema,
-});
-
 export const PromotionDecisionSchema = z
 	.object({
 		id: z.uuid(),

@@ -357,5 +357,3 @@ export const contentContract = oc
 				}),
 			),
 	});
-
-export type ContentContract = typeof contentContract;

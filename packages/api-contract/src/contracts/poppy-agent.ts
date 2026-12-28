@@ -69,5 +69,3 @@ export const poppyAgentContract = oc
 			.input(PoppyAgentSetEnabledInputSchema)
 			.output(PoppyAgentIdentityViewSchema),
 	});
-
-export type PoppyAgentContract = typeof poppyAgentContract;

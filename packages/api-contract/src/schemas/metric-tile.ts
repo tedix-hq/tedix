@@ -37,5 +37,4 @@ export const MetricTileSchema = z.discriminatedUnion("state", [
 	MetricTileEmptySchema,
 ]);
 export type MetricTileMeasured = z.infer<typeof MetricTileMeasuredSchema>;
-export type MetricTileEmpty = z.infer<typeof MetricTileEmptySchema>;
 export type MetricTile = z.infer<typeof MetricTileSchema>;

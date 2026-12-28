@@ -203,7 +203,6 @@ export const OsWorkbookSchema = z.object({
 export type OsSheetCell = z.infer<typeof OsSheetCellSchema>;
 export type OsWorkbookCellFormat = z.infer<typeof OsWorkbookCellFormatSchema>;
 export type OsWorkbookCell = z.infer<typeof OsWorkbookCellSchema>;
-export type OsWorkbookColumn = z.infer<typeof OsWorkbookColumnSchema>;
 export type OsWorkbookChart = z.infer<typeof OsWorkbookChartSchema>;
 export type OsWorkbookPivot = z.infer<typeof OsWorkbookPivotSchema>;
 export type OsWorkbookSheet = z.infer<typeof OsWorkbookSheetSchema>;

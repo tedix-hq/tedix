@@ -81,8 +81,6 @@ export const WatchUntilRuleSchema = z
 		{ message: "until needs exactly one of in, eq or gte" },
 	);
 
-export type WatchUntilRule = z.infer<typeof WatchUntilRuleSchema>;
-
 export const FlowWatchInputSchema = z
 	.object({
 		check: z
@@ -166,13 +164,6 @@ export const StartWorkItemWatchInputSchema = z
 	})
 	.strict();
 
-export const WATCH_OUTCOMES = [
-	"matched",
-	"max_checks",
-	"deadline",
-	"check_failed",
-] as const;
-
 export const StartWorkItemWatchOutputSchema = z.object({
 	runId: z.string(),
 	status: z.string(),
@@ -192,5 +183,3 @@ export const WorkItemWatchStatusSchema = z.object({
 	disposition: z.string(),
 	updatedAt: z.string().nullable(),
 });
-
-export type WorkItemWatchStatus = z.infer<typeof WorkItemWatchStatusSchema>;

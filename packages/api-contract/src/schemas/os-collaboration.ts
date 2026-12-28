@@ -143,12 +143,6 @@ export const OsCollaborationProposalSchema = z.object({
 export type OsCollaborationDocumentType = z.infer<
 	typeof OsCollaborationDocumentTypeSchema
 >;
-export type OsCollaborationProposalStatus = z.infer<
-	typeof OsCollaborationProposalStatusSchema
->;
-export type OsCollaborationSourceKind = z.infer<
-	typeof OsCollaborationSourceKindSchema
->;
 export type OsCollaborationProposal = z.infer<
 	typeof OsCollaborationProposalSchema
 >;

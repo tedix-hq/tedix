@@ -100,9 +100,6 @@ export const AttachWorkItemSourceInputSchema = z
 	.refine((v) => Boolean(v.projectId || v.workItemId), {
 		message: "A source must attach to a project, a work item, or both.",
 	});
-export type AttachWorkItemSourceInput = z.infer<
-	typeof AttachWorkItemSourceInputSchema
->;
 
 export const AttachWorkItemSourceResultSchema = z.object({
 	source: WorkItemSourceSchema,
@@ -134,9 +131,6 @@ export const ListWorkItemSourcesInputSchema = z.strictObject({
 		.optional()
 		.describe("Number of matching sources to skip (default 0)."),
 });
-export type ListWorkItemSourcesInput = z.infer<
-	typeof ListWorkItemSourcesInputSchema
->;
 
 export const ListWorkItemSourcesResultSchema = z.object({
 	data: z.array(WorkItemSourceSchema),
@@ -186,9 +180,6 @@ export const ReconcileWorkItemSourcesInputSchema = z.object({
 			"Return current freshness without marking or tombstoning sources.",
 		),
 });
-export type ReconcileWorkItemSourcesInput = z.infer<
-	typeof ReconcileWorkItemSourcesInputSchema
->;
 
 export const ReconcileWorkItemSourcesResultSchema = z.object({
 	markedMissing: z.number(),

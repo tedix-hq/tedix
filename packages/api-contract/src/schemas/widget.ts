@@ -40,7 +40,6 @@ export const WidgetStringsSchema = z.object({
 	noItemsSelected: z.string().optional(),
 	clear: z.string().optional(),
 });
-export type WidgetStrings = z.infer<typeof WidgetStringsSchema>;
 
 // =============================================================================
 // WIDGET GRID CONFIG SCHEMA
@@ -56,7 +55,6 @@ export const WidgetGridConfigSchema = z.object({
 	maxRowsInline: z.number().optional(),
 	maxRowsFullscreen: z.number().optional(),
 });
-export type WidgetGridConfig = z.infer<typeof WidgetGridConfigSchema>;
 
 /** Closed MCP Apps sandbox capabilities requested by one tool UI resource. */
 export const McpAppPermissionsSchema = z

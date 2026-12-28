@@ -8,7 +8,6 @@ export const CredentialRefSchema = z
 		/^[A-Za-z][A-Za-z0-9_]{0,99}$/,
 		"A credential reference is an organization secret name",
 	);
-export type CredentialRef = z.infer<typeof CredentialRefSchema>;
 
 /**
  * The call-time egress rule for an organization endpoint. Shared with the other

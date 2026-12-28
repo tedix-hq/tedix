@@ -65,9 +65,6 @@ export const WORKSTATION_PARTICIPANT_STATUS_VALUES = [
 export const WorkstationParticipantStatusSchema = z.enum(
 	WORKSTATION_PARTICIPANT_STATUS_VALUES,
 );
-export type WorkstationParticipantStatus = z.infer<
-	typeof WorkstationParticipantStatusSchema
->;
 
 export const WORKSTATION_SESSION_KIND_VALUES = [
 	"chat",

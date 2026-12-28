@@ -9,14 +9,10 @@ import {
 } from "./cognitive-runtime-enums";
 import {
 	RuntimeMetadataSchema,
-	type TediConversation,
 	TediConversationCompactionSchema,
-	type TediMessage,
 	TediMessageAttachmentSchema,
 	TediMessageSchema,
-	type TediRuntimeEvent,
 	TediRuntimeEventSchema,
-	type TediRuntimeStatus,
 } from "./cognitive-runtime";
 
 // =============================================================================
@@ -34,7 +30,6 @@ export const ReadMessagesInputSchema = z.object({
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: z.string().optional(),
 });
-export type ReadMessagesInput = z.infer<typeof ReadMessagesInputSchema>;
 
 export const ReadMessagesOutputSchema = z.object({
 	messages: z.array(TediMessageSchema),
@@ -72,9 +67,6 @@ export const WriteDispatchIdempotencyInputSchema = z.object({
 	conversationId: z.string().min(1),
 	status: z.enum(["queued", "failed"]).optional(),
 });
-export type WriteDispatchIdempotencyInput = z.infer<
-	typeof WriteDispatchIdempotencyInputSchema
->;
 
 export const PatchDispatchIdempotencyInputSchema = z.object({
 	tediId: z.string().min(1),
@@ -82,9 +74,6 @@ export const PatchDispatchIdempotencyInputSchema = z.object({
 	runId: z.string().min(1),
 	organizationId: z.string().nullable().optional(),
 });
-export type PatchDispatchIdempotencyInput = z.infer<
-	typeof PatchDispatchIdempotencyInputSchema
->;
 
 export const EnqueueMessageOutputSchema = z.object({
 	idempotencyKey: z.string(),
@@ -98,21 +87,12 @@ export const EnqueueMessageOutputSchema = z.object({
 });
 export type EnqueueMessageOutput = z.infer<typeof EnqueueMessageOutputSchema>;
 
-export const StreamEventsInputSchema = z.object({
-	tediId: z.string(),
-	conversationId: z.string().optional(),
-	runId: z.string().optional(),
-	cursor: z.string().optional(),
-});
-export type StreamEventsInput = z.infer<typeof StreamEventsInputSchema>;
-
 export const ListApprovalsInputSchema = z.strictObject({
 	tediId: z.string(),
 	status: TediApprovalStatusSchema.optional(),
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: z.string().optional(),
 });
-export type ListApprovalsInput = z.infer<typeof ListApprovalsInputSchema>;
 
 export const StopRunInputSchema = z.object({
 	tediId: z.string(),
@@ -120,7 +100,6 @@ export const StopRunInputSchema = z.object({
 	conversationId: z.string().optional(),
 	reason: z.string().optional(),
 });
-export type StopRunInput = z.infer<typeof StopRunInputSchema>;
 
 export type RuntimeEventCursor = { createdAt: string; id: string };
 
@@ -196,9 +175,6 @@ export const ListConversationsInputSchema = z.strictObject({
 	channel: z.string().optional(),
 	includeArchived: z.boolean().optional(),
 });
-export type ListConversationsInput = z.infer<
-	typeof ListConversationsInputSchema
->;
 
 export const ApproveInputSchema = z.object({
 	tediId: z.string(),
@@ -207,12 +183,10 @@ export const ApproveInputSchema = z.object({
 	resolution: z.string().optional(),
 	metadata: RuntimeMetadataSchema.optional(),
 });
-export type ApproveInput = z.infer<typeof ApproveInputSchema>;
 
 export const GetRuntimeStatusInputSchema = z.object({
 	tediId: z.string(),
 });
-export type GetRuntimeStatusInput = z.infer<typeof GetRuntimeStatusInputSchema>;
 
 export const ListRuntimeEventsInputSchema = z.strictObject({
 	tediId: z.string(),
@@ -271,14 +245,10 @@ export const ListArtifactsInputSchema = z.strictObject({
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: z.string().optional(),
 });
-export type ListArtifactsInput = z.infer<typeof ListArtifactsInputSchema>;
 
 export const GetRuntimeStabilityInputSchema = z.object({
 	tediId: z.string(),
 });
-export type GetRuntimeStabilityInput = z.infer<
-	typeof GetRuntimeStabilityInputSchema
->;
 
 /**
  * Runtime stability diagnostics. Fields are runtime-neutral wrappers around
@@ -303,17 +273,3 @@ export const TediRuntimeStabilitySchema = z.object({
 	tasks: z.unknown().optional(),
 	raw: z.unknown().optional(),
 });
-export type TediRuntimeStability = z.infer<typeof TediRuntimeStabilitySchema>;
-
-export interface TediRuntimeAdapter {
-	listConversations(input: ListConversationsInput): Promise<TediConversation[]>;
-	readMessages(input: ReadMessagesInput): Promise<TediMessage[]>;
-	enqueueMessage?(input: EnqueueMessageInput): Promise<EnqueueMessageOutput>;
-	streamEvents(input: StreamEventsInput): AsyncIterable<TediRuntimeEvent>;
-	stopRun(input: StopRunInput): Promise<void>;
-	approve(input: ApproveInput): Promise<void>;
-	getStatus(input: GetRuntimeStatusInput): Promise<TediRuntimeStatus>;
-	// Note: listApprovals intentionally lives on the API router, not the adapter.
-	// Approvals are Tedix-canonical durable state read from tedi_approval_requests,
-	// not adapter-canonical runtime state.
-}

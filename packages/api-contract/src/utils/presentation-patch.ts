@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-	OsOutputContentSchema,
-	type OsOutputContent,
-} from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	OsPresentationPatchOpSchema,
 	OsPresentationSlideOutlineSchema,
@@ -11,8 +8,8 @@ import {
 	type OsPresentationElement,
 	type OsPresentationSlide,
 } from "@tedix/api-contract/schemas/os-output-presentation";
+import type { PresentationContent } from "@tedix/api-contract/schemas/os-output-content";
 
-type Presentation = Extract<OsOutputContent, { kind: "presentation" }>;
 type Outline = z.infer<typeof OsPresentationSlideOutlineSchema>;
 
 function canvasSlide(outline: Outline): OsPresentationCanvasSlide {
@@ -110,9 +107,9 @@ export function projectPresentationDeck(
 
 /** Patch the primary canvas, then derive its outline without discarding visuals. */
 export function applyPresentationPatch(
-	content: Presentation,
+	content: PresentationContent,
 	operations: unknown,
-): Presentation {
+): PresentationContent {
 	const ops = z
 		.array(OsPresentationPatchOpSchema)
 		.min(1)

@@ -28,7 +28,6 @@ export const RATIONALE_CATEGORIES = [
 	"communication",
 	"custom",
 ] as const;
-export type RationaleCategory = (typeof RATIONALE_CATEGORIES)[number];
 
 export const RATIONALE_OUTCOME_STATUSES = [
 	"pending",
@@ -54,8 +53,6 @@ export const RATIONALE_TERMINAL_STATUSES = [
 	"failure",
 	"partial",
 ] as const;
-export type RationaleTerminalStatus =
-	(typeof RATIONALE_TERMINAL_STATUSES)[number];
 
 /**
  * Span-checkable proof-ref kinds for rationale outcome claims (WS1).
@@ -79,7 +76,6 @@ export const MUSCLE_KIND = [
 	"correction_hook",
 	"project_prime",
 ] as const;
-export type MuscleKind = (typeof MUSCLE_KIND)[number];
 
 export const MUSCLE_ORIGIN = [
 	"manual",
@@ -87,7 +83,6 @@ export const MUSCLE_ORIGIN = [
 	"from_skill",
 	"from_correction",
 ] as const;
-export type MuscleOrigin = (typeof MUSCLE_ORIGIN)[number];
 
 // =============================================================================
 // MEMORY GRAPH — fact types and feedback signals

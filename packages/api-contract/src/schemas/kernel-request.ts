@@ -12,7 +12,6 @@ export const KernelRequestStateSchema = z.enum([
 	"learned",
 	"cancelled",
 ]);
-export type KernelRequestState = z.infer<typeof KernelRequestStateSchema>;
 
 const identity = z.string().trim().min(1).max(300);
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
