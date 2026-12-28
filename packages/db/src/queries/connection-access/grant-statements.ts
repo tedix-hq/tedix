@@ -9,13 +9,67 @@ import { connectionInstances } from "../../schema-pg/tables/connections";
 import { users } from "../../schema-pg/tables/organizations";
 import { skillEntries } from "../../schema-pg/tables/skills";
 import { tedis } from "../../schema-pg/tables/tedis";
+import { workItems } from "../../schema-pg/tables/work";
 import { workInteractionResponses } from "../../schema-pg/tables/work-interactions";
 import { pgTextArray } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkInteraction } from "../../schema/work-interactions";
 import { personalConnectionGrantsKey } from "../personal-connection-grants";
+import { reviewEvent } from "../work-items/review-event";
+import { getWorkItemById } from "../work-items/work-item-reads";
 import { WorkControlError } from "../work-items/factory-validation";
 import { getConnectionAccessOwner } from "./requests";
+
+/**
+ * An access card asked outside any Work hangs on a Work Item made only to hold
+ * it, with the card's own id. Answering the card closes that holder in the same
+ * batch; real Work a card is attached to is never touched.
+ */
+export async function closeAccessCardHolderStatements(
+	db: DbQueryClient,
+	request: WorkInteraction,
+	at: string,
+	/** True only when the answer was recorded. */
+	answered: SQL,
+) {
+	if (request.workItemId !== request.id) return [];
+	const holder = await getWorkItemById(db, request.id, request.orgId);
+	if (holder?.disposition !== "proposed") return [];
+	const own = and(
+		eq(workItems.orgId, request.orgId),
+		eq(workItems.id, holder.id),
+	);
+	return [
+		db
+			.update(workItems)
+			.set({
+				disposition: "cancelled",
+				cancelledAt: at,
+				updatedAt: at,
+				version: sql`${workItems.version} + 1`,
+			})
+			.where(
+				and(
+					own,
+					eq(workItems.version, holder.version),
+					eq(workItems.disposition, "proposed"),
+					answered,
+				),
+			),
+		reviewEvent(db, {
+			item: holder,
+			system: true,
+			actorId: "tedix",
+			at,
+			event: "work.cancelled",
+			after: sql`EXISTS (SELECT 1 FROM ${workItems} closed_holder WHERE closed_holder.org_id = ${request.orgId} AND closed_holder.id = ${holder.id} AND closed_holder.version = ${holder.version + 1} AND closed_holder.cancelled_at = ${at})`,
+			payload: {
+				reason: "The access card this item held was answered.",
+				requestId: request.id,
+			},
+		}),
+	];
+}
 
 /** Run in the same batch as the winning inbox response. */
 export async function buildConnectionAccessGrantStatements(

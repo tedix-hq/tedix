@@ -210,6 +210,17 @@ export async function respondToWorkInteraction(
 					after: sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolves_request=${booleanValue(true)})`,
 				})
 			: [];
+	const closesHolder =
+		resolvesRequest && request.metadata.connectionAccess
+			? await (
+					await import("../connection-access/grant-statements")
+				).closeAccessCardHolderStatements(
+					db,
+					request,
+					p.now,
+					sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolves_request=${booleanValue(true)})`,
+				)
+			: [];
 	const answer = { ...p, resolvesRequest };
 	const resolutionFence = crypto.randomUUID();
 	const resolvedVersion = p.expectedVersion + 1;
@@ -404,6 +415,7 @@ export async function respondToWorkInteraction(
 				: []),
 			...(accessGrants?.statements ?? []),
 			...closesReview,
+			...closesHolder,
 			...runBlockAnswerStatements(db, request, answer),
 			...(p.metadata?.cardAction === "ask_changes"
 				? [

@@ -45,6 +45,8 @@ import {
 	listEmbeddedContacts,
 	resolveProviderContactInstallation,
 } from "../queries/embedded-contacts";
+import { respondToWorkInteraction } from "../queries/work-items/interaction-responses";
+import { getWorkItemById } from "../queries/work-items/work-item-reads";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "./test-postgres";
 import {
@@ -456,6 +458,69 @@ describe("ported access queries", () => {
 		expect(await readGrant()).toMatchObject({
 			connectionConsumerGrants: { [grantKey]: { tediIds: [tediId] } },
 		});
+	});
+
+	it("closes the item that only held an access card when the card is answered", async () => {
+		const organizationId = "ca-hold-org";
+		const ownerUserId = "user-hold";
+		const tediId = "66666666-6666-4666-8666-666666666666";
+		await seedOrganizations(db, organizationId);
+		await db.insert(tedis).values({
+			runtimeProfileId: "fixture-runtime",
+			id: tediId,
+			organizationId,
+			name: "Ada",
+			slug: "ca-hold-ada",
+		});
+		await db.insert(organizationMembers).values({
+			id: "ca-hold-m",
+			organizationId,
+			userId: ownerUserId,
+			email: "hold@example.com",
+			role: "owner",
+			kind: "human",
+			status: "active",
+		});
+		const ask = (providerId: string, workItemId?: string) =>
+			createConnectionAccessRequest(
+				db,
+				{
+					organizationId,
+					providerId,
+					scope: "tenant",
+					ownerUserId,
+					tediId,
+				},
+				workItemId,
+			);
+		const answer = (
+			card: NonNullable<Awaited<ReturnType<typeof ask>>>,
+			responseKind: "handoff_accepted" | "handoff_declined",
+		) =>
+			respondToWorkInteraction(db, {
+				id: crypto.randomUUID(),
+				orgId: organizationId,
+				interactionId: card.id,
+				expectedVersion: card.version,
+				responder: { type: "user", id: ownerUserId },
+				responseKind,
+				body: "Answered",
+				resolvesRequest: true,
+				now: new Date().toISOString(),
+			});
+		const disposition = async (id: string) =>
+			(await getWorkItemById(db, id, organizationId))?.disposition;
+
+		const declined = (await ask("provider-declined"))!;
+		const accepted = (await ask("provider-accepted"))!;
+		const onWork = (await ask("provider-on-work", accepted.id))!;
+		expect(await disposition(declined.id)).toBe("proposed");
+		await answer(declined, "handoff_declined");
+		expect(await disposition(declined.id)).toBe("cancelled");
+		await answer(onWork, "handoff_accepted");
+		expect(await disposition(accepted.id)).toBe("proposed");
+		await answer(accepted, "handoff_accepted");
+		expect(await disposition(accepted.id)).toBe("cancelled");
 	});
 
 	it("loads only apps with content sources and groups their newest sources first", async () => {
