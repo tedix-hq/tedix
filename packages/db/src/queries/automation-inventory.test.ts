@@ -117,4 +117,29 @@ it("counts each automation source without leaking rows, separates delivery healt
 		(await listAutomationInventory(db, { limit: 1 }, now)).organizations[0]!
 			.osAppTriggers,
 	).toEqual({ enabled: 1, disabled: 0, disabledSchedules: 0 });
+	// One page groups several organizations: counts stay separate, and one with no rows reads zero.
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('c','Empty organization','c');
+		INSERT INTO work_due (org_id, kind, object_id, due_at) VALUES ('b','approval-expiry','second','${before}');
+		INSERT INTO commitment_wake_outbox (id, org_id, kind, source_kind, source_id, due_at, next_send_at) VALUES
+			('b1','b','fixture','fixture','source','${before}','${before}'), ('b2','b','fixture','fixture','source','${before}','${before}');
+		INSERT INTO mcp_event_subscriptions (id, organization_id, owner_subject, mcp_url, event_name, arguments, callback_url, sealed_credential, cursor, next_attempt_at, expires_at, created_at, updated_at)
+			SELECT id || '-b' || n, 'b', owner_subject, mcp_url, event_name, arguments, callback_url || n, sealed_credential, cursor, next_attempt_at, expires_at, created_at, updated_at
+			FROM mcp_event_subscriptions, generate_series(1, 3) AS n;
+	`);
+	const together = await listAutomationInventory(db, { limit: 3 }, now);
+	expect(together.nextCursor).toBeNull();
+	expect(
+		together.organizations.map((org) => [
+			org.organizationId,
+			org.commitmentWakesPending,
+			org.workDueByKind,
+			org.mcpSubscriptions,
+			org.cmsTenantSites,
+		]),
+	).toEqual([
+		["a", 1, { "approval-expiry": 1, "orphan-run-sweep": 1 }, 1, 1],
+		["b", 2, { "approval-expiry": 2 }, 3, 0],
+		["c", 0, {}, 0, 0],
+	]);
 });

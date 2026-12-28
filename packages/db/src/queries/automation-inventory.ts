@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import {
 	AppRuntimeTriggerSchema,
@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { listFactoryHealth } from "./factories/health";
 import { booleanValue, jsonRead } from "../core-store/pg-sql";
+import { chunkForBoundParams } from "../utils/batch";
 import { organizations } from "../schema-pg/tables/access";
 import { cmsSites } from "../schema-pg/tables/cms";
 import { mcpEventSubscriptions, tenantBundles } from "../schema-pg/tables/mcp";
@@ -33,6 +34,75 @@ export async function listAutomationInventory(
 		.orderBy(asc(organizations.id))
 		.limit(input.limit + 1);
 	const page = orgs.slice(0, input.limit);
+	// Grouped rows omit organizations without matches; readers default them to zero.
+	const pageCounts = await Promise.all(
+		chunkForBoundParams(
+			page.map((org) => org.organizationId),
+			50,
+		).map((ids) =>
+			db.batch([
+				db
+					.select({
+						organizationId: commitmentWakeOutbox.orgId,
+						count: sql<number>`count(*)`,
+					})
+					.from(commitmentWakeOutbox)
+					.where(
+						and(
+							inArray(commitmentWakeOutbox.orgId, ids),
+							isNull(commitmentWakeOutbox.completedAt),
+						),
+					)
+					.groupBy(commitmentWakeOutbox.orgId),
+				db
+					.select({
+						organizationId: workDue.orgId,
+						kind: workDue.kind,
+						count: sql<number>`count(*)`,
+					})
+					.from(workDue)
+					.where(inArray(workDue.orgId, ids))
+					.groupBy(workDue.orgId, workDue.kind),
+				db
+					.select({
+						organizationId: mcpEventSubscriptions.organizationId,
+						count: sql<number>`count(*)`,
+					})
+					.from(mcpEventSubscriptions)
+					.where(
+						and(
+							inArray(mcpEventSubscriptions.organizationId, ids),
+							gt(mcpEventSubscriptions.expiresAt, now.toISOString()),
+						),
+					)
+					.groupBy(mcpEventSubscriptions.organizationId),
+				db
+					.select({
+						organizationId: cmsSites.organizationId,
+						count: sql<number>`count(*)`,
+					})
+					.from(cmsSites)
+					.where(
+						and(
+							inArray(cmsSites.organizationId, ids),
+							sql`exists (select 1 from ${tenantBundles} where ${tenantBundles.slug} = ${cmsSites.slug} and ${tenantBundles.isActive} = ${booleanValue(true)})`,
+						),
+					)
+					.groupBy(cmsSites.organizationId),
+			]),
+		),
+	);
+	const wakes = pageCounts.flatMap(([rows]) => rows);
+	const due = pageCounts.flatMap(([, rows]) => rows);
+	const subscriptions = pageCounts.flatMap(([, , rows]) => rows);
+	const sites = pageCounts.flatMap(([, , , rows]) => rows);
+	const countFor = (
+		counts: { organizationId: string; count: number }[],
+		organizationId: string,
+	) =>
+		Number(
+			counts.find((row) => row.organizationId === organizationId)?.count ?? 0,
+		);
 	const recurringTemplates = jsonRead(
 		projects.metadata,
 		["recurringWork"],
@@ -40,16 +110,7 @@ export async function listAutomationInventory(
 	);
 	const rows = await Promise.all(
 		page.map(async ({ organizationId, organizationName }) => {
-			const [
-				recurring,
-				wakes,
-				due,
-				subscriptions,
-				sites,
-				schedules,
-				archived,
-				apps,
-			] = await db.batch([
+			const [recurring, schedules, archived, apps] = await db.batch([
 				db
 					.select({
 						enabled: sql<number>`count(*) FILTER (WHERE coalesce(template.value->'enabled', 'null'::jsonb) IN ('true'::jsonb, '1'::jsonb, 'null'::jsonb))`,
@@ -64,38 +125,6 @@ export async function listAutomationInventory(
 						and(
 							eq(projects.orgId, organizationId),
 							isNull(projects.archivedAt),
-						),
-					),
-				db
-					.select({ count: sql<number>`count(*)` })
-					.from(commitmentWakeOutbox)
-					.where(
-						and(
-							eq(commitmentWakeOutbox.orgId, organizationId),
-							isNull(commitmentWakeOutbox.completedAt),
-						),
-					),
-				db
-					.select({ kind: workDue.kind, count: sql<number>`count(*)` })
-					.from(workDue)
-					.where(eq(workDue.orgId, organizationId))
-					.groupBy(workDue.kind),
-				db
-					.select({ count: sql<number>`count(*)` })
-					.from(mcpEventSubscriptions)
-					.where(
-						and(
-							eq(mcpEventSubscriptions.organizationId, organizationId),
-							gt(mcpEventSubscriptions.expiresAt, now.toISOString()),
-						),
-					),
-				db
-					.select({ count: sql<number>`count(*)` })
-					.from(cmsSites)
-					.where(
-						and(
-							eq(cmsSites.organizationId, organizationId),
-							sql`exists (select 1 from ${tenantBundles} where ${tenantBundles.slug} = ${cmsSites.slug} and ${tenantBundles.isActive} = ${booleanValue(true)})`,
 						),
 					),
 				db
@@ -183,13 +212,15 @@ export async function listAutomationInventory(
 					enabled: Number(recurring[0]!.enabled),
 					disabled: Number(recurring[0]!.disabled),
 				},
-				commitmentWakesPending: Number(wakes[0]!.count),
+				commitmentWakesPending: countFor(wakes, organizationId),
 				workDueByKind: Object.fromEntries(
-					due.map((row) => [row.kind, Number(row.count)]),
+					due
+						.filter((row) => row.organizationId === organizationId)
+						.map((row) => [row.kind, Number(row.count)]),
 				),
-				mcpSubscriptions: Number(subscriptions[0]!.count),
+				mcpSubscriptions: countFor(subscriptions, organizationId),
 				factories,
-				cmsTenantSites: Number(sites[0]!.count),
+				cmsTenantSites: countFor(sites, organizationId),
 				skillSchedules: Number(schedules[0]!.total),
 				disabledSchedules: Number(schedules[0]!.disabled),
 			};
