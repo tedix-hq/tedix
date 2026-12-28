@@ -25,8 +25,10 @@ This page keeps the billing rules that span several files.
   live holds. An alarm posts settled model calls to the pool.
 
 Voice and service operations cannot see the wallet's holds and unflushed
-charges. That bounded overdraft is accepted; do not add a third place that
-admits spend.
+charges. Both paths can reserve the last available credits. At settlement,
+the pool locks the organization account and counts charges already posted for
+the same billing period. It records all usage but sends only whole credits that
+fit under the remaining pay-as-you-go cap to the meter. Tedix absorbs the rest.
 
 ## Pricing
 

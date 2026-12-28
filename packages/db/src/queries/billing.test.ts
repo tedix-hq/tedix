@@ -421,6 +421,61 @@ describe("organization credit pool", () => {
 		expect((await engine.query(metered)).rows).toEqual([{ quantity: 10 }]);
 	});
 
+	it("caps the metered quantity when final usage exceeds the hold", async () => {
+		const { db, engine, now } = await setup();
+		await fundTopUpsAndPayg(db, []);
+		await spend(db, engine, "first", 950_000);
+		await insertReservation(engine, "last", 1);
+		await settle(db, "last", 100_000);
+		const metered = await engine.query(
+			"SELECT sum(quantity)::int AS quantity FROM billing_credit_meter_outbox",
+		);
+		expect(metered.rows).toEqual([{ quantity: 100 }]);
+		expect((await creditPool(db, now))?.payAsYouGo.spentMicros).toBe(1_000_000);
+	});
+
+	it("caps the metered wallet flush and direct pool settlements together, including retries", async () => {
+		const { db, engine, now } = await setup();
+		await fundTopUpsAndPayg(db, []);
+		await spend(db, engine, "pool", 900_000);
+		// Each side saw room for its own hold before either one posted.
+		await insertReservation(engine, "direct", 20);
+		const flush = () =>
+			postWalletFlush(db, {
+				organizationId: "org-1",
+				flushId: "wallet",
+				now,
+				groups: [
+					{
+						...ORG_PERIOD,
+						key: "group",
+						kind: "ai",
+						tediId: null,
+						userId: null,
+						credits: 20,
+						anonymousLoads: 0,
+						namedLoads: 0,
+						runs: 1,
+						firstAt: now,
+					},
+				],
+			});
+		await Promise.all([flush(), settle(db, "direct", 100_000)]);
+		await flush();
+		await spend(db, engine, "past-cap", 50_000);
+		expect(
+			(
+				await engine.query(
+					"SELECT sum(quantity)::int AS quantity FROM billing_credit_meter_outbox",
+				)
+			).rows,
+		).toEqual([{ quantity: 100 }]);
+		expect(await creditPool(db, now)).toMatchObject({
+			usedCredits: 230,
+			payAsYouGo: { spentMicros: 1_000_000 },
+		});
+	});
+
 	it("resets an organization's included usage without refunding purchased credits", async () => {
 		const { db, engine, now } = await setup();
 		await fundTopUpsAndPayg(db, [["pack", 50, "2027-07-01T00:00:00.000Z"]]);

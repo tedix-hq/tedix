@@ -63,17 +63,35 @@ export function buildCreditConsumptionStatements(
 		subject,
 	});
 	const capacity = creditCapacityCte(db, pool, { now: input.now, subject });
-	const periodIncludedUsed = db
-		.select({ used: billingCreditUsageTotals.includedCredits })
-		.from(billingCreditUsageTotals)
-		.where(
-			and(
-				eq(billingCreditUsageTotals.organizationId, input.organizationId),
-				eq(billingCreditUsageTotals.periodStart, input.periodStart),
-				eq(billingCreditUsageTotals.subjectKind, "organization"),
-				eq(billingCreditUsageTotals.subjectKey, "organization"),
-			),
-		);
+	// Wallet flushes and direct settlements share one allowance. Take the
+	// organization lock in a separate statement so the next statement sees
+	// the preceding batch's committed spend under Postgres READ COMMITTED.
+	const lockAccount = db
+		.select({ id: billingAccounts.organizationId })
+		.from(billingAccounts)
+		.where(eq(billingAccounts.organizationId, input.organizationId))
+		.for("no key update");
+	// A late wallet flush can belong to a prior period.
+	const periodTotal = (
+		column:
+			| typeof billingCreditUsageTotals.includedCredits
+			| typeof billingCreditUsageTotals.paygChargeMicros,
+	) =>
+		db
+			.select({ used: column })
+			.from(billingCreditUsageTotals)
+			.where(
+				and(
+					eq(billingCreditUsageTotals.organizationId, input.organizationId),
+					eq(billingCreditUsageTotals.periodStart, input.periodStart),
+					eq(billingCreditUsageTotals.subjectKind, "organization"),
+					eq(billingCreditUsageTotals.subjectKey, "organization"),
+				),
+			);
+	const periodIncludedUsed = periodTotal(
+		billingCreditUsageTotals.includedCredits,
+	);
+	const charged = periodTotal(billingCreditUsageTotals.paygChargeMicros);
 	const split = db.$with("split").as(
 		db
 			.select({
@@ -87,7 +105,12 @@ export function buildCreditConsumptionStatements(
 				tediUsed: capacity.tediUsed,
 				memberCap: capacity.memberCap,
 				memberUsed: capacity.memberUsed,
-				paygEnabled: capacity.paygEnabled,
+				// Keep all usage in the ledger. Only whole credits that fit
+				// under the remaining cap may be sent to the meter.
+				billable:
+					sql<number>`CASE WHEN ${capacity.paygEnabled} THEN GREATEST(${capacity.paygCapMicros} - COALESCE((${charged}),0),0) / ${CREDIT_VALUE_EUR_MICROS}::bigint ELSE 0 END`.as(
+						"billable",
+					),
 				topUpRemaining: capacity.topUpRemaining,
 				amount: sql<number>`${amount}`.as("amount"),
 				includedPart:
@@ -122,7 +145,7 @@ export function buildCreditConsumptionStatements(
 					topUpCredits: sql<number>`${topUpPart}`.as("top_up_credits"),
 					paygCredits: sql<number>`${paygPart}`.as("payg_credits"),
 					paygChargeMicros:
-						sql<number>`CASE WHEN ${split.paygEnabled} THEN (${paygPart}) * ${CREDIT_VALUE_EUR_MICROS} ELSE 0 END`.as(
+						sql<number>`LEAST((${paygPart}), ${split.billable}) * ${CREDIT_VALUE_EUR_MICROS}`.as(
 							"payg_charge_micros",
 						),
 					createdAt: sql<string>`${input.now}`.as("created_at"),
@@ -263,7 +286,10 @@ export function buildCreditConsumptionStatements(
 						"test" | "live"
 					>`${input.stripeEnvironment ?? "live"}`.as("stripe_environment"),
 					eventName: sql<string>`${CREDIT_METER_EVENT}`.as("event_name"),
-					quantity: sql<number>`${consumption.paygCredits}`.as("quantity"),
+					quantity:
+						sql<number>`${consumption.paygChargeMicros} / ${CREDIT_VALUE_EUR_MICROS}::bigint`.as(
+							"quantity",
+						),
 					idempotencyKey: sql<string>`'credit-meter:' || ${consumption.id}`.as(
 						"idempotency_key",
 					),
@@ -298,6 +324,7 @@ export function buildCreditConsumptionStatements(
 		.onConflictDoNothing();
 
 	return [
+		lockAccount,
 		insert,
 		drawTopUps,
 		addTotals("organization", sql`'organization'`),
