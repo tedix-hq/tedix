@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import type { WorkspaceEnv } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { markOtherReplies } from "./prompt";
@@ -91,6 +91,7 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 	 * their author's name.
 	 */
 	async function attributedHistory(
+		organizationId: string,
 		conversationId: string,
 		responder: string | null,
 	) {
@@ -102,22 +103,29 @@ export function createWorkspaceTurnHistory(host: HistoryHost) {
 			const turn = host.turn(turnId);
 			responders.set(turnId, turn && respondingTediId(turn));
 		}
-		const names = new Map<string | null, string>();
-		for (const other of new Set(responders.values())) {
-			if (other === undefined || other === responder) continue;
-			const tedi = other
-				? // Display names only, so any replica will do.
-					await (async () => getTediById(coreDb(host.env), other))().catch(
-						() => null,
-					)
-				: null;
-			names.set(
+		const others = [...new Set(responders.values())].flatMap((other) =>
+			other === undefined || other === responder ? [] : [other],
+		);
+		const ids = others.flatMap((other) => other ?? []);
+		// Display names only, so any replica will do; unread, the turn goes on.
+		const tedis = ids.length
+			? await (async () =>
+					listTediDisplayNamesByIds(coreDb(host.env), {
+						organizationId,
+						ids,
+					}))().catch(() => [])
+			: [];
+		const tediNames = new Map(
+			tedis.map((tedi) => [tedi.id, tedi.displayName ?? tedi.name]),
+		);
+		const names = new Map(
+			others.map((other) => [
 				other,
-				other
-					? (tedi?.displayName ?? tedi?.name ?? "another tedi")
-					: "the workspace agent",
-			);
-		}
+				other === null
+					? "the workspace agent"
+					: (tediNames.get(other) ?? "another tedi"),
+			]),
+		);
 		return {
 			history: markOtherReplies(rows, (turnId) => {
 				const other = responders.get(turnId);

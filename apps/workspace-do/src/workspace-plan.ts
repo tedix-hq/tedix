@@ -431,6 +431,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				: null,
 		]);
 		const { history, otherReplyAuthors } = await attributedHistory(
+			scope.organizationId,
 			conversationId,
 			input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
 		);
