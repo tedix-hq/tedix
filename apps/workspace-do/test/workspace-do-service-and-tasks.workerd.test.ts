@@ -461,6 +461,57 @@ test("a one-time task starts a new turn and leaves no recurring schedule", async
 	expect(await ws.listPersonSchedules(scope, "u1")).toEqual([]);
 });
 
+test("a turn the API runs in a person's chat answers there once, and stops when the chat is gone", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	const chat = {
+		chatId: crypto.randomUUID(),
+		personId: "u1",
+		tediId: null,
+		title: "News from Vendor",
+		text: "Follow every run.ended event from Vendor.",
+		reply: "News arrives in this chat.",
+	};
+	await runInDurableObject(ws, async (instance) => {
+		await expect(
+			(instance as WorkspaceDO).openPersonChat(own, {
+				...chat,
+				personId: "u2",
+			}),
+		).rejects.toThrow("cannot chat in this workspace");
+	});
+	await ws.openPersonChat(own, chat);
+	await ws.openPersonChat(own, chat);
+	const news = {
+		chatId: chat.chatId,
+		turnId: "provider-event:one",
+		tediId: null,
+		text: "run.ended arrived. Tell the person what happened.",
+		displayText: "News: run.ended",
+	};
+	await ws.scriptModel(own, [{ text: "The run finished." }]);
+	expect(await ws.runPersonChatTurn(own, news)).toEqual({ status: "started" });
+	await expectFinished(ws, own, news.turnId, "The run finished.");
+	expect(await ws.runPersonChatTurn(own, news)).toEqual({ status: "started" });
+	const events = await ws.readEvents(own, { conversationId: chat.chatId });
+	expect(ofType(events, "turn.started")).toMatchObject([
+		{ text: chat.text, authorId: "u1" },
+		{ displayText: news.displayText },
+	]);
+	expect((await ws.readTurn(own, news.turnId))?.usage).not.toBeNull();
+	expect(await ws.listConversations(own)).toMatchObject([
+		{ id: chat.chatId, title: chat.title },
+	]);
+
+	await runInDurableObject(ws, (instance) =>
+		(instance as WorkspaceDO).deleteConversation(own, chat.chatId),
+	);
+	expect(
+		await ws.runPersonChatTurn(own, { ...news, turnId: "provider-event:two" }),
+	).toEqual({ status: "gone" });
+});
+
 test("a repeating chat task runs as the workspace service and only its owner can cancel it from Schedules", async () => {
 	await privateTo(scope, "u1");
 	const ws = workspace();

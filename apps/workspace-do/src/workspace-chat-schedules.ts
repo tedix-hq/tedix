@@ -153,7 +153,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 
 	function assertChatTaskPending(
 		conversationId: string,
-		task: NonNullable<TurnRequest["scheduledTask"]>,
+		task: { id: string; dueAt: number },
 	) {
 		host.conversationRow(conversationId);
 		if (
@@ -255,9 +255,8 @@ export function createWorkspaceChatSchedules(host: Host) {
 							text: schedule.text,
 							...(schedule.tedi_id ? { tediId: schedule.tedi_id } : {}),
 							scheduledTask: {
-								id: schedule.id,
-								dueAt: schedule.due_at,
 								personId: schedule.actor_id,
+								schedule: { id: schedule.id, dueAt: schedule.due_at },
 							},
 						},
 						`Scheduled task: ${schedule.text}`,

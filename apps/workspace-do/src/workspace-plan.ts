@@ -562,7 +562,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				input.actorKind === "user"
 					? input.text + appFocusPrompt(input.focus)
 					: input.actorKind === "service" && input.scheduledTask
-						? `Run the task the person scheduled and report the result here.\n\n${input.text}`
+						? input.scheduledTask.schedule
+							? `Run the task the person scheduled and report the result here.\n\n${input.text}`
+							: input.text
 						: wrapUntrustedInput(input.text, input.actorKind),
 		};
 	}

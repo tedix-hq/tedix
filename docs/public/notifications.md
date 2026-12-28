@@ -99,8 +99,8 @@ an owner or admin of your Tedix organization.
 
 That tedi now gets a message each time a run ends, up to 12 an hour. It covers
 every run the account you signed in with can see. The tedi answers in a new
-chat called **News from** and the app's name, which everyone in your
-organization can open.
+chat called **News from** and the app's name, in your own private workspace.
+Only you can open it. Deleting that chat also stops the messages.
 
 The row shows two separate lines:
 

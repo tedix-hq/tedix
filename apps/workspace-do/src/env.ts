@@ -39,8 +39,15 @@ export interface TurnRequest {
 	control?: WorkspaceChatCommand;
 	/** Internal reply to a decision that denied all the actions it resolved. */
 	denialAcknowledgment?: true;
-	/** Internal alarm delivery. Wait for a separate turn with service permissions. */
-	scheduledTask?: { id: string; dueAt: number; personId: string };
+	/**
+	 * Internal: a turn that runs for a person who did not write it, as its own
+	 * turn with service permissions. `schedule` names the task they set; without
+	 * it the API runs the turn, for an event they follow or a goal.
+	 */
+	scheduledTask?: {
+		personId: string;
+		schedule?: { id: string; dueAt: number };
+	};
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;
 	attachments?: WorkspaceChatAttachmentInput[];

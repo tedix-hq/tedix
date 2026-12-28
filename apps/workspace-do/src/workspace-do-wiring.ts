@@ -26,6 +26,7 @@ import { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import { createWorkspaceConversationFork } from "./workspace-conversation-fork";
 import { createWorkspaceGoals } from "./workspace-goal";
 import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
+import { createWorkspacePersonChatTurns } from "./workspace-person-chat-turns";
 import { createWorkspaceExplicitTask } from "./workspace-explicit-task";
 import { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnRow } from "./workspace-chat-rows";
@@ -685,6 +686,15 @@ export function wireWorkspaceDo(
 		scheduleAlarm,
 		execute: turnExecution.execute,
 	});
+	const personChatTurns = createWorkspacePersonChatTurns({
+		...workspace,
+		events,
+		conversations,
+		turn: host.turn,
+		runningTurnIn,
+		conversationRedirect: moves.conversationRedirect,
+		sendTurn: host.sendTurn,
+	});
 	const alarm = createWorkspaceAlarm({
 		...workspace,
 		goals,
@@ -751,6 +761,7 @@ export function wireWorkspaceDo(
 		turnPlanning,
 		turnIntake,
 		explicitTask,
+		personChatTurns,
 		alarmDeadlines,
 		alarm,
 		running,

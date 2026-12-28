@@ -357,10 +357,10 @@ export function createWorkspaceTurnIntake(host: Host) {
 				host.store.get(`agent-browser-chat-deleted:${input.actorId}:${turnId}`)
 			)
 				throw new Error("This test chat was already deleted");
-			if (input.scheduledTask && input.conversationId)
+			if (input.scheduledTask?.schedule && input.conversationId)
 				host.chatSchedules.assertChatTaskPending(
 					input.conversationId,
-					input.scheduledTask,
+					input.scheduledTask.schedule,
 				);
 			if (input.conversationId)
 				host.conversations.assertConversationWritable(input.conversationId);

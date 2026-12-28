@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 	subscriptions: vi.fn(),
 	register: vi.fn(),
 	disable: vi.fn(),
-	event: vi.fn(),
+	openChat: vi.fn(),
 	provider: {
 		appId: "vendor-oauth",
 		name: "Vendor",
@@ -62,8 +62,11 @@ vi.mock("../../rpc/routers/catalog/tenant-mcp-binding", () => ({
 		providerId: string,
 	) => ({ sourceAppId: app.id, organizationId, endpoint, providerId }),
 }));
-vi.mock("../../rpc/routers/kernel/kernel-event-writes", () => ({
-	insertKernelRuntimeEvent: mocks.event,
+vi.mock("../person-chat", () => ({
+	newPrivateChat: async () => ({
+		conversationId: "ws:mine:chat",
+		open: mocks.openChat,
+	}),
 }));
 vi.mock("./subscription-status", () => ({
 	statusProjection: (row: unknown) => row,
@@ -74,7 +77,13 @@ vi.mock("./subscriptions", () => ({
 }));
 import { ensureEventSourceApp, followProviderEvent } from "./follow";
 
-const context = { organizationId: "org-a", db: {}, env: {} } as BaseContext;
+const context = {
+	organizationId: "org-a",
+	authType: "user",
+	user: { sub: "person" },
+	db: {},
+	env: {},
+} as BaseContext;
 const input = {
 	providerId: "vendor-oauth",
 	connectionInstanceId: "11111111-1111-4111-8111-111111111111",
@@ -126,6 +135,7 @@ it("replaces the earlier follower of the whole feed and leaves other watches", a
 	await followProviderEvent(context, input);
 	expect(mocks.register.mock.calls[0]?.[2]).toMatchObject({
 		tediId: "ada",
+		wakeConversationId: "ws:mine:chat",
 		connectionInstanceId: input.connectionInstanceId,
 		mcpEvents: { eventName: "run.ended", arguments: {}, maxWakesPerHour: 12 },
 	});
@@ -148,5 +158,14 @@ it("keeps the earlier follower when the new one cannot start", async () => {
 	await expect(
 		followProviderEvent(context, { ...input, tediId: "paused" }),
 	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	expect(mocks.event).not.toHaveBeenCalled();
+	expect(mocks.openChat).not.toHaveBeenCalled();
+
+	mocks.openChat.mockRejectedValueOnce(new Error("Workspace unavailable"));
+	await expect(followProviderEvent(context, input)).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+	});
+	expect(mocks.disable.mock.calls.map((call) => call[2])).toEqual([
+		"new",
+		"new",
+	]);
 });

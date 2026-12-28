@@ -1,3 +1,6 @@
+import { resolveOsWorkspacePrincipal } from "../../../services/os-workspace-visibility";
+import { privateChatWorkspaceId } from "../../../services/person-chat";
+import { chatWorkspaceId } from "../kernel/conversation-ids";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { withServiceAuth } from "../../service-auth";
@@ -18,6 +21,25 @@ export const startGoalLoopRoute = authed.startGoalLoop
 				"objectiveId is required when evaluator is 'work_items'",
 			);
 		}
+		if (input.conversationId && chatWorkspaceId(input.conversationId))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Write /goal in that chat to start a goal there",
+			);
+		// A person's goal without a chat runs in a new one they can follow.
+		const starter = input.conversationId
+			? null
+			: await resolveOsWorkspacePrincipal(context);
+		const person =
+			starter?.actorKind === "user"
+				? {
+						userId: starter.actorId,
+						workspaceId: await privateChatWorkspaceId(context, {
+							organizationId,
+							personId: starter.actorId,
+						}),
+					}
+				: undefined;
 		const instance = await context.env.KERNEL_GOAL_LOOP_WORKFLOW.create({
 			params: {
 				organizationId,
@@ -28,6 +50,7 @@ export const startGoalLoopRoute = authed.startGoalLoop
 				evaluator: input.evaluator,
 				objectiveId: input.objectiveId,
 				conversationId: input.conversationId,
+				person,
 			},
 		});
 		return {

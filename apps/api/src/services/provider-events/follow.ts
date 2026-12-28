@@ -23,8 +23,9 @@ import {
 } from "../../rpc/orpc";
 import { verifyTenantMcpBinding } from "../../rpc/routers/catalog/tenant-mcp-binding";
 import { readConnectionProviders } from "../../rpc/routers/connections/provider-read";
-import { insertKernelRuntimeEvent } from "../../rpc/routers/kernel/kernel-event-writes";
 import { generateAppSlug } from "../../utils/app";
+import { resolveOsWorkspacePrincipal } from "../os-workspace-visibility";
+import { newPrivateChat } from "../person-chat";
 import { resolveMcpEventsUpstream } from "./mcp-events-upstream";
 import { statusProjection } from "./subscription-status";
 import { disableSubscription, registerSubscription } from "./subscriptions";
@@ -125,7 +126,8 @@ function followError(error: unknown, name: string): unknown {
 }
 
 /**
- * Let one tedi hear about every occurrence of an event, in a chat of its own.
+ * Let one tedi hear about every occurrence of an event, in a new chat among
+ * the private chats of the admin who chose it.
  * The admin's choice is the approval a feed this wide needs, so it replaces
  * whichever trigger followed the whole feed before.
  */
@@ -142,6 +144,12 @@ export async function followProviderEvent(
 	);
 	if (!tedi || tedi.status !== "active" || tedi.runtimeState === "archived")
 		throw createError(ErrorCodes.BAD_REQUEST, "Choose an active tedi");
+	const person = await resolveOsWorkspacePrincipal(context);
+	if (person?.actorKind !== "user")
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"A signed-in person has to choose who follows this, because the news arrives in their own chat",
+		);
 	const source = await ensureEventSourceApp(context, providerId);
 	const previous = (
 		await listProviderEventSubscriptions(context.db, organizationId, {})
@@ -149,14 +157,17 @@ export async function followProviderEvent(
 		.map(statusProjection)
 		.filter((row) => followsEveryEvent(row, providerId, eventName));
 
-	const conversationId = `home:os:${crypto.randomUUID()}`;
+	const chat = await newPrivateChat(context, {
+		organizationId,
+		personId: person.actorId,
+	});
 	const follower = await registerSubscription(context, organizationId, {
 		adapter: "mcp_events",
 		providerId,
 		connectionInstanceId: input.connectionInstanceId,
 		connectionScope: "tenant",
 		tediId,
-		wakeConversationId: conversationId,
+		wakeConversationId: chat.conversationId,
 		deliveryMode: "poll",
 		mcpEvents: {
 			appId: source.appId,
@@ -171,33 +182,25 @@ export async function followProviderEvent(
 		await disableSubscription(context, organizationId, follower.id);
 		throw followError(new Error("Follower did not start"), source.name);
 	}
-	// Only a working follower may replace the one before it.
+	try {
+		await chat.open({
+			tediId,
+			title: `News from ${source.name}`,
+			text: `Follow every ${eventName} event from ${source.name}.`,
+			reply: `${tedi.name} now follows ${source.name}. News arrives in this chat, up to ${MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR} times an hour.`,
+		});
+	} catch (error) {
+		await disableSubscription(context, organizationId, follower.id);
+		console.warn("[ProviderEvents] Could not open the chat for a follower", {
+			exception: safeExceptionTopology(error),
+		});
+		throw createUnavailableError(
+			"event_chat_unavailable",
+			`Tedix could not open a chat with ${tedi.name} for this news. Choose a tedi your organization shares or one of your own, then try again. Who follows it has not changed.`,
+		);
+	}
+	// Only a working follower with a chat may replace the one before it.
 	for (const { id } of previous)
 		await disableSubscription(context, organizationId, id);
-
-	// A first line from Tedix keeps the chat in the ordinary list: a chat that
-	// an event opened by itself is filed away with automated ones.
-	const title = `News from ${source.name}`;
-	await insertKernelRuntimeEvent(context, {
-		organizationId,
-		kind: "message.completed",
-		conversationId,
-		messageId: crypto.randomUUID(),
-		payload: {
-			role: "assistant",
-			content: `${tedi.name} now follows ${source.name}. News arrives in this chat, up to ${MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR} times an hour.`,
-			source: "providerEvents.follow",
-		},
-	});
-	await insertKernelRuntimeEvent(context, {
-		organizationId,
-		kind: "conversation.updated",
-		conversationId,
-		payload: {
-			conversation: { title },
-			title,
-			source: "providerEvents.follow",
-		},
-	});
 	return follower;
 }

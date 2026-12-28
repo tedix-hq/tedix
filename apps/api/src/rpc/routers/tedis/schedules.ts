@@ -29,6 +29,7 @@ import { eventArgumentsReadback } from "../../../services/provider-events/types"
 import { registerSubscription } from "../../../services/provider-events/subscriptions";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
+import { chatWorkspaceId } from "../kernel/conversation-ids";
 import { agentAdminFetch } from "./runtime-admin";
 import {
 	authedTedisOs,
@@ -238,8 +239,7 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 				);
 				const wakeConversationId =
 					input.skillId === undefined
-						? (input.conversationId ??
-							(await delegatingConversation(context, tedi)))
+						? await wokenConversation(context, tedi, input.conversationId)
 						: undefined;
 				try {
 					return await registerSubscription(context, tedi.organizationId, {
@@ -275,8 +275,25 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 		}
 	});
 
+/** The chat an event wakes: the one named, or the one the tedi answers in. */
+async function wokenConversation(
+	context: Parameters<typeof requireTediAccess>[0],
+	tedi: { id: string; organizationId: string },
+	named: string | undefined,
+) {
+	if (named && !chatWorkspaceId(named)) return named;
+	const own = await delegatingConversation(context, tedi);
+	// A workspace chat belongs to its person; a tedi may only name its own.
+	if (named && named !== own)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"An event can only wake the workspace chat this run was started from",
+		);
+	return own;
+}
+
 /**
- * The Home conversation a delegated tedi is answering in. The MCP edge sets
+ * The conversation a delegated tedi is answering in. The MCP edge sets
  * the Home run from the tedi's own token, and only on a service-binding call.
  */
 async function delegatingConversation(
@@ -293,10 +310,16 @@ async function delegatingConversation(
 					organizationId: tedi.organizationId,
 				})
 			: undefined;
-	if (!run?.conversationId.startsWith("home:"))
+	if (
+		!run ||
+		!(
+			run.conversationId.startsWith("home:") ||
+			chatWorkspaceId(run.conversationId)
+		)
+	)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,
-			"Name the conversationId to wake: this call does not come from a delegated Home conversation",
+			"Name the conversationId to wake: this call does not come from a delegated conversation",
 		);
 	return run.conversationId;
 }

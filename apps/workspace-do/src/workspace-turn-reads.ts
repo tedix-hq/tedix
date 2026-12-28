@@ -96,10 +96,15 @@ export function createWorkspaceTurnReads(host: Host) {
 		const row = host.turn(turnId);
 		if (!row) return null;
 		const model = host.events.ofTurn(turnId, "turn.model").at(-1);
+		const done = host.events.ofTurn(turnId, "assistant.done").at(-1);
+		const used = host.events.ofTurn(turnId, "turn.usage").at(-1);
 		return {
 			turnId,
 			conversationId: row.conversation_id,
 			status: row.status,
+			usage:
+				(done?.type === "assistant.done" ? done.usage : undefined) ??
+				(used?.type === "turn.usage" ? used.usage : null),
 			text: row.text,
 			error: row.error,
 			startedAt: row.started_at,

@@ -10,7 +10,9 @@ import type { KernelPricingEvidence } from "@tedix/api-contract/schemas/cost-pro
  * `step.do`/`step.sleep` checkpoints — the loop itself stays exactly as
  * tested in `goal-loop.test.ts`; only the ports are real here:
  *
- *   - `runTurn`: submits one Home turn via an internal
+ *   - `runTurn`: for a goal a person started without a chat, one turn in a new
+ *     chat in their private workspace (`kernel-goal-loop-chat.ts`). Otherwise
+ *     submits one Home turn via an internal
  *     service-binding kernel client (`X-Service-Binding` + `X-Tedix-Org-Id`,
  *     org-pinned with `tedis:write` to enqueue and `tedis:read` to poll), polls
  *     `readRun` to a terminal status, then reads
@@ -45,6 +47,7 @@ import {
 } from "cloudflare:workers";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
+import { goalChatTurn, openGoalChat } from "./kernel-goal-loop-chat";
 import {
 	kernelRuntimeClient,
 	readHomeRunFinalAssistantMessage,
@@ -78,10 +81,14 @@ export interface KernelGoalLoopWorkflowParams {
 	evaluator?: GoalLoopEvaluator;
 	/** Required for evaluator === "work_items" — see goal-loop.ts. */
 	objectiveId?: string;
-	/** Reuses an existing Home conversation when supplied; otherwise a fresh
-	 * per-instance conversation id keeps the loop's automated turns out of
-	 * the operator's primary Home feed. */
+	/** Reuses an existing Home conversation when supplied. */
 	conversationId?: string;
+	/**
+	 * The person who started a goal without a chat, and their private
+	 * workspace: the turns run in a new chat there. Absent for a goal no person
+	 * started, whose turns get a conversation id of their own.
+	 */
+	person?: { userId: string; workspaceId: string };
 }
 
 const TERMINAL_RUN_STATUSES = new Set([
@@ -103,18 +110,32 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 		step: WorkflowStep,
 	): Promise<GoalLoopResult> {
 		step = withCoreStoreSteps(this.env, step);
-		const { organizationId } = event.payload;
+		const { organizationId, person } = event.payload;
 		const conversationId =
 			event.payload.conversationId ??
-			(await step.do("resolve-conversation-id", async () =>
-				crypto.randomUUID(),
-			));
+			(person
+				? await openGoalChat(step, this.env, {
+						...event.payload,
+						...person,
+						chatId: event.instanceId,
+					})
+				: await step.do("resolve-conversation-id", async () =>
+						crypto.randomUUID(),
+					));
 		const db = coreDb(this.env);
 		let turnCounter = 0;
+		const chatTurn = person
+			? goalChatTurn(step, this.env, {
+					organizationId,
+					conversationId,
+					instanceId: event.instanceId,
+				})
+			: null;
 
 		const runTurn = async (content: string): Promise<GoalLoopSettledTurn> => {
 			turnCounter += 1;
 			const turn = turnCounter;
+			if (chatTurn) return chatTurn(turn, content);
 			const pricing = await step.do(
 				`goal-turn-${turn}-pricing`,
 				{ retries: { limit: 2, delay: "5 seconds" }, timeout: "1 minute" },

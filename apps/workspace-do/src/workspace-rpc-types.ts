@@ -68,7 +68,13 @@ import type {
 	AgentRunReport,
 	StartedAgentRun,
 } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	OpenPersonChat,
+	PersonChatTurn,
+	PersonChatTurnResult,
+} from "@tedix/api-contract/schemas/person-chat-turns";
 import type { ConversationSummary } from "./wire-control-frames";
+import type { TurnUsage } from "./wire-event-types";
 import type { WireEvent } from "./wire-events";
 
 /** Position in both activity streams; each half only moves forward. */
@@ -146,6 +152,14 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		started: StartedAgentRun,
 	): Promise<{ conversationId: string }>;
+	openPersonChat(
+		scope: WorkspaceScope,
+		input: OpenPersonChat,
+	): Promise<{ conversationId: string }>;
+	runPersonChatTurn(
+		scope: WorkspaceScope,
+		input: PersonChatTurn,
+	): Promise<PersonChatTurnResult>;
 	transferOutput(
 		scope: WorkspaceScope,
 		outputId: string,
@@ -397,6 +411,7 @@ export interface WorkspaceRpc
 		firstSeq: number | null;
 		actorKind: ActorKind;
 		model: string | null;
+		usage: TurnUsage | null;
 	} | null>;
 	awaitTurn(
 		scope: WorkspaceScope,

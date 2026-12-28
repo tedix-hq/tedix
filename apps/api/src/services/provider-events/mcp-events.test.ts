@@ -310,6 +310,8 @@ describe("mcp_events upstream authentication", () => {
 	});
 });
 
+const CHAT = "ws:11111111-1111-4111-8111-111111111111:chat-1";
+
 describe("mcp_events poll → wake", () => {
 	it("delivers the terminal update to the same Home conversation even at the wake limit, then turns off", async () => {
 		seedSubscription({
@@ -353,6 +355,40 @@ describe("mcp_events poll → wake", () => {
 			([, message]) => message,
 		);
 		expect(update.idempotencyKey).not.toBe(terminal.idempotencyKey);
+	});
+	it("answers in the person's workspace chat, waits while it is busy and stops once it is deleted", async () => {
+		seedSubscription({
+			wakeConversationId: CHAT,
+			createdAt: "2026-01-01T00:00:00.000Z",
+		});
+		const run = vi.fn();
+		const inChat = {
+			...context,
+			env: { ...context.env, WORKSPACE_RUNTIME: { runPersonChatTurn: run } },
+		} as BaseContext;
+		run.mockResolvedValueOnce({ status: "busy" });
+		await ingestProviderEvent(inChat, row, event("one"));
+		await dispatchProviderEventDeliveries(inChat);
+		const [delivery] = [...state.deliveries.values()];
+		expect(delivery.status).toBe("pending");
+		expect(state.subscriptions.get(SUB)).toMatchObject({
+			status: "active",
+			lastError: null,
+		});
+
+		delivery.leaseUntil = null;
+		run.mockResolvedValueOnce({ status: "gone" });
+		await dispatchProviderEventDeliveries(inChat);
+		expect(run).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: CHAT.split(":")[1] }),
+			expect.objectContaining({
+				chatId: "chat-1",
+				turnId: `provider-event:${delivery.id}`,
+			}),
+		);
+		expect(state.deliveries.get(delivery.id)?.status).toBe("discarded");
+		expect(state.subscriptions.get(SUB)?.status).toBe("disabled");
+		expect(mocks.home).not.toHaveBeenCalled();
 	});
 	it("rejects oversized poll batches without spending wakes or advancing the cursor", async () => {
 		mocks.request.mockResolvedValueOnce({

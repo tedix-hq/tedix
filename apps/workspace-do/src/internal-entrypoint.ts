@@ -42,6 +42,10 @@ import type {
 	AgentRunReport,
 	StartedAgentRun,
 } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	OpenPersonChat,
+	PersonChatTurn,
+} from "@tedix/api-contract/schemas/person-chat-turns";
 import type { WorkspaceRuntimeRpc } from "@tedix/db/queries/durable-sqlite/workspace-runtime-rpc";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { PersonChatsOwner } from "./person-chats";
@@ -247,6 +251,12 @@ export class InternalEntrypoint
 	}
 	openStartedRun(scope: WorkspaceScope, started: StartedAgentRun) {
 		return workspaceStub(this.env, scope).openStartedRun(scope, started);
+	}
+	openPersonChat(scope: WorkspaceScope, input: OpenPersonChat) {
+		return workspaceStub(this.env, scope).openPersonChat(scope, input);
+	}
+	runPersonChatTurn(scope: WorkspaceScope, input: PersonChatTurn) {
+		return workspaceStub(this.env, scope).runPersonChatTurn(scope, input);
 	}
 	cancelTurn(scope: WorkspaceScope, turnId: string) {
 		return workspaceStub(this.env, scope).cancelTurn(scope, turnId);

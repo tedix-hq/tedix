@@ -35,6 +35,11 @@ import type {
 	GuestChatRefusal,
 	GuestChatRequest,
 } from "@tedix/api-contract/schemas/os-guest-chat";
+import type {
+	OpenPersonChat,
+	PersonChatTurn,
+	PersonChatTurnResult,
+} from "@tedix/api-contract/schemas/person-chat-turns";
 import type { WorkspaceRecoveryDrillResult } from "@tedix/api-contract/schemas/os-workspaces";
 import type { GuestBrowserTakeoverInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
@@ -212,6 +217,12 @@ interface WorkspaceChatRuntime {
 		finishedAt: string | null;
 		actorKind: string;
 		model: string | null;
+		/** What the turn used; `costUsd` is absent when it has no price. */
+		usage: {
+			inputTokens: number;
+			outputTokens: number;
+			costUsd?: number;
+		} | null;
 	} | null>;
 	/** Stored events; the reader checks the fields it uses. */
 	readEvents(
@@ -256,6 +267,15 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		started: StartedAgentRun,
 	): Promise<{ conversationId: string }>;
+	openPersonChat(
+		scope: WorkspaceScope,
+		input: OpenPersonChat,
+	): Promise<{ conversationId: string }>;
+	runPersonChatTurn(
+		scope: WorkspaceScope,
+		input: PersonChatTurn,
+	): Promise<PersonChatTurnResult>;
+	cancelTurn(scope: WorkspaceScope, turnId: string): Promise<boolean>;
 	deliverConversationWorkChanges(
 		link: ConversationWorkLink,
 	): Promise<"linked" | "more" | "gone">;

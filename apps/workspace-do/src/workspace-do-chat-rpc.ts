@@ -16,6 +16,11 @@ import type {
 	AgentRunReport,
 	StartedAgentRun,
 } from "@tedix/api-contract/schemas/agent-run-report";
+import type {
+	OpenPersonChat,
+	PersonChatTurn,
+	PersonChatTurnResult,
+} from "@tedix/api-contract/schemas/person-chat-turns";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
@@ -85,6 +90,22 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		started: StartedAgentRun,
 	): Promise<{ conversationId: string }> {
 		return this.svc.explicitTask.openStartedRun(scope, started);
+	}
+
+	/** The API opens a chat for a person who followed an event or set a goal. */
+	openPersonChat(
+		scope: WorkspaceScope,
+		input: OpenPersonChat,
+	): Promise<{ conversationId: string }> {
+		return this.svc.personChatTurns.openPersonChat(scope, input);
+	}
+
+	/** The API runs a turn for the person who started a chat here. */
+	runPersonChatTurn(
+		scope: WorkspaceScope,
+		input: PersonChatTurn,
+	): Promise<PersonChatTurnResult> {
+		return this.svc.personChatTurns.runPersonChatTurn(scope, input);
 	}
 
 	/** Live replay: events after a cursor, one conversation or the whole object. */

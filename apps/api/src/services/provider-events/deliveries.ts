@@ -9,6 +9,8 @@ import {
 } from "@tedix/db/queries/provider-events";
 import type { BaseContext } from "../../rpc/orpc";
 import { buildInternalServiceBindingContext } from "../../rpc/routers/kernel/internal-service-binding-context";
+import { chatWorkspaceId } from "../../rpc/routers/kernel/conversation-ids";
+import { runPersonChatTurn } from "../person-chat";
 import { resolveProviderEventCredential } from "./credentials";
 import { conversationWakeEvent, reconciliationEvent } from "./event-builders";
 import {
@@ -146,7 +148,58 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 				const wake = row.wakeConversationId
 					? conversationWakeEvent(row, delivery.id, delivery.payload)
 					: null;
-				if (wake?.conversationId.startsWith("home:")) {
+				if (wake && chatWorkspaceId(wake.conversationId)) {
+					// The person's own workspace chat: the tedi answers there.
+					const { status } = await runPersonChatTurn(context.env, {
+						organizationId: row.organizationId,
+						conversationId: wake.conversationId,
+						turnId: `provider-event:${delivery.id}`,
+						tediId: row.tediId,
+						text: wake.content,
+						displayText: `News: ${row.resourceKey}`,
+					});
+					// A follow made moments ago may still be opening its chat.
+					const opening =
+						Date.now() - Date.parse(row.createdAt) < RECONCILE_INTERVAL_MS;
+					if (status === "busy" || (status === "gone" && opening)) {
+						await settleProviderEventDelivery(
+							context.db,
+							delivery.id,
+							delivery.organizationId,
+							leaseUntil,
+							"pending",
+							now,
+							new Date(Date.now() + RECONCILE_INTERVAL_MS).toISOString(),
+						);
+						continue;
+					}
+					if (status === "gone") {
+						// Deleting the chat is how its person stops the news.
+						await disableSubscription(
+							dispatchContext,
+							row.organizationId,
+							row.id,
+						);
+						await updateProviderEventSubscription(
+							context.db,
+							row.organizationId,
+							row.id,
+							{
+								lastError:
+									"Stopped: its chat was deleted, or its person can no longer open it",
+							},
+						);
+						await settleProviderEventDelivery(
+							context.db,
+							delivery.id,
+							delivery.organizationId,
+							leaseUntil,
+							"discarded",
+							now,
+						);
+						continue;
+					}
+				} else if (wake?.conversationId.startsWith("home:")) {
 					// A Home chat is the person's conversation: the tedi answers
 					// there as its delegate, like an agent-run-ended notice.
 					const { enqueueHomeMessage } =
