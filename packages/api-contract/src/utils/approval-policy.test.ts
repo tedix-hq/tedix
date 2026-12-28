@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
 import { decideKernelWriteApproval } from "@tedix/api-contract/utils/kernel-write-approval";
-import {
-	resolveRuntimeApprovalAuthority,
-	resolveRuntimeApprovalTimeout,
-} from "@tedix/api-contract/utils/runtime-approval-authority";
+import { resolveRuntimeApprovalTimeout } from "@tedix/api-contract/utils/runtime-approval-authority";
 
 describe("decideAutoApproval standing rules", () => {
 	const decide = (riskTier: unknown) =>
@@ -42,20 +39,6 @@ describe("decideAutoApproval standing rules", () => {
 			expect(decide(riskTier).autoApprove).toBe(false);
 		},
 	);
-});
-
-describe("resolveRuntimeApprovalAuthority", () => {
-	it("fails closed for unattributed allow decisions", () => {
-		expect(
-			resolveRuntimeApprovalAuthority({
-				approved: true,
-				tediId: "tedi-1",
-			}),
-		).toMatchObject({
-			allowed: false,
-			provenance: "unattributed",
-		});
-	});
 });
 
 describe("resolveRuntimeApprovalTimeout", () => {

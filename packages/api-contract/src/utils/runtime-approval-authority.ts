@@ -1,27 +1,3 @@
-export interface RuntimeApprovalResolverPrincipal {
-	subject?: string;
-	authType?: string;
-	scopes?: string[];
-	clientId?: string;
-}
-
-const INTERNAL_AUTH_TYPES = new Set(["gateway-token", "service-binding"]);
-const APPROVAL_SCOPES = new Set([
-	"*",
-	"platform:admin",
-	"mcp:messaging.admin",
-	"mcp:messaging.write",
-	"tedi:permissions.write",
-	"tedis:write",
-	"tedis:admin",
-]);
-
-export interface RuntimeApprovalAuthority {
-	allowed: boolean;
-	provenance: "attributed" | "unattributed";
-	reason: string;
-}
-
 export interface RuntimeApprovalTimeoutDecision {
 	expired: boolean;
 	terminalStatus: "expired" | null;
@@ -134,53 +110,6 @@ export function runtimeApprovalResolvedPayload(input: {
 	};
 	if (input.resolution !== undefined) payload.resolution = input.resolution;
 	return payload;
-}
-
-export function resolveRuntimeApprovalAuthority(input: {
-	approved: boolean;
-	principal?: RuntimeApprovalResolverPrincipal;
-	tediId: string;
-}): RuntimeApprovalAuthority {
-	if (!input.approved) {
-		return {
-			allowed: true,
-			provenance: input.principal ? "attributed" : "unattributed",
-			reason: "deny decisions are safe to record without elevated authority",
-		};
-	}
-	const principal = input.principal;
-	if (!principal) {
-		return {
-			allowed: false,
-			provenance: "unattributed",
-			reason: "approval allow decision has no attributable resolver",
-		};
-	}
-	const internalSelf =
-		INTERNAL_AUTH_TYPES.has(principal.authType ?? "") &&
-		(!principal.subject || principal.subject === input.tediId);
-	if (internalSelf) {
-		return {
-			allowed: false,
-			provenance: "unattributed",
-			reason: "approval allow decision came from the runtime owner itself",
-		};
-	}
-	const hasApprovalScope = (principal.scopes ?? []).some((scope) =>
-		APPROVAL_SCOPES.has(scope),
-	);
-	if (!hasApprovalScope) {
-		return {
-			allowed: false,
-			provenance: "attributed",
-			reason: "resolver lacks a runtime approval scope",
-		};
-	}
-	return {
-		allowed: true,
-		provenance: "attributed",
-		reason: "resolver has runtime approval authority",
-	};
 }
 
 export function parseRuntimeApprovalTimestamp(

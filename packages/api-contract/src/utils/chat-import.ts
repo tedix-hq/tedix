@@ -44,26 +44,6 @@ export function chatImportCandidate(value: unknown) {
 
 type Candidate = NonNullable<ReturnType<typeof chatImportCandidate>>;
 
-export function readChatExport(source: string): Candidate[] {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(source);
-	} catch {
-		throw new Error(
-			"Choose the conversations JSON file from a ChatGPT or Claude export.",
-		);
-	}
-	const rows = Array.isArray(parsed) ? parsed : [parsed];
-	const candidates = rows
-		.map(chatImportCandidate)
-		.filter((row) => row !== undefined);
-	if (!candidates.length)
-		throw new Error(
-			"This JSON file is not a supported ChatGPT or Claude conversation export.",
-		);
-	return candidates;
-}
-
 /** The source app's ID of a message, to find it again in a newer export. */
 function messageSource(id: unknown) {
 	return typeof id === "string" && id

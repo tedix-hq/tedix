@@ -133,7 +133,3 @@ export function extractFactIdsFromEvidence(evidence: unknown): string[] {
 	collectFactIds(evidence, ids);
 	return Array.from(ids);
 }
-
-export function hasFactEvidence(evidence: unknown): boolean {
-	return extractFactIdsFromEvidence(evidence).length > 0;
-}

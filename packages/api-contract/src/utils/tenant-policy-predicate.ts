@@ -223,11 +223,3 @@ export function evaluateTenantPolicyPredicate(
 	const result = match(predicate.schema, value, 0);
 	return exhausted ? "invalid" : result ? "match" : "no_match";
 }
-
-/** Convenience for uses that treat an invalid predicate as a denial. */
-export function matchesTenantPolicyPredicate(
-	predicate: unknown,
-	value: unknown,
-): boolean {
-	return evaluateTenantPolicyPredicate(predicate, value) === "match";
-}

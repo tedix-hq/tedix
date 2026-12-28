@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { matchesTenantPolicyPredicate } from "@tedix/api-contract/utils/tenant-policy-predicate";
+import { evaluateTenantPolicyPredicate } from "@tedix/api-contract/utils/tenant-policy-predicate";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -394,22 +394,22 @@ describe("policy owner interaction", () => {
 		await flush();
 		const saved = h.saveRule.mock.calls[0]![0].policySet.rules[0].predicate;
 		expect(
-			matchesTenantPolicyPredicate(saved, {
+			evaluateTenantPolicyPredicate(saved, {
 				resource: { id: "one", text: "changed" },
 				changes: [{ kind: "set", value: "example" }],
 			}),
-		).toBe(true);
+		).toBe("match");
 		expect(
-			matchesTenantPolicyPredicate(saved, {
+			evaluateTenantPolicyPredicate(saved, {
 				resource: { id: "one", text: "changed", extra: true },
 				changes: [{ kind: "set", value: "example" }],
 			}),
-		).toBe(false);
+		).toBe("no_match");
 		expect(
-			matchesTenantPolicyPredicate(saved, {
+			evaluateTenantPolicyPredicate(saved, {
 				resource: { id: "one", text: "changed" },
 				changes: [],
 			}),
-		).toBe(false);
+		).toBe("no_match");
 	});
 });

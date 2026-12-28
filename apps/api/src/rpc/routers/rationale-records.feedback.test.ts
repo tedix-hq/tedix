@@ -1,4 +1,3 @@
-import { hasFactEvidence } from "@tedix/api-contract/utils/fact-evidence";
 import { describe, expect, test } from "vite-plus/test";
 import {
 	feedbackSignalsFromEvidence,
@@ -14,7 +13,6 @@ describe("rationale record memory feedback", () => {
 			},
 		});
 
-		expect(hasFactEvidence(evidence)).toBe(true);
 		const payload = parseEvidencePayload(evidence);
 		expect(feedbackSignalsFromEvidence(payload, "unverified")).toEqual([]);
 		expect(feedbackSignalsFromEvidence(payload, "success")).toEqual([

@@ -21,7 +21,6 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import { T3_CHAT_PROVIDER } from "@tedix/api-contract/schemas/chat-import";
 import { planChatRefresh } from "@tedix/api-contract/utils/chat-import-refresh";
-import { readChatExport } from "@tedix/api-contract/utils/chat-import";
 import { chatExportEntry } from "@tedix/api-contract/utils/chat-import-file";
 import type { WorkspaceDO } from "../src/do";
 import { type ScriptStep } from "./worker";
@@ -912,17 +911,7 @@ test.each([
 	async ({ provider, answer, exported }) => {
 		const selectedScope = await newWorkspaceScope();
 		const ws = workspace(selectedScope);
-		const [ignored, selected] = readChatExport(
-			JSON.stringify([
-				{
-					name: "Not selected",
-					chat_messages: [{ sender: "human", text: "Do not import this." }],
-				},
-				exported,
-			]),
-		);
-		expect(ignored?.title).toBe("Not selected");
-		const transcript = chatExportEntry(selected!.data)!.read()[0]!;
+		const transcript = chatExportEntry(exported)!.read()[0]!;
 		expect(transcript.messages).toEqual([
 			{ role: "user", text: "Choose a fictional code word." },
 			{ role: "assistant", text: answer },
