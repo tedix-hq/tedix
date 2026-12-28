@@ -52,29 +52,6 @@ it("keeps configured empty scopes and drains legacy pages without recounting Wor
 		cursor = JSON.parse(JSON.stringify(next));
 	} while (cursor.after || cursor.pending?.length);
 	expect(observed).toEqual(expected);
-	// Old checkpoints may leave many completed slices alongside unfinished
-	// Work. Completed slices must be delivered once, not read again from row 0.
-	cursor = {
-		after: "project:promise",
-		atEnd: true,
-		pending: expected.map((scope) => ({
-			...scope,
-			workEnd: null,
-			objectiveId: null,
-		})),
-	};
-	const legacy = [];
-	do {
-		const { scopes, ...next } = await readStallRecoveryPage(
-			db,
-			cursor,
-			"production",
-		);
-		expect(scopes.length).toBeLessThanOrEqual(5);
-		legacy.push(...scopes);
-		cursor = JSON.parse(JSON.stringify(next));
-	} while (cursor.after || cursor.pending?.length);
-	expect(legacy).toEqual(expected);
 });
 
 describe("migrated stall recovery", () => {

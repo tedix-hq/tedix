@@ -61,7 +61,7 @@ const ACTIVE_FROM = "2026-02-01";
 function store() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(
-		[auditEvents, tediRuntimeEvents, logPartition]
+		[auditEvents, auditMetadataRefs, tediRuntimeEvents, logPartition]
 			.flatMap((table) => tableDdl(table, { foreignKeys: false }))
 			.join("\n"),
 	);
@@ -515,9 +515,6 @@ describe("partition-aware query callers", () => {
 
 	it("reads historical dictionary references alongside inline identifiers across partitions", async () => {
 		const { main, old, active } = await runtimeSplit();
-		// The core store and one logs database have it; the sealed partition does not.
-		const ddl = tableDdl(auditMetadataRefs, { foreignKeys: false }).join("\n");
-		active.sqlite.exec(ddl);
 		await active.db.insert(auditMetadataRefs).values([
 			{ organizationId: ORG, ref: "a1", kind: "app", value: "app-example" },
 			{
@@ -1102,7 +1099,6 @@ describe("busy logs read regressions", () => {
 
 	it("retries both analytics history readers once without hiding a persistent failure", async () => {
 		const { sqlite, db, binding } = store();
-		sqlite.exec(tableDdl(auditMetadataRefs, { foreignKeys: false }).join("\n"));
 		onTestFinished(() => sqlite.close());
 		for (const read of [
 			() =>

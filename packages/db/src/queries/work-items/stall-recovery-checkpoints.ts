@@ -23,7 +23,7 @@ const STALL_RECOVERY_SCOPES_PER_TICK = 5;
 
 /**
  * One cron tick reads at most 1,000 Work Items, rather than draining every
- * continuation of a 100-scope page in the same invocation. Partial counts
+ * continuation of a page in the same invocation. Partial counts
  * stay in the durable checkpoint; only complete scopes may trigger recovery.
  * At most five scopes reach history assessment or wake delivery in a tick.
  */
@@ -36,9 +36,7 @@ export async function readStallRecoveryPage(
 	let slices: ContinuityScopeSlice[];
 	let after = cursor.after;
 	let atEnd = cursor.atEnd ?? false;
-	if (cursor.pending?.[0]?.workEnd === null) {
-		slices = cursor.pending;
-	} else if (cursor.pending?.length) {
+	if (cursor.pending?.length) {
 		const [partial, ...rest] = cursor.pending;
 		const [more] = await readContinuityScopeSlice(db, {
 			after: "",
@@ -76,13 +74,8 @@ export async function readStallRecoveryPage(
 		after = slices.at(-1)?.key ?? "";
 		atEnd = slices.length < STALL_RECOVERY_SCOPES_PER_TICK;
 	}
-	// Older checkpoints can contain a 100-scope page. Drain those without
-	// exceeding the new assessment budget or discarding any continuation.
-	const complete = slices
-		.filter((scope) => scope.workEnd === null)
-		.slice(0, STALL_RECOVERY_SCOPES_PER_TICK);
-	const completed = new Set(complete.map((scope) => scope.key));
-	const pending = slices.filter((scope) => !completed.has(scope.key));
+	const complete = slices.filter((scope) => scope.workEnd === null);
+	const pending = slices.filter((scope) => scope.workEnd !== null);
 	const workspaces: ContinuityHistorySeen = new Map();
 	const sessions = new Map<string, string | null>();
 	const links: Array<{ key: string; owner: string }> = [];

@@ -306,10 +306,9 @@ async function firstFreeNumberedSlug(
 /**
  * Apply a `reassign` plan. The holder parks on a unique temporary slug first
  * so the plain slug is free, then the winner claims it with a conditional
- * UPDATE — an unconditional write inside the batch could duplicate the slug
- * against a writer that raced the plan (`app_catalog_slug_unique` is not
- * migrated in yet). A contested claim is reported and the holder restored
- * rather than silently producing a second holder.
+ * UPDATE — an unconditional write inside the batch would fail on the unique
+ * slug if another writer raced the plan. A contested claim is reported and the
+ * holder restored.
  */
 export async function applyCatalogPlainSlugReassignment(
 	db: Database,

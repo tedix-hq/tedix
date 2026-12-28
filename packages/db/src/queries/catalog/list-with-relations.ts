@@ -37,11 +37,8 @@ export async function getCatalogAppBySlugWithRelations(
 	  })
 	| null
 > {
-	// Oldest claim first — duplicates can exist until `app_catalog_slug_unique`
-	// is migrated in; resolve to the same row `getCatalogAppBySlug` returns.
 	const result = await db.query.appCatalog.findFirst({
 		where: { slug },
-		orderBy: { createdAt: "asc", id: "asc" },
 		with: {
 			installedApps: {
 				columns: { metadata: true },

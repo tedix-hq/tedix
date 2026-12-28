@@ -165,7 +165,7 @@ export async function persistEditedOutputRevision(
 		);
 	}
 	return {
-		output: mapOsOutputRow(result.output ?? output),
+		output: mapOsOutputRow(result.output),
 		revision: mapOsOutputRevisionRow(result.revision),
 	};
 }

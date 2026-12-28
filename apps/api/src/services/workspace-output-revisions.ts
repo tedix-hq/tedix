@@ -142,13 +142,8 @@ export async function createOsOutputRevision(
 		timing?.lap,
 	);
 	if (!result.ok) return result;
-	const output =
-		result.output ??
-		(await outputs.getOsOutput(db, {
-			organizationId: params.organizationId,
-			outputId: params.outputId,
-		}));
-	if (output && result.revision.id === params.id) {
+	const { output } = result;
+	if (result.revision.id === params.id) {
 		const notice = notifyOutputRevision(
 			{
 				db,

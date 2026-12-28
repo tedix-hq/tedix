@@ -2,11 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { getLogStores } from "../../log-stores";
 import { readAuditStores } from "../audit-delivery/read";
-import {
-	auditExpressions,
-	auditWindowTime,
-	withAuditMetadataRefs,
-} from "./expressions";
+import { auditExpressions, auditWindowTime } from "./expressions";
 import {
 	auditMetadataNumber,
 	auditMetadataText,
@@ -78,13 +74,10 @@ export async function getAnalyticsAppFreshness(
 		readAuditStores(
 			db,
 			(store) =>
-				withAuditMetadataRefs((refs) =>
-					readAnalyticsAppFreshness(
-						store,
-						input,
-						refs,
-						store !== getLogStores(db)?.main,
-					),
+				readAnalyticsAppFreshness(
+					store,
+					input,
+					store !== getLogStores(db)?.main,
 				),
 			{
 				from: new Date(input.windowStartSeconds * 1000).toISOString(),
@@ -114,9 +107,7 @@ export async function getAnalyticsAppFreshness(
 			.sort((a, b) => Number(b.timestamp) - Number(a.timestamp))[0];
 		return { countsRow, latestRow };
 	}
-	return withAuditMetadataRefs((refs) =>
-		readAnalyticsAppFreshness(db, input, refs),
-	);
+	return readAnalyticsAppFreshness(db, input);
 }
 
 async function readAnalyticsAppFreshness(
@@ -127,7 +118,6 @@ async function readAnalyticsAppFreshness(
 		windowStartSeconds: number;
 		windowEndSeconds: number;
 	},
-	refs: boolean,
 	includeTelemetry = true,
 ): Promise<{
 	countsRow: AnalyticsFreshnessCountsRow | undefined;
@@ -142,7 +132,7 @@ async function readAnalyticsAppFreshness(
 	} = auditExpressions(db);
 	const appScope = and(
 		eq(auditEvents.organizationId, input.organizationId),
-		auditAppMatches(refs, input.appId),
+		auditAppMatches(input.appId),
 	);
 	const windowBounds = and(
 		sql`${auditEvents.timestamp} >= ${auditWindowTime(db, input.windowStartSeconds)}`,

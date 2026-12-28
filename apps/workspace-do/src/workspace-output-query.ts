@@ -167,14 +167,6 @@ export function createWorkspaceOutputQuery(host: Host) {
 						? { core: coreQueryDb(host.env), storage: host.ctx.storage }
 						: undefined,
 				);
-				if (operation.op === "revise") {
-					const revised = result as OutputQueryResult<"revise">;
-					if (revised.ok)
-						return {
-							...revised,
-							projectionQueued: true,
-						} as OutputQueryResult<K>;
-				}
 				if (operation.op === "update" && result) {
 					const row = result as OutputQueryResult<"update">;
 					if (row?.currentRevisionId) {

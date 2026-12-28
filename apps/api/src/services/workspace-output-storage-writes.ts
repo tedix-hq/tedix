@@ -136,12 +136,8 @@ export async function createOsOutputRevision(
 		...(excerpt ? { excerpt } : {}),
 	});
 	lap?.("commitMs");
-	const saved = result.ok && result.revision.id === params.id;
-	if (saved && !result.projectionQueued) {
-		await refreshCommittedOutput(store, scope, params.outputId);
-		lap?.("refreshMs");
-	}
-	if (saved && params.skillRunId) announceRevisionChange(params.organizationId);
+	if (result.ok && result.revision.id === params.id && params.skillRunId)
+		announceRevisionChange(params.organizationId);
 	return result;
 }
 

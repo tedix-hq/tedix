@@ -1,27 +1,10 @@
 import { eq, sql } from "drizzle-orm";
-import { isMissingAuditMetadataRefsTable } from "../../utils/audit-metadata-refs";
 import { auditReadTable } from "../audit-delivery/tables";
 import type { DbQueryClient } from "../../query-client";
 import { auditSqlFor } from "./store-sql";
 
 export function auditWindowTime(db: DbQueryClient, seconds: number) {
 	return auditSqlFor(db).windowTime(seconds);
-}
-
-/**
- * Run a read that resolves compact identifiers through `audit_metadata_refs`.
- * A logs database that has not received that migration cannot hold compact
- * rows either, so the same read runs there against the inline identifiers.
- */
-export async function withAuditMetadataRefs<T>(
-	read: (refs: boolean) => Promise<T>,
-): Promise<T> {
-	try {
-		return await read(true);
-	} catch (error) {
-		if (!isMissingAuditMetadataRefsTable(error)) throw error;
-		return read(false);
-	}
 }
 
 export function auditExpressions(db: DbQueryClient) {
@@ -51,13 +34,10 @@ export function auditExpressions(db: DbQueryClient) {
 		>`${dialect.value(auditEvents.metadata, [key])}`.as(key);
 	}
 	function auditReferencedMetadata(
-		refs: boolean,
 		key: "appId" | "clientId",
 		refKey: "a" | "c",
 		kind: "app" | "client",
 	) {
-		if (!refs)
-			return sql<string | null>`${dialect.text(auditEvents.metadata, [key])}`;
 		return sql<string | null>`coalesce(
 		${dialect.text(auditEvents.metadata, [key])},
 		(
@@ -70,17 +50,15 @@ export function auditExpressions(db: DbQueryClient) {
 	)`;
 	}
 
-	function auditAppId(refs: boolean) {
-		return auditReferencedMetadata(refs, "appId", "a", "app");
+	function auditAppId() {
+		return auditReferencedMetadata("appId", "a", "app");
 	}
 
-	function auditClientId(refs: boolean) {
-		return auditReferencedMetadata(refs, "clientId", "c", "client");
+	function auditClientId() {
+		return auditReferencedMetadata("clientId", "c", "client");
 	}
 
-	function auditAppMatches(refs: boolean, appId: string) {
-		if (!refs)
-			return sql`${dialect.text(auditEvents.metadata, ["appId"])} = ${appId}`;
+	function auditAppMatches(appId: string) {
 		return sql`(
 		${dialect.text(auditEvents.metadata, ["appId"])} = ${appId}
 		or ${dialect.text(auditEvents.metadata, ["_r", "a"])} = (
@@ -93,28 +71,28 @@ export function auditExpressions(db: DbQueryClient) {
 	)`;
 	}
 
-	function auditOauthClientId(refs: boolean) {
+	function auditOauthClientId() {
 		return sql<
 			string | null
-		>`coalesce(${auditClientId(refs)}, ${dialect.text(auditEvents.metadata, ["oauthClientId"])})`;
+		>`coalesce(${auditClientId()}, ${dialect.text(auditEvents.metadata, ["oauthClientId"])})`;
 	}
 
-	function auditActivityFields(refs: boolean) {
+	function auditActivityFields() {
 		return {
 			action: auditEvents.action,
 			actorId: auditEvents.actorId,
 			actorType: auditEvents.actorType,
 			resourceId: auditEvents.resourceId,
 			timestamp: auditTimestamp.as("timestamp"),
-			appId: auditAppId(refs).as("appId"),
+			appId: auditAppId().as("appId"),
 			durationMs: auditMetadataNumeric("durationMs"),
 			errorCode: auditMetadata("errorCode"),
 			executionId: auditMetadata("executionId"),
 			traceId: auditMetadata("traceId"),
-			clientId: auditClientId(refs).as("clientId"),
+			clientId: auditClientId().as("clientId"),
 			subjectUserId: auditSubjectUserId.as("subjectUserId"),
 			agentTediId: auditMetadata("agentTediId"),
-			oauthClientId: auditOauthClientId(refs).as("oauthClientId"),
+			oauthClientId: auditOauthClientId().as("oauthClientId"),
 			delegationMode: auditMetadata("delegationMode"),
 			denialReason: auditMetadata("denialReason"),
 			httpStatus: auditMetadataNumeric("httpStatus"),
@@ -129,17 +107,14 @@ export function auditExpressions(db: DbQueryClient) {
 			: undefined;
 	}
 
-	function optionalActivityScope(
-		refs: boolean,
-		input: {
-			organizationId?: string;
-			appId?: string;
-			actorId?: string;
-		},
-	) {
+	function optionalActivityScope(input: {
+		organizationId?: string;
+		appId?: string;
+		actorId?: string;
+	}) {
 		return [
 			optionalOrganization(input.organizationId),
-			input.appId ? auditAppMatches(refs, input.appId) : undefined,
+			input.appId ? auditAppMatches(input.appId) : undefined,
 			input.actorId ? eq(auditEvents.actorId, input.actorId) : undefined,
 		];
 	}

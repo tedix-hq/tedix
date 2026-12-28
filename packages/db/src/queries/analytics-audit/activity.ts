@@ -1,11 +1,7 @@
 import { retryLogRead } from "../../utils/retry-log-read";
 import { and, desc, sql } from "drizzle-orm";
 import { readAuditStores } from "../audit-delivery/read";
-import {
-	auditExpressions,
-	auditWindowTime,
-	withAuditMetadataRefs,
-} from "./expressions";
+import { auditExpressions, auditWindowTime } from "./expressions";
 import {
 	auditMetadataText,
 	readArchivedAuditRows,
@@ -37,19 +33,17 @@ export async function listRecentAnalyticsAuditActivity(
 		return rows.slice(0, input.limit);
 	}
 	return retryLogRead(db, () =>
-		withAuditMetadataRefs((refs) =>
-			db
-				.select(auditActivityFields(refs))
-				.from(auditEvents)
-				.where(
-					and(
-						dialect.like(auditEvents.action, "mcp.%"),
-						...optionalActivityScope(refs, input),
-					),
-				)
-				.orderBy(desc(auditEvents.timestamp))
-				.limit(input.limit),
-		),
+		db
+			.select(auditActivityFields())
+			.from(auditEvents)
+			.where(
+				and(
+					dialect.like(auditEvents.action, "mcp.%"),
+					...optionalActivityScope(input),
+				),
+			)
+			.orderBy(desc(auditEvents.timestamp))
+			.limit(input.limit),
 	);
 }
 
@@ -82,21 +76,19 @@ export async function listAnalyticsAuditActivityWindow(
 		return rows.slice(0, input.limit);
 	}
 	return retryLogRead(db, () =>
-		withAuditMetadataRefs((refs) =>
-			db
-				.select(auditActivityFields(refs))
-				.from(auditEvents)
-				.where(
-					and(
-						dialect.like(auditEvents.action, "mcp.%"),
-						sql`${auditEvents.timestamp} >= ${auditWindowTime(db, input.startSeconds)}`,
-						sql`${auditEvents.timestamp} <= ${auditWindowTime(db, input.endSeconds)}`,
-						...optionalActivityScope(refs, input),
-					),
-				)
-				.orderBy(desc(auditEvents.timestamp))
-				.limit(input.limit),
-		),
+		db
+			.select(auditActivityFields())
+			.from(auditEvents)
+			.where(
+				and(
+					dialect.like(auditEvents.action, "mcp.%"),
+					sql`${auditEvents.timestamp} >= ${auditWindowTime(db, input.startSeconds)}`,
+					sql`${auditEvents.timestamp} <= ${auditWindowTime(db, input.endSeconds)}`,
+					...optionalActivityScope(input),
+				),
+			)
+			.orderBy(desc(auditEvents.timestamp))
+			.limit(input.limit),
 	);
 }
 

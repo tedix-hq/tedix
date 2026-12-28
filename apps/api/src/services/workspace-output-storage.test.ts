@@ -93,16 +93,20 @@ async function fixture() {
 	};
 	await core.insert(coreWorkspaces).values(workspace);
 	tenant.insert(osWorkspaces).values(workspace).run();
-	config.env.WORKSPACE_RUNTIME = {
+	const runtime: WorkspaceOutputRuntime = {
 		transferOutput: async () => ({ ok: false, reason: "not_found" }),
 		outputQuery: async <K extends OutputOperation>(
 			bound: typeof scope,
 			query: OutputQuery<K>,
 		) => {
-			return executeOutputQuery(tenant, bound, query, {
+			const result = await executeOutputQuery(tenant, bound, query, {
 				core,
 				storage: objectStorage,
 			});
+			// Like the workspace object, publish a revision with its save.
+			if (query.op === "revise")
+				await runtime.refreshOutputProjection(bound, query.params.outputId);
+			return result;
 		},
 		refreshOutputProjection: async (bound, outputId) => {
 			const output = await executeOutputQuery(tenant, bound, {
@@ -123,6 +127,7 @@ async function fixture() {
 			if (revision) await publishOutputProjection(core, output, revision);
 		},
 	};
+	config.env.WORKSPACE_RUNTIME = runtime;
 	const output = {
 		id: "output-1",
 		...scope,

@@ -270,8 +270,8 @@ export async function reserveExternalAgentExchangeBudget(
 		eq(limits.principalId, params.principalId),
 		eq(limits.windowStart, params.windowStart),
 	);
-	// During a rolling update, old workers can still spend from this minute
-	// until the reservation wins the compare-and-set. Their count only rises.
+	// Credential issue spends from the same minute one exchange at a time until
+	// the reservation wins the compare-and-set. The count only rises.
 	for (let attempt = 0; attempt < full; attempt++) {
 		const [current] = await db
 			.select({ requestCount: limits.requestCount })

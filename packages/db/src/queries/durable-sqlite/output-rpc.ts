@@ -122,15 +122,7 @@ export interface OutputQueryResults {
 	>;
 	history: Awaited<ReturnType<typeof revisions.listOsOutputRevisions>>;
 	create: Awaited<ReturnType<typeof outputs.createOsOutput>>;
-	// Older workspace Workers return only the revision on success.
-	revise:
-		| {
-				ok: true;
-				output?: OsOutputRow;
-				revision: OsOutputRevisionRow;
-				projectionQueued?: true;
-		  }
-		| Extract<revisions.CreateOsOutputRevisionResult, { ok: false }>;
+	revise: revisions.CreateOsOutputRevisionResult;
 	mergeProposal: Awaited<ReturnType<typeof commitAcceptedOutputProposal>>;
 	rejectProposal: Awaited<ReturnType<typeof rejectUnappliedOutputProposal>>;
 	thin: string[];

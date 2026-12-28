@@ -2,7 +2,7 @@ import { and, asc, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { getLogStores } from "../../log-stores";
 import { readAuditStores } from "../audit-delivery/read";
-import { auditExpressions, withAuditMetadataRefs } from "./expressions";
+import { auditExpressions } from "./expressions";
 import type {
 	AnalyticsAuditActivityRow,
 	AnalyticsAuditDrilldownRow,
@@ -35,39 +35,37 @@ export async function listAnalyticsExecutionAuditRows(
 			.sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
 		return rows;
 	}
-	return withAuditMetadataRefs((refs) =>
-		db
-			.select({
-				id: auditEvents.id,
-				action: auditEvents.action,
-				actorId: auditEvents.actorId,
-				actorType: auditEvents.actorType,
-				resourceId: auditEvents.resourceId,
-				timestamp: auditTimestamp.as("timestamp"),
-				durationMs: auditMetadataNumeric("durationMs"),
-				errorCode: auditMetadata("errorCode"),
-				traceId: auditMetadata("traceId"),
-				clientId: auditClientId(refs).as("clientId"),
-				subjectUserId: auditSubjectUserId.as("subjectUserId"),
-				agentTediId: auditMetadata("agentTediId"),
-				oauthClientId: auditOauthClientId(refs).as("oauthClientId"),
-				delegationMode: auditMetadata("delegationMode"),
-			})
-			.from(auditEvents)
-			.where(
-				and(
-					sql`${dialect.text(auditEvents.metadata, ["executionId"])} = ${input.executionId}`,
-					inArray(auditEvents.action, [
-						"mcp.code.execute",
-						"mcp.code.error",
-						"mcp.tool.execute",
-						"mcp.tool.error",
-					]),
-					optionalOrganization(input.organizationId),
-				),
-			)
-			.orderBy(asc(auditEvents.timestamp)),
-	);
+	return db
+		.select({
+			id: auditEvents.id,
+			action: auditEvents.action,
+			actorId: auditEvents.actorId,
+			actorType: auditEvents.actorType,
+			resourceId: auditEvents.resourceId,
+			timestamp: auditTimestamp.as("timestamp"),
+			durationMs: auditMetadataNumeric("durationMs"),
+			errorCode: auditMetadata("errorCode"),
+			traceId: auditMetadata("traceId"),
+			clientId: auditClientId().as("clientId"),
+			subjectUserId: auditSubjectUserId.as("subjectUserId"),
+			agentTediId: auditMetadata("agentTediId"),
+			oauthClientId: auditOauthClientId().as("oauthClientId"),
+			delegationMode: auditMetadata("delegationMode"),
+		})
+		.from(auditEvents)
+		.where(
+			and(
+				sql`${dialect.text(auditEvents.metadata, ["executionId"])} = ${input.executionId}`,
+				inArray(auditEvents.action, [
+					"mcp.code.execute",
+					"mcp.code.error",
+					"mcp.tool.execute",
+					"mcp.tool.error",
+				]),
+				optionalOrganization(input.organizationId),
+			),
+		)
+		.orderBy(asc(auditEvents.timestamp));
 }
 
 export async function listAnalyticsTraceActivity(
@@ -87,17 +85,15 @@ export async function listAnalyticsTraceActivity(
 			.sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
 		return rows;
 	}
-	return withAuditMetadataRefs((refs) =>
-		db
-			.select({ id: auditEvents.id, ...auditActivityFields(refs) })
-			.from(auditEvents)
-			.where(
-				and(
-					dialect.traceIs(auditEvents, input.traceId),
-					dialect.like(auditEvents.action, "mcp.%"),
-					optionalOrganization(input.organizationId),
-				),
-			)
-			.orderBy(asc(auditEvents.timestamp)),
-	);
+	return db
+		.select({ id: auditEvents.id, ...auditActivityFields() })
+		.from(auditEvents)
+		.where(
+			and(
+				dialect.traceIs(auditEvents, input.traceId),
+				dialect.like(auditEvents.action, "mcp.%"),
+				optionalOrganization(input.organizationId),
+			),
+		)
+		.orderBy(asc(auditEvents.timestamp));
 }
