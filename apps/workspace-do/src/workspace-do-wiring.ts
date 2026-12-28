@@ -475,6 +475,7 @@ export function wireWorkspaceDo(
 			turnConnections: dataPorts.turnConnections,
 			accountService: () => host.accountService(),
 			onlyOpenableBy,
+			connectionSetup: (input) => host.connectionSetup(input),
 			personService: () => host.personService(),
 			usageService: () => host.usageService(),
 			settingsService: () => host.settingsService(),

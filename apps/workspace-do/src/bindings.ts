@@ -9,6 +9,7 @@ import type {
 	WorkspaceFileAction,
 	WorkspaceFileActionResult,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import type { WorkspaceConnectionSetupAction } from "@tedix/api-contract/schemas/workspace-connection-setup";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 /**
  * The objects the sandbox `env` exposes. Each is a plain object over the
@@ -56,6 +57,7 @@ import type { workspaceChat } from "./chat";
 import type { chatSchedules } from "./chat-schedules";
 import type { WorkspaceDataPort, WorkspaceRunPort } from "./data-port";
 import { buildAppsBinding } from "./bindings/apps";
+import { buildConnectionsBinding } from "./bindings/connections";
 import { bindingCommon } from "./bindings/common";
 import { buildOutputsBindings } from "./bindings/outputs";
 import {
@@ -128,6 +130,8 @@ export interface BindingDeps {
 		name: string;
 	}) => void;
 	accounts?: ReturnType<typeof workspaceAccounts>;
+	/** Absent unless a signed-in person sent the turn in a workspace only they can open. */
+	connectionSetup?: (call: WorkspaceConnectionSetupAction) => Promise<unknown>;
 	drive?: (
 		request: WorkspaceChatDriveInput["request"],
 	) => Promise<WorkspaceChatDriveResult>;
@@ -246,6 +250,7 @@ export function buildWorkspaceBindings(
 		apps: buildAppsBinding(deps),
 		resources: buildResourcesBinding(deps),
 		accounts: buildAccountsBinding(deps),
+		connections: buildConnectionsBinding(deps),
 		...buildWorkAndRunsBindings(deps),
 	};
 }

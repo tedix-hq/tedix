@@ -17,6 +17,10 @@ import type {
 	WorkspaceSaveImage,
 	WorkspaceSavedImage,
 } from "@tedix/api-contract/schemas/workspace-image";
+import type {
+	WorkspaceConnectionSetupInput,
+	WorkspaceConnectionSetupResult,
+} from "@tedix/api-contract/schemas/workspace-connection-setup";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AccountService } from "./accounts";
 import type { ChatDestinationService } from "./chat";
@@ -58,6 +62,17 @@ export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
 
 	protected machineService(): MachineService {
 		return this.env.API_SERVICE as unknown as MachineService;
+	}
+
+	protected connectionSetup(
+		input: WorkspaceConnectionSetupInput,
+	): Promise<WorkspaceConnectionSetupResult> {
+		const api = this.env.API_SERVICE as unknown as {
+			workspaceConnectionSetup(
+				input: WorkspaceConnectionSetupInput,
+			): Promise<WorkspaceConnectionSetupResult>;
+		};
+		return api.workspaceConnectionSetup(input);
 	}
 
 	protected personService(): PersonService {

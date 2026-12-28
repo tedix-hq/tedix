@@ -90,6 +90,22 @@ actions still need [approval](./approval-settings.md).
    **Disconnect**. Tools that rely on that connection stop working until
    the account is connected again.
 
+## Ask an agent about your connections
+
+In a workspace only you can open, you can ask the workspace agent, or a tedi
+answering there, which accounts are connected, which apps and tools are
+installed, and what the app catalog offers. It can list the names of saved
+secrets, but never sees a secret or part of one.
+
+You can also ask it to turn an app tool on or off, make an app available to
+agents, rename an account, or install an app. Each change shows a card and
+waits for you to approve it, in every [approval mode](./approval-settings.md).
+Your own role still decides what is allowed.
+
+Signing in, giving consent, entering keys or secrets, disconnecting an account,
+choosing who can use it, and deciding which tools run without asking stay with
+you. The agent gives you a link to the page and tells you what to choose there.
+
 ## Check connections from the command line
 
 The [Tedix CLI](./cli.md) can list the same connections and the events they

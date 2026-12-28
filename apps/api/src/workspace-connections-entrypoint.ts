@@ -333,6 +333,20 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 			);
 		});
 	}
+
+	/** Read or change accounts, apps and tools as the sender of a private chat. */
+	async workspaceConnectionSetup(
+		input: import("@tedix/api-contract/schemas/workspace-connection-setup").WorkspaceConnectionSetupInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/workspace-connection-setup").WorkspaceConnectionSetupResult
+	> {
+		return this.withStore(async () => {
+			const { workspaceConnectionSetup } =
+				await import("./services/workspace-connection-setup");
+			return workspaceConnectionSetup(this.env, input);
+		});
+	}
+
 	/** List the sender's open Work requests or apply their approved answer. */
 	async workspaceWorkInbox(
 		input: import("@tedix/api-contract/schemas/workspace-work-inbox").WorkspaceWorkInboxInput,

@@ -313,6 +313,108 @@ describe("a guest tedi's own skills and tools", () => {
 		).toEqual(["list"]);
 	});
 
+	// The workspace agent and a named tedi reach these actions separately.
+	test.each([undefined, "tedi1"])(
+		"app tools are read at once and changed only after the sender approves (answered by %s)",
+		async (tediId) => {
+			const { own, ws } = await setup();
+			await privateTo(own, "u1");
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			const change = { app: "orchard-mail", tool: "send", enabled: true };
+			const { conversationId, events } = await ask(
+				ws,
+				own,
+				`export default async ({connections}) => {
+					const read = await connections.apps();
+					const steps = await connections.handoff({ task: "connect_account", providerId: "gmail", connectionScope: "personal" });
+					const secret = await connections.setTool({ ...${JSON.stringify(change)}, apiKey: "x" }).catch(e => "refused: " + e.message);
+					return [read, steps, secret, await connections.setTool(${JSON.stringify(change)})];
+				}`,
+				"Waiting for approval.",
+				"Turn on sending.",
+				tediId,
+			);
+			const cards = ofType(events, "approval.requested");
+			expect(cards.map(({ title, input }) => ({ title, input }))).toEqual([
+				{ title: "Turning on send in orchard-mail", input: change },
+			]);
+			const calls = async () =>
+				(await ws.readConnectionSetupCalls(own)).map(
+					({ userId, call }) => `${userId} ${call.action}`,
+				);
+			expect(await calls()).toEqual(["u1 apps"]);
+
+			const { approvalId } = cards[0]!;
+			await fixtureSql(
+				"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+				own.workspaceId,
+			).run();
+			expect(
+				await ws.decideApproval(own, {
+					approvalId,
+					decision: "approve",
+					by: "u2",
+				}),
+			).toMatchObject({ applied: false });
+			expect(await calls()).toEqual(["u1 apps"]);
+
+			await privateTo(own, "u1");
+			await ws.scriptModel(own, [{ text: "Sending is on." }]);
+			const decided = await decideAsSender(ws, own, approvalId);
+			expect(decided).toMatchObject({ applied: true });
+			if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
+			expect(await calls()).toEqual(["u1 apps", "u1 setTool"]);
+			expect(
+				ofType(
+					await ws.readEvents(own, { conversationId }),
+					"approval.executed",
+				),
+			).toHaveLength(1);
+		},
+	);
+
+	test.each([undefined, "tedi1"])(
+		"app tools stay closed in a shared workspace and unchanged in Read only (answered by %s)",
+		async (tediId) => {
+			const attempt = `export default async ({connections}) => [
+				await connections.apps().catch(e => e.message),
+				await connections.setTool({ app: "orchard-mail", tool: "send", enabled: true }).catch(e => e.message),
+			]`;
+			const shared = await setup();
+			await seedWorkspaceApprovalPreference(shared.ws, "auto");
+			const open = await ask(
+				shared.ws,
+				shared.own,
+				attempt,
+				"Not here.",
+				"Turn on sending.",
+				tediId,
+			);
+			expect(JSON.stringify(open.events)).toContain(
+				"their own private workspace",
+			);
+			expect(await shared.ws.readConnectionSetupCalls(shared.own)).toEqual([]);
+
+			const reading = await setup();
+			await privateTo(reading.own, "u1");
+			await seedWorkspaceApprovalPreference(reading.ws, "read_only");
+			const read = await ask(
+				reading.ws,
+				reading.own,
+				attempt,
+				"Read only.",
+				"Turn on sending.",
+				tediId,
+			);
+			expect(ofType(read.events, "approval.requested")).toEqual([]);
+			expect(
+				(await reading.ws.readConnectionSetupCalls(reading.own)).map(
+					({ call }) => call.action,
+				),
+			).toEqual(["apps"]);
+		},
+	);
+
 	test("a terminal denial finishes without a model or machine call while an earlier card waits", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

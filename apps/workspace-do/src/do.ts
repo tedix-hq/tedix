@@ -80,6 +80,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			accountService: this.accountService.bind(this),
 			excludedWorkspaceWorkProject:
 				this.excludedWorkspaceWorkProject.bind(this),
+			connectionSetup: this.connectionSetup.bind(this),
 			machineService: this.machineService.bind(this),
 			personService: this.personService.bind(this),
 			usageService: this.usageService.bind(this),

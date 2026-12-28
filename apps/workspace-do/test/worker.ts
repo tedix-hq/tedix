@@ -58,6 +58,10 @@ import type {
 	WorkspaceMachineResult,
 } from "@tedix/api-contract/schemas/workspace-machine";
 import type {
+	WorkspaceConnectionSetupInput,
+	WorkspaceConnectionSetupResult,
+} from "@tedix/api-contract/schemas/workspace-connection-setup";
+import type {
 	WorkspaceConnectionDecisionInput,
 	WorkspaceConnectionReadInput,
 	WorkspaceConnectionReadResult,
@@ -531,6 +535,28 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 				return { status: "ok", value: { did: input.action.operation } };
 			},
 		};
+	}
+
+	#connectionSetupCalls: WorkspaceConnectionSetupInput[] = [];
+
+	readConnectionSetupCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#connectionSetupCalls;
+	}
+
+	/** Only u1 may change tools here; everyone may read the app list. */
+	protected override async connectionSetup(
+		input: WorkspaceConnectionSetupInput,
+	): Promise<WorkspaceConnectionSetupResult> {
+		this.#connectionSetupCalls.push(input);
+		if (input.call.action === "apps")
+			return { status: "ok", result: { apps: [{ app: "orchard-mail" }] } };
+		return input.userId === "u1" && input.call.action === "setTool"
+			? { status: "ok", result: input.call }
+			: {
+					status: "refused",
+					message: "No access to change apps (apps:update)",
+				};
 	}
 
 	readUsageCalls(scope: WorkspaceScope) {

@@ -6,6 +6,7 @@ import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/w
 import { buildWorkspaceBindings, type BindingDeps } from "./bindings";
 import { workspaceTedi, type TediGuestService } from "./tedi";
 import type { buildAppsBinding } from "./bindings/apps";
+import type { buildConnectionsBinding } from "./bindings/connections";
 import type { buildOutputsBindings } from "./bindings/outputs";
 import {
 	type buildResourcesBinding,
@@ -202,6 +203,32 @@ test("a private chat reads a pasted commit through the permitted tedi tool and s
 	readOnly = false;
 	await expect(chat.githubCommit(link)).rejects.toThrow("read-only");
 	expect(run).toHaveBeenCalledTimes(3);
+});
+
+test("steps only a person takes come back as a page and a control, never as an action", async () => {
+	const { env } = setup();
+	const { handoff } = env.connections as ReturnType<
+		typeof buildConnectionsBinding
+	>;
+	const appId = "11111111-1111-4111-8111-111111111111";
+	expect(
+		await handoff({
+			task: "disconnect_account",
+			service: "Example Drive",
+			connectionScope: "personal",
+		}),
+	).toMatchObject({ url: "/account/connections?q=Example+Drive" });
+	expect(await handoff({ task: "app_secrets", appId })).toMatchObject({
+		url: `/apps/${appId}/settings`,
+	});
+	// An address with a sign-in inside it, or another scheme, is never a link.
+	for (const bad of [
+		{ task: "app_secrets", appId: "../admin" },
+		{ task: "app_secrets", appId, value: "x" },
+		{ task: "add_mcp_server", server: "javascript:alert(1)" },
+		{ task: "add_mcp_server", server: "https://user:key@mcp.example.test" },
+	])
+		await expect(handoff(bad)).rejects.toThrow();
 });
 
 test("Connect cards are only offered in chat for sources that need an account", async () => {

@@ -1,3 +1,7 @@
+import type {
+	WorkspaceConnectionSetupInput,
+	WorkspaceConnectionSetupResult,
+} from "@tedix/api-contract/schemas/workspace-connection-setup";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type {
@@ -147,6 +151,9 @@ export interface WorkspaceDoHost {
 		tediId?: string | null;
 	}): Promise<string | undefined>;
 	machineService(): MachineService;
+	connectionSetup(
+		input: WorkspaceConnectionSetupInput,
+	): Promise<WorkspaceConnectionSetupResult>;
 	personService(): PersonService;
 	usageService(): UsageService;
 	settingsService(): SettingsService;

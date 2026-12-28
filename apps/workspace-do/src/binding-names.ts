@@ -6,6 +6,7 @@ export const BINDING_NAMES = [
 	"apps",
 	"resources",
 	"accounts",
+	"connections",
 	"work",
 	"views",
 	"web",

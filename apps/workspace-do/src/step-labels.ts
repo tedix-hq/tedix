@@ -1,6 +1,6 @@
 import { GUEST_SIGNED_IN_SITE_TOOL } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { isWorkspaceFileAction } from "./file-actions";
-import { tediSchedulerAction } from "./approval-modes";
+import { isConnectionChange, tediSchedulerAction } from "./approval-modes";
 import { fileVerb } from "./step-file";
 import { teamActionLabel } from "./team";
 
@@ -129,6 +129,27 @@ function signedInSiteStep(input: unknown): {
 	}
 }
 
+/** Names the app, tool or account, and which way the change goes. */
+function connectionChange(method: string, input: unknown): string | null {
+	const call = input as Record<string, unknown> | null | undefined;
+	const named = (key: string) => String(call?.[key] ?? "").slice(0, 80);
+	if (call && method === "setTool" && typeof call.enabled === "boolean")
+		return `Turning ${call.enabled ? "on" : "off"} ${named("tool")} in ${named("app")}`;
+	if (
+		call &&
+		method === "setAppAvailability" &&
+		typeof call.enabled === "boolean"
+	)
+		return call.enabled
+			? `Making ${named("app")} available to agents`
+			: `Removing ${named("app")} from what agents can use`;
+	if (call?.currentLabel && call.label && method === "renameAccount")
+		return `Renaming the account ${named("currentLabel")} to ${named("label")}`;
+	return call?.catalogApp && method === "installApp"
+		? `Installing the app ${named("catalogApp")}`
+		: null;
+}
+
 /**
  * Plain labels for the steps a turn takes, by binding and method. With the
  * call's input, a create step names what it makes.
@@ -222,6 +243,19 @@ export function stepLabel(
 			describe: "Checking available account actions",
 			read: "Reading from a connected account",
 			write: "Proposing a connected account change",
+		},
+		connections: {
+			accounts: "Checking connected accounts",
+			apps: "Looking up installed apps",
+			tools: "Looking up an app's tools",
+			serverStatus: "Checking an app's MCP server",
+			catalog: "Searching the app catalog",
+			secretNames: "Listing secret names",
+			handoff: "Finding the page for this step",
+			setTool: "Turning an app tool on or off",
+			setAppAvailability: "Changing whether agents can use an app",
+			renameAccount: "Renaming a connected account",
+			installApp: "Installing an app",
 		},
 		views: { show: "Showing a view" },
 		web: { fetch: "Reading a web page" },
@@ -372,6 +406,7 @@ export function stepLabel(
 				"resumeSchedule",
 				"runScheduleNow",
 			].includes(method)) ||
+		(binding === "connections" && isConnectionChange(method)) ||
 		(isWorkspaceFileAction(binding, method) && method !== "export") ||
 		(binding === "outputs" &&
 			(method === "saveImage" || method === "generateImage")) ||
@@ -443,6 +478,9 @@ export function stepLabel(
 				return { label: "Listing reminders in this chat", kind: "read" };
 		}
 	}
+	const connection =
+		binding === "connections" ? connectionChange(method, input) : null;
+	if (connection) return { label: connection, kind: "write" };
 	if (tediTool === tediToolName({ tool: GUEST_SIGNED_IN_SITE_TOOL }))
 		return signedInSiteStep(input);
 	return {

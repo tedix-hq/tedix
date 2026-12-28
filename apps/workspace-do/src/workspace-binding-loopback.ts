@@ -406,6 +406,39 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	requestConnection(...args: unknown[]) {
 		return this.#call("requestConnection", args);
 	}
+	accounts(...args: unknown[]) {
+		return this.#call("accounts", args);
+	}
+	apps(...args: unknown[]) {
+		return this.#call("apps", args);
+	}
+	tools(...args: unknown[]) {
+		return this.#call("tools", args);
+	}
+	serverStatus(...args: unknown[]) {
+		return this.#call("serverStatus", args);
+	}
+	catalog(...args: unknown[]) {
+		return this.#call("catalog", args);
+	}
+	secretNames(...args: unknown[]) {
+		return this.#call("secretNames", args);
+	}
+	handoff(...args: unknown[]) {
+		return this.#call("handoff", args);
+	}
+	setTool(...args: unknown[]) {
+		return this.#call("setTool", args);
+	}
+	setAppAvailability(...args: unknown[]) {
+		return this.#call("setAppAvailability", args);
+	}
+	renameAccount(...args: unknown[]) {
+		return this.#call("renameAccount", args);
+	}
+	installApp(...args: unknown[]) {
+		return this.#call("installApp", args);
+	}
 	/** `machine.call`. */
 	call(...args: unknown[]) {
 		return this.#call("call", args);

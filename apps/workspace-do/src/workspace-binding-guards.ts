@@ -1,6 +1,8 @@
 import { WorkspaceTeamAccessSchema } from "@tedix/api-contract/schemas/workspace-team";
 import { WorkspaceWorkAnswerSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { BINDING_NAMES, type BindingName } from "./binding-names";
+import { isConnectionChange } from "./approval-modes";
+import { parseConnectionCall } from "./bindings/connections";
 import { callFailureText } from "./call-failure";
 import { boundedEventInput } from "./event-ledger";
 import { prioritiesInput } from "./person-priorities";
@@ -32,6 +34,15 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	],
 	resources: ["list", "listDriveFiles", "readDriveFile", "available"],
 	accounts: ["list", "describe"],
+	connections: [
+		"accounts",
+		"apps",
+		"tools",
+		"serverStatus",
+		"catalog",
+		"secretNames",
+		"handoff",
+	],
 	work: [
 		"list",
 		"listOpen",
@@ -116,6 +127,15 @@ export function prepareBindingArguments(
 	method: string,
 	args: unknown[],
 ): { ok: true; args: unknown[] } | { ok: false; error: string } {
+	// Checked before the approval card, which must show the whole change.
+	if (binding === "connections" && isConnectionChange(method)) {
+		try {
+			const { action: _, ...input } = parseConnectionCall(method, args[0]);
+			return { ok: true, args: [input] };
+		} catch (error) {
+			return { ok: false, error: callFailureText(error) };
+		}
+	}
 	if (binding === "person" && method === "savePriorities") {
 		const input = prioritiesInput(args[0]);
 		return "error" in input

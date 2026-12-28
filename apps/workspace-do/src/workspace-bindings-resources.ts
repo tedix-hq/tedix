@@ -1,4 +1,5 @@
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
+import type { WorkspaceConnectionSetupAction } from "@tedix/api-contract/schemas/workspace-connection-setup";
 import { workspaceAccounts } from "./accounts";
 import { IMAGE_COUNT } from "./attachments";
 import { workspaceMachine } from "./machine";
@@ -7,6 +8,7 @@ import type {
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
 import type { BindingDeps, ConnectionRequest } from "./bindings";
+import { CallNotApplied } from "./call-failure";
 
 export function workspaceMachineBinding(
 	host: WorkspaceBindingHost,
@@ -84,6 +86,7 @@ export function workspaceResourceBindingDeps(
 	| "requestLink"
 	| "drive"
 	| "accounts"
+	| "connectionSetup"
 	| "machine"
 	| "machineUnavailable"
 	| "computerReadsAsk"
@@ -141,6 +144,21 @@ export function workspaceResourceBindingDeps(
 				requestConnection,
 				approvalRequestId,
 			}),
+		...(accountActor && policy.personSent && !policy.shared
+			? {
+					connectionSetup: async (call: WorkspaceConnectionSetupAction) => {
+						const reply = await host.connectionSetup({
+							...scope,
+							userId: accountActor.id,
+							turnId: turn.turnId,
+							call,
+						});
+						if (reply.status === "refused")
+							throw new CallNotApplied(reply.message);
+						return reply.result;
+					},
+				}
+			: {}),
 		machine,
 		...(policy.personSent && !policy.machineAccess
 			? { machineUnavailable: COMPUTER_ACCESS_OFF }

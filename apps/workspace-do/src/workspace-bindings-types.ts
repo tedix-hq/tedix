@@ -1,4 +1,8 @@
 import type {
+	WorkspaceConnectionSetupInput,
+	WorkspaceConnectionSetupResult,
+} from "@tedix/api-contract/schemas/workspace-connection-setup";
+import type {
 	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
 	WorkspaceSavedImage,
@@ -145,6 +149,9 @@ export interface WorkspaceBindingHost {
 	): Promise<AvailableWorkspaceConnection[]>;
 	accountService(): AccountService;
 	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
+	connectionSetup(
+		input: WorkspaceConnectionSetupInput,
+	): Promise<WorkspaceConnectionSetupResult>;
 	personService(): PersonService;
 	usageService(): UsageService;
 	settingsService(): SettingsService;

@@ -525,6 +525,15 @@ export function createWorkspaceApprovals(host: Host) {
 	} | null> {
 		const approvalId = approval.approval_id;
 		if (
+			approval.binding === "connections" &&
+			(input.automatic || host.turn(approval.turn_id)?.actor_id !== input.by)
+		)
+			return {
+				applied: false,
+				summary: "",
+				refusal: "Only the person who asked for this change can decide it.",
+			};
+		if (
 			approval.binding === "work" &&
 			approval.method === "respondInteraction" &&
 			(input.automatic || host.turn(approval.turn_id)?.actor_id !== input.by)

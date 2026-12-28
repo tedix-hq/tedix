@@ -16,16 +16,27 @@ import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation
 import { isDestructiveCommand } from "./destructive-commands";
 
 import type { ActionClass } from "@tedix/api-contract/utils/approval-holds";
+import type { WorkspaceConnectionSetupAction } from "@tedix/api-contract/schemas/workspace-connection-setup";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 
 /** Steps only a person takes, by gate resource and method. */
 const HUMAN_ONLY = new Set([
+	"connections.setTool",
+	"connections.setAppAvailability",
+	"connections.renameAccount",
+	"connections.installApp",
 	"memory.review",
 	"work.respondInteraction",
 	"person.savePriorities",
 	...APPROVED_SETTINGS_OPERATIONS.map((name) => `settings.${name}`),
 	"team.changeAccess",
 ]);
+
+/** A change to connections or app tools, all of which the person decides. */
+export const isConnectionChange = (
+	method: string,
+): method is WorkspaceConnectionSetupAction["action"] =>
+	HUMAN_ONLY.has(`connections.${method}`);
 
 /**
  * A command on the sender's own computer whose whole line only reads, in a

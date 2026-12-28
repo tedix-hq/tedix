@@ -1,0 +1,108 @@
+import type { WorkspaceConnectionSetupInput } from "@tedix/api-contract/schemas/workspace-connection-setup";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
+import { workspaceConnectionSetup } from "./workspace-connection-setup";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+
+it("lets a private chat read and change app tools only as far as its sender may, and never returns a secret", async () => {
+	const { db, engine, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG, OTHER);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+	} as CloudflareEnv;
+	await engine.exec(`
+		INSERT INTO organization_members (id, organization_id, user_id, email, role, status)
+		VALUES ('m-admin', '${ORG}', 'canonical-admin', 'admin@example.test', 'admin', 'active'),
+			('m-robin', '${ORG}', 'canonical-robin', 'robin@example.test', 'member', 'active'),
+			('m-gone', '${ORG}', 'canonical-gone', 'gone@example.test', 'admin', 'suspended'),
+			('m-other', '${OTHER}', 'canonical-other', 'other@example.test', 'admin', 'active');
+		${signInIdentities({ "canonical-admin": "admin", "canonical-robin": "robin", "canonical-gone": "gone", "canonical-other": "other" })}
+		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)
+		VALUES ('ws-admin', '${ORG}', 'Mine', 'private', 'admin', 'user', 'admin', '2026-11-01', '2026-11-01'),
+			('ws-robin', '${ORG}', 'Robin', 'private', 'robin', 'user', 'robin', '2026-11-01', '2026-11-01'),
+			('ws-gone', '${ORG}', 'Gone', 'private', 'gone', 'user', 'gone', '2026-11-01', '2026-11-01'),
+			('ws-shared', '${ORG}', 'Team', 'org', 'admin', 'user', 'admin', '2026-11-01', '2026-11-01'),
+			('ws-other', '${OTHER}', 'Other', 'private', 'other', 'user', 'other', '2026-11-01', '2026-11-01');
+		INSERT INTO apps (id, organization_id, name, slug)
+		VALUES ('33333333-3333-4333-8333-333333333333', '${ORG}', 'Orchard mail', 'orchard-mail');
+		INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, enabled)
+		VALUES ('44444444-4444-4444-8444-444444444444', 'fixture', 'Send mail', '33333333-3333-4333-8333-333333333333', 'send-mail', false);
+		INSERT INTO organization_secrets (id, organization_id, name, encrypted_value, hint, created_at, updated_at)
+		VALUES ('55555555-5555-4555-8555-555555555555', '${ORG}', 'orchard_token', 'never-read-this', 'hint-9f3k', '2026-11-01', '2026-11-01');
+	`);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	onTestFinished(() => warn.mockRestore());
+	const ask = (
+		userId: string,
+		workspaceId: string,
+		call: WorkspaceConnectionSetupInput["call"],
+		organizationId = ORG,
+	) =>
+		withCoreStore(env, () =>
+			workspaceConnectionSetup(env, {
+				organizationId,
+				workspaceId,
+				userId,
+				turnId: "turn-1",
+				call,
+			}),
+		);
+	const enabled = async () =>
+		(
+			await engine.query<{ enabled: boolean }>(
+				"SELECT enabled FROM app_tools WHERE tool_id = 'send-mail'",
+			)
+		).rows[0]?.enabled;
+	const turnOn = {
+		action: "setTool",
+		app: "orchard-mail",
+		tool: "send-mail",
+		enabled: true,
+	} as const;
+
+	expect(await ask("admin", "ws-admin", { action: "apps" })).toMatchObject({
+		status: "ok",
+		result: { apps: [{ app: "orchard-mail", availableToAgents: false }] },
+	});
+	expect(
+		await ask("admin", "ws-admin", { action: "tools", app: "orchard-mail" }),
+	).toMatchObject({
+		status: "ok",
+		result: { tools: [{ tool: "send-mail", enabled: false }] },
+	});
+	const secrets = await ask("admin", "ws-admin", { action: "secretNames" });
+	expect(secrets).toMatchObject({
+		status: "ok",
+		result: { secrets: [{ name: "orchard_token" }] },
+	});
+	expect(JSON.stringify(secrets)).not.toMatch(/never-read-this|9f3k/);
+
+	for (const [userId, workspaceId, organizationId] of [
+		["robin", "ws-robin"],
+		["admin", "ws-shared"],
+		["admin", "ws-robin"],
+		["gone", "ws-gone"],
+		["other", "ws-admin"],
+		["other", "ws-other", OTHER],
+	] as const)
+		expect(
+			await ask(userId, workspaceId, turnOn, organizationId),
+			`${userId} in ${workspaceId}`,
+		).toMatchObject({ status: "refused" });
+	expect(await enabled()).toBe(false);
+
+	expect(await ask("admin", "ws-admin", turnOn)).toEqual({
+		status: "ok",
+		result: { app: "orchard-mail", tool: "send-mail", enabled: true },
+	});
+	expect(await enabled()).toBe(true);
+});

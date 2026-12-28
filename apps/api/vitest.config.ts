@@ -312,6 +312,7 @@ const postgresTests = [
 	"src/services/workspace-approval-push.test.ts",
 	"src/services/workspace-available-connections.test.ts",
 	"src/services/workspace-chat-push.test.ts",
+	"src/services/workspace-connection-setup.test.ts",
 	"src/services/workspace-creation.test.ts",
 	"src/services/workspace-document-placement.test.ts",
 	"src/services/workspace-document-purge.test.ts",
