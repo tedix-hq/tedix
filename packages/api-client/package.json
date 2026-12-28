@@ -13,7 +13,7 @@
 	"scripts": {
 		"clean": "rm -rf node_modules",
 		"test:run": "vp test run",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@orpc/client": "catalog:",

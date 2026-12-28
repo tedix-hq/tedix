@@ -33,7 +33,7 @@
 		"test": "vp test run",
 		"test:run": "vp test run",
 		"test:ci": "bun run test:run",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:",

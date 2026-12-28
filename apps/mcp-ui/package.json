@@ -20,7 +20,7 @@
 		"test:run": "vp test run",
 		"test:watch": "vp test",
 		"test:ci": "bun run test:run",
-		"type-check": "MCP_UI_INSPECTOR_PORT=0 MCP_UI_TYPE_SYNC=1 astro sync && bun run types && tsc --noEmit"
+		"type-check": "MCP_UI_INSPECTOR_PORT=0 MCP_UI_TYPE_SYNC=1 astro sync && bun run types && tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@astrojs/cloudflare": "^14.4.11",

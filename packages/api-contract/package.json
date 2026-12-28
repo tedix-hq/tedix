@@ -854,7 +854,7 @@
 		"test:run": "vp test run",
 		"test:watch": "vp test",
 		"test:ci": "bun run test:run",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@json-render/core": "catalog:",

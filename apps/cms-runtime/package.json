@@ -16,7 +16,7 @@
 		"test:core-store": "vp test run --config vitest.core-store.config.ts",
 		"test:webmcp-evals": "bun scripts/check-webmcp-evals.ts",
 		"types": "cf workers types --mode production",
-		"type-check": "bun install --frozen-lockfile --cwd ../cms/templates/tedix && bun run types && tsc --noEmit"
+		"type-check": "bun install --frozen-lockfile --cwd ../cms/templates/tedix && bun run types && tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@cloudflare/kumo": "catalog:",

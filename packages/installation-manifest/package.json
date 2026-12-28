@@ -30,7 +30,7 @@
 		"test": "bun test",
 		"test:ci": "bun run test:run",
 		"test:run": "bun test",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@cloudflare/config": "catalog:",

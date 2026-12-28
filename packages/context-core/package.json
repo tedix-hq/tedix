@@ -46,7 +46,7 @@
 		"test:run": "vp test run",
 		"test:ci": "bun run test:run",
 		"test:watch": "vp test",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"mustache": "^4.2.0"

@@ -34,7 +34,7 @@
 		"test:browser:email-sign-in": "bun dev/test-email-sign-in.ts",
 		"test:browser:workspace-chat-check": "bun dev/check-workspace-chat.ts",
 		"test:ci": "bun run test:run && bun run test:browser",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@cloudflare/kumo": "catalog:",

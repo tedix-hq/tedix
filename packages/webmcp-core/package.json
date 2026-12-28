@@ -17,7 +17,7 @@
 		"test": "bun run test:run",
 		"test:run": "vp test run",
 		"test:ci": "bun run test:run",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"devDependencies": {
 		"@tedix/tsconfig": "workspace:*",

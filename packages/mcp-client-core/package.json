@@ -17,7 +17,7 @@
 	},
 	"scripts": {
 		"clean": "true",
-		"type-check": "tsc --noEmit",
+		"type-check": "tsc --noEmit --checkers 1",
 		"test": "vp test run",
 		"test:run": "vp test run"
 	},

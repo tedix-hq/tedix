@@ -25,7 +25,7 @@
 	"scripts": {
 		"clean": "true",
 		"lint": "vp lint .",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"devDependencies": {
 		"@tedix/tsconfig": "workspace:*",

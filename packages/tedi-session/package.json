@@ -13,7 +13,7 @@
 	},
 	"scripts": {
 		"clean": "rm -rf node_modules",
-		"type-check": "tsc --noEmit",
+		"type-check": "tsc --noEmit --checkers 1",
 		"test": "bun run test:run",
 		"test:run": "bun run src/session-harness.test.ts && bun run src/session-repo.test.ts",
 		"test:ci": "bun run test:run"

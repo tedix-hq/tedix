@@ -13,7 +13,7 @@
 	},
 	"scripts": {
 		"clean": "true",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@tedix/worker-kit": "workspace:*"

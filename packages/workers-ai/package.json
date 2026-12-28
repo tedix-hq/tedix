@@ -32,7 +32,7 @@
 		"test:run": "vp test run",
 		"test:ci": "bun run test:run",
 		"test:watch": "vp test",
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@ai-sdk/amazon-bedrock": "5.0.159",

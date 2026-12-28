@@ -8,7 +8,7 @@
 		"./sandbox": "./src/sandbox.ts"
 	},
 	"scripts": {
-		"type-check": "tsc --noEmit"
+		"type-check": "tsc --noEmit --checkers 1"
 	},
 	"dependencies": {
 		"@cloudflare/sandbox": "catalog:"

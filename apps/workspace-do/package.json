@@ -13,7 +13,7 @@
 		"dev": "bun run clear-port && bun ../../scripts/dev-local.ts -- wrangler dev",
 		"dev:local-launcher": "bun ../../scripts/dev-local.ts -- wrangler dev --port 0 --config ../tedi-runtime/wrangler.jsonc",
 		"deploy:production": "bun run types && wrangler deploy --env production --var GIT_SHA:${GIT_SHA:-${GITHUB_SHA:-unknown}} --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
-		"type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.workers-test.json",
+		"type-check": "tsc --noEmit --checkers 1 && tsc --noEmit --checkers 1 -p tsconfig.workers-test.json",
 		"test": "bun run test:run",
 		"test:run": "sh -c 'case \"$1\" in src/*) bun test \"$@\" ;; *) bun run test:unit && bun run test:workers \"$@\" ;; esac' --",
 		"test:unit": "bun test ./src && vp test run test/core-store.test.ts test/data-port-tenant.core-store.test.ts",

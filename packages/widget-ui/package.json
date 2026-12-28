@@ -24,7 +24,7 @@
 	},
 	"scripts": {
 		"clean": "rm -rf node_modules/.cache",
-		"type-check": "tsc --noEmit",
+		"type-check": "tsc --noEmit --checkers 1",
 		"lint": "vp lint ./src",
 		"format": "vp fmt ./src",
 		"test": "bun run test:run",
