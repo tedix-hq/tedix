@@ -3,7 +3,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { implement } from "@orpc/server";
 import { tediApprovalsContract } from "@tedix/api-contract/contracts/tedi-approvals";
 import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-approval-authority";
-import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
@@ -89,9 +89,19 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 		const idsToValidate = new Set(
 			input.decisions.map((decision) => decision.approvalRequestId),
 		);
+		const readApprovals = async (ids: string[]) =>
+			new Map(
+				(
+					await getApprovalRequestsByIds(context.db, {
+						orgId: organizationId,
+						ids,
+					})
+				).map((row) => [row.id, row]),
+			);
+		const rowsToValidate = await readApprovals([...idsToValidate]);
 		for (const approvalRequestId of idsToValidate) {
-			const row = await getApprovalRequestById(context.db, approvalRequestId);
-			if (!row || row.orgId !== organizationId) {
+			const row = rowsToValidate.get(approvalRequestId);
+			if (!row) {
 				throw createError(
 					ErrorCodes.CONFLICT,
 					"Approval review changed; reload the manifest before deciding",
@@ -146,10 +156,6 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
 					message: "Missing validated approval principal",
 				});
-			const row = await getApprovalRequestById(
-				context.db,
-				decision.approvalRequestId,
-			);
 			const rejected = await resolveApprovalRequest(
 				context.db,
 				decision.approvalRequestId,
@@ -160,7 +166,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 					expectedProposal: homeProposals.get(decision.approvalRequestId),
 				},
 			);
-			if (!row || !rejected) {
+			if (!rejected) {
 				results.push({
 					approvalRequestId: decision.approvalRequestId,
 					outcome: "conflict",
@@ -194,6 +200,12 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 			});
 		}
 
+		// Read again after the vetoes, so approvals act on the current rows.
+		const rowsToApprove = await readApprovals(
+			input.decisions
+				.filter((decision) => decision.decision !== "veto")
+				.map((decision) => decision.approvalRequestId),
+		);
 		for (const action of manifest.actions) {
 			const decision = input.decisions.find(
 				(candidate) =>
@@ -206,7 +218,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
 					message: "Missing validated approval principal",
 				});
-			const row = await getApprovalRequestById(context.db, action.approval.id);
+			const row = rowsToApprove.get(action.approval.id);
 			if (!row) continue;
 			if (
 				isSkillToolCallApproval(row.payload) &&

@@ -10,6 +10,7 @@ const ids = {
 const rows = new Map<string, ReturnType<typeof approvalRow>>();
 const mocks = vi.hoisted(() => ({
 	getApproval: vi.fn(),
+	getApprovals: vi.fn(),
 	listReceipts: vi.fn(),
 	resolveApproval: vi.fn(),
 }));
@@ -19,6 +20,7 @@ vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/approval-reads")
 	>()),
 	getApprovalRequestById: mocks.getApproval,
+	getApprovalRequestsByIds: mocks.getApprovals,
 }));
 vi.mock("@tedix/db/queries/approvals/resolve", async (importOriginal) => ({
 	...(await importOriginal<
@@ -79,6 +81,12 @@ beforeEach(() => {
 	rows.clear();
 	for (const mock of Object.values(mocks)) mock.mockReset();
 	mocks.getApproval.mockImplementation(async (_db, id: string) => rows.get(id));
+	mocks.getApprovals.mockImplementation(
+		async (_db, input: { orgId: string; ids: string[] }) =>
+			[...rows.values()].filter(
+				(row) => row.orgId === input.orgId && input.ids.includes(row.id),
+			),
+	);
 	mocks.listReceipts.mockResolvedValue([]);
 });
 

@@ -11,7 +11,8 @@ import {
 } from "@tedix/db/queries/tedi-console";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
-import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { getOsWorkspacesByIds } from "@tedix/db/queries/os-workspaces/workspaces";
+import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
 import { listOsOutputs } from "../../services/workspace-output-storage-reads";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import {
@@ -23,7 +24,6 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { emitAuditEvent } from "../audit-helpers";
-import { requireWorkspace } from "./workspace-guards";
 const os = implement(tediConsoleContract).$context<BaseContext>().use(withAuth);
 const admin = os.use(withAuthorization("settings:manage", "mcp:tedis.admin"));
 async function requireHumanAdmin(context: BaseContext) {
@@ -82,8 +82,16 @@ const setGrant = admin.setGrant.handler(async ({ context, input }) => {
 	if (input.enabled && !workspaceIds.length)
 		throw createError(ErrorCodes.BAD_REQUEST, "Choose at least one Workspace");
 	// A human may delegate only Workspaces they can themselves open.
-	for (const workspaceId of workspaceIds)
-		await requireWorkspace(context, workspaceId);
+	const workspaces = await getOsWorkspacesByIds(context.db, {
+		organizationId,
+		workspaceIds,
+	});
+	for (const workspaceId of workspaceIds) {
+		const workspace = workspaces.get(workspaceId);
+		if (!workspace)
+			throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+		await assertOsWorkspaceVisible(context, workspace);
+	}
 	const grant = await setTediConsoleGrant(context.db, {
 		organizationId,
 		tediId: input.tediId,
@@ -183,12 +191,13 @@ const read = os.read.use(AUTHZ.osRead).handler(async ({ context, input }) => {
 			ErrorCodes.FORBIDDEN,
 			"Workspace is outside the console grant",
 		);
+	const granted = await getOsWorkspacesByIds(context.db, {
+		organizationId,
+		workspaceIds: ids,
+	});
 	const workspaces = [];
 	for (const workspaceId of ids) {
-		const workspace = await getOsWorkspace(context.db, {
-			organizationId,
-			workspaceId,
-		});
+		const workspace = granted.get(workspaceId);
 		if (workspace)
 			workspaces.push({
 				id: workspace.id,

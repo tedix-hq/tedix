@@ -167,6 +167,25 @@ export async function getOsWorkspace(
 	return row;
 }
 
+/** The given workspaces of one organization, keyed by workspace id. */
+export async function getOsWorkspacesByIds(
+	db: DbQueryClient,
+	params: { organizationId: string; workspaceIds: readonly string[] },
+): Promise<Map<string, OsWorkspaceRow>> {
+	const ids = [...new Set(params.workspaceIds)];
+	if (!ids.length) return new Map();
+	const rows = await db
+		.select()
+		.from(osWorkspaces)
+		.where(
+			and(
+				eq(osWorkspaces.organizationId, params.organizationId),
+				anyIds(osWorkspaces.id, ids),
+			),
+		);
+	return new Map(rows.map((row) => [row.id, row]));
+}
+
 export async function getOsWorkspaceByName(
 	db: DbQueryClient,
 	params: { organizationId: string; name: string },

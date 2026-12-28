@@ -15,8 +15,8 @@ import {
 	savePushVisibility,
 } from "@tedix/db/queries/web-push";
 import { announceUnreadChange } from "@tedix/db/core-store/work-change";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
-import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { listProjectNamesByIds } from "@tedix/db/queries/projects/crud";
+import { getOsWorkspacesByIds } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
 	pushEndpointKey,
 	sendPushToDevices,
@@ -103,25 +103,19 @@ export const webPushRouter = webPushOs.router({
 	}),
 	setPreferences: os.setPreferences.handler(async ({ context, input }) => {
 		const scope = userScope(context);
-		for (const id of input.mutedProjectIds) {
-			if (
-				!(await getProjectByIdForOrganization(
-					context.db,
-					scope.organizationId,
-					id,
-				))
-			)
-				throw createError(ErrorCodes.NOT_FOUND, "Project not found");
-		}
-		for (const id of input.mutedWorkspaceIds ?? []) {
-			if (
-				!(await getOsWorkspace(context.db, {
-					organizationId: scope.organizationId,
-					workspaceId: id,
-				}))
-			)
-				throw createError(ErrorCodes.NOT_FOUND, "Workspace not found");
-		}
+		const projects = await listProjectNamesByIds(context.db, {
+			orgId: scope.organizationId,
+			projectIds: input.mutedProjectIds,
+		});
+		if (input.mutedProjectIds.some((id) => !projects.has(id)))
+			throw createError(ErrorCodes.NOT_FOUND, "Project not found");
+		const mutedWorkspaceIds = input.mutedWorkspaceIds ?? [];
+		const workspaces = await getOsWorkspacesByIds(context.db, {
+			organizationId: scope.organizationId,
+			workspaceIds: mutedWorkspaceIds,
+		});
+		if (mutedWorkspaceIds.some((id) => !workspaces.has(id)))
+			throw createError(ErrorCodes.NOT_FOUND, "Workspace not found");
 		const current = WebPushPreferencesSchema.safeParse(
 			(await listPushConfigs(context.db, scope, "preferences"))[0]?.value,
 		);

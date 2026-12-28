@@ -15,7 +15,7 @@ import {
 	resolveRuntimeApprovalTimeout,
 	runtimeApprovalReviewSemantics,
 } from "@tedix/api-contract/utils/runtime-approval-authority";
-import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -112,15 +112,15 @@ export async function buildApprovalReviewManifest(
 	const uniqueIds = [...new Set(approvalRequestIds)];
 	if (uniqueIds.length !== approvalRequestIds.length)
 		throw createError(ErrorCodes.BAD_REQUEST, "Approval ids must be unique");
-	const rows = await Promise.all(
-		uniqueIds.map((id) => getApprovalRequestById(context.db, id)),
-	);
-	if (rows.some((row) => !row || row.orgId !== organizationId)) {
+	const rows = await getApprovalRequestsByIds(context.db, {
+		orgId: organizationId,
+		ids: uniqueIds,
+	});
+	if (rows.length !== uniqueIds.length) {
 		throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 	}
-	if (options.assertAccess)
-		await Promise.all((rows as DbApprovalRequest[]).map(options.assertAccess));
-	const approvals = (rows as DbApprovalRequest[]).sort(
+	if (options.assertAccess) await Promise.all(rows.map(options.assertAccess));
+	const approvals = rows.sort(
 		(left, right) =>
 			left.createdAt.localeCompare(right.createdAt) ||
 			left.id.localeCompare(right.id),
