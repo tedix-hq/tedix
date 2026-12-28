@@ -78,7 +78,6 @@ const { OfficeActivityTimeline } = await import("./office-activity-timeline");
 const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
-const { TediCodeExecutions } = await import("./tedi-code-executions");
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -411,7 +410,6 @@ it.each([false, true])(
 				<OfficeApp />
 				<CreditAllowanceApp />
 				<ChatUsageWithSettlement />
-				<TediCodeExecutions />
 			</>,
 		);
 		try {
@@ -425,10 +423,6 @@ it.each([false, true])(
 					procedure,
 				).toBe(access);
 			}
-			expect(
-				api.calls.some((call) => call.path === "tedis.listTediCodeExecutions"),
-			).toBe(false);
-			expect(host.textContent).toContain("This list cannot be shown here.");
 			if (access) {
 				expect(host.textContent).toContain("120 credits used, no monthly cap");
 			} else {

@@ -186,6 +186,48 @@ describe("organization-fenced durable code projection", () => {
 			expect(fetcher).not.toHaveBeenCalled();
 		},
 	);
+	it("lets a person signed in to Tedix OS decide, but not run or roll back code", async () => {
+		const ctx = context({ headers: new Headers() });
+		ctx.user!.scopes = [];
+		ctx.user!.email = undefined;
+		membership.mockResolvedValue({
+			status: "active",
+			role: "owner",
+			email: "member@example.com",
+		});
+		const api = client(ctx);
+		await api.listTediCodeExecutions({ tediId: TEDI });
+		fetcher.mockResolvedValueOnce(
+			result({ ok: true, execution_id: EXECUTION, seq: 4 }),
+		);
+		await api.rejectTediCodeExecution({ ...execution, seq: 4 });
+		expect(runtimeRequest().envelope).toMatchObject({
+			operator: { classification: "human", email: "member@example.com" },
+			capability: "mcp:tedis.admin",
+		});
+		for (const call of [
+			() => api.runTediDurableCode({ tediId: TEDI, code: "1" }),
+			() => api.rollbackTediCodeExecution(execution),
+			() => api.recoverTediCodeExecution(execution),
+		])
+			await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(fetcher).toHaveBeenCalledTimes(2);
+	});
+	it.each([
+		{ userRole: "member" },
+		{ browserAgentSeat: { userId: "agent" } },
+		{ userMembershipKind: "external_agent" },
+	])("refuses a browser approval from %o", async (overrides) => {
+		const ctx = context({
+			headers: new Headers(),
+			...overrides,
+		} as Partial<BaseContext>);
+		ctx.user!.scopes = [];
+		await expect(
+			client(ctx).approveTediCodeExecution(execution),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(fetcher).not.toHaveBeenCalled();
+	});
 	it("returns a missing execution without turning it into a gateway error", async () => {
 		const missing = {
 			ok: false,

@@ -330,7 +330,7 @@ export function TediOverview({
 			<TediAgentRuns tediId={tediId} />
 			<TediSessions tediId={tediId} />
 			<TediArtifacts tediId={tediId} />
-			<TediCodeExecutions />
+			<TediCodeExecutions tediId={tediId} />
 			<PageSection>
 				<SectionTitle>Requests to use a computer</SectionTitle>
 				<MachineToolCallHistoryPanel

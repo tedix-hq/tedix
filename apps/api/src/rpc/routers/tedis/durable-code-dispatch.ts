@@ -1,6 +1,7 @@
 import type * as z from "zod";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../../org-membership";
 import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
@@ -16,13 +17,23 @@ import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { bindModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { requireOrgId } from "../../org-scope";
+import { isPersonWithCurrentRole } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 
+/** What the tedi page offers. Running, rolling back and recovering stay with MCP callers. */
+const PERSON_OPERATIONS: ReadonlySet<DurableCodeOperation> = new Set([
+	"list_code_executions",
+	"get_code_execution",
+	"approve_code_execution",
+	"reject_code_execution",
+]);
+
 /** Classifications use authenticated fields populated by withAuth, never JWT shape alone. */
-function durableCodeCaller(
+async function durableCodeCaller(
 	context: BaseContext,
 	organizationId: string,
-): DurableCodeCaller {
+	operation: DurableCodeOperation,
+): Promise<DurableCodeCaller> {
 	const principal = {
 		authenticated: true,
 		verified: true,
@@ -58,6 +69,33 @@ function durableCodeCaller(
 			},
 		};
 	}
+	// A person signed in to Tedix OS carries a role, not OAuth scopes. Each
+	// procedure has already checked that role for tedis:read or tedis:update.
+	if (
+		PERSON_OPERATIONS.has(operation) &&
+		isPersonWithCurrentRole(context) &&
+		context.user?.sub &&
+		context.user.entityType !== "tedi"
+	)
+		return {
+			classification: "human",
+			principal: {
+				...principal,
+				source: "user-jwt",
+				subject: context.user.sub,
+				// Session tokens may leave the email out; the member row always has it.
+				email:
+					context.user.email ??
+					(
+						await getMemberByUserId(
+							context.db,
+							organizationId,
+							context.user.sub,
+						)
+					)?.email,
+				scopes: [requiredDurableCodeCapability(operation)],
+			},
+		};
 	if (
 		context.authType === "service-binding" &&
 		trusted &&
@@ -157,7 +195,7 @@ export async function dispatchTediDurableCode(
 ): Promise<unknown> {
 	const organizationId = requireOrgId(context);
 	const capability = requiredDurableCodeCapability(operation);
-	const caller = durableCodeCaller(context, organizationId);
+	const caller = await durableCodeCaller(context, organizationId, operation);
 	if (
 		!hasScope(caller.principal.scopes, capability) ||
 		(capability === "mcp:tedis.admin" && caller.classification !== "human")
