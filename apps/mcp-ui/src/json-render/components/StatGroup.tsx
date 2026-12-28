@@ -1,3 +1,5 @@
+import { buildColumnClasses } from "./StatGrid";
+
 export interface StatItem {
 	label: string;
 	value: string;
@@ -15,14 +17,9 @@ interface StatGroupProps {
 }
 
 export function StatGroupComponent({ stats, columns }: StatGroupProps) {
-	const cols = columns ?? { mobile: 2, tablet: 3, desktop: 4 };
-	const gridColumns = [
-		columnClass(cols.mobile),
-		cols.tablet ? columnClass(cols.tablet, "md") : "",
-		cols.desktop ? columnClass(cols.desktop, "lg") : "",
-	]
-		.filter(Boolean)
-		.join(" ");
+	const gridColumns = buildColumnClasses(
+		columns ?? { mobile: 2, tablet: 3, desktop: 4 },
+	);
 	const changeColor = {
 		positive: "text-emerald-600 dark:text-emerald-400",
 		negative: "text-red-600 dark:text-red-400",
@@ -48,13 +45,4 @@ export function StatGroupComponent({ stats, columns }: StatGroupProps) {
 			))}
 		</div>
 	);
-}
-
-function columnClass(count: number, breakpoint?: "lg" | "md"): string {
-	const normalized = Math.min(Math.max(Math.round(count), 1), 4);
-	const prefix = breakpoint ? `${breakpoint}:` : "";
-	if (normalized === 1) return `${prefix}grid-cols-1`;
-	if (normalized === 2) return `${prefix}grid-cols-2`;
-	if (normalized === 3) return `${prefix}grid-cols-3`;
-	return `${prefix}grid-cols-4`;
 }

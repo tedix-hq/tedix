@@ -200,7 +200,7 @@ function PrimitiveHeader({
 	);
 }
 
-function EmptyPrimitiveState({ label }: { label: string }) {
+export function EmptyPrimitiveState({ label }: { label: string }) {
 	return (
 		<div className="rounded-lg border border-dashed bg-muted/20 p-6 text-center text-muted-foreground text-sm">
 			{label}
@@ -208,7 +208,7 @@ function EmptyPrimitiveState({ label }: { label: string }) {
 	);
 }
 
-function buildColumnClasses(columns: ResponsiveColumns): string {
+export function buildColumnClasses(columns: ResponsiveColumns): string {
 	return [
 		columnClass(columns.mobile),
 		columns.tablet ? columnClass(columns.tablet, "md") : "",

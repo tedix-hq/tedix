@@ -1,6 +1,7 @@
 import { Badge, type BadgeVariant } from "@tedix/widget-ui/badge";
 import { Card, CardContent } from "@tedix/widget-ui/card";
 import { safeLinkHref } from "@tedix/widget-ui/safe-url";
+import { EmptyPrimitiveState } from "./StatGrid";
 
 export type KeyValuePanelTone =
 	| "default"
@@ -155,14 +156,6 @@ function PrimitiveHeader({
 					{description}
 				</p>
 			)}
-		</div>
-	);
-}
-
-function EmptyPrimitiveState({ label }: { label: string }) {
-	return (
-		<div className="rounded-lg border border-dashed bg-muted/20 p-6 text-center text-muted-foreground text-sm">
-			{label}
 		</div>
 	);
 }

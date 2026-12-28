@@ -20,6 +20,7 @@ export function useRenderCompleteSignal(
 	rootRef: RefObject<HTMLElement | null>,
 	ready: boolean,
 	identity: string,
+	preview = false,
 ) {
 	useEffect(() => {
 		const root = rootRef.current;
@@ -46,7 +47,7 @@ export function useRenderCompleteSignal(
 			document.body?.setAttribute("data-render-complete", "true");
 			window.dispatchEvent(
 				new CustomEvent("tedix:widget-render-complete", {
-					detail: { identity },
+					detail: preview ? { identity, preview: true } : { identity },
 				}),
 			);
 		};
@@ -55,5 +56,5 @@ export function useRenderCompleteSignal(
 		return () => {
 			cancelled = true;
 		};
-	}, [identity, ready, rootRef]);
+	}, [identity, preview, ready, rootRef]);
 }

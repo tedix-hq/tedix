@@ -11,7 +11,6 @@ import { createStateStore, JSONUIProvider, Renderer } from "@json-render/react";
 import {
 	Component,
 	type ReactNode,
-	type RefObject,
 	useEffect,
 	useMemo,
 	useRef,
@@ -20,86 +19,16 @@ import {
 import { buildTedixActionHandlers } from "../json-render/handler-utils";
 import { tedixRegistry } from "../json-render/registry";
 import { tedixDirectives } from "../json-render/tedix-directives";
+import { useRenderCompleteSignal } from "../json-render/use-render-complete-signal";
+import {
+	hashString,
+	stableSerialize,
+} from "../json-render/widget-interaction-state";
 import { readEmbeddedSpec } from "../lib/read-embedded-spec";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 interface PreviewRendererProps {
 	spec?: Record<string, unknown>;
 	data?: Record<string, unknown>;
-}
-
-function stableSerialize(value: unknown): string {
-	if (Array.isArray(value)) {
-		return `[${value.map((item) => stableSerialize(item)).join(",")}]`;
-	}
-	if (isRecord(value)) {
-		return `{${Object.keys(value)
-			.sort()
-			.map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`)
-			.join(",")}}`;
-	}
-	return JSON.stringify(value) ?? "undefined";
-}
-
-function hashString(value: string): string {
-	let hash = 5381;
-	for (let index = 0; index < value.length; index += 1) {
-		hash = (hash * 33) ^ value.charCodeAt(index);
-	}
-	return (hash >>> 0).toString(36);
-}
-
-function decodeImages(root: HTMLElement): Promise<void> {
-	const images = Array.from(root.querySelectorAll("img"));
-	return Promise.all(
-		images.map((image) => {
-			if (image.complete) return Promise.resolve();
-			if (typeof image.decode === "function") {
-				return image.decode().catch(() => undefined);
-			}
-			return new Promise<void>((resolve) => {
-				image.addEventListener("load", () => resolve(), { once: true });
-				image.addEventListener("error", () => resolve(), { once: true });
-			});
-		}),
-	).then(() => undefined);
-}
-
-function useRenderCompleteSignal(
-	rootRef: RefObject<HTMLElement | null>,
-	identity: string,
-) {
-	useEffect(() => {
-		const root = rootRef.current;
-		if (!root) return;
-
-		let cancelled = false;
-		root.removeAttribute("data-render-complete");
-		document.body?.removeAttribute("data-render-complete");
-
-		const waitForFrame = () =>
-			new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-		const markComplete = async () => {
-			await waitForFrame();
-			await waitForFrame();
-			await document.fonts?.ready?.catch(() => undefined);
-			await decodeImages(root);
-			if (cancelled) return;
-			root.setAttribute("data-render-complete", "true");
-			document.body?.setAttribute("data-render-complete", "true");
-			window.dispatchEvent(
-				new CustomEvent("tedix:widget-render-complete", {
-					detail: { identity, preview: true },
-				}),
-			);
-		};
-
-		void markComplete();
-		return () => {
-			cancelled = true;
-		};
-	}, [identity, rootRef]);
 }
 
 class ErrorBoundary extends Component<
@@ -187,7 +116,7 @@ export function PreviewRenderer({
 		[stateStore],
 	);
 
-	useRenderCompleteSignal(rootRef, renderIdentity);
+	useRenderCompleteSignal(rootRef, true, renderIdentity, true);
 
 	if (!hasSpec) {
 		return (

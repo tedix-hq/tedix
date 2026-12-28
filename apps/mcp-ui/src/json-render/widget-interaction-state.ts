@@ -20,7 +20,7 @@ function readNestedString(
 	return typeof current === "string" && current.length > 0 ? current : null;
 }
 
-function stableSerialize(value: unknown): string {
+export function stableSerialize(value: unknown): string {
 	if (Array.isArray(value)) {
 		return `[${value.map((item) => stableSerialize(item)).join(",")}]`;
 	}
@@ -33,7 +33,7 @@ function stableSerialize(value: unknown): string {
 	return JSON.stringify(value) ?? "undefined";
 }
 
-function hashString(value: string): string {
+export function hashString(value: string): string {
 	let hash = 5381;
 	for (let index = 0; index < value.length; index += 1) {
 		hash = (hash * 33) ^ value.charCodeAt(index);

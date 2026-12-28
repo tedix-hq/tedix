@@ -1,5 +1,6 @@
 import { Badge, type BadgeVariant } from "@tedix/widget-ui/badge";
 import { Card, CardContent } from "@tedix/widget-ui/card";
+import { EmptyPrimitiveState } from "./StatGrid";
 
 export type BarListTone = "default" | "success" | "warning" | "danger" | "info";
 export type BarListFormat = "number" | "currency" | "percent";
@@ -174,14 +175,6 @@ function PrimitiveHeader({
 					{description}
 				</p>
 			)}
-		</div>
-	);
-}
-
-function EmptyPrimitiveState({ label }: { label: string }) {
-	return (
-		<div className="rounded-lg border border-dashed bg-muted/20 p-6 text-center text-muted-foreground text-sm">
-			{label}
 		</div>
 	);
 }
