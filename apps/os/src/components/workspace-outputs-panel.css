@@ -20,6 +20,15 @@
 	transition: width var(--duration-tedix-structural) var(--ease-tedix-standard);
 }
 
+/* Beside the chat, Files gives way before it would leave the window in a room
+ * too small for it. */
+@media (min-width: 960px) {
+	.workspace-outputs-panel {
+		min-width: var(--workspace-outputs-rail);
+		flex: 0 1 auto;
+	}
+}
+
 .canvas-surface[data-resizing-panel] .workspace-outputs-panel {
 	transition: none;
 }

@@ -25,6 +25,7 @@ import {
 	PersonBrowserWorkspace,
 } from "./person-browser-tabs";
 import { MiniPlayerPanelContext } from "./desktop-browser-mini";
+import { WORKSPACE_WORKBENCH_ID } from "./canvas-layout-state";
 import { useCanvasPageState } from "./use-canvas-page-state";
 
 const OsCommandPalette = lazy(async () => ({
@@ -104,6 +105,7 @@ export function CanvasPage({
 							) : null}
 							<div
 								className="canvas-workbench min-w-0"
+								id={WORKSPACE_WORKBENCH_ID}
 								style={
 									{
 										"--canvas-files-width": `${filesPanel.width}px`,

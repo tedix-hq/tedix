@@ -37,9 +37,28 @@ export {
 	restoreCanvasStageClosed,
 } from "./canvas-layout-storage";
 
-export function subscribeCanvasWidth(onChange: () => void) {
+export const WORKSPACE_WORKBENCH_ID = "workspace-workbench";
+
+/**
+ * The room the chat, side panel and Files share. It is narrower than the
+ * window by the main sidebar, and changes when that opens or closes.
+ */
+function subscribeWorkbenchWidth(onChange: () => void) {
+	const workbench = document.getElementById(WORKSPACE_WORKBENCH_ID);
+	const sizes = workbench ? new ResizeObserver(onChange) : null;
+	if (workbench) sizes?.observe(workbench);
 	window.addEventListener("resize", onChange);
-	return () => window.removeEventListener("resize", onChange);
+	return () => {
+		sizes?.disconnect();
+		window.removeEventListener("resize", onChange);
+	};
+}
+
+function workbenchWidth() {
+	return (
+		document.getElementById(WORKSPACE_WORKBENCH_ID)?.clientWidth ||
+		window.innerWidth
+	);
 }
 
 export function useCanvasPanelLayout({
@@ -66,9 +85,9 @@ export function useCanvasPanelLayout({
 	const chatHidden = narrow
 		? visibleMobilePane !== "chat"
 		: chatCollapsedActive;
-	const viewportWidth = useSyncExternalStore(
-		subscribeCanvasWidth,
-		() => window.innerWidth,
+	const roomWidth = useSyncExternalStore(
+		subscribeWorkbenchWidth,
+		workbenchWidth,
 	);
 	const filesVisible =
 		workspaceId !== null && outputsPanelExpanded && !narrow && !focusMode;
@@ -80,7 +99,7 @@ export function useCanvasPanelLayout({
 			CANVAS_FILES_WIDTH_MIN,
 			Math.min(
 				CANVAS_FILES_WIDTH_MAX,
-				viewportWidth - CANVAS_CHAT_AND_DIVIDER_WIDTH - CANVAS_PANEL_WIDTH_MIN,
+				roomWidth - CANVAS_CHAT_AND_DIVIDER_WIDTH - CANVAS_PANEL_WIDTH_MIN,
 			),
 		),
 		visible: filesVisible,
@@ -91,7 +110,7 @@ export function useCanvasPanelLayout({
 		minWidth: CANVAS_PANEL_WIDTH_MIN,
 		maxWidth: clampCanvasPanelWidth(
 			CANVAS_PANEL_WIDTH_MAX,
-			viewportWidth,
+			roomWidth,
 			filesVisible
 				? Math.max(
 						CANVAS_CHAT_MIN_WIDTH,
