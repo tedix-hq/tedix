@@ -16,7 +16,10 @@ import { checkPrerequisiteSubject } from "@tedix/api-contract/utils/request-outl
 import { buildBlockInteraction } from "./run-block-statements";
 import { deployWaitDetail, workAccountableHuman } from "./run-block-waits";
 import {
+	activeExecutor,
+	canBeAsked,
 	checkHelpTarget,
+	evidenceRequestNote,
 	checkSupplierOf,
 	missingKey,
 	ownerCheckDecision,
@@ -280,6 +283,8 @@ type CheckWait =
 			/** Who can supply it, and who was asked to bring it about. */
 			supplier: string;
 			supplierKind: CheckSupplier["kind"];
+			/** The owner is asked because only they can still add the evidence. */
+			ownerAttaches: boolean;
 			detail: string;
 			target: Parameters<typeof buildBlockInteraction>[1]["target"] | null;
 			interactionId: string | null;
@@ -329,12 +334,13 @@ async function supplierWait(
 		parent: WorkItem;
 		verdict: ReviewVerdict;
 		missing: string;
+		at: string;
 	},
 ): Promise<{
 	wait: Extract<CheckWait, { kind: "person" }>;
 	outdated: PriorCheckRequest[];
 }> {
-	const { check, parent, verdict, missing } = params;
+	const { check, parent, verdict, missing, at } = params;
 	const capability = verdict.missingCapability;
 	const shared = capability
 		? await capabilityQuestion(db, check.orgId, capability)
@@ -348,10 +354,28 @@ async function supplierWait(
 		: (named?.kind ?? (capability ? "runner" : "agent"));
 	const person =
 		supplierKind === "person" ? await workAccountableHuman(db, check) : null;
-	const target =
+	// Evidence an agent is asked for goes to whoever can still add it: a running
+	// Attempt, else a trusted tedi that can answer, else the accountable owner.
+	const executor =
+		supplierKind === "agent" ? await activeExecutor(db, parent, at) : null;
+	const helper =
 		supplierKind === "person"
 			? person
-			: (shared?.target ?? (await checkHelpTarget(db, check, named?.name)));
+			: (executor ??
+				shared?.target ??
+				(await checkHelpTarget(db, check, named?.name)));
+	const ownerAttaches =
+		!helper &&
+		supplierKind === "agent" &&
+		parent.accountableOwnerType === "user" &&
+		!!parent.accountableOwnerId &&
+		(await canBeAsked(db, parent.orgId, {
+			type: "user",
+			id: parent.accountableOwnerId,
+		}));
+	const target = ownerAttaches
+		? { type: "user" as const, id: parent.accountableOwnerId! }
+		: helper;
 	const asked = target
 		? await requestTargetName(db, check.orgId, target)
 		: null;
@@ -386,6 +410,7 @@ async function supplierWait(
 			missing,
 			supplier,
 			supplierKind,
+			ownerAttaches,
 			detail:
 				shared?.detail ??
 				(supplierKind === "person"
@@ -404,13 +429,27 @@ async function supplierWait(
 					? null
 					: {
 							target,
-							prompt: [answered, question].filter(Boolean).join("\n\n"),
+							prompt: [
+								answered,
+								question,
+								evidenceRequestNote({
+									workItemId: parent.id,
+									missing,
+									attaches: executor
+										? "attempt"
+										: ownerAttaches
+											? "owner"
+											: null,
+								}),
+							]
+								.filter(Boolean)
+								.join("\n\n"),
 							subject: card?.subject ?? checkPrerequisiteSubject,
 							metadata: { ...card?.metadata, missing: missingKey(missing) },
 							route: {
 								judgment: null,
 								ownerClass: null,
-								answererRole: person ? "owner" : "delegate",
+								answererRole: person || ownerAttaches ? "owner" : "delegate",
 							},
 						},
 		},
@@ -459,6 +498,7 @@ function waitCheckStatements(
 								missing: wait.missing,
 								supplier: wait.supplier,
 								supplierKind: wait.supplierKind,
+								...(wait.ownerAttaches ? { ownerAttaches: true } : {}),
 								...(wait.target?.type === "tedi"
 									? { helpDelivery: "pending" }
 									: wait.supplierKind !== "person" && !wait.target
@@ -705,6 +745,7 @@ export async function cannotJudgeStatements(
 				check,
 				parent,
 				verdict,
+				at,
 				missing: verdict.recheckAt
 					? `${missing}. It can be judged from ${verdict.recheckAt}`
 					: missing,

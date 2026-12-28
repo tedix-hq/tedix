@@ -1273,9 +1273,10 @@ describe("Work review on hand-in", () => {
 			}),
 			{ number: 2 },
 		);
-		expect(await getWorkRunBlockWait(db, "org", checkId, until)).toContain(
-			"request not sent",
-		);
+		// A person is asked instead: the run that could add it has ended.
+		expect(await db.select().from(workInteractions)).toMatchObject([
+			{ targetType: "user", targetId: "owner" },
+		]);
 	});
 
 	const needsConsent = (missing: string) =>
@@ -1324,19 +1325,67 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toBeNull();
 	});
 
-	it("refuses ambiguous Check help instead of silently picking the first agent", async () => {
+	it("asks who can still add the evidence when no agent can be picked", async () => {
 		const { settleCheck, db, engine, checkId } = await handedInCheck();
 		await addTedi(engine, "support");
 		await addTedi(engine, "cto");
 		await settleCheck(
 			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "machine-call:<id> evidence",
+				suppliedBy: { kind: "agent", name: "the agent that ran the Work" },
+			}),
+		);
+		// The Attempt is settled and neither tedi is trusted over the other.
+		const [asked, ...others] = await db.select().from(workInteractions);
+		expect(others).toEqual([]);
+		expect(asked).toMatchObject({ targetType: "user", targetId: "owner" });
+		expect(asked!.prompt).toContain("Work: /work/items/work\n");
+		expect(asked!.prompt).toContain(
+			'claim "verification", kind "test_report", with a reference as machine-call:<call id>',
+		);
+		expect(asked!.prompt).toContain("without an Attempt");
+		// The delegate could not add it, so the question stays with the owner.
+		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(0);
+		const later = "2026-10-01T00:04:00.000Z";
+		const post = (by: string) =>
+			submitWorkItemEvidence(db, {
+				orgId: "org",
+				workItemId: "work",
+				claimKey: "verification",
+				kind: "test_report",
+				uri: "machine-call:receipt",
+				submittedBy: { type: "user", id: by },
+				submittedAt: later,
+			});
+		await expect(post("member")).rejects.toThrow(/accountable owner/);
+		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toContain(
+			"asked",
+		);
+		await post("owner");
+		expect(await getWorkRunBlockWait(db, "org", checkId, later)).toBeNull();
+	});
+	it("asks the agent with an active Attempt before anyone who cannot add evidence", async () => {
+		const { settleCheck, db, engine } = await handedInCheck();
+		await addTedi(engine, "verifier");
+		await addTedi(engine, "resumer");
+		await unguarded(engine, () =>
+			db.insert(workAttempts).values(
+				attemptRow("resumed", "work", {
+					attemptNumber: 9,
+					executorId: "resumer",
+				}),
+			),
+		);
+		await settleCheck(
+			"succeeded",
 			verdictMetadata({ verdict: "cannot_judge", missing: "A receipt" }),
 		);
-		expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(0);
-		expect(await db.select().from(workInteractions)).toEqual([]);
-		expect(await getWorkRunBlockWait(db, "org", checkId, at)).toContain(
-			"request not sent",
-		);
+		const [asked, ...others] = await db.select().from(workInteractions);
+		expect(others).toEqual([]);
+		expect(asked).toMatchObject({ targetType: "tedi", targetId: "resumer" });
+		expect(asked!.prompt).toContain("tedix work submit-evidence work ");
 	});
 	it("queues the named agent and keeps failed delivery visible", async () => {
 		const { settleCheck, db, engine, checkId } = await handedInCheck();

@@ -255,10 +255,12 @@ export async function rerouteOwnerRunQuestions(
 			const check =
 				row.metadata?.reviewStep === "check" &&
 				block.checkPrerequisite === true;
-			// The Check said only a person can supply it, Clef already judged it
-			// owner-only, or its words name an owner-only class.
+			// The Check said only a person can supply it, only the owner can still
+			// add it, Clef already judged it owner-only, or its words name an
+			// owner-only class.
 			if (
-				(check && block.supplierKind === "person") ||
+				(check &&
+					(block.supplierKind === "person" || block.ownerAttaches === true)) ||
 				row.requestDisposition === "owner" ||
 				requiresOwnerApproval(row) ||
 				ownerOnlyAskClass({ subject: block.question }) !== null

@@ -1,9 +1,22 @@
 import { jsonRead } from "../../core-store/pg-sql";
+import { workAttempts } from "../../schema-pg/tables/work";
 import { externalAgentPrincipals } from "../../schema-pg/tables/external-agents";
+import { organizationMembers } from "../../schema-pg/tables/access";
 import { users } from "../../schema-pg/tables/organizations";
 import { tedis } from "../../schema-pg/tables/tedis";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNull,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
+import { MACHINE_CALL_REF_PREFIX } from "@tedix/api-contract/schemas/machine-constants";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
@@ -14,6 +27,7 @@ import { type WorkItem } from "../../schema/work-items";
 import { closedRequestNote } from "./closed-work-requests";
 import { checkPrerequisiteDecisionClass } from "./run-block";
 import { textOf } from "./review-verification";
+import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 /** Who can supply what a Check lacks, as the Check itself named it. */
 export type CheckSupplier = {
@@ -88,6 +102,106 @@ export async function checkHelpTarget(
 		: (eligible.find((t) => t.id === steward) ??
 			(eligible.length === 1 ? eligible[0] : null));
 	return chosen ? { type: "tedi" as const, id: chosen.id } : null;
+}
+
+/**
+ * Who is running handed-in Work right now. Evidence after hand-in is accepted
+ * only from such an Attempt, or from a person who is the accountable owner;
+ * a settled run can no longer add it.
+ */
+export async function activeExecutor(
+	db: DbQueryClient,
+	work: Pick<WorkItem, "orgId" | "id">,
+	at: string,
+): Promise<RequestTarget | null> {
+	const [row] = await db
+		.select({
+			type: workAttempts.executorType,
+			id: workAttempts.executorId,
+		})
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, work.orgId),
+				eq(workAttempts.workItemId, work.id),
+				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+				or(isNull(workAttempts.expiresAt), gt(workAttempts.expiresAt, at)),
+			),
+		)
+		.orderBy(desc(workAttempts.attemptNumber))
+		.limit(1);
+	return (row?.type === "tedi" || row?.type === "external_agent") &&
+		(await canBeAsked(db, work.orgId, { type: row.type, id: row.id }))
+		? { type: row.type, id: row.id }
+		: null;
+}
+
+/**
+ * Whether a request may name this recipient. The database refuses any other,
+ * and that refusal would fail the whole Check settlement.
+ */
+export async function canBeAsked(
+	db: DbQueryClient,
+	orgId: string,
+	target: RequestTarget,
+) {
+	const rows =
+		target.type === "user"
+			? await db
+					.select({ id: organizationMembers.userId })
+					.from(organizationMembers)
+					.where(
+						and(
+							eq(organizationMembers.organizationId, orgId),
+							eq(organizationMembers.userId, target.id),
+							eq(organizationMembers.status, "active"),
+						),
+					)
+			: target.type === "tedi"
+				? await db
+						.select({ id: tedis.id })
+						.from(tedis)
+						.where(
+							and(
+								eq(tedis.organizationId, orgId),
+								eq(tedis.id, target.id),
+								isNull(tedis.retiredAt),
+							),
+						)
+				: await db
+						.select({ id: externalAgentPrincipals.id })
+						.from(externalAgentPrincipals)
+						.where(
+							and(
+								eq(externalAgentPrincipals.organizationId, orgId),
+								eq(externalAgentPrincipals.id, target.id),
+								eq(externalAgentPrincipals.status, "active"),
+							),
+						);
+	return rows.length > 0;
+}
+
+/**
+ * The Work link, the evidence type and how this recipient can add it. It asks
+ * for a reference only, so no chat or log text is copied into the Work.
+ */
+export function evidenceRequestNote(params: {
+	workItemId: string;
+	missing: string;
+	/** How the recipient may attach it; null when they can only reply. */
+	attaches: "attempt" | "owner" | null;
+}) {
+	const { workItemId, missing, attaches } = params;
+	const form = missing.includes(MACHINE_CALL_REF_PREFIX)
+		? ` as ${MACHINE_CALL_REF_PREFIX}<call id>`
+		: "";
+	const how =
+		attaches === "attempt"
+			? `Add it under your active Attempt: \`tedix work submit-evidence ${workItemId} --claim-key verification --evidence-kind test_report --evidence <reference>\`, then reply to this request so the Check runs again.`
+			: attaches === "owner"
+				? `Add it as the accountable owner, without an Attempt: \`tedix code 'async () => await work.submit_work_evidence({ id: "${workItemId}", claimKey: "verification", kind: "test_report", uri: "<reference>" })'\`. The Check then runs again.`
+				: "Reply to this request with the reference.";
+	return `Work: /work/items/${workItemId}\nEvidence type: claim "verification", kind "test_report", with a reference${form}. Give an ID or link; do not copy chat messages into the Work.\n${how}`;
 }
 
 /** The name people know a request's recipient by. */
