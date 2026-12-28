@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	APP_FILES_CACHE_NAME,
 	clearStoredAppFiles,
@@ -60,6 +61,13 @@ export async function knownAppRuntimeFiles(): Promise<string[]> {
 	return [...known].slice(-MAX_KNOWN);
 }
 
+function isAppFiles(value: unknown): value is AppRuntimeFiles {
+	return (
+		isRecord(value) &&
+		Object.values(value).every((file) => typeof file === "string")
+	);
+}
+
 async function readStoredFiles(
 	sha256: string,
 ): Promise<AppRuntimeFiles | null> {
@@ -73,7 +81,8 @@ async function readStoredFiles(
 			await store?.delete(entryUrl(sha256));
 			return null;
 		}
-		const files = JSON.parse(text) as AppRuntimeFiles;
+		const files: unknown = JSON.parse(text);
+		if (!isAppFiles(files)) return null;
 		memory.set(sha256, files);
 		return files;
 	} catch {

@@ -1,5 +1,6 @@
 /** Launch Tedi — form schema, state and request builders for the creation flow. */
 
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import * as z from "zod";
 import { osApi } from "@/lib/api";
@@ -135,10 +136,8 @@ export function buildChannelMetadata(
 
 /** Safe fields a duplicate starts from: no memory, secrets, mailbox or channels. */
 export function tediDuplicateDefaults(source: TediType) {
-	const runtime = source.runtimeOverrides as {
-		agents?: { defaults?: { model?: { primary?: unknown } } };
-	} | null;
-	const primary = runtime?.agents?.defaults?.model?.primary;
+	const agents = asRecord(asRecord(source.runtimeOverrides)?.agents);
+	const primary = asRecord(asRecord(agents?.defaults)?.model)?.primary;
 	return {
 		name: `${source.name} copy`,
 		displayName: source.displayName ? `${source.displayName} copy` : "",

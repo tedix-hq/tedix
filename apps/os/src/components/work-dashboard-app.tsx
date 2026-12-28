@@ -77,7 +77,7 @@ export function WorkDashboardApp({
 			? scope.projectId
 			: undefined;
 	const [area, setArea] = useState<string | undefined>();
-	const search = useSearch({ strict: false }) as { agent?: unknown };
+	const search = useSearch({ strict: false });
 	const navigate = useNavigate();
 	const [agentChoice, setAgentChoice] = useState<string | undefined>(() =>
 		validAgentParam(search.agent),
@@ -86,10 +86,7 @@ export function WorkDashboardApp({
 		setAgentChoice(next);
 		void navigate({
 			to: ".",
-			search: ((prev: Record<string, unknown>) => ({
-				...prev,
-				agent: next,
-			})) as never,
+			search: (prev) => ({ ...prev, agent: next }),
 			replace: true,
 		});
 	};

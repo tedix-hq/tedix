@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { RpcCallError } from "@tedix/api-client/internal";
 
 /**
@@ -32,11 +33,7 @@ export function enqueueRefusal(error: unknown): CapnRequestError | null {
 	)
 		return null;
 	try {
-		const body = (
-			JSON.parse(error.detail) as {
-				json?: { defined?: unknown; code?: unknown; message?: unknown };
-			}
-		).json;
+		const body = asRecord(asRecord(JSON.parse(error.detail))?.json);
 		return body?.defined === true &&
 			typeof body.code === "string" &&
 			typeof body.message === "string"

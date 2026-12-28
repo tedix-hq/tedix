@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resetChatImport } from "@/lib/chat-import-store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
@@ -46,6 +47,10 @@ export {
  */
 const OS_BROKER_STATUS_TIMEOUT_MS = 15_000;
 
+function isBrokerStatus(value: unknown): value is BrokerStatus {
+	return isRecord(value) && typeof value.authenticated === "boolean";
+}
+
 const brokerStatusQuery = createTanstackQueryUtils(
 	async (brokerPrefix: BrokerPrefix): Promise<BrokerStatus> => {
 		const startedAt = performance.now();
@@ -61,9 +66,9 @@ const brokerStatusQuery = createTanstackQueryUtils(
 				cause = `status-${response.status}`;
 				throw new Error("Session verification unavailable");
 			}
-			const value = (await response.json()) as BrokerStatus;
+			const value: unknown = await response.json();
 			cause = "invalid-response";
-			if (typeof value?.authenticated !== "boolean") {
+			if (!isBrokerStatus(value)) {
 				throw new Error("Invalid session status");
 			}
 			return value;

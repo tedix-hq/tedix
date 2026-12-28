@@ -1,7 +1,8 @@
+import { sharedOutputContent } from "@/components/share-payload-checks";
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import { ArrowLeft, ShieldCheck } from "@phosphor-icons/react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { AppRuntimeGuestNameSchema } from "@tedix/api-contract/schemas/os-app-runtime";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { Translate } from "@tedix/widget-i18n";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
@@ -34,6 +35,11 @@ const ShareControls = lazy(() =>
 		default: module.ShareControls,
 	})),
 );
+
+/** `result` is left out of the answer when the app returned nothing. */
+function isAppCallAnswer(value: unknown): value is { result: JsonValue } {
+	return isRecord(value);
+}
 
 export function GuestName({
 	embedded,
@@ -140,16 +146,15 @@ export function GuestApp({
 				{
 					open: () => requestGuestApp(sessionToken, guestName, appId),
 					call: async (input) => {
-						return guestRequest<{ result: JsonValue }>(
-							"/api/os-shared/app/call",
-							{
-								sessionToken,
-								...(appId ? { appId } : {}),
-								session: input.session,
-								method: input.method,
-								args: input.args,
-							},
-						);
+						const answer = await guestRequest("/api/os-shared/app/call", {
+							sessionToken,
+							...(appId ? { appId } : {}),
+							session: input.session,
+							method: input.method,
+							args: input.args,
+						});
+						if (!isAppCallAnswer(answer)) throw new Error("Share unavailable");
+						return answer;
 					},
 				},
 				{
@@ -180,25 +185,36 @@ export function GuestApp({
 					// slot and the server checks the link, the visitor and the file.
 					serverResolvesSlots: true,
 					drafts,
-					readOutputRevision: (_outputId, revision, slot) =>
-						guestRequest("/api/os-shared/app/revision", {
-							...target,
-							slot,
-							...(revision === undefined ? {} : { revision }),
-						}),
+					readOutputRevision: async (_outputId, revision, slot) => {
+						const read = asRecord(
+							await guestRequest("/api/os-shared/app/revision", {
+								...target,
+								slot,
+								...(revision === undefined ? {} : { revision }),
+							}),
+						);
+						if (!read?.output || !read.revision)
+							throw new Error("Share unavailable");
+						return { output: read.output, revision: read.revision };
+					},
 					readOutputChanges: ({ slot, sinceRevision }) =>
 						guestRequest("/api/os-shared/app/changes", {
 							...target,
 							slot,
 							sinceRevision,
 						}),
-					readOutputImage: async ({ slot, url }) =>
-						(
-							await guestRequest<{ dataUrl: string }>(
-								"/api/os-shared/app/image",
-								{ ...target, slot, url },
-							)
-						).dataUrl,
+					readOutputImage: async ({ slot, url }) => {
+						const image = asRecord(
+							await guestRequest("/api/os-shared/app/image", {
+								...target,
+								slot,
+								url,
+							}),
+						);
+						if (typeof image?.dataUrl !== "string")
+							throw new Error("Share unavailable");
+						return image.dataUrl;
+					},
 					...(app.role === "edit"
 						? {
 								patchOutput: ({ slot, baseRevision, patch, explicit }) =>
@@ -212,12 +228,13 @@ export function GuestApp({
 							}
 						: {}),
 					readSlot: async (slot) =>
-						(
-							await guestRequest<{ revision: { content: OsOutputContent } }>(
-								"/api/os-shared/app/read",
-								{ sessionToken, ...(appId ? { appId } : {}), slot },
-							)
-						).revision.content,
+						sharedOutputContent(
+							await guestRequest("/api/os-shared/app/read", {
+								sessionToken,
+								...(appId ? { appId } : {}),
+								slot,
+							}),
+						),
 					callServer,
 				},
 				method,

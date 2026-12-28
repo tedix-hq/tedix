@@ -3,6 +3,7 @@
  * upgrade, the durable access-check alarm, and per-file permission checks
  * asked of `apps/api`.
  */
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { serviceBindingFetch } from "@tedix/api-client/internal";
 import { COLLAB_PRESENCE_HEADER, parseCollabPresenceHeader } from "./presence";
 import {
@@ -155,10 +156,7 @@ export async function checkAccess(room: CollabRoomContext): Promise<void> {
 				);
 				if (!response.ok)
 					throw new Error(`Access check answered ${response.status}`);
-				const body = (await response.json()) as {
-					roles?: Record<string, unknown>;
-				};
-				roles = body.roles ?? {};
+				roles = asRecord(asRecord(await response.json())?.roles) ?? {};
 			} catch {
 				// A room cannot keep its authority when revalidation is unavailable.
 			}
@@ -256,10 +254,8 @@ export async function outputRole(
 			},
 		);
 		if (!response.ok) return null;
-		const body = (await response.json()) as {
-			roles?: Record<string, unknown>;
-		};
-		const role = body.roles?.[access.userId];
+		const roles = asRecord(asRecord(await response.json())?.roles);
+		const role = roles?.[access.userId];
 		return role === "use" || role === "build" ? role : null;
 	} catch {
 		return null;

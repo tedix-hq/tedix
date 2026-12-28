@@ -10,7 +10,6 @@ import {
 import {
 	describeSession,
 	type AgentSession,
-	type BoardState,
 } from "@/components/agent-session-labels";
 import {
 	DataTable,
@@ -21,7 +20,7 @@ import { Computer } from "@/lib/this-computer";
 import { cn } from "@/lib/utils";
 
 /** Only the two states that ask for a glance get colour; the rest stay neutral. */
-const ROW_TINT: Partial<Record<BoardState, string>> = {
+const ROW_TINT: Partial<Record<AgentSession["effectiveState"], string>> = {
 	needs_you: "bg-kumo-warning-tint",
 	done: "bg-kumo-success-tint",
 };
@@ -100,9 +99,7 @@ export function AgentSessionsTable({
 			scrollLabel="Sessions"
 			tableClassName="table-fixed"
 			isLoading={isLoading}
-			rowClassName={(session) =>
-				cn(ROW_TINT[session.effectiveState as BoardState])
-			}
+			rowClassName={(session) => cn(ROW_TINT[session.effectiveState])}
 			emptyTitle={
 				filtered ? "No matching sessions" : "No agent sessions reporting"
 			}
@@ -131,7 +128,7 @@ export function AgentSessionsTable({
 						data-agent-state={session.effectiveState}
 						className={cn(
 							"flex items-start gap-2 p-3",
-							ROW_TINT[session.effectiveState as BoardState],
+							ROW_TINT[session.effectiveState],
 						)}
 					>
 						<div className="grid min-w-0 flex-1 gap-2">

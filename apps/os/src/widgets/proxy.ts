@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { extractTokenFromCookie } from "@tedix/auth/utils";
 import { DESCOPE_SESSION_COOKIE } from "@tedix/auth/web";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
@@ -76,6 +77,20 @@ interface JsonRpcError {
 	code: number;
 	message: string;
 	data?: unknown;
+}
+
+function jsonRpcMessage(error: unknown): string | undefined {
+	const message = asRecord(error)?.message;
+	return typeof message === "string" ? message : undefined;
+}
+
+/** The upstream's error when it has the JSON-RPC shape a view can act on. */
+function jsonRpcError(error: unknown): JsonRpcError | undefined {
+	const message = jsonRpcMessage(error);
+	const { code, data } = asRecord(error) ?? {};
+	return message !== undefined && typeof code === "number"
+		? { code, message, ...(data === undefined ? {} : { data }) }
+		: undefined;
 }
 
 /** Typed upstream failure carrying the HTTP status and any JSON-RPC error. */
@@ -217,17 +232,17 @@ async function postJsonRpc(
 			readResponseTextBounded(response, controller.signal),
 		]);
 		if (!response.ok) {
-			let rpcError: JsonRpcError | undefined;
+			let error: unknown;
 			try {
-				const parsed = JSON.parse(text) as { error?: JsonRpcError };
-				rpcError = parsed?.error;
+				error = asRecord(JSON.parse(text))?.error;
 			} catch {
 				// Non-JSON upstream error body; the status alone is the signal.
 			}
 			throw new McpProxyError(
-				rpcError?.message ?? `Upstream MCP host answered ${response.status}.`,
+				jsonRpcMessage(error) ??
+					`Upstream MCP host answered ${response.status}.`,
 				response.status,
-				rpcError,
+				jsonRpcError(error),
 			);
 		}
 		return { response, text };
@@ -242,11 +257,15 @@ async function postJsonRpc(
 }
 
 function rpcResultOrThrow(envelope: Record<string, unknown>): unknown {
-	const error = envelope.error as JsonRpcError | undefined;
+	const { error } = envelope;
 	if (error) {
 		// A JSON-RPC-level error rode a 2xx transport; surface it as a bad
 		// upstream answer rather than inventing a client status.
-		throw new McpProxyError(error.message ?? "MCP error", 502, error);
+		throw new McpProxyError(
+			jsonRpcMessage(error) ?? "MCP error",
+			502,
+			jsonRpcError(error),
+		);
 	}
 	return envelope.result;
 }
@@ -473,11 +492,7 @@ export async function handleWidgetMcp(
 	} catch {
 		return errorResponse(400, "Request body must be JSON.");
 	}
-	const body = parsed as {
-		app?: unknown;
-		method?: unknown;
-		params?: unknown;
-	} | null;
+	const body = asRecord(parsed);
 	const appSlug = typeof body?.app === "string" ? body.app : "";
 	if (!APP_SLUG_PATTERN.test(appSlug)) {
 		return errorResponse(400, "Invalid app slug.");
@@ -489,12 +504,7 @@ export async function handleWidgetMcp(
 			"Method is not allowed through the widget bridge.",
 		);
 	}
-	const params =
-		body?.params &&
-		typeof body.params === "object" &&
-		!Array.isArray(body.params)
-			? (body.params as Record<string, unknown>)
-			: {};
+	const params = asRecord(body?.params) ?? {};
 	try {
 		const result = await mcpCall(
 			appSlug,

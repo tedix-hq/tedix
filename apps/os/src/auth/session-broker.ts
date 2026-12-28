@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { validateUserSession } from "@tedix/auth/user-session";
 import { mountSessionBroker } from "@tedix/auth/mount-session-broker";
 import { resolveProductSession } from "@tedix/auth/product-session-cookies";
@@ -141,7 +142,8 @@ export async function handleOsSessionBroker(
 			false,
 		);
 		if (!verified.ok) return undefined;
-		return ((await verified.json()) as { subject?: string }).subject;
+		const subject = asRecord(await verified.json())?.subject;
+		return typeof subject === "string" ? subject : undefined;
 	};
 	const broker = cli ? env.CLI_SESSION_BROKER : env.OS_SESSION_BROKER;
 	if (!broker) {

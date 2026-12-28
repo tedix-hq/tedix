@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import {
 	withSecurityHeaders,
@@ -56,6 +57,18 @@ export const resolveTenantViaApi: TenantResolver = async (env, slug) => {
 	};
 };
 
+/** A cached answer of any other shape is ignored and the API is asked again. */
+function isTenantResolution(value: unknown): value is TenantResolution {
+	const text = (field: unknown) => field == null || typeof field === "string";
+	return (
+		isRecord(value) &&
+		typeof value.provisioned === "boolean" &&
+		text(value.organizationId) &&
+		text(value.descopeTenantId) &&
+		(value.identityProvider === undefined || value.identityProvider === "oidc")
+	);
+}
+
 function resolutionCache(): Cache | undefined {
 	return (globalThis as { caches?: { default?: Cache } }).caches?.default;
 }
@@ -74,7 +87,8 @@ export async function resolveWithCache(
 	if (cache) {
 		try {
 			const hit = await cache.match(key);
-			if (hit) return (await hit.json()) as TenantResolution;
+			const cached: unknown = await hit?.json();
+			if (isTenantResolution(cached)) return cached;
 		} catch {
 			console.error(
 				"OS tenant resolution cache read failed; checking the API.",

@@ -5,6 +5,7 @@
  * page does not edit (namespace, session, server URL) are carried over.
  */
 
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { App } from "@tedix/api-contract/schemas/app";
 import { Plus, Trash } from "@phosphor-icons/react";
@@ -57,14 +58,11 @@ const SURFACE_LABELS: Record<AggregatedTediSurface, string> = {
 
 /** The gateway's current list, tolerating older rows. */
 export function readAggregatedTedis(app: Pick<App, "metadata">) {
-	const raw = (app.metadata?.mcpConfig as { aggregateTedis?: unknown })
-		?.aggregateTedis;
+	const raw = asRecord(app.metadata?.mcpConfig)?.aggregateTedis;
 	return Array.isArray(raw)
 		? raw.filter(
 				(entry): entry is AggregatedTedi =>
-					Boolean(entry) &&
-					typeof entry === "object" &&
-					typeof (entry as AggregatedTedi).slug === "string",
+					isRecord(entry) && typeof entry.slug === "string",
 			)
 		: [];
 }

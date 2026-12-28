@@ -1,9 +1,9 @@
 import { ProtocolError } from "@modelcontextprotocol/client";
 
 /** Retain upstream protocol codes/data when crossing the same-origin HTTP proxy. */
-export async function readWidgetProxyResponse<T = unknown>(
+export async function readWidgetProxyResponse(
 	response: Response,
-): Promise<T> {
+): Promise<unknown> {
 	// A host that does not serve views answers with a page, not JSON.
 	const payload = await response.json().catch(() => {
 		throw new Error(
@@ -12,7 +12,7 @@ export async function readWidgetProxyResponse<T = unknown>(
 				: `This view could not be loaded (${response.status}).`,
 		);
 	});
-	if (response.ok) return payload as T;
+	if (response.ok) return payload;
 	const error = payload?.error;
 	const rpc = error?.rpc;
 	if (rpc && typeof rpc.code === "number" && typeof rpc.message === "string") {

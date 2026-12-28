@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { OIDC_SESSION_COOKIE } from "@tedix/auth/oidc-cookies";
 import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 
@@ -50,8 +51,7 @@ export async function oidcSessionMatchesTenant(
 			}),
 		);
 		if (!response.ok) return false;
-		const result = (await response.json()) as { organizationId?: string };
-		return result.organizationId === tenantId;
+		return asRecord(await response.json())?.organizationId === tenantId;
 	} catch {
 		return false;
 	}
@@ -80,16 +80,24 @@ export async function handleOidcBroker(
 				{ authenticated: false },
 				{ headers: { "Cache-Control": "no-store" } },
 			);
-		const session = (await response.json()) as {
-			expiresAt: number;
-			user: { name: string; email: string };
-		};
+		const session = asRecord(await response.json());
+		const user = asRecord(session?.user);
+		// An answer without a person or an end is a broken check, not a sign-out.
+		if (
+			typeof session?.expiresAt !== "number" ||
+			typeof user?.name !== "string" ||
+			typeof user.email !== "string"
+		)
+			return Response.json(
+				{ authenticated: false },
+				{ status: 502, headers: { "Cache-Control": "no-store" } },
+			);
 		return Response.json(
 			{
 				authenticated: true,
 				expiresAt: session.expiresAt,
 				tenantId,
-				user: session.user,
+				user,
 			},
 			{ headers: { "Cache-Control": "no-store" } },
 		);
@@ -111,8 +119,9 @@ export async function handleOidcBroker(
 		const expired = response.headers.get("Set-Cookie");
 		if (expired) headers.set("Set-Cookie", expired);
 		if (response.ok) {
-			const body = (await response.json()) as { logoutUrl: string | null };
-			if (body.logoutUrl) headers.set("Location", body.logoutUrl);
+			const logoutUrl = asRecord(await response.json())?.logoutUrl;
+			if (typeof logoutUrl === "string" && logoutUrl)
+				headers.set("Location", logoutUrl);
 		}
 		return new Response(null, { status: 302, headers });
 	}

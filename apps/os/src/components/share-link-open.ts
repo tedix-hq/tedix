@@ -1,3 +1,8 @@
+import {
+	isSharePayload,
+	sharePayloadRequest,
+} from "@/components/share-payload-checks";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { OsShareAccess } from "@tedix/api-contract/schemas/os-share-links";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import {
@@ -15,9 +20,6 @@ import { shareRequest } from "@/lib/share-session-refresh";
 export type OpenedShare = SharePayload &
 	GuestShare & {
 		access?: OsShareAccess;
-		/** The link is for signed-in people and this visitor is not signed in. */
-		needsSignIn?: boolean;
-		needsEmailCode?: boolean;
 	};
 
 export type Opened = { payload: OpenedShare; sessionToken: string };
@@ -88,23 +90,21 @@ async function openShareLink(
 	const stored = readShareLinkSession(id);
 	if (stored) {
 		try {
-			const payload = await shareRequest<OpenedShare>(
-				"/api/os-shared/session",
-				{
-					sessionToken: stored,
-				},
-			);
+			const payload = await sharePayloadRequest("/api/os-shared/session", {
+				sessionToken: stored,
+			});
 			return { payload, sessionToken: stored };
 		} catch {
 			storeShareLinkSession(id, null);
 		}
 	}
-	const payload = await shareRequest<OpenedShare>("/api/os-shared/open", {
-		id,
-	});
-	if (payload.needsEmailCode) return "email";
-	if (payload.needsSignIn) return "sign-in";
-	if (!payload.sessionToken) throw new Error("Share unavailable");
+	const payload = await shareRequest("/api/os-shared/open", { id });
+	// A link that needs a person first answers without its content.
+	const gate = asRecord(payload);
+	if (gate?.needsEmailCode) return "email";
+	if (gate?.needsSignIn) return "sign-in";
+	if (!isSharePayload(payload) || !payload.sessionToken)
+		throw new Error("Share unavailable");
 	storeShareLinkSession(id, payload.sessionToken);
 	return { payload, sessionToken: payload.sessionToken };
 }

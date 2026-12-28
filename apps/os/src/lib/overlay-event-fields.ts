@@ -1,14 +1,10 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { isChatRuntimePhase } from "@tedix/chat-transport/runtime-frames";
 import type { StreamedPhase } from "./overlay-state";
 
 function payloadRecord(event: RuntimeStreamEvent): Record<string, unknown> {
-	const payload = event.payload;
-	return payload !== null &&
-		payload !== undefined &&
-		typeof payload === "object"
-		? (payload as Record<string, unknown>)
-		: {};
+	return asRecord(event.payload) ?? {};
 }
 
 /**
@@ -17,7 +13,7 @@ function payloadRecord(event: RuntimeStreamEvent): Record<string, unknown> {
  * fields currently travel in `payload`.
  */
 function eventField(event: RuntimeStreamEvent, name: string): unknown {
-	const top = (event as unknown as Record<string, unknown>)[name];
+	const top: unknown = Reflect.get(event, name);
 	return top !== undefined ? top : payloadRecord(event)[name];
 }
 

@@ -151,7 +151,7 @@ function runnerQuotaSummary(
 	attempts: readonly WorkAttemptProjection[] = [],
 	now = Date.now(),
 ): RunnerQuotaSummary | null {
-	const laneRecord = lane as unknown as Record<string, unknown>;
+	const laneRecord: Record<string, unknown> = { ...lane };
 	const dutyRecord: Record<string, unknown> = isRecord(lane.duty)
 		? lane.duty
 		: {};

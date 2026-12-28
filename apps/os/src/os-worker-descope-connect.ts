@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import {
 	canonicalizeProductSessionCookieHeader,
@@ -25,11 +26,42 @@ async function randomOutboundStateHash(): Promise<string> {
 
 type OutboundConnectBody = {
 	appId: string;
-	connectionInstanceId?: string;
-	tenantId?: string;
-	tenantLevel?: boolean;
-	options?: { redirectUrl?: string; scopes?: string[] };
+	connectionInstanceId?: unknown;
+	tenantId?: unknown;
+	tenantLevel: boolean;
+	options?: { redirectUrl?: string; scopes?: unknown };
 };
+
+function isScopeList(value: unknown): value is string[] {
+	return (
+		Array.isArray(value) &&
+		value.length <= 100 &&
+		value.every(
+			(scope) =>
+				typeof scope === "string" && scope.length > 0 && scope.length <= 2048,
+		)
+	);
+}
+
+/** The request's fields, or null when it names no application. */
+function outboundConnectBody(value: unknown): OutboundConnectBody | null {
+	const body = asRecord(value);
+	if (typeof body?.appId !== "string") return null;
+	const options = asRecord(body.options);
+	return {
+		appId: body.appId,
+		connectionInstanceId: body.connectionInstanceId,
+		tenantId: body.tenantId,
+		tenantLevel: body.tenantLevel === true,
+		options: {
+			redirectUrl:
+				typeof options?.redirectUrl === "string"
+					? options.redirectUrl
+					: undefined,
+			scopes: options?.scopes,
+		},
+	};
+}
 
 export async function handleDescopeOutboundConnect(
 	request: Request,
@@ -52,13 +84,13 @@ export async function handleDescopeOutboundConnect(
 	if (!session || !productSessionMatchesTenant(session, hostTenantId)) {
 		return refuse(401, "Authentication required.");
 	}
-	let body: OutboundConnectBody;
+	let body: OutboundConnectBody | null;
 	try {
-		body = (await request.json()) as OutboundConnectBody;
+		body = outboundConnectBody(await request.json());
 	} catch {
 		return refuse(400, "Malformed outbound connection request.");
 	}
-	if (!OUTBOUND_APP_ID_PATTERN.test(body.appId)) {
+	if (!body || !OUTBOUND_APP_ID_PATTERN.test(body.appId)) {
 		return refuse(400, "Invalid outbound application id.");
 	}
 	const tenantLevel = body.tenantLevel === true;
@@ -125,17 +157,10 @@ export async function handleDescopeOutboundConnect(
 	// cookie and starts the external provider flow.
 	let externalIdentifier: string | undefined;
 	let outboundUserId: string | undefined;
-	let scopes = body.options?.scopes;
-	if (
-		scopes !== undefined &&
-		(!Array.isArray(scopes) ||
-			scopes.length > 100 ||
-			!scopes.every(
-				(scope) =>
-					typeof scope === "string" && scope.length > 0 && scope.length <= 2048,
-			))
-	)
+	const requestedScopes = body.options?.scopes;
+	if (requestedScopes !== undefined && !isScopeList(requestedScopes))
 		return refuse(400, "Invalid consent scopes.");
+	let scopes = requestedScopes;
 	if (body.connectionInstanceId !== undefined) {
 		if (!env.API_SERVICE)
 			return refuse(503, "Account verification is unavailable.");

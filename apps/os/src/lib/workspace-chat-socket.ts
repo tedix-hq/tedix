@@ -3,6 +3,7 @@
  * liveness checks and routing of incoming frames.
  */
 
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { nextBackoffDelayMs } from "./conversation-stream";
 import type { SocketLike } from "./workspace-chat-client";
 import {
@@ -88,8 +89,8 @@ async function probeLane(core: WorkspaceChatCore): Promise<boolean | null> {
 	try {
 		const response = await core.fetchFn(core.url.replace(/^ws/, "http"));
 		if (!response.ok) return null;
-		const body = (await response.json()) as { available?: unknown };
-		return typeof body.available === "boolean" ? body.available : null;
+		const available = asRecord(await response.json())?.available;
+		return typeof available === "boolean" ? available : null;
 	} catch {
 		return null;
 	}

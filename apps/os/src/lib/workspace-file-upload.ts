@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_FILE_MAX_BYTES } from "@tedix/api-contract/schemas/workspace-files";
 import { OS_API_URL, osApi } from "./api";
 
@@ -50,7 +51,10 @@ async function uploadParts(
 			throw new Error(
 				`Upload failed (${response.status}). Choose the file again to retry.`,
 			);
-		parts.push((await response.json()) as { partNumber: number; etag: string });
+		const saved = asRecord(await response.json());
+		if (typeof saved?.partNumber !== "number" || typeof saved.etag !== "string")
+			throw new Error("Upload failed. Choose the file again to retry.");
+		parts.push({ partNumber: saved.partNumber, etag: saved.etag });
 		onProgress?.(Math.round(((offset + part.size) / file.size) * 100));
 	}
 	return { resourceId: upload.resourceId, parts };

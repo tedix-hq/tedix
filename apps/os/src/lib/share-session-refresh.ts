@@ -9,10 +9,10 @@ class ShareRequestError extends Error {
 	}
 }
 
-export async function shareRequest<Payload>(
+export async function shareRequest(
 	path: string,
 	body: unknown,
-): Promise<Payload> {
+): Promise<unknown> {
 	const response = await fetch(path, {
 		method: "POST",
 		credentials: "include",
@@ -21,7 +21,7 @@ export async function shareRequest<Payload>(
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
 	if (!response.ok) throw new ShareRequestError(response.status);
-	return (await response.json()) as Payload;
+	return response.json();
 }
 
 export function pollShareSession<Result>(

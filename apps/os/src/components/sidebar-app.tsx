@@ -1,4 +1,3 @@
-import type { ComputersSection } from "@tedix/api-contract/schemas/os-session-apps";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import { ConfiguredApp } from "@/components/configured-app";
 import { SIDEBAR_PAGES } from "@/lib/sidebar-pages";
@@ -51,7 +50,7 @@ export function SidebarApp({
 					: undefined
 			}
 			computers={{
-				section: (section ?? "computers") as ComputersSection,
+				section: section === "limits" ? "limits" : "computers",
 				fullOnly: search.full,
 				resourceKey: search.resourceKey,
 				onChange: (view) =>

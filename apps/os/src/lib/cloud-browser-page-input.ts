@@ -10,6 +10,7 @@
  * their message this way. No tool or tedi can reach it, and the page scripts
  * are fixed.
  */
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	askAbout,
 	type AskArea,
@@ -31,6 +32,17 @@ type Page = {
 	width: number;
 	height: number;
 };
+
+const NO_ANSWER = "The page did not answer";
+
+function isPage(value: unknown): value is Page {
+	return (
+		isRecord(value) &&
+		typeof value.visible === "boolean" &&
+		typeof value.width === "number" &&
+		typeof value.height === "number"
+	);
+}
 
 type Send = (
 	method: string,
@@ -200,30 +212,29 @@ export function createCloudBrowserPageInput(
 		act: (page: Page, send: Send) => Promise<T>,
 	): Promise<T> {
 		const { send } = await connected();
-		const { targetInfos } = (await send("Target.getTargets")) as {
-			targetInfos: { targetId: string; type: string }[];
-		};
+		const { targetInfos } = await send("Target.getTargets");
+		const targets = Array.isArray(targetInfos) ? targetInfos : [];
 		const pages = await Promise.all(
-			targetInfos
-				.filter((target) => target.type === "page")
+			targets
+				.filter((target) => asRecord(target)?.type === "page")
 				.map(async ({ targetId }) => {
-					const { sessionId } = (await send("Target.attachToTarget", {
+					const { sessionId } = await send("Target.attachToTarget", {
 						targetId,
 						flatten: true,
-					})) as { sessionId: string };
-					const { result } = (await send(
+					});
+					if (typeof sessionId !== "string") throw new Error(NO_ANSWER);
+					const answer = await send(
 						"Runtime.evaluate",
 						{ expression: READ_PAGE, returnByValue: true },
 						sessionId,
-					).catch(() => ({ result: undefined }))) as {
-						result?: { value?: Page };
-					};
-					return { sessionId, page: result?.value };
+					).catch(() => undefined);
+					const page = asRecord(answer?.result)?.value;
+					return { sessionId, page: isPage(page) ? page : undefined };
 				}),
 		);
 		try {
 			const shown = pages.find(({ page }) => page?.visible);
-			if (!shown?.page) throw new Error("The page did not answer");
+			if (!shown?.page) throw new Error(NO_ANSWER);
 			return await act(shown.page, (method, params) =>
 				send(method, params, shown.sessionId),
 			);
@@ -319,12 +330,15 @@ export function createCloudBrowserPageInput(
 				if (!size) return;
 				const { width, height } = size;
 				if (width === page.width && height === page.height) return;
-				const { windowId, bounds } = (await send(
+				const { windowId, bounds: answer } = await send(
 					"Browser.getWindowForTarget",
-				)) as {
-					windowId: number;
-					bounds: { width: number; height: number };
-				};
+				);
+				const bounds = asRecord(answer);
+				if (
+					typeof bounds?.width !== "number" ||
+					typeof bounds.height !== "number"
+				)
+					throw new Error(NO_ANSWER);
 				// The window is larger than its page by the browser's own frame.
 				await send("Browser.setWindowBounds", {
 					windowId,

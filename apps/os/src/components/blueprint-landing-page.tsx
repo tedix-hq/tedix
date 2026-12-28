@@ -1,3 +1,4 @@
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OsBlueprintPublicPage } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { useEffect, useState } from "react";
 import { LoadingArea } from "@/components/loading-area";
@@ -19,6 +20,19 @@ type PageState =
 	| { status: "loading" }
 	| { status: "ready"; blueprint: OsBlueprintPublicPage }
 	| { status: "unavailable" };
+
+/** Whether the answer has every part this page lists; new fields are fine. */
+function isBlueprintPage(value: unknown): value is OsBlueprintPublicPage {
+	if (!isRecord(value) || !isRecord(value.needs)) return false;
+	const { connections, resources, skills, outputs } = value.needs;
+	return (
+		typeof value.id === "string" &&
+		typeof value.name === "string" &&
+		[value.apps, connections, resources, skills, outputs].every(
+			(list) => Array.isArray(list) && list.every(isRecord),
+		)
+	);
+}
 
 export function blueprintShareUrl(origin: string, blueprintId: string): string {
 	return `${origin}/blueprint/${encodeURIComponent(blueprintId)}`;
@@ -180,10 +194,10 @@ export function BlueprintLandingPage({ blueprintId }: { blueprintId: string }) {
 				{ credentials: "omit" },
 			);
 			if (!response.ok) return { status: "unavailable" };
-			const body = (await response.json()) as {
-				blueprint: OsBlueprintPublicPage;
-			};
-			return { status: "ready", blueprint: body.blueprint };
+			const blueprint = asRecord(await response.json())?.blueprint;
+			return isBlueprintPage(blueprint)
+				? { status: "ready", blueprint }
+				: { status: "unavailable" };
 		})()
 			.catch((): PageState => ({ status: "unavailable" }))
 			.then((next) => {

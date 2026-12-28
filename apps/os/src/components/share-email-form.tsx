@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
@@ -49,15 +50,14 @@ export function ShareEmailForm({
 					setBusy(true);
 					setError("");
 					try {
-						const result = await shareRequest<OpenedShare>(
-							"/api/os-shared/email/verify",
-							{
+						const result = asRecord(
+							await shareRequest("/api/os-shared/email/verify", {
 								id,
 								email,
 								code,
-							},
+							}),
 						);
-						if (!result.sessionToken) {
+						if (typeof result?.sessionToken !== "string") {
 							setError(
 								"Code invalid or expired. Check the code or request a new one.",
 							);

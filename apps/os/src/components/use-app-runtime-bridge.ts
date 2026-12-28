@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
+import { parseLiveClientFrame } from "@/collab/protocol";
 import { osApi } from "@/lib/api";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
@@ -90,15 +91,17 @@ export function useAppRuntimeBridge({
 							);
 							return null;
 						}
-						const reply = await channel.request(
-							action === "join"
-								? {
-										t: "live.join",
-										outputId,
-										offer: args.offer as never,
-									}
-								: { t: "live.ops", outputId, ops: args.ops as never },
-						);
+						// The app is not trusted: read its request as the room would,
+						// so a malformed one fails here instead of going unanswered.
+						const frame = parseLiveClientFrame({
+							...args,
+							t: action === "join" ? "live.join" : "live.ops",
+							id: 0,
+							outputId,
+						});
+						if (frame?.t !== "live.join" && frame?.t !== "live.ops")
+							throw new Error("The live document request is malformed.");
+						const reply = await channel.request(frame);
 						return reply.t === "live.state"
 							? reply.view
 							: { seq: reply.seq, results: reply.results };

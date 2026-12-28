@@ -1,3 +1,4 @@
+import { isCallToolResult } from "@modelcontextprotocol/client";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type {
 	McpUiHostContext,
@@ -14,10 +15,14 @@ export function toWidgetToolResult(
 	value: unknown,
 ): WidgetToolResult | undefined {
 	if (!isRecord(value)) return undefined;
-	return (Object.hasOwn(value, "structuredContent") ||
-	Array.isArray(value.content)
-		? value
-		: { content: [], structuredContent: value }) as unknown as WidgetToolResult;
+	if (
+		!Object.hasOwn(value, "structuredContent") &&
+		!Array.isArray(value.content)
+	)
+		return { content: [], structuredContent: value };
+	// Tools may leave out `content` when they answer with structured data only.
+	const result = { content: [], ...value };
+	return isCallToolResult(result) ? result : undefined;
 }
 
 /** Relay guest tool calls through the governed same-origin proxy. */
@@ -33,7 +38,10 @@ export async function callWidgetTool(
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ app: appSlug, method: "tools/call", params }),
 	});
-	return readWidgetProxyResponse<WidgetToolResult>(response);
+	const result = toWidgetToolResult(await readWidgetProxyResponse(response));
+	if (!result)
+		throw new Error("The tool sent an answer this view cannot read.");
+	return result;
 }
 
 export function createWidgetAppBridge(

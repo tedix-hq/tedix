@@ -120,6 +120,14 @@ export const appOperationsQueryOptions = (
 export const workspaceOpenQueryOptions = (workspaceId: string, appId: string) =>
 	osQuery.osCollaborators.open.queryOptions({ input: { workspaceId, appId } });
 
+type AppCode<Code> = { code: Code | null; manifest?: OsGadgetManifest };
+
+function hasLoadedCode(
+	data: AppCode<AppRuntimeCode>,
+): data is AppCode<AppRuntimeLoadedCode> {
+	return data.code === null || data.code.files !== undefined;
+}
+
 /**
  * The source files of a runtime app's current or named revision. The files
  * are downloaded once per distinct content and reused across apps, tabs and
@@ -135,16 +143,12 @@ export const appRuntimeCodeQueryOptions = (
 		input: { workspaceId, gadgetId, revisionId },
 		...(revisionId ? { staleTime: Number.POSITIVE_INFINITY } : {}),
 		// The loader below always fills in the files.
-		select: (data) =>
-			data as {
-				code: AppRuntimeLoadedCode | null;
-				manifest?: OsGadgetManifest;
-			},
+		select: (data) => {
+			if (!hasLoadedCode(data)) throw new Error("The app's files are missing.");
+			return data;
+		},
 	}),
-	queryFn: (): Promise<{
-		code: AppRuntimeCode | null;
-		manifest?: OsGadgetManifest;
-	}> =>
+	queryFn: (): Promise<AppCode<AppRuntimeCode>> =>
 		loadAppRuntimeCode((knownFilesSha256) =>
 			osApi.osWorkspaces.gadgets.getCode({
 				workspaceId,

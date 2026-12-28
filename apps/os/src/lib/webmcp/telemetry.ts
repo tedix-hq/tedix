@@ -69,8 +69,9 @@ export type WebMcpTelemetryBatchV1 = Readonly<{
 	events: readonly WebMcpTelemetryEventV1[];
 }>;
 
-const outcomes: ReadonlySet<WebMcpTelemetryOutcome> =
-	new Set<WebMcpTelemetryOutcome>(["ok", "error", "context_unavailable"]);
+function isOutcome(value: unknown): value is WebMcpTelemetryOutcome {
+	return value === "ok" || value === "error" || value === "context_unavailable";
+}
 
 function ownValue(object: Record<string, unknown>, key: string): unknown {
 	return Object.getOwnPropertyDescriptor(object, key)?.value;
@@ -100,9 +101,7 @@ function normalizeEvent(value: unknown): WebMcpTelemetryEventV1 | undefined {
 	const outcome = ownValue(value, "outcome");
 	const durationMs = ownValue(value, "durationMs");
 	if (!tool || !scope) return undefined;
-	if (typeof outcome !== "string" || !outcomes.has(outcome as never)) {
-		return undefined;
-	}
+	if (!isOutcome(outcome)) return undefined;
 	if (typeof durationMs !== "number" || !Number.isFinite(durationMs)) {
 		return undefined;
 	}
@@ -110,7 +109,7 @@ function normalizeEvent(value: unknown): WebMcpTelemetryEventV1 | undefined {
 	return {
 		tool,
 		scope,
-		outcome: outcome as WebMcpTelemetryOutcome,
+		outcome,
 		durationMs: Math.min(
 			Math.max(0, Math.round(durationMs)),
 			MAX_TELEMETRY_DURATION_MS,

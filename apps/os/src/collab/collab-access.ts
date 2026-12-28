@@ -7,6 +7,7 @@ import {
 	RepositoryCandidateDescriptorSchema,
 	type RepositoryCandidateDescriptor,
 } from "@tedix/api-contract/schemas/repository-candidate";
+import type { CountedStorage } from "@tedix/api-contract/utils/billing-read-counts";
 import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 import {
 	type CollabVerifiedIdentity,
@@ -24,6 +25,9 @@ export interface CollabSocket {
 export type CollabStorage = OtAuthorityStorage & {
 	getAlarm?(): Promise<number | null>;
 	setAlarm?(at: number): Promise<void>;
+	/** The Durable Object's own stores, read only by the operator count. */
+	sql?: CountedStorage["sql"];
+	kv?: CountedStorage["kv"];
 };
 
 export interface CollabRoomState {

@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
@@ -115,14 +116,10 @@ export function patchTranscript(
 	// server-side dispositions here (where they would silently drift), defer to
 	// the read whenever either marker is present.
 	const metadata = event.payload?.metadata;
-	if (metadata && typeof metadata === "object") {
-		const marked = metadata as {
-			homeNarration?: unknown;
-			source?: unknown;
-		};
+	if (isRecord(metadata)) {
 		if (
-			marked.homeNarration !== undefined ||
-			marked.source === "kernelRuntime.planAssignmentCompletion"
+			metadata.homeNarration !== undefined ||
+			metadata.source === "kernelRuntime.planAssignmentCompletion"
 		) {
 			void queryClient.invalidateQueries({ queryKey: key });
 			outcome.invalidated.push(label);

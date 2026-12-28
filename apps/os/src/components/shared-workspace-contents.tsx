@@ -1,3 +1,4 @@
+import { sharedOutputContent } from "@/components/share-payload-checks";
 import {
 	AppWindow,
 	ArrowLeft,
@@ -100,18 +101,16 @@ export function SharedWorkspaceContents(props: {
 		})
 			.then((response) =>
 				response.ok
-					? (response.json() as Promise<{
-							revision: { content: OsOutputContent };
-						}>)
+					? response.json().then(sharedOutputContent)
 					: Promise.reject(new Error("unavailable")),
 			)
 			.then(
-				(body) => {
+				(content) => {
 					if (alive)
 						setOpened({
 							status: "ready",
 							file: opened.file,
-							content: body.revision.content,
+							content,
 						});
 				},
 				() => {

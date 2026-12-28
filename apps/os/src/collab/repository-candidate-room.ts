@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	RepositoryCandidateRoomRequestSchema,
 	type RepositoryCandidateDescriptor,
@@ -105,14 +106,14 @@ export class RepositoryCandidateRoom {
 				this.#permitUntil = 0;
 				return null;
 			}
-			const result = (await response.json()) as {
-				allowed?: boolean;
-				roles?: Record<string, unknown>;
-				expiresAt?: string | null;
-			};
-			const expiresAt = result.expiresAt ? Date.parse(result.expiresAt) : NaN;
+			const result = asRecord(await response.json());
+			const expiresAt =
+				typeof result?.expiresAt === "string"
+					? Date.parse(result.expiresAt)
+					: NaN;
+			const roles = asRecord(result?.roles);
 			if (
-				!result.allowed ||
+				result?.allowed !== true ||
 				!Number.isFinite(expiresAt) ||
 				expiresAt <= Date.now()
 			) {
@@ -122,10 +123,7 @@ export class RepositoryCandidateRoom {
 			this.#permitUntil = expiresAt;
 			return {
 				roles: Object.fromEntries(
-					userIds.map((id) => [
-						id,
-						result.roles?.[id] === "build" ? "build" : null,
-					]),
+					userIds.map((id) => [id, roles?.[id] === "build" ? "build" : null]),
 				),
 			};
 		} catch {

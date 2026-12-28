@@ -19,7 +19,7 @@ import { EditorLabel } from "./blueprint-definition-editor";
 import { readBlueprintPackageFile } from "./blueprint-package";
 
 const importBlueprintSchema = z.object({
-	file: z.custom<File>((value) => value instanceof File, {
+	file: z.custom<File | null>((value) => value instanceof File, {
 		message: "Choose a portable Template package.",
 	}),
 	name: z.string().trim().max(120),
@@ -35,7 +35,7 @@ export function BlueprintImportForm({
 	const queryClient = useQueryClient();
 
 	const importPackage = useMutation({
-		mutationFn: async (value: z.output<typeof importBlueprintSchema>) => {
+		mutationFn: async (value: { file: File; name: string }) => {
 			let submitted: unknown;
 			try {
 				submitted = JSON.parse(await readBlueprintPackageFile(value.file));
@@ -60,10 +60,11 @@ export function BlueprintImportForm({
 	});
 	const form = useZodForm({
 		schema: importBlueprintSchema,
-		defaultValues: { file: null as unknown as File, name: "" },
+		defaultValues: { file: null, name: "" },
 		validateOn: "submit",
 		onSubmit: ({ value }) => {
-			importPackage.mutate(value);
+			if (value.file)
+				importPackage.mutate({ file: value.file, name: value.name });
 		},
 	});
 	const file = useStore(form.store, (state) => state.values.file);
@@ -102,9 +103,7 @@ export function BlueprintImportForm({
 						id={meta.id}
 						onBlur={field.handleBlur}
 						onChange={(event) => {
-							field.handleChange(
-								event.currentTarget.files?.[0] ?? (null as unknown as File),
-							);
+							field.handleChange(event.currentTarget.files?.[0] ?? null);
 							importPackage.reset();
 						}}
 						type="file"

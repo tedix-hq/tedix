@@ -1,3 +1,4 @@
+import { sharePayloadRequest } from "@/components/share-payload-checks";
 import { OrganizationMark } from "@/shared/organization-mark";
 import { ArrowRight } from "@phosphor-icons/react";
 import type {
@@ -23,7 +24,7 @@ import { SharedFileView } from "@/components/shared-file-view";
 import { followDeviceTheme } from "@/lib/theme";
 import { absoluteTime } from "@/lib/time";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
-import { pollShareSession, shareRequest } from "@/lib/share-session-refresh";
+import { pollShareSession } from "@/lib/share-session-refresh";
 
 export type SharePayload = {
 	organization?: { name: string; logoUrl: string | null } | null;
@@ -117,8 +118,7 @@ export function SharedResourcePage() {
 				stopCurrent();
 			};
 			const opening =
-				pending ??
-				shareRequest<SharePayload>("/api/os-shared/redeem", { token });
+				pending ?? sharePayloadRequest("/api/os-shared/redeem", { token });
 			pendingOpening.current = opening;
 			opening
 				.then((payload) => {
@@ -144,7 +144,7 @@ export function SharedResourcePage() {
 					setState({ status: "ready", payload, sessionToken });
 					stopRefreshing = pollShareSession(
 						() =>
-							shareRequest<SharePayload>("/api/os-shared/session", {
+							sharePayloadRequest("/api/os-shared/session", {
 								sessionToken,
 							}),
 						(next) =>

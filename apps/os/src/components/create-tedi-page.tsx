@@ -48,6 +48,16 @@ import {
 	useCanCreateTedis,
 } from "@/lib/tedi-permissions";
 
+/** What a duplicate starts from; the tool policy is copied on its own. */
+const DUPLICATED_FIELDS = [
+	"name",
+	"displayName",
+	"personality",
+	"language",
+	"timezone",
+	"model",
+] as const;
+
 export function CreateTediPage({
 	channel,
 	advanced,
@@ -81,8 +91,8 @@ export function CreateTediPage({
 	useEffect(() => {
 		if (!source.data || prefilled) return;
 		const { toolPolicy, ...values } = tediDuplicateDefaults(source.data);
-		for (const [key, value] of Object.entries(values)) {
-			if (value) form.setFieldValue(key as keyof LaunchState, value as never);
+		for (const key of DUPLICATED_FIELDS) {
+			if (values[key]) form.setFieldValue(key, values[key]);
 		}
 		setCopiedToolPolicy(toolPolicy);
 		setPrefilled(true);

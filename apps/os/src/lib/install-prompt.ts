@@ -59,11 +59,12 @@ export async function runInstallPrompt(): Promise<void> {
 export function isInstalledApp(
 	target: {
 		matchMedia?: (query: string) => { matches: boolean };
-		navigator: { standalone?: boolean };
-	} = window as never,
+		navigator: object;
+	} = window,
 ): boolean {
 	return (
-		target.navigator.standalone === true ||
+		("standalone" in target.navigator &&
+			target.navigator.standalone === true) ||
 		(target.matchMedia?.("(display-mode: standalone)").matches ?? false)
 	);
 }

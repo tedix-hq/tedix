@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	appendVoiceTranscript,
 	createRecordedVoiceComposerController,
@@ -19,10 +20,6 @@ export interface ComposerDictationState extends VoiceComposerSnapshot {
 	stop: () => void;
 }
 
-interface KernelWsTokenResponse {
-	token: string;
-}
-
 async function fetchVoiceInputToken(
 	apiUrl = `${window.location.origin}/api`,
 ): Promise<string> {
@@ -30,9 +27,10 @@ async function fetchVoiceInputToken(
 		credentials: "include",
 	});
 	if (!response.ok) throw new Error("Voice input is unavailable");
-	const payload = (await response.json()) as KernelWsTokenResponse;
-	if (!payload.token) throw new Error("Voice input is unavailable");
-	return payload.token;
+	const token = asRecord(await response.json())?.token;
+	if (typeof token !== "string" || !token)
+		throw new Error("Voice input is unavailable");
+	return token;
 }
 
 async function transcribeVoiceRecording(
@@ -55,10 +53,10 @@ async function transcribeVoiceRecording(
 		const refusal = await response.json().catch(() => null);
 		throw voiceTranscriptionHttpFailure(response.status, refusal);
 	}
-	const payload = (await response.json()) as { text?: unknown };
-	if (typeof payload.text !== "string" || !payload.text.trim())
+	const text = asRecord(await response.json())?.text;
+	if (typeof text !== "string" || !text.trim())
 		throw new Error("No speech was detected");
-	return payload.text;
+	return text;
 }
 
 const INITIAL_STATE: VoiceComposerSnapshot = {

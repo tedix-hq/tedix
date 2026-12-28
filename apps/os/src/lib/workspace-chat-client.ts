@@ -73,10 +73,10 @@ export type SocketLike = {
 	readyState: number;
 	send(data: string): void;
 	close(code?: number, reason?: string): void;
-	onopen: ((event: unknown) => void) | null;
-	onmessage: ((event: { data: unknown }) => void) | null;
-	onclose: ((event: { code?: number; reason?: string }) => void) | null;
-	onerror: ((event: unknown) => void) | null;
+	onopen: ((event: Event) => void) | null;
+	onmessage: ((event: MessageEvent) => void) | null;
+	onclose: ((event: CloseEvent) => void) | null;
+	onerror: ((event: Event) => void) | null;
 };
 
 export type WorkspaceChatClientOptions = {
@@ -172,7 +172,7 @@ export type ConversationChange = Extract<
 >;
 
 function defaultCreateSocket(url: string): SocketLike {
-	return new WebSocket(url) as unknown as SocketLike;
+	return new WebSocket(url);
 }
 
 export function createWorkspaceChatClient(

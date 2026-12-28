@@ -26,9 +26,12 @@ export function sidebarPageAt(
 	page: string,
 	section: string | undefined,
 ): OsSidebarPage | null {
-	if (!Object.hasOwn(SIDEBAR_PAGES, page)) return null;
-	const known = page as OsSidebarPage;
-	const sections: readonly string[] = SIDEBAR_PAGES[known].sections;
+	if (!isSidebarPage(page)) return null;
+	const sections: readonly string[] = SIDEBAR_PAGES[page].sections;
 	if (section !== undefined && !sections.includes(section)) return null;
-	return known;
+	return page;
+}
+
+function isSidebarPage(page: string): page is OsSidebarPage {
+	return Object.hasOwn(SIDEBAR_PAGES, page);
 }

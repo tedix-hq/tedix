@@ -75,13 +75,21 @@ type FormApiWithField = {
 	>;
 };
 
+/** Checks of one text field, for a form without a schema. */
+type FormFieldValidators = Partial<
+	Record<
+		"onBlur" | "onSubmit",
+		(context: { value: string }) => string | undefined
+	>
+>;
+
 export type FormFieldProps = {
 	form: FormApiWithField;
 	name: string;
 	label?: string;
 	description?: string;
 	orientation?: "vertical" | "horizontal" | "responsive";
-	validators?: unknown;
+	validators?: FormFieldValidators;
 	optional?: boolean;
 	children: (field: AnyFieldApi, meta: FormFieldRenderMeta) => ReactNode;
 };
@@ -112,7 +120,7 @@ export function FormField({
 	const labelId = `${fieldId}-label`;
 
 	return (
-		<form.Field name={name} validators={validators as never}>
+		<form.Field name={name} validators={validators}>
 			{(field) => {
 				const errors = field.state.meta.errors ?? [];
 				const showErrors =

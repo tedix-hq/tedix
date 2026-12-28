@@ -6,6 +6,7 @@
  * Nothing is made when the page loads.
  */
 
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import type { SearchSchemaInput } from "@tanstack/react-router";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
@@ -31,10 +32,7 @@ async function requestCode(key: string): Promise<string> {
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ key }),
 	});
-	const body = (await response.json().catch(() => null)) as {
-		code?: unknown;
-		error?: unknown;
-	} | null;
+	const body = asRecord(await response.json().catch(() => null));
 	if (response.ok && typeof body?.code === "string") return body.code;
 	throw new Error(
 		typeof body?.error === "string" ? body.error : PREPARE_FAILED,

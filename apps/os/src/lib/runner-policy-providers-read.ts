@@ -69,12 +69,7 @@ export function readTierProviderCell(
 	);
 	if (route?.model) {
 		const modelSlug = route.model.slice(prefix.length);
-		const rawEffort =
-			typeof route.options?.reasoningEffort === "string"
-				? (route.options.reasoningEffort as EffortLevel)
-				: typeof route.options?.effort === "string"
-					? (route.options.effort as EffortLevel)
-					: (route.effort ?? null);
+		const rawEffort = runnerChoiceEffort(route) ?? null;
 		return {
 			providerId,
 			tier,

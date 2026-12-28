@@ -151,7 +151,7 @@ export async function authenticateCollabPresence(
 	try {
 		const payload = await verify(token, { projectId, allowTediJwt: true });
 		const identity = await collabIdentityFromPayload(
-			payload as unknown as PresencePayload,
+			{ ...payload },
 			hostTenantId,
 			allowCrossTenantHuman,
 		);

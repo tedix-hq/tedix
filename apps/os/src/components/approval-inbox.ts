@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	isRequesterOnlyOwnerToolFailure,
@@ -248,8 +249,7 @@ export function useApprovalInbox({
 				executions.push(
 					item.target.plane === "runtime"
 						? parseOwnerToolExecution(
-								(settled as { payload?: Record<string, unknown> } | null)
-									?.payload?.execution,
+								asRecord(asRecord(settled)?.payload)?.execution,
 							)
 						: null,
 				);

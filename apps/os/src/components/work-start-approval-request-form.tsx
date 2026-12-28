@@ -1,3 +1,4 @@
+import { CreateWorkApprovalProposalInputSchema } from "@tedix/api-contract/schemas/work-approvals";
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -29,6 +30,8 @@ import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { workSchedulerQueryOptions } from "@/lib/query-options/work-operations";
 import { ApprovalRequestError } from "./work-operations-shared";
 
+const proposalSchema = CreateWorkApprovalProposalInputSchema.shape.proposal;
+
 const approvalProposalSchema = z
 	.object({
 		workItemId: z.string().trim().min(1, "Choose a task."),
@@ -39,8 +42,7 @@ const approvalProposalSchema = z
 			.refine((value) => value >= 1, "Version must be at least 1."),
 		proposalJson: z.string().refine((value) => {
 			try {
-				JSON.parse(value);
-				return true;
+				return proposalSchema.safeParse(JSON.parse(value)).success;
 			} catch {
 				return false;
 			}
@@ -74,7 +76,7 @@ export function WorkStartApprovalRequestForm({
 			osApi.workApprovals.propose({
 				workItemId: value.workItemId,
 				workItemVersion: value.workItemVersion,
-				proposal: JSON.parse(value.proposalJson) as never,
+				proposal: proposalSchema.parse(JSON.parse(value.proposalJson)),
 				authorityKey: value.customAuthorityKey || value.authorityKey,
 				approverType: value.approverType,
 				approverId: value.approverId,

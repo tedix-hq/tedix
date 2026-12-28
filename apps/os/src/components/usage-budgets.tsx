@@ -141,11 +141,9 @@ export function UsageBudgets() {
 				: []
 		).find((option) => option.value === id)?.label;
 	const editBudget = (envelope: BudgetEnvelope) => {
-		form.setFieldValue(
-			"scopeType",
-			// Objective budgets are not editable here.
-			envelope.scopeType as Exclude<typeof envelope.scopeType, "objective">,
-		);
+		// Objective budgets are not editable here.
+		if (envelope.scopeType === "objective") return;
+		form.setFieldValue("scopeType", envelope.scopeType);
 		form.setFieldValue("scopeId", envelope.scopeId);
 		form.setFieldValue("currency", envelope.currency);
 		form.setFieldValue("mode", envelope.mode);

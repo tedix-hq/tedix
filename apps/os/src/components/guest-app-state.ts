@@ -1,8 +1,9 @@
+import { isGuestOpen, isGuestShare } from "@/components/share-payload-checks";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { AppRuntimeGuestNameSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
 
-type GuestOpen = {
+export type GuestOpen = {
 	verifiedEmail?: string | null;
 	session: string;
 	expiresAt: number;
@@ -109,10 +110,13 @@ function postGuestJson(path: string, body: unknown): Promise<Response> {
 	});
 }
 
-export async function guestRequest<T>(path: string, body: unknown): Promise<T> {
+export async function guestRequest(
+	path: string,
+	body: unknown,
+): Promise<unknown> {
 	const response = await postGuestJson(path, body);
 	if (!response.ok) throw new Error("Share unavailable");
-	return (await response.json()) as T;
+	return response.json();
 }
 
 /**
@@ -121,9 +125,9 @@ export async function guestRequest<T>(path: string, body: unknown): Promise<T> {
  * details, as a signed-in save's is; anything else means the link no longer
  * lets this visitor save.
  */
-export async function guestSave<T>(body: unknown): Promise<T> {
+export async function guestSave(body: unknown): Promise<unknown> {
 	const response = await postGuestJson("/api/os-shared/app/save", body);
-	if (response.ok) return (await response.json()) as T;
+	if (response.ok) return response.json();
 	if (response.status === 409 || response.status === 400) {
 		let refusal: unknown;
 		try {
@@ -139,16 +143,18 @@ export async function guestSave<T>(body: unknown): Promise<T> {
 	throw new Error("This link no longer lets you save changes");
 }
 
-export function requestGuestApp(
+export async function requestGuestApp(
 	sessionToken: string,
 	guestName: string | null,
 	appId?: string,
 ): Promise<GuestOpen> {
-	return guestRequest("/api/os-shared/app/open", {
+	const app = await guestRequest("/api/os-shared/app/open", {
 		sessionToken,
 		...(guestName === null ? {} : { guestName }),
 		...(appId ? { appId } : {}),
 	});
+	if (!isGuestOpen(app)) throw new Error("Share unavailable");
+	return app;
 }
 
 /** Open a share session's app, or ask the guest's name first. */
@@ -186,10 +192,8 @@ export async function identifyGuest(
 }
 
 export async function redeemGuestApp(token: string): Promise<GuestPageState> {
-	const share = await guestRequest<GuestShare>("/api/os-shared/redeem", {
-		token,
-	});
-	const sessionToken = share.sessionToken;
+	const share = await guestRequest("/api/os-shared/redeem", { token });
+	const sessionToken = isGuestShare(share) && share.sessionToken;
 	if (!sessionToken) throw new Error("Share unavailable");
 	// The permanent link page resumes this session under its own storage key.
 	if (share.share.publicId) {

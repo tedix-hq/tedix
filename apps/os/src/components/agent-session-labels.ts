@@ -33,7 +33,7 @@ export const AGENT_HARNESS_LABEL: Record<string, string> = {
 };
 
 /** What needs the owner first, quiet sessions last. */
-const URGENCY = new Map<BoardState, number>(
+const URGENCY = new Map<AgentSession["effectiveState"], number>(
 	(["needs_you", "error", "done", "working", "idle"] as const).map(
 		(state, index) => [state, index],
 	),
@@ -52,9 +52,9 @@ export function sortAgentSessions(
 		.map((session, index) => ({ session, index }))
 		.sort(
 			(a, b) =>
-				(URGENCY.get(a.session.effectiveState as BoardState) ?? URGENCY.size) -
-					(URGENCY.get(b.session.effectiveState as BoardState) ??
-						URGENCY.size) || a.index - b.index,
+				(URGENCY.get(a.session.effectiveState) ?? URGENCY.size) -
+					(URGENCY.get(b.session.effectiveState) ?? URGENCY.size) ||
+				a.index - b.index,
 		)
 		.map(({ session }) => session);
 }

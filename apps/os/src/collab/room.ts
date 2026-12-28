@@ -53,10 +53,10 @@
  * tsconfig ships DOM+ESNext libs, not workers-types), mirroring how
  * `worker.ts` stays testable without Workers-only globals.
  */
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import type { FetcherLike } from "@tedix/api-client/internal";
 import {
 	type BillingReadPosition,
-	type CountedStorage,
 	countBillingReads,
 } from "@tedix/api-contract/utils/billing-read-counts";
 import {
@@ -97,6 +97,26 @@ import {
 	presenceFrame,
 	send,
 } from "./collab-room-presence";
+
+/** Counts one slice; a malformed starting point is refused, not restarted. */
+function billingReadCounts(
+	{ sql, kv }: CollabRoomState["storage"],
+	request: unknown,
+): Response {
+	const from = asRecord(request)?.from;
+	if (!sql || !kv || (from !== undefined && !isBillingReadPosition(from)))
+		return new Response(null, { status: 400 });
+	return Response.json(countBillingReads({ sql, kv }, from));
+}
+
+function isBillingReadPosition(value: unknown): value is BillingReadPosition {
+	return (
+		isRecord(value) &&
+		typeof value.table === "string" &&
+		typeof value.after === "string" &&
+		(value.part === undefined || typeof value.part === "string")
+	);
+}
 
 export class CollabRoom {
 	readonly #room: CollabRoomContext;
@@ -151,12 +171,7 @@ export class CollabRoom {
 			return appStateRequest(room, request);
 		// Operator count over every room, from the API's namespace binding.
 		if (new URL(request.url).pathname === ROOM_BILLING_READ_COUNTS_PATH)
-			return Response.json(
-				countBillingReads(
-					room.state.storage as unknown as CountedStorage,
-					((await request.json()) as { from?: BillingReadPosition }).from,
-				),
-			);
+			return billingReadCounts(room.state.storage, await request.json());
 		return upgrade(room, request);
 	}
 

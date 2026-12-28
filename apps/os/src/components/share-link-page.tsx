@@ -1,3 +1,4 @@
+import { sharePayloadRequest } from "@/components/share-payload-checks";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { GuestAppScreen } from "@/components/guest-app-screen";
 import {
@@ -169,7 +170,7 @@ export function ShareLinkPage({
 				stopRefreshing = pollShareSession(
 					async () => {
 						const shown = lastReady.current?.payload.resource;
-						const payload = await shareRequest<OpenedShare>(
+						const payload = await sharePayloadRequest(
 							"/api/os-shared/session",
 							{
 								sessionToken: opened.sessionToken,

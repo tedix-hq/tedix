@@ -2,7 +2,6 @@ import { useState } from "react";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import {
 	createWorkspaceChatClient,
-	type SocketLike,
 	type WorkspaceChatClientOptions,
 } from "@/lib/workspace-chat-client";
 
@@ -13,7 +12,7 @@ function createInspectionChatClient(options: WorkspaceChatClientOptions) {
 		createSocket: (url) => {
 			const inspected = new URL(url);
 			inspected.searchParams.set("inspect", "1");
-			return new WebSocket(inspected.toString()) as unknown as SocketLike;
+			return new WebSocket(inspected.toString());
 		},
 	});
 }

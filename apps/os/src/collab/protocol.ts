@@ -470,7 +470,7 @@ function liveNodes(value: unknown): LiveNode[] | null {
 	return value as LiveNode[];
 }
 
-function parseLiveClientFrame(
+export function parseLiveClientFrame(
 	input: Record<string, unknown>,
 ): CollabLiveClientFrame | null {
 	if (!isLiveOutputId(input.outputId)) return null;

@@ -7,6 +7,7 @@
  * either one asks for a new check. A failed check lists the server's reasons.
  */
 
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -37,10 +38,12 @@ type PreflightResult = Awaited<ReturnType<typeof osApi.appAdapters.preflight>>;
 /** The config a text field holds: absent when empty, otherwise parsed JSON. */
 function parseAdapterConfig(
 	text: string,
-): { ok: true; config: unknown } | { ok: false; message: string } {
+):
+	| { ok: true; config: JsonValue | undefined }
+	| { ok: false; message: string } {
 	if (text.trim() === "") return { ok: true, config: undefined };
 	try {
-		return { ok: true, config: JSON.parse(text) as unknown };
+		return { ok: true, config: JSON.parse(text) };
 	} catch (error) {
 		return {
 			ok: false,
@@ -76,11 +79,11 @@ function AdapterCreateForm({
 	const trimmedName = name.trim();
 
 	const check = useMutation({
-		mutationFn: (input: { key: string; config: unknown }) =>
+		mutationFn: (input: { key: string; config: JsonValue | undefined }) =>
 			osApi.appAdapters.preflight({
 				appId,
 				adapterType,
-				config: input.config as never,
+				config: input.config,
 				operation: "create",
 			}),
 		onMutate: () => setChecked(null),
@@ -93,7 +96,7 @@ function AdapterCreateForm({
 				name: trimmedName,
 				displayName: displayName.trim() || undefined,
 				adapterType,
-				config: (parsed.ok ? parsed.config : undefined) as never,
+				config: parsed.ok ? parsed.config : undefined,
 			}),
 		onSuccess: (adapter) => {
 			toast.success(`${adapter.displayName || adapter.name} added`);

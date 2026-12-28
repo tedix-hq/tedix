@@ -1,3 +1,4 @@
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	serviceBindingFetch,
 	type FetcherLike,
@@ -72,8 +73,7 @@ async function requestCode(
 		},
 	).catch(() => null);
 	const code = response?.ok
-		? ((await response.json().catch(() => null)) as { code?: unknown } | null)
-				?.code
+		? asRecord(await response.json().catch(() => null))?.code
 		: undefined;
 	return typeof code === "string" && /^[A-Za-z0-9_-]+$/.test(code)
 		? code
@@ -98,11 +98,7 @@ export async function handleDesktopCliSignIn(
 	const cliToken = /^Bearer (\S+)$/.exec(
 		request.headers.get("Authorization") ?? "",
 	)?.[1];
-	const key = (
-		(await request.json().catch(() => null)) as {
-			key?: unknown;
-		} | null
-	)?.key;
+	const key = asRecord(await request.json().catch(() => null))?.key;
 	if (
 		!cliToken ||
 		typeof key !== "string" ||
@@ -151,9 +147,7 @@ export async function handleDesktopSignIn(
 			headers: { "Cache-Control": "no-store" },
 		});
 	const body = posting
-		? ((await request.json().catch(() => null)) as {
-				key?: unknown;
-			} | null)
+		? asRecord(await request.json().catch(() => null))
 		: null;
 	const key = posting ? body?.key : url.searchParams.get("key");
 	if (typeof key !== "string" || !DESKTOP_SIGN_IN_KEY_PATTERN.test(key))
