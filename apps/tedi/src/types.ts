@@ -35,7 +35,6 @@ export interface TediEnv {
 	// Outbound API sync (tedi -> apps/api projection ingest)
 	API_URL?: string;
 	OS_URL?: string;
-	ALLOWED_WS_ORIGINS?: string; // comma/space separated extra browser origins for WS proxy access
 	API_SERVICE?: Fetcher;
 	TEDI_SERVICE?: Fetcher; // Self-service binding for tedi-to-tedi peer calls via X-Tedix-Host
 

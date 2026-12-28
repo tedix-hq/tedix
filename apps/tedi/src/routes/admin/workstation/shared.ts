@@ -301,17 +301,8 @@ export function blockedSetupState(error: string): WorkstationState {
 	};
 }
 
-export function clampTimeout(
-	value: unknown,
-	fallback: number,
-	max: number,
-): number {
-	const numeric = typeof value === "number" ? value : Number(value);
-	if (!Number.isFinite(numeric) || numeric <= 0) return fallback;
-	return Math.min(Math.trunc(numeric), max);
-}
-
-export function clampBytes(
+/** A positive whole number up to `max`, or the fallback. */
+export function clampPositive(
 	value: unknown,
 	fallback: number,
 	max: number,

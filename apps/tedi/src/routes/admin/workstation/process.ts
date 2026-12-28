@@ -225,7 +225,7 @@ export async function workstationProcessStatus(c: Context<AppEnv>) {
 			return c.json({
 				ok: false,
 				processId,
-				error: `workstation job observation ${job.observation}; diagnostics=${JSON.stringify(diagnostics)}${job.containerExitContext ?? ""}`,
+				error: `workstation job observation ${job.observation}; diagnostics=${JSON.stringify(diagnostics)}`,
 				observation: job.observation,
 				retryable: job.observation === "unavailable",
 			});

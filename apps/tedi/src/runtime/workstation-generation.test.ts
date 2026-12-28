@@ -84,11 +84,15 @@ function workstationFixture(
 		sandboxId?: string;
 	} = {},
 ) {
-	const { db = createMockD1(), leaseId, externalId, sandboxId } = options;
+	const {
+		db = createMockD1(),
+		leaseId,
+		externalId = leaseId ?? tediId,
+		sandboxId = tediId,
+	} = options;
 	const sandbox = { nativeExec: vi.fn() };
 	const getByName = vi.fn().mockReturnValue(sandbox);
 	const launcher = new WorkstationGeneration({
-		bodyKind: "workstation",
 		db,
 		namespace: { getByName } as never,
 		proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
@@ -127,7 +131,7 @@ describe("WorkstationGeneration", () => {
 		getByName.mockReturnValueOnce(sandbox).mockReturnValueOnce(replacement);
 
 		await expect(launcher.ensureBody()).resolves.toBe(sandbox);
-		await launcher.terminateGeneration("egress-guard-upgrade");
+		await launcher.terminateGeneration();
 		await expect(launcher.ensureBody()).resolves.toBe(replacement);
 		expect(getByName).toHaveBeenCalledWith("tedi-reset");
 	});

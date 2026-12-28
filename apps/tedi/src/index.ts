@@ -450,7 +450,6 @@ app.use("*", async (c, next) => {
 		selectedWorkstation.workstationId,
 	);
 	const runtimeBodyLauncher = new WorkstationGeneration({
-		bodyKind: "workstation",
 		db: coreDb(c.env),
 		externalId: selectedWorkstation.workstationId,
 		namespace: sandboxNamespace,

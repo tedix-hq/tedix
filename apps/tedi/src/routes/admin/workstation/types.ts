@@ -120,7 +120,6 @@ export type WorkstationJobStatus = {
 	id: string;
 	processId: string;
 	observation?: "unavailable" | "generation_replaced";
-	containerExitContext?: string;
 	found: boolean;
 	command: string | null;
 	context: WorkstationProcessContext | null;

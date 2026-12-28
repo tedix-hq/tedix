@@ -37,7 +37,7 @@ import {
 import { applyRequestScopedWorkstationEgressContext } from "./request-egress";
 import {
 	assertCheckoutAuthority,
-	clampTimeout,
+	clampPositive,
 	isRecoverableWorkstationSandboxError,
 	parseProcessId,
 	repoReady,
@@ -60,7 +60,7 @@ function declareDevServerPreview(
 ): WorkstationPreviewDeclaration {
 	const lease = session.leaseBundle?.workstationLease;
 	const declaredAt = new Date().toISOString();
-	const ttlMs = clampTimeout(body.previewTtlMs, 30 * 60_000, 60 * 60_000);
+	const ttlMs = clampPositive(body.previewTtlMs, 30 * 60_000, 60 * 60_000);
 	let expiresAt = new Date(Date.parse(declaredAt) + ttlMs).toISOString();
 	if (lease?.expiresAt && lease.expiresAt < expiresAt)
 		expiresAt = lease.expiresAt;
@@ -239,7 +239,7 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 	let portError: string | null = null;
 	try {
 		await workstationWaitForPort(c.get("sandbox"), port, {
-			timeout: clampTimeout(body.waitForPortMs, 60_000, 180_000),
+			timeout: clampPositive(body.waitForPortMs, 60_000, 180_000),
 		});
 	} catch (error) {
 		portReady = false;

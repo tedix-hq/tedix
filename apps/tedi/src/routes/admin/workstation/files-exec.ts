@@ -24,7 +24,7 @@ import {
 	assertCheckoutAuthority,
 	execCheckoutOperation,
 	isRecoverableWorkstationSandboxError,
-	clampTimeout,
+	clampPositive,
 	shellSingleQuote,
 	repoReady,
 	repoWorkdir,
@@ -267,12 +267,12 @@ export async function execWorkstationCommand(c: Context<AppEnv>) {
 	await applyRequestScopedWorkstationEgressContext(c, body, session);
 	let cwd = parseCwd(body.cwd, state.repoSync);
 	const timeout = hasGitPush
-		? clampTimeout(
+		? clampPositive(
 				body.timeoutMs,
 				WORKSTATION_BRANCH_PUSH_TIMEOUT_MS,
 				WORKSTATION_BRANCH_PUSH_TIMEOUT_MS,
 			)
-		: clampTimeout(body.timeoutMs, 120_000, 600_000);
+		: clampPositive(body.timeoutMs, 120_000, 600_000);
 	const pushSafetyBypassReason =
 		typeof body.pushSafetyBypassReason === "string" &&
 		body.pushSafetyBypassReason.trim()

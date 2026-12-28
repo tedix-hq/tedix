@@ -29,7 +29,7 @@ export interface WorkstationGenerationControl {
 	): Promise<unknown>;
 	heartbeat(): Promise<RuntimeBodyStatus>;
 	status(status?: TediBodyGenerationStatus): Promise<RuntimeBodyStatus>;
-	terminateGeneration(reason?: string): Promise<void>;
+	terminateGeneration(): Promise<void>;
 }
 
 function shellSingleQuote(value: string): string {
@@ -72,15 +72,13 @@ async function readBodyProof(
 }
 
 interface WorkstationGenerationOptions {
-	bodyKind: "workstation";
 	db: TediGenerationDb;
-	externalId?: string;
+	externalId: string;
 	namespace: WorkstationRuntimeNamespace;
 	env?: unknown;
 	proofEnvPath: string;
 	record: RuntimeBodyGenerationRecord;
-	sandboxId?: string;
-	tokenTtlMs?: number;
+	sandboxId: string;
 }
 
 export class WorkstationGeneration
@@ -91,11 +89,10 @@ export class WorkstationGeneration
 
 	constructor(private readonly sandboxParams: WorkstationGenerationOptions) {
 		super({
-			bodyKind: sandboxParams.bodyKind,
+			bodyKind: "workstation",
 			db: sandboxParams.db,
-			externalId: sandboxParams.externalId ?? sandboxParams.record.id,
+			externalId: sandboxParams.externalId,
 			record: sandboxParams.record,
-			tokenTtlMs: sandboxParams.tokenTtlMs,
 		});
 	}
 
@@ -104,14 +101,14 @@ export class WorkstationGeneration
 			this.sandbox = durableObjectStubByName(
 				this.sandboxParams.namespace,
 				this.sandboxParams.env,
-				this.sandboxParams.sandboxId ?? this.sandboxParams.record.tediId,
+				this.sandboxParams.sandboxId,
 			);
 		}
 		return this.sandbox;
 	}
 
-	override async terminateGeneration(reason?: string): Promise<void> {
-		await super.terminateGeneration(reason);
+	override async terminateGeneration(): Promise<void> {
+		await super.terminateGeneration();
 		this.sandbox = null;
 	}
 

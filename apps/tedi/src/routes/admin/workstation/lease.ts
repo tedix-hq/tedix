@@ -180,9 +180,7 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 			adapterCleanup = {
 				status: destroyedSuccessfully ? "destroyed" : "timed_out",
 			};
-			await c
-				.get("runtimeBodyLauncher")
-				?.terminateGeneration("workstation lease released");
+			await c.get("runtimeBodyLauncher")?.terminateGeneration();
 		} catch (error) {
 			adapterCleanup = { error: errorMessage(error), status: "failed" };
 		}

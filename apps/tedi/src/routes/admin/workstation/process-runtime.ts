@@ -34,7 +34,7 @@ import {
 import {
 	stringBodyValue,
 	jobPaths,
-	clampBytes,
+	clampPositive,
 	activeWorkstationIdentity,
 	traceIdFromRequest,
 } from "./shared";
@@ -96,7 +96,7 @@ export async function readJobStatus(
 		unavailable = true;
 	}
 	const metadata = association?.metadata;
-	const tailBytes = clampBytes(
+	const tailBytes = clampPositive(
 		options.tailBytes,
 		DEFAULT_PROCESS_TAIL_BYTES,
 		MAX_PROCESS_TAIL_BYTES,

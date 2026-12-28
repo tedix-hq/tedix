@@ -260,12 +260,11 @@ async function createGeneration(params: {
 	bodyKind: TediBodyKind;
 	externalId: string;
 	record: RuntimeBodyGenerationRecord;
-	tokenTtlMs?: number;
 }): Promise<RuntimeBodyGeneration> {
 	const now = new Date();
 	const credential = await createTediBodyGenerationCredential({
 		now,
-		tokenTtlMs: params.tokenTtlMs ?? DEFAULT_BODY_GENERATION_TTL_MS,
+		tokenTtlMs: DEFAULT_BODY_GENERATION_TTL_MS,
 	});
 	return {
 		...credential,
@@ -287,7 +286,6 @@ export class RuntimeGeneration {
 			db: TediGenerationDb;
 			externalId: string;
 			record: RuntimeBodyGenerationRecord;
-			tokenTtlMs?: number;
 		},
 	) {}
 
@@ -462,7 +460,7 @@ export class RuntimeGeneration {
 		return this.markStatus(status);
 	}
 
-	async terminateGeneration(_reason?: string): Promise<void> {
+	async terminateGeneration(): Promise<void> {
 		const generation = await this.arm();
 		if (generation.trackingEnabled) {
 			await trackGeneration("terminate", () =>
