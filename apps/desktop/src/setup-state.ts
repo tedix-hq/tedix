@@ -41,6 +41,7 @@ import {
 	profiles,
 	readSignIn,
 	signedIn,
+	signInLeftOut,
 } from "./setup-sign-ins";
 import { projectFolder } from "./setup-tasks";
 import { TOOLS } from "./setup-tool-specs";
@@ -72,6 +73,11 @@ export interface SetupState {
 	app: AppSignIn;
 	/** The command-line tool on this Mac is signed in. */
 	signedIn: boolean;
+	/**
+	 * Chosen permissions the latest Tedix sign-in on this Mac went on without,
+	 * one sentence per organization. Empty when nothing was left out.
+	 */
+	signInLeftOut: string;
 	loginRecovery?: {
 		workspace: string;
 		state: "needs-sign-in" | "expiring";
@@ -228,6 +234,7 @@ export function setupState(): SetupState {
 		cli,
 		app: appSignIn,
 		signedIn,
+		signInLeftOut,
 		loginRecovery: loginRecovery(),
 		loginRecovered,
 		reach,

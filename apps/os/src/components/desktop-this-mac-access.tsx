@@ -57,6 +57,31 @@ function LinkedMacItem({
 	);
 }
 
+/**
+ * What the latest Tedix sign-in on this Mac went on without. It shows during
+ * the sign-in and after it, whichever button started it and however it ended.
+ */
+export function SignInLeftOut({
+	state,
+	api,
+}: {
+	state: PanelState;
+	api: DesktopShellApi;
+}) {
+	const leftOut = state.setup.signInLeftOut;
+	if (!leftOut) return null;
+	return (
+		<PanelGroup title="Left out of the latest sign-in">
+			<PanelItem
+				api={api}
+				title="Some permissions you chose are not on this Mac"
+				sub={<span role="status">{leftOut}</span>}
+				tone="warn"
+			/>
+		</PanelGroup>
+	);
+}
+
 export function ThisMacAccess({
 	state,
 	api,

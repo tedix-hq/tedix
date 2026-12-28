@@ -228,7 +228,9 @@ export function toolStatusRow(
 					.join(" ")
 			)}
 		</div>,
-		enrollment?.leftOut ? <div key="left-out">{enrollment.leftOut}</div> : null,
+		enrollment && state.setup.signInLeftOut ? (
+			<div key="left-out">{state.setup.signInLeftOut}</div>
+		) : null,
 	].filter(Boolean);
 	const controls: React.ReactNode[] = [
 		codex && (

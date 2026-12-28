@@ -41,6 +41,8 @@ function render({ setup, status }: PanelState): void {
 	} else {
 		message.textContent = "";
 	}
+	if (message.textContent && setup.signInLeftOut)
+		message.textContent += ` ${setup.signInLeftOut}`;
 }
 
 button.addEventListener("click", () => {

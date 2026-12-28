@@ -437,16 +437,20 @@ function classifySignIn(output: string): string {
 }
 
 /**
- * The command-line tool names chosen permissions an organization does not
- * offer, one line per organization. Its lines pass by while the browser is
- * open, so the step keeps them and the result repeats them.
+ * Chosen permissions the latest Tedix sign-in on this Mac went on without,
+ * one sentence per organization. The command-line tool prints them while the
+ * browser is open; they stay here, whichever button started the sign-in and
+ * however the rest of it ends, until the next sign-in starts.
  */
-function keepLeftOut(key: string, output: string): string {
-	const notices = safe(output).match(/^.+? does not offer .*?\)\./gm);
-	if (!notices) return "";
-	const leftOut = [...new Set(notices)].join(" ");
-	steps[key] = { ...steps[key], leftOut };
-	return ` ${leftOut}`;
+export let signInLeftOut = "";
+
+function noteLeftOut(text: string): void {
+	const notices = safe(text).match(/^.+? does not offer .*?\)\./gm);
+	if (!notices) return;
+	const fresh = notices.filter((notice) => !signInLeftOut.includes(notice));
+	if (!fresh.length) return;
+	signInLeftOut = [signInLeftOut, ...new Set(fresh)].filter(Boolean).join(" ");
+	changed();
 }
 
 export async function signInOnMac(
@@ -454,6 +458,7 @@ export async function signInOnMac(
 	say: (line: string) => void,
 	target?: { org?: string; slug?: string; workspace?: string },
 ): Promise<string> {
+	signInLeftOut = "";
 	say("Finish authorizing this Mac in your browser…");
 	const recovering =
 		target?.workspace &&
@@ -465,13 +470,17 @@ export async function signInOnMac(
 				TEDIX_DESKTOP_APP: "1",
 				TEDIX_DESKTOP_RECONNECT: target?.workspace ? "1" : "",
 			},
-			onLine: say,
+			onLine: (line) => {
+				noteLeftOut(line);
+				say(line);
+			},
 			onStart: (stop) => {
 				stops[key] = stop;
 			},
 			timeoutMs: 15 * 60_000,
 		},
 	);
+	noteLeftOut(result.output);
 	if (!result.ok) throw new Error(classifySignIn(result.output));
 	if (cancelled.has(key)) throw new Error("Authorization cancelled.");
 	if (target?.workspace) {
@@ -484,7 +493,7 @@ export async function signInOnMac(
 		finishLoginRecovery(target.workspace, Boolean(recovering));
 		delete stops[key];
 		delete steps[key]!.address;
-		return `This Mac is signed in again.${keepLeftOut(key, result.output)}`;
+		return "This Mac is signed in again.";
 	}
 	const workspace = / to workspace "([^"\r\n]+)" \(/.exec(result.output)?.[1];
 	if (!workspace)
@@ -512,7 +521,7 @@ export async function signInOnMac(
 	const noTasks = tasksAllowed
 		? ""
 		: " It can't do tasks yet, because the access you approved doesn't include Run tasks. To change that, turn on tasks for an agent here and choose Run tasks on both pages in your browser.";
-	return `This Mac is authorized for ${profile.name}.${noTasks}${keepLeftOut(key, result.output)}`;
+	return `This Mac is authorized for ${profile.name}.${noTasks}`;
 }
 
 /**

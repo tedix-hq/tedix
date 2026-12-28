@@ -23,7 +23,7 @@ import {
 	PanelToggle,
 	reportSettingFailure,
 } from "./desktop-settings-panel-parts";
-import { ThisMacAccess } from "./desktop-this-mac-access";
+import { SignInLeftOut, ThisMacAccess } from "./desktop-this-mac-access";
 import { ThisMacAdvanced } from "./desktop-this-mac-advanced";
 
 const TASK_ALERTS = [
@@ -214,6 +214,7 @@ export function ThisMacBody({
 
 	return (
 		<>
+			<SignInLeftOut api={api} state={state} />
 			<ThisMacAccess api={api} state={state} />
 			<PanelGroup title="Work on this Mac">
 				{serving !== undefined ? (

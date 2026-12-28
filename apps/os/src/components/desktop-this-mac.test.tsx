@@ -85,21 +85,27 @@ test("a bundled local workspace still allows linking after desktop sign-in", () 
 	expect(buttonNamed("Link this Mac")?.disabled).toBe(false);
 });
 
-test("the finished sign-in stays readable beside this Mac's organizations", () => {
-	const done =
-		"This Mac is authorized for example. Example does not offer running tasks in connected apps (connections.execute).";
-	for (const organizationProfiles of [
-		[],
-		[{ id: "org_example", name: "example" }],
+test("This Mac shows what a sign-in left out in the published app, during it and after it failed", () => {
+	const signInLeftOut =
+		"Example does not offer running tasks in connected apps (connections.execute). Sample does not offer reading from connected apps (connections.read).";
+	for (const signIn of [
+		{ working: "Finish authorizing this Mac in your browser…" },
+		{ done: "This Mac is signed in again." },
+		{ error: "This Mac could not confirm the new sign-in. Try again." },
 	]) {
-		const setup = {
-			...macState.setup,
-			signedIn: true,
-			organizationProfiles,
-			steps: { "sign-in": { done } },
+		const state = {
+			...macState,
+			app: { ...macState.app, localWorkspace: true },
+			setup: {
+				...macState.setup,
+				signedIn: true,
+				signInLeftOut,
+				organizationProfiles: [{ id: "org_example", name: "example" }],
+				steps: { "sign-in": signIn },
+			},
 		};
-		render(<ThisMacAccess api={bridge()} state={{ ...macState, setup }} />);
-		expect(host.querySelector('[role="status"]')?.textContent).toContain(done);
+		render(<ThisMacBody api={bridge()} state={state} />);
+		expect(host.textContent).toContain(signInLeftOut);
 	}
 });
 

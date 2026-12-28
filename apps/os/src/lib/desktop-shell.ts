@@ -73,8 +73,6 @@ export interface StepRun {
 	error?: string;
 	details?: string;
 	done?: string;
-	/** Chosen permissions this step's Tedix sign-in went on without, by organization. */
-	leftOut?: string;
 	address?: string;
 	approval?: boolean;
 }
@@ -121,6 +119,11 @@ export interface SetupState {
 	cli: CliState;
 	app: AppSignIn;
 	signedIn: boolean;
+	/**
+	 * Chosen permissions the latest Tedix sign-in on this Mac went on without,
+	 * one sentence per organization. Absent in Desktop versions that kept it on each step.
+	 */
+	signInLeftOut?: string;
 	loginRecovery?: {
 		workspace: string;
 		state: "needs-sign-in" | "expiring";

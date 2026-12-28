@@ -34,8 +34,7 @@ export async function step(
 	log(`setup: ${key} started`);
 	try {
 		const done = await work(say, lines);
-		const { leftOut } = steps[key] ?? {};
-		steps[key] = { done, ...(leftOut ? { leftOut } : {}) };
+		steps[key] = { done };
 		log(`setup: ${key} done (${done})`);
 	} catch (error) {
 		if (cancelled.delete(key)) {
@@ -46,14 +45,13 @@ export async function step(
 		}
 		const reason = safe(error instanceof Error ? error.message : String(error));
 		const detail = error instanceof StepFailure ? safe(error.detail) : reason;
-		const { address, approval, organization, leftOut } = steps[key] ?? {};
+		const { address, approval, organization } = steps[key] ?? {};
 		steps[key] = {
 			error: reason,
 			details: [`Step: ${key}`, ...lines.slice(-40), detail].join("\n"),
 			address,
 			approval,
 			organization,
-			leftOut,
 		};
 		if (detail !== reason) log(`setup: ${key} said: ${detail}`);
 		log(`setup: ${key} failed (${reason})`);

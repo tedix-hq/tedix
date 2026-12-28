@@ -58,7 +58,7 @@ export function connectAppsScreen(
 				named.account === "signed-out" && named.canSignInAccount
 					? "You’ll need to sign in first."
 					: view.sub,
-				run?.leftOut,
+				run && now.setup.signInLeftOut,
 			]
 				.filter(Boolean)
 				.join(" "),

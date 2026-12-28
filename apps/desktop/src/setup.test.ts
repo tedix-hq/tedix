@@ -486,19 +486,15 @@ test("turning on an agent keeps what the sign-in left out, also when the step th
 		current = "example";
 		approve({ ok: true, output });
 		await enabling;
-		const run = setupState().steps["run:codex"];
-		expect(Boolean(run?.done)).toBe(enrolled);
-		expect(run?.leftOut).toBe(leftOutBy("Example"));
-		expect(setupState().steps["sign-in"]?.done).toBe(
-			`This Mac is authorized for example. ${leftOutBy("Example")}`,
-		);
+		expect(Boolean(setupState().steps["run:codex"]?.done)).toBe(enrolled);
+		expect(setupState().signInLeftOut).toBe(leftOutBy("Example"));
 	}
 });
 
 test("a sign-in to several organizations names each one that left something out", async () => {
 	for (const [without, expected] of [
-		[["Sample"], ` ${leftOutBy("Sample")}`],
-		[["Example", "Sample"], ` ${leftOutBy("Example")} ${leftOutBy("Sample")}`],
+		[["Sample"], leftOutBy("Sample")],
+		[["Example", "Sample"], `${leftOutBy("Example")} ${leftOutBy("Sample")}`],
 		[[], ""],
 	] as const) {
 		saved.clear();
@@ -521,10 +517,21 @@ test("a sign-in to several organizations names each one that left something out"
 				.join("\n"),
 		});
 		await adding;
-		expect(setupState().steps["sign-in"]?.done).toBe(
-			`This Mac is authorized for example.${expected}`,
-		);
+		expect(setupState().signInLeftOut).toBe(expected);
 	}
+});
+
+test("a sign-in that fails after the browser still says what it left out", async () => {
+	waitForLogin();
+	const signing = setupAction("sign-in", "", host);
+	await loginStarted;
+	approve({
+		ok: false,
+		output: `${leftOutBy("Example")} The sign-in continues without them.\nCredentials were not saved.`,
+	});
+	await signing;
+	expect(setupState().steps["sign-in"]?.error).toBeTruthy();
+	expect(setupState().signInLeftOut).toBe(leftOutBy("Example"));
 });
 
 test("denied, unconfirmed and cancelled authorization never installs or starts a runner", async () => {
