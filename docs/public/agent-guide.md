@@ -1688,10 +1688,11 @@ When a T3 run starts, a `session-prepared` entry says how long its session took
 to register and how much longer the dependency install ran. The runner asks
 for an Attempt only after both are done.
 
-If admission fails three times in a row for the same reason on the same Work
-revision, the runner stops retrying, posts one comment explaining why and
-holds that Work until its revision changes. The hold survives a restart. Edit
-the Work or fix the cause to release it.
+If Tedix refuses to admit a Work Item, the runner waits longer before each new
+try: 10 minutes, then 20, then 40, then an hour at most. If preparing the run
+fails the same way again, the wait starts at one minute and doubles up to an
+hour. Repeated failures alone do not hold the Work or post a comment. Fix the
+cause and a later try can start it.
 
 When a coding session finishes, the runner records the commits that already
 landed on `origin/main` with its settlement. A commit that landed before the

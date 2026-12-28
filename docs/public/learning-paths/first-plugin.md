@@ -150,11 +150,12 @@ permissions in this app before trying again.
 With permission to **Run tasks**, follow [Give an agent a task and find its result](./first-worker.md)
 and check who produced the answer.
 
-## Optional: local hooks with the CLI
+## Optional: local hooks with the Mac app
 
-If you use Codex or Claude Code, `tedix setup agents` can install the
-plugin and local hooks. Hooks can add project instructions when a session
-starts. [Review what each hook reads and shares](../cli.md#set-up-codex-and-claude-code)
+If you use Codex or Claude Code on a Mac, the [Tedix Mac app](../desktop-app.md)
+can install a copy of the plugin that also has local hooks. The plugin that
+`tedix setup agents` installs has none. Hooks can add project instructions when
+a session starts. They need the Tedix CLI. [Review what each hook reads and shares](../cli.md#set-up-codex-and-claude-code)
 before turning it on.
 
 ## If it does not work

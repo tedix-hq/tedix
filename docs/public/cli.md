@@ -90,12 +90,14 @@ After installing the CLI, run `tedix setup agents` in a terminal. It detects
 Codex and Claude Code, shows the exact marketplace and plugin commands, asks
 before installing, and checks that each host reports the Tedix plugin. Use
 `--codex` or `--claude` to target one host; `--dry-run` previews without
-installing. The Tedix plugin carries its skills,
-remote MCP connection, and local lifecycle hooks. Each hook runs
-`tedix hooks <name>` in this CLI, so the hooks need no other runtime. If the
-`tedix` command is not installed, every hook exits immediately with no output.
-The marketplace and plugin source ship in the public Tedix repository; the host
-fetches them with Git.
+installing. The plugin this command installs brings the Tedix skills and the
+remote MCP connection. It has no hooks. The host fetches it with Git from the
+public `tedix-hq/tedix-plugins` repository.
+
+The copy that the [Tedix Mac app](./desktop-app.md) installs also adds local
+lifecycle hooks. Each hook runs `tedix hooks <name>` in this CLI, so the hooks
+need no other runtime. If the `tedix` command is not installed, every hook exits
+immediately with no output.
 
 Every hook does nothing until you opt in to its feature:
 
@@ -477,8 +479,8 @@ nothing twice. Only short paraphrased titles and redacted session titles leave
 your machine; the names of people your sessions mention are removed from both.
 
 Plugin installation does not authorize Tedix access. Complete the OAuth flow
-in each host for the intended organization and scopes. Review the hooks in each
-host's `/hooks` view; Codex skips them until you trust them. CLI login and host MCP
+in each host for the intended organization and scopes. If your plugin has hooks, review
+them in each host's `/hooks` view; Codex skips them until you trust them. CLI login and host MCP
 login use separate credentials. See the [Codex](https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/chatgpt-codex.md)
 and [Claude Code](https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/claude-code.md)
 guides for those host steps, and the

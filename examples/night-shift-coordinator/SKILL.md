@@ -48,7 +48,7 @@ contains `night-shift`. Work with `metadata.executor` equal to `codex` or
 priority, urgency, fairness and downstream impact. Ranking is advisory; the
 local dispatcher admits each child independently.
 
-Use `tedix lane serve --coordinated` as the execution host. Omit `--project`
+Use `tedix runner serve --coordinated` as the execution host. Omit `--project`
 to follow ready selections across projects. It must honor planned start times,
 retain telemetry and reuse a dead lane's own worktree on retry. Run the host as
 an operating-system service so ending a chat cannot stop it. A machine that is
@@ -82,9 +82,10 @@ and the core log finish before these optional turns. A still-running tedi turn
 is logged as pending without replaying it or failing lane coordination.
 
 `metadata.laneDispatch` is the dispatch plan on canonical Work: selected Work
-is `ready`, and other Work is `held` until a later coordination cycle. Label
-coordinated projects `night-shift` so new code assignments start held. The
-dispatcher requests `dispatchReadyOnly`; calendar `startAt` remains intact.
+is `ready`, and other Work is `held` until a later coordination cycle. New
+executor assignments start `ready`, so a runner can take one before the first
+cycle plans it. Label coordinated projects `night-shift` so each cycle includes
+them. The dispatcher requests `dispatchReadyOnly`; calendar `startAt` remains intact.
 Use this only for Work assigned to this coordinator. Blocked reviews stay
 excluded until a new Attempt can be reviewed. Approval, consent and outbound
 sends retain their existing authority checks.

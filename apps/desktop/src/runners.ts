@@ -36,7 +36,7 @@ import { configDir, findTedix, personEnv, type RunResult, run } from "./shell";
  * This Mac's runners run under `tedix supervise`. On a Mac with the app, the
  * app starts it as its own child process while it is open and stops it when
  * the person quits. Over an update it keeps running, and the new version
- * takes its runners over. The CLI's login service (`tedix supervise install`)
+ * takes its runners over. The CLI's login service (`tedix host-agent install`)
  * stays for Macs without the app; the app removes it, because two supervisors
  * cannot run at once.
  */
@@ -77,7 +77,7 @@ async function serviceLoaded(): Promise<boolean> {
 /**
  * Unloads and deletes the CLI's login service. True when there was one, so
  * the caller knows this start took the runners over from it. Runs on every
- * start: `tedix supervise install` in a terminal puts it back.
+ * start: `tedix host-agent install` in a terminal puts it back.
  */
 export async function removeLoginService(): Promise<boolean> {
 	if (process.platform !== "darwin") return false;
