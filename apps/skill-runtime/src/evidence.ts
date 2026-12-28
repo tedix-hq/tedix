@@ -16,8 +16,8 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sha256HexSafe } from "@tedix/db/queries/artifact-writes";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
+import { contentFreeException } from "@tedix/worker-kit/content-free-exception";
 import {
-	describeEvidenceFailure,
 	logEvidenceFailure,
 	logEvidenceJudgeSummary,
 	logSkillRuntimeWarning,
@@ -238,7 +238,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 			return { entry, page, exact: false, judged: true };
 		});
 
-		const judgeFailures: ReturnType<typeof describeEvidenceFailure>[] = [];
+		const judgeFailures: ReturnType<typeof contentFreeException>[] = [];
 		const judge = createMcpJudge(
 			this.env,
 			{ ...this.ctx.props.mcp, manifest: PLATFORM_EVIDENCE_MANIFEST },
@@ -246,7 +246,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 			workflow,
 			(error) => {
 				if (judgeFailures.length < 5)
-					judgeFailures.push(describeEvidenceFailure(error));
+					judgeFailures.push(contentFreeException(error));
 			},
 		);
 		const { verdicts, stats } = await runEntailmentJudge(judgeQueue, judge);
@@ -365,7 +365,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 		const { runId } = this.ctx.props;
 		const workflow = parsed.data.workflow as WorkflowMcpCallContext;
 
-		const judgeFailures: ReturnType<typeof describeEvidenceFailure>[] = [];
+		const judgeFailures: ReturnType<typeof contentFreeException>[] = [];
 		const judge = createMcpJudge(
 			this.env,
 			{ ...this.ctx.props.mcp, manifest: PLATFORM_EVIDENCE_MANIFEST },
@@ -373,7 +373,7 @@ export class EvidenceBridge extends WorkerEntrypoint<
 			workflow,
 			(error) => {
 				if (judgeFailures.length < 5)
-					judgeFailures.push(describeEvidenceFailure(error));
+					judgeFailures.push(contentFreeException(error));
 			},
 		);
 		const items: EntailmentJudgeItem[] = parsed.data.items.map((item) => ({

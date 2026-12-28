@@ -1,3 +1,4 @@
+import { candidateObjectPaths } from "@tedix/worker-kit/docs-object-paths";
 import { getBuild, getSiteById } from "./registry";
 import type { AppBindings } from "./types";
 
@@ -20,28 +21,6 @@ const CONTENT_TYPES: Record<string, string> = {
 	".woff2": "font/woff2",
 	".xml": "application/xml; charset=utf-8",
 };
-
-function candidatePaths(pathname: string): string[] {
-	let decoded: string;
-	try {
-		decoded = decodeURIComponent(pathname);
-	} catch {
-		return [];
-	}
-	if (decoded.includes("\0") || decoded.split("/").includes("..")) return [];
-	const path = decoded.replace(/^\/+/, "");
-	if (!path) return ["index.html"];
-	if (path.endsWith("/")) return [`${path}index.html`];
-	if (path.endsWith(".md")) {
-		if (path === "index/index.md") return [path, "index.md"];
-		if (!path.endsWith("/index.md")) {
-			return [path, `${path.slice(0, -".md".length)}/index.md`];
-		}
-		return [path];
-	}
-	if (path.includes(".")) return [path];
-	return [path, `${path}/index.html`];
-}
 
 function contentType(path: string): string {
 	const dot = path.lastIndexOf(".");
@@ -132,7 +111,7 @@ export async function serveDocsPreview(input: {
 			},
 		});
 	}
-	for (const path of candidatePaths(input.pathname)) {
+	for (const path of candidateObjectPaths(input.pathname)) {
 		const object = await input.env.DOCS_BUILDS.get(
 			`sites/${site.id}/builds/${build.id}/${path}`,
 		);

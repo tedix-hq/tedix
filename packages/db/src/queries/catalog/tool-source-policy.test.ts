@@ -1,3 +1,4 @@
+import { normalizeMcpInputSchema } from "@tedix/api-contract/utils/normalize-tool-schema";
 import { describe, expect, it } from "vite-plus/test";
 import { inferCatalogConnectionScope } from "./app-mcp-config";
 import {
@@ -10,7 +11,6 @@ import {
 	inferExternalToolAnnotations,
 	inferExternalToolOutputSchema,
 	mcpToolOutputSchema,
-	normalizeMcpInputSchema,
 	normalizeToolIcons,
 	splitToolAnnotations,
 } from "./tool-metadata";

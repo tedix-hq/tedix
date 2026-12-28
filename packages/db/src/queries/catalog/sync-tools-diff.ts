@@ -1,3 +1,4 @@
+import { normalizeMcpInputSchema } from "@tedix/api-contract/utils/normalize-tool-schema";
 import {
 	declaredToolClass,
 	toolClassDeclarationGap,
@@ -35,7 +36,6 @@ import {
 import type { DbClient as Database } from "../../client";
 import {
 	mcpToolOutputSchema,
-	normalizeMcpInputSchema,
 	normalizeToolAnnotations,
 	titleFromToolName,
 } from "./tool-metadata";

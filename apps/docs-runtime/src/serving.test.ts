@@ -1,7 +1,7 @@
+import { candidateObjectPaths } from "@tedix/worker-kit/docs-object-paths";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import {
-	candidateObjectPaths,
 	parseHostAliases,
 	resolveSiteSlug,
 	type RuntimeDocsSite,

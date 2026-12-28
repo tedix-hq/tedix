@@ -1,3 +1,4 @@
+import { normalizeMcpInputSchema } from "@tedix/api-contract/utils/normalize-tool-schema";
 import type { ToolSchemaSource } from "@tedix/api-contract/schemas/tools";
 import { and, asc, count, eq, inArray, isNull, or } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -13,7 +14,6 @@ import { isTedixCatalogToolSource } from "./tool-source-policy";
 import {
 	mcpToolOutputSchema,
 	normalizeExecutionTaskSupport,
-	normalizeMcpInputSchema,
 	normalizeToolAnnotations,
 	normalizeToolIcons,
 	normalizeToolMeta,

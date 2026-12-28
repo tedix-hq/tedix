@@ -13,7 +13,7 @@ import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { fleetCatalogOs } from "./policy-quality";
-import { normalizeToolJsonSchema } from "./catalog-tool-schemas";
+import { normalizeMcpInputSchema } from "@tedix/api-contract/utils/normalize-tool-schema";
 import { importCatalogDefinitions } from "./source-import-definitions";
 import { prepareCatalogEndpointScan } from "./source-import-endpoint";
 
@@ -126,7 +126,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 				tools.map((t) => ({
 					name: t.name,
 					description: t.description,
-					inputSchema: normalizeToolJsonSchema(t.inputSchema),
+					inputSchema: normalizeMcpInputSchema(t.inputSchema),
 					annotations: t.annotations,
 					_meta: t._meta,
 				})),

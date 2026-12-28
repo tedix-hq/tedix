@@ -4,11 +4,8 @@ import {
 	runtimeInferenceDenialMessage,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { z } from "zod";
-import {
-	callFailureText,
-	halfCharacterPath,
-	unsavableTextError,
-} from "./call-failure";
+import { halfCharacterPath } from "@tedix/api-contract/utils/half-character-path";
+import { callFailureText, unsavableTextError } from "./call-failure";
 import { stepFailure, turnFailure, turnFailureReason } from "./turn-failure";
 
 test("refusals locate unpaired surrogates without repeating invalid text", () => {

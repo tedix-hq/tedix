@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
+import { contentFreeException } from "@tedix/worker-kit/content-free-exception";
 import {
-	describeEvidenceFailure,
 	logControlFailure,
 	logEvidenceFailure,
 	logEvidenceJudgeSummary,
@@ -48,7 +48,7 @@ test("evidence diagnostics redact source content and report judge outages at err
 			spanRejected: 0,
 			spanRepaired: 0,
 		},
-		failures: [describeEvidenceFailure(failure)],
+		failures: [contentFreeException(failure)],
 	});
 
 	const redactedFailure = { name: "TypeError", cause: { name: "RangeError" } };

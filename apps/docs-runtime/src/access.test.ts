@@ -2,7 +2,8 @@ import { validateToken } from "@tedix/auth/jwt";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { authorizeDocsSiteRequest, handleDocsSessionBroker } from "./access";
-import { contentFreeDocsException, docsLogger } from "./log";
+import { contentFreeException } from "@tedix/worker-kit/content-free-exception";
+import { docsLogger } from "./log";
 import type { RuntimeDocsSite } from "./serving";
 
 vi.mock("@tedix/auth/jwt", async (original) => ({
@@ -115,7 +116,7 @@ describe("organization Docs access", () => {
 			docsLogger.error("Private docs session validation failed", {
 				event: "docs.session.validation_failed",
 				siteId: site.id,
-				failure: contentFreeDocsException(
+				failure: contentFreeException(
 					new TypeError("bearer-secret", {
 						cause: new RangeError("session-secret"),
 					}),

@@ -2,7 +2,8 @@ import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
 import { authorizeDocsSiteRequest, handleDocsSessionBroker } from "./access";
-import { contentFreeDocsException, docsLogger } from "./log";
+import { contentFreeException } from "@tedix/worker-kit/content-free-exception";
+import { docsLogger } from "./log";
 import { parseHostAliases, resolveSiteSlug, serveDocsSite } from "./serving";
 import { getRuntimeDocsSiteBySlug } from "./site-adapter";
 
@@ -55,7 +56,7 @@ export default {
 		} catch (error) {
 			docsLogger.error("Docs runtime request failed", {
 				event: "docs.request.failed",
-				failure: contentFreeDocsException(error),
+				failure: contentFreeException(error),
 			});
 			return new Response("Internal Server Error", { status: 500 });
 		}

@@ -4,14 +4,14 @@ import {
 	ToolInputJsonSchemaSchema,
 	type ToolJsonSchema,
 	ToolJsonSchemaSchema,
-} from "@tedix/api-contract/schemas/tools";
+} from "../schemas/tools";
 
-export function normalizeToolJsonSchema(schema: unknown): ToolInputJsonSchema {
+export function normalizeMcpInputSchema(schema: unknown): ToolInputJsonSchema {
 	const parsed = ToolInputJsonSchemaSchema.safeParse(schema);
 	return parsed.success ? parsed.data : EMPTY_TOOL_INPUT_SCHEMA;
 }
 
-export function normalizeOutputJsonSchema(
+export function normalizeMcpOutputSchema(
 	schema: unknown,
 ): ToolJsonSchema | null {
 	if (schema == null) return null;

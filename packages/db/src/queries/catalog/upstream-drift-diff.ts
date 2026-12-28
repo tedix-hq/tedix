@@ -1,3 +1,4 @@
+import { normalizeMcpInputSchema } from "@tedix/api-contract/utils/normalize-tool-schema";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import type { ToolDriftReportItem } from "./drift-reports";
@@ -5,7 +6,6 @@ import { jsonEqual } from "./mcp-tool-source";
 import {
 	mcpToolOutputSchema,
 	normalizeExecutionTaskSupport,
-	normalizeMcpInputSchema,
 	normalizeToolAnnotations,
 	normalizeToolIcons,
 	normalizeToolMeta,

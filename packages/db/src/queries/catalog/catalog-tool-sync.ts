@@ -1,3 +1,7 @@
+import {
+	normalizeMcpInputSchema,
+	normalizeMcpOutputSchema,
+} from "@tedix/api-contract/utils/normalize-tool-schema";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type {
@@ -24,8 +28,6 @@ import {
 } from "./mcp-tool-source";
 import type { DbClient as Database } from "../../client";
 import {
-	normalizeMcpInputSchema,
-	normalizeMcpOutputSchema,
 	normalizeToolMeta,
 	splitToolAnnotations,
 	type ToolMetadataSnapshot,

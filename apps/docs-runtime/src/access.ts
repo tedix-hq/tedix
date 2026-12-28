@@ -7,7 +7,8 @@ import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
 import { getTenantId } from "@tedix/auth/types";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
-import { contentFreeDocsException, docsLogger } from "./log";
+import { contentFreeException } from "@tedix/worker-kit/content-free-exception";
+import { docsLogger } from "./log";
 import type { RuntimeDocsSite } from "./serving";
 
 interface DocsAccessEnv {
@@ -140,7 +141,7 @@ export async function authorizeDocsSiteRequest(
 		docsLogger.error("Private docs session validation failed", {
 			event: "docs.session.validation_failed",
 			siteId: site.id,
-			failure: contentFreeDocsException(error),
+			failure: contentFreeException(error),
 		});
 	}
 

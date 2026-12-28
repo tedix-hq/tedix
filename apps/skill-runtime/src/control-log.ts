@@ -1,8 +1,8 @@
 import {
-	createLogger,
-	serializeException,
-	type SerializedException,
-} from "@tedix/worker-kit/logger";
+	contentFreeException,
+	type ContentFreeException,
+} from "@tedix/worker-kit/content-free-exception";
+import { createLogger } from "@tedix/worker-kit/logger";
 import type { GroundingPolicyVerdictCode, JudgeStats } from "./evidence-core";
 
 type ControlAction =
@@ -41,12 +41,6 @@ type RuntimeWarningEvent =
 	| "workflow.engine_status_unrecognized"
 	| "evidence.judge_span_rejected"
 	| "evidence.grounding_policy_warning";
-
-type ContentFreeException = {
-	name: string;
-	cause?: ContentFreeException;
-	errors?: ContentFreeException[];
-};
 
 type ControlLogFields = {
 	runId: string;
@@ -89,26 +83,6 @@ type EvidenceSummaryEvent =
 	| "evidence.calibration_judge_dead"
 	| "evidence.calibrated";
 
-const safeExceptionNames = new Set([
-	"Error",
-	"AggregateError",
-	"TypeError",
-	"RangeError",
-	"ReferenceError",
-	"SyntaxError",
-	"URIError",
-	"DOMException",
-	"NullThrown",
-	"ObjectThrown",
-	"CircularCause",
-	"TruncatedCause",
-	"UninspectableThrown",
-	"stringThrown",
-	"numberThrown",
-	"booleanThrown",
-	"undefinedThrown",
-]);
-
 const logger = createLogger<ControlLogFields>({
 	component: "skill-runtime.control",
 });
@@ -127,19 +101,6 @@ const warningLogger = createLogger<RuntimeWarningFields>({
 	component: "skill-runtime.warning",
 	service: "skill-runtime",
 });
-
-function contentFreeException(error: unknown): ContentFreeException {
-	const redact = (exception: SerializedException): ContentFreeException => ({
-		name: safeExceptionNames.has(exception.type) ? exception.type : "Error",
-		...(exception.cause && { cause: redact(exception.cause) }),
-		...(exception.errors && { errors: exception.errors.map(redact) }),
-	});
-	return redact(serializeException(error));
-}
-
-export function describeEvidenceFailure(error: unknown): ContentFreeException {
-	return contentFreeException(error);
-}
 
 /** Warning context is deliberately limited to identifiers, counts and cause types. */
 export function logSkillRuntimeWarning(

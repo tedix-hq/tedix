@@ -1,30 +1,15 @@
+import { normalizeMcpOutputSchema } from "@tedix/api-contract/utils/normalize-tool-schema";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
-	EMPTY_TOOL_INPUT_SCHEMA,
 	type ToolExecutionTaskSupport,
 	type ToolIcon,
 	ToolIconSchema,
-	type ToolInputJsonSchema,
-	ToolInputJsonSchemaSchema,
 	type ToolJsonSchema,
 	ToolJsonSchemaSchema,
 } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { toJsonRecord } from "../../utils/json";
-
-export function normalizeMcpInputSchema(schema: unknown): ToolInputJsonSchema {
-	const parsed = ToolInputJsonSchemaSchema.safeParse(schema);
-	return parsed.success ? parsed.data : EMPTY_TOOL_INPUT_SCHEMA;
-}
-
-export function normalizeMcpOutputSchema(
-	schema: unknown,
-): ToolJsonSchema | null {
-	if (schema == null) return null;
-	const parsed = ToolJsonSchemaSchema.safeParse(schema);
-	return parsed.success ? parsed.data : null;
-}
 
 const EXTERNAL_TOOL_OUTPUT_SCHEMA = ToolJsonSchemaSchema.parse({
 	type: "object",

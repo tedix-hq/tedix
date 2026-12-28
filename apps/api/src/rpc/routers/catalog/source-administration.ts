@@ -39,9 +39,9 @@ import {
 } from "./catalog-quality";
 import { fleetCatalogOs } from "./policy-quality";
 import {
-	normalizeOutputJsonSchema,
-	normalizeToolJsonSchema,
-} from "./catalog-tool-schemas";
+	normalizeMcpOutputSchema,
+	normalizeMcpInputSchema,
+} from "@tedix/api-contract/utils/normalize-tool-schema";
 
 export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 	.use(AUTHZ.catalogWrite)
@@ -229,8 +229,8 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 				toolName: t.toolName,
 				title: t.title,
 				description: sanitizePublicText(t.description),
-				inputSchema: normalizeToolJsonSchema(t.inputSchema),
-				outputSchema: normalizeOutputJsonSchema(t.outputSchema),
+				inputSchema: normalizeMcpInputSchema(t.inputSchema),
+				outputSchema: normalizeMcpOutputSchema(t.outputSchema),
 				icons: t.icons,
 				executionTaskSupport: t.executionTaskSupport,
 				annotations: t.annotations,

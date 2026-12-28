@@ -11,6 +11,8 @@
 		"./colo": "./src/colo.ts",
 		"./cors": "./src/cors.ts",
 		"./crypto": "./src/crypto.ts",
+		"./docs-object-paths": "./src/docs-object-paths.ts",
+		"./content-free-exception": "./src/content-free-exception.ts",
 		"./durable-objects": "./src/durable-objects.ts",
 		"./error-message": "./src/error-message.ts",
 		"./errors": "./src/errors.ts",

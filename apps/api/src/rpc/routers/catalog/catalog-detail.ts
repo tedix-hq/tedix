@@ -18,9 +18,9 @@ import { skipOutputValidation } from "../../orpc";
 import { AUTHZ } from "../../orpc-authorization";
 import { calculateCatalogInstallability } from "./catalog-installability";
 import {
-	normalizeOutputJsonSchema,
-	normalizeToolJsonSchema,
-} from "./catalog-tool-schemas";
+	normalizeMcpOutputSchema,
+	normalizeMcpInputSchema,
+} from "@tedix/api-contract/utils/normalize-tool-schema";
 import {
 	calculateCatalogQuality,
 	calculateDiscoverability,
@@ -259,8 +259,8 @@ export const getBySlugCatalog = browseCatalogOs.getBySlug
 				toolName: tool.toolName,
 				title: tool.title,
 				description: sanitizePublicText(tool.description),
-				inputSchema: normalizeToolJsonSchema(tool.inputSchema),
-				outputSchema: normalizeOutputJsonSchema(tool.outputSchema),
+				inputSchema: normalizeMcpInputSchema(tool.inputSchema),
+				outputSchema: normalizeMcpOutputSchema(tool.outputSchema),
 				icons: tool.icons,
 				executionTaskSupport: tool.executionTaskSupport,
 				annotations: tool.annotations,
